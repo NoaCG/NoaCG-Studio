@@ -114,5 +114,10 @@
       "owner": "2026-11-13: \"keep the default\""
     }
   ],
-  "pending": []
+  "pending": [
+    {
+      "what": "landing hold ON since 2026-11-28T22:01Z (issue #2769, run 46194528103), scheduled; lifts by the scheduled off trigger",
+      "since": "2026-11-28T22:01Z"
+    }
+  ]
 }
