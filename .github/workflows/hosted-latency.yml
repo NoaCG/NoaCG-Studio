@@ -71,8 +71,20 @@ permissions:
   issues: write # the rolling-issue steps
 
 jobs:
+  # The owner pauses `noacg-staging` to free a free-tier slot. With the repository variable
+  # STAGING_PAUSED set to true, every job below skips and this one says why, so a paused project
+  # reads as a choice rather than as a red run (scripts/supabase-projects.mjs).
+  paused:
+    name: Staging is paused
+    if: ${{ vars.STAGING_PAUSED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "::notice title=Staging paused::STAGING_PAUSED is true, so the hosted suite did not run. Resume noacg-staging in Supabase, push its migrations (npm run db:push -- --ref <staging-ref>), then unset the variable."
+
   hosted:
     name: Configured E2E against hosted staging ${{ matrix.shard }}/${{ strategy.job-total }}
+    if: ${{ vars.STAGING_PAUSED != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -372,7 +384,7 @@ jobs:
     # report, the verdict's floor says so, and the last step names the shard job's result.
     # Not for a one-spec dispatch: every shard ran the same file, so there is no suite to judge and
     # four reports of one spec do not merge. Its readings are in each shard's log.
-    if: ${{ !cancelled() && !inputs.spec }}
+    if: ${{ !cancelled() && !inputs.spec && vars.STAGING_PAUSED != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
