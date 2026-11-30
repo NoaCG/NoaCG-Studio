@@ -570,9 +570,11 @@ function creditsRiders(roll, win, rows) {
     if (!m || !b) continue;
     var a = creditsAt(m, b.x, b.y), z = creditsAt(m, b.x + b.width, b.y + b.height);
     var l = Math.min(a.x, z.x), r = Math.max(a.x, z.x), t = Math.min(a.y, z.y), u = Math.max(a.y, z.y);
-    if ((r - l) * (u - t) > area / 2) continue;                       // a background
     if (r < rows.x || l > rows.x + rows.width) continue;              // beside the column
+    // Nothing wholly below the list is behind it, however big: an exported logo is often a tall,
+    // mostly empty picture.
     var below = drawnEnd !== null && t >= drawnEnd;                    // closes the list
+    if (!below && (r - l) * (u - t) > area / 2) continue;              // a background
     if (!below && (u < win.top || t > win.bottom)) continue;           // outside the window
     riders.push({ el: el, below: below });
   }
@@ -585,7 +587,7 @@ function creditsRiders(roll, win, rows) {
     var wrap = document.createElementNS(rider.namespaceURI, 'g');
     var drawn = 'matrix(' + [into.a, into.b, into.c, into.d, into.e, into.f].join(' ') + ')';
     wrap.setAttribute('data-noacg-rider', riders[j].below ? 'closing' : '');
-    wrap.setAttribute('data-noacg-drawn', drawn);
+    if (riders[j].below) wrap.setAttribute('data-noacg-drawn', drawn);
     wrap.setAttribute('transform', riders[j].below ? 'translate(0 ' + shift + ') ' + drawn : drawn);
     var keep = '';
     for (var k = 0; k < CREDITS_RIDER_KEEP.length; k++) keep += CREDITS_RIDER_KEEP[k] + ':' + look.getPropertyValue(CREDITS_RIDER_KEEP[k]) + ';';

@@ -1030,10 +1030,11 @@ async function retake(page: Page, field: string, list: string) {
 
 // A logo drawn BELOW the drawn list, even past the artboard's bottom edge, closes the roll: it
 // rides with the rows and keeps its drawn gap under the LAST ROW BUILT, whatever the list's length,
-// so the roll ends when it has left the frame too.
+// so the roll ends when it has left the frame too. It is drawn bigger than half the frame, as an
+// exported logo picture often is, and is still no background.
 test('a closing logo drawn below the list rolls in after the last row, for a short list and a long one', async ({ page }) => {
   await page.goto('/app');
-  const source = readFileSync(ABOVE_CREDITS_SVG, 'utf8').replace('</svg>', '  <rect id="closing" x="350" y="1300" width="100" height="40" fill="#fc0" />\n</svg>');
+  const source = readFileSync(ABOVE_CREDITS_SVG, 'utf8').replace('</svg>', '  <rect id="closing" x="200" y="1300" width="400" height="1000" fill="#fc0" />\n</svg>');
   const [build] = await buildRolls(page, source, 'Research', 'styled', false);
   await page.goto('/robots.txt');
   await page.setContent(build.html);
