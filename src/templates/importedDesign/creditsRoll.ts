@@ -526,7 +526,8 @@ function creditsWindow(sample) {
 /** WHAT IS DRAWN IN THE COLUMN ROLLS WITH THE LIST (owner walk 2026-11-10: "It should be just one
  *  text that scrolls"). Emitted into the styled ROLL only: a still page and cards keep everything
  *  where it was drawn, because nothing moves there. */
-const CREDITS_RIDERS_JS = `
+function creditsRidersJs(): string {
+  return `
 // creditsRiders(roll, win, rows): everything else drawn in the list's column inside the window -
 // a show title above the first role, the rule under it, a closing line below the last name - is
 // part of the one text that scrolls, so the take moves it into the roll group once, where it was
@@ -535,6 +536,10 @@ const CREDITS_RIDERS_JS = `
 // entrance moves a field line by itself, and a line posed by its entrance would move the roll's
 // measure with it. The show title the list starts with is no field (creditsTitle). The look a
 // moved layer inherited from its old group is copied on.
+// What is drawn wholly BELOW the drawn list - a closing logo, a last line - closes the roll: it
+// rides wherever it was drawn, the artboard's bottom edge included, and keeps the gap it was drawn
+// with under the LAST ROW BUILT rather than under the last drawn name, so a longer list pushes it
+// down and a shorter one pulls it up. Its offset is set again at every take, for that take's list.
 var CREDITS_RIDER_KEEP = ['font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing',
   'word-spacing', 'text-anchor', 'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'opacity'];
 function creditsRiders(roll, win, rows) {
@@ -543,6 +548,15 @@ function creditsRiders(roll, win, rows) {
   var area = (win.right - win.left) * (win.bottom - win.top);
   var box = typeof noacgRoleEls === 'function' ? noacgRoleEls('${CREDITS_BOX_ROLE}', null)[0] : null;
   var found = art.querySelectorAll('text, rect, path, polygon, polyline, line, ellipse, circle, image, use');
+  // Measured with the roll home: a later take finds it where the last one left it, and that
+  // travel would read as part of where things were drawn. The take sets its own start next.
+  gsap.set(roll, { y: 0 });
+  var drawnEnd = creditsDrawnEnd(roll);
+  var shift = drawnEnd === null ? 0 : rows.y + rows.height - drawnEnd;
+  var closing = roll.querySelectorAll('[data-noacg-rider="closing"]');
+  for (var c = 0; c < closing.length; c++) {
+    closing[c].setAttribute('transform', 'translate(0 ' + shift + ') ' + closing[c].getAttribute('data-noacg-drawn'));
+  }
   var riders = [];
   for (var i = 0; i < found.length; i++) {
     var el = found[i];
@@ -558,18 +572,21 @@ function creditsRiders(roll, win, rows) {
     var l = Math.min(a.x, z.x), r = Math.max(a.x, z.x), t = Math.min(a.y, z.y), u = Math.max(a.y, z.y);
     if ((r - l) * (u - t) > area / 2) continue;                       // a background
     if (r < rows.x || l > rows.x + rows.width) continue;              // beside the column
-    if (u < win.top || t > win.bottom) continue;                       // outside the window
-    riders.push(el);
+    var below = drawnEnd !== null && t >= drawnEnd;                    // closes the list
+    if (!below && (u < win.top || t > win.bottom)) continue;           // outside the window
+    riders.push({ el: el, below: below });
   }
   for (var j = 0; j < riders.length; j++) {
-    var rider = riders[j];
+    var rider = riders[j].el;
     var parent = rider.parentNode;
     var into = creditsFrom(parent, roll);
     if (!into) continue;
     var look = getComputedStyle(parent);
     var wrap = document.createElementNS(rider.namespaceURI, 'g');
-    wrap.setAttribute('data-noacg-rider', '');
-    wrap.setAttribute('transform', 'matrix(' + [into.a, into.b, into.c, into.d, into.e, into.f].join(' ') + ')');
+    var drawn = 'matrix(' + [into.a, into.b, into.c, into.d, into.e, into.f].join(' ') + ')';
+    wrap.setAttribute('data-noacg-rider', riders[j].below ? 'closing' : '');
+    wrap.setAttribute('data-noacg-drawn', drawn);
+    wrap.setAttribute('transform', riders[j].below ? 'translate(0 ' + shift + ') ' + drawn : drawn);
     var keep = '';
     for (var k = 0; k < CREDITS_RIDER_KEEP.length; k++) keep += CREDITS_RIDER_KEEP[k] + ':' + look.getPropertyValue(CREDITS_RIDER_KEEP[k]) + ';';
     wrap.setAttribute('style', keep);
@@ -577,14 +594,32 @@ function creditsRiders(roll, win, rows) {
     wrap.appendChild(rider);
   }
   return riders.length;
+}
+
+// creditsDrawnEnd(roll): the bottom of the drawn role and name layers in the roll's space - where
+// the drawn list ends, and so where what closes it begins. Null with nothing drawn to measure.
+function creditsDrawnEnd(roll) {
+  var drawn = document.querySelectorAll('[${CREDITS_ANCHOR_ATTR}]');
+  var end = null;
+  for (var i = 0; i < drawn.length; i++) {
+    var m = creditsFrom(drawn[i], roll);
+    var b = null;
+    try { b = drawn[i].getBBox(); } catch (e) { b = null; }
+    if (!m || !b) continue;
+    var a = creditsAt(m, b.x, b.y), z = creditsAt(m, b.x + b.width, b.y + b.height);
+    var u = Math.max(a.y, z.y);
+    if (end === null || u > end) end = u;
+  }
+  return end;
 }`;
+}
 
 /** THE TAKE, shared by the editable roll and the styled one: the window, the travel, the pace and
  *  a live speed change. Each engine supplies `creditsSample()` (the layer whose parent the rows
  *  sit in) and `creditsRender()` (the rows and the name step they were built with). */
 function creditsTakeJs(settle = false, held = false, riders = false): string {
   return `${creditsWindowJs()}
-${riders ? CREDITS_RIDERS_JS : ''}
+${riders ? creditsRidersJs() : ''}
 var noacgCreditsTween = null;
 var noacgCreditsBuiltAt = 1;       // the speed the running take was built at (creditsDataUpdated)
 // What the last take measured, for a reader (and for the spec that pins the pace): where the

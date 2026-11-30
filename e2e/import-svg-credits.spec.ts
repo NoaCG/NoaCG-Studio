@@ -1028,6 +1028,64 @@ async function retake(page: Page, field: string, list: string) {
   return stillPage(page);
 }
 
+// A logo drawn BELOW the drawn list, even past the artboard's bottom edge, closes the roll: it
+// rides with the rows and keeps its drawn gap under the LAST ROW BUILT, whatever the list's length,
+// so the roll ends when it has left the frame too.
+test('a closing logo drawn below the list rolls in after the last row, for a short list and a long one', async ({ page }) => {
+  await page.goto('/app');
+  const source = readFileSync(ABOVE_CREDITS_SVG, 'utf8').replace('</svg>', '  <rect id="closing" x="350" y="1300" width="100" height="40" fill="#fc0" />\n</svg>');
+  const [build] = await buildRolls(page, source, 'Research', 'styled', false);
+  await page.goto('/robots.txt');
+  await page.setContent(build.html);
+  await page.evaluate(() => document.fonts.ready);
+  // Gaps in the roll's own space, so the roll's travel is set aside.
+  const read = () => page.evaluate(() => {
+    const w = window as unknown as { noacgCreditsTween: { pause(): void; progress(v: number): void }; noacgCreditsLast: { rows: number } };
+    const roll = document.querySelector('.imported-design-credits-roll') as SVGGElement;
+    const art = (document.querySelector('[data-noacg-credit]') as SVGGraphicsElement).ownerSVGElement!;
+    const inRoll = (el: SVGGraphicsElement, space: SVGGraphicsElement = roll) => {
+      const m = space.getScreenCTM()!.inverse().multiply(el.getScreenCTM()!);
+      const b = el.getBBox();
+      return { top: m.b * b.x + m.d * b.y + m.f, bottom: m.b * (b.x + b.width) + m.d * (b.y + b.height) + m.f };
+    };
+    const closing = document.getElementById('closing') as unknown as SVGGraphicsElement;
+    const rows = [...document.querySelectorAll<SVGGraphicsElement>('.imported-design-credits-row')];
+    const drawn = [...document.querySelectorAll<SVGGraphicsElement>('[data-noacg-credit]')];
+    const lastRow = Math.max(...rows.map((r) => inRoll(r).bottom));
+    // In the artwork's own units, where the closing logo was drawn at y 1300.
+    const drawnEnd = Math.max(...drawn.map((r) => inRoll(r, art).bottom));
+    const frame = document.querySelector('.imported-design-art')!.getBoundingClientRect();
+    w.noacgCreditsTween.pause();
+    w.noacgCreditsTween.progress(1);
+    const end = closing.getBoundingClientRect();
+    return {
+      rides: !!closing.closest('.imported-design-credits-roll'), rows: w.noacgCreditsLast.rows,
+      gap: inRoll(closing).top - lastRow, drawnGap: 1300 - drawnEnd, endBottom: end.bottom, frameTop: frame.top,
+    };
+  });
+  const take = async (list?: string) => {
+    await page.evaluate((list) => {
+      const w = window as unknown as { update(data: Record<string, string>): void; play(): void; noacgCreditsLast: unknown; noacgFieldFor(role: string, key: null): string };
+      if (list !== undefined) w.update({ [w.noacgFieldFor('credits', null)]: list });
+      w.noacgCreditsLast = null;
+      w.play();
+    }, list);
+    await expect.poll(() => page.evaluate(() => !!(window as unknown as { noacgCreditsLast: unknown }).noacgCreditsLast), 'the roll starts').toBe(true);
+    return read();
+  };
+  const short = await take();
+  const long = await take('Research:\nIda Lake\nSol Reed\nJun Harbor\nSound:\nMia Holt\nResearch:\nOla Berg\nLight:\nEli Ash\nKai Dunn');
+  for (const [at, r] of [['drawn list', short], ['long list', long]] as const) {
+    const say = `${at}: ${JSON.stringify(r)}`;
+    expect(r.rides, say).toBe(true);
+    // The drawn gap, under the last row built.
+    expect(Math.abs(r.gap - r.drawnGap), say).toBeLessThan(0.5);
+    // The roll ends only when the closing logo has left the frame as well.
+    expect(r.endBottom, say).toBeLessThanOrEqual(r.frameTop + 0.5);
+  }
+  expect(long.rows).toBeGreaterThan(short.rows);
+});
+
 test('styled credits held still, role above and role beside: no travel, the whole list shrinks to fit, and a list past the floor is refused and reported', async ({ page }) => {
   await page.goto('/app');
   const layouts = [
