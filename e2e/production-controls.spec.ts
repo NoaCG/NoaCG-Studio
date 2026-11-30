@@ -90,6 +90,24 @@ test('a Take pressed a moment after the page opens still airs - and stays aired'
   await expect(page.getByTestId('cue-pick-select-B')).toBeEnabled();
 });
 
+test('a double-click on Take airs the cue once and leaves it up; a click a moment later takes it off', async ({ page }) => {
+  // On air 2026-11-30: the button is the toggle, so the second click of a fast double-click landed
+  // on TAKE OFF ~60 ms after the Take and the graphic flashed up for 0.13 s (control/takeBounce.ts).
+  await bootstrapGraphic(page, { name: 'Arena Quiz' });
+  await productionFor(page, 'Quiz Night');
+  await expect(page.getByTestId('machine-state-chip')).toHaveText('not on air');
+
+  await page.getByTestId('verb-take').dblclick();
+  await expect(page.getByTestId('machine-state-chip')).toHaveText('Question');
+  // Past the next state poll: a stop that went out would have taken it off by now.
+  await page.waitForTimeout(1_500);
+  await expect(page.getByTestId('machine-state-chip')).toHaveText('Question');
+
+  // A deliberate stop, outside the double-click window, still goes.
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('machine-state-chip')).toHaveText('not on air');
+});
+
 // ── WHAT IS KNOWN OF A COMMAND (data-sources C6, AC-16) ───────────────────────────────────────
 // Selection, PREVIEW, staged edits, a pending command and the last confirmed output answer
 // different questions. PROGRAM's chip says only what this page observes: before Publish, that the

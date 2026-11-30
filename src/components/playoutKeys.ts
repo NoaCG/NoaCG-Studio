@@ -65,6 +65,8 @@ export interface VerbPress {
   /** What a hardware panel's key named: the row `select-cue` and `take-cue` act on, or the clip
    *  `pause-toggle` pauses (its cue's id). Absent from a key or a button. */
   cue?: string;
+  /** A click on the Take button (control/takeBounce.ts): absent from a key or a panel. */
+  pointer?: boolean;
 }
 
 /**

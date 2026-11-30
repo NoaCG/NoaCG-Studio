@@ -115,6 +115,7 @@ import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSele
 import { createPressMarks } from '../../control/pressFeedback';
 import { createOscMarks } from '../../control/oscMarks';
 import { decideVerb } from '../../control/verbDispatch';
+import { takeBounce } from '../../control/takeBounce';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
 import type { Resolution, SpxTemplate } from '../../model/types';
@@ -889,6 +890,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** One send id per deliberate OSC press, unique to this page load (control/oscSend.ts). */
   /** The open OSC editor's view of its cue, unsaved typing included (home/OscCueEditor). */
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
+  // What this page last took, so the second click of a double-click on Take does not take it off.
+  const [bounce] = useState(() => takeBounce(() => performance.now()));
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
   const mountedSession = useRef<PlayoutSession | null>(null);
   useLayoutEffect(() => {
@@ -4256,7 +4259,10 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       directBlocked: directBlocker,
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
+      justTook: bounce.justTook,
     });
+    if (decision.do === 'take') bounce.took(decision.cue.id);
+    if (decision.do === 'folder-take') bounce.took(decision.folderId);
     switch (decision.do) {
       case 'trigger': {
         window.dispatchEvent(new CustomEvent('noacg-direct-cue'));
@@ -4983,7 +4989,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           <button
             className={`${takeButton.face.className}${rehearsing && takeButton.space !== 'preview' ? ' pd-verb-rehearsal' : ''}`}
             disabled={takeButton.disabled}
-            onClick={() => onVerb('take')}
+            onClick={() => onVerb('take', { repeat: false, pointer: true })}
             title={takeButton.title}
             data-testid="verb-take"
             data-sends-first
