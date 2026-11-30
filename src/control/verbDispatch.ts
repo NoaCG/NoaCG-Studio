@@ -91,7 +91,7 @@ const NONE: VerbDecision = { do: 'none' };
 /** The verbs a held folder row answers: SPACE, TAKE and Out act on the folder; the rest have nothing to act on. */
 const FOLDER_KEYS = new Set<VerbKey>(['take', 'retake', 'update', 'next', 'out', 'pause', 'resume']);
 
-/** The second click of a double-click on the Take button, on what its first click just took. */
+/** The second click of a double-click on the Take button: it would take off what the first just took. */
 const bounced = (press: Press | undefined, view: DispatchView, target: string) => !!press?.pointer && !!view.justTook?.(target);
 
 export function decideVerb(key: VerbKey, press: Press | undefined, view: DispatchView): VerbDecision {
@@ -138,8 +138,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     if (key === 'take') {
       // One by one steps: each press takes the next cue (docs/CLIP_PLAYBACK_PLAN.md §20.1).
       if (view.step) return { do: 'folder-step', folderId: view.folderId };
-      if (bounced(press, view, view.folderId)) return NONE;
-      if (view.folderSpace === 'take-off') return { do: 'folder-out', folderId: view.folderId };
+      if (view.folderSpace === 'take-off') return bounced(press, view, view.folderId) ? NONE : { do: 'folder-out', folderId: view.folderId };
       if (!view.folderCanTake) return NONE;
       if (view.folderBlocked) return { do: 'note', text: `Take was not sent: ${view.folderBlocked}` };
       return { do: 'folder-take', folderId: view.folderId };
@@ -154,9 +153,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     if (!view.canTake || !selectedCue) return NONE;
     // A held key fires an OSC cue once: it holds no air, so nothing else would stop the repeats.
     if (press?.repeat && isControlCue(selectedCue)) return NONE;
-    // The second click of a double-click: off if the page has drawn the Take, again if not yet.
-    if (bounced(press, view, selectedCue.id)) return NONE;
-    if (view.spaceNext === 'take-off') return { do: 'out-and-stage', cueId: selectedCue.id };
+    if (view.spaceNext === 'take-off') return bounced(press, view, selectedCue.id) ? NONE : { do: 'out-and-stage', cueId: selectedCue.id };
     if (view.spaceNext === 'preview') return { do: 'stage', cueId: selectedCue.id };
     return { do: 'take', cue: selectedCue };
   }
