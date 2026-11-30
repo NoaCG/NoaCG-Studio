@@ -20,6 +20,7 @@ import { copyLink } from '../copyLink';
 import ProductionExportDialog from '../ProductionExportDialog';
 import GraphicThumb from '../GraphicThumb';
 import RowMenu from '../RowMenu';
+import { useDeferredEdits } from '../useDeferredEdits';
 import { useTeamsUi } from '../../teams/teamsUi';
 import { useTeamsAvailable } from '../../teams/useTeamsAvailable';
 import { useTeamState } from '../../teams/useTeamState';
@@ -175,15 +176,9 @@ export default function ProductionsSection({
   // fail after the confirm - the reason lands on the card that asked.
   const [teamDeleteError, setTeamDeleteError] = useState<{ id: string; message: string } | null>(null);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
-  // The card whose name is being edited, and what has been typed so far.
-  // The ref is what a save reads: an Escape clears it at once, so the blur that follows the
-  // input's removal finds nothing to save.
-  const [renaming, setRenamingState] = useState<{ id: string; draft: string } | null>(null);
-  const renamingRef = useRef(renaming);
-  const setRenaming = (next: { id: string; draft: string } | null) => {
-    renamingRef.current = next;
-    setRenamingState(next);
-  };
+  // The card whose name is being edited. Its text is one edit, saved when the box is left, on
+  // Enter, or when Home goes away (../useDeferredEdits); Escape puts the stored name back first.
+  const [renaming, setRenaming] = useState<string | null>(null);
   const [renameError, setRenameError] = useState<{ id: string; message: string } | null>(null);
   const [newName, setNewName] = useState('');
   const [exportShow, setExportShow] = useState<Show | null>(null);
@@ -431,15 +426,21 @@ export default function ProductionsSection({
     await importPackText(file.name, await file.text());
   };
 
-  const commitRename = async (r: Show) => {
-    const current = renamingRef.current;
-    const draft = current?.id === r.id ? current.draft : null;
+  const nameEdits = useDeferredEdits((id, text, closing) => {
+    const next = text.trim();
+    const stored = productions.find((p) => p.id === id);
+    if (!stored || !next || next === stored.name) return;
+    const result = renameShowChecked(id, next);
+    if (closing) return;
+    void (async () => {
+      const failure = result.error ?? await commitDurableWrites();
+      if (failure) setRenameError({ id, message: failure });
+      onChanged();
+    })();
+  }, { settle: false });
+  const closeRename = () => {
+    nameEdits.flush();
     setRenaming(null);
-    if (draft === null || !draft.trim() || draft.trim() === r.name) return;
-    const result = renameShowChecked(r.id, draft);
-    const failure = result.error ?? await commitDurableWrites();
-    if (failure) setRenameError({ id: r.id, message: failure });
-    onChanged();
   };
 
   /**
@@ -462,15 +463,15 @@ export default function ProductionsSection({
       <div className="prod-card-head">
         {/* The NAME is the card's own door — reaching for "Open dashboard" for every
             open was an acceptance-round papercut. */}
-        {renaming?.id === r.id ? (
+        {renaming === r.id ? (
           <input
             autoFocus
-            value={renaming.draft}
-            onChange={(e) => setRenaming({ id: r.id, draft: e.target.value })}
-            onBlur={() => void commitRename(r)}
+            value={nameEdits.text(r.id, r.name)}
+            onChange={(e) => nameEdits.type(r.id, e.target.value)}
+            onBlur={closeRename}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') void commitRename(r);
-              if (e.key === 'Escape') setRenaming(null);
+              if (e.key === 'Enter') closeRename();
+              if (e.key === 'Escape') { nameEdits.type(r.id, r.name); closeRename(); }
             }}
             aria-label="Production name"
             data-testid="rename-production-input"
@@ -538,7 +539,7 @@ export default function ProductionsSection({
           <RowMenu
             label={`More actions for ${r.name}`}
             items={[
-              { label: 'Rename', icon: <IconPencil />, testid: 'rename-production', onClick: () => { setRenameError(null); setRenaming({ id: r.id, draft: r.name }); } },
+              { label: 'Rename', icon: <IconPencil />, testid: 'rename-production', onClick: () => { setRenameError(null); setRenaming(r.id); } },
               { label: 'Duplicate production', icon: <IconCopy />, testid: 'duplicate-production', onClick: () => { void (async () => {
                 const result = duplicateShowChecked(r.id);
                 const failure = result.error ?? await commitDurableWrites();

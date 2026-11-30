@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import SyncStatus from '../SyncStatus';
 import { routeHash, type ProductionSub } from '../../app/router';
+import { useDeferredEdits } from './useDeferredEdits';
 import type { Show, ShowCue } from '../../model/shows';
 import type { ControlFollowStatus } from '../../control/hostedControl';
 import {
@@ -92,8 +93,9 @@ export default function ProductionShell({
   /** Which views the production uses, and how many audience submissions are waiting. */
   views: { data: boolean; audience: boolean; waiting: number };
   onExport: () => void;
-  /** Rename the production. The page saves it; the header only edits the text. */
-  onRename?: (name: string) => void;
+  /** Rename the production. The page saves it; the header only edits the text. `closing` is a
+   *  save made while the page goes away, which cannot wait for anything. */
+  onRename?: (name: string, closing: boolean) => void;
   onKey: (key: PlayoutVerb, press?: VerbPress) => void;
   onEditKey: (key: RundownEditKey) => boolean;
   /** The page's render count, for the spec that proves a clip's clock does not re-render it. */
@@ -126,15 +128,16 @@ export default function ProductionShell({
   const rail = useRailWidth(body);
   // The views the switcher lists: the ones this production uses, and always the one on screen.
   const tabs = (['data', 'audience'] as const).filter((tab) => sub === tab || views[tab]);
-  // The name being typed, or null. The ref is what a save reads: an Escape clears it at once, so
-  // the blur that follows the box's removal finds nothing to save.
-  const [nameDraft, setNameDraft] = useState<string | null>(null);
-  const nameDraftRef = useRef<string | null>(null);
-  const finishRename = () => {
-    const next = nameDraftRef.current;
-    nameDraftRef.current = null;
-    setNameDraft(null);
-    if (next !== null && next.trim() && next.trim() !== show.name) onRename?.(next);
+  // The name box is one edit, saved when it is left, on Enter, or when the page goes away
+  // (./useDeferredEdits). Escape puts the stored name back first, so the save finds nothing to do.
+  const [renaming, setRenaming] = useState(false);
+  const nameEdits = useDeferredEdits((_key, text, closing) => {
+    const next = text.trim();
+    if (next && next !== show.name) onRename?.(next, closing);
+  }, { settle: false });
+  const closeRename = () => {
+    nameEdits.flush();
+    setRenaming(false);
   };
   const panelState = panelTone(panel);
   const chip = panelChip(panel);
@@ -168,16 +171,16 @@ export default function ProductionShell({
         <NewGraphicButton productionId={show.id} />
         <h1 title={show.name}>
           <IconTv />{' '}
-          {nameDraft !== null ? (
+          {renaming ? (
             <input
               className="pd-name-input"
               autoFocus
-              value={nameDraft}
-              onChange={(e) => { nameDraftRef.current = e.target.value; setNameDraft(e.target.value); }}
-              onBlur={finishRename}
+              value={nameEdits.text('name', show.name)}
+              onChange={(e) => nameEdits.type('name', e.target.value)}
+              onBlur={closeRename}
               onKeyDown={(e) => {
-                if (e.key === 'Enter') finishRename();
-                if (e.key === 'Escape') { nameDraftRef.current = null; setNameDraft(null); }
+                if (e.key === 'Enter') closeRename();
+                if (e.key === 'Escape') { nameEdits.type('name', show.name); closeRename(); }
               }}
               aria-label="Production name"
               data-testid="production-name-input"
@@ -185,7 +188,7 @@ export default function ProductionShell({
           ) : onRename ? (
             <button
               className="pd-name pd-name-edit"
-              onClick={() => { nameDraftRef.current = show.name; setNameDraft(show.name); }}
+              onClick={() => setRenaming(true)}
               title="Rename this production"
               data-testid="production-name"
             >

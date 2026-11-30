@@ -766,4 +766,12 @@ test('a production is renamed from its card and from its own header, and the nam
   await page.getByTestId('production-back').click();
   await page.getByTestId('home-nav-productions').click();
   await expect(page.getByTestId(`production-row-${showId}`).getByTestId('open-production-name')).toHaveText('Late Show');
+
+  // Leaving mid-edit keeps what was typed: browser Back while the box still has focus. The route
+  // change removes the box without a blur, so the save has to come from leaving itself.
+  await page.getByTestId(`production-row-${showId}`).getByTestId('open-production-name').click();
+  await page.getByTestId('production-name').click();
+  await page.getByTestId('production-name-input').fill('Night Show');
+  await page.goBack();
+  await expect(page.getByTestId(`production-row-${showId}`).getByTestId('open-production-name')).toHaveText('Night Show');
 });
