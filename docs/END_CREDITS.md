@@ -42,7 +42,7 @@ The complete set:
 | `Director \| Alex Rivera` | the same, using the original separator; older lists keep working |
 | `Alex Rivera` | a name: it joins the role above it, or stands on its own if there is none |
 | `# PRODUCTION` | a department heading, above a run of roles |
-| *(a blank line)* | starts a new section |
+| *(a blank line)* | starts a new section; in imported credits, with the extra air the drawing leaves before a new team |
 
 A **semicolon works everywhere a colon does** (`Camera;`), because that is the mark some other
 template systems use and misremembering which one should not cost anybody an evening.
@@ -131,7 +131,9 @@ Imported credits are the same one list. How they are drawn decides whether it st
   copies the drawn role or name look. **Plays as** is a roll, one still page, or cards. A roll or
   cards on air keep the list they took until the next Take. **A roll moves everything drawn in the
   list's column as one text**: a show title above the first role, the rule under it and a closing
-  line travel with the rows (`creditsRiders`). Only what fills most of the window, such as a
+  line travel with the rows (`creditsRiders`). What is drawn below the last name, such as a closing
+  logo, comes after the last row with the gap it was drawn with, however long the pasted list is,
+  and it may be drawn below the artboard. Only what fills most of the window, such as a
   background, what sits beside the column, such as a corner logo, and a text that is an operator
   field of its own stay put. **The list's
   first line is the show title** where a title is drawn above the roles in a look of its own

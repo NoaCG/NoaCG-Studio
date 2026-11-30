@@ -1028,6 +1028,112 @@ async function retake(page: Page, field: string, list: string) {
   return stillPage(page);
 }
 
+// A logo drawn BELOW the drawn list, even past the artboard's bottom edge, closes the roll: it
+// rides with the rows and keeps its drawn gap under the LAST ROW BUILT, whatever the list's length,
+// so the roll ends when it has left the frame too. It is drawn bigger than half the frame, as an
+// exported logo picture often is, and is still no background.
+test('a closing logo drawn below the list rolls in after the last row, for a short list and a long one', async ({ page }) => {
+  await page.goto('/app');
+  const source = readFileSync(ABOVE_CREDITS_SVG, 'utf8').replace('</svg>', '  <rect id="closing" x="200" y="1300" width="400" height="1000" fill="#fc0" />\n</svg>');
+  const [build] = await buildRolls(page, source, 'Research', 'styled', false);
+  await page.goto('/robots.txt');
+  await page.setContent(build.html);
+  await page.evaluate(() => document.fonts.ready);
+  // Gaps in the roll's own space, so the roll's travel is set aside.
+  const read = () => page.evaluate(() => {
+    const w = window as unknown as { noacgCreditsTween: { pause(): void; progress(v: number): void }; noacgCreditsLast: { rows: number } };
+    const roll = document.querySelector('.imported-design-credits-roll') as SVGGElement;
+    const art = (document.querySelector('[data-noacg-credit]') as SVGGraphicsElement).ownerSVGElement!;
+    const inRoll = (el: SVGGraphicsElement, space: SVGGraphicsElement = roll) => {
+      const m = space.getScreenCTM()!.inverse().multiply(el.getScreenCTM()!);
+      const b = el.getBBox();
+      return { top: m.b * b.x + m.d * b.y + m.f, bottom: m.b * (b.x + b.width) + m.d * (b.y + b.height) + m.f };
+    };
+    const closing = document.getElementById('closing') as unknown as SVGGraphicsElement;
+    const rows = [...document.querySelectorAll<SVGGraphicsElement>('.imported-design-credits-row')];
+    const drawn = [...document.querySelectorAll<SVGGraphicsElement>('[data-noacg-credit]')];
+    const lastRow = Math.max(...rows.map((r) => inRoll(r).bottom));
+    // In the artwork's own units, where the closing logo was drawn at y 1300.
+    const drawnEnd = Math.max(...drawn.map((r) => inRoll(r, art).bottom));
+    const frame = document.querySelector('.imported-design-art')!.getBoundingClientRect();
+    w.noacgCreditsTween.pause();
+    w.noacgCreditsTween.progress(1);
+    const end = closing.getBoundingClientRect();
+    return {
+      rides: !!closing.closest('.imported-design-credits-roll'), rows: w.noacgCreditsLast.rows,
+      gap: inRoll(closing).top - lastRow, drawnGap: 1300 - drawnEnd, endBottom: end.bottom, frameTop: frame.top,
+    };
+  });
+  const take = async (list?: string) => {
+    await page.evaluate((list) => {
+      const w = window as unknown as { update(data: Record<string, string>): void; play(): void; noacgCreditsLast: unknown; noacgFieldFor(role: string, key: null): string };
+      if (list !== undefined) w.update({ [w.noacgFieldFor('credits', null)]: list });
+      w.noacgCreditsLast = null;
+      w.play();
+    }, list);
+    await expect.poll(() => page.evaluate(() => !!(window as unknown as { noacgCreditsLast: unknown }).noacgCreditsLast), 'the roll starts').toBe(true);
+    return read();
+  };
+  const short = await take();
+  const long = await take('Research:\nIda Lake\nSol Reed\nJun Harbor\nSound:\nMia Holt\nResearch:\nOla Berg\nLight:\nEli Ash\nKai Dunn');
+  for (const [at, r] of [['drawn list', short], ['long list', long]] as const) {
+    const say = `${at}: ${JSON.stringify(r)}`;
+    expect(r.rides, say).toBe(true);
+    // The drawn gap, under the last row built.
+    expect(Math.abs(r.gap - r.drawnGap), say).toBeLessThan(0.5);
+    // The roll ends only when the closing logo has left the frame as well.
+    expect(r.endBottom, say).toBeLessThanOrEqual(r.frameTop + 0.5);
+  }
+  expect(long.rows).toBeGreaterThan(short.rows);
+});
+
+// A drawing that leaves more air before some roles (a new team) than before others draws a
+// SECTION gap: the list it starts with has a blank line there, and a blank line in any list the
+// operator pastes gets that air, while the other groups keep the ordinary gap.
+test('a wider gap drawn before a team becomes a blank line in the list, and a blank line rolls with that gap', async ({ page }) => {
+  await page.goto('/app');
+  const role = (y: number, t: string) => `<text x="400" y="${y}" font-size="25" text-anchor="middle" fill="#edbc71">${t}</text>`;
+  const name = (y: number, t: string) => `<text x="400" y="${y}" font-size="35" text-anchor="middle">${t}</text>`;
+  const source = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800" font-family="sans-serif" fill="#fff">
+    ${role(100, 'Research')}${name(165, 'Nia Vale')}${name(220, 'Tomas Fen')}
+    ${role(370, 'Sound')}${name(435, 'Ari Moss')}
+    ${role(735, 'Light')}${name(800, 'Eli Ash')}
+  </svg>`;
+  const [build] = await buildRolls(page, source, 'Research', 'styled', false);
+  await page.goto('/robots.txt');
+  await page.setContent(build.html);
+  await page.evaluate(() => document.fonts.ready);
+  const take = async (list?: string) => {
+    await page.evaluate((list) => {
+      const w = window as unknown as { update(data: Record<string, string>): void; play(): void; noacgCreditsLast: unknown; noacgFieldFor(role: string, key: null): string };
+      if (list !== undefined) w.update({ [w.noacgFieldFor('credits', null)]: list });
+      w.noacgCreditsLast = null;
+      w.play();
+    }, list);
+    await expect.poll(() => page.evaluate(() => !!(window as unknown as { noacgCreditsLast: unknown }).noacgCreditsLast), 'the roll starts').toBe(true);
+    return read();
+  };
+  const read = () => page.evaluate(() => {
+    const w = window as unknown as { noacgFieldFor(role: string, key: null): string };
+    const field = w.noacgFieldFor('credits', null);
+    const roll = document.querySelector('.imported-design-credits-roll') as SVGGElement;
+    const rows = [...document.querySelectorAll<SVGTextElement>('.imported-design-credits-row')].map((el) => {
+      const m = roll.getScreenCTM()!.inverse().multiply(el.getScreenCTM()!);
+      const p = el.getStartPositionOfChar(0);
+      return [el.textContent, Math.round(m.b * p.x + m.d * p.y + m.f)];
+    });
+    return { list: document.getElementById(field)!.textContent, rows };
+  });
+  const drawn = await take();
+  expect(drawn.list).toBe('Research:\nNia Vale\nTomas Fen\nSound:\nAri Moss\n\nLight:\nEli Ash');
+  const ys = (r: typeof drawn) => r.rows.map(([, y]) => (y as number) - (r.rows[0][1] as number));
+  // Every gap as drawn: the ordinary one before Sound, the section's before Light.
+  expect(ys(drawn)).toEqual([0, 65, 120, 270, 335, 635, 700]);
+  // Without the blank line, Light takes the ordinary gap.
+  const plain = await take('Research:\nNia Vale\nTomas Fen\nSound:\nAri Moss\nLight:\nEli Ash');
+  expect(ys(plain)).toEqual([0, 65, 120, 270, 335, 485, 550]);
+});
+
 test('styled credits held still, role above and role beside: no travel, the whole list shrinks to fit, and a list past the floor is refused and reported', async ({ page }) => {
   await page.goto('/app');
   const layouts = [

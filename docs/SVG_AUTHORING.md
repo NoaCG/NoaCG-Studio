@@ -945,6 +945,11 @@ Draw a short sample: each role and each name as its own text layer, one line eac
 - **Role above** its names, or **role beside** its first name with later names under it in
   the name column. Keep the roles on one aligned edge and the names on one aligned edge.
 - **A title above the block** in a look of its own stays an ordinary field.
+- **More air before a new team** than between ordinary groups is read as a section: the list
+  starts with a blank line there, and a blank line in any list the operator pastes gets that air.
+- **A logo above the first role or below the last name** rolls with the list. One below the last
+  name comes after the last row of whatever list the operator pastes, at the gap you drew, and it
+  may sit below the artboard. Keep both in the list's column.
 
 Choose **End credits** in the Fields step and pick the first role. The Credits preview
 shows the roles and names it read. Where the columns of a role-beside drawing

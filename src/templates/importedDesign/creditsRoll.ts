@@ -526,7 +526,8 @@ function creditsWindow(sample) {
 /** WHAT IS DRAWN IN THE COLUMN ROLLS WITH THE LIST (owner walk 2026-11-10: "It should be just one
  *  text that scrolls"). Emitted into the styled ROLL only: a still page and cards keep everything
  *  where it was drawn, because nothing moves there. */
-const CREDITS_RIDERS_JS = `
+function creditsRidersJs(): string {
+  return `
 // creditsRiders(roll, win, rows): everything else drawn in the list's column inside the window -
 // a show title above the first role, the rule under it, a closing line below the last name - is
 // part of the one text that scrolls, so the take moves it into the roll group once, where it was
@@ -535,6 +536,10 @@ const CREDITS_RIDERS_JS = `
 // entrance moves a field line by itself, and a line posed by its entrance would move the roll's
 // measure with it. The show title the list starts with is no field (creditsTitle). The look a
 // moved layer inherited from its old group is copied on.
+// What is drawn wholly BELOW the drawn list - a closing logo, a last line - closes the roll: it
+// rides wherever it was drawn, the artboard's bottom edge included, and keeps the gap it was drawn
+// with under the LAST ROW BUILT rather than under the last drawn name, so a longer list pushes it
+// down and a shorter one pulls it up. Its offset is set again at every take, for that take's list.
 var CREDITS_RIDER_KEEP = ['font-family', 'font-size', 'font-weight', 'font-style', 'letter-spacing',
   'word-spacing', 'text-anchor', 'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'opacity'];
 function creditsRiders(roll, win, rows) {
@@ -543,6 +548,15 @@ function creditsRiders(roll, win, rows) {
   var area = (win.right - win.left) * (win.bottom - win.top);
   var box = typeof noacgRoleEls === 'function' ? noacgRoleEls('${CREDITS_BOX_ROLE}', null)[0] : null;
   var found = art.querySelectorAll('text, rect, path, polygon, polyline, line, ellipse, circle, image, use');
+  // Measured with the roll home: a later take finds it where the last one left it, and that
+  // travel would read as part of where things were drawn. The take sets its own start next.
+  gsap.set(roll, { y: 0 });
+  var drawnEnd = creditsDrawnEnd(roll);
+  var shift = drawnEnd === null ? 0 : rows.y + rows.height - drawnEnd;
+  var closing = roll.querySelectorAll('[data-noacg-rider="closing"]');
+  for (var c = 0; c < closing.length; c++) {
+    closing[c].setAttribute('transform', 'translate(0 ' + shift + ') ' + closing[c].getAttribute('data-noacg-drawn'));
+  }
   var riders = [];
   for (var i = 0; i < found.length; i++) {
     var el = found[i];
@@ -554,22 +568,27 @@ function creditsRiders(roll, win, rows) {
     var b = null;
     try { b = el.getBBox(); } catch (e) { b = null; }
     if (!m || !b) continue;
-    var a = creditsAt(m, b.x, b.y), z = creditsAt(m, b.x + b.width, b.y + b.height);
-    var l = Math.min(a.x, z.x), r = Math.max(a.x, z.x), t = Math.min(a.y, z.y), u = Math.max(a.y, z.y);
-    if ((r - l) * (u - t) > area / 2) continue;                       // a background
+    var e = creditsBounds(m, b);
+    var l = e.l, r = e.r, t = e.t, u = e.u;
     if (r < rows.x || l > rows.x + rows.width) continue;              // beside the column
-    if (u < win.top || t > win.bottom) continue;                       // outside the window
-    riders.push(el);
+    // Nothing wholly below the list is behind it, however big: an exported logo is often a tall,
+    // mostly empty picture.
+    var below = drawnEnd !== null && t >= drawnEnd;                    // closes the list
+    if (!below && (r - l) * (u - t) > area / 2) continue;              // a background
+    if (!below && (u < win.top || t > win.bottom)) continue;           // outside the window
+    riders.push({ el: el, below: below });
   }
   for (var j = 0; j < riders.length; j++) {
-    var rider = riders[j];
+    var rider = riders[j].el;
     var parent = rider.parentNode;
     var into = creditsFrom(parent, roll);
     if (!into) continue;
     var look = getComputedStyle(parent);
     var wrap = document.createElementNS(rider.namespaceURI, 'g');
-    wrap.setAttribute('data-noacg-rider', '');
-    wrap.setAttribute('transform', 'matrix(' + [into.a, into.b, into.c, into.d, into.e, into.f].join(' ') + ')');
+    var drawn = 'matrix(' + [into.a, into.b, into.c, into.d, into.e, into.f].join(' ') + ')';
+    wrap.setAttribute('data-noacg-rider', riders[j].below ? 'closing' : '');
+    if (riders[j].below) wrap.setAttribute('data-noacg-drawn', drawn);
+    wrap.setAttribute('transform', riders[j].below ? 'translate(0 ' + shift + ') ' + drawn : drawn);
     var keep = '';
     for (var k = 0; k < CREDITS_RIDER_KEEP.length; k++) keep += CREDITS_RIDER_KEEP[k] + ':' + look.getPropertyValue(CREDITS_RIDER_KEEP[k]) + ';';
     wrap.setAttribute('style', keep);
@@ -577,14 +596,44 @@ function creditsRiders(roll, win, rows) {
     wrap.appendChild(rider);
   }
   return riders.length;
+}
+
+// creditsDrawnEnd(roll): the bottom of the drawn role and name layers in the roll's space - where
+// the drawn list ends, and so where what closes it begins. Null with nothing drawn to measure.
+function creditsDrawnEnd(roll) {
+  var drawn = document.querySelectorAll('[${CREDITS_ANCHOR_ATTR}]');
+  var end = null;
+  for (var i = 0; i < drawn.length; i++) {
+    var m = creditsFrom(drawn[i], roll);
+    var b = null;
+    try { b = drawn[i].getBBox(); } catch (e) { b = null; }
+    if (!m || !b) continue;
+    var u = creditsBounds(m, b).u;
+    if (end === null || u > end) end = u;
+  }
+  return end;
+}
+
+// creditsBounds(m, b): a box mapped through M, from all four corners: a layer drawn at an angle
+// reaches its lowest point at whichever corner the turn puts there.
+function creditsBounds(m, b) {
+  var xs = [], ys = [];
+  var corners = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]];
+  for (var i = 0; i < corners.length; i++) {
+    var p = creditsAt(m, corners[i][0], corners[i][1]);
+    xs.push(p.x);
+    ys.push(p.y);
+  }
+  return { l: Math.min.apply(null, xs), r: Math.max.apply(null, xs), t: Math.min.apply(null, ys), u: Math.max.apply(null, ys) };
 }`;
+}
 
 /** THE TAKE, shared by the editable roll and the styled one: the window, the travel, the pace and
  *  a live speed change. Each engine supplies `creditsSample()` (the layer whose parent the rows
  *  sit in) and `creditsRender()` (the rows and the name step they were built with). */
 function creditsTakeJs(settle = false, held = false, riders = false): string {
   return `${creditsWindowJs()}
-${riders ? CREDITS_RIDERS_JS : ''}
+${riders ? creditsRidersJs() : ''}
 var noacgCreditsTween = null;
 var noacgCreditsBuiltAt = 1;       // the speed the running take was built at (creditsDataUpdated)
 // What the last take measured, for a reader (and for the spec that pins the pace): where the
@@ -1130,6 +1179,9 @@ export interface CreditsStyledConfig {
   roleToName: number;
   nameToName: number;
   groupGap: number;
+  /** The wider gap the drawing leaves before a role that starts a new section, which a blank
+   *  line in the list asks for. Absent where every group gap is drawn alike. */
+  sectionGap?: number;
   /** What the drawn roles end with (`:` or nothing), so a row reads as the drawing does. */
   roleSuffix: string;
   /** Role beside only: the edge the name column lines up on (`align` is the role column's). A
@@ -1163,15 +1215,16 @@ export function styledCreditsConfig(svg: DesignSvg): CreditsStyledConfig | null 
     ...(playback === 'static' || playback === 'cards' ? { still: true as const } : {}),
     ...(playback === 'cards' ? { cards: true as const } : {}),
   };
+  const section = style.steps.sectionGap !== undefined ? { sectionGap: style.steps.sectionGap } : {};
   if (style.layout === 'role-beside') {
     // Beside, every drawn line is a role and its first name, so the line step is the group gap;
     // a step neither shows (one drawn line) is left 0 for the runtime to take from the type.
     const nameToName = style.steps.nameToName ?? style.steps.groupGap ?? 0;
-    return { align: style.align.role, roleToName: 0, nameToName, groupGap: style.steps.groupGap ?? nameToName, roleSuffix: style.roleSuffix, nameAlign: style.align.name, ...flags };
+    return { align: style.align.role, roleToName: 0, nameToName, groupGap: style.steps.groupGap ?? nameToName, ...section, roleSuffix: style.roleSuffix, nameAlign: style.align.name, ...flags };
   }
   const roleToName = style.steps.roleToName ?? style.steps.nameToName ?? 0;
   const nameToName = style.steps.nameToName ?? roleToName;
-  return { align: style.align.role, roleToName, nameToName, groupGap: style.steps.groupGap ?? nameToName, roleSuffix: style.roleSuffix, ...flags };
+  return { align: style.align.role, roleToName, nameToName, groupGap: style.steps.groupGap ?? nameToName, ...section, roleSuffix: style.roleSuffix, ...flags };
 }
 
 /** The stylesheet part: the drawn source layers are laid out, never painted. */
@@ -1521,10 +1574,13 @@ ${still('', `  // The drawn line, for the margin a still page keeps; then every 
     if (card && (at < card.from || at >= card.to)) return;`)}
     if (made.length > 0) {
       y += kind === 'role' ? S.groupGap : prev === 'role'${beside('', ' && !prevHeading')} ? S.roleToName : S.nameToName;
-      // A blank line before a name adds the air the drawing gives a group, or one name step.
+      // A blank line before a name adds the air the drawing gives a group, or one name step; before
+      // a role, the extra air the drawing leaves before a new section, where it draws one.
       if (sectionBreak && kind !== 'role') {
         var air = S.groupGap - S.nameToName;
         y += air > 0.5 ? air : S.nameToName;
+      } else if (sectionBreak && S.sectionGap) {
+        y += S.sectionGap - S.groupGap;
       }
     }
     var m = frames[kind];
@@ -1816,7 +1872,7 @@ export interface CreditsStyle {
   align: { role: CreditsAlign; name: CreditsAlign };
   /** Steps between baselines, in the layers' own units; each only where the sample shows it.
    *  `column` is the name column's distance from the role column, beside only. */
-  steps: { roleToName?: number; nameToName?: number; groupGap?: number; column?: number };
+  steps: { roleToName?: number; nameToName?: number; groupGap?: number; sectionGap?: number; column?: number };
   /** The sample as the credits list: what the one content field starts with. */
   list: string;
   /** What the drawn roles end with (`:` or nothing), so a rendered role reads as drawn. */
@@ -2121,13 +2177,30 @@ export function analyseCreditsStyle(readings: readonly (CreditsReading | null)[]
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const step = (from: Item | undefined, to: Item | undefined) => (from && to ? round2(to.y - from.y) : undefined);
   const twoNames = firstWith(2);
-  const gapFrom = groups.length > 1 ? groups[0] : undefined;
+  // THE GAPS BEFORE EACH ROLE: the ordinary one is the group gap, and a drawing that leaves clearly
+  // more air before some roles (a new team) draws a SECTION gap - the list spells it as a blank
+  // line, and the roll gives a blank line that air.
+  // A role with no names under it says nothing about the air a group leaves, so it is not read.
+  const gaps = groups.slice(1).map((g, i) => (groups[i].names.length > 0 ? step(groups[i].names[groups[i].names.length - 1], g.role)! : undefined));
+  const read = gaps.filter((g): g is number => g !== undefined);
+  const firstGap = groups.length > 1 ? step(groups[0].names[groups[0].names.length - 1] ?? groups[0].role, groups[1].role) : undefined;
+  const nameStep = (twoNames ? step(twoNames.names[0], twoNames.names[1]) : undefined) ?? firstGap ?? 0;
+  const least = read.length > 0 ? Math.min(...read) : undefined;
+  // The narrowest of the wide gaps: a drawing that leaves even more air before its last thanks
+  // still spaces its teams alike, and one blank line asks for one gap.
+  const wide = least !== undefined ? read.filter((g) => g - least > nameStep / 2) : [];
+  const sectionGap = wide.length > 0 ? Math.min(...wide) : undefined;
+  // With sections drawn, the group gap is the ordinary (narrowest) one; else the first, as before.
+  const groupGap = sectionGap !== undefined ? least : firstGap;
   const steps: CreditsStyle['steps'] = {
     ...(layout === 'role-above' ? { roleToName: step(paired[0].role, paired[0].names[0]) } : {}),
     ...(twoNames ? { nameToName: step(twoNames.names[0], twoNames.names[1]) } : {}),
-    ...(gapFrom ? { groupGap: step(gapFrom.names[gapFrom.names.length - 1] ?? gapFrom.role, groups[1].role) } : {}),
+    ...(groupGap !== undefined ? { groupGap } : {}),
+    ...(sectionGap !== undefined ? { sectionGap } : {}),
     ...(column !== undefined ? { column: round2(column) } : {}),
   };
+  // A role whose gap is nearer the section gap than the group gap starts a new section.
+  const opens = (i: number) => sectionGap !== undefined && i > 0 && gaps[i - 1] !== undefined && gaps[i - 1]! * 2 >= least! + sectionGap;
 
   const roleWord = (s: string) => s.replace(/\s*[:;]\s*$/, '');
   const badRole = roles.filter((it) => {
@@ -2141,7 +2214,7 @@ export function analyseCreditsStyle(readings: readonly (CreditsReading | null)[]
   const bad = [...badRole, ...badName];
   if (bad.length > 0) return refuse('not-list-format', 'A role or name cannot be written in the credits list format as drawn.', bad.map((it) => it.r.candidateId));
 
-  const list = groups.flatMap((g) => [`${roleWord(g.role.r.text)}:`, ...g.names.map((it) => it.r.text)]).join('\n');
+  const list = groups.flatMap((g, i) => [...(opens(i) ? [''] : []), `${roleWord(g.role.r.text)}:`, ...g.names.map((it) => it.r.text)]).join('\n');
   return {
     ok: true,
     style: {
