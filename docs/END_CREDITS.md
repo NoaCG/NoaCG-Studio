@@ -42,7 +42,7 @@ The complete set:
 | `Director \| Alex Rivera` | the same, using the original separator; older lists keep working |
 | `Alex Rivera` | a name: it joins the role above it, or stands on its own if there is none |
 | `# PRODUCTION` | a department heading, above a run of roles |
-| *(a blank line)* | starts a new section |
+| *(a blank line)* | starts a new section; in imported credits, with the extra air the drawing leaves before a new team |
 
 A **semicolon works everywhere a colon does** (`Camera;`), because that is the mark some other
 template systems use and misremembering which one should not cost anybody an evening.

@@ -1087,6 +1087,53 @@ test('a closing logo drawn below the list rolls in after the last row, for a sho
   expect(long.rows).toBeGreaterThan(short.rows);
 });
 
+// A drawing that leaves more air before some roles (a new team) than before others draws a
+// SECTION gap: the list it starts with has a blank line there, and a blank line in any list the
+// operator pastes gets that air, while the other groups keep the ordinary gap.
+test('a wider gap drawn before a team becomes a blank line in the list, and a blank line rolls with that gap', async ({ page }) => {
+  await page.goto('/app');
+  const role = (y: number, t: string) => `<text x="400" y="${y}" font-size="25" text-anchor="middle" fill="#edbc71">${t}</text>`;
+  const name = (y: number, t: string) => `<text x="400" y="${y}" font-size="35" text-anchor="middle">${t}</text>`;
+  const source = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800" font-family="sans-serif" fill="#fff">
+    ${role(100, 'Research')}${name(165, 'Nia Vale')}${name(220, 'Tomas Fen')}
+    ${role(370, 'Sound')}${name(435, 'Ari Moss')}
+    ${role(735, 'Light')}${name(800, 'Eli Ash')}
+  </svg>`;
+  const [build] = await buildRolls(page, source, 'Research', 'styled', false);
+  await page.goto('/robots.txt');
+  await page.setContent(build.html);
+  await page.evaluate(() => document.fonts.ready);
+  const take = async (list?: string) => {
+    await page.evaluate((list) => {
+      const w = window as unknown as { update(data: Record<string, string>): void; play(): void; noacgCreditsLast: unknown; noacgFieldFor(role: string, key: null): string };
+      if (list !== undefined) w.update({ [w.noacgFieldFor('credits', null)]: list });
+      w.noacgCreditsLast = null;
+      w.play();
+    }, list);
+    await expect.poll(() => page.evaluate(() => !!(window as unknown as { noacgCreditsLast: unknown }).noacgCreditsLast), 'the roll starts').toBe(true);
+    return read();
+  };
+  const read = () => page.evaluate(() => {
+    const w = window as unknown as { noacgFieldFor(role: string, key: null): string };
+    const field = w.noacgFieldFor('credits', null);
+    const roll = document.querySelector('.imported-design-credits-roll') as SVGGElement;
+    const rows = [...document.querySelectorAll<SVGTextElement>('.imported-design-credits-row')].map((el) => {
+      const m = roll.getScreenCTM()!.inverse().multiply(el.getScreenCTM()!);
+      const p = el.getStartPositionOfChar(0);
+      return [el.textContent, Math.round(m.b * p.x + m.d * p.y + m.f)];
+    });
+    return { list: document.getElementById(field)!.textContent, rows };
+  });
+  const drawn = await take();
+  expect(drawn.list).toBe('Research:\nNia Vale\nTomas Fen\nSound:\nAri Moss\n\nLight:\nEli Ash');
+  const ys = (r: typeof drawn) => r.rows.map(([, y]) => (y as number) - (r.rows[0][1] as number));
+  // Every gap as drawn: the ordinary one before Sound, the section's before Light.
+  expect(ys(drawn)).toEqual([0, 65, 120, 270, 335, 635, 700]);
+  // Without the blank line, Light takes the ordinary gap.
+  const plain = await take('Research:\nNia Vale\nTomas Fen\nSound:\nAri Moss\nLight:\nEli Ash');
+  expect(ys(plain)).toEqual([0, 65, 120, 270, 335, 485, 550]);
+});
+
 test('styled credits held still, role above and role beside: no travel, the whole list shrinks to fit, and a list past the floor is refused and reported', async ({ page }) => {
   await page.goto('/app');
   const layouts = [

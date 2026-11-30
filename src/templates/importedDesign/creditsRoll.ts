@@ -1179,6 +1179,9 @@ export interface CreditsStyledConfig {
   roleToName: number;
   nameToName: number;
   groupGap: number;
+  /** The wider gap the drawing leaves before a role that starts a new section, which a blank
+   *  line in the list asks for. Absent where every group gap is drawn alike. */
+  sectionGap?: number;
   /** What the drawn roles end with (`:` or nothing), so a row reads as the drawing does. */
   roleSuffix: string;
   /** Role beside only: the edge the name column lines up on (`align` is the role column's). A
@@ -1212,15 +1215,16 @@ export function styledCreditsConfig(svg: DesignSvg): CreditsStyledConfig | null 
     ...(playback === 'static' || playback === 'cards' ? { still: true as const } : {}),
     ...(playback === 'cards' ? { cards: true as const } : {}),
   };
+  const section = style.steps.sectionGap !== undefined ? { sectionGap: style.steps.sectionGap } : {};
   if (style.layout === 'role-beside') {
     // Beside, every drawn line is a role and its first name, so the line step is the group gap;
     // a step neither shows (one drawn line) is left 0 for the runtime to take from the type.
     const nameToName = style.steps.nameToName ?? style.steps.groupGap ?? 0;
-    return { align: style.align.role, roleToName: 0, nameToName, groupGap: style.steps.groupGap ?? nameToName, roleSuffix: style.roleSuffix, nameAlign: style.align.name, ...flags };
+    return { align: style.align.role, roleToName: 0, nameToName, groupGap: style.steps.groupGap ?? nameToName, ...section, roleSuffix: style.roleSuffix, nameAlign: style.align.name, ...flags };
   }
   const roleToName = style.steps.roleToName ?? style.steps.nameToName ?? 0;
   const nameToName = style.steps.nameToName ?? roleToName;
-  return { align: style.align.role, roleToName, nameToName, groupGap: style.steps.groupGap ?? nameToName, roleSuffix: style.roleSuffix, ...flags };
+  return { align: style.align.role, roleToName, nameToName, groupGap: style.steps.groupGap ?? nameToName, ...section, roleSuffix: style.roleSuffix, ...flags };
 }
 
 /** The stylesheet part: the drawn source layers are laid out, never painted. */
@@ -1570,10 +1574,13 @@ ${still('', `  // The drawn line, for the margin a still page keeps; then every 
     if (card && (at < card.from || at >= card.to)) return;`)}
     if (made.length > 0) {
       y += kind === 'role' ? S.groupGap : prev === 'role'${beside('', ' && !prevHeading')} ? S.roleToName : S.nameToName;
-      // A blank line before a name adds the air the drawing gives a group, or one name step.
+      // A blank line before a name adds the air the drawing gives a group, or one name step; before
+      // a role, the extra air the drawing leaves before a new section, where it draws one.
       if (sectionBreak && kind !== 'role') {
         var air = S.groupGap - S.nameToName;
         y += air > 0.5 ? air : S.nameToName;
+      } else if (sectionBreak && S.sectionGap) {
+        y += S.sectionGap - S.groupGap;
       }
     }
     var m = frames[kind];
@@ -1865,7 +1872,7 @@ export interface CreditsStyle {
   align: { role: CreditsAlign; name: CreditsAlign };
   /** Steps between baselines, in the layers' own units; each only where the sample shows it.
    *  `column` is the name column's distance from the role column, beside only. */
-  steps: { roleToName?: number; nameToName?: number; groupGap?: number; column?: number };
+  steps: { roleToName?: number; nameToName?: number; groupGap?: number; sectionGap?: number; column?: number };
   /** The sample as the credits list: what the one content field starts with. */
   list: string;
   /** What the drawn roles end with (`:` or nothing), so a rendered role reads as drawn. */
@@ -2170,13 +2177,30 @@ export function analyseCreditsStyle(readings: readonly (CreditsReading | null)[]
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const step = (from: Item | undefined, to: Item | undefined) => (from && to ? round2(to.y - from.y) : undefined);
   const twoNames = firstWith(2);
-  const gapFrom = groups.length > 1 ? groups[0] : undefined;
+  // THE GAPS BEFORE EACH ROLE: the ordinary one is the group gap, and a drawing that leaves clearly
+  // more air before some roles (a new team) draws a SECTION gap - the list spells it as a blank
+  // line, and the roll gives a blank line that air.
+  // A role with no names under it says nothing about the air a group leaves, so it is not read.
+  const gaps = groups.slice(1).map((g, i) => (groups[i].names.length > 0 ? step(groups[i].names[groups[i].names.length - 1], g.role)! : undefined));
+  const read = gaps.filter((g): g is number => g !== undefined);
+  const firstGap = groups.length > 1 ? step(groups[0].names[groups[0].names.length - 1] ?? groups[0].role, groups[1].role) : undefined;
+  const nameStep = (twoNames ? step(twoNames.names[0], twoNames.names[1]) : undefined) ?? firstGap ?? 0;
+  const least = read.length > 0 ? Math.min(...read) : undefined;
+  // The narrowest of the wide gaps: a drawing that leaves even more air before its last thanks
+  // still spaces its teams alike, and one blank line asks for one gap.
+  const wide = least !== undefined ? read.filter((g) => g - least > nameStep / 2) : [];
+  const sectionGap = wide.length > 0 ? Math.min(...wide) : undefined;
+  // With sections drawn, the group gap is the ordinary (narrowest) one; else the first, as before.
+  const groupGap = sectionGap !== undefined ? least : firstGap;
   const steps: CreditsStyle['steps'] = {
     ...(layout === 'role-above' ? { roleToName: step(paired[0].role, paired[0].names[0]) } : {}),
     ...(twoNames ? { nameToName: step(twoNames.names[0], twoNames.names[1]) } : {}),
-    ...(gapFrom ? { groupGap: step(gapFrom.names[gapFrom.names.length - 1] ?? gapFrom.role, groups[1].role) } : {}),
+    ...(groupGap !== undefined ? { groupGap } : {}),
+    ...(sectionGap !== undefined ? { sectionGap } : {}),
     ...(column !== undefined ? { column: round2(column) } : {}),
   };
+  // A role whose gap is nearer the section gap than the group gap starts a new section.
+  const opens = (i: number) => sectionGap !== undefined && i > 0 && gaps[i - 1] !== undefined && gaps[i - 1]! * 2 >= least! + sectionGap;
 
   const roleWord = (s: string) => s.replace(/\s*[:;]\s*$/, '');
   const badRole = roles.filter((it) => {
@@ -2190,7 +2214,7 @@ export function analyseCreditsStyle(readings: readonly (CreditsReading | null)[]
   const bad = [...badRole, ...badName];
   if (bad.length > 0) return refuse('not-list-format', 'A role or name cannot be written in the credits list format as drawn.', bad.map((it) => it.r.candidateId));
 
-  const list = groups.flatMap((g) => [`${roleWord(g.role.r.text)}:`, ...g.names.map((it) => it.r.text)]).join('\n');
+  const list = groups.flatMap((g, i) => [...(opens(i) ? [''] : []), `${roleWord(g.role.r.text)}:`, ...g.names.map((it) => it.r.text)]).join('\n');
   return {
     ok: true,
     style: {
