@@ -38,7 +38,7 @@ import { fileURLToPath } from 'node:url';
 
 import { measured } from './measured.mjs';
 import { ambientEnv } from './read-dotenv.mjs';
-import { productionRef, stagingRef } from './supabase-projects.mjs';
+import { productionRef, stagingPaused, stagingRef } from './supabase-projects.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TIMEOUT_MS = 15_000;
@@ -148,7 +148,9 @@ async function drift() {
   // Sequential on purpose: two queries to the same management API, and a rate limit hit by racing
   // them would report as "not checked" on whichever lost - a check reading as unconfigured when it
   // is merely impatient.
-  const staging = await driftFor(stagingRef(env), token, local);
+  const staging = stagingPaused(env)
+    ? { status: 'skipped', detail: 'paused (STAGING_PAUSED=true)' }
+    : await driftFor(stagingRef(env), token, local);
   return { ...production, staging };
 }
 
