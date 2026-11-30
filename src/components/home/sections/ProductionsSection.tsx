@@ -431,12 +431,6 @@ export default function ProductionsSection({
     await importPackText(file.name, await file.text());
   };
 
-  /**
-   * One production's card. A TEAM production (`teamId`) is the same card with three differences:
-   * it wears the team's chip and "edited by", its overflow menu opens the team rather than the
-   * share door, and only the team's owner is offered Delete (migration 0054, ruling 3) - a member
-   * who pressed it would be refused by the database, which is a worse way to find out.
-   */
   const commitRename = async (r: Show) => {
     const current = renamingRef.current;
     const draft = current?.id === r.id ? current.draft : null;
@@ -448,6 +442,12 @@ export default function ProductionsSection({
     onChanged();
   };
 
+  /**
+   * One production's card. A TEAM production (`teamId`) is the same card with three differences:
+   * it wears the team's chip and "edited by", its overflow menu opens the team rather than the
+   * share door, and only the team's owner is offered Delete (migration 0054, ruling 3) - a member
+   * who pressed it would be refused by the database, which is a worse way to find out.
+   */
   const productionCard = (r: Show) => {
     const team = r.teamId ? teamState.teams.find((t) => t.id === r.teamId) ?? null : null;
     const head: TeamProductionHead | undefined = teamState.heads[r.id];
