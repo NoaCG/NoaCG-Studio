@@ -642,7 +642,12 @@ function measureRun(runId, work) {
   const blobs = join(work, `blobs-${runId}`);
   const flat = join(work, `flat-${runId}`);
   mkdirSync(flat, { recursive: true });
-  gh(['run', 'download', runId, '--pattern', 'blob-report-*', '--dir', blobs], { stdio: 'inherit' });
+  // stderr is piped, not inherited, so a failure's "HTTP 5xx" reaches the retry's test; each try
+  // starts from an empty directory so a retry never meets a half-finished download.
+  withRetries(() => {
+    rmSync(blobs, { recursive: true, force: true });
+    run('gh', ['run', 'download', runId, '--pattern', 'blob-report-*', '--dir', blobs], { stdio: ['ignore', 'inherit', 'pipe'] });
+  })();
   // merge-reports wants every zip in ONE directory; `gh` gives each artifact its own.
   let zips = 0;
   for (const dir of readdirSync(blobs)) {
