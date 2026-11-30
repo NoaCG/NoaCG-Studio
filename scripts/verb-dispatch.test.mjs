@@ -244,6 +244,8 @@ test('a double-click on the Take button takes the cue once: the bounced click ne
   bounce.took('c1');
   now += 61;
   assert.deepEqual(decideVerb('take', press({ pointer: true }), view(live, { justTook })), { do: 'none' });
+  // Nor does it take the cue again when it lands before the page has drawn the first.
+  assert.deepEqual(decideVerb('take', press({ pointer: true }), view({}, { justTook })), { do: 'none' });
   // The keyboard and a panel are never a double-click.
   assert.deepEqual(decideVerb('take', press(), view(live, { justTook })), { do: 'out-and-stage', cueId: 'c1' });
   // Only the cue it took: another cue's Take off goes.
