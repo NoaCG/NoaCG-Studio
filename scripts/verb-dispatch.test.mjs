@@ -230,3 +230,32 @@ test("Pause and Resume reach only the clip this page has up; P pauses or resumes
   assert.equal(reads, 2);
   assert.deepEqual(decideVerb('pause-toggle', press(), view()), { do: 'none' });
 });
+
+// A DOUBLE-CLICK ON THE TAKE BUTTON IS ONE TAKE (on air 2026-11-30, "Tågi på spår"): the first
+// click takes the cue, the second lands ~60 ms later on the same button, now wearing TAKE OFF, and
+// pulled the graphic after 0.13 s. A click that would take off what this page took within
+// TAKE_BOUNCE_MS is the second click of that double-click and does nothing; SPACE, a panel's key
+// and a click a moment later still take it off.
+test('a double-click on the Take button takes the cue once: the bounced click never takes it off', async () => {
+  const { takeBounce, TAKE_BOUNCE_MS } = await import('../src/control/takeBounce.ts');
+  let now = 1000;
+  const bounce = takeBounce(() => now);
+  const justTook = bounce.justTook;
+  bounce.took('c1');
+  now += 61;
+  assert.deepEqual(decideVerb('take', press({ pointer: true }), view(live, { justTook })), { do: 'none' });
+  // The keyboard and a panel are never a double-click.
+  assert.deepEqual(decideVerb('take', press(), view(live, { justTook })), { do: 'out-and-stage', cueId: 'c1' });
+  // Only the cue it took: another cue's Take off goes.
+  bounce.took('c2');
+  assert.deepEqual(decideVerb('take', press({ pointer: true }), view(live, { justTook })), { do: 'out-and-stage', cueId: 'c1' });
+  bounce.took('c1');
+  now += TAKE_BOUNCE_MS;
+  // A deliberate stop a moment later goes.
+  assert.deepEqual(decideVerb('take', press({ pointer: true }), view(live, { justTook })), { do: 'out-and-stage', cueId: 'c1' });
+  // A held folder row's TAKE OFF is the same button.
+  bounce.took('F');
+  now += 68;
+  assert.deepEqual(decideVerb('take', press({ pointer: true }), heldView(folder({ up: true }), {}, { justTook })), { do: 'none' });
+  assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true }), {}, { justTook })), { do: 'folder-out', folderId: 'F' });
+});

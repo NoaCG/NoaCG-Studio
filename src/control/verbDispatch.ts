@@ -47,6 +47,9 @@ export interface DispatchView extends VerbView {
   /** The server store as it stands at the press: what `P` pauses. */
   ownership: () => ServerOwnership;
   timing: () => ServerTiming;
+  /** True while a Take off of this cue or folder would be the second click of its own Take
+   *  (./takeBounce.ts). Absent, nothing bounces. */
+  justTook?: (target: string) => boolean;
 }
 
 /** A verb (components/playoutKeys.ts `PlayoutVerb`, which this layer does not import) and how it
@@ -55,6 +58,8 @@ export type VerbKey = string;
 export interface Press {
   repeat: boolean;
   cue?: string;
+  /** A click on the Take button: only a click can be the second half of a double-click. */
+  pointer?: boolean;
 }
 
 /** What one press does. */
@@ -85,6 +90,9 @@ export type VerbDecision =
 const NONE: VerbDecision = { do: 'none' };
 /** The verbs a held folder row answers: SPACE, TAKE and Out act on the folder; the rest have nothing to act on. */
 const FOLDER_KEYS = new Set<VerbKey>(['take', 'retake', 'update', 'next', 'out', 'pause', 'resume']);
+
+/** The second click of a double-click on the Take button: it would take off what the first just took. */
+const bounced = (press: Press | undefined, view: DispatchView, target: string) => !!press?.pointer && !!view.justTook?.(target);
 
 export function decideVerb(key: VerbKey, press: Press | undefined, view: DispatchView): VerbDecision {
   if (key === 'trigger-cue') {
@@ -130,7 +138,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     if (key === 'take') {
       // One by one steps: each press takes the next cue (docs/CLIP_PLAYBACK_PLAN.md §20.1).
       if (view.step) return { do: 'folder-step', folderId: view.folderId };
-      if (view.folderSpace === 'take-off') return { do: 'folder-out', folderId: view.folderId };
+      if (view.folderSpace === 'take-off') return bounced(press, view, view.folderId) ? NONE : { do: 'folder-out', folderId: view.folderId };
       if (!view.folderCanTake) return NONE;
       if (view.folderBlocked) return { do: 'note', text: `Take was not sent: ${view.folderBlocked}` };
       return { do: 'folder-take', folderId: view.folderId };
@@ -145,7 +153,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     if (!view.canTake || !selectedCue) return NONE;
     // A held key fires an OSC cue once: it holds no air, so nothing else would stop the repeats.
     if (press?.repeat && isControlCue(selectedCue)) return NONE;
-    if (view.spaceNext === 'take-off') return { do: 'out-and-stage', cueId: selectedCue.id };
+    if (view.spaceNext === 'take-off') return bounced(press, view, selectedCue.id) ? NONE : { do: 'out-and-stage', cueId: selectedCue.id };
     if (view.spaceNext === 'preview') return { do: 'stage', cueId: selectedCue.id };
     return { do: 'take', cue: selectedCue };
   }
