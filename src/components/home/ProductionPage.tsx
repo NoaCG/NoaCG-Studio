@@ -23,6 +23,7 @@ import {
   productionPlayoutSystem,
   fillPlayoutItemFacts,
   renameFolderChecked,
+  renameShowChecked,
   setFolderMode,
   setFolderObsScene,
   setShowObsScenes,
@@ -4809,6 +4810,14 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       onLook={() => setLookOpen(true)}
       views={views}
       onExport={() => setExportOpen(true)}
+      onRename={(name, closing) => {
+        if (closing) {
+          // As a folder's rename: teardown cannot await the history queue.
+          const result = renameShowChecked(show.id, name);
+          setShows(result.shows);
+          if (result.error) setRundownNote(`The name was not saved: ${result.error}`);
+        } else void writeRundown(() => renameShowChecked(show.id, name), 'Rename production', 'The name was not saved');
+      }}
       onKey={onVerb}
       onEditKey={key => {
         if (!canAuthorAccount()) return false;

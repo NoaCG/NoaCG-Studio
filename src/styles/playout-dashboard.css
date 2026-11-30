@@ -97,6 +97,16 @@
   flex: 0 1 auto;
 }
 .pd-header h1 .pd-name { overflow: hidden; text-overflow: ellipsis; }
+/* The name is also the rename door: at rest it is the heading to the pixel (the playout baselines
+   hold the header), and only a hover or focus says it is a control - a shadow, so nothing moves. */
+.pd-header h1 .pd-name-edit {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0;
+  border-radius: 4px; cursor: text; white-space: nowrap; min-width: 0;
+}
+.pd-header h1 .pd-name-edit:hover, .pd-header h1 .pd-name-edit:focus-visible {
+  background: rgba(232, 237, 242, 0.06); box-shadow: 0 0 0 3px rgba(232, 237, 242, 0.06);
+}
+.pd-header h1 .pd-name-input { font: inherit; min-width: 0; width: 18ch; }
 /* ...and nothing else gives way. A control squeezed by the flex row wraps its label onto two
    lines ("+ New / graphic", measured at 1366 on 2026-09-23), which reads as broken; every
    control keeps its one-line width and the name above is what shrinks. */

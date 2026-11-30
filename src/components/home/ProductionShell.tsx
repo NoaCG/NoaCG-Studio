@@ -1,6 +1,7 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import SyncStatus from '../SyncStatus';
 import { routeHash, type ProductionSub } from '../../app/router';
+import { useDeferredEdits } from './useDeferredEdits';
 import type { Show, ShowCue } from '../../model/shows';
 import type { ControlFollowStatus } from '../../control/hostedControl';
 import {
@@ -52,6 +53,7 @@ export default function ProductionShell({
   onLook,
   views,
   onExport,
+  onRename,
   onKey,
   onEditKey,
   renders,
@@ -91,6 +93,9 @@ export default function ProductionShell({
   /** Which views the production uses, and how many audience submissions are waiting. */
   views: { data: boolean; audience: boolean; waiting: number };
   onExport: () => void;
+  /** Rename the production. The page saves it; the header only edits the text. `closing` is a
+   *  save made while the page goes away, which cannot wait for anything. */
+  onRename?: (name: string, closing: boolean) => void;
   onKey: (key: PlayoutVerb, press?: VerbPress) => void;
   onEditKey: (key: RundownEditKey) => boolean;
   /** The page's render count, for the spec that proves a clip's clock does not re-render it. */
@@ -123,6 +128,17 @@ export default function ProductionShell({
   const rail = useRailWidth(body);
   // The views the switcher lists: the ones this production uses, and always the one on screen.
   const tabs = (['data', 'audience'] as const).filter((tab) => sub === tab || views[tab]);
+  // The name box is one edit, saved when it is left, on Enter, or when the page goes away
+  // (./useDeferredEdits). Escape puts the stored name back first, so the save finds nothing to do.
+  const [renaming, setRenaming] = useState(false);
+  const nameEdits = useDeferredEdits((_key, text, closing) => {
+    const next = text.trim();
+    if (next && next !== show.name) onRename?.(next, closing);
+  }, { settle: false });
+  const closeRename = () => {
+    nameEdits.flush();
+    setRenaming(false);
+  };
   const panelState = panelTone(panel);
   const chip = panelChip(panel);
 
@@ -153,7 +169,35 @@ export default function ProductionShell({
             between it and ■ All out: a hand reaching for the panic control must never land on
             navigation. */}
         <NewGraphicButton productionId={show.id} />
-        <h1 title={show.name}><IconTv /> <span className="pd-name">{show.name}</span></h1>
+        <h1 title={show.name}>
+          <IconTv />{' '}
+          {renaming ? (
+            <input
+              className="pd-name-input"
+              autoFocus
+              value={nameEdits.text('name', show.name)}
+              onChange={(e) => nameEdits.type('name', e.target.value)}
+              onBlur={closeRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') closeRename();
+                if (e.key === 'Escape') { nameEdits.type('name', show.name); closeRename(); }
+              }}
+              aria-label="Production name"
+              data-testid="production-name-input"
+            />
+          ) : onRename ? (
+            <button
+              className="pd-name pd-name-edit"
+              onClick={() => setRenaming(true)}
+              title="Rename this production"
+              data-testid="production-name"
+            >
+              {show.name}
+            </button>
+          ) : (
+            <span className="pd-name" data-testid="production-name">{show.name}</span>
+          )}
+        </h1>
         {/* THE ONE PLAYOUT STATUS, beside the production's name where its state has always been
             read (docs/work-specs/playout-workflow-simplification AC-1, AC-2): a colour and a
             short text, worst first, and a press opens the Playout panel. Its width is fixed, so a

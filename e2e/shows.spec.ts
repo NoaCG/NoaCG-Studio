@@ -1,7 +1,7 @@
 // covers: src/export/**, src/control/**
 // covers: src/components/fields/**, src/components/OldControlLink.tsx
 // covers: src/components/{ExportSurface.tsx,PlayoutCompatibility.tsx}
-// covers: src/components/home/ProductionShell.tsx
+// covers: src/components/home/ProductionShell.tsx, src/components/home/sections/ProductionsSection.tsx
 // focus
 
 import { test, expect, type Route } from '@playwright/test';
@@ -10,6 +10,7 @@ import { importProofCase } from './_proofCase';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { installDoor } from './_door';
+import { settleDurableWrites } from './_durable';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -717,4 +718,60 @@ test('Home lists productions and the production page exports the package', async
   await page.getByTestId('production-back').click();
   await expect(page.getByTestId('home-page')).toBeVisible();
   await expect(page.getByTestId('home-nav-packages')).toHaveCount(0);
+});
+
+test('a production is renamed from its card and from its own header, and the name is saved', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'lower-third', name: 'Hairline' });
+  const showId = await openProductionWithCurrent(page, 'Morning Show');
+  await page.getByTestId('production-back').click();
+  await page.getByTestId('home-nav-productions').click();
+  const card = page.getByTestId(`production-row-${showId}`);
+  const name = card.getByTestId('open-production-name');
+  await expect(name).toHaveText('Morning Show');
+
+  // The card's menu: Escape leaves the name as it was, a blank name changes nothing, Enter saves.
+  await card.getByTestId('row-menu').click();
+  await card.getByTestId('rename-production').click();
+  const cardInput = card.getByTestId('rename-production-input');
+  await cardInput.fill('Thrown away');
+  await cardInput.press('Escape');
+  await expect(name).toHaveText('Morning Show');
+  await card.getByTestId('row-menu').click();
+  await card.getByTestId('rename-production').click();
+  await cardInput.fill('   ');
+  await cardInput.press('Enter');
+  await expect(name).toHaveText('Morning Show');
+  await card.getByTestId('row-menu').click();
+  await card.getByTestId('rename-production').click();
+  await cardInput.fill('  Evening Show  ');
+  await cardInput.press('Enter');
+  await expect(name).toHaveText('Evening Show');
+
+  // The production page's header: the name is the door, and leaving the box saves it.
+  await name.click();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await page.getByTestId('production-name').click();
+  const header = page.getByTestId('production-name-input');
+  await expect(header).toHaveValue('Evening Show');
+  await header.fill('Late Show');
+  await header.press('Tab');
+  await expect(page.getByTestId('production-name')).toHaveText('Late Show');
+  // The rundown is untouched by a rename.
+  await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(1);
+
+  // Saved, not only drawn: it survives a reload, and Home shows the new name.
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(page.getByTestId('production-name')).toHaveText('Late Show');
+  await page.getByTestId('production-back').click();
+  await page.getByTestId('home-nav-productions').click();
+  await expect(page.getByTestId(`production-row-${showId}`).getByTestId('open-production-name')).toHaveText('Late Show');
+
+  // Leaving mid-edit keeps what was typed: browser Back while the box still has focus. The route
+  // change removes the box without a blur, so the save has to come from leaving itself.
+  await page.getByTestId(`production-row-${showId}`).getByTestId('open-production-name').click();
+  await page.getByTestId('production-name').click();
+  await page.getByTestId('production-name-input').fill('Night Show');
+  await page.goBack();
+  await expect(page.getByTestId(`production-row-${showId}`).getByTestId('open-production-name')).toHaveText('Night Show');
 });
