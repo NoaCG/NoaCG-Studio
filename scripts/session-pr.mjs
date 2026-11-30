@@ -50,8 +50,8 @@ function headOf(number, gh) {
  *
  * The REST route takes no head SHA, so it does what `--match-head-commit` does by reading the head
  * just before and just after (.agent-workflows/queue-merge.md, cloud step 5). A head that moved in
- * between gets no `noacg/reviewed` stamp, so the queue's Reviewed check still holds it; the error
- * says to turn auto-merge off.
+ * between has auto-merge turned off again before the error, since another stamped head could
+ * otherwise land through it.
  */
 export function enableAutoMerge({ number, sha }, gh) {
   const local = gh(['pr', 'merge', String(number), '--auto', '--match-head-commit', sha], { allowFailure: true });
@@ -62,6 +62,11 @@ export function enableAutoMerge({ number, sha }, gh) {
   if (before !== sha) throw new Error(`#${number} has head ${before}, not the reviewed ${sha}; auto-merge was not turned on.`);
   gh(['api', '-X', 'PUT', `${pullsPath}/${number}/ccr/auto_merge`, '-f', 'merge_method=merge', '--silent']);
   const after = headOf(number, gh);
-  if (after !== sha) throw new Error(`#${number} moved to ${after} while auto-merge was turned on for ${sha}; turn auto-merge off, then /check and queue the new head.`);
+  if (after !== sha) {
+    // The switch is already on for a head nobody reviewed, so turn it off here rather than leave it to the caller.
+    const off = gh(['api', '-X', 'DELETE', `${pullsPath}/${number}/ccr/auto_merge`, '--silent'], { allowFailure: true });
+    const state = off.status === 0 ? 'auto-merge was turned off again' : `turning auto-merge off failed (${off.err || off.out}); turn it off by hand`;
+    throw new Error(`#${number} moved to ${after} while auto-merge was turned on for ${sha}; ${state}. /check and queue the new head.`);
+  }
   return { route: 'rest' };
 }

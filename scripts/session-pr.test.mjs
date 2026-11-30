@@ -84,14 +84,25 @@ test('the REST route refuses a head that is not the reviewed commit, before turn
   assert.ok(!calls.some((c) => c.includes('PUT')));
 });
 
-test('a head that moves while auto-merge is turned on is reported', () => {
+function movingHead({ deleteFails = false } = {}) {
   let reads = 0;
-  const { gh } = fakeGh((args) => {
+  return fakeGh((args) => {
     if (args[0] === 'pr') return { status: 1, err: REFUSAL };
     if (args.includes('--jq')) return { out: reads++ === 0 ? SHA : 'c'.repeat(40) };
+    if (args.includes('DELETE') && deleteFails) return { status: 1, err: 'HTTP 404' };
     return undefined;
   });
-  assert.throws(() => enableAutoMerge({ number: 12, sha: SHA }, gh), /turn auto-merge off/);
+}
+
+test('a head that moves while auto-merge is turned on has auto-merge turned off again, and is reported', () => {
+  const { gh, calls } = movingHead();
+  assert.throws(() => enableAutoMerge({ number: 12, sha: SHA }, gh), /auto-merge was turned off again/);
+  assert.deepEqual(calls.at(-1), ['api', '-X', 'DELETE', 'repos/{owner}/{repo}/pulls/12/ccr/auto_merge', '--silent']);
+});
+
+test('when turning auto-merge off fails too, the error says to do it by hand', () => {
+  const { gh } = movingHead({ deleteFails: true });
+  assert.throws(() => enableAutoMerge({ number: 12, sha: SHA }, gh), /turn it off by hand/);
 });
 
 test('any other gh pr merge failure is not taken for the cloud and is raised as it is', () => {
