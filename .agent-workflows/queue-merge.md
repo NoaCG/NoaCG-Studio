@@ -146,6 +146,9 @@ research/monitoring chats stay open. Report the cleanup outcome with the landing
 
 Use the existing prepared environment and subscription. Keep the procedure above; select each
 operation by evidence, not the provider name. No laptop daemon is needed.
+`npm run queue:merge` works here too: its pull request steps use `gh api` REST, and auto-merge
+takes the REST route of step 5 when gh refuses GraphQL. It covers steps 2, 3 and 5 when status
+writes work; the `cloud-queue-merge.yml` dispatch in step 3 stays the fallback when they do not.
 
 1. Probe a repository/PR read, exact git fetch/push, Actions run/jobs read, a **whole failed job
    log**, dispatch/rerun, commit-status write and session-owned auto-merge separately as needed.
