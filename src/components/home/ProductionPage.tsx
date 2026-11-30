@@ -23,6 +23,7 @@ import {
   productionPlayoutSystem,
   fillPlayoutItemFacts,
   renameFolderChecked,
+  renameShowChecked,
   setFolderMode,
   setFolderObsScene,
   setShowObsScenes,
@@ -4809,6 +4810,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       onLook={() => setLookOpen(true)}
       views={views}
       onExport={() => setExportOpen(true)}
+      onRename={(name) => void writeRundown(() => renameShowChecked(show.id, name), 'Rename production', 'The name was not saved')}
       onKey={onVerb}
       onEditKey={key => {
         if (!canAuthorAccount()) return false;

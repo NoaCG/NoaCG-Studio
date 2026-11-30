@@ -2290,6 +2290,20 @@ function folderOf(show: Show, folderId: string): ShowFolder | undefined {
   return show.folders?.find((f) => f.id === folderId);
 }
 
+/**
+ * Rename a production. Only the displayed name changes: every link, cue and team row points at the
+ * id, and the audience link was derived from the name once, at the first publish, so it stays.
+ * A blank name keeps the old one, as a graphic's rename does.
+ */
+export function renameShowChecked(showId: string, name: string): { shows: Show[]; error: string | null } {
+  return patchShowChecked(showId, (show) => {
+    const next = name.trim();
+    if (!next || show.name === next) return false;
+    show.name = next;
+    return true;
+  });
+}
+
 export function renameFolder(showId: string, folderId: string, name: string): Show[] {
   return renameFolderChecked(showId, folderId, name).shows;
 }

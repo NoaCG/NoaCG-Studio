@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createShowNamedChecked, deleteShow, duplicateShowChecked, type Show } from '../../../model/shows';
+import { createShowNamedChecked, deleteShow, duplicateShowChecked, renameShowChecked, type Show } from '../../../model/shows';
 import { destinationUrl } from '../../../model/outputSetup';
 import { commitDurableWrites } from '../../../model/durableStore';
 import { outputPageUrl, unpublishControlShow } from '../../../control/hostedControl';
@@ -29,7 +29,7 @@ import JoinTeamCard from '../../teams/JoinTeamCard';
 import { deleteTeamProduction, teamMemberName, type TeamProductionHead } from '../../../backend/teamProductions';
 import type { Team, TeamMember } from '../../../backend/teams';
 import { editedWhen, teamMeta } from '../../teams/teamLabels';
-import { IconDownload, IconLink, IconTrash, IconTv, IconUpload, IconUsers } from '../../icons';
+import { IconCopy, IconDownload, IconLink, IconPencil, IconTrash, IconTv, IconUpload, IconUsers } from '../../icons';
 
 /**
  * THE PRODUCTION'S SIZE, AND THE DOOR INTO IT (https://github.com/NoaCG/NoaCG-Studio/blob/01f6cfd26c21be5205177e7f2b540c7fb06f9bb4/docs/backlog/browse-a-productions-graphics.md).
@@ -175,6 +175,16 @@ export default function ProductionsSection({
   // fail after the confirm - the reason lands on the card that asked.
   const [teamDeleteError, setTeamDeleteError] = useState<{ id: string; message: string } | null>(null);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
+  // The card whose name is being edited, and what has been typed so far.
+  // The ref is what a save reads: an Escape clears it at once, so the blur that follows the
+  // input's removal finds nothing to save.
+  const [renaming, setRenamingState] = useState<{ id: string; draft: string } | null>(null);
+  const renamingRef = useRef(renaming);
+  const setRenaming = (next: { id: string; draft: string } | null) => {
+    renamingRef.current = next;
+    setRenamingState(next);
+  };
+  const [renameError, setRenameError] = useState<{ id: string; message: string } | null>(null);
   const [newName, setNewName] = useState('');
   const [exportShow, setExportShow] = useState<Show | null>(null);
   // The pack door's state: which file is installing, and the outcome line.
@@ -427,6 +437,17 @@ export default function ProductionsSection({
    * share door, and only the team's owner is offered Delete (migration 0054, ruling 3) - a member
    * who pressed it would be refused by the database, which is a worse way to find out.
    */
+  const commitRename = async (r: Show) => {
+    const current = renamingRef.current;
+    const draft = current?.id === r.id ? current.draft : null;
+    setRenaming(null);
+    if (draft === null || !draft.trim() || draft.trim() === r.name) return;
+    const result = renameShowChecked(r.id, draft);
+    const failure = result.error ?? await commitDurableWrites();
+    if (failure) setRenameError({ id: r.id, message: failure });
+    onChanged();
+  };
+
   const productionCard = (r: Show) => {
     const team = r.teamId ? teamState.teams.find((t) => t.id === r.teamId) ?? null : null;
     const head: TeamProductionHead | undefined = teamState.heads[r.id];
@@ -441,14 +462,29 @@ export default function ProductionsSection({
       <div className="prod-card-head">
         {/* The NAME is the card's own door — reaching for "Open dashboard" for every
             open was an acceptance-round papercut. */}
-        <button
-          className="lib-name-link"
-          onClick={() => onOpen(r)}
-          title={`Open "${r.name}"`}
-          data-testid="open-production-name"
-        >
-          <strong>{r.name}</strong>
-        </button>
+        {renaming?.id === r.id ? (
+          <input
+            autoFocus
+            value={renaming.draft}
+            onChange={(e) => setRenaming({ id: r.id, draft: e.target.value })}
+            onBlur={() => void commitRename(r)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') void commitRename(r);
+              if (e.key === 'Escape') setRenaming(null);
+            }}
+            aria-label="Production name"
+            data-testid="rename-production-input"
+          />
+        ) : (
+          <button
+            className="lib-name-link"
+            onClick={() => onOpen(r)}
+            title={`Open "${r.name}"`}
+            data-testid="open-production-name"
+          >
+            <strong>{r.name}</strong>
+          </button>
+        )}
         <span className={`prod-badge${r.hostedSlug ? ' live' : ''}`}>
           {r.hostedSlug ? '● Live' : 'Idle'}
         </span>
@@ -502,7 +538,8 @@ export default function ProductionsSection({
           <RowMenu
             label={`More actions for ${r.name}`}
             items={[
-              { label: 'Duplicate production', testid: 'duplicate-production', onClick: () => { void (async () => {
+              { label: 'Rename', icon: <IconPencil />, testid: 'rename-production', onClick: () => { setRenameError(null); setRenaming({ id: r.id, draft: r.name }); } },
+              { label: 'Duplicate production', icon: <IconCopy />, testid: 'duplicate-production', onClick: () => { void (async () => {
                 const result = duplicateShowChecked(r.id);
                 const failure = result.error ?? await commitDurableWrites();
                 if (failure || !result.show) { setDuplicateError(failure ?? 'Duplication failed.'); return; }
@@ -539,6 +576,7 @@ export default function ProductionsSection({
         </p>
       )}
       {teamDeleteError?.id === r.id && <p className="status-bad">{teamDeleteError.message}</p>}
+      {renameError?.id === r.id && <p className="status-bad" role="alert">{renameError.message}</p>}
 
       <ProductionStats show={r} onBrowse={onBrowseGraphics} />
 

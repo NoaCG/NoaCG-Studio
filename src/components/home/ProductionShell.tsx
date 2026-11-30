@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import SyncStatus from '../SyncStatus';
 import { routeHash, type ProductionSub } from '../../app/router';
 import type { Show, ShowCue } from '../../model/shows';
@@ -52,6 +52,7 @@ export default function ProductionShell({
   onLook,
   views,
   onExport,
+  onRename,
   onKey,
   onEditKey,
   renders,
@@ -91,6 +92,8 @@ export default function ProductionShell({
   /** Which views the production uses, and how many audience submissions are waiting. */
   views: { data: boolean; audience: boolean; waiting: number };
   onExport: () => void;
+  /** Rename the production. The page saves it; the header only edits the text. */
+  onRename?: (name: string) => void;
   onKey: (key: PlayoutVerb, press?: VerbPress) => void;
   onEditKey: (key: RundownEditKey) => boolean;
   /** The page's render count, for the spec that proves a clip's clock does not re-render it. */
@@ -123,6 +126,16 @@ export default function ProductionShell({
   const rail = useRailWidth(body);
   // The views the switcher lists: the ones this production uses, and always the one on screen.
   const tabs = (['data', 'audience'] as const).filter((tab) => sub === tab || views[tab]);
+  // The name being typed, or null. The ref is what a save reads: an Escape clears it at once, so
+  // the blur that follows the box's removal finds nothing to save.
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const nameDraftRef = useRef<string | null>(null);
+  const finishRename = () => {
+    const next = nameDraftRef.current;
+    nameDraftRef.current = null;
+    setNameDraft(null);
+    if (next !== null && next.trim() && next.trim() !== show.name) onRename?.(next);
+  };
   const panelState = panelTone(panel);
   const chip = panelChip(panel);
 
@@ -153,7 +166,35 @@ export default function ProductionShell({
             between it and ■ All out: a hand reaching for the panic control must never land on
             navigation. */}
         <NewGraphicButton productionId={show.id} />
-        <h1 title={show.name}><IconTv /> <span className="pd-name">{show.name}</span></h1>
+        <h1 title={show.name}>
+          <IconTv />{' '}
+          {nameDraft !== null ? (
+            <input
+              className="pd-name-input"
+              autoFocus
+              value={nameDraft}
+              onChange={(e) => { nameDraftRef.current = e.target.value; setNameDraft(e.target.value); }}
+              onBlur={finishRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') finishRename();
+                if (e.key === 'Escape') { nameDraftRef.current = null; setNameDraft(null); }
+              }}
+              aria-label="Production name"
+              data-testid="production-name-input"
+            />
+          ) : onRename ? (
+            <button
+              className="pd-name pd-name-edit"
+              onClick={() => { nameDraftRef.current = show.name; setNameDraft(show.name); }}
+              title="Rename this production"
+              data-testid="production-name"
+            >
+              {show.name}
+            </button>
+          ) : (
+            <span className="pd-name" data-testid="production-name">{show.name}</span>
+          )}
+        </h1>
         {/* THE ONE PLAYOUT STATUS, beside the production's name where its state has always been
             read (docs/work-specs/playout-workflow-simplification AC-1, AC-2): a colour and a
             short text, worst first, and a press opens the Playout panel. Its width is fixed, so a
