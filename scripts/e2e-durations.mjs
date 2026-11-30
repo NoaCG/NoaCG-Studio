@@ -88,6 +88,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measured } from './measured.mjs';
+import { withRetries } from './gh-retry.mjs';
 
 const TABLE = fileURLToPath(new URL('./e2e-durations.json', import.meta.url));
 const E2E_DIR = fileURLToPath(new URL('../e2e/', import.meta.url));
@@ -577,6 +578,14 @@ function run(cmd, cmdArgs, opts = {}) {
   return execFileSync(cmd, cmdArgs, { encoding: 'utf8', shell: process.platform === 'win32', ...opts, windowsHide: true });
 }
 
+// Every GitHub read retries a 5xx or a dropped connection (gh-retry.mjs). The
+// scheduled refreshes of 2026-11-23 and 2026-11-30 each died on one HTTP 502 from a jobs listing
+// that answered fine minutes later, so the table went two weeks stale while
+// `svg-templates.spec.ts` grew from 1 to about 10 minutes, and shard 14 of every full main run hit
+// the 20-minute cap.
+const ghRetried = withRetries(([cmdArgs, opts]) => run('gh', cmdArgs, opts));
+const gh = (cmdArgs, opts = {}) => ghRetried([cmdArgs, opts]);
+
 /**
  * Why this run's shard jobs are not a whole full suite, or `null` if they are.
  *
@@ -607,13 +616,13 @@ export function fullRunRefusal(jobs) {
 function newestFullRuns(count) {
   const since = Date.now() - REPORT_DAYS * 86_400_000;
   const candidates = JSON.parse(
-    run('gh', ['run', 'list', '--workflow', 'ci.yml', '--branch', 'main', '--event', 'push', '--limit', '60',
+    gh(['run', 'list', '--workflow', 'ci.yml', '--branch', 'main', '--event', 'push', '--limit', '60',
       '--json', 'databaseId,conclusion,headSha,createdAt']),
   ).filter((r) => r.conclusion === 'success' && Date.parse(r.createdAt) >= since);
   const found = [];
   for (const candidate of candidates) {
     if (found.length >= count) break;
-    const { jobs } = JSON.parse(run('gh', ['run', 'view', String(candidate.databaseId), '--json', 'jobs']));
+    const { jobs } = JSON.parse(gh(['run', 'view', String(candidate.databaseId), '--json', 'jobs']));
     const refusal = fullRunRefusal(jobs);
     if (refusal) {
       console.log(`e2e-durations: skipping run ${candidate.databaseId} - ${refusal}.`);
@@ -633,7 +642,7 @@ function measureRun(runId, work) {
   const blobs = join(work, `blobs-${runId}`);
   const flat = join(work, `flat-${runId}`);
   mkdirSync(flat, { recursive: true });
-  run('gh', ['run', 'download', runId, '--pattern', 'blob-report-*', '--dir', blobs], { stdio: 'inherit' });
+  gh(['run', 'download', runId, '--pattern', 'blob-report-*', '--dir', blobs], { stdio: 'inherit' });
   // merge-reports wants every zip in ONE directory; `gh` gives each artifact its own.
   let zips = 0;
   for (const dir of readdirSync(blobs)) {
@@ -670,7 +679,7 @@ function record(runIds) {
     // the table should (the suite moved to the e2e build in #2530: older runs timed the dev server).
     targets = [];
     for (const runId of runIds) {
-      const view = JSON.parse(run('gh', ['run', 'view', String(runId), '--json', 'jobs,headSha']));
+      const view = JSON.parse(gh(['run', 'view', String(runId), '--json', 'jobs,headSha']));
       const refusal = fullRunRefusal(view.jobs);
       if (refusal) {
         console.error(`e2e-durations: run ${runId} is not a whole full suite - ${refusal}. Refusing to record it.`);
@@ -721,7 +730,7 @@ function record(runIds) {
       // as "no job timings in reach", quietly freezing the overhead at whatever was last
       // recorded. A ci.yml run is ~20 jobs, so one page of 100 is the whole answer.
       const payload = JSON.parse(
-        run('gh', ['api', `repos/{owner}/{repo}/actions/runs/${newest.id}/jobs?per_page=100`]),
+        gh(['api', `repos/{owner}/{repo}/actions/runs/${newest.id}/jobs?per_page=100`]),
       );
       overhead = overheadFrom(payload.jobs, totalOf(newest.minutes));
     } catch (error) {
