@@ -1076,8 +1076,10 @@ test('#1955: the editable roll\'s list holder keeps its line breaks through the 
  *  asserts it. Re-taken for #1795, as the pins above: only the shared interpreter moved. Re-taken
  *  when the title began rolling with the list: the roll's js gains creditsRiders, creditsTitle
  *  (the list's first line in the drawn title's look) and the parser its comma rule, html and css
- *  unchanged; e2e/svg-templates.spec.ts walks the roll. */
-const ROLE_ABOVE_PINS = { one: 'fe21b5e6e5b47119', bold: 'cc9614a9742e2999', grouped: '9b4292d67eee51b5', roleGroup: 'c8093dfe820c9bfe', idGroup: '2f677eaa249fef44' };
+ *  unchanged; e2e/svg-templates.spec.ts walks the roll. Re-taken when artwork drawn below the
+ *  last name began closing the roll (creditsDrawnEnd, creditsBounds), html and css unchanged;
+ *  e2e/import-svg-credits.spec.ts walks it. */
+const ROLE_ABOVE_PINS = { one: 'dc558211090189ed', bold: '25b16ab075850dcc', grouped: '7d0a83009886da69', roleGroup: '6762309dd8205606', idGroup: '1e5decd9d0c930c0' };
 const BESIDE = ['beside', 'besideEnd', 'hebrewBeside', 'namesLeft', 'pickBesideName'];
 
 test('row 20: role-above styled credits build exactly as row 19 built them', () => {
@@ -1090,8 +1092,8 @@ test('row 20: role-above styled credits build exactly as row 19 built them', () 
  *  styled one is as main built it before #1965; the editable one gained exactly creditsSettle.
  *  Both re-taken for #2098 and the styled one for #2108 and #2104, as the pins above, and both
  *  for #1795 (the shared interpreter only), and both for the comma rule and the styled one for
- *  creditsRiders and creditsTitle, as the pins above. */
-const FACED_PINS = { styled: 'f7b1ce25d9500216', editable: '4aad7e98939f5cf3' };
+ *  creditsRiders and creditsTitle, and the styled one for the closing artwork, as the pins above. */
+const FACED_PINS = { styled: '3a00062b8e4ece57', editable: '4aad7e98939f5cf3' };
 
 test('#1969, #1965: a styled or editable roll whose design ships a face builds as pinned, with its second measure', () => {
   for (const k of ['styled', 'editable']) {

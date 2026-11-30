@@ -568,8 +568,8 @@ function creditsRiders(roll, win, rows) {
     var b = null;
     try { b = el.getBBox(); } catch (e) { b = null; }
     if (!m || !b) continue;
-    var a = creditsAt(m, b.x, b.y), z = creditsAt(m, b.x + b.width, b.y + b.height);
-    var l = Math.min(a.x, z.x), r = Math.max(a.x, z.x), t = Math.min(a.y, z.y), u = Math.max(a.y, z.y);
+    var e = creditsBounds(m, b);
+    var l = e.l, r = e.r, t = e.t, u = e.u;
     if (r < rows.x || l > rows.x + rows.width) continue;              // beside the column
     // Nothing wholly below the list is behind it, however big: an exported logo is often a tall,
     // mostly empty picture.
@@ -608,11 +608,23 @@ function creditsDrawnEnd(roll) {
     var b = null;
     try { b = drawn[i].getBBox(); } catch (e) { b = null; }
     if (!m || !b) continue;
-    var a = creditsAt(m, b.x, b.y), z = creditsAt(m, b.x + b.width, b.y + b.height);
-    var u = Math.max(a.y, z.y);
+    var u = creditsBounds(m, b).u;
     if (end === null || u > end) end = u;
   }
   return end;
+}
+
+// creditsBounds(m, b): a box mapped through M, from all four corners: a layer drawn at an angle
+// reaches its lowest point at whichever corner the turn puts there.
+function creditsBounds(m, b) {
+  var xs = [], ys = [];
+  var corners = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]];
+  for (var i = 0; i < corners.length; i++) {
+    var p = creditsAt(m, corners[i][0], corners[i][1]);
+    xs.push(p.x);
+    ys.push(p.y);
+  }
+  return { l: Math.min.apply(null, xs), r: Math.max.apply(null, xs), t: Math.min.apply(null, ys), u: Math.max.apply(null, ys) };
 }`;
 }
 
