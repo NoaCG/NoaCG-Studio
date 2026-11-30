@@ -16,20 +16,20 @@
 export const isGraphqlRefusal = (text) => /graphql/i.test(text) && /not available|403/i.test(text);
 
 const pullsPath = 'repos/{owner}/{repo}/pulls';
+const fromApi = (pr) => ({ number: pr.number, url: pr.html_url, body: pr.body ?? '' });
 
-/** The open pull request from this branch into main, as `{ number, url, body, head }`, or null. */
+/** The open pull request from this branch into main, as `{ number, url, body }`, or null. */
 export function findOpenPullRequest(branch, gh) {
   // `{owner}` is filled in by gh anywhere in the endpoint, query string included.
   const res = gh(['api', `${pullsPath}?head={owner}:${encodeURIComponent(branch)}&base=main&state=open&per_page=1`]);
   const pr = JSON.parse(res.out || '[]')[0];
-  return pr ? { number: pr.number, url: pr.html_url, body: pr.body ?? '', head: pr.head?.sha ?? '' } : null;
+  return pr ? fromApi(pr) : null;
 }
 
-/** Open the pull request; returns `{ number, url, body, head }`. */
+/** Open the pull request; returns `{ number, url, body }`. */
 export function createPullRequest({ branch, title, body }, gh) {
   const res = gh(['api', '-X', 'POST', pullsPath, '-f', `title=${title}`, '-f', `head=${branch}`, '-f', 'base=main', '-f', `body=${body}`]);
-  const pr = JSON.parse(res.out);
-  return { number: pr.number, url: pr.html_url, body: pr.body ?? '', head: pr.head?.sha ?? '' };
+  return fromApi(JSON.parse(res.out));
 }
 
 export function editPullRequestBody(number, body, gh) {

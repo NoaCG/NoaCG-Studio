@@ -25,7 +25,7 @@ const apiPr = { number: 12, html_url: 'https://github.com/o/r/pull/12', body: 'o
 
 test('an open pull request is found over REST by owner:branch into main', () => {
   const { gh, calls } = fakeGh(() => ({ out: JSON.stringify([apiPr]) }));
-  assert.deepEqual(findOpenPullRequest('noacg/x', gh), { number: 12, url: apiPr.html_url, body: 'old', head: SHA });
+  assert.deepEqual(findOpenPullRequest('noacg/x', gh), { number: 12, url: apiPr.html_url, body: 'old' });
   assert.deepEqual(calls, [['api', 'repos/{owner}/{repo}/pulls?head={owner}:noacg%2Fx&base=main&state=open&per_page=1']]);
 });
 
