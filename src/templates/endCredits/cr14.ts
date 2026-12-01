@@ -141,28 +141,24 @@ ${o.logoEnabled ? `.credits-logo {
   object-fit: contain;
   display: block;
   margin: 0 auto;
-}
-
-/* Logo placeholder - shown until a logo is picked. */
-.credits-logo-slot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: calc(400px * var(--scale));
-  height: calc(140px * var(--scale));
-  border: 1px dashed var(--text-dim);
-  font-size: calc(22px * var(--scale) * var(--type-scale));
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
-  color: var(--text-dim);
 }` : ''}
+
+/* A motion swapped to a crawl or a roll with an end beat hides the list when it ends; the
+   opening logo goes with it. */
+#credits-track[data-credits="ended"] .credits-start {
+  opacity: 0;
+}
 
 /* The year - under the closing logo, in the names' voice. Empty draws nothing. */
 .credits-year {
-  margin-top: calc(40px * var(--scale));
   font-size: calc(48px * var(--scale) * var(--type-scale));
   font-weight: 600;
   color: var(--text-color);
+}
+
+/* Air between the logo and the year only where there is a logo, so a year alone stops centred. */
+.credits-logo + .credits-year {
+  margin-top: calc(40px * var(--scale));
 }
 
 .credits-year:empty {
@@ -198,9 +194,8 @@ function renderCreditRow(entry) {
 
 // renderEndBlock(yearHtml${o.logoEnabled ? ', logoSrc' : ''}): the closing logo and the year.
 function renderEndBlock(yearHtml${o.logoEnabled ? ', logoSrc' : ''}) {${o.logoEnabled ? `
-  var logo = logoSrc
-    ? '<img class="credits-logo" src="' + logoSrc + '" alt="Logo">'
-    : '<div class="credits-logo-slot">Your logo</div>';` : `
+  // No logo picked draws nothing, as at the start: a show may end on its last name and year.
+  var logo = logoSrc ? '<img class="credits-logo" src="' + logoSrc + '" alt="Logo">' : '';` : `
   var logo = '';`}
   return '<div class="credits-end">' + logo + '<div class="credits-year">' + yearHtml + '</div></div>';
 }`,
