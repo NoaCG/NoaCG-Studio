@@ -100,6 +100,31 @@ test('a list pasted with no marks at all still reads - the floor', () => {
   ]);
 });
 
+// A production's own text file: roles in capitals, names beneath, no colons anywhere.
+test('capitals mark a role in a list that marks roles no other way', () => {
+  const sections = parseCredits('A-HOST\nAnna Perret\n\nKRAN & ROBOTKAMEROR\nJonas Stenholm\n\nGÄSTER\nOlivia Aminoff\nFilip Sahlstedt\n\n2026');
+  assert.deepEqual(sections, [
+    [{ type: 'group', role: 'A-HOST', names: ['Anna Perret'] }],
+    [{ type: 'group', role: 'KRAN &amp; ROBOTKAMEROR', names: ['Jonas Stenholm'] }],
+    [{ type: 'group', role: 'GÄSTER', names: ['Olivia Aminoff', 'Filip Sahlstedt'] }],
+    [{ type: 'entry', text: '2026' }],
+  ]);
+});
+
+test('capitals mean nothing in a list that uses colons', () => {
+  assert.deepEqual(only('Music:\nABBA\nProducer:\nSam Chen'), [
+    { type: 'group', role: 'Music', names: ['ABBA'] },
+    { type: 'group', role: 'Producer', names: ['Sam Chen'] },
+  ]);
+});
+
+test('a capitals role follows straight on from the names of the one above', () => {
+  assert.deepEqual(only('CAMERA\nJonas Berg\nSOUND\nLena Fors'), [
+    { type: 'group', role: 'CAMERA', names: ['Jonas Berg'] },
+    { type: 'group', role: 'SOUND', names: ['Lena Fors'] },
+  ]);
+});
+
 // The bug the marked-heading rule exists to kill: nearly every credit roll ends on a sentence,
 // and while headings were promoted by POSITION that sentence was set in accent caps.
 test('the sentence a roll ends on is a plain line, not a heading', () => {

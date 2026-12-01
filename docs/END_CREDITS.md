@@ -42,6 +42,7 @@ The complete set:
 | `Director \| Alex Rivera` | the same, using the original separator; older lists keep working |
 | `Alex Rivera` | a name: it joins the role above it, or stands on its own if there is none |
 | `# PRODUCTION` | a department heading, above a run of roles |
+| `KAMERAOPERATÖRER` | a role, **in a list that marks no role any other way** (no colon, semicolon, tab or pipe anywhere); every line under it is one of its names |
 | *(a blank line)* | starts a new section; in imported credits, with the extra air the drawing leaves before a new team |
 
 A **semicolon works everywhere a colon does** (`Camera;`), because that is the mark some other
@@ -52,6 +53,11 @@ Three things worth knowing, in the order people hit them:
 - **Nothing is required.** Paste a bare list with no marks at all and every line is read as a
   name, which renders as a clean column of names. That floor is deliberate: the first thing
   anyone does is paste.
+- **Capitals are the text file's own mark.** A production that writes its credits as a text
+  file types each team in capitals with its people beneath, and that file pastes as it is. The
+  rule applies only where nothing else marks a role, so a list that uses colons reads exactly
+  as before and a band called ABBA under `Music:` stays a name. A line with no letters, such as
+  `2026`, has no capitals and stays a plain line.
 - **A heading is marked or it is not a heading.** A line is never promoted to a heading because
   of where it sits, which is what lets a roll end on *"Special thanks to everyone who made this
   show possible"* without that sentence being set in accent capitals.
@@ -102,6 +108,10 @@ arranged. The same pasted list is:
 - **cr02 Column Roll** - the role right-aligned in a left column, its names stacked in the right,
   meeting at a central gutter.
 - **cr13 Programme Roll** - serif leader rows on paper.
+- **cr14 Team Roll** - a start logo above the list, teams in bold capitals over their people at
+  one size, and an end logo that rolls up behind the last name and stops in the middle of the
+  frame instead of arriving as its own beat. Both logos are picture fields (`End logo` f2,
+  `Start logo` f3); an empty start logo draws nothing.
 
 …and so on through the category, which is why switching design never means retyping the credits.
 

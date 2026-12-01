@@ -2,7 +2,7 @@
 
 ## endCredits/ - the LIST category
 
-cr01…cr13 (prefix 'credits'; **cr10 retired 2026-08-28** - rendered duplicate of cr01, whose
+cr01…cr14 (prefix 'credits'; **cr10 retired 2026-08-28** - rendered duplicate of cr01, whose
 Emphasis style choice already carries its name-first layout and which took over its
 credits-loop preset; never re-mint the id) + creditsPresets.ts (credits-roll /
 credits-loop / credits-board / credits-pages / credits-crawl) + **creditsMotion.ts**;
@@ -13,7 +13,7 @@ credit roll, a name wall, a donor board, a sponsor acknowledgement, a graduation
 schedule. Choosing a design is choosing that speed, which is what the index groups by.
 
 **THE TEXT FORMAT IS `docs/END_CREDITS.md`** - one mark, `A COLON ENDS A ROLE`, and everything
-else is a name. Three rules, no fourth:
+else is a name. Four rules, no fifth:
 
 - `Role:` / `Role: Name` / `Role<TAB>Name` / `Role | Name` all open a ROLE. Every following bare
   line joins it, which is how one "Camera Operators:" credits five people without repeating
@@ -23,6 +23,9 @@ else is a name. Three rules, no fourth:
   position. The old positional rule (a bare line OPENING a section became its heading) set the
   sentence nearly every roll ends on - "Special thanks to everyone who made this show possible" -
   in accent caps at kicker size, so it is gone and every sample marks its headings.
+- A line in CAPITALS opens a role ONLY in a list that marks no role by colon, tab or pipe
+  anywhere (`creditsMarkedRole` decides "marked" for both rules): a production's own text file,
+  pasted as it is. A colon list never changes reading because of it.
 - Anything else is a name: it joins the open role, or is a plain `entry` when there is none. A
   list pasted with NO marks at all is therefore a clean column of names - the deliberate floor.
 
@@ -88,6 +91,13 @@ Owner walk 2026-08-28, and it holds for anything in here that moves:
   behaviour and both are editor-side; fixing it properly means either marking the credits presets
   `structural` or emitting the field for every credits design, and that is a decision about the
   picker, not about this file.
+- **A design may carry its mark IN the list instead** (`credits-box--ride-end`, cr14):
+  the roll travels at the same constant pace until the end block's middle meets the viewport's,
+  and stops there with the last names still above it. Its track takes `data-credits="riding"`,
+  which neither pose rule hides, and the ride is its own rebuild, so a correction on air that
+  resizes the rows measures the stop again. Anything the ride measures (logos) must have a FIXED
+  height, because SPX updates and takes at once, before a picture has loaded.
+  A start mark is the design's `startLogo` and `renderStartBlock(src)`, field f3.
 - **A roll's SETTLED pose is now that closing beat** - the mark alone. Every surface that shows
   a graphic without a playback gesture parks it there (`preview/settleGraphic.ts`), so a Browse
   card, a library thumbnail and an operator preview of a roll show the end block rather than a
