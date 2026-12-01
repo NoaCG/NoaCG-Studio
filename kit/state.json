@@ -49,7 +49,7 @@
   "waitingOn": {
     "what": "cf18 clean selection-audit window",
     "eta": "2026-12-06T14:39:42Z",
-    "detail": "Under #2752's rule the latest reset is 66ab49d3 (#2697, selector code) 2026-11-22T14:39:42Z; 10 resets after cf14 (old rule 28). 7 quarantine incidents still open. cf18(c) date stop 2026-12-31; miss-caused restarts 0."
+    "detail": "Under #2752's rule the latest reset is 66ab49d3 (#2697, selector code) 2026-11-22T14:39:42Z; 10 resets after cf14 (old rule 28). 7 quarantine incidents still open. cf18(c) date stop 2026-12-31; miss-caused restarts 0. 2026-12-01: 9 specs quarantined (operator-outage-not-unpublished, publish-guard, teams, editor-projects, import-svg-credits, imported-credits-live-data, output-debate-clock, playout-cues, playout-rundown-feedback); a clean window by 2026-12-31 needs the quarantine to empty."
   },
   "inFlight": [],
   "owner": [],
@@ -360,6 +360,10 @@
     {
       "checkin": "2026-11-26T07:30Z",
       "note": "no new reset (66ab49d3); quarantine 8 specs; ages alarm on #2633/#2643 cleared by closing"
+    },
+    {
+      "checkin": "2026-12-01T07:15Z",
+      "note": "no new reset (66ab49d3); quarantine 9 specs (set churns: releases and new entries); #2447 still open, marked overdue; closed obsolete bot PR #2753; filed #2784 (quarantine bot leaves superseded PRs open)"
     }
   ],
   "decisions": [
