@@ -284,7 +284,7 @@ serif and picture-led, and the catalog has no design in that register at all.
 | Presenter strap | | | HAVE |
 | Trophy / award bug | award word, category | bug | HAVE `bug29`-`bug32` |
 | In memoriam | name, years, PHOTO | slow roll with pictures | HAVE `card55` (one card), `cr11` (names roll); **with pictures ABSENT** |
-| Thank-you / credits | | full-frame roll | HAVE `cr01`-`cr09` `cr11`-`cr13` (`cr10` was retired 2026-08-28) |
+| Thank-you / credits | | full-frame roll | HAVE `cr01`-`cr09` `cr11`-`cr14` (`cr10` was retired 2026-08-28) |
 | Voting / hashtag | | | HAVE `pl`, `lt14`-`lt18` |
 | Film title / chapter card | | scrim, type-led | HAVE `card67` `card14` `card83` |
 | Documentary name super | name, role; place and date | scrim, no panel | HAVE `lt32`-`lt35` `lt37` `lt38` `ls36` `card70` (`lt36` was retired 2026-08-28) |

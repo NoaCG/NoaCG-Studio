@@ -1472,6 +1472,65 @@
    ".credits-box:y"
   ]
  },
+ "cr14@image": {
+  "off": [
+   "#credits-track:B",
+   ".credits-end:B",
+   ".credits-group:B",
+   ".credits-group:B",
+   ".credits-group:B",
+   ".credits-group:B",
+   ".credits-logo:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-page:B",
+   ".credits-page:B",
+   ".credits-page:B",
+   ".credits-page:B",
+   ".credits-role:B",
+   ".credits-role:B",
+   ".credits-role:B",
+   ".credits-role:B",
+   ".credits-start-logo:B",
+   ".credits-start:B",
+   ".credits-year:B"
+  ],
+  "clip": [
+   ".credits-box:y"
+  ]
+ },
+ "cr14": {
+  "off": [
+   "#credits-track:B",
+   ".credits-end:B",
+   ".credits-group:B",
+   ".credits-group:B",
+   ".credits-group:B",
+   ".credits-group:B",
+   ".credits-logo-slot:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-name:B",
+   ".credits-page:B",
+   ".credits-page:B",
+   ".credits-page:B",
+   ".credits-page:B",
+   ".credits-role:B",
+   ".credits-role:B",
+   ".credits-role:B",
+   ".credits-year:B"
+  ],
+  "clip": [
+   ".credits-box:y"
+  ]
+ },
  "cr08": {
   "off": [
    "#credits-track:B",

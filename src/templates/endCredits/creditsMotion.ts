@@ -186,20 +186,37 @@ function creditsRoll(target) {
   if (!track || !box) return null;
   var endBlock = track.querySelector('.credits-end');
   var hasEndBeat = !!endBlock && endBlock.getBoundingClientRect().height > 0;
+  var boxRect = box.getBoundingClientRect();
+  var pixelsPerSecond = 90 * creditsMotionSpeed();            // reading speed — raise for faster credits
+  var seq = gsap.timeline();
+
+  // A design that marks its box .credits-box--ride-end carries the closing mark IN the list: the
+  // mark rolls up behind the last name at the design's own gap and stops in the middle of the
+  // viewport, at the same constant speed, with no separate beat and nothing hidden.
+  if (hasEndBeat && box.classList.contains('credits-box--ride-end')) {
+    var rideStart = box.clientHeight;
+    var rideEnd = creditsMoveBy(track, 'y', creditsMid(endBlock, 'y'), creditsMid(box, 'y'));
+    var ride = rideStart - rideEnd;
+    if (ride <= 0) return null;
+    seq.set(track, { attr: { 'data-credits': 'riding' } }, 0);
+    seq.fromTo(track,
+      { y: rideStart },
+      { y: rideEnd, duration: ride / pixelsPerSecond, ease: 'none' },
+      0
+    );
+    return creditsLive(seq);
+  }
 
   // Where the LIST ends: at the closing mark when there is one (the mark is not part of the
   // roll), otherwise at the foot of the track. Travel until that point reaches the TOP of the
   // viewport and the last row has left the frame.
-  var boxRect = box.getBoundingClientRect();
   var listEnd = hasEndBeat ? endBlock.getBoundingClientRect().top : track.getBoundingClientRect().bottom;
 
   var startY = box.clientHeight;                              // enter from below the viewport…
   var endY = creditsMoveBy(track, 'y', listEnd, boxRect.top); // …and run right off the top
   var distance = startY - endY;
-  var pixelsPerSecond = 90 * creditsMotionSpeed();            // reading speed — raise for faster credits
   if (distance <= 0) return null;
 
-  var seq = gsap.timeline();
   // Opening the travel also CLEARS a previous take's closing pose - the attribute rides on the
   // track, which every rebuild keeps, so a replay would otherwise start with the list hidden.
   seq.set(track, { attr: { 'data-credits': 'rolling' } }, 0);

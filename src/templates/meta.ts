@@ -701,6 +701,7 @@ export const VARIANT_OCCASIONS: Record<string, OccasionId[]> = {
   cr04: ['sign-off'],
   cr06: ['sign-off'],
   cr13: ['sign-off'],
+  cr14: ['sign-off'],
   // NOT declared, and the gaps are the honest half of this table: cr07 (a thank-you wall reads
   // as well mid-telethon as at the end), cr08 / cr09 / cr12 (sponsor acknowledgement runs
   // whenever the contract says), cr11 (a memorial roll — the `memorial` programme format is
