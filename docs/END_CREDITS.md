@@ -108,10 +108,11 @@ arranged. The same pasted list is:
 - **cr02 Column Roll** - the role right-aligned in a left column, its names stacked in the right,
   meeting at a central gutter.
 - **cr13 Programme Roll** - serif leader rows on paper.
-- **cr14 Team Roll** - a start logo above the list, teams in bold capitals over their people at
-  one size, and an end logo that rolls up behind the last name and stops in the middle of the
-  frame instead of arriving as its own beat. Both logos are picture fields (`End logo` f2,
-  `Start logo` f3); an empty start logo draws nothing.
+- **cr14 Team Roll** - the show's logo above the list, teams in bold capitals over their people
+  at one size, and the production company's logo, just as big, rolling up behind the last name
+  to stop in the middle of the frame instead of arriving as its own beat. The wizard asks for
+  the two pictures separately (`Start logo` f3, `End logo` f2); an empty one draws nothing.
+  There is no year field: a year that belongs on the roll is the list's last line.
 
 …and so on through the category, which is why switching design never means retyping the credits.
 
