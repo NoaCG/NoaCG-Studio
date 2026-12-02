@@ -1,6 +1,7 @@
-// cr14 "Team Roll" - the student-production roll: a logo opens it, every team in bold capitals
-// over its people at the SAME size, and the closing logo rolls up behind the last name and stops
-// in the middle of the frame. Nothing else: one white column on the programme background.
+// cr14 "Team Roll" - the student-production roll: the show's logo opens it, every team in bold
+// capitals over its people at the SAME size, and the production company's logo rolls up behind
+// the last name and stops in the middle of the frame. Two different pictures at one size, and
+// nothing else: no year line (a year that belongs on the roll is the list's last line).
 //
 // Two things set it apart from cr01 Classic Roll. A team and its people are one size, told apart
 // by weight alone, so the roll reads as one even column. And both marks belong to the list: the
@@ -35,16 +36,15 @@ export const cr14: TemplateVariant = defineCreditsVariant(
     category: 'end-credits',
     name: 'Team Roll',
     styleTag: 'minimal',
-    description: 'Opening logo, teams in bold capitals over their people, and a closing logo that rolls up and stops.',
-    maxLines: 2,
-    suggestedLines: [
-      { title: 'Credits', sample: SAMPLE },
-      { title: 'Year / copyright', sample: '2026' },
-    ],
+    description: 'Show logo, teams in bold capitals over their people, and a closing logo that rolls up and stops.',
+    maxLines: 1,
+    suggestedLines: [{ title: 'Credits', sample: SAMPLE }],
     // Both marks hang off the one logo capability: switching it off removes the start AND the
-    // end logo fields, and the roll is the list alone.
+    // end logo fields, and the roll is the list alone. `openingLogo` makes the wizard ask for
+    // the two pictures separately (the show's, then the production company's).
     logo: 'optional',
     defaultLogo: true,
+    openingLogo: true,
     animationPresets: ['credits-roll'],
     defaultPalette: paletteById('ivory'),
     defaultFontId: 'manrope',
@@ -54,13 +54,14 @@ export const cr14: TemplateVariant = defineCreditsVariant(
     name: 'Team Roll',
     description:
       'A production roll in one even white column: the show logo first, then every team in ' +
-      'bold capitals over the people in it, team and names at one size, and a closing logo ' +
-      'that rolls up behind the last name and stops in the middle of the frame. Paste the list ' +
-      'from a text file - a line in capitals is a team.',
+      'bold capitals over the people in it, team and names at one size, and the production ' +
+      "company's logo rolling up behind the last name to stop in the middle of the frame. " +
+      'Paste the list from a text file - a line in capitals is a team.',
     uicolor: '1',
   },
   (o) => ({
     startLogo: true,
+    year: false,
     html: `    <!-- Team Roll structure: one masked viewport; rebuildCredits() fills the track with the
          opening logo, the teams, and the closing logo. "credits-box--ride-end" makes the closing
          logo roll up with the list and stop in the middle (creditsRoll). -->
@@ -128,16 +129,19 @@ export const cr14: TemplateVariant = defineCreditsVariant(
   font-weight: 600;                    /* the people: SemiBold */
 }
 
-/* The end block - the closing logo, then the year. It rolls up behind the last name and stops
-   with its middle in the middle of the frame. */
+/* The end block - the closing logo. It rolls up behind the last name and stops with its middle
+   in the middle of the frame. The gap is more than the 315px above a centred 450px mark, so the
+   last name has just left the top of the frame when the logo stops: the roll ends on the logo
+   alone, never on a name cut in half by the frame edge. */
 .credits-end {
-  padding-top: calc(200px * var(--scale));     /* the gap after the last name */
+  padding-top: calc(360px * var(--scale));
 }
 
-${o.logoEnabled ? `.credits-logo {
-  height: calc(140px * var(--scale));      /* fixed, like the opening mark (see above) */
+${o.logoEnabled ? `/* The closing mark is the opening one's equal: same fixed height, same widest fit. */
+.credits-logo {
+  height: calc(450px * var(--scale));
   width: auto;
-  max-width: calc(600px * var(--scale));
+  max-width: calc(900px * var(--scale));
   object-fit: contain;
   display: block;
   margin: 0 auto;
@@ -147,22 +151,6 @@ ${o.logoEnabled ? `.credits-logo {
    opening logo goes with it. */
 #credits-track[data-credits="ended"] .credits-start {
   opacity: 0;
-}
-
-/* The year - under the closing logo, in the names' voice. Empty draws nothing. */
-.credits-year {
-  font-size: calc(48px * var(--scale) * var(--type-scale));
-  font-weight: 600;
-  color: var(--text-color);
-}
-
-/* Air between the logo and the year only where there is a logo, so a year alone stops centred. */
-.credits-logo + .credits-year {
-  margin-top: calc(40px * var(--scale));
-}
-
-.credits-year:empty {
-  display: none;
 }`,
     rowBuilderJs: `// ── Team Roll row builders - rebuildCredits() calls these ──
 
@@ -192,12 +180,13 @@ function renderCreditRow(entry) {
   return renderCreditGroup({ role: entry.role, names: [entry.name] });
 }
 
-// renderEndBlock(yearHtml${o.logoEnabled ? ', logoSrc' : ''}): the closing logo and the year.
+// renderEndBlock(yearHtml${o.logoEnabled ? ', logoSrc' : ''}): the closing logo. This design has no
+// year field, so yearHtml is always empty and is not drawn.
 function renderEndBlock(yearHtml${o.logoEnabled ? ', logoSrc' : ''}) {${o.logoEnabled ? `
-  // No logo picked draws nothing, as at the start: a show may end on its last name and year.
+  // No logo picked draws nothing, as at the start: a show may end on its last name.
   var logo = logoSrc ? '<img class="credits-logo" src="' + logoSrc + '" alt="Logo">' : '';` : `
   var logo = '';`}
-  return '<div class="credits-end">' + logo + '<div class="credits-year">' + yearHtml + '</div></div>';
+  return '<div class="credits-end">' + logo + '</div>';
 }`,
   }),
 );

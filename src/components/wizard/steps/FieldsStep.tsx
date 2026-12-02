@@ -23,7 +23,6 @@ interface Props {
 export default function FieldsStep({ variant, draft, onDraft }: Props) {
   const lines = draft.lines;
   const plan = fieldPlanOf(variant);
-  const logoInput = useRef<HTMLInputElement>(null);
   // The design's SETUP values - the non-line decisions that belong to building the graphic
   // rather than to running it (setupFields derives that from the machine: a field an operator
   // event carries as payload is live state, and nobody has picked one yet). Only a
@@ -52,15 +51,21 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
   const logoImage =
     draft.importedImages.find((a) => a.path === draft.logoAssetPath) ?? brandMark ?? undefined;
 
+  // A design that opens and closes on two different pictures (a show's logo, then the
+  // production company's) asks for both here: this is where a graphic's pictures are added.
+  const endLogoImage = variant.openingLogo
+    ? draft.importedImages.find((a) => a.path === draft.endLogoAssetPath)
+    : undefined;
+
   /** Upload a custom logo: embed it as a data-URL asset and point the slot at it. */
-  const uploadLogo = async (file: File) => {
+  const uploadLogo = async (file: File, slot: 'logoAssetPath' | 'endLogoAssetPath') => {
     // Shrunk to the frame at the door (assets/imageImport.ts) - a club crest exported for
     // print is routinely 4000px wide, and every pixel past 1920 costs storage for nothing.
     const dataUrl = (await importImageFile(file)).data;
     const path = uniqueAssetPath(file.name, draft.importedImages);
     onDraft({
       importedImages: [...draft.importedImages, { path, data: dataUrl }],
-      logoAssetPath: path,
+      [slot]: path,
       logoEnabled: true,
     });
   };
@@ -160,7 +165,7 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
           {plan.kind === 'list' && plan.editor === 'paste' && (
             <>
               A line ending in a colon is a role, and the lines under it are its names. A tab or
-              a <code>|</code> works too.
+              a <code>|</code> works too. In a list with no colons, a line in CAPITALS is a role.
             </>
           )}
           {/* The list's own TEXT FORMAT, when it has one. A format stated only in docs/ is a
@@ -222,36 +227,65 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
             </span>
           </label>
           {logoOn && (
-            <div className="row" style={{ gap: 8, marginTop: 10, alignItems: 'center' }}>
-              <input
-                ref={logoInput}
-                type="file"
-                accept="image/*"
-                style={{ display: 'none' }}
-                onChange={(e) => { if (e.target.files?.[0]) void uploadLogo(e.target.files[0]); e.target.value = ''; }}
-              />
-              <button onClick={() => logoInput.current?.click()}>⬆ Upload a logo…</button>
-              {logoImage && typeof logoImage.data === 'string' && (
-                <>
-                  <img
-                    src={logoImage.data}
-                    alt="Logo preview"
-                    style={{ width: 32, height: 32, objectFit: 'contain', borderRadius: 6 }}
-                  />
-                  <span className="hint">{logoImage.path.replace('images/', '')}</span>
-                  <button
-                    title="Remove the uploaded logo (the slot keeps its placeholder)"
-                    onClick={() => onDraft({ logoAssetPath: null })}
-                  >
-                    ✕
-                  </button>
-                </>
-              )}
-            </div>
+            <LogoUpload
+              label={variant.openingLogo ? 'Show logo' : undefined}
+              image={logoImage}
+              onUpload={(file) => void uploadLogo(file, 'logoAssetPath')}
+              onClear={() => onDraft({ logoAssetPath: null })}
+            />
+          )}
+          {logoOn && variant.openingLogo && (
+            <LogoUpload
+              label="Closing logo"
+              image={endLogoImage}
+              onUpload={(file) => void uploadLogo(file, 'endLogoAssetPath')}
+              onClear={() => onDraft({ endLogoAssetPath: null })}
+            />
           )}
         </div>
       )}
 
+    </div>
+  );
+}
+
+/** One logo picture: upload, and once there, its thumbnail, file name and a remove button. */
+function LogoUpload({
+  label,
+  image,
+  onUpload,
+  onClear,
+}: {
+  label?: string;
+  image: { path: string; data: unknown } | undefined;
+  onUpload: (file: File) => void;
+  onClear: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="row" style={{ gap: 8, marginTop: 10, alignItems: 'center' }}>
+      {label && <span style={{ minWidth: 96 }}>{label}</span>}
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        style={{ display: 'none' }}
+        onChange={(e) => { if (e.target.files?.[0]) onUpload(e.target.files[0]); e.target.value = ''; }}
+      />
+      <button onClick={() => input.current?.click()}>⬆ Upload a logo…</button>
+      {image && typeof image.data === 'string' && (
+        <>
+          <img
+            src={image.data}
+            alt={`${label ?? 'Logo'} preview`}
+            style={{ width: 32, height: 32, objectFit: 'contain', borderRadius: 6 }}
+          />
+          <span className="hint">{image.path.replace('images/', '')}</span>
+          <button title="Remove the uploaded logo (the slot keeps its placeholder)" onClick={onClear}>
+            ✕
+          </button>
+        </>
+      )}
     </div>
   );
 }

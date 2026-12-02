@@ -97,7 +97,10 @@ Owner walk 2026-08-28, and it holds for anything in here that moves:
   which neither pose rule hides, and the ride is its own rebuild, so a correction on air that
   resizes the rows measures the stop again. Anything the ride measures (logos) must have a FIXED
   height, because SPX updates and takes at once, before a picture has loaded.
-  A start mark is the design's `startLogo` and `renderStartBlock(src)`, field f3.
+  A start mark is the design's `startLogo` and `renderStartBlock(src)`, field f3; the variant's
+  `openingLogo` makes the wizard ask for the closing picture (f2) separately, because the two
+  marks are different pictures (a show's, then its production company's). `year: false` drops
+  f1 without renumbering the other fields.
 - **A roll's SETTLED pose is now that closing beat** - the mark alone. Every surface that shows
   a graphic without a playback gesture parks it there (`preview/settleGraphic.ts`), so a Browse
   card, a library thumbnail and an operator preview of a roll show the end block rather than a
