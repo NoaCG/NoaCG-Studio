@@ -116,8 +116,8 @@
   ],
   "pending": [
     {
-      "what": "landing hold ON since 2026-11-28T22:01Z (issue #2769, run 46194528103), scheduled; lifts by the scheduled off trigger",
-      "since": "2026-11-28T22:01Z"
+      "what": "landing hold lifted 2026-12-02T22:01Z (run 46980511920, #2769 closed); next scheduled hold ON from the freeze",
+      "since": "2026-12-02T22:01Z"
     }
   ]
 }
