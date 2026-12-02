@@ -1496,8 +1496,7 @@
    ".credits-role:B",
    ".credits-role:B",
    ".credits-start-logo:B",
-   ".credits-start:B",
-   ".credits-year:B"
+   ".credits-start:B"
   ],
   "clip": [
    ".credits-box:y"
@@ -1523,8 +1522,7 @@
    ".credits-page:B",
    ".credits-role:B",
    ".credits-role:B",
-   ".credits-role:B",
-   ".credits-year:B"
+   ".credits-role:B"
   ],
   "clip": [
    ".credits-box:y"
