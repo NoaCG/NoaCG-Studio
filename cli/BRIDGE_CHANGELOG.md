@@ -15,6 +15,18 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## Unreleased
+
+CasparCG can fail to play a file whose name has spaces or Nordic and other special letters, and
+the playout picker already warns about such a name. It now offers **Copy as** with the safe name
+beside the warning: Bridge copies the file under that name into the same folder, shows how far it
+has got, and the picker then lists the copy, selected and ready to add. The original file stays
+as it was, so cues that use it still play.
+
+The copy needs the server's media folder linked in **Settings > Playout**. Bridge never writes over
+a file: it refuses when a file of that name is already there, and says why. The Windows user Bridge
+runs as must be allowed to write to the share.
+
 ## 0.13.1 - 2026-11-21
 
 Measurements and waveforms now leave out a sound track that CasparCG does not play, such as a

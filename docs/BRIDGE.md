@@ -931,6 +931,16 @@ leaves the folder is refused. `/audio/start` queues a `waveform` or `measure` jo
 request is the same job, and a file whose size or modified time moved during the read gives no
 result. `/health` lists `media-folder` and `gain-20` always and `audio` only with the reader.
 `gain-20` raises a take's `playback.gain` ceiling from 2 (+6 dB) to 10 (+20 dB).
+
+`/media/copy` copies a listed file to a CasparCG-safe name beside it, for the playout picker's
+"Copy as" button (issue #2798, `cli/src/playout/mediaCopy.ts`), and `/media/copy-job` reads the
+copy: progress 0 to 1, then the new name as the server lists it once it does. It is a copy, never
+a rename or a delete, because other cues still name the old file. It is refused when any file
+beside it already has the new name (any extension, any letter case, as CasparCG lists them), when
+the folder is not linked, when the folder leads out of the share, and for a name that is not one
+plain ASCII file name or that Windows reserves. The bytes go to a `.noacg-part` file first and take
+the new name only when complete, so the server never lists half a file. `/health` lists
+`media-copy` when the Bridge has its CasparCG adapter.
 ## 7. Diagnosing it - the hops, never one generic red
 
 The panel never says "failed". It says which hop failed, because the hops have nothing to do

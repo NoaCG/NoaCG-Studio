@@ -43,6 +43,8 @@ import {
   type AdapterId,
   type AgentError,
   type AudioJobReply,
+  type MediaCopyReply,
+  type MediaCopyRequest,
   type AudioJobRequest,
   type AudioMeasure,
   type AudioWaveform,
@@ -466,7 +468,10 @@ interface BridgeReply {
   fileKey?: string;
   measure?: AudioMeasure;
   waveform?: AudioWaveform;
-  problem?: AudioJobReply['problem'];
+  /** A copy's problem codes include every audio job's, and more (`MediaCopyProblem`). */
+  problem?: { code: string; detail: string };
+  copied?: string;
+  listed?: boolean;
 }
 
 // A field added to a Bridge route must be classified here. Unknown additions stay compatible.
@@ -477,6 +482,7 @@ const bridgePayloadFields = {
   png: true, raw: true, renderers: true, repeat: true, sent: true, servers: true, session: true, slots: true, status: true,
   token: true, version: true, vmix: true, warning: true,
   check: true, id: true, state: true, progress: true, fileKey: true, measure: true, waveform: true, problem: true,
+  copied: true, listed: true,
 } satisfies Record<BridgePayloadField, true>;
 const knownPayloadFields = Object.keys(bridgePayloadFields) as BridgePayloadField[];
 
@@ -729,7 +735,7 @@ function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}
   return { result: { state: 'server', detail: error.detail, raw: error.raw }, body };
 }
 
-type PlayoutRoute = '/status' | '/connect' | '/list' | '/thumbnail' | '/act' | '/media-folder' | '/audio/start' | '/audio/job' | '/audio/cancel';
+type PlayoutRoute = '/status' | '/connect' | '/list' | '/thumbnail' | '/act' | '/media-folder' | '/audio/start' | '/audio/job' | '/audio/cancel' | '/media/copy' | '/media/copy-job';
 type RequestFields = Record<string, unknown>;
 type VerifyBeforeAct = () => boolean | Promise<boolean>;
 
@@ -1072,7 +1078,7 @@ const audioJobOf = (reply: PlayoutReply): AudioJobAnswer => {
   if (!b || typeof b.id !== 'string' || typeof b.state !== 'string') return { result: { state: 'bridge', detail: 'NoaCG Bridge gave an audio job no id.' } };
   return {
     result: reply.result,
-    job: { ok: true, id: b.id, state: b.state, progress: typeof b.progress === 'number' ? b.progress : 0, ...(b.fileKey ? { fileKey: b.fileKey } : {}), ...(b.measure ? { measure: b.measure } : {}), ...(b.waveform ? { waveform: b.waveform } : {}), ...(b.problem ? { problem: b.problem } : {}) },
+    job: { ok: true, id: b.id, state: b.state, progress: typeof b.progress === 'number' ? b.progress : 0, ...(b.fileKey ? { fileKey: b.fileKey } : {}), ...(b.measure ? { measure: b.measure } : {}), ...(b.waveform ? { waveform: b.waveform } : {}), ...(b.problem ? { problem: b.problem as AudioJobReply['problem'] } : {}) },
   };
 };
 
@@ -1090,6 +1096,35 @@ export async function readAudioJob(settings: PlayoutSettings, id: string): Promi
 
 export async function cancelAudioJob(settings: PlayoutSettings, id: string): Promise<AudioJobAnswer> {
   return audioJobOf(await through(settings, '/audio/cancel', { id }, 'list'));
+}
+
+/** Whether the paired Bridge can copy a server file to a safe name (`media-copy`). */
+export async function mediaCopyAvailable(settings: PlayoutSettings): Promise<boolean> {
+  if (!playoutConfigured(settings)) return false;
+  const { unreachable, features } = await probeBridge(settings.agentUrl);
+  return !unreachable && features.includes('media-copy');
+}
+
+/** A copy as it stands, or why it could not be asked. */
+export type MediaCopyAnswer = { result: PlayoutResult; copy?: MediaCopyReply };
+
+const mediaCopyOf = (reply: PlayoutReply): MediaCopyAnswer => {
+  const b = reply.body;
+  if (reply.result.state !== 'ok') return { result: reply.result };
+  if (!b || typeof b.id !== 'string' || (b.state !== 'running' && b.state !== 'done' && b.state !== 'failed')) return { result: { state: 'bridge', detail: 'NoaCG Bridge gave a copy no id.' } };
+  return {
+    result: reply.result,
+    copy: { ok: true, id: b.id, state: b.state, progress: typeof b.progress === 'number' ? b.progress : 0, ...(typeof b.copied === 'string' ? { copied: b.copied } : {}), ...(typeof b.listed === 'boolean' ? { listed: b.listed } : {}), ...(b.problem ? { problem: b.problem as MediaCopyReply['problem'] } : {}) },
+  };
+};
+
+/** Copy server file `name` to `to` beside it, through the linked media folder (issue #2798). */
+export async function startMediaCopy(settings: PlayoutSettings, copy: MediaCopyRequest): Promise<MediaCopyAnswer> {
+  return mediaCopyOf(await through(settings, '/media/copy', { copy }, 'list'));
+}
+
+export async function readMediaCopy(settings: PlayoutSettings, id: string): Promise<MediaCopyAnswer> {
+  return mediaCopyOf(await through(settings, '/media/copy-job', { id }, 'list'));
 }
 
 /** One verb on the server. The action carries no page state, so it is exactly what a log row

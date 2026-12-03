@@ -245,8 +245,9 @@ export interface AgentError {
  *  `/media-folder`: the shared folder each remembered CasparCG server's files are read from.
  *  `audio` is `/audio/start`, `/audio/job` and `/audio/cancel`: the waveform and loudness jobs,
  *  listed only when this Bridge carries its audio reader. `osc` is `/osc`: one OSC message sent as
- *  one UDP datagram (docs/work-specs/osc-control-cues). */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'gain-20' | 'media-folder' | 'audio' | 'osc';
+ *  one UDP datagram (docs/work-specs/osc-control-cues). `media-copy` is `/media/copy` and
+ *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder. */
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -525,6 +526,33 @@ export interface AudioJobReply {
   problem?: { code: AudioJobProblem; detail: string };
 }
 
+/** A server file to copy to a CasparCG-safe name (`media-copy`): `name` as the server lists it,
+ *  `to` the new file name in the same folder, without its extension (the file keeps its own). */
+export interface MediaCopyRequest {
+  name: string;
+  to: string;
+}
+
+/** Why a copy did not happen or did not finish, beyond the reasons a file cannot be read:
+ *  `exists` (a file of that name is already beside it), `unsafe-name` (`to` is not a safe name),
+ *  `outside` (the folder leads out of the share), `write-denied` (the share refused the write),
+ *  `no-space` (the disk is full), `failed` (anything else; the detail says what). */
+export type MediaCopyProblem = AudioJobProblem | 'exists' | 'unsafe-name' | 'outside' | 'write-denied' | 'no-space' | 'failed';
+
+/** What `/media/copy` and `/media/copy-job` answer: the copy as it stands. Once `done`, `copied`
+ *  is the new file's name as the server lists it, and `listed` whether the server listed it within
+ *  a few seconds of the copy (its media scanner may still be catching up). */
+export interface MediaCopyReply {
+  ok: true;
+  id: string;
+  state: 'running' | 'done' | 'failed';
+  /** 0 to 1. */
+  progress: number;
+  copied?: string;
+  listed?: boolean;
+  problem?: { code: MediaCopyProblem; detail: string };
+}
+
 export interface VmixStudioReply {
   ok: true;
   mediaFolder: string;
@@ -712,6 +740,8 @@ interface BridgeRepliesByRoute {
   '/audio/start': AudioJobReply;
   '/audio/job': AudioJobReply;
   '/audio/cancel': AudioJobReply;
+  '/media/copy': MediaCopyReply;
+  '/media/copy-job': MediaCopyReply;
 }
 
 /** Every JSON envelope the current Bridge sends, before the browser validates it. */

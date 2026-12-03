@@ -110,6 +110,11 @@ interface FakeBridge {
   cancelledJobs?: string[];
   /** What a measure job answers, per `trimIn` (absent: the whole file). */
   measures?: Record<string, unknown>;
+  /** With the `media-copy` feature: every copy asked for; a copy left running until released; and
+   *  a copy refused with this sentence. A finished copy is listed in `media`, in upper case. */
+  copies?: { name: string; to: string }[];
+  holdCopy?: boolean;
+  refuseCopy?: string;
 }
 
 /** GIORNO's waveform as the Bridge reads it: quiet, with a loud stretch from 0:20 to 0:40. */
@@ -232,6 +237,27 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
             ? { state: 'done', progress: 1, fileKey: '10485760:20260814221648', waveform: GIORNO_WAVE }
             : { state: 'done', progress: 1, fileKey: '10485760:20260814221648', measure: state.measures?.[String(job.trimIn ?? '')] ?? { kind: 'measured', integrated: -31.2, truePeak: -12, seconds: 60, layout: 'stereo' } };
       await json(route, 200, { ok: true, v: 2, id, ...reply });
+      return;
+    }
+    if (path.startsWith('/media/') && state.features?.includes('media-copy')) {
+      const copies = (state.copies ??= []);
+      const ask = body as { copy?: { name: string; to: string }; id?: string };
+      if (path === '/media/copy' && ask.copy) copies.push(ask.copy);
+      const id = path === '/media/copy' ? `copy-${copies.length}` : (ask.id ?? '');
+      const copy = copies[Number(id.split('-')[1]) - 1];
+      if (state.refuseCopy) {
+        await json(route, 200, { ok: true, v: 2, id, state: 'failed', progress: 0, problem: { code: 'exists', detail: state.refuseCopy } });
+        return;
+      }
+      if (path === '/media/copy' || state.holdCopy) {
+        await json(route, 200, { ok: true, v: 2, id, state: 'running', progress: 0.42 });
+        return;
+      }
+      const media = (state.media ??= []);
+      const from = media.find((item) => item.name === copy.name)!;
+      const copied = `${copy.name.slice(0, copy.name.lastIndexOf('/') + 1)}${copy.to}`.toUpperCase();
+      if (!media.some((item) => item.name === copied)) media.push({ ...from, name: copied });
+      await json(route, 200, { ok: true, v: 2, id, state: 'done', progress: 1, copied, listed: true });
       return;
     }
     await json(route, 404, { ok: false, v: 2, error: { hop: 'agent', code: 'usage', detail: `No route ${path}.` } });
@@ -437,7 +463,8 @@ test('a media name CasparCG mishandles says to rename it with a safe name, and a
   await fakeBridge(page, {
     media: [
       { name: 'MÅL REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
-      { name: 'MAL_REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      // Another clip that happens to have the safe name, not a copy of it: a different size.
+      { name: 'MAL_REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 21_000_000 },
       { name: 'KVÄLL/INTRO', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
       { name: 'KVALL/OTHER', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
       // Ten seconds at about 830 Mbit/s: uncompressed 1080p25.
@@ -469,8 +496,59 @@ test('a media name CasparCG mishandles says to rename it with a safe name, and a
   await page.getByTestId('picker-typed').fill('MIN_KLIPP');
   await expect(page.getByTestId('picker-typed-rename')).toHaveCount(0);
 
+  // A Bridge that cannot copy offers no copy.
+  await expect(page.getByTestId('picker-copy')).toHaveCount(0);
+
   await bad.getByTestId('picker-add').click();
   await selectAddedCue(page, 'MÅL REPLAY');
+});
+
+test('the Bridge copies a file to its safe name in one press, and the list then holds the copy, selected', async ({ page }) => {
+  await seedSettings(page);
+  const bridge = await fakeBridge(page, {
+    ...PLAYS_EVERYTHING,
+    features: [...PLAYS_EVERYTHING.features!, 'media-copy'],
+    holdCopy: true,
+    media: [
+      { name: 'KVÄLL/MÅL REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      { name: 'KVÄLL/SKÅL', kind: 'movie', frames: 250, fps: 25, bytes: 30_000_000 },
+      { name: 'KVÄLL/INTRO', kind: 'movie', frames: 250, fps: 25, bytes: 10_000_000 },
+    ],
+  });
+  await productionPage(page);
+  await page.getByTestId('add-from-server').click();
+  await page.getByTestId('picker-media').click();
+  await page.locator('[data-testid="picker-folder"][data-name="KVÄLL"]').click();
+  await expect(page.getByTestId('picker-row')).toHaveCount(3);
+  const row = (name: string) => page.locator(`[data-testid="picker-row"][data-name="${name}"]`);
+  // Only a name CasparCG mishandles is offered a copy.
+  await expect(row('KVÄLL/INTRO').getByTestId('picker-copy')).toHaveCount(0);
+  if (process.env.NOACG_SHOT) await page.getByTestId('playout-picker').screenshot({ path: `${process.env.NOACG_SHOT}-before.png` });
+
+  await row('KVÄLL/MÅL REPLAY').getByTestId('picker-copy').click();
+  await expect(row('KVÄLL/MÅL REPLAY').getByTestId('picker-copy')).toHaveText('Copying 42%');
+  await expect(row('KVÄLL/SKÅL').getByTestId('picker-copy')).toBeDisabled();
+  expect(bridge.copies).toEqual([{ name: 'KVÄLL/MÅL REPLAY', to: 'MAL_REPLAY' }]);
+  bridge.holdCopy = false;
+
+  // The list is asked again: the copy is there under the name the server lists, selected, and the
+  // original points to it rather than offering a second copy.
+  await expect(page.getByTestId('picker-row')).toHaveCount(4);
+  await expect(row('KVÄLL/MAL_REPLAY').getByTestId('picker-select')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row('KVÄLL/MÅL REPLAY').getByTestId('picker-rename')).toHaveText('Use MAL_REPLAY: a copy with a safe name is listed.');
+  await expect(row('KVÄLL/MÅL REPLAY').getByTestId('picker-copy')).toHaveCount(0);
+  if (process.env.NOACG_SHOT) await page.getByTestId('playout-picker').screenshot({ path: `${process.env.NOACG_SHOT}-after.png` });
+  await page.getByTestId('picker-add-selected').click();
+  await selectAddedCue(page, 'MAL_REPLAY');
+
+  // A copy the Bridge refuses says why on the row, and nothing new is listed.
+  bridge.refuseCopy = 'SKAL.mov is already in the folder, so nothing was copied.';
+  await page.getByTestId('add-from-server').click();
+  await page.getByTestId('picker-media').click();
+  await page.locator('[data-testid="picker-folder"][data-name="KVÄLL"]').click();
+  await row('KVÄLL/SKÅL').getByTestId('picker-copy').click();
+  await expect(row('KVÄLL/SKÅL').getByTestId('picker-copy-problem')).toContainText('is already in');
+  await expect(page.getByTestId('picker-row')).toHaveCount(4);
 });
 
 test('a clip set to Loop is taken with LOOP, the row says so, and the choice survives a reload', async ({ page }) => {

@@ -27,6 +27,7 @@ test('the suggested name', () => {
   assert.equal(safeMediaName('Åland'), 'Aland');
   assert.equal(safeMediaName('Ærø straße'), 'AEro_strasse');
   assert.equal(safeMediaName('party 🎉'), 'party');
+  assert.equal(safeMediaName('take 2 ...'), 'take_2', 'no trailing dot: Windows drops it from a file name');
   assert.equal(safeMediaName('🎉'), 'clip');
   assert.equal(safeMediaName('Uutiset/kväll intro'), 'Uutiset/kvall_intro');
   assert.equal(safeMediaName('Häät (final)!'), 'Haat_final');
