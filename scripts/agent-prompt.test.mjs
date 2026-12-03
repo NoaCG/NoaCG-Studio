@@ -1,5 +1,5 @@
 // The coding-agent prompt is one short text, on the reviewed CLI version, rendered where it is shown.
-// guards: scripts/agent-prompt.mjs, downloads.html, docs.html, cli/package.json, vite.config.ts
+// guards: scripts/agent-prompt.mjs, tools.html, docs.html, cli/package.json, vite.config.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -32,7 +32,7 @@ test('the prompt connects before the brief and asks for every graphic in the lib
 });
 
 test('Downloads and the docs each render the one prompt, and carry no copy of their own', () => {
-  for (const file of ['downloads.html', 'docs.html']) {
+  for (const file of ['tools.html', 'docs.html']) {
     const html = read(file);
     assert.equal(count(html, AGENT_PROMPT_MARKER), 1, `${file} holds the marker once`);
     assert.ok(!html.includes('npx -y @noacg/cli@'), `${file} has no hand-written versioned command`);
@@ -42,7 +42,7 @@ test('Downloads and the docs each render the one prompt, and carry no copy of th
 });
 
 test('on Downloads the prompt leads the CLI card, the requirements beside it and the plugin after it', () => {
-  const html = read('downloads.html');
+  const html = read('tools.html');
   const card = html.slice(html.indexOf('id="cli"'), html.indexOf('</section>', html.indexOf('id="cli"')));
   const at = (needle) => {
     const i = card.indexOf(needle);

@@ -327,7 +327,7 @@ test('with no Bridge paired the Playout section is complete, and never looks bro
   await expect(section).toContainText('NoaCG Bridge');
   // The one way in is the download: the Bridge is its own product, and nothing here asks a
   // playout operator to know about the CLI package it is built from.
-  await expect(section.getByTestId('bridge-download')).toHaveAttribute('href', '/downloads#bridge');
+  await expect(section.getByTestId('bridge-download')).toHaveAttribute('href', '/tools#bridge');
   await expect(section).not.toContainText('npx');
   // The defaults are filled in, so the only empty box is the one pairing fills.
   await expect(section.getByTestId('bridge-url')).toHaveValue('http://127.0.0.1:8899');

@@ -66,7 +66,7 @@ before relying on a number.
 | **Sign-in** | signing in and staying signed in | 3 |
 | **Library and saved work** | opening and saving designs, productions and their files | 4, 5 |
 | **Realtime playout link** | cues from the control page and phone control reaching hosted outputs at once | 6 |
-| **Bridge downloads** | getting NoaCG Bridge from the Downloads page | 7, 8 |
+| **Bridge downloads** | getting NoaCG Bridge from the Tools page | 7, 8 |
 
 Not on the page as components, and posted as a status report by hand when they fail: **AI
 generation** and **video render**. A real check of either would spend money on every run.
@@ -85,7 +85,7 @@ Every monitor is an HTTP monitor, GET, every 3 minutes (the free minimum), up wh
 | 5 | Library files | `https://noacg.studio/api/status?component=storage` |
 | 6 | Realtime playout link | `https://noacg.studio/api/status?component=realtime` |
 | 7 | Bridge release | `https://github.com/NoaCG/NoaCG-Studio/releases/latest` (redirects to the newest Bridge release) |
-| 8 | Downloads page | `https://noacg.studio/downloads` |
+| 8 | Tools page | `https://noacg.studio/tools` |
 
 ## The health endpoint
 

@@ -108,7 +108,7 @@ test('the Release page carries the changes and how to install', () => {
   const page = releasePage(PROSE);
   assert.ok(page.includes(PROSE));
   assert.ok(page.includes('Import module package'));
-  assert.ok(page.includes('https://noacg.studio/downloads#companion-setup'));
+  assert.ok(page.includes('https://noacg.studio/tools#companion-setup'));
 });
 
 function unpacked({ version = '1.2.3', manifest = {}, omit = [] } = {}) {

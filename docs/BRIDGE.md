@@ -113,7 +113,7 @@ Two consequences the UI is built around:
 Since Chrome 147 the same permission also gates a WebSocket from a public page to loopback, so a
 push channel later costs no second prompt. Safari blocks `https` -> `http://localhost` outright
 with no permission to grant. Not measured here (no Safari on this machine) and stated as a limit,
-not a claim: the Settings panel and the Downloads page name Safari as not supported for this one
+not a claim: the Settings panel and the Tools page name Safari as not supported for this one
 feature and say so rather than looking broken.
 
 ### 1b-ff. Firefox has the same gate, and on a machine that forgets, it asks again
@@ -151,7 +151,7 @@ the fetch is already one address (`127.0.0.1:<port>`) from one tab. What the cod
   uses.
 - Safari is now named by its user agent. A browser that simply has no such permission (Firefox
   before 153) is told the true hop: the Bridge is not running.
-- The pairing page and Playout settings link the Downloads page's browser notes when the prompt
+- The pairing page and Playout settings link the Tools page's browser notes when the prompt
   repeats.
 
 **The durable fix is a browser policy, on the machine.** Policy survives "delete everything on
@@ -192,7 +192,7 @@ that needs no browser at all (`noacg caspar play`, §4).
 ## 2. What it does, from the operator's side
 
 1. Once, ever, on the machine you operate from: download **NoaCG Bridge** (the studio's
-   Settings -> Playout links the Downloads page, which offers the newest GitHub Release) and double-click it. It opens a
+   Settings -> Playout links the Tools page, which offers the newest GitHub Release) and double-click it. It opens a
    page in your browser; one click pairs the browser with the Bridge. The link carries a one-time
    code that lives two minutes; the token never travels in a URL. On the hosted studio that click
    is also where Chrome asks whether the site may reach your local network, and the page says so
@@ -848,13 +848,13 @@ Bridge is for the operator connecting NoaCG Playout to CasparCG or vMix. To the 
 them they are two tools with nothing in common, and the release path keeps them apart: the CLI is published to npm by `release-cli.yml` on a `cli-v*`
 tag, and the Bridge is published to the repository's GitHub Releases page by
 `release-bridge.yml` on a `bridge-v*` tag. Both are described, side by side, on the public
-Downloads page (`/downloads`, `downloads.html`), which the landing page, the docs and the
+Tools page (`/tools`, `tools.html`), which the landing page, the docs and the
 studio's Playout settings all link.
 
 **Two version lines (owner, 2026-10-24).** The Bridge's code is `noacg bridge` in the CLI
 package, but the two have separate version numbers: the CLI's is `cli/package.json` `version`,
 the Bridge's is `bridgeVersion` in the same file, and it moves only when the Bridge changes. This
-replaces the shared number of 2026-09-23, under which the Downloads page offered Bridge 0.9.0
+replaces the shared number of 2026-09-23, under which the Tools page offered Bridge 0.9.0
 beside a CLI at 0.12.3 and nobody could tell whether the gap mattered. The Bridge window, `/health`,
 the exe's file name and its Release all carry `bridgeVersion`; the studio never compares it (it
 reads the protocol version and the feature list, below). "Latest" is resolved per product,
@@ -862,16 +862,16 @@ never shared:
 
 - the Bridge: every Bridge release is created with `--latest`, so
   `https://github.com/NoaCG/NoaCG-Studio/releases/latest` is always the newest Bridge, even with
-  the older `cli-v*` Releases from before the split still on the page; the Downloads page asks
+  the older `cli-v*` Releases from before the split still on the page; the Tools page asks
   GitHub for the newest `bridge-v*` release BY TAG and links its asset. The file name carries the
   version (`NoaCG-Bridge-0.6.1.exe`, with `.sha256` beside it), so there is no fixed direct link;
   0.4.0 to 0.6.0 were published as plain `NoaCG-Bridge.exe` and the page still accepts that.
   The Companion module also has Releases on that page (`companion-v*`,
   `.github/workflows/release-companion.yml`), created with `--latest=false` so they never take
   `releases/latest`, and its card resolves its own tag the same way;
-- the CLI: npm's `latest` for `@noacg/cli`, which the Downloads page reads from the registry.
+- the CLI: npm's `latest` for `@noacg/cli`, which the Tools page reads from the registry.
 
-Each card on the Downloads page shows the version of the file it links to. The Bridge card
+Each card on the Tools page shows the version of the file it links to. The Bridge card
 offers the download and nothing else (2026-10-24): it used to add `npx -y @noacg/cli bridge`, but
 that runs the Bridge code inside the newest CLI, which can be newer than the newest Bridge
 release, so one card offered two Bridges. `noacg bridge` still works for a developer who has the

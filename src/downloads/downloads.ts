@@ -1,7 +1,7 @@
-// The Downloads page's one enhancement: say WHICH version each download is, and point each
+// The Tools page's one enhancement: say WHICH version each download is, and point each
 // download button at the exact file.
 //
-// Each product has its own version and channel (downloads.html says why), so each card asks ITS
+// Each product has its own version and channel (tools.html says why), so each card asks ITS
 // OWN channel and shows what that channel really serves:
 //
 //   NoaCG Bridge      the newest non-prerelease GitHub Release tagged `bridge-v*`, and its

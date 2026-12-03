@@ -125,10 +125,10 @@ test('the production page opens Playout settings: the same form as Settings, sav
   await tab.getByTestId('production-status').click();
   await panel.getByTestId('caspar-switch').click();
   await expect(panel.getByTestId('caspar-switch')).toBeChecked();
-  await expect(panel.getByTestId('bridge-download')).toHaveAttribute('href', '/downloads#bridge');
+  await expect(panel.getByTestId('bridge-download')).toHaveAttribute('href', '/tools#bridge');
   await panel.getByTestId('bridge-pair').click();
   await expect(dialog).toContainText('CasparCG through NoaCG Bridge');
-  await expect(dialog.getByTestId('bridge-download')).toHaveAttribute('href', '/downloads#bridge');
+  await expect(dialog.getByTestId('bridge-download')).toHaveAttribute('href', '/tools#bridge');
 
   // One form, one record: a server named here is the server Settings -> Playout shows.
   await dialog.getByTestId('settings-playout').getByTestId('caspar-host').fill('studio-caspar.lan');
