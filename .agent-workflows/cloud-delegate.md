@@ -84,9 +84,16 @@ Private NoaCG context lives in `NoaCG/noacg-private`, a separate private reposit
 public repository gitignores `docs/private`, so a cloud worker starts without it. Clone it
 only when the task needs it, and read only the part the task needs:
 
+In Claude Code cloud, first grant the session that repository with the remote `add_repo` tool
+(NoaCG/noacg-private, with push access when the task writes there). `gh repo clone` is refused
+there (it uses GraphQL), so clone with git, into a real folder rather than a link, which
+`.gitignore` would not match:
+
 ```bash
-gh repo clone NoaCG/noacg-private docs/private
+git clone --depth 1 https://github.com/NoaCG/noacg-private.git docs/private
 ```
+
+Elsewhere `gh repo clone NoaCG/noacg-private docs/private` works as well.
 
 The clone needs the shell network permission above and the provider's GitHub grant to cover
 that repository. An authentication failure here usually means the grant is missing rather
