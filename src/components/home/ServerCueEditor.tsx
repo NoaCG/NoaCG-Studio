@@ -259,6 +259,8 @@ export default function ServerCueEditor({
           normalize={!vmix && item.mediaKind !== 'still' ? { settings: playoutSettings, target: loudnessTarget } : null}
           part={
             <ClipPart
+              // Its own boxes, problem and timeline per cue: the editor stays mounted between cues.
+              key={cue.id}
               item={item}
               cue={cue}
               ability={ability}
