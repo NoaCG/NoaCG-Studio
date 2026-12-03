@@ -9,7 +9,7 @@
 import test, { afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { serverFilesKey, startBridgeWatch, SLOT_READ_MS, FRESH_LOAD_MS, RECOVERY_WINDOW_MS } = await import('../src/control/bridgeWatch.ts');
+const { offlineServerItems, serverFilesKey, startBridgeWatch, SLOT_READ_MS, FRESH_LOAD_MS, RECOVERY_WINDOW_MS } = await import('../src/control/bridgeWatch.ts');
 const { createPlayoutSession, NO_BRIDGE } = await import('../src/control/playoutSession.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
 const { loadReadyMemory, saveReadyMemory } = await import('../src/model/readyMemory.ts');
@@ -392,6 +392,35 @@ test('a missing server file and a refused library are named', async () => {
   u.answer(OK);
   await settle();
   assert.equal(u.session.bridge.get().serverFiles.check.short, 'Server files unavailable');
+});
+
+test('MEDIA OFFLINE: the missing file is named by its item, a found one is not, and an unreadable list names none', async () => {
+  const items = [vt('clip', { frames: 250, fps: 25, mediaKind: 'movie' }), vt('gone', { frames: 1, fps: 25, mediaKind: 'movie' })];
+  const t = rig({ items });
+  t.update();
+  t.answer(OK);
+  await settle();
+  const reading = t.session.bridge.get().serverFiles;
+  assert.deepEqual(reading.missing, [items[1].id]);
+  assert.deepEqual(offlineServerItems(t.inputs.serverFiles, reading, OK, false), [items[1].id]);
+  // An older key, or a server whose list cannot be read, names no row offline.
+  assert.deepEqual(offlineServerItems('another key', reading, OK, false), []);
+  assert.deepEqual(offlineServerItems(t.inputs.serverFiles, reading, null, false), []);
+  assert.deepEqual(offlineServerItems(t.inputs.serverFiles, null, OK, false), []);
+
+  // A refused Take asks again: the answer stays up while the list is read, so the row never blinks.
+  t.take();
+  t.watch.recheckFiles();
+  assert.deepEqual(t.session.bridge.get().serverFiles, reading);
+  await settle();
+  assert.deepEqual(t.take().filter((c) => c.startsWith('list')), ['list media']);
+  assert.deepEqual(t.session.bridge.get().serverFiles.missing, [items[1].id]);
+
+  const u = rig({ items, library: { media: undefined } });
+  u.update();
+  u.answer(OK);
+  await settle();
+  assert.equal(u.session.bridge.get().serverFiles.missing, undefined);
 });
 
 test('a Bridge too old to read state: the slot reads unreadable and no state is polled', async () => {

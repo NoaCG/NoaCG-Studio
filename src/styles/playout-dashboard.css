@@ -2352,7 +2352,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   line-height: 1;
 }
 .pd-rundown .pd-folder-toggle:hover { color: var(--text); background: rgba(203, 213, 225, 0.1); }
-.pd-rundown .pd-cue-kind--folder { color: #cbd5e1; background: rgba(203, 213, 225, 0.14); font-size: 11px; }
+.pd-rundown .pd-cue-kind--folder { font-size: 11px; } /* slate, from the kind rule under ROWS THAT READ AT A GLANCE */
 .pd-rundown .pd-folder-cont { flex: none; font-size: 11.5px; font-style: italic; color: var(--text-dim); }
 .pd-rundown .pd-folder-count {
   flex: none;
@@ -2434,13 +2434,40 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 /* A drop into a folder by its header lights the whole folder: the header boxed, its cues tinted
    (docs/CLIP_PLAYBACK_PLAN.md §20.2). */
 .pd-rundown .pd-cue[data-drop-target] { background-color: rgba(207, 216, 230, 0.1); box-shadow: inset 2px 0 0 #cfd8e6; }
-/* ROWS THAT READ AT A GLANCE (docs/CLIP_PLAYBACK_PLAN.md §20.3). The kind is the icon: a graphic
-   leaves amber, which is PREVIEW, and audio gets a tone of its own beside the clip's blue. The
-   CHANNEL is the slot's tone, named in the legend beside the count, only when the rundown plays on
-   two channels or more; its tones stay clear of red, amber and green. A folder's cues hang from a
-   thin line under their header. The left edge stays the cursor's. */
-.pd-rundown .pd-cue-kind--graphic { color: #e2e8f0; background: rgba(226, 232, 240, 0.12); }
-.pd-rundown .pd-cue-kind--audio { color: #5eead4; background: rgba(94, 234, 212, 0.14); font-size: 11px; }
+/* ROWS THAT READ AT A GLANCE (docs/CLIP_PLAYBACK_PLAN.md §20.3, GOALS outcome 5). The KIND is the
+   icon, one hue each and the same on every row: video blue, audio teal, a graphic pink (a server
+   template is a graphic too), a still lime, an OSC cue its violet; an item that says no kind stays
+   slate. Every hue stays clear of red, amber and green, which mean on air, preview and published,
+   so the icon still reads on a tinted ON AIR or PVW row. A SOLID chip with a near-black glyph: a
+   wash of the hue sank into the row's own tint, and the glyph keeps at least 6:1 on every hue. The CHANNEL is the slot's tone, named in the legend
+   beside the count, only when the rundown plays on two channels or more. A folder's cues hang from
+   a thin line under their header. The left edge stays the cursor's. */
+.pd-rundown .pd-cue-kind { --pd-kind: #cbd5e1; width: 20px; height: 20px; color: #0b0d10; background: var(--pd-kind); }
+.pd-rundown .pd-cue-kind--clip { --pd-kind: #60a5fa; }
+.pd-rundown .pd-cue-kind--audio { --pd-kind: #5eead4; font-size: 11px; }
+.pd-rundown .pd-cue-kind--graphic { --pd-kind: #f472b6; }
+.pd-rundown .pd-cue-kind--image { --pd-kind: #bef264; }
+.pd-rundown .pd-cue-kind--control { --pd-kind: #c084fc; }
+.pd-rundown .pd-cue-kind--missing { --pd-kind: var(--danger); }
+/* MEDIA OFFLINE: the file a server cue plays is not on the server. Bright red and loud, as the owner
+   asked, yet never mistaken for ON AIR: the tag is STRIPED red where ON AIR is solid, and the row
+   gets a red frame and wash. The tag sits after the name and gives way before the name does,
+   down to a striped ⚠ (its tooltip saying the rest): at 1366 in a folder a word-sized minimum cut
+   ALPHA to "A…", and the stripes, the ⚠ and the frame still say it at any width. */
+.pd-rundown .pd-tag.offline {
+  flex: 0 100 auto;
+  min-width: 11px;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+  color: #fff;
+  background: repeating-linear-gradient(-45deg, #ef4444 0 6px, #b91c1c 6px 12px);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+}
+.pd-rundown .pd-cue.media-offline { box-shadow: inset 0 0 0 2px #ef4444; background-color: rgba(239, 68, 68, 0.16); }
+/* The name keeps its width on an offline row (up to most of the line, then its own ellipsis): the
+   tag is what gives way, and the frame and the stub still say offline. */
+.pd-rundown .pd-cue.media-offline .pd-cue-label strong { flex-shrink: 0; max-width: 70%; text-decoration: line-through rgba(239, 68, 68, 0.9) 2px; }
 .pd-rundown .pd-cue-layer[data-ch] { border-left: 3px solid var(--pd-ch); padding-left: 5px; border-radius: 2px; }
 .pd-rundown .pd-ch-legend { display: flex; gap: 10px; min-width: 0; overflow: hidden; font-size: 11px; color: var(--text-dim); }
 .pd-rundown .pd-ch-legend > span { border-left: 3px solid var(--pd-ch); padding-left: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -3024,7 +3051,6 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pd-cue-hotkey { flex: none; padding: 1px 4px; font: 10px/1.2 monospace; color: #fff; border: 1px solid #a9b4c4; border-radius: 3px; }
 .pd-cue-type { flex: 0 100 auto; max-width: 96px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font-size: 10px; }
 .pd-cue-layer[data-ch]:not(.clash) { border-left: 2px solid var(--pd-ch); padding-left: 4px; }
-.pd-cue-kind:not(.pd-cue-kind--missing) { color: var(--text-dim); background: var(--surface); }
 .pd-cue-highlight-control { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
 .pd-cue-highlight-control label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .pd-cue-highlight-control input[type=color] { width: 34px; height: 26px; padding: 2px; cursor: pointer; }
