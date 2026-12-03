@@ -1,4 +1,6 @@
 {
+  "model": "opus",
+  "effortLevel": "medium",
   "permissions": {
     "allow": [
       "Bash(npm run build)",

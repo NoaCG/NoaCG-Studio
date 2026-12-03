@@ -16,9 +16,9 @@
 // WHAT IT READS.
 //   - `scripts/harness-usage.mjs --json` over the window: tokens by model, Codex tokens and its
 //     rate-limit snapshot, Antigravity calls, the delegation outcomes, the capability standings.
-//   - every `*-wave-plan.local.md` in the wave-plan store (`wave-plan-store.mjs`) and, for the
-//     window that spans the 2026-09-09 move, in the primary checkout's and the orchestrator home's
-//     `docs/handoffs/` written inside the window: rows per pool from the wave table, and the
+//   - every wave plan written inside the window: `*-wave-plan.local.md` in this machine's wave-plan
+//     store (`wave-plan-store.mjs`), and `*-wave-plan.md` in `docs/private/runs/waves/`, where a
+//     cloud wave archives its file so the laptop can read it: rows per pool from the wave table, and the
 //     decisions the master took on the owner's behalf, one `DECIDED:` line each
 //     (`.agent-workflows/orchestrator/report.md` item 10; older plans wrote "taken on the owner's
 //     behalf", counted as legacy).
@@ -125,7 +125,7 @@ export function noPlansBlock(search) {
     : '  Looked NOWHERE - this run could not resolve the primary checkout or the store.');
   for (const entry of dirs) {
     if (!entry.exists) lines.push(`  - \`${entry.dir}\` - the directory does not exist`);
-    else if (!entry.planFiles) lines.push(`  - \`${entry.dir}\` - exists, holds no \`*-wave-plan.local.md\` at all`);
+    else if (!entry.planFiles) lines.push(`  - \`${entry.dir}\` - exists, holds no wave plan at all`);
     else lines.push(`  - \`${entry.dir}\` - holds ${entry.planFiles} plan${entry.planFiles === 1 ? '' : 's'}, ${entry.inWindow} of them inside the window`);
   }
   // Three different stories end in an empty result and each wants a different next move, so the
@@ -301,15 +301,18 @@ function usageJson(days) {
   }
 }
 
+/** A wave plan: the local store's `.local.md`, or the private archive's `.md` (a cloud wave's). */
+const PLAN_NAME = /-wave-plan(?:\.local)?\.md$/;
+
 /**
  * The wave plans in the window, AND a record of where the search went. The record is not
  * bookkeeping: an empty result means either "no wave ran" or "the plans died with their worktree",
  * and only the list of directories with what each held tells the reader which (see `noPlansBlock`).
  */
-function wavePlans(dirs, since) {
+export function wavePlans(dirs, since) {
   const seen = new Map();
   const searched = [];
-  // By NAME, not by file: during the move a plan can sit in the store and in its old directory at
+  // By NAME, not by file: a local wave's plan sits in the store and, renamed, in the archive at
   // once, and "2 plan files are older than the window" for one plan is exactly the kind of count
   // this block exists to make trustworthy.
   const olderNames = new Set();
@@ -322,19 +325,23 @@ function wavePlans(dirs, since) {
     const entry = { dir, exists: true, planFiles: 0, inWindow: 0 };
     searched.push(entry);
     for (const name of readdirSync(dir)) {
-      if (!name.endsWith('-wave-plan.local.md')) continue;
+      if (!PLAN_NAME.test(name)) continue;
       entry.planFiles += 1;
       const file = path.join(dir, name);
-      if (statSync(file).mtimeMs < since) {
-        olderNames.add(name);
+      const key = name.replace(/\.local\.md$/, '.md');
+      // The date the name starts with, not the file's mtime: a clone of the archive gives every
+      // file a new one. A name with no date falls back to the mtime.
+      const named = Date.parse(name.slice(0, 10));
+      if ((Number.isNaN(named) ? statSync(file).mtimeMs : named + DAY_MS) < since) {
+        olderNames.add(key);
         continue;
       }
       entry.inWindow += 1;
       const text = readText(file) ?? '';
-      const previous = seen.get(name);
-      // Two checkouts can hold the same plan name; the larger copy is the one the wave wrote to.
+      const previous = seen.get(key);
+      // Two places can hold the same plan; the larger copy is the one the wave wrote to last.
       if (previous && previous.text.length >= text.length) continue;
-      seen.set(name, { name, file, text, rows: parseWaveTable(text).rows, decisions: decisionsIn(text) });
+      seen.set(key, { name, file, text, rows: parseWaveTable(text).rows, decisions: decisionsIn(text) });
     }
   }
   return {
@@ -390,16 +397,12 @@ export function gather({ now = Date.now(), days = 7 } = {}) {
   const since = now - days * DAY_MS;
   const sinceIso = new Date(since).toISOString();
   const primary = primaryRoot();
-  const home = primary ? path.join(primary, '.claude', 'worktrees', 'orchestrator') : null;
   const startRev = git(['rev-list', '-1', `--before=${sinceIso}`, 'HEAD'])?.trim() || null;
   const log = git(['log', `--since=${sinceIso}`, '--no-merges', '--format=%h%x09%s', '--', ...SYSTEM_PATHS]) ?? '';
-  // The store first, then the two places plans were written before it existed. The legacy pair is
-  // the ARCHIVE half of the move and nothing else: `wave-tick.mjs` resolves the store alone, so no
-  // new plan can land in either. Drop them once no window can still reach 2026-09-09.
+  // This machine's store, then the private archive every cloud wave pushes its file to.
   const plans = wavePlans([
     wavePlansDir(),
-    primary && path.join(primary, 'docs', 'handoffs'),
-    home && path.join(home, 'docs', 'handoffs'),
+    primary && path.join(primary, 'docs', 'private', 'runs', 'waves'),
   ], since);
   return {
     window: { since: sinceIso, until: new Date(now).toISOString(), days },

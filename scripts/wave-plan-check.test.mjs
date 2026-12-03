@@ -74,7 +74,7 @@ test('a Fable row is refused with the route that replaces it: Opus implements, F
     '| C | follow-on | on claude/a-thing landing | scripts/x.mjs | migration 0055 | fable | no |');
   const { problems } = checkPlan(plan, { exists, now: NOW });
   assert.equal(problems.length, 1);
-  assert.match(problems[0], /^row C: POOL "fable" - Fable does not implement: run the row on opus, and consult `design-consult`/);
+  assert.match(problems[0], /^row C: POOL "fable" - Fable is not used for development: run the row on opus/);
 });
 
 test('parseWaveTable accepts # or L as the letter column and names a missing column', () => {
