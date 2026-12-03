@@ -15,7 +15,50 @@ export type ClipEnd = NonNullable<CuePlayback['end']>;
 
 /** Short is half a second and Long one second; the Bridge converts them to the channel's frames.
  *  They are not settings (plan §6.5). */
-export const FADE_SECONDS: Record<ClipFade, number> = { short: 0.5, long: 1 };
+export const FADE_SECONDS: Record<'short' | 'long', number> = { short: 0.5, long: 1 };
+
+/** The longest fade, seconds: what the Bridge accepts (cli/src/playout/server.ts `MAX_FADE_S`). */
+export const MAX_FADE_S = 10;
+
+/** A saved fade in seconds, or undefined for a cut: the words, or a number above 0 (at most
+ *  MAX_FADE_S). Anything else - 0, a negative, a value this build does not know - is a cut. */
+export function fadeSeconds(f: ClipFade | undefined): number | undefined {
+  if (f === 'short' || f === 'long') return FADE_SECONDS[f];
+  if (typeof f !== 'number' || !Number.isFinite(f) || f <= 0) return undefined;
+  return Math.min(MAX_FADE_S, Math.round(f * 100) / 100);
+}
+
+/** What to save for a fade of these seconds: null (a cut) for nothing, 0 or less, the word for half
+ *  a second and a second, else the seconds to the hundredth, at most MAX_FADE_S. */
+export function fadeToSave(seconds: number | null | undefined): ClipFade | null {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds <= 0) return null;
+  const s = Math.min(MAX_FADE_S, Math.round(seconds * 100) / 100);
+  if (s <= 0) return null;
+  return s === 0.5 ? 'short' : s === 1 ? 'long' : s;
+}
+
+/** Why a fade cannot be kept on this cue, or null: the fade out of a clip that clears at its end
+ *  is never longer than the part of the file that plays, when its length is known, or the clear
+ *  would start fading the moment the clip aired. Out's fade, and a fade in, run on their own. */
+export function fadeProblem(
+  seconds: number,
+  which: 'fadeIn' | 'fadeOut',
+  cue: Pick<ShowCue, 'playback'>,
+  item: Pick<PlayoutItem, 'loop' | 'mediaKind' | 'frames' | 'fps'>,
+): string | null {
+  if (which !== 'fadeOut' || effectiveEnd(cue, item) !== 'clear') return null;
+  const length = segmentSeconds(cue, item);
+  if (length !== undefined && seconds > length + 1e-9) return `A Clear at the end fades within the ${clockOf(length)} the clip plays.`;
+  return null;
+}
+
+/** The fade a Clear at the end runs: the fade out, never longer than the part that plays, so one
+ *  saved before a trim made the clip shorter still ends on the clip's end. */
+export function clearFade(cue: Pick<ShowCue, 'playback'>, item: Pick<PlayoutItem, 'frames' | 'fps'>): number | undefined {
+  const fade = fadeSeconds(cue.playback?.fadeOut);
+  const length = segmentSeconds(cue, item);
+  return fade === undefined || length === undefined || fade <= length ? fade : Math.max(0.01, Math.floor(length * 100) / 100);
+}
 
 /** The Level slider's range, in dB (plan §6.5). */
 export const MIN_LEVEL_DB = -60;
@@ -126,8 +169,7 @@ export function parseClock(text: string): number | null {
 
 /** The fade a cue's Out uses: its fade out, in seconds, or none (a cut). */
 export function outFade(cue: Pick<ShowCue, 'playback'> | null | undefined): number | undefined {
-  const f = cue?.playback?.fadeOut;
-  return f ? FADE_SECONDS[f] : undefined;
+  return fadeSeconds(cue?.playback?.fadeOut);
 }
 
 /**
@@ -137,15 +179,17 @@ export function outFade(cue: Pick<ShowCue, 'playback'> | null | undefined): numb
  * must honour goes in `playback`: Clear at the end with its fade, a fade in, a level other than
  * 0 dB, and a trim. A fade out on a clip that holds is Out's, not the Take's.
  */
-export function takePlayback(cue: Pick<ShowCue, 'playback'>, item: Pick<PlayoutItem, 'loop' | 'mediaKind'>): { loop: boolean; playback?: MediaPlayback } {
+export function takePlayback(cue: Pick<ShowCue, 'playback'>, item: Pick<PlayoutItem, 'loop' | 'mediaKind' | 'frames' | 'fps'>): { loop: boolean; playback?: MediaPlayback } {
   const p = cue.playback;
   const end = effectiveEnd(cue, item);
   const out: MediaPlayback = {};
   if (end === 'clear') {
     out.end = 'clear';
-    if (p?.fadeOut) out.fadeOut = FADE_SECONDS[p.fadeOut];
+    const fadeOut = clearFade(cue, item);
+    if (fadeOut !== undefined) out.fadeOut = fadeOut;
   }
-  if (p?.fadeIn) out.fadeIn = FADE_SECONDS[p.fadeIn];
+  const fadeIn = fadeSeconds(p?.fadeIn);
+  if (fadeIn !== undefined) out.fadeIn = fadeIn;
   if (p?.levelDb) out.gain = levelGain(p.levelDb);
   if (p?.trimIn !== undefined || p?.trimOut !== undefined) {
     out.trim = { ...(p.trimIn !== undefined ? { in: p.trimIn } : {}), ...(p.trimOut !== undefined ? { out: p.trimOut } : {}) };
@@ -188,7 +232,7 @@ export function playbackNeeds(cue: Pick<ShowCue, 'playback' | 'imageFit'>, item:
   if (item.adapter !== 'vmix' && item.mediaKind === 'still' && cue.imageFit !== 'stretch') needs.push(NEEDS.imageFit);
   if (end === 'clear') needs.push(NEEDS.clear);
   if (end === 'next') needs.push(NEEDS.next);
-  if (p?.fadeIn || p?.fadeOut) needs.push(NEEDS.fade);
+  if (fadeSeconds(p?.fadeIn) !== undefined || fadeSeconds(p?.fadeOut) !== undefined) needs.push(NEEDS.fade);
   if (p?.levelDb) needs.push({ ...NEEDS.level, what: `plays at ${dbText(p.levelDb)}` });
   if (p?.levelDb && p.levelDb > PLAIN_LEVEL_DB) needs.push({ ...NEEDS.loud, what: `plays at ${dbText(p.levelDb)}` });
   if (p?.trimIn !== undefined || p?.trimOut !== undefined) needs.push(NEEDS.trim);

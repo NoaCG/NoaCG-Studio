@@ -2896,6 +2896,10 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-clip-hint { flex: 1 1 220px; min-width: 0; font-size: 11px; }
 .pd-clip-pair { display: inline-flex; align-items: center; gap: 6px; }
 .pd-clip-sub { font-size: 11px; color: var(--text-dim); }
+.pd-clip-fade-s { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--text-dim); }
+.pd-clip-fade-s input { width: 44px; text-align: right; font-family: var(--mono, monospace); font-size: 12px; }
+.pd-clip-fade-s input[aria-invalid] { border-color: var(--danger); }
+.pd-clip-problem { color: var(--danger); font-weight: 600; }
 .pd-clip-level { width: 220px; max-width: 100%; accent-color: var(--accent); }
 .pd-clip-db { min-width: 52px; font-family: var(--mono, monospace); font-size: 12px; }
 @container (max-width: 620px) {

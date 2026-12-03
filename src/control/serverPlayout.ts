@@ -24,6 +24,7 @@ import {
   fileSeconds,
   memberProblem,
   NEEDS,
+  clearFade,
   outFade,
   playbackBlocker,
   playbackNeeds,
@@ -351,7 +352,7 @@ export function endingAction(
     return { ...base, then: sequenceAction(members, slot).entries.slice(1) };
   }
   if (end === 'hold') return base;
-  const fadeOut = end === 'clear' ? outFade(cue) : undefined;
+  const fadeOut = end === 'clear' ? clearFade(cue, item) : undefined;
   return { ...base, playback: { end, ...(fadeOut !== undefined ? { fadeOut } : {}) } };
 }
 
