@@ -3,9 +3,9 @@
 `scripts/prerender.mjs`, run after `vite build` as part of `npm run build`. It writes real
 HTML into `dist/` so the catalog is crawlable:
 
-- `dist/templates/<slug>/index.html` - one page per catalog design (386 today)
-- `dist/sitemap.xml` - landing + editor + every template page
-- `dist/robots.txt` - allow-all plus the sitemap pointer
+- `dist/templates/<slug>/index.html` - one page per catalog design
+- `dist/sitemap.xml` - every public page in `SITE_PAGES` (scripts/site-nav.mjs), the editor and every template page
+- `dist/robots.txt` - allow everything but `/api/`, plus the sitemap pointer
 
 Growth-plan backlog item 4 (`docs/GROWTH_EXECUTION_PLAN.md` §2/§9). The problem it solves is
 stated there: the app is a Vite SPA, so every crawler asking for a template gets the same
