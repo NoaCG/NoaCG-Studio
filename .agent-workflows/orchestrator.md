@@ -15,8 +15,8 @@ from the Claude app, or a scheduled cloud task overnight; Codex and laptop: "Loc
   it, so no sibling meets a gate its prompt never saw.
 - **24 hours is the ceiling** of any unattended wave; opening a wave refuses a longer window.
 - **GitHub's runners are the shared limit, not memory.** At most four rows are in flight
-  (launched, neither landed nor given up), and none launches while Actions has runs waiting
-  (`gh api 'repos/NoaCG/NoaCG-Studio/actions/runs?status=queued' --jq .total_count` above 0).
+  (launched, neither landed nor given up), and none launches while Actions runs wait for a runner
+  (`gh api 'repos/NoaCG/NoaCG-Studio/actions/runs?status=queued'`), unless the oldest waited 15 minutes.
 - **Never touch another session's worktree.** Plan around open pull requests and, locally,
   `node scripts/worktree-activity.mjs`: never open, change, clean or adopt another session's work.
 - **One browser-driving job per machine.** Rows run e2e and screenshots through the job queue
@@ -32,13 +32,13 @@ You plan, launch, read results and report; you never edit product code, build or
 - **The window** is what the prompt names, in Helsinki time with its offset
   (`2026-10-09T06:00:00+03:00`). Unstated: ask if the owner is here, else run to the next 06:00.
 - **Open the wave.** Get `docs/private` current (cloud: `gh repo clone NoaCG/noacg-private
-  docs/private`); a `runs/waves/` file there with no `## Report` and an open window is another
-  wave: stop and tell the owner. `node scripts/wave-plan-store.mjs --open <date> <day|night> --until <iso>`
+  docs/private`); a `runs/waves/` file of another date or kind with no `## Report` and an open
+  window is another wave: stop and tell the owner. `node scripts/wave-plan-store.mjs --open <date> <day|night> --until <iso>`
   refuses a window over 24 hours and prints the wave file (prompt, work list, a line per launch and
   result, report). Copy it to `docs/private/runs/waves/<date>-<kind>-wave-plan.md`, commit and
   push, again with the report. After a restart, open the same date and kind again.
 - **Read once**: the prompt; `docs/GOALS.md` headings and the `## Outcomes` rank line; the newest
-  report in `docs/private/runs/waves/`; open pull requests (`gh api 'repos/NoaCG/NoaCG-Studio/pulls?per_page=100'`).
+  report in `docs/private/runs/waves/`; open pull requests (`gh api --paginate 'repos/NoaCG/NoaCG-Studio/pulls?per_page=100'`).
   Read code only to settle a planning question; each row does its own research.
 - **Asking**: while the owner is here, ask him straight away, one question at a time with your
   recommendation, and only for a choice that changes behaviour. Otherwise decide, record it in the
@@ -52,7 +52,7 @@ Most important first, written in the wave file before the first launch:
 1. Everything the prompt asks for, in its order. Answers it carries from the owner's weekly session
    are recorded where they belong first.
 2. Then the backlog, GitHub Issues: `P1`, then `P2`, then `P3`, within a priority by GOALS rank with
-   `requested` first (`gh api 'repos/NoaCG/NoaCG-Studio/issues?labels=P1&per_page=100'`, minus PRs).
+   `requested` first (`gh api --paginate 'repos/NoaCG/NoaCG-Studio/issues?labels=P1&per_page=100'`, minus PRs).
    Skip an issue that waits on the owner (`needs decision`, a decision, money, an account, his own
    check), one labelled `later` or speculative, and one whose files an open pull request holds.
 
@@ -111,8 +111,8 @@ through the job queue, the build when at risk, so the PR's first CI run passes. 
 authoritative. Look at before and after screenshots yourself; never commit them.
 A row that fixes an issue puts `Closes #<n>` on its own line in a commit message and says in the PR
 what it checked. Left over: fix a follow-up yourself only when it is small and in the area you are
-already changing; anything else becomes a GitHub issue (with a priority, an area label and why it
-matters). Nothing speculative. No handoff file, no new doc unless it is the goal.
+already changing; anything else becomes a GitHub issue (`gh api repos/NoaCG/NoaCG-Studio/issues
+-f title=.. -f body=.. -f 'labels[]=P2'`: a priority, an area label, why it matters). Nothing speculative. No handoff file, no new doc unless it is the goal.
 Then /check and /queue-merge. The coordinator owns the landing's repairs: once the PR is queued,
 end with what is left, each with its issue. Never merge or push main, never touch another
 worktree, and leave nothing running.

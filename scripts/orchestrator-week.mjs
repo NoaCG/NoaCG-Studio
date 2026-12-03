@@ -329,7 +329,10 @@ export function wavePlans(dirs, since) {
       entry.planFiles += 1;
       const file = path.join(dir, name);
       const key = name.replace(/\.local\.md$/, '.md');
-      if (statSync(file).mtimeMs < since) {
+      // The date the name starts with, not the file's mtime: a clone of the archive gives every
+      // file a new one. A name with no date falls back to the mtime.
+      const named = Date.parse(name.slice(0, 10));
+      if ((Number.isNaN(named) ? statSync(file).mtimeMs : named + DAY_MS) < since) {
         olderNames.add(key);
         continue;
       }

@@ -186,6 +186,10 @@ test('wave plans are read from the private archive too, one plan counted once', 
     const found = wavePlans([store, archive], 0);
     assert.deepEqual(found.plans.map((plan) => plan.name), ['2026-12-04-day-wave-plan.md', '2026-12-05-night-wave-plan.md']);
     assert.deepEqual(found.search.dirs.map((entry) => entry.planFiles), [1, 2]);
+    // Every file was written just now; the name's date, not that mtime, places it in the window.
+    const later = wavePlans([store, archive], Date.parse('2026-12-05T12:00:00Z'));
+    assert.deepEqual(later.plans.map((plan) => plan.name), ['2026-12-05-night-wave-plan.md']);
+    assert.equal(later.search.outsideWindow, 1);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
