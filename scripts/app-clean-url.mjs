@@ -2,7 +2,7 @@
 // the rewrites in vercel.json. vite.config.ts installs it, and a test that serves a built page
 // (the cold-load test in e2e/configured/audience-live.spec.ts) uses it too, so both route exactly alike.
 //
-// Thirteen pages; Terms and Privacy are public pages for the optional hosted service.
+// Terms and Privacy are public pages for the optional hosted service.
 
 import { readFileSync } from 'node:fs';
 
@@ -25,7 +25,8 @@ const PAGE_REDIRECTS = Object.fromEntries(
 /** Where an old page address now lives, query kept, or null. */
 export function pageRedirect(url) {
   if (!url) return null;
-  const [path, query = ''] = url.split(/(?=\?)/);
+  const q = url.indexOf('?');
+  const [path, query] = q < 0 ? [url, ''] : [url.slice(0, q), url.slice(q)];
   const to = PAGE_REDIRECTS[path];
   return to ? to + query : null;
 }

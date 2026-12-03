@@ -9,7 +9,7 @@
 // break neither page sees alone.
 // covers: {docs.html,public/docs/**}
 //
-// The public Downloads page (tools.html + src/downloads/): NoaCG Bridge, the Companion module
+// The public Tools page (tools.html + src/downloads/): NoaCG Bridge, the Companion module
 // and the NoaCG CLI.
 // It borrows the docs stylesheet and copy buttons, and the landing links it from its nav, a band
 // and its footer, so both of those specs ride along. The build makes the Template Library

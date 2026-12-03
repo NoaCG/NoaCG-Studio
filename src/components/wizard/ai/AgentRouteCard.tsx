@@ -28,7 +28,7 @@ import { copyLink } from '../../home/copyLink';
  */
 
 /** The docs page's "paste this to your agent" prompt (scripts/agent-prompt.mjs, the same one
- *  Downloads shows), which works in the open session with nothing installed. */
+ *  the Tools page shows), which works in the open session with nothing installed. */
 const AGENT_ROUTE_DOCS_HREF = '/docs#agent-install';
 
 /** docs/AGENT_CLI.md, Distribution: the Claude Code plugin in ONE command, typed in a Claude Code

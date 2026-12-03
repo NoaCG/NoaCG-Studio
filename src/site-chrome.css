@@ -48,8 +48,10 @@ header.top .wordmark small {
 }
 header.top nav { margin-left: auto; display: flex; align-items: center; gap: 22px; }
 header.top a { white-space: nowrap; }
-header.top nav a { font-size: 14px; color: var(--dim); }
-header.top nav a:hover,
+/* `:not(.btn)` lifts these above `header.top a:not(.btn)`, which would otherwise paint every link
+   in full paper colour and hide which page is current. */
+header.top nav a:not(.btn) { font-size: 14px; color: var(--dim); }
+header.top nav a:not(.btn):hover,
 header.top nav a[aria-current="page"] { color: var(--paper); }
 /* Tools, the one the visitor most often comes back for: outlined, in full paper colour. */
 header.top nav a.prominent {

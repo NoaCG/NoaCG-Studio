@@ -26,7 +26,7 @@ import { appCleanUrl } from './scripts/app-clean-url.mjs';
 // join.html is the public AUDIENCE page at "/join" (docs/INTERACTIVE_PLAYOUT_PLAN.md Phase 5),
 // ograf.html is the public FREE OGRAF STARTERS page at "/ograf" (docs/OGRAF.md), and
 // bridge.html is the headless BRIDGE at "/bridge" the `noacg` CLI / MCP server drives
-// (noindex, docs/AGENT_CLI.md), and tools.html is the public DOWNLOADS page at "/tools"
+// (noindex, docs/AGENT_CLI.md), and tools.html is the public TOOLS page at "/tools"
 // (static, indexed): NoaCG Bridge, the Companion module and the NoaCG CLI, the tools you install, and svg-templates.html ("/svg-templates") is the
 // Template Library: every SVG template by package (scripts/svg-files.mjs). whats-new.html
 // ("/whats-new") and roadmap.html ("/roadmap") are public pages whose lists are generated at
@@ -288,7 +288,7 @@ export default defineConfig(({ command, mode }) => {
           privacy: 'privacy.html',
           ograf: 'ograf.html',
           bridge: 'bridge.html',
-          downloads: 'tools.html',
+          tools: 'tools.html',
           svgTemplates: 'svg-templates.html',
           whatsNew: 'whats-new.html',
           roadmap: 'roadmap.html',

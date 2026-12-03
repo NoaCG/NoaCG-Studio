@@ -8,7 +8,7 @@
 // break neither page sees alone.
 // covers: {docs.html,public/docs/**}
 //
-// The public Downloads page (tools.html + src/downloads/): NoaCG Bridge, the Companion module
+// The public Tools page (tools.html + src/downloads/): NoaCG Bridge, the Companion module
 // and the NoaCG CLI.
 // It borrows the docs stylesheet and copy buttons, and the landing links it from its nav, a band
 // and its footer, so both of those specs ride along. The build makes the Template Library
@@ -679,7 +679,7 @@ test('every command block is one copy-paste, with a copy button', async ({ page 
 
   // The bootstrap prompt is the block a beginner copies first, so prove that button really
   // writes the whole prompt to the clipboard, not a truncated first line. It is the one
-  // Downloads shows, from the same source.
+  // the Tools page shows, from the same source.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const bootstrap = page.locator('#claude-code .cmd').first();
   await expect(bootstrap.locator('pre')).toHaveClass(/prompt/);

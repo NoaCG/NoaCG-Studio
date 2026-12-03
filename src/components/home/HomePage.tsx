@@ -297,7 +297,7 @@ export default function HomePage({ route }: { route: Route }) {
         <div className="spacer" />
         {/* Settings must be reachable WITHOUT an account - offline builds have no account at
             all. Signed in, the PROFILE button carries it
-            (AuthStatus: Home · Settings · Downloads), so the bar shows one door, not two
+            (AuthStatus: Home · Settings · Tools), so the bar shows one door, not two
             (owner, 2026-09-23: settings belong in the profile control, made easy to find). */}
         {!profileMenuShown && (
           <button onClick={() => setSettingsOpen(true)} title="Settings" aria-label="Settings" data-testid="home-settings">

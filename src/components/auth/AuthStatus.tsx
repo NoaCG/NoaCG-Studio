@@ -12,7 +12,7 @@ import { DOWNLOADS_URL } from '../../downloads/links';
  * UI — the 🏠 Home button next to it is the always-available door to saved work). In hosted
  * mode: signed out → a "Sign in" button opening the SignInDialog; signed in → the profile
  * button (first name + Google avatar or initials) opening the account menu (Home · Settings ·
- * Downloads · Sign out). The app itself is never gated — this is the only always-visible entry
+ * Tools · Sign out). The app itself is never gated — this is the only always-visible entry
  * point into an account.
  *
  * IT STATES WHICH STATE IT IS IN, not only what it offers (owner, 2026-09-04: "it looks exactly
