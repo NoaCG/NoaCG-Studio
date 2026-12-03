@@ -553,7 +553,7 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
   await expect(page.getByTestId('clip-fade-out-short')).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByTestId('clip-end-hint')).toContainText('fading out over its last 3 s');
   await page.getByTestId('verb-take').click();
-  await expect.poll(() => (lastAction(bridge) as { playback?: { fadeOut?: number } }).playback?.fadeOut).toBe(3);
+  await expect.poll(() => (lastAction(bridge) as { playback?: { fadeOut?: number } } | undefined)?.playback?.fadeOut).toBe(3);
   await page.getByTestId('verb-out').click();
   await expect.poll(() => lastAction(bridge)).toEqual({
     verb: 'out',
@@ -662,7 +662,7 @@ test('the timeline draws the file\'s waveform and its handles set the part that 
   await expect(page.getByTestId('clip-trim-out')).toHaveValue('0:29.96');
 
   await page.getByTestId('verb-take').click();
-  await expect.poll(() => (lastAction(bridge) as { playback?: unknown }).playback).toEqual({ trim: { in: 6, out: 29.96 } });
+  await expect.poll(() => (lastAction(bridge) as { playback?: unknown } | undefined)?.playback).toEqual({ trim: { in: 6, out: 29.96 } });
 
   // Opened again, the waveform comes from this browser: the server lists the same file, so the
   // Bridge reads nothing.
@@ -751,7 +751,7 @@ test('a normalized cue goes out with its gain, and a loud file is held at -1 dBT
   await expect(page.getByTestId('clip-normalize-state')).toHaveText('Airs at −28 LUFS, peak limited (target −23 LUFS)');
   await expect(page.getByTestId('clip-level-value')).toHaveText('+3 dB');
   await page.getByTestId('verb-take').click();
-  await expect.poll(() => (lastAction(bridge) as { playback?: { gain?: number } }).playback?.gain).toBeCloseTo(10 ** (3 / 20), 4);
+  await expect.poll(() => (lastAction(bridge) as { playback?: { gain?: number } } | undefined)?.playback?.gain).toBeCloseTo(10 ** (3 / 20), 4);
   expect(bridge.audioJobs).toEqual([{ kind: 'measure', name: 'GIORNO' }]);
 });
 
