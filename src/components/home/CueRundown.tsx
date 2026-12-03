@@ -921,7 +921,7 @@ export default function CueRundown({
                     title={`Media offline: ${playoutItem!.name} is not ${vmixItem ? 'in the vMix media folder' : 'on the CasparCG server'}. Put the file there, then Check readiness again.`}
                     data-testid="cue-media-offline"
                   >
-                    MEDIA OFFLINE
+                    <span aria-hidden="true">⚠ </span>MEDIA OFFLINE
                   </span>
                 )}
                 {summary && summary !== view.label && <span className="pd-cue-sum">{summary}</span>}

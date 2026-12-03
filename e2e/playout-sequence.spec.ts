@@ -206,7 +206,7 @@ test('the rundown reads at a glance: each kind its own colour, and a file the se
   ]);
   const offline = page.getByTestId('cue-media-offline');
   await expect(offline).toHaveCount(1);
-  await expect(row(page, 'GONE').getByTestId('cue-media-offline')).toHaveText('MEDIA OFFLINE');
+  await expect(row(page, 'GONE').getByTestId('cue-media-offline')).toHaveText(/MEDIA OFFLINE/);
   await expect(row(page, 'GONE').getByTestId('cue-media-offline')).toHaveAttribute('title', /GONE is not on the CasparCG server/);
   await expect(row(page, 'GONE')).toHaveClass(/media-offline/);
   for (const known of ['ALPHA', 'THEME', 'Hairline']) {

@@ -2452,11 +2452,11 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 /* MEDIA OFFLINE: the file a server cue plays is not on the server. Bright red and loud, as the owner
    asked, yet never mistaken for ON AIR: the tag is STRIPED red where ON AIR is solid, and the row
    gets a red frame and wash. The tag sits after the name and gives way before the name does,
-   down to a striped stub (its tooltip saying the rest): at 1366 in a folder a word-sized minimum
-   cut ALPHA to "A…", and the stripes and the frame still say it at any width. */
+   down to a striped ⚠ (its tooltip saying the rest): at 1366 in a folder a word-sized minimum cut
+   ALPHA to "A…", and the stripes, the ⚠ and the frame still say it at any width. */
 .pd-rundown .pd-tag.offline {
   flex: 0 100 auto;
-  min-width: 6px;
+  min-width: 11px;
   overflow: hidden;
   text-overflow: clip;
   white-space: nowrap;
