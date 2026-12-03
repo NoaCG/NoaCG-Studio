@@ -2451,13 +2451,14 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-rundown .pd-cue-kind--missing { --pd-kind: var(--danger); }
 /* MEDIA OFFLINE: the file a server cue plays is not on the server. Bright red and loud, as the owner
    asked, yet never mistaken for ON AIR: the tag is STRIPED red where ON AIR is solid, and the row
-   gets a red frame and wash. The tag sits after the name and, like NEXT ON SERVER, gives way
-   before the name does (`MEDIA…`, its tooltip saying the rest); the frame says it at any width. */
+   gets a red frame and wash. The tag sits after the name and gives way before the name does,
+   down to a striped stub (its tooltip saying the rest): at 1366 in a folder a word-sized minimum
+   cut ALPHA to "A…", and the stripes and the frame still say it at any width. */
 .pd-rundown .pd-tag.offline {
   flex: 0 100 auto;
-  min-width: 48px;
+  min-width: 14px;
   overflow: hidden;
-  text-overflow: ellipsis;
+  text-overflow: clip;
   white-space: nowrap;
   color: #fff;
   background: repeating-linear-gradient(-45deg, #ef4444 0 6px, #b91c1c 6px 12px);
