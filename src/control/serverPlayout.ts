@@ -792,6 +792,12 @@ export interface ServerVerbOutcome {
  * where the take WENT. `values` is read after any move-off below, at the moment the action is
  * built, as it always was.
  */
+/** A verb the server did not confirm. Sent and not answered, it may still happen, so that note never
+ *  says it did not reach the server. */
+function notConfirmed(label: string, result: PlayoutResult, said: string): string {
+  return result.uncertain ? `${label} was sent but not confirmed: ${said}` : `${label} did not reach the playout server: ${said}`;
+}
+
 export async function runServerVerb({
   verb,
   cue,
@@ -839,9 +845,7 @@ export async function runServerVerb({
     if (off.state !== 'ok') {
       return {
         ok: false,
-        note: off.uncertain
-          ? `${label} was sent but not confirmed: ${item.name} may still be on ${slotAddress(live.slot)} - ${off.detail}`
-          : `${label} did not reach the playout server: ${item.name} is still on ${slotAddress(live.slot)} - ${off.detail}`,
+        note: notConfirmed(label, off, `${item.name} ${off.uncertain ? 'may still be' : 'is still'} on ${slotAddress(live.slot)} - ${off.detail}`),
         accepted,
       };
     }
@@ -854,11 +858,7 @@ export async function runServerVerb({
       ? sequenceAction(sequence, slot, loop)
       : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
   const result = await act(action);
-  if (result.state !== 'ok') {
-    // Sent and not answered: it may still air, so the note never says it did not reach the server.
-    const said = result.uncertain ? `${label} was sent but not confirmed: ${result.detail}` : `${label} did not reach the playout server: ${result.detail}`;
-    return { ok: false, note: said, accepted };
-  }
+  if (result.state !== 'ok') return { ok: false, note: notConfirmed(label, result, result.detail), accepted };
   took(verb, slot, result);
   // On air, and part of it did not go through (a Clear at the end the server refused): said as the
   // one untrue thing a tick would otherwise hide.

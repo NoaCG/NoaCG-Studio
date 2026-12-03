@@ -16,6 +16,7 @@
 
 import { storePart, type StorePart } from './storePart.ts';
 import { PRESS_DRAW_MS } from './panelFeedback.ts';
+import { workerTimeout } from './workerTicker.ts';
 
 /** Past several of the page's own waits for an action (playoutLink.ts ACT_TIMEOUT_MS, 9 s each). */
 export const SERVER_TAKE_GUARD_MAX_MS = 60_000;
@@ -29,7 +30,7 @@ export interface ServerTaking {
   mark: (cueId: string, take: Promise<unknown>) => void;
 }
 
-export function serverTaking(after: (ms: number, fn: () => void) => () => void = defaultAfter): ServerTaking {
+export function serverTaking(after: (ms: number, fn: () => void) => () => void = workerTimeout): ServerTaking {
   const part = storePart<ReadonlySet<string>>(new Set());
   /** Which mark each cue holds now: a later press of the same cue replaces it, and only the newest lets go. */
   const marks = new Map<string, object>();
@@ -59,9 +60,4 @@ export function serverTaking(after: (ms: number, fn: () => void) => () => void =
       take.then(settled, settled);
     },
   };
-}
-
-function defaultAfter(ms: number, fn: () => void): () => void {
-  const timer = setTimeout(fn, ms);
-  return () => clearTimeout(timer);
 }

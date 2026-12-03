@@ -995,7 +995,6 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     if (rundownLoaded && folderPage.current) folderPlayout.restoreOscSteps();
   }, [folderPlayout, rundownLoaded]);
   const serverOwnership = useStorePart(serverPlayout.ownership);
-  const takingNow = useStorePart(serverTakes.part);
   const serverOnAir = serverOwnership.onAir;
   /** How many times this page has rendered - published on its root as `data-renders`, which is how
    *  e2e/playout-clock.spec.ts proves the server's readings do not re-render it. */
@@ -1664,6 +1663,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   // Take check, SPACE's decision, Re-take, Update, Next, the editor, the ⚡ actions - stands down by
   // the null path the empty rundown already proves.
   const selectedCue = selectedFolder ? null : (cues.find((c) => c.id === selectedCueId) ?? cues[0] ?? null);
+  /** Only whether the SELECTED cue's Take is out (control/serverTaking.ts): another cue's renders nothing here. */
+  const selectedTaking = useSyncExternalStore(serverTakes.part.subscribe, () => !!selectedCue && serverTakes.has(selectedCue.id));
   /** Where the keyboard stands: the held header, or the row showing the selected cue - its folder's
    *  header while it is collapsed. */
   const cursorRow = cursorRowId(rundown, selectedFolder ? selectedFolderRow : null, selectedCue?.id ?? null);
@@ -3469,7 +3470,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     casparOn,
     bridgeDown,
     takeBlocked: selectedTakeBlocked,
-    selectedTaking: !!selectedCue && takingNow.has(selectedCue.id),
+    selectedTaking,
     advances,
     folder: selectedFolder
       ? {
