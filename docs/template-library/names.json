@@ -21,7 +21,7 @@
   "surfaces": [
     "index.html",
     "docs.html",
-    "downloads.html",
+    "tools.html",
     "svg-templates.html",
     "scripts/svg-files.mjs",
     "docs/SVG_AUTHORING.md",

@@ -12,7 +12,7 @@
 # `releases/latest` is always the newest Bridge (the file name carries the version, so there is no
 # fixed download URL) even though older `cli-v*` Releases from before the split and the Companion
 # module's `companion-v*` Releases (release-companion.yml, each with `--latest=false`) share the
-# page. The public Downloads page (noacg.studio/downloads) goes
+# page. The public Tools page (noacg.studio/tools) goes
 # one step further and asks the API for the newest `bridge-v*` release by tag, and npm for the
 # CLI's `latest`, so neither product can ever be offered as the other.
 #

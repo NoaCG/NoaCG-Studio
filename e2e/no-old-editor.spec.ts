@@ -172,8 +172,8 @@ test('an empty library\'s hint names the three ways in, links Downloads and open
   const hint = page.locator('.panel-section', { has: page.getByRole('heading', { name: 'Nothing saved yet' }) });
   await expect(hint).toBeVisible();
   await expect(hint).toContainText('Start from a template, import your own SVG, or use your AI coding agent with the NoaCG CLI.');
-  await expect(hint).toContainText('Get the NoaCG CLI and NoaCG Bridge from Downloads.');
-  await expect(hint.getByRole('link', { name: 'Downloads' })).toHaveAttribute('href', '/downloads');
+  await expect(hint).toContainText('Get the NoaCG CLI and NoaCG Bridge from the Tools page.');
+  await expect(hint.getByRole('link', { name: 'Tools' })).toHaveAttribute('href', '/tools');
 
   await hint.getByRole('button', { name: '+ New graphic' }).click();
   await expect(page.getByTestId('creation-wizard')).toBeVisible();

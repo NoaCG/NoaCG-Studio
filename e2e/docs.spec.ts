@@ -8,12 +8,12 @@
 // break neither page sees alone.
 // covers: {docs.html,public/docs/**}
 //
-// The public Downloads page (downloads.html + src/downloads/): NoaCG Bridge, the Companion module
+// The public Downloads page (tools.html + src/downloads/): NoaCG Bridge, the Companion module
 // and the NoaCG CLI.
 // It borrows the docs stylesheet and copy buttons, and the landing links it from its nav, a band
 // and its footer, so both of those specs ride along. The build makes the Template Library
 // zip the page links (scripts/svg-files.mjs), and downloads.spec.ts fetches it.
-// covers: {downloads.html,src/downloads/**}
+// covers: {tools.html,src/downloads/**}
 //
 // The coding-agent prompt both pages render at build (scripts/agent-prompt.mjs).
 // covers: scripts/agent-prompt.mjs
@@ -45,11 +45,11 @@ test('/docs serves the static docs home, not the app', async ({ page }) => {
 test('the top bar is the landing top bar, with a readable button', async ({ page }) => {
   await page.goto('/docs');
   const nav = page.locator('header.top nav');
-  await expect(nav.locator('a')).toHaveText(['Create', 'Play or export', 'OGraf', "What's new", 'Docs', 'Downloads', 'Start creating']);
+  await expect(nav.locator('a')).toHaveText(["What's new", 'Docs', 'Tools']);
   await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute('href', '/docs');
   // The header's link colour once outranked the button's own, which painted the label grey on
   // amber. The label has to stay the landing's near-black.
-  const button = nav.locator('a.btn-amber');
+  const button = page.locator('header.top a.btn-amber');
   await expect(button).toHaveAttribute('href', '/app#/new');
   await expect(button).toHaveCSS('color', 'rgb(20, 16, 10)');
 });
@@ -184,7 +184,7 @@ test('the Companion setup guide is readable on a phone and links to the module',
   expect(await guide.evaluate((section) => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
 
   await guide.getByRole('link', { name: 'Download the Companion module' }).click();
-  await expect(page).toHaveURL(/\/downloads#companion$/);
+  await expect(page).toHaveURL(/\/tools#companion$/);
   await expect(page.getByTestId('companion-download')).toHaveAttribute(
     'href',
     /^https:\/\/github\.com\/NoaCG\/NoaCG-Studio\/releases\b/,
@@ -791,7 +791,7 @@ test('Getting started points a coding-agent owner at the CLI', async ({ page }) 
   await expect(ways.nth(2).locator('a[href="#claude-code"]')).toHaveCount(1);
   const start = page.locator('#getting-started');
   await expect(start.locator('a[href="#browser-source"]')).toHaveCount(1);
-  await expect(start.locator('a[href="/downloads#bridge"]')).toHaveCount(1);
+  await expect(start.locator('a[href="/tools#bridge"]')).toHaveCount(1);
 
   // The agent guide opens with the same steps the studio's Create with AI card shows
   // (AgentRouteCard.tsx), before any of the explanation, so the two never tell it differently.

@@ -1,4 +1,4 @@
-/* THE DOWNLOADS PAGE (downloads.html). The header, footer and buttons are the site's
+/* THE DOWNLOADS PAGE (tools.html). The header, footer and buttons are the site's
    (src/site-chrome.css); the headings, command blocks and copy button are the docs'
    (src/docs/docs.css); this file adds only the tool cards. */
 
@@ -33,7 +33,7 @@
   background: var(--panel);
   scroll-margin-top: 24px;
 }
-/* The card you were sent to (/downloads#bridge from Playout settings) wears the amber edge. */
+/* The card you were sent to (/tools#bridge from Playout settings) wears the amber edge. */
 .doc-body section.dl-card:target { border-color: rgba(246, 166, 35, 0.55); }
 .dl-card h2 { margin-top: 8px; }
 .dl-card h3 { font-size: 15px; margin-top: 22px; }

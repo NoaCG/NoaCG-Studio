@@ -524,7 +524,7 @@ function EmptyHint({ onNew }: { onNew: () => void }) {
       </p>
       <button className="primary" onClick={onNew}>+ New graphic</button>
       <p className="hint">
-        Get the NoaCG CLI and NoaCG Bridge from <a href={DOWNLOADS_URL}>Downloads</a>.
+        Get the NoaCG CLI and NoaCG Bridge from the <a href={DOWNLOADS_URL}>Tools</a> page.
       </p>
     </div>
   );

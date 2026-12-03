@@ -9,7 +9,7 @@ It is free and open source, and it runs in your browser. You need no account to 
 graphics. NoaCG is in beta.
 
 **[noacg.studio](https://noacg.studio)** (the app) · **[Docs](https://noacg.studio/docs)** ·
-**[Downloads](https://noacg.studio/downloads)** (NoaCG Bridge, the Companion module and the NoaCG CLI)
+**[Tools](https://noacg.studio/tools)** (NoaCG Bridge, the Companion module and the NoaCG CLI)
 
 ## 1. Make a graphic
 
@@ -77,7 +77,7 @@ Codex and the optional MCP plugin: [`cli/plugin/README.md`](cli/plugin/README.md
 
 NoaCG Bridge is a separate product for a different person: the operator who connects NoaCG
 Playout to CasparCG or vMix. It has its own version number and its own Windows download on
-[noacg.studio/downloads](https://noacg.studio/downloads#bridge), with Node inside, so the playout
+[noacg.studio/tools](https://noacg.studio/tools#bridge), with Node inside, so the playout
 machine needs nothing installed. Its code lives in the CLI package as `noacg bridge`. How it
 works: [`docs/BRIDGE.md`](docs/BRIDGE.md).
 
