@@ -489,6 +489,11 @@
       "at": "2026-11-26T07:25Z",
       "by": "coordinator",
       "what": "Closed stale bot quarantine PRs #2633, #2643 (main already released both specs)."
+    },
+    {
+      "at": "2026-12-03",
+      "by": "owner (coordinator session)",
+      "what": "close #2447 (\"close it\"); overhead tier at 91%"
     }
   ],
   "ownerAlarmSession": "session_017SdbwQfGaKDTYKsFgzGxY6",
@@ -622,10 +627,5 @@
     "The phase changes no test, check or limit; the numbers and the ranked list go to the owner before anything is built, and building any fix needs the owner's decision.",
     "cf20 reports the result."
   ],
-  "dated": [
-    {
-      "what": "#2447 overhead repayment: tier at 91% (report 45231329918), owner to close",
-      "eta": "2026-11-26"
-    }
-  ]
+  "dated": []
 }
