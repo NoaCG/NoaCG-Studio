@@ -48,7 +48,7 @@ export const CLAUDE_POOLS = Object.freeze(['opus', 'sonnet']);
  * Fable is a consultant, not a pool (owner, 2026-09-26): it cost 2.5 times Opus per token and one
  * Fable row was a quarter of a nine-row wave. It is refused with the route that replaces it.
  */
-const FABLE_REFUSAL = 'Fable does not implement: run the row on opus, and consult `design-consult` from inside it for a design or taste call (docs/HARNESS_ROUTING.md)';
+const FABLE_REFUSAL = 'Fable is not used for development: run the row on opus (docs/HARNESS_ROUTING.md)';
 export const PROMPT_KEYS = /^(SESSION|BRANCH|MODEL|POOL|START|TOUCHES|MINTS|GOAL|WHY|READ|SPEC|SIZE|DO|CORE|TAIL|TRAPS|GATE|CHECK|QUEUE)\b/;
 const REQUIRED_COLUMNS = ['letter', 'goal', 'start', 'touches', 'mints', 'pool', 'browser'];
 

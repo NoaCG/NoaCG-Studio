@@ -2,8 +2,10 @@
 
 Owner requirement (2026-12-03): move as much work as possible to the cloud, make the orchestrator
 usable there, use the cloud machines for verification so GitHub Actions and the merge queue are not
-clogged, and support long and overnight runs. Owner ruling the same day: the coordinator runs in
-the cloud as well, not only the rows.
+clogged, and support long and overnight runs. Owner rulings the same day: the coordinator runs in
+the cloud as well, not only the rows; waves run freely, without a plan approval step; each task
+plans before it builds, with a second opinion that stops when it finds nothing; `medium` effort by
+default and `high` only where needed; Opus only, no Fable.
 
 ## Problem
 
@@ -53,3 +55,18 @@ A cloud coordinator started with `/orchestrator` from this branch launches at le
 separate cloud sessions on small backlog issues; each row's pull request lands through the merge
 queue, and the wave's report arrives as the coordinator's final message and in the archive.
 Evidence: `evidence/test-wave.md`.
+
+### AC-4: Rows plan before they build, and reviews stop when clean
+
+A row that is not Ordinary writes a short plan and gets one fresh Opus review of it before coding,
+at `high` effort for a Risky row; one round, a clean result ends it (`.claude/agents/wave-row.md`).
+`/check` reviews at `medium`, `high` for a Risky path. Layer: `scripts/check-shared-instructions.mjs`;
+in use, AC-3's next wave shows the plan at the top of a row's pull request.
+
+### AC-5: Opus at medium effort, no Fable
+
+`.claude/settings.json` sets `model` opus and `effortLevel` medium; the row agents are Opus at
+`medium` (`high` for `wave-row-deciding`); the Fable consult agent is removed and the wave plan
+check refuses a Fable row. Layer: `scripts/wave-plan-check.test.mjs`. Not established by the docs:
+whether a cloud session honours `effortLevel` from the repository's settings file; a cloud row
+reports its effort in its `/check` stamp.

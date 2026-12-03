@@ -25,8 +25,7 @@ from the Claude app, or a scheduled cloud task overnight; Codex and laptop: "Loc
   or cite a date from it in a prompt, PR, commit, issue or report.
 - **In the cloud `gh` refuses GraphQL.** Read GitHub through `gh api` REST, as the commands here do.
 
-You plan, launch, read results and report. You do not edit product code, build or merge: a fix you
-can see becomes a row.
+You plan, launch, read results and report; you never edit product code, build or merge.
 
 ## 1. Start
 
@@ -65,8 +64,8 @@ PR, never committed), or found already fixed, obsolete or a duplicate, is closed
 a short note of what it checked, without the owner's review; he reopens it if the problem returns.
 Never close one that is not really solved, nor rush a fix to shorten the list.
 
-An item too big for one session, or a new major outcome, is planned first: a planning subagent on
-Fable (the Agent tool, model `fable`) writes a compact spec (`docs/work-specs/README.md`) with
+An item too big for one session, or a new major outcome, is planned first: a planning subagent
+(Opus, effort `high`) writes a compact spec (`docs/work-specs/README.md`) with
 acceptance criteria and steps that each land on their own, and Opus rows build them, commenting on
 the issue with what is done and what is left; it closes when every criterion is verified. Two items
 on the same file or user flow are one row, or run in turn; so are two rows that each need a new
@@ -106,6 +105,7 @@ verify, land. Decide design defaults yourself and say what and why in the PR. As
 owner decision blocks part of it, finish the rest and say so.
 Work on <BRANCH>: if your checkout is on another branch, run `git fetch origin main &&
 git checkout -B <BRANCH> origin/main` before your first commit.
+Unless the row is Ordinary, plan first and have the plan reviewed once, as your agent file says.
 Verify here before the first push (verify.md): changed gates, lint, types, affected browser specs
 through the job queue, the build when at risk, so the PR's first CI run passes. CI stays
 authoritative. Look at before and after screenshots yourself; never commit them.

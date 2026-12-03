@@ -1671,14 +1671,15 @@ in a desktop session, reads unverified by one patch; `claude-cloud-rows-get-no-m
 (measured on 2.1.284) shows unverified for that reason alone. The session verdicts above were
 recorded against 2.1.284 and so do not move the morning count.
 
-## Fable: consult only
+## Claude: Opus at medium effort, no Fable
 
-Fable does not implement or own a wave row (owner, 2026-09-26): implementation runs on Opus, and
-the plan check refuses `POOL fable`. A row may consult `design-consult` (Fable) for a visual
-design or taste judgement where the evidence below says it has helped. Measured on 2026-09-24,
-one Fable row cost 26% of a nine-row wave, about 2.5 times Opus per token.
+Owner ruling, 2026-12-03: development runs on Opus, and `medium` is the default effort
+(`.claude/settings.json`, the row agents). `high` is for what needs it: a row deciding one costly
+call, a Risky path (`docs/plan-runs/known-traps.md`, Review checkpoints), a plan check or review of
+one, and a second repair attempt. This replaces the "high is the norm" ladder above for Claude
+work; that ladder was written for Codex and Gemini delegations.
 
-Evidence that a Fable consult changed a decision for the better, one line each (date, row,
-question, what it changed):
-
-- none recorded yet
+Fable is not used for development (same ruling): the plan check refuses `POOL fable`, and the
+design consult it served is gone. Measured on 2026-09-24, one Fable row cost 26% of a nine-row
+wave, about 2.5 times Opus per token, and no Fable consult was ever recorded as changing a
+decision. A product feature that calls a model is outside this ruling.

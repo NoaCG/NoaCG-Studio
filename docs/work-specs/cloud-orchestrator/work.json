@@ -1,9 +1,9 @@
 {
   "version": 2,
-  "specSha256": "c3e9954a97dbabe3bdd5adb9ee6b9bf78dae33ea1be924c49e8fad251c0ec71e",
+  "specSha256": "3e591a37fbf53904c3d5a6b234f60711c71a4f5f7d90b84a936690f004dc56de",
   "authority": {
     "status": "agreed",
-    "source": "Owner messages of 2026-12-03: move the orchestrator's work to the cloud; the coordinator runs in the cloud as well"
+    "source": "Owner messages of 2026-12-03: move the orchestrator's work to the cloud; the coordinator runs there too; waves run freely; plan before build; medium effort; Opus only"
   },
   "review": null
 }
