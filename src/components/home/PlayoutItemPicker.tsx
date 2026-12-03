@@ -284,7 +284,7 @@ export default function PlayoutItemPicker({
                     <span className="muted">
                       {f.count === null ? 'folder' : `folder · ${f.count} ${f.count === 1 ? 'file' : 'files'}`}
                     </span>
-                    {checkNames && !mediaNameSafe(f.name) && <span className="pd-picker-warn">{renameNote(safeMediaName(f.name))}</span>}
+                    {checkNames && !mediaNameSafe(f.name) && <span className="pd-picker-warn">{renameNote(safeMediaName(f.name, folders.map(other => other.name)))}</span>}
                   </span>
                 </button>
               </li>

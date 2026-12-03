@@ -439,6 +439,7 @@ test('a media name CasparCG mishandles says to rename it with a safe name, and a
       { name: 'MÅL REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
       { name: 'MAL_REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
       { name: 'KVÄLL/INTRO', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      { name: 'KVALL/OTHER', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
       // Ten seconds at about 830 Mbit/s: uncompressed 1080p25.
       { name: 'ALPHA_STING', kind: 'movie', frames: 250, fps: 25, bytes: 1_040_000_000 },
     ],
@@ -453,8 +454,8 @@ test('a media name CasparCG mishandles says to rename it with a safe name, and a
   const bad = page.locator('[data-testid="picker-row"][data-name="MÅL REPLAY"]');
   await expect(bad.getByTestId('picker-rename')).toHaveText('Rename to MAL_REPLAY_2: CasparCG can fail on spaces and special letters.');
   await expect(page.locator('[data-testid="picker-row"][data-name="MAL_REPLAY"]').getByTestId('picker-rename')).toHaveCount(0);
-  // A folder whose own name is unsafe says so too.
-  await expect(page.locator('[data-testid="picker-folder"][data-name="KVÄLL"]')).toContainText('Rename to KVALL');
+  // A folder whose own name is unsafe says so too, with a name no folder beside it has.
+  await expect(page.locator('[data-testid="picker-folder"][data-name="KVÄLL"]')).toContainText('Rename to KVALL_2:');
 
   // The heavy clip: advice only, with its data rate on hover.
   const heavy = page.locator('[data-testid="picker-row"][data-name="ALPHA_STING"]').getByTestId('picker-heavy');
