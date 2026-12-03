@@ -783,7 +783,7 @@ export function playoutTrouble(
   const raw = result.raw!.trim();
   const named = what.name ? (what.kind === 'template' ? `the template ${what.name}` : what.name) : null;
   if (code === 404) {
-    if (what.kind === 'output') return `CasparCG could not open the NoaCG output page on ${at} (${raw}). Check that the server is online and that its HTML producer is enabled.`;
+    if (what.kind === 'output') return `CasparCG could not open the NoaCG output page on ${at} (${raw}). Check that the CasparCG machine can reach the internet and that its HTML producer is enabled.`;
     if (named) return `Media offline: CasparCG could not find or open ${named} (${raw}). Check that it is in the server's ${what.kind === 'template' ? 'template' : 'media'} folder.`;
     if (what.sequence) return `Media offline: CasparCG could not find or open one of the files (${raw}). Check the rundown for MEDIA OFFLINE.`;
     return `CasparCG has nothing on ${at} to act on (${raw}). It may already be off.`;
