@@ -416,6 +416,9 @@ export interface PlayoutResult {
   warning?: string;
   /** A dispatched vMix player action may have changed the player's selection. */
   playerUncertain?: true;
+  /** The action was sent and no answer came back, so it may still happen: look at the output
+   *  before sending it again (`AgentError` code `uncertain`). */
+  uncertain?: true;
 }
 
 /** Whether the page may ask this Bridge what the server holds: the Bridge reads state, and the
@@ -726,7 +729,7 @@ function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}
   // move differs. A status line (`raw`) means the server answered and refused (wrong layer,
   // missing file), while none means nothing on that address answered at all. The Bridge wrote
   // the sentence for each, with the address in it.
-  return { result: { state: 'server', detail: error.detail, raw: error.raw }, body };
+  return { result: { state: 'server', detail: error.detail, raw: error.raw, ...(error.code === 'uncertain' ? { uncertain: true as const } : {}) }, body };
 }
 
 type PlayoutRoute = '/status' | '/connect' | '/list' | '/thumbnail' | '/act' | '/media-folder' | '/audio/start' | '/audio/job' | '/audio/cancel';
@@ -785,6 +788,11 @@ async function throughBridge(
     hop === 'list' ? LIST_TIMEOUT_MS : ACT_TIMEOUT_MS,
     settings.agentToken,
   );
+  // The Bridge had the action and did not answer within the page's wait: it is still working on
+  // it, so it may happen yet. Said so, as the Bridge says it of a server that did not answer.
+  if (path === '/act' && 'timedOut' in call) {
+    return { result: { state: 'server', detail: 'NoaCG Bridge did not answer in time. It may still play: check the output before you send it again.', uncertain: true } };
+  }
   if (known && !('http' in call)) {
     // Not reached: say why in the words the health request has, as when it went first.
     const now = await probeBridge(settings.agentUrl);

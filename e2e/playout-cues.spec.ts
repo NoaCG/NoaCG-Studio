@@ -107,6 +107,8 @@ interface FakeBridge {
   /** With the `audio` feature: every job the page started, and a job left running until released. */
   audioJobs?: { kind: string; name: string; trimIn?: number; trimOut?: number }[];
   holdAudio?: boolean;
+  /** Awaited before a take is answered: the server still opening a big file. */
+  holdTake?: Promise<void>;
   cancelledJobs?: string[];
   /** What a measure job answers, per `trimIn` (absent: the whole file). */
   measures?: Record<string, unknown>;
@@ -213,6 +215,7 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
         });
         return;
       }
+      if (act?.verb === 'take' && state.holdTake) await state.holdTake;
       await json(route, 200, { ok: true, v: 2, raw: '202 CG OK' });
       return;
     }
@@ -375,6 +378,35 @@ test('a clip from the server becomes a cue on the clip layer, and Take, Pause, R
   await expect.poll(() => lastAction(bridge)).toEqual({ verb: 'out', slot: { adapter: 'casparcg', channel: 1, layer: 10 }, item: { kind: 'media', name: 'GIORNO' } });
   await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
   await expect(page.getByTestId('program-monitor-name')).toHaveText('PROGRAM · NOT PUBLISHED');
+});
+
+test('a second press while a clip\'s Take is still out sends nothing: the clip is taken once (#2384)', async ({ page }) => {
+  // CasparCG answers PLAY only once it has opened the file, so a big clip's Take is out for a
+  // while, and the row still says off air. A second SPACE or TAKE then was a second Take that
+  // restarted the clip; now it waits for the first.
+  await seedSettings(page);
+  let release: () => void = () => {};
+  const bridge = await fakeBridge(page, { holdTake: new Promise<void>((r) => (release = r)) });
+  await productionPage(page);
+  await addClip(page);
+  const cue = page.locator('.pd-cue', { hasText: 'GIORNO' });
+  const takes = () => bridge.actions.filter((a) => (a as { verb?: string }).verb === 'take').length;
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect.poll(takes).toBe(1);
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
+  await page.keyboard.press(' ');
+  await page.keyboard.press(' ');
+  await expect(cue).not.toContainText('ON AIR');
+  release();
+  await expect(cue).toContainText('ON AIR');
+  await expect(page.getByTestId('production-note')).toContainText('✓ Take: GIORNO on 1-10');
+  expect(takes()).toBe(1);
+  // Answered and drawn: SPACE is the toggle again, and takes it off.
+  await page.keyboard.press(' ');
+  await expect(cue).not.toContainText('ON AIR');
+  expect(bridge.actions.at(-1)).toMatchObject({ verb: 'out' });
+  expect(takes()).toBe(1);
 });
 
 test('a deep media library is browsed folder by folder, a long name gives way, and Add never leaves the popover', async ({ page }) => {

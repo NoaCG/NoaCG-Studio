@@ -102,6 +102,7 @@ import { readExternalRegistration } from '../../control/externalSource';
 import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
+import { serverTaking } from '../../control/serverTaking';
 import { applyClearedSlot, clipClock, followedClip, vmixCueItem } from '../../control/serverState';
 import { segmentSeconds } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
@@ -893,6 +894,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
+  /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
+  const [serverTakes] = useState(() => serverTaking());
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
   const mountedSession = useRef<PlayoutSession | null>(null);
   useLayoutEffect(() => {
@@ -992,6 +995,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     if (rundownLoaded && folderPage.current) folderPlayout.restoreOscSteps();
   }, [folderPlayout, rundownLoaded]);
   const serverOwnership = useStorePart(serverPlayout.ownership);
+  const takingNow = useStorePart(serverTakes.part);
   const serverOnAir = serverOwnership.onAir;
   /** How many times this page has rendered - published on its root as `data-renders`, which is how
    *  e2e/playout-clock.spec.ts proves the server's readings do not re-render it. */
@@ -3465,6 +3469,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     casparOn,
     bridgeDown,
     takeBlocked: selectedTakeBlocked,
+    selectedTaking: !!selectedCue && takingNow.has(selectedCue.id),
     advances,
     folder: selectedFolder
       ? {
@@ -3620,7 +3625,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       readable: stateReadable(bridgeStatus),
       rundown: takeContext,
     };
-    return vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent);
+    const run = vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent);
+    // Marked before anything is awaited, so a second press of this cue finds its Take still out.
+    // A Take refused at the press sends nothing, so it holds nothing.
+    if (verb === 'take' && !intent.blocked) serverTakes.mark(cue.id, run);
+    return run;
   };
   /** One verb on the playout server, and the note line says how it went, whichever way that was. */
   /** ONE OSC CUE'S SEND (docs/work-specs/osc-control-cues/spec.md D1, D7, D9): the cue as saved
@@ -4261,6 +4270,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,
+      taking: serverTakes.has,
     });
     if (decision.do === 'take') bounce.took(decision.cue.id);
     if (decision.do === 'folder-take') bounce.took(decision.folderId);

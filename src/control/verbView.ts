@@ -66,6 +66,8 @@ export interface VerbInputs {
   anyUp: boolean;
   /** The selected cue is an OSC cue that owes its own On Out message: Out sends it. */
   selectedOwesOut?: boolean;
+  /** The selected server cue's Take is still out (./serverTaking.ts): its TAKE waits for the answer. */
+  selectedTaking?: boolean;
   /** Something plays on a slot this rundown uses with no cue to name it (asked only when needed). */
   unnamedUp: () => boolean;
 }
@@ -163,7 +165,7 @@ export function verbView(input: VerbInputs): VerbView {
     const blocked = input.takeBlocked;
     take = {
       space: spaceNext,
-      disabled: selectedCueIsLive ? !selectedLayerLive : !canTake || (spaceNext === 'take' && !!blocked),
+      disabled: !!input.selectedTaking || (selectedCueIsLive ? !selectedLayerLive : !canTake || (spaceNext === 'take' && !!blocked)),
       title: spaceNext === 'take' && blocked ? blocked : SPACE_FACES[spaceNext].title,
     };
   }

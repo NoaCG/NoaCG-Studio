@@ -50,6 +50,9 @@ export interface DispatchView extends VerbView {
   /** True while a Take off of this cue or folder would be the second click of its own Take
    *  (./takeBounce.ts). Absent, nothing bounces. */
   justTook?: (target: string) => boolean;
+  /** True while this server cue's Take is still out (./serverTaking.ts, issue #2384): every Take of
+   *  it does nothing until the page has drawn the answer. Read at the press. Absent, nothing is held. */
+  taking?: (cueId: string) => boolean;
 }
 
 /** A verb (components/playoutKeys.ts `PlayoutVerb`, which this layer does not import) and how it
@@ -93,6 +96,8 @@ const FOLDER_KEYS = new Set<VerbKey>(['take', 'retake', 'update', 'next', 'out',
 
 /** The second click of a double-click on the Take button: it would take off what the first just took. */
 const bounced = (press: Press | undefined, view: DispatchView, target: string) => !!press?.pointer && !!view.justTook?.(target);
+/** A server cue whose Take is still out: another Take of it would restart the clip. */
+const stillTaking = (view: DispatchView, cue: ShowCue) => !!view.taking?.(cue.id);
 
 export function decideVerb(key: VerbKey, press: Press | undefined, view: DispatchView): VerbDecision {
   if (key === 'trigger-cue') {
@@ -100,6 +105,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     const original = view.cues.find((c) => c.id === press?.cue);
     if (!original) return NONE;
     const cue = directCue(original);
+    if (stillTaking(view, original) || stillTaking(view, cue)) return NONE;
     const blocked = view.directBlocked(cue) ?? (isServerCue(cue) && view.bridgeDown ? 'NoaCG Bridge is not connected.' : null);
     // Named as the deck names the key (panelFeedback.ts VERB_WORDS), with the cue, so every note
     // the press writes says which cue it was.
@@ -124,6 +130,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     const cue = press?.repeat ? undefined : view.cues.find((c) => c.id === press?.cue);
     if (!cue) return NONE;
     if (view.onAirNow(cue)) return { do: 'take-off', cue };
+    if (stillTaking(view, cue)) return NONE;
     // An OSC cue is one send, judged as a direct press is, and a refusal says why rather than
     // dropping the press (docs/work-specs/osc-control-cues/spec.md AC-8).
     if (isControlCue(cue)) {
@@ -155,10 +162,12 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     if (press?.repeat && isControlCue(selectedCue)) return NONE;
     if (view.spaceNext === 'take-off') return bounced(press, view, selectedCue.id) ? NONE : { do: 'out-and-stage', cueId: selectedCue.id };
     if (view.spaceNext === 'preview') return { do: 'stage', cueId: selectedCue.id };
+    // A press that would take it again while its Take is out does nothing; taking it off still goes.
+    if (stillTaking(view, selectedCue)) return NONE;
     return { do: 'take', cue: selectedCue };
   }
   // Re-take: play a live cue's entrance again from the start. Only on a cue that IS live.
-  if (key === 'retake') return view.allowed.retake && selectedCue ? { do: 'take', cue: selectedCue } : NONE;
+  if (key === 'retake') return view.allowed.retake && selectedCue && !stillTaking(view, selectedCue) ? { do: 'take', cue: selectedCue } : NONE;
   if (key === 'update') return view.allowed.update ? { do: 'update' } : NONE;
   if (key === 'next') return view.allowed.next ? { do: 'next' } : NONE;
   if (key === 'out') return view.allowed.out ? { do: 'out' } : NONE;

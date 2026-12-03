@@ -218,6 +218,26 @@ test('a take with a fade reads the channel\'s rate first, once, and keeps it', a
   assert.equal(caspar.seen.at(-1), 'PLAY 2-10 "VT" MIX 13');
 });
 
+test('a Take the server was given but did not answer in time is uncertain, never "did not reach" (it may still air)', async (ctx) => {
+  // CasparCG answers PLAY only once it has opened the file (AMCPCommandsImpl.cpp play_command ->
+  // loadbg_command -> create_producer, which opens and probes it), so a slow open outlasts the wait
+  // and the clip still airs after it. The page must not tell the operator to take it again.
+  const caspar = await fakeCasparServer({
+    media: { BIG: { kind: 'movie', seconds: 30 } },
+    channels: { 2: { fps: 50 } },
+    intercept: (line) => (line.startsWith('PLAY') ? new Promise(() => {}) : undefined),
+  });
+  ctx.after(() => caspar.close());
+  const t = { adapter: 'casparcg', host: '127.0.0.1', port: caspar.port };
+  const r = await createCasparcgAdapter().act(t, { verb: 'take', item: clip('BIG'), slot: clipSlot });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'uncertain');
+  assert.match(r.error.detail, /did not answer in time\. It may still play: check the output/);
+  // A server that is not there at all is still unreachable: nothing was written.
+  const gone = await createCasparcgAdapter().act({ ...t, port: 1 }, { verb: 'take', item: clip('BIG'), slot: clipSlot });
+  assert.equal(gone.error.code, 'unreachable');
+});
+
 test('a fade of any length up to 10 s: Take fades picture and sound in, Out fades them out and the layer ends empty', async (ctx) => {
   const caspar = await fakeCasparServer({ media: { VT: { kind: 'movie', seconds: 30 } }, channels: { 2: { fps: 50 } } });
   ctx.after(() => caspar.close());

@@ -15,6 +15,13 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## Unreleased
+
+When CasparCG takes longer than four seconds to answer a Take, which can happen while it opens a
+very large file, the Bridge now says the clip may still start and asks you to check the output
+before taking it again. Before, it said the server did not answer, and a second Take restarted the
+clip once it was already playing.
+
 ## 0.13.1 - 2026-11-21
 
 Measurements and waveforms now leave out a sound track that CasparCG does not play, such as a

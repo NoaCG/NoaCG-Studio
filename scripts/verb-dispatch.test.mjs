@@ -259,3 +259,23 @@ test('a double-click on the Take button takes the cue once: the bounced click ne
   assert.deepEqual(decideVerb('take', press({ pointer: true }), heldView(folder({ up: true }), {}, { justTook })), { do: 'none' });
   assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true }), {}, { justTook })), { do: 'folder-out', folderId: 'F' });
 });
+
+test('a server cue whose Take is still out is not taken again by any route, and its TAKE waits (#2384)', () => {
+  const taking = (id) => id === 'v1';
+  const server = { selectedCue: v1, selectedGraphic: null };
+  // The second SPACE or TAKE press before the page has the Bridge's answer does nothing.
+  assert.deepEqual(decideVerb('take', press(), view(server, { taking })), { do: 'none' });
+  assert.deepEqual(decideVerb('take', undefined, view(server, { taking })), { do: 'none' });
+  assert.deepEqual(decideVerb('retake', press(), view({ ...server, selectedPlayoutLive: true }, { taking })), { do: 'none' });
+  assert.deepEqual(decideVerb('take-cue', press({ cue: 'v1' }), view({}, { taking })), { do: 'none' });
+  assert.deepEqual(decideVerb('trigger-cue', press({ cue: 'v1' }), view({}, { taking })), { do: 'none' });
+  // Taking it off is never held: once the page draws it on air, SPACE and a panel's key take it off.
+  assert.deepEqual(decideVerb('take', press(), view({ ...server, selectedPlayoutLive: true }, { taking })), { do: 'out-and-stage', cueId: 'v1' });
+  assert.deepEqual(decideVerb('take-cue', press({ cue: 'v1' }), view({}, { taking, onAirNow: () => true })), { do: 'take-off', cue: v1 });
+  // Only that cue: another one goes as before, and the first press itself did go.
+  assert.deepEqual(decideVerb('take', press(), view({}, { taking })), { do: 'take', cue: c1 });
+  assert.deepEqual(decideVerb('take', press(), view(server)), { do: 'take', cue: v1 });
+  // The button is drawn waiting while the Take is out, and as before once it is answered.
+  assert.equal(view({ ...server, selectedTaking: true }).take.disabled, true);
+  assert.equal(view(server).take.disabled, false);
+});
