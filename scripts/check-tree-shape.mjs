@@ -82,7 +82,7 @@ export const ALLOWED_ROOT_ENTRIES = new Set([
   // Timing instruments (e2e/instruments/, issue #2089): the live config pointed at a folder no
   // suite runs, started by hand or by hosted-latency.yml's `spec` dispatch.
   'playwright.instrument.config.ts',
-  'privacy.html', 'public', 're-design', 'render-worker', 'roadmap.html', 'scripts', 'src',
+  'casparcg.html', 'privacy.html', 'public', 're-design', 'render-worker', 'roadmap.html', 'scripts', 'src',
   'supabase', 'svg-templates.html', 'terms.html', 'tsconfig.api.json', 'tsconfig.json', 'vercel.json', 'vite.config.ts', 'whats-new.html',
 ]);
 
