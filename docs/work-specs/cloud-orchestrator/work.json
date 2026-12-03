@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "c3e9954a97dbabe3bdd5adb9ee6b9bf78dae33ea1be924c49e8fad251c0ec71e",
+  "authority": {
+    "status": "agreed",
+    "source": "Owner messages of 2026-12-03: move the orchestrator's work to the cloud; the coordinator runs in the cloud as well"
+  },
+  "review": null
+}
