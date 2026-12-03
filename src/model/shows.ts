@@ -202,8 +202,10 @@ export interface ShowFolder {
 }
 
 /** A fade's length as the operator picks it. Short is half a second and Long one second
- *  (control/cuePlayback.ts `FADE_SECONDS`), converted to the channel's frames by the Bridge. */
-export type ClipFade = 'short' | 'long';
+ *  (control/cuePlayback.ts `FADE_SECONDS`); ADDITIVE, any other length is its seconds, above 0 and
+ *  at most 10 (`MAX_FADE_S`). Half a second and a second are still saved as the words, so a page
+ *  from before numbers reads them. The Bridge converts the seconds to the channel's frames. */
+export type ClipFade = 'short' | 'long' | number;
 
 /**
  * How one cue plays its server clip or audio file (docs/CLIP_PLAYBACK_PLAN.md §6.5 and §7). Every
