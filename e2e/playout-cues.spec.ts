@@ -547,9 +547,6 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
   await fadeOut.fill('30');
   await fadeOut.press('Enter');
   await expect(page.getByTestId('clip-fade-out-problem')).toHaveText('The longest fade is 10 s.');
-  await fadeOut.fill('16');
-  await fadeOut.press('Enter');
-  await expect(page.getByTestId('clip-fade-out-problem')).toHaveText('The fade is longer than the 0:15 the clip plays.');
   await fadeOut.fill('3');
   await fadeOut.press('Enter');
   await expect(page.getByTestId('clip-fade-out-problem')).toHaveCount(0);

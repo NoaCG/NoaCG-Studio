@@ -469,8 +469,8 @@ On `ShowCue` (`src/model/shows.ts:24-40`), how this cue plays it:
 playback?: {
   /** Absent = hold, unless the legacy item.loop says loop (below). */
   end?: 'hold' | 'clear' | 'loop' | 'next';
-  fadeIn?: 'short' | 'long';
-  fadeOut?: 'short' | 'long';
+  fadeIn?: 'short' | 'long' | number;   // 0.5 s, 1 s, or seconds up to 10
+  fadeOut?: 'short' | 'long' | number;
   levelDb?: number;             // -60 to +6; absent = 0 dB
   trimIn?: number;              // seconds into the file; absent = its start
   trimOut?: number;             // seconds into the file; absent = its end
