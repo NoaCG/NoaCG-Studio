@@ -60,6 +60,34 @@ export function clearFade(cue: Pick<ShowCue, 'playback'>, item: Pick<PlayoutItem
   return fade === undefined || length === undefined || fade <= length ? fade : Math.max(0.01, Math.floor(length * 100) / 100);
 }
 
+/**
+ * What a rundown row says about a clip's timing beside its name: its fades and its trim, each with
+ * the words for its tooltip, or null where the cue has none. A still has no fade or trim to show.
+ */
+export function timingMarks(
+  cue: Pick<ShowCue, 'playback'>,
+  item: Pick<PlayoutItem, 'mediaKind'>,
+): { fade: { glyph: string; says: string } | null; trim: { says: string } | null } {
+  if (item.mediaKind === 'still') return { fade: null, trim: null };
+  const p = cue.playback ?? {};
+  const fadeIn = fadeSeconds(p.fadeIn);
+  const fadeOut = fadeSeconds(p.fadeOut);
+  const fade =
+    fadeIn === undefined && fadeOut === undefined
+      ? null
+      : {
+          glyph: `${fadeIn !== undefined ? '◢' : ''}${fadeOut !== undefined ? '◣' : ''}`,
+          says: [fadeIn !== undefined ? `Fades in ${fadeIn} s` : '', fadeOut !== undefined ? `${fadeIn !== undefined ? 'out' : 'Fades out'} ${fadeOut} s` : '']
+            .filter(Boolean)
+            .join(', '),
+        };
+  const trim =
+    p.trimIn === undefined && p.trimOut === undefined
+      ? null
+      : { says: `Plays ${trimClock(p.trimIn ?? 0)} to ${p.trimOut !== undefined ? trimClock(p.trimOut) : 'the end'}` };
+  return { fade, trim };
+}
+
 /** The Level slider's range, in dB (plan §6.5). */
 export const MIN_LEVEL_DB = -60;
 export const MAX_LEVEL_DB = 20;

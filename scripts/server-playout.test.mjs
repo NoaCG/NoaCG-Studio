@@ -594,6 +594,18 @@ const withPlayback = (c, p) => ({ ...c, playback: p });
 const graphic = (id) => ({ id, sourceId: `g-${id}`, label: id, values: {} });
 const address = (item) => `${item.channel}-${item.layer}`;
 
+test('a rundown row marks a clip\'s fades and trim, and nothing for a cue without them or a still', () => {
+  const item = vt('a', 30);
+  assert.deepEqual(playback.timingMarks({}, item), { fade: null, trim: null });
+  assert.deepEqual(playback.timingMarks({ playback: { end: 'loop', levelDb: -6 } }, item), { fade: null, trim: null });
+  assert.deepEqual(playback.timingMarks({ playback: { fadeIn: 'long', fadeOut: 3 } }, item).fade, { glyph: '◢◣', says: 'Fades in 1 s, out 3 s' });
+  assert.deepEqual(playback.timingMarks({ playback: { fadeOut: 'short' } }, item).fade, { glyph: '◣', says: 'Fades out 0.5 s' });
+  assert.deepEqual(playback.timingMarks({ playback: { fadeIn: 2 } }, item).fade, { glyph: '◢', says: 'Fades in 2 s' });
+  assert.deepEqual(playback.timingMarks({ playback: { trimIn: 5, trimOut: 20 } }, item).trim, { says: 'Plays 0:05 to 0:20' });
+  assert.deepEqual(playback.timingMarks({ playback: { trimIn: 5 } }, item).trim, { says: 'Plays 0:05 to the end' });
+  assert.deepEqual(playback.timingMarks({ playback: { fadeIn: 1, trimIn: 5 } }, { ...item, mediaKind: 'still' }), { fade: null, trim: null });
+});
+
 test('THE LOOP RULE: the cue\'s own ending, else the legacy loop, else hold; a still holds', () => {
   const item = vt('a', 10);
   assert.equal(playback.effectiveEnd({}, item), 'hold');

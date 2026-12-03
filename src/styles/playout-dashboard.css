@@ -2449,6 +2449,11 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-rundown .pd-cue-kind--image { --pd-kind: #bef264; }
 .pd-rundown .pd-cue-kind--control { --pd-kind: #c084fc; }
 .pd-rundown .pd-cue-kind--missing { --pd-kind: var(--danger); }
+/* A clip's fades and trim after its name, in its kind's hue (video blue, audio teal), so they read
+   as the clip's own settings rather than a state. */
+.pd-rundown .pd-cue-mark--timing { font-size: 11px; color: #cbd5e1; }
+.pd-rundown .pd-cue-mark--timing.pd-cue-mark--clip { color: #60a5fa; }
+.pd-rundown .pd-cue-mark--timing.pd-cue-mark--audio { color: #5eead4; }
 /* MEDIA OFFLINE: the file a server cue plays is not on the server. Bright red and loud, as the owner
    asked, yet never mistaken for ON AIR: the tag is STRIPED red where ON AIR is solid, and the row
    gets a red frame and wash. The tag sits after the name and gives way before the name does,
@@ -2907,7 +2912,7 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-clip-transport { gap: 6px; margin-bottom: 8px; }
 /* Why Take is off for this cue: in the editor's own words, where the operator looks before Take. */
 .pd-take-blocked { margin: 0 0 8px; font-size: 12px; }
-/* A CLIP'S SETTINGS (docs/CLIP_PLAYBACK_PLAN.md §6.5): At the end, Fade and Level, each one line -
+/* A CLIP'S SETTINGS (docs/CLIP_PLAYBACK_PLAN.md §6.5): Play, At the end, Fade and Level, each one line -
    its label in the settings' small caps, its choices, and what it does in muted type after them.
    The label column matches the band gutter, and under 620px of editor it goes above its control. */
 .pd-clip-settings { display: grid; gap: 8px; margin: 0 0 10px; }
@@ -2933,11 +2938,11 @@ p.pd-picker-warn { margin: 4px 0 0; }
   .pd-clip-row { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
   .pd-clip-label { width: auto; }
 }
-/* Its ADVANCED: the start and end in the file, then (on an older item) its kind. */
-.pd-clip-trim { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 14px; margin-top: 8px; }
-.pd-clip-trim .pd-field { width: 110px; }
+/* PLAY from ... to ...: the start and end in the file, a short clock box each. */
+.pd-clip-at { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-dim); }
+.pd-clip-at input { width: 72px; font-family: var(--mono, monospace); font-size: 12px; }
 .pd-clip-trim-note { margin: 6px 0 0; font-size: 12px; }
-.pd-clip-kind { margin-top: 8px; max-width: 260px; }
+.pd-clip-settings .pd-clip-trim-note { margin: 0; }
 /* THE TIMELINE (home/ClipTimeline): the file's waveform, the part outside the trim shaded, two
    handles. The canvas draws in its own `color`, so the waveform follows the theme's text. */
 .pd-timeline { margin-top: 8px; }
