@@ -827,6 +827,12 @@ export interface ServerVerbOutcome {
  * where the take WENT. `values` is read after any move-off below, at the moment the action is
  * built, as it always was.
  */
+/** A verb the server did not confirm. Sent and not answered, it may still happen, so that note never
+ *  says it failed; answered with a refusal, it did. */
+function notConfirmed(label: string, result: PlayoutResult, said: string): string {
+  return result.uncertain ? `${label} was sent but not confirmed: ${said}` : `${label} failed: ${said}`;
+}
+
 export async function runServerVerb({
   verb,
   cue,
@@ -874,7 +880,7 @@ export async function runServerVerb({
     if (off.state !== 'ok') {
       return {
         ok: false,
-        note: `${label} failed: ${item.name} is still on ${slotAddress(live.slot)}. ${playoutTrouble(off, live.slot)}`,
+        note: notConfirmed(label, off, `${item.name} ${off.uncertain ? 'may still be' : 'is still'} on ${slotAddress(live.slot)}. ${playoutTrouble(off, live.slot)}`),
         accepted,
       };
     }
@@ -890,7 +896,7 @@ export async function runServerVerb({
   if (result.state !== 'ok') {
     // Only a Take opens a file; every other verb acts on what is already on the slot.
     const opened = verb !== 'take' ? {} : sequence && sequence.length > 1 ? { sequence: true as const } : item;
-    return { ok: false, note: `${label} failed: ${playoutTrouble(result, slot, opened)}`, accepted };
+    return { ok: false, note: notConfirmed(label, result, playoutTrouble(result, slot, opened)), accepted };
   }
   took(verb, slot, result);
   // On air, and part of it did not go through (a Clear at the end the server refused): said as the

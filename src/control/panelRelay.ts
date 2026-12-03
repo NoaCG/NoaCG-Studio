@@ -10,7 +10,7 @@ import { loadBackendConfig } from '../backend/config';
 import { oneAtATime } from '../backend/pacing';
 import { getSupabase } from '../backend/supabase';
 import { mintOid } from './commandRoads';
-import { workerInterval } from './workerTicker';
+import { workerInterval, workerTimeout } from './workerTicker';
 import { ATTEMPT_TIMEOUT_MS, RESEND_WINDOW_MS } from './failedSends';
 import {
   PANEL_PROTOCOL,
@@ -141,15 +141,8 @@ export interface PanelAnswer {
 /** The longest a panel Take holds its cue's later panel Takes when it never settles. */
 export const TAKE_GUARD_MAX_MS = RESEND_WINDOW_MS + 2 * ATTEMPT_TIMEOUT_MS;
 
-/** One call of `fn`, on a timer a hidden tab cannot starve: an operator page often sits behind OBS,
- *  where setTimeout could wait a second. A press is held rarely, so a worker for each wait is cheap. */
-function afterUnstarved(ms: number, fn: () => void): () => void {
-  const stop = workerInterval(ms, () => {
-    stop();
-    fn();
-  });
-  return stop;
-}
+/** One call of `fn` on a timer a hidden tab cannot starve (./workerTicker.ts). */
+const afterUnstarved = workerTimeout;
 
 /** Sixteen lowercase letters and digits, the page id panel_lease accepts. */
 function pageId(): string {
