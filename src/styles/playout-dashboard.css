@@ -703,6 +703,9 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   padding: 2px 0;
   font-size: 13px;
   line-height: 18px;
+  /* The open overlay lies over the cue editor; it must never take a press meant for a control
+     under it. Hover belongs to the slot's own 40px, so moving down onto the editor closes it. */
+  pointer-events: none;
 }
 .pd-status-msgs p {
   margin: 0;
@@ -713,6 +716,9 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   overflow: hidden;
 }
 .pd-status-msgs .pd-authoring-note { font-size: 12px; }
+/* Both notes at once: a line each, so neither hides the other. */
+.pd-status-msgs:has(.pd-rundown-feedback:not(:empty)) > p { -webkit-line-clamp: 1; line-clamp: 1; }
+.pd-status-msgs:has(> p) .pd-rundown-feedback p { -webkit-line-clamp: 1; line-clamp: 1; }
 .pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs:has(p) {
   max-height: none;
   padding: 2px 8px 8px;

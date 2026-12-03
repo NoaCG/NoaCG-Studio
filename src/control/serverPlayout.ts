@@ -767,11 +767,15 @@ export function clockRank(server: readonly SequenceMember[]): ReadonlyMap<string
  * per failure and hands on CasparCG's own status line (`raw`); a refusal by CasparCG is said here
  * from its AMCP code, naming the file and the slot, with what to do next. Anything else - the
  * Bridge down, a token, a server that did not answer - keeps the Bridge's own sentence, which
- * already says what to do. `name` is the file or template the command played, absent when the
- * command carried several (a sequence) or none (Stop/Clear); `kind: 'output'` is the NoaCG output
- * page a Load puts on a slot.
+ * already says what to do. `what` says what the command opened: one file or template (`name`),
+ * several (`sequence`), the NoaCG output page a Load puts on a slot (`kind: 'output'`), or nothing
+ * (an Out, Update, Next or Clear acts on what is already there).
  */
-export function playoutTrouble(result: Pick<PlayoutResult, 'state' | 'detail' | 'raw'>, slot: Slot, what: { name?: string; kind?: PlayoutItem['kind'] | 'output' } = {}): string {
+export function playoutTrouble(
+  result: Pick<PlayoutResult, 'state' | 'detail' | 'raw'>,
+  slot: Slot,
+  what: { name?: string; kind?: PlayoutItem['kind'] | 'output'; sequence?: true } = {},
+): string {
   if (result.state !== 'server' || slot.adapter !== 'casparcg') return result.detail;
   const code = Number(/^(\d{3})\b/.exec(result.raw ?? '')?.[1]);
   if (!code) return result.detail;
@@ -780,9 +784,9 @@ export function playoutTrouble(result: Pick<PlayoutResult, 'state' | 'detail' | 
   const named = what.name ? (what.kind === 'template' ? `the template ${what.name}` : what.name) : null;
   if (code === 404) {
     if (what.kind === 'output') return `CasparCG could not open the NoaCG output page on ${at} (${raw}). Check that the server is online and that its HTML producer is enabled.`;
-    return named
-      ? `Media offline: CasparCG could not find or open ${named} (${raw}). Check that it is in the server's ${what.kind === 'template' ? 'template' : 'media'} folder.`
-      : `CasparCG could not find or open a file for ${at} (${raw}). Check the rundown for MEDIA OFFLINE.`;
+    if (named) return `Media offline: CasparCG could not find or open ${named} (${raw}). Check that it is in the server's ${what.kind === 'template' ? 'template' : 'media'} folder.`;
+    if (what.sequence) return `Media offline: CasparCG could not find or open one of the files (${raw}). Check the rundown for MEDIA OFFLINE.`;
+    return `CasparCG has nothing on ${at} to act on (${raw}). It may already be off.`;
   }
   if (code === 401) return `CasparCG refused ${at} (${raw}). Check that channel ${slot.channel} exists in the server's config.`;
   if (code === 402 || code === 403) return `CasparCG refused a setting of this cue on ${at} (${raw}). Check the cue's settings.`;
@@ -870,7 +874,7 @@ export async function runServerVerb({
     if (off.state !== 'ok') {
       return {
         ok: false,
-        note: `${label} failed: ${item.name} is still on ${slotAddress(live.slot)}. ${playoutTrouble(off, live.slot, item)}`,
+        note: `${label} failed: ${item.name} is still on ${slotAddress(live.slot)}. ${playoutTrouble(off, live.slot)}`,
         accepted,
       };
     }
@@ -884,8 +888,9 @@ export async function runServerVerb({
       : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
   const result = await act(action);
   if (result.state !== 'ok') {
-    const several = verb === 'take' && !!sequence && sequence.length > 1;
-    return { ok: false, note: `${label} failed: ${playoutTrouble(result, slot, several ? {} : item)}`, accepted };
+    // Only a Take opens a file; every other verb acts on what is already on the slot.
+    const opened = verb !== 'take' ? {} : sequence && sequence.length > 1 ? { sequence: true as const } : item;
+    return { ok: false, note: `${label} failed: ${playoutTrouble(result, slot, opened)}`, accepted };
   }
   took(verb, slot, result);
   // On air, and part of it did not go through (a Clear at the end the server refused): said as the

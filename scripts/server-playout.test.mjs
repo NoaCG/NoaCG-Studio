@@ -935,7 +935,8 @@ test('a CasparCG refusal is said from its code, naming the file and the slot, wi
     playoutTrouble(server('404 CG ERROR'), at, { name: 'BK/SB01', kind: 'template' }),
     "Media offline: CasparCG could not find or open the template BK/SB01 (404 CG ERROR). Check that it is in the server's template folder.",
   );
-  assert.equal(playoutTrouble(server('404 PLAY FAILED'), at), 'CasparCG could not find or open a file for 2-21 (404 PLAY FAILED). Check the rundown for MEDIA OFFLINE.');
+  assert.equal(playoutTrouble(server('404 PLAY FAILED'), at, { sequence: true }), 'Media offline: CasparCG could not find or open one of the files (404 PLAY FAILED). Check the rundown for MEDIA OFFLINE.');
+  assert.equal(playoutTrouble(server('404 CG ERROR'), at), 'CasparCG has nothing on 2-21 to act on (404 CG ERROR). It may already be off.');
   assert.match(playoutTrouble(server('404 PLAY FAILED'), at, { kind: 'output' }), /^CasparCG could not open the NoaCG output page on 2-21/);
   assert.equal(playoutTrouble(server('401 CG ERROR'), at, { name: 'GIORNO' }), "CasparCG refused 2-21 (401 CG ERROR). Check that channel 2 exists in the server's config.");
   assert.match(playoutTrouble(server('403 PLAY ERROR'), at), /^CasparCG refused a setting of this cue on 2-21 \(403 PLAY ERROR\)/);
@@ -948,8 +949,11 @@ test('a CasparCG refusal is said from its code, naming the file and the slot, wi
   assert.equal(playoutTrouble(server('404 X'), { adapter: 'vmix', player: 'clips' }, { name: 'GIORNO' }), 'bridge words for 404 X');
 });
 
-test('a Take CasparCG refuses for a missing file names that file', async () => {
+test('a Take CasparCG refuses for a missing file names that file, and an Out names none', async () => {
   const missing = async () => ({ state: 'server', detail: 'CasparCG has no such file: 404 PLAY FAILED.', raw: '404 PLAY FAILED' });
   const one = await runServerVerb({ verb: 'take', cue: cue('c2', 'clip'), item: clip, label: 'Take', live: undefined, slotNow: slot(2, 10), values: () => ({}), act: missing });
   assert.match(one.note, new RegExp(`^Take failed: Media offline: CasparCG could not find or open ${clip.name} \\(404 PLAY FAILED\\)`));
+  // An Out opens no file: a 404 there is about the slot, never a missing file.
+  const out = await runServerVerb({ verb: 'out', cue: cue('c2', 'clip'), item: clip, label: 'Out', live: { cueId: 'c2', slot: slot(2, 10) }, slotNow: slot(2, 10), values: () => ({}), act: missing });
+  assert.equal(out.note, 'Out failed: CasparCG has nothing on 2-10 to act on (404 PLAY FAILED). It may already be off.');
 });

@@ -3792,7 +3792,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       const r = await finishCasparAllOut(relevanceSettings, { verb: 'out', slot }, casparAllowed, pageCanDispatch, current =>
         !!expected?.file && current.file === expected.file && ('producer' in expected ? current.producer === expected.producer : true));
       if (!r) continue;
-      if (r.state !== 'ok') failed.push(`${address} did not clear: ${r.detail}`);
+      if (r.state !== 'ok') failed.push(`${address} did not clear: ${playoutTrouble(r, slot)}`);
     }
     if (!pageCanDispatch()) return;
     bridgeWatch.current?.wake();
@@ -5143,7 +5143,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
             when one wrapped - "the buttons and layout jump up and down because there's an error
             message" (owner, after three live streams). Two lines show; hover or focus opens the
             rest OVER the control area, so reading a long one moves nothing either. */}
-        <div className="pd-status-slot" tabIndex={note && !sub ? 0 : undefined} data-testid="status-slot">
+        <div className="pd-status-slot" tabIndex={(note && !sub) || rundownNote ? 0 : undefined} data-testid="status-slot">
           <div className="pd-status-msgs">
             {!sub && productionNote}
             <div ref={rundownFeedback} className="pd-rundown-feedback" />
