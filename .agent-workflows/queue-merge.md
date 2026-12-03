@@ -178,7 +178,9 @@ writes work; the `cloud-queue-merge.yml` dispatch in step 3 stays the fallback w
    and held-run approval first; dispatch `ci.yml` with `require_review=true` only on confirmed
    absence. Never treat an API error as absence or a green stamp workflow as finished CI.
 5. Turn auto-merge on with `mcp__github__enable_pr_auto_merge`, pre-approved like local
-   `queue:merge` (`gh pr merge <n> --auto --match-head-commit <sha>` where gh works). It takes no
+   `queue:merge` (`gh pr merge <n> --auto --match-head-commit <sha>` where gh works; in Claude Code
+   cloud, which has neither, `gh api -X PUT repos/NoaCG/NoaCG-Studio/pulls/<n>/ccr/auto_merge`,
+   measured 2026-12-03 on #2792). It takes no
    head SHA: confirm the PR head is the reviewed SHA just before, re-read it just after, and on a
    moved head turn it off with `mcp__github__disable_pr_auto_merge`. Never use
    `mcp__github__merge_pull_request` or anything else that bypasses the queue. The

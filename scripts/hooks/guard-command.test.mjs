@@ -74,3 +74,25 @@ test('the browser memory the guard reads (#920) never stops an ordinary command,
     assert.equal(run.status, 0, run.message);
   }
 });
+
+// The 2026-12-03 cloud test wave: its coordinator was refused for a report, written by a heredoc
+// before its commit, that quoted the trailer rule. Only the commit and what follows it is the message.
+test('the trailer and dash checks read the commit message, not text written before it', () => {
+  const trailer = 'Co-Authored-By: someone <a@b.c>';
+  const refused = runHook(GUARD, bash(`git commit -m "Fix the parser\n\n${trailer}"`));
+  assert.equal(refused.status, 2, 'a trailer in the message was allowed');
+  assert.match(refused.message, /never carry Co-Authored-By/);
+  const report = `cat > notes.md <<'EOF'\nThe hook refuses ${trailer} and — in messages.\nEOF\ngit commit -m "Add the notes"`;
+  const allowed = runHook(GUARD, bash(report));
+  assert.doesNotMatch(allowed.message, /Co-Authored-By trailers|em-dash/, allowed.message);
+});
+
+// A cloud session's machine is its own and runs no landing queue, so its primary checkout is where
+// it works; on the laptop that checkout stays main's.
+test('a branch in the primary checkout is refused on the laptop and allowed in a cloud session', () => {
+  const common = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', windowsHide: true });
+  const primary = join(common.stdout.trim(), '..');
+  const command = `git -C "${primary}" switch -c claude/x-probe origin/main`;
+  assert.match(runHook(GUARD, bash(command), { CLAUDE_CODE_REMOTE: '' }).message, /PRIMARY checkout/);
+  assert.doesNotMatch(runHook(GUARD, bash(command), { CLAUDE_CODE_REMOTE: 'true' }).message, /PRIMARY checkout/);
+});

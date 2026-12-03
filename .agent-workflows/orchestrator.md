@@ -31,8 +31,8 @@ You plan, launch, read results and report; you never edit product code, build or
 
 - **The window** is what the prompt names, in Helsinki time with its offset
   (`2026-10-09T06:00:00+03:00`). Unstated: ask if the owner is here, else run to the next 06:00.
-- **Open the wave.** Get `docs/private` current (cloud: `gh repo clone NoaCG/noacg-private
-  docs/private`); a `runs/waves/` file of another date or kind with no `## Report` and an open
+- **Open the wave.** Get `docs/private` current (cloud: `cloud-delegate.md`, Private context);
+  a `runs/waves/` file of another date or kind with no `## Report` and an open
   window is another wave: stop and tell the owner. `node scripts/wave-plan-store.mjs --open <date> <day|night> --until <iso>`
   refuses a window over 24 hours and prints the wave file (prompt, work list, a line per launch and
   result, report). Copy it to `docs/private/runs/waves/<date>-<kind>-wave-plan.md`, commit and
@@ -121,7 +121,7 @@ worktree, and leave nothing running.
 ## 4. While rows run
 
 As each row's PR opens, acknowledge repair ownership (`queue-merge.md`) and `subscribe_pr_activity`.
-Keep one `send_later` wake to this session 30 minutes ahead while rows run, never past the window.
+Keep one `send_later` wake armed: 10 minutes after a launch, then 30 ahead, never past the window.
 Act when a pull request event arrives or the wake fires, and at no other time:
 
 - Read each row: `get_session`, and its pull request with checks and mergeability

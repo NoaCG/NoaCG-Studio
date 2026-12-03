@@ -121,7 +121,10 @@ if (startsDevServer(command)) {
 // measurement, made when the laptop lander also merged and RESET that checkout on every landing.
 // Hence a refusal: a warning is only as good as somebody reading it, and neither failure
 // announces itself.
-const creations = branchCreations(command);
+// A Claude Code cloud session is the one exception: its machine is its own, no landing queue runs
+// there, and its primary checkout is where `node_modules` were installed. A worktree there only
+// cost the 2026-12-03 test wave's rows a dependency install they then had to link by hand.
+const creations = process.env.CLAUDE_CODE_REMOTE === 'true' ? [] : branchCreations(command);
 if (creations.length > 0) {
   const inPrimary = creations
     // `main` is the ONE name that belongs there. Recreating or resetting it in the primary
@@ -154,7 +157,11 @@ if (creations.length > 0) {
 // --- 2 + 3. Commit guards ------------------------------------------------------------------
 
 // "git ... commit" within one shell command segment (not across ; | & or newlines).
-const isCommit = /\bgit\b[^\n;|&]*\bcommit\b/.test(command);
+const commitAt = command.search(/\bgit\b[^\n;|&]*\bcommit\b/);
+const isCommit = commitAt !== -1;
+// The message checks read from the commit onward: a report written by a heredoc before it is not
+// the message (the 2026-12-03 test wave's coordinator was refused for quoting this rule in one).
+const commitText = isCommit ? command.slice(commitAt) : '';
 
 if (isCommit) {
   // A queued branch is frozen: a commit after queueing kills the landing (frozen-branch.mjs).
@@ -163,7 +170,7 @@ if (isCommit) {
   if (frozen) deny(frozenMessage({ ...frozen, what: 'commit' }));
 
   // Never allowed, no escape hatch: agent co-author trailers and generated-with footers.
-  if (/co-authored-by/i.test(command) || /🤖/u.test(command)) {
+  if (/co-authored-by/i.test(commitText) || /🤖/u.test(commitText)) {
     deny(
       'Blocked: commit messages in this repo never carry Co-Authored-By trailers or ' +
         '"Generated with" footers (`root/work-feature-branch-own-worktree-made`). Rewrite the ' +
@@ -176,7 +183,7 @@ if (isCommit) {
   // a commit subject has never needed one - a plain dash, a comma or a colon always works, and
   // the character is not reachable by accident on any keyboard. Same rule as the copy gate on
   // user-facing text (scripts/check-copy.mjs); a commit message is read by outsiders too.
-  if (/—/u.test(command)) {
+  if (/—/u.test(commitText)) {
     deny(
       'Blocked: this commit message contains an em-dash (—). Use a plain dash (-), a comma, or ' +
         'two sentences - the em-dash is the single most common reason a reader decides text was ' +

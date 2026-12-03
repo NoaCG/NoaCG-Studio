@@ -231,7 +231,15 @@ console.log(`Checkout: ${root} (${kind}, ${branchLabel})${ports}.`);
 // wrong server. Neither noticed from inside. Said once, at the start, where it is still cheap
 // to act on - it is information, not a warning: being on `main` here is what this checkout is
 // for, and the merge queue runs from it.
-if (kind === 'primary checkout') {
+if (kind === 'primary checkout' && process.env.CLAUDE_CODE_REMOTE === 'true') {
+  // A cloud session's machine is its own: no landing queue runs here and node_modules are
+  // installed in this checkout, so it works here on its own branch (guard-command.mjs, 1b).
+  console.log(
+    'Cloud session: work in this checkout on your own branch (git fetch origin, then ' +
+      'git checkout -B <branch> origin/main). No landing queue runs here and its node_modules ' +
+      'are installed; a new worktree would have none.',
+  );
+} else if (kind === 'primary checkout') {
   console.log(
     'This session sits in the PRIMARY checkout. Feature work belongs in a worktree (AGENTS.md ' +
       '"Git"), and everything that resolves per-checkout serves THIS one: preview_start starts ' +
