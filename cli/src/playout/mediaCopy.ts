@@ -23,7 +23,8 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import type { MediaCopyProblem, MediaCopyReply } from './protocol.js';
-import { MediaFileError, unchanged, type ResolvedFile } from './audio/mediaFiles.js';
+import { KEEP_FINISHED_MS } from './audio/jobs.js';
+import { insideFolder, MediaFileError, unchanged, type ResolvedFile } from './audio/mediaFiles.js';
 
 export class MediaCopyError extends Error {
   constructor(readonly code: MediaCopyProblem, message: string) {
@@ -72,9 +73,7 @@ export interface CopyOptions {
 export async function copyMediaFile(folder: string, source: ResolvedFile, to: string, opts: CopyOptions = {}): Promise<string> {
   if (!safeCopyName(to)) throw new MediaCopyError('unsafe-name', `"${to}" cannot be a file name here. Use plain letters, digits, _ and -.`);
   const dir = path.dirname(source.file);
-  const real = async (p: string) => fs.realpath(p).catch(() => path.resolve(p));
-  const rel = path.relative(await real(folder), await real(dir));
-  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw new MediaCopyError('outside', `${dir} leads outside ${folder}. Nothing was copied.`);
+  if (!(await insideFolder(folder, dir, true))) throw new MediaCopyError('outside', `${dir} leads outside ${folder}. Nothing was copied.`);
   const target = path.join(dir, to + path.extname(source.file));
   const part = path.join(dir, partName(to));
   const taken = async () => {
@@ -130,9 +129,6 @@ export async function copyMediaFile(folder: string, source: ResolvedFile, to: st
   }
 }
 
-/** How long a finished copy waits for the page to collect it. */
-const KEEP_MS = 10 * 60_000;
-
 export interface CopyPlan {
   folder: string;
   source: ResolvedFile;
@@ -161,7 +157,7 @@ export class MediaCopies {
   /** `prepare` finds the file when the copy's turn comes. */
   start(prepare: () => Promise<CopyPlan>, deps: MediaCopyDeps): MediaCopyReply {
     const now = Date.now();
-    for (const [id, c] of this.copies) if (c.finishedAt && now - c.finishedAt > KEEP_MS) this.copies.delete(id);
+    for (const [id, c] of this.copies) if (c.finishedAt && now - c.finishedAt > KEEP_FINISHED_MS) this.copies.delete(id);
     const copy: Copy = { reply: { ok: true, id: randomUUID(), state: 'running', progress: 0 } };
     this.copies.set(copy.reply.id, copy);
     this.queue = this.queue.then(() => this.run(copy, prepare, deps));
