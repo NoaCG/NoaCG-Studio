@@ -791,7 +791,10 @@ async function throughBridge(
   // The Bridge had the action and did not answer within the page's wait: it is still working on
   // it, so it may happen yet. Said so, as the Bridge says it of a server that did not answer.
   if (path === '/act' && 'timedOut' in call) {
-    return { result: { state: 'server', detail: 'NoaCG Bridge did not answer in time. It may still play: check the output before you send it again.', uncertain: true } };
+    // Unless it no longer answers at all, which is said as before.
+    const now = known ? await probeBridge(settings.agentUrl) : null;
+    if (now?.unreachable) return { result: now.unreachable };
+    return { result: { state: 'server', detail: 'NoaCG Bridge did not answer in time. It may still happen: check the output before you send it again.', uncertain: true } };
   }
   if (known && !('http' in call)) {
     // Not reached: say why in the words the health request has, as when it went first.

@@ -9,15 +9,16 @@
 //
 // The mark is set at the press, before anything is awaited, and let go one draw gap after the Take
 // settles, so a press made before the page has drawn the cue on air is still held, as the panel
-// relay holds a panel's Take (./panelRelay.ts `taking`). A Take that never settles lets go after
-// the longest the page waits for any action. Plain and Node-tested (scripts/server-taking.test.mjs);
+// relay holds a panel's Take (./panelRelay.ts `taking`). A Take can be several actions in turn (an
+// Out first, after a move), each with its own wait, so the bound is only for one that never
+// settles at all. Plain and Node-tested (scripts/server-taking.test.mjs);
 // the page reads the part with `useStorePart`.
 
 import { storePart, type StorePart } from './storePart.ts';
 import { PRESS_DRAW_MS } from './panelFeedback.ts';
 
-/** Past the page's own wait for an action (playoutLink.ts ACT_TIMEOUT_MS, 9 s) and a draw. */
-export const SERVER_TAKE_GUARD_MAX_MS = 12_000;
+/** Past several of the page's own waits for an action (playoutLink.ts ACT_TIMEOUT_MS, 9 s each). */
+export const SERVER_TAKE_GUARD_MAX_MS = 60_000;
 
 export interface ServerTaking {
   /** The cues whose Take is out, by cue id. */

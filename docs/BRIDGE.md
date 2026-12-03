@@ -621,8 +621,9 @@ every line and its order):
   with alpha) is slower both to answer and to show, and the server runs one command queue per
   channel, so other commands on that channel wait for the open. An action line that was written
   and not answered within the 4 s wait is reported `uncertain`, never `unreachable`: the server
-  may still play it. A preload would move the open before the press, but it also holds the
-  channel's queue while nobody pressed anything; it waits for a measurement on a real heavy file.
+  may still run it, and nothing more is sent behind it (a Take's ending is said as not set). A
+  preload would move the open before the press, but it also holds the channel's queue while
+  nobody pressed anything; it waits for a measurement on a real heavy file (issue #2810).
 - **2.3 names no producer inside a transition**, so a MIX and a fade to empty are read off what the
   transition carries (a colour, a clip's segment, a path). Its AUTO cut dropped about 40 ms of sound
   and held the outgoing clip's last frame one extra frame; 2.5.0's was clean.

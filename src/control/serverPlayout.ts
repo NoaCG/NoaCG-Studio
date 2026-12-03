@@ -839,7 +839,9 @@ export async function runServerVerb({
     if (off.state !== 'ok') {
       return {
         ok: false,
-        note: `${label} did not reach the playout server: ${item.name} is still on ${slotAddress(live.slot)} - ${off.detail}`,
+        note: off.uncertain
+          ? `${label} was sent but not confirmed: ${item.name} may still be on ${slotAddress(live.slot)} - ${off.detail}`
+          : `${label} did not reach the playout server: ${item.name} is still on ${slotAddress(live.slot)} - ${off.detail}`,
         accepted,
       };
     }

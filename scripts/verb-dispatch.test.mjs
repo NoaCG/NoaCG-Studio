@@ -278,4 +278,5 @@ test('a server cue whose Take is still out is not taken again by any route, and 
   // The button is drawn waiting while the Take is out, and as before once it is answered.
   assert.equal(view({ ...server, selectedTaking: true }).take.disabled, true);
   assert.equal(view(server).take.disabled, false);
+  assert.equal(view({ ...server, selectedPlayoutLive: true, selectedTaking: true }).take.disabled, false, 'its TAKE OFF still goes');
 });

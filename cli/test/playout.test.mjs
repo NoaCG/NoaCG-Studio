@@ -232,7 +232,13 @@ test('a Take the server was given but did not answer in time is uncertain, never
   const r = await createCasparcgAdapter().act(t, { verb: 'take', item: clip('BIG'), slot: clipSlot });
   assert.equal(r.ok, false);
   assert.equal(r.error.code, 'uncertain');
-  assert.match(r.error.detail, /did not answer in time\. It may still play: check the output/);
+  assert.match(r.error.detail, /did not answer in time\. It may still happen: check the output/);
+  // Nothing more waits behind it in the channel's queue: a Clear at the end is said as not set.
+  const before = caspar.seen.length;
+  const cleared = await createCasparcgAdapter().act(t, { verb: 'take', item: clip('BIG'), slot: clipSlot, playback: { end: 'clear' } }, { follower: { file: 'NEXT' } });
+  assert.equal(cleared.error.code, 'uncertain');
+  assert.match(cleared.error.detail, /Its ending was not set\.$/);
+  assert.deepEqual(caspar.seen.slice(before), ['PLAY 2-10 "BIG"']);
   // A server that is not there at all is still unreachable: nothing was written.
   const gone = await createCasparcgAdapter().act({ ...t, port: 1 }, { verb: 'take', item: clip('BIG'), slot: clipSlot });
   assert.equal(gone.error.code, 'unreachable');

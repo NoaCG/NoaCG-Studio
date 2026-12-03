@@ -304,7 +304,7 @@ test('a refused move-off leaves everything where it was; a refused take after it
 });
 
 test('a Take sent and not answered says it may still air, and moves nothing (#2384)', async () => {
-  const detail = 'NoaCG Bridge did not answer in time. It may still play: check the output before you send it again.';
+  const detail = 'NoaCG Bridge did not answer in time. It may still happen: check the output before you send it again.';
   const act = async () => ({ state: 'server', detail, uncertain: true });
   const outcome = await runServerVerb({ verb: 'take', cue: cue('c2', 'clip'), item: clip, label: 'Take', live: undefined, slotNow: slot(2, 10), values: () => ({}), act });
   assert.equal(outcome.ok, false);

@@ -165,7 +165,8 @@ export function verbView(input: VerbInputs): VerbView {
     const blocked = input.takeBlocked;
     take = {
       space: spaceNext,
-      disabled: !!input.selectedTaking || (selectedCueIsLive ? !selectedLayerLive : !canTake || (spaceNext === 'take' && !!blocked)),
+      // Waiting only where it would take again, as the dispatcher holds it: taking it off still goes.
+      disabled: (spaceNext === 'take' && !!input.selectedTaking) || (selectedCueIsLive ? !selectedLayerLive : !canTake || (spaceNext === 'take' && !!blocked)),
       title: spaceNext === 'take' && blocked ? blocked : SPACE_FACES[spaceNext].title,
     };
   }

@@ -395,7 +395,7 @@ function failure(target: CasparTarget, e: unknown, listing: boolean, acting = fa
       return {
         hop: 'target',
         code: 'uncertain',
-        detail: `${targetName(target)} did not answer in time. It may still play: check the output before you send it again.`,
+        detail: `${targetName(target)} did not answer in time. It may still happen: check the output before you send it again.`,
       };
     }
     return {
@@ -524,6 +524,13 @@ export function createCasparcgAdapter(now: () => number = () => performance.now(
   async function sendLines(target: CasparTarget, slot: Slot, lines: string[], disarm: boolean): Promise<ActResult & { sent?: number }> {
     const first = await send(target, lines[0], false, undefined, true);
     if (!first.ok) {
+      if (first.error.code === 'uncertain') {
+        // The server may still run it, and anything sent now waits behind it in the channel's one
+        // command queue: no disarm (a PLAY of a file empties the background anyway), and what was
+        // to follow it is said as not set rather than sent late.
+        if (lines.length === 1) return first;
+        return { ...first, error: { ...first.error, detail: `${first.error.detail} Its ending was not set.` } };
+      }
       if (!disarm) return first;
       const d = await send(target, disarmLine(slot));
       return d.ok ? { ...first, follower: null } : first;
