@@ -1432,7 +1432,7 @@ test('a re-take onto a channel the server refuses leaves nothing marked ON AIR, 
   // the take on 2-21 is refused, and the row stops claiming anything is up.
   await page.getByTestId('playout-cue-editor').getByTestId('playout-channel').selectOption('2');
   await page.getByTestId('verb-retake').click();
-  await expect(page.getByTestId('production-note')).toContainText('did not reach the playout server');
+  await expect(page.getByTestId('production-note')).toHaveText("Take failed: CasparCG refused 2-21 (401 CG ERROR). Check that channel 2 exists in the server's config.");
   expect(bridge.actions.slice(-2)).toMatchObject([
     { verb: 'out', slot: { channel: 1, layer: 21 } },
     { verb: 'take', slot: { channel: 2, layer: 21 } },
@@ -1440,6 +1440,56 @@ test('a re-take onto a channel the server refuses leaves nothing marked ON AIR, 
   await expect(strap).not.toContainText('ON AIR');
   await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
 });
+
+// THE STATUS SLOT (owner, after three live streams: "the buttons and layout jump up and down
+// because there's an error message"). A message arriving, wrapping to two lines, being replaced
+// and being read in full moves neither the verbs nor the cue editor, wide or narrow.
+for (const size of [{ width: 1600, height: 900 }, { width: 1100, height: 800 }]) {
+  test(`a playout error under the monitors moves no button and no editor at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await seedSettings(page, TWO_CHANNELS);
+    await fakeBridge(page, { refuseTakeOnChannel: 2 });
+    await productionPage(page);
+    await page.getByTestId('add-from-server').click();
+    await page.getByTestId('picker-field-ids').fill('f0');
+    await (await pickerFile(page, 'HOUSE_STRAP/HOUSE_STRAP')).getByTestId('picker-add').click();
+    await selectAddedCue(page, 'HOUSE_STRAP/HOUSE_STRAP');
+    const note = page.getByTestId('production-note');
+    // Where everything is: TAKE's face changes with what is on air, so a verb is held to its row
+    // (y and height), the editor and the slot to their whole box.
+    const where = async () => {
+      const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+      const [take, out, editor, slot] = await Promise.all(['verb-take', 'verb-out', 'playout-cue-editor', 'status-slot'].map(box));
+      return { take: [take.y, take.height], out: [out.y, out.height], editor, slot };
+    };
+    const shot = async (name: string) => {
+      if (process.env.NOACG_SHOTS) await page.screenshot({ path: `${process.env.NOACG_SHOTS}/status-slot-${size.width}-${name}.png` });
+    };
+    await expect(note).toHaveCount(0);
+    const rest = await where();
+    await shot('rest');
+
+    await page.getByTestId('verb-take').click();
+    await expect(note).toHaveText('✓ Take: HOUSE_STRAP/HOUSE_STRAP on 1-21');
+    expect(await where(), 'a one-line note moves nothing').toEqual(rest);
+
+    await page.getByTestId('playout-cue-editor').getByTestId('playout-channel').selectOption('2');
+    await page.getByTestId('verb-retake').click();
+    await expect(note).toHaveText("Take failed: CasparCG refused 2-21 (401 CG ERROR). Check that channel 2 exists in the server's config.");
+    expect(await where(), 'an error moves nothing').toEqual(rest);
+    await shot('error');
+
+    // Read in full: it opens over the control area, still moving nothing.
+    await page.getByTestId('status-slot').hover();
+    expect(await where(), 'reading the whole message moves nothing').toEqual(rest);
+    await page.mouse.move(0, 0);
+
+    await page.getByTestId('playout-cue-editor').getByTestId('playout-channel').selectOption('1');
+    await page.getByTestId('verb-take').click();
+    await expect(note).toHaveText('✓ Take: HOUSE_STRAP/HOUSE_STRAP on 1-21');
+    expect(await where(), 'the error replaced moves nothing').toEqual(rest);
+  });
+}
 
 test('vMix media browses the selected folder and plays on separate clip and audio players', async ({ page }, info) => {
   const folder = 'C:\\Videos';
