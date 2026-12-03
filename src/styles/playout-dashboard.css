@@ -717,8 +717,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 }
 .pd-status-msgs .pd-authoring-note { font-size: 12px; }
 /* Both notes at once: a line each, so neither hides the other. */
-.pd-status-msgs:has(.pd-rundown-feedback:not(:empty)) > p { -webkit-line-clamp: 1; line-clamp: 1; }
-.pd-status-msgs:has(> p) .pd-rundown-feedback p { -webkit-line-clamp: 1; line-clamp: 1; }
+.pd-status-msgs:has(> p):has(.pd-rundown-feedback:not(:empty)) p { -webkit-line-clamp: 1; line-clamp: 1; }
 .pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs:has(p) {
   max-height: none;
   padding: 2px 8px 8px;
