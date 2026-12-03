@@ -540,6 +540,35 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
     fadeOut: 0.5,
   });
 
+  // A fade is any length in seconds: the box shows what Short and Long are, and takes the rest.
+  await expect(page.getByTestId('clip-fade-in-seconds')).toHaveValue('1');
+  const fadeOut = page.getByTestId('clip-fade-out-seconds');
+  await expect(fadeOut).toHaveValue('0.5');
+  await fadeOut.fill('30');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-problem')).toHaveText('The longest fade is 10 s.');
+  await fadeOut.fill('16');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-problem')).toHaveText('The fade is longer than the 0:15 the clip plays.');
+  await fadeOut.fill('3');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-problem')).toHaveCount(0);
+  await expect(page.getByTestId('clip-fade-out-short')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('clip-end-hint')).toContainText('fading out over its last 3 s');
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => (lastAction(bridge) as { playback?: { fadeOut?: number } }).playback?.fadeOut).toBe(3);
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => lastAction(bridge)).toEqual({
+    verb: 'out',
+    slot: { adapter: 'casparcg', channel: 1, layer: 10 },
+    item: { kind: 'media', name: 'GIORNO' },
+    fadeOut: 3,
+  });
+  // Empty is a cut, as the Cut button is.
+  await fadeOut.fill('');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-cut')).toHaveAttribute('aria-checked', 'true');
+
   // Back to every default, the cue is the record it was: no playback at all, today's action.
   await page.getByTestId('clip-end-hold').click();
   await page.getByTestId('clip-fade-in-cut').click();

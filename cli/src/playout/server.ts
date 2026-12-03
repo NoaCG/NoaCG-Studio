@@ -266,7 +266,7 @@ function readItem(v: unknown): ItemRef {
   return { kind, name, ...(label ? { label } : {}) };
 }
 
-/** The longest fade a clip takes, seconds. The page offers half a second and a second. */
+/** The longest fade a clip takes, seconds. The page offers any length up to it. */
 const MAX_FADE_S = 10;
 /** The loudest gain: +20 dB is 10 (`gain-20`), so a level the page allows always fits. */
 const MAX_GAIN = MAX_GAIN_20;

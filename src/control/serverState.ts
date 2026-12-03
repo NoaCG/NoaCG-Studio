@@ -625,7 +625,7 @@ export function toStudioSeconds(remaining: number | null, next: readonly Sequenc
   for (const e of next) {
     const length = entrySeconds(e);
     if (length === null) return null;
-    total += length - (e.playback?.fadeIn ?? 0);
+    total += length - Math.min(length, e.playback?.fadeIn ?? 0);
   }
   return Math.max(0, total);
 }

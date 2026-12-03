@@ -618,6 +618,32 @@ test('a legacy cue sends exactly today\'s action; the settings go out as the pla
   assert.equal(serverAction('take', item, at, {}, 'c1', { playback: { levelDb: 0 } }).playback, undefined);
 });
 
+test('a fade is any length in seconds: Take fades in, Out and a Clear at the end fade out, the words keep their length', () => {
+  const item = vt('a', 10);
+  const at = slot(2, 10);
+  assert.deepEqual(serverAction('take', item, at, {}, 'c1', { playback: { fadeIn: 3 } }).playback, { fadeIn: 3 });
+  assert.deepEqual(serverAction('take', item, at, {}, 'c1', { playback: { end: 'clear', fadeOut: 2.5 } }).playback, { end: 'clear', fadeOut: 2.5 });
+  assert.deepEqual(serverAction('out', item, at, {}, undefined, { playback: { fadeOut: 4 } }), { verb: 'out', slot: at, item: { kind: 'media', name: 'A' }, fadeOut: 4 });
+  // A value this build cannot play is a cut, never a refused or broken action; more than 10 s is 10 s.
+  for (const bad of [0, -1, Number.NaN, 'medium']) {
+    assert.deepEqual(serverAction('take', item, at, {}, 'c1', { playback: { fadeIn: bad } }), { verb: 'take', item: { kind: 'media', name: 'A' }, slot: at, cueId: 'c1' });
+  }
+  assert.equal(playback.fadeSeconds(30), 10);
+  // Half a second and a second save as the words a page from before numbers reads; nothing is a cut.
+  assert.equal(playback.fadeToSave(0.5), 'short');
+  assert.equal(playback.fadeToSave(1), 'long');
+  assert.equal(playback.fadeToSave(2.345), 2.35);
+  assert.equal(playback.fadeToSave(0), null);
+  assert.equal(playback.fadeToSave(null), null);
+  // A fade never lasts longer than the part of the file that plays (10 s, or 3 s trimmed).
+  assert.equal(playback.fadeProblem(10, {}, item), null);
+  assert.equal(playback.fadeProblem(4, { playback: { trimIn: 2, trimOut: 5 } }, item), 'The fade is longer than the 0:03 the clip plays.');
+  assert.equal(playback.fadeProblem(4, {}, { frames: 0, fps: 0 }), null);
+  // The needs table sees a numeric fade like a word.
+  assert.deepEqual(playback.playbackNeeds({ playback: { fadeOut: 3 } }, item), [playback.NEEDS.fade]);
+  assert.deepEqual(playback.playbackNeeds({ playback: { fadeOut: 0 } }, item), []);
+});
+
 test('a cue the running Bridge or server cannot honour is not taken, and says why (§18 case 12)', () => {
   const item = vt('a', 10);
   const ok = { state: 'ok', features: ['state', 'playback', 'sequence'], capabilities: ['state', 'end', 'fade', 'trim', 'level', 'sequence'], version: '2.5.0 69e8ad5 Stable' };
@@ -795,6 +821,8 @@ test('TO STUDIO: every remaining segment, less every MIX it comes in on; unknown
   // Three 10-second clips joined by two 1-second fades end after 28 seconds, not 30.
   assert.equal(toStudioSeconds(10, [entry(10, { fadeIn: 1 }), entry(10, { fadeIn: 1 })]), 28);
   assert.equal(toStudioSeconds(4.5, [entry(20, { trim: { in: 5, out: 15 } })]), 14.5);
+  // A fade in longer than its file never takes time away from the clips around it.
+  assert.equal(toStudioSeconds(10, [entry(3, { fadeIn: 8 })]), 10);
   assert.equal(toStudioSeconds(null, [entry(10)]), null);
   assert.equal(toStudioSeconds(3, [{ item: { kind: 'media', name: 'X' }, media: { kind: 'movie', seconds: 0 } }]), null);
 });
