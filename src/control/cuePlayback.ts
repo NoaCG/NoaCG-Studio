@@ -77,9 +77,7 @@ export function timingMarks(
       ? null
       : {
           glyph: `${fadeIn !== undefined ? '◢' : ''}${fadeOut !== undefined ? '◣' : ''}`,
-          says: [fadeIn !== undefined ? `Fades in ${fadeIn} s` : '', fadeOut !== undefined ? `${fadeIn !== undefined ? 'out' : 'Fades out'} ${fadeOut} s` : '']
-            .filter(Boolean)
-            .join(', '),
+          says: `Fades ${[fadeIn !== undefined ? `in ${fadeIn} s` : '', fadeOut !== undefined ? `out ${fadeOut} s` : ''].filter(Boolean).join(', ')}`,
         };
   const trim =
     p.trimIn === undefined && p.trimOut === undefined
