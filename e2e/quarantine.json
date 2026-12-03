@@ -2,11 +2,6 @@
   "$comment": "Specs that failed and then passed on the same commit (scripts/e2e-quarantine.mjs). They run on every push to main (quarantine.yml; configured-suite.yml for e2e/configured/) and leave after RELEASE_AFTER consecutive passes. Entries are written by ci.yml and configured-suite.yml through the merge queue; edit by hand only to release early.",
   "version": 1,
   "specs": {
-    "e2e/configured/operator-outage-not-unpublished.spec.ts": {
-      "since": "2026-11-27",
-      "count": 6,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/45972837538"
-    },
     "e2e/configured/publish-guard.spec.ts": {
       "since": "2026-11-14",
       "count": 1,
@@ -26,11 +21,6 @@
       "since": "2026-11-30",
       "count": 2,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/46444163909"
-    },
-    "e2e/output-debate-clock.spec.ts": {
-      "since": "2026-11-23",
-      "count": 5,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/45149694600"
     },
     "e2e/playout-cues.spec.ts": {
       "since": "2026-11-22",
@@ -95,6 +85,10 @@
     "e2e/configured/late-send-abandoned.spec.ts": {
       "count": 16,
       "last": "2026-11-03"
+    },
+    "e2e/configured/operator-outage-not-unpublished.spec.ts": {
+      "count": 6,
+      "last": "2026-12-03"
     },
     "e2e/configured/per-graphic-replacement.spec.ts": {
       "count": 1,
@@ -211,6 +205,10 @@
     "e2e/layout.spec.ts": {
       "count": 1,
       "last": "2026-10-03"
+    },
+    "e2e/output-debate-clock.spec.ts": {
+      "count": 5,
+      "last": "2026-12-03"
     },
     "e2e/pack-import.spec.ts": {
       "count": 1,
