@@ -86,7 +86,7 @@ export async function resolveMediaFile(folder: string, name: string, bytes?: num
   const root = await real(folder);
   const where = await real(one.file);
   const rel = path.relative(root, where);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new MediaFileError('missing', `${name} leads outside ${folder}.`);
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw new MediaFileError('missing', `${name} leads outside ${folder}.`);
   return one;
 }
 

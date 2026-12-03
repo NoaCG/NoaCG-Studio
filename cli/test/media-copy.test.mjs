@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { casparcgAdapter } from '../dist/playout/adapters/casparcg.js';
 import { resolveMediaFile } from '../dist/playout/audio/mediaFiles.js';
-import { copyMediaFile, MediaCopies, MediaCopyError, PART_SUFFIX, safeCopyName } from '../dist/playout/mediaCopy.js';
+import { copyMediaFile, MediaCopies, MediaCopyError, PART_SUFFIX, partName, safeCopyName } from '../dist/playout/mediaCopy.js';
 import { createBridgeServer } from '../dist/playout/server.js';
 import { fileServerMemory } from '../dist/playout/servers.js';
 import { fakeCaspar } from './_fakeCaspar.mjs';
@@ -59,6 +59,13 @@ test('a name that is not one plain file name is refused', async () => {
   assert.deepEqual(await fs.readdir(root), ['a b.mov']);
 });
 
+test('a folder inside the share whose name starts with two dots is inside', async () => {
+  const root = await share('dots', { '..archive/a b.mov': 'old' });
+  const source = await resolveMediaFile(root, '..archive/A B');
+  await copyMediaFile(root, source, 'a_b');
+  assert.deepEqual((await fs.readdir(path.join(root, '..archive'))).sort(), ['a b.mov', 'a_b.mov']);
+});
+
 test('a folder that leads out of the share is refused', async () => {
   const outside = await share('elsewhere', { 'a b.mov': 'secret' });
   const root = await share('linkedout', {});
@@ -96,7 +103,7 @@ test('a source that changes while copied leaves nothing behind', async () => {
 });
 
 test('a part left by an interrupted copy is written over, and never blocks the name', async () => {
-  const root = await share('leftover', { 'a b.mov': 'whole', [`a_b.mov${PART_SUFFIX}`]: 'half' });
+  const root = await share('leftover', { 'a b.mov': 'whole', [partName('a_b')]: 'half' });
   const source = await resolveMediaFile(root, 'A B');
   await copyMediaFile(root, source, 'a_b');
   assert.deepEqual((await fs.readdir(root)).sort(), ['a b.mov', 'a_b.mov']);

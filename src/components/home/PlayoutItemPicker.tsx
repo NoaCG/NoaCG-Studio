@@ -86,6 +86,9 @@ export default function PlayoutItemPicker({
   const [copying, setCopying] = useState<{ name: string; progress: number } | null>(null);
   const [copyNote, setCopyNote] = useState<{ name: string; text: string } | null>(null);
   const [reveal, setReveal] = useState<string | null>(null);
+  /** Where the picker is now, for a copy that finishes after the operator moved on. */
+  const where = useRef({ open, kind });
+  where.current = { open, kind };
   const path = vmix ? folder.join('/') : '';
 
   const refresh = async (which = kind) => {
@@ -133,16 +136,25 @@ export default function PlayoutItemPicker({
     const settings = loadPlayoutSettings();
     try {
       let answer = await startMediaCopy(settings, { name: item.name, to });
-      while (answer.copy?.state === 'running') {
-        setCopying({ name: item.name, progress: answer.copy.progress });
+      let copy = answer.copy;
+      // A busy playout disk can make one reading late: the copy goes on regardless, so a few
+      // unanswered readings in a row are waited out before the picker stops following it.
+      for (let missed = 0; copy?.state === 'running' && missed < 5;) {
+        setCopying({ name: item.name, progress: copy.progress });
         await new Promise(resolve => setTimeout(resolve, 400));
-        answer = await readMediaCopy(settings, answer.copy.id);
+        answer = await readMediaCopy(settings, copy.id);
+        if (answer.copy) { copy = answer.copy; missed = 0; } else missed++;
       }
-      const copy = answer.copy;
+      if (copy?.state === 'running') {
+        setCopyNote({ name: item.name, text: `${answer.result.detail} The copy may still finish: refresh in a moment.` });
+        return;
+      }
       if (!copy || copy.state === 'failed') {
         setCopyNote({ name: item.name, text: copy?.problem?.detail ?? answer.result.detail });
         return;
       }
+      // The operator may have closed the picker or moved to Templates meanwhile.
+      if (!where.current.open || where.current.kind !== 'media') return;
       await refresh('media');
       if (copy.copied) {
         const copied = copy.copied;
@@ -336,10 +348,13 @@ export default function PlayoutItemPicker({
             ))}
             {view.files.map(({ item, leaf }) => {
               const renameTo = checkNames && !mediaNameSafe(leaf) ? safeLeafName(item.name, listedNames) : null;
-              // A file of the same size already listed beside it under the plain safe name is taken
-              // for its copy: the row points to it rather than offering a second one.
-              const plain = renameTo && safeMediaName(leaf);
-              const copiedAs = plain ? view.files.find(other => other.leaf.toLowerCase() === plain.toLowerCase() && other.item.bytes !== undefined && other.item.bytes === item.bytes)?.leaf ?? null : null;
+              // A file of the same size listed beside it under the safe name, numbered or not, is
+              // taken for its copy: the row points to it rather than offering another one.
+              const plain = renameTo && safeMediaName(leaf).toLowerCase();
+              const copiedAs = plain ? view.files.find(other => {
+                const name = other.leaf.toLowerCase();
+                return (name === plain || (name.startsWith(`${plain}_`) && /^\d+$/.test(name.slice(plain.length + 1)))) && other.item.bytes !== undefined && other.item.bytes === item.bytes;
+              })?.leaf ?? null : null;
               return <PickerRow
                 key={item.name}
                 item={item}

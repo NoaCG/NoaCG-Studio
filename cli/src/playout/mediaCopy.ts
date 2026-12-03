@@ -33,8 +33,11 @@ export class MediaCopyError extends Error {
 
 const SAFE_LEAF = /^[A-Za-z0-9_-](?:[A-Za-z0-9_.-]*[A-Za-z0-9_-])?$/;
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
-/** The suffix of a copy still being written. CasparCG plays none of it. */
+/** The suffix of a copy still being written. */
 export const PART_SUFFIX = '.noacg-part';
+/** A copy still being written: a name that holds no media extension and is never the new name,
+ *  so the server never lists it as the clip, and an interrupted copy's part is found again. */
+export const partName = (to: string) => `.noacg-copy-${to}${PART_SUFFIX}`;
 
 /** Whether `to` may be a new file's name: one plain name, no folder, nothing Windows refuses. */
 export function safeCopyName(to: string): boolean {
@@ -71,11 +74,13 @@ export async function copyMediaFile(folder: string, source: ResolvedFile, to: st
   const dir = path.dirname(source.file);
   const real = async (p: string) => fs.realpath(p).catch(() => path.resolve(p));
   const rel = path.relative(await real(folder), await real(dir));
-  if (rel.startsWith('..') || path.isAbsolute(rel)) throw new MediaCopyError('outside', `${dir} leads outside ${folder}. Nothing was copied.`);
+  if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) throw new MediaCopyError('outside', `${dir} leads outside ${folder}. Nothing was copied.`);
   const target = path.join(dir, to + path.extname(source.file));
-  const part = target + PART_SUFFIX;
+  const part = path.join(dir, partName(to));
   const taken = async () => {
-    const names = await fs.readdir(dir).catch((e) => { throw writeProblem(e, dir); });
+    const names = await fs.readdir(dir).catch((e) => {
+      throw new MediaCopyError('access-denied', `NoaCG Bridge could not read ${dir}: ${(e as Error).message}. Check that this Windows user may open the share.`);
+    });
     const clash = names.find((n) => !n.endsWith(PART_SUFFIX) && (lower(stem(n)) === lower(to) || lower(n) === lower(to)));
     if (clash) throw new MediaCopyError('exists', `${clash} is already in ${dir}, so nothing was copied. Refresh the list: the server may list it.`);
   };
@@ -106,14 +111,17 @@ export async function copyMediaFile(folder: string, source: ResolvedFile, to: st
     await taken();
     // The finished copy takes its name. A link never replaces a file; where the share cannot link,
     // the name was checked free just above and the rename is of this Bridge's own file.
+    let linked = false;
     try {
       await fs.link(part, target);
-      await fs.unlink(part);
+      linked = true;
     } catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      if (code === 'EEXIST') throw e;
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') throw e;
       await fs.rename(part, target);
     }
+    // Once linked the copy is whole under its name; the part goes when nothing holds it open.
+    if (linked) await fs.unlink(part).catch(() => {});
+    wrote = false;
     opts.onProgress?.(1);
     return target;
   } catch (e) {

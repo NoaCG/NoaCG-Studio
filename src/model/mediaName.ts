@@ -23,7 +23,9 @@ export function mediaNameSafe(name: string): boolean {
 
 function safePart(part: string, fallback: string): string {
   const ascii = [...part.normalize('NFKD')].map((c) => SPELLED[c] ?? c).join('').replace(/[̀-ͯ]/g, '');
-  const safe = ascii.replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/_+/g, '_').replace(/^[_.]+|[_.]+$/g, '');
+  const safe = ascii.replace(/[^A-Za-z0-9_.-]+/g, '_').replace(/_+/g, '_').replace(/\.{2,}/g, '.').replace(/^[_.]+|[_.]+$/g, '');
+  // Windows refuses these as a file or folder name, whatever follows the first dot.
+  if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(safe.split('.')[0])) return `${safe}_`;
   return safe || fallback;
 }
 
