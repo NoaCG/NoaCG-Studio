@@ -42,6 +42,18 @@ export function safeMediaName(name: string, taken: Iterable<string> = []): strin
 }
 
 /**
+ * The safe name for the FILE's own name in `name` (`KVÄLL/goal replay` -> `goal_replay`), free among
+ * the files beside it in the folder it is in now. Only the file is renamed, so it is compared with
+ * the names of its siblings, never with names under a renamed parent.
+ */
+export function safeLeafName(name: string, taken: Iterable<string> = []): string {
+  const cut = name.lastIndexOf('/');
+  const parent = name.slice(0, cut + 1).toLowerCase();
+  const siblings = [...taken].filter((n) => n.toLowerCase().startsWith(parent) && !n.slice(parent.length).includes('/')).map((n) => n.slice(parent.length));
+  return safeMediaName(name.slice(cut + 1), siblings);
+}
+
+/**
  * The average data rate above which a clip is flagged, in bits per second. Edit codecs CasparCG
  * plays routinely stay below it even at 1080p50 (ProRes 422 HQ about 367 Mbit/s, DNxHD 365), while
  * uncompressed video (8-bit 4:2:2 1080p25 is about 830 Mbit/s) and most alpha video stored as PNG

@@ -8,7 +8,7 @@ import { mediaKindOf } from '../../control/cuePlayback';
 import type { ListItem } from '../../control/playoutProtocol';
 import { listLibrary, listVmixMedia, loadPlayoutSettings, vmixMediaFolderRevision, vmixPairing, type PlayoutResult } from '../../control/playoutLink';
 import { serverThumbnail } from './serverThumbnail';
-import { mediaBitRate, mediaHeavy, mediaNameSafe, safeMediaName } from '../../model/mediaName';
+import { mediaBitRate, mediaHeavy, mediaNameSafe, safeLeafName, safeMediaName } from '../../model/mediaName';
 
 /** The one sentence a CasparCG name that may fail gets, with the name to use instead. */
 const renameNote = (safe: string) => `Rename to ${safe}: CasparCG can fail on spaces and special letters.`;
@@ -297,7 +297,7 @@ export default function PlayoutItemPicker({
                 kind={kind}
                 thumbnail={!vmix}
                 known={kind === 'template' && !!fieldsFor(item.name)}
-                renameTo={checkNames && !mediaNameSafe(leaf) ? safeMediaName(item.name, listedNames).split('/').pop()! : null}
+                renameTo={checkNames && !mediaNameSafe(leaf) ? safeLeafName(item.name, listedNames) : null}
                 heavy={checkNames && mediaHeavy(item)}
                 selected={selected.has(item.name)}
                 disabled={adding || (vmix && loading)}

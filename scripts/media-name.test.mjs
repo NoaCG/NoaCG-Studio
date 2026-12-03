@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { mediaNameSafe, safeMediaName, mediaBitRate, mediaHeavy, HEAVY_BITS_PER_SECOND } = await import('../src/model/mediaName.ts');
+const { mediaNameSafe, safeMediaName, safeLeafName, mediaBitRate, mediaHeavy, HEAVY_BITS_PER_SECOND } = await import('../src/model/mediaName.ts');
 
 test('safe names pass, folders included', () => {
   for (const name of ['GOAL_REPLAY', 'sports/hockey/goal-2', 'Intro.v2', 'AMB/BED_01']) assert.equal(mediaNameSafe(name), true, name);
@@ -37,6 +37,14 @@ test('the suggestion avoids a name already on the server, ignoring case', () => 
   assert.equal(safeMediaName('goal replay', ['GOAL_REPLAY']), 'goal_replay_2');
   assert.equal(safeMediaName('goal replay', ['goal_replay', 'GOAL_REPLAY_2']), 'goal_replay_3');
   assert.equal(safeMediaName('goal replay', ['goal replay']), 'goal_replay');
+});
+
+test('a file is renamed in its own folder: free among its siblings, even under an unsafe folder', () => {
+  const listed = ['KVÄLL/goal replay', 'KVÄLL/goal_replay', 'KVALL/goal_replay_2', 'goal_replay_2', 'KVÄLL/sub/goal_replay_2'];
+  assert.equal(safeLeafName('KVÄLL/goal replay', listed), 'goal_replay_2');
+  assert.equal(safeLeafName('kväll/GOAL REPLAY', listed), 'GOAL_REPLAY_2', 'folder compared ignoring case');
+  assert.equal(safeLeafName('goal replay', listed), 'goal_replay');
+  assert.equal(safeLeafName('goal replay', ['goal_replay']), 'goal_replay_2');
 });
 
 test('every suggestion is itself safe', () => {
