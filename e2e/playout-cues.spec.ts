@@ -91,7 +91,7 @@ interface FakeBridge {
   refuseTakeOnChannel?: number;
   templates: string[];
   /** What CLS lists; the default is one movie and one still at the top of the media folder. */
-  media?: { name: string; kind: string; frames?: number; fps?: number }[];
+  media?: { name: string; kind: string; frames?: number; fps?: number; bytes?: number }[];
   /** What `/health` says this Bridge understands; absent is a 0.4 Bridge, which lists nothing. */
   features?: string[];
   /** What `/status` says the server can do; absent is a 0.4 Bridge's answer. */
@@ -430,6 +430,46 @@ test('a deep media library is browsed folder by folder, a long name gives way, a
   await selectAddedCue(page, LONG);
   await expect(page.getByTestId('playout-cue-where')).toContainText(LONG);
   await expect(page.getByTestId('cue-label')).toHaveValue(LONG.split('/').pop()!);
+});
+
+test('a media name CasparCG mishandles says to rename it with a safe name, and a very heavy clip suggests transcoding', async ({ page }) => {
+  await seedSettings(page);
+  await fakeBridge(page, {
+    media: [
+      { name: 'MÅL REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      { name: 'MAL_REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      { name: 'KVÄLL/INTRO', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      // Ten seconds at about 830 Mbit/s: uncompressed 1080p25.
+      { name: 'ALPHA_STING', kind: 'movie', frames: 250, fps: 25, bytes: 1_040_000_000 },
+    ],
+  });
+  await productionPage(page);
+  await page.getByTestId('add-from-server').click();
+  await page.getByTestId('picker-media').click();
+  await expect(page.getByTestId('picker-row')).toHaveCount(3);
+  if (process.env.NOACG_SHOT) await page.getByTestId('playout-picker').screenshot({ path: process.env.NOACG_SHOT });
+
+  // The unsafe name: the warning names a free safe name (MAL_REPLAY is taken). The row still adds.
+  const bad = page.locator('[data-testid="picker-row"][data-name="MÅL REPLAY"]');
+  await expect(bad.getByTestId('picker-rename')).toHaveText('Rename to MAL_REPLAY_2: CasparCG can fail on spaces and special letters.');
+  await expect(page.locator('[data-testid="picker-row"][data-name="MAL_REPLAY"]').getByTestId('picker-rename')).toHaveCount(0);
+  // A folder whose own name is unsafe says so too.
+  await expect(page.locator('[data-testid="picker-folder"][data-name="KVÄLL"]')).toContainText('Rename to KVALL');
+
+  // The heavy clip: advice only, with its data rate on hover.
+  const heavy = page.locator('[data-testid="picker-row"][data-name="ALPHA_STING"]').getByTestId('picker-heavy');
+  await expect(heavy).toHaveText('Very large file: it may play more reliably transcoded.');
+  await expect(heavy).toHaveAttribute('title', /832 Mbit\/s/);
+  await expect(page.getByTestId('picker-heavy')).toHaveCount(1);
+
+  // A typed name gets the same warning before it is added.
+  await page.getByTestId('picker-typed').fill('min klipp');
+  await expect(page.getByTestId('picker-typed-rename')).toHaveText('Rename to min_klipp: CasparCG can fail on spaces and special letters.');
+  await page.getByTestId('picker-typed').fill('MIN_KLIPP');
+  await expect(page.getByTestId('picker-typed-rename')).toHaveCount(0);
+
+  await bad.getByTestId('picker-add').click();
+  await selectAddedCue(page, 'MÅL REPLAY');
 });
 
 test('a clip set to Loop is taken with LOOP, the row says so, and the choice survives a reload', async ({ page }) => {

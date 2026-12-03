@@ -8,6 +8,10 @@ import { mediaKindOf } from '../../control/cuePlayback';
 import type { ListItem } from '../../control/playoutProtocol';
 import { listLibrary, listVmixMedia, loadPlayoutSettings, vmixMediaFolderRevision, vmixPairing, type PlayoutResult } from '../../control/playoutLink';
 import { serverThumbnail } from './serverThumbnail';
+import { mediaBitRate, mediaHeavy, mediaNameSafe, safeMediaName } from '../../model/mediaName';
+
+/** The one sentence a CasparCG name that may fail gets, with the name to use instead. */
+const renameNote = (safe: string) => `Rename to ${safe}: CasparCG can fail on spaces and special letters.`;
 
 export interface PickerItem {
   kind: 'template' | 'media';
@@ -164,6 +168,12 @@ export default function PlayoutItemPicker({
   };
 
   const cannotList = result && result.state !== 'ok';
+  // CasparCG errors on a file name with spaces or letters outside plain ASCII (GOALS outcome 5), so
+  // its media names are checked here, where a file is chosen. vMix plays such names.
+  const checkNames = !vmix && kind === 'media';
+  const listedNames = (items ?? []).map(item => item.name);
+  const renameTo = (name: string) => checkNames && !!name && !mediaNameSafe(name) ? safeMediaName(name, listedNames) : null;
+  const typedRename = renameTo(typed.trim());
   const filtered = (items ?? []).filter(item => item.kind !== 'folder' && (kind !== 'media' || !mediaFilter || item.kind?.toLowerCase() === mediaFilter));
   const view = items ? folderView(filtered, folder) : null;
   const folders = vmix
@@ -274,6 +284,7 @@ export default function PlayoutItemPicker({
                     <span className="muted">
                       {f.count === null ? 'folder' : `folder · ${f.count} ${f.count === 1 ? 'file' : 'files'}`}
                     </span>
+                    {checkNames && !mediaNameSafe(f.name) && <span className="pd-picker-warn">{renameNote(safeMediaName(f.name))}</span>}
                   </span>
                 </button>
               </li>
@@ -286,6 +297,8 @@ export default function PlayoutItemPicker({
                 kind={kind}
                 thumbnail={!vmix}
                 known={kind === 'template' && !!fieldsFor(item.name)}
+                renameTo={checkNames && !mediaNameSafe(leaf) ? safeMediaName(item.name, listedNames).split('/').pop()! : null}
+                heavy={checkNames && mediaHeavy(item)}
                 selected={selected.has(item.name)}
                 disabled={adding || (vmix && loading)}
                 onSelect={shift => select(item.name, shift)}
@@ -330,6 +343,7 @@ export default function PlayoutItemPicker({
           ＋ Add
         </button>
       </div>}
+      {typedRename && <p className="pd-picker-warn" data-testid="picker-typed-rename">{renameNote(typedRename)}</p>}
     </LibMenu>
   );
 }
@@ -375,6 +389,8 @@ function PickerRow({
   kind,
   thumbnail,
   known,
+  renameTo,
+  heavy,
   onAdd,
   selected,
   disabled,
@@ -386,6 +402,10 @@ function PickerRow({
   kind: 'template' | 'media';
   thumbnail: boolean;
   known: boolean;
+  /** The safe name to suggest for this file's own name, or null when CasparCG can take it. */
+  renameTo: string | null;
+  /** A clip whose data rate is so high that it would play more reliably transcoded. */
+  heavy: boolean;
   onAdd: () => void;
   selected: boolean;
   disabled: boolean;
@@ -424,6 +444,8 @@ function PickerRow({
         <span className="muted">
           {kind === 'template' ? (known ? 'template · fields known from your library' : 'template') : `${item.kind}${duration ? ` · ${duration}` : ''}`}
         </span>
+        {renameTo && <span className="pd-picker-warn" data-testid="picker-rename">{renameNote(renameTo)}</span>}
+        {heavy && <span className="pd-picker-warn" data-testid="picker-heavy" title={`About ${Math.round(mediaBitRate(item)! / 1e6)} Mbit/s. H.264, HEVC or ProRes 422 plays more smoothly.`}>Very large file: it may play more reliably transcoded.</span>}
       </span>
       {selected && <span aria-hidden="true">✓</span>}
       </button>
