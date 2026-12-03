@@ -2867,6 +2867,9 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-picker-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pd-picker-name strong { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-picker-name .muted { font-size: 11px; }
+/* A CasparCG name that may fail, or a clip heavy enough to transcode (src/model/mediaName.ts): advice, amber. */
+.pd-picker-warn { font-size: 11px; color: #f59e0b; white-space: normal; }
+p.pd-picker-warn { margin: 4px 0 0; }
 .pd-picker-typed { display: flex; gap: 6px; }
 .pd-picker-typed input:first-child { flex: 1; min-width: 0; }
 .pd-picker-typed input + input { width: 90px; flex: none; }
