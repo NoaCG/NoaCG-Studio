@@ -93,6 +93,8 @@ there (it uses GraphQL), so clone with git, into a real folder rather than a lin
 git clone --depth 1 https://github.com/NoaCG/noacg-private.git docs/private
 ```
 
+Elsewhere `gh repo clone NoaCG/noacg-private docs/private` works as well.
+
 The clone needs the shell network permission above and the provider's GitHub grant to cover
 that repository. An authentication failure here usually means the grant is missing rather
 than the account being disconnected: report it and stop.

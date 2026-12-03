@@ -161,7 +161,10 @@ const commitAt = command.search(/\bgit\b[^\n;|&]*\bcommit\b/);
 const isCommit = commitAt !== -1;
 // The message checks read from the commit onward: a report written by a heredoc before it is not
 // the message (the 2026-12-03 test wave's coordinator was refused for quoting this rule in one).
-const commitText = isCommit ? command.slice(commitAt) : '';
+// A commit that takes its message from a file (-F, --file) may have written it earlier in the same
+// command, so it is read whole.
+const fromFile = isCommit && /\s(?:-F|--file)(?:\s|=)/.test(command.slice(commitAt));
+const commitText = !isCommit ? '' : fromFile ? command : command.slice(commitAt);
 
 if (isCommit) {
   // A queued branch is frozen: a commit after queueing kills the landing (frozen-branch.mjs).

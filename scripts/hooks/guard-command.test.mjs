@@ -85,6 +85,9 @@ test('the trailer and dash checks read the commit message, not text written befo
   const report = `cat > notes.md <<'EOF'\nThe hook refuses ${trailer} and — in messages.\nEOF\ngit commit -m "Add the notes"`;
   const allowed = runHook(GUARD, bash(report));
   assert.doesNotMatch(allowed.message, /Co-Authored-By trailers|em-dash/, allowed.message);
+  // A message written to a file in the same command and committed with -F is still the message.
+  const viaFile = `cat > msg.txt <<'EOF'\nFix the parser\n\n${trailer}\nEOF\ngit commit -F msg.txt`;
+  assert.equal(runHook(GUARD, bash(viaFile)).status, 2, 'a trailer written to the -F file was allowed');
 });
 
 // A cloud session's machine is its own and runs no landing queue, so its primary checkout is where
