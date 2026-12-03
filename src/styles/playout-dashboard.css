@@ -2943,6 +2943,7 @@ p.pd-picker-warn { margin: 4px 0 0; }
 .pd-clip-at input { width: 72px; font-family: var(--mono, monospace); font-size: 12px; }
 .pd-clip-trim-note { margin: 6px 0 0; font-size: 12px; }
 .pd-clip-settings .pd-clip-trim-note { margin: 0; }
+.pd-clip-row .pd-clip-kind { flex: none; width: auto; max-width: 260px; }
 /* THE TIMELINE (home/ClipTimeline): the file's waveform, the part outside the trim shaded, two
    handles. The canvas draws in its own `color`, so the waveform follows the theme's text. */
 .pd-timeline { margin-top: 8px; }

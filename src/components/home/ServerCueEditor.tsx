@@ -759,6 +759,11 @@ function ClipPart({
               Timeline
             </button>
           )}
+          {trimOff && !problem && (
+            <span className="muted pd-clip-hint" data-testid="clip-trim-problem">
+              {trimOff}
+            </span>
+          )}
         </div>
       )}
       {timeline && settings && !still && (
@@ -778,9 +783,9 @@ function ClipPart({
           {warning}
         </p>
       )}
-      {!still && (problem || trimOff) && (
-        <p className={problem ? 'status-bad pd-clip-trim-note' : 'muted pd-clip-trim-note'} data-testid="clip-trim-problem">
-          {problem ?? trimOff}
+      {!still && problem && (
+        <p className="status-bad pd-clip-trim-note" data-testid="clip-trim-problem">
+          {problem}
         </p>
       )}
       {setKind && !item.mediaKind && (
@@ -788,7 +793,7 @@ function ClipPart({
           <label className="pd-clip-label" htmlFor={`clip-kind-${cue.id}`}>
             Kind
           </label>
-          <select id={`clip-kind-${cue.id}`} value="" onChange={(e) => e.target.value && setKind(e.target.value as PlayoutMediaKind)} data-testid="clip-kind">
+          <select id={`clip-kind-${cue.id}`} className="pd-clip-kind" value="" onChange={(e) => e.target.value && setKind(e.target.value as PlayoutMediaKind)} data-testid="clip-kind">
             <option value="">Not known: plays as a movie</option>
             {KIND_WORDS.map((k) => (
               <option key={k.value} value={k.value}>
