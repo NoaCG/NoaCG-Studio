@@ -172,8 +172,8 @@ export default function PlayoutItemPicker({
   // its media names are checked here, where a file is chosen. vMix plays such names.
   const checkNames = !vmix && kind === 'media';
   const listedNames = (items ?? []).map(item => item.name);
-  const renameTo = (name: string) => checkNames && !!name && !mediaNameSafe(name) ? safeMediaName(name, listedNames) : null;
-  const typedRename = renameTo(typed.trim());
+  const typedName = typed.trim();
+  const typedRename = checkNames && typedName && !mediaNameSafe(typedName) ? safeMediaName(typedName, listedNames) : null;
   const filtered = (items ?? []).filter(item => item.kind !== 'folder' && (kind !== 'media' || !mediaFilter || item.kind?.toLowerCase() === mediaFilter));
   const view = items ? folderView(filtered, folder) : null;
   const folders = vmix
