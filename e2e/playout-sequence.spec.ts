@@ -192,3 +192,32 @@ test('an older clip learns its kind from the server\'s list; one the list does n
   await select(page, 'ALPHA');
   await expect(page.getByTestId('clip-end-next')).toBeEnabled();
 });
+
+test('the rundown reads at a glance: each kind its own colour, and a file the server lacks says MEDIA OFFLINE on its row', async ({ page }) => {
+  // GOALS outcome 5. The owner, after three live streams: "with just a glance, know that it's a
+  // sound file, that's a video file, and that's a graphic", and an offline file "very obvious,
+  // like 'media offline', bright red". The server's list has ALPHA and THEME, not GONE.
+  await seedSettings(page);
+  await fakeBridge(page, { list: [{ name: 'ALPHA', kind: 'movie', frames: 250, fps: 25 }, { name: 'THEME', kind: 'audio', frames: 250, fps: 25 }] });
+  await production(page, [
+    { name: 'ALPHA', mediaKind: 'movie', frames: 250, fps: 25 },
+    { name: 'THEME', mediaKind: 'audio', frames: 250, fps: 25 },
+    { name: 'GONE', mediaKind: 'movie', frames: 250, fps: 25 },
+  ]);
+  const offline = page.getByTestId('cue-media-offline');
+  await expect(offline).toHaveCount(1);
+  await expect(row(page, 'GONE').getByTestId('cue-media-offline')).toHaveText('MEDIA OFFLINE');
+  await expect(row(page, 'GONE').getByTestId('cue-media-offline')).toHaveAttribute('title', /GONE is not on the CasparCG server/);
+  await expect(row(page, 'GONE')).toHaveClass(/media-offline/);
+  for (const known of ['ALPHA', 'THEME', 'Hairline']) {
+    await expect(row(page, known)).not.toHaveClass(/media-offline/);
+    await expect(row(page, known).getByTestId('cue-media-offline')).toHaveCount(0);
+  }
+  // Each kind wears its own colour on its icon: graphic, video and audio all differ, and none is
+  // the plain grey every icon used to share.
+  const tone = (text: string) => row(page, text).getByTestId('cue-kind').evaluate((el) => getComputedStyle(el).backgroundColor);
+  const tones = [await tone('Hairline'), await tone('ALPHA'), await tone('THEME')];
+  expect(new Set(tones).size).toBe(3);
+  expect(tones).not.toContain('rgba(0, 0, 0, 0)');
+  if (process.env.NOACG_ROW_A_SHOT) await page.locator('#pd-rundown').screenshot({ path: process.env.NOACG_ROW_A_SHOT });
+});

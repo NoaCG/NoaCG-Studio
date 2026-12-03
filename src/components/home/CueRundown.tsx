@@ -147,6 +147,7 @@ export default function CueRundown({
   liveCue,
   loadingGraphics,
   offOutputs,
+  offlineItems,
   started,
   casparOn,
   vmixOn,
@@ -224,6 +225,9 @@ export default function CueRundown({
   /** Graphics the published payload does not carry (live-production-reliability P2, AC-4): their
    *  cues are marked, with what they wait for in the tooltip. Null: none, or not known. */
   offOutputs?: { graphics: ReadonlySet<string>; why: string } | null;
+  /** Server items whose files the Bridge's last check did not find (control/bridgeWatch.ts
+   *  `offlineServerItems`): their rows say MEDIA OFFLINE, loud, before anything is taken. */
+  offlineItems?: readonly string[];
   /** The production is started, so a graphic's Take reaches air. Not started, a graphic that is up
    *  plays on this page only and its row says UP, never ON AIR (the program monitor's rule). */
   started: boolean;
@@ -746,7 +750,7 @@ export default function CueRundown({
                 : playoutItem.mediaKind === 'still' ? { glyph: '▧', tone: 'image', name: 'Server image' }
                 : playoutItem.mediaKind === 'movie' ? { glyph: '▶', tone: 'clip', name: 'Video' }
                 : { glyph: '?', tone: 'server', name: 'Server media (unspecified)' }
-              : playoutItem ? { glyph: 'T', tone: 'server', name: 'Server template' }
+              : playoutItem ? { glyph: 'T', tone: 'graphic', name: 'Server template' }
                 : { glyph: '?', tone: 'missing', name: 'Missing graphic' };
           // THE BADGE NAMES THE LAYER (D10): the output word went; with CasparCG on, the slot the
           // graphics ride on there comes first, since that is where they air.
@@ -791,6 +795,7 @@ export default function CueRundown({
             ? !!next && serverOwnership.sequences[address]?.next[0]?.cueId === cue.id
             : !!next && !!playoutItem && namesItem(playoutItem.name, next.file);
           const replaced = replacedCues.get(cue.id);
+          const offline = !!playoutItem && !poolEntry && !!offlineItems?.includes(playoutItem.id);
           const miss = !cueIsLive ? takeMisses[cue.id] : undefined;
           // A TIMED CUE (docs/RUNDOWN_AUTOMATION_PLAN.md §2.1), only where timed cues run: its length and
           // end, or its own lane's countdown while it is the cue that armed it.
@@ -808,7 +813,7 @@ export default function CueRundown({
           return (
             <div
               key={cue.id}
-              className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? ' up-here' : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}`}
+              className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? ' up-here' : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
               data-testid={rowTestId(row)}
               data-row={row.id}
               style={{ '--pd-cue-accent': accentPreview?.cueId === cue.id ? accentPreview.color : accentColor(cue.accentColor) ?? routeTone } as CSSProperties}
@@ -904,6 +909,19 @@ export default function CueRundown({
                     data-testid="cue-next-on-server"
                   >
                     NEXT ON SERVER
+                  </span>
+                )}
+                {/* MEDIA OFFLINE (GOALS outcome 5): the file this cue plays is not on the server.
+                    Red and striped so it never reads as ON AIR's solid red; inside the name's
+                    button, as NEXT ON SERVER is, so it gives way before the name and a press on
+                    it still selects the row. */}
+                {offline && (
+                  <span
+                    className="pd-tag offline"
+                    title={`Media offline: ${playoutItem!.name} is not ${vmixItem ? 'in the vMix media folder' : 'on the CasparCG server'}. Put the file there, then Check readiness again.`}
+                    data-testid="cue-media-offline"
+                  >
+                    MEDIA OFFLINE
                   </span>
                 )}
                 {summary && summary !== view.label && <span className="pd-cue-sum">{summary}</span>}
