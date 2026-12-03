@@ -56,7 +56,7 @@ const SCANNED = [
   'src/templates/contract.ts',
   'index.html',
   'docs.html',
-  'downloads.html',
+  'tools.html',
   'svg-templates.html',
   'app.html',
   'ograf.html',

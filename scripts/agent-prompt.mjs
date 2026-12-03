@@ -7,7 +7,7 @@
 // carry the workflow itself: preflight once, reuse or ask for the account connection before the
 // brief, save every graphic to the library and return its link, and name what is still pending.
 //
-// ONE SOURCE, RENDERED WHERE IT IS SHOWN. downloads.html (#cli) and docs.html (#agent-install)
+// ONE SOURCE, RENDERED WHERE IT IS SHOWN. tools.html (#cli) and docs.html (#agent-install)
 // each hold the marker below, and the generated-pages plugin in vite.config.ts replaces it with
 // renderAgentPrompt(), in the dev server and in the build, so the pages are complete without
 // JavaScript and cannot carry two different prompts. The studio's Create with AI card links the

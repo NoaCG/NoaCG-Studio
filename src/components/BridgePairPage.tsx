@@ -95,7 +95,7 @@ export default function BridgePairPage({ params }: { params: URLSearchParams }) 
               <p data-testid="bridge-pair-permission-note">
                 If Firefox asks again later, on another tab or another day, it is set to forget site
                 permissions. The{' '}
-                <a href="/downloads#browsers" target="_blank" rel="noopener">
+                <a href="/tools#browsers" target="_blank" rel="noopener">
                   browser notes
                 </a>{' '}
                 name the one setting that stops that.

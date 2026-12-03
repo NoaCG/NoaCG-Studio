@@ -130,7 +130,7 @@ test('svg import: the export rules lead the drop step, above the zone', async ({
 
 // THE WORKFLOW IN ONE VISIBLE LINE (owner, 2026-09-27: the SVG road should be obvious - name the
 // layers, import the SVG, say how it behaves). Before a drop, the step's summary line walks that
-// road in order and links the layered example package on /downloads. It is the one line the
+// road in order and links the layered example package on /tools. It is the one line the
 // section head allows (GOALS goal 4), so it must fit whole, never ellipsized, at 1366x768 and at
 // 1280, the two laptop widths the wizard is walked at.
 test('svg import: the design step says the workflow in one line and links the example files', async ({ page }) => {

@@ -64,7 +64,7 @@ export const SCANNED = [
   'src/templates',
   'index.html',
   'docs.html',
-  'downloads.html',
+  'tools.html',
   'svg-templates.html',
   'README.md',
   'cli/README.md',

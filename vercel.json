@@ -17,6 +17,8 @@
     { "path": "/api/data/tick", "schedule": "* * * * *" }
   ],
   "redirects": [
+    { "source": "/downloads", "destination": "/tools", "permanent": true },
+    { "source": "/downloads.html", "destination": "/tools", "permanent": true },
     { "source": "/docs/examples/svg-examples/:file", "destination": "/downloads/svg/examples/:file", "permanent": true },
     { "source": "/downloads/svg/examples/lower-third.svg", "destination": "/downloads/svg/lower-third-navy.svg", "permanent": true },
     { "source": "/downloads/svg/examples/lower-third.png", "destination": "/downloads/svg/lower-third-navy.png", "permanent": true },

@@ -1,5 +1,5 @@
 // The site's top bar and footer are one of each, the same on every public page: no page writes its own.
-// guards: index.html, ograf.html, privacy.html, terms.html, docs.html, downloads.html, svg-templates.html, whats-new.html, roadmap.html, src/site-chrome.css, src/brandCore.css
+// guards: index.html, ograf.html, privacy.html, terms.html, docs.html, tools.html, svg-templates.html, whats-new.html, roadmap.html, src/site-chrome.css, src/brandCore.css, vercel.json
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import {
   pagePath,
   renderSiteChrome,
   renderSiteFooter,
+  renderSiteHeader,
   renderSiteNav,
   SITE_FOOTER,
   SITE_FOOTER_MARKER,
@@ -68,7 +69,7 @@ test('the rendered page carries one bar and one footer, and no marker survives',
 });
 
 test('the top bar shows the same links on every page, and marks only the page you are on', () => {
-  const expected = [...SITE_NAV.map((l) => l.label), 'Start creating'];
+  const expected = SITE_NAV.map((l) => l.label);
   for (const [file, here] of Object.entries(PAGES)) {
     const nav = renderSiteNav(`/${file}`);
     assert.deepEqual(linksOf(nav), expected, file);
@@ -90,12 +91,28 @@ test('the footer shows the same links on every page, and marks only the page you
   assert.match(renderSiteFooter('/'), /target="_blank" rel="noopener noreferrer">Source<\/a>/);
 });
 
-test('section links are anchors on the landing and point back to it from every other page', () => {
-  assert.match(renderSiteNav('/'), /<a class="gh" href="#start">Create<\/a>/);
-  assert.match(renderSiteNav('/whats-new'), /<a class="gh" href="\/#start">Create<\/a>/);
+// The owner's three (2026-12-03): What's new, Docs and Tools, Tools drawn as the outlined one, and
+// none of the landing's section links. Start creating follows the nav, outside it, so a phone can
+// drop the nav to its own row and keep the button beside the logo.
+test("the bar is What's new, Docs and Tools, then Start creating", () => {
+  assert.deepEqual(SITE_NAV.map((l) => [l.label, l.href]), [["What's new", '/whats-new'], ['Docs', '/docs'], ['Tools', '/tools']]);
+  assert.match(renderSiteNav('/'), /<a class="prominent" href="\/tools">Tools<\/a>/);
   assert.match(renderSiteNav('/docs.html'), /<a href="\/docs" aria-current="page">Docs<\/a>/);
+  assert.ok(!renderSiteNav('/').includes('href="#'), 'no section links in the bar');
+  assert.match(renderSiteHeader('/'), /<\/nav>\s*<a class="btn btn-amber" href="\/app#\/new">Start creating<\/a>\s*<\/header>/);
   assert.equal(pagePath('/index.html'), '/');
   assert.equal(pagePath('/whats-new/?x=1'), '/whats-new');
+});
+
+// The page was /downloads until 2026-12-03, and that address is in READMEs, release notes, the
+// Companion module's help and people's bookmarks: it and its .html form go to /tools.
+test('the old Downloads address redirects to the Tools page', () => {
+  const { redirects } = JSON.parse(read('vercel.json'));
+  for (const source of ['/downloads', '/downloads.html']) {
+    const rule = redirects.find((r) => r.source === source);
+    assert.ok(rule, `vercel.json: no redirect from ${source}`);
+    assert.equal(rule.destination, '/tools', source);
+  }
 });
 
 // ONE SOURCE FOR THE BRAND'S VALUES. The chrome imports src/brandCore.css, which the app's

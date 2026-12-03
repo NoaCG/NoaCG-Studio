@@ -527,7 +527,7 @@ Every channel below ships the same one artifact; what differs is which entrance 
 **The session prompt has one source**, `scripts/agent-prompt.mjs` (since 2026-10-15). It runs
 the CLI through `npx -y @noacg/cli@<cli/package.json version>` in the session already open, so it
 needs no plugin; it connects the account before the brief and asks for every graphic to be saved
-to the library with its link. The build renders it into Downloads (`/downloads#cli-prompt`) and the
+to the library with its link. The build renders it into Downloads (`/tools#cli-prompt`) and the
 docs (`/docs#agent-install`), and `scripts/agent-prompt.test.mjs` holds it to 80 words.
 
 **Two hand-kept copies of the install lines exist outside `build-skill.mjs`'s reach** - the docs
@@ -832,7 +832,7 @@ connecting NoaCG to a playout system. The CLI's version is `cli/package.json` `v
 Bridge's is `bridgeVersion` in the same file, which moves only with a Bridge release, so a CLI
 release never touches the Bridge's number or the other way round. "Latest" is resolved per
 product: npm's `latest` for the CLI, the newest `bridge-v*` Release (created with
-`--latest`) for the Bridge. The public Downloads page (`/downloads`) reads each one separately and
+`--latest`) for the Bridge. The public Tools page (`/tools`) reads each one separately and
 shows the version of what it links. The Actions tab's
 "Run workflow" button is the manual door when a tagged run needs re-driving (untick `dry_run`),
 and it is the one route that works from a phone.
