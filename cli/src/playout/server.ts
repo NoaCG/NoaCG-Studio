@@ -56,6 +56,7 @@ import { fileServerMemory, readMediaFolder, readStudio, type ServerMemory } from
 import { AudioJobs } from './audio/jobs.js';
 import { checkMediaFolder, MediaFileError, resolveMediaFile } from './audio/mediaFiles.js';
 import { audioTools, type AudioTools } from './audio/tools.js';
+import { MediaCopies } from './mediaCopy.js';
 import { SlotMemoryBank } from './slots.js';
 import { PAIRING_TTL_MS, PairingCodes, secretMatches } from './token.js';
 import { noacgUrl } from '../config.js';
@@ -520,6 +521,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   });
   void hasAudio();
   const audioJobs = new AudioJobs({ tools });
+  const mediaCopies = new MediaCopies();
   let runner = options.runner;
   if (!runner) {
     runner = new SequenceRunner({ memory, adapters: options.adapters, log });
@@ -576,7 +578,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
       void hasAudio().then((audio) =>
         send(
           200,
-          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const] : [])] } satisfies BridgeWireReply<'/health'>,
           true,
         ),
       );
@@ -702,7 +704,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
 
         // THE SERVER'S SHARED MEDIA FOLDER (docs/AUDIO_TIMELINE_LOUDNESS_PLAN.md §3.2), kept per
         // remembered server like its studio setup, and checked against the files the server lists.
-        if (url === '/media-folder' || url.startsWith('/audio/')) {
+        if (url === '/media-folder' || url.startsWith('/audio/') || url.startsWith('/media/')) {
           if (target.adapter !== 'casparcg') throw new UsageError('Only a CasparCG server has a linked media folder.');
           const remembered = async () => (await servers.list()).find((r) => r.host.toLowerCase() === target.host.toLowerCase() && r.port === target.port);
           const listed = async () => {
@@ -750,6 +752,33 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
               return { file, ...(item.bytes !== undefined ? { fileKey: `${item.bytes}:${item.changed ?? ''}` } : {}) };
             });
             log(`${at} audio ${request.kind} ${request.name} -> job ${reply.id.slice(0, 8)} ${reply.state}`);
+            send(200, { ...reply, v: PLAYOUT_V }, true);
+            return;
+          }
+          // A file copied to a CasparCG-safe name beside it (issue #2798, ./mediaCopy.ts).
+          if (url === '/media/copy') {
+            const ask = (body.copy ?? {}) as { name?: unknown; to?: unknown };
+            if (typeof ask.name !== 'string' || !ask.name || typeof ask.to !== 'string') throw new UsageError('A copy names a server file and the name to copy it to.');
+            const { name, to } = { name: ask.name, to: ask.to };
+            const reply = mediaCopies.start(async () => {
+              const folder = (await remembered())?.mediaFolder;
+              if (!folder) throw new MediaFileError('not-linked', 'Link the server\'s media folder in Settings, Playout, so NoaCG Bridge can reach its files.');
+              const item = (await listed()).find((i) => i.name === name);
+              if (!item) throw new MediaFileError('missing', `${at} does not list ${name}. Refresh the list.`);
+              return { folder, source: await resolveMediaFile(folder, item.name, item.bytes), to };
+            }, {
+              listed: async (leaf) => {
+                const want = (name.slice(0, name.lastIndexOf('/') + 1) + leaf).toLowerCase();
+                return (await listed()).find((i) => i.name.toLowerCase() === want)?.name;
+              },
+            });
+            log(`${at} copy ${name} as ${to} -> ${reply.id.slice(0, 8)}`);
+            send(200, { ...reply, v: PLAYOUT_V }, true);
+            return;
+          }
+          if (url === '/media/copy-job') {
+            const reply = mediaCopies.get(typeof body.id === 'string' ? body.id : '');
+            if (!reply) throw new UsageError('This Bridge has no such copy. It may have restarted: refresh the list.');
             send(200, { ...reply, v: PLAYOUT_V }, true);
             return;
           }
