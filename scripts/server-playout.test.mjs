@@ -635,10 +635,17 @@ test('a fade is any length in seconds: Take fades in, Out and a Clear at the end
   assert.equal(playback.fadeToSave(2.345), 2.35);
   assert.equal(playback.fadeToSave(0), null);
   assert.equal(playback.fadeToSave(null), null);
-  // A fade never lasts longer than the part of the file that plays (10 s, or 3 s trimmed).
-  assert.equal(playback.fadeProblem(10, {}, item), null);
-  assert.equal(playback.fadeProblem(4, { playback: { trimIn: 2, trimOut: 5 } }, item), 'The fade is longer than the 0:03 the clip plays.');
-  assert.equal(playback.fadeProblem(4, {}, { frames: 0, fps: 0 }), null);
+  // A Clear at the end fades within the part of the file that plays (10 s, or 3 s trimmed); Out's
+  // fade and a fade in run on their own, so a Hold or Loop clip takes any length.
+  const clear3 = { playback: { end: 'clear', trimIn: 2, trimOut: 5 } };
+  assert.equal(playback.fadeProblem(10, 'fadeOut', { playback: { end: 'clear' } }, item), null);
+  assert.equal(playback.fadeProblem(4, 'fadeOut', clear3, item), 'A Clear at the end fades within the 0:03 the clip plays.');
+  assert.equal(playback.fadeProblem(4, 'fadeIn', clear3, item), null);
+  assert.equal(playback.fadeProblem(4, 'fadeOut', { playback: { end: 'loop', trimIn: 2, trimOut: 5 } }, item), null);
+  assert.equal(playback.fadeProblem(4, 'fadeOut', { playback: { end: 'clear' } }, { ...item, frames: 0, fps: 0 }), null);
+  // One saved before a trim made the clip shorter still ends on the clip's end at Take and on air.
+  assert.deepEqual(serverAction('take', item, at, {}, 'c1', { playback: { ...clear3.playback, fadeOut: 8 } }).playback, { end: 'clear', fadeOut: 3, trim: { in: 2, out: 5 } });
+  assert.deepEqual(serverAction('out', item, at, {}, undefined, { playback: { ...clear3.playback, fadeOut: 8 } }).fadeOut, 8);
   // The needs table sees a numeric fade like a word.
   assert.deepEqual(playback.playbackNeeds({ playback: { fadeOut: 3 } }, item), [playback.NEEDS.fade]);
   assert.deepEqual(playback.playbackNeeds({ playback: { fadeOut: 0 } }, item), []);

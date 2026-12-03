@@ -37,12 +37,27 @@ export function fadeToSave(seconds: number | null | undefined): ClipFade | null 
   return s === 0.5 ? 'short' : s === 1 ? 'long' : s;
 }
 
-/** Why a fade cannot be kept on this cue, or null: a fade is never longer than the part of the file
- *  that plays, when its length is known - a Clear at the end would start fading the moment it aired. */
-export function fadeProblem(seconds: number, cue: Pick<ShowCue, 'playback'>, item: Pick<PlayoutItem, 'frames' | 'fps'>): string | null {
+/** Why a fade cannot be kept on this cue, or null: the fade out of a clip that clears at its end
+ *  is never longer than the part of the file that plays, when its length is known, or the clear
+ *  would start fading the moment the clip aired. Out's fade, and a fade in, run on their own. */
+export function fadeProblem(
+  seconds: number,
+  which: 'fadeIn' | 'fadeOut',
+  cue: Pick<ShowCue, 'playback'>,
+  item: Pick<PlayoutItem, 'loop' | 'mediaKind' | 'frames' | 'fps'>,
+): string | null {
+  if (which !== 'fadeOut' || effectiveEnd(cue, item) !== 'clear') return null;
   const length = segmentSeconds(cue, item);
-  if (length !== undefined && seconds > length + 1e-9) return `The fade is longer than the ${clockOf(length)} the clip plays.`;
+  if (length !== undefined && seconds > length + 1e-9) return `A Clear at the end fades within the ${clockOf(length)} the clip plays.`;
   return null;
+}
+
+/** The fade a Clear at the end runs: the fade out, never longer than the part that plays, so one
+ *  saved before a trim made the clip shorter still ends on the clip's end. */
+export function clearFade(cue: Pick<ShowCue, 'playback'>, item: Pick<PlayoutItem, 'frames' | 'fps'>): number | undefined {
+  const fade = fadeSeconds(cue.playback?.fadeOut);
+  const length = segmentSeconds(cue, item);
+  return fade === undefined || length === undefined || fade <= length ? fade : Math.max(0.01, Math.floor(length * 100) / 100);
 }
 
 /** The Level slider's range, in dB (plan §6.5). */
@@ -164,13 +179,13 @@ export function outFade(cue: Pick<ShowCue, 'playback'> | null | undefined): numb
  * must honour goes in `playback`: Clear at the end with its fade, a fade in, a level other than
  * 0 dB, and a trim. A fade out on a clip that holds is Out's, not the Take's.
  */
-export function takePlayback(cue: Pick<ShowCue, 'playback'>, item: Pick<PlayoutItem, 'loop' | 'mediaKind'>): { loop: boolean; playback?: MediaPlayback } {
+export function takePlayback(cue: Pick<ShowCue, 'playback'>, item: Pick<PlayoutItem, 'loop' | 'mediaKind' | 'frames' | 'fps'>): { loop: boolean; playback?: MediaPlayback } {
   const p = cue.playback;
   const end = effectiveEnd(cue, item);
   const out: MediaPlayback = {};
   if (end === 'clear') {
     out.end = 'clear';
-    const fadeOut = fadeSeconds(p?.fadeOut);
+    const fadeOut = clearFade(cue, item);
     if (fadeOut !== undefined) out.fadeOut = fadeOut;
   }
   const fadeIn = fadeSeconds(p?.fadeIn);

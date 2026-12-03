@@ -21,6 +21,7 @@ import {
   effectiveEnd,
   FADE_SECONDS,
   MAX_FADE_S,
+  clearFade,
   fadeProblem,
   fadeSeconds,
   fadeToSave,
@@ -408,7 +409,7 @@ function ClipSettings({
   };
   const fadeOff = offerBlocked(ability, NEEDS.fade);
   const levelOff = offerBlocked(ability, NEEDS.level);
-  const fadeOutS = fadeSeconds(p.fadeOut);
+  const fadeOutS = clearFade(cue, item);
   const fadeOutWords = fadeOutS !== undefined ? `, fading out over its last ${fadeOutS} s` : '';
   const hint =
     end === 'hold'
@@ -499,7 +500,7 @@ function ClipSettings({
             <FadeBox which={which} cue={cue} item={item} blocked={fadeOff} set={set} />
           </span>
         ))}
-        {live && (fadeSeconds(p.fadeIn) !== undefined || fadeOutS !== undefined) && <span className="muted pd-clip-hint">the fade in applies at the next Take</span>}
+        {live && fadeSeconds(p.fadeIn) !== undefined && <span className="muted pd-clip-hint">the fade in applies at the next Take</span>}
       </div>
       <div className="pd-clip-row">
         <label className="pd-clip-label" htmlFor={`clip-level-${cue.id}`}>
@@ -551,8 +552,9 @@ function ClipSettings({
 
 /**
  * A fade's length in seconds, typed: what Short and Long are, and any other length up to MAX_FADE_S.
- * Empty or 0 is a cut. It writes when the box is left or Enter is pressed, and refuses a fade longer
- * than the part of the file that plays. Blocked, it only takes a fade off.
+ * Empty or 0 is a cut. One write per edit (useDeferredEdits), when the box is left or Enter is
+ * pressed. A refused length leaves the saved one in the box and says why. Blocked, it only takes a
+ * fade off.
  */
 function FadeBox({
   which,
@@ -568,26 +570,24 @@ function FadeBox({
   set: (patch: { [K in keyof CuePlayback]?: CuePlayback[K] | null }) => void;
 }) {
   const saved = fadeSeconds(cue.playback?.[which]);
-  const [text, setText] = useState(saved === undefined ? '' : String(saved));
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    setText(saved === undefined ? '' : String(saved));
-    setProblem(null);
-  }, [saved]);
-  const commit = () => {
-    const t = text.trim().replace(',', '.');
-    const seconds = t === '' ? 0 : Number(t);
-    if (!Number.isFinite(seconds) || seconds < 0) return setProblem('The fade is a number of seconds.');
-    if (seconds > MAX_FADE_S) return setProblem(`The longest fade is ${MAX_FADE_S} s.`);
-    const next = fadeToSave(seconds);
-    const nextS = fadeSeconds(next ?? undefined);
-    if (nextS !== undefined && blocked) return setProblem(blocked);
-    const why = nextS !== undefined ? fadeProblem(nextS, cue, item) : null;
-    if (why) return setProblem(why);
-    setProblem(null);
-    setText(nextS === undefined ? '' : String(nextS));
-    if (nextS !== saved) set({ [which]: next });
-  };
+  const edits = useDeferredEdits(
+    (_key, text) => {
+      const t = text.trim().replace(',', '.');
+      const seconds = t === '' ? 0 : Number(t);
+      if (!Number.isFinite(seconds) || seconds < 0) return setProblem('The fade is a number of seconds.');
+      if (seconds > MAX_FADE_S) return setProblem(`The longest fade is ${MAX_FADE_S} s.`);
+      const next = fadeToSave(seconds);
+      const nextS = fadeSeconds(next ?? undefined);
+      if (nextS === saved) return setProblem(null);
+      if (nextS !== undefined && blocked) return setProblem(blocked);
+      const why = nextS !== undefined ? fadeProblem(nextS, which, cue, item) : null;
+      if (why) return setProblem(why);
+      setProblem(null);
+      set({ [which]: next });
+    },
+    { settle: false },
+  );
   const id = which === 'fadeIn' ? 'fade-in' : 'fade-out';
   return (
     <>
@@ -595,16 +595,17 @@ function FadeBox({
         <input
           type="text"
           inputMode="decimal"
-          value={text}
+          value={edits.text(id, saved === undefined ? '' : String(saved))}
+          data-dirty={edits.dirty(id) || undefined}
           placeholder="0"
           aria-label={`Fade ${which === 'fadeIn' ? 'in' : 'out'} in seconds`}
           aria-invalid={problem ? true : undefined}
           disabled={!!blocked && saved === undefined}
           title={blocked && saved === undefined ? blocked : `Up to ${MAX_FADE_S} s`}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
+          onChange={(e) => edits.type(id, e.target.value)}
+          onBlur={edits.flush}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') commit();
+            if (e.key === 'Enter') edits.flush();
           }}
           data-testid={`clip-${id}-seconds`}
         />
