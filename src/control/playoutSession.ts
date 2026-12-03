@@ -55,8 +55,9 @@ export interface BridgePart {
   status: PlayoutResult | null;
   /** What the NoaCG output's slot on the server holds, undefined until read. */
   outputSlot: SlotReading | undefined;
-  /** The rundown's server files checked, under the key they were checked for; null while checking. */
-  serverFiles: { key: string; check: StatusCheck | null } | null;
+  /** The rundown's server files checked, under the key they were checked for; null while checking.
+   *  `missing`: the ids of the rundown's server items whose files the check did not find. */
+  serverFiles: { key: string; check: StatusCheck | null; missing?: readonly string[] } | null;
   /** This session saw this production on its CasparCG slot: losing it after that is red, while a
    *  slot that was never loaded today is only a Load waiting to be pressed. Unload clears it. */
   slotSeenOurs: boolean;

@@ -571,7 +571,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
       )}
       <p className="hint">
         <a
-          href="/downloads#browsers"
+          href="/tools#browsers"
           target="_blank"
           rel="noopener"
           title="noacg caspar status in a terminal makes the same call without a browser. Chrome, Edge and Firefox work; Safari refuses a secure page reaching a local address."

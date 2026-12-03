@@ -218,6 +218,49 @@ test('a take with a fade reads the channel\'s rate first, once, and keeps it', a
   assert.equal(caspar.seen.at(-1), 'PLAY 2-10 "VT" MIX 13');
 });
 
+test('a Take the server was given but did not answer in time is uncertain, never "did not reach" (it may still air)', async (ctx) => {
+  // CasparCG answers PLAY only once it has opened the file (AMCPCommandsImpl.cpp play_command ->
+  // loadbg_command -> create_producer, which opens and probes it), so a slow open outlasts the wait
+  // and the clip still airs after it. The page must not tell the operator to take it again.
+  const caspar = await fakeCasparServer({
+    media: { BIG: { kind: 'movie', seconds: 30 } },
+    channels: { 2: { fps: 50 } },
+    intercept: (line) => (line.startsWith('PLAY') ? new Promise(() => {}) : undefined),
+  });
+  ctx.after(() => caspar.close());
+  const t = { adapter: 'casparcg', host: '127.0.0.1', port: caspar.port };
+  const r = await createCasparcgAdapter().act(t, { verb: 'take', item: clip('BIG'), slot: clipSlot });
+  assert.equal(r.ok, false);
+  assert.equal(r.error.code, 'uncertain');
+  assert.match(r.error.detail, /did not answer in time\. It may still happen: check the output/);
+  // Nothing more waits behind it in the channel's queue: a Clear at the end is said as not set.
+  const before = caspar.seen.length;
+  const cleared = await createCasparcgAdapter().act(t, { verb: 'take', item: clip('BIG'), slot: clipSlot, playback: { end: 'clear' } }, { follower: { file: 'NEXT' } });
+  assert.equal(cleared.error.code, 'uncertain');
+  assert.match(cleared.error.detail, /Its ending was not set\.$/);
+  assert.deepEqual(caspar.seen.slice(before), ['PLAY 2-10 "BIG"']);
+  // A server that is not there at all is still unreachable: nothing was written.
+  const gone = await createCasparcgAdapter().act({ ...t, port: 1 }, { verb: 'take', item: clip('BIG'), slot: clipSlot });
+  assert.equal(gone.error.code, 'unreachable');
+});
+
+test('a fade of any length up to 10 s: Take fades picture and sound in, Out fades them out and the layer ends empty', async (ctx) => {
+  const caspar = await fakeCasparServer({ media: { VT: { kind: 'movie', seconds: 30 } }, channels: { 2: { fps: 50 } } });
+  ctx.after(() => caspar.close());
+  const adapter = createCasparcgAdapter();
+  const t = { adapter: 'casparcg', host: '127.0.0.1', port: caspar.port };
+  // Started 2 s in and stopped at 20 s, it holds that frame (nothing queued behind it) after a 3 s fade in.
+  const take = { verb: 'take', item: clip('VT'), slot: clipSlot, playback: { trim: { in: 2, out: 20 }, fadeIn: 3 } };
+  assert.equal((await adapter.act(t, take)).ok, true);
+  assert.equal((await adapter.act(t, { verb: 'out', slot: clipSlot, item: clip('VT'), fadeOut: 4 })).ok, true);
+  assert.deepEqual(caspar.seen, ['INFO 2', 'PLAY 2-10 "VT" IN 100 OUT 1000 MIX 150', 'PLAY 2-10 EMPTY MIX 200']);
+  // A Clear at the end with a long fade starts it that long before the end; at 10 s the most there is.
+  assert.deepEqual(casparLines({ verb: 'take', item: clip('VT'), slot: clipSlot, playback: { end: 'clear', fadeOut: 2.5 } }, { rate: 50 }), ['PLAY 2-10 "VT"', 'LOADBG 2-10 EMPTY MIX 125 AUTO']);
+  assert.deepEqual(casparLines({ verb: 'out', slot: clipSlot, item: clip('VT'), fadeOut: 10 }, { rate: 25 }), ['PLAY 2-10 EMPTY MIX 250']);
+  // A trimmed clip that starts part way in with a Clear at the end: the fading clear waits for the runner.
+  assert.deepEqual(casparLines({ verb: 'take', item: clip('VT'), slot: clipSlot, playback: { end: 'clear', fadeOut: 3, trim: { in: 1 } } }, { rate: 50 }), ['PLAY 2-10 "VT" IN 50']);
+});
+
 test('an action with a field the adapter cannot honour is refused on the Bridge\'s hop, never dropped', async () => {
   // §18 case 13. OGraf has no fades, levels, trims or sequences: nothing is sent at all.
   const ograf = createOgrafAdapter({ timeoutMs: 200 });

@@ -29,7 +29,7 @@ test('the sitemap declares the sitemaps.org namespace', () => {
   assert.equal((xml.match(/<url>/g) ?? []).length, 9);
   assert.match(xml, /<loc>https:\/\/noacg\.studio\/docs<\/loc>/);
   assert.match(xml, /<loc>https:\/\/noacg\.studio\/ograf<\/loc>/);
-  assert.match(xml, /<loc>https:\/\/noacg\.studio\/downloads<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/noacg\.studio\/tools<\/loc>/);
   assert.match(xml, /<loc>https:\/\/noacg\.studio\/svg-templates<\/loc>/);
   assert.match(xml, /<loc>https:\/\/noacg\.studio\/whats-new<\/loc>/);
   assert.match(xml, /<loc>https:\/\/noacg\.studio\/roadmap<\/loc>/);

@@ -71,7 +71,7 @@ ${changes}
 
 Download the \`.tgz\` below. In Companion 4.3 or later, open **Modules**, press **Import module package** and choose the file. Then publish the production once and pair it from its page: **Setup**, **Stream Deck panel…**, **Pair a panel**.
 
-Setup steps: https://noacg.studio/downloads#companion-setup
+Setup steps: https://noacg.studio/tools#companion-setup
 `;
 }
 

@@ -9,7 +9,6 @@ import {
   setPlayoutItemFields,
   setPlayoutItemLayer,
   setPlayoutItemMediaKind,
-  type ClipFade,
   type CuePlayback,
   type PlayoutItem,
   type PlayoutMediaKind,
@@ -21,6 +20,11 @@ import {
   dbText,
   effectiveEnd,
   FADE_SECONDS,
+  MAX_FADE_S,
+  clearFade,
+  fadeProblem,
+  fadeSeconds,
+  fadeToSave,
   fileSeconds,
   MAX_LEVEL_DB,
   MIN_LEVEL_DB,
@@ -347,7 +351,7 @@ function SharedRouteConfirm({ change, onCancel, onConfirm }: { change: { field: 
 
 const END_WORDS: Record<ClipEnd, string> = { hold: 'Hold last frame', clear: 'Clear', loop: 'Loop', next: 'Play next' };
 
-const FADE_WORDS: { value: ClipFade | undefined; word: string }[] = [
+const FADE_WORDS: { value: 'short' | 'long' | undefined; word: string }[] = [
   { value: undefined, word: 'Cut' },
   { value: 'short', word: 'Short' },
   { value: 'long', word: 'Long' },
@@ -405,7 +409,8 @@ function ClipSettings({
   };
   const fadeOff = offerBlocked(ability, NEEDS.fade);
   const levelOff = offerBlocked(ability, NEEDS.level);
-  const fadeOutWords = p.fadeOut ? `, fading out over its last ${FADE_SECONDS[p.fadeOut]} s` : '';
+  const fadeOutS = clearFade(cue, item);
+  const fadeOutWords = fadeOutS !== undefined ? `, fading out over its last ${fadeOutS} s` : '';
   const hint =
     end === 'hold'
       ? 'Holds its last frame until Out'
@@ -472,7 +477,7 @@ function ClipSettings({
             </span>
             <span className="ctl-segmented" role="radiogroup" aria-labelledby={`clip-${which}-${cue.id}`}>
               {FADE_WORDS.map((f) => {
-                const on = p[which] === f.value;
+                const on = fadeSeconds(p[which]) === (f.value ? FADE_SECONDS[f.value] : undefined);
                 // Cut is always there: it is how a fade this Bridge cannot play is taken off.
                 const off = f.value && !on ? fadeOff : null;
                 return (
@@ -492,9 +497,10 @@ function ClipSettings({
                 );
               })}
             </span>
+            <FadeBox which={which} cue={cue} item={item} blocked={fadeOff} set={set} />
           </span>
         ))}
-        {live && (p.fadeIn || p.fadeOut) && <span className="muted pd-clip-hint">the fade in applies at the next Take</span>}
+        {live && fadeSeconds(p.fadeIn) !== undefined && <span className="muted pd-clip-hint">the fade in applies at the next Take</span>}
       </div>
       <div className="pd-clip-row">
         <label className="pd-clip-label" htmlFor={`clip-level-${cue.id}`}>
@@ -541,6 +547,76 @@ function ClipSettings({
       </div>
       {normalize && !levelOff && <NormalizeRow settings={normalize.settings} item={item} cue={cue} target={normalize.target} set={set} />}
     </div>
+  );
+}
+
+/**
+ * A fade's length in seconds, typed: what Short and Long are, and any other length up to MAX_FADE_S.
+ * Empty or 0 is a cut. One write per edit (useDeferredEdits), when the box is left or Enter is
+ * pressed. A refused length leaves the saved one in the box and says why. Blocked, it only takes a
+ * fade off.
+ */
+function FadeBox({
+  which,
+  cue,
+  item,
+  blocked,
+  set,
+}: {
+  which: 'fadeIn' | 'fadeOut';
+  cue: ShowCue;
+  item: PlayoutItem;
+  blocked: string | null;
+  set: (patch: { [K in keyof CuePlayback]?: CuePlayback[K] | null }) => void;
+}) {
+  const saved = fadeSeconds(cue.playback?.[which]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const edits = useDeferredEdits(
+    (_key, text) => {
+      const t = text.trim().replace(',', '.');
+      const seconds = t === '' ? 0 : Number(t);
+      if (!Number.isFinite(seconds) || seconds < 0) return setProblem('The fade is a number of seconds.');
+      if (seconds > MAX_FADE_S) return setProblem(`The longest fade is ${MAX_FADE_S} s.`);
+      const next = fadeToSave(seconds);
+      const nextS = fadeSeconds(next ?? undefined);
+      if (nextS === saved) return setProblem(null);
+      if (nextS !== undefined && blocked) return setProblem(blocked);
+      const why = nextS !== undefined ? fadeProblem(nextS, which, cue, item) : null;
+      if (why) return setProblem(why);
+      setProblem(null);
+      set({ [which]: next });
+    },
+    { settle: false },
+  );
+  const id = which === 'fadeIn' ? 'fade-in' : 'fade-out';
+  return (
+    <>
+      <span className="pd-clip-fade-s">
+        <input
+          type="text"
+          inputMode="decimal"
+          value={edits.text(id, saved === undefined ? '' : String(saved))}
+          data-dirty={edits.dirty(id) || undefined}
+          placeholder="0"
+          aria-label={`Fade ${which === 'fadeIn' ? 'in' : 'out'} in seconds`}
+          aria-invalid={problem ? true : undefined}
+          disabled={!!blocked && saved === undefined}
+          title={blocked && saved === undefined ? blocked : `Up to ${MAX_FADE_S} s`}
+          onChange={(e) => edits.type(id, e.target.value)}
+          onBlur={edits.flush}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') edits.flush();
+          }}
+          data-testid={`clip-${id}-seconds`}
+        />
+        s
+      </span>
+      {problem && (
+        <span className="pd-clip-hint pd-clip-problem" role="alert" data-testid={`clip-${id}-problem`}>
+          {problem}
+        </span>
+      )}
+    </>
   );
 }
 

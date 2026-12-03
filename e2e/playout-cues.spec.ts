@@ -32,7 +32,7 @@
 // covers: src/control/liveCue.ts, src/control/cueItems.ts, src/control/storePart.ts, src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/ProductionShell.tsx
 // covers: src/control/airState.ts, src/control/sessionWire.ts
-// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
+// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts, src/control/serverTaking.ts
 // covers: src/control/cueDraft.ts
 // covers: src/components/PlayoutSettingsPanel.tsx, src/control/playoutStatus.ts
 //
@@ -107,6 +107,8 @@ interface FakeBridge {
   /** With the `audio` feature: every job the page started, and a job left running until released. */
   audioJobs?: { kind: string; name: string; trimIn?: number; trimOut?: number }[];
   holdAudio?: boolean;
+  /** Awaited before a take is answered: the server still opening a big file. */
+  holdTake?: Promise<void>;
   cancelledJobs?: string[];
   /** What a measure job answers, per `trimIn` (absent: the whole file). */
   measures?: Record<string, unknown>;
@@ -218,6 +220,7 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
         });
         return;
       }
+      if (act?.verb === 'take' && state.holdTake) await state.holdTake;
       await json(route, 200, { ok: true, v: 2, raw: '202 CG OK' });
       return;
     }
@@ -401,6 +404,35 @@ test('a clip from the server becomes a cue on the clip layer, and Take, Pause, R
   await expect.poll(() => lastAction(bridge)).toEqual({ verb: 'out', slot: { adapter: 'casparcg', channel: 1, layer: 10 }, item: { kind: 'media', name: 'GIORNO' } });
   await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
   await expect(page.getByTestId('program-monitor-name')).toHaveText('PROGRAM · NOT PUBLISHED');
+});
+
+test('a second press while a clip\'s Take is still out sends nothing: the clip is taken once (#2384)', async ({ page }) => {
+  // CasparCG answers PLAY only once it has opened the file, so a big clip's Take is out for a
+  // while, and the row still says off air. A second SPACE or TAKE then was a second Take that
+  // restarted the clip; now it waits for the first.
+  await seedSettings(page);
+  let release: () => void = () => {};
+  const bridge = await fakeBridge(page, { holdTake: new Promise<void>((r) => (release = r)) });
+  await productionPage(page);
+  await addClip(page);
+  const cue = page.locator('.pd-cue', { hasText: 'GIORNO' });
+  const takes = () => bridge.actions.filter((a) => (a as { verb?: string }).verb === 'take').length;
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect.poll(takes).toBe(1);
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
+  await page.keyboard.press(' ');
+  await page.keyboard.press(' ');
+  await expect(cue).not.toContainText('ON AIR');
+  release();
+  await expect(cue).toContainText('ON AIR');
+  await expect(page.getByTestId('production-note')).toContainText('✓ Take: GIORNO on 1-10');
+  expect(takes()).toBe(1);
+  // Answered and drawn: SPACE is the toggle again, and takes it off.
+  await page.keyboard.press(' ');
+  await expect(cue).not.toContainText('ON AIR');
+  expect(bridge.actions.at(-1)).toMatchObject({ verb: 'out' });
+  expect(takes()).toBe(1);
 });
 
 test('a deep media library is browsed folder by folder, a long name gives way, and Add never leaves the popover', async ({ page }) => {
@@ -659,6 +691,32 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
     fadeOut: 0.5,
   });
 
+  // A fade is any length in seconds: the box shows what Short and Long are, and takes the rest.
+  await expect(page.getByTestId('clip-fade-in-seconds')).toHaveValue('1');
+  const fadeOut = page.getByTestId('clip-fade-out-seconds');
+  await expect(fadeOut).toHaveValue('0.5');
+  await fadeOut.fill('30');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-problem')).toHaveText('The longest fade is 10 s.');
+  await fadeOut.fill('3');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-problem')).toHaveCount(0);
+  await expect(page.getByTestId('clip-fade-out-short')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('clip-end-hint')).toContainText('fading out over its last 3 s');
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => (lastAction(bridge) as { playback?: { fadeOut?: number } } | undefined)?.playback?.fadeOut).toBe(3);
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => lastAction(bridge)).toEqual({
+    verb: 'out',
+    slot: { adapter: 'casparcg', channel: 1, layer: 10 },
+    item: { kind: 'media', name: 'GIORNO' },
+    fadeOut: 3,
+  });
+  // Empty is a cut, as the Cut button is.
+  await fadeOut.fill('');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-cut')).toHaveAttribute('aria-checked', 'true');
+
   // Back to every default, the cue is the record it was: no playback at all, today's action.
   await page.getByTestId('clip-end-hold').click();
   await page.getByTestId('clip-fade-in-cut').click();
@@ -755,7 +813,7 @@ test('the timeline draws the file\'s waveform and its handles set the part that 
   await expect(page.getByTestId('clip-trim-out')).toHaveValue('0:29.96');
 
   await page.getByTestId('verb-take').click();
-  await expect.poll(() => (lastAction(bridge) as { playback?: unknown }).playback).toEqual({ trim: { in: 6, out: 29.96 } });
+  await expect.poll(() => (lastAction(bridge) as { playback?: unknown } | undefined)?.playback).toEqual({ trim: { in: 6, out: 29.96 } });
 
   // Opened again, the waveform comes from this browser: the server lists the same file, so the
   // Bridge reads nothing.
@@ -844,7 +902,7 @@ test('a normalized cue goes out with its gain, and a loud file is held at -1 dBT
   await expect(page.getByTestId('clip-normalize-state')).toHaveText('Airs at −28 LUFS, peak limited (target −23 LUFS)');
   await expect(page.getByTestId('clip-level-value')).toHaveText('+3 dB');
   await page.getByTestId('verb-take').click();
-  await expect.poll(() => (lastAction(bridge) as { playback?: { gain?: number } }).playback?.gain).toBeCloseTo(10 ** (3 / 20), 4);
+  await expect.poll(() => (lastAction(bridge) as { playback?: { gain?: number } } | undefined)?.playback?.gain).toBeCloseTo(10 ** (3 / 20), 4);
   expect(bridge.audioJobs).toEqual([{ kind: 'measure', name: 'GIORNO' }]);
 });
 

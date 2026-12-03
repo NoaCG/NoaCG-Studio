@@ -3,7 +3,7 @@
 ## Auth UI (auth/)
 
 useAuthState hook + authUi store + SignInDialog + SignInPrompt + AuthStatus profile button
-(-> Home / Settings / Downloads / Sign out). Above the 1480px step the name and the avatar are
+(-> Home / Settings / Tools / Sign out). Above the 1480px step the name and the avatar are
 ONE pill-shaped button; below it the button is the old 34px round avatar, because the topbar's
 width ladder is measured and pinned (e2e/configured/signed-in-ux.spec.ts). Signed in, Home's
 own Settings button stands down and the profile menu carries Settings; signed out and offline

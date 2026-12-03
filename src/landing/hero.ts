@@ -18,7 +18,7 @@ export function runHeroEntrance(): void {
     )
     .fromTo('header .wordmark', { y: 8, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5 }, 0.1)
     .fromTo(
-      'header nav > *',
+      'header nav > *, header > .btn',
       { y: 8, opacity: 0 },
       { y: 0, opacity: 1, duration: 0.5, stagger: 0.08 },
       0.18,
