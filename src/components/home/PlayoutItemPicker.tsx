@@ -522,14 +522,16 @@ function PickerRow({
       </span>
       {selected && <span aria-hidden="true">✓</span>}
       </button>
-      {copy && renameTo && (
-        <button onClick={copy.start} disabled={disabled || copy.busy} title={`Copy this file to ${renameTo} beside it. The original stays.`} data-testid="picker-copy">
-          {copy.progress === null ? `Copy as ${renameTo}` : `Copying ${Math.round(copy.progress * 100)}%`}
-        </button>
-      )}
       <button onClick={onAdd} disabled={disabled} title={`Add ${item.name}`} data-testid="picker-add">
         ＋ Add
       </button>
+      {/* On a line of its own under the name, so the button never squeezes it. */}
+      {copy && renameTo && (<>
+        <span className="pd-picker-break" aria-hidden="true" />
+        <button className="pd-picker-copy" onClick={copy.start} disabled={disabled || copy.busy} title={`Copy this file to ${renameTo} beside it. The original stays.`} data-testid="picker-copy">
+          {copy.progress === null ? `Copy as ${renameTo}` : `Copying ${Math.round(copy.progress * 100)}%`}
+        </button>
+      </>)}
     </li>
   );
 }
