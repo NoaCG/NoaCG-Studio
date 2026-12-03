@@ -102,6 +102,7 @@ import { readExternalRegistration } from '../../control/externalSource';
 import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
+import { serverTaking } from '../../control/serverTaking';
 import { applyClearedSlot, clipClock, followedClip, vmixCueItem } from '../../control/serverState';
 import { segmentSeconds } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
@@ -893,6 +894,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const oscPending = useRef<((cueId: string) => { cue: ShowCue; flush: () => void } | null) | null>(null);
   // What this page last took, so the second click of a double-click on Take does not take it off.
   const [bounce] = useState(() => takeBounce(() => performance.now()));
+  /** The server cues whose Take is still out (control/serverTaking.ts, issue #2384). */
+  const [serverTakes] = useState(() => serverTaking());
   const [nextSendId] = useState(() => sendIds(typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Date.now())));
   const mountedSession = useRef<PlayoutSession | null>(null);
   useLayoutEffect(() => {
@@ -1660,6 +1663,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   // Take check, SPACE's decision, Re-take, Update, Next, the editor, the ⚡ actions - stands down by
   // the null path the empty rundown already proves.
   const selectedCue = selectedFolder ? null : (cues.find((c) => c.id === selectedCueId) ?? cues[0] ?? null);
+  /** Only whether the SELECTED cue's Take is out (control/serverTaking.ts): another cue's renders nothing here. */
+  const selectedTaking = useSyncExternalStore(serverTakes.part.subscribe, () => !!selectedCue && serverTakes.has(selectedCue.id));
   /** Where the keyboard stands: the held header, or the row showing the selected cue - its folder's
    *  header while it is collapsed. */
   const cursorRow = cursorRowId(rundown, selectedFolder ? selectedFolderRow : null, selectedCue?.id ?? null);
@@ -3466,6 +3471,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     casparOn,
     bridgeDown,
     takeBlocked: selectedTakeBlocked,
+    selectedTaking,
     advances,
     folder: selectedFolder
       ? {
@@ -3621,7 +3627,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       readable: stateReadable(bridgeStatus),
       rundown: takeContext,
     };
-    const outcome = await (vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent));
+    const run = vmix ? runVmixAndRecord(serverPlayout, io, intent, currentVmix, show.id) : runAndRecord(serverPlayout, io, intent);
+    // Marked before anything is awaited, so a second press of this cue finds its Take still out.
+    // A Take refused at the press sends nothing, so it holds nothing.
+    if (verb === 'take' && !intent.blocked) serverTakes.mark(cue.id, run);
+    const outcome = await run;
     // A Take the server refused may have found its file gone since the last check: list the files
     // again, so the row says MEDIA OFFLINE if that is why.
     if (verb === 'take' && !outcome.ok && !intent.blocked && pageCanDispatch()) bridgeWatch.current?.recheckFiles();
@@ -4266,6 +4276,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,
+      taking: serverTakes.has,
     });
     if (decision.do === 'take') bounce.took(decision.cue.id);
     if (decision.do === 'folder-take') bounce.took(decision.folderId);

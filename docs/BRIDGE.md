@@ -614,6 +614,16 @@ every line and its order):
 - **Preloading is not worth building yet:** a direct Take reaches its first frame about 115 ms after
   `202 PLAY OK` on 2.5.0 (95 ms on 2.3) with no black between clips, and a preloaded one about 55 ms,
   but a preload would take the layer's one background, which a sequence needs.
+- **`202 PLAY OK` comes only after the file is open.** `PLAY c-l <file>` runs `LOADBG`, which
+  builds the producer, and the ffmpeg producer opens and probes the file in its constructor
+  (2.4 source: `AMCPCommandsImpl.cpp` `play_command`, `av_producer.cpp` `Impl`). The first frame
+  follows once the first frames are decoded. So a very large clip (uncompressed, or ProRes 4444
+  with alpha) is slower both to answer and to show, and the server runs one command queue per
+  channel, so other commands on that channel wait for the open. An action line that was written
+  and not answered within the 4 s wait is reported `uncertain`, never `unreachable`: the server
+  may still run it, and nothing more is sent behind it (a Take's ending is said as not set). A
+  preload would move the open before the press, but it also holds the channel's queue while
+  nobody pressed anything; it waits for a measurement on a real heavy file (issue #2810).
 - **2.3 names no producer inside a transition**, so a MIX and a fade to empty are read off what the
   transition carries (a colour, a clip's segment, a path). Its AUTO cut dropped about 40 ms of sound
   and held the outgoing clip's last frame one extra frame; 2.5.0's was clean.

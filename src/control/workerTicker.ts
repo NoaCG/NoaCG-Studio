@@ -37,3 +37,14 @@ export function workerInterval(ms: number, tick: () => void): () => void {
     return () => clearInterval(timer);
   }
 }
+
+/** One call of `fn` after `ms`, on the same timer a hidden tab cannot starve: an operator page often
+ *  sits behind OBS, where setTimeout could wait a second. Held rarely, so a worker per wait is cheap.
+ *  Returns the cancel. */
+export function workerTimeout(ms: number, fn: () => void): () => void {
+  const stop = workerInterval(ms, () => {
+    stop();
+    fn();
+  });
+  return stop;
+}
