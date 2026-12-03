@@ -1662,8 +1662,15 @@ test('vMix media browses the selected folder and plays on separate clip and audi
     // from the current pairing may now recover the instance, independently of that reply.
     await page.unroute(BRIDGE + '/state', unavailablePlayerReading);
   }
-  await expect(page.getByTestId('verb-take')).toBeEnabled();
-  await page.getByTestId('verb-take').click();
+  // That fresh read recovers the held take, which turns Take into Take off. Readings come every
+  // 10 s, so one used to land just before or after the press, and the press then sent nothing
+  // (#2801). Ask for the reading now, see the recovery, and Re-take for a fresh entrance.
+  const heldInstance = vmix.players.clips.instance;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(clipRow).toContainText('ON AIR');
+  await expect(page.getByTestId('verb-take')).toContainText('TAKE OFF');
+  await page.getByTestId('verb-retake').click();
+  await expect.poll(() => vmix.players.clips.instance).not.toBe(heldInstance);
   await expect(clipRow).toContainText('ON AIR');
   const retakenInstance = vmix.players.clips.instance;
   expect(retakenInstance).toBeTruthy();
