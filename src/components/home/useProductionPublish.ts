@@ -60,6 +60,7 @@ import { casparOutputTarget, type SlotReading, type StatusCheck } from '../../co
 import type { AuthUiState } from '../auth/useAuthState';
 import type { PrepareFlow } from '../control/PrepareForLive';
 import type { useRundownHistory } from './useRundownHistory';
+import { playoutTrouble } from '../../control/serverPlayout';
 
 /**
  * What the account gate says, in the dialog's first line. Plain words about what the press does
@@ -324,7 +325,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
     }
     setReplaceAsk(false);
     const result = await sendLoad(settings, url);
-    if (result && result.state !== 'ok') setNote(`Load on ${where} failed: ${result.detail}`);
+    if (result && result.state !== 'ok') setNote(`Load on ${where} failed: ${playoutTrouble(result, slotOf(settings), { kind: 'output' })}`);
   });
   /** LOAD THE LOST OUTPUT AGAIN (control/bridgeWatch.ts decides when, issue #1657): the load alone,
    *  under Load's own guard, so it never goes beside the operator's Load or Unload. No note: the
@@ -347,7 +348,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
     const result = await takeOutputOff(settings, canSend, verify);
     if (!result) return null;
     if (io.pageCanDispatch()) onAirChanged('stop', result, casparOutputTarget(settings));
-    return { where, failed: result.state === 'ok' ? null : `Unload from ${where} failed: ${result.detail}` };
+    return { where, failed: result.state === 'ok' ? null : `Unload from ${where} failed: ${playoutTrouble(result, slotOf(settings), { kind: 'output' })}` };
   };
   const unloadFromSlot = (): Promise<void> => slotAction(async () => {
     const result = await takeOffSlot();

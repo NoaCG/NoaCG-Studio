@@ -408,7 +408,9 @@ export async function fakeBridge(page: Pick<Page, 'route'>, init: Partial<Omit<F
       if (a.verb !== 'update' && a.verb !== 'next') fake.generation[addr] = (fake.generation[addr] ?? 0) + 1;
       await fake.gate(a);
       const refused = fake.refuse(a);
-      if (refused) return json(route, { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: refused } });
+      // The real Bridge hands on CasparCG's status line with its sentence, as `raw`.
+      const raw = /\b\d{3} [A-Z]+(?: [A-Z]+)*/.exec(refused ?? '')?.[0];
+      if (refused) return json(route, { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: refused, ...(raw ? { raw } : {}) } });
       if (a.verb === 'pause' || a.verb === 'resume') {
         const run = fake.runs[addr];
         if (run && a.verb === 'pause' && run.pausedAt === undefined) run.pausedAt = now();
