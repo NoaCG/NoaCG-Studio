@@ -11,7 +11,7 @@ import * as history from '../src/model/rundownHistory.ts';
 const source = readFileSync(new URL('../src/components/home/useRundownHistory.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
 
-const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
+const deferred = () => Promise.withResolvers();
 const tick = () => new Promise(done => setTimeout(done, 0));
 
 function harness() {
