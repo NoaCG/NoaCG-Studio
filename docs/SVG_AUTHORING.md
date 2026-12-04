@@ -280,8 +280,8 @@ is on. Your artwork is never redrawn.
 name it `show:Sponsor`, and the operator gets Show Sponsor and Hide Sponsor. Hide two or more and
 name them `choice:Status/Live`, `choice:Status/Replay`, `choice:Status/Standby`, and the operator
 gets one button per option, with one look showing at a time, and Clear to show none again. Leave exactly one option visible and
-the choice starts on it and is never empty, as an alert level rests at its lowest level; name any
-word drawn in that visible option `static:` so it stays artwork. Both work beside a quiz or a
+the choice starts on it and is never empty, as an alert level rests at its lowest level. Words
+drawn inside an option are part of its look and are never offered as fields. Both work beside a quiz or a
 scoreboard on the same graphic, and both are offered in the Fields step on every hidden layer that
 nothing else claimed, so the names are a shortcut here too.
 
