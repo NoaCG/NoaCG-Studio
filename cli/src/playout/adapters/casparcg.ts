@@ -601,12 +601,14 @@ export function createCasparcgAdapter(now: () => number = () => performance.now(
       // Sent and not answered in time, the still may air late: its reading names it all the same,
       // and nothing goes behind the PLAY in the channel's queue, so no disarm (`sendLines`).
       const key = `${rateKey(target, slot.channel)}-${slot.layer}`;
-      const before = fitted.get(key);
-      if (play.ok) fitted.set(key, { url, name: action.item.name });
-      else if (play.error.code === 'uncertain') fitted.set(key, { url, name: action.item.name, ...(before ? { before: { url: before.url, name: before.name } } : {}) });
-      // The LOADBG above already replaced what waited behind the layer.
-      if (!play.ok && play.error.code === 'uncertain') return { ...play, follower: null };
+      if (!play.ok && play.error.code === 'uncertain') {
+        const before = fitted.get(key);
+        fitted.set(key, { url, name: action.item.name, ...(before ? { before: { url: before.url, name: before.name } } : {}) });
+        // The LOADBG above already replaced what waited behind the layer.
+        return { ...play, follower: null };
+      }
       if (!play.ok) throw play.error;
+      fitted.set(key, { url, name: action.item.name });
       return { ok: true, value: { follower: null }, raw: play.raw };
     } catch (error) {
       const reported = error && typeof error === 'object' && 'hop' in error && 'detail' in error ? error as AgentError : failure(target, error, false);

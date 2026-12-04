@@ -90,8 +90,8 @@ export interface FolderPage {
   controlTake?: (cue: ShowCue) => Promise<MemberTake>;
   /** An OSC cue's On Out message, sent once; absent, nothing is sent on Out. */
   controlOut?: (cue: ShowCue) => Promise<MemberTake>;
-  /** A cue's own Take, as its TAKE button runs it. */
-  takeCue: (cue: ShowCue) => Promise<void>;
+  /** A cue's own Take, as its TAKE button runs it; 'uncertain' when a server cue's may still air. */
+  takeCue: (cue: ShowCue) => Promise<'uncertain' | void>;
   /** The page's sender (`sendVerb`). */
   send: (batches: ControlSendItem[][], label: string) => Promise<Sent>;
   /** Save the draft and close the history group: started once a folder's Take or step has sent,
@@ -460,21 +460,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         return;
       }
       if (run.stop) return;
-      // A server cue's Take is sent here rather than through `takeCue`, so a Take that may still air
-      // is known below (#2811); otherwise it is what its TAKE button does.
-      const item = p.itemOf(cue);
-      let mayAir: ServerVerbOutcome | null = null;
-      if (item && isServerCue(cue)) {
-        const outcome = await p.serverVerb(cue, 'take', 'Take');
-        if (outcome) {
-          p.note(outcome.note);
-          if (outcome.ok) {
-            clearMisses([cue.id]);
-            noteStep(cue);
-          }
-          if (outcome.uncertain) mayAir = outcome;
-        }
-      } else await p.takeCue(cue);
+      const took = await p.takeCue(cue);
       // Out or All out came while the take was on its way: what it put up goes back off, and the
       // folder stays back at the top, where Out put it, whatever that take remembered.
       if (!run.stop) return;
@@ -487,9 +473,10 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         steps((m) => ({ ...m, [folder.id]: null }));
         return;
       }
+      const item = p.itemOf(cue);
       if (item) {
-        if (mayAir) await offLate(p, { cue, item }, run.stop, mayAir.sentTo);
-        else if (onAirNow(p, cue)) await offLate(p, { cue, item }, run.stop);
+        // A Take not answered in time may still air (#2811): its Out is owed too, on its own slot.
+        if (took === 'uncertain' || onAirNow(p, cue)) await offLate(p, { cue, item }, run.stop);
       } else {
         const graphic = p.graphicOf(cue);
         if (graphic) await offLate(p, { cue, graphic, layer: 0 }, run.stop);

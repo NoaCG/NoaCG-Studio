@@ -556,7 +556,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
       if (c.source === 'playout') {
         const o = await page.serverVerb(c, 'take', 'Take');
         if (o?.ok) fp.noteStep(c);
-        return;
+        return o?.uncertain ? 'uncertain' : undefined;
       }
       const t = await page.takeGraphic(c, 'Take');
       if (t?.ok) fp.noteStep(c);
@@ -783,7 +783,7 @@ test('Out while a server Take the server did not answer in time is on its way: i
   void m.fp.out(MANUAL);
   m.answer('take vt', late(slot(2, 10)));
   await settle();
-  assert.equal(m.log.at(-1), 'server out vt "Out" to 2-10');
+  assert.equal(m.log.at(-1), 'server out vt "Out"');
   m.answer('out vt');
   await mDone;
   assert.deepEqual(m.folders().folderSteps, { M: null });

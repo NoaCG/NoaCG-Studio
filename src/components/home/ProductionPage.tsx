@@ -3671,12 +3671,12 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     setNote(note);
     return ok || (uncertain ? 'uncertain' : false);
   };
-  const playoutVerb = async (cue: ShowCue, verb: ServerVerb, label: string, options: { cut?: boolean } = {}): Promise<boolean> => {
+  const playoutVerb = async (cue: ShowCue, verb: ServerVerb, label: string, options: { cut?: boolean } = {}): Promise<boolean | 'uncertain'> => {
     // The graphic verb accepts All out before it gives its native cues the panic cut.
     const outcome = await serverVerb(cue, verb, label, options, verb === 'out' && options.cut === true);
     if (!outcome) return false;
     if (pageCanDispatch()) setNote(outcome.note);
-    return outcome.ok;
+    return outcome.ok || (outcome.uncertain ? 'uncertain' : false);
   };
 
   /** Forget why these cues' last folder Take missed them: they were taken since, or taken off. */
@@ -4085,7 +4085,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
-    serverOut: (cue) => playoutVerb(cue, 'out', 'Out'),
+    serverOut: async (cue) => (await playoutVerb(cue, 'out', 'Out')) === true,
   });
 
   // The number fields the ± LIVE NUMBERS block bumps: operator-visible `number` fields that no
