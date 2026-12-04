@@ -113,14 +113,14 @@ A row that fixes an issue puts `Closes #<n>` on its own line in a commit message
 what it checked. Left over: fix a follow-up yourself only when it is small and in the area you are
 already changing; anything else becomes a GitHub issue (`gh api repos/NoaCG/NoaCG-Studio/issues
 -f title=.. -f body=.. -f 'labels[]=P2'`: a priority, an area label, why it matters). Nothing speculative. No handoff file, no new doc unless it is the goal.
-Then /check and /queue-merge. The coordinator owns the landing's repairs: once the PR is queued,
-end with what is left, each with its issue. Never merge or push main, never touch another
-worktree, and leave nothing running.
+Then /check and /queue-merge. The coordinator owns the landing's repairs and a step your permission
+check refuses (name it: a status, auto-merge, an issue close). Once the PR is queued, end with what
+is left, each with its issue. Never merge or push main, never touch another worktree; leave nothing running.
 ```
 
 ## 4. While rows run
 
-As each row's PR opens, acknowledge repair ownership (`queue-merge.md`) and `subscribe_pr_activity`.
+As a row's PR opens: own its repairs (`queue-merge.md`), `subscribe_pr_activity`, finish a step its permission check refused.
 Keep one `send_later` wake armed: 10 minutes after a launch, then 30 ahead, never past the window.
 Act when a pull request event arrives or the wake fires, and at no other time:
 

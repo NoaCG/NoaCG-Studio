@@ -45,7 +45,8 @@ The coordinator listed thirteen; each is closed one way.
     `node_modules`. **Fixed:** in a cloud session the hook says to work in its own checkout, and
     the command guard allows a branch there; tested.
 12. Closing an already fixed issue was refused once by the auto-mode classifier, then went
-    through on a later turn. **Dropped:** one occurrence; watch the next wave.
+    through on a later turn. **Fixed** after the second wave refused a row's auto-merge the same
+    way: the row names the refused step and the coordinator finishes it (`orchestrator.md`).
 13. A unit test of SVG import needs `DOMParser`, and jsdom is not installed. **Dropped here:**
     the row verified in a browser; a product test-environment change is its own work.
 
