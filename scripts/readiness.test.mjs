@@ -319,6 +319,20 @@ test('a restarted output that joins before its old entry drops takes the old row
   again = rememberOutputs(again, [caspar('y2')], T + 20_000, new Set(['x', 'y2']));
   assert.deepEqual(ids(again), ['x', 'y2']);
 
+  // A restart while an older row of that name has long been gone: the new id takes that row, still
+  // noting the lingering twin, so the twin's row is retired when it drops.
+  let stale = rememberOutputs([{ id: 'z', name: 'CasparCG 1-20', seen: T - 3_600_000 }], [], T - 1000, new Set());
+  stale = rememberOutputs(stale, [caspar('a')], T, new Set());
+  stale = rememberOutputs(stale, [caspar('a'), caspar('c')], T + 1000, new Set(['a']));
+  stale = rememberOutputs(stale, [caspar('c')], T + 60_000, new Set(['a', 'c']));
+  assert.deepEqual(ids(stale), ['c']);
+
+  // The twin is found gone when the page opens again: when it went is unknown, so it stays red.
+  let closed = rememberOutputs([], [caspar('a')], T, new Set());
+  closed = rememberOutputs(closed, [caspar('a'), caspar('c')], T + 1000, new Set(['a']));
+  closed = rememberOutputs(closed, [caspar('c')], T + 3 * 3_600_000, new Set());
+  assert.deepEqual(ids(closed), ['a', 'c']);
+
   // Two dead pages of one name and one restart: it takes one place only.
   let pair = rememberOutputs([], [caspar('p'), caspar('q')], T, new Set());
   pair = rememberOutputs(pair, [caspar('p'), caspar('q'), caspar('r')], T + 1000, new Set(['p', 'q']));

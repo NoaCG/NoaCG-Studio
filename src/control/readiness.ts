@@ -509,9 +509,11 @@ export const RESTART_OVERLAP_MS = 90_000;
  * A RESTART THAT OVERLAPS (#2611): the new id joined while the old entry still lingered, so it was
  * added as a row of its own, noting the same-named outputs it joined `beside`. When one of those goes
  * no later than `RESTART_OVERLAP_MS` after the new one joined, it was the new one's dead page: the
- * new one takes its row, which never reads red. A same-named output that joined long before another
- * really died, one that took a gone row's place, and outputs the page found together at its first
- * update (nothing was seen there before them) are never matched: a lost one stays red.
+ * new one takes its row, which never reads red. It is decided only at the update the old one is
+ * seen leaving. A same-named output that joined long before another really died, one that took the
+ * place of a row that had just gone, and outputs the page found together at its first update
+ * (nothing was seen there before them) are never matched: a lost one stays red. Outputs that share
+ * a name are one output to this rule, as to the one above: `&name=` tells them apart.
  */
 export function rememberOutputs(
   expected: readonly ExpectedOutput[],
@@ -531,20 +533,22 @@ export function rememberOutputs(
       known.name = name;
       continue;
     }
+    const twins = next.filter((e) => e.name === name && wasPresent.has(e.id) && ids.has(e.id)).map((e) => e.id);
+    const beside = twins.length > 0 ? { beside: { at: now, ids: twins } } : {};
     const replaced = next.find((e) => !ids.has(e.id) && e.name === name);
     if (replaced) {
-      replaced.id = o.id;
-      replaced.seen = now;
+      // A row that just went is this page's own restart. One gone long ago says nothing about it:
+      // the restart may be of a twin still lingering, so it notes them.
+      const longGone = now - replaced.seen > RESTART_OVERLAP_MS;
       delete replaced.beside;
+      Object.assign(replaced, { id: o.id, seen: now }, longGone ? beside : {});
       continue;
     }
-    if (next.length < MAX_EXPECTED_OUTPUTS) {
-      const twins = next.filter((e) => e.name === name && wasPresent.has(e.id) && ids.has(e.id)).map((e) => e.id);
-      next.push({ id: o.id, name, seen: now, ...(twins.length > 0 ? { beside: { at: now, ids: twins } } : {}) });
-    }
+    if (next.length < MAX_EXPECTED_OUTPUTS) next.push({ id: o.id, name, seen: now, ...beside });
   }
-  for (const old of next.filter((e) => !ids.has(e.id))) {
-    const successor = next.find((e) => ids.has(e.id) && e.beside && e.beside.ids.includes(old.id) && old.seen - e.beside.at <= RESTART_OVERLAP_MS);
+  // Only at the update an output is seen leaving: a row found gone on opening left at an unknown time.
+  for (const old of next.filter((e) => !ids.has(e.id) && wasPresent.has(e.id))) {
+    const successor = next.find((e) => ids.has(e.id) && e.beside && e.beside.ids.includes(old.id) && now - e.beside.at <= RESTART_OVERLAP_MS);
     if (!successor) continue;
     old.id = successor.id;
     old.seen = successor.seen;

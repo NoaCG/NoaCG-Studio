@@ -55,7 +55,7 @@ function readOutputs(value: unknown): RememberedOutput[] {
     const o = item as Partial<RememberedOutput> | null;
     if (o && typeof o.id === 'string' && typeof o.name === 'string' && typeof o.seen === 'number') {
       const b = o.beside;
-      const beside = b && typeof b.at === 'number' && Array.isArray(b.ids) ? b.ids.filter((id): id is string => typeof id === 'string').slice(0, MAX_OUTPUTS) : [];
+      const beside = b && Number.isFinite(b.at) && Array.isArray(b.ids) ? b.ids.filter((id): id is string => typeof id === 'string').slice(0, MAX_OUTPUTS).map((id) => id.slice(0, 40)) : [];
       out.push({ id: o.id.slice(0, 40), name: o.name.slice(0, 80), seen: o.seen, ...(b && beside.length > 0 ? { beside: { at: b.at, ids: beside } } : {}) });
     }
   }
