@@ -26,11 +26,19 @@ const {
   stageMessage,
 } = await import('../src/control/messageStaging.ts');
 
-const f = (field, title) => ({ field, title, ftype: 'textfield' });
+const f = (field, title, value) => ({ field, title, ftype: 'textfield', ...(value === undefined ? {} : { value }) });
 const graphic = (id, name, fields) => ({ id, name, type: 'x', savedAt: '', template: { name, fields } });
 
 const scoreboard = graphic('g-score', 'Scoreboard', [f('f0', 'Team A'), f('f1', 'Team B'), f('f2', 'Score A'), f('f3', 'Score B')]);
-const qa = graphic('g-qa', 'House Q&A', [f('f0', 'Label'), f('f1', 'Question'), f('f2', 'Answer'), f('f3', 'Asked by'), f('f4', 'Source')]);
+// The card's own defaults are the catalog samples, as a House Q&A added from the catalog has them.
+const SAMPLE_ANSWER = 'Say yes to the unglamorous jobs — that is where the craft is learned.';
+const qa = graphic('g-qa', 'House Q&A', [
+  f('f0', 'Label', 'AUDIENCE Q&A'),
+  f('f1', 'Question', 'What advice would you give someone starting out today?'),
+  f('f2', 'Answer', SAMPLE_ANSWER),
+  f('f3', 'Asked by', 'Marcus T.'),
+  f('f4', 'Source', 'Zoom Q&A'),
+]);
 const vote = graphic('g-vote', 'House Vote', [f('f0', 'Question'), f('f1', 'Options'), f('f2', 'Vote count')]);
 const chat = graphic('g-chat', 'Chat card', [f('f0', 'Handle'), f('f1', 'Comment')]);
 
@@ -84,7 +92,10 @@ function harness(s, { refuse = false } = {}) {
   let n = 0;
   const deps = {
     addCue: (showId, sourceId, seed) => {
-      const cue = { id: `c${++n}`, sourceId, label: seed.label, values: { ...seed.values }, stagedFrom: seed.stagedFrom };
+      // Seeded from the graphic's field defaults first, as model/shows.ts addShowCue does.
+      const fields = state.show.graphics.find((g) => g.id === sourceId)?.template.fields ?? [];
+      const defaults = Object.fromEntries(fields.map((x) => [x.field, x.value ?? '']));
+      const cue = { id: `c${++n}`, sourceId, label: seed.label, values: { ...defaults, ...seed.values }, stagedFrom: seed.stagedFrom };
       if (!state.refuse) state.show.cues.push(cue);
       return { shows: [state.show], cueId: cue.id, error: null };
     },
@@ -121,7 +132,7 @@ test('one press makes one cue: a double press while saving is refused, and the c
   assert.equal(second.ok, false);
   assert.equal(second.reason, 'pending');
   assert.equal(state.show.cues.length, 1);
-  assert.deepEqual(state.show.cues[0].values, { f1: 'How did you prepare?', f3: 'Sam' });
+  assert.deepEqual(state.show.cues[0].values, { f0: 'AUDIENCE Q&A', f1: 'How did you prepare?', f2: '', f3: 'Sam', f4: '' });
   assert.deepEqual(state.show.cues[0].stagedFrom, { candidateId: 'm1', fields: ['f1', 'f3'], at: '2026-10-20T12:00:00.000Z' });
   assert.deepEqual(state.used, ['m1']);
 });
@@ -172,7 +183,34 @@ test('the cue editor door fills the edited cue in place and keeps its name unles
   assert.equal(result.ok, true);
   assert.equal(state.show.cues.length, 1);
   assert.equal(state.show.cues[0].label, 'Opening question');
-  assert.deepEqual(state.show.cues[0].values, { f0: 'AUDIENCE Q&A', f1: 'How did you prepare?', f3: 'Sam' });
+  assert.deepEqual(state.show.cues[0].values, { f0: 'AUDIENCE Q&A', f1: 'How did you prepare?', f2: '', f3: 'Sam', f4: '' });
+});
+
+test("a prepared message never keeps the card's sample Answer or Source; an answer typed into the cue stays (#2334)", async () => {
+  const base = show([qa]);
+  // The card added from the catalog for this message: its seeded cue holds the samples.
+  base.cues.push({ id: 'seeded', sourceId: 'g-qa', label: 'House Q&A', values: Object.fromEntries(qa.template.fields.map((x) => [x.field, x.value])) });
+  // A cue whose answer and source the operator wrote before filling the question.
+  base.cues.push({ id: 'typed', sourceId: 'g-qa', label: 'Typed', values: { f0: 'AUDIENCE Q&A', f2: 'We rehearse every week.', f4: 'Room mic' } });
+  // A cue fed by a collection keeps every value its source gave it.
+  base.cues.push({ id: 'live', sourceId: 'g-qa', label: 'Live', selection: { v: 1 }, values: { f2: SAMPLE_ANSWER } });
+  const { state, deps } = harness(base);
+  const cue = (id) => state.show.cues.find((c) => c.id === id).values;
+
+  assert.equal((await stageMessage(state.show, candidate('q1'), { graphicId: 'g-qa', cueId: 'seeded', relabel: true }, deps)).ok, true);
+  assert.deepEqual(cue('seeded'), { f0: 'AUDIENCE Q&A', f1: 'How did you prepare?', f2: '', f3: 'Sam', f4: '' });
+
+  assert.equal((await stageMessage(state.show, candidate('q2'), { graphicId: 'g-qa', cueId: 'typed' }, deps)).ok, true);
+  assert.deepEqual(cue('typed'), { f0: 'AUDIENCE Q&A', f1: 'How did you prepare?', f2: 'We rehearse every week.', f3: 'Sam', f4: 'Room mic' });
+
+  assert.equal((await stageMessage(state.show, candidate('q3'), { graphicId: 'g-qa', cueId: 'live' }, deps)).ok, true);
+  assert.equal(cue('live').f2, SAMPLE_ANSWER);
+
+  // A new cue on the card: the seed's samples are overwritten, the Label is the card's.
+  const made = await stageMessage(state.show, candidate('q4'), { graphicId: 'g-qa' }, deps);
+  assert.deepEqual(cue(made.cueId), { f0: 'AUDIENCE Q&A', f1: 'How did you prepare?', f2: '', f3: 'Sam', f4: '' });
+  // The receipt still names only the message's own fields.
+  assert.deepEqual(state.show.cues.find((c) => c.id === made.cueId).stagedFrom.fields, ['f1', 'f3']);
 });
 
 test('a refused write is said, and a cue removed meanwhile is refused, marking nothing used', async () => {

@@ -1205,7 +1205,7 @@ function fieldOf(rec: Awaited<ReturnType<typeof record>>, graphic: string, title
   return g.fields.find((f) => f.title === title)!.field;
 }
 
-test('#1313: with only a scoreboard, Prepare adds no cue and offers the Q&A cards; one press adds the card and its cue, airing nothing', async ({ page }) => {
+test('#1313, #2334: with only a scoreboard, Prepare adds no cue and offers the Q&A cards; one press adds the card and its cue, without its sample answer, airing nothing', async ({ page }) => {
   // The walk of 2026-10-16: a new production holding one scoreboard. "Send to rundown" put the
   // viewer's question into the scoreboard as Team A, because the fallback took the first graphic
   // and its first text field. Restoring that fallback in stageMessage fails this test.
@@ -1236,6 +1236,9 @@ test('#1313: with only a scoreboard, Prepare adds no cue and offers the Q&A card
   expect(onCard).toHaveLength(1);
   expect(onCard[0].values[fieldOf(after, card.name, 'Question')]).toBe('Who scores first?');
   expect(onCard[0].values[fieldOf(after, card.name, 'Asked by')]).toBe('Mia');
+  // #2334: the card's sample Answer and Source do not stay under a viewer's question.
+  expect(onCard[0].values[fieldOf(after, card.name, 'Answer')]).toBe('');
+  expect(onCard[0].values[fieldOf(after, card.name, 'Source')]).toBe('');
   expect(after.cues.find((c) => c.id === before.cues[0].id)).toEqual(before.cues[0]);
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
 });

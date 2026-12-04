@@ -11,7 +11,8 @@
 //    Q&A cards. The old fallback - the production's first graphic and its first text field - put
 //    a viewer's question into a scoreboard (#1313).
 //  - A prepared cue owns its values. Only the broadcast name and body are copied, by field title;
-//    the candidate's Source and Reference never reach a field. The cue records `stagedFrom`, which
+//    the candidate's Source and Reference never reach a field, and the card's own default Answer
+//    and Source do not stay on it either (`companionResets`, #2334). The cue records `stagedFrom`, which
 //    is what makes `setFieldBinding` refuse a later binding on those fields (model/shows.ts).
 //  - One press, one cue. A second prepare of the same candidate while the first is saving does
 //    nothing, a used candidate is refused unless "Prepare again" is asked for, and a refused save
@@ -156,6 +157,34 @@ export function messageValues(dest: Pick<MessageDestination, 'body' | 'nameField
   return values;
 }
 
+/** Fields that belong to one message, not to the card: a Q&A card's Answer and any Source. A
+ *  prepared message never inherits the card's own default for them (#2334): the catalog sample
+ *  answer would air under a viewer's question. The Label is the card's and keeps its default. */
+export const COMPANION_TITLES = ['answer', 'source'] as const;
+
+/** The companion fields a prepare empties on the cue it writes: each one still holding the card's
+ *  default (or nothing yet, which renders the default), and not the message's own field. A value
+ *  the operator typed into this cue stays, and a field fed by live data or a collection is left to
+ *  its source. */
+export function companionResets(
+  show: Pick<Show, 'graphics' | 'bindings' | 'cues'>,
+  dest: Pick<MessageDestination, 'graphicId' | 'body' | 'nameField'>,
+  cueId?: string,
+): Record<string, string> {
+  const g = show.graphics.find((x) => x.id === dest.graphicId);
+  const cue = cueId ? show.cues?.find((c) => c.id === cueId) : undefined;
+  if (!g || cue?.selection !== undefined) return {};
+  const bound = show.bindings?.[g.name] ?? {};
+  const out: Record<string, string> = {};
+  for (const f of g.template.fields ?? []) {
+    if (f.field === dest.body || f.field === dest.nameField || bound[f.field]) continue;
+    if (!(COMPANION_TITLES as readonly string[]).includes((f.title ?? '').trim().toLowerCase())) continue;
+    const now = cue?.values[f.field];
+    if (now === undefined || now === (f.value ?? '')) out[f.field] = '';
+  }
+  return out;
+}
+
 /** A rundown label for a prepared message: its first forty characters. */
 export function messageLabel(body: string): string {
   return body.length > 40 ? `${body.slice(0, 40)}…` : body;
@@ -218,8 +247,10 @@ export async function stageMessage(
   pending.add(candidate.id);
   try {
     const at = d.now();
-    const values = messageValues(dest, candidate.air);
-    const stagedFrom: MessageReceipt = { candidateId: candidate.id, fields: Object.keys(values), at };
+    const message = messageValues(dest, candidate.air);
+    // The receipt names the message's own fields only: those are what a later binding may not take.
+    const stagedFrom: MessageReceipt = { candidateId: candidate.id, fields: Object.keys(message), at };
+    const values = { ...companionResets(show, dest, target.cueId), ...message };
     const label = messageLabel(candidate.air.body);
     const made = target.cueId
       ? { ...d.updateCue(show.id, target.cueId, { values, stagedFrom, ...(target.relabel ? { label } : {}) }), cueId: target.cueId }
