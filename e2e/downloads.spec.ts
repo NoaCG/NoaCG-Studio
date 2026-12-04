@@ -387,7 +387,7 @@ test('the Template Library page shows every template by package and serves each 
 test('the top bar is the landing top bar, with Tools as the current page', async ({ page }) => {
   await fakeChannels(page, 'down');
   await page.goto('/tools');
-  await expect(page).toHaveTitle('Tools - NoaCG Studio');
+  await expect(page).toHaveTitle('NoaCG Bridge for CasparCG, Companion module and CLI - NoaCG Studio');
   const nav = page.locator('header.top nav');
   await expect(nav.locator('a')).toHaveText(["What's new", 'Docs', 'Tools']);
   await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute('href', '/tools');

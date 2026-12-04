@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NoaCG Studio - Broadcast graphics and playout in your browser</title>
+  <title>NoaCG Studio - Free broadcast graphics and playout in your browser</title>
   <!-- The description opens with the plain category label: a search result has no screenshots
        under it, so the first words have to say what kind of product this is. -->
   <meta
     name="description"
-    content="NoaCG Studio is a free, open source browser tool for broadcast graphics. Make a graphic from a template, from your own SVGs or with your AI coding agent. Then run it from a rundown in NoaCG Playout on CasparCG through NoaCG Bridge, play it as a browser source in OBS, or export it as a package."
+    content="NoaCG Studio is a free, open source browser tool for broadcast graphics: lower thirds, tickers, scoreboards and more. Make a graphic from a template, from your own SVGs or with your AI coding agent. Then run it from a rundown in NoaCG Playout on CasparCG through NoaCG Bridge, play it as a browser source in OBS, or export it as a package."
   />
   <meta name="theme-color" content="#0a0c10" />
   <link rel="canonical" href="https://noacg.studio/" />
@@ -192,8 +192,8 @@
     section { padding: 88px 0 0; }
     h2 { font-size: 30px; font-weight: 700; letter-spacing: -0.01em; margin: 14px 0 10px; line-height: 1.2; }
     .sub { color: var(--dim); max-width: 620px; }
-    .sub a, .feat p a { color: var(--amber); }
-    .sub a:hover, .feat p a:hover { color: var(--glow); }
+    .sub a, .feat p a, .route p a { color: var(--amber); }
+    .sub a:hover, .feat p a:hover, .route p a:hover { color: var(--glow); }
     .sub + .sub { margin-top: 12px; }
 
     /* What's new (#updates): the list itself is src/landing/updates.css, shared with
@@ -497,6 +497,7 @@
             <p>
               A small Windows program that connects NoaCG Playout to your CasparCG server, and
               plays the server's clips from the same rundown. Our main production setup.
+              <a href="/casparcg">CasparCG templates and setup &rarr;</a>
             </p>
           </div>
           <!-- OBS: the output URL as a browser source, and the control panel in a Custom Browser

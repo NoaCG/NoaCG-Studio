@@ -41,7 +41,8 @@ export const SITE_FOOTER = [
  *  footer (the landing says what NoaCG is). A page with the chrome markers must be listed here. */
 export const SITE_PAGES = {
   '/': { file: 'index.html', name: 'Broadcast graphics and playout' },
-  '/ograf': { file: 'ograf.html', name: 'OGraf starters' },
+  '/ograf': { file: 'ograf.html', name: 'OGraf' },
+  '/casparcg': { file: 'casparcg.html', name: 'CasparCG' },
   '/privacy': { file: 'privacy.html', name: 'Privacy' },
   '/terms': { file: 'terms.html', name: 'Terms' },
   '/docs': { file: 'docs.html', name: 'Documentation' },
