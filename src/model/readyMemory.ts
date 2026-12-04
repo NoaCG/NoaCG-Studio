@@ -16,6 +16,8 @@ export interface RememberedOutput {
   name: string;
   /** Last seen on the live topic, epoch ms. */
   seen: number;
+  /** When the page saw it arrive under this id (control/readiness.ts `rememberOutputs`). */
+  first?: number;
 }
 
 export interface RememberedStamp {
@@ -52,7 +54,7 @@ function readOutputs(value: unknown): RememberedOutput[] {
   for (const item of value.slice(-MAX_OUTPUTS)) {
     const o = item as Partial<RememberedOutput> | null;
     if (o && typeof o.id === 'string' && typeof o.name === 'string' && typeof o.seen === 'number') {
-      out.push({ id: o.id.slice(0, 40), name: o.name.slice(0, 80), seen: o.seen });
+      out.push({ id: o.id.slice(0, 40), name: o.name.slice(0, 80), seen: o.seen, ...(typeof o.first === 'number' ? { first: o.first } : {}) });
     }
   }
   return out;

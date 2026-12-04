@@ -15,8 +15,10 @@ const {
   forgetOutput,
   outputStateWords,
   NOT_ANSWERING_MS,
+  RESTART_OVERLAP_MS,
   MAX_ISSUES,
 } = await import('../src/control/readiness.ts');
+const { loadReadyMemory, saveReadyMemory } = await import('../src/model/readyMemory.ts');
 const { stampPayload, changedGraphics, readPayloadVersion, versionLabel } = await import('../src/control/payloadVersion.ts');
 
 const ok = { done: true, error: null, silent: false, fontsFailed: [], fontsLoading: [], imagesBroken: [] };
@@ -269,6 +271,67 @@ test('expected outputs: kept, refreshed, replaced by a new page of the same name
   exp = rememberOutputs(exp, [output({ id: 'op', kind: 'operator' })], 3);
   assert.equal(exp.length, 2);
   assert.deepEqual(forgetOutput(exp, 'c').map((e) => e.id), ['b']);
+});
+
+test('a restarted output that joins before its old entry drops takes the old row; a real loss stays red (#2611)', () => {
+  const caspar = (id) => output({ id, name: 'CasparCG 1-20' });
+  const obs = output({ id: 'b', engine: 'OBS · Chromium 127' });
+  const T = NOW - 10 * 60_000;
+  // The page opens with both already there: it did not see them arrive.
+  let exp = rememberOutputs([], [caspar('a'), obs], T, new Set());
+  assert.deepEqual(exp.map((e) => e.first), [undefined, undefined]);
+  let was = new Set(['a', 'b']);
+  // The machine restarts without closing its socket: the new id joins while 'a' still lingers.
+  exp = rememberOutputs(exp, [caspar('a'), obs, caspar('c')], T + 60_000, was, true);
+  assert.deepEqual(exp.map((e) => e.id), ['a', 'b', 'c'], 'both present: nothing to retire yet');
+  assert.equal(exp[2].first, T + 60_000);
+  was = new Set(['a', 'b', 'c']);
+  // Realtime drops the dead entry a minute later: the new id takes the old row, in its place.
+  exp = rememberOutputs(exp, [obs, caspar('c')], T + 120_000, was, true);
+  assert.deepEqual(exp.map((e) => `${e.id}:${e.name}`), ['c:CasparCG 1-20', 'b:OBS · Chromium 127']);
+  const after = read({ peers: [output({ id: 'c', name: 'CasparCG 1-20' }), obs], expected: exp.map((e) => ({ ...e, seen: NOW })), now: NOW });
+  assert.ok(after.outputs.every((o) => !o.gone), 'no "not answering" row is left');
+  assert.equal(after.summary.lost, undefined);
+
+  // A reload keeps its id: the row is kept as it was, nothing moves.
+  const reloaded = rememberOutputs(exp, [obs, caspar('c')], T + 130_000, new Set(['b', 'c']), true);
+  assert.deepEqual(reloaded.map((e) => `${e.id}:${e.first}`), [`c:${T + 60_000}`, 'b:undefined']);
+
+  // Two outputs of one name, the second played well before the first really dies: it stays red.
+  let two = rememberOutputs([], [caspar('x')], T, new Set());
+  two = rememberOutputs(two, [caspar('x'), caspar('y')], T + 1000, new Set(['x']), true);
+  two = rememberOutputs(two, [caspar('y')], T + 1000 + RESTART_OVERLAP_MS + 1, new Set(['x', 'y']), true);
+  assert.deepEqual(two.map((e) => e.id), ['x', 'y']);
+  const lost = read({ peers: [caspar('y')], expected: two.map((e) => (e.id === 'x' ? { ...e, seen: NOW - NOT_ANSWERING_MS - 1000 } : { ...e, seen: NOW })) });
+  assert.equal(lost.summary.tone, 'bad');
+  assert.equal(lost.summary.lost, 'CasparCG 1-20');
+
+  // Both found already there when the page opened: no arrival seen, so a real loss stays red too.
+  let opened = rememberOutputs([], [caspar('x'), caspar('y')], T, new Set());
+  opened = rememberOutputs(opened, [caspar('y')], T + 5000, new Set(['x', 'y']), true);
+  assert.deepEqual(opened.map((e) => e.id), ['x', 'y']);
+  // One remembered from before the page opened, one found there at opening: no arrival seen either.
+  let stored = rememberOutputs([{ id: 'x', name: 'CasparCG 1-20', seen: T - 5000 }], [caspar('x'), caspar('y')], T, new Set());
+  stored = rememberOutputs(stored, [caspar('y')], T + 5000, new Set(['x', 'y']), true);
+  assert.deepEqual(stored.map((e) => e.id), ['x', 'y']);
+
+  // Two dead entries of one name and one restart: the successor takes one place only.
+  let pair = rememberOutputs([], [caspar('p'), caspar('q')], T, new Set());
+  pair = rememberOutputs(pair, [caspar('p'), caspar('q'), caspar('r')], T + 1000, new Set(['p', 'q']), true);
+  pair = rememberOutputs(pair, [caspar('r')], T + 2000, new Set(['p', 'q', 'r']), true);
+  assert.deepEqual(pair.map((e) => e.id), ['r', 'q']);
+});
+
+test('the remembered arrival survives a reload of the production page', () => {
+  const stored = new Map();
+  const previous = globalThis.localStorage;
+  globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v), removeItem: (k) => stored.delete(k) };
+  try {
+    saveReadyMemory('show1', { outputs: [{ id: 'a', name: 'A', seen: 5, first: 3 }, { id: 'b', name: 'B', seen: 5 }], stamp: null });
+    assert.deepEqual(loadReadyMemory('show1').outputs, [{ id: 'a', name: 'A', seen: 5, first: 3 }, { id: 'b', name: 'B', seen: 5 }]);
+  } finally {
+    globalThis.localStorage = previous;
+  }
 });
 
 test('the version stamp: a digest per graphic, one identity, a number that counts publishes', async () => {

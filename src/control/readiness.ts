@@ -358,6 +358,9 @@ export interface ExpectedOutput {
   name: string;
   /** When it was last seen on the live topic, epoch ms on this page's clock. */
   seen: number;
+  /** When this page saw it ARRIVE under this id, epoch ms on this page's clock. Absent when the page
+   *  found it already there (its first update after opening), so nothing is known of its arrival. */
+  first?: number;
 }
 
 /** An expected output with no entry for this long reads "not answering" in red. A reload is back in
@@ -487,23 +490,44 @@ export function newestVersion(...versions: (HeldVersion | null | undefined)[]): 
 export const MAX_EXPECTED_OUTPUTS = 16;
 
 /**
+ * HOW LONG A DEAD PAGE CAN STAY ON THE TOPIC. A page that closes leaves Presence at once, but one
+ * whose machine lost power or crashed sends no close: Realtime keeps its entry until the socket
+ * times out (60 s, Phoenix's default), plus a heartbeat of margin. A restarted output can therefore
+ * join under its new id while its old entry still reads present (#2611).
+ */
+export const RESTART_OVERLAP_MS = 90_000;
+
+/**
  * THE EXPECTED OUTPUTS after a Presence update (R5): every output present is expected from now on.
  * One this page already remembers keeps its place and is seen now. A new one whose name matches a
  * remembered output that is gone TAKES ITS PLACE - a CasparCG layer played again is a new page with
  * a new instance id, and without this it would read as a new output beside a dead one. Otherwise it
  * is added at the end. One that was present at the last update (`wasPresent`) and is gone now was
  * last seen NOW: that is when it stopped answering, whenever its entry last changed.
+ *
+ * A RESTART THAT OVERLAPS (#2611): the new id joined while the old entry still lingered, so it got
+ * a row of its own. When the old one then goes, a present row of the same name that this page saw
+ * arrive (`first`) after the old row's own arrival, and no longer than `RESTART_OVERLAP_MS` before
+ * the old one went quiet, is the same output: it takes the old row's place, which never reads red.
+ * A same-named output that was already running when another really died joined long before, and a
+ * row whose arrival this page did not see has no `first`: both leave the lost one red.
+ * `arrivals` says whether this update follows one this page saw (false on its first after opening).
  */
 export function rememberOutputs(
   expected: readonly ExpectedOutput[],
   present: readonly LiveEntry[],
   now: number,
   wasPresent: ReadonlySet<string> = new Set(),
+  arrivals = false,
 ): ExpectedOutput[] {
-  const next = expected.map((e) => ({ ...e }));
+  let next = expected.map((e) => ({ ...e }));
   const here = oneEntryPerOutput(present);
   const ids = new Set(here.map((o) => o.id));
   for (const e of next) if (wasPresent.has(e.id) && !ids.has(e.id)) e.seen = now;
+  const arrived = (e: ExpectedOutput) => {
+    if (arrivals) e.first = now;
+    else delete e.first;
+  };
   for (const o of here) {
     const name = outputName(o);
     const known = next.find((e) => e.id === o.id);
@@ -516,9 +540,26 @@ export function rememberOutputs(
     if (replaced) {
       replaced.id = o.id;
       replaced.seen = now;
+      arrived(replaced);
       continue;
     }
-    if (next.length < MAX_EXPECTED_OUTPUTS) next.push({ id: o.id, name, seen: now });
+    if (next.length < MAX_EXPECTED_OUTPUTS) {
+      const row: ExpectedOutput = { id: o.id, name, seen: now };
+      arrived(row);
+      next.push(row);
+    }
+  }
+  // Each successor takes one place: a row that already took one is not offered again.
+  const gone = next.filter((e) => !ids.has(e.id));
+  const successors = next.filter((e) => ids.has(e.id) && e.first !== undefined);
+  for (const old of gone) {
+    const at = successors.findIndex((e) => e.name === old.name && e.first! > (old.first ?? -Infinity) && e.first! >= old.seen - RESTART_OVERLAP_MS);
+    if (at < 0) continue;
+    const successor = successors.splice(at, 1)[0];
+    old.id = successor.id;
+    old.seen = successor.seen;
+    old.first = successor.first;
+    next = next.filter((e) => e !== successor);
   }
   return next;
 }
