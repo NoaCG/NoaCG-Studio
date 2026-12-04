@@ -82,6 +82,32 @@ test('a failed padded Take keeps foreground and disarms the background follower'
   } finally { await server.close(); }
 });
 
+test('a padded still whose PLAY is answered late is uncertain, keeps its name and sends nothing behind it (#2811)', async () => {
+  // CasparCG answers PLAY only once the file is open: a slow open outlasts the Bridge's wait and
+  // the still airs after it. Its reading must still name the still, not its file:// address.
+  const url = pictureUrl(source);
+  let playing = false;
+  const server = await fakeCaspar(line => {
+    if (line.startsWith('LOADBG')) return '202 LOADBG OK\r\n';
+    if (line.startsWith('PLAY')) { playing = true; return undefined; }
+    if (line === 'INFO 2') return playing ? info('<producer>empty</producer>', video(url)) : info(image(source));
+    return '400 ERROR\r\n';
+  });
+  try {
+    const adapter = createCasparcgAdapter();
+    const target = { adapter: 'casparcg', host: '127.0.0.1', port: server.port };
+    const result = await adapter.act(target, action, { follower: { file: 'NEXT' } });
+    assert.equal(result.ok, false);
+    assert.equal(result.error.code, 'uncertain');
+    assert.match(server.seen.at(-1), /^PLAY 2-90 /, 'no disarm queued behind a PLAY that may still run');
+    assert.equal(result.follower, null, 'its LOADBG replaced what waited behind the layer');
+    const state = await adapter.state(target, 2);
+    assert.equal(state.ok, true);
+    assert.equal(state.value[0].producer, 'still');
+    assert.equal(state.value[0].file, item.name);
+  } finally { await server.close(); }
+});
+
 test('an unpaddable format is refused before replacing foreground', async () => {
   const server = await fakeCaspar(line => line.startsWith('INFO') ? info(image('C:/Caspar/media/G1/PHOTO.tiff')) : '202 LOADBG OK\r\n');
   try {

@@ -632,7 +632,8 @@ export interface MemberTake {
   /** Sent, and only its output can say whether it is on air: an imported OGraf package, whose
    *  Graphic answers on the output alone (control/ografOutcome.ts). */
   unconfirmed?: true;
-  /** An OSC message whose send may have left this computer: its On Out is owed all the same. */
+  /** Sent and not confirmed, so it may still happen: an OSC message whose send may have left this
+   *  computer (its On Out is owed all the same), or a server Take not answered in time. */
   uncertain?: true;
 }
 
@@ -675,7 +676,8 @@ export async function runTogether(plan: Extract<TogetherPlan, { ok: true }>, sen
     const { cue } = member;
     if (send.stopped()) return { cueId: cue.id, label: cue.label, ok: false, sent: false, note: `${cue.label} was not sent: the folder was taken off first.` };
     const r = await go();
-    if (r.ok && send.stopped()) await send.off(member);
+    // Taken back off once it landed, or may still land: a server Take not answered in time (#2811).
+    if ((r.ok || r.uncertain) && send.stopped()) await send.off(member);
     return { ...r, cueId: cue.id, label: cue.label, sent: true };
   };
   const now = send.now ?? (() => performance.now());
@@ -778,6 +780,11 @@ export interface ServerVerbOutcome {
   ok: boolean;
   note: string;
   accepted: AcceptedVerb[];
+  /** The verb's own action was sent and not answered in time: it may still happen, as a Take that
+   *  airs late (issue #2811). Never set when the server refused it or was not reached. */
+  uncertain?: true;
+  /** With `uncertain`: the slot it was sent to, where an Out for it must go. */
+  sentTo?: Slot;
 }
 
 /**
@@ -858,7 +865,7 @@ export async function runServerVerb({
       ? sequenceAction(sequence, slot, loop)
       : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
   const result = await act(action);
-  if (result.state !== 'ok') return { ok: false, note: notConfirmed(label, result, result.detail), accepted };
+  if (result.state !== 'ok') return { ok: false, note: notConfirmed(label, result, result.detail), accepted, ...(result.uncertain ? { uncertain: true as const, sentTo: slot } : {}) };
   took(verb, slot, result);
   // On air, and part of it did not go through (a Clear at the end the server refused): said as the
   // one untrue thing a tick would otherwise hide.

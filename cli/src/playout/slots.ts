@@ -84,6 +84,10 @@ interface SlotMemory {
   /** Actions sent and not yet answered. A reading taken meanwhile is from BEFORE them. */
   inFlight: number;
   instance?: Instance;
+  /** A Take the server was given and did not answer in time (issue #2811): CasparCG answers PLAY
+   *  only once the file is open, so it may still air. Not this Bridge's clip until a reading shows
+   *  it there; `startedAt` is when the wait ran out. */
+  pending?: Instance;
   follower?: Follower;
   sequence?: SequenceRun;
   /** The tail of the slot's serial queue. */
@@ -112,6 +116,10 @@ const SWITCH_JUMP_S = 0.1;
 export const LOADING_GRACE_MS = 1500;
 /** How far ahead of the time since the take a new clip's first reading may be: frame rounding. */
 const ARRIVAL_SLACK_S = 0.5;
+/** How long a Take not answered in time may still be confirmed by a reading. CasparCG runs a
+ *  channel's commands one at a time, so the next reading normally comes after the late PLAY; this is
+ *  only the bound for one that never comes. */
+export const PENDING_MS = 30_000;
 
 function targetKey(target: Target): string {
   if (target.adapter === 'vmix') return `vmix ${target.port ?? ''}`;
@@ -237,8 +245,16 @@ export class SlotMemoryBank {
   /** A take the server accepted: this is now what the Bridge started on the slot. */
   started(target: Target, slot: Slot, item: ItemRef, cueId?: string): string {
     const id = `${this.session}.${++this.count}`;
-    this.memory(target, slot).instance = { id, item, startedAt: this.now(), ...(cueId ? { cueId } : {}) };
+    const m = this.memory(target, slot);
+    m.instance = { id, item, startedAt: this.now(), ...(cueId ? { cueId } : {}) };
+    delete m.pending;
     return id;
+  }
+
+  /** A take sent and not answered in time: it may still air, and the next reading that shows it
+   *  makes it this Bridge's (`observe`). What was on the slot stays as it was until then. */
+  private mayStart(target: Target, slot: Slot, item: ItemRef, cueId?: string): void {
+    this.memory(target, slot).pending = { id: `${this.session}.${++this.count}`, item, startedAt: this.now(), ...(cueId ? { cueId } : {}) };
   }
 
   /** A sequence the server accepted - or a take that still owes its Clear: its first entry plays,
@@ -252,7 +268,9 @@ export class SlotMemoryBank {
 
   /** An Out or a Clear the server accepted: nothing of this Bridge's is left on the slot. */
   ended(target: Target, slot: Slot): void {
-    forget(this.memory(target, slot));
+    const m = this.memory(target, slot);
+    forget(m);
+    delete m.pending;
   }
 
   /**
@@ -291,6 +309,12 @@ export class SlotMemoryBank {
     }
     if (r.ok && r.value.follower !== undefined) this.setFollower(target, slot, r.value.follower);
     if (!r.ok && r.follower === null) this.setFollower(target, slot, null);
+    // Sent and not answered in time: CasparCG still runs it once the file is open. Only CasparCG's
+    // readings can show it, and only there does nothing overtake it on the channel.
+    if (!r.ok && r.error.code === 'uncertain' && slot.adapter === 'casparcg') {
+      if (action.verb === 'take') this.mayStart(target, slot, action.item, action.cueId);
+      if (action.verb === 'sequence') this.mayStart(target, slot, action.entries[0].item, action.entries[0].cueId);
+    }
     return instance;
   }
 
@@ -346,11 +370,27 @@ export class SlotMemoryBank {
    * air whichever of them read first.
    */
   private observe(m: SlotMemory, r: SlotReading): boolean {
-    const inst = m.instance;
     // With an action in flight the reading is from before it: it judges nothing.
-    if (!inst || m.inFlight) return false;
-    const age = this.now() - inst.startedAt;
+    if (m.inFlight) return false;
     const holds = r.producer !== 'empty' && r.producer !== 'colour';
+    if (m.pending) {
+      const p = m.pending;
+      const since = this.now() - p.startedAt;
+      // The Take that was not answered in time, on air now: from here it is this Bridge's clip. Not
+      // the same file further in than the time since, which is the old copy of a re-take.
+      if (holds && playsItem(p.item, r.file) && (r.position === undefined || r.position <= since / 1000 + ARRIVAL_SLACK_S)) {
+        // Counted from when it went on air; a PLAY of a file left nothing behind it.
+        m.instance = { ...p, startedAt: this.now() - (r.position ?? 0) * 1000, ...(r.position !== undefined ? { lastPosition: r.position } : {}) };
+        delete m.pending;
+        delete m.sequence;
+        delete m.follower;
+        return false;
+      }
+      if (since >= PENDING_MS) delete m.pending;
+    }
+    const inst = m.instance;
+    if (!inst) return false;
+    const age = this.now() - inst.startedAt;
     const same = holds && playsItem(inst.item, r.file);
     // Just taken, and what the layer shows cannot be the new clip yet (see LOADING_GRACE_MS).
     const arriving = age < LOADING_GRACE_MS && (!same || (r.position !== undefined && r.position > age / 1000 + ARRIVAL_SLACK_S));
@@ -412,6 +452,8 @@ export class SlotMemoryBank {
       // A layer the server has not made yet, just after a take onto a cleared channel: arriving too.
       const arriving = !!m.instance && this.now() - m.instance.startedAt < LOADING_GRACE_MS;
       if (!m.inFlight && !arriving) forget(m);
+      // Nothing there yet: a Take not answered in time may still put it there, until its bound.
+      if (!m.inFlight && m.pending && this.now() - m.pending.startedAt >= PENDING_MS) delete m.pending;
       out.push({
         layer,
         producer: 'empty',

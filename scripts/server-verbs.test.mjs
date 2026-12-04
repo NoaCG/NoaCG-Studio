@@ -99,6 +99,14 @@ test('the refusal holds up only a Take: Out goes whatever it says', async () => 
   assert.deepEqual(h.sent.map((s) => s.action.verb), ['out']);
 });
 
+test('an Out owed to a Take that may still air goes where that Take went; a Take never moves by it (#2811)', async () => {
+  const r = rundownOf([cue('a', 'a')], [vt('a')]);
+  const h = harness();
+  assert.equal((await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'out', { label: 'Out', options: { at: slot(3, 40) } }))).ok, true);
+  assert.equal((await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'take', { options: { at: slot(3, 40) } }))).ok, true);
+  assert.deepEqual(h.sent.map((s) => `${s.action.verb} ${s.action.slot.channel}-${s.action.slot.layer}`), ['out 3-40', 'take 2-10']);
+});
+
 test('the order (W1): settings read at the press, the action built and sent, folded, the server woken, then the save', async () => {
   const r = rundownOf([cue('s', 's')], [strap]);
   const h = harness();

@@ -12,7 +12,7 @@ import { casparcgAdapter, framesAt, readsState, slotReading } from '../dist/play
 import { parseInfo } from '../dist/playout/info.js';
 import { amcpSend } from '../dist/playout/amcp.js';
 import { createBridgeServer } from '../dist/playout/server.js';
-import { LOADING_GRACE_MS, playsItem, SlotMemoryBank } from '../dist/playout/slots.js';
+import { LOADING_GRACE_MS, PENDING_MS, playsItem, SlotMemoryBank } from '../dist/playout/slots.js';
 import { ServerLinks } from '../dist/playout/links.js';
 import { fakeCasparServer } from './_fakeCasparServer.mjs';
 
@@ -245,6 +245,95 @@ function takeOn(m, cueId) {
   m.settled(target, slot(2, 10));
   return m.started(target, slot(2, 10), clip, cueId);
 }
+
+/** A take as the server route runs one when the server did not answer it in time (#2811). */
+function uncertainTake(m, cueId, item = clip, at = slot(2, 10)) {
+  m.advance(target, at);
+  m.acted(target, at, { verb: 'take', item, slot: at, cueId }, { ok: false, error: { hop: 'target', code: 'uncertain', detail: 'late' } });
+  m.settled(target, at);
+}
+
+test('a Take not answered in time is this Bridge\'s clip once a reading shows it on air, and not before (#2811)', () => {
+  let now = 50_000;
+  const m = new SlotMemoryBank('s1', () => now);
+  const other = { kind: 'media', name: 'OTHER' };
+  // The old clip, this Bridge's, plays on; the new Take is sent and not answered.
+  m.advance(target, slot(2, 10));
+  m.settled(target, slot(2, 10));
+  m.started(target, slot(2, 10), other, 'cue-old');
+  now += LOADING_GRACE_MS + 1;
+  uncertainTake(m, 'cue-big');
+  let [s] = m.annotate(target, 2, [reading({ file: 'OTHER', position: 8 })]);
+  assert.equal(s.cueId, 'cue-old', 'until it airs, what plays is what played');
+  assert.notEqual(s.instance, undefined);
+  assert.equal(m.plays(target, slot(2, 10), clip), false, 'its ending cannot be changed yet');
+  // It airs late: from that reading on it is this Bridge's, and its ending may be changed.
+  now += 2000;
+  [s] = m.annotate(target, 2, [reading({ position: 1.2 })]);
+  assert.equal(s.cueId, 'cue-big');
+  assert.match(s.instance, /^s1\./);
+  assert.equal(m.plays(target, slot(2, 10), clip), true);
+  // And it stays so as it plays on.
+  now += 1000;
+  [s] = m.annotate(target, 2, [reading({ position: 2.2 })]);
+  assert.equal(s.cueId, 'cue-big');
+});
+
+test('a Take not answered in time: a re-take of the same file is confirmed by the new copy, never the old one; a still has no position', () => {
+  let now = 50_000;
+  const m = new SlotMemoryBank('s1', () => now);
+  takeOn(m, 'cue-1');
+  now += 20_000;
+  uncertainTake(m, 'cue-1b');
+  // The old copy, 20 s in: not the new Take.
+  let [s] = m.annotate(target, 2, [reading({ position: 20 })]);
+  assert.equal(s.cueId, 'cue-1');
+  now += 1500;
+  [s] = m.annotate(target, 2, [reading({ position: 0.8 })]);
+  assert.equal(s.cueId, 'cue-1b', 'the new copy from its start');
+  // A still reads no position: what shows it is enough, and its count is no NaN.
+  const still = { kind: 'media', name: 'PHOTO' };
+  const p = new SlotMemoryBank('s2', () => now);
+  uncertainTake(p, 'cue-still', still);
+  [s] = p.annotate(target, 2, [reading({ producer: 'still', file: 'PHOTO', position: undefined, segment: undefined })]);
+  assert.equal(s.cueId, 'cue-still');
+  now += LOADING_GRACE_MS + 1;
+  [s] = p.annotate(target, 2, [reading({ producer: 'still', file: 'PHOTO', position: undefined, segment: undefined })]);
+  assert.equal(s.cueId, 'cue-still');
+});
+
+test('a Take not answered in time that never airs is dropped after its bound; Out, a new Take or another layer\'s silence end it', () => {
+  let now = 50_000;
+  const m = new SlotMemoryBank('s1', () => now);
+  uncertainTake(m, 'cue-big');
+  // The layer is not listed yet (a cleared channel): it may still come.
+  let [s] = m.annotate(target, 2, []);
+  assert.equal(s.instance, undefined);
+  now += 3000;
+  [s] = m.annotate(target, 2, [reading({ position: 0.5 })]);
+  assert.equal(s.cueId, 'cue-big', 'a layer listed late still confirms it');
+  // Past its bound it is no longer waited for.
+  const late = new SlotMemoryBank('s2', () => now);
+  uncertainTake(late, 'cue-big');
+  late.annotate(target, 2, [reading({ file: 'OTHER', position: 4 })]);
+  now += PENDING_MS;
+  late.annotate(target, 2, [reading({ file: 'OTHER', position: 34 })]);
+  [s] = late.annotate(target, 2, [reading({ position: 0.5 })]);
+  assert.equal(s.instance, undefined, 'dropped');
+  // Out ends it: a clip that airs after an Out is not taken as this Bridge's.
+  const out = new SlotMemoryBank('s3', () => now);
+  uncertainTake(out, 'cue-big');
+  out.advance(target, slot(2, 10));
+  out.acted(target, slot(2, 10), { verb: 'out', item: clip, slot: slot(2, 10) }, { ok: true, raw: '202', value: {} });
+  out.settled(target, slot(2, 10));
+  [s] = out.annotate(target, 2, [reading({ position: 0.5 })]);
+  assert.equal(s.instance, undefined);
+  // Only CasparCG's readings can confirm it, so nothing waits on another adapter's slot.
+  const vmix = new SlotMemoryBank('s4', () => now);
+  const player = { adapter: 'vmix', player: 1 };
+  vmix.acted(target, player, { verb: 'take', item: clip, slot: player, cueId: 'v' }, { ok: false, error: { hop: 'target', code: 'uncertain', detail: 'late' } });
+  assert.equal(vmix.plays(target, player, clip), false);
+});
 
 test('generations move before a command, and an instance lives only while its clip plays', () => {
   let now = 0;
@@ -615,6 +704,30 @@ test('/state reads a channel, and every action\'s reply carries the slot\'s gene
   assert.equal(refused.body.ok, false);
   state = await call('/state', { target: casparTarget, channel: 2 });
   assert.equal(state.body.slots[0].generation, 5);
+});
+
+test('a Take answered after the wait airs late as this Bridge\'s clip: the next reading names its cue and its ending can be changed (#2811)', async (t) => {
+  // CasparCG answers PLAY only once the file is open; this one opens after the Bridge's 4 s wait.
+  let aired;
+  const opened = new Promise((r) => (aired = r));
+  const caspar = await fakeCasparServer({
+    media: { BIG: { kind: 'movie', seconds: 60, fps: 25 } },
+    channels: { 2: { fps: 50 } },
+    intercept: (line, { answer }) => (line.startsWith('PLAY 2-10 "BIG"') ? new Promise((r) => setTimeout(() => { const reply = answer(); aired(); r(reply); }, 4_300)) : undefined),
+  });
+  t.after(() => caspar.close());
+  const { call, casparTarget } = await bridge(t, caspar);
+  const at = { adapter: 'casparcg', channel: 2, layer: 10 };
+  const take = await call('/act', { target: casparTarget, action: { verb: 'take', item: { kind: 'media', name: 'BIG' }, slot: at, cueId: 'cue-big' } });
+  assert.deepEqual([take.body.ok, take.body.error.code], [false, 'uncertain']);
+  await opened;
+  caspar.advance(1_000);
+  const state = await call('/state', { target: casparTarget, channel: 2 });
+  const [slot] = state.body.slots;
+  assert.deepEqual([slot.file, slot.cueId], ['BIG', 'cue-big']);
+  assert.match(slot.instance, /^b1\./, 'this Bridge\'s clip, so the page draws it ON AIR');
+  const ending = await call('/act', { target: casparTarget, action: { verb: 'ending', slot: at, item: { kind: 'media', name: 'BIG' }, playback: { end: 'loop' } } });
+  assert.equal(ending.body.ok, true, JSON.stringify(ending.body));
 });
 
 test('immediate Clear removes owned or external media and its queue, keeping other slots', async (t) => {

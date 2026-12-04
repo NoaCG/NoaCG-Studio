@@ -531,7 +531,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
     serverVerb: (c, verb, label, options = {}) => {
       const item = itemOf(c);
       if (!item) return Promise.resolve(null);
-      return call('server', `${verb} ${c.id} "${label}"${options.cut ? ' cut' : ''}${options.takenAt !== undefined ? ` at ${options.takenAt}` : ''}`, () => {
+      return call('server', `${verb} ${c.id} "${label}"${options.cut ? ' cut' : ''}${options.takenAt !== undefined ? ` at ${options.takenAt}` : ''}${options.at ? ` to ${options.at.channel}-${options.at.layer}` : ''}`, () => {
         const onAir = { ...ownership.onAir };
         if (verb === 'take') onAir[item.id] = { cueId: c.id, slot: slot(item.channel, item.layer) };
         if (verb === 'out') delete onAir[item.id];
@@ -745,6 +745,58 @@ test('Play through: one server Take of its first cue says its note; Out while it
   await d2;
   assert.equal(refused.log.at(-1), 'answer server take vt "Take of Clips"');
   assert.deepEqual(refused.notes, []);
+});
+
+test('Out while a server Take the server did not answer in time is on its way: its Out goes where the Take went, in every mode (#2811)', async () => {
+  // CasparCG answers PLAY once the file is open, so a Take not answered in time may still air.
+  // Nothing marks it ON AIR, yet the Out pressed meanwhile is owed: the server runs it after the
+  // Take, so the clip leaves once it is up.
+  const late = (to) => ({ ok: false, note: 'Take was sent but not confirmed', accepted: [], uncertain: true, sentTo: to });
+  // Play through: the Take went to the folder's slot, not the first clip's own.
+  const t = folderRig({ folders: [THROUGH], cues: throughCues });
+  t.hold();
+  const tDone = t.fp.take(THROUGH);
+  await settle();
+  void t.fp.out(THROUGH);
+  t.answer('take vt', late(slot(3, 40)));
+  await settle();
+  assert.equal(t.log.at(-1), 'server out vt "Out" to 3-40');
+  t.answer('out vt');
+  await tDone;
+  // All together, with All out: cut, to where it went.
+  const a = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  a.hold();
+  const aDone = a.fp.take(TOGETHER);
+  await settle();
+  a.fp.stopAll('all-out');
+  a.answer('take vt', late(slot(2, 10)));
+  await settle();
+  assert.equal(a.log.at(-1), 'server out vt "All out" cut');
+  a.answer('out vt');
+  await aDone;
+  // One by one.
+  const m = folderRig({ folders: [MANUAL], cues: manualCues });
+  m.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { M: 'g2' } } }));
+  m.hold();
+  const mDone = m.fp.step(MANUAL);
+  await settle();
+  void m.fp.out(MANUAL);
+  m.answer('take vt', late(slot(2, 10)));
+  await settle();
+  assert.equal(m.log.at(-1), 'server out vt "Out" to 2-10');
+  m.answer('out vt');
+  await mDone;
+  assert.deepEqual(m.folders().folderSteps, { M: null });
+  // A Take the server refused is not on air and owes nothing.
+  const r = folderRig({ folders: [MANUAL], cues: manualCues });
+  r.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { M: 'g2' } } }));
+  r.hold();
+  const rDone = r.fp.step(MANUAL);
+  await settle();
+  void r.fp.out(MANUAL);
+  r.answer('take vt', { ok: false, note: 'refused', accepted: [] });
+  await rDone;
+  assert.ok(!r.log.some((l) => l.startsWith('server out')), r.log.join('\n'));
 });
 
 test('Out takes every server cue of the folder off, one after another, then its graphics in one send, and moves liveCue only after the answer', async () => {
