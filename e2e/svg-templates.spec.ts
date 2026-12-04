@@ -275,14 +275,25 @@ async function walkChoice(page: Page, air: FrameLocator, t: Template, name: stri
   const segmented = (await field.getAttribute('role')) === 'radiogroup';
   const offered = await field.locator(segmented ? 'button' : 'option').allTextContents();
   expect(offered, 'the operator picks among the options, and an empty value only where the choice starts empty').toEqual(choice.start ? choice.options : ['-', ...choice.options]);
-  // Every option is a button of its own, greyed only while it is the one showing; the start
-  // stays live (data alone can show another option while the machine rests on the start).
+  // Every option is a button of its own, and every one stays live (#2703): data alone can show
+  // another option while the machine rests where the last press left it.
   for (const o of choice.options) await expect(press(o)).toBeEnabled();
   for (const [i, o] of choice.options.filter((label) => label !== choice.start).entries()) {
     await press(o).click();
     await only(o);
-    await expect(press(o), `${o} is greyed while it shows`).toBeDisabled();
+    await expect(press(o), `${o} stays live while it shows`).toBeEnabled();
     if (i === 0) await checkAir(page, air, `${t.slug}-2-${o.toLowerCase()}`);
+  }
+  // An option sent as data after a press: the pressed option's button brings it back in one press.
+  {
+    const [pressed, sent] = choice.options.slice(-2);
+    await press(pressed).click();
+    await only(pressed);
+    await air.locator('svg').first().evaluate((_, v) => (window as unknown as { update(raw: string): void }).update(JSON.stringify({ [v.id]: v.value })), { id: state, value: sent.toLowerCase() });
+    await only(sent);
+    await expect(press(pressed), `${pressed} stays live while data shows ${sent}`).toBeEnabled();
+    await press(pressed).click();
+    await only(pressed);
   }
   // CLEAR (TL5): a choice that starts empty goes back to empty; Clear stays live, since data alone
   // can show an option while the machine rests on none.

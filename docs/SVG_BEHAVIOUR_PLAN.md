@@ -228,7 +228,7 @@ more, and they are the two smallest recipes (§7c):
 |---|---|---|
 | `f:Label` | an editable field (exists) | an input |
 | `show:Label` | this hidden layer is a switch | Show *Label* / Hide *Label* |
-| `choice:Group/Option` | one of a set of mutually exclusive looks | one button per option, the current one greyed |
+| `choice:Group/Option` | one of a set of mutually exclusive looks | one button per option, every one live |
 
 `show:Sponsor`, `choice:Status/Live`, `choice:Status/Replay`, `choice:Status/Standby`. Illustrator
 escapes both characters (`_x3A_`, `_x2F_`) and `decodeLayerName` already reverses every `_xHH_`
@@ -373,7 +373,8 @@ vocabulary is only shapes it already has:
   answer), or one button per row (the score's `+1`), the recipe's choice;
 - a switch: two buttons, `Show X` and `Hide X`, in a "Switches" section, each carrying `set` on the
   reported field;
-- a choice: one button per option, the current one greyed by legality;
+- a choice: one button per option, every one live, since data can show an option the machine
+  is not on (#2703);
 - a `counter`'s legality riding the machine-state answer the way `noacgTextOverflow()` does, so a
   Next-page button greys on the last page with no arrow evaluating anything.
 

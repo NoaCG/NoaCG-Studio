@@ -3,7 +3,7 @@
 // A status bug that is live, replay or standby; an election board's counted checkpoints; a
 // weather card's day. The designer draws one hidden layer per option and names them
 // `choice:Status/Live`, `choice:Status/Replay`, ... - or picks "part of a choice" beside each in
-// the mapping step - and the operator gets one button per option with the current one greyed.
+// the mapping step - and the operator gets one button per option, every one live.
 //
 // Like the switch it is INSTANCED and its options are the recipe's ROWS, keyed by the option's own
 // name, so `rows` in the table reads `["LIVE", "REPLAY", "STANDBY"]` and each look is stamped
@@ -81,13 +81,14 @@ export const choiceRecipe: BehaviourRecipe = {
               id: key.toLowerCase(),
               name: `${ctx.name}: ${ctx.label(ROLE, key)}`,
               timeline: null,
-              // Reachable from every OTHER option and from none - never from itself, which is
-              // what greys the button for the option already showing. The STARTING option is the
-              // exception: data alone can show another option while the machine stays on the start
-              // (data never moves the machine), so its button must stay live to bring it back.
+              // Reachable from EVERY option, itself included, and from none. Data alone can show
+              // another option while the machine rests where the last press left it (data never
+              // moves the machine), so a button greyed by the machine's option could be one that
+              // is no longer on air, leaving the operator no press back to it (#2703). Every
+              // button stays live instead; pressing the option already showing re-enters it.
               edges: [
                 ...(start ? [] : ['none']),
-                ...ctx.rows.filter((k) => k !== key || k === start).map((k) => k.toLowerCase()),
+                ...ctx.rows.map((k) => k.toLowerCase()),
               ].map((from) => ({
                 from,
                 to: key.toLowerCase(),
