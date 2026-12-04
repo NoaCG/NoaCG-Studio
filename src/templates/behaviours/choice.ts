@@ -81,13 +81,14 @@ export const choiceRecipe: BehaviourRecipe = {
               id: key.toLowerCase(),
               name: `${ctx.name}: ${ctx.label(ROLE, key)}`,
               timeline: null,
-              // Reachable from every OTHER option and from none - never from itself, which is
-              // what greys the button for the option already showing. The STARTING option is the
-              // exception: data alone can show another option while the machine stays on the start
-              // (data never moves the machine), so its button must stay live to bring it back.
+              // Reachable from EVERY option, itself included, and from none. Data alone can show
+              // another option while the machine rests where the last press left it (data never
+              // moves the machine), so a button greyed by the machine's option could be one that
+              // is no longer on air, leaving the operator no press back to it (#2703). Every
+              // button stays live instead; pressing the option already showing re-enters it.
               edges: [
                 ...(start ? [] : ['none']),
-                ...ctx.rows.filter((k) => k !== key || k === start).map((k) => k.toLowerCase()),
+                ...ctx.rows.map((k) => k.toLowerCase()),
               ].map((from) => ({
                 from,
                 to: key.toLowerCase(),
