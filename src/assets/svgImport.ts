@@ -1110,6 +1110,20 @@ function groupLine(line: TextRun[]): TextRun[][] {
   return segments;
 }
 
+/** A `choice:Group/Option` layer name, as `extraPrefixOf` (templates/behaviours/naming.ts) reads it. */
+const CHOICE_OPTION_NAME = /^choice:\s*[^/]+\/.+$/i;
+
+/** Is this text drawn inside a choice OPTION? Its words are part of that option's look (an alert
+ *  level's ADVISORY), never something the operator types, so it is kept out of the fields just as
+ *  the text of a hidden option is. Offered, it took the option's own name and the option arrived
+ *  renamed, playing under a key nothing asked for (#2700). */
+function inChoiceOption(el: Element, root: Element): boolean {
+  for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
+    if (node.tagName.toLowerCase() === 'g' && CHOICE_OPTION_NAME.test(layerName(node))) return true;
+  }
+  return false;
+}
+
 /**
  * The bindable text nodes, in document order. A `<text>` whose runs each stand alone as a field
  * offers each of them - ids are legal on tspans and getElementById finds them, so a placed label
@@ -1118,7 +1132,7 @@ function groupLine(line: TextRun[]): TextRun[][] {
  */
 function textCandidates(svg: Element, fontSize: (el: Element) => number): Element[] {
   const out: Element[] = [];
-  for (const text of Array.from(svg.querySelectorAll('text')).filter((el) => isOffered(el, svg))) {
+  for (const text of Array.from(svg.querySelectorAll('text')).filter((el) => isOffered(el, svg) && !inChoiceOption(el, svg))) {
     // TEXT ON A PATH binds the `<textPath>` itself, not the `<text>` around it. `update()`
     // writes textContent, and writing it on the `<text>` REPLACES the textPath element — the
     // first thing an operator typed would straighten the curve the designer drew.
