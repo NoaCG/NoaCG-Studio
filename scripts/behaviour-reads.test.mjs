@@ -618,6 +618,24 @@ test('quiz rows in use: a Row shows while its answer has text, and no pick or ve
   assert.deepEqual(typeOf(quiz({ C: 'p3' })).fields, typeOf(quiz()).fields);
 });
 
+test('a vote row the round no longer lists reads blank, never its last round\'s word; an empty round leaves the board as drawn (#2702)', () => {
+  const rt = runtimeOf({
+    recipe: 'vote', rows: ['1', '2', '3'], fields: {},
+    layers: { option: { 1: 'c1', 2: 'c2', 3: 'c3' }, bar: { 1: 'c4', 2: 'c5', 3: 'c6' }, percent: { 1: 'c7', 2: 'c8', 3: 'c9' } },
+  });
+  const options = rt.table.fields.options;
+  const labels = () => ['1', '2', '3'].map((k) => rt.derive('options:label', k));
+  rt.values[options] = 'Saturday | 62\nSunday | 27\nFriday | 11';
+  assert.deepEqual(labels(), ['Saturday', 'Sunday', 'Friday']);
+  rt.values[options] = 'Saturday | 1\nSunday | 3';
+  const [first, second, third] = labels();
+  assert.deepEqual([first, second], ['Saturday', 'Sunday']);
+  assert.equal(typeof third, 'object', 'the unlisted row answers the blank, which the paint loop writes as empty');
+  assert.equal(rt.derive('options:percent', '3'), '0%', 'its figure reads 0, as before');
+  rt.values[options] = '';
+  assert.deepEqual(labels(), ['', '', ''], 'an empty round says nothing, so the drawn words stay');
+});
+
 test('S2: the frozen runtime refuses the new words, and importing again is the fix', () => {
   const table = JSON.parse(VOTE.js.slice(VOTE.js.indexOf('{', VOTE.js.indexOf('var NOACG_BEHAVIOUR = ')), VOTE.js.indexOf('\n};\n', VOTE.js.indexOf('var NOACG_BEHAVIOUR = ')) + 2));
   const textRole = Object.entries(table.fields).find(([, id]) => typeof id === 'string' && !(table.kinds ?? {})[id])[0];

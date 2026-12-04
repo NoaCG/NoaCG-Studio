@@ -511,6 +511,10 @@ noacgKinds.rank = {
   }
 };
 
+// noacgBlank: what a derivation answers for a readout that must read EMPTY, as opposed to ''
+// (nothing to say, so the drawn word stays). Only the paint loop's write compares it.
+var noacgBlank = { blank: true };
+
 // share: a "Label | count" list, one line per row (the vote's wire). Facts: "leader" on the row
 // with the most votes - never on a tie, because a projected winner picked from two equal rows is
 // untrue - and "listed" on a row the list has a line for. Derives each row's label, its share of
@@ -563,7 +567,10 @@ noacgKinds.share = {
     for (var i = 0; i < rows.length; i++) total += rows[i].count;
     var row = at === -1 ? null : rows[at];
     var share = row && total > 0 ? row.count / total : 0;
-    if (name === 'label') return row ? row.label : '';
+    // A drawn row the round no longer lists is BLANKED, never left on its last round's word: a
+    // results board must not name an option that is not in the round (#2702). An empty round
+    // still says nothing, so the board the designer filled in stays as drawn.
+    if (name === 'label') return row ? row.label : at !== -1 && rows.length > 0 ? noacgBlank : '';
     if (name === 'share') return share;
     if (name === 'percent') return noacgPercentText(share * 100);
     // The row's own count, as a figure (svg-template-library TL5, the owner's ruling A on #2678).
@@ -1336,7 +1343,8 @@ ${withAwards ? `  // The entries this repaint answered are spent: the next state
         else {
           // A readout with nothing to say is left as drawn - an empty round must not blank a
           // board the designer filled in.
-          if (value !== null && value !== undefined && value !== '') noacgReadoutWrite(targets[g], String(value));
+          if (value === noacgBlank) noacgReadoutWrite(targets[g], '');
+          else if (value !== null && value !== undefined && value !== '') noacgReadoutWrite(targets[g], String(value));
           if (rule.size) noacgReadoutSize(targets[g], noacgDerive(rule.size, keys[k]), rule);
           noacgReadoutInk(targets[g], plates[keys[k] === null ? '' : String(keys[k])] || []);
         }
