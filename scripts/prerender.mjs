@@ -19,7 +19,7 @@
 // either to be true.
 
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from 'vite';
@@ -141,8 +141,9 @@ function card(entry) {
   return `<li><a href="/templates/${escape(slug)}"><img src="${escape(pictureOf(variant))}" alt="" width="1200" height="630" loading="lazy" decoding="async" /><span>${escape(variant.name)}</span></a></li>`;
 }
 
-/** The hub's list (templates.html, in place of HUB_MARKER): a link to each category, then each
- *  category's designs. Static HTML, complete without JavaScript. */
+/** The hub's list (templates.html, in place of HUB_MARKER, by the generated-pages plugin in
+ *  vite.config.ts): a link to each category, then each category's designs. Static HTML, complete
+ *  without JavaScript. */
 export const HUB_MARKER = '<!--templates:hub-->';
 
 export function renderTemplatesHub(entries) {
@@ -376,17 +377,9 @@ export async function writeTemplatePages(entries, outDir) {
   }
 }
 
-/** The hub page the build wrote from templates.html, with its list put in place of the marker. */
-async function writeHub(entries, file) {
-  const html = await readFile(file, 'utf8');
-  if (!html.includes(HUB_MARKER)) throw new Error(`${file}: no ${HUB_MARKER} to fill`);
-  await writeFile(file, html.replace(HUB_MARKER, () => renderTemplatesHub(entries)), 'utf8');
-}
-
 async function main() {
   const entries = await loadCatalogEntries();
   await writeTemplatePages(entries, path.join(distDir, 'templates'));
-  await writeHub(entries, path.join(distDir, 'templates.html'));
   const unpictured = entries.filter((e) => !hasPreview(e.variant)).map((e) => e.variant.id);
   if (unpictured.length) console.warn(`No preview image yet (node scripts/template-previews.mjs --missing): ${unpictured.join(', ')}`);
   await writeFile(path.join(distDir, 'sitemap.xml'), sitemap(entries), 'utf8');
