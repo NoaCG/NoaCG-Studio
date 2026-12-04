@@ -456,9 +456,8 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       if (!session.alive() || !io.canWrite()) return;
       eligibility++;
       // Typing again after the press, before the held save ran: the typing carries on in the same
-      // draft and history group, saved on its own idle delay. Nothing here starts a write: a write
-      // queued in the same call as `editing` opens a group would land after that group's snapshot,
-      // and the history would then drop the draft. (Another cue's edit never finds this draft
+      // draft and history group, saved on its own idle delay. A group's snapshot is taken in queue
+      // order, after any write already queued (#2394). (Another cue's edit never finds this draft
       // owed: the page saves and clears it when the selection moves, `selectCue`.)
       if (held && !pressing) dropHeld();
       const d = part.get();

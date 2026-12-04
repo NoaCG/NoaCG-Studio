@@ -7,7 +7,8 @@ import type { DraftCommitId } from '../../model/cueDraftCommit';
 import { RundownHistory, cueFieldsKey, draftSaveOvertaken, cueTextKey, landedReplacement, rundownSlice, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 
 type WriteResult = { shows: Show[]; error: string | null; refused?: string | null };
-type Group = { key: string; before: RundownSlice; after: RundownSlice; valid: boolean };
+/** `ready`: the snapshot was taken in queue order, after every write queued before the group (#2394). */
+type Group = { key: string; before: RundownSlice; after: RundownSlice; valid: boolean; ready: boolean };
 type Typing = {
   cueId: string;
   text: string | null;
@@ -146,11 +147,11 @@ export function useRundownHistory(
   }, [identity]);
 
   /** `draft`: the typed cue's save, which a cleared history does not void; `perform` judges it
-   *  against the rundown it finds (#2572, D5). */
-  function enqueue<T>(operation: () => Promise<T>, stale: T, draft = false): Promise<T> {
+   *  against the rundown it finds (#2572, D5). `quiet`: an operation that changes nothing drawn. */
+  function enqueue<T>(operation: () => Promise<T>, stale: T, draft = false, quiet = false): Promise<T> {
     const generation = epoch.current.value, held = queue.current, session = lifetime.current.generation;
     const canFinish = () => held === queue.current && session === lifetime.current.generation;
-    held.count++; queued.current++; changed();
+    held.count++; queued.current++; if (!quiet) changed();
     const result = held.tail.then(async () => {
       if (!canFinish() || (!draft && generation !== epoch.current.value) || !canAuthorAccount()) return stale;
       return operation();
@@ -158,7 +159,7 @@ export function useRundownHistory(
       if (canFinish() && (draft || generation === epoch.current.value)) callbacks.current.note(error instanceof Error ? error.message : 'The rundown edit was not saved.');
       return stale;
     });
-    held.tail = result.finally(() => { held.count--; if (canFinish()) { changed(); reconcile(); } });
+    held.tail = result.finally(() => { held.count--; if (canFinish()) { if (!quiet) changed(); reconcile(); } });
     return result;
   }
   function record(before: RundownSlice, after: RundownSlice, label: string) {
@@ -171,7 +172,7 @@ export function useRundownHistory(
     const current = fresh(); if (!current) return false;
     const before = rundownSlice(current);
     // A typing group whose history was cleared no longer says what the rundown should be (D5).
-    if (held && !held.valid) held = undefined;
+    if (held && (!held.valid || !held.ready)) held = undefined;
     let pending = pendingTeam.current;
     const expected = pending?.after ?? held?.after ?? history.current.peek('undo')?.after ?? history.current.peek('redo')?.before ?? keptAt.current;
     let keptNote = !!draft && !!keptAt.current;
@@ -276,7 +277,7 @@ export function useRundownHistory(
     const held = group.current; group.current = null;
     if (!held) return Promise.resolve(true);
     return enqueue(async () => {
-      if (!held.valid) return false;
+      if (!held.valid || !held.ready) return false;
       if (pendingTeam.current?.group === held) { pendingTeam.current.closed = true; return false; }
       const current = fresh();
       const now = current ? rundownSlice(current) : null;
@@ -291,7 +292,14 @@ export function useRundownHistory(
     void closeGroup();
     const current = fresh(); if (!current) return;
     const slice = rundownSlice(current);
-    group.current = { key, before: slice, after: slice, valid: true };
+    const opened: Group = { key, before: slice, after: slice, valid: true, ready: false };
+    group.current = opened;
+    // The snapshot is taken in queue order: a write still queued (the save a selection change
+    // started) lands first, so it is never read as a change made elsewhere that drops this typing (#2394).
+    void enqueue(async () => {
+      const now = fresh(); if (!now || !opened.valid) return false;
+      opened.before = opened.after = rundownSlice(now); opened.ready = true; return true;
+    }, false, true, true);
     // A restored draft can already be open before the history sees its first edit.
     const cueId = key.slice(0, key.indexOf(':'));
     if (typing.current?.cueId !== cueId) typing.current = { cueId, text: cueTextKey(slice, cueId) };
