@@ -277,58 +277,63 @@ test('a restarted output that joins before its old entry drops takes the old row
   const caspar = (id) => output({ id, name: 'CasparCG 1-20' });
   const obs = output({ id: 'b', engine: 'OBS · Chromium 127' });
   const T = NOW - 10 * 60_000;
-  // The page opens with both already there: it did not see them arrive.
-  let exp = rememberOutputs([], [caspar('a'), obs], T, new Set());
-  assert.deepEqual(exp.map((e) => e.first), [undefined, undefined]);
-  let was = new Set(['a', 'b']);
+  const ids = (list) => list.map((e) => e.id);
+  // The page opens on an empty view, then the first sync finds both: nothing was seen before them.
+  let exp = rememberOutputs([], [], T - 1000, new Set());
+  exp = rememberOutputs(exp, [caspar('a'), obs], T, new Set());
+  assert.ok(exp.every((e) => !e.beside));
   // The machine restarts without closing its socket: the new id joins while 'a' still lingers.
-  exp = rememberOutputs(exp, [caspar('a'), obs, caspar('c')], T + 60_000, was, true);
-  assert.deepEqual(exp.map((e) => e.id), ['a', 'b', 'c'], 'both present: nothing to retire yet');
-  assert.equal(exp[2].first, T + 60_000);
-  was = new Set(['a', 'b', 'c']);
+  exp = rememberOutputs(exp, [caspar('a'), obs, caspar('c')], T + 30_000, new Set(['a', 'b']));
+  assert.deepEqual(ids(exp), ['a', 'b', 'c'], 'both present: nothing to retire yet');
+  assert.deepEqual(exp[2].beside, { at: T + 30_000, ids: ['a'] });
   // Realtime drops the dead entry a minute later: the new id takes the old row, in its place.
-  exp = rememberOutputs(exp, [obs, caspar('c')], T + 120_000, was, true);
+  exp = rememberOutputs(exp, [obs, caspar('c')], T + 90_000, new Set(['a', 'b', 'c']));
   assert.deepEqual(exp.map((e) => `${e.id}:${e.name}`), ['c:CasparCG 1-20', 'b:OBS · Chromium 127']);
-  const after = read({ peers: [output({ id: 'c', name: 'CasparCG 1-20' }), obs], expected: exp.map((e) => ({ ...e, seen: NOW })), now: NOW });
+  const after = read({ peers: [caspar('c'), obs], expected: exp });
   assert.ok(after.outputs.every((o) => !o.gone), 'no "not answering" row is left');
   assert.equal(after.summary.lost, undefined);
 
-  // A reload keeps its id: the row is kept as it was, nothing moves.
-  const reloaded = rememberOutputs(exp, [obs, caspar('c')], T + 130_000, new Set(['b', 'c']), true);
-  assert.deepEqual(reloaded.map((e) => `${e.id}:${e.first}`), [`c:${T + 60_000}`, 'b:undefined']);
+  // A reload keeps its id: the rows stay as they were.
+  assert.deepEqual(rememberOutputs(exp, [obs, caspar('c')], T + 100_000, new Set(['b', 'c'])), exp.map((e) => ({ ...e, seen: T + 100_000 })));
 
   // Two outputs of one name, the second played well before the first really dies: it stays red.
   let two = rememberOutputs([], [caspar('x')], T, new Set());
-  two = rememberOutputs(two, [caspar('x'), caspar('y')], T + 1000, new Set(['x']), true);
-  two = rememberOutputs(two, [caspar('y')], T + 1000 + RESTART_OVERLAP_MS + 1, new Set(['x', 'y']), true);
-  assert.deepEqual(two.map((e) => e.id), ['x', 'y']);
-  const lost = read({ peers: [caspar('y')], expected: two.map((e) => (e.id === 'x' ? { ...e, seen: NOW - NOT_ANSWERING_MS - 1000 } : { ...e, seen: NOW })) });
+  two = rememberOutputs(two, [caspar('x'), caspar('y')], T + 1000, new Set(['x']));
+  two = rememberOutputs(two, [caspar('y')], T + 1000 + RESTART_OVERLAP_MS + 1, new Set(['x', 'y']));
+  assert.deepEqual(ids(two), ['x', 'y']);
+  const lost = read({ peers: [caspar('y')], expected: two.map((e) => (e.id === 'x' ? { ...e, seen: NOW - NOT_ANSWERING_MS - 1000 } : e)) });
   assert.equal(lost.summary.tone, 'bad');
   assert.equal(lost.summary.lost, 'CasparCG 1-20');
 
-  // Both found already there when the page opened: no arrival seen, so a real loss stays red too.
+  // Both found together when the page opened: a real loss of one stays red.
   let opened = rememberOutputs([], [caspar('x'), caspar('y')], T, new Set());
-  opened = rememberOutputs(opened, [caspar('y')], T + 5000, new Set(['x', 'y']), true);
-  assert.deepEqual(opened.map((e) => e.id), ['x', 'y']);
-  // One remembered from before the page opened, one found there at opening: no arrival seen either.
-  let stored = rememberOutputs([{ id: 'x', name: 'CasparCG 1-20', seen: T - 5000 }], [caspar('x'), caspar('y')], T, new Set());
-  stored = rememberOutputs(stored, [caspar('y')], T + 5000, new Set(['x', 'y']), true);
-  assert.deepEqual(stored.map((e) => e.id), ['x', 'y']);
+  opened = rememberOutputs(opened, [caspar('y')], T + 5000, new Set(['x', 'y']));
+  assert.deepEqual(ids(opened), ['x', 'y']);
 
-  // Two dead entries of one name and one restart: the successor takes one place only.
+  // One of two is played again after its old page left cleanly: it takes its own row, and is never
+  // offered for the other. The other then really crashes: red.
+  let again = rememberOutputs([], [caspar('x'), caspar('y')], T, new Set());
+  again = rememberOutputs(again, [caspar('x')], T + 1000, new Set(['x', 'y']));
+  again = rememberOutputs(again, [caspar('x'), caspar('y2')], T + 5000, new Set(['x']));
+  assert.deepEqual(ids(again), ['x', 'y2']);
+  again = rememberOutputs(again, [caspar('y2')], T + 20_000, new Set(['x', 'y2']));
+  assert.deepEqual(ids(again), ['x', 'y2']);
+
+  // Two dead pages of one name and one restart: it takes one place only.
   let pair = rememberOutputs([], [caspar('p'), caspar('q')], T, new Set());
-  pair = rememberOutputs(pair, [caspar('p'), caspar('q'), caspar('r')], T + 1000, new Set(['p', 'q']), true);
-  pair = rememberOutputs(pair, [caspar('r')], T + 2000, new Set(['p', 'q', 'r']), true);
-  assert.deepEqual(pair.map((e) => e.id), ['r', 'q']);
+  pair = rememberOutputs(pair, [caspar('p'), caspar('q'), caspar('r')], T + 1000, new Set(['p', 'q']));
+  pair = rememberOutputs(pair, [caspar('r')], T + 2000, new Set(['p', 'q', 'r']));
+  assert.deepEqual(ids(pair), ['r', 'q']);
 });
 
-test('the remembered arrival survives a reload of the production page', () => {
+test('what an output joined beside survives a reload of the production page', () => {
   const stored = new Map();
   const previous = globalThis.localStorage;
   globalThis.localStorage = { getItem: (k) => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v), removeItem: (k) => stored.delete(k) };
   try {
-    saveReadyMemory('show1', { outputs: [{ id: 'a', name: 'A', seen: 5, first: 3 }, { id: 'b', name: 'B', seen: 5 }], stamp: null });
-    assert.deepEqual(loadReadyMemory('show1').outputs, [{ id: 'a', name: 'A', seen: 5, first: 3 }, { id: 'b', name: 'B', seen: 5 }]);
+    const outputs = [{ id: 'a', name: 'A', seen: 5 }, { id: 'c', name: 'A', seen: 5, beside: { at: 3, ids: ['a'] } }];
+    saveReadyMemory('show1', { outputs, stamp: null });
+    assert.deepEqual(loadReadyMemory('show1').outputs, outputs);
   } finally {
     globalThis.localStorage = previous;
   }

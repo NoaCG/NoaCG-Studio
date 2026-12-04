@@ -358,9 +358,10 @@ export interface ExpectedOutput {
   name: string;
   /** When it was last seen on the live topic, epoch ms on this page's clock. */
   seen: number;
-  /** When this page saw it ARRIVE under this id, epoch ms on this page's clock. Absent when the page
-   *  found it already there (its first update after opening), so nothing is known of its arrival. */
-  first?: number;
+  /** It joined as a new row at `at` (this page's clock) while these outputs of the same name were
+   *  already on the topic, seen there by an earlier update: one of them may be its own dead page
+   *  still lingering after a restart (`rememberOutputs`). */
+  beside?: { at: number; ids: string[] };
 }
 
 /** An expected output with no entry for this long reads "not answering" in red. A reload is back in
@@ -505,29 +506,23 @@ export const RESTART_OVERLAP_MS = 90_000;
  * is added at the end. One that was present at the last update (`wasPresent`) and is gone now was
  * last seen NOW: that is when it stopped answering, whenever its entry last changed.
  *
- * A RESTART THAT OVERLAPS (#2611): the new id joined while the old entry still lingered, so it got
- * a row of its own. When the old one then goes, a present row of the same name that this page saw
- * arrive (`first`) after the old row's own arrival, and no longer than `RESTART_OVERLAP_MS` before
- * the old one went quiet, is the same output: it takes the old row's place, which never reads red.
- * A same-named output that was already running when another really died joined long before, and a
- * row whose arrival this page did not see has no `first`: both leave the lost one red.
- * `arrivals` says whether this update follows one this page saw (false on its first after opening).
+ * A RESTART THAT OVERLAPS (#2611): the new id joined while the old entry still lingered, so it was
+ * added as a row of its own, noting the same-named outputs it joined `beside`. When one of those goes
+ * no later than `RESTART_OVERLAP_MS` after the new one joined, it was the new one's dead page: the
+ * new one takes its row, which never reads red. A same-named output that joined long before another
+ * really died, one that took a gone row's place, and outputs the page found together at its first
+ * update (nothing was seen there before them) are never matched: a lost one stays red.
  */
 export function rememberOutputs(
   expected: readonly ExpectedOutput[],
   present: readonly LiveEntry[],
   now: number,
   wasPresent: ReadonlySet<string> = new Set(),
-  arrivals = false,
 ): ExpectedOutput[] {
   let next = expected.map((e) => ({ ...e }));
   const here = oneEntryPerOutput(present);
   const ids = new Set(here.map((o) => o.id));
   for (const e of next) if (wasPresent.has(e.id) && !ids.has(e.id)) e.seen = now;
-  const arrived = (e: ExpectedOutput) => {
-    if (arrivals) e.first = now;
-    else delete e.first;
-  };
   for (const o of here) {
     const name = outputName(o);
     const known = next.find((e) => e.id === o.id);
@@ -540,25 +535,20 @@ export function rememberOutputs(
     if (replaced) {
       replaced.id = o.id;
       replaced.seen = now;
-      arrived(replaced);
+      delete replaced.beside;
       continue;
     }
     if (next.length < MAX_EXPECTED_OUTPUTS) {
-      const row: ExpectedOutput = { id: o.id, name, seen: now };
-      arrived(row);
-      next.push(row);
+      const twins = next.filter((e) => e.name === name && wasPresent.has(e.id) && ids.has(e.id)).map((e) => e.id);
+      next.push({ id: o.id, name, seen: now, ...(twins.length > 0 ? { beside: { at: now, ids: twins } } : {}) });
     }
   }
-  // Each successor takes one place: a row that already took one is not offered again.
-  const gone = next.filter((e) => !ids.has(e.id));
-  const successors = next.filter((e) => ids.has(e.id) && e.first !== undefined);
-  for (const old of gone) {
-    const at = successors.findIndex((e) => e.name === old.name && e.first! > (old.first ?? -Infinity) && e.first! >= old.seen - RESTART_OVERLAP_MS);
-    if (at < 0) continue;
-    const successor = successors.splice(at, 1)[0];
+  for (const old of next.filter((e) => !ids.has(e.id))) {
+    const successor = next.find((e) => ids.has(e.id) && e.beside && e.beside.ids.includes(old.id) && old.seen - e.beside.at <= RESTART_OVERLAP_MS);
+    if (!successor) continue;
     old.id = successor.id;
     old.seen = successor.seen;
-    old.first = successor.first;
+    delete old.beside;
     next = next.filter((e) => e !== successor);
   }
   return next;

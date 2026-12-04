@@ -184,29 +184,19 @@ export function useExpectedOutputs(
   const writtenAt = useRef(0);
   /** The outputs present at the last update: one gone since was last seen now. */
   const wasPresent = useRef<Set<string>>(new Set());
-  /** An update has been read since the list was loaded, so an output new in the next one arrived
-   *  while this page watched (readiness.ts `rememberOutputs`). */
-  const watching = useRef(false);
   useEffect(() => {
     setExpected(showId && persist ? loadReadyMemory(showId).outputs : []);
     wasPresent.current = new Set();
-    watching.current = false;
   }, [showId, persist]);
   const joined = presence.status === 'joined' && presence.showId === showId;
   const peers = presence.peers;
   useEffect(() => {
-    if (!joined || !showId) {
-      // Back on the topic, the first update again finds outputs already there.
-      watching.current = false;
-      return;
-    }
+    if (!joined || !showId) return;
     const now = Date.now();
     const before = wasPresent.current;
-    const arrivals = watching.current;
     wasPresent.current = new Set(peers.map((p) => p.id));
-    watching.current = true;
     setExpected((held) => {
-      const next = rememberOutputs(held, peers, now, before, arrivals);
+      const next = rememberOutputs(held, peers, now, before);
       if (persist && (!sameOutputs(held, next) || now - writtenAt.current > 30_000 || [...before].some((id) => !wasPresent.current.has(id)))) {
         writtenAt.current = now;
         saveReadyMemory(showId, { ...loadReadyMemory(showId), outputs: next });
