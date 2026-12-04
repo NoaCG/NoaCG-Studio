@@ -46,6 +46,15 @@ async function entries(dir: string, folder: string, top: boolean): Promise<Diren
   }
 }
 
+/** Whether `p` lies inside `root` once links are resolved (a path that does not exist is taken as
+ *  written). `root` itself counts only with `orSame`. */
+export async function insideFolder(root: string, p: string, orSame = false): Promise<boolean> {
+  const real = async (q: string) => fs.realpath(q).catch(() => path.resolve(q));
+  const rel = path.relative(await real(root), await real(p));
+  if (!rel) return orSame;
+  return rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
+
 export interface ResolvedFile {
   file: string;
   bytes: number;
@@ -82,11 +91,7 @@ export async function resolveMediaFile(folder: string, name: string, bytes?: num
   if (!sized.length) throw new MediaFileError('differs', `${named[0].name} in ${dir} is not the size the server lists for ${name}: it is a different copy.`);
   const [one] = sized;
   // Inside the folder, links resolved: a file reached through a link out of the share is not read.
-  const real = async (p: string) => fs.realpath(p).catch(() => path.resolve(p));
-  const root = await real(folder);
-  const where = await real(one.file);
-  const rel = path.relative(root, where);
-  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) throw new MediaFileError('missing', `${name} leads outside ${folder}.`);
+  if (!(await insideFolder(folder, one.file))) throw new MediaFileError('missing', `${name} leads outside ${folder}.`);
   return one;
 }
 

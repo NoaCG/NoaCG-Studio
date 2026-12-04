@@ -5,7 +5,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appLink, assignSlugs, pageSlug, setStyleLabels, sitemap, templatePage } from './prerender.mjs';
+import { appLink, assignSlugs, pageSlug, robots, setStyleLabels, sitemap, templatePage } from './prerender.mjs';
+import { SITE_PAGES } from './site-nav.mjs';
 
 const variant = (over = {}) => ({
   id: 'lt01',
@@ -25,14 +26,23 @@ test('the sitemap declares the sitemaps.org namespace', () => {
   // The plural is the protocol namespace; "sitemap.org" is discarded wholesale by crawlers.
   assert.match(xml, /xmlns="http:\/\/www\.sitemaps\.org\/schemas\/sitemap\/0\.9"/);
   assert.doesNotMatch(xml, /www\.sitemap\.org/);
-  // Landing + editor + docs + OGraf starters + Downloads + SVG templates + What's new + roadmap + every template.
-  assert.equal((xml.match(/<url>/g) ?? []).length, 9);
-  assert.match(xml, /<loc>https:\/\/noacg\.studio\/docs<\/loc>/);
-  assert.match(xml, /<loc>https:\/\/noacg\.studio\/ograf<\/loc>/);
-  assert.match(xml, /<loc>https:\/\/noacg\.studio\/tools<\/loc>/);
-  assert.match(xml, /<loc>https:\/\/noacg\.studio\/svg-templates<\/loc>/);
-  assert.match(xml, /<loc>https:\/\/noacg\.studio\/whats-new<\/loc>/);
-  assert.match(xml, /<loc>https:\/\/noacg\.studio\/roadmap<\/loc>/);
+  // Every public page in SITE_PAGES, the editor and every template page.
+  const pages = Object.keys(SITE_PAGES);
+  assert.equal((xml.match(/<url>/g) ?? []).length, pages.length + 2);
+  for (const p of [...pages, '/app', '/templates/name-strap']) {
+    assert.match(xml, new RegExp(`<loc>https://noacg\\.studio${p === '/' ? '/' : p}</loc>`), `sitemap lists ${p}`);
+  }
+});
+
+test('robots.txt lets crawlers read every page, keeps them out of the API and points at the sitemap', () => {
+  const txt = robots();
+  assert.match(txt, /^User-agent: \*$/m);
+  assert.match(txt, /^Disallow: \/api\/$/m);
+  // The noindex pages say so themselves; a robots.txt block would hide that from the crawler.
+  for (const p of ['/', '/output', '/bridge', '/join', '/app', ...Object.keys(SITE_PAGES)]) {
+    assert.doesNotMatch(txt, new RegExp(`^Disallow: ${p}$`, 'm'), `${p} stays crawlable`);
+  }
+  assert.match(txt, /^Sitemap: https:\/\/noacg\.studio\/sitemap\.xml$/m);
 });
 
 test('slugs are readable, unique, and stable against a later addition', () => {
@@ -80,6 +90,8 @@ test('every page carries the metadata a crawler and a share card need', () => {
     'property="og:title"',
     'property="og:description"',
     'property="og:image"',
+    '<meta property="og:site_name" content="NoaCG Studio" />',
+    '<meta name="twitter:card" content="summary_large_image" />',
     'href="/app#/new/lt01"',
   ]) {
     assert.ok(html.includes(needle), `missing ${needle}`);

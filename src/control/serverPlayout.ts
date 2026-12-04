@@ -761,6 +761,41 @@ export function clockRank(server: readonly SequenceMember[]): ReadonlyMap<string
   return new Map(ranked.map((r, rank) => [r.id, rank]));
 }
 
+/**
+ * WHY A PLAYOUT COMMAND FAILED, in the operator's words (owner, after three live streams: "the
+ * error message under the monitors wasn't always that helpful"). The Bridge writes one sentence
+ * per failure and hands on CasparCG's own status line (`raw`); a refusal by CasparCG is said here
+ * from its AMCP code, naming the file and the slot, with what to do next. Anything else - the
+ * Bridge down, a token, a server that did not answer - keeps the Bridge's own sentence, which
+ * already says what to do. `what` says what the command opened: one file or template (`name`),
+ * several (`sequence`), the NoaCG output page a Load puts on a slot (`kind: 'output'`), or nothing
+ * (an Out, Update, Next or Clear acts on what is already there).
+ */
+export function playoutTrouble(
+  result: Pick<PlayoutResult, 'state' | 'detail' | 'raw'>,
+  slot: Slot,
+  what: { name?: string; kind?: PlayoutItem['kind'] | 'output'; sequence?: true } = {},
+): string {
+  if (result.state !== 'server' || slot.adapter !== 'casparcg') return result.detail;
+  const code = Number(/^(\d{3})\b/.exec(result.raw ?? '')?.[1]);
+  if (!code) return result.detail;
+  const at = slotAddress(slot);
+  const raw = result.raw!.trim();
+  const named = what.name ? (what.kind === 'template' ? `the template ${what.name}` : what.name) : null;
+  if (code === 404) {
+    if (what.kind === 'output') return `CasparCG could not open the NoaCG output page on ${at} (${raw}). Check that the CasparCG machine can reach the internet and that its HTML producer is enabled.`;
+    if (named) return `Media offline: CasparCG could not find or open ${named} (${raw}). Check that it is in the server's ${what.kind === 'template' ? 'template' : 'media'} folder.`;
+    if (what.sequence) return `Media offline: CasparCG could not find or open one of the files (${raw}). Check the rundown for MEDIA OFFLINE.`;
+    return `CasparCG has nothing on ${at} to act on (${raw}). It may already be off.`;
+  }
+  if (code === 401) return `CasparCG refused ${at} (${raw}). Check that channel ${slot.channel} exists in the server's config.`;
+  if (code === 402 || code === 403) return `CasparCG refused a setting of this cue on ${at} (${raw}). Check the cue's settings.`;
+  if (code === 400) return `CasparCG did not understand the command NoaCG Bridge sent (${raw}). Update NoaCG Bridge; if it happens again, report it.`;
+  if (code === 502) return `CasparCG could not read ${named ?? `the file for ${at}`} (${raw}). The file may be damaged or in a format the server cannot play.`;
+  if (code >= 500) return `CasparCG failed on ${at} (${raw}). Check the server's log.`;
+  return result.detail;
+}
+
 /** One action the Bridge accepted, with what it said about the slot afterwards. */
 export interface AcceptedVerb {
   verb: ServerVerb;
@@ -793,9 +828,9 @@ export interface ServerVerbOutcome {
  * built, as it always was.
  */
 /** A verb the server did not confirm. Sent and not answered, it may still happen, so that note never
- *  says it did not reach the server. */
+ *  says it failed; answered with a refusal, it did. */
 function notConfirmed(label: string, result: PlayoutResult, said: string): string {
-  return result.uncertain ? `${label} was sent but not confirmed: ${said}` : `${label} did not reach the playout server: ${said}`;
+  return result.uncertain ? `${label} was sent but not confirmed: ${said}` : `${label} failed: ${said}`;
 }
 
 export async function runServerVerb({
@@ -845,7 +880,7 @@ export async function runServerVerb({
     if (off.state !== 'ok') {
       return {
         ok: false,
-        note: notConfirmed(label, off, `${item.name} ${off.uncertain ? 'may still be' : 'is still'} on ${slotAddress(live.slot)} - ${off.detail}`),
+        note: notConfirmed(label, off, `${item.name} ${off.uncertain ? 'may still be' : 'is still'} on ${slotAddress(live.slot)}. ${playoutTrouble(off, live.slot)}`),
         accepted,
       };
     }
@@ -858,7 +893,11 @@ export async function runServerVerb({
       ? sequenceAction(sequence, slot, loop)
       : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
   const result = await act(action);
-  if (result.state !== 'ok') return { ok: false, note: notConfirmed(label, result, result.detail), accepted };
+  if (result.state !== 'ok') {
+    // Only a Take opens a file; every other verb acts on what is already on the slot.
+    const opened = verb !== 'take' ? {} : sequence && sequence.length > 1 ? { sequence: true as const } : item;
+    return { ok: false, note: notConfirmed(label, result, playoutTrouble(result, slot, opened)), accepted };
+  }
   took(verb, slot, result);
   // On air, and part of it did not go through (a Clear at the end the server refused): said as the
   // one untrue thing a tick would otherwise hide.

@@ -23,6 +23,16 @@ before taking it again. If the clip was set to clear or to play the next clip at
 says that ending was not set. Before, it said the server did not answer, and a second Take
 restarted the clip once it was already playing.
 
+CasparCG can fail to play a file whose name has spaces or Nordic and other special letters, and
+the playout picker already warns about such a name. It now offers **Copy as** with the safe name
+beside the warning: Bridge copies the file under that name into the same folder, shows how far it
+has got, and the picker then lists the copy, selected and ready to add. The original file stays
+as it was, so cues that use it still play.
+
+The copy needs the server's media folder linked in **Settings > Playout**. Bridge never writes over
+a file: it refuses when a file of that name is already there, and says why. The Windows user Bridge
+runs as must be allowed to write to the share.
+
 ## 0.13.1 - 2026-11-21
 
 Measurements and waveforms now leave out a sound track that CasparCG does not play, such as a

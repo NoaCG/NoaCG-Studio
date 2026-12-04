@@ -22,6 +22,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from 'vite';
+import { SITE_PAGES } from './site-nav.mjs';
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptsDir, '..');
@@ -131,6 +132,8 @@ function templatePage(entry) {
 <meta property="og:type" content="article" />
 <meta property="og:url" content="${escape(canonical)}" />
 <meta property="og:image" content="${escape(SITE_ORIGIN)}/landing/shot-title.png" />
+<meta property="og:site_name" content="NoaCG Studio" />
+<meta name="twitter:card" content="summary_large_image" />
 <style>
   :root { color-scheme: dark; --bg:#0a0c10; --panel:#12161d; --line:#242a34; --text:#e8ecf2; --dim:#9aa4b2; --amber:#f5a524; }
   * { box-sizing: border-box; }
@@ -185,35 +188,32 @@ function templatePage(entry) {
 `;
 }
 
+/** Every indexable address: the editor, every public page in SITE_PAGES (scripts/site-nav.mjs, the
+ *  same list the top bar and footer are built from, so a new public page cannot be left out) and
+ *  every template page. No `priority` or `changefreq`: Google ignores both, and a hand-kept
+ *  number per page was one more thing to drift. */
 function sitemap(entries) {
   const urls = [
-    { loc: `${SITE_ORIGIN}/`, priority: '1.0' },
-    { loc: `${SITE_ORIGIN}/app`, priority: '0.8' },
-    // The public docs home (docs.html) — guides for SVG import, playout and the agent door.
-    { loc: `${SITE_ORIGIN}/docs`, priority: '0.8' },
-    // The free OGraf starters page (ograf.html) — a public, indexable landing of its own.
-    { loc: `${SITE_ORIGIN}/ograf`, priority: '0.8' },
-    // The Tools page (tools.html) — NoaCG Bridge, the Companion module and the NoaCG CLI, the tools you install.
-    { loc: `${SITE_ORIGIN}/tools`, priority: '0.7' },
-    // The SVG templates page (svg-templates.html) - every SVG template and example, one download each.
-    { loc: `${SITE_ORIGIN}/svg-templates`, priority: '0.6' },
-    // What's new (whats-new.html) and the roadmap (roadmap.html) - public pages built from
-    // docs/whats-new/ and docs/GOALS.md.
-    { loc: `${SITE_ORIGIN}/whats-new`, priority: '0.6' },
-    { loc: `${SITE_ORIGIN}/roadmap`, priority: '0.6' },
-    ...entries.map((entry) => ({ loc: `${SITE_ORIGIN}/templates/${entry.slug}`, priority: '0.6' })),
+    ...Object.keys(SITE_PAGES).map((p) => `${SITE_ORIGIN}${p}`),
+    `${SITE_ORIGIN}/app`,
+    ...entries.map((entry) => `${SITE_ORIGIN}/templates/${entry.slug}`),
   ];
   // sitemapS.org, plural - the sitemaps.org protocol namespace. A crawler that does not
   // recognise the namespace discards the whole file, so this string is load-bearing.
   return `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((url) => `  <url><loc>${escape(url.loc)}</loc><priority>${url.priority}</priority></url>`).join('\n')}
+${urls.map((loc) => `  <url><loc>${escape(loc)}</loc></url>`).join('\n')}
 </urlset>
 `;
 }
 
+/** Everything may be crawled except the API, which has nothing to read. The pages that must not
+ *  be indexed (/output, /bridge, /join) stay crawlable on purpose: they say noindex in a header
+ *  or a meta tag (vercel.json), and a crawler blocked by robots.txt never sees that, so it could
+ *  still list the bare address. */
 const robots = () => `User-agent: *
 Allow: /
+Disallow: /api/
 
 Sitemap: ${SITE_ORIGIN}/sitemap.xml
 `;
@@ -270,6 +270,6 @@ async function main() {
   console.log(`Prerendered ${entries.length} template pages + sitemap.xml + robots.txt`);
 }
 
-export { appLink, assignSlugs, pageSlug, sitemap, templatePage };
+export { appLink, assignSlugs, pageSlug, robots, sitemap, templatePage };
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main();

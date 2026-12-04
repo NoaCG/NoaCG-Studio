@@ -24,6 +24,47 @@
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://noacg.studio/" />
   <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <!-- Structured data for search engines (docs/work-specs/seo/spec.md): who makes NoaCG Studio and
+       what it is. Facts only; no ratings or reviews, which search engines treat as spam when
+       they are not real. -->
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://noacg.studio/#org",
+          "name": "NoaCG",
+          "url": "https://noacg.studio/",
+          "logo": "https://noacg.studio/noacg-icon-512.png",
+          "sameAs": ["https://github.com/NoaCG/NoaCG-Studio"]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://noacg.studio/#site",
+          "name": "NoaCG Studio",
+          "url": "https://noacg.studio/",
+          "publisher": { "@id": "https://noacg.studio/#org" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "NoaCG Studio",
+          "url": "https://noacg.studio/",
+          "applicationCategory": "MultimediaApplication",
+          "applicationSubCategory": "Broadcast graphics and playout",
+          "operatingSystem": "Web browser",
+          "description": "A free, open source browser tool for broadcast graphics. Make a graphic from a template, from your own SVGs or with your AI coding agent, run it from a rundown on CasparCG or in OBS, or export it as an OGraf or CasparCG package.",
+          "image": "https://noacg.studio/landing/shot-title.png",
+          "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+          "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+          "publisher": { "@id": "https://noacg.studio/#org" }
+        }
+      ]
+    }
+  </script>
 
   <!-- Old share links point at the root with a query (?chat=<slug> send-in pages,
        ?template=<slug> community deep links, ?control=<slug> hosted control pages), and
