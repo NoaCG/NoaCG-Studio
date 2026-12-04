@@ -3,7 +3,7 @@
 // A status bug that is live, replay or standby; an election board's counted checkpoints; a
 // weather card's day. The designer draws one hidden layer per option and names them
 // `choice:Status/Live`, `choice:Status/Replay`, ... - or picks "part of a choice" beside each in
-// the mapping step - and the operator gets one button per option with the current one greyed.
+// the mapping step - and the operator gets one button per option, every one live.
 //
 // Like the switch it is INSTANCED and its options are the recipe's ROWS, keyed by the option's own
 // name, so `rows` in the table reads `["LIVE", "REPLAY", "STANDBY"]` and each look is stamped
