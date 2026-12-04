@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<!--
+  NOACG AND H2R GRAPHICS (/compare/h2r-graphics, docs/work-specs/seo/spec.md AC-6). What H2R
+  Graphics does well, what NoaCG does, and how to use them together. Every claim about H2R links
+  H2R's own page on h2r.graphics, read on 2026-12-04. NoaCG's H2R export (src/export/targets/h2r.ts)
+  was confirmed in a real H2R v3 install on 2026-07-08 (docs/EXPORT_TARGETS_RESEARCH.md); the OGraf
+  route into H2R's OGraf graphic has not been tried and the page says so. Prices are left out on
+  purpose. The voice is the docs page's (src/docs/AGENTS.md): plain information, no em dashes, no
+  superlatives, and nothing said against H2R.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>H2R Graphics and NoaCG: how they compare and work together - NoaCG Studio</title>
+  <meta
+    name="description"
+    content="H2R Graphics is a desktop app for showing graphics on a live stream. NoaCG Studio makes graphics in the browser and exports them to H2R as Custom HTML graphics. What each does, and how to use them together."
+  />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://noacg.studio/compare/h2r-graphics" />
+  <meta property="og:title" content="H2R Graphics and NoaCG Studio" />
+  <meta property="og:description" content="What H2R Graphics does well, what NoaCG does, and how to play NoaCG graphics in H2R." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://noacg.studio/compare/h2r-graphics" />
+  <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/site-chrome.css" />
+  <link rel="stylesheet" href="/src/docs/docs.css" />
+</head>
+<body>
+  <div class="wrap">
+    <!--site:header-->
+
+    <div class="doc-hero">
+      <h1>H2R Graphics and NoaCG Studio</h1>
+      <p class="lede">
+        H2R Graphics is an app for showing graphics on a live stream or video production. NoaCG
+        Studio makes broadcast graphics in the browser, plays them, and exports them to other
+        systems, H2R among them. A NoaCG graphic plays in H2R as a Custom HTML graphic, with its
+        fields as H2R inputs.
+      </p>
+    </div>
+
+    <main class="doc-body">
+      <section id="other">
+        <h2>What H2R Graphics does well</h2>
+        <ul>
+          <li><strong>Simple to run.</strong> A Control window to edit, show and hide graphics, and an Output window that shows them, with ready graphic types such as lower thirds, tickers, timers, scores and messages (<a href="https://h2r.graphics/docs/" rel="noopener">What is H2R Graphics</a>, <a href="https://h2r.graphics/" rel="noopener">H2R Graphics</a>).</li>
+          <li><strong>Runs on many machines.</strong> macOS, Windows, Linux and Raspberry Pi (<a href="https://h2r.graphics/" rel="noopener">H2R Graphics</a>).</li>
+          <li><strong>Free to use, Pro as a one-time purchase.</strong> The app is free; a Pro licence adds features such as more outputs and Pro graphics, with no subscription (<a href="https://h2r.graphics/pro/" rel="noopener">Pro</a>).</li>
+          <li><strong>Fits small productions.</strong> The output works with OBS, vMix, ATEM, Wirecast and GoStream and with keying, and can go out as NDI, which is in beta on Windows and Apple Silicon Macs (<a href="https://h2r.graphics/" rel="noopener">H2R Graphics</a>, <a href="https://h2r.graphics/docs/output/ndi/" rel="noopener">NDI output</a>).</li>
+          <li><strong>Control and data.</strong> A Bitfocus Companion module, an API, control from other computers on the network, and data from Google Sheets and other sources (<a href="https://h2r.graphics/docs/api/companion/" rel="noopener">Companion</a>, <a href="https://h2r.graphics/docs/control/google-sheets" rel="noopener">Google Sheets</a>, <a href="https://h2r.graphics/docs/" rel="noopener">Docs</a>).</li>
+          <li><strong>Your own graphics.</strong> The Pro Build graphic designs custom graphics without code, and the Custom HTML and OGraf graphics play graphics made elsewhere (<a href="https://h2r.graphics/build/" rel="noopener">Build</a>, <a href="https://h2r.graphics/docs/graphics/custom-html/" rel="noopener">Custom HTML</a>, <a href="https://h2r.graphics/docs/graphics/ograf/" rel="noopener">OGraf</a>).</li>
+        </ul>
+      </section>
+
+      <section id="noacg">
+        <h2>What NoaCG does</h2>
+        <ul>
+          <li><strong>Makes the graphic.</strong> Start from a template, from your own SVG drawn
+            in Illustrator or Inkscape, or with your AI coding agent and the NoaCG CLI. Type the
+            text, choose the look and the motion, and add the fields an operator fills in.</li>
+          <li><strong>Plays it.</strong> A production holds graphics, a rundown of cues and one
+            output URL that OBS, vMix or CasparCG loads. NoaCG Playout runs the show from the
+            browser.</li>
+          <li><strong>Exports it.</strong> Every graphic exports to OGraf, CasparCG, SPX, an OBS
+            or vMix overlay, LiveOS and H2R Graphics.</li>
+        </ul>
+        <p>
+          NoaCG is free and open source (AGPL-3.0), and making and exporting graphics
+          needs no account.
+        </p>
+      </section>
+
+      <section id="together">
+        <h2>Use them together</h2>
+        <ul class="doc-rows">
+          <li><strong>Custom HTML</strong><span>Export a graphic with the H2R Graphics target. Add a Custom HTML graphic in H2R and import the <code>.html</code> file. Its fields appear as H2R's editable inputs, and H2R's on and off play the entrance and the exit. In H2R v3 the fields showed and edits reached the graphic.</span></li>
+          <li><strong>OGraf</strong><span>H2R also has an OGraf graphic that loads an OGraf folder and shows its fields (<a href="https://h2r.graphics/docs/graphics/ograf/" rel="noopener">OGraf</a>). Export with the OGraf target to use it. This route has not been tried here yet.</span></li>
+          <li><strong>Same show, more systems</strong><span>The same graphic also exports for CasparCG, SPX, OBS or vMix, so it can move with you when a show outgrows one tool.</span></li>
+        </ul>
+        <p>
+          The <a href="/docs#export">export guide</a> lists every target and what each package
+          holds.
+        </p>
+      </section>
+
+      <section id="sources">
+        <h2>Sources</h2>
+        <p>The statements about H2R Graphics come from these pages, read on 4 December 2026:</p>
+        <ul>
+          <li><a href="https://h2r.graphics/" rel="noopener">H2R Graphics home page</a></li>
+          <li><a href="https://h2r.graphics/docs/" rel="noopener">What is H2R Graphics</a></li>
+          <li><a href="https://h2r.graphics/pro/" rel="noopener">H2R Graphics Pro</a></li>
+          <li><a href="https://h2r.graphics/build/" rel="noopener">Build graphic</a></li>
+          <li><a href="https://h2r.graphics/docs/graphics/custom-html/" rel="noopener">Custom HTML</a></li>
+          <li><a href="https://h2r.graphics/docs/graphics/ograf/" rel="noopener">OGraf graphic</a></li>
+          <li><a href="https://h2r.graphics/docs/output/ndi/" rel="noopener">NDI output</a></li>
+          <li><a href="https://h2r.graphics/docs/api/companion/" rel="noopener">Companion module</a></li>
+          <li><a href="https://h2r.graphics/docs/control/google-sheets" rel="noopener">Google Sheets</a></li>
+        </ul>
+        <p><a href="/compare">Other comparisons</a></p>
+      </section>
+    </main>
+
+    <!--site:footer-->
+  </div>
+
+  <script type="module" src="/src/docs/docs.ts"></script>
+</body>
+</html>

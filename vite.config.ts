@@ -20,7 +20,7 @@ import { appCleanUrl } from './scripts/app-clean-url.mjs';
 import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/catalog-pages.mjs';
 
 // NoaCG Studio — dev/build config.
-// Seventeen pages: index.html is the static public landing at "/", docs.html is the public docs
+// Twenty-one pages: index.html is the static public landing at "/", docs.html is the public docs
 // home at "/docs" (static, indexed, no React), app.html is the editor at
 // "/app", output.html is
 // the browser-output renderer at "/output" (capability URL, docs/CLOUD_PLAYOUT.md §3),
@@ -316,6 +316,10 @@ export default defineConfig(({ command, mode }) => {
           casparcg: 'casparcg.html',
           compare: 'compare.html',
           compareSpx: 'compare/spx-graphics.html',
+          compareOgrafStudio: 'compare/ograf-studio.html',
+          compareLoopic: 'compare/loopic.html',
+          compareSingular: 'compare/singular-live.html',
+          compareH2r: 'compare/h2r-graphics.html',
           templates: 'templates.html',
           svgTemplates: 'svg-templates.html',
           whatsNew: 'whats-new.html',

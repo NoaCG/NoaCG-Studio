@@ -1,5 +1,5 @@
 // The site's top bar and footer are one of each, the same on every public page: no page writes its own.
-// guards: app.html, index.html, ograf.html, privacy.html, terms.html, docs.html, tools.html, casparcg.html, compare.html, compare/spx-graphics.html, templates.html, svg-templates.html, whats-new.html, roadmap.html, src/site-chrome.css, src/brandCore.css, vercel.json
+// guards: app.html, index.html, ograf.html, privacy.html, terms.html, docs.html, tools.html, casparcg.html, compare.html, compare/spx-graphics.html, compare/ograf-studio.html, compare/loopic.html, compare/singular-live.html, compare/h2r-graphics.html, templates.html, svg-templates.html, whats-new.html, roadmap.html, src/site-chrome.css, src/brandCore.css, vercel.json
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
