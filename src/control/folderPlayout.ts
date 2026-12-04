@@ -32,6 +32,7 @@ import type { LiveCueMap, VerbSent } from './liveCue';
 import type { FoldersPart, PlayoutSession } from './playoutSession';
 import type { FolderRundown, GraphicMember, MemberResult, MemberTake, SequenceMember, ServerVerb, ServerVerbOutcome } from './serverPlayout';
 import type { ServerOwnership } from './serverState';
+import type { Slot } from './playoutProtocol';
 import { folderMode } from '../model/showFolders.ts';
 import { clearAllCueBatches, clearCueItems } from './cueItems.ts';
 import { cueOnAir } from './folderAir.ts';
@@ -79,7 +80,7 @@ export interface FolderPage {
   liveCueOf: () => LiveCueMap;
   setLiveCue: (fold: (map: LiveCueMap) => LiveCueMap) => void;
   /** One verb on the playout server, reporting nothing; null when the cue has no item. */
-  serverVerb: (cue: ShowCue, verb: ServerVerb, label: string, options?: { cut?: boolean; takenAt?: number }) => Promise<ServerVerbOutcome | null>;
+  serverVerb: (cue: ShowCue, verb: ServerVerb, label: string, options?: { cut?: boolean; takenAt?: number; at?: Slot }) => Promise<ServerVerbOutcome | null>;
   /** An Out on a graphic is a press on its live candidate's layer (control/selectionAir.ts
    *  `pressOuts`). */
   selectionAired?: (graphic: string, cueId: string, take: { status: 'none' }, moves: boolean) => { landed: () => void; undo: (failed?: { uncertain?: true; stale?: true }) => void };
@@ -89,8 +90,8 @@ export interface FolderPage {
   controlTake?: (cue: ShowCue) => Promise<MemberTake>;
   /** An OSC cue's On Out message, sent once; absent, nothing is sent on Out. */
   controlOut?: (cue: ShowCue) => Promise<MemberTake>;
-  /** A cue's own Take, as its TAKE button runs it. */
-  takeCue: (cue: ShowCue) => Promise<void>;
+  /** A cue's own Take, as its TAKE button runs it; 'uncertain' when a server cue's may still air. */
+  takeCue: (cue: ShowCue) => Promise<'uncertain' | void>;
   /** The page's sender (`sendVerb`). */
   send: (batches: ControlSendItem[][], label: string) => Promise<Sent>;
   /** Save the draft and close the history group: started once a folder's Take or step has sent,
@@ -302,12 +303,13 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   };
 
   /** Take back off a member whose take landed after Out or All out stopped its folder's Take. After
-   *  the session's end nothing is sent: what the server accepted stands. */
-  const offLate = async (p: FolderPage, m: SequenceMember | GraphicMember, reason: StopReason | null) => {
+   *  the session's end nothing is sent: what the server accepted stands. `at`: where a Take that may
+   *  still air was sent, since the page knows nothing of it up there. */
+  const offLate = async (p: FolderPage, m: SequenceMember | GraphicMember, reason: StopReason | null, at?: Slot) => {
     if (reason === 'ended' || !session.alive()) return;
     const cut = reason === 'all-out';
     if ('item' in m) {
-      const off = await p.serverVerb(m.cue, 'out', cut ? 'All out' : 'Out', cut ? { cut: true } : {});
+      const off = await p.serverVerb(m.cue, 'out', cut ? 'All out' : 'Out', { ...(cut ? { cut: true } : {}), ...(at ? { at } : {}) });
       if (off && !off.ok) p.note(off.note);
       return;
     }
@@ -333,8 +335,11 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         const outcome = await p.serverVerb(members[0], 'take', `Take of ${p.folderName(folder)}`);
         if (!outcome) return;
         if (run.stop) {
-          // Out came while the Take was on its way: what it put up goes back off.
+          // Out came while the Take was on its way: what it put up goes back off. A Take the server
+          // did not answer in time may still air (#2811): its Out goes too, and the server runs it
+          // after the Take, so the clip leaves once it is up.
           if (outcome.ok) for (const m of members) if (onAirNow(p, m)) await offLate(p, { cue: m, item: p.itemOf(m)! }, run.stop);
+          if (outcome.uncertain) await offLate(p, { cue: members[0], item: p.itemOf(members[0])! }, run.stop, outcome.sentTo);
           return;
         }
         p.note(outcome.note);
@@ -366,7 +371,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
             return r;
           },
         } : {}),
-        off: (m) => offLate(p, m, run.stop),
+        off: (m, at) => offLate(p, m, run.stop, at),
         stopped: () => run.stop !== null,
       });
       if (run.stop) return;
@@ -455,7 +460,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         return;
       }
       if (run.stop) return;
-      await p.takeCue(cue);
+      const took = await p.takeCue(cue);
       // Out or All out came while the take was on its way: what it put up goes back off, and the
       // folder stays back at the top, where Out put it, whatever that take remembered.
       if (!run.stop) return;
@@ -470,7 +475,8 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       }
       const item = p.itemOf(cue);
       if (item) {
-        if (onAirNow(p, cue)) await offLate(p, { cue, item }, run.stop);
+        // A Take not answered in time may still air (#2811): its Out is owed too, on its own slot.
+        if (took === 'uncertain' || onAirNow(p, cue)) await offLate(p, { cue, item }, run.stop);
       } else {
         const graphic = p.graphicOf(cue);
         if (graphic) await offLate(p, { cue, graphic, layer: 0 }, run.stop);

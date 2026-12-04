@@ -617,6 +617,11 @@ test("a server cue's Take goes to the server verb, and forgets its misses and no
   await r2.verbs.take(serverCue('v1'));
   assert.deepEqual(r2.log, []);
   assert.equal(r2.sends.length, 0);
+  // Sent and not answered in time: not taken, but said as may still air, for a folder's Out (#2811).
+  const r3 = rig();
+  r3.page.playoutVerb = async () => 'uncertain';
+  assert.equal(await r3.verbs.take(serverCue('v1')), 'uncertain');
+  assert.deepEqual(r3.log, []);
 });
 
 // ── Out, and taking a removed graphic off (§4.2 row 4) ─────────────────────────────────────────

@@ -138,7 +138,7 @@ test('a held folder row: SPACE steps, takes, takes off or says why; 0 takes it o
 });
 
 test("what a panel's Take key is told it does (`space`) is what a press of it does: the key's words read this", () => {
-  const facts = { title: '', cursorRow: 'folder-row-F', cues, live: new Set(), refused: new Set(), folderRows: [], clip: null, configured: false, rowCount: 3, rows: [] };
+  const facts = { title: '', cursorRow: 'folder-row-F', cues, live: new Set(), refused: new Set(), taking: new Set(), folderRows: [], clip: null, configured: false, rowCount: 3, rows: [] };
   const told = (v) => {
     const { space, allowed } = panelSnapshot(v, facts);
     return [space, allowed.take, decideVerb('take', press(), v)];

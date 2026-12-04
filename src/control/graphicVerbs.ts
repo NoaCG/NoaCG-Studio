@@ -244,8 +244,9 @@ export interface GraphicPage {
   savedValues: (cueId: string) => Readonly<Record<string, string>> | undefined;
   /** Persist values a live event accepted, outside preparation history (when authoring is allowed). */
   writeLive: (cueId: string, values: Record<string, string>) => void;
-  /** A server cue's verb, its outcome said on the note line; true when it went. */
-  playoutVerb: (cue: ShowCue, verb: ServerVerb, label: string, options?: { cut?: boolean }) => Promise<boolean>;
+  /** A server cue's verb, its outcome said on the note line; true when it went, 'uncertain' when it
+   *  was sent and not answered in time, so may still happen (issue #2811). */
+  playoutVerb: (cue: ShowCue, verb: ServerVerb, label: string, options?: { cut?: boolean }) => Promise<boolean | 'uncertain'>;
   /** An OSC cue's one send through the paired Bridge (control/oscSend.ts), its outcome said on the
    *  note line; true when it left, 'uncertain' when it may have. Never resent. */
   controlSend: (cue: ShowCue, label: string) => Promise<boolean | 'uncertain'>;
@@ -306,7 +307,8 @@ export interface GraphicVerbs {
   /** Send, and say so if it failed. What it came to, failure kind included. */
   runSent: (batches: ControlSendItem[][], label: string) => Promise<Sent>;
   takeGraphic: (cue: ShowCue, label: string, direct?: boolean) => Promise<GraphicTake | null>;
-  take: (cue: ShowCue) => Promise<void>;
+  /** 'uncertain': a server cue's Take that may still air. */
+  take: (cue: ShowCue) => Promise<'uncertain' | void>;
   update: (sel: VerbSelection) => Promise<void>;
   /** A live press answers what it came to, for a panel's key (control/panelActions.ts); the
    *  page's own buttons ignore it, since the note line already says it. */
@@ -878,11 +880,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return;
     }
     if (isServerCue(cue)) {
-      if (await p.playoutVerb(cue, 'take', 'Take')) {
+      const went = await p.playoutVerb(cue, 'take', 'Take');
+      if (went === true) {
         p.clearMisses([cue.id]);
         p.noteStep(cue);
       }
-      return;
+      return went === 'uncertain' ? went : undefined;
     }
     const taken = await takeGraphicWith(s, p, cue, 'Take');
     if (!taken) return;

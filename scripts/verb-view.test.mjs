@@ -177,6 +177,7 @@ const facts = (extra = {}) => ({
   cues: [{ id: 'c1' }, { id: 'c2' }, { id: 'v1' }],
   live: new Set(),
   refused: new Set(),
+  taking: new Set(),
   folderRows: [],
   clip: null,
   configured: true,
@@ -226,6 +227,9 @@ test('the snapshot names the row the verbs act on, what SPACE does, which own-Ta
   assert.deepEqual(snap.live, ['c1']);
   // A folder's own key is always refused; a cue on air never is (taking it off always goes).
   assert.deepEqual(snap.blocked, ['folder-row-F', 'v1']);
+  // A cue whose server Take is still out (issue #2811): its own key is refused, so the panel is told
+  // the press did nothing; once it is on air its key takes it off again.
+  assert.deepEqual(panelSnapshot(live, facts({ live: new Set(['c1']), taking: new Set(['c1', 'c2']) })).blocked, ['c2']);
   assert.equal(snap.bridge, 'ok');
   assert.equal(panelSnapshot(verbView(inputs({ bridgeDown: true })), facts()).bridge, 'down');
   assert.equal(panelSnapshot(verbView(inputs({ bridgeDown: true })), facts({ configured: false })).bridge, 'off');

@@ -3170,6 +3170,12 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     if (!panel.on) return;
     return serverPlayout.timing.subscribe(() => queueMicrotask(panel.changed));
   }, [panel.on, serverPlayout, panel.changed]);
+  // And which cues' Take is still out: another cue's mark renders nothing here, yet its key must
+  // say it is refused while it lasts, and go again once it lets go.
+  useEffect(() => {
+    if (!panel.on) return;
+    return serverTakes.part.subscribe(() => queueMicrotask(panel.changed));
+  }, [panel.on, serverTakes, panel.changed]);
   const panelRows = useMemo(() => rundownPanelRows(rundown.rows), [rundown]);
 
   // TIMED CUES. Unpublished, control/cueArmEngine.ts runs them on this page: one timer, to whatever
@@ -3583,7 +3589,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     cue: ShowCue,
     verb: ServerVerb,
     label: string,
-    options: { cut?: boolean; takenAt?: number; direct?: boolean; vmixCut?: VmixAllOutCut } = {},
+    options: { cut?: boolean; takenAt?: number; direct?: boolean; at?: Slot; vmixCut?: VmixAllOutCut } = {},
     acceptedAllOut = false,
   ): Promise<ServerVerbOutcome | null> => {
     const item = playoutItemFor(cue);
@@ -3666,12 +3672,12 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     setNote(note);
     return ok || (uncertain ? 'uncertain' : false);
   };
-  const playoutVerb = async (cue: ShowCue, verb: ServerVerb, label: string, options: { cut?: boolean } = {}): Promise<boolean> => {
+  const playoutVerb = async (cue: ShowCue, verb: ServerVerb, label: string, options: { cut?: boolean } = {}): Promise<boolean | 'uncertain'> => {
     // The graphic verb accepts All out before it gives its native cues the panic cut.
     const outcome = await serverVerb(cue, verb, label, options, verb === 'out' && options.cut === true);
     if (!outcome) return false;
     if (pageCanDispatch()) setNote(outcome.note);
-    return outcome.ok;
+    return outcome.ok || (outcome.uncertain ? 'uncertain' : false);
   };
 
   /** Forget why these cues' last folder Take missed them: they were taken since, or taken off. */
@@ -4080,7 +4086,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
     backendConfigured, user, openSignIn, offAir: takeOffAir,
-    serverOut: (cue) => playoutVerb(cue, 'out', 'Out'),
+    serverOut: async (cue) => (await playoutVerb(cue, 'out', 'Out')) === true,
   });
 
   // The number fields the ± LIVE NUMBERS block bumps: operator-visible `number` fields that no
@@ -4419,6 +4425,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         cues,
         live,
         refused: takeRefused,
+        taking: serverTakes.part.get(),
         folderRows: rundown.rows.filter((r) => r.kind === 'folder').map((r) => r.id),
         // The clip the clock follows: what the panel counts down, and what its pause-toggle key names.
         clip: panelClipNow(serverPlayout, playoutItems, cues),

@@ -221,6 +221,8 @@ export interface PanelFacts {
   /** The cues on air now, and those whose own Take would be refused. */
   live: ReadonlySet<string>;
   refused: ReadonlySet<string>;
+  /** The server cues whose Take is still out (./serverTaking.ts): a press would do nothing. */
+  taking: ReadonlySet<string>;
   /** The rundown's folder rows: a folder's own Take key is always refused. */
   folderRows: readonly string[];
   clip: PanelClip | null;
@@ -250,8 +252,9 @@ export function panelSnapshot(view: VerbView, facts: PanelFacts): PanelSnapshot 
       'pause-toggle': facts.clip !== null,
       'all-out': view.allOutEnabled,
     },
-    // A cue's own Take key is refused when its Take would not go; taking one off air never is.
-    blocked: [...facts.folderRows, ...facts.cues.filter((c) => !facts.live.has(c.id) && facts.refused.has(c.id)).map((c) => c.id)],
+    // A cue's own Take key is refused when its Take would not go, or is still out; taking one off
+    // air never is.
+    blocked: [...facts.folderRows, ...facts.cues.filter((c) => !facts.live.has(c.id) && (facts.refused.has(c.id) || facts.taking.has(c.id))).map((c) => c.id)],
     clip: facts.clip,
     bridge: !facts.configured ? 'off' : view.bridgeDown ? 'down' : 'ok',
     rows: facts.rows,

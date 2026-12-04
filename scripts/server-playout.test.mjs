@@ -310,6 +310,10 @@ test('a Take sent and not answered says it may still air, and moves nothing (#23
   assert.equal(outcome.ok, false);
   assert.deepEqual(outcome.accepted, []);
   assert.equal(outcome.note, `Take was sent but not confirmed: ${detail}`);
+  // Carried as such, so a folder's Out owes it (#2811); a plain refusal is not uncertain.
+  assert.equal(outcome.uncertain, true);
+  const refused = await runServerVerb({ verb: 'take', cue: cue('c2', 'clip'), item: clip, label: 'Take', live: undefined, slotNow: slot(2, 10), values: () => ({}), act: async () => ({ state: 'server', detail: 'no' }) });
+  assert.equal(refused.uncertain, undefined);
 });
 
 test('the store\'s two parts notify only their own subscribers, and only on a real change', () => {

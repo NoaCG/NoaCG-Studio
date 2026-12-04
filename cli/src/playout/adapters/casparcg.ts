@@ -471,7 +471,9 @@ function casparCapabilities(version: string | undefined): TargetCapability[] {
  */
 export function createCasparcgAdapter(now: () => number = () => performance.now()): PlayoutAdapter<CasparTarget> {
   const rates = new Map<string, { rate: number; at: number }>();
-  const fitted = new Map<string, { url: string; name: string }>();
+  /** Each layer's Fit still: its file:// address and its name. `before`: the one it replaced, kept
+   *  while a PLAY not answered in time may still fail and leave that one up. */
+  const fitted = new Map<string, { url: string; name: string; before?: { url: string; name: string } }>();
   const rateKey = (target: CasparTarget, channel: number) => `${target.host}:${target.port} ${channel}`;
 
   /** One channel's INFO, read into its layers - and its rate remembered. */
@@ -487,8 +489,9 @@ export function createCasparcgAdapter(now: () => number = () => performance.now(
       if (info.fps && info.fps > 0) rates.set(rateKey(target, channel), { rate: info.fps, at: now() });
       const layers = info.layers.map(layer => {
         const reading = slotReading(layer);
-        const frame = fitted.get(`${rateKey(target, channel)}-${layer.layer}`);
-        if (!frame || reading.file !== frame.url) return reading;
+        const fit = fitted.get(`${rateKey(target, channel)}-${layer.layer}`);
+        const frame = fit && reading.file === fit.url ? fit : fit?.before && reading.file === fit.before.url ? fit.before : undefined;
+        if (!frame) return reading;
         const { segment: _segment, position: _position, starting: _starting, ...still } = reading;
         return { ...still, file: frame.name, producer: 'still' as const, loop: false };
       });
@@ -595,8 +598,17 @@ export function createCasparcgAdapter(now: () => number = () => performance.now(
       const mix = fade === undefined ? '' : ` MIX ${framesAt(fade, rate.value as number)}`;
       const audio = action.playback?.gain === undefined ? '' : ` AF ${amcpQuote(volumeFilter(action.playback.gain))}`;
       const play = await send(target, `PLAY ${at} ${amcpQuote(url)} VF ${amcpQuote(vf)}${audio}${mix}`, false, undefined, true);
+      // Sent and not answered in time, the still may air late: its reading names it all the same,
+      // and nothing goes behind the PLAY in the channel's queue, so no disarm (`sendLines`).
+      const key = `${rateKey(target, slot.channel)}-${slot.layer}`;
+      if (!play.ok && play.error.code === 'uncertain') {
+        const before = fitted.get(key);
+        fitted.set(key, { url, name: action.item.name, ...(before ? { before: { url: before.url, name: before.name } } : {}) });
+        // The LOADBG above already replaced what waited behind the layer.
+        return { ...play, follower: null };
+      }
       if (!play.ok) throw play.error;
-      fitted.set(`${rateKey(target, slot.channel)}-${slot.layer}`, { url, name: action.item.name });
+      fitted.set(key, { url, name: action.item.name });
       return { ok: true, value: { follower: null }, raw: play.raw };
     } catch (error) {
       const reported = error && typeof error === 'object' && 'hop' in error && 'detail' in error ? error as AgentError : failure(target, error, false);
