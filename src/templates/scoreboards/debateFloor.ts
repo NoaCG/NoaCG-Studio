@@ -115,6 +115,7 @@ var debateLastPaint = { a: '', b: '' };   // what WE last wrote (anything else i
 var debateExpired = { a: false, b: false };
 var debateDocked = null;         // the side wearing a just-taken penalty, or null
 var debateOffAir = false;        // the board has gone down, and no Take or snap has brought it back
+var debateWireSince = 0;         // the instant the wire's stamp put the running side on, else 0
 
 function debateClockEl(side) { return document.getElementById(side === 'a' ? '${parts.clockA}' : '${parts.clockB}'); }
 
@@ -264,7 +265,15 @@ function debateStart(side) {
   // Take on air putting the floor back on the speaker still counting (below), which changes nothing
   // either.
   if (debateActive === side && debateTimer) { debatePaintClockColors(); return; }
+  // A CALL THE WIRE HAS ALREADY OVERTAKEN. The machine's call runs a frame after its event, so on
+  // a busy renderer the NEXT row's stamp can arrive first: two Switches in one poll, and the first
+  // one's runSpeakerA lands after the second one's stamp has given B the floor. That stamp is newer
+  // than the event this call answers, so the floor has moved past it: holding B here would bank it
+  // at the old instant (B reads 06:01) and start A from a minute ago (#2731). The second Switch's
+  // own call arrives next and finds B running. A call from now or later still starts its side.
+  if (debateActive && debateTimer && debateWireSince > debateNow()) return;
   if (debateOffAir) return;
+  debateWireSince = 0;
   debateHold();
   debateActive = side;
   var left = debateRemaining(side);
@@ -420,6 +429,7 @@ function speakingClockUpdate(key, value) {
     // second, and what lets a renderer that boots mid-speech land on the right one.
     debateStopTimer();
     debateActive = side;
+    debateWireSince = origin;
     var left = Math.max(0, base - Math.max(0, Math.floor((Date.now() - origin) / 1000)));
     debateDeadline = Date.now() + left * 1000;
     debatePaint(side, left);
