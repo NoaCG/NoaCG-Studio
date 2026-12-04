@@ -98,6 +98,7 @@ export async function panelRevoke(slug: string, keyId: string): Promise<void> {
 export const PANEL_BEAT_MS = 4_000;
 
 export type AnswerStatus =
+  /** Taking the lease, or holding it while the press channel (re)joins: no press reaches the page. */
   | { kind: 'claiming' }
   | { kind: 'answering' }
   /** Another live page holds the panel; this page took nothing. */
@@ -261,6 +262,20 @@ export function answerPanel(opts: {
   let pressChannel: RealtimeChannel | null = null;
   let feedChannel: RealtimeChannel | null = null;
   let feedJoined = false;
+  /** Whether the press channel is joined: until it is (at the start, and again after a network or
+   *  Realtime drop, while the lease may well hold) a press reaches no page, so the page says it is
+   *  connecting rather than answering (issue #2521). */
+  let pressJoined = false;
+  /** The lease is taken and the beat runs. */
+  let leased = false;
+  let told: AnswerStatus['kind'] = 'claiming';
+  /** Answering only with the lease held and the press channel joined; connecting otherwise. */
+  const tell = () => {
+    const kind = leased && pressJoined ? 'answering' : 'claiming';
+    if (stopped || kind === told) return;
+    told = kind;
+    opts.onStatus({ kind });
+  };
   let ver = 0;
   let rowsVer = 0;
   let shown: PanelSnapshot | null = null;
@@ -504,7 +519,11 @@ export function answerPanel(opts: {
       void leave(old);
       void joinFeed(topic);
     });
-    ch.subscribe();
+    ch.subscribe((s) => {
+      if (pressChannel !== ch || stopped) return;
+      pressJoined = s === 'SUBSCRIBED';
+      tell();
+    });
     await joinFeed(answer.feedback_topic);
     /** Asked at the start, and again every 15 beats (a minute) until it says yes: 0103 may be
      *  applied while this page answers. */
@@ -542,7 +561,8 @@ export function answerPanel(opts: {
       // Not answered yet (offline at the start): asked again on the beat.
       askRelay();
     });
-    opts.onStatus({ kind: 'answering' });
+    leased = true;
+    tell();
   };
 
   /** Let go of a claim with a request that outlives the page (pagehide), best effort. */
