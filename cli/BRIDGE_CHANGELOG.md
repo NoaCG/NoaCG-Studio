@@ -21,7 +21,9 @@ When CasparCG takes longer than four seconds to answer a Take, which can happen 
 very large file, the Bridge now says the clip may still start and asks you to check the output
 before taking it again. If the clip was set to clear or to play the next clip at its end, it also
 says that ending was not set. Before, it said the server did not answer, and a second Take
-restarted the clip once it was already playing.
+restarted the clip once it was already playing. When such a clip then starts, the Bridge
+recognises it as the one it was asked to play: the page shows it on air, you can change its ending,
+and a still set to Fit is named as itself.
 
 CasparCG can fail to play a file whose name has spaces or Nordic and other special letters, and
 the playout picker already warns about such a name. It now offers **Copy as** with the safe name
