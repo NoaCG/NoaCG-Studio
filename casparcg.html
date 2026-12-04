@@ -5,7 +5,7 @@
   play it, what NoaCG Playout does as a client through NoaCG Bridge, and which server versions
   were tested. Every claim is the docs page's CasparCG guide (docs.html #casparcg), the Tools
   page's Bridge card, or the code they describe (the media name advice is
-  src/model/mediaName.ts and PlayoutItemPicker.tsx). Change a fact there and here together.
+  src/model/mediaName.ts, PlayoutItemPicker.tsx and cli/src/playout/mediaCopy.ts). Change a fact there and here together.
   The voice is the docs page's (src/docs/AGENTS.md): plain information, no em dashes.
 -->
 <html lang="en">
@@ -153,7 +153,11 @@ CG 1-20 STOP</code></pre>
           marked as a very large file. It may play more reliably transcoded to H.264, HEVC or
           ProRes 422.
         </p>
-        <p>Both are advice. NoaCG does not rename or convert anything on the server.</p>
+        <p>
+          With a NoaCG Bridge that offers it, the picker has a <strong>Copy as</strong> button
+          that copies the file to the safe name beside it. The original stays, so cues that
+          name it still play. NoaCG never renames, deletes or converts a file on the server.
+        </p>
       </section>
 
       <section id="versions">
