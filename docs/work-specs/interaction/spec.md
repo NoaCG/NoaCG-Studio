@@ -855,7 +855,9 @@ fresh read-only review challenged them before the final assessment:
   arrives a few seconds late (YouTube is read every five seconds), so the panel says to wait a
   moment before Stop.
 - C7. Chat votes go in through `audience_operator_votes(slug, round, items)` with the control slug,
-  at most 500 a call. An item whose option or time cannot be read is skipped, never the whole call.
+  at most 500 a call and one call per source. An item whose option or time cannot be read is
+  skipped, never the whole call. A send that fails or gets no answer in 10 seconds is retried like
+  a failed one, and the sends after it go on (#2342).
   A source's "votes" figure is what the server counted; a vote that changed nothing (older than one
   it holds) shows as dropped.
 - C8. Each source has its own limits. A chat vote never passes the message throttle (the intake's
@@ -872,7 +874,8 @@ fresh read-only review challenged them before the final assessment:
   the panel says so. While a vote is live, a vote-shaped line that does not count (outside the
   window) is not a message either; it is counted as dropped on its source. A line is sorted against
   one reading of what is live: this page's own Go live or Stop is read at once, another operator's
-  within three seconds, and a failed reading is tried again, never taken as "nothing live". A
+  within three seconds, and a failed reading, or one with no answer in 5 seconds, is tried again,
+  never taken as "nothing live". A
   Twitch answer goes to the Open question that same reading named.
 - C12. Nothing here sends a Take, Update or graphic event (R16).
 - C13. An unpublished production runs C1 to C11 on the local provider, with chat votes kept in the
