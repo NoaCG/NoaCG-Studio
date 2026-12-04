@@ -511,15 +511,16 @@ noacgKinds.rank = {
   }
 };
 
+// noacgBlank: what a derivation answers for a readout that must read EMPTY, as opposed to ''
+// (nothing to say, so the drawn word stays). Only the paint loop's write compares it.
+var noacgBlank = { blank: true };
+
 // share: a "Label | count" list, one line per row (the vote's wire). Facts: "leader" on the row
 // with the most votes - never on a tie, because a projected winner picked from two equal rows is
 // untrue - and "listed" on a row the list has a line for. Derives each row's label, its share of
 // the whole (0..1) and that share as a percentage; and REPORTS a list longer than the rows the
 // designer drew through the fit ladder's own too-long channel, so the operator hears about a
 // round the board cannot hold before the take.
-// noacgBlank: what a derivation answers for a readout that must read EMPTY, as opposed to ''
-// (nothing to say, so the drawn word stays). Only the paint loop's write compares it.
-var noacgBlank = { blank: true };
 function noacgShareRows(id) {
   var out = [];
   var lines = noacgFieldText(id).split('\\n');
