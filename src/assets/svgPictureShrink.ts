@@ -36,7 +36,7 @@ export interface PictureShrinkNote {
 
 /** An embedded PNG or JPEG in an href. Whitespace is allowed in the payload: some exporters wrap
  *  the base64, and the XML parser turns those line breaks into spaces. */
-const EMBEDDED = /(\bhref=")data:image\/(png|jpeg);base64,([A-Za-z0-9+/=\s]+)"/g;
+const EMBEDDED = /(\s(?:xlink:)?href=")data:image\/(png|jpeg);base64,([A-Za-z0-9+/=\s]+)"/g;
 
 const base64Bytes = (b64: string): number => Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0);
 
@@ -95,7 +95,8 @@ export function describePictureShrink(note: PictureShrinkNote): string {
   return `Picture${note.count === 1 ? '' : 's'} made smaller: ${size(note.fromBytes)} → ${size(note.toBytes)}`;
 }
 
-/** The SVG import with the pictures made smaller: what the drop and the CLI scaffold both call. */
+/** The SVG import with the pictures made smaller, as the studio drop takes it. The CLI scaffold
+ *  (bridge/bridgeApi.ts) runs the same two steps and puts the line in its notes instead. */
 export async function importSvgWithSmallerPictures(source: string): Promise<SvgImportResult> {
   const imported = importSvgMarkup(source);
   const { markup, note } = await shrinkSvgPictures(imported.markup);
