@@ -21,8 +21,8 @@
 // covers: {whats-new.html,roadmap.html,docs/whats-new/**,docs/GOALS.md,scripts/whats-new.mjs,scripts/roadmap.mjs}
 //
 // The templates hub (/templates): every catalog design by category, its list generated from the
-// catalog (scripts/prerender.mjs renderTemplatesHub), with each design's preview picture.
-// covers: {templates.html,src/hub/**,public/template-previews/**,scripts/prerender.mjs}
+// catalog (scripts/catalog-pages.mjs renderTemplatesHub), with each design's preview picture.
+// covers: {templates.html,src/hub/**,public/template-previews/**,scripts/catalog-pages.mjs}
 
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from './_create';

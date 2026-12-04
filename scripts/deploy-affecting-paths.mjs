@@ -77,6 +77,7 @@ export const DEPLOY_AFFECTING_SCRIPTS = new Set([
   // pinning (deploy-affecting-paths.test.mjs walks the imports).
   'scripts/agent-prompt.mjs',
   'scripts/behaviour-docs.mjs',
+  'scripts/catalog-pages.mjs',
   'scripts/catalogIndexPlugin.mjs',
   'scripts/measured-receipt.mjs',
   'scripts/measured.mjs',

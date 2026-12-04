@@ -17,7 +17,7 @@ import { renderSiteChrome } from './scripts/site-nav.mjs';
 import { AGENT_PROMPT_MARKER, renderAgentPrompt } from './scripts/agent-prompt.mjs';
 import { SVG_GALLERY_MARKER, contentType, libraryDownload, libraryDownloads, renderSvgGallery } from './scripts/svg-files.mjs';
 import { appCleanUrl } from './scripts/app-clean-url.mjs';
-import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/prerender.mjs';
+import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/catalog-pages.mjs';
 
 // NoaCG Studio — dev/build config.
 // Fourteen pages: index.html is the static public landing at "/", docs.html is the public docs
