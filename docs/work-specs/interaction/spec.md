@@ -875,8 +875,7 @@ fresh read-only review challenged them before the final assessment:
   window) is not a message either; it is counted as dropped on its source. A line is sorted against
   one reading of what is live: this page's own Go live or Stop is read at once, another operator's
   within three seconds, and a failed reading, or one with no answer in 5 seconds, is tried again,
-  never taken as "nothing live". A
-  Twitch answer goes to the Open question that same reading named.
+  never taken as "nothing live". A Twitch answer goes to the Open question that same reading named.
 - C12. Nothing here sends a Take, Update or graphic event (R16).
 - C13. An unpublished production runs C1 to C11 on the local provider, with chat votes kept in the
   local room store beside the phone votes (an additive field, store version unchanged). The

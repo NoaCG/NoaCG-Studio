@@ -553,9 +553,10 @@ export function createChatIntake(options: { youtubeIo?: YouTubeIo } = {}): ChatI
     for (const kept of bySource.values()) {
       for (let at = 0; at < kept.length; at += CHAT_VOTES_MAX) {
         const slice = kept.slice(at, at + CHAT_VOTES_MAX);
-        // One send at a time, in the order the votes arrived: the server breaks a tie of equal
-        // platform times by arrival, so two calls must never cross. A step that fails never
-        // stops the steps after it.
+        // One send at a time, each voter's votes in the order they arrived: the server breaks a tie
+        // of equal platform times by arrival. Grouping by source cannot reorder a voter, whose
+        // votes are one source's and down to one per batch. A step that fails, or a call that
+        // runs out of time, never stops the steps after it.
         sending = sending.then(() => sendChunk(round, slice, tries, rerouted)).catch(() => {});
       }
     }
