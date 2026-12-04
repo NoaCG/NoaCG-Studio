@@ -292,6 +292,7 @@ function runSpeakerB() { debateStart('b'); }
 function holdClocks() {
   debateHold();
   debateActive = null;
+  debateWireSince = 0;
   debateOffAir = typeof noacgMachinePlay === 'function';
   debatePaintClockColors();
 }
@@ -338,6 +339,7 @@ if (typeof noacgSnap === 'function') {
 function resetClocks() {
   debateStopTimer();
   debateActive = null;
+  debateWireSince = 0;
   var full = debateAllowance();
   debatePaint('a', full);
   debatePaint('b', full);

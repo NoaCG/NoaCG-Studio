@@ -30,7 +30,7 @@ const { parseBehaviourData } = await load('src/blocks/behaviourData.ts');
 
 /** The Debate Floor engine's bytes (sha256 of `debateFloorRuntimeJs()`): TL6's at d69fa42, plus the
  *  guard against an overtaken call (#2731). */
-const BUILT_IN_ENGINE = '83ed0f84e6b2e0ecf211b2e3861a6f3fe505f32e9053b06619498c69135ba0ab';
+const BUILT_IN_ENGINE = '010ed9026ea37ec48954578eec4642711758c5b401874b2d036ba4ac77ef8ed6';
 
 const artwork = [
   { field: 'f0', ftype: 'textfield', title: 'Debater A', value: 'Maya' },
