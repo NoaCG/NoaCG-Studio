@@ -682,6 +682,53 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   }
 }
 
+/* THE STATUS SLOT (ProductionPage, under the stage head): the page's note and the rundown's in a
+   box whose height never changes, so a message arriving, clearing or wrapping cannot move the
+   cue editor under it - nor, on a phone, the monitors. Two lines are always reserved; a longer
+   message is clamped with its whole text in the tooltip, and hover or keyboard focus opens it
+   as an overlay on the control area rather than pushing anything. */
+.pd-status-slot {
+  flex: none;
+  position: relative;
+  z-index: 3;
+  height: 40px;
+  margin: 0 14px;
+  outline: none;
+}
+.pd-status-msgs {
+  position: absolute;
+  inset: 0 0 auto;
+  max-height: 100%;
+  overflow: hidden;
+  padding: 2px 0;
+  font-size: 13px;
+  line-height: 18px;
+  /* The open overlay lies over the cue editor; it must never take a press meant for a control
+     under it. Hover belongs to the slot's own 40px, so moving down onto the editor closes it. */
+  pointer-events: none;
+}
+.pd-status-msgs p {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.pd-status-msgs .pd-authoring-note { font-size: 12px; }
+/* Both notes at once: a line each, so neither hides the other. */
+.pd-status-msgs:has(> p):has(.pd-rundown-feedback:not(:empty)) p { -webkit-line-clamp: 1; line-clamp: 1; }
+.pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs:has(p) {
+  max-height: none;
+  padding: 2px 8px 8px;
+  margin: 0 -8px;
+  background: var(--bg-2, #14161c);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs p { display: block; }
+
 /* ── THE VERB COLUMN, and THE CLIP CLOCK under it (docs/CLIP_PLAYBACK_PLAN.md §6.4) ───────────
    The column holds the verbs and, only while a server clip is on air, the clock. The clock takes
    the height the column has LEFT beside PROGRAM and never more: `container-type: size` means
@@ -2488,7 +2535,6 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 }
 .pd-rundown .pd-drop-end[data-drop='into'] { border: 2px solid #cfd8e6; color: var(--text); }
 .pd-rundown .pd-drop-end[data-drop='refused'] { border: 2px dashed var(--danger); }
-.pd-control-area .pd-authoring-note { margin: 0 0 8px; font-size: 12px; }
 .pd-rundown-feedback:empty { display: none; }
 /* The range's count and its verb, under the list while a shift-click selection stands. */
 .pd-rundown .pd-range-bar {
@@ -2537,7 +2583,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   .pd-body { display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
   .pd-main,
   .pd-control-area { display: contents; }
-  .pd-rundown-feedback { order: 3; margin: 0 12px; }
+  .pd-status-slot { order: 1; margin: 8px 12px 0; }
   /* The stage head stands down HERE TOO, for the same reason .pd-main does: this breakpoint
      orders the monitors, the rail, the editor and the verb bar as siblings of one scrolling
      column, and a wrapper around two of them would take them out of that ordering - the verbs

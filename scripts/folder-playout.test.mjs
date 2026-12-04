@@ -257,7 +257,7 @@ test('the run sends each server cue alone, then the graphics; a refusal stops no
     { verb: 'take', item: { kind: 'media', name: 'BED' }, slot: slot(2, 5), cueId: 'bed' },
   ]);
   assert.deepEqual(results.map((r) => [r.cueId, r.ok, r.sent]), [['vt', true, true], ['bed', false, true], ['strap', true, true]]);
-  assert.equal(togetherNote('Opening', results), 'Take: Opening, 2 of 3 on air. Take of BED did not reach the playout server: refused (server).');
+  assert.equal(togetherNote('Opening', results), 'Take: Opening, 2 of 3 on air. Take of BED failed: refused (server).');
   assert.equal(togetherNote('Opening', results.map((r) => ({ ...r, ok: true, note: '✓ fine' }))), '✓ Take: Opening, 3 of 3 on air');
   // E3.2a: a member only its output confirms (an imported OGraf package) is sent, never on air.
   const foreign = results.map((r, i) => ({ ...r, ok: true, note: '✓ fine', ...(i === 0 ? { unconfirmed: true } : {}) }));
@@ -608,14 +608,14 @@ test('All together (W1): the run registered at the press with no save wait, each
   await settle();
   assert.equal(r.log.at(-1), 'server take bed "Take of BED" at 5000', 'the second server cue goes only after the first answered');
   // The bed is refused; the graphics then go together and answer in reverse.
-  r.answer('take bed', { ok: false, note: 'Take of BED did not reach the playout server: refused (server)', accepted: [] });
+  r.answer('take bed', { ok: false, note: 'Take of BED failed: refused (server)', accepted: [] });
   await settle();
   assert.deepEqual(r.log.slice(-2), ['graphic strap "Take of STRAP"', 'graphic bug "Take of BUG"']);
   r.answer('bug', { ok: false, note: 'BUG was refused' });
   r.answer('strap');
   await done;
-  assert.deepEqual(r.folders().takeMisses, { other: 'kept', bed: 'Take of BED did not reach the playout server: refused (server)', bug: 'BUG was refused' });
-  assert.deepEqual(r.notes, ['Take: Opening, 2 of 4 on air. Take of BED did not reach the playout server: refused (server). BUG was refused.']);
+  assert.deepEqual(r.folders().takeMisses, { other: 'kept', bed: 'Take of BED failed: refused (server)', bug: 'BUG was refused' });
+  assert.deepEqual(r.notes, ['Take: Opening, 2 of 4 on air. Take of BED failed: refused (server). BUG was refused.']);
   assert.equal(r.fp.running('A'), false);
   assert.equal(r.folders().sending.size, 0);
   assert.deepEqual(r.saves, [r.log.length], 'one save, once every send of the run was made');

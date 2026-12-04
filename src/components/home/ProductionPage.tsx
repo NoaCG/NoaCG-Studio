@@ -85,6 +85,7 @@ import {
   type ThroughRole,
   type ServerVerb,
   type ServerVerbOutcome,
+  playoutTrouble,
 } from '../../control/serverPlayout';
 import { createServerPlayoutStore, type ServerPlayoutStore } from '../../control/serverPlayoutStore';
 import { createPlayoutSession, type AirPart, type DraftPart, type LogPart, type PlayoutSession } from '../../control/playoutSession';
@@ -3807,7 +3808,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       const r = await finishCasparAllOut(relevanceSettings, { verb: 'out', slot }, casparAllowed, pageCanDispatch, current =>
         !!expected?.file && current.file === expected.file && ('producer' in expected ? current.producer === expected.producer : true));
       if (!r) continue;
-      if (r.state !== 'ok') failed.push(`${address} did not clear: ${r.detail}`);
+      if (r.state !== 'ok') failed.push(`${address} did not clear: ${playoutTrouble(r, slot)}`);
     }
     if (!pageCanDispatch()) return;
     bridgeWatch.current?.wake();
@@ -3946,7 +3947,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     const result = await act(loadPlayoutSettings(), { verb: 'clear', slot }, canSendCaspar);
     if (!result) return;
     if (result.state === 'ok') serverPlayout.apply(parts => applyClearedSlot(parts, { slot, generation: result.generation, session: result.session }));
-    setNote(result.state === 'ok' ? `✓ Stop/Clear ${slotAddress(slot)} accepted. Check program to confirm it is clear.` : `Stop/Clear ${slotAddress(slot)} failed: ${result.detail}`);
+    setNote(result.state === 'ok' ? `✓ Stop/Clear ${slotAddress(slot)} accepted. Check program to confirm it is clear.` : `Stop/Clear ${slotAddress(slot)} failed: ${playoutTrouble(result, slot)}`);
     bridgeWatch.current?.wake();
   };
 
@@ -4616,7 +4617,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     // A failed publish or an incomplete vMix media check has no dedicated status row.
     ...(prepareFlow.phase === 'done' ? (prepareFlow.shown ?? []).filter((l) => l.tone === 'bad' && (l.key === 'publish' || l.key === 'bridge-vmix-files')).map((l) => ({ key: l.key, tone: 'bad' as const, label: l.label, advice: l.advice })) : []),
   ];
-  const productionNote = note && <p className={note.startsWith('✓') ? 'status-ok' : 'status-bad'} data-testid="production-note">{note}</p>;
+  const productionNote = note && <p className={note.startsWith('✓') ? 'status-ok' : 'status-bad'} title={note} data-testid="production-note">{note}</p>;
   /** The CasparCG switch (AC-4): display metadata only, nothing airs or stops. */
   const setCaspar = async (on: boolean) => {
     const result = setShowOutputSetup(show.id, withCasparSwitch(show.outputSetup, on));
@@ -5153,13 +5154,25 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         </div>
         </div>
 
+        {/* THE STATUS SLOT: the page's one-line answers (what a verb did, why a send failed, what
+            a rundown edit did) in a box of FIXED height between the stage head and the control
+            area, there whether or not anything is said. At the top of the control area these
+            lines pushed the cue editor down when they came, back up when they went, and again
+            when one wrapped - "the buttons and layout jump up and down because there's an error
+            message" (owner, after three live streams). Two lines show; hover or focus opens the
+            rest OVER the control area, so reading a long one moves nothing either. */}
+        <div className="pd-status-slot" tabIndex={(note && !sub) || rundownNote ? 0 : undefined} data-testid="status-slot">
+          <div className="pd-status-msgs">
+            {!sub && productionNote}
+            <div ref={rundownFeedback} className="pd-rundown-feedback" />
+          </div>
+        </div>
+
         {/* THE CONTROL AREA, the ONE scroll container on this page (docs/PLAYOUT_DASHBOARD.md
-            §2). Everything an operator edits lives in here - the note, the cue editor, the
+            §2). Everything an operator edits lives in here - the cue editor, the
             actions, the controls panel and the activity log - and only this box scrolls, so
             the stage head above it and the rundown beside it never move. */}
         <div className="pd-control-area" data-testid="control-area">
-        {!sub && productionNote}
-        <div ref={rundownFeedback} className="pd-rundown-feedback" />
         {lookOpen && (
           <ProductionLook
             look={panelLook}

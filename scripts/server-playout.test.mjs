@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { runServerVerb, serverAction, serverCueLive, serverLayers, withTaken, withoutItem } = await import(
+const { playoutTrouble, runServerVerb, serverAction, serverCueLive, serverLayers, withTaken, withoutItem } = await import(
   '../src/control/serverPlayout.ts'
 );
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
@@ -289,7 +289,7 @@ test('a refused move-off leaves everything where it was; a refused take after it
   assert.equal(first.ok, false);
   assert.deepEqual(first.accepted, []);
   assert.equal(stuck.sent.length, 1, 'nothing more is sent once the old copy would not come off');
-  assert.match(first.note, /^Re-take did not reach the playout server: HOUSE_STRAP\/HOUSE_STRAP is still on 1-21 - refused/);
+  assert.equal(first.note, 'Re-take failed: HOUSE_STRAP/HOUSE_STRAP is still on 1-21. refused (target)');
 
   const refused = fakeAct('ok', 'target');
   const second = await runServerVerb({ verb: 'take', cue: cue('c1', 'strap'), item: strap, label: 'Re-take', live, slotNow: slot(2, 21), values: () => ({}), act: refused.act });
@@ -300,7 +300,7 @@ test('a refused move-off leaves everything where it was; a refused take after it
   // A plain refusal with nothing moved changes nothing.
   const plain = await runServerVerb({ verb: 'take', cue: cue('c2', 'clip'), item: clip, label: 'Take', live: undefined, slotNow: slot(2, 10), values: () => ({}), act: fakeAct('bridge').act });
   assert.deepEqual(plain.accepted, []);
-  assert.equal(plain.note, 'Take did not reach the playout server: refused (bridge)');
+  assert.equal(plain.note, 'Take failed: refused (bridge)');
 });
 
 test('a Take sent and not answered says it may still air, and moves nothing (#2384)', async () => {
@@ -935,4 +935,38 @@ test('a server item is refused only on the NoaCG output slot, naming it (studio-
   // Under it, over it, and the same layer on another channel are the operator's to use.
   for (const address of ['1-10', '1-21', '1-5', '2-20']) assert.equal(outputSlotRefusal(address, output), null);
   assert.equal(outputSlotRefusal('2-10', { channel: 2, layer: 10 }), 'Layer 10 on Channel 2 is the NoaCG output. Choose another layer for this.');
+});
+
+test('a CasparCG refusal is said from its code, naming the file and the slot, with what to do', async () => {
+  const at = slot(2, 21);
+  const server = (raw) => ({ state: 'server', detail: `bridge words for ${raw}`, raw });
+  assert.equal(
+    playoutTrouble(server('404 PLAY FAILED'), at, { name: 'GIORNO', kind: 'media' }),
+    "Media offline: CasparCG could not find or open GIORNO (404 PLAY FAILED). Check that it is in the server's media folder.",
+  );
+  assert.equal(
+    playoutTrouble(server('404 CG ERROR'), at, { name: 'BK/SB01', kind: 'template' }),
+    "Media offline: CasparCG could not find or open the template BK/SB01 (404 CG ERROR). Check that it is in the server's template folder.",
+  );
+  assert.equal(playoutTrouble(server('404 PLAY FAILED'), at, { sequence: true }), 'Media offline: CasparCG could not find or open one of the files (404 PLAY FAILED). Check the rundown for MEDIA OFFLINE.');
+  assert.equal(playoutTrouble(server('404 CG ERROR'), at), 'CasparCG has nothing on 2-21 to act on (404 CG ERROR). It may already be off.');
+  assert.match(playoutTrouble(server('404 PLAY FAILED'), at, { kind: 'output' }), /^CasparCG could not open the NoaCG output page on 2-21/);
+  assert.equal(playoutTrouble(server('401 CG ERROR'), at, { name: 'GIORNO' }), "CasparCG refused 2-21 (401 CG ERROR). Check that channel 2 exists in the server's config.");
+  assert.match(playoutTrouble(server('403 PLAY ERROR'), at), /^CasparCG refused a setting of this cue on 2-21 \(403 PLAY ERROR\)/);
+  assert.match(playoutTrouble(server('400 ERROR'), at), /^CasparCG did not understand the command NoaCG Bridge sent \(400 ERROR\)\. Update NoaCG Bridge/);
+  assert.match(playoutTrouble(server('502 PLAY FAILED'), at, { name: 'GIORNO' }), /^CasparCG could not read GIORNO \(502 PLAY FAILED\)\. The file may be damaged/);
+  assert.equal(playoutTrouble(server('500 FAILED'), at), "CasparCG failed on 2-21 (500 FAILED). Check the server's log.");
+  // No status line, another state, another adapter: the Bridge's own sentence stands.
+  assert.equal(playoutTrouble({ state: 'server', detail: 'CasparCG did not answer on 127.0.0.1:5250.' }, at), 'CasparCG did not answer on 127.0.0.1:5250.');
+  assert.equal(playoutTrouble({ state: 'bridge', detail: 'NoaCG Bridge stopped answering.', raw: '404 X' }, at), 'NoaCG Bridge stopped answering.');
+  assert.equal(playoutTrouble(server('404 X'), { adapter: 'vmix', player: 'clips' }, { name: 'GIORNO' }), 'bridge words for 404 X');
+});
+
+test('a Take CasparCG refuses for a missing file names that file, and an Out names none', async () => {
+  const missing = async () => ({ state: 'server', detail: 'CasparCG has no such file: 404 PLAY FAILED.', raw: '404 PLAY FAILED' });
+  const one = await runServerVerb({ verb: 'take', cue: cue('c2', 'clip'), item: clip, label: 'Take', live: undefined, slotNow: slot(2, 10), values: () => ({}), act: missing });
+  assert.match(one.note, new RegExp(`^Take failed: Media offline: CasparCG could not find or open ${clip.name} \\(404 PLAY FAILED\\)`));
+  // An Out opens no file: a 404 there is about the slot, never a missing file.
+  const out = await runServerVerb({ verb: 'out', cue: cue('c2', 'clip'), item: clip, label: 'Out', live: { cueId: 'c2', slot: slot(2, 10) }, slotNow: slot(2, 10), values: () => ({}), act: missing });
+  assert.equal(out.note, 'Out failed: CasparCG has nothing on 2-10 to act on (404 PLAY FAILED). It may already be off.');
 });

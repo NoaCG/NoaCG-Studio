@@ -156,7 +156,7 @@ test('a refused action folds nothing and wakes nothing; its sentence is the Brid
   const r = rundownOf([cue('a', 'a')], [vt('a')]);
   const h = harness({ states: ['server'] });
   const outcome = await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'take'));
-  assert.deepEqual(outcome, { ok: false, note: 'Take did not reach the playout server: refused (server)', accepted: [] });
+  assert.deepEqual(outcome, { ok: false, note: 'Take failed: refused (server)', accepted: [] });
   assert.equal(h.log.includes('fold'), false);
   assert.equal(h.log.includes('wake'), false);
   assert.deepEqual(h.store.ownership.get().onAir, {});
@@ -215,7 +215,7 @@ test('the move-off refused: the run does not go, and the sentence is the Out\'s'
   const r = folderRundown();
   const h = harness({ states: ['server'], onAir: { a: { cueId: 'a', slot: slot(3, 10) } } });
   const outcome = await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[1], 'take', { label: 'Take of Opening' }));
-  assert.deepEqual(outcome, { ok: false, note: 'Take of Opening did not reach the playout server: refused (server)', accepted: [] });
+  assert.deepEqual(outcome, { ok: false, note: 'Take of Opening failed: refused (server)', accepted: [] });
   assert.equal(h.sent.length, 1);
   assert.equal(h.log.includes('wake'), false);
 });
