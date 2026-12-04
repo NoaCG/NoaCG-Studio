@@ -17,6 +17,7 @@ const tick = () => new Promise(done => setTimeout(done, 0));
 function harness() {
   let shows = [{ id: 'p', version: 2, name: 'Show', graphics: [{ id: 'g', name: 'G', template: {} }],
     cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
+  const recovery = deferred();
   const holds = [], observers = new Set(), notes = [], cancelled = [];
   const put = next => {
     shows = next;
@@ -37,6 +38,7 @@ function harness() {
     },
     '../../model/shows': {
       loadShows: () => structuredClone(shows),
+      recoverPersonalCueDraft: async () => { await recovery.promise; return { settled: true }; },
       restorePersonalRundown: async (_id, expected, replacement) => {
         const { show, refused } = history.replaceRundown(shows[0], expected, replacement);
         if (refused) return { status: 'refused', error: refused };
@@ -58,7 +60,7 @@ function harness() {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { name } } : c) }]);
     return { shows, error: null };
   };
-  return { hook, cue, setName, holds, notes, cancelled, remove: () => put([]) };
+  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, holds, notes, cancelled, recovery, elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
 }
 
 test('a group opened behind a queued draft write snapshots after it, so the new typing survives (#2394)', async () => {
@@ -89,18 +91,16 @@ test('a group opened behind a queued draft write snapshots after it, so the new 
   assert.equal(h.cue('a').values.name, 'one');
 });
 
-test('a group whose production went before its snapshot was taken still sees the change (#2394)', async () => {
+test('a change made elsewhere while the queue was busy is not taken in as the new group\'s start (#2394)', async () => {
   const h = harness();
-  const stall = deferred();
-  h.holds.push(stall.promise);
-  h.hook.beginGroup('a:name', h.cue('a'));
-  const first = h.hook.writeDraft('a', h.setName('a', 'two'));
+  assert.equal(await h.hook.write(() => h.setName('a', 'two')(h.key('a')), 'Edit cue'), true);
+  // A recovery that checks nothing holds the queue; another tab renames cue a meanwhile.
+  const recovered = h.hook.recoverDraft({}, () => true);
   await tick();
   h.hook.beginGroup('b:name', h.cue('b'));
-  h.remove();
-  stall.resolve();
-  await first;
+  h.elsewhere(show => { show.cues[0].label = 'Renamed elsewhere'; return show; });
+  h.recovery.resolve();
+  await recovered;
   await h.hook.settle();
-  assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the history is cleared, not left waiting on a snapshot');
-  assert.equal(h.cancelled.length, 1, 'the typing of a cue that is gone is dropped');
+  assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the change is reported and the history cleared');
 });

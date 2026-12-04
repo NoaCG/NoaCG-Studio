@@ -147,11 +147,12 @@ export function useRundownHistory(
   }, [identity]);
 
   /** `draft`: the typed cue's save, which a cleared history does not void; `perform` judges it
-   *  against the rundown it finds (#2572, D5). `quiet`: an operation that changes nothing drawn. */
+   *  against the rundown it finds (#2572, D5). `quiet`: an operation that changes nothing drawn and
+   *  needs no typed save written before it, so it takes no place among them (#2589). */
   function enqueue<T>(operation: () => Promise<T>, stale: T, draft = false, quiet = false): Promise<T> {
     const generation = epoch.current.value, held = queue.current, session = lifetime.current.generation;
     const canFinish = () => held === queue.current && session === lifetime.current.generation;
-    held.count++; queued.current++; if (!quiet) changed();
+    held.count++; if (!quiet) { queued.current++; changed(); }
     const result = held.tail.then(async () => {
       if (!canFinish() || (!draft && generation !== epoch.current.value) || !canAuthorAccount()) return stale;
       return operation();
@@ -296,9 +297,14 @@ export function useRundownHistory(
     group.current = opened;
     // The snapshot is taken in queue order: a write still queued (the save a selection change
     // started) lands first, so it is never read as a change made elsewhere that drops this typing (#2394).
+    // What it finds is judged first, as `reconcile` would have: a change made elsewhere while the
+    // queue was busy is never taken in as this group's starting point.
     void enqueue(async () => {
-      const now = fresh(); if (!now || !opened.valid) return false;
-      opened.before = opened.after = rundownSlice(now); opened.ready = true; return true;
+      const found = fresh(); if (!found || !opened.valid) return false;
+      const now = rundownSlice(found);
+      const expected = pendingTeam.current ? null : history.current.peek('undo')?.after ?? history.current.peek('redo')?.before ?? keptAt.current;
+      if (expected && !sameRundown(now, expected)) { changedElsewhere(now); return false; }
+      opened.before = opened.after = now; opened.ready = true; return true;
     }, false, true, true);
     // A restored draft can already be open before the history sees its first edit.
     const cueId = key.slice(0, key.indexOf(':'));
