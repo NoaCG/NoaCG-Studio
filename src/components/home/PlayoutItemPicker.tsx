@@ -6,7 +6,7 @@ import type { GraphicDoc } from '../../model/library';
 import type { PlayoutField, PlayoutMediaKind } from '../../model/shows';
 import { mediaKindOf } from '../../control/cuePlayback';
 import type { ListItem } from '../../control/playoutProtocol';
-import { listLibrary, listVmixMedia, loadPlayoutSettings, vmixMediaFolderRevision, vmixPairing, type PlayoutResult } from '../../control/playoutLink';
+import { listLibrary, listVmixMedia, loadPlayoutSettings, mediaCopyAvailable, readMediaCopy, startMediaCopy, vmixMediaFolderRevision, vmixPairing, type PlayoutResult } from '../../control/playoutLink';
 import { serverThumbnail } from './serverThumbnail';
 import { mediaBitRate, mediaHeavy, mediaNameSafe, safeLeafName, safeMediaName } from '../../model/mediaName';
 
@@ -81,6 +81,14 @@ export default function PlayoutItemPicker({
   const [added, setAdded] = useState<string | null>(null);
   const anchor = useRef<string | null>(null);
   const request = useRef(0);
+  /** Whether the paired Bridge can copy a CasparCG file to its safe name (`media-copy`). */
+  const [canCopy, setCanCopy] = useState(false);
+  const [copying, setCopying] = useState<{ name: string; progress: number } | null>(null);
+  const [copyNote, setCopyNote] = useState<{ name: string; text: string } | null>(null);
+  const [reveal, setReveal] = useState<string | null>(null);
+  /** Where the picker is now, for a copy that finishes after the operator moved on. */
+  const where = useRef({ open, kind });
+  where.current = { open, kind };
   const path = vmix ? folder.join('/') : '';
 
   const refresh = async (which = kind) => {
@@ -111,6 +119,55 @@ export default function PlayoutItemPicker({
     // A vMix list answers for one folder. CasparCG lists the full library for the tab.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, kind, path, vmix]);
+
+  useEffect(() => {
+    if (!open || vmix) return;
+    let live = true;
+    void mediaCopyAvailable(loadPlayoutSettings()).then(ok => { if (live) setCanCopy(ok); });
+    return () => { live = false; };
+  }, [open, vmix]);
+
+  /** The Bridge copies the file to its safe name beside it (issue #2798): a copy, so every cue
+   *  that names the old file still plays it. Then the list is asked again and the copy selected. */
+  const copyToSafe = async (item: ListItem, to: string) => {
+    if (copying) return;
+    setCopyNote(null);
+    setCopying({ name: item.name, progress: 0 });
+    const settings = loadPlayoutSettings();
+    try {
+      let answer = await startMediaCopy(settings, { name: item.name, to });
+      let copy = answer.copy;
+      // A busy playout disk can make one reading late: the copy goes on regardless, so a few
+      // unanswered readings in a row are waited out before the picker stops following it.
+      for (let missed = 0; copy?.state === 'running' && missed < 5;) {
+        setCopying({ name: item.name, progress: copy.progress });
+        await new Promise(resolve => setTimeout(resolve, 400));
+        answer = await readMediaCopy(settings, copy.id);
+        if (answer.copy) { copy = answer.copy; missed = 0; } else missed++;
+      }
+      if (copy?.state === 'running') {
+        setCopyNote({ name: item.name, text: `${answer.result.detail} The copy may still finish: refresh in a moment.` });
+        return;
+      }
+      if (!copy || copy.state === 'failed') {
+        setCopyNote({ name: item.name, text: copy?.problem?.detail ?? answer.result.detail });
+        return;
+      }
+      // The operator may have closed the picker or moved to Templates meanwhile.
+      if (!where.current.open || where.current.kind !== 'media') return;
+      await refresh('media');
+      if (copy.copied) {
+        const copied = copy.copied;
+        setSelected(current => new Set([...current, copied]));
+        anchor.current = copied;
+        setReveal(copied);
+      } else {
+        setCopyNote({ name: item.name, text: `Copied as ${to}. The server has not listed it yet: refresh in a moment.` });
+      }
+    } finally {
+      setCopying(null);
+    }
+  };
 
   const browse = (next: string[]) => {
     if (vmix && next.join('/') !== path) {
@@ -289,22 +346,38 @@ export default function PlayoutItemPicker({
                 </button>
               </li>
             ))}
-            {view.files.map(({ item, leaf }) => (
-              <PickerRow
+            {view.files.map(({ item, leaf }) => {
+              const renameTo = checkNames && !mediaNameSafe(leaf) ? safeLeafName(item.name, listedNames) : null;
+              // A file of the same size listed beside it under the safe name, numbered or not, is
+              // taken for its copy: the row points to it rather than offering another one.
+              const plain = renameTo && safeMediaName(leaf).toLowerCase();
+              const copiedAs = plain ? view.files.find(other => {
+                const name = other.leaf.toLowerCase();
+                return (name === plain || (name.startsWith(`${plain}_`) && /^\d+$/.test(name.slice(plain.length + 1)))) && other.item.bytes !== undefined && other.item.bytes === item.bytes;
+              })?.leaf ?? null : null;
+              return <PickerRow
                 key={item.name}
                 item={item}
                 leaf={leaf}
                 kind={kind}
                 thumbnail={!vmix}
                 known={kind === 'template' && !!fieldsFor(item.name)}
-                renameTo={checkNames && !mediaNameSafe(leaf) ? safeLeafName(item.name, listedNames) : null}
+                renameTo={renameTo}
+                copiedAs={copiedAs}
+                copy={renameTo && !copiedAs && canCopy ? {
+                  progress: copying?.name === item.name ? copying.progress : null,
+                  busy: !!copying,
+                  note: copyNote?.name === item.name ? copyNote.text : null,
+                  start: () => void copyToSafe(item, renameTo),
+                } : null}
+                reveal={reveal === item.name}
                 heavy={checkNames && mediaHeavy(item)}
                 selected={selected.has(item.name)}
                 disabled={adding || (vmix && loading)}
                 onSelect={shift => select(item.name, shift)}
                 onAdd={() => void add([item])}
-              />
-            ))}
+              />;
+            })}
           </ul>}
         </>
       )}
@@ -390,6 +463,9 @@ function PickerRow({
   thumbnail,
   known,
   renameTo,
+  copiedAs,
+  copy,
+  reveal,
   heavy,
   onAdd,
   selected,
@@ -404,6 +480,13 @@ function PickerRow({
   known: boolean;
   /** The safe name to suggest for this file's own name, or null when CasparCG can take it. */
   renameTo: string | null;
+  /** The listed file taken for this one's safe copy: the same size under the plain safe name. */
+  copiedAs: string | null;
+  /** With a Bridge that can copy: the copy button, its progress while it runs (0 to 1), and why
+   *  the last copy of this file failed. */
+  copy: { progress: number | null; busy: boolean; note: string | null; start: () => void } | null;
+  /** Just copied: scrolled into view. */
+  reveal: boolean;
   /** A clip whose data rate is so high that it would play more reliably transcoded. */
   heavy: boolean;
   onAdd: () => void;
@@ -429,6 +512,10 @@ function PickerRow({
     return () => io.disconnect();
   }, [item.name, item.changed, kind, thumbnail]);
 
+  useEffect(() => {
+    if (reveal) ref.current?.scrollIntoView({ block: 'nearest' });
+  }, [reveal]);
+
   const duration = clipLength(item);
 
   return (
@@ -444,7 +531,8 @@ function PickerRow({
         <span className="muted">
           {kind === 'template' ? (known ? 'template · fields known from your library' : 'template') : `${item.kind}${duration ? ` · ${duration}` : ''}`}
         </span>
-        {renameTo && <span className="pd-picker-warn" data-testid="picker-rename">{renameNote(renameTo)}</span>}
+        {renameTo && <span className="pd-picker-warn" data-testid="picker-rename">{copiedAs ? `Use ${copiedAs}: a copy with a safe name is listed.` : renameNote(renameTo)}</span>}
+        {copy?.note && <span className="pd-picker-warn" data-testid="picker-copy-problem">{copy.note}</span>}
         {heavy && <span className="pd-picker-warn" data-testid="picker-heavy" title={`About ${Math.round(mediaBitRate(item)! / 1e6)} Mbit/s. H.264, HEVC or ProRes 422 plays more smoothly.`}>Very large file: it may play more reliably transcoded.</span>}
       </span>
       {selected && <span aria-hidden="true">✓</span>}
@@ -452,6 +540,13 @@ function PickerRow({
       <button onClick={onAdd} disabled={disabled} title={`Add ${item.name}`} data-testid="picker-add">
         ＋ Add
       </button>
+      {/* On a line of its own under the name, so the button never squeezes it. */}
+      {copy && renameTo && (<>
+        <span className="pd-picker-break" aria-hidden="true" />
+        <button className="pd-picker-copy" onClick={copy.start} disabled={disabled || copy.busy} title={`Copy this file to ${renameTo} beside it. The original stays.`} data-testid="picker-copy">
+          {copy.progress === null ? `Copy as ${renameTo}` : `Copying ${Math.round(copy.progress * 100)}%`}
+        </button>
+      </>)}
     </li>
   );
 }

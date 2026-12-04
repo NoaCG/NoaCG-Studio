@@ -1395,7 +1395,7 @@ test('a failure to air is reported, and never as a success', async ({ page }) =>
   await publishedProduction(page);
   const slot = page.getByTestId('production-status-panel').getByTestId('caspar-slot');
   await slot.getByTestId('caspar-put-on-air').click();
-  await expect(page.getByTestId('production-note')).toContainText(`Load on 1-20 failed: ${refused}`);
+  await expect(page.getByTestId('production-note')).toContainText('Load on 1-20 failed: CasparCG could not open the NoaCG output page on 1-20 (404 PLAY FAILED).');
   expect(bridge.actions).toHaveLength(1);
   await expect(slot).toContainText('Empty');
   await expect(slot).not.toContainText(/Loaded|Loading/);
