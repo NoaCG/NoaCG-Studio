@@ -358,6 +358,10 @@ export interface ExpectedOutput {
   name: string;
   /** When it was last seen on the live topic, epoch ms on this page's clock. */
   seen: number;
+  /** It joined as a new row at `at` (this page's clock) while these outputs of the same name were
+   *  already on the topic, seen there by an earlier update: one of them may be its own dead page
+   *  still lingering after a restart (`rememberOutputs`). */
+  beside?: { at: number; ids: string[] };
 }
 
 /** An expected output with no entry for this long reads "not answering" in red. A reload is back in
@@ -487,12 +491,29 @@ export function newestVersion(...versions: (HeldVersion | null | undefined)[]): 
 export const MAX_EXPECTED_OUTPUTS = 16;
 
 /**
+ * HOW LONG A DEAD PAGE CAN STAY ON THE TOPIC. A page that closes leaves Presence at once, but one
+ * whose machine lost power or crashed sends no close: Realtime keeps its entry until the socket
+ * times out (60 s, Phoenix's default), plus a heartbeat of margin. A restarted output can therefore
+ * join under its new id while its old entry still reads present (#2611).
+ */
+export const RESTART_OVERLAP_MS = 90_000;
+
+/**
  * THE EXPECTED OUTPUTS after a Presence update (R5): every output present is expected from now on.
  * One this page already remembers keeps its place and is seen now. A new one whose name matches a
  * remembered output that is gone TAKES ITS PLACE - a CasparCG layer played again is a new page with
  * a new instance id, and without this it would read as a new output beside a dead one. Otherwise it
  * is added at the end. One that was present at the last update (`wasPresent`) and is gone now was
  * last seen NOW: that is when it stopped answering, whenever its entry last changed.
+ *
+ * A RESTART THAT OVERLAPS (#2611): the new id joined while the old entry still lingered, so it was
+ * added as a row of its own, noting the same-named outputs it joined `beside`. When one of those goes
+ * no later than `RESTART_OVERLAP_MS` after the new one joined, it was the new one's dead page: the
+ * new one takes its row, which never reads red. It is decided only at the update the old one is
+ * seen leaving. A same-named output that joined long before another really died, one that took the
+ * place of a row that had just gone, and outputs the page found together at its first update
+ * (nothing was seen there before them) are never matched: a lost one stays red. Outputs that share
+ * a name are one output to this rule, as to the one above: `&name=` tells them apart.
  */
 export function rememberOutputs(
   expected: readonly ExpectedOutput[],
@@ -500,7 +521,7 @@ export function rememberOutputs(
   now: number,
   wasPresent: ReadonlySet<string> = new Set(),
 ): ExpectedOutput[] {
-  const next = expected.map((e) => ({ ...e }));
+  let next = expected.map((e) => ({ ...e }));
   const here = oneEntryPerOutput(present);
   const ids = new Set(here.map((o) => o.id));
   for (const e of next) if (wasPresent.has(e.id) && !ids.has(e.id)) e.seen = now;
@@ -512,13 +533,27 @@ export function rememberOutputs(
       known.name = name;
       continue;
     }
+    const twins = next.filter((e) => e.name === name && wasPresent.has(e.id) && ids.has(e.id)).map((e) => e.id);
+    const beside = twins.length > 0 ? { beside: { at: now, ids: twins } } : {};
     const replaced = next.find((e) => !ids.has(e.id) && e.name === name);
     if (replaced) {
-      replaced.id = o.id;
-      replaced.seen = now;
+      // A row that just went is this page's own restart. One gone long ago says nothing about it:
+      // the restart may be of a twin still lingering, so it notes them.
+      const longGone = now - replaced.seen > RESTART_OVERLAP_MS;
+      delete replaced.beside;
+      Object.assign(replaced, { id: o.id, seen: now }, longGone ? beside : {});
       continue;
     }
-    if (next.length < MAX_EXPECTED_OUTPUTS) next.push({ id: o.id, name, seen: now });
+    if (next.length < MAX_EXPECTED_OUTPUTS) next.push({ id: o.id, name, seen: now, ...beside });
+  }
+  // Only at the update an output is seen leaving: a row found gone on opening left at an unknown time.
+  for (const old of next.filter((e) => !ids.has(e.id) && wasPresent.has(e.id))) {
+    const successor = next.find((e) => ids.has(e.id) && e.beside && e.beside.ids.includes(old.id) && now - e.beside.at <= RESTART_OVERLAP_MS);
+    if (!successor) continue;
+    old.id = successor.id;
+    old.seen = successor.seen;
+    delete old.beside;
+    next = next.filter((e) => e !== successor);
   }
   return next;
 }
