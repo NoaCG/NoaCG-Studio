@@ -1,0 +1,32 @@
+/* THE TEMPLATES HUB (templates.html, its list from scripts/prerender.mjs renderTemplatesHub). The
+   header, footer and buttons are the site's (src/site-chrome.css), the hero the docs'
+   (src/docs/docs.css); this file adds only the category links and the grid of designs. */
+
+.hub { padding: 18px 0 80px; }
+.doc-hero .lede a { color: var(--amber); white-space: nowrap; }
+
+.hub-nav { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 40px; }
+.hub-nav a { color: var(--amber); text-decoration: none; font-size: 14.5px; }
+.hub-nav a:hover { text-decoration: underline; }
+.hub-nav small { color: var(--dim); font-size: 12.5px; }
+
+.hub-set { scroll-margin-top: 24px; }
+.hub-set + .hub-set { margin-top: 48px; }
+.hub-set h2 { margin: 0 0 16px; font-size: 24px; }
+
+.hub-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.hub-grid a { display: block; color: var(--paper); text-decoration: none; font-size: 14.5px; }
+.hub-grid a:hover span { color: var(--amber); }
+.hub-grid img {
+  display: block; width: 100%; height: auto; aspect-ratio: 1200 / 630; margin-bottom: 8px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+}
+
+@media (max-width: 560px) {
+  .hub-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .hub-grid a { font-size: 13.5px; }
+}

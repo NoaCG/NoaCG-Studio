@@ -18,7 +18,8 @@
 // page does not need
 // either to be true.
 
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createServer } from 'vite';
@@ -84,6 +85,85 @@ export function setStyleLabels(labels) {
 const LABEL = (id) => String(id).replace(/-/g, ' ');
 const styleLabel = (tag) => styleLabels[tag] ?? LABEL(tag);
 
+/** The wizard's categories in its own order, with the names the app shows ("Lower thirds"):
+ *  the hub lists the designs in this order and every page uses these names. Populated in
+ *  main() and by the dev server (vite.config.ts), injected by the tests. */
+let categories = [];
+
+export function setCategories(list) {
+  categories = list ?? [];
+}
+
+const categoryName = (id) => categories.find((c) => c.id === id)?.name ?? LABEL(id);
+
+/** Each design's preview picture (scripts/template-previews.mjs writes them, keyed by the variant
+ *  id because a slug follows the name). The share card and the hub's cards both show it. */
+export const previewPath = (variant) => `/template-previews/${encodeURIComponent(variant.id)}.jpg`;
+export const PREVIEW_DIR = path.join(projectRoot, 'public', 'template-previews');
+export const hasPreview = (variant) => existsSync(path.join(PREVIEW_DIR, `${variant.id}.jpg`));
+/** The picture a page shows: the design's own, or the landing's on-air shot until it has one
+ *  (the build warns, and scripts/prerender.test.mjs fails, for each design without). */
+const pictureOf = (variant) => (hasPreview(variant) ? previewPath(variant) : '/landing/shot-title.png');
+
+/** The designs grouped by category, in the wizard's category order, each group sorted by name.
+ *  A category the list does not know goes last rather than being dropped. */
+export function byCategory(entries) {
+  const groups = new Map(categories.map((c) => [c.id, []]));
+  for (const entry of entries) {
+    const id = entry.variant.category;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(entry);
+  }
+  return [...groups]
+    .filter(([, list]) => list.length > 0)
+    .map(([id, list]) => ({
+      id,
+      name: categoryName(id),
+      entries: list.sort((a, b) => a.variant.name.localeCompare(b.variant.name) || a.slug.localeCompare(b.slug)),
+    }));
+}
+
+/** The designs shown under "More <category>" on a template page: the ones after it in its
+ *  category's name order, wrapping round, so every design is someone's neighbour and the links
+ *  spread over the whole category instead of all pointing at its first few. */
+export function neighbours(entry, entries, count = 8) {
+  const group = byCategory(entries.filter((e) => e.variant.category === entry.variant.category))[0]?.entries ?? [];
+  const at = group.findIndex((e) => e.slug === entry.slug);
+  const out = [];
+  for (let i = 1; i < group.length && out.length < count; i++) out.push(group[(at + i) % group.length]);
+  return out;
+}
+
+/** One design as a card: its picture and its name, linking its page. Shared by the hub and the
+ *  neighbours on each template page. */
+function card(entry) {
+  const { variant, slug } = entry;
+  return `<li><a href="/templates/${escape(slug)}"><img src="${escape(pictureOf(variant))}" alt="" width="1200" height="630" loading="lazy" decoding="async" /><span>${escape(variant.name)}</span></a></li>`;
+}
+
+/** The hub's list (templates.html, in place of HUB_MARKER): a link to each category, then each
+ *  category's designs. Static HTML, complete without JavaScript. */
+export const HUB_MARKER = '<!--templates:hub-->';
+
+export function renderTemplatesHub(entries) {
+  const groups = byCategory(entries);
+  const nav = groups
+    .map((g) => `<a href="#${escape(g.id)}">${escape(g.name)} <small>${g.entries.length}</small></a>`)
+    .join('\n        ');
+  const sections = groups.map(
+    (g) => `      <section class="hub-set" id="${escape(g.id)}">
+        <h2>${escape(g.name)}</h2>
+        <ul class="hub-grid">
+          ${g.entries.map(card).join('\n          ')}
+        </ul>
+      </section>`,
+  );
+  return `      <nav class="hub-nav" aria-label="Categories">
+        ${nav}
+      </nav>
+${sections.join('\n')}`;
+}
+
 /** Declared line capacity, not a built schema - see the header note on why. */
 function fieldSummary(variant) {
   const lines = variant.maxLines ?? 0;
@@ -102,8 +182,11 @@ function appLink(variant) {
   return `/app#/new/${encodeURIComponent(variant.id)}`;
 }
 
-function templatePage(entry) {
+function templatePage(entry, entries = [entry]) {
   const { variant, slug } = entry;
+  const more = neighbours(entry, entries);
+  const inCategory = entries.filter((e) => e.variant.category === variant.category).length;
+  const catName = categoryName(variant.category);
   const cta = appLink(variant);
   const meta = {
     name: variant.name,
@@ -131,7 +214,10 @@ function templatePage(entry) {
 <meta property="og:description" content="${escape(meta.description)}" />
 <meta property="og:type" content="article" />
 <meta property="og:url" content="${escape(canonical)}" />
-<meta property="og:image" content="${escape(SITE_ORIGIN)}/landing/shot-title.png" />
+<meta property="og:image" content="${escape(SITE_ORIGIN + pictureOf(variant))}" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="${escape(meta.name)} on air" />
 <meta property="og:site_name" content="NoaCG Studio" />
 <meta name="twitter:card" content="summary_large_image" />
 <style>
@@ -149,14 +235,21 @@ function templatePage(entry) {
   dt { color:var(--dim); } dd { margin:0; }
   ul.targets { list-style:none; padding:0; display:flex; flex-wrap:wrap; gap:.5rem; }
   ul.targets li { border:1px solid var(--line); border-radius:999px; padding:.25rem .75rem; font-size:.875rem; color:var(--dim); }
+  .crumbs a { color:var(--dim); text-decoration:none; } .crumbs a:hover { color:var(--amber); }
+  .shot { display:block; width:100%; height:auto; aspect-ratio:1200/630; border-radius:.75rem; border:1px solid var(--line); margin:0 0 1.5rem; background:var(--panel); }
+  ul.cards { list-style:none; padding:0; margin:0 0 1rem; display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(11rem,1fr)); }
+  ul.cards a { display:block; color:var(--text); text-decoration:none; font-size:.9rem; }
+  ul.cards a:hover span { color:var(--amber); }
+  ul.cards img { display:block; width:100%; height:auto; border-radius:.5rem; border:1px solid var(--line); margin-bottom:.35rem; background:var(--panel); }
   footer { border-top:1px solid var(--line); margin-top:3rem; padding-top:1.5rem; color:var(--dim); font-size:.9rem; }
 </style>
 </head>
 <body>
 <main>
-  <p class="kicker">${escape(LABEL(meta.category))}</p>
+  <p class="kicker crumbs"><a href="/templates">Templates</a> / <a href="/templates#${escape(variant.category)}">${escape(catName)}</a></p>
   <h1>${escape(meta.name)}</h1>
   <p class="lede">${escape(meta.description)}</p>
+  <img class="shot" src="${escape(pictureOf(variant))}" alt="${escape(meta.name)} with its sample text" width="1200" height="630" />
   <p><a class="cta" href="${escape(cta)}">Open in NoaCG Studio</a></p>
 
   <div class="facts">
@@ -175,11 +268,21 @@ function templatePage(entry) {
     <li>H2R Graphics</li><li>LiveOS</li><li>HTML overlay (OBS / vMix)</li>
   </ul>
   <p>Or render it straight to MP4, transparent WebM, ProRes or a PNG sequence.</p>
-
+${
+  more.length
+    ? `
+  <h2>More ${escape(catName.toLowerCase())}</h2>
+  <ul class="cards">
+    ${more.map(card).join('\n    ')}
+  </ul>
+  <p><a href="/templates#${escape(variant.category)}">All ${inCategory} ${escape(catName.toLowerCase())}</a></p>
+`
+    : ''
+}
   <footer>
     <p><strong>NoaCG Studio</strong> - premium broadcast graphics, built by choosing.
     Free, open source (AGPL-3.0), no account needed to create, preview or export.</p>
-    <p><a href="/">Home</a> &middot; <a href="${escape(cta)}">Open the editor</a> &middot;
+    <p><a href="/">Home</a> &middot; <a href="/templates">All templates</a> &middot; <a href="${escape(cta)}">Open the editor</a> &middot;
        <a href="https://github.com/NoaCG/NoaCG-Studio">Source</a></p>
   </footer>
 </main>
@@ -227,6 +330,26 @@ Sitemap: ${SITE_ORIGIN}/sitemap.xml
  * quietly stop being that.
  */
 export async function loadCatalogEntries() {
+  return withCatalogServer(catalogEntries);
+}
+
+/** The catalog's designs through a Vite server's SSR loader: the build's own middleware-mode one
+ *  (loadCatalogEntries) or the dev server, which renders the hub on each request (vite.config.ts).
+ *  Sets the style labels and category names the pages print, as a side effect. */
+export async function catalogEntries(server) {
+  const taxonomy = await server.ssrLoadModule('/src/model/taxonomy.ts');
+  setStyleLabels(taxonomy.STYLE_FAMILY_LABELS);
+  const catalog = await server.ssrLoadModule('/src/templates/catalog.ts');
+  const wizard = await server.ssrLoadModule('/src/model/wizard.ts');
+  const browsable = wizard.CATEGORIES.filter((category) => category.group !== 'imported');
+  setCategories(browsable.map((c) => ({ id: c.id, name: c.name })));
+  const variants = browsable.flatMap((category) => catalog.variantsFor(category.id));
+  const entries = assignSlugs(variants);
+  if (entries.length === 0) throw new Error('the catalog resolved to zero templates');
+  return entries;
+}
+
+async function withCatalogServer(fn) {
   // Middleware mode: we only want the module graph, never a listening port - so this is
   // safe to run in CI beside the real build.
   const server = await createServer({
@@ -237,16 +360,7 @@ export async function loadCatalogEntries() {
     logLevel: 'warn',
   });
   try {
-    const taxonomy = await server.ssrLoadModule('/src/model/taxonomy.ts');
-    setStyleLabels(taxonomy.STYLE_FAMILY_LABELS);
-    const catalog = await server.ssrLoadModule('/src/templates/catalog.ts');
-    const wizard = await server.ssrLoadModule('/src/model/wizard.ts');
-    const variants = wizard.CATEGORIES.filter((category) => category.group !== 'imported').flatMap(
-      (category) => catalog.variantsFor(category.id),
-    );
-    const entries = assignSlugs(variants);
-    if (entries.length === 0) throw new Error('the catalog resolved to zero templates');
-    return entries;
+    return await fn(server);
   } finally {
     await server.close();
   }
@@ -258,13 +372,23 @@ export async function writeTemplatePages(entries, outDir) {
   for (const entry of entries) {
     const dir = path.join(outDir, entry.slug);
     await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, 'index.html'), templatePage(entry), 'utf8');
+    await writeFile(path.join(dir, 'index.html'), templatePage(entry, entries), 'utf8');
   }
+}
+
+/** The hub page the build wrote from templates.html, with its list put in place of the marker. */
+async function writeHub(entries, file) {
+  const html = await readFile(file, 'utf8');
+  if (!html.includes(HUB_MARKER)) throw new Error(`${file}: no ${HUB_MARKER} to fill`);
+  await writeFile(file, html.replace(HUB_MARKER, () => renderTemplatesHub(entries)), 'utf8');
 }
 
 async function main() {
   const entries = await loadCatalogEntries();
   await writeTemplatePages(entries, path.join(distDir, 'templates'));
+  await writeHub(entries, path.join(distDir, 'templates.html'));
+  const unpictured = entries.filter((e) => !hasPreview(e.variant)).map((e) => e.variant.id);
+  if (unpictured.length) console.warn(`No preview image yet (node scripts/template-previews.mjs --missing): ${unpictured.join(', ')}`);
   await writeFile(path.join(distDir, 'sitemap.xml'), sitemap(entries), 'utf8');
   await writeFile(path.join(distDir, 'robots.txt'), robots(), 'utf8');
   console.log(`Prerendered ${entries.length} template pages + sitemap.xml + robots.txt`);

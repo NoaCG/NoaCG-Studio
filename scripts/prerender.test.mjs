@@ -5,7 +5,23 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { appLink, assignSlugs, pageSlug, robots, setStyleLabels, sitemap, templatePage } from './prerender.mjs';
+import {
+  appLink,
+  assignSlugs,
+  hasPreview,
+  HUB_MARKER,
+  loadCatalogEntries,
+  neighbours,
+  pageSlug,
+  previewPath,
+  renderTemplatesHub,
+  robots,
+  setCategories,
+  setStyleLabels,
+  sitemap,
+  templatePage,
+} from './prerender.mjs';
+import { readFileSync } from 'node:fs';
 import { SITE_PAGES } from './site-nav.mjs';
 
 const variant = (over = {}) => ({
@@ -133,4 +149,77 @@ test('the public page prints the display label for a style family, never the sto
   setStyleLabels({});
   const bare = templatePage({ slug: 'x', variant: variant({ styleTag: 'brand-new' }) });
   assert.match(bare, /<dd>brand new<\/dd>/);
+});
+
+// THE TEMPLATES HUB AND THE LINKS BETWEEN TEMPLATE PAGES (docs/work-specs/seo/spec.md, AC-4).
+// A page only the sitemap points at is an orphan: search engines rank it low and a reader can
+// never reach it. The hub links every design, and each design links its category neighbours.
+
+const entriesOf = (list) => assignSlugs(list.map(([id, category, name]) => variant({ id, category, name })));
+const sample = () =>
+  entriesOf([
+    ['lt01', 'lower-third', 'Name Strap'],
+    ['lt02', 'lower-third', 'Anchor Bar'],
+    ['lt03', 'lower-third', 'Corner Tag'],
+    ['sb01', 'scoreboard', 'Score Bug'],
+  ]);
+
+test('the hub lists every design under its category, in the wizard order, each linking its page', () => {
+  setCategories([
+    { id: 'scoreboard', name: 'Scoreboards' },
+    { id: 'lower-third', name: 'Lower thirds' },
+  ]);
+  const html = renderTemplatesHub(sample());
+  for (const slug of ['name-strap', 'anchor-bar', 'corner-tag', 'score-bug']) {
+    assert.equal(html.split(`href="/templates/${slug}"`).length - 1, 1, `the hub links /templates/${slug} once`);
+  }
+  assert.ok(html.indexOf('id="scoreboard"') < html.indexOf('id="lower-third"'), 'categories in the wizard order');
+  assert.match(html, /<a href="#lower-third">Lower thirds <small>3<\/small><\/a>/);
+  // Sorted by name inside a category.
+  assert.ok(html.indexOf('Anchor Bar') < html.indexOf('Corner Tag') && html.indexOf('Corner Tag') < html.indexOf('Name Strap'));
+});
+
+test('a template page links the hub, its category and its neighbours, never itself', () => {
+  setCategories([{ id: 'lower-third', name: 'Lower thirds' }]);
+  const entries = sample();
+  const strap = entries.find((e) => e.slug === 'name-strap');
+  // After it in name order, wrapping round: every design is someone's neighbour.
+  assert.deepEqual(neighbours(strap, entries).map((e) => e.slug), ['anchor-bar', 'corner-tag']);
+  assert.deepEqual(neighbours(strap, entries, 1).map((e) => e.slug), ['anchor-bar']);
+  const html = templatePage(strap, entries);
+  assert.match(html, /href="\/templates"/);
+  assert.match(html, /href="\/templates#lower-third">Lower thirds</);
+  assert.match(html, /href="\/templates\/anchor-bar"/);
+  assert.match(html, /href="\/templates\/corner-tag"/);
+  assert.doesNotMatch(html, /href="\/templates\/name-strap"/);
+  assert.doesNotMatch(html, /href="\/templates\/score-bug"/, 'only designs of its own category');
+  assert.match(html, /All 3 lower thirds/);
+});
+
+test('a template page shares its own preview, and falls back to the landing shot until it has one', () => {
+  const own = templatePage({ slug: 'name-strap', variant: variant() });
+  assert.ok(hasPreview(variant()), 'public/template-previews/lt01.jpg is committed');
+  assert.match(own, /<meta property="og:image" content="https:\/\/noacg\.studio\/template-previews\/lt01\.jpg" \/>/);
+  assert.match(own, /<img class="shot" src="\/template-previews\/lt01\.jpg"/);
+  const bare = templatePage({ slug: 'x', variant: variant({ id: 'no-such-design' }) });
+  assert.match(bare, /<meta property="og:image" content="https:\/\/noacg\.studio\/landing\/shot-title\.png" \/>/);
+});
+
+test('the hub page is a public page with the marker its list goes in', () => {
+  assert.equal(SITE_PAGES['/templates']?.file, 'templates.html');
+  assert.equal(readFileSync(new URL('../templates.html', import.meta.url), 'utf8').split(HUB_MARKER).length - 1, 1);
+  // The landing and the SVG template library both lead to it.
+  for (const file of ['index.html', 'svg-templates.html']) {
+    assert.match(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'), /href="\/templates"/, `${file} links the hub`);
+  }
+});
+
+// Over the REAL catalog: a design added without a hub link or a preview picture fails here.
+test('no template page is an orphan, and every design has its preview picture', async () => {
+  const entries = await loadCatalogEntries();
+  const hub = renderTemplatesHub(entries);
+  const orphans = entries.filter((e) => !hub.includes(`href="/templates/${e.slug}"`)).map((e) => e.slug);
+  assert.deepEqual(orphans, [], 'every /templates/<slug> is linked from the hub');
+  const unpictured = entries.filter((e) => !hasPreview(e.variant)).map((e) => e.variant.id);
+  assert.deepEqual(unpictured, [], `capture them: node scripts/template-previews.mjs --missing (${previewPath({ id: '<id>' })})`);
 });

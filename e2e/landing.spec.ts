@@ -19,6 +19,10 @@
 // What's new and the roadmap: two public pages the landing links, whose lists the build generates
 // from docs/whats-new/ and docs/GOALS.md (scripts/whats-new.mjs, scripts/roadmap.mjs).
 // covers: {whats-new.html,roadmap.html,docs/whats-new/**,docs/GOALS.md,scripts/whats-new.mjs,scripts/roadmap.mjs}
+//
+// The templates hub (/templates): every catalog design by category, its list generated from the
+// catalog (scripts/prerender.mjs renderTemplatesHub), with each design's preview picture.
+// covers: {templates.html,src/hub/**,public/template-previews/**,scripts/prerender.mjs}
 
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from './_create';
@@ -163,10 +167,30 @@ test('the pages and anchors the landing links to exist', async ({ page }) => {
   }
 });
 
+// The hub is how a reader, and a search engine, reaches each template page: the landing leads to
+// it, and it lists every design under its category with its own picture.
+test('the landing leads to the templates hub, which lists each design with its picture', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('a[href="/templates"]').first().click();
+  await expect(page).toHaveURL(/\/templates$/);
+  const hub = page.getByTestId('templates-hub');
+  await expect(hub.locator('section#lower-third h2')).toHaveText('Lower thirds');
+  const cards = hub.locator('.hub-grid a[href^="/templates/"]');
+  expect(await cards.count()).toBeGreaterThan(100);
+  // Every category the nav names is a section on the page.
+  for (const href of await hub.locator('.hub-nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))) {
+    await expect(hub.locator(`section[id="${href!.slice(1)}"]`)).toHaveCount(1);
+  }
+  const first = cards.first().locator('img');
+  await first.scrollIntoViewIfNeeded();
+  await expect.poll(() => first.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1200);
+  expect(await first.getAttribute('src')).toMatch(/^\/template-previews\/[^/]+\.jpg$/);
+});
+
 // No public page scrolls sideways, from the smallest phone to a desktop. One long word was enough
 // to break it: a browser policy name in the Downloads page's body pushed the page 16px past a
 // 320px screen. The eight pages share the site's chrome, so one sweep holds them all.
-const PUBLIC_PAGES = ['/', '/docs', '/tools', '/casparcg', '/ograf', '/privacy', '/terms', '/roadmap', '/whats-new'];
+const PUBLIC_PAGES = ['/', '/docs', '/tools', '/casparcg', '/ograf', '/templates', '/privacy', '/terms', '/roadmap', '/whats-new'];
 for (const width of [320, 375, 860, 1280]) {
   test(`every public page fits ${width}px without scrolling sideways`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
