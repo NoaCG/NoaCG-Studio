@@ -1,10 +1,10 @@
 import { execSync } from 'node:child_process';
-import { defineConfig, loadEnv, type Plugin } from 'vite';
+import { defineConfig, loadEnv, type Plugin, type ViteDevServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { claimDevPorts, reservesPorts, writeLaunchConfig } from './scripts/dev-port.mjs';
 import { assertConfiguredTarget, MEASURE_BACKEND_FILE } from './scripts/configured-target.mjs';
 import { panelBackendPlugin } from './scripts/panelBackendPlugin.mjs';
-import { catalogIndexPlugin } from './scripts/catalogIndexPlugin.mjs';
+import { catalogIndexPlugin, withSsrServer } from './scripts/catalogIndexPlugin.mjs';
 import { skewProtectionPlugin } from './scripts/skewProtectionPlugin.mjs';
 import { renderApiPlugin } from './scripts/renderDevPlugin.mjs';
 import { aiApiPlugin } from './scripts/aiDevPlugin.mjs';
@@ -17,6 +17,7 @@ import { renderSiteChrome } from './scripts/site-nav.mjs';
 import { AGENT_PROMPT_MARKER, renderAgentPrompt } from './scripts/agent-prompt.mjs';
 import { SVG_GALLERY_MARKER, contentType, libraryDownload, libraryDownloads, renderSvgGallery } from './scripts/svg-files.mjs';
 import { appCleanUrl } from './scripts/app-clean-url.mjs';
+import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/catalog-pages.mjs';
 
 // NoaCG Studio — dev/build config.
 // Fourteen pages: index.html is the static public landing at "/", docs.html is the public docs
@@ -95,14 +96,36 @@ function templateLibraryDownloads(): Plugin {
 }
 
 function generatedPages(): Plugin {
+  // The templates hub's list comes from the catalog, which only an SSR loader can read: the dev
+  // server's own, on each request, and in the build a middleware-mode server of its own, once
+  // (the way /catalog-index.json is made, scripts/catalogIndexPlugin.mjs).
+  let dev: ViteDevServer | null = null;
+  let hub: string | null = null;
+  let building = false;
   return {
     name: 'generated-pages',
+    configResolved(config) {
+      building = config.command === 'build';
+    },
+    configureServer(server) {
+      dev = server;
+    },
+    async buildStart() {
+      // A server runs buildStart too, and the loader below is a server: only a real build asks.
+      if (!building || (this.environment && this.environment.name !== 'client')) return;
+      hub = renderTemplatesHub(await withSsrServer(catalogEntries));
+    },
     transformIndexHtml: {
       order: 'pre',
-      handler(html, ctx) {
+      async handler(html, ctx) {
         let out = html;
         for (const [marker, render] of Object.entries(GENERATED)) {
           if (out.includes(marker)) out = out.replace(marker, () => render());
+        }
+        if (out.includes(HUB_MARKER)) {
+          const list = dev ? renderTemplatesHub(await catalogEntries(dev)) : hub;
+          if (list === null) throw new Error(`generated-pages: no templates hub list for ${ctx.path}`);
+          out = out.replace(HUB_MARKER, () => list);
         }
         // The top bar and the footer, one of each for every public page (scripts/site-nav.mjs).
         return renderSiteChrome(out, ctx.path);
@@ -291,6 +314,7 @@ export default defineConfig(({ command, mode }) => {
           bridge: 'bridge.html',
           tools: 'tools.html',
           casparcg: 'casparcg.html',
+          templates: 'templates.html',
           svgTemplates: 'svg-templates.html',
           whatsNew: 'whats-new.html',
           roadmap: 'roadmap.html',

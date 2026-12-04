@@ -6,7 +6,7 @@
 
 import { readFileSync } from 'node:fs';
 
-const CLEAN_PAGES = ['/app', '/output', '/join', '/terms', '/privacy', '/ograf', '/bridge', '/docs', '/tools', '/casparcg', '/svg-templates', '/whats-new', '/roadmap'];
+const CLEAN_PAGES = ['/app', '/output', '/join', '/terms', '/privacy', '/ograf', '/bridge', '/docs', '/tools', '/casparcg', '/templates', '/svg-templates', '/whats-new', '/roadmap'];
 
 // The pages also served under `/<name>/<segment>`: the join page reads its name off the path.
 // scripts/e2e-affected.mjs plans the specs that open these routes from the same two lists.

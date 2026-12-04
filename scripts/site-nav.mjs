@@ -47,6 +47,7 @@ export const SITE_PAGES = {
   '/terms': { file: 'terms.html', name: 'Terms' },
   '/docs': { file: 'docs.html', name: 'Documentation' },
   '/tools': { file: 'tools.html', name: 'Tools' },
+  '/templates': { file: 'templates.html', name: 'Templates' },
   '/svg-templates': { file: 'svg-templates.html', name: 'SVG templates' },
   '/whats-new': { file: 'whats-new.html', name: "What's new" },
   '/roadmap': { file: 'roadmap.html', name: 'Roadmap' },
