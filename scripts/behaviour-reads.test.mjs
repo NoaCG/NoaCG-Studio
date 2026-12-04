@@ -360,18 +360,17 @@ test('a choice that starts on an option is never empty, and compiles to a table 
   const group = started.machine.parallel[0];
   assert.equal(group.initial, 'advisory');
   assert.deepEqual(group.states.map((s) => s.id), ['advisory', 'watch', 'warning'], 'no "none" state');
-  // Every option is reachable from every other; the start from itself too, so after data alone
-  // showed another option (the machine stays on the start) its button still brings it back.
-  for (const state of group.states) {
-    const from = group.states.map((s) => s.id).filter((id) => id !== state.id || id === 'advisory').sort();
-    assert.deepEqual(state.edges.map((e) => e.from).sort(), from);
-  }
+  // Every option is reachable from every option, itself included, so after data alone showed
+  // another option (the machine stays where the last press left it) its button still brings it
+  // back (#2703).
+  for (const state of group.states) assert.deepEqual(state.edges.map((e) => e.from).sort(), ['advisory', 'warning', 'watch']);
   assert.deepEqual(started.controls.map((c) => c.label), ['Advisory', 'Watch', 'Warning']);
   assert.deepEqual(R.behaviourReadsVerdict(compileBinding([], binding({ initial: 'ADVISORY' })).js()), { status: 'ok' });
   // An initial that names no row is ignored: the empty start.
   const empty = typeOf(binding());
   assert.deepEqual(typeOf(binding({ initial: 'NOPE' })).machine, empty.machine);
   assert.equal(empty.machine.parallel[0].initial, 'none');
+  for (const state of empty.machine.parallel[0].states.filter((s) => s.id !== 'none')) assert.deepEqual(state.edges.map((e) => e.from).sort(), ['advisory', 'none', 'warning', 'watch']);
   assert.deepEqual(empty.fields.find((f) => f.label === 'Level').options.map((o) => o.value), ['', 'advisory', 'watch', 'warning']);
   const tableOf = (js) => JSON.parse(js.slice(js.indexOf('{', js.indexOf('var NOACG_BEHAVIOUR = ')), js.indexOf('\n};\n', js.indexOf('var NOACG_BEHAVIOUR = ')) + 2));
   assert.equal('options' in tableOf(compileBinding([], binding()).js()), false, 'a choice without a start emits no options key');
