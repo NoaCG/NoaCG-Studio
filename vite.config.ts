@@ -20,7 +20,7 @@ import { appCleanUrl } from './scripts/app-clean-url.mjs';
 import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/catalog-pages.mjs';
 
 // NoaCG Studio — dev/build config.
-// Fourteen pages: index.html is the static public landing at "/", docs.html is the public docs
+// Seventeen pages: index.html is the static public landing at "/", docs.html is the public docs
 // home at "/docs" (static, indexed, no React), app.html is the editor at
 // "/app", output.html is
 // the browser-output renderer at "/output" (capability URL, docs/CLOUD_PLAYOUT.md §3),
@@ -28,7 +28,7 @@ import { HUB_MARKER, catalogEntries, renderTemplatesHub } from './scripts/catalo
 // ograf.html is the public OGRAF page (what it is, and free starters) at "/ograf" (docs/OGRAF.md), and
 // bridge.html is the headless BRIDGE at "/bridge" the `noacg` CLI / MCP server drives
 // (noindex, docs/AGENT_CLI.md), and tools.html is the public TOOLS page at "/tools"
-// (static, indexed): NoaCG Bridge, the Companion module and the NoaCG CLI, the tools you install, casparcg.html ("/casparcg") is the public CasparCG page,
+// (static, indexed): NoaCG Bridge, the Companion module and the NoaCG CLI, the tools you install, casparcg.html ("/casparcg") is the public CasparCG page, compare.html ("/compare") and compare/<product>.html are the comparison pages,
 // and svg-templates.html ("/svg-templates") is the
 // Template Library: every SVG template by package (scripts/svg-files.mjs). whats-new.html
 // ("/whats-new") and roadmap.html ("/roadmap") are public pages whose lists are generated at
@@ -314,6 +314,8 @@ export default defineConfig(({ command, mode }) => {
           bridge: 'bridge.html',
           tools: 'tools.html',
           casparcg: 'casparcg.html',
+          compare: 'compare.html',
+          compareSpx: 'compare/spx-graphics.html',
           templates: 'templates.html',
           svgTemplates: 'svg-templates.html',
           whatsNew: 'whats-new.html',
