@@ -31,7 +31,7 @@
 // `scripts/behaviour-docs.mjs` carries a plain-JS twin of `rowTokenOf` so the docs' example names
 // can be checked against the same words without a TypeScript runtime; keep the two in step.
 
-import type { SvgImportResult } from '../../assets/svgImport';
+import { extraPrefixOf, type ExtraPrefix, type SvgImportResult } from '../../assets/svgImport';
 import type { BehaviourRecipe, RecipeRole } from './recipe';
 import { BEHAVIOUR_RECIPES } from './registry';
 
@@ -225,17 +225,8 @@ export function bestProposal(svg: SvgImportResult): ProposedBinding | null {
   return best;
 }
 
-/** A hidden layer's explicit role, from the two prefixes the docs teach (§3c): `show:Sponsor` is a
- *  switch named Sponsor; `choice:Status/Live` is the Live option of a choice named Status. */
-export type ExtraPrefix = { kind: 'switch'; name: string } | { kind: 'choice'; group: string; option: string };
-
-export function extraPrefixOf(label: string): ExtraPrefix | null {
-  const show = /^show:\s*(.+)$/i.exec(label.trim());
-  if (show && show[1].trim()) return { kind: 'switch', name: show[1].trim() };
-  const choice = /^choice:\s*([^/]+)\/(.+)$/i.exec(label.trim());
-  if (choice && choice[1].trim() && choice[2].trim()) return { kind: 'choice', group: choice[1].trim(), option: choice[2].trim() };
-  return null;
-}
+// The two prefixes are read by the SVG reader, which keeps such a layer's name to the layer itself.
+export { extraPrefixOf, type ExtraPrefix } from '../../assets/svgImport';
 
 /** The switches and choices the layer names declare outright - every group whose name carries
  *  a prefix, hidden or not (a choice's one visible option is where it starts). Never required: the mapping step offers the same two answers on every

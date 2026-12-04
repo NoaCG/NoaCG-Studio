@@ -282,6 +282,18 @@ function stripFieldPrefix(name: string): { label: string; marked: boolean; drawi
   return { label: name, marked: false, drawing: false };
 }
 
+/** A layer's explicit role, from the two prefixes the docs teach (§3c): `show:Sponsor` is a
+ *  switch named Sponsor; `choice:Status/Live` is the Live option of a choice named Status. */
+export type ExtraPrefix = { kind: 'switch'; name: string } | { kind: 'choice'; group: string; option: string };
+
+export function extraPrefixOf(label: string): ExtraPrefix | null {
+  const show = /^show:\s*(.+)$/i.exec(label.trim());
+  if (show && show[1].trim()) return { kind: 'switch', name: show[1].trim() };
+  const choice = /^choice:\s*([^/]+)\/(.+)$/i.exec(label.trim());
+  if (choice && choice[1].trim() && choice[2].trim()) return { kind: 'choice', group: choice[1].trim(), option: choice[2].trim() };
+  return null;
+}
+
 /** The `<text>` a candidate belongs to - itself, or the one it is a run of. Several candidates
  *  can come out of ONE text layer (two labels on a shared baseline, textCandidates), and they are
  *  one LAYER for the purpose below: a group wrapping one text does not become a group of several
@@ -325,6 +337,9 @@ function candidateName(
   let ownNode: Element = el;
   while (node && node !== root) {
     const name = layerName(node);
+    // A `show:` or `choice:` layer's name is that layer's role, never the name of what is drawn
+    // in it: borrowed, the layer itself arrived renumbered ("Advisory 2") and lost its role.
+    if (name && node !== el && extraPrefixOf(name)) break;
     if (name) {
       if (!namesItsOwnCopy(node, name)) {
         if (ownWords && holdsSeveralTextLayers(node, peers)) return { name: ownWords, fromGroup: false, source: ownNode };
@@ -1110,16 +1125,13 @@ function groupLine(line: TextRun[]): TextRun[][] {
   return segments;
 }
 
-/** A `choice:Group/Option` layer name, as `extraPrefixOf` (templates/behaviours/naming.ts) reads it. */
-const CHOICE_OPTION_NAME = /^choice:\s*[^/]+\/.+$/i;
-
 /** Is this text drawn inside a choice OPTION? Its words are part of that option's look (an alert
  *  level's ADVISORY), never something the operator types, so it is kept out of the fields just as
- *  the text of a hidden option is. Offered, it took the option's own name and the option arrived
- *  renamed, playing under a key nothing asked for (#2700). */
+ *  a hidden option's text is (#2700). A text the designer marked `f:` is still their field. */
 function inChoiceOption(el: Element, root: Element): boolean {
+  if (stripFieldPrefix(layerName(el)).marked) return false;
   for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
-    if (node.tagName.toLowerCase() === 'g' && CHOICE_OPTION_NAME.test(layerName(node))) return true;
+    if (node.tagName.toLowerCase() === 'g' && extraPrefixOf(layerName(node))?.kind === 'choice') return true;
   }
   return false;
 }
@@ -1506,6 +1518,8 @@ const MAX_SHAPE_CANDIDATES = 12;
 function outlineCandidates(svg: Element): Element[] {
   const groups = Array.from(svg.querySelectorAll('g')).filter((g) => {
     if (!isOffered(g, svg)) return false;
+    // A switch or choice layer is that role's layer, which the groups below must still find.
+    if (extraPrefixOf(layerName(g))) return false;
     const children = Array.from(g.children);
     return children.length >= 2 && children.every((c) => GLYPH_TAGS.has(c.tagName.toLowerCase()));
   });
