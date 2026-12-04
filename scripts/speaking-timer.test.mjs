@@ -10,6 +10,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
@@ -27,8 +28,9 @@ const { debateFloorRuntimeJs } = await load('src/templates/scoreboards/debateFlo
 const { compileBinding } = await load('src/templates/importedDesign/behaviour.ts');
 const { parseBehaviourData } = await load('src/blocks/behaviourData.ts');
 
-/** The Debate Floor engine's bytes before TL6 (sha256 of `debateFloorRuntimeJs()` at d69fa42). */
-const BUILT_IN_ENGINE = 'f9e93b11f504f6dbcd9448d947aa01fa7d46606f321c5127daf954fded3169be';
+/** The Debate Floor engine's bytes (sha256 of `debateFloorRuntimeJs()`): TL6's at d69fa42, plus the
+ *  guard against an overtaken call (#2731). */
+const BUILT_IN_ENGINE = '010ed9026ea37ec48954578eec4642711758c5b401874b2d036ba4ac77ef8ed6';
 
 const artwork = [
   { field: 'f0', ftype: 'textfield', title: 'Debater A', value: 'Maya' },
@@ -85,4 +87,42 @@ test('the clocks carry the wire attribute on the elements they are bound to', ()
   bound.markLayers({ querySelector: (sel) => element(/id="(f\d+)"/.exec(sel)?.[1]), querySelectorAll: () => [] });
   assert.equal(stamped.get('f1'), 'data-speaking=a');
   assert.equal(stamped.get('f2'), 'data-speaking=b');
+});
+
+/** The built-in engine run in Node: its four elements, a clock this test moves, and the machine's
+ *  calls made by hand, in the order a renderer can deliver them. */
+function runEngine(now) {
+  const els = Object.fromEntries(['ca', 'cb', 'al', 'pe'].map((id) => [id, { textContent: id === 'al' ? '05:00' : id === 'pe' ? '10' : '', style: {} }]));
+  const timers = new Set();
+  const ctx = {
+    document: { readyState: 'complete', getElementById: (id) => els[id] ?? null, querySelector: () => null, addEventListener() {} },
+    Date: { now: () => now.ms },
+    setInterval: () => { const t = {}; timers.add(t); return t; },
+    clearInterval: (t) => timers.delete(t),
+    noacgEventAt: null,
+  };
+  vm.runInNewContext(debateFloorRuntimeJs({ clockA: 'ca', clockB: 'cb', allowance: 'al', penalty: 'pe', penaltyBadge: '' }), ctx);
+  return { ctx, a: () => els.ca.textContent, b: () => els.cb.textContent, running: () => timers.size };
+}
+
+test('a Switch\'s call that lands after the next Switch\'s stamp leaves the floor where the wire put it (#2731)', () => {
+  // The CI ordering, reproduced on /output by delaying each dispatch a frame: A spoke from 100 s
+  // ago, B took the floor 40 s ago, and the first Switch's runSpeakerA ran after B's stamp arrived.
+  const now = { ms: 1_800_000_000_000 };
+  const engine = runEngine(now);
+  const { ctx } = engine;
+  ctx.speakingClockUpdate('ca', `05:00@${now.ms - 100_000}/05:00/05:00`);
+  ctx.noacgEventAt = now.ms - 100_000;
+  ctx.speakingClockUpdate('ca', '04:00@/05:00/05:00');
+  ctx.speakingClockUpdate('cb', `05:00@${now.ms - 40_000}/05:00/05:00`);
+  ctx.runSpeakerA();
+  assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:20', 1], 'the overtaken call changes nothing');
+  ctx.noacgEventAt = now.ms - 40_000;
+  ctx.runSpeakerB();
+  assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:20', 1]);
+  // A Switch that happens after the stamp still passes the floor: B banks, A counts from 04:00.
+  now.ms += 5_000;
+  ctx.noacgEventAt = now.ms;
+  ctx.runSpeakerA();
+  assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:15', 1]);
 });
