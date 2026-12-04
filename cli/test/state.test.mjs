@@ -300,6 +300,19 @@ test('a Take not answered in time: a re-take of the same file is confirmed by th
   now += LOADING_GRACE_MS + 1;
   [s] = p.annotate(target, 2, [reading({ producer: 'still', file: 'PHOTO', position: undefined, segment: undefined })]);
   assert.equal(s.cueId, 'cue-still');
+  // A re-take of that same still cannot be told from the one up: it stays the clip it was.
+  uncertainTake(p, 'cue-still-2', still);
+  [s] = p.annotate(target, 2, [reading({ producer: 'still', file: 'PHOTO', position: undefined, segment: undefined })]);
+  assert.equal(s.cueId, 'cue-still');
+  // Nor is a paused old copy, however long the wait has run.
+  const paused = new SlotMemoryBank('s3', () => now);
+  takeOn(paused, 'cue-1');
+  now += 10_000;
+  paused.annotate(target, 2, [reading({ position: 10, paused: true })]);
+  uncertainTake(paused, 'cue-1b');
+  now += 9_800;
+  [s] = paused.annotate(target, 2, [reading({ position: 10, paused: true })]);
+  assert.equal(s.cueId, 'cue-1');
 });
 
 test('a Take not answered in time that never airs is dropped after its bound; Out, a new Take or another layer\'s silence end it', () => {

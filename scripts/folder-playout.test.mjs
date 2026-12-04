@@ -771,7 +771,7 @@ test('Out while a server Take the server did not answer in time is on its way: i
   a.fp.stopAll('all-out');
   a.answer('take vt', late(slot(2, 10)));
   await settle();
-  assert.equal(a.log.at(-1), 'server out vt "All out" cut');
+  assert.equal(a.log.at(-1), 'server out vt "All out" cut to 2-10');
   a.answer('out vt');
   await aDone;
   // One by one.

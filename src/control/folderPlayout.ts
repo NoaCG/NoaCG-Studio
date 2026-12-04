@@ -371,7 +371,7 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
             return r;
           },
         } : {}),
-        off: (m) => offLate(p, m, run.stop),
+        off: (m, at) => offLate(p, m, run.stop, at),
         stopped: () => run.stop !== null,
       });
       if (run.stop) return;

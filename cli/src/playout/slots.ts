@@ -377,8 +377,11 @@ export class SlotMemoryBank {
       const p = m.pending;
       const since = this.now() - p.startedAt;
       // The Take that was not answered in time, on air now: from here it is this Bridge's clip. Not
-      // the same file further in than the time since, which is the old copy of a re-take.
-      if (holds && playsItem(p.item, r.file) && (r.position === undefined || r.position <= since / 1000 + ARRIVAL_SLACK_S)) {
+      // the same file further in than the time since, or paused, which is the old copy of a re-take;
+      // and with no position to tell (a still), a re-take of what this Bridge already plays there
+      // stays the clip it was.
+      const fresh = r.position !== undefined ? !r.paused && r.position <= since / 1000 + ARRIVAL_SLACK_S : !(m.instance && playsItem(m.instance.item, r.file));
+      if (holds && playsItem(p.item, r.file) && fresh) {
         // Counted from when it went on air; a PLAY of a file left nothing behind it.
         m.instance = { ...p, startedAt: this.now() - (r.position ?? 0) * 1000, ...(r.position !== undefined ? { lastPosition: r.position } : {}) };
         delete m.pending;

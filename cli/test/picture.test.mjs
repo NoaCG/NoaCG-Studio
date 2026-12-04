@@ -108,6 +108,31 @@ test('a padded still whose PLAY is answered late is uncertain, keeps its name an
   } finally { await server.close(); }
 });
 
+test('a Fit still up stays named while the next one\'s PLAY is not answered in time and never airs', async () => {
+  const other = 'C:/Caspar/media/G1/OTHER.jpg';
+  let next = false;
+  const server = await fakeCaspar(line => {
+    if (line.startsWith('LOADBG')) return '202 LOADBG OK\r\n';
+    if (line.startsWith('PLAY')) {
+      if (next) return undefined;
+      next = true;
+      return '202 PLAY OK\r\n';
+    }
+    // The first still stays on air throughout; the background resolves to whichever was asked.
+    if (line === 'INFO 2') return info(image(next ? other : source), video(pictureUrl(source)));
+    return '400 ERROR\r\n';
+  });
+  try {
+    const adapter = createCasparcgAdapter();
+    const target = { adapter: 'casparcg', host: '127.0.0.1', port: server.port };
+    assert.equal((await adapter.act(target, action)).ok, true);
+    const late = await adapter.act(target, { ...action, item: { kind: 'media', name: 'G1/OTHER' } });
+    assert.equal(late.error.code, 'uncertain');
+    const state = await adapter.state(target, 2);
+    assert.deepEqual([state.value[0].producer, state.value[0].file], ['still', item.name]);
+  } finally { await server.close(); }
+});
+
 test('an unpaddable format is refused before replacing foreground', async () => {
   const server = await fakeCaspar(line => line.startsWith('INFO') ? info(image('C:/Caspar/media/G1/PHOTO.tiff')) : '202 LOADBG OK\r\n');
   try {

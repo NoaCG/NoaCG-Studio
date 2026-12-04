@@ -635,6 +635,8 @@ export interface MemberTake {
   /** Sent and not confirmed, so it may still happen: an OSC message whose send may have left this
    *  computer (its On Out is owed all the same), or a server Take not answered in time. */
   uncertain?: true;
+  /** With a server Take's `uncertain`: the slot it was sent to. */
+  sentTo?: Slot;
 }
 
 export interface MemberResult extends MemberTake {
@@ -654,7 +656,7 @@ export interface TogetherSend {
   control?: (c: ControlMember) => Promise<MemberTake>;
   /** Take back off a member whose take landed after Out or All out stopped the run. An OSC send is
    *  never taken back: nothing undoes what a device already did. */
-  off: (m: SequenceMember | GraphicMember) => Promise<void>;
+  off: (m: SequenceMember | GraphicMember, at?: Slot) => Promise<void>;
   /** Out or All out has been pressed since the run began. */
   stopped: () => boolean;
   /** Wait this long before a delayed member (`togetherDelayMs`). Absent: a real timer that ends
@@ -677,7 +679,7 @@ export async function runTogether(plan: Extract<TogetherPlan, { ok: true }>, sen
     if (send.stopped()) return { cueId: cue.id, label: cue.label, ok: false, sent: false, note: `${cue.label} was not sent: the folder was taken off first.` };
     const r = await go();
     // Taken back off once it landed, or may still land: a server Take not answered in time (#2811).
-    if ((r.ok || r.uncertain) && send.stopped()) await send.off(member);
+    if ((r.ok || r.uncertain) && send.stopped()) await send.off(member, r.ok ? undefined : r.sentTo);
     return { ...r, cueId: cue.id, label: cue.label, sent: true };
   };
   const now = send.now ?? (() => performance.now());
@@ -780,8 +782,8 @@ export interface ServerVerbOutcome {
   ok: boolean;
   note: string;
   accepted: AcceptedVerb[];
-  /** The verb's own action was sent and not answered in time: it may still happen, as a Take that
-   *  airs late (issue #2811). Never set when the server refused it or was not reached. */
+  /** The verb's own action was sent to CasparCG and not answered in time: it may still happen, as a
+   *  Take that airs late (issue #2811). Never set when the server refused it or was not reached. */
   uncertain?: true;
   /** With `uncertain`: the slot it was sent to, where an Out for it must go. */
   sentTo?: Slot;
@@ -865,7 +867,7 @@ export async function runServerVerb({
       ? sequenceAction(sequence, slot, loop)
       : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
   const result = await act(action);
-  if (result.state !== 'ok') return { ok: false, note: notConfirmed(label, result, result.detail), accepted, ...(result.uncertain ? { uncertain: true as const, sentTo: slot } : {}) };
+  if (result.state !== 'ok') return { ok: false, note: notConfirmed(label, result, result.detail), accepted, ...(result.uncertain && slot.adapter === 'casparcg' ? { uncertain: true as const, sentTo: slot } : {}) };
   took(verb, slot, result);
   // On air, and part of it did not go through (a Clear at the end the server refused): said as the
   // one untrue thing a tick would otherwise hide.
