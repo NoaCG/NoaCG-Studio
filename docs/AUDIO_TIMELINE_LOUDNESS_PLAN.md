@@ -31,7 +31,7 @@ so vMix waits. The npm CLI Bridge does not advertise the new routes.
   own audio filter `AF "volume=<linear>"` (`src/control/cuePlayback.ts`). The Bridge refuses a
   gain above 2, which is +6 dB (`cli/src/playout/server.ts`, `MAX_GAIN`). The slider steps in
   whole dB.
-- `CuePlayback.trimIn` / `trimOut`: seconds into the file, typed under Advanced in
+- `CuePlayback.trimIn` / `trimOut`: seconds into the file, typed in the cue's Play row in
   `ServerCueEditor.tsx`, validated by `trimProblem`, shown in tenths by `clockOf`, and sent as
   `IN`/`OUT` counted in the **channel's** frame rate (`adapters/casparcg.ts`).
 - The server's list gives each file a playout name without extension (`SPORTS/GOAL_REPLAY`), its

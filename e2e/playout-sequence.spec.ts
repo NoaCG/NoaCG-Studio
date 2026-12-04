@@ -185,9 +185,8 @@ test('an older clip learns its kind from the server\'s list; one the list does n
     .toEqual(['movie', null]);
   await select(page, 'ALPHA');
   await expect(page.getByTestId('clip-end-next')).toHaveAttribute('title', "Play next is off: the next clip on 2-10 is not in the server's list yet, so its kind is not known.");
-  // Named by the operator under Advanced, it can.
+  // Named by the operator in the cue's settings, it can.
   await select(page, 'BRAVO');
-  await page.getByTestId('clip-advanced-toggle').click();
   await page.getByTestId('clip-kind').selectOption('movie');
   await select(page, 'ALPHA');
   await expect(page.getByTestId('clip-end-next')).toBeEnabled();

@@ -649,13 +649,12 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
   await level.focus();
   for (let i = 0; i < 12; i += 1) await page.keyboard.press('ArrowLeft');
   await expect(page.getByTestId('clip-level-value')).toHaveText('−12 dB');
-  // The trim, under Advanced: its summary says what is inside before it is opened.
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('whole clip');
-  await page.getByTestId('clip-advanced-toggle').click();
+  // The trim, in view beside the ending and fades; the row marks it once it is kept.
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveCount(0);
   await page.getByTestId('clip-trim-in').fill('0:05');
   await page.getByTestId('clip-trim-out').fill('20');
   await page.getByTestId('clip-trim-out').press('Enter');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:05–0:20');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:05 to 0:20');
   // The row and PREVIEW read what the cue plays, not the whole minute of the file.
   await expect(cue.getByTestId('cue-length')).toHaveText('0:15');
   await expect(page.getByTestId('preview-length')).toHaveText('0:15');
@@ -723,7 +722,7 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
   await page.getByTestId('clip-fade-out-cut').click();
   await page.getByTestId('clip-level-reset').click();
   await page.getByTestId('clip-trim-clear').click();
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('whole clip');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveCount(0);
   await page.getByTestId('verb-take').click();
   await expect.poll(() => lastAction(bridge)).toEqual({ verb: 'take', item: { kind: 'media', name: 'GIORNO' }, slot: { adapter: 'casparcg', channel: 1, layer: 10 } });
   const playback = await page.evaluate(async () => {
@@ -738,16 +737,15 @@ test('a trim outside the file or ending before it starts is refused in the panel
   await fakeBridge(page, PLAYS_EVERYTHING);
   await productionPage(page);
   await addClip(page);
-  await page.getByTestId('clip-advanced-toggle').click();
   // GIORNO is 1:00 long.
   await page.getByTestId('clip-trim-in').fill('1:30');
   await page.getByTestId('clip-trim-in').press('Enter');
   await expect(page.getByTestId('clip-trim-problem')).toHaveText('The start lies past the end of the 1:00 file.');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('whole clip');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveCount(0);
   // A start that holds on its own is kept as the box is left...
   await page.getByTestId('clip-trim-in').fill('0:40');
   await page.getByTestId('clip-trim-in').press('Enter');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:40–end');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:40 to the end');
   // ...and an end before it, or a time that is not one, is refused and never saved.
   await page.getByTestId('clip-trim-out').fill('0:10');
   await page.getByTestId('clip-trim-out').press('Enter');
@@ -755,7 +753,7 @@ test('a trim outside the file or ending before it starts is refused in the panel
   await page.getByTestId('clip-trim-out').fill('soon');
   await page.getByTestId('clip-trim-out').press('Enter');
   await expect(page.getByTestId('clip-trim-problem')).toHaveText('Write a time as 0:05, 1:05.5 or 65.5.');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:40–end');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:40 to the end');
   await settleDurableWrites(page);
   const stored = await page.evaluate(async () => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
@@ -769,7 +767,6 @@ test('the timeline draws the file\'s waveform and its handles set the part that 
   const bridge = await fakeBridge(page, { ...PLAYS_EVERYTHING, features: [...PLAYS_EVERYTHING.features!, 'audio'], holdAudio: true });
   await productionPage(page);
   await addClip(page);
-  await page.getByTestId('clip-advanced-toggle').click();
   await page.getByTestId('clip-timeline-toggle').click();
   const timeline = page.getByTestId('clip-timeline');
   // The read is the Bridge's: progress while it runs, and Cancel stops it there.
@@ -789,7 +786,7 @@ test('the timeline draws the file\'s waveform and its handles set the part that 
   const start = page.getByTestId('clip-timeline-in');
   await start.focus();
   for (let i = 0; i < 5; i += 1) await page.keyboard.press('Shift+ArrowRight');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:05–end');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:05 to the end');
   // The end, dragged to the middle of the strip: GIORNO is 1:00, so about 0:30, kept on release.
   const end = page.getByTestId('clip-timeline-out');
   const strip = await timeline.locator('.pd-timeline-strip').boundingBox();
@@ -798,18 +795,18 @@ test('the timeline draws the file\'s waveform and its handles set the part that 
   await page.mouse.down();
   await page.mouse.move(strip!.x + strip!.width * 0.5, at!.y + at!.height / 2, { steps: 5 });
   await page.mouse.up();
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText(/^0:05–0:(29|30)/);
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', /^Plays 0:05 to 0:(29|30)/);
   // One frame back from the keyboard, then exactly a known end to check the hundredths against.
   await end.focus();
   await page.keyboard.press('ArrowLeft');
   await page.getByTestId('clip-trim-out').fill('0:29.96');
   await page.getByTestId('clip-trim-out').press('Enter');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:05–0:29.96');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:05 to 0:29.96');
   await expect(page.getByTestId('clip-timeline-part')).toHaveText('0:05–0:29.96 · 0:24.96');
   // Editing the start box never rounds away the end the timeline or a typed hundredth set.
   await page.getByTestId('clip-trim-in').fill('0:06');
   await page.getByTestId('clip-trim-in').press('Enter');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:06–0:29.96');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:06 to 0:29.96');
   await expect(page.getByTestId('clip-trim-out')).toHaveValue('0:29.96');
 
   await page.getByTestId('verb-take').click();
@@ -828,12 +825,11 @@ test('a Bridge without the audio reader says so on the timeline, and the typed s
   await fakeBridge(page, PLAYS_EVERYTHING);
   await productionPage(page);
   await addClip(page);
-  await page.getByTestId('clip-advanced-toggle').click();
   await page.getByTestId('clip-timeline-toggle').click();
   await expect(page.getByTestId('clip-timeline-problem')).toContainText('carries no audio reader');
   await page.getByTestId('clip-trim-in').fill('0:05');
   await page.getByTestId('clip-trim-in').press('Enter');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:05–end');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:05 to the end');
 });
 
 /** The level of every server cue in the record, in rundown order. */
@@ -967,6 +963,47 @@ test('an audio file plays on its own layer, 5, below the clips, and a still offe
   await addClip(page, 'LOGO');
   await expect(page.getByTestId('clip-end-still')).toHaveText('Holds until Out');
   await expect(page.getByTestId('clip-end')).toHaveCount(0);
+});
+
+test('a sound or a video shows its fades, start, end and ending without opening anything, the row marks them, and a graphic shows none', async ({ page }) => {
+  await seedSettings(page);
+  await fakeBridge(page, {
+    ...PLAYS_EVERYTHING,
+    media: [
+      { name: 'GIORNO', kind: 'movie', frames: 1500, fps: 25 },
+      { name: 'STING', kind: 'audio', frames: 750, fps: 25 },
+    ],
+  });
+  await productionPage(page);
+  const editor = page.getByTestId('playout-cue-editor');
+  for (const name of ['STING', 'GIORNO']) {
+    await addClip(page, name);
+    for (const id of ['clip-end-hold', 'clip-end-clear', 'clip-end-loop', 'clip-fade-in-cut', 'clip-fade-in-seconds', 'clip-fade-out-long', 'clip-fade-out-seconds', 'clip-trim-in', 'clip-trim-out']) {
+      await expect(editor.getByTestId(id), `${name}: ${id}`).toBeVisible();
+    }
+  }
+  // A cue without fades or a trim wears no mark.
+  const sting = page.locator('.pd-cue', { hasText: 'STING' });
+  const giorno = page.locator('.pd-cue', { hasText: 'GIORNO' });
+  await expect(sting.getByTestId('cue-fade-mark')).toHaveCount(0);
+  await expect(sting.getByTestId('cue-trim-mark')).toHaveCount(0);
+  // The video, trimmed: the row says what part plays.
+  await editor.getByTestId('clip-trim-in').fill('0:05');
+  await editor.getByTestId('clip-trim-out').fill('0:20');
+  await editor.getByTestId('clip-trim-out').press('Enter');
+  await expect(giorno.getByRole('img', { name: 'Plays 0:05 to 0:20' })).toBeVisible();
+  await expect(giorno.getByTestId('cue-fade-mark')).toHaveCount(0);
+  // The sound, faded out: the row says so, in the audio hue.
+  await sting.getByTestId('select-cue').click();
+  await editor.getByTestId('clip-fade-out-seconds').fill('3');
+  await editor.getByTestId('clip-fade-out-seconds').press('Enter');
+  await expect(sting.getByRole('img', { name: 'Fades out 3 s' })).toHaveText('◣');
+  await expect(sting.getByTestId('cue-fade-mark')).toHaveCSS('color', 'rgb(94, 234, 212)');
+  await expect(sting.getByTestId('cue-trim-mark')).toHaveCount(0);
+  // A graphic has none of these controls.
+  await page.locator('.pd-cue', { hasText: 'Hairline' }).getByTestId('select-cue').click();
+  await expect(page.getByTestId('playout-cue-editor')).toHaveCount(0);
+  for (const id of ['clip-settings', 'clip-fade', 'clip-part', 'clip-trim-in']) await expect(page.getByTestId(id)).toHaveCount(0);
 });
 
 test('a cue with a setting an old Bridge cannot play is not taken, and says why; a legacy cue still goes as it did', async ({ page }) => {
@@ -1270,7 +1307,6 @@ test('one rundown cues a template on the graphics channel and a clip on the inse
   await expect(editor.getByTestId('playout-channel')).toBeVisible();
   await expect(editor.getByTestId('playout-channel')).toHaveValue('2');
   await expect(editor.getByTestId('playout-layer')).toHaveValue('10');
-  await expect(editor.getByTestId('clip-advanced-summary')).toHaveText('whole clip');
   await expect(editor.getByTestId('playout-cue-where')).toContainText('2-10');
   const stored = await page.evaluate(async () => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
@@ -1423,7 +1459,6 @@ test('a take on a slot another cue holds replaces it, and a channel the studio d
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   await page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('select-cue').click();
-  await page.getByTestId('clip-advanced-toggle').click();
   const pick = page.getByTestId('playout-cue-editor').getByTestId('playout-channel');
   await expect(pick).toHaveValue('5');
   await expect(pick.locator('option:checked')).toHaveText('5 · not in Settings');
