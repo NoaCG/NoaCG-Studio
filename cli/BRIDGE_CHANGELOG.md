@@ -15,7 +15,7 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
-## Unreleased
+## 0.14.0 - 2026-12-04
 
 When CasparCG takes longer than four seconds to answer a Take, which can happen while it opens a
 very large file, the Bridge now says the clip may still start and asks you to check the output
