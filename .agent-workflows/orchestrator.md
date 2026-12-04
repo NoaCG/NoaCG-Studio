@@ -120,7 +120,7 @@ is left, each with its issue. Never merge or push main, never touch another work
 
 ## 4. While rows run
 
-As a row's PR opens: own its repairs (`queue-merge.md`), `subscribe_pr_activity`, finish a step its permission check refused.
+As a row's PR opens: acknowledge repair ownership (`queue-merge.md`), `subscribe_pr_activity`, finish any step the row was refused.
 Keep one `send_later` wake armed: 10 minutes after a launch, then 30 ahead, never past the window.
 Act when a pull request event arrives or the wake fires, and at no other time:
 
