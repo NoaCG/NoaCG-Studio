@@ -242,7 +242,7 @@ function templatePage(entry, entries = [entry]) {
   ul.targets li { border:1px solid var(--line); border-radius:999px; padding:.25rem .75rem; font-size:.875rem; color:var(--dim); }
   .crumbs a { color:var(--dim); text-decoration:none; } .crumbs a:hover { color:var(--amber); }
   .shot { display:block; width:100%; height:auto; aspect-ratio:1200/630; border-radius:.75rem; border:1px solid var(--line); margin:0 0 1.5rem; background:var(--panel); }
-  ul.cards { list-style:none; padding:0; margin:0 0 1rem; display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(11rem,1fr)); }
+  ul.cards { list-style:none; padding:0; margin:0 0 1rem; display:grid; gap:1rem; grid-template-columns:repeat(auto-fill,minmax(9rem,1fr)); }
   ul.cards a { display:block; color:var(--text); text-decoration:none; font-size:.9rem; }
   ul.cards a:hover span { color:var(--amber); }
   ul.cards img { display:block; width:100%; height:auto; border-radius:.5rem; border:1px solid var(--line); margin-bottom:.35rem; background:var(--panel); }
