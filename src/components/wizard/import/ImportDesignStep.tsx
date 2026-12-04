@@ -4,7 +4,8 @@ import type { ProjectFormatSelection } from '../../../model/projectFormat';
 import type { DesignArt } from '../../../model/wizard';
 import { fileToDataUrl, uniqueAssetPath } from '../../../assets/assetUtils';
 import { probeAsset } from '../../../assets/assetInfo';
-import { importSvgMarkup, isSvgFile, type SvgImportResult } from '../../../assets/svgImport';
+import { isSvgFile, type SvgImportResult } from '../../../assets/svgImport';
+import { importSvgWithSmallerPictures } from '../../../assets/svgPictureShrink';
 import { isTemplateFile, type ImportedTemplateResult } from '../../../model/importTemplate';
 import { declaredFieldLabels, readForeignPackage } from '../../../model/foreignPackage';
 import ProjectFormatPicker from '../../ProjectFormatPicker';
@@ -222,7 +223,7 @@ export default function ImportDesignStep({
     const svgFile = dropped.find(isSvgFile);
     if (svgFile) {
       try {
-        onSvg({ ...importSvgMarkup(await svgFile.text()), fileName: svgFile.name });
+        onSvg({ ...(await importSvgWithSmallerPictures(await svgFile.text())), fileName: svgFile.name });
         setMultiDropNotice(multiDropMessage(dropped, svgFile, 'svg'));
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e));

@@ -681,6 +681,94 @@ test('svg import: the export door ships the bound SVG unchanged through the gate
   expect(spxFiles.bound).toBe(true);
 });
 
+// Issue #2732: an Illustrator export embeds its placed pictures as base64 PNGs, and the owner's
+// ticket was 3.5 MB of mostly two of them. A large picture is re-encoded as WebP with alpha, a
+// small one is left as drawn, the drop says what it saved in one line, and the artwork still
+// looks the same.
+test('svg import: a large embedded picture is saved smaller and looks the same', async ({ page }) => {
+  await page.goto('/app');
+  // Generated, not a fixture: a 1000x600 RGBA picture with real transparency and grain (so PNG
+  // cannot compress it away), and a 40x40 icon.
+  const svg = await page.evaluate(() => {
+    const png = (w: number, h: number, grain: number) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d')!;
+      const g = ctx.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(230,60,40,1)');
+      g.addColorStop(0.6, 'rgba(40,90,220,0.7)');
+      g.addColorStop(1, 'rgba(40,90,220,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      const px = ctx.getImageData(0, 0, w, h);
+      let seed = 7;
+      for (let i = 0; i < px.data.length; i += 4) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        const n = ((seed >> 16) % (2 * grain + 1)) - grain;
+        for (let k = 0; k < 3; k++) px.data[i + k] = Math.max(0, Math.min(255, px.data[i + k] + n));
+      }
+      ctx.putImageData(px, 0, 0);
+      return c.toDataURL('image/png');
+    };
+    return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1920 1080">`
+      + `<image width="1000" height="600" x="100" y="100" xlink:href="${png(1000, 600, 6)}"/>`
+      + `<image width="40" height="40" x="1200" y="100" xlink:href="${png(40, 40, 0)}"/>`
+      + `<text x="200" y="900" font-size="60">Ticket</text></svg>`;
+  });
+  const bigPng = /xlink:href="(data:image\/png;base64,[^"]+)"/.exec(svg)![1];
+  const smallPng = /xlink:href="(data:image\/png;base64,[^"]+)"/g.exec(svg.slice(svg.indexOf(bigPng) + bigPng.length))![1];
+  expect(bigPng.length, 'the generated picture is large enough to be re-encoded').toBeGreaterThan(400_000);
+
+  await dropSvgMarkup(page, svg, 'ticket.svg');
+  await expect(page.getByTestId('import-svg-card')).toContainText(/Picture made smaller: \d+(\.\d)? (MB|KB) → \d+ KB/);
+  await finishIntoNewEditor(page);
+
+  const saved = await page.evaluate(async ({ original, bigPng }) => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const html: string = useTemplateStore.getState().template.html;
+    const webps = html.match(/data:image\/webp;base64,[^"]+/g) ?? [];
+    // The artwork as drawn, against the artwork as saved: the same SVG with the saved picture.
+    const render = async (markup: string) => {
+      const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = 1920; c.height = 1080;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, 1920, 1080);
+      URL.revokeObjectURL(url);
+      return ctx.getImageData(100, 100, 1000, 600).data;
+    };
+    const before = await render(original);
+    const after = await render(original.replace(bigPng, webps[0] ?? bigPng));
+    let diff = 0;
+    for (let i = 0; i < before.length; i++) diff += Math.abs(before[i] - after[i]);
+    // Every export target carries the picture through as written (all of them play in Chromium,
+    // which draws WebP inside an SVG <image>), and the gate passes it.
+    const { EXPORT_TARGETS } = await __noacgImport('/src/export/registry.ts');
+    const { validateTemplate } = await __noacgImport('/src/validation/validateTemplate.ts');
+    const template = useTemplateStore.getState().template;
+    const targets: Record<string, boolean> = {};
+    for (const target of EXPORT_TARGETS) {
+      const zip = await target.build(template, { sampleData: {} });
+      const texts = await Promise.all(Object.values(zip.files).filter((f) => !f.dir && /\.(html|m?js|json)$/.test(f.name)).map((f) => f.async('string')));
+      targets[target.id] = texts.some((t) => t.includes(webps[0]));
+    }
+    const gate = validateTemplate(template);
+    return { htmlLength: html.length, webps: webps.length, meanDiff: diff / before.length, html, targets, gateErrors: gate.errors ?? [] };
+  }, { original: svg, bigPng });
+  expect(Object.values(saved.targets).length).toBe(6);
+  expect(saved.targets, 'each export package carries the WebP picture').toEqual(Object.fromEntries(Object.keys(saved.targets).map((k) => [k, true])));
+  expect(saved.gateErrors).toEqual([]);
+  expect(saved.webps, 'the large picture is saved as WebP').toBe(1);
+  expect(saved.html.includes(smallPng), 'the small picture is left exactly as drawn').toBe(true);
+  expect(saved.html.includes(bigPng)).toBe(false);
+  expect(saved.htmlLength, `saved html ${saved.htmlLength} chars against a ${svg.length}-char SVG`).toBeLessThan(svg.length / 3);
+  // The grain is the worst case for a lossy codec (measured 2.5 here); a real picture is closer.
+  expect(saved.meanDiff, 'mean difference per channel, 0-255').toBeLessThan(4);
+});
+
 test('svg import: outlined text — a glyph-shaped group becomes a placed live field over its own box', async ({ page }) => {
   // A file whose type was converted to outlines: a backplate group, one group of six glyph
   // shapes on a shared baseline (one with a descender) named "Name", and a two-path mark.
