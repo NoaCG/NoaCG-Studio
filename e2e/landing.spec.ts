@@ -190,7 +190,7 @@ test('the landing leads to the templates hub, which lists each design with its p
 // No public page scrolls sideways, from the smallest phone to a desktop. One long word was enough
 // to break it: a browser policy name in the Downloads page's body pushed the page 16px past a
 // 320px screen. The eight pages share the site's chrome, so one sweep holds them all.
-const PUBLIC_PAGES = ['/', '/docs', '/tools', '/casparcg', '/compare', '/compare/spx-graphics', '/ograf', '/templates', '/privacy', '/terms', '/roadmap', '/whats-new'];
+const PUBLIC_PAGES = ['/', '/docs', '/tools', '/casparcg', '/compare', '/compare/spx-graphics', '/compare/ograf-studio', '/compare/loopic', '/compare/singular-live', '/compare/h2r-graphics', '/ograf', '/templates', '/privacy', '/terms', '/roadmap', '/whats-new'];
 for (const width of [320, 375, 860, 1280]) {
   test(`every public page fits ${width}px without scrolling sideways`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

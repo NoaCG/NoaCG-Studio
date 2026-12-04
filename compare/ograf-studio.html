@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<!--
+  NOACG AND OGRAF STUDIO (/compare/ograf-studio, docs/work-specs/seo/spec.md AC-6). What OGraf
+  Studio does well, what NoaCG does, and how to use them together. Every claim about OGraf Studio
+  links its own repository (github.com/zerodensity/ograf-studio: README, docs/USER_GUIDE.md,
+  docs/AI_AUTHORING.md on the stable branch), read on 2026-12-04; ografstudio.org did not answer
+  from the session that wrote this, so nothing here rests on it. Re-read them when a fact here may
+  have changed. NoaCG's side is docs/OGRAF.md and docs.html (#export).
+  The voice is the docs page's (src/docs/AGENTS.md): plain information, no em dashes, no
+  superlatives, and nothing said against OGraf Studio.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OGraf Studio and NoaCG: how they compare and work together - NoaCG Studio</title>
+  <meta
+    name="description"
+    content="OGraf Studio is an open source editor for EBU OGraf graphics. NoaCG Studio makes graphics in the browser, plays them, and exports OGraf and five other formats. What each does, and how to use them together."
+  />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://noacg.studio/compare/ograf-studio" />
+  <meta property="og:title" content="OGraf Studio and NoaCG Studio" />
+  <meta property="og:description" content="What OGraf Studio does well, what NoaCG does, and how OGraf packages from both meet in one renderer." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://noacg.studio/compare/ograf-studio" />
+  <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/site-chrome.css" />
+  <link rel="stylesheet" href="/src/docs/docs.css" />
+</head>
+<body>
+  <div class="wrap">
+    <!--site:header-->
+
+    <div class="doc-hero">
+      <h1>OGraf Studio and NoaCG Studio</h1>
+      <p class="lede">
+        OGraf Studio, published on GitHub by Zero Density, is an open source editor for broadcast graphics in the
+        EBU OGraf format. NoaCG Studio makes broadcast graphics in the browser, plays them, and
+        exports them to OGraf and other systems. Both write OGraf packages, so their graphics can
+        meet in one OGraf renderer.
+      </p>
+    </div>
+
+    <main class="doc-body">
+      <section id="ograf-studio">
+        <h2>What OGraf Studio does well</h2>
+        <ul>
+          <li><strong>Detailed motion design.</strong> Text, images, shapes, editable vector
+            paths and Lottie animations, with keyframes, a graph editor, easing, masks and
+            effects, in a dockable workspace
+            (<a href="https://github.com/zerodensity/ograf-studio" rel="noopener">README</a>).</li>
+          <li><strong>Template sets and brand kits.</strong> Several templates saved together with
+            shared controls, assets and styles, and a master brand kit that keeps them consistent
+            (<a href="https://github.com/zerodensity/ograf-studio" rel="noopener">README</a>).</li>
+          <li><strong>Data.</strong> Operator fields, structured GDD objects and rules, and data
+            connections that read JSON or CSV over HTTP
+            (<a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/USER_GUIDE.md#data-connections" rel="noopener">Data connections</a>).</li>
+          <li><strong>AI with editable results.</strong> A built-in AI chat and external agents
+            over MCP work on the same layers an operator can then edit
+            (<a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/AI_AUTHORING.md" rel="noopener">AI authoring</a>).</li>
+          <li><strong>OGraf in and out.</strong> It exports checked OGraf packages and template
+            sets, renders a template to WebM video or a PNG sequence, and imports existing OGraf
+            packages as a best-effort editable conversion with a report of what was kept
+            (<a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/USER_GUIDE.md#file-types" rel="noopener">File types</a>,
+            <a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/USER_GUIDE.md#export-video-and-png-sequences" rel="noopener">Export video</a>).
+            Exports also load in Nodos through an ElectroNode
+            (<a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/USER_GUIDE.md#load-an-exported-graphic-in-nodos" rel="noopener">Nodos</a>).</li>
+          <li><strong>Runs on your own machine.</strong> One downloadable server for Windows x64
+            or Linux x64 and ARM64, opened in a browser, with no Node.js to install. It is open
+            source under AGPL-3.0
+            (<a href="https://github.com/zerodensity/ograf-studio" rel="noopener">README</a>).</li>
+        </ul>
+      </section>
+
+      <section id="noacg">
+        <h2>What NoaCG does</h2>
+        <ul>
+          <li><strong>Makes the graphic.</strong> Start from a template, from your own SVG drawn
+            in Illustrator or Inkscape, or with your AI coding agent and the NoaCG CLI. Type the
+            text, choose the look and the motion, and add the fields an operator fills in.</li>
+          <li><strong>Plays it.</strong> A production holds graphics, a rundown of cues and one
+            output URL that OBS, vMix or CasparCG loads. NoaCG Playout runs the show from the
+            browser.</li>
+          <li><strong>Exports it.</strong> Every graphic exports to OGraf, CasparCG, SPX, an OBS
+            or vMix overlay, LiveOS and H2R Graphics.</li>
+        </ul>
+        <p>
+          NoaCG runs at noacg.studio with nothing to install. It is free and open source
+          (AGPL-3.0), and making and exporting graphics needs no account.
+        </p>
+      </section>
+
+      <section id="together">
+        <h2>Use them together</h2>
+        <ul class="doc-rows">
+          <li><strong>One renderer</strong><span>Both tools export OGraf packages, so one OGraf
+            renderer can play graphics from each in the same show. NoaCG's packages have played
+            in SPX Graphics 1.4.1 and in SuperFly.tv's OGraf server; see
+            <a href="/ograf">OGraf</a>. Test in your own renderer before air.</span></li>
+          <li><strong>Into OGraf Studio</strong><span>Export a NoaCG graphic with the OGraf
+            target and open it in OGraf Studio with <strong>File &rarr; Import OGraf</strong>.
+            Its import is a best-effort conversion and lists what it kept. This route has not
+            been tried here yet.</span></li>
+          <li><strong>Beside other systems</strong><span>Where a show also needs CasparCG, SPX,
+            OBS, vMix, LiveOS or H2R Graphics, NoaCG exports the same graphic for each, or plays
+            it from its own output URL.</span></li>
+        </ul>
+        <p>
+          The <a href="/docs#export">export guide</a> lists every target and what each package
+          holds.
+        </p>
+      </section>
+
+      <section id="sources">
+        <h2>Sources</h2>
+        <p>The statements about OGraf Studio come from these pages, read on 4 December 2026:</p>
+        <ul>
+          <li><a href="https://github.com/zerodensity/ograf-studio" rel="noopener">OGraf Studio README on GitHub</a></li>
+          <li><a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/USER_GUIDE.md" rel="noopener">Using OGraf Studio</a></li>
+          <li><a href="https://github.com/zerodensity/ograf-studio/blob/stable/docs/AI_AUTHORING.md" rel="noopener">AI authoring</a></li>
+        </ul>
+        <p><a href="/compare">Other comparisons</a></p>
+      </section>
+    </main>
+
+    <!--site:footer-->
+  </div>
+
+  <script type="module" src="/src/docs/docs.ts"></script>
+</body>
+</html>
