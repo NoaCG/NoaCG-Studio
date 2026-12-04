@@ -1572,13 +1572,17 @@ test('Vote results with counts, Poll result, Alert level, Winner card and Scoreb
     });
   }
 
-  // Poll result: typed rows show their figures from the start, with Live figures left as built.
+  // Poll result: typed rows show their figures from the start, with Live figures left as built;
+  // a round listing fewer rows blanks the row it dropped rather than naming it at 0% (#2702).
   const poll = await prepare('poll-result', ['Options']);
-  const pollData = { [poll.ids.Options]: 'Saturday | 3\nSunday | 1' };
+  const pollData = { [poll.ids.Options]: 'Saturday | 75\nSunday | 15\nFriday | 10' };
+  const pollNext = { [poll.ids.Options]: 'Saturday | 1\nSunday | 3' };
   const pollPackages = await exportPackages(page, poll.production, pollData);
   for (const id of targets) {
-    const seen = await play(id, pollPackages[id], pollData, null, ['percent/1', 'percent/2']);
-    expect(seen.first, `${id}: the typed figures show at once`).toEqual({ 'percent/1': { lit: true, text: '75%' }, 'percent/2': { lit: true, text: '25%' } });
+    const seen = await play(id, pollPackages[id], pollData, pollNext, ['percent/1', 'percent/2', 'option/3']);
+    expect(seen.first, `${id}: the typed figures show at once`).toEqual({ 'percent/1': { lit: true, text: '75%' }, 'percent/2': { lit: true, text: '15%' }, 'option/3': { lit: false, text: 'Friday' } });
+    if (id === 'html-overlay') continue;
+    expect(seen.second, `${id}: the dropped row reads blank`).toEqual({ 'percent/1': { lit: true, text: '25%' }, 'percent/2': { lit: true, text: '75%' }, 'option/3': { lit: false, text: '' } });
   }
 
   // Winner card: Reveal is a step on the walk, so a page host's Continue (`next`) reveals it and
