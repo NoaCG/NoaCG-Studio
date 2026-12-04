@@ -43,6 +43,8 @@ export const SITE_PAGES = {
   '/': { file: 'index.html', name: 'Broadcast graphics and playout' },
   '/ograf': { file: 'ograf.html', name: 'OGraf' },
   '/casparcg': { file: 'casparcg.html', name: 'CasparCG' },
+  '/compare': { file: 'compare.html', name: 'Compare' },
+  '/compare/spx-graphics': { file: 'compare/spx-graphics.html', name: 'SPX Graphics and NoaCG' },
   '/privacy': { file: 'privacy.html', name: 'Privacy' },
   '/terms': { file: 'terms.html', name: 'Terms' },
   '/docs': { file: 'docs.html', name: 'Documentation' },
