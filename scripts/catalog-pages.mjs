@@ -27,7 +27,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { withSsrServer } from './catalogIndexPlugin.mjs';
 import { SITE_PAGES } from './site-nav.mjs';
 
 const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
@@ -259,7 +259,7 @@ function templatePage(entry, entries = [entry]) {
 
   <div class="facts">
     <dl>
-      <dt>Category</dt><dd>${escape(LABEL(meta.category))}</dd>
+      <dt>Category</dt><dd>${escape(catName)}</dd>
       <dt>Content</dt><dd>${escape(fieldSummary(variant))}</dd>
       <dt>Style</dt><dd>${escape(meta.styleFamily ? styleLabel(meta.styleFamily) : 'n/a')}</dd>
       ${meta.motion ? `<dt>Default motion</dt><dd>${escape(LABEL(meta.motion))}</dd>` : ''}
@@ -276,11 +276,11 @@ function templatePage(entry, entries = [entry]) {
 ${
   more.length
     ? `
-  <h2>More ${escape(catName.toLowerCase())}</h2>
+  <h2>Other designs in ${escape(catName)}</h2>
   <ul class="cards">
     ${more.map(card).join('\n    ')}
   </ul>
-  <p><a href="/templates#${escape(variant.category)}">All ${inCategory} ${escape(catName.toLowerCase())}</a></p>
+  <p><a href="/templates#${escape(variant.category)}">${escape(catName)}: all ${inCategory} templates</a></p>
 `
     : ''
 }
@@ -335,7 +335,7 @@ Sitemap: ${SITE_ORIGIN}/sitemap.xml
  * quietly stop being that.
  */
 export async function loadCatalogEntries() {
-  return withCatalogServer(catalogEntries);
+  return withSsrServer(catalogEntries);
 }
 
 /** The catalog's designs through a Vite server's SSR loader: the build's own middleware-mode one
@@ -354,22 +354,6 @@ export async function catalogEntries(server) {
   return entries;
 }
 
-async function withCatalogServer(fn) {
-  // Middleware mode: we only want the module graph, never a listening port - so this is
-  // safe to run in CI beside the real build.
-  const server = await createServer({
-    root: projectRoot,
-    configFile: path.join(projectRoot, 'vite.config.ts'),
-    server: { middlewareMode: true },
-    appType: 'custom',
-    logLevel: 'warn',
-  });
-  try {
-    return await fn(server);
-  } finally {
-    await server.close();
-  }
-}
 
 /** Write one directory + index.html per design. This loop is the whole per-design cost. */
 export async function writeTemplatePages(entries, outDir) {

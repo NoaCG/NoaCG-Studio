@@ -22,7 +22,7 @@
 //
 // The templates hub (/templates): every catalog design by category, its list generated from the
 // catalog (scripts/catalog-pages.mjs renderTemplatesHub), with each design's preview picture.
-// covers: {templates.html,src/hub/**,public/template-previews/**,scripts/catalog-pages.mjs}
+// covers: {templates.html,src/hub/**,public/template-previews/**,scripts/catalog-pages.mjs,src/templates/contract.ts}
 
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from './_create';

@@ -1,3 +1,4 @@
+// guards: src/templates/**, src/model/wizard.ts, src/model/taxonomy.ts, public/template-previews/**, templates.html, index.html, svg-templates.html
 // Guards for the prerender emitter (scripts/prerender.mjs). Everything pinned here fails
 // SILENTLY in production - a wrong namespace, an unescaped quote or a shifting URL all
 // produce a file that looks fine and is worthless - so none of it is covered by the build
@@ -193,7 +194,7 @@ test('a template page links the hub, its category and its neighbours, never itse
   assert.match(html, /href="\/templates\/corner-tag"/);
   assert.doesNotMatch(html, /href="\/templates\/name-strap"/);
   assert.doesNotMatch(html, /href="\/templates\/score-bug"/, 'only designs of its own category');
-  assert.match(html, /All 3 lower thirds/);
+  assert.match(html, /Lower thirds: all 3 templates/);
 });
 
 test('a template page shares its own preview, and falls back to the landing shot until it has one', () => {

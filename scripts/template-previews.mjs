@@ -26,8 +26,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const projectRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
-export const PREVIEW_DIR = join(projectRoot, 'public', 'template-previews');
-export const PREVIEW_SIZE = { width: 1200, height: 630 };
+const PREVIEW_DIR = join(projectRoot, 'public', 'template-previews');
+const PREVIEW_SIZE = { width: 1200, height: 630 };
 
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
 const only = arg('only') ? new Set(arg('only').split(',').map((s) => s.trim())) : null;
@@ -97,20 +97,31 @@ try {
           resolve(true);
         };
         window.addEventListener('message', onMessage);
-        setTimeout(() => resolve(false), 6000);
+        setTimeout(() => {
+          window.removeEventListener('message', onMessage);
+          resolve(false);
+        }, 6000);
       });
       frame.srcdoc = composeDocument(template, { settleWithData: JSON.stringify(data) });
       host.appendChild(frame);
       return boxed;
     }, id);
+    // A design that never reports its box did not settle: nothing is written, so it stays
+    // missing (and the prerender test red) until a re-run with --missing takes it.
+    if (!ok) {
+      failed.push(id);
+      continue;
+    }
     // Fonts and images inside the frame finish after the box is reported.
     await page.waitForTimeout(600);
     const jpg = await page.locator('#shot').screenshot({ type: 'jpeg', quality: 78 });
     writeFileSync(join(PREVIEW_DIR, `${id}.jpg`), jpg);
-    if (!ok) failed.push(id);
     if (++done % 25 === 0) console.log(`  ${done}/${wanted.length}`);
   }
-  if (failed.length) console.log(`No graphic box reported (captured the whole canvas): ${failed.join(', ')}`);
+  if (failed.length) {
+    console.log(`Not settled, nothing written: ${failed.join(', ')}`);
+    process.exitCode = 1;
+  }
   console.log(`Wrote ${done} previews to public/template-previews/`);
 } finally {
   await browser.close();
