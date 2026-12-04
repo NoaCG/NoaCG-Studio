@@ -642,7 +642,7 @@ test('switches and a choice: hidden layers named show: and choice: get their own
   await page.getByRole('button', { name: /Hide Sponsor/ }).click();
   await dark('switch.sponsor.on');
 
-  // The choice: one shows at a time, and the current option's button is greyed.
+  // The choice: one shows at a time.
   await actions.getByRole('button', { name: /Live$/ }).click();
   await lit('choice.status.option/LIVE');
   await dark('choice.status.option/REPLAY');
