@@ -521,11 +521,8 @@ export function answerPanel(opts: {
     });
     ch.subscribe((s) => {
       if (pressChannel !== ch || stopped) return;
-      const was = pressJoined;
       pressJoined = s === 'SUBSCRIBED';
       tell();
-      // Joined again after a drop: a `want` sent meanwhile was lost, so publish everything.
-      if (pressJoined && !was && leased) publish(true);
     });
     await joinFeed(answer.feedback_topic);
     /** Asked at the start, and again every 15 beats (a minute) until it says yes: 0103 may be

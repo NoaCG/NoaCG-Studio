@@ -45,7 +45,6 @@ async function drain() {
 /** A backend whose lease always holds, and whose channels' join status the test reports by hand. */
 function backend() {
   const joins = new Map();
-  const sent = [];
   const renewals = { n: 0 };
   globalThis.__panelBackend = {
     rpc: async (name) => {
@@ -56,11 +55,11 @@ function backend() {
     channel: (topic) => ({
       on: () => undefined,
       subscribe: (cb) => joins.set(topic, cb),
-      send: async ({ event }) => sent.push({ topic, event }),
+      send: async () => {},
     }),
     removeChannel: async () => {},
   };
-  return { join: (topic, s) => joins.get(topic)?.(s), sent, renewals };
+  return { join: (topic, s) => joins.get(topic)?.(s), renewals };
 }
 
 test('the page answers the panel only while its press channel is joined, through a drop the lease outlives', async (t) => {
@@ -94,7 +93,6 @@ test('the page answers the panel only while its press channel is joined, through
   wire.join('pnp', 'CHANNEL_ERROR');
   await drain();
   const before = wire.renewals.n;
-  const published = wire.sent.length;
   t.mock.timers.tick(PANEL_BEAT_MS * 2);
   await drain();
   assert.ok(wire.renewals.n > before, 'the lease renews through the drop');
@@ -107,8 +105,6 @@ test('the page answers the panel only while its press channel is joined, through
   wire.join('pnp', 'SUBSCRIBED');
   await drain();
   assert.equal(now(), 'answering');
-  // Joined again, the page publishes what the keys draw from: a `want` sent in the gap was lost.
-  assert.ok(wire.sent.slice(published).some((m) => m.event === 'state'), 'state republished on rejoin');
   // Each change is told once.
   assert.deepEqual(statuses, ['claiming', 'answering', 'claiming', 'answering']);
 
