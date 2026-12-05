@@ -128,7 +128,11 @@ own, confirmed 30 s before the page noticed.
   - with F1 to F5 only: j-0008, 1 of 2 failed (the F6 case above);
   - with F1 to F6: j-0009, 2 of 2 passed in 48.5 s (1.3 min before). Trace: save at
     21:42:08.168, revision read at 08.201, publish at 08.605; the second run 21:42:30.502,
-    30.530, 30.927.
+    30.530, 30.927;
+  - after review round 1 and simplify (6096245d): j-0012, `--repeat-each 5`, 5 of 5 passed in
+    2.0 min; save to publish start 0.45, 0.42, 0.41, 0.45, 0.44 s in the five traces.
+- Other Node tests on the changed modules: `scripts/playout-status.test.mjs` 16 of 16.
+- `tsc --noEmit` and eslint on the changed files: clean.
 
 ### /check review round 1 (code-review, high, on 23d00d29)
 
@@ -178,5 +182,30 @@ record ids from `runSync` (a change to the shared sync engine outside this diff 
 Rules, and it still could not tell a catch-up or another tab's write apart); dropping the identity
 update on every synced state or the team subscription once the revision is known (an O(1) store
 read per notice).
+
+## Stability brief (written before the post-fix runs)
+
+Two conditions, each with its count fixed here.
+
+**(1) The file alone on a CI runner** (`npm run trial:publish-guard-measure`, the same trial as the
+pre-fix measurement: endurance.yml, local stack, one worker, retries off, the file 7 times in order
+less "two members"). Pre-fix this condition measured 0 failures in 77 runs, so it has no rate to
+size a count from; it is run once at the reviewed head as the same-condition regression check:
+**N = 7 file repeats (77 runs), pass = 77 of 77.** It also shows whether the 30 s waits are gone on
+a CI runner (line 797 took 53 s a run pre-fix).
+
+**(2) The condition the CI failures happen in: the full configured suite** (configured-suite.yml,
+four shards, the spec in a shard after its neighbours, the same account), dispatched on this branch
+at the reviewed head with `node scripts/candidate-dispatch.mjs`. Rate from CI history since
+quarantine: r = 6/28 = 0.214 (readings of this spec on main, above). N must satisfy
+1 - (1 - r)^N >= 0.95, so N >= ln(0.05) / ln(0.786) = -2.996 / -0.2408 = 12.4: **N = 13 dispatches,
+pass = publish-guard passes on the first attempt in all 13** (a retry pass counts as a failure, as
+the quarantine reading does). 1 - 0.786^13 = 0.956. Each run is about 15 min; dispatches run one
+after another (one pending run per branch).
+
+What this can and cannot show: AC-5's mechanism is not established (not reproduced in isolation,
+here or on CI). This PR fixes the publisher defect it found and does not claim AC-5. (2) measures
+whether AC-5 still fails in its own condition with these fixes in; any failure there is reported
+as AC-5 unresolved, not retried away.
 
 (The AC-5 output signature at line 1101 and #2535's AC-2 are investigated separately below.)
