@@ -51,7 +51,13 @@
     "eta": "2026-12-06T14:39:42Z",
     "detail": "Under #2752's rule the latest reset is 66ab49d3 (#2697, selector code) 2026-11-22T14:39:42Z; 10 resets after cf14 (old rule 28). 7 quarantine incidents still open. cf18(c) date stop 2026-12-31; miss-caused restarts 0. 2026-12-01: 9 specs quarantined (operator-outage-not-unpublished, publish-guard, teams, editor-projects, import-svg-credits, imported-credits-live-data, output-debate-clock, playout-cues, playout-rundown-feedback); a clean window by 2026-12-31 needs the quarantine to empty."
   },
-  "inFlight": [],
+  "inFlight": [
+    {
+      "step": "fix #2784",
+      "session": "session_017SdbwMC7rgdbKTUEL5z8pY",
+      "note": "quarantine bot closes superseded PRs; launched 20:41Z"
+    }
+  ],
   "owner": [],
   "fixes": [
     {
@@ -105,6 +111,14 @@
       "head": "fc5652f45364d09cfb8422c3fda36d23f4890186",
       "merge": "56fa228616021ea6f2cec4110883ec4e84be2876",
       "closed": "auto"
+    },
+    {
+      "issue": 2784,
+      "session": "session_017SdbwMC7rgdbKTUEL5z8pY",
+      "nonce": "fix-2784-f-c5f1",
+      "launchedAt": "2026-12-05T20:41:49Z",
+      "state": "building",
+      "row": "Risky"
     }
   ],
   "triggers": {
@@ -494,6 +508,11 @@
       "at": "2026-12-03",
       "by": "owner (coordinator session)",
       "what": "close #2447 (\"close it\"); overhead tier at 91%"
+    },
+    {
+      "at": "2026-12-05T20:40Z",
+      "by": "owner (coordinator session)",
+      "what": "fix #2784 so the quarantine bot closes stale PRs"
     }
   ],
   "ownerAlarmSession": "session_017SdbwQfGaKDTYKsFgzGxY6",
