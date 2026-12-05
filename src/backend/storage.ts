@@ -22,7 +22,9 @@ import {
 } from '../model/packets';
 import { loadLegacyBrand, saveLegacyBrand, clearLegacyBrand, type ProjectBrand } from '../model/brand';
 import { loadProject, upsertProject, clearProject, graphicSuperseded, type SavedProject } from '../model/project';
-import { loadAllShows, upsertShow, upsertShows, deleteShow, type Show } from '../model/shows';
+import { loadAllShows, upsertShow, upsertShows, deleteShow, separateMergedScenes, type Show } from '../model/shows';
+import { mergeSyncedShow } from '../model/showSyncMerge';
+import { readSyncBase, writeSyncBase } from '../model/durableStore';
 import { loadAllGraphics, upsertGraphic, upsertGraphics, deleteGraphic, type GraphicDoc } from '../model/library';
 import {
   loadAllSavedVideoRecords,
@@ -101,6 +103,15 @@ export interface StorageProvider {
    *  replace it, and its own edit has just been written as `copy`, a "(conflicted copy)".
    *  Answers the records of this side it rewrote in response. */
   lostConflict?(record: StoredRecord, copy: StoredRecord): StoredRecord[];
+  /** THE MERGE BASE (sync.ts, #2562): the version of a record this side and the other last held
+   *  alike, or null when none is kept. */
+  readBase?(kind: SyncKind, id: string): Promise<StoredRecord | null>;
+  /** Keep `record` as that version of its record; `deleted` forgets it. Rejects when it could not. */
+  keepBase?(record: StoredRecord): Promise<void>;
+  /** A record both sides changed since `base`, merged into one, or null when its kind is not
+   *  merged (it gets a "(conflicted copy)"). `theirs` is returned as it is when the merge holds
+   *  nothing more. `lost` names what of `ours` gave way to `theirs`. */
+  mergeConflict?(base: StoredRecord, ours: StoredRecord, theirs: StoredRecord): { record: StoredRecord; lost: string[]; gathered: boolean } | null;
 }
 
 // The project brand is a per-user singleton. NOTE: 'default' is NOT a valid uuid, so brand is
@@ -205,6 +216,28 @@ export class LocalStorageProvider implements StorageProvider {
     if (!graphicSuperseded(record.id, { id: copy.id, template, legibility, aiSpec, aiThread })) return [];
     const project = loadProject();
     return project ? [toStoredRecord('project', project.id, project)] : [];
+  }
+
+  async readBase(kind: SyncKind, id: string): Promise<StoredRecord | null> {
+    const json = await readSyncBase(`${kind}:${id}`);
+    if (json === null) return null;
+    const record = JSON.parse(json) as StoredRecord;
+    return record.kind === kind && record.id === id ? record : null;
+  }
+
+  async keepBase(record: StoredRecord): Promise<void> {
+    await writeSyncBase(`${record.kind}:${record.id}`, record.deleted ? null : JSON.stringify(record));
+  }
+
+  /** A production is merged by the team rule (model/showSyncMerge.ts), then its OBS scenes are
+   *  separated as a team merge's are. Other kinds keep their "(conflicted copy)". */
+  mergeConflict(base: StoredRecord, ours: StoredRecord, theirs: StoredRecord): { record: StoredRecord; lost: string[]; gathered: boolean } | null {
+    if (ours.kind !== 'show') return null;
+    const now = new Date().toISOString();
+    const merged = mergeSyncedShow(base.body as Show, ours.body as Show, theirs.body as Show, now);
+    const said = { lost: merged.lost, gathered: merged.gathered };
+    if (merged.theirs) return { record: theirs, ...said };
+    return { record: toStoredRecord('show', ours.id, separateMergedScenes(merged.doc, theirs.body as Show)), ...said };
   }
 
   async remove(kind: SyncKind, id: string): Promise<void> {

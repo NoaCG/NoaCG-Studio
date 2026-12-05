@@ -89,6 +89,43 @@ export function onSyncState(cb: (s: SyncState) => void): () => void {
   };
 }
 
+// WHAT A MERGE REPLACED (sync.ts, #2562): a production both devices changed is merged, and where the
+// same cue or field was changed on both, the other device's version stands. Said once on that
+// production's page, in words, and dismissable, as a team production's merge is.
+let mergeNotes: Record<string, string> = {};
+const mergeNoteListeners = new Set<(notes: Record<string, string>) => void>();
+
+function noteMerges(result: SyncResult): void {
+  const said = (result.merged ?? []).filter((m) => m.lost.length > 0 || m.gathered);
+  if (said.length === 0) return;
+  const next = { ...mergeNotes };
+  for (const m of said) {
+    const at = new Date(m.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    next[m.id] = [
+      `Your other device saved this production at ${at}.`,
+      ...(m.lost.length > 0 ? [`Your change to ${m.lost.join(' and ')} was replaced by that version.`] : []),
+      ...(m.gathered ? ['A folder the two versions had pulled apart is back together in the rundown.'] : []),
+    ].join(' ');
+  }
+  mergeNotes = next;
+  mergeNoteListeners.forEach((fn) => fn(mergeNotes));
+}
+
+export function onMergeNotes(cb: (notes: Record<string, string>) => void): () => void {
+  mergeNoteListeners.add(cb);
+  cb(mergeNotes);
+  return () => {
+    mergeNoteListeners.delete(cb);
+  };
+}
+
+export function dismissMergeNote(id: string): void {
+  if (!mergeNotes[id]) return;
+  const { [id]: _said, ...rest } = mergeNotes;
+  mergeNotes = rest;
+  mergeNoteListeners.forEach((fn) => fn(mergeNotes));
+}
+
 /** Sync can run only with a configured backend, a live session, AND the signed-in account's own
  *  library in use (backend/accountLibrary.ts). The last one is the guard that keeps a library
  *  from ever being pushed into somebody else's cloud - a debounced push can fire in the moment
@@ -256,6 +293,7 @@ export async function syncNow(): Promise<SyncPassReceipt> {
       firstPass ? (plan) => setState({ phase: 'syncing', firstPass: true, incoming: countIncoming(plan.toLocal) }) : undefined,
     );
     if (epoch !== sessionEpoch) return unavailable;
+    noteMerges(result);
     // Coordinated tombstone purge: drop deletes older than the grace period from BOTH sides. The
     // cloud dates a row by its server write time and this device by the record's own, so an old
     // tombstone written to the cloud today outlives the local one; the pass never moves an expired
