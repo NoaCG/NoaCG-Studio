@@ -125,8 +125,11 @@
       "session": "session_017SdbwMC7rgdbKTUEL5z8pY",
       "nonce": "fix-2784-f-c5f1",
       "launchedAt": "2026-12-05T20:41:49Z",
-      "state": "building",
-      "row": "Risky"
+      "state": "queued",
+      "row": "Risky",
+      "pr": 2871,
+      "head": "a4f921cefb5c6c9a3e6886384cbd0d254e369a69",
+      "stamped": "run 47570928805"
     },
     {
       "issue": 2535,
