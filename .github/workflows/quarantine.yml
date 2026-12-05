@@ -150,10 +150,15 @@ jobs:
   # posted, whatever it posted. A write that fails here (a refused push, the organisation not yet
   # letting Actions open pull requests) is a warning in this run and nothing else: the release is
   # re-attempted on the next push.
+  #
+  # The job runs on every push, even with the store empty, for its last step: the sweep of the
+  # bot's own obsolete enter and release PRs (issue #2784), which an emptied store still leaves.
+  # No concurrency group: a cancelled waiting job would conclude the whole run `cancelled`, which
+  # nightly.yml reads. Two overlapping sweeps keep one comment (scripts/e2e-quarantine.mjs).
   release:
     name: Quarantine release
     needs: [list, spec]
-    if: ${{ always() && needs.list.outputs.all != '[]' }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     continue-on-error: true
@@ -185,9 +190,22 @@ jobs:
           token: ${{ steps.bot.outputs.token || github.token }}
 
       - name: Release what has earned it
+        if: ${{ needs.list.result == 'success' && needs.list.outputs.all != '[]' }}
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
           NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/e2e-quarantine.mjs release-due --queue --run "$RUN_URL"
+
+      # THE SWEEP (issue #2784). A bot enter or release PR whose change main already holds, or that
+      # a newer bot PR carries, is closed with a comment naming the evidence; anything it cannot
+      # read stays open (scripts/e2e-quarantine.mjs close-obsolete). After the release step, so it
+      # sees a PR that step just opened, and whatever that step did.
+      - name: Close the bot's obsolete quarantine PRs
+        if: ${{ always() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/e2e-quarantine.mjs close-obsolete
