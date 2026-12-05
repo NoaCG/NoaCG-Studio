@@ -996,6 +996,7 @@ test.describe('five accounts at once', () => {
     test.setTimeout(120_000);
     scene = await openScene(browser, page, 5);
     const before = await serverState(scene);
+    const runStart = Date.now();
     const report = await run(scene, { ms: 30_000, tickMs: 3_000, messageEveryMs: 9_000, reloadAt: 0.3, offlineAt: 0.5, offlineMs: 8_000 });
     expect(report.errors, 'every role ran to the end').toEqual([]);
     expect(report.reloads, 'one page reloaded').toBe(1);
@@ -1010,6 +1011,18 @@ test.describe('five accounts at once', () => {
     // Everything settles: the record, the publication and every page.
     const last = lastTexts(report);
     const s = scene;
+    // DIAGNOSTIC ONLY (#2715 trial, never landed): when the offline editor's last text reaches the
+    // record and the publication, counted from its reconnect.
+    const backAt = runStart + (report.offline?.to ?? 0);
+    const offlineCue = report.edits[1]?.cue;
+    const seen: Record<string, number> = {};
+    const probe = setInterval(() => {
+      void serverState(s).then((st) => {
+        if (!offlineCue) return;
+        if (!seen.record && st.cues[offlineCue] === last[offlineCue]) seen.record = Date.now();
+        if (!seen.published && st.published.includes(last[offlineCue])) seen.published = Date.now();
+      }, () => {});
+    }, 250);
     await expect
       .poll(async () => (await serverState(s)).score, { timeout: 20_000, message: 'the score moved once per Goal' })
       .toBe(report.goals);
@@ -1021,7 +1034,12 @@ test.describe('five accounts at once', () => {
         },
         { timeout: 30_000, message: "each editor's last text is in the team's record and in the publication" },
       )
-      .toEqual(Object.fromEntries(Object.entries(last).map(([cue, text]) => [cue, { record: text, published: true }])));
+      .toEqual(Object.fromEntries(Object.entries(last).map(([cue, text]) => [cue, { record: text, published: true }])))
+      .finally(() => {
+        clearInterval(probe);
+        const after = (t?: number) => (t ? `${((t - backAt) / 1000).toFixed(1)} s` : 'never');
+        console.log(`[five-2715] offline ${report.offline?.from}-${report.offline?.to} ms; the offline editor's last text reached the record ${after(seen.record)} and the publication ${after(seen.published)} after it came back; the check gave up ${((Date.now() - backAt) / 1000).toFixed(1)} s after`);
+      });
     await Promise.all(
       s.people.map((p) =>
         expect
