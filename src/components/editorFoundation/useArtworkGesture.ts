@@ -18,8 +18,10 @@ export const inverseDelta = (matrix: number[], point: Point): Point =>
  *  sides numbered from the top-left, clockwise), the rotation handle, or the anchor (the Anchor tool). */
 export type Handle = { kind: 'corner' | 'edge'; index: number } | { kind: 'rotate' } | { kind: 'anchor' };
 type Tool = 'select' | 'anchor' | 'pen' | CreationKind;
+type ResizeModifiers = { shiftKey: boolean; altKey: boolean };
 interface Gesture {
   instance: string; expected: Revision; start: Point; operations: EditorOperation[]; moved: boolean;
+  ownsGesture: () => boolean; contextToken: string;
   base?: BaseValues; part?: RenderedPart; handle?: Handle; creation?: Creation;
   members?: { base: BaseValues; part: RenderedPart }[];
   time: number; cue?: number; selection: string;
@@ -29,6 +31,9 @@ interface Gesture {
   turn?: { last: Point; swept: number };
   /** Whether the preview shows this drag's draft rather than the source. */
   drafted?: boolean;
+  svgText?: boolean;
+  fixedEdge?: number;
+  released?: boolean;
 }
 const centre = (part: RenderedPart) => part.corners ? centreOf(part.corners) : { x: part.x + part.width / 2, y: part.y + part.height / 2 };
 /** The layer's own frame on screen, from its rendered corners. */
@@ -49,7 +54,10 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
   };
   const cancel = (restoreView = true) => {
     const active = current.current?.instance === session.instanceId;
-    if (active) { session.cancel(restoreView); preview()?.previewTemplate(session.port.read(), 'cancel'); }
+    if (active) {
+      if (current.current?.ownsGesture()) session.cancel(restoreView);
+      if (!session.commandState().gestureActive) preview()?.previewTemplate(session.port.read(), 'cancel');
+    }
     current.current = null; setDraft(null);
     // Escape during an anchor drag ends the drag; the Anchor tool stays for the next one.
     if (!active && tool === 'anchor') setTool('select');
@@ -83,8 +91,11 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
       if (!base && !drawingSpace) throw new Error('The drawing surface is not ready.');
       const local = drawingSpace ? inverseDelta(drawingSpace, { x: point.x - drawingSpace[4], y: point.y - drawingSpace[5] }) : point;
       const creation = !base && tool !== 'select' && tool !== 'anchor' && tool !== 'pen' ? { shape: tool, x: local.x, y: local.y, width: 160, height: 90 } : undefined;
-      session.begin(expected);
-      current.current = { instance: session.instanceId, expected, start: point, operations: [], moved: false, base, part, handle, creation, members, time, cue, selection: JSON.stringify(session.port.view().selectedParts), duplicate,
+      const svgText = scaling && cue === undefined && base?.mode === 'svg' ? doc.querySelector(base.target) : null;
+      const ownsGesture = session.begin(expected);
+      current.current = { instance: session.instanceId, expected, ownsGesture, contextToken: session.commandState().contextToken,
+        start: point, operations: [], moved: false, base, part, handle, creation, members, time, cue, selection: JSON.stringify(session.port.view().selectedParts), duplicate,
+        svgText: svgText?.localName === 'text' && !!svgText.id && doc.querySelectorAll('#' + CSS.escape(svgText.id)).length === 1,
         turn: handle?.kind === 'rotate' ? { last: point, swept: 0 } : undefined };
     } catch (cause) { setError(String(cause instanceof Error ? cause.message : cause)); }
   };
@@ -93,9 +104,9 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
     if (gesture.instance === session.instanceId && sameRevision(gesture.expected, session.version()) && view.time === gesture.time && view.cue === gesture.cue && JSON.stringify(view.selectedParts) === gesture.selection) return true;
     cancel(false); setError('The document or selection changed. Start the gesture again.'); return false;
   };
-  const move = (point: Point, modifiers: { shiftKey: boolean; altKey: boolean }) => {
+  const move = (point: Point, modifiers: ResizeModifiers) => {
     const gesture = current.current;
-    if (!gesture || !isCurrent(gesture)) return;
+    if (!gesture || gesture.released || !isCurrent(gesture)) return;
     try {
       const delta = { x: point.x - gesture.start.x, y: point.y - gesture.start.y };
       if (Math.hypot(delta.x, delta.y) < 2 && !gesture.moved) return;
@@ -177,6 +188,13 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
         const shift = pivotShift(part.parent!, frame, ratios, pivot, anchor);
         gesture.operations = authoredTransform(template, base.selector, originalBase, part.appearance, { x: base.x + shift.x, y: base.y + shift.y,
           scaleX: base.scaleX * ratios.x, scaleY: base.scaleY * ratios.y }, gesture.time);
+        gesture.fixedEdge = undefined;
+        const fixed = (handle.index + 2) % 4;
+        const [first, second] = [part.corners[fixed], part.corners[(fixed + 1) % 4]];
+        if (gesture.svgText && !corner && !keyed && !modifiers.altKey && linked === modifiers.shiftKey) {
+          const side = apply(invert(frame), { x: second.x - first.x, y: second.y - first.y });
+          if (Math.abs(side[handle.index % 2 ? 'x' : 'y']) < .00001) gesture.fixedEdge = fixed;
+        }
       } else {
         let change = inverseDelta(part.parent ?? [1, 0, 0, 1], delta);
         if (modifiers.shiftKey) change = Math.abs(change.x) >= Math.abs(change.y) ? { x: change.x, y: 0 } : { x: 0, y: change.y };
@@ -185,21 +203,66 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
       show(gesture);
     } catch (cause) { cancel(); setError(cause instanceof Error ? cause.message : String(cause)); }
   };
-  const end = () => {
-    const gesture = current.current;
-    if (!gesture || !isCurrent(gesture)) return;
+  const commit = (gesture: Gesture) => {
     try {
       if (gesture.creation && !gesture.moved) gesture.operations = [{ kind: 'layer.create', geometry: { ...gesture.creation,
         width: gesture.creation.shape === 'text' ? 320 : 120, height: gesture.creation.shape === 'text' ? 64 : 120, box: false } }];
       if (gesture.operations.length) {
-        preview()?.noteInput('commit');
+        if (!gesture.released) preview()?.noteInput('commit');
         session.execute({ documentId: session.documentId, expected: gesture.expected, transactionId: crypto.randomUUID(), operations: gesture.operations });
       } else session.cancel();
     } catch (cause) { preview()?.previewTemplate(template, 'cancel'); session.cancel(); setError(cause instanceof Error ? cause.message : String(cause)); }
     current.current = null; setDraft(null);
     return gesture.moved;
   };
-  return { tool, setTool, draft, error, begin, move, end, cancel, active: () => !!current.current };
+  const settleFixedEdge = async (gesture: Gesture, edge: number, operation: Extract<EditorOperation, { kind: 'base.set' }>, controller: PreviewController) => {
+    try {
+      const candidate = session.preview(gesture.operations).template;
+      if (candidate.html !== template.html || candidate.js !== template.js) { commit(gesture); return; }
+      const reply = await controller.measureDraft(candidate);
+      if (current.current !== gesture) return;
+      if (!gesture.ownsGesture() || session.commandState().contextToken !== gesture.contextToken || !isCurrent(gesture)) {
+        if (current.current === gesture) cancel(false);
+        return;
+      }
+      const measured = reply?.parts?.find(part => part.selector === operation.selector);
+      const after = measured?.corners, before = gesture.part?.corners;
+      if (!after || !before || !measured?.parent) throw new Error('The preview could not measure the fixed edge. Resize again.');
+      requireCurrentPose(measured.appearance, gesture.time, gesture.expected, gesture.cue);
+      // Chromium can change hinted glyph bounds when text is scaled. Center both ends of
+      // the fixed side on their original position, using the draft's real rendering.
+      const next = (edge + 1) % 4;
+      const correction = inverseDelta(measured.parent, {
+        x: (before[edge].x - after[edge].x + before[next].x - after[next].x) / 2,
+        y: (before[edge].y - after[edge].y + before[next].y - after[next].y) / 2,
+      });
+      const base = baseValues(candidate, operation.selector);
+      if (Math.hypot(correction.x, correction.y) > .001) {
+        gesture.operations = [{ ...operation, values: { ...operation.values, x: base.x + correction.x, y: base.y + correction.y } }];
+      }
+      commit(gesture);
+    } catch (cause) {
+      if (current.current !== gesture) return;
+      cancel(false);
+      setError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+  const end = (point: Point, modifiers: ResizeModifiers) => {
+    const gesture = current.current;
+    if (!gesture || gesture.released || !isCurrent(gesture)) return;
+    if (gesture.svgText && gesture.handle?.kind === 'edge' && gesture.moved) move(point, modifiers);
+    if (current.current !== gesture) return;
+    const [operation] = gesture.operations;
+    const controller = preview();
+    if (gesture.fixedEdge !== undefined && gesture.operations.length === 1 && operation?.kind === 'base.set' && controller) {
+      controller.noteInput('commit');
+      gesture.released = true;
+      void settleFixedEdge(gesture, gesture.fixedEdge, operation, controller);
+      return true;
+    }
+    return commit(gesture);
+  };
+  return { tool, setTool, draft, error, begin, move, end, cancel, active: () => !!current.current, captured: () => !!current.current && !current.current.released };
 }
 
 export function pointerPoint(event: MouseEvent, size: { width: number; height: number }, pan: Point, scale: number, width: number, height: number): Point {

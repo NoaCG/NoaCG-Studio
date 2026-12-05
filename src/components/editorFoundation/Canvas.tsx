@@ -266,7 +266,7 @@ export default function Canvas({ template, sampleData, session, time, selection,
       }}
       onBlur={() => { keyboard.cancel(); space.current = false; spaceTap.current = false; }}
       onPointerDown={event => {
-        if ((event.target as HTMLElement).closest('.ef-inline-text, .ef-stage-error')) return;
+        if (gesture.active() || (event.target as HTMLElement).closest('.ef-inline-text, .ef-stage-error')) return;
         keyboard.cancel(); event.preventDefault(); pause();
         setEditing(null);
         clickSelection.current = null;
@@ -343,16 +343,16 @@ export default function Canvas({ template, sampleData, session, time, selection,
         else if (tool === 'pen') pen.move(pointerPoint(event, size, pan, scale, width, height));
         else gesture.move(pointerPoint(event, size, pan, scale, width, height), event);
       }}
-      onPointerUp={() => {
+      onPointerUp={event => {
         if (tool === 'pen') pen.end();
         const start = marqueeStart.current;
         if (start?.instance === session.instanceId && start.hit && !start.moved && sameRevision(start.revision, session.version())) select(start.hit, start.additive);
         marqueeStart.current = null; setMarquee(null); drag.current = null;
-        const moved = gesture.end();
+        const moved = gesture.end(pointerPoint(event, size, pan, scale, width, height), event);
         if (moved === false && clickSelection.current) select(clickSelection.current, false);
         clickSelection.current = null;
       }}
-      onLostPointerCapture={() => { if (pen.pressed()) pen.cancel(); clickSelection.current = null; if (drag.current) setPan(drag.current.pan); drag.current = null; if (gesture.active()) gesture.cancel(); if (marqueeStart.current) { setSelection(marqueeStart.current.selection); marqueeStart.current = null; setMarquee(null); } }}
+      onLostPointerCapture={() => { if (pen.pressed()) pen.cancel(); clickSelection.current = null; if (drag.current) setPan(drag.current.pan); drag.current = null; if (gesture.captured()) gesture.cancel(); if (marqueeStart.current) { setSelection(marqueeStart.current.selection); marqueeStart.current = null; setMarquee(null); } }}
       onPointerCancel={() => { pen.cancel(); onPathEditing(null); clickSelection.current = null; if (drag.current) setPan(drag.current.pan); drag.current = null; gesture.cancel(); if (marqueeStart.current) setSelection(marqueeStart.current.selection); marqueeStart.current = null; setMarquee(null); }}>
       <div className="ef-artboard" style={{ width, height,
         transform: 'translate(' + pan.x + 'px,' + pan.y + 'px) translate(-50%,-50%) scale(' + scale + ')' }}>
