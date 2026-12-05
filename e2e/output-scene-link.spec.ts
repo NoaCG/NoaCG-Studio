@@ -375,8 +375,6 @@ test('twelve scene links that load hidden, all at once, draw their graphics as s
   );
   await Promise.all(links.map((page, i) => page.goto(`/output?production=scene-probe&scene=sh${i + 1}`)));
   for (const page of links) await expect.poll(async () => (await readyOf(page))?.n, { timeout: 60_000 }).toBe(1);
-  // Hidden while the scenes wait their turn.
-  await links[0].waitForTimeout(3_000);
 
   const lit = async (page: Page) => {
     const shot = await page.screenshot({ omitBackground: true, animations: 'allow' });
@@ -399,7 +397,9 @@ test('twelve scene links that load hidden, all at once, draw their graphics as s
     for (const [i, page] of links.entries()) if ((await lit(page)) === 0) out.push(i + 1);
     return out;
   };
-  expect(await blank(), 'scenes with nothing to draw while hidden').toEqual([]);
+  // Within the boot's own catch-up cap, which a hidden page's slowed timers stretch: a Take that waits
+  // for an animation frame never gets one here.
+  await expect.poll(blank, { message: 'scenes with nothing to draw while hidden', timeout: 30_000 }).toEqual([]);
   // Shown in turn, none of them starts over: the frames that waited run, and the graphic stays.
   for (const page of links) {
     for (const frame of page.frames()) await frame.evaluate(() => (window as unknown as { __obsShow?: () => void }).__obsShow?.()).catch(() => {});
