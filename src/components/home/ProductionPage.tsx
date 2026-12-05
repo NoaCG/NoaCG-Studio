@@ -203,6 +203,7 @@ import {
   fieldDescriptors,
   formatMachineState,
   isEventLegal,
+  isShowing,
   backTarget,
   machineStateNames,
   movedStateNames,
@@ -709,6 +710,9 @@ type ReaderPlan = [
   boolean,
 ];
 
+/** How long a ⚡ press hides a choice's on-air mark while no newer answer arrives (#2849). */
+const ANSWER_WAIT_MS = 1500;
+
 /**
  * `dock`: the same page drawn as the LIVE DOCK, a 300 px column for an OBS Custom Browser Dock
  * (docs/work-specs/obs-scenes/spec.md OS6 K1). Every hook, session and wire runs as on the full
@@ -943,6 +947,33 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const airedData = usePacedPart(session.air, airedOf);
   const airedRef = useRef(airedData);
   airedRef.current = airedData;
+  /** The graphics this page has sent a ⚡ press that their last answer does not reflect yet. A
+   *  choice's on-air mark is read from that answer (controlModel `isShowing`), which lags a press
+   *  by up to a poll, so until the next answer no option is marked and a press is never swallowed
+   *  by a stale mark (#2849). The wait holds while a press is still on its way, then ends at the
+   *  next answer, or after ANSWER_WAIT_MS since the monitor answers only when its state changes. */
+  const [unanswered, setUnanswered] = useState<ReadonlySet<string>>(() => new Set());
+  const answerWaits = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const pressesOut = useRef(new Map<string, number>());
+  const answered = useCallback(
+    (graphic: string) =>
+      !pressesOut.current.get(graphic) &&
+      setUnanswered((s) => {
+        if (!s.has(graphic)) return s;
+        const next = new Set(s);
+        next.delete(graphic);
+        return next;
+      }),
+    [],
+  );
+  const awaitAnswer = useCallback(
+    (graphic: string) => {
+      clearTimeout(answerWaits.current.get(graphic));
+      answerWaits.current.set(graphic, setTimeout(() => answered(graphic), ANSWER_WAIT_MS));
+      setUnanswered((s) => (s.has(graphic) ? s : new Set(s).add(graphic)));
+    },
+    [answered],
+  );
   /** What the WIRE said was live when this page resolved the production - null until it seeded,
    *  and never written by anything this operator does. The boot recovery below is keyed on it. */
   const bootLive = usePacedPart(session.air, bootLiveOf);
@@ -1161,6 +1192,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   }, []);
   const noteMachineState = useCallback(
     (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => {
+      // Any answer after a send reflects it: the graphic takes its messages in order.
+      answered(graphic);
       setMachineStates((m) => {
         if (JSON.stringify(m[graphic] ?? null) === JSON.stringify(state)) return m;
         return { ...m, [graphic]: state };
@@ -1173,7 +1206,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         return { ...m, [graphic]: overflow };
       });
     },
-    [],
+    [answered],
   );
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -4220,10 +4253,18 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const pressMarked = (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>) => {
     const graphic = sel.selectedGraphic;
     if (!graphic) return verbs.event(sel, button, named, args);
+    // A choice's mark waits for the answer after this press has gone (#2849).
+    pressesOut.current.set(graphic, (pressesOut.current.get(graphic) ?? 0) + 1);
+    awaitAnswer(graphic);
     // The instance is the session's, as the press's own check reads it. Unpublished, the press
     // moves this page's PROGRAM and nothing else; published, a press taken with no output
     // reporting reads so, never as sent.
-    return pressMarks.press(graphic, button.event, session.air.get().liveCue[graphic] ?? null, () => verbs.event(sel, button, named, args), () => !hostedSlugRef.current || usableOutputRef.current);
+    const done = pressMarks.press(graphic, button.event, session.air.get().liveCue[graphic] ?? null, () => verbs.event(sel, button, named, args), () => !hostedSlugRef.current || usableOutputRef.current);
+    void done.finally(() => {
+      pressesOut.current.set(graphic, (pressesOut.current.get(graphic) ?? 1) - 1);
+      awaitAnswer(graphic);
+    });
+    return done;
   };
   const marksOf = (graphic: string | null) => (graphic ? { part: pressMarks.part, graphic } : undefined);
 
@@ -4243,6 +4284,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     live: selectedLayerLive,
     // A declared OGraf action is not the machine's: its legality is unknown, never greyed by it (E2.1).
     legal: (event) => !!events.find((b) => b.event === event)?.typed || isEventLegal(legality, event, machineState),
+    showing: (event) => !!selectedGraphic && !unanswered.has(selectedGraphic) && isShowing(machineState, event),
     labelOf: (key) => descriptors.find((d) => d.key === key)?.label,
     aired: selectedGraphic ? (airedData[selectedGraphic] ?? null) : null,
     fire: (b) => void fireEvent(b),
@@ -4402,6 +4444,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       aired: live ? (airedData[graphic] ?? null) : null,
       arrange: arrangeFor(show.profile, graphic),
       candidate: sel.editingCue ? candidateFields(sel.editingCue) : [],
+      unanswered: unanswered.has(graphic),
     });
     controlsThisRender.set(graphic, g);
     return g;
@@ -4478,6 +4521,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       actionButton: actionButtonFor({
         live,
         legal: g.legal,
+        showing: g.showing,
         labelOf: (key) => m.descriptors.find((d) => d.key === key)?.label,
         aired: g.aired,
         fire: (b) => void pressMarked(sel, b),

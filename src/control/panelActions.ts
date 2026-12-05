@@ -22,7 +22,7 @@
 import type { FieldDescriptor } from '../model/fieldModel';
 import type { ArrangeRead, ArrangedControl, ArrangedControls, ControlButton } from './controlModel';
 import type { VerbSelection } from './graphicVerbs';
-import { arrangeControls, isEventLegal, movedKeys } from './controlModel.ts';
+import { arrangeControls, isEventLegal, isShowing, movedKeys } from './controlModel.ts';
 import { withLiveLabels } from '../blocks/controlLabels.ts';
 import { actionCarriesValues } from './selectionAir.ts';
 import { liveNumberFields, offAirNote, pickButton, pickOptions, unheldNote } from './liveControls.ts';
@@ -134,6 +134,9 @@ export interface GraphicControls {
   /** The page's own greying: whether a control would fire now (`isEventLegal` and the values
    *  rule), and whether the numbers would step (the live cue is one this page holds). */
   legal: (event: string) => boolean;
+  /** Whether a control's option is on air (`isShowing`): a choice's marked button, which a press
+   *  leaves alone. False off air and while the page waits for an answer newer than its last send. */
+  showing: (event: string) => boolean;
   stepping: boolean;
   /** What air shows, for a pick's active option. */
   aired: Record<string, string> | null;
@@ -172,6 +175,9 @@ export function graphicControls(g: {
   arrange: Record<string, ArrangeRead> | undefined;
   /** The fields the edited cue's live candidate supplies (no stepper for them). */
   candidate: readonly string[];
+  /** This page sent the graphic something its last answer does not reflect yet: no option reads
+   *  as on air until a newer one arrives, so a stale mark never swallows a press. */
+  unanswered?: boolean;
 }): GraphicControls {
   const m = g.machine;
   return {
@@ -183,6 +189,7 @@ export function graphicControls(g: {
     // A layer holding a cue this page cannot see has no values to carry: such presses wait.
     // A declared OGraf action is not the machine's: its legality is unknown, never greyed by it (E2.1).
     legal: (event) => !!m.buttons.find((b) => b.event === event)?.typed || (isEventLegal(m.legality, event, g.state) && (!!g.sel.airCue || !actionCarriesValues(m.buttons.find((b) => b.event === event) ?? { payload: [] }))),
+    showing: (event) => !!g.live && !g.unanswered && isShowing(g.state, event),
     stepping: g.sel.editingIsLive,
     aired: g.aired,
     held: !!g.sel.airCue,

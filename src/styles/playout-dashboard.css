@@ -1511,6 +1511,8 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-pick-label { font-size: 12px; color: var(--text-dim, #9aa1ad); margin-right: 2px; white-space: nowrap; }
 .pd-pick-option { min-width: 2.6em; }
 .pd-pick-option.active { border-color: var(--accent); color: var(--accent); }
+/* A choice's option on air (#2849): marked as a pick's option is, and still pressable. */
+.pd-action.active { border-color: var(--accent); color: var(--accent); }
 
 /* PINNED LIVE CONTROLS (home/LiveControls.tsx): one block per pinned graphic, then the selected
    cue's graphic. Each block names its graphic and the cue on its layer; the selected one carries
