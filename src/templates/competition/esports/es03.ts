@@ -132,7 +132,7 @@ export const es03: TemplateVariant = defineEsportsVariant(
     inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
 
-/* The faction line under the name — the glass label voice, dimmed. */
+/* The faction line under the name, in the glass label voice, dimmed. */
 .${P}-faction {
   font-family: var(--font-label);
   font-size: calc(20px * var(--scale) * var(--type-scale));

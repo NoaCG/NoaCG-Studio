@@ -136,7 +136,7 @@ ${scoreStructureCss(MARKUP)}
     inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
-/* The faction line under the name — mono, like the stage line. */
+/* The faction line under the name: mono, like the stage line. */
 .${P}-faction {
   font-family: var(--font-label);  /* JetBrains Mono, the house label face */
   font-size: calc(20px * var(--scale) * var(--type-scale));

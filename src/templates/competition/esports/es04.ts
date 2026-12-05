@@ -115,7 +115,7 @@ export const es04: TemplateVariant = defineEsportsVariant(
   min-width: calc(55px * var(--scale));
 }
 
-/* A side's colour, when set, is a hairline under its figure — the design's one kind of mark. */
+/* A side's colour, when set, is a hairline under its figure, the design's one kind of mark. */
 .${P}-side-a .${P}-chip {
   box-shadow: inset 0 calc(-3px * var(--scale)) 0 var(--side-a, transparent);
 }
@@ -123,7 +123,7 @@ export const es04: TemplateVariant = defineEsportsVariant(
   box-shadow: inset 0 calc(-3px * var(--scale)) 0 var(--side-b, transparent);
 }
 
-/* The faction line under the name — small caps, dim, like the stage line. */
+/* The faction line under the name: small caps, dim, like the stage line. */
 .${P}-faction {
   font-family: var(--font-label);
   font-size: calc(20px * var(--scale) * var(--type-scale));
@@ -159,7 +159,7 @@ export const es04: TemplateVariant = defineEsportsVariant(
 }
 
 /* The series format hangs under the divider, out of the flow, so the colon stays on the
-   figures' line — small caps, said quietly. */
+   figures' line. Small caps, said quietly. */
 .${P}-center {
   position: relative;              /* the series label is placed against this */
 }

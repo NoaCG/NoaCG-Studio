@@ -127,7 +127,7 @@ export const es01: TemplateVariant = defineEsportsVariant(
   box-shadow: inset 0 calc(-5px * var(--scale)) 0 var(--side-b, transparent);
 }
 
-/* The faction line under the name — the stage line's quiet label voice. */
+/* The faction line under the name, in the stage line's quiet label voice. */
 .${P}-faction {
   font-family: var(--font-label);
   font-size: calc(20px * var(--scale) * var(--type-scale));
