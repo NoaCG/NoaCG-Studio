@@ -44,7 +44,10 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
   const [draft, setDraft] = useState<Creation | null>(null);
   const [error, setError] = useState('');
   const current = useRef<Gesture | null>(null);
-  useEffect(() => { current.current = null; setDraft(null); setError(''); }, [session]);
+  useEffect(() => {
+    current.current = null; setDraft(null); setError('');
+    return () => { current.current = null; };
+  }, [session]);
   /** Preview a move's operations; a move back to where the drag began (a Shift turn snapping to its
    *  start) shows the source again, once. */
   const show = (gesture: Gesture) => {
@@ -54,10 +57,7 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
   };
   const cancel = (restoreView = true) => {
     const active = current.current?.instance === session.instanceId;
-    if (active) {
-      if (current.current?.ownsGesture()) session.cancel(restoreView);
-      if (!session.commandState().gestureActive) preview()?.previewTemplate(session.port.read(), 'cancel');
-    }
+    if (active && current.current?.ownsGesture()) { session.cancel(restoreView); preview()?.previewTemplate(session.port.read(), 'cancel'); }
     current.current = null; setDraft(null);
     // Escape during an anchor drag ends the drag; the Anchor tool stays for the next one.
     if (!active && tool === 'anchor') setTool('select');
@@ -191,7 +191,8 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
         gesture.fixedEdge = undefined;
         const fixed = (handle.index + 2) % 4;
         const [first, second] = [part.corners[fixed], part.corners[(fixed + 1) % 4]];
-        if (gesture.svgText && !corner && !keyed && !modifiers.altKey && linked === modifiers.shiftKey) {
+        if (gesture.svgText && !corner && !keyed && !modifiers.altKey && linked === modifiers.shiftKey &&
+            !keysControl(view.data, owner, 'x', template) && !keysControl(view.data, owner, 'y', template)) {
           const side = apply(invert(frame), { x: second.x - first.x, y: second.y - first.y });
           if (Math.abs(side[handle.index % 2 ? 'x' : 'y']) < .00001) gesture.fixedEdge = fixed;
         }
@@ -221,7 +222,12 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
       if (candidate.html !== template.html || candidate.js !== template.js) { commit(gesture); return; }
       const reply = await controller.measureDraft(candidate);
       if (current.current !== gesture) return;
-      if (!gesture.ownsGesture() || session.commandState().contextToken !== gesture.contextToken || !isCurrent(gesture)) {
+      if (!gesture.ownsGesture()) {
+        controller.restoreMeasuredDraft(reply);
+        current.current = null;
+        return;
+      }
+      if (session.commandState().contextToken !== gesture.contextToken || !isCurrent(gesture)) {
         if (current.current === gesture) cancel(false);
         return;
       }
@@ -238,7 +244,9 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
       });
       const base = baseValues(candidate, operation.selector);
       if (Math.hypot(correction.x, correction.y) > .001) {
-        gesture.operations = [{ ...operation, values: { ...operation.values, x: base.x + correction.x, y: base.y + correction.y } }];
+        const adjusted: EditorOperation[] = [{ ...operation, values: { ...operation.values, x: base.x + correction.x, y: base.y + correction.y } }];
+        const validated = session.preview(adjusted).template;
+        if (validated.html === candidate.html && validated.js === candidate.js) gesture.operations = adjusted;
       }
       commit(gesture);
     } catch (cause) {

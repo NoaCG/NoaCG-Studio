@@ -84,6 +84,7 @@ export class PreviewController {
   }
   dispose() {
     this.finishDraftMeasurement(null);
+    this.ready = false;
     ++this.loadEpoch;
     clearTimeout(this.timeout);
     cancelAnimationFrame(this.pendingFrame);
@@ -272,6 +273,11 @@ export class PreviewController {
     clearTimeout(measurement.timeout);
     measurement.resolve(reply);
   }
+  restoreMeasuredDraft(reply: PreviewReply | null) {
+    if (reply && this.acknowledgement === reply && this.expected?.requestId === reply.requestId && this.transient && !this.queued && this.ready && this.template) {
+      this.previewTemplate(this.template, 'cancel');
+    }
+  }
   startExit() {
     if (this.exitMode || !this.ready || !this.expected) return false;
     this.exitMode = 'start';
@@ -284,7 +290,10 @@ export class PreviewController {
     this.seek(this.targetTime, probe ? 'loop' : 'restore', this.targetCue, probe);
   }
   seek(time: number, kind = 'scrub', cue?: number, probe?: LoopProbe) {
-    if (kind !== 'measure-draft') this.finishDraftMeasurement(null);
+    if (kind !== 'measure-draft' && this.draftMeasurement) {
+      this.finishDraftMeasurement(null);
+      if (this.inFlight) this.watch();
+    }
     if (probe || this.loopProbe) {
       this.restoring = 'queued';
       this.report(undefined, true);
@@ -317,7 +326,7 @@ export class PreviewController {
     if (exitKind) { position.time = Math.max(0, this.targetTime - this.timeline!.out); this.exitMode = 'running'; }
     this.expected = this.envelope(this.expected.revision);
     if (this.kind === 'measure-draft' && this.draftMeasurement) this.draftMeasurement.requestId = this.expected.requestId;
-    if (this.restoring === 'queued') this.restoring = this.expected.requestId;
+    if (this.restoring === 'queued') { this.restoring = this.expected.requestId; this.watch(); }
     const css = this.pendingCss;
     this.pendingCss = null;
     const draft = this.pendingTemplate, copies = this.pendingCopies;
