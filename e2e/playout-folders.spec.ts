@@ -1,6 +1,7 @@
 // covers: src/components/home/{ProductionPage,CueRundown,FolderRow,FolderEditor,ServerCueEditor,PlayoutMonitors}.tsx
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
+// covers: src/components/home/OscCueEditor.tsx, src/control/oscSend.ts, src/model/controlCue.ts
 // covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
@@ -8,7 +9,7 @@
 // covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
 // covers: src/control/bridgeWatch.ts
 // covers: src/components/home/useRundownAuthoring.ts
-// covers: src/control/folderPlayout.ts
+// covers: src/control/folderPlayout.ts, src/control/oscMarks.ts, src/components/tabSuggest.ts
 // covers: src/control/airState.ts, src/control/sessionWire.ts
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
@@ -2074,4 +2075,165 @@ test('All out stops a folder Take that has put nothing up yet', async ({ page })
   expect(sent(fake)).toEqual(['take 2-10 VT', 'out 2-10']);
   await expect(cue(page, 'Strap').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
   await expect(cue(page, 'VT')).not.toContainText('ON AIR');
+});
+
+// ── OSC cues (docs/work-specs/osc-control-cues/spec.md AC-2, AC-3, AC-9) ─────────────────────────
+
+test('an OSC cue is made from + Add, sends once per Take and Send test, and nothing else sends', async ({ page }) => {
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc'] });
+  await production(page);
+
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-osc').click();
+  const editor = page.getByTestId('osc-cue-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor.getByTestId('osc-bridge-status')).toHaveText('NoaCG Bridge ready');
+  // The (i) explains every field in place, and links the full guide.
+  await editor.getByTestId('osc-help').click();
+  await expect(page.getByTestId('osc-help-panel')).toContainText('OSC port');
+  await expect(page.getByTestId('osc-help-panel').getByRole('link', { name: 'Full guide' })).toHaveAttribute('href', '/docs#osc');
+  await page.keyboard.press('Escape');
+  await expect(editor.getByTestId('osc-take-blocked')).toContainText('no destination');
+
+  await editor.getByTestId('osc-destination').selectOption('+new');
+  // Tab types a box's suggestion in (components/tabSuggest.ts), where the suggestion is a value:
+  // the name and the port take theirs, an example IP address offers none, and a filled box moves on.
+  await editor.getByTestId('osc-dest-name').focus();
+  await page.keyboard.press('Tab');
+  await expect(editor.getByTestId('osc-dest-name')).toHaveValue('Lighting desk');
+  await expect(editor.getByTestId('osc-dest-name')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(editor.getByTestId('osc-dest-host')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(editor.getByTestId('osc-dest-host'), 'no address is typed in for the operator').toHaveValue('');
+  await editor.getByTestId('osc-dest-host').fill('192.168.1.40');
+  await editor.getByTestId('osc-dest-port').focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(editor.getByTestId('osc-dest-port'), 'Shift+Tab never types').toHaveValue('');
+  await editor.getByTestId('osc-dest-port').focus();
+  await page.keyboard.press('Tab');
+  await expect(editor.getByTestId('osc-dest-port')).toHaveValue('8830');
+  await editor.getByTestId('osc-dest-save').click();
+  await editor.getByTestId('osc-address').fill('/zeros/cue/go');
+  await editor.getByTestId('osc-address').press('Tab');
+  for (const value of ['0', '5']) {
+    await editor.getByTestId('osc-arg-add').click();
+    await editor.getByTestId('osc-arg-value').last().fill(value);
+    await editor.getByTestId('osc-arg-value').last().press('Tab');
+  }
+  await editor.getByTestId('cue-label').fill('Lights: winner');
+  await editor.getByTestId('cue-label').press('Tab');
+  const row = cue(page, 'Lights: winner');
+  await expect(row).toContainText('Lighting desk  /zeros/cue/go "0" "5"');
+  await expect(editor.getByTestId('osc-take-blocked')).toHaveCount(0);
+  // An edit is one undo step, and undo puts the message back.
+  await editor.getByTestId('osc-address').fill('/other');
+  await editor.getByTestId('osc-address').press('Tab');
+  await expect(row).toContainText('/other');
+  await parkFocusOffControls(page);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(row).toContainText('/zeros/cue/go');
+  await expect(editor.getByTestId('osc-address')).toHaveValue('/zeros/cue/go');
+  expect(fake.osc, 'editing sends nothing').toHaveLength(0);
+
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => fake.osc.length).toBe(1);
+  expect(fake.osc[0]).toMatchObject({ host: '192.168.1.40', port: 8830, address: '/zeros/cue/go', args: [{ type: 's', value: '0' }, { type: 's', value: '5' }] });
+  await expect(row).not.toContainText('ON AIR');
+  // Nothing goes on air, so the row answers the press: it flashes and reads SENT with the time.
+  await expect(row.getByTestId('cue-osc-sent')).toHaveText(/^SENT \d\d:\d\d:\d\d$/);
+  await expect(row.getByTestId('cue-osc-owed'), 'no On Out message, so nothing waits').toHaveCount(0);
+  await expect(page.getByTestId('verb-out')).toBeDisabled();
+
+  await editor.getByTestId('osc-send-test').click();
+  await expect.poll(() => fake.osc.length).toBe(2);
+  expect(new Set(fake.osc.map((o) => o.sendId)).size, 'each press is its own send').toBe(2);
+
+  // On Out: a second message, typed here and tested on its own button.
+  await expect(editor.getByTestId('osc-send-out-test'), 'no On Out test without an On Out address').toHaveCount(0);
+  await editor.getByTestId('osc-out-address').fill('/zeros/cue/release');
+  await editor.getByTestId('osc-out-address').press('Tab');
+  await editor.getByTestId('osc-send-out-test').click();
+  await expect.poll(() => fake.osc.length).toBe(3);
+  expect(fake.osc[2]).toMatchObject({ host: '192.168.1.40', port: 8830, address: '/zeros/cue/release', args: [] });
+  await expect(row.getByTestId('cue-osc-sent')).toHaveText(/^OUT SENT /);
+
+  // One cue holds the lights' go and their return (owner request 2026-11-23): Take sends the Take
+  // message and the row waits for Out; Out sends the On Out message, once.
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => fake.osc.length).toBe(4);
+  await expect(row.getByTestId('cue-osc-owed')).toHaveText('OUT WAITING');
+  await expect(row.getByTestId('cue-osc-sent'), 'one tag says both').toHaveCount(0);
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => fake.osc.length).toBe(5);
+  expect(fake.osc[4]).toMatchObject({ address: '/zeros/cue/release' });
+  await expect(row.getByTestId('cue-osc-owed')).toHaveCount(0);
+  await expect(row.getByTestId('cue-osc-sent')).toHaveText(/^OUT SENT /);
+  await expect(page.getByTestId('verb-out')).toBeDisabled();
+
+  // Selecting, reloading and selecting again send nothing.
+  await selectCue(page, 'Hairline');
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(cue(page, 'Lights: winner')).toContainText('/zeros/cue/go');
+  await selectCue(page, 'Lights: winner');
+  await page.waitForTimeout(300);
+  expect(fake.osc).toHaveLength(5);
+});
+
+test('a winner graphic and a lighting cue go together on one folder Take, with no playout server', async ({ page }) => {
+  // docs/work-specs/osc-control-cues/spec.md AC-1: browser output, one Take, one datagram.
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc'] });
+  const showId = await production(page, [], { graphics: [{ name: 'Winner' }] });
+  await evaluateInPage(page, async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    m.saveOscDestination(id, { id: 'desk', name: 'Lighting desk', host: '192.168.1.40', port: 8830 });
+    const { cueId } = m.addOscCue(id, 'desk');
+    m.setCueControl(id, cueId!, { v: 1, kind: 'osc', destinationId: 'desk', address: '/zeros/cue/go', args: [{ type: 's', value: '0' }, { type: 's', value: '5' }], out: { address: '/zeros/cue/release', args: [] } });
+    m.updateShowCueChecked(id, cueId!, { label: 'Lights' });
+    const winner = m.loadShows().find((s) => s.id === id)!.cues!.find((c) => c.label === 'Winner')!.id;
+    const { folderId } = m.addFolderFromSelection(id, [winner, cueId!], 'Result');
+    m.setFolderMode(id, folderId!, 'together');
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+  }, showId);
+  await page.reload();
+  await expect(folder(page, 'Result')).toBeVisible();
+  await holdFolder(page, 'Result');
+  // The lights land a second after the graphic: the OSC member's delay, set in the folder panel.
+  const delays = page.getByTestId('folder-child-delay');
+  await expect(delays, 'a graphic and an OSC cue each get a delay box').toHaveCount(2);
+  await delays.nth(1).fill('1');
+  await delays.nth(1).press('Enter');
+  await expect.poll(async () => evaluateInPage(page, async (id) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)!.cues!.find((c) => c.label === 'Lights')!.delayMs, showId)).toBe(1000);
+  await parkFocusOffControls(page);
+  await page.getByTestId('verb-take').click();
+  await expect(cue(page, 'Winner').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(1);
+  expect(fake.osc, 'the lights wait their second').toHaveLength(0);
+
+  await expect.poll(() => fake.osc.length, { timeout: 5000 }).toBe(1);
+  expect(fake.osc[0]).toMatchObject({ host: '192.168.1.40', port: 8830, address: '/zeros/cue/go' });
+  await expect(page.getByTestId('production-note')).toContainText('1 of 1 on air, 1 of 1 OSC sent');
+  await expect(cue(page, 'Winner').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(1);
+  await expect(cue(page, 'Lights')).not.toContainText('ON AIR');
+  await page.waitForTimeout(300);
+  expect(fake.osc, 'one Take, one datagram').toHaveLength(1);
+  expect(sent(fake), 'nothing went to a playout server').toEqual([]);
+  // The folder owes the lights' On Out: its row says so, and the cue's own Out stays grey, since
+  // the folder's Out is what sends it.
+  await expect(cue(page, 'Lights').getByTestId('cue-osc-owed')).toHaveText('OUT WAITING');
+  await selectCue(page, 'Lights');
+  await expect(page.getByTestId('verb-out')).toBeDisabled();
+  await holdFolder(page, 'Result');
+
+  // Out takes the winner off and sends the lights' On Out message, once.
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => fake.osc.length).toBe(2);
+  expect(fake.osc[1]).toMatchObject({ host: '192.168.1.40', port: 8830, address: '/zeros/cue/release' });
+  await expect(cue(page, 'Winner').locator('.pd-tag.up, .pd-tag.air')).toHaveCount(0);
+  await page.waitForTimeout(300);
+  expect(fake.osc).toHaveLength(2);
 });

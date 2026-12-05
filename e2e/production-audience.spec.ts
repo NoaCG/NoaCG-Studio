@@ -28,9 +28,12 @@ import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { openWorkspace } from './_workspace';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
-import { addQuestion, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
+import { addQuestion, fillOptions, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
 import { qrReader } from './_qr';
 import { installDoor } from './_door';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dropSvg, intoExistingProduction, intoProduction } from './_svg-import';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -270,6 +273,34 @@ test('a Join card cue takes its place and size from the cue editor', async ({ pa
   expect(await page.locator('[data-testid="program-stage"] iframe').first().getAttribute('data-appearance')).toBeNull();
   // The card on PREVIEW still carries its code.
   await expect(page.frameLocator('[data-testid="production-preview"] iframe').first().locator('#audience-join-qr path')).toHaveAttribute('d', /^M/);
+});
+
+test('the Join QR Code is a cue with only its Join link to fill, and PREVIEW draws its code', async ({ page }) => {
+  // The code alone (jc02): what the Join picker adds for an operator who wants nothing designed.
+  // Added here the way that pick adds it (the picker itself needs a published link: the configured
+  // walk presses it), it brings one cue whose only field is the link.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await bootstrapGraphic(page, { name: 'House Q&A' });
+  const showId = await productionFor(page, 'Join Code Night');
+  await page.evaluate(async (id) => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { buildDraftTemplate, initialDraft, mergeDraft } = await __noacgImport('/src/components/wizard/draft.ts');
+    const { addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+    const variant = variantById('jc02')!;
+    const lines = variant.suggestedLines.map((l) => (l.title === 'Join link' ? { ...l, sample: 'https://noacg.studio/j/join-code-night' } : { ...l }));
+    addGraphicToShow(id, buildDraftTemplate(variant, mergeDraft(initialDraft(), { variantId: variant.id, lines })), {});
+    window.dispatchEvent(new Event('spx-data-changed'));
+    await new Promise((r) => setTimeout(r));
+  }, showId);
+  const cue = page.locator('.pd-cue', { hasText: 'Join QR Code' }).first();
+  await expect(cue).toBeVisible();
+  await cue.click();
+  const fields = page.getByTestId('cue-editor').locator('input[data-testid^="cue-field-"], textarea[data-testid^="cue-field-"]');
+  await expect(fields).toHaveCount(1);
+  await expect(page.getByTestId('cue-field-f0')).toHaveValue('https://noacg.studio/j/join-code-night');
+  const card = page.frameLocator('[data-testid="production-preview"] iframe').first();
+  await expect(card.locator('#audience-join-qr path')).toHaveAttribute('d', /^M/);
+  expect(await card.locator('.audience').evaluate((el: HTMLElement) => el.innerText.trim()), 'no words on the card').toBe('');
 });
 
 test('the public join page answers honestly on an offline build', async ({ page }) => {
@@ -533,20 +564,53 @@ test('questions are written, browsed and changed safely, and the list survives a
   await expect(ws.getByTestId('question-edit')).toBeDisabled();
   await ws.keyboard.press('Escape');
 
-  // Going live again continues the same count.
-  await goLive(ws, 'Who wins?');
+  // Going live again ASKS (owner, 2026-11-23), and nothing goes live until the operator chooses.
+  // Continue the count keeps it going.
+  const runAgain = ws.getByTestId('question-run-choice');
+  await vote.getByTestId('question-go-live').click();
+  await expect(runAgain).toContainText('“Who wins?” has 3 votes.');
+  await expect(vote.getByTestId('question-live')).toHaveCount(0);
+  await runAgain.getByTestId('question-run-cancel').click();
+  await expect(runAgain).toHaveCount(0);
+  await expect(vote.getByTestId('question-live')).toHaveCount(0);
+  await vote.getByTestId('question-go-live').click();
+  await runAgain.getByTestId('question-run-continue').click();
+  await expect(vote.getByTestId('question-live')).toBeVisible();
+  await expect(ws.getByTestId('audience-note')).toContainText('Its earlier 3 votes still count.');
   await expect(vote.getByTestId('question-count')).toHaveText('3');
   await ws.getByTestId('audience-simulate-votes').click();
   await expect(vote.getByTestId('question-count')).toHaveText('6', { timeout: 10_000 });
   await stopLive(ws, 'Who wins?');
 
-  // Clear results takes two presses and leaves nothing; the words may then change.
+  // Start a new count: it starts from zero, and the six are kept under Earlier counts, readable and
+  // downloadable as a CSV (P1 AC-3, AC-5).
+  await vote.getByTestId('question-go-live').click();
+  await runAgain.getByTestId('question-run-new').click();
+  await expect(vote.getByTestId('question-live')).toBeVisible();
+  await expect(ws.getByTestId('audience-note')).toContainText('A new count starts from zero; the earlier 6 votes are kept under Earlier counts.');
+  await expect(vote.getByTestId('question-count')).toHaveText('0');
+  await expect(ws.getByTestId('earlier-count')).toHaveCount(1);
+  await expect(ws.getByTestId('earlier-count-total')).toHaveText('6 votes');
+  const [earlierCsv] = await Promise.all([ws.waitForEvent('download'), ws.getByTestId('earlier-count-export').click()]);
+  expect(earlierCsv.suggestedFilename()).toMatch(/^votes-who-wins-\d{4}-\d{2}-\d{2}\.csv$/);
+  const earlierLines = readFileSync((await earlierCsv.path())!, 'utf8').trim().split('\r\n');
+  expect(earlierLines[0]).toBe('Time (UTC),Option,Answer,Source,Voter');
+  expect(earlierLines.slice(1).map((l) => l.split(',').slice(1, 4).join(',')).sort()).toEqual([
+    'A,Home,phone', 'A,Home,phone', 'A,Home,phone', 'A,Home,phone', 'B,Away,phone', 'B,Away,phone',
+  ]);
+  await ws.getByTestId('audience-simulate-votes').click();
+  await expect(vote.getByTestId('question-count')).toHaveText('3', { timeout: 10_000 });
+  await stopLive(ws, 'Who wins?');
+
+  // Clear results takes two presses and leaves nothing of the current count; the earlier one stays,
+  // and the words may then change.
   await vote.getByTestId('question-more').click();
   await ws.getByTestId('question-clear').click();
   await expect(ws.getByTestId('question-clear')).toHaveText('Press again to clear its results');
-  await expect(vote.getByTestId('question-count')).toHaveText('6');
+  await expect(vote.getByTestId('question-count')).toHaveText('3');
   await ws.getByTestId('question-clear').click();
   await expect(vote.getByTestId('question-count')).toHaveText('0');
+  await expect(ws.getByTestId('earlier-count-total')).toHaveText('6 votes');
   await vote.getByTestId('question-more').click();
   await expect(ws.getByTestId('question-edit')).toBeEnabled();
   await ws.keyboard.press('Escape');
@@ -589,6 +653,97 @@ test('questions are written, browsed and changed safely, and the list survives a
   await expect(orphan).toHaveCount(0);
   expect(((await room(ws, showId))?.rounds ?? []).filter((r) => !r.closedAt)).toHaveLength(0);
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
+
+  // THE OPTION BUILDER (live-production-reliability P3, owner 2026-11-23): one row per option, two
+  // to start. Enter adds the next row, Backspace in an empty one removes it, Alt+Up, the handle's
+  // arrows and a drag reorder, a paste of several lines makes rows, eight is the most, and the draft
+  // shows on a phone, drawn by the join page's own renderer, while it is written.
+  await ws.getByTestId('question-add').click();
+  await ws.getByTestId('question-type-choice').click();
+  const composer = ws.getByTestId('question-composer');
+  const fields = composer.getByTestId('question-option');
+  const values = () => fields.evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
+  const phone = composer.getByTestId('question-preview');
+  const pasteInto = (field: Locator, text: string) =>
+    field.evaluate((el, clip) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', clip);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    }, text);
+  await expect(fields).toHaveCount(2);
+  await expect(composer.getByTestId('question-option-count')).toHaveCount(0);
+  await expect(composer.getByTestId('question-results')).toHaveText('Results: counts and shares per option, for a vote board.');
+  await ws.getByTestId('question-text').fill('Best snack?');
+  await expect(phone.locator('.nj-prompt')).toHaveText('Best snack?');
+  await fields.nth(0).fill('Crisps');
+  await fields.nth(0).press('Enter');
+  await expect(fields).toHaveCount(3);
+  await expect(fields.nth(1)).toBeFocused();
+  await ws.keyboard.type('Nuts');
+  await ws.keyboard.press('Enter');
+  await expect(fields).toHaveCount(4);
+  await ws.keyboard.press('Backspace');
+  await expect(fields).toHaveCount(3);
+  await expect(fields.nth(1)).toBeFocused();
+  await fields.nth(2).fill('Popcorn');
+  await fields.nth(2).press('Alt+ArrowUp');
+  await expect.poll(values).toEqual(['Crisps', 'Popcorn', 'Nuts']);
+  await expect(fields.nth(1)).toBeFocused();
+  // Each field is named by its letter, and so is each button on its row.
+  await expect(composer.getByLabel('Option B', { exact: true })).toHaveValue('Popcorn');
+  await expect(composer.getByRole('button', { name: 'Remove option C' })).toBeEnabled();
+  await expect(phone.locator('.nj-opt')).toHaveText(['ACrisps', 'BPopcorn', 'CNuts']);
+
+  // A paste of several lines into a new row: one row each, trimmed, blank lines dropped.
+  await composer.getByTestId('question-option-add').click();
+  await expect(fields.nth(3)).toBeFocused();
+  await pasteInto(fields.nth(3), 'Fruit\r\nCake\n\n  Cheese ');
+  await expect.poll(values).toEqual(['Crisps', 'Popcorn', 'Nuts', 'Fruit', 'Cake', 'Cheese']);
+  await expect(fields.nth(5)).toBeFocused();
+  await expect(composer.getByTestId('question-option-count')).toHaveText('6 of 8');
+  // Past the most a vote takes, the paste fills what is left and says what it left out.
+  await composer.getByTestId('question-option-add').click();
+  await pasteInto(fields.nth(6), 'One\nTwo\nThree\nFour');
+  await expect.poll(values).toEqual(['Crisps', 'Popcorn', 'Nuts', 'Fruit', 'Cake', 'Cheese', 'One', 'Two']);
+  await expect(composer.getByTestId('question-option-dropped')).toHaveText('Only 8 options fit; 2 left out.');
+  await expect(composer.getByTestId('question-option-count')).toHaveText('8 of 8');
+  await expect(composer.getByTestId('question-option-add')).toBeDisabled();
+  await fields.nth(7).press('Enter');
+  await expect(fields).toHaveCount(8);
+  await composer.getByRole('button', { name: 'Remove option H' }).click();
+  await composer.getByRole('button', { name: 'Remove option G' }).click();
+  await expect.poll(values).toEqual(['Crisps', 'Popcorn', 'Nuts', 'Fruit', 'Cake', 'Cheese']);
+  await expect(composer.getByTestId('question-option-dropped')).toHaveCount(0);
+  // The handle moves its row by the arrow keys, and by a drag.
+  await composer.getByRole('button', { name: 'Move option A', exact: true }).press('ArrowDown');
+  await expect.poll(values).toEqual(['Popcorn', 'Crisps', 'Nuts', 'Fruit', 'Cake', 'Cheese']);
+  await expect(composer.getByRole('button', { name: 'Move option B', exact: true })).toBeFocused();
+  await composer.getByTestId('question-option-grip').nth(5).dragTo(composer.getByTestId('question-option-row').nth(0));
+  await expect.poll(values).toEqual(['Cheese', 'Popcorn', 'Crisps', 'Nuts', 'Fruit', 'Cake']);
+  // The phone follows every change, the vote rule included.
+  await expect(phone.locator('.nj-opt')).toHaveText(['ACheese', 'BPopcorn', 'CCrisps', 'DNuts', 'EFruit', 'FCake']);
+  await composer.getByTestId('question-allow-change').uncheck();
+  await expect(phone.getByTestId('nj-final')).toBeVisible();
+  await composer.getByTestId('question-allow-change').check();
+  await expect(phone.getByTestId('nj-final')).toHaveCount(0);
+  await ws.getByTestId('question-save').click();
+  const snack = questionRow(ws, 'Best snack?');
+  await expect(snack).toHaveCount(1);
+  await expect(ws.locator('.pd-aud-tally-label')).toHaveText(['Cheese', 'Popcorn', 'Crisps', 'Nuts', 'Fruit', 'Cake']);
+
+  // Live, a question being edited shows its rows and changes none of them.
+  await snack.getByTestId('question-more').click();
+  await ws.getByTestId('question-edit').click();
+  await expect.poll(values).toEqual(['Cheese', 'Popcorn', 'Crisps', 'Nuts', 'Fruit', 'Cake']);
+  await goLive(ws, 'Best snack?');
+  await expect(fields.first()).toHaveAttribute('readonly', '');
+  await expect(composer.getByTestId('question-option-grip')).toHaveCount(0);
+  await expect(composer.getByTestId('question-option-remove')).toHaveCount(0);
+  await expect(composer.getByTestId('question-option-add')).toHaveCount(0);
+  await expect(ws.getByTestId('question-save')).toBeDisabled();
+  await expect(ws.getByTestId('question-locked')).toBeVisible();
+  await stopLive(ws, 'Best snack?');
+  await ws.getByTestId('question-cancel').click();
 });
 
 test('a Word question takes one word per phone, lists words by frequency, and airs only the shown words through Take (AC-14)', async ({ page, context }) => {
@@ -755,7 +910,15 @@ test('a stale phone keeps its words, sees the new question, and files nothing un
   await phone.locator('#join .nj-opt').nth(1).click();
   await expect(phone.locator('#join .nj-opt').nth(1)).toHaveAttribute('aria-pressed', 'true');
   const pick = questionRow(ws, 'Pick one');
+  // A tap only picks: nothing is counted until the viewer presses Vote.
+  await expect(pick.getByTestId('question-count')).toHaveText('0');
+  await phone.locator('#join .nj-send').click();
+  await expect(phone.getByTestId('nj-voted')).toHaveText('Your vote: B Blue');
   await expect(pick.getByTestId('question-count')).toHaveText('1', { timeout: 10_000 });
+  // An installed clock still runs by itself; PAUSED, the phone re-reads only when it sends or the
+  // test runs its clock, so it keeps the old options however long the edit below takes. Paused here,
+  // after the phone's last message, so its messages keep the times they were sent at.
+  await phone.clock.pauseAt((await phone.evaluate(() => Date.now())) + 500);
   await stopLive(ws, 'Pick one');
   await pick.getByTestId('question-more').click();
   await ws.getByTestId('question-clear').click();
@@ -763,22 +926,51 @@ test('a stale phone keeps its words, sees the new question, and files nothing un
   await expect(pick.getByTestId('question-count')).toHaveText('0');
   await pick.getByTestId('question-more').click();
   await ws.getByTestId('question-edit').click();
-  await ws.getByTestId('question-options').fill('Blue\nRed\nGreen');
+  await fillOptions(ws, ['Blue', 'Red', 'Green']);
   await ws.getByTestId('question-save').click();
   await goLive(ws, 'Pick one');
   await phone.locator('#join .nj-opt').nth(0).click(); // still the old "Red"
+  await phone.locator('#join .nj-send').click();
   await expect(phone.locator('#join .nj-note')).toHaveText('That question has closed.');
   await expect(phone.locator('#join .nj-opt')).toHaveCount(3);
   await expect(pick.getByTestId('question-count')).toHaveText('0');
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
   // A thanks belongs to the question it was for (found on the phase 3 rehearsal walk): once the
-  // room moves on, the phone does not keep saying "Counted ... while the vote is open".
+  // room moves on, the phone does not keep saying "Your vote is in ... until voting closes".
   await phone.locator('#join .nj-opt').nth(2).click();
-  await expect(phone.locator('#join .nj-note')).toHaveText(/^Counted\./);
+  await phone.locator('#join .nj-send').click();
+  await expect(phone.locator('#join .nj-note')).toHaveText(/^Your vote is in\./);
   await stopLive(ws, 'Pick one');
   await phone.clock.runFor(7_000);
   await expect(phone.locator('#join .nj-waiting')).toBeVisible();
   await expect(phone.locator('#join .nj-note')).toHaveCount(0);
+
+  // A vote that cannot be changed (owner, 2026-11-23): one checkbox in the composer, said on the
+  // phone before the vote is sent, no change offered after; the export names the vote under a key
+  // that is not the phone's token (P1 AC-1, AC-3).
+  await ws.getByTestId('question-add').click();
+  await ws.getByTestId('question-type-choice').click();
+  await ws.getByTestId('question-text').fill('Final answer');
+  await fillOptions(ws, ['Yes', 'No']);
+  await expect(ws.getByTestId('question-allow-change')).toBeChecked();
+  await ws.getByTestId('question-allow-change').uncheck();
+  await ws.getByTestId('question-save').click();
+  await goLive(ws, 'Final answer');
+  await expect(ws.getByTestId('question-final')).toHaveText("A phone's first vote is final.");
+  await phone.clock.runFor(7_000);
+  await expect(phone.getByTestId('nj-final')).toHaveText("Your vote can't be changed after you send it.");
+  await phone.locator('#join .nj-opt').nth(1).click();
+  await phone.locator('#join .nj-send').click();
+  await expect(phone.getByTestId('nj-voted')).toHaveText('Your vote: B No');
+  await expect(phone.locator('#join .nj-send')).toHaveCount(0);
+  await expect(phone.locator('#join .nj-opt').nth(0)).toBeDisabled();
+  await expect(questionRow(ws, 'Final answer').getByTestId('question-count')).toHaveText('1', { timeout: 10_000 });
+  const token = await phone.evaluate(() => localStorage.getItem('noacg-audience-device'));
+  expect(token).toBeTruthy();
+  const [csv] = await Promise.all([ws.waitForEvent('download'), ws.getByTestId('audience-export-votes').click()]);
+  const text = readFileSync((await csv.path())!, 'utf8');
+  expect(text.trim().split('\r\n').slice(1).map((l) => l.split(',').slice(1, 4).join(','))).toEqual(['B,No,phone']);
+  expect(text).not.toContain(token!);
 });
 
 test('unpublished, Interaction offers Publish where phones would join and publishes nothing by itself (AC-8)', async ({ page }) => {
@@ -1013,7 +1205,7 @@ function fieldOf(rec: Awaited<ReturnType<typeof record>>, graphic: string, title
   return g.fields.find((f) => f.title === title)!.field;
 }
 
-test('#1313: with only a scoreboard, Prepare adds no cue and offers the Q&A cards; one press adds the card and its cue, airing nothing', async ({ page }) => {
+test('#1313, #2334: with only a scoreboard, Prepare adds no cue and offers the Q&A cards; one press adds the card and its cue, without its sample answer, airing nothing', async ({ page }) => {
   // The walk of 2026-10-16: a new production holding one scoreboard. "Send to rundown" put the
   // viewer's question into the scoreboard as Team A, because the fallback took the first graphic
   // and its first text field. Restoring that fallback in stageMessage fails this test.
@@ -1044,6 +1236,9 @@ test('#1313: with only a scoreboard, Prepare adds no cue and offers the Q&A card
   expect(onCard).toHaveLength(1);
   expect(onCard[0].values[fieldOf(after, card.name, 'Question')]).toBe('Who scores first?');
   expect(onCard[0].values[fieldOf(after, card.name, 'Asked by')]).toBe('Mia');
+  // #2334: the card's sample Answer and Source do not stay under a viewer's question.
+  expect(onCard[0].values[fieldOf(after, card.name, 'Answer')]).toBe('');
+  expect(onCard[0].values[fieldOf(after, card.name, 'Source')]).toBe('');
   expect(after.cues.find((c) => c.id === before.cues[0].id)).toEqual(before.cues[0]);
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
 });
@@ -1395,12 +1590,17 @@ async function mount(page: Page, view: Record<string, unknown>, round: 'none' | 
                 options: round === 'open' ? [] : ['The home side', 'The visitors', 'A draw after extra time'],
               },
             };
-      const w = window as unknown as { __view: Record<string, unknown>; __join: { refresh(): void } };
+      const w = window as unknown as {
+        __view: Record<string, unknown>;
+        __join: { refresh(): void };
+        __vote?: (round: string, option: number, revision: number) => Promise<{ ok: boolean; error: string | null }>;
+      };
       w.__view = { productionName: 'Friday Night Live', state, mine: [], myVote: null, ...view };
       w.__join = mountJoinSurface(document.getElementById('join')!, {
         load: async () => w.__view as never,
         submit: async () => ({ ok: true, error: null }),
-        vote: async () => ({ ok: true, error: null }),
+        // A test can stand its own server in (`window.__vote`); by default every vote counts.
+        vote: async (round, option, revision) => (w.__vote ? w.__vote(round, option, revision) : { ok: true, error: null }),
       }, { poll: false });
     },
     { view, round },
@@ -1637,6 +1837,84 @@ test.describe('the phone page carries the production look (AC-6)', () => {
   });
 });
 
+// Studio session, 2026-11-23: a vote has to be a deliberate act the viewer can see land, and no
+// failure may leave the phone unable to vote again. Before the fix a client that threw (the
+// lazily loaded library 404ing after a deploy) left every option greyed out with nothing said.
+test('a tap only picks, Vote sends once and reads back, and a failed send leaves the phone able to vote', async ({ page }) => {
+  await phonePage(page);
+  await mount(page, {}, 'choice');
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __view: { myVote: number | null };
+      __sent: number[];
+      __fail: boolean;
+      __vote: (round: string, option: number) => Promise<{ ok: boolean; error: string | null }>;
+    };
+    w.__sent = [];
+    w.__fail = true;
+    w.__vote = async (_round, option) => {
+      if (w.__fail) throw new Error('Failed to fetch dynamically imported module');
+      w.__sent.push(option);
+      w.__view.myVote = option; // what the server would read back
+      return { ok: true, error: null };
+    };
+  });
+  const options = page.locator('.nj-opt');
+  const vote = page.locator('.nj-send');
+  const sent = () => page.evaluate(() => (window as unknown as { __sent: number[] }).__sent);
+
+  // Nothing picked: nothing to send.
+  await expect(vote).toHaveText('Vote');
+  await expect(vote).toBeDisabled();
+  await options.nth(1).click();
+  await expect(options.nth(1)).toHaveAttribute('aria-pressed', 'true');
+  await expect(vote).toBeEnabled();
+  expect(await sent(), 'a tap sends nothing').toEqual([]);
+
+  // The send fails: the phone says so and can vote again.
+  await vote.click();
+  await expect(page.locator('.nj-note.bad')).toHaveText('Not sent. Check your connection and try again.');
+  await expect(options.nth(0)).toBeEnabled();
+  await expect(vote).toBeEnabled();
+  await expect(page.getByTestId('nj-voted')).toHaveCount(0);
+
+  // It goes through: one send, the read-back names the option, and Vote stands down.
+  await page.evaluate(() => {
+    (window as unknown as { __fail: boolean }).__fail = false;
+  });
+  await vote.click();
+  await expect(page.locator('.nj-note')).toHaveText('Your vote is in. You can change it until voting closes.');
+  await expect(page.getByTestId('nj-voted')).toHaveText('Your vote: B The visitors');
+  await expect(vote).toHaveText('Change vote');
+  await expect(vote).toBeDisabled();
+  expect(await sent()).toEqual([1]);
+
+  // Changing it is the same deliberate act.
+  await options.nth(2).click();
+  await expect(page.getByTestId('nj-voted')).toHaveText('Your vote: B The visitors');
+  await vote.click();
+  await expect(page.getByTestId('nj-voted')).toHaveText('Your vote: C A draw after extra time');
+  expect(await sent()).toEqual([1, 2]);
+
+  // A question that does not allow changing a vote (owner, 2026-11-23): the phone says so before
+  // the vote is sent, and once it is in, offers no change.
+  await page.evaluate(() => {
+    const w = window as unknown as { __view: { state: { round: Record<string, unknown> }; myVote: number | null }; __join: { refresh(): void } };
+    w.__view = { ...w.__view, myVote: null, state: { ...w.__view.state, round: { ...w.__view.state.round, id: 'r2', allowChange: false } } };
+    w.__join.refresh();
+  });
+  await expect(page.getByTestId('nj-final')).toHaveText("Your vote can't be changed after you send it.");
+  await expect(vote).toHaveText('Vote');
+  await options.nth(0).click();
+  await vote.click();
+  await expect(page.locator('.nj-note')).toHaveText('Your vote is in.');
+  await expect(page.getByTestId('nj-voted')).toHaveText('Your vote: A The home side');
+  await expect(vote).toHaveCount(0);
+  await expect(page.getByTestId('nj-final')).toHaveCount(0);
+  await expect(options.nth(1)).toBeDisabled();
+  expect(await sent()).toEqual([1, 2, 0]);
+});
+
 test('the studio QR code decodes to the short link, as SVG and as PNG (AC-5)', async ({ page, browser }) => {
   const reader = await qrReader(browser);
   try {
@@ -1661,4 +1939,150 @@ test('the studio QR code decodes to the short link, as SVG and as PNG (AC-5)', a
   } finally {
     await reader.close();
   }
+});
+
+// ── THE TEMPLATE LIBRARY'S AUDIENCE PILOT (docs/work-specs/svg-template-library/spec.md TL1, AC-4
+// and AC-10). The downloadable Vote results and Message templates, imported unchanged and saved
+// from one production, are offered by another production's pickers after its own graphics; a
+// keyboard pick copies the design in (linked to the saved one) and stages one working cue on it,
+// which Take airs with its data. ──
+test('saved Vote results and Message templates are offered in their pickers and each pick stages one working cue (svg-template-library AC-4, AC-10)', async ({ page }) => {
+  test.setTimeout(120_000);
+  const template = (slug: string) => fileURLToPath(new URL(`../docs/tutorials/template-library/SVG/${slug}.svg`, import.meta.url));
+  await page.goto('/app');
+  await dropSvg(page, template('vote-results'));
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('poll');
+  await intoProduction(page, 'Vote results', 'Template shelf');
+  await page.goto('/app');
+  await dropSvg(page, template('message'));
+  await intoExistingProduction(page, 'Message', 'Template shelf');
+  await settleDurableWrites(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'Pilot Night');
+  const audience = await openWorkspace(page, 'audience');
+  const note = audience.getByTestId('audience-note');
+  const program = (graphic: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${graphic}"]`);
+  const role = (name: string) => program('Vote results').locator(`[data-noacg-role~="${name}"]`);
+  const pool = () =>
+    audience.evaluate(async (id) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { loadGraphics } = await __noacgImport('/src/model/library.ts');
+      const show = loadShows().find((s) => s.id === id)!;
+      const saved = Object.fromEntries(loadGraphics().map((g) => [g.id, g.name]));
+      return show.graphics.map((g) => ({ name: g.name, savedAs: g.graphicId ? saved[g.graphicId] ?? null : null, cues: (show.cues ?? []).filter((c) => c.sourceId === g.id).map((c) => c.values) }));
+    }, showId);
+
+  // ── Vote results ──
+  await addQuestion(audience, 'choice', 'Encore?', ['Yes', 'No']);
+  await goLive(audience, 'Encore?');
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
+  await audience.getByTestId('audience-round-stage').click();
+  const results = audience.getByTestId('result-choose');
+  await expect(results.getByTestId('result-no-destination')).toBeVisible();
+  // Saved designs before built-ins, every button with its own accessible name.
+  expect(await results.locator('.pd-aud-choose-group').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-testid')))).toEqual(['result-group-saved', 'result-group-built-in']);
+  const names = await results.getByRole('button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label') ?? b.textContent));
+  expect(new Set(names).size).toBe(names.length);
+  const saved = results.getByRole('button', { name: 'Results on Vote results, saved design' });
+  await saved.focus();
+  await audience.keyboard.press('Enter');
+  await expect(note).toContainText('✓ Added a result cue on “Vote results”');
+  await expect(audience.getByTestId('audience-round-stage')).toHaveText('Add results to rundown on Vote results');
+  // Stopped, then staged again: the same one cue now says closed.
+  await stopLive(audience, 'Encore?');
+  await expect(note).toContainText('The result cue on “Vote results” now carries the final counts');
+  await audience.getByTestId('audience-round-stage').click();
+  await expect(note).toContainText('✓ The result cue on “Vote results” now carries the final 3 votes');
+  await settleDurableWrites(audience);
+  const copy = (await pool()).find((g) => g.savedAs === 'Vote results')!;
+  expect(copy.cues, 'one cue on the copy, no blank seed beside it').toHaveLength(1);
+  expect(Object.values(copy.cues[0])).toEqual(expect.arrayContaining(['Encore?', 'Yes | 2\nNo | 1', '3 votes · voting closed', 'closed']));
+
+  // Take airs it: rows and count from the round, closed, then the result and the winner.
+  await page.locator('.pd-cue', { hasText: 'Vote — Encore?' }).first().click();
+  await page.getByTestId('verb-take').click();
+  await expect(role('option/1')).toHaveText('Yes');
+  await expect(role('option/2')).toHaveText('No');
+  await expect(role('total')).toHaveText('3 votes · voting closed');
+  await expect(role('badge')).not.toHaveClass(/imported-design-on/);
+  await page.getByTestId('cue-action-result').click();
+  await expect(role('percent/1')).toHaveText('66.7%');
+  await page.getByTestId('cue-action-call').click();
+  await expect(role('winner/1')).toHaveClass(/imported-design-on/);
+  await page.getByTestId('verb-out').click();
+
+  // ── Message ──
+  await paste(audience, 'Is there an encore tonight?', 'Sam');
+  const row = audience.locator('.pd-aud-row').first();
+  await row.getByTestId('audience-prepare').click();
+  const messages = row.getByTestId('audience-choose');
+  // The Vote results copy is a vote board, never a message destination.
+  await expect(messages.getByTestId('audience-choose-graphic')).toHaveCount(0);
+  await expect(messages.getByTestId('audience-choose-saved')).toHaveText(['Message']);
+  await messages.getByRole('button', { name: 'Prepare on Message, saved design' }).focus();
+  await audience.keyboard.press('Enter');
+  await expect(note).toContainText('✓ Cue “Is there an encore tonight?” is ready on Message');
+  await settleDurableWrites(audience);
+  const card = (await pool()).find((g) => g.savedAs === 'Message')!;
+  expect(card.cues).toHaveLength(1);
+  expect(Object.values(card.cues[0])).toEqual(expect.arrayContaining(['Is there an encore tonight?', 'Sam']));
+  await page.locator('.pd-cue', { hasText: 'Is there an encore tonight?' }).first().click();
+  await page.getByTestId('verb-take').click();
+  await expect(program('Message').locator('text', { hasText: 'Is there an encore tonight?' })).toBeVisible();
+  await expect(program('Message').locator('text', { hasText: 'Sam' })).toBeVisible();
+});
+
+test('a saved Word cloud template is offered in the Word cloud picker, and staging fills one cue whose words it draws (svg-template-library AC-4)', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Imported unchanged and saved; a new production has no word cloud of its own.
+  await page.goto('/app');
+  await dropSvg(page, fileURLToPath(new URL('../docs/tutorials/template-library/SVG/word-cloud.svg', import.meta.url)));
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('wordcloud');
+  await intoProduction(page, 'Word cloud', 'Template shelf');
+  await settleDurableWrites(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const showId = await productionFor(page, 'Pilot Night');
+  const ws = await openWorkspace(page, 'audience');
+  const note = ws.getByTestId('audience-note');
+
+  await addQuestion(ws, 'word', 'Sum up tonight in one word');
+  await goLive(ws, 'Sum up tonight in one word');
+  await ws.getByTestId('word-simulate').click(); // Exciting, Tense, Exciting, Loud
+  await expect(ws.getByTestId('word-text')).toHaveText(['Exciting', 'Loud', 'Tense']);
+
+  // The saved design is offered before the built-in, each with its own name, and picked by keyboard.
+  await ws.getByTestId('word-stage').click();
+  const choose = ws.getByTestId('word-choose');
+  expect(await choose.locator('.pd-aud-choose-group').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-testid')))).toEqual(['word-group-saved', 'word-group-built-in']);
+  await choose.getByRole('button', { name: /Word cloud.*saved design/ }).focus();
+  await ws.keyboard.press('Enter');
+  await expect(note).toContainText('✓ Added a word cloud cue on “Word cloud” with 3 words');
+
+  // A second stage of the same round updates the one cue: no blank seed and no second cue.
+  await ws.getByTestId('word-stage').click();
+  await expect(note).toContainText('✓ Updated the word cloud cue on “Word cloud”');
+  await settleDurableWrites(ws);
+  const cues = await ws.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.id === id)!;
+    const copy = show.graphics.find((g) => g.name === 'Word cloud')!;
+    return (show.cues ?? []).filter((c) => c.sourceId === copy.id).map((c) => Object.values(c.values));
+  }, showId);
+  expect(cues, 'one cue on the copy').toHaveLength(1);
+  expect(cues[0]).toEqual(expect.arrayContaining(['Sum up tonight in one word', 'Exciting | 2\nLoud | 1\nTense | 1']));
+
+  // Taken, the staged words fill the first slots, the most-sent largest; the other slots hide.
+  await page.locator('.pd-cue', { hasText: 'Words:' }).first().click();
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Word cloud"]');
+  const slot = (n: number) => air.locator(`[data-noacg-role~="word/${n}"]`);
+  await expect(slot(1)).toHaveText('Exciting');
+  await expect(slot(2)).toHaveText('Loud');
+  await expect(slot(3)).toHaveText('Tense');
+  for (const n of [1, 2, 3]) await expect(slot(n)).toHaveClass(/imported-design-on/);
+  for (const n of [4, 12]) await expect(slot(n)).not.toHaveClass(/imported-design-on/);
+  await expect(air.locator('text', { hasText: 'Sum up tonight in one word' })).toBeVisible();
+  const size = (n: number) => slot(n).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(await size(1), 'the most-sent word is drawn larger than the least-sent').toBeGreaterThan(await size(3));
 });

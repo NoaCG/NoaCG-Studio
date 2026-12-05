@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<!--
+  THE CASPARCG PAGE (/casparcg, docs/work-specs/seo/spec.md step 5). It answers the searches for
+  CasparCG HTML templates and a CasparCG client: how to make a template here, the three ways to
+  play it, what NoaCG Playout does as a client through NoaCG Bridge, and which server versions
+  were tested. Every claim is the docs page's CasparCG guide (docs.html #casparcg), the Tools
+  page's Bridge card, or the code they describe (the media name advice is
+  src/model/mediaName.ts, PlayoutItemPicker.tsx and cli/src/playout/mediaCopy.ts). Change a fact there and here together.
+  The voice is the docs page's (src/docs/AGENTS.md): plain information, no em dashes.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CasparCG HTML templates and playout - NoaCG Studio</title>
+  <meta
+    name="description"
+    content="Make CasparCG HTML templates in your browser and play them on CasparCG 2.3, 2.4 and 2.5. Export one self-contained .html file, or run a rundown from NoaCG Playout through NoaCG Bridge. Free and open source."
+  />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://noacg.studio/casparcg" />
+  <meta property="og:title" content="CasparCG HTML templates and playout with NoaCG" />
+  <meta property="og:description" content="Make CasparCG HTML templates in your browser, export them as one .html file, or play them from a rundown through NoaCG Bridge." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://noacg.studio/casparcg" />
+  <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/site-chrome.css" />
+  <link rel="stylesheet" href="/src/docs/docs.css" />
+</head>
+<body>
+  <div class="wrap">
+    <!--site:header-->
+
+    <div class="doc-hero">
+      <h1>CasparCG HTML templates, made in your browser</h1>
+      <p class="lede">
+        NoaCG Studio makes broadcast graphics that CasparCG plays through its HTML producer.
+        Export a graphic as one template file, or run the show from a rundown in NoaCG Playout
+        with NoaCG Bridge. It is free and open source. Making and exporting graphics needs no account.
+      </p>
+    </div>
+
+    <main class="doc-body">
+      <section id="templates">
+        <h2>Make a CasparCG HTML template</h2>
+        <p>
+          Open the <a href="/app">studio</a> and start from a template, from your own SVG drawn
+          in Illustrator or Inkscape, or with your AI coding agent and the NoaCG CLI. Type the
+          text, choose the look and the motion, and add the fields an operator will fill in.
+        </p>
+        <p>
+          Then export with the <strong>CasparCG</strong> target. You get one self-contained
+          <code>.html</code> file with its fonts and images inside it, so it needs no network on
+          the server. The package also has a <strong>FIELDS.md</strong> that lists each field's
+          id, name, type and default.
+        </p>
+        <p>
+          Every export screen has a <strong>Playout compatibility</strong> section with one line
+          per system: whether the graphic renders as designed there, and which CSS needs which
+          CasparCG version.
+        </p>
+      </section>
+
+      <section id="play">
+        <h2>Three ways to play it</h2>
+
+        <h3 id="play-file">An exported file, from the client you already use</h3>
+        <p>
+          Put the <code>.html</code> file in the server's template folder (the
+          <code>template-path</code> in <code>casparcg.config</code>) and drive it like any HTML
+          template. <code>&lt;template-name&gt;</code> is the file name without
+          <code>.html</code>:
+        </p>
+        <pre><code>CG 1-20 ADD 1 "&lt;template-name&gt;" 1 "&lt;templateData&gt;&hellip;&lt;/templateData&gt;"
+CG 1-20 PLAY
+CG 1-20 NEXT
+CG 1-20 STOP</code></pre>
+        <p>
+          Field values go by id (<code>f0</code>, <code>f1</code>, &hellip;). FIELDS.md has
+          ready-to-paste payloads for that graphic.
+        </p>
+
+        <h3 id="play-url">The production's live output URL</h3>
+        <p>
+          A <strong>production</strong> is one show in NoaCG: its graphics, a rundown of cues
+          and one output URL. Load that URL once on a layer and cue the graphics from NoaCG:
+        </p>
+        <pre><code>CG 1-20 ADD 1 "https://noacg.studio/output?production=&lt;slug&gt;" 1</code></pre>
+        <p>
+          After a network drop or a layer restart the page rebuilds what was on air without
+          replaying the animations. Publishing a production needs a free account.
+        </p>
+
+        <h3 id="play-bridge">NoaCG Playout through NoaCG Bridge</h3>
+        <p>
+          A browser cannot talk to CasparCG directly. <strong>NoaCG Bridge</strong> is a small
+          Windows program on the computer you operate from that does it for the browser. Run it,
+          pair your browser with one click, enter the IP address of your CasparCG server and
+          press <strong>Connect</strong>. <strong>Put on air</strong> then loads the
+          production's output on its layer, so nobody types the command above.
+        </p>
+        <p>
+          The Bridge listens on this computer only. The CasparCG server can be any machine on
+          the studio network, and nothing is opened to the internet. Chrome and Edge are
+          recommended, Firefox works, and Safari does not let a web page reach a local program.
+        </p>
+        <p><a href="/tools#bridge">Download NoaCG Bridge from the Tools page</a></p>
+      </section>
+
+      <section id="client">
+        <h2>NoaCG Playout as a CasparCG client</h2>
+        <p>
+          With the Bridge paired, one rundown plays NoaCG's own graphics and what is already on
+          the CasparCG server:
+        </p>
+        <ul>
+          <li><strong>Server templates.</strong> The picker lists the HTML templates in the
+            server's folders. A template is taken with its field values, updated, stepped with
+            Next and taken off. A template NoaCG exported brings its fields with it; for any
+            other, type its field ids once.</li>
+          <li><strong>Clips and stills.</strong> A clip rolls, pauses, resumes, stops and can
+            loop. Clips play on layer 10, below every graphic.</li>
+          <li><strong>Channels and layers.</strong> Name the server's channels and give each
+            item a channel and a layer. The rundown writes an address the way CasparCG does:
+            <code>2-10</code> is channel 2, layer 10.</li>
+          <li><strong>All out</strong> takes off every server cue the rundown put up, on any
+            channel, and leaves everything else on the server alone.</li>
+        </ul>
+        <p>
+          The list comes from CasparCG's media scanner. When the scanner is not running, the
+          picker says so and still lets you type a template or clip name.
+        </p>
+      </section>
+
+      <section id="media-names">
+        <h2>File names and large clips</h2>
+        <p>
+          CasparCG can fail on media whose names contain spaces or letters such as
+          <code>&auml;</code>, <code>&oslash;</code> or <code>&aring;</code>, in the file name or
+          in a folder name. When you pick such a file from the server, NoaCG shows the name to
+          rename it to: accents dropped, <code>&aelig;</code> spelled <code>ae</code>, spaces
+          replaced by <code>_</code>. For example <code>goal replay.mov</code> becomes
+          <code>goal_replay.mov</code>.
+        </p>
+        <p>
+          A clip whose data rate is above about 500 Mbit/s, such as uncompressed video, is
+          marked as a very large file. It may play more reliably transcoded to H.264, HEVC or
+          ProRes 422.
+        </p>
+        <p>
+          With a NoaCG Bridge that offers it, the picker has a <strong>Copy as</strong> button
+          that copies the file to the safe name beside it. The original stays, so cues that
+          name it still play. NoaCG never renames, deletes or converts a file on the server.
+        </p>
+      </section>
+
+      <section id="versions">
+        <h2>Tested CasparCG versions</h2>
+        <div class="doc-table"><table>
+          <tr><th>Server</th><th>Engine</th><th>What it means</th></tr>
+          <tr><td><strong>2.3.x</strong></td><td>Chromium 71</td><td>The live output URL works with nothing to do. A design that uses newer CSS can render differently.</td></tr>
+          <tr><td><strong>2.4.x</strong></td><td>CEF 117</td><td>The oldest version NoaCG designs for.</td></tr>
+          <tr><td><strong>2.5.x</strong></td><td>CEF 142</td><td>Current.</td></tr>
+        </table></div>
+        <p>
+          On a real CasparCG 2.5.0 with its media scanner running, the Bridge paired and
+          published graphics went on air with one command, and a template and a still from the
+          server's own library were cued, updated and taken off. The 2.3.2 install answered the
+          same listing and one template round. Not yet checked: a Linux server, and Safari.
+        </p>
+      </section>
+
+      <section id="more">
+        <h2>More</h2>
+        <ul>
+          <li><a href="/docs#casparcg">The CasparCG guide in the docs</a>: every step,
+            channels and layers, and video with transparency.</li>
+          <li><a href="/tools#bridge">NoaCG Bridge on the Tools page</a>: download and set
+            up.</li>
+          <li><a href="/ograf">OGraf</a>: the EBU's open format for HTML graphics, which NoaCG
+            also exports.</li>
+        </ul>
+      </section>
+    </main>
+
+    <!--site:footer-->
+  </div>
+
+  <script type="module" src="/src/docs/docs.ts"></script>
+</body>
+</html>

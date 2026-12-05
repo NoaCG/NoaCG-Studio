@@ -50,6 +50,12 @@ const SECTIONS: { id: Section; label: string; icon: ReactNode }[] = [
 /** How often a burst of library changes may refresh Home (see the listener in HomePage). */
 const REFRESH_EVERY_MS = 250;
 
+/** Library changes announced so far. Counted from load, so Home can tell whether one landed between
+ *  its first read and its listener: leaving a page saves its open edit as the page unmounts, which
+ *  is inside the very render that mounts Home, after Home has read the store. */
+let dataChanges = 0;
+if (typeof window !== 'undefined') window.addEventListener('spx-data-changed', () => { dataChanges += 1; });
+
 /**
  * HOME (docs/SAVED_CONTENT_MODEL.md §3) — the routed dashboard over everything saved.
  * `#/home` is the DASHBOARD: productions first (open a dashboard, copy an output URL — one
@@ -77,6 +83,7 @@ export default function HomePage({ route }: { route: Route }) {
   // One nonce refreshes every list after any mutation (the model layer is the store).
   const [rev, setRev] = useState(0);
   const refresh = () => setRev((r) => r + 1);
+  const [readAt] = useState(() => dataChanges);
   // Every model layer announces a persisted change (saves, deletes, sync pulls) with
   // 'spx-data-changed'. Refreshing on it is what lets Home stay MOUNTED under the wizard —
   // the old remount-on-key-change repainted a blank Home for one frame before the wizard
@@ -103,11 +110,12 @@ export default function HomePage({ route }: { route: Route }) {
       }, REFRESH_EVERY_MS);
     };
     window.addEventListener('spx-data-changed', onData);
+    if (dataChanges !== readAt) onData();
     return () => {
       window.removeEventListener('spx-data-changed', onData);
       if (timer) clearTimeout(timer);
     };
-  }, []);
+  }, [readAt]);
   /* eslint-disable react-hooks/exhaustive-deps */
   const graphics = useMemo(() => loadGraphics().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)), [rev]);
   const looks = useMemo(() => loadLooks(), [rev]);
@@ -289,7 +297,7 @@ export default function HomePage({ route }: { route: Route }) {
         <div className="spacer" />
         {/* Settings must be reachable WITHOUT an account - offline builds have no account at
             all. Signed in, the PROFILE button carries it
-            (AuthStatus: Home · Settings · Downloads), so the bar shows one door, not two
+            (AuthStatus: Home · Settings · Tools), so the bar shows one door, not two
             (owner, 2026-09-23: settings belong in the profile control, made easy to find). */}
         {!profileMenuShown && (
           <button onClick={() => setSettingsOpen(true)} title="Settings" aria-label="Settings" data-testid="home-settings">
@@ -516,7 +524,7 @@ function EmptyHint({ onNew }: { onNew: () => void }) {
       </p>
       <button className="primary" onClick={onNew}>+ New graphic</button>
       <p className="hint">
-        Get the NoaCG CLI and NoaCG Bridge from <a href={DOWNLOADS_URL}>Downloads</a>.
+        Get the NoaCG CLI and NoaCG Bridge from the <a href={DOWNLOADS_URL}>Tools</a> page.
       </p>
     </div>
   );

@@ -8,12 +8,12 @@
 // break neither page sees alone.
 // covers: {docs.html,public/docs/**}
 //
-// The public Downloads page (downloads.html + src/downloads/): NoaCG Bridge, the Companion module
+// The public Tools page (tools.html + src/downloads/): NoaCG Bridge, the Companion module
 // and the NoaCG CLI.
 // It borrows the docs stylesheet and copy buttons, and the landing links it from its nav, a band
-// and its footer, so both of those specs ride along. public/downloads/ holds the SVG examples
-// zip the page links, and downloads.spec.ts fetches it.
-// covers: {downloads.html,src/downloads/**,public/downloads/**}
+// and its footer, so both of those specs ride along. The build makes the Template Library
+// zip the page links (scripts/svg-files.mjs), and downloads.spec.ts fetches it.
+// covers: {tools.html,src/downloads/**}
 //
 // The coding-agent prompt both pages render at build (scripts/agent-prompt.mjs).
 // covers: scripts/agent-prompt.mjs
@@ -45,11 +45,11 @@ test('/docs serves the static docs home, not the app', async ({ page }) => {
 test('the top bar is the landing top bar, with a readable button', async ({ page }) => {
   await page.goto('/docs');
   const nav = page.locator('header.top nav');
-  await expect(nav.locator('a')).toHaveText(['Create', 'Play or export', 'OGraf', "What's new", 'Docs', 'Downloads', 'Start creating']);
+  await expect(nav.locator('a')).toHaveText(["What's new", 'Docs', 'Tools']);
   await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute('href', '/docs');
   // The header's link colour once outranked the button's own, which painted the label grey on
   // amber. The label has to stay the landing's near-black.
-  const button = nav.locator('a.btn-amber');
+  const button = page.locator('header.top a.btn-amber');
   await expect(button).toHaveAttribute('href', '/app#/new');
   await expect(button).toHaveCSS('color', 'rgb(20, 16, 10)');
 });
@@ -70,13 +70,17 @@ test('every section-nav link points at a section that exists', async ({ page }) 
 // toggle is pressed. Every page stays one click away, and without the module every link shows.
 const TOPICS = ['Getting started', 'Make a graphic', 'Put it on air', 'Run the show', 'AI agents & the CLI'];
 
-// Scroll a section to the top and wait for the nav to highlight it. The page can still grow above
-// the section while it settles (fonts and pictures arriving), so the scroll repeats until it holds.
-async function readSection(page: Page, id: string) {
-  await expect(async () => {
-    await page.locator(`section[id="${id}"]`).evaluate((el) => el.scrollIntoView({ behavior: 'instant' }));
-    await expect(page.locator(`.doc-nav a[href="#${id}"]`)).toHaveClass(/is-active/, { timeout: 1000 });
-  }).toPass();
+// ONE GUIDE AT A TIME (owner, 2026-11-21: the page "feels like there's so much text"). Every
+// section the nav links is a page, and docs.ts shows the one the address names. Open a page the
+// way a reader does, by its link's address, and wait for the nav to highlight it.
+async function openPage(page: Page, id: string) {
+  await page.evaluate((id) => { location.hash = id; }, id);
+  await expect(page.locator(`.doc-nav a[href="#${id}"]`)).toHaveClass(/is-active/);
+}
+
+// Every page, in the nav's order: what a check that used to read the whole document walks now.
+async function pageIds(page: Page) {
+  return page.locator('.doc-nav a[href^="#"]').evaluateAll((links) => links.map((a) => (a as HTMLAnchorElement).hash.slice(1)));
 }
 
 test('the section nav opens on five topics and unfolds the one being read', async ({ page }) => {
@@ -87,7 +91,7 @@ test('the section nav opens on five topics and unfolds the one being read', asyn
   await expect(nav.locator('a[href="#quiz"]')).toBeHidden();
 
   // Reading a type page unfolds its topic and highlights the page, and only that topic is open.
-  await readSection(page, 'quiz');
+  await openPage(page, 'quiz');
   await expect(nav.locator('a[href="#quiz"]')).toBeVisible();
   await expect(nav.locator('a[href="#teams"]')).toBeHidden();
 
@@ -96,12 +100,50 @@ test('the section nav opens on five topics and unfolds the one being read', asyn
   await show.locator('.doc-nav-toggle').click();
   await expect(show.locator('.doc-nav-toggle')).toHaveAttribute('aria-expanded', 'true');
   await expect(nav.locator('a[href="#teams"]')).toBeVisible();
+  await expect(page.locator('#quiz')).toBeVisible();
 
-  // Scrolling on into the next topic moves the fold with the reader.
-  await readSection(page, 'dashboard');
+  // Going on into the next topic moves the fold with the reader.
+  await openPage(page, 'dashboard');
   await expect(show).toHaveClass(/is-current/);
   await expect(nav.locator('a[href="#teams"]')).toBeVisible();
   await expect(nav.locator('a[href="#quiz"]')).toBeHidden();
+});
+
+test('one guide shows at a time, and every address still reaches its text', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/docs');
+  // The first view is the page head and Getting started, and nothing else.
+  await expect(page.locator('.doc-hero')).toBeVisible();
+  await expect(page.locator('#getting-started')).toBeVisible();
+  await expect(page.locator('#casparcg')).toBeHidden();
+  await expect(page.locator('.doc-pager a')).toHaveText(['NextGraphics']);
+
+  // A page of the Graphics topic shows alone: not the topic's opening text, not its neighbours.
+  await openPage(page, 'quiz');
+  await expect(page.locator('#quiz h3.doc-kind')).toBeInViewport();
+  await expect(page.locator('.doc-hero')).toBeHidden();
+  await expect(page.locator('#graphics > div').first()).toBeHidden();
+  await expect(page.locator('#scoreboards')).toBeHidden();
+  // Previous and Next follow the nav's order.
+  await expect(page.locator('.doc-pager a')).toHaveText(['PreviousScoreboard', 'NextLive vote']);
+  await page.locator('.doc-pager a.next').click();
+  await expect(page).toHaveURL(/\/docs#svg-vote$/);
+  await expect(page.locator('#svg-vote')).toBeVisible();
+  await expect(page.locator('#quiz')).toBeHidden();
+
+  // An address INSIDE a page opens that page and lands on the heading. These are the ids the
+  // app, the landing and pull requests link to, so each must survive the paging.
+  for (const [id, holder] of [['casparcg-connect', 'casparcg'], ['data-api', 'data'], ['example-vote', 'data-example'], ['agent-setup', 'claude-code']]) {
+    await page.goto('about:blank');
+    await page.goto(`/docs#${id}`);
+    await expect(page.locator(`[id="${id}"]`)).toBeInViewport();
+    await expect(page.locator(`.doc-nav a[href="#${holder}"]`)).toHaveClass(/is-active/);
+  }
+  // The topic's own address is its opening text.
+  await page.goto('about:blank');
+  await page.goto('/docs#graphics');
+  await expect(page.locator('#graphics .doc-kinds')).toBeVisible();
+  await expect(page.locator('#first-graphic')).toBeHidden();
 });
 
 test('on a phone the nav above the text stays five topics and unfolds only on a tap', async ({ page }) => {
@@ -142,7 +184,7 @@ test('the Companion setup guide is readable on a phone and links to the module',
   expect(await guide.evaluate((section) => section.scrollWidth - section.clientWidth)).toBeLessThanOrEqual(0);
 
   await guide.getByRole('link', { name: 'Download the Companion module' }).click();
-  await expect(page).toHaveURL(/\/downloads#companion$/);
+  await expect(page).toHaveURL(/\/tools#companion$/);
   await expect(page.getByTestId('companion-download')).toHaveAttribute(
     'href',
     /^https:\/\/github\.com\/NoaCG\/NoaCG-Studio\/releases\b/,
@@ -196,6 +238,17 @@ for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) 
 
 // The cause, checked for every shot rather than at two anchors: with no picture allowed to
 // arrive, each frame already holds the box its width/height attributes promise.
+test('the OSC guide names what it needs, every field, and how it fires with a graphic', async ({ page }) => {
+  await page.goto('/docs#osc');
+  const guide = page.locator('#osc');
+  await expect(guide.getByRole('heading', { name: 'Send lighting cues with OSC' })).toBeVisible();
+  await expect(guide).toContainText('NoaCG Bridge 0.13.0 or later');
+  await expect(guide.locator('dt')).toHaveText(['Name', 'Destination', 'OSC address', 'Arguments', 'On Out']);
+  await expect(guide).toContainText('put both in an All together folder');
+  await expect(guide).toContainText('give the OSC cue a Delay');
+  await expect(guide).toContainText('--allow-public-osc');
+});
+
 test('every docs screenshot reserves its height before it loads', async ({ page }) => {
   await page.route('**/docs/*.png', () => {});
   for (const width of [1366, 390]) {
@@ -271,9 +324,9 @@ test('the graphics topic has one page per type, each with its file, layers and n
     const moments = !['end-credits', 'tickers'].includes(id);
     expect(await layers.allTextContents()).toEqual(id === 'end-credits' ? ['Text'] : moments ? ['Text', 'Moments', 'Board'] : ['Text', 'Board']);
   }
-  // One lower-third file in the complete examples gallery; no retired variant links return.
-  await expect(page.locator('a[href*="lower-third"]')).toHaveCount(1);
-  await expect(page.locator('#svg-example-files + p + ul a[href="/docs/examples/svg-examples/lower-third.svg"]')).toHaveCount(1);
+  // The SVG files live on their own page (/svg-templates); the docs list none of them.
+  await expect(page.locator('a[href*="lower-third"]')).toHaveCount(0);
+  await expect(page.locator('#svg-layers-package a[href="/svg-templates"]')).toHaveCount(1);
   // The Layer names page opens with the system: the three layers, the row rule, one full tree
   // and the table of every name, generated from words.json so it cannot drift from the matcher.
   const layerNames = page.locator('#svg-layers');
@@ -326,7 +379,7 @@ test('the graphics topic has one page per type, each with its file, layers and n
 // `Content-Disposition: inline` (noacg.studio does, measured 2026-09-21): the attribute decides.
 // A reader who is told to download a file and gets a page of SVG markup instead is stuck.
 test('an example link downloads the file rather than opening it', async ({ page }) => {
-  await page.goto('/docs');
+  await page.goto('/docs#svg-layers-files');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.locator('#svg-layers-files a[href="/docs/examples/quiz.svg"]').click(),
@@ -433,7 +486,7 @@ test('the import walk keeps its steps, its two surprises and its handoffs', asyn
   await page.goto('/docs');
   const walk = page.locator('#first-graphic');
   await expect(walk).toContainText('No account is needed until you publish');
-  for (const step of ['Import graphic', 'Project format', 'Fields', 'What it does', 'Animation', 'Finish']) {
+  for (const step of ['Import graphic', 'Project format', 'Fields', 'Graphic type', 'Animation', 'Finish']) {
     await expect(walk).toContainText(step);
   }
   // Quoted from the app verbatim, so a reader searching the sentence lands here.
@@ -468,7 +521,7 @@ test('the teams guide sends people down the route that exists, and says which on
   // "Share with a team…" in the productions list's row menu.
   await expect(teams).toContainText('press Share in its header');
   await expect(teams).toContainText('Share with a team');
-  await expect(teams).toContainText('a production is the only door');
+  await expect(teams).toContainText('You always start from a production');
   // And the consequence for the reader this section is written for. A student who joins a class
   // team and owns nothing cannot reach the dialog at all, so every Yes in the roles table carries
   // that condition. Without this line the table promises a member three things they cannot do.
@@ -485,7 +538,7 @@ test('the teams guide sends people down the route that exists, and says which on
   // join screen's code field IS editable (`data-testid="join-team-code"`), so anybody who has ever
   // held a link to any team can redeem a code they overheard. A guide that said a bare code is
   // useless would be telling a teacher that reading one out is safe.
-  await expect(teams).toContainText('one paste away');
+  await expect(teams).toContainText('can swap an overheard code into it');
 
   // (c) THE ROAD TO RUNNING A SHOW TOGETHER. `move-to-team` is enabled once a team is picked
   // (ShareWithTeamDialog `canMove`), and since the hosted control page was retired
@@ -558,7 +611,7 @@ test('the worked example carries one show a reader can copy exactly', async ({ p
   // the Audience tab and wants a Twitch channel, so a reader with neither has to be told, in
   // this many words, that they are not missing a thing.
   await expect(example).toContainText('Simulate 3 arrivals');
-  await expect(example).toContainText('they are not missing anything');
+  await expect(example).toContainText('have neither, and do not need one');
 });
 // The screenshots. They are generated by `node scripts/docs-shots.mjs` and committed, so the
 // failure mode is a RENAMED FILE rather than a broken layout: the page still reads fine with
@@ -576,10 +629,21 @@ test('every docs screenshot loads at the size the page reserved for it', async (
   // Two per type: the example as it renders, and the Fields step after the drop.
   await expect(page.locator('#graphics .doc-type .doc-shot img')).toHaveCount(12);
   await expect(page.locator('#data-example .doc-shot img')).toHaveCount(7);
+  // One guide shows at a time, so each page is opened in turn and its own shots are read. The
+  // total has to come back to every shot in the document: one on a page no link reaches would
+  // otherwise never be looked at.
+  const seen = new Set<string>();
+  for (const id of await pageIds(page)) {
+    await openPage(page, id);
+    const visible = await page.locator('.doc-shot img:visible').evaluateAll((imgs) => imgs.map((img) => img.getAttribute('src')!));
+    for (const src of visible) seen.add(src);
+  }
   const shots = page.locator('.doc-shot img');
   const count = await shots.count();
+  expect(seen.size).toBe(count);
   for (let i = 0; i < count; i++) {
     const img = shots.nth(i);
+    await openPage(page, (await img.evaluate((el) => el.closest('section[id]')!.id)));
     // `loading="lazy"` means nothing fetches until the frame is near the viewport.
     await img.scrollIntoViewIfNeeded();
     await expect(img).toHaveJSProperty('complete', true);
@@ -604,7 +668,7 @@ test('every docs screenshot loads at the size the page reserved for it', async (
 });
 
 test('every command block is one copy-paste, with a copy button', async ({ page }) => {
-  await page.goto('/docs');
+  await page.goto('/docs#claude-code');
   const blocks = page.locator('.doc-body pre');
   const count = await blocks.count();
   expect(count).toBeGreaterThanOrEqual(10);
@@ -615,7 +679,7 @@ test('every command block is one copy-paste, with a copy button', async ({ page 
 
   // The bootstrap prompt is the block a beginner copies first, so prove that button really
   // writes the whole prompt to the clipboard, not a truncated first line. It is the one
-  // Downloads shows, from the same source.
+  // the Tools page shows, from the same source.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const bootstrap = page.locator('#claude-code .cmd').first();
   await expect(bootstrap.locator('pre')).toHaveClass(/prompt/);
@@ -638,7 +702,11 @@ test('mobile docs commands fit clear of Copy and still copy exactly', async ({ p
   await expect(copy).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
-  const clashes = await blocks.evaluateAll((shells) => shells.flatMap((shell) => {
+  // Every page in turn: a block on a page that is not showing has no boxes to measure.
+  const clashes: string[] = [];
+  for (const id of await pageIds(page)) {
+    await openPage(page, id);
+    clashes.push(...await page.locator('.doc-body .cmd:visible').evaluateAll((shells) => shells.flatMap((shell) => {
     const pre = shell.querySelector('pre');
     const button = shell.querySelector('.cmd-copy')?.getBoundingClientRect();
     if (!pre || !button || pre.textContent?.includes('\n')) return [];
@@ -650,14 +718,17 @@ test('mobile docs commands fit clear of Copy and still copy exactly', async ({ p
       line.top < button.bottom && line.bottom > button.top,
     );
     return underButton || pre.scrollWidth > pre.clientWidth ? [pre.innerText] : [];
-  }));
+    })));
+  }
   expect(clashes).toEqual([]);
+  await openPage(page, 'claude-code');
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await copy.click();
   await expect(copy).toHaveText('Copied');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(installLine);
 
+  await openPage(page, 'data-example');
   const json = blocks.filter({ hasText: 'Junior final starts at 19:30' }).locator('pre');
   await expect(json).toHaveCSS('white-space', 'pre');
   expect(await json.evaluate((pre) => pre.scrollWidth > pre.clientWidth)).toBe(true);
@@ -712,15 +783,15 @@ test('Getting started points a coding-agent owner at the CLI', async ({ page }) 
   // with its own door, and the list under it names both roads to air. The order is the studio's
   // first screen (owner, 2026-09-28, EntryStep.tsx) - a template, your own SVG, AI - so a reader
   // who starts here recognises it. The order is the point, so it is pinned by position.
-  const ways = callout.locator('ol > li');
+  const ways = callout.locator('ul > li');
   await expect(ways).toHaveCount(3);
   await expect(ways.nth(0).locator('a[href="/app#/new"]')).toHaveCount(1);
   await expect(ways.nth(1).locator('a[href="#first-graphic"]')).toHaveCount(1);
-  await expect(ways.nth(1).locator('a[href="/downloads#svg-examples"]')).toHaveCount(1);
+  await expect(ways.nth(1).locator('a[href="/svg-templates"]')).toHaveCount(1);
   await expect(ways.nth(2).locator('a[href="#claude-code"]')).toHaveCount(1);
   const start = page.locator('#getting-started');
   await expect(start.locator('a[href="#browser-source"]')).toHaveCount(1);
-  await expect(start.locator('a[href="/downloads#bridge"]')).toHaveCount(1);
+  await expect(start.locator('a[href="/tools#bridge"]')).toHaveCount(1);
 
   // The agent guide opens with the same steps the studio's Create with AI card shows
   // (AgentRouteCard.tsx), before any of the explanation, so the two never tell it differently.

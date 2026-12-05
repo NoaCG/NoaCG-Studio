@@ -1,6 +1,7 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import SyncStatus from '../SyncStatus';
 import { routeHash, type ProductionSub } from '../../app/router';
+import { useDeferredEdits } from './useDeferredEdits';
 import type { Show, ShowCue } from '../../model/shows';
 import type { ControlFollowStatus } from '../../control/hostedControl';
 import {
@@ -16,7 +17,7 @@ import RailResizer, { useRailWidth } from './RailResizer';
 import BrandLogo from '../BrandLogo';
 import NewGraphicButton from '../NewGraphicButton';
 import { IconTv } from '../icons';
-import { panelTone, type PanelAnswerState } from '../control/PanelControl';
+import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
 import { useTeamsUi } from '../teams/teamsUi';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
 import { useTeamState } from '../teams/useTeamState';
@@ -47,10 +48,12 @@ export default function ProductionShell({
   onPanel,
   panelDialog,
   onPlayoutSettings,
+  onNormalize,
   onLinks,
   onLook,
   views,
   onExport,
+  onRename,
   onKey,
   onEditKey,
   renders,
@@ -82,12 +85,17 @@ export default function ProductionShell({
   onPanel: () => void;
   panelDialog?: React.ReactNode;
   onPlayoutSettings: () => void;
+  /** Setup › Normalize audio (home/NormalizeAllDialog.tsx). */
+  onNormalize?: () => void;
   onLinks?: () => void;
   /** Setup › Look (home/ProductionLook.tsx). */
   onLook?: () => void;
   /** Which views the production uses, and how many audience submissions are waiting. */
   views: { data: boolean; audience: boolean; waiting: number };
   onExport: () => void;
+  /** Rename the production. The page saves it; the header only edits the text. `closing` is a
+   *  save made while the page goes away, which cannot wait for anything. */
+  onRename?: (name: string, closing: boolean) => void;
   onKey: (key: PlayoutVerb, press?: VerbPress) => void;
   onEditKey: (key: RundownEditKey) => boolean;
   /** The page's render count, for the spec that proves a clip's clock does not re-render it. */
@@ -120,7 +128,19 @@ export default function ProductionShell({
   const rail = useRailWidth(body);
   // The views the switcher lists: the ones this production uses, and always the one on screen.
   const tabs = (['data', 'audience'] as const).filter((tab) => sub === tab || views[tab]);
+  // The name box is one edit, saved when it is left, on Enter, or when the page goes away
+  // (./useDeferredEdits). Escape puts the stored name back first, so the save finds nothing to do.
+  const [renaming, setRenaming] = useState(false);
+  const nameEdits = useDeferredEdits((_key, text, closing) => {
+    const next = text.trim();
+    if (next && next !== show.name) onRename?.(next, closing);
+  }, { settle: false });
+  const closeRename = () => {
+    nameEdits.flush();
+    setRenaming(false);
+  };
   const panelState = panelTone(panel);
+  const chip = panelChip(panel);
 
   return (
     <div className="app playout-dashboard" data-testid="production-page" data-renders={renders}>
@@ -149,7 +169,35 @@ export default function ProductionShell({
             between it and ■ All out: a hand reaching for the panic control must never land on
             navigation. */}
         <NewGraphicButton productionId={show.id} />
-        <h1 title={show.name}><IconTv /> <span className="pd-name">{show.name}</span></h1>
+        <h1 title={show.name}>
+          <IconTv />{' '}
+          {renaming ? (
+            <input
+              className="pd-name-input"
+              autoFocus
+              value={nameEdits.text('name', show.name)}
+              onChange={(e) => nameEdits.type('name', e.target.value)}
+              onBlur={closeRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') closeRename();
+                if (e.key === 'Escape') { nameEdits.type('name', show.name); closeRename(); }
+              }}
+              aria-label="Production name"
+              data-testid="production-name-input"
+            />
+          ) : onRename ? (
+            <button
+              className="pd-name pd-name-edit"
+              onClick={() => setRenaming(true)}
+              title="Rename this production"
+              data-testid="production-name"
+            >
+              {show.name}
+            </button>
+          ) : (
+            <span className="pd-name" data-testid="production-name">{show.name}</span>
+          )}
+        </h1>
         {/* THE ONE PLAYOUT STATUS, beside the production's name where its state has always been
             read (docs/work-specs/playout-workflow-simplification AC-1, AC-2): a colour and a
             short text, worst first, and a press opens the Playout panel. Its width is fixed, so a
@@ -250,8 +298,9 @@ export default function ProductionShell({
             production reads its own save, in the same words. */}
         {data}
         <SyncStatus team={show.teamId ? { productionId: show.id, saving, note: teamNote, readError: teamState.loadError } : undefined} />
-        {/* WHO ANSWERS THE PANEL (panel lease L8), only with a panel paired or answering: "Panel ✓"
-            here and "Panel …" taking it, which open its dialog as the Setup menu's item does; on
+        {/* WHO ANSWERS THE PANEL (panel lease L8), only with a panel paired or answering. Answering
+            here, whether Companion is connected (panelChip: green only for "Companion connected"),
+            and "Panel …" while taking it; both open its dialog as the Setup menu's item does. On
             another page, one quiet "Use panel here" that moves it, naming that page in its tooltip,
             so a laptop header keeps its room for the production's name. */}
         {panelState === 'held' ? (
@@ -263,15 +312,16 @@ export default function ProductionShell({
           >
             Use panel here
           </button>
-        ) : panelState !== 'off' && (
+        ) : chip && (
           <button
-            className={`pd-panel-status pd-panel-status--${panelState}`}
+            className={`pd-panel-status pd-panel-status--${chip.tone}`}
             onClick={onPanel}
-            title={panelState === 'ok' ? 'This page answers the Stream Deck panel' : 'Connecting to the Stream Deck panel…'}
+            title={chip.title}
             data-testid="panel-header-status"
             data-state={panelState}
+            data-health={chip.health}
           >
-            Panel {panelState === 'ok' ? '✓' : '…'}
+            {chip.words}
           </button>
         )}
         <ProductionSetupMenu
@@ -281,6 +331,7 @@ export default function ProductionShell({
           panel={panel}
           onPanel={onPanel}
           onPlayoutSettings={onPlayoutSettings}
+          onNormalize={onNormalize}
           onLinks={onLinks}
           onLook={onLook}
           onExport={onExport}

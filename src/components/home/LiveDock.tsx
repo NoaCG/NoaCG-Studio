@@ -7,7 +7,7 @@ import { TONE_DOT } from '../../control/readiness';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { hms } from '../../control/playoutStatus';
 import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockScenes, sceneHealth, type DeadlinePath } from '../../control/liveDock';
-import { panelTone, type PanelAnswerState } from '../control/PanelControl';
+import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
 import { clockText } from '../../control/serverState';
 import { OwnReaderLine, SourceLine, type CurrentMatchControl, type OwnSheetReader } from './SourcesLine';
 import './LiveDock.css';
@@ -28,6 +28,8 @@ export default function LiveDock({
   published,
   selected,
   note,
+  stillSending = false,
+  onStopSending,
   now,
   rows,
   scenes,
@@ -48,6 +50,10 @@ export default function LiveDock({
   /** What the page's own selection holds, which Companion's selection keys act on (K2). */
   selected: string | null;
   note: string | null;
+  /** A Take sent until it lands has been out past the old 4 s window (#2655 R6). */
+  stillSending?: boolean;
+  /** Ends every press this page is still sending (hostedControl.ts `stopSending`). */
+  onStopSending?: () => void;
   /** The page's own clock, ticking every second. */
   now: number;
   /** The OS3 scene rows, while the switch is on; null otherwise. */
@@ -68,6 +74,7 @@ export default function LiveDock({
   const health = rows ? sceneHealth(rows) : null;
   const choice = rows ? dockScenes(scenes, rows, pick) : null;
   const tone = panelTone(panel);
+  const chip = panelChip(panel);
   const sources = (show.sources ?? []).filter(hasReaderLine);
   const nameOf = (id: string) => scenes.find((s) => s.id === id)?.name ?? '';
   return (
@@ -87,14 +94,15 @@ export default function LiveDock({
             Use panel here
           </button>
         ) : (
-          tone !== 'off' && (
+          chip && (
             <span
-              className={`pd-panel-status pd-panel-status--${tone}`}
-              title={tone === 'ok' ? 'This dock answers the Stream Deck panel' : 'Connecting to the Stream Deck panel…'}
+              className={`pd-panel-status pd-panel-status--${chip.tone}`}
+              title={chip.title}
               data-testid="panel-header-status"
               data-state={tone}
+              data-health={chip.health}
             >
-              Panel {tone === 'ok' ? '✓' : '…'}
+              {chip.words}
             </span>
           )
         )}
@@ -160,6 +168,14 @@ export default function LiveDock({
         </section>
       )}
       {/* Last, so a note coming and going moves no control (K5). */}
+      {stillSending && onStopSending && (
+        <p className="live-dock-note status-bad" data-testid="dock-still-sending">
+          Still sending{' '}
+          <button type="button" onClick={onStopSending} data-testid="stop-sending">
+            Stop sending
+          </button>
+        </p>
+      )}
       {note && (
         <p className={`live-dock-note ${note.startsWith('✓') ? 'status-ok' : 'status-bad'}`} data-testid="production-note">
           {note}

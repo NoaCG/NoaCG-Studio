@@ -34,6 +34,7 @@ import { motionSpeedJs } from '../shared/base';
 import { BEHAVIOUR_ROLE_ATTR, serializeBehaviourData, type BehaviourData } from '../../blocks/behaviourData';
 import { BAR_GROW, BAR_STAGGER } from '../poll/pollMotion';
 import { PREFIX } from './shared';
+import { readsJs } from './behaviourReads';
 
 /** The class every drawn LOOK carries - hidden, waiting for its rule. One pair for every recipe
  *  from now on; the per-behaviour pairs of the module era live only in files already exported. */
@@ -90,6 +91,11 @@ export function behaviourRuntimeJs(withClock: boolean, withAwards = false): stri
 // shown or hidden by class, a gauge is scaled from the length you drew it at, a readout is
 // written. Nothing here is specific to a quiz, a score board or a vote - the table is.
 
+// Every word of the table this runtime reads, so a later build can tell what a saved graphic
+// understands before it lets a rule depend on it (importedDesign/behaviourReads.ts). Generated:
+// edit the table above, never this line.
+${readsJs(withClock)}
+
 ${motionSpeedJs}
 
 // What the runtime remembers between repaints: measured gauge lengths (at rest, once), each
@@ -141,9 +147,30 @@ function noacgFieldFor(head, rowKey) {
 
 var noacgKinds = {};
 
+// text: what the operator typed. "filled" holds while it has text other than spaces: a quiz row
+// is in use while its answer does (svg-template-library TL5), so a board plays fewer answers.
 noacgKinds.text = {
-  fact: function () { return false; },
+  fact: function (id, spec, name) {
+    if (name === 'filled') return noacgFieldText(id).trim() !== '';
+    return false;
+  },
   derive: function (id, spec, name) { return name === 'text' ? noacgFieldText(id) : null; }
+};
+
+// lines: a box of lines read as one run (svg-template-library TL6, a crawl). "joined" is every
+// non-empty line, trimmed and in order, with a spaced bullet between them: what a ticker or a
+// credits crawl travels.
+var NOACG_CRAWL_SEP = '\\u00a0\\u00a0\\u2022\\u00a0\\u00a0';
+noacgKinds.lines = {
+  fact: function () { return false; },
+  derive: function (id, spec, name) {
+    if (name === 'joined') {
+      var lines = noacgFieldText(id).split('\\n'), out = [];
+      for (var i = 0; i < lines.length; i++) if (lines[i].trim() !== '') out.push(lines[i].trim());
+      return out.join(NOACG_CRAWL_SEP);
+    }
+    return name === 'text' ? noacgFieldText(id) : null;
+  }
 };
 
 // select: a dropdown. The one fact is "is:<value>".
@@ -159,12 +186,23 @@ noacgKinds.select = {
 // "unpicked" on every OTHER row the value could have named - never on any row when nothing
 // is picked, so an empty key reveals no verdict rather than marking every row wrong. "before"
 // and "after" are the ORDER facts: this row comes before the picked one in row order (a guest
-// who has already been on), or after it (one still to come).
+// who has already been on), or after it (one still to come). A start row (a choice that starts
+// on an option, svg-template-library TL5) is what a value naming no row means: such a choice is
+// never empty, even under a cue saved before it had a start. Where spec.inUse names a per-row role
+// (a quiz drawing its answer rows, svg-template-library TL5), a row is IN USE while its field of
+// that role holds text: a value naming a row not in use names nothing, and no fact holds on a row
+// not in use, so neither a pick nor a verdict ever lights one.
+function noacgRowInUse(spec, key) {
+  if (!spec.inUse) return true;
+  var field = noacgFieldFor(spec.inUse, key);
+  return !!field && noacgFieldText(field).trim() !== '';
+}
 noacgKinds['row-pick'] = {
   fact: function (id, spec, name, rowKey) {
     var value = noacgFieldText(id).trim().toUpperCase();
     var keys = noacgRowsOf(spec.rows);
-    var named = value !== '' && keys.indexOf(value) !== -1;
+    if (spec.start && keys.indexOf(value) === -1) value = String(spec.start).toUpperCase();
+    var named = value !== '' && keys.indexOf(value) !== -1 && noacgRowInUse(spec, value) && noacgRowInUse(spec, rowKey);
     if (name === 'picked') return named && value === rowKey;
     if (name === 'unpicked') return named && value !== rowKey;
     if (name === 'before') return named && keys.indexOf(rowKey) < keys.indexOf(value);
@@ -208,6 +246,13 @@ noacgKinds.counter = {
 // holds on a row the list has a line for. "total" adds up the figures of the rows whose
 // companion field - the per-row role spec.when names, a survey's "revealed" switch - reads
 // on, so a board's round total is the sum of what is showing and nothing the operator types.
+//
+// A list read AGAINST a figure (spec.of names its role: a milestone track's tiers against Current,
+// svg-template-library TL5): "reached" holds on a listed row whose line has a readable figure that
+// the figure has met, and "span" derives how far the figure has gone from the nearest earlier row
+// with a readable figure (0 before the first) to this row's, 0..1, so segments drawn end to end
+// run the line from node to node. A line with no readable figure is never reached and spans
+// nothing. "amount" is what was typed after the bar sign, as typed ("$15,000").
 function noacgListRows(id) {
   var out = [];
   var lines = noacgFieldText(id).split('\\n');
@@ -217,14 +262,36 @@ function noacgListRows(id) {
     var at = raw.lastIndexOf('|');
     var label = at === -1 ? raw : raw.slice(0, at).trim();
     var figure = at === -1 ? NaN : parseFloat(raw.slice(at + 1).replace(/[^0-9.\\-]/g, ''));
-    out.push({ label: label, figure: isNaN(figure) ? 0 : figure, line: raw });
+    out.push({ label: label, figure: isNaN(figure) ? 0 : figure, known: !isNaN(figure), amount: at === -1 ? '' : raw.slice(at + 1).trim(), line: raw });
   }
   return out;
+}
+function noacgListAgainst(spec) {
+  var against = spec.of ? noacgFieldFor(spec.of, null) : null;
+  return against ? parseFloat(noacgFieldText(against).replace(/[^0-9.\\-]/g, '')) : NaN;
+}
+function noacgListSpan(rows, at, value) {
+  if (!rows[at] || !rows[at].known || isNaN(value)) return 0;
+  var from = 0;
+  for (var i = at - 1; i >= 0; i--) if (rows[i].known) { from = rows[i].figure; break; }
+  var to = rows[at].figure;
+  if (!(to > from)) return value >= to ? 1 : 0;
+  var share = (value - from) / (to - from);
+  return share < 0 ? 0 : share > 1 ? 1 : share;
 }
 noacgKinds.list = {
   fact: function (id, spec, name, rowKey) {
     var at = noacgRowsOf(spec.rows).indexOf(rowKey);
     if (name === 'listed') return at !== -1 && at < noacgListRows(id).length;
+    var row = at === -1 ? null : noacgListRows(id)[at];
+    if (name === 'reached') {
+      var value = noacgListAgainst(spec);
+      return !!row && row.known && !isNaN(value) && value >= row.figure;
+    }
+    // A row whose line has a label, or text after the bar sign: a readout of either shows only
+    // then, since a readout with nothing to write would keep what it showed before.
+    if (name === 'has-label') return !!row && row.label !== '';
+    if (name === 'has-amount') return !!row && row.amount !== '';
     return false;
   },
   derive: function (id, spec, name, rowKey) {
@@ -241,7 +308,9 @@ noacgKinds.list = {
     var row = keys.indexOf(rowKey) === -1 ? null : rows[keys.indexOf(rowKey)];
     if (name === 'label') return row ? row.label : '';
     if (name === 'figure') return row ? String(row.figure) : '';
+    if (name === 'amount') return row ? row.amount : '';
     if (name === 'line') return row ? row.line : '';
+    if (name === 'span') return keys.indexOf(rowKey) === -1 ? 0 : noacgListSpan(rows, keys.indexOf(rowKey), noacgListAgainst(spec));
     return name === 'text' ? noacgFieldText(id) : null;
   },
   report: function (id, spec) {
@@ -284,6 +353,58 @@ noacgKinds['row-set'] = {
     if (name === 'key') return rowKey || '';
     return name === 'text' ? noacgFieldText(id) : null;
   }
+};
+
+// word-counts: a word cloud's "word | count" lines, most first, one per slot (svg-template-library
+// TL6). "listed" holds on a slot the list has a line for; derives each slot's "label" and its
+// "weight", the square root of (count - least) / (most - least) read over the lines that fill a
+// slot (1 when they are all equal; a line with no readable count counts 1), the built-in word
+// cloud's scale. Lines past the last slot are left out without a report: staging writes up to
+// thirty words whatever a design draws, as the built-in drops the least-sent that do not fit.
+function noacgWordRows(id, spec) {
+  var keys = noacgRowsOf(spec.rows), out = [];
+  var lines = noacgFieldText(id).split('\\n');
+  for (var i = 0; i < lines.length && out.length < keys.length; i++) {
+    var raw = lines[i].trim();
+    if (raw === '') continue;
+    var at = raw.lastIndexOf('|');
+    var count = at === -1 ? NaN : parseFloat(raw.slice(at + 1).replace(/[^0-9.\\-]/g, ''));
+    var label = at === -1 ? raw : raw.slice(0, at).trim();
+    if (label === '') continue;                          // a count with no word is no word
+    out.push({ label: label, count: count > 0 ? count : 1 });
+  }
+  return out;
+}
+noacgKinds['word-counts'] = {
+  fact: function (id, spec, name, rowKey) {
+    var at = noacgRowsOf(spec.rows).indexOf(rowKey);
+    if (name === 'listed') return at !== -1 && at < noacgWordRows(id, spec).length;
+    return false;
+  },
+  derive: function (id, spec, name, rowKey) {
+    var rows = noacgWordRows(id, spec);
+    var at = noacgRowsOf(spec.rows).indexOf(rowKey);
+    var row = at === -1 ? null : rows[at];
+    if (name === 'label') return row ? row.label : '';
+    if (name === 'weight') {
+      if (!row) return 0;
+      var most = -Infinity, least = Infinity;
+      for (var i = 0; i < rows.length; i++) { if (rows[i].count > most) most = rows[i].count; if (rows[i].count < least) least = rows[i].count; }
+      return most === least ? 1 : Math.sqrt((row.count - least) / (most - least));
+    }
+    return name === 'text' ? noacgFieldText(id) : null;
+  }
+};
+
+// speaking: one side's clock of a speaking timer (svg-template-library TL6), run by the built-in
+// debate engine emitted beside this runtime (spec.side "a" or "b"). "expired" holds while that
+// side has run out of time, as the engine says it; the engine repaints when that changes.
+noacgKinds.speaking = {
+  fact: function (id, spec, name) {
+    if (name === 'expired') return typeof debateExpired !== 'undefined' && !!debateExpired[spec.side === 'b' ? 'b' : 'a'];
+    return false;
+  },
+  derive: noacgKinds.text.derive
 };
 
 // puzzle: a phrase laid over tiles, one character per row in row order, with the letters the
@@ -390,6 +511,10 @@ noacgKinds.rank = {
   }
 };
 
+// noacgBlank: what a derivation answers for a readout that must read EMPTY, as opposed to ''
+// (nothing to say, so the drawn word stays). Only the paint loop's write compares it.
+var noacgBlank = { blank: true };
+
 // share: a "Label | count" list, one line per row (the vote's wire). Facts: "leader" on the row
 // with the most votes - never on a tie, because a projected winner picked from two equal rows is
 // untrue - and "listed" on a row the list has a line for. Derives each row's label, its share of
@@ -442,9 +567,15 @@ noacgKinds.share = {
     for (var i = 0; i < rows.length; i++) total += rows[i].count;
     var row = at === -1 ? null : rows[at];
     var share = row && total > 0 ? row.count / total : 0;
-    if (name === 'label') return row ? row.label : '';
+    // A drawn row the round no longer lists is BLANKED, never left on its last round's word: a
+    // results board must not name an option that is not in the round (#2702). An empty round
+    // still says nothing, so the board the designer filled in stays as drawn.
+    if (name === 'label') return row ? row.label : at !== -1 && rows.length > 0 ? noacgBlank : '';
     if (name === 'share') return share;
     if (name === 'percent') return noacgPercentText(share * 100);
+    // The row's own count, as a figure (svg-template-library TL5, the owner's ruling A on #2678).
+    // A drawn row the round does not list reads 0, as its share does, never the last round's.
+    if (name === 'count') return row ? String(row.count) : '0';
     return null;
   },
   report: function (id, spec) {
@@ -577,7 +708,8 @@ function noacgAnchorBox(rule, rowKey) {
     var vb = art.viewBox && art.viewBox.baseVal;
     return vb && vb.width > 0 ? { x: vb.x, y: vb.y, width: vb.width, height: vb.height, whole: true } : null;
   }
-  var panel = typeof svgFitContainer === 'function' ? svgFitContainer(anchor) : null;
+  // The fit's own panel search (svgFitPanel), else the one an older graphic carries.
+  var panel = typeof svgFitPanel === 'function' ? svgFitPanel(anchor) : typeof svgFitContainer === 'function' ? svgFitContainer(anchor) : null;
   var box = panel ? noacgArtBox(panel) : null;
   if (!box) {
     var text = noacgArtBox(anchor);
@@ -710,6 +842,189 @@ function noacgLookShow(el, on) {
 function noacgPop(el) {
   if (typeof gsap === 'undefined') return;
   gsap.fromTo(el, { scale: 1.04 }, { scale: 1, duration: 0.3 / motionSpeed(), ease: 'back.out(2)' });
+}
+
+// noacgMove(el, move, appeared): a look's own motion while it shows (\`enter\` pulse or flash).
+// A PULSE runs while its rule holds and stops, back to the drawn look, the moment it does not:
+// one beat a second whatever the graphic's speed, because its rate is the safe one (never a
+// strobe). A FLASH plays once, when the look appears, at the graphic's speed, and leaves the look
+// at rest. GSAP rather than CSS, so a renderer that drives time (an OGraf seek) lands on the same
+// frame; a reader who asked for reduced motion gets the look with neither.
+// The preference is read through the graphic's own stylesheet, never the page's window: one
+// media rule, added to this document's head on first need (under OGraf, the graphic's own shadow
+// root), marks a look, and the look's computed style answers.
+var noacgMotionSheet = null;
+function noacgMotionReduced(el) {
+  if (!noacgMotionSheet) {
+    noacgMotionSheet = document.createElement('style');
+    noacgMotionSheet.textContent = '@media (prefers-reduced-motion: reduce) { .${LOOK_CLASS} { --noacg-motion: reduce; } }';
+    (document.head || document.documentElement).appendChild(noacgMotionSheet);
+  }
+  try { return getComputedStyle(el).getPropertyValue('--noacg-motion').trim() === 'reduce'; } catch (e) { return false; }
+}
+function noacgMove(el, move, appeared) {
+  if (typeof gsap === 'undefined') return;
+  var now = el.noacgMove || null;
+  if (!now && !move) return;
+  // Reduced motion is read on every repaint, so turning it on stops a pulse already running.
+  var reduced = noacgMotionReduced(el);
+  // A pulse someone else killed (a renderer's measuring pass kills every tween) starts again;
+  // one still on the timeline runs on, paused host or not.
+  if (now && !reduced && now.name === move && (move === 'pulse' ? gsap.getTweensOf(el).indexOf(now.tween) !== -1 : !appeared)) return;
+  if (now) {
+    now.tween.kill();
+    gsap.set(el, { clearProps: now.name === 'flash' ? 'opacity,transform' : 'opacity' });
+    // Clearing GSAP's transform takes the attribute with it: put back the position the markup
+    // gave the look (Illustrator writes a text's place as its transform).
+    if (now.drawn !== null && now.drawn !== undefined) el.setAttribute('transform', now.drawn);
+    el.noacgMove = null;
+  }
+  if (!move || reduced) return;
+  if (move === 'pulse') {
+    el.noacgMove = { name: move, tween: gsap.fromTo(el, { opacity: 1 }, { opacity: 0.35, duration: 0.5, ease: 'sine.inOut', yoyo: true, repeat: -1 }) };
+  } else if (move === 'flash' && appeared) {
+    var speed = motionSpeed();
+    el.noacgMove = {
+      name: move,
+      drawn: el.getAttribute('transform'),
+      tween: gsap.timeline()
+        .fromTo(el, { opacity: 0 }, { opacity: 1, duration: 0.12 / speed, ease: 'none' }, 0)
+        .fromTo(el, { scale: 1.18, transformOrigin: '50% 50%' }, { scale: 1, duration: 0.6 / speed, ease: 'power3.out' }, 0)
+    };
+  }
+}
+
+// ── Draw (a route's travelled track) ─────────────────────────────────────────
+// A look with \`enter: 'draw'\` draws its own strokes in, in the direction the designer drew
+// them, when a press brings it on, and draws them back out before it hides when a press takes it
+// off: the track from the last stop to the next. Its progress is one share, 0 to 1, tweened by
+// GSAP (so an OGraf seek lands on the same frame) and painted as each stroke's dash offset. A
+// look with no stroke to draw fades instead. Any other look that APPEARS in the same row while
+// the draw is under way waits for it, then arrives (the stop fills in once the track reaches it).
+
+// How long a whole draw takes at speed 1, in seconds.
+var NOACG_DRAW_SECONDS = 0.9;
+
+// noacgDrawParts(el): every stroked shape in the look, with its length, measured once while it
+// shows. A shape with no stroke is left alone; none at all, and the look fades instead.
+function noacgDrawParts(el) {
+  if (el.noacgDrawParts) return el.noacgDrawParts;
+  var tags = 'path,line,polyline,polygon,circle,ellipse,rect';
+  var all = el.matches && el.matches(tags) ? [el] : [];
+  var inner = el.querySelectorAll ? el.querySelectorAll(tags) : [];
+  for (var i = 0; i < inner.length; i++) all.push(inner[i]);
+  var parts = [];
+  for (var j = 0; j < all.length; j++) {
+    var stroke = '';
+    try { stroke = getComputedStyle(all[j]).stroke; } catch (e) { stroke = ''; }
+    if (!stroke || stroke === 'none') continue;
+    var length = 0;
+    try { length = all[j].getTotalLength(); } catch (e) { length = 0; }
+    if (length > 0) parts.push({ el: all[j], length: length });
+  }
+  // Only a real measurement is kept: a look not yet laid out measures nothing.
+  if (parts.length > 0) el.noacgDrawParts = parts;
+  return parts;
+}
+
+// noacgDrawPaint(el): the look at its current share - a dash as long as each stroke, offset by
+// what is not drawn yet. At a share of 1 the dash is taken off again, so a look at rest is
+// exactly the drawing.
+function noacgDrawPaint(el) {
+  var share = el.noacgDraw.share;
+  var parts = noacgDrawParts(el);
+  if (parts.length === 0) {
+    el.style.opacity = share >= 1 ? '' : String(share);
+    return;
+  }
+  el.style.opacity = '';
+  for (var i = 0; i < parts.length; i++) {
+    var s = parts[i].el.style;
+    if (share >= 1) { s.strokeDasharray = ''; s.strokeDashoffset = ''; continue; }
+    s.strokeDasharray = parts[i].length + ' ' + parts[i].length;
+    s.strokeDashoffset = String(parts[i].length * (1 - share));
+  }
+}
+
+// noacgDrawRest(el, state, target): the look at an end, now - drawn in full while it shows and
+// nothing of ours left on it when it hides (a hidden look measures nothing, so it is never
+// painted part-way).
+function noacgDrawRest(el, state, target) {
+  state.share = 1;
+  noacgDrawPaint(el);
+  state.share = target;
+  if (target === 0) noacgLookShow(el, false);
+}
+
+// A SNAP SETTLES A DRAW, it never replays one. The draw's tweens are on the drawing itself, so the
+// snap's killTweensOf('*') interrupts them like any other; an interrupted draw lands at its end,
+// and the snap's own repaint, which follows, sets every draw at once rather than drawing again.
+var noacgDrawSnapped = false;
+
+// noacgDrawLook(el, on, reason): show or hide a draw look. A press (a state or a data
+// repaint) draws it; anything else - the clock's tick, a snap, reduced motion, no GSAP - sets it
+// at once. Returns the time, in seconds from now, until the draw lands (0 when nothing draws).
+function noacgDrawLook(el, on, reason) {
+  var state = el.noacgDraw || (el.noacgDraw = { share: el.classList.contains('${LOOK_ON_CLASS}') ? 1 : 0, tween: null, target: 0 });
+  var animate = !noacgDrawSnapped && (reason === 'state' || reason === 'data') && typeof gsap !== 'undefined' && !noacgMotionReduced(el);
+  var target = on ? 1 : 0;
+  if (on) noacgLookShow(el, true);
+  if (state.tween && state.target === target) return on ? state.tween.duration() * (1 - state.tween.progress()) : 0;
+  if (state.tween) {
+    var turned = state.tween;
+    state.tween = null;           // ours to stop: no snap is reported
+    turned.kill();
+  }
+  if (state.share === target || !animate) {
+    noacgDrawRest(el, state, target);
+    return 0;
+  }
+  var from = state.share;
+  var seconds = (NOACG_DRAW_SECONDS * Math.abs(target - from)) / motionSpeed();
+  noacgDrawPaint(el);             // the dash, at where it is now
+  var parts = noacgDrawParts(el);
+  var vars = {
+    duration: seconds,
+    ease: on ? 'power1.inOut' : 'power1.in',
+    onUpdate: function () { state.share = from + (target - from) * tween.ratio; },
+    onComplete: function () {
+      state.tween = null;
+      noacgDrawRest(el, state, target);
+    },
+    onInterrupt: function () {
+      if (state.tween !== tween) return;
+      state.tween = null;
+      noacgDrawSnapped = true;
+      noacgDrawRest(el, state, target);
+    }
+  };
+  if (parts.length > 0) vars.strokeDashoffset = function (i) { return parts[i].length * (1 - target); };
+  else vars.opacity = target;
+  var tween = gsap.to(parts.length > 0 ? parts.map(function (p) { return p.el; }) : el, vars);
+  state.tween = tween;
+  state.target = target;
+  return on ? seconds : 0;
+}
+
+// noacgArrive(el, wait): a look that appeared in a row whose track is still drawing comes in
+// when the track lands, with a pop from its own centre. Undone the moment the look goes again.
+function noacgArrive(el, wait) {
+  if (typeof gsap === 'undefined' || noacgMotionReduced(el)) return;
+  var drawn = el.getAttribute('transform');
+  el.noacgArrive = gsap.timeline({
+    delay: wait,
+    onComplete: function () { noacgArriveDone(el, drawn); }
+  })
+    .fromTo(el, { opacity: 0, scale: 0.6, transformOrigin: '50% 50%' }, { opacity: 1, scale: 1, duration: 0.35 / motionSpeed(), ease: 'back.out(2.5)', immediateRender: true }, 0);
+  el.noacgArrive.drawn = drawn;
+}
+function noacgArriveDone(el, drawn) {
+  if (!el.noacgArrive) return;
+  el.noacgArrive.kill();
+  el.noacgArrive = null;
+  gsap.set(el, { clearProps: 'opacity,transform' });
+  // Clearing GSAP's transform takes the attribute with it (as noacgMove says).
+  if (drawn !== null && drawn !== undefined) el.setAttribute('transform', drawn);
 }
 
 // noacgGaugeFull(el): the layer as the designer drew it, which is what 100% means. Measured at
@@ -955,7 +1270,7 @@ function noacgRepaintWith(reason) {
   }
   var rules = NOACG_BEHAVIOUR.paint || [];
   // Looks first: any rule naming a token turns it on; a token no rule holds for goes off.
-  var lit = {}, pops = {}, seen = {}, defaults = {};
+  var lit = {}, pops = {}, seen = {}, defaults = {}, moves = {}, draws = {};
   var plates = {};                // row key ('' for none) -> its lit looks, for the readout inks
   var r, rule, keys, k;
   for (r = 0; r < rules.length; r++) {
@@ -969,9 +1284,28 @@ function noacgRepaintWith(reason) {
       if (noacgHolds(rule.when, keys[k])) {
         lit[token] = true;
         if (rule.enter === 'pop' && reason === 'state'${withAwards ? ' && noacgPopEntered(rule)' : ''}) pops[token] = true;
+        // A pulse or a flash follows the rule on EVERY repaint: the clock's tick is what lights
+        // a countdown's last stretch and its zero.
+        if (rule.enter === 'pulse' || rule.enter === 'flash') moves[token] = rule.enter;
       }
+      // A draw look is drawn whether or not this rule holds: going off, it draws back out.
+      if (rule.enter === 'draw') draws[token] = true;
     }
   }
+  // Draws first, so a look appearing in the same row knows how long to wait for its track.
+  var waits = {};                 // row key -> seconds until that row's draw lands
+  for (var dt in draws) {
+    if (!Object.prototype.hasOwnProperty.call(draws, dt)) continue;
+    var dslash = dt.indexOf('/');
+    var drawEls = noacgRoleEls(dslash === -1 ? dt : dt.slice(0, dslash), dslash === -1 ? null : dt.slice(dslash + 1));
+    var drawRow = dslash === -1 ? '' : dt.slice(dslash + 1);
+    for (var de = 0; de < drawEls.length; de++) {
+      var wait = noacgDrawLook(drawEls[de], !!lit[dt], reason);
+      if (wait > (waits[drawRow] || 0)) waits[drawRow] = wait;
+      if (lit[dt]) (plates[drawRow] = plates[drawRow] || []).push(drawEls[de]);
+    }
+  }
+  noacgDrawSnapped = false;
 ${withAwards ? `  // The entries this repaint answered are spent: the next state repaint pops only for its own.
   if (reason === 'state') noacgEntered = {};
 ` : ''}  for (var t in seen) {
@@ -984,9 +1318,14 @@ ${withAwards ? `  // The entries this repaint answered are spent: the next state
       els = made ? [made] : els;
     }
     var plateRow = slash === -1 ? '' : t.slice(slash + 1);
+    if (draws[t]) continue;
     for (var e = 0; e < els.length; e++) {
-      noacgLookShow(els[e], !!lit[t]);
-      if (lit[t] && pops[t]) noacgPop(els[e]);
+      var appeared = noacgLookShow(els[e], !!lit[t]);
+      if (!lit[t] && els[e].noacgArrive) noacgArriveDone(els[e], els[e].noacgArrive.drawn);
+      // Appearing while its row's track still draws: it arrives when the track lands instead.
+      if (appeared && waits[plateRow] > 0) noacgArrive(els[e], waits[plateRow]);
+      else if (lit[t] && pops[t] && !els[e].noacgArrive) noacgPop(els[e]);
+      noacgMove(els[e], lit[t] ? moves[t] : undefined, appeared);
       if (lit[t]) (plates[plateRow] = plates[plateRow] || []).push(els[e]);
     }
   }
@@ -1004,7 +1343,9 @@ ${withAwards ? `  // The entries this repaint answered are spent: the next state
         else {
           // A readout with nothing to say is left as drawn - an empty round must not blank a
           // board the designer filled in.
-          if (value !== null && value !== undefined && value !== '') targets[g].textContent = String(value);
+          if (value === noacgBlank) noacgReadoutWrite(targets[g], '');
+          else if (value !== null && value !== undefined && value !== '') noacgReadoutWrite(targets[g], String(value));
+          if (rule.size) noacgReadoutSize(targets[g], noacgDerive(rule.size, keys[k]), rule);
           noacgReadoutInk(targets[g], plates[keys[k] === null ? '' : String(keys[k])] || []);
         }
       }
@@ -1012,6 +1353,396 @@ ${withAwards ? `  // The entries this repaint answered are spent: the next state
   }
   // Places last: the readouts above are already written, and a row moves as a whole.
   noacgPlaceAll(rules, reason);
+  noacgCrawlAll(rules);
+}
+
+// noacgAfterFonts(fn): while a face is still loading, run fn once the fonts settle (once per fn)
+// and answer true, so a measurement taken now is used and not kept; false when nothing is loading.
+var noacgFontsWaiting = null;
+function noacgAfterFonts(fn) {
+  if (!document.fonts || document.fonts.status !== 'loading') return false;
+  if (!noacgFontsWaiting) {
+    noacgFontsWaiting = [];
+    document.fonts.ready.then(function () {
+      var waiting = noacgFontsWaiting;
+      noacgFontsWaiting = null;
+      for (var i = 0; i < waiting.length; i++) waiting[i]();
+    });
+  }
+  if (noacgFontsWaiting.indexOf(fn) === -1) noacgFontsWaiting.push(fn);
+  return true;
+}
+
+// ── A readout sized by a weight (a word cloud's words, svg-template-library TL6) ─────────────
+// The size is an inline font-size, written fresh from the data on every repaint (a look is a class,
+// so a snap cannot drop it; a size is data, and the snap's own repaint writes it again).
+// Drawn at its drawn size times 0.5 + 0.5 x weight, written fresh on every repaint from the size
+// measured at rest, then made smaller until it is no wider than its drawn sample at the drawn
+// size, never below 0.3 of it; a word that still does not fit is reported too long on the field
+// it came from, through the fit ladder's own channel.
+function noacgReadoutSize(el, weight, rule) {
+  var measured = null;
+  if (el.noacgSize === undefined) {
+    // Measured off the DRAWN sample at its drawn size, never off a word already written into it.
+    var now = [], i;
+    for (i = 0; i < el.childNodes.length; i++) now.push(el.childNodes[i]);
+    if (el.noacgDrawn) {
+      while (el.firstChild) el.removeChild(el.firstChild);
+      for (i = 0; i < el.noacgDrawn.nodes.length; i++) el.appendChild(el.noacgDrawn.nodes[i].cloneNode(true));
+    }
+    el.style.fontSize = '';
+    var size = parseFloat(getComputedStyle(el).fontSize);
+    var room;
+    try { room = el.getBBox().width; } catch (e) { room = 0; }
+    if (el.noacgDrawn) {
+      while (el.firstChild) el.removeChild(el.firstChild);
+      for (i = 0; i < now.length; i++) el.appendChild(now[i]);
+    }
+    if (!(size > 0) || !(room > 0)) return;            // not laid out yet: asked again next repaint
+    measured = { size: size, room: room };
+    // Measured in a face still loading: used now, measured again once the fonts settle.
+    if (!noacgAfterFonts(noacgRepaintData)) el.noacgSize = measured;
+  }
+  var drawn = el.noacgSize || measured;
+  var w = typeof weight === 'number' && weight >= 0 ? Math.min(1, weight) : 1;
+  var at = drawn.size * (0.5 + 0.5 * w);
+  el.style.fontSize = at + 'px';
+  var wide;
+  try { wide = el.getBBox().width; } catch (e) { wide = 0; }
+  el.noacgSizeOver = false;
+  if (wide > drawn.room) {
+    var fitted = at * (drawn.room / wide);
+    if (fitted < drawn.size * 0.3) { fitted = drawn.size * 0.3; el.noacgSizeOver = true; }
+    el.style.fontSize = fitted + 'px';
+  }
+  // Too long is said on the field the words come from, if any of its words does not fit.
+  var id = noacgFieldFor(String(rule.from).split(':')[0], null);
+  if (id && typeof svgFitOver !== 'undefined') {
+    // Every slot's layers: the role is stamped per row (word/1, word/2), never bare.
+    var keys = rule.rows ? noacgRowsOf(rule.rows) : [null], any = false;
+    for (var k = 0; k < keys.length; k++) {
+      var all = noacgRoleEls(rule.write, keys[k]);
+      for (var j = 0; j < all.length; j++) if (all[j].noacgSizeOver && all[j].classList.contains('${LOOK_ON_CLASS}')) any = true;
+    }
+    svgFitOver[id] = any;
+  }
+}
+
+// ── Crawls (a ticker crawl, an end-credits crawl, svg-template-library TL6) ──────────────────
+// The crawl layer prints the run, repeated to fill its window, copies before the start included,
+// and travels right to left at a constant speed: 140 artwork units a second for a frame 1920
+// wide (the built-in marquee's pace), times the motion
+// speed, times the operator's percentage clamped to 10..400. It moves inside a group, clipped to
+// its window (a drawn window layer, else the panel the fit finds, else the frame), measured once
+// at rest. A changed run keeps moving from where it is; a changed percentage only re-times it;
+// the take starts it again from where it was drawn. It is the content, so reduced motion keeps it.
+var noacgCrawls = [];
+function noacgCrawlPct(rule) {
+  var raw = rule.speed ? parseFloat(String(noacgDerive(rule.speed, null) || '').replace(/[^0-9.\\-]/g, '')) : NaN;
+  if (!(raw > 0)) raw = 100;
+  return Math.max(10, Math.min(400, raw)) / 100;
+}
+// noacgCrawlAtRest(item): nothing above the window or the text is tweening, so their boxes are the
+// drawn ones: an entrance that moves the layers apart would otherwise fix the clip off its plate.
+function noacgCrawlAtRest(item) {
+  if (typeof gsap === 'undefined' || typeof gsap.isTweening !== 'function') return true;
+  var art = noacgArt(), from = [item.outer.parentNode, item.win || item.panel];
+  for (var i = 0; i < from.length; i++) {
+    for (var n = from[i]; n && n !== art && n.nodeType === 1; n = n.parentNode) if (gsap.isTweening(n)) return false;
+  }
+  return true;
+}
+// noacgCrawlWindow(item): the window in the parent's own units (the clip and the move live there):
+// the drawn window layer, else the panel the fit finds for the text, else the artwork's frame. Its
+// own corners are mapped straight into the parent's frame, never through a box in the artwork's
+// units: a window turned with its text would otherwise clip to a rectangle larger than the plate.
+function noacgCrawlWindow(item) {
+  var art = noacgArt(), parent = item.outer.parentNode;
+  if (!art || !parent || !parent.getScreenCTM || !art.getScreenCTM() || !parent.getScreenCTM()) return false;
+  var inParent = parent.getScreenCTM().inverse();
+  var src = item.win || item.panel, box = null, m = null;
+  if (src) {
+    try { box = src.getBBox(); } catch (e) { box = null; }
+    var srcCtm = src.getScreenCTM && src.getScreenCTM();
+    if (box && box.width > 0 && box.height > 0 && srcCtm) m = inParent.multiply(srcCtm); else box = null;
+  }
+  if (!box) {
+    var vb = art.viewBox && art.viewBox.baseVal;
+    box = vb && vb.width > 0 ? { x: vb.x, y: vb.y, width: vb.width, height: vb.height } : { x: 0, y: 0, width: art.width.baseVal.value, height: art.height.baseVal.value };
+    m = inParent.multiply(art.getScreenCTM());
+  }
+  if (!(box.width > 0) || !(box.height > 0)) return false;
+  var xs = [], ys = [], points = [], corners = [[box.x, box.y], [box.x + box.width, box.y], [box.x + box.width, box.y + box.height], [box.x, box.y + box.height]];
+  for (var c = 0; c < 4; c++) {
+    xs.push(m.a * corners[c][0] + m.c * corners[c][1] + m.e);
+    ys.push(m.b * corners[c][0] + m.d * corners[c][1] + m.f);
+    points.push(xs[c] + ',' + ys[c]);
+  }
+  item.rect.setAttribute('points', points.join(' '));
+  item.poly = [[xs[0], ys[0]], [xs[1], ys[1]], [xs[2], ys[2]], [xs[3], ys[3]]];
+  // Artwork units to the parent's: the scale alone, whatever turn sits between them.
+  var toParent = inParent.multiply(art.getScreenCTM());
+  item.perUnit = Math.sqrt(toParent.a * toParent.a + toParent.b * toParent.b);
+  item.winW = Math.max.apply(null, xs) - Math.min.apply(null, xs);
+  item.frameW = art.viewBox && art.viewBox.baseVal && art.viewBox.baseVal.width > 0 ? art.viewBox.baseVal.width : art.width.baseVal.value || 1920;
+  return true;
+}
+function noacgCrawlOf(el, rule) {
+  for (var i = 0; i < noacgCrawls.length; i++) if (noacgCrawls[i].el === el) return noacgCrawls[i];
+  var art = noacgArt(), parent = el.parentNode;
+  if (!art || !parent) return null;
+  var win = rule.window ? noacgRoleEls(rule.window)[0] || null : null;
+  var panel = !win && typeof svgFitPanel === 'function' ? svgFitPanel(el) : null;
+  // Where the run starts: the drawn left edge, whatever anchor the file states.
+  var own;
+  try { own = el.getBBox(); } catch (e) { return null; }
+  if (!(own.width > 0)) return null;                  // not laid out yet: asked again next repaint
+  var defs = art.querySelector('defs') || art.insertBefore(noacgSvgEl('defs', {}), art.firstChild);
+  var clipId = 'noacg-crawl-' + noacgCrawls.length;
+  var clip = noacgSvgEl('clipPath', { id: clipId, clipPathUnits: 'userSpaceOnUse' });
+  var rect = noacgSvgEl('polygon', {});
+  clip.appendChild(rect);
+  defs.appendChild(clip);
+  var outer = noacgSvgEl('g', { 'clip-path': 'url(#' + clipId + ')' });
+  var move = noacgSvgEl('g', {});
+  parent.insertBefore(outer, el);
+  outer.appendChild(move);
+  move.appendChild(el);
+  var first = el.firstElementChild;
+  var made = {
+    el: el, outer: outer, move: move, pos: { x: 0 }, dir: { x: 1, y: 0 }, poly: null, rect: rect, win: win, panel: panel, tween: null, text: null, built: 1, restart: false,
+    perUnit: 1, winW: 0, frameW: 1920, rested: false,
+    drawn: { nodes: [], anchor: el.getAttribute('text-anchor'), x: el.getAttribute('x'), y: el.getAttribute('y') },
+    start: { x: own.x, y: el.getAttribute('y') !== null ? el.getAttribute('y') : first && first.getAttribute('y') !== null ? first.getAttribute('y') : '0' }
+  };
+  for (var n = 0; n < el.childNodes.length; n++) made.drawn.nodes.push(el.childNodes[n].cloneNode(true));
+  noacgCrawlWindow(made);
+  made.rested = noacgCrawlAtRest(made);
+  noacgCrawls.push(made);
+  return made;
+}
+function noacgCrawlRest(item) {
+  if (item.tween) item.tween.kill();
+  item.tween = null;
+  item.pos.x = 0;
+  if (typeof gsap !== 'undefined') gsap.set(item.move, { x: 0, y: 0 });
+  var el = item.el, d = item.drawn;
+  while (el.firstChild) el.removeChild(el.firstChild);
+  for (var i = 0; i < d.nodes.length; i++) el.appendChild(d.nodes[i].cloneNode(true));
+  var attrs = { 'text-anchor': d.anchor, x: d.x, y: d.y };
+  for (var k in attrs) if (attrs[k] === null) el.removeAttribute(k); else el.setAttribute(k, attrs[k]);
+}
+// noacgCrawlRun(item, text, rule): the run, laid out so its loop has no seam. Copies are laid
+// BEFORE the drawn start back to the window's leading edge, and enough after it to cover the window
+// past one run's travel, so the frame at the end of a run is the frame at its start, whatever the
+// run's length, the window's, and where in the window the text was drawn.
+function noacgCrawlRun(item, text, rule) {
+  var el = item.el;
+  var once = text + NOACG_CRAWL_SEP;
+  el.setAttribute('text-anchor', 'start');
+  el.setAttribute('x', item.start.x);
+  el.setAttribute('y', item.start.y);
+  // One run's length, measured as advance: two copies less one. A position of a character would
+  // be wrong for a right-to-left line, whose first character stands at its right.
+  var step;
+  try {
+    el.textContent = once;
+    var single = el.getComputedTextLength();
+    el.textContent = once + once;
+    step = el.getComputedTextLength() - single;
+  } catch (e) { step = 0; }
+  var parent = item.outer.parentNode;
+  // The run travels along the text's own baseline, in the move group's units: a text drawn turned
+  // (Illustrator writes the turn on the text itself) repeats along that line, not along x.
+  var rel = el.getCTM && parent.getCTM && el.getCTM() && parent.getCTM() ? parent.getCTM().inverse().multiply(el.getCTM()) : null;
+  var scale = rel ? Math.sqrt(rel.a * rel.a + rel.b * rel.b) : 1;
+  if (!(scale > 0)) scale = 1;
+  item.dir = rel ? { x: rel.a / scale, y: rel.b / scale } : { x: 1, y: 0 };
+  var dist = step * scale;                               // one run, in the move group's own units
+  if (!(dist > 0) || typeof gsap === 'undefined') {
+    // Not laid out: no run of the old text keeps moving over this one (asked again next repaint).
+    if (item.tween) item.tween.kill();
+    item.tween = null;
+    return;
+  }
+  // Copies before the start: at least one, and enough to reach the window's leading edge from
+  // where the text was drawn, so a short run drawn well inside its window leaves no gap at the
+  // wrap. Measured at the run's zero offset, whatever offset it has now (a new list resumes from
+  // it): the move group's frame at zero offset IS the parent's, the window's frame (item.poly), so
+  // the start is mapped through the text's own transform alone, which carries no offset.
+  // Copies after it reach the window's far edge along the same line, plus one run's travel: the
+  // window's length along the baseline, not its width across the frame, which a steep turn shortens.
+  var before = 1, tail = item.winW;
+  if (item.poly && item.move.getCTM && item.move.getCTM()) {
+    var local = item.move.getCTM().inverse().multiply(el.getCTM());
+    var sy = parseFloat(item.start.y) || 0;
+    var sx = local.a * item.start.x + local.c * sy + local.e, syM = local.b * item.start.x + local.d * sy + local.f;
+    var lead = Infinity, far = -Infinity;
+    for (var q = 0; q < item.poly.length; q++) {
+      var along = item.poly[q][0] * item.dir.x + item.poly[q][1] * item.dir.y;
+      lead = Math.min(lead, along);
+      far = Math.max(far, along);
+    }
+    var startAlong = sx * item.dir.x + syM * item.dir.y;
+    if (startAlong - lead > 0) before = Math.max(1, Math.ceil((startAlong - lead) / dist));
+    tail = far - startAlong;
+  }
+  var copies = before + 2 + Math.ceil(Math.max(0, tail) / dist);
+  var all = '';
+  for (var c = 0; c < copies; c++) all += once;
+  el.textContent = all;
+  // The run's left edge goes where the copies before the start begin, as the drawn text's left
+  // edge (item.start.x) was measured: by its box, whatever anchor the text computes to (a
+  // stylesheet's text-anchor, Inkscape's inline one made a class at import, outranks the
+  // attribute set above) and whichever way its letters run.
+  var head = item.start.x - before * step;
+  el.setAttribute('x', head);
+  var at;
+  try { at = el.getBBox().x; } catch (e) { at = head; }
+  if (Math.abs(at - head) > 0.01) el.setAttribute('x', head + (head - at));
+  var perSecond = 140 * (item.frameW / 1920) * item.perUnit;
+  var from = item.tween && !item.restart ? -item.pos.x : 0;
+  if (item.tween) item.tween.kill();
+  item.built = motionSpeed() * noacgCrawlPct(rule);
+  // An object target, as the exit's own motion: the stop and the exit kill every tween of the
+  // page's elements (killTweensOf('*')), and the crawl keeps moving under the exit (K6).
+  item.tween = gsap.fromTo(item.pos, { x: 0 }, {
+    x: -dist, duration: dist / (perSecond * item.built), ease: 'none', repeat: -1,
+    onUpdate: function () {
+      gsap.set(item.move, { x: item.pos.x * item.dir.x, y: item.pos.x * item.dir.y });
+      // Measured again once the layers have come to rest, the first time they do, and the copies
+      // laid again for that window, from where the run is (out of this tween's own update).
+      if (item.rested || !noacgCrawlAtRest(item)) return;
+      item.rested = true;
+      noacgCrawlWindow(item);
+      setTimeout(function () { item.text = null; noacgRepaintData(); }, 0);
+    }
+  });
+  item.tween.progress(((from % dist) + dist) % dist / dist);
+  item.restart = false;
+  // Measured in a face still loading: run again, from where it is, once the fonts settle.
+  noacgAfterFonts(noacgCrawlRefit);
+}
+function noacgCrawlRefit() {
+  for (var i = 0; i < noacgCrawls.length; i++) {
+    noacgCrawls[i].text = null;
+    if (noacgCrawlAtRest(noacgCrawls[i])) noacgCrawlWindow(noacgCrawls[i]);
+  }
+  noacgRepaintData();
+}
+function noacgCrawlAll(rules) {
+  for (var r = 0; r < rules.length; r++) {
+    var rule = rules[r];
+    if (!rule.crawl) continue;
+    var els = noacgRoleEls(rule.crawl);
+    var text = noacgDerive(rule.from, null);
+    text = text === null || text === undefined ? '' : String(text);
+    for (var e = 0; e < els.length; e++) {
+      var item = noacgCrawlOf(els[e], rule);
+      if (!item) continue;
+      if (text === '') {
+        if (item.text !== '') noacgCrawlRest(item);
+        item.text = '';
+        continue;
+      }
+      var killed = item.tween && typeof gsap !== 'undefined' && gsap.getTweensOf(item.pos).indexOf(item.tween) === -1;
+      if (item.text !== text || item.restart || !item.tween || killed) {
+        noacgCrawlRun(item, text, rule);
+        item.text = text;
+      } else if (item.tween) {
+        var now = motionSpeed() * noacgCrawlPct(rule);
+        // Always against the speed it was built at, so going back to that speed goes back to 1.
+        if (item.tween.timeScale() !== now / item.built) item.tween.timeScale(now / item.built);
+      }
+    }
+  }
+}
+// noacgCrawlRestart(): the take - every crawl starts its run again from where it was drawn.
+function noacgCrawlRestart() {
+  for (var i = 0; i < noacgCrawls.length; i++) noacgCrawls[i].restart = true;
+}
+
+// ── A readout keeps the alignment it was drawn with (#2691) ──────────────────────────
+// Illustrator writes no text-anchor: a figure set right against its track arrives as point text
+// at its measured left edge, so a written value longer than the sample grew rightwards past the
+// track. A readout is not a fitted field, so svgAlignOf never sees it; the same reading is made
+// here, once, off the DRAWN sample in the box the fit would choose (svgFitPanel, svgLocalBox,
+// SVG_ALIGN_TOL), and a line drawn centred or against the right is anchored where it was drawn.
+// Nothing moves: the anchor is the drawn centre or the drawn right edge, never the box's own.
+// A line the file anchors already, or one drawn against the left, is written exactly as before.
+
+// noacgDrawnAnchor(el): { h, x } for a readout drawn centred or right in its box, null for one
+// that fills rightwards or whose file states its anchor, undefined while it cannot be measured
+// (a look not yet showing). Asked with the drawn sample and the drawn attributes in place.
+function noacgDrawnAnchor(el) {
+  if (typeof svgFitPanel !== 'function' || typeof svgLocalBox !== 'function') return null;
+  // A STATED anchor, start included, is the file's answer, as svgAlignOf believes it.
+  if (/^(start|middle|end)$/.test(el.getAttribute('text-anchor') || '')) return null;
+  var computed = getComputedStyle(el).textAnchor;
+  if (computed === 'middle' || computed === 'end') return null;
+  var own;
+  try { own = el.getBBox(); } catch (e) { return undefined; }
+  if (!(own.width > 0) || !(own.height > 0)) return undefined;
+  var panel = svgFitPanel(el);
+  var box = panel ? svgLocalBox(panel, el) : null;
+  if (!box) return null;
+  var tol = typeof SVG_ALIGN_TOL === 'number' ? SVG_ALIGN_TOL : 0.05;
+  var cx = own.x + own.width / 2;
+  if (Math.abs(cx - box.cx) <= (box.right - box.left) * tol) return { h: 'middle', x: cx };
+  return cx > box.cx ? { h: 'end', x: own.x + own.width } : null;
+}
+
+// noacgReadoutWrite(el, text): write a readout's value, anchored as it was drawn. The drawn
+// sample and attributes are kept, so a readout first written while hidden, or while its face was
+// still loading, is measured again off the drawing rather than off whatever it says now.
+function noacgReadoutWrite(el, text) {
+  if (!/^text$/i.test(el.tagName || '')) { el.textContent = text; return; }
+  var i;
+  if (el.noacgDrawn === undefined) {
+    el.noacgDrawn = { nodes: [], anchor: el.getAttribute('text-anchor'), x: el.getAttribute('x') };
+    for (i = 0; i < el.childNodes.length; i++) el.noacgDrawn.nodes.push(el.childNodes[i].cloneNode(true));
+  }
+  if (el.noacgAnchor === undefined) {
+    var d = el.noacgDrawn;
+    while (el.firstChild) el.removeChild(el.firstChild);
+    for (i = 0; i < d.nodes.length; i++) el.appendChild(d.nodes[i].cloneNode(true));
+    if (d.anchor === null) el.removeAttribute('text-anchor'); else el.setAttribute('text-anchor', d.anchor);
+    if (d.x === null) el.removeAttribute('x'); else el.setAttribute('x', d.x);
+    // At its drawn size: a word cloud sizes its words inline, and the anchor is the drawing's.
+    var sized = el.style.fontSize;
+    el.style.fontSize = '';
+    var a0 = noacgDrawnAnchor(el);
+    el.style.fontSize = sized;
+    // MEASURED IN A FACE THAT HAS NOT LANDED is used for this write and not kept: the fallback
+    // face has other widths, so the anchor is taken again off the drawing once fonts settle.
+    if (a0 !== undefined && document.fonts && document.fonts.status === 'loading') noacgReadoutLater(el);
+    else el.noacgAnchor = a0;
+    el.noacgAnchorNow = a0;
+  }
+  var a = el.noacgAnchor !== undefined ? el.noacgAnchor : el.noacgAnchorNow;
+  if (a) {
+    if (el.getAttribute('text-anchor') !== a.h) el.setAttribute('text-anchor', a.h);
+    var x = a.x.toFixed(2);
+    if (el.getAttribute('x') !== x) el.setAttribute('x', x);
+  }
+  el.textContent = text;
+}
+
+// noacgReadoutLater(el): once the fonts settle, write the readout's current value again, so it is
+// anchored off the drawing in the face it will be seen in.
+var noacgReadoutsWaiting = null;
+function noacgReadoutLater(el) {
+  if (!noacgReadoutsWaiting) {
+    noacgReadoutsWaiting = [];
+    document.fonts.ready.then(function () {
+      var waiting = noacgReadoutsWaiting;
+      noacgReadoutsWaiting = null;
+      for (var i = 0; i < waiting.length; i++) {
+        if (waiting[i].noacgAnchor === undefined) noacgReadoutWrite(waiting[i], waiting[i].textContent);
+      }
+    });
+  }
+  if (noacgReadoutsWaiting.indexOf(el) === -1) noacgReadoutsWaiting.push(el);
 }
 
 // ── A readout stays legible on a look lit under it ──────────────────────────────────

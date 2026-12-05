@@ -241,8 +241,18 @@ export interface AgentError {
  *  servers this Bridge remembers connecting to. `studio` is each remembered server's `studio` and
  *  `/studio`, which keeps it. `pair-link` is `/pair-link`: a fresh pairing code for another browser.
  *  `ending` is the `ending` verb: a clip's ending changed while it plays. `channels` is `/channels`:
- *  the channels a server reports it has. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard';
+ *  the channels a server reports it has. `gain-20` is a take's gain up to +20 dB. `media-folder` is
+ *  `/media-folder`: the shared folder each remembered CasparCG server's files are read from.
+ *  `audio` is `/audio/start`, `/audio/job` and `/audio/cancel`: the waveform and loudness jobs,
+ *  listed only when this Bridge carries its audio reader. `osc` is `/osc`: one OSC message sent as
+ *  one UDP datagram (docs/work-specs/osc-control-cues). `media-copy` is `/media/copy` and
+ *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder. */
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy';
+
+/** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
+ *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
+export const MAX_GAIN_20 = 10;
+export const MAX_GAIN_6 = 2;
 
 /** Prefix the paired token for keyed vMix verbs so a legacy Bridge refuses the request even if it
  * replaced the new Bridge after the browser's capability probe. The token itself is unchanged. */
@@ -365,7 +375,13 @@ export interface RememberedServer {
   host: string;
   port: number;
   studio?: StudioSetup;
+  /** With `media-folder`: the folder this computer reads the server's media files from, a network
+   *  share such as `\\PLAYOUT\media` (docs/AUDIO_TIMELINE_LOUDNESS_PLAN.md §3.2). */
+  mediaFolder?: string;
 }
+
+/** The longest media folder path a Bridge keeps. */
+export const MAX_MEDIA_FOLDER = 400;
 
 export function isRememberedServerAddress(v: unknown): v is RememberedServer {
   if (!v || typeof v !== 'object') return false;
@@ -434,6 +450,107 @@ export interface ConnectReply extends StatusReply {
 export interface StudioReply {
   ok: true;
   servers: RememberedServer[];
+}
+
+/**
+ * Whether this computer can read a server's files through its linked media folder. `linked`: the
+ * folder holds the server's files. `not-linked`: no folder is set. `access-denied`: Windows refused
+ * this user (sign in to the share). `offline`: the folder cannot be reached. `not-this-server`: the
+ * folder answers but holds none of the files the server lists, or different copies of them.
+ * `unchecked`: the folder can be read, but the server did not list its files to compare.
+ */
+export type MediaFolderState = 'linked' | 'not-linked' | 'access-denied' | 'offline' | 'not-this-server' | 'unchecked';
+
+export interface MediaFolderCheck {
+  state: MediaFolderState;
+  folder?: string;
+  /** One sentence for the operator. */
+  detail: string;
+}
+
+/** What `POST /media-folder` answers, given `{ target }` to check the folder kept for that server,
+ *  or `{ target, folder }` to keep a new one first (`folder: null` forgets it). */
+export interface MediaFolderReply {
+  ok: true;
+  servers: RememberedServer[];
+  check: MediaFolderCheck;
+}
+
+/** What an audio job reads: the waveform of the whole file, or the loudness of the part that airs. */
+export type AudioJobKind = 'waveform' | 'measure';
+
+/** An audio job, as `/audio/start` asks for it: a media file from the server's list, by name. */
+export interface AudioJobRequest {
+  kind: AudioJobKind;
+  name: string;
+  /** For `measure`: the part that airs, seconds into the file. Absent ends are the file's own. */
+  trimIn?: number;
+  trimOut?: number;
+  /** For `waveform`: how many columns, 100 to 4000. */
+  bins?: number;
+}
+
+/** Why an audio job could not read the file, in words the page shows beside it. The media folder
+ *  states, then the file's own: `missing` (no file of that name), `ambiguous` (more than one),
+ *  `differs` (a file of that name, but not the size the server lists), `changed` (it changed while
+ *  it was read), `unreadable` (the reader could not decode it), `no-reader` (this Bridge has none). */
+export type AudioJobProblem = Exclude<MediaFolderState, 'linked'> | 'missing' | 'ambiguous' | 'differs' | 'changed' | 'unreadable' | 'no-reader';
+
+/** The loudness of the part that airs, on a stereo programme (channels 1 and 2 of every track
+ *  merged, as CasparCG plays it). */
+export type AudioMeasure =
+  | { kind: 'measured'; integrated: number; truePeak: number; seconds: number; layout: 'stereo' }
+  | { kind: 'silent'; seconds: number }
+  | { kind: 'too-short'; seconds: number }
+  | { kind: 'no-audio' };
+
+/** Per column, the lowest and highest sample across every channel, -1 to 1. */
+export interface AudioWaveform {
+  seconds: number;
+  min: number[];
+  max: number[];
+  silentFile?: true;
+}
+
+/** What `/audio/start`, `/audio/job` and `/audio/cancel` answer: the job as it stands. `fileKey` is
+ *  the file's size and date as the server lists them (`bytes:changed`), for the page's cache. */
+export interface AudioJobReply {
+  ok: true;
+  id: string;
+  state: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  /** 0 to 1 while running. */
+  progress: number;
+  fileKey?: string;
+  measure?: AudioMeasure;
+  waveform?: AudioWaveform;
+  problem?: { code: AudioJobProblem; detail: string };
+}
+
+/** A server file to copy to a CasparCG-safe name (`media-copy`): `name` as the server lists it,
+ *  `to` the new file name in the same folder, without its extension (the file keeps its own). */
+export interface MediaCopyRequest {
+  name: string;
+  to: string;
+}
+
+/** Why a copy did not happen or did not finish, beyond the reasons a file cannot be read:
+ *  `exists` (a file of that name is already beside it), `unsafe-name` (`to` is not a safe name),
+ *  `outside` (the folder leads out of the share), `write-denied` (the share refused the write),
+ *  `no-space` (the disk is full), `failed` (anything else; the detail says what). */
+export type MediaCopyProblem = AudioJobProblem | 'exists' | 'unsafe-name' | 'outside' | 'write-denied' | 'no-space' | 'failed';
+
+/** What `/media/copy` and `/media/copy-job` answer: the copy as it stands. Once `done`, `copied`
+ *  is the new file's name as the server lists it, and `listed` whether the server listed it within
+ *  a few seconds of the copy (its media scanner may still be catching up). */
+export interface MediaCopyReply {
+  ok: true;
+  id: string;
+  state: 'running' | 'done' | 'failed';
+  /** 0 to 1. */
+  progress: number;
+  copied?: string;
+  listed?: boolean;
+  problem?: { code: MediaCopyProblem; detail: string };
 }
 
 export interface VmixStudioReply {
@@ -579,6 +696,30 @@ interface TerminalAmcpReply extends AmcpReply {
   command: string;
 }
 
+/** One OSC argument as the page sends it: a string, an int32 or a float32, its value as typed. */
+export interface OscArgWire {
+  type: 's' | 'i' | 'f';
+  value: string;
+}
+
+/** What `POST /osc` takes: one message for one destination, under the press's own send id. */
+export interface OscRequestWire {
+  sendId: string;
+  host: string;
+  port: number;
+  address: string;
+  args: OscArgWire[];
+}
+
+/** What `POST /osc` answers when the datagram left this computer: the numeric address it went to
+ *  and its size. UDP has no receipt, so this is never proof a device acted on it. `repeat` says a
+ *  request with this send id was answered before and nothing was sent again. */
+interface OscReply {
+  ok: true;
+  sent: { to: string; bytes: number };
+  repeat?: true;
+}
+
 interface BridgeRepliesByRoute {
   '/health': HealthReply;
   '/status': StatusReply;
@@ -594,6 +735,13 @@ interface BridgeRepliesByRoute {
   '/list': ListReply;
   '/thumbnail': ThumbnailReply;
   '/amcp': TerminalAmcpReply;
+  '/osc': OscReply;
+  '/media-folder': MediaFolderReply;
+  '/audio/start': AudioJobReply;
+  '/audio/job': AudioJobReply;
+  '/audio/cancel': AudioJobReply;
+  '/media/copy': MediaCopyReply;
+  '/media/copy-job': MediaCopyReply;
 }
 
 /** Every JSON envelope the current Bridge sends, before the browser validates it. */

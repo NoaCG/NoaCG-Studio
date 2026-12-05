@@ -873,6 +873,13 @@ staging failure never stands between a landing and the database with users on it
 -- --ref <ref>` is the by-hand form; the flag exists because `VAR=x npm run …` is a shell-ism
 PowerShell does not have, and this runs on a Windows laptop.
 
+**Pausing staging.** The owner may pause `noacg-staging` to free a free-tier slot. Set the repository
+variable `STAGING_PAUSED` to `true` (and the same line in `.env` for local drift checks): the
+landing push skips staging with a notice, `hosted-latency` runs only a job that says it is paused,
+and the drift check reports staging as paused. Supabase restores a paused free project only within
+its restore window (about 90 days). To resume: restore the project, run
+`npm run db:push -- --ref <staging-ref>`, then delete the variable.
+
 **Why it needed a mechanism.** Staging was current only while somebody remembered to push it. On
 2026-09-02 the teams migrations 0053/0054 had been on `main` for a day, `hosted-latency` went red on
 `PGRST205 Could not find the table 'public.teams'`, and the alarm was indistinguishable from the

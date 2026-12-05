@@ -28,7 +28,10 @@ import {
   AUDIENCE_LIMITS,
   OPERATOR_ADD_MAX,
   OPERATOR_SETTLE_MAX,
+  NOT_SENT,
   QUESTION_CLOSED,
+  TOO_MANY_VOTES,
+  VOTE_FINAL,
   WORD_ALREADY_SENT,
   clampProvenance,
   openRoundOf,
@@ -41,6 +44,7 @@ import {
   type AudienceTally,
   type JoinView,
   type ObservableAudience,
+  type RoundVote,
   type SubmitResult,
 } from './audienceTypes';
 
@@ -80,6 +84,8 @@ interface JoinRow {
       openedAt: string;
       /** 0111; absent from a server that has not run it. */
       revision?: number;
+      /** 0127; absent from a server that has not run it (then a vote can change, as before). */
+      allowChange?: boolean;
     } | null;
   };
   brand: AudienceBrand | null;
@@ -121,6 +127,9 @@ interface RoundRow {
   /** 0111. */
   question_id?: string | null;
   revision?: number;
+  /** 0127. */
+  allow_change?: boolean;
+  earlier_of?: string | null;
 }
 
 function readRound(row: RoundRow): AudienceRound {
@@ -134,6 +143,8 @@ function readRound(row: RoundRow): AudienceRound {
     correctOption: row.correct_option,
     openedAt: row.opened_at,
     closedAt: row.closed_at,
+    allowChange: row.allow_change !== false,
+    earlierOf: row.earlier_of ?? null,
   };
 }
 
@@ -188,6 +199,51 @@ async function joinRead(slug: string, device: string): Promise<JoinRow | null> {
   }
 }
 
+/** A refusal's words for a viewer: the two that say what they are, otherwise the generic one. */
+function refusalOf(message: string): SubmitResult {
+  // The one refusal that says what it is (0111): the round closed or changed under the phone.
+  if (/question has closed/.test(message)) return { ok: false, error: QUESTION_CLOSED, closed: true };
+  // A Word question takes one word per phone (0114, W3); a phone that already sent one is told.
+  if (/already sent your word/.test(message)) return { ok: false, error: WORD_ALREADY_SENT };
+  // A vote that is final (0127): this phone's first vote stands.
+  if (/your vote is already in/.test(message)) return { ok: false, error: VOTE_FINAL };
+  // The round's burst cap (0127): a big room voting at once, not this phone's fault.
+  if (/too many votes at once/.test(message)) return { ok: false, error: TOO_MANY_VOTES };
+  return { ok: false, error: REFUSED };
+}
+
+/**
+ * A phone's send (a vote, an answer, a word), as a plain request like `joinRead`, never through
+ * the Supabase client.
+ *
+ * The client library is a code-split file the phone fetched only on its first send. A page opened
+ * before a deploy asks for the OLD file name, which then answers 404 for good (app/deploySkew.ts),
+ * so every first vote from such a phone threw, the page never cleared its busy state, and the
+ * option buttons stayed greyed with no message: the vote was simply lost (studio session,
+ * 2026-11-23). A plain request has no file to fetch, and every outcome is an answer, never a throw.
+ */
+async function joinWrite(fn: 'audience_vote' | 'audience_submit', args: Record<string, unknown>): Promise<SubmitResult> {
+  const cfg = loadBackendConfig();
+  if (!isBackendConfigured(cfg)) return { ok: false, error: REFUSED };
+  let res: Response;
+  try {
+    res = await fetch(`${cfg.url.replace(/\/+$/, '')}/rest/v1/rpc/${fn}`, {
+      method: 'POST',
+      headers: { apikey: cfg.anonKey, Authorization: `Bearer ${cfg.anonKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(args),
+    });
+  } catch {
+    return { ok: false, error: NOT_SENT };
+  }
+  if (res.ok) return { ok: true, error: null };
+  if (res.status >= 500) return { ok: false, error: NOT_SENT };
+  const message = await res.json().then(
+    (body: { message?: unknown } | null) => String(body?.message ?? ''),
+    () => '',
+  );
+  return refusalOf(message);
+}
+
 /** The state the join page starts from and falls back to: a closed door, honestly described. */
 const CLOSED: AudienceState = {
   open: false,
@@ -217,25 +273,6 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
     // every surface picks the local provider when `isBackendConfigured()` is false.
     if (!sb) throw new Error('This build has no cloud backend.');
     return sb;
-  };
-
-  /** A viewer-facing write: one boolean, one generic message, never a server string.
-   *  `PromiseLike`, not `Promise` — a Supabase query builder is thenable, not a real promise. */
-  const attempt = async (run: () => PromiseLike<{ error: unknown }>): Promise<SubmitResult> => {
-    try {
-      const { error } = await run();
-      // The one refusal that says what it is (0111): the round closed or changed under the phone.
-      if (error && /question has closed/.test(String((error as { message?: unknown }).message ?? ''))) {
-        return { ok: false, error: QUESTION_CLOSED, closed: true };
-      }
-      // A Word question takes one word per phone (0114, W3); a phone that already sent one is told.
-      if (error && /already sent your word/.test(String((error as { message?: unknown }).message ?? ''))) {
-        return { ok: false, error: WORD_ALREADY_SENT };
-      }
-      return error ? { ok: false, error: REFUSED } : { ok: true, error: null };
-    } catch {
-      return { ok: false, error: REFUSED };
-    }
   };
 
   /** An operator-facing read/write: the surface shows what went wrong, because the operator
@@ -304,6 +341,7 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
                 correctOption: null,
                 openedAt: round.openedAt,
                 closedAt: null,
+                allowChange: round.allowChange !== false,
               }
             : null,
         },
@@ -315,37 +353,32 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
 
     async submit(deviceToken, author, body, target): Promise<SubmitResult> {
       if (!body.trim()) return { ok: false, error: 'Nothing to send.' };
-      const sb = await client();
-      const result = await attempt(() =>
-        sb.rpc('audience_submit', {
-          p_join_slug: join(),
-          p_device: deviceToken,
-          // Clamped here as well as in the trigger: a phone should not send 200 kB to be told
-          // no, and the counter under the box has to agree with what actually lands.
-          p_author: author.trim().slice(0, AUDIENCE_LIMITS.author),
-          p_body: body.trim().slice(0, AUDIENCE_LIMITS.body),
-          // The round and revision the phone READ (0111, R6): never a question id it could choose.
-          p_round: target.roundId,
-          p_revision: target.revision,
-        }),
-      );
+      const result = await joinWrite('audience_submit', {
+        p_join_slug: join(),
+        p_device: deviceToken,
+        // Clamped here as well as in the trigger: a phone should not send 200 kB to be told
+        // no, and the counter under the box has to agree with what actually lands.
+        p_author: author.trim().slice(0, AUDIENCE_LIMITS.author),
+        p_body: body.trim().slice(0, AUDIENCE_LIMITS.body),
+        // The round and revision the phone READ (0111, R6): never a question id it could choose.
+        p_round: target.roundId,
+        p_revision: target.revision,
+      });
       if (result.ok) changed();
       return result;
     },
 
     async vote(deviceToken, roundId, option, revision): Promise<SubmitResult> {
-      const sb = await client();
-      const result = await attempt(() =>
-        sb.rpc('audience_vote', {
-          p_join_slug: join(),
-          p_device: deviceToken,
-          p_round: roundId,
-          p_option: option,
-          p_revision: revision,
-        }),
-      );
+      const result = await joinWrite('audience_vote', {
+        p_join_slug: join(),
+        p_device: deviceToken,
+        p_round: roundId,
+        p_option: option,
+        p_revision: revision,
+      });
       if (result.ok) changed();
-      return result.ok || result.closed ? result : { ok: false, error: 'That vote could not be counted.' };
+      // Every refusal that says what it is passes through; the rest read as a vote.
+      return result.error === REFUSED ? { ok: false, error: 'That vote could not be counted.' } : result;
     },
 
     // ── The operator's half ─────────────────────────────────────────────────────────────────
@@ -450,7 +483,7 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
       await operator<unknown>(() => sb.rpc('audience_set_join', { p_slug: control(), p_patch: { brand } }));
     },
 
-    async goLive(question): Promise<AudienceRound> {
+    async goLive(question, opts): Promise<AudienceRound> {
       const sb = await client();
       // One transaction on the server (0111, R3): the other round closes, this one opens, the
       // state points at it.
@@ -461,7 +494,11 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
             id: question.id,
             type: question.type,
             text: question.text,
-            ...(question.type === 'choice' ? { options: (question.options ?? []).slice(0, AUDIENCE_LIMITS.options) } : {}),
+            ...(question.type === 'choice'
+              ? { options: (question.options ?? []).slice(0, AUDIENCE_LIMITS.options), allow_change: question.allowChange !== false }
+              : {}),
+            // 0127: keep the counted result as an earlier count and start this one from zero.
+            ...(opts?.newCount ? { new_count: true } : {}),
           },
         }),
       );
@@ -510,6 +547,18 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
       return raw.flatMap((x) => {
         const t = x as { word?: unknown; count?: unknown };
         return typeof t.word === 'string' && Number(t.count) > 0 ? [{ word: t.word, count: Number(t.count) }] : [];
+      });
+    },
+
+    async votes(roundId): Promise<RoundVote[]> {
+      const sb = await client();
+      // One jsonb value, not a set of rows, so a big room's export is never cut at a page (0127).
+      const raw = await operator<{ votes?: unknown } | null>(() => sb.rpc('audience_votes_export', { p_slug: control(), p_round: roundId }));
+      return (Array.isArray(raw?.votes) ? raw.votes : []).flatMap((x) => {
+        const v = x as Partial<RoundVote>;
+        return typeof v.at === 'string' && typeof v.option === 'number' && typeof v.voter === 'string'
+          ? [{ at: v.at, option: v.option, source: v.source === 'chat' ? 'chat' : 'phone', voter: v.voter } as RoundVote]
+          : [];
       });
     },
 

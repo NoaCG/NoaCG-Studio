@@ -42,7 +42,8 @@ The complete set:
 | `Director \| Alex Rivera` | the same, using the original separator; older lists keep working |
 | `Alex Rivera` | a name: it joins the role above it, or stands on its own if there is none |
 | `# PRODUCTION` | a department heading, above a run of roles |
-| *(a blank line)* | starts a new section |
+| `KAMERAOPERATÖRER` | a role, **in a list that marks no role any other way** (no colon, semicolon, tab or pipe anywhere); every line under it is one of its names |
+| *(a blank line)* | starts a new section; in imported credits, with the extra air the drawing leaves before a new team |
 
 A **semicolon works everywhere a colon does** (`Camera;`), because that is the mark some other
 template systems use and misremembering which one should not cost anybody an evening.
@@ -52,6 +53,11 @@ Three things worth knowing, in the order people hit them:
 - **Nothing is required.** Paste a bare list with no marks at all and every line is read as a
   name, which renders as a clean column of names. That floor is deliberate: the first thing
   anyone does is paste.
+- **Capitals are the text file's own mark.** A production that writes its credits as a text
+  file types each team in capitals with its people beneath, and that file pastes as it is. The
+  rule applies only where nothing else marks a role, so a list that uses colons reads exactly
+  as before and a band called ABBA under `Music:` stays a name. A line with no letters, such as
+  `2026`, has no capitals and stays a plain line.
 - **A heading is marked or it is not a heading.** A line is never promoted to a heading because
   of where it sits, which is what lets a roll end on *"Special thanks to everyone who made this
   show possible"* without that sentence being set in accent capitals.
@@ -102,6 +108,11 @@ arranged. The same pasted list is:
 - **cr02 Column Roll** - the role right-aligned in a left column, its names stacked in the right,
   meeting at a central gutter.
 - **cr13 Programme Roll** - serif leader rows on paper.
+- **cr14 Team Roll** - the show's logo above the list, teams in bold capitals over their people
+  at one size, and the production company's logo, just as big, rolling up behind the last name
+  to stop in the middle of the frame instead of arriving as its own beat. The wizard asks for
+  the two pictures separately (`Start logo` f3, `End logo` f2); an empty one draws nothing.
+  There is no year field: a year that belongs on the roll is the list's last line.
 
 …and so on through the category, which is why switching design never means retyping the credits.
 
@@ -125,13 +136,15 @@ Imported credits are the same one list. How they are drawn decides whether it st
 
 - **Editable, in the design's styling** (the default where the drawing can be read). Each role
   and each name is its own one-line text layer, in one role look and one name look, the role
-  above its names or beside its first name. Choose **Credits roll** at import and pick the first
+  above its names or beside its first name. Choose **End credits** at import and pick the first
   role. The operator gets this page's list format in one field, so a paste from a spreadsheet,
   a linked Google Sheet or a last-minute edit on the production page all work, and every row
   copies the drawn role or name look. **Plays as** is a roll, one still page, or cards. A roll or
   cards on air keep the list they took until the next Take. **A roll moves everything drawn in the
   list's column as one text**: a show title above the first role, the rule under it and a closing
-  line travel with the rows (`creditsRiders`). Only what fills most of the window, such as a
+  line travel with the rows (`creditsRiders`). What is drawn below the last name, such as a closing
+  logo, comes after the last row with the gap it was drawn with, however long the pasted list is,
+  and it may be drawn below the artboard. Only what fills most of the window, such as a
   background, what sits beside the column, such as a corner logo, and a text that is an operator
   field of its own stay put. **The list's
   first line is the show title** where a title is drawn above the roles in a look of its own

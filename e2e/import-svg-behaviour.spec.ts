@@ -642,7 +642,7 @@ test('switches and a choice: hidden layers named show: and choice: get their own
   await page.getByRole('button', { name: /Hide Sponsor/ }).click();
   await dark('switch.sponsor.on');
 
-  // The choice: one shows at a time, and the current option's button is greyed.
+  // The choice: one shows at a time.
   await actions.getByRole('button', { name: /Live$/ }).click();
   await lit('choice.status.option/LIVE');
   await dark('choice.status.option/REPLAY');
@@ -2157,10 +2157,10 @@ test('the mapping step explains itself: the name under an empty box, the count o
   // …and none under a box the names filled.
   await expect(page.getByTestId('map-svg-quiz-answer-0-hint')).toHaveCount(0);
 
-  // 2. The count: four rows of three moments plus the lock are thirteen empty boxes, and the
-  //    file holds five hidden layers nothing is using.
+  // 2. The count: four rows of three moments and a Row each (TL5: the answer's own drawing) plus
+  //    the lock are seventeen empty boxes, and the file holds five hidden layers nothing is using.
   const notice = page.getByTestId('map-svg-unmatched');
-  await expect(notice).toContainText('13 boxes');
+  await expect(notice).toContainText('17 boxes');
   await expect(notice).toContainText('5 layers');
 
   // 3. One press. The two drawings across row A are told apart by colour - the red one is the
@@ -2189,7 +2189,7 @@ test('the mapping step explains itself: the name under an empty box, the count o
   await expect(page.getByTestId('map-svg-quiz-wrong-0-hint')).toHaveText('name it “Wrong A”');
   await expect(page.getByTestId('map-svg-quiz-correct-1').locator('option:checked')).toContainText('NoaCG');
   await expect(page.getByTestId('map-svg-quiz-selected-0').locator('option:checked')).toHaveText('Layer 10 (hidden)');
-  await expect(notice).toContainText('12 boxes');
+  await expect(notice).toContainText('16 boxes');
   await expect(page.getByTestId('map-svg-fill-button')).toBeVisible();
 });
 
@@ -2204,7 +2204,7 @@ test('the unmatched count leaves out the plate the board is drawn on', async ({ 
   //
   // The board below is the shape the backlog describes: a student drew a plate, a rule under the
   // title, a track per row and a bar over each track, and named none of them for a vote role - so
-  // they pick the behaviour by hand and open on eleven empty boxes. Fourteen of its fifteen
+  // they pick the behaviour by hand and open on every box empty. Fourteen of its fifteen
   // unclaimed layers are things they could name; the fifteenth is the board itself.
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
   <rect id="Backplate" data-name="Backplate" x="0" y="0" width="1920" height="1080" fill="#0b0f14"/>
@@ -2231,12 +2231,14 @@ test('the unmatched count leaves out the plate the board is drawn on', async ({ 
   // written for, and the case that seeds every box empty.
   await page.getByTestId('map-svg-behaviour-kind').selectOption('poll');
 
-  // Eleven empty boxes and FOURTEEN layers - the plate is not one of them, because "name it as
+  // Thirteen empty boxes (eleven, plus a Count for each of the two options since
+  // svg-template-library TL5) and
+  // FOURTEEN layers - the plate is not one of them, because "name it as
   // the line under each box says" is not something anybody can do to the board's own backdrop.
   // The header rule and the three tracks stay counted: a track behind a bar really could be the
   // bar, and over the repo's artwork corpus nothing separates the two by size.
   const notice = page.getByTestId('map-svg-unmatched');
-  await expect(notice).toContainText('11 boxes');
+  await expect(notice).toContainText('13 boxes');
   await expect(notice).toContainText('14 layers');
 });
 
@@ -2419,6 +2421,69 @@ test('lineup with a segment bug and a coming-up strip: Next guest walks the list
   await lit('choice.segment.option/DESK');
   await lit('guest.now/3');
   await shot(page, '35-lineup-with-extras');
+});
+
+test('route restyled in Illustrator: Stop ids keep their names, Next stop draws the track in and fills the stop, Previous stop takes it back', async ({ page }) => {
+  // The owner's case (docs/work-specs/route-behaviour): a Milestone track restyled into a station
+  // map imported as the goal meter. Named the route's way and exported from Illustrator, whose
+  // ids (`Stop_1`) are the only names the file has, it is a route with a box per stop, Next stop
+  // and Previous stop.
+  test.setTimeout(120_000);
+  await openImportDoor(page, SHOW('station-route'));
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('route');
+  await expect(page.getByTestId('map-svg-recipe-count')).toHaveValue('5');
+  await filled(page, 'map-svg-recipe-stop.track-4');
+  await filled(page, 'map-svg-recipe-stop.reached-4');
+  await intoProduction(page, 'Stations', 'Touring show');
+  await settleDurableWrites(page);
+
+  const actions = page.getByTestId('cue-actions');
+  const next = actions.getByRole('button', { name: /Next stop/ });
+  const back = actions.getByRole('button', { name: /Previous stop/ });
+  await expect(next).toBeVisible();
+  await expect(back).toBeVisible();
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('action-log')).toContainText('Took');
+  const { air, layer, lit, dark } = onAir(page);
+  await dark('stop.track/1');
+  await dark('stop.reached/1');
+  await expect(back).toBeDisabled();
+
+  await next.click();
+  await lit('stop.track/1');
+  await lit('stop.reached/1');
+  await dark('stop.track/2');
+  // The track was DRAWN in, and it rests as drawn: no dash is left on its stroke.
+  await expect.poll(() => layer('stop.track/1').evaluate((el) => (el as unknown as { noacgDraw?: { share: number } }).noacgDraw?.share)).toBe(1);
+  await expect(layer('stop.track/1').locator('path')).toHaveCSS('stroke-dasharray', 'none');
+  await expect(page.getByTestId('cue-field-f5')).toHaveValue('1');
+  await next.click();
+  await lit('stop.reached/2');
+  await lit('stop.reached/1');
+  await back.click();
+  await dark('stop.reached/2');
+  await dark('stop.track/2');
+  await lit('stop.track/1');
+  for (let k = 2; k <= 5; k++) await next.click();
+  await lit('stop.track/5');
+  await expect(next).toBeDisabled();
+
+  // A stop renamed in its box is renamed on air.
+  await page.getByTestId('cue-field-f2').fill('Harbour Steps');
+  await page.getByTestId('verb-update').click();
+  await expect(air.locator('#f2')).toHaveText('Harbour Steps');
+  await shot(page, '36-route-last-stop');
+
+  // Taken again mid-show, the cue keeps its place while the buttons start over: a Next past the
+  // end still shows the last stop rather than none.
+  await page.getByTestId('verb-out').click();
+  await page.getByTestId('verb-take').click();
+  await lit('stop.track/5');
+  await next.click();
+  await expect(page.getByTestId('cue-field-f5')).toHaveValue('6');
+  await lit('stop.track/5');
+  await lit('stop.reached/5');
+  await lit('stop.reached/1');
 });
 
 test('puzzle board: one press reveals the guessed letter, one takes it back, and Solve shows the rest', async ({ page }) => {

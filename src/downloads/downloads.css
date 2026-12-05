@@ -1,33 +1,25 @@
-/* THE DOWNLOADS PAGE (downloads.html). The header, footer and buttons are the site's
+/* THE TOOLS PAGE (tools.html). The header, footer and buttons are the site's
    (src/site-chrome.css); the headings, command blocks and copy button are the docs'
    (src/docs/docs.css); this file adds only the tool cards. */
 
-/* The tools side by side, so none reads as the main one: they are for different people. The
-   Bridge runs long, so it takes the whole left column, with the Companion module beside it (both
-   are for the operator) and the CLI under that. One column on a phone or a narrow window. */
+/* The tools side by side, so none reads as the main one: they are for different people. Two
+   columns that stack their cards independently: the Bridge runs long, so the SVG templates card
+   sits under it on the left, with the Companion module and the CLI on the right (both columns are
+   about the same height). One column on a phone or a narrow window, where the SVG card goes last:
+   it is files to edit, not a tool, so it must not come before one. */
 .dl-grid.doc-body {
   max-width: none;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-template-rows: auto 1fr;
   gap: 24px;
   padding: 26px 0 80px;
   align-items: start;
 }
-.dl-grid.doc-body > #bridge { grid-row: span 2; }
+.dl-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 @media (max-width: 900px) {
-  .dl-grid.doc-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; }
-  .dl-grid.doc-body > #bridge { grid-row: auto; }
-}
-
-/* The SVG examples sit UNDER the tools, full width: they are example files to learn
-   from, not another tool, so they must not read as one of them. The grid above keeps its
-   own bottom padding off (padding-bottom 0 here takes it back) so the gap between the two rows
-   is the grid's 24px gap, not 80px. */
-.dl-grid.doc-body:has(+ .dl-extra) { padding-bottom: 0; }
-.dl-extra.doc-body {
-  max-width: none;
-  padding: 24px 0 80px;
+  .dl-grid.doc-body { grid-template-columns: minmax(0, 1fr); }
+  .dl-col { display: contents; }
+  .dl-grid.doc-body > .dl-col > #svg-templates { order: 1; }
 }
 
 /* A card is a section on the docs' reading type, without the docs' between-sections rule:
@@ -41,7 +33,7 @@
   background: var(--panel);
   scroll-margin-top: 24px;
 }
-/* The card you were sent to (/downloads#bridge from Playout settings) wears the amber edge. */
+/* The card you were sent to (/tools#bridge from Playout settings) wears the amber edge. */
 .doc-body section.dl-card:target { border-color: rgba(246, 166, 35, 0.55); }
 .dl-card h2 { margin-top: 8px; }
 .dl-card h3 { font-size: 15px; margin-top: 22px; }

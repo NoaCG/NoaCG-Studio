@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { runServerVerb, serverAction, serverCueLive, serverLayers, withTaken, withoutItem } = await import(
+const { playoutTrouble, runServerVerb, serverAction, serverCueLive, serverLayers, withTaken, withoutItem } = await import(
   '../src/control/serverPlayout.ts'
 );
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
@@ -289,7 +289,7 @@ test('a refused move-off leaves everything where it was; a refused take after it
   assert.equal(first.ok, false);
   assert.deepEqual(first.accepted, []);
   assert.equal(stuck.sent.length, 1, 'nothing more is sent once the old copy would not come off');
-  assert.match(first.note, /^Re-take did not reach the playout server: HOUSE_STRAP\/HOUSE_STRAP is still on 1-21 - refused/);
+  assert.equal(first.note, 'Re-take failed: HOUSE_STRAP/HOUSE_STRAP is still on 1-21. refused (target)');
 
   const refused = fakeAct('ok', 'target');
   const second = await runServerVerb({ verb: 'take', cue: cue('c1', 'strap'), item: strap, label: 'Re-take', live, slotNow: slot(2, 21), values: () => ({}), act: refused.act });
@@ -300,7 +300,20 @@ test('a refused move-off leaves everything where it was; a refused take after it
   // A plain refusal with nothing moved changes nothing.
   const plain = await runServerVerb({ verb: 'take', cue: cue('c2', 'clip'), item: clip, label: 'Take', live: undefined, slotNow: slot(2, 10), values: () => ({}), act: fakeAct('bridge').act });
   assert.deepEqual(plain.accepted, []);
-  assert.equal(plain.note, 'Take did not reach the playout server: refused (bridge)');
+  assert.equal(plain.note, 'Take failed: refused (bridge)');
+});
+
+test('a Take sent and not answered says it may still air, and moves nothing (#2384)', async () => {
+  const detail = 'NoaCG Bridge did not answer in time. It may still happen: check the output before you send it again.';
+  const act = async () => ({ state: 'server', detail, uncertain: true });
+  const outcome = await runServerVerb({ verb: 'take', cue: cue('c2', 'clip'), item: clip, label: 'Take', live: undefined, slotNow: slot(2, 10), values: () => ({}), act });
+  assert.equal(outcome.ok, false);
+  assert.deepEqual(outcome.accepted, []);
+  assert.equal(outcome.note, `Take was sent but not confirmed: ${detail}`);
+  // Carried as such, so a folder's Out owes it (#2811); a plain refusal is not uncertain.
+  assert.equal(outcome.uncertain, true);
+  const refused = await runServerVerb({ verb: 'take', cue: cue('c2', 'clip'), item: clip, label: 'Take', live: undefined, slotNow: slot(2, 10), values: () => ({}), act: async () => ({ state: 'server', detail: 'no' }) });
+  assert.equal(refused.uncertain, undefined);
 });
 
 test('the store\'s two parts notify only their own subscribers, and only on a real change', () => {
@@ -585,6 +598,18 @@ const withPlayback = (c, p) => ({ ...c, playback: p });
 const graphic = (id) => ({ id, sourceId: `g-${id}`, label: id, values: {} });
 const address = (item) => `${item.channel}-${item.layer}`;
 
+test('a rundown row marks a clip\'s fades and trim, and nothing for a cue without them or a still', () => {
+  const item = vt('a', 30);
+  assert.deepEqual(playback.timingMarks({}, item), { fade: null, trim: null });
+  assert.deepEqual(playback.timingMarks({ playback: { end: 'loop', levelDb: -6 } }, item), { fade: null, trim: null });
+  assert.deepEqual(playback.timingMarks({ playback: { fadeIn: 'long', fadeOut: 3 } }, item).fade, { glyph: '◢◣', says: 'Fades in 1 s, out 3 s' });
+  assert.deepEqual(playback.timingMarks({ playback: { fadeOut: 'short' } }, item).fade, { glyph: '◣', says: 'Fades out 0.5 s' });
+  assert.deepEqual(playback.timingMarks({ playback: { fadeIn: 2 } }, item).fade, { glyph: '◢', says: 'Fades in 2 s' });
+  assert.deepEqual(playback.timingMarks({ playback: { trimIn: 5, trimOut: 20 } }, item).trim, { says: 'Plays 0:05 to 0:20' });
+  assert.deepEqual(playback.timingMarks({ playback: { trimIn: 5 } }, item).trim, { says: 'Plays 0:05 to the end' });
+  assert.deepEqual(playback.timingMarks({ playback: { fadeIn: 1, trimIn: 5 } }, { ...item, mediaKind: 'still' }), { fade: null, trim: null });
+});
+
 test('THE LOOP RULE: the cue\'s own ending, else the legacy loop, else hold; a still holds', () => {
   const item = vt('a', 10);
   assert.equal(playback.effectiveEnd({}, item), 'hold');
@@ -616,6 +641,39 @@ test('a legacy cue sends exactly today\'s action; the settings go out as the pla
   assert.deepEqual(serverAction('out', item, at, {}, undefined, {}), { verb: 'out', slot: at, item: { kind: 'media', name: 'A' } });
   // 0 dB is the file as it is.
   assert.equal(serverAction('take', item, at, {}, 'c1', { playback: { levelDb: 0 } }).playback, undefined);
+});
+
+test('a fade is any length in seconds: Take fades in, Out and a Clear at the end fade out, the words keep their length', () => {
+  const item = vt('a', 10);
+  const at = slot(2, 10);
+  assert.deepEqual(serverAction('take', item, at, {}, 'c1', { playback: { fadeIn: 3 } }).playback, { fadeIn: 3 });
+  assert.deepEqual(serverAction('take', item, at, {}, 'c1', { playback: { end: 'clear', fadeOut: 2.5 } }).playback, { end: 'clear', fadeOut: 2.5 });
+  assert.deepEqual(serverAction('out', item, at, {}, undefined, { playback: { fadeOut: 4 } }), { verb: 'out', slot: at, item: { kind: 'media', name: 'A' }, fadeOut: 4 });
+  // A value this build cannot play is a cut, never a refused or broken action; more than 10 s is 10 s.
+  for (const bad of [0, -1, Number.NaN, 'medium']) {
+    assert.deepEqual(serverAction('take', item, at, {}, 'c1', { playback: { fadeIn: bad } }), { verb: 'take', item: { kind: 'media', name: 'A' }, slot: at, cueId: 'c1' });
+  }
+  assert.equal(playback.fadeSeconds(30), 10);
+  // Half a second and a second save as the words a page from before numbers reads; nothing is a cut.
+  assert.equal(playback.fadeToSave(0.5), 'short');
+  assert.equal(playback.fadeToSave(1), 'long');
+  assert.equal(playback.fadeToSave(2.345), 2.35);
+  assert.equal(playback.fadeToSave(0), null);
+  assert.equal(playback.fadeToSave(null), null);
+  // A Clear at the end fades within the part of the file that plays (10 s, or 3 s trimmed); Out's
+  // fade and a fade in run on their own, so a Hold or Loop clip takes any length.
+  const clear3 = { playback: { end: 'clear', trimIn: 2, trimOut: 5 } };
+  assert.equal(playback.fadeProblem(10, 'fadeOut', { playback: { end: 'clear' } }, item), null);
+  assert.equal(playback.fadeProblem(4, 'fadeOut', clear3, item), 'A Clear at the end fades within the 0:03 the clip plays.');
+  assert.equal(playback.fadeProblem(4, 'fadeIn', clear3, item), null);
+  assert.equal(playback.fadeProblem(4, 'fadeOut', { playback: { end: 'loop', trimIn: 2, trimOut: 5 } }, item), null);
+  assert.equal(playback.fadeProblem(4, 'fadeOut', { playback: { end: 'clear' } }, { ...item, frames: 0, fps: 0 }), null);
+  // One saved before a trim made the clip shorter still ends on the clip's end at Take and on air.
+  assert.deepEqual(serverAction('take', item, at, {}, 'c1', { playback: { ...clear3.playback, fadeOut: 8 } }).playback, { end: 'clear', fadeOut: 3, trim: { in: 2, out: 5 } });
+  assert.deepEqual(serverAction('out', item, at, {}, undefined, { playback: { ...clear3.playback, fadeOut: 8 } }).fadeOut, 8);
+  // The needs table sees a numeric fade like a word.
+  assert.deepEqual(playback.playbackNeeds({ playback: { fadeOut: 3 } }, item), [playback.NEEDS.fade]);
+  assert.deepEqual(playback.playbackNeeds({ playback: { fadeOut: 0 } }, item), []);
 });
 
 test('a cue the running Bridge or server cannot honour is not taken, and says why (§18 case 12)', () => {
@@ -795,6 +853,8 @@ test('TO STUDIO: every remaining segment, less every MIX it comes in on; unknown
   // Three 10-second clips joined by two 1-second fades end after 28 seconds, not 30.
   assert.equal(toStudioSeconds(10, [entry(10, { fadeIn: 1 }), entry(10, { fadeIn: 1 })]), 28);
   assert.equal(toStudioSeconds(4.5, [entry(20, { trim: { in: 5, out: 15 } })]), 14.5);
+  // A fade in longer than its file never takes time away from the clips around it.
+  assert.equal(toStudioSeconds(10, [entry(3, { fadeIn: 8 })]), 10);
   assert.equal(toStudioSeconds(null, [entry(10)]), null);
   assert.equal(toStudioSeconds(3, [{ item: { kind: 'media', name: 'X' }, media: { kind: 'movie', seconds: 0 } }]), null);
 });
@@ -887,4 +947,38 @@ test('a server item is refused only on the NoaCG output slot, naming it (studio-
   // Under it, over it, and the same layer on another channel are the operator's to use.
   for (const address of ['1-10', '1-21', '1-5', '2-20']) assert.equal(outputSlotRefusal(address, output), null);
   assert.equal(outputSlotRefusal('2-10', { channel: 2, layer: 10 }), 'Layer 10 on Channel 2 is the NoaCG output. Choose another layer for this.');
+});
+
+test('a CasparCG refusal is said from its code, naming the file and the slot, with what to do', async () => {
+  const at = slot(2, 21);
+  const server = (raw) => ({ state: 'server', detail: `bridge words for ${raw}`, raw });
+  assert.equal(
+    playoutTrouble(server('404 PLAY FAILED'), at, { name: 'GIORNO', kind: 'media' }),
+    "Media offline: CasparCG could not find or open GIORNO (404 PLAY FAILED). Check that it is in the server's media folder.",
+  );
+  assert.equal(
+    playoutTrouble(server('404 CG ERROR'), at, { name: 'BK/SB01', kind: 'template' }),
+    "Media offline: CasparCG could not find or open the template BK/SB01 (404 CG ERROR). Check that it is in the server's template folder.",
+  );
+  assert.equal(playoutTrouble(server('404 PLAY FAILED'), at, { sequence: true }), 'Media offline: CasparCG could not find or open one of the files (404 PLAY FAILED). Check the rundown for MEDIA OFFLINE.');
+  assert.equal(playoutTrouble(server('404 CG ERROR'), at), 'CasparCG has nothing on 2-21 to act on (404 CG ERROR). It may already be off.');
+  assert.match(playoutTrouble(server('404 PLAY FAILED'), at, { kind: 'output' }), /^CasparCG could not open the NoaCG output page on 2-21/);
+  assert.equal(playoutTrouble(server('401 CG ERROR'), at, { name: 'GIORNO' }), "CasparCG refused 2-21 (401 CG ERROR). Check that channel 2 exists in the server's config.");
+  assert.match(playoutTrouble(server('403 PLAY ERROR'), at), /^CasparCG refused a setting of this cue on 2-21 \(403 PLAY ERROR\)/);
+  assert.match(playoutTrouble(server('400 ERROR'), at), /^CasparCG did not understand the command NoaCG Bridge sent \(400 ERROR\)\. Update NoaCG Bridge/);
+  assert.match(playoutTrouble(server('502 PLAY FAILED'), at, { name: 'GIORNO' }), /^CasparCG could not read GIORNO \(502 PLAY FAILED\)\. The file may be damaged/);
+  assert.equal(playoutTrouble(server('500 FAILED'), at), "CasparCG failed on 2-21 (500 FAILED). Check the server's log.");
+  // No status line, another state, another adapter: the Bridge's own sentence stands.
+  assert.equal(playoutTrouble({ state: 'server', detail: 'CasparCG did not answer on 127.0.0.1:5250.' }, at), 'CasparCG did not answer on 127.0.0.1:5250.');
+  assert.equal(playoutTrouble({ state: 'bridge', detail: 'NoaCG Bridge stopped answering.', raw: '404 X' }, at), 'NoaCG Bridge stopped answering.');
+  assert.equal(playoutTrouble(server('404 X'), { adapter: 'vmix', player: 'clips' }, { name: 'GIORNO' }), 'bridge words for 404 X');
+});
+
+test('a Take CasparCG refuses for a missing file names that file, and an Out names none', async () => {
+  const missing = async () => ({ state: 'server', detail: 'CasparCG has no such file: 404 PLAY FAILED.', raw: '404 PLAY FAILED' });
+  const one = await runServerVerb({ verb: 'take', cue: cue('c2', 'clip'), item: clip, label: 'Take', live: undefined, slotNow: slot(2, 10), values: () => ({}), act: missing });
+  assert.match(one.note, new RegExp(`^Take failed: Media offline: CasparCG could not find or open ${clip.name} \\(404 PLAY FAILED\\)`));
+  // An Out opens no file: a 404 there is about the slot, never a missing file.
+  const out = await runServerVerb({ verb: 'out', cue: cue('c2', 'clip'), item: clip, label: 'Out', live: { cueId: 'c2', slot: slot(2, 10) }, slotNow: slot(2, 10), values: () => ({}), act: missing });
+  assert.equal(out.note, 'Out failed: CasparCG has nothing on 2-10 to act on (404 PLAY FAILED). It may already be off.');
 });

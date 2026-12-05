@@ -4,6 +4,7 @@
 // guards: src/templates/behaviours/credits.ts
 // guards: src/templates/importedDesign/svg.ts
 // guards: src/templates/importedDesign/svgBind.ts
+// guards: src/templates/importedDesign/behaviourRuntime.ts, src/templates/importedDesign/behaviourReads.ts
 //
 // IMPORTED CREDITS IN THE ARTWORK'S OWN STYLING: the model (jev-svg-import row 16, AC-13).
 //
@@ -643,13 +644,37 @@ const sha = (o) => hash(JSON.stringify(o));
  *  interpreter in every build's js gained the exit-rest undo; with the previous interpreter swapped
  *  back in, each build hashes to its previous pin exactly. Re-taken for #2355: only the SVG fit runtime
  *  every build carries moved (a centred figure keeps its drawn size). The editable pin re-taken for
- *  the parser's comma rule (a role's names, several to a line), asserted in credits-parser.test.mjs. */
+ *  the parser's comma rule (a role's names, several to a line), asserted in credits-parser.test.mjs. Every pin in this file re-taken for
+ *  the text-room review: only the SVG fit runtime and the behaviour runtime's panel lookup moved;
+ *  with those two files from main swapped back in, every build hashes to its previous pin. Every
+ *  pin in this file re-taken for #2691: only the behaviour runtime moved (a readout keeps the
+ *  alignment it was drawn with); with main's behaviourRuntime.ts swapped back in, every build
+ *  hashes to its previous pin. */
+// Re-taken for svg-template-library TL2: the behaviour runtime now emits its NOACG_BEHAVIOUR_READS
+// line (importedDesign/behaviourReads.ts); nothing else in these builds moved. The role-above and
+// faced pins below were re-taken for the same line. Re-taken for TL4 (look motion) and for TL5:
+// only the behaviour runtime moved (the share kind's `count`, the row-pick kind's `start`, and
+// their READS words); with main's behaviourRuntime.ts and behaviourReads.ts swapped back in, every
+// build hashes to its previous pin. Re-taken for TL5 group 7 the same way (the text kind's
+// `filled`, the list kind's `of`, `reached`, `has-label`, `has-amount`, `span` and `amount`, the
+// row-pick kind's `inUse`, and their READS words). Every pin in this file re-taken for the text
+// box the author sets and the cut line (2026-11-23): only svgFit.js and svgGrowth.js moved; with
+// main's two files swapped back in, every build hashes to its previous pin. Re-taken for the
+// Route (the look entrance `draw` and its READS word): only behaviourRuntime.ts and
+// behaviourReads.ts moved; with main's two swapped back in, every pin here, the role-above and the
+// faced pins below hash to their previous values. Re-taken for the capitals rule (a line in
+// capitals is a role in a list with no other role mark, 2026-12-01): only CREDITS_PARSER_JS moved,
+// so the editable pin here, the role-above and the faced pins below changed and the artwork and
+// fixed pins, which carry no parser, did not.
+// Re-taken for the blanked vote row (#2702, the share kind's `label` and the paint loop's blank
+// write; no new READS word): only behaviourRuntime.ts moved; with main's swapped back in, every
+// pin here, the role-above and the faced pins below hash to their previous values.
 const PINS = {
-  editable: 'eb64ce3d32815aad',
-  artwork: '6ae5a3dd2ba05e94',
-  'fixed:credits-1': 'c4f5b8c9f6482163',
-  'fixed:credits-2': 'f61330c0b459ee0a',
-  'fixed:credits-3': 'a3d5e4aeb160f29c',
+  editable: '754fedc8bf6cf465',
+  artwork: '6c847f2a0fbb82cb',
+  'fixed:credits-1': 'a5fe45d58f4ef5e4',
+  'fixed:credits-2': 'fc2104034dffeb91',
+  'fixed:credits-3': 'a5d345ebbbadc4bc',
 };
 
 if (process.env.CREDITS_PRINT_STYLED) console.log(JSON.stringify({ styled: R.styled, fallbacks: R.fallbacks, issue1941: R.issue1941 }, (k, v) => (['doc', 'html', 'css', 'js', 'sourceMarkup', 'outer'].includes(k) ? undefined : v), 1));
@@ -1057,8 +1082,11 @@ test('#1955: the editable roll\'s list holder keeps its line breaks through the 
  *  asserts it. Re-taken for #1795, as the pins above: only the shared interpreter moved. Re-taken
  *  when the title began rolling with the list: the roll's js gains creditsRiders, creditsTitle
  *  (the list's first line in the drawn title's look) and the parser its comma rule, html and css
- *  unchanged; e2e/svg-templates.spec.ts walks the roll. */
-const ROLE_ABOVE_PINS = { one: '34b8cc68f3576744', bold: '0eed6ced3d449700', grouped: '0a5e9b6abede99a5', roleGroup: '6503f0db3795bdd5', idGroup: '99282645b4a1f50c' };
+ *  unchanged; e2e/svg-templates.spec.ts walks the roll. Re-taken when artwork drawn below the
+ *  last name began closing the roll (creditsDrawnEnd, creditsBounds), html and css unchanged;
+ *  e2e/import-svg-credits.spec.ts walks it. Re-taken when a blank line began taking a drawn
+ *  section gap before a role, html and css unchanged; the same spec walks it. */
+const ROLE_ABOVE_PINS = { one: '66628ed07e899509', bold: '6775ce665629bb18', grouped: 'ff2939c426edcb14', roleGroup: '2a3c00fb61263d09', idGroup: '3e0d3a26f50b6a69' };
 const BESIDE = ['beside', 'besideEnd', 'hebrewBeside', 'namesLeft', 'pickBesideName'];
 
 test('row 20: role-above styled credits build exactly as row 19 built them', () => {
@@ -1071,8 +1099,8 @@ test('row 20: role-above styled credits build exactly as row 19 built them', () 
  *  styled one is as main built it before #1965; the editable one gained exactly creditsSettle.
  *  Both re-taken for #2098 and the styled one for #2108 and #2104, as the pins above, and both
  *  for #1795 (the shared interpreter only), and both for the comma rule and the styled one for
- *  creditsRiders and creditsTitle, as the pins above. */
-const FACED_PINS = { styled: '4849a59b746cb690', editable: '39484133277ea4bb' };
+ *  creditsRiders and creditsTitle, and the styled one for the closing artwork and the section gap, as the pins above. */
+const FACED_PINS = { styled: '7420615dfe331491', editable: 'c09b8ee9ab3f1a24' };
 
 test('#1969, #1965: a styled or editable roll whose design ships a face builds as pinned, with its second measure', () => {
   for (const k of ['styled', 'editable']) {

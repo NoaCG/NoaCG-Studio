@@ -26,12 +26,15 @@ import {
   svgClockTarget,
   svgCountdownDrawn,
   styledCreditsOf,
+  creditsRollsAll,
+  hasPictureField,
 } from './draft';
 import { SCORE_MAX_ROWS } from '../../../templates/behaviours/score';
 import { BEHAVIOUR_WORDS, rolesOf, type RecipeRole } from '../../../templates/behaviours/recipe';
 import { BEHAVIOUR_RECIPES, recipeById } from '../../../templates/behaviours/registry';
 import { CLOCK_PICKER_MODES } from '../../../templates/behaviours/clock';
 import { quizHasNoLock } from '../../../templates/behaviours/quiz';
+import { extraPrefixOf } from '../../../templates/behaviours/naming';
 import { formatClockTarget, localTimeZone, parseClockTarget, proposeClockTarget, resolveClockTarget, type ClockTargetResolution } from '../../../control/clockTarget';
 import { svgSourceRevision } from '../../../ai/svgInterpretation/contract';
 import {
@@ -47,7 +50,7 @@ import {
   type FillLayer,
   type FillPick,
 } from './fieldAutoMap';
-import { measureLayers } from './stageMeasure';
+import { drawnOutsideArtboard, measureLayers } from './stageMeasure';
 import { ClockFoldPick, targetFormat } from './ClockFold';
 import { CREDITS_CARD_SECONDS } from '../../../templates/behaviours/credits';
 import { CREDITS_RENDERED, creditsPreview, type CreditsListItem, type CreditsPreview } from '../../../templates/importedDesign/creditsRoll';
@@ -68,6 +71,11 @@ const PICK_A_LAYER = 'Pick a text layer';
 /** The four recipes the wizard holds in shapes of their own (draft.ts); every other one is the
  *  generic draft and is listed from the registry. */
 const LEGACY_RECIPES = new Set(['quiz', 'score', 'countdown', 'vote']);
+/** The "More" group of the Graphic type dropdown: every registry recipe with no line of its own. */
+const MORE_TYPES = BEHAVIOUR_RECIPES.filter((r) => !r.instanced && !LEGACY_RECIPES.has(r.id));
+/** The draft kinds with their own dropdown line, by the recipe whose description explains them. */
+const KIND_RECIPE: Record<string, string> = { quiz: 'quiz', poll: 'vote', score: 'score', timer: 'countdown' };
+const LOWER_THIRD_LINE = 'Lower third: it comes on and off with the text you type.';
 
 /** How many answer rows a quiz board may carry, and the least it can carry. Written once
  *  because the SEED reads off the artwork now (one question, the rest answers) and a seed the
@@ -132,7 +140,7 @@ function behaviourNoun(b: SvgBehaviourDraft): string {
  * author answers which column holds the roles. The answer changes the preview and the saved
  * anchor kinds, which is what the live graphic copies; the draft keeps the answer itself.
  */
-function CreditsListPreview({ stage, layers, creditsId, measured, saved, savedFor, swap, fixed, still, cards, advance, onPatch }: {
+function CreditsListPreview({ stage, layers, creditsId, measured, saved, savedFor, swap, fixed, still, cards, advance, rollsAll, outside, placedLines, onPatch }: {
   stage: RefObject<HTMLDivElement | null>;
   layers: SvgImportResult['candidates'];
   creditsId: string;
@@ -150,7 +158,14 @@ function CreditsListPreview({ stage, layers, creditsId, measured, saved, savedFo
   /** The author chose cards, and the seconds each holds where stated. */
   cards: boolean;
   advance: number | undefined;
-  onPatch: (patch: Pick<SvgRecipeDraft, 'credits' | 'creditsFor' | 'creditsSwap' | 'creditsArtwork' | 'creditsStill' | 'creditsCards' | 'creditsAdvance'>) => void;
+  /** Fixed artwork only: whether everything rolls, as the draft answers it now (`creditsRollsAll`),
+   *  and the drawn-outside evidence the draft holds, which this step measures (Rules R8). */
+  rollsAll: boolean;
+  outside: boolean;
+  /** Texts drawn as outlines and given a live field: they stand in place over the artwork, outside
+   *  the SVG, so they do not roll with everything else (said where the choice is made). */
+  placedLines: boolean;
+  onPatch: (patch: Pick<SvgRecipeDraft, 'credits' | 'creditsFor' | 'creditsSwap' | 'creditsArtwork' | 'creditsStill' | 'creditsCards' | 'creditsAdvance' | 'creditsWhole' | 'creditsOutside'>) => void;
 }) {
   // The parent passes a fresh list every render; the ids are what the reading depends on.
   const idKey = layers.map((c) => c.id).join('\n');
@@ -168,6 +183,20 @@ function CreditsListPreview({ stage, layers, creditsId, measured, saved, savedFo
   const key = (p: CreditsPreview) => (p.styled ? JSON.stringify(p.anchors) : '');
   const asks = !!readings?.swapped && (readings.read.styled || readings.swapped.styled) && key(readings.read) !== key(readings.swapped);
   const shown = readings ? (swap && asks && readings.swapped ? readings.swapped : readings.read) : null;
+  // Whether anything other than the credits text is drawn outside the artboard: only a whole roll
+  // can bring it on screen, so it is the drawing's case for rolling everything (Rules R8).
+  const anchorKey = shown?.styled ? shown.anchors.map((a) => a.candidateId).join('\n') : '';
+  const drawnOutside = useMemo(
+    () => (stage.current ? drawnOutsideArtboard(stage.current, [creditsId, ...anchorKey.split('\n').filter(Boolean)]) : false),
+    // `measured` stands for the stage's render, as above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [stage, creditsId, anchorKey, measured],
+  );
+  useEffect(() => {
+    if (drawnOutside !== outside) onPatch({ creditsOutside: drawnOutside ? true : undefined });
+    // The callback is the parent's patch of this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawnOutside, outside]);
   const reading = shown?.styled && CREDITS_RENDERED[shown.layout].includes('roll') ? shown : null;
   const stills = !!reading && CREDITS_RENDERED[reading.layout].includes('static');
   const decks = !!reading && CREDITS_RENDERED[reading.layout].includes('cards');
@@ -192,6 +221,8 @@ function CreditsListPreview({ stage, layers, creditsId, measured, saved, savedFo
   const rtl = readings?.read.rtl ?? false;
   // Only credits that can be styled offer the choice; the one that cannot is fixed artwork anyway.
   const artwork = !!reading && fixed;
+  // Fixed artwork either way - by the author's choice or because the drawing cannot be styled.
+  const fixedArtwork = !reading || fixed;
   return (
     <>
       {reading && (
@@ -205,6 +236,16 @@ function CreditsListPreview({ stage, layers, creditsId, measured, saved, savedFo
             <option value="editable">Editable, in this design&apos;s styling</option>
             <option value="artwork">Fixed artwork</option>
           </select>
+        </label>
+      )}
+      {fixedArtwork && (
+        <label className="save-field">
+          <span>Rolls</span>
+          <select value={rollsAll ? 'all' : 'text'} onChange={(e) => onPatch({ creditsWhole: e.target.value === 'all' })} data-testid="map-svg-credits-rolls">
+            <option value="text">The credits text</option>
+            <option value="all">Everything in the file</option>
+          </select>
+          {rollsAll && placedLines && <span className="hint" data-testid="map-svg-credits-rolls-placed">Text drawn as outlines and made a field stays in place.</span>}
         </label>
       )}
       {stills && !artwork && (
@@ -515,7 +556,9 @@ export default function BehaviourSection({
   const generic = behaviour?.kind === 'recipe' ? behaviour : null;
   const genericRecipe = generic ? recipeById(generic.recipe) : null;
   const genericRoles = (genericRecipe?.roles ?? []).filter((role) => generic?.recipe !== 'credits' || role.id !== 'box');
-  const genericRows = generic?.rows ?? null;
+  // A draft with no rows saved leaves them out (the meter's tiers, none by default); a recipe that
+  // declares a row set still offers its row count.
+  const genericRows = generic?.rows ?? (genericRecipe?.rows ? [] : null);
   const patchGeneric = (patch: Partial<SvgRecipeDraft>) => {
     if (generic) onDraft({ svgBehaviour: { ...generic, ...patch } });
   };
@@ -613,6 +656,9 @@ export default function BehaviourSection({
   const behaviourGaps = behaviourBindingGaps(draft);
   // A time layer says what it does even before anyone answers: unanswered, it stays as typed.
   const clockPart = clockRows.length === 0 ? '' : clock ? (CLOCK_PICKER_MODES.find((m) => m.mode === clock.mode)?.summary ?? '') : 'the time stays as typed';
+  const typeId = behaviour ? (behaviour.kind === 'recipe' ? behaviour.recipe : KIND_RECIPE[behaviour.kind] ?? behaviour.kind) : null;
+  const typeRecipe = typeId ? recipeById(typeId) : undefined;
+  const typeLine = typeRecipe ? `${typeRecipe.name}: ${typeRecipe.description}` : LOWER_THIRD_LINE;
 
   // ── THE STEP EXPLAINS ITSELF, AND OFFERS TO DO THE REST (fieldAutoMap.ts) ──
   // The inventories the fill may draw on are EXACTLY what the pickers below offer, for the same
@@ -723,7 +769,10 @@ export default function BehaviourSection({
     };
     collect(behaviour);
   }
-  const hiddenUnclaimed = (draft.designSvg?.groups ?? []).filter((g) => g.hidden && !claimed.has(g.id));
+  // The layers offered as switches and choices: every hidden one nothing claimed, and a layer
+  // NAMED as a choice's option even when drawn visible, since that is the option the
+  // choice starts on (svg-template-library TL5).
+  const extraCandidates = (draft.designSvg?.groups ?? []).filter((g) => (g.hidden || extraPrefixOf(g.label)?.kind === 'choice') && !claimed.has(g.id));
   /** A type with drawn MOMENTS to bind (a look shown and hidden, never a bar drawn full, which
    *  is visible by design), in a file with no hidden layer to bind them to. */
   const noHiddenLayers =
@@ -744,8 +793,8 @@ export default function BehaviourSection({
     onDraft({ svgExtras: [...rest, next] });
   };
   const extraCounts = (() => {
-    const switches = draft.svgExtras.filter((e) => e.use === 'switch' && hiddenUnclaimed.some((g) => g.id === e.candidateId)).length;
-    const choiceNames = new Set(draft.svgExtras.filter((e) => e.use === 'choice' && hiddenUnclaimed.some((g) => g.id === e.candidateId)).map((e) => e.group ?? ''));
+    const switches = draft.svgExtras.filter((e) => e.use === 'switch' && extraCandidates.some((g) => g.id === e.candidateId)).length;
+    const choiceNames = new Set(draft.svgExtras.filter((e) => e.use === 'choice' && extraCandidates.some((g) => g.id === e.candidateId)).map((e) => e.group ?? ''));
     const parts = [
       switches > 0 ? `${switches} ${switches === 1 ? 'switch' : 'switches'}` : '',
       choiceNames.size > 0 ? `${choiceNames.size} ${choiceNames.size === 1 ? 'choice' : 'choices'}` : '',
@@ -757,8 +806,12 @@ export default function BehaviourSection({
     <>
       {(textLayers.length > 0 || (draft.designSvg?.groups.length ?? 0) > 0) && (
         <div className="panel-section" data-testid="map-svg-behaviour">
+          {/* ONE DROPDOWN, NAMES ONLY (owner, 2026-11-23: "no one is reading all that text"). The
+              drop already picks the type when the layer names give it away (`proposeSvgBehaviour`),
+              so the dropdown is the correction, not a question; what each type does sits behind
+              the info button, one line for the type that is chosen. */}
           <SectionHead
-            title="What it does"
+            title="Graphic type"
             summary={
               [
                 clockPart,
@@ -767,39 +820,24 @@ export default function BehaviourSection({
                     ? `${behaviourNoun(behaviour)}, once you say ${behaviourGaps[0]}`
                     : behaviourSummaryLine(behaviour)
                   : steppers,
-              ].filter(Boolean).join(' · ') || 'it just comes on and off'
+              ].filter(Boolean).join(' · ') || undefined
             }
             testid="map-svg-why-behaviour"
           >
-            {/* THE LIST BELOW ALREADY SAYS WHAT EACH ONE DOES, one line each, so a paragraph
-                naming all three again was the step reading itself out loud (owner walk,
-                2026-09-03: "it needs to be shorter and just what it does"). */}
-            <p>Pick one and the operator gets real buttons on the control page for it.</p>
-            <p>
-              Your artwork does not change. You say which drawn layer shows at each moment. Leave
-              a quiz moment undrawn and NoaCG paints its own neutral look for it; every other
-              behaviour shows nothing extra there, and still works.
-            </p>
-            {/* SAY WHAT THE ARTWORK ALREADY EARNED. A scoreboard is the case that made this
-                necessary: a layer holding a plain figure becomes a number field and every control
-                surface draws one as a ± stepper. The step offered "Nothing. It comes on and off.",
-                the reader read the whole list as "there is no scoreboard here", and nothing
-                anywhere said their scores were already drivable. It used to end "that is the whole
-                of a scoreboard", which stopped being true the day the score tracker shipped: the
-                steppers are still a real road, and they play nothing and reset nothing. */}
+            <p>{typeLine}</p>
+            <p>Your artwork does not change. The operator gets buttons on the control page for the type you pick.</p>
             {numberFields.length > 0 && (
               <p data-testid="map-svg-behaviour-steppers">
                 {numberFields.length === 1 ? 'One layer holds' : `${numberFields.length} layers hold`}{' '}
                 a plain figure ({numberFields.map((f) => f.title).join(', ')}), so the operator
-                already gets a + and a − for {numberFields.length === 1 ? 'it' : 'each'}, with no
-                behaviour chosen. The score tracker adds the flash you drew and a reset between
-                games.
+                already gets a + and a − for {numberFields.length === 1 ? 'it' : 'each'}. Scoreboard
+                adds the flash you drew and a reset between games.
               </p>
             )}
           </SectionHead>
           <label className="save-field">
-            <span>Behaviour</span>
             <select
+              aria-label="Graphic type"
               value={behaviour ? (behaviour.kind === 'recipe' ? behaviour.recipe : behaviour.kind) : 'none'}
               onChange={(e) => {
                 const want = e.target.value;
@@ -882,22 +920,22 @@ export default function BehaviourSection({
               }}
               data-testid="map-svg-behaviour-kind"
             >
-              <option value="none">
-                {numberFields.length > 0
-                  ? 'Nothing extra. The number layers already get + and −.'
-                  : 'Nothing. It comes on and off.'}
-              </option>
-              <option value="quiz">Quiz. Select an answer, lock it in, reveal it.</option>
-              <option value="poll">Live vote. The room votes; the bars move; you show the result.</option>
-              <option value="score">Score tracker. A point per press, per team, and a new game.</option>
-              {(timer || countdownDrawn) && <option value="timer">Countdown. It starts on air; you hold it, let it go, reset it.</option>}
+              <optgroup label="Common">
+                <option value="none">Lower third</option>
+                <option value="quiz">Quiz</option>
+                <option value="poll">Live vote</option>
+                <option value="score">Scoreboard</option>
+                {(timer || countdownDrawn) && <option value="timer">Countdown</option>}
+              </optgroup>
               {/* Every other recipe, from the registry: a recipe added tomorrow is offered here
-                  with no new line, in the words its declaration carries. */}
-              {BEHAVIOUR_RECIPES.filter((r) => !r.instanced && !LEGACY_RECIPES.has(r.id)).map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}. {r.description}
-                </option>
-              ))}
+                  with no new line, under the name its declaration carries. */}
+              <optgroup label="More">
+                {MORE_TYPES.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </optgroup>
             </select>
           </label>
           {clockRows.length > 0 && (
@@ -1064,10 +1102,28 @@ export default function BehaviourSection({
                     ))}
                   </select>
                 </label>
+                {/* A POLL RESULT (svg-template-library TL5): the figures are typed, not voted, so
+                    they show from the take instead of waiting for Show result. Offered only where a
+                    figure or a count is drawn, the only layers the box changes. */}
+                {(poll.figures === true || poll.rows.some((r) => r.value || r.count)) && (
+                  <label className="save-field" title="The figures show from the take, as typed results do, instead of waiting for Show result.">
+                    <input
+                      type="checkbox"
+                      checked={poll.figures === true}
+                      onChange={(e) => {
+                        const { figures: _figures, ...rest } = poll;
+                        void _figures;
+                        onDraft({ svgBehaviour: e.target.checked ? { ...rest, figures: true } : rest });
+                      }}
+                      data-testid="map-svg-poll-figures"
+                    />
+                    <span>Poll result</span>
+                  </label>
+                )}
               </div>
               <p className="hint">
                 Per option: the layer holding its wording, the bar whose length is its share, the
-                figure beside it, and a winner mark if you drew one. The bar is measured at the
+                figure beside it, its count, and a winner mark if you drew one. The bar is measured at the
                 length you drew it, and that length is 100%.
               </p>
               {/* The row layout is the quiz's, reused rather than restated: a marker, one wide
@@ -1132,6 +1188,23 @@ export default function BehaviourSection({
                         ))}
                       </select>
                       {hintFor('percent', rowKeyAt[at], row.value, `map-svg-poll-value-${at}`)}
+                    </label>
+                    <label className="save-field">
+                      <span>Count</span>
+                      <select
+                        value={row.count ?? ''}
+                        onChange={(e) => patchPollRow(at, { count: e.target.value })}
+                        onFocus={() => setHoverId(row.count || null)}
+                        data-testid={`map-svg-poll-count-${at}`}
+                      >
+                        <option value="">{NOT_DRAWN}</option>
+                        {textLayers.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                      {hintFor('count', rowKeyAt[at], row.count ?? '', `map-svg-poll-count-${at}`)}
                     </label>
                     <label className="save-field">
                       <span>Winner</span>
@@ -1397,7 +1470,7 @@ export default function BehaviourSection({
                     >
                       {Array.from({ length: genericRecipe.rows.max - genericRecipe.rows.min + 1 }, (_, i) => genericRecipe.rows!.min + i).map((n) => (
                         <option key={n} value={n}>
-                          {n} rows
+                          {n === 0 ? 'None' : n === 1 ? '1 row' : `${n} rows`}
                         </option>
                       ))}
                     </select>
@@ -1434,6 +1507,9 @@ export default function BehaviourSection({
                   still={!!generic.creditsStill}
                   cards={!!generic.creditsCards}
                   advance={generic.creditsAdvance}
+                  rollsAll={creditsRollsAll(generic, hasPictureField(draft))}
+                  outside={!!generic.creditsOutside}
+                  placedLines={draft.svgOutlines.some((f) => f.on)}
                   onPatch={patchGeneric}
                 />
               )}
@@ -1532,6 +1608,26 @@ export default function BehaviourSection({
                       {hintFor(`answer.${state}`, rowKeyAt[at], quiz.rows[at]?.[state] ?? '', `map-svg-quiz-${state}-${at}`)}
                     </label>
                   ))}
+                  {/* The row's own drawing: shown while its answer has text (TL5, Rule Q1). A
+                      plate is often one rectangle, so the drawn pool offers shapes too. */}
+                  <label className="save-field">
+                    <span>{roleLabel('quiz', 'answer.row')}</span>
+                    <select
+                      value={quiz.rows[at]?.row ?? ''}
+                      onChange={(e) => patchQuizRow(at, { row: e.target.value })}
+                      onFocus={() => setHoverId(quiz.rows[at]?.row || null)}
+                      data-testid={`map-svg-quiz-rowlayer-${at}`}
+                    >
+                      <option value="">{NOT_DRAWN}</option>
+                      {scoreDrawn.map((g) => (
+                        <option key={g.id} value={g.id}>
+                          {g.label}
+                          {g.hidden ? ' (hidden)' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {hintFor('answer.row', rowKeyAt[at], quiz.rows[at]?.row ?? '', `map-svg-quiz-rowlayer-${at}`)}
+                  </label>
                   </div>
                 </div>
               ))}
@@ -1559,7 +1655,7 @@ export default function BehaviourSection({
         </div>
       )}
 
-      {hiddenUnclaimed.length > 0 && (
+      {extraCandidates.length > 0 && (
         <div className="panel-section" data-testid="map-svg-extras">
           <SectionHead title="Switches and choices" summary={extraCounts} testid="map-svg-why-extras">
             <p>
@@ -1569,7 +1665,7 @@ export default function BehaviourSection({
               in your design app and it arrives set; otherwise pick here.
             </p>
           </SectionHead>
-          {hiddenUnclaimed.map((g) => {
+          {extraCandidates.map((g) => {
             const extra = extraOf(g.id);
             return (
               <div className="map-svg-row" key={g.id} data-testid={`map-svg-extra-${g.id}`}>

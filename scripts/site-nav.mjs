@@ -1,5 +1,5 @@
 // THE SITE'S CHROME: one top bar and one footer, the same on every public page (the landing,
-// /ograf, /privacy, /terms, /docs, /downloads, /whats-new and /roadmap).
+// /ograf, /privacy, /terms, /docs, /tools, /whats-new and /roadmap).
 //
 // Each page holds the markers `<!--site:header-->` and `<!--site:footer-->`, and the
 // generated-pages plugin in vite.config.ts replaces them with renderSiteChrome(<page>, <path>), in
@@ -10,25 +10,26 @@
 // The only thing that changes between pages is which link is marked as the current one, and the
 // page's name beside "NoaCG Studio" in the footer.
 //
-// `section` links point into the landing; on the landing itself they stay same-page anchors.
-// `always` links stay on a phone; the others leave the header below the width where the full row
-// stops fitting (src/site-chrome.css carries that cut, 860px).
+// THREE PAGES, NO SECTION LINKS (owner, 2026-12-03). The bar used to carry the landing's sections
+// (Create, Play or export, OGraf) too; the landing is short enough to scroll, and what visitors
+// come back for is What's new, the Docs and the Tools page, so those three are the whole bar.
+// Tools, the page with the things you install (NoaCG Bridge, the Companion module, the CLI, the
+// Template Library), is `prominent`: drawn as an outlined button. All three stay on a phone, on a
+// row of their own under the logo (src/site-chrome.css). The page was called Downloads until
+// then; /downloads redirects to /tools (vercel.json).
 
-/** The top bar, left to right, before the Start creating button. */
+/** The top bar's links, left to right. The Start creating button follows them. */
 export const SITE_NAV = [
-  { label: 'Create', href: '#start', section: true },
-  { label: 'Play or export', href: '#playout', section: true },
-  { label: 'OGraf', href: '#ograf', section: true },
   { label: "What's new", href: '/whats-new' },
-  { label: 'Docs', href: '/docs', always: true },
-  { label: 'Downloads', href: '/downloads' },
+  { label: 'Docs', href: '/docs' },
+  { label: 'Tools', href: '/tools', prominent: true },
 ];
 
 /** The footer's links, left to right (the landing's footer, which carried the fullest set). */
 export const SITE_FOOTER = [
   { label: 'contact.noacg@gmail.com', href: 'mailto:contact.noacg@gmail.com' },
   { label: 'Docs', href: '/docs' },
-  { label: 'Downloads', href: '/downloads' },
+  { label: 'Tools', href: '/tools' },
   { label: "What's new", href: '/whats-new' },
   { label: 'Roadmap', href: '/roadmap' },
   { label: 'Terms', href: '/terms' },
@@ -40,11 +41,20 @@ export const SITE_FOOTER = [
  *  footer (the landing says what NoaCG is). A page with the chrome markers must be listed here. */
 export const SITE_PAGES = {
   '/': { file: 'index.html', name: 'Broadcast graphics and playout' },
-  '/ograf': { file: 'ograf.html', name: 'OGraf starters' },
+  '/ograf': { file: 'ograf.html', name: 'OGraf' },
+  '/casparcg': { file: 'casparcg.html', name: 'CasparCG' },
+  '/compare': { file: 'compare.html', name: 'Compare' },
+  '/compare/spx-graphics': { file: 'compare/spx-graphics.html', name: 'SPX Graphics and NoaCG' },
+  '/compare/ograf-studio': { file: 'compare/ograf-studio.html', name: 'OGraf Studio and NoaCG' },
+  '/compare/loopic': { file: 'compare/loopic.html', name: 'Loopic and NoaCG' },
+  '/compare/singular-live': { file: 'compare/singular-live.html', name: 'Singular.live and NoaCG' },
+  '/compare/h2r-graphics': { file: 'compare/h2r-graphics.html', name: 'H2R Graphics and NoaCG' },
   '/privacy': { file: 'privacy.html', name: 'Privacy' },
   '/terms': { file: 'terms.html', name: 'Terms' },
   '/docs': { file: 'docs.html', name: 'Documentation' },
-  '/downloads': { file: 'downloads.html', name: 'Downloads' },
+  '/tools': { file: 'tools.html', name: 'Tools' },
+  '/templates': { file: 'templates.html', name: 'Templates' },
+  '/svg-templates': { file: 'svg-templates.html', name: 'SVG templates' },
   '/whats-new': { file: 'whats-new.html', name: "What's new" },
   '/roadmap': { file: 'roadmap.html', name: 'Roadmap' },
 };
@@ -64,20 +74,24 @@ const current = (href, here) => (href === here ? ' aria-current="page"' : '');
 export function renderSiteNav(path) {
   const here = pagePath(path);
   const links = SITE_NAV.map((link) => {
-    const href = link.section && here !== '/' ? `/${link.href}` : link.href;
-    const cls = link.always ? '' : ' class="gh"';
-    return `        <a${cls} href="${href}"${current(link.href, here)}>${link.label}</a>`;
+    const cls = link.prominent ? ' class="prominent"' : '';
+    return `        <a${cls} href="${link.href}"${current(link.href, here)}>${link.label}</a>`;
   });
-  return ['<nav>', ...links, '        <a class="btn btn-amber" href="/app#/new">Start creating</a>', '      </nav>'].join('\n');
+  return ['<nav>', ...links, '      </nav>'].join('\n');
 }
 
-/** The whole top bar: the mark, the wordmark home and the nav. */
+/** The bar's one call to action, after the nav: on a phone the nav drops to its own row and this
+ *  stays beside the logo. */
+export const START_BUTTON = '<a class="btn btn-amber" href="/app#/new">Start creating</a>';
+
+/** The whole top bar: the mark, the wordmark home, the nav and the Start creating button. */
 export function renderSiteHeader(path) {
   return [
     '<header class="top">',
     '      <div class="mark" aria-hidden="true"><i></i><i></i><i></i></div>',
     '      <a href="/" class="wordmark">Noa<span>CG</span><small>Studio</small></a>',
     `      ${renderSiteNav(path)}`,
+    `      ${START_BUTTON}`,
     '    </header>',
   ].join('\n');
 }

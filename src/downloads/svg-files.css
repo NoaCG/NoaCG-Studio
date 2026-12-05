@@ -1,0 +1,63 @@
+/* THE TEMPLATE LIBRARY PAGE (svg-templates.html, built by scripts/svg-files.mjs). The header, footer
+   and buttons are the site's (src/site-chrome.css), the hero the docs' (src/docs/docs.css); this
+   file adds only the packages and their preview grid. */
+
+.svg-files { padding: 18px 0 80px; }
+
+/* The whole library's zip, then a link to each package. */
+.svg-library-head {
+  display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-bottom: 40px;
+}
+.svg-library-head span { scroll-margin-top: 24px; }
+.svg-package-nav { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.svg-package-nav a { color: var(--amber); text-decoration: none; font-size: 14.5px; }
+.svg-package-nav a:hover { text-decoration: underline; }
+.svg-set { scroll-margin-top: 24px; }
+.svg-set + .svg-set { margin-top: 56px; }
+
+/* The set's name and one line on the left, its whole zip on the right; stacked on a phone. */
+.svg-set-head {
+  display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: end; justify-content: space-between;
+  margin-bottom: 18px;
+}
+.svg-set-head h2 { margin: 0 0 4px; font-size: 24px; }
+.svg-set-head p { margin: 0; color: var(--dim); max-width: 620px; }
+.doc-hero .lede a { color: var(--amber); white-space: nowrap; }
+
+/* Previews are 16:9 frames, so the grid keeps them large enough to read the layout. */
+.svg-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+}
+.svg-tile {
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px 12px;
+  padding: 10px 10px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+}
+.svg-tile img {
+  grid-column: 1 / -1; display: block; width: 100%; height: auto; aspect-ratio: 16 / 9;
+  border-radius: 7px; background: #000;
+}
+.svg-name { font-size: 14.5px; color: var(--paper); padding-left: 2px; }
+.svg-get {
+  font-family: var(--mono); font-size: 12px; letter-spacing: 0.06em;
+  padding: 6px 12px; border: 1px solid var(--line); border-radius: 7px;
+  color: var(--amber); text-decoration: none;
+}
+.svg-get:hover { border-color: color-mix(in srgb, var(--amber) 55%, transparent); }
+.svg-get::before { content: '↓ '; }
+.svg-zip { font-size: 13px; white-space: nowrap; }
+
+/* The catalog designs of the same type, so a reader sees what is already built in (D4). */
+.svg-builtins { grid-column: 1 / -1; margin: 0; font-size: 12.5px; color: var(--dim); }
+
+/* A tile: the default preview, then each named state the operator sees, small, with its name
+   under it. */
+.svg-states {
+  grid-column: 1 / -1; list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+}
+.svg-states li { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.svg-states img { border-radius: 5px; }
+.svg-states span { font-size: 12px; color: var(--dim); overflow-wrap: anywhere; }

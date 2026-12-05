@@ -19,8 +19,9 @@ base from the local `main`, which the merge queue does not move. If nothing chan
 
 ## 2. Review
 
-- Invoke the tool's review capability (Claude Code: the code-review skill; Codex: its review
-  mode) with exactly what `review-request.mjs` printed: the file list and the base sha.
+- Invoke the tool's review capability (Claude Code: the code-review skill at `medium`, `high` when
+  the diff touches a Risky path in `docs/plan-runs/known-traps.md`; Codex: its review mode) with
+  exactly what `review-request.mjs` printed: the file list and the base sha.
 - **Decide the mode from what came back.** Findings, or an explicit clean result, mean the pass
   ran (`delegated`). Anything else - instructions to fan out, an agent id or a promise of a later
   notification, an error - means it did not: do the review here yourself (`inline`), covering

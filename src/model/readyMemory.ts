@@ -16,6 +16,8 @@ export interface RememberedOutput {
   name: string;
   /** Last seen on the live topic, epoch ms. */
   seen: number;
+  /** The same-named outputs it joined beside (control/readiness.ts `ExpectedOutput.beside`). */
+  beside?: { at: number; ids: string[] };
 }
 
 export interface RememberedStamp {
@@ -52,7 +54,9 @@ function readOutputs(value: unknown): RememberedOutput[] {
   for (const item of value.slice(-MAX_OUTPUTS)) {
     const o = item as Partial<RememberedOutput> | null;
     if (o && typeof o.id === 'string' && typeof o.name === 'string' && typeof o.seen === 'number') {
-      out.push({ id: o.id.slice(0, 40), name: o.name.slice(0, 80), seen: o.seen });
+      const b = o.beside;
+      const beside = b && Number.isFinite(b.at) && Array.isArray(b.ids) ? b.ids.filter((id): id is string => typeof id === 'string').slice(0, MAX_OUTPUTS).map((id) => id.slice(0, 40)) : [];
+      out.push({ id: o.id.slice(0, 40), name: o.name.slice(0, 80), seen: o.seen, ...(b && beside.length > 0 ? { beside: { at: b.at, ids: beside } } : {}) });
     }
   }
   return out;

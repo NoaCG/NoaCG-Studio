@@ -266,3 +266,426 @@ test('owed() counts the graphics a failed send still owes, until a landing or it
   debts.landed([{ graphic: 'B' }]);
   assert.equal(debts.owed(), 0);
 });
+
+test('a bound press call is sent again only when nothing was recorded; a refusal is a refusal whatever its status (#2617)', async () => {
+  const { boundPressFailure } = await import('../src/control/failedSends.ts');
+  const kind = (code, status) => boundPressFailure(code === null ? null : { message: 'x', code }, status).press;
+  assert.equal(kind('PGRST202', 404), 'missing');
+  for (const code of ['57014', '55P03', '23514', '40001']) assert.equal(kind(code, 400), 'retry', code);
+  assert.equal(kind(null, 0), 'retry', 'no answer at all');
+  assert.equal(kind('', 503), 'retry');
+  assert.equal(kind('PGRST301', 401), 'retry', 'a lapsed sign-in');
+  assert.equal(kind('', 408), 'retry', 'a gateway timeout recorded nothing');
+  assert.equal(kind(null, 429), 'retry', 'a rate limit recorded nothing');
+  // PostgREST answers 42501 with 401 to a signed-out caller: still a refusal, never resent for an hour.
+  assert.equal(kind('42501', 401), 'refused');
+  assert.equal(kind('42501', 403), 'refused');
+  assert.equal(kind('P0001', 400), 'refused', 'unknown control slug');
+  assert.equal(kind('22023', 400), 'refused', 'not a press batch');
+});
+
+// ── #2655: a press sent until it lands (docs/work-specs/live-publishing/evidence/fix-2655.md) ──
+
+const failed = await import('../src/control/failedSends.ts');
+
+test('R2: a held press is never given up on by time: 0.4, 1 and 2 s, then every 4 s, until it lands', async () => {
+  const r = rig(...Array.from({ length: 12 }, () => unansweredError()));
+  await sendWithResend(r.send, { ...r.opts, held: true });
+  assert.equal(r.attempts(), 13, 'twelve unanswered attempts, then the one that landed');
+  assert.deepEqual(r.slept, [400, 1000, 2000, ...Array(9).fill(failed.RESEND_EVERY_MS)]);
+});
+
+test('R2 (#2671): every attempt of a held press is cut at 8 s, the first included', async () => {
+  const cuts = [];
+  let attempts = 0;
+  const timer = (ms, fire) => {
+    cuts.push(ms);
+    // Every attempt hangs until its cut, except the eighth.
+    if (attempts < 8) queueMicrotask(fire);
+    return () => {};
+  };
+  await sendWithResend(
+    () => {
+      attempts += 1;
+      return attempts === 8 ? Promise.resolve() : new Promise(() => {});
+    },
+    { deadline: 0, stillNewest: () => true, held: true, sleep: async () => {}, timer },
+  );
+  assert.deepEqual(cuts.slice(0, 8), Array(8).fill(failed.HELD_ATTEMPT_MS));
+});
+
+test('R2a (#2671): after a busy head a held press goes again in 0.4 s for its first 10 s, then R2\'s waits', async () => {
+  // Each copy waits its 1.1 s at the head and is refused 55P03; the clock moves with it.
+  const run = async (failure, held) => {
+    let t = 1_000_000;
+    const slept = [];
+    let attempts = 0;
+    await sendWithResend(
+      async () => {
+        attempts += 1;
+        if (attempts > 12) return;
+        t += 1100;
+        throw failure();
+      },
+      { deadline: t + RESEND_WINDOW_MS, stillNewest: () => true, held, now: () => t, sleep: async (ms) => { slept.push(ms); t += ms; } },
+    ).catch(() => {});
+    return slept;
+  };
+  // Answers at 1.1, 2.6, 4.1, 5.6, 7.1, 8.6 s are under 10 s; the one at 10.1 s is not.
+  assert.deepEqual(await run(failed.headBusyError, true), [...Array(6).fill(failed.BUSY_RESEND_MS), ...Array(6).fill(failed.RESEND_EVERY_MS)]);
+  // Any other unanswered ending keeps R2's waits by attempt number.
+  assert.deepEqual(await run(unansweredError, true), [400, 1000, 2000, ...Array(9).fill(failed.RESEND_EVERY_MS)]);
+  // A press that is not held is unchanged: its 4 s window, R2's waits.
+  assert.deepEqual(await run(failed.headBusyError, false), [400, 1000]);
+  assert.equal(isUnanswered(failed.headBusyError()), true, 'a busy head is still unanswered');
+  // The 10 s count from the PRESS: a press that waited 9.5 s in its lane gets one fast resend.
+  const late = async () => {
+    let t = 1_000_000;
+    const slept = [];
+    let attempts = 0;
+    await sendWithResend(
+      async () => {
+        attempts += 1;
+        if (attempts > 3) return;
+        t += 1100;
+        throw failed.headBusyError();
+      },
+      { deadline: 0, stillNewest: () => true, held: true, pressedAt: t - 8500, now: () => t, sleep: async (ms) => { slept.push(ms); t += ms; } },
+    );
+    return slept;
+  };
+  assert.deepEqual(await late(), [failed.BUSY_RESEND_MS, 1000, 2000]);
+  assert.equal(failed.isHeadBusy(unansweredError()), false);
+});
+
+test('R2: a press that is not held keeps today\'s 4 s window', async () => {
+  const r = rig(...Array.from({ length: 12 }, () => unansweredError()));
+  await assert.rejects(sendWithResend(r.send, r.opts), (e) => isUnanswered(e));
+  assert.equal(r.attempts(), RESEND_DELAYS_MS.length + 1);
+});
+
+test('R2: a refusal still ends a held press at once', async () => {
+  const r = rig(unansweredError(), new Error('hosted control is switched off'));
+  await assert.rejects(sendWithResend(r.send, { ...r.opts, held: true }), /switched off/);
+  assert.equal(r.attempts(), 2);
+});
+
+test('R6: Stop sending ends a held press during an attempt and during a wait, and nothing more is sent', async () => {
+  // During an attempt: the request is cancelled at once.
+  const stop = new AbortController();
+  let signalSeen = null;
+  const during = sendWithResend(
+    (signal) => {
+      signalSeen = signal;
+      return new Promise(() => {});
+    },
+    { deadline: 0, stillNewest: () => true, held: true, stop: stop.signal },
+  );
+  await new Promise((r) => setImmediate(r));
+  stop.abort(failed.stoppedError());
+  await assert.rejects(during, (e) => failed.isStopped(e) && e.message === failed.STOPPED);
+  assert.equal(signalSeen.aborted, true, 'its request was cancelled');
+
+  // During a wait between attempts: no attempt after it.
+  const stop2 = new AbortController();
+  let attempts = 0;
+  const between = sendWithResend(
+    async () => {
+      attempts += 1;
+      throw unansweredError();
+    },
+    { deadline: 0, stillNewest: () => true, held: true, stop: stop2.signal, sleep: () => new Promise(() => {}) },
+  );
+  await new Promise((r) => setImmediate(r));
+  stop2.abort(failed.stoppedError());
+  await assert.rejects(between, (e) => failed.isStopped(e));
+  assert.equal(attempts, 1);
+});
+
+test('R6: a stopped press is owed (a copy may still land) and is not sent again', () => {
+  const e = failed.stoppedError();
+  assert.equal(isUnanswered(e), true);
+  assert.equal(failed.isUncertain(e), true);
+});
+
+test('R6a: an unknown outcome is owed but never sent again', async () => {
+  const e = failed.maybeLandedError('another screen changed it while it was being sent');
+  assert.equal(failed.isUncertain(e), true);
+  assert.equal(isUnanswered(e), false);
+  const r = rig(unansweredError(), e);
+  await assert.rejects(sendWithResend(r.send, { ...r.opts, held: true }), (x) => failed.isMaybeLanded(x));
+  assert.equal(r.attempts(), 2);
+});
+
+test('R7: a lost Take stays owed when an Update of its graphic lands; an Out of it settles it', () => {
+  const debts = createSendDebts();
+  const take = [
+    { graphic: 'score', msg: { t: 'update', data: {}, oid: 't1' } },
+    { graphic: 'score', msg: { t: 'play' } },
+    { graphic: 'bug', msg: { t: 'stop' } },
+  ];
+  debts.failed(take, 'Take is on this monitor only.');
+  const shown = 'Take is on this monitor only.';
+  assert.equal(debts.landed([{ graphic: 'score', msg: { t: 'update', data: {} } }])(shown), shown, 'an Update does not pay a Take');
+  assert.equal(debts.owed(), 2);
+  assert.equal(debts.landed([{ graphic: 'score', msg: { t: 'stop' } }])(shown), shown, 'the peer the Take took off is still owed');
+  assert.equal(debts.owed(), 1);
+  assert.equal(debts.landed([{ graphic: 'bug', msg: { t: 'play' } }])(shown), null);
+});
+
+test('R7: a failed Update is paid by a later landed Update of its graphic, as today', () => {
+  const debts = createSendDebts();
+  debts.failed([{ graphic: 'score', msg: { t: 'update', data: {} } }], 'Update failed.');
+  assert.equal(debts.landed([{ graphic: 'score', msg: { t: 'update', data: {} } }])('Update failed.'), null);
+});
+
+test('R7: a lost Take stays owed through a failed Update and a landed Update; its own row still settles it', () => {
+  const debts = createSendDebts();
+  const shown = 'Take is on this monitor only.';
+  debts.failed([{ graphic: 'g', msg: { t: 'update', data: {}, oid: 'take-1' } }, { graphic: 'g', msg: { t: 'play' } }], shown);
+  debts.failed([{ graphic: 'g', msg: { t: 'update', data: {}, oid: 'upd-1' } }], 'Update failed.');
+  assert.equal(debts.landed([{ graphic: 'g', msg: { t: 'update', data: {} } }])(shown), shown, 'the Take is still owed');
+  assert.equal(debts.owed(), 1);
+  const settle = debts.heard([{ graphic: 'g', msg: { t: 'update', data: {}, oid: 'take-1' } }]);
+  assert.ok(settle, 'the Take\'s own row is still recognised');
+  assert.equal(settle(shown), null);
+});
+
+test('R7: a newer failed Take makes an older one moot; an older one landing late does not clear it', () => {
+  const debts = createSendDebts();
+  debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'a' } }], 'one');
+  debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'b' } }], 'two');
+  assert.equal(debts.heard([{ graphic: 'g', msg: { t: 'play', oid: 'a' } }]), null, 'the older press is not owed any more');
+  assert.equal(debts.owed(), 1);
+});
+
+test('R3: its own row heard ends a held press without cutting the attempt in flight, whose answer is still read', async () => {
+  const settled = new AbortController();
+  let answer;
+  const answered = new Promise((r) => (answer = r));
+  const sending = sendWithResend(() => answered, { deadline: 0, stillNewest: () => true, held: true, settled: settled.signal });
+  settled.abort();
+  answer();
+  await sending;
+  // Heard while waiting between two attempts: no attempt after it.
+  const heard = new AbortController();
+  let attempts = 0;
+  const waiting = sendWithResend(
+    async () => {
+      attempts += 1;
+      throw unansweredError();
+    },
+    { deadline: 0, stillNewest: () => true, held: true, settled: heard.signal, sleep: () => new Promise(() => {}) },
+  );
+  await new Promise((r) => setImmediate(r));
+  heard.abort();
+  await assert.rejects(waiting, (e) => isUnanswered(e));
+  assert.equal(attempts, 1);
+});
+
+test('R6: one stop ending two presses gives each its own error, so neither carries the other\'s ids', async () => {
+  const stop = new AbortController();
+  const hang = () => new Promise(() => {});
+  const a = sendWithResend(hang, { deadline: 0, stillNewest: () => true, held: true, stop: stop.signal });
+  const b = sendWithResend(hang, { deadline: 0, stillNewest: () => true, held: true, stop: stop.signal });
+  await new Promise((r) => setImmediate(r));
+  stop.abort(failed.stoppedError());
+  const [ea, eb] = await Promise.all([a.catch((e) => e), b.catch((e) => e)]);
+  assert.notEqual(ea, eb);
+  assert.ok(failed.isStopped(ea) && failed.isStopped(eb) && isUnanswered(eb));
+  ea.sent = ['take A'];
+  assert.equal(eb.sent, undefined);
+});
+
+test('R7: an Out that landed before the Take pressed ahead of it finished failing settles that Take', () => {
+  const debts = createSendDebts();
+  const shown = 'Take is on this monitor only.';
+  // The Out (press 2) lands while the Take (press 1) is still ending; then the Take fails.
+  debts.landed([{ graphic: 'g', msg: { t: 'stop' } }], 2);
+  debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 't' } }], shown, 1);
+  assert.equal(debts.owed(), 0, 'the Out already replaced it');
+  // An Update that landed first does not pay a Take pressed before it.
+  debts.landed([{ graphic: 'h', msg: { t: 'update' } }], 4);
+  debts.failed([{ graphic: 'h', msg: { t: 'play', oid: 'u' } }], shown, 3);
+  assert.equal(debts.owed(), 1);
+  // But it pays an Update pressed before it.
+  debts.landed([{ graphic: 'k', msg: { t: 'update' } }], 6);
+  debts.failed([{ graphic: 'k', msg: { t: 'update', oid: 'v' } }], 'Update failed.', 5);
+  assert.equal(debts.owed(), 1);
+  // A press made after the landing is owed as before.
+  debts.failed([{ graphic: 'g', msg: { t: 'play', oid: 'w' } }], shown, 7);
+  assert.equal(debts.owed(), 2);
+});
+
+// ── #2655, the Repeated-family reassessment: the debt record's one rule, facts in any order ──
+
+/** Every ordering of `facts`. */
+function permutations(facts) {
+  if (facts.length <= 1) return [facts];
+  return facts.flatMap((f, i) => permutations([...facts.slice(0, i), ...facts.slice(i + 1)]).map((rest) => [f, ...rest]));
+}
+
+const apply = (debts, fact) =>
+  fact.kind === 'failed' ? debts.failed(fact.items, fact.note, fact.order) : fact.kind === 'landed' ? debts.landed(fact.items, fact.order) : debts.heard(fact.items);
+
+const take = (g, n, oid) => [{ graphic: g, msg: { t: 'update', data: {}, oid } }, { graphic: g, msg: { t: 'play' } }];
+const out = (g, oid) => [{ graphic: g, msg: { t: 'stop', oid } }];
+const update = (g, oid) => [{ graphic: g, msg: { t: 'update', data: {}, oid } }];
+
+test('the debt record: the same facts in any order owe the same graphics (press order, not arrival order)', () => {
+  const scenarios = [
+    // Take 1 stuck, Out 2 replaces it and fails, then the Take's attempt fails: the Out is owed.
+    { facts: [{ kind: 'failed', items: take('g', 1, 't1'), note: 'Take', order: 1 }, { kind: 'failed', items: out('g', 'o2'), note: 'Out', order: 2 }], owed: 1 },
+    // ... and the Out's own row comes back: nothing is owed.
+    {
+      facts: [
+        { kind: 'failed', items: take('g', 1, 't1'), note: 'Take', order: 1 },
+        { kind: 'failed', items: out('g', 'o2'), note: 'Out', order: 2 },
+        { kind: 'heard', items: out('g', 'o2') },
+      ],
+      owed: 0,
+    },
+    // ... the TAKE's row comes back instead: the Out is still owed (an older landing pays nothing newer).
+    {
+      facts: [
+        { kind: 'failed', items: take('g', 1, 't1'), note: 'Take', order: 1 },
+        { kind: 'failed', items: out('g', 'o2'), note: 'Out', order: 2 },
+        { kind: 'heard', items: take('g', 1, 't1') },
+      ],
+      owed: 1,
+    },
+    // The Out lands by its answer, the Take before it fails: the Out paid it.
+    { facts: [{ kind: 'failed', items: take('g', 1, 't1'), note: 'Take', order: 1 }, { kind: 'landed', items: out('g', 'o2'), order: 2 }], owed: 0 },
+    // An older Take lands by its answer, the newer Out fails: the Out is owed.
+    { facts: [{ kind: 'landed', items: take('g', 1, 't1'), order: 1 }, { kind: 'failed', items: out('g', 'o2'), note: 'Out', order: 2 }], owed: 1 },
+    // A later Update lands: it pays a failed Update, never a failed Take.
+    { facts: [{ kind: 'failed', items: take('g', 1, 't1'), note: 'Take', order: 1 }, { kind: 'landed', items: update('g', 'u2'), order: 2 }], owed: 1 },
+    { facts: [{ kind: 'failed', items: update('g', 'u1'), note: 'Update', order: 1 }, { kind: 'landed', items: update('g', 'u2'), order: 2 }], owed: 0 },
+    // Two graphics: each is settled only by its own facts.
+    {
+      facts: [
+        { kind: 'failed', items: take('a', 1, 'a1'), note: 'Take a', order: 1 },
+        { kind: 'failed', items: take('b', 2, 'b2'), note: 'Take b', order: 2 },
+        { kind: 'heard', items: take('a', 1, 'a1') },
+        { kind: 'landed', items: update('b', 'u3'), order: 3 },
+      ],
+      owed: 1,
+    },
+    // A press that never left but moved this monitor is owed with no ids: only a later press pays it.
+    { facts: [{ kind: 'failed', items: [{ graphic: 'g', msg: { t: 'play' } }], note: 'Take', order: 1 }, { kind: 'heard', items: take('g', 9, 'x') }], owed: 1 },
+    { facts: [{ kind: 'failed', items: [{ graphic: 'g', msg: { t: 'play' } }], note: 'Take', order: 1 }, { kind: 'landed', items: out('g', 'o2'), order: 2 }], owed: 0 },
+  ];
+  for (const [i, { facts, owed }] of scenarios.entries()) {
+    for (const order of permutations(facts)) {
+      const debts = createSendDebts();
+      for (const fact of order) apply(debts, fact);
+      assert.equal(debts.owed(), owed, `scenario ${i}, facts in the order ${order.map((f) => `${f.kind}:${f.order ?? f.items[0].msg.oid}`).join(', ')}`);
+    }
+  }
+});
+
+test('R7: replacedSince says whether a later REPLACING press of this page already landed on every graphic', () => {
+  const debts = createSendDebts();
+  debts.landed(out('g', 'o2'), 2);
+  assert.equal(debts.replacedSince(take('g', 1, 't1'), 1), true, 'the Out pressed after it landed');
+  assert.equal(debts.replacedSince(take('g', 3, 't3'), 3), false, 'pressed after the Out');
+  debts.landed(update('h', 'u2'), 2);
+  assert.equal(debts.replacedSince(take('h', 1, 't1'), 1), false, 'an Update never silences a Take');
+  assert.equal(debts.replacedSince(update('h', 'u1'), 1), false, 'nor an Update: a later modifying press may carry other fields');
+  assert.equal(debts.replacedSince([...take('g', 1, 't1'), ...take('k', 1, 'k1')], 1), false, 'one graphic not replaced');
+  assert.equal(debts.replacedSince([], 1), false);
+});
+
+// ── #2671: the held schedule against a reference model built from the Rules (fix-2655.md R2, R2a) ──
+//
+// The oracle restates the Rules, not sendWithResend: each attempt ends at its answer or at the 8 s
+// cut; the next starts after that end plus 0.4 s for a busy head answered before the press is 10 s
+// old, otherwise R2's wait by attempt number. Attempts never overlap (one copy the page waits on).
+// A virtual clock drives timers, so each scenario runs in microseconds.
+
+function modelSchedule(plan) {
+  const r2 = [400, 1000, 2000];
+  const out = [];
+  let start = 0;
+  for (let k = 0; k < plan.length; k += 1) {
+    const step = plan[k];
+    const end = step.kind === 'hang' ? start + 8000 : start + step.after;
+    out.push({ start, end });
+    if (step.kind === 'land' || step.kind === 'refuse') break;
+    const wait = step.kind === 'busy' && end < 10_000 ? 400 : (r2[k] ?? 4000);
+    start = end + wait;
+  }
+  return out;
+}
+
+async function runHeld(plan) {
+  let t = 0;
+  const due = [];
+  const at = (ms, fn) => {
+    const e = { when: t + ms, fn, live: true };
+    due.push(e);
+    return () => { e.live = false; };
+  };
+  const seen = [];
+  const sending = sendWithResend(
+    () => {
+      const k = seen.length;
+      const step = plan[k] ?? { kind: 'land', after: 10 };
+      const entry = { start: t, end: null };
+      seen.push(entry);
+      return new Promise((resolve, reject) => {
+        if (step.kind === 'hang') return;
+        at(step.after, () => {
+          if (entry.end !== null) return;
+          entry.end = t;
+          if (step.kind === 'land') resolve();
+          else if (step.kind === 'refuse') reject(new Error('refused'));
+          else if (step.kind === 'busy') reject(failed.headBusyError());
+          else reject(unansweredError());
+        });
+      });
+    },
+    {
+      deadline: 0,
+      stillNewest: () => true,
+      held: true,
+      now: () => t,
+      timer: (ms, fire) => at(ms, () => {
+        const open = seen.find((e) => e.end === null);
+        if (open && ms === failed.HELD_ATTEMPT_MS) open.end = t;
+        fire();
+      }),
+    },
+  ).catch(() => {});
+  let settled = false;
+  void sending.then(() => { settled = true; });
+  for (let guard = 0; guard < 10_000 && !settled; guard += 1) {
+    await new Promise((r) => setImmediate(r));
+    const live = due.filter((e) => e.live).sort((a, b) => a.when - b.when);
+    if (live.length === 0) continue;
+    const next = live[0];
+    next.live = false;
+    t = next.when;
+    next.fn();
+  }
+  await sending;
+  return seen;
+}
+
+test('R2a (#2671): the held schedule matches the reference model, one copy at a time', async () => {
+  let seed = 2671;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const kinds = ['busy', 'busy', 'busy', 'hang', 'lost'];
+  for (let scenario = 0; scenario < 300; scenario += 1) {
+    const n = 1 + Math.floor(rand() * 10);
+    const plan = Array.from({ length: n }, () => {
+      const kind = kinds[Math.floor(rand() * kinds.length)];
+      return { kind, after: kind === 'busy' ? 1000 + Math.floor(rand() * 400) : Math.floor(rand() * 3000) };
+    });
+    plan.push({ kind: rand() < 0.8 ? 'land' : 'refuse', after: Math.floor(rand() * 500) });
+    const got = await runHeld(plan);
+    const want = modelSchedule(plan);
+    assert.deepEqual(got.map((a) => [a.start, a.end]), want.map((a) => [a.start, a.end]), `scenario ${scenario}: ${JSON.stringify(plan)}`);
+    for (let k = 1; k < got.length; k += 1) assert.ok(got[k].start >= got[k - 1].end, `scenario ${scenario}: two copies out at once`);
+  }
+});

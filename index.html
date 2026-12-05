@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>NoaCG Studio - Broadcast graphics and playout in your browser</title>
+  <title>NoaCG Studio - Free broadcast graphics and playout in your browser</title>
   <!-- The description opens with the plain category label: a search result has no screenshots
        under it, so the first words have to say what kind of product this is. -->
   <meta
     name="description"
-    content="NoaCG Studio is a free, open source browser tool for broadcast graphics. Make a graphic from a template, from your own SVGs or with your AI coding agent. Then run it from a rundown in NoaCG Playout on CasparCG through NoaCG Bridge, play it as a browser source in OBS, or export it as a package."
+    content="NoaCG Studio is a free, open source browser tool for broadcast graphics: lower thirds, tickers, scoreboards and more. Make a graphic from a template, from your own SVGs or with your AI coding agent. Then run it from a rundown in NoaCG Playout on CasparCG through NoaCG Bridge, play it as a browser source in OBS, or export it as a package."
   />
   <meta name="theme-color" content="#0a0c10" />
   <link rel="canonical" href="https://noacg.studio/" />
@@ -24,6 +24,47 @@
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://noacg.studio/" />
   <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <!-- Structured data for search engines (docs/work-specs/seo/spec.md): who makes NoaCG Studio and
+       what it is. Facts only; no ratings or reviews, which search engines treat as spam when
+       they are not real. -->
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "Organization",
+          "@id": "https://noacg.studio/#org",
+          "name": "NoaCG",
+          "url": "https://noacg.studio/",
+          "logo": "https://noacg.studio/noacg-icon-512.png",
+          "sameAs": ["https://github.com/NoaCG/NoaCG-Studio"]
+        },
+        {
+          "@type": "WebSite",
+          "@id": "https://noacg.studio/#site",
+          "name": "NoaCG Studio",
+          "url": "https://noacg.studio/",
+          "publisher": { "@id": "https://noacg.studio/#org" }
+        },
+        {
+          "@type": "SoftwareApplication",
+          "name": "NoaCG Studio",
+          "url": "https://noacg.studio/",
+          "applicationCategory": "MultimediaApplication",
+          "applicationSubCategory": "Broadcast graphics and playout",
+          "operatingSystem": "Web browser",
+          "description": "A free, open source browser tool for broadcast graphics. Make a graphic from a template, from your own SVGs or with your AI coding agent, run it from a rundown on CasparCG or in OBS, or export it as an OGraf or CasparCG package.",
+          "image": "https://noacg.studio/landing/shot-title.png",
+          "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+          "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+          "publisher": { "@id": "https://noacg.studio/#org" }
+        }
+      ]
+    }
+  </script>
 
   <!-- Old share links point at the root with a query (?chat=<slug> send-in pages,
        ?template=<slug> community deep links, ?control=<slug> hosted control pages), and
@@ -151,8 +192,8 @@
     section { padding: 88px 0 0; }
     h2 { font-size: 30px; font-weight: 700; letter-spacing: -0.01em; margin: 14px 0 10px; line-height: 1.2; }
     .sub { color: var(--dim); max-width: 620px; }
-    .sub a, .feat p a { color: var(--amber); }
-    .sub a:hover, .feat p a:hover { color: var(--glow); }
+    .sub a, .feat p a, .route p a { color: var(--amber); }
+    .sub a:hover, .feat p a:hover, .route p a:hover { color: var(--glow); }
     .sub + .sub { margin-top: 12px; }
 
     /* What's new (#updates): the list itself is src/landing/updates.css, shared with
@@ -313,6 +354,7 @@
     html.js-motion header .mark i,
     html.js-motion header .wordmark,
     html.js-motion header nav > *,
+    html.js-motion header > .btn,
     html.js-motion .hero .kicker,
     html.js-motion .hero .hl-in,
     html.js-motion .hero .lede,
@@ -380,7 +422,7 @@
            your AI coding agent. Every picture is a real screenshot; the agent card shows the
            words you type to your agent and nothing it prints back. -->
       <section id="start">
-        <!-- id="how" and id="live" (below) keep the old section links from /docs and /downloads
+        <!-- id="how" and id="live" (below) keep the old section links from /docs and /tools
              landing on the right place. -->
         <p class="kicker" id="how" data-reveal>Step 1 · Create</p>
         <h2 data-reveal>Make a graphic the way you already work.</h2>
@@ -396,7 +438,7 @@
                 Pick a design from the library, one graphic or a whole kit, and change the text,
                 colours and logo.
               </p>
-              <p class="go"><a href="/app#/new">Browse templates →</a></p>
+              <p class="go"><a href="/app#/new">Browse templates →</a> <a href="/templates">See every template →</a></p>
             </div>
           </article>
 
@@ -427,7 +469,7 @@
                 Use Claude Code or Codex with the NoaCG CLI. Ask for a graphic, or a whole
                 production with its rundown. Saving needs a free account.
               </p>
-              <p class="go"><a href="/downloads#cli">Install the CLI →</a> <a href="/docs#agent-install">Set up your agent →</a></p>
+              <p class="go"><a href="/tools#cli">Install the CLI →</a> <a href="/docs#agent-install">Set up your agent →</a></p>
             </div>
           </article>
         </div>
@@ -455,6 +497,7 @@
             <p>
               A small Windows program that connects NoaCG Playout to your CasparCG server, and
               plays the server's clips from the same rundown. Our main production setup.
+              <a href="/casparcg">CasparCG templates and setup &rarr;</a>
             </p>
           </div>
           <!-- OBS: the output URL as a browser source, and the control panel in a Custom Browser
@@ -482,8 +525,8 @@
           <figcaption>In OBS: the graphic as a browser source, the control panel as a dock.</figcaption>
         </figure>
         <div class="playout-actions" data-reveal>
-          <a class="btn btn-ghost" href="/downloads#bridge">Download NoaCG Bridge</a>
-          <a class="text-link" href="/downloads#companion">Stream Deck module →</a>
+          <a class="btn btn-ghost" href="/tools#bridge">Download NoaCG Bridge</a>
+          <a class="text-link" href="/tools#companion">Stream Deck module →</a>
           <a class="text-link" href="/docs#dashboard">How playout works →</a>
           <span class="cta-note">Operating needs no account. Publishing a production's output URL takes a free account.</span>
         </div>

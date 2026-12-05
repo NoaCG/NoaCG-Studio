@@ -3,9 +3,24 @@
 `scripts/prerender.mjs`, run after `vite build` as part of `npm run build`. It writes real
 HTML into `dist/` so the catalog is crawlable:
 
-- `dist/templates/<slug>/index.html` - one page per catalog design (386 today)
-- `dist/sitemap.xml` - landing + editor + every template page
-- `dist/robots.txt` - allow-all plus the sitemap pointer
+- `dist/templates/<slug>/index.html` - one page per catalog design
+- `dist/sitemap.xml` - every public page in `SITE_PAGES` (scripts/site-nav.mjs), the editor and every template page
+- `dist/robots.txt` - allow everything but `/api/`, plus the sitemap pointer
+
+The templates hub (`/templates`, `templates.html`) lists every design by category and links each
+template page; each template page links up to eight neighbours in its category and back to the
+hub, so no template page is reachable only through the sitemap. The hub's list comes from the same
+catalog loader and renderer (`renderTemplatesHub`), filled in by the generated-pages plugin in
+`vite.config.ts` in the dev server and in the build.
+
+## Preview pictures
+
+Each design's share card and hub card is `public/template-previews/<variant id>.jpg`, 1200x630:
+the design settled on its own sample text and framed on the graphic, the way the `/ograf` page
+and the app's thumbnails show it. A browser makes them, so they are captured and committed rather
+than built: `node scripts/template-previews.mjs --missing` (dev server up) takes the designs
+without one, `--only=<ids>` re-takes designs whose look changed. `scripts/prerender.test.mjs`
+fails while a design has no picture; until then its pages fall back to the landing's on-air shot.
 
 Growth-plan backlog item 4 (`docs/GROWTH_EXECUTION_PLAN.md` §2/§9). The problem it solves is
 stated there: the app is a Vite SPA, so every crawler asking for a template gets the same

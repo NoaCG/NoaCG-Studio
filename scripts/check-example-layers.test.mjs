@@ -106,7 +106,7 @@ test('a simple type keeps its one field set', () => {
   caught(audit(perName), 'text', /"Director name" is not a credits field - a credits graphic has Credits and Heading/);
   // Lower thirds used Name and Title in one file and Name and Role in another.
   const titled = mutate(example('name-tag.svg'), 'data-name="Role"', 'data-name="Title"');
-  caught(audit(titled), 'text', /mix title and name tag names/);
+  caught(audit(titled), 'text', /mix title and lower third names/);
 });
 
 test('editable credits number each further line of the sample, and nothing else', () => {
@@ -116,8 +116,8 @@ test('editable credits number each further line of the sample, and nothing else'
   caught(audit(lines('Credits', 'Credits 2', 'Director 3')), 'text', /"Director 3" is not a credits field - a credits graphic has Credits and Heading, then Credits 2, Credits 3 for each further line/);
   caught(audit(lines('Credits', 'Credits A')), 'text', /"Credits A" is not a credits field/);
   caught(audit(lines('Credits 2', 'Credits 3')), 'text', /a credits graphic has a "Credits" text/);
-  // A name tag has no numbered field.
-  caught(audit(lines('Name', 'Role', 'Role 2')), 'text', /"Role 2" is not a name tag field/);
+  // A lower third has no numbered field.
+  caught(audit(lines('Name', 'Role', 'Role 2')), 'text', /"Role 2" is not a lower third field/);
 });
 
 test('the behaviour words come from words.json at run time, never from a copy', () => {
@@ -161,6 +161,10 @@ test('switches and choices require complete explicit names and hidden groups', (
   caught(audit(src.replace('choice:Status/Replay', 'choice:Status/Live')), 'moments', /duplicated/);
   caught(audit(src.replace('show:Sponsor', 'show:')), 'moments', /not a moment NoaCG knows/);
   caught(audit(src.replace('choice:Status/Live', 'choice:Status/')), 'moments', /not a moment NoaCG knows/);
+  // A choice may be drawn with the ONE option it starts on visible (TL5); two visible say nothing.
+  const startsLive = src.replace('data-name="choice:Status/Live" display="none"', 'data-name="choice:Status/Live"');
+  assert.deepEqual(audit(startsLive), []);
+  caught(audit(startsLive.replace('data-name="choice:Status/Replay" display="none"', 'data-name="choice:Status/Replay"')), 'moments', /2 options drawn visible/);
 });
 
 test('what the system allows is not refused: taught moments, behaviour plates, shadows, frames', () => {
@@ -249,7 +253,7 @@ test('the credits examples are the fixed-artwork case the docs say they are', as
   assert.deepEqual(taught, ['Credits'], 'the one credits field the system teaches is the one the importer reads');
   const all = (el) => [el, ...el.children.flatMap(all)];
   const baselines = (el) => new Set(all(el).map((n) => n.attrs.y).filter((y) => y !== undefined)).size;
-  for (const file of ['public/docs/examples/end-credits.svg', 'docs/tutorials/svg-examples/SVG/end-credits.svg']) {
+  for (const file of ['public/docs/examples/end-credits.svg', 'docs/tutorials/template-library/SVG/end-credits-navy.svg']) {
     const named = all(parseSvg(readFileSync(path.join(ROOT, file), 'utf8'))).filter((t) => t.tag === 'text' && layerName(t) === 'Credits');
     assert.equal(named.length, 1, `${file} has one Credits text`);
     assert.ok(baselines(named[0]) > 1, `${file}: its Credits text draws several lines, so it scrolls as fixed artwork`);

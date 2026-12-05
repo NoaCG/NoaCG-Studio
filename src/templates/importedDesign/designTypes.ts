@@ -6,6 +6,7 @@
 
 import type { CustomFont } from '../../model/fonts';
 import type { CREDITS_LAYOUTS, CREDITS_PLAYBACKS } from '../behaviours/credits';
+import type { SvgArea } from '../../assets/svgAreas';
 
 /**
  * An imported SVG graphic: the sanitized markup (candidates tagged with
@@ -61,6 +62,13 @@ export interface DesignSvg {
    * downstream sees the old one.
    */
   growth?: DesignSvgGrowth[];
+  /**
+   * TEXT BOXES THE AUTHOR DREW where the file has no shape to hold a line (owner, 2026-11-23: the
+   * name area of a ticket whose paper is one picture). Each becomes an unpainted rectangle in
+   * the artwork (`injectSvgAreas`) that the fit measures a line in and a growth rule can widen,
+   * and that every other measurement skips. Absent = none, the bytes every import emitted before.
+   */
+  areas?: SvgArea[];
   /** @deprecated The hug's original one-rectangle form; read through `layoutRules`. */
   stretch?: DesignSvgStretch;
 }
@@ -111,6 +119,14 @@ export interface DesignSvgGrowth {
    * derivation is only ever the proposal the author edited (plan §6c).
    */
   followers?: DesignSvgFollower[];
+  /**
+   * A CUT LINE, sideways rules only: where the artwork is split when the box widens, as a
+   * fraction of the artwork's width. Everything drawn right of it slides by the growth, artwork
+   * drawn across it is split there and the gap filled with copies of the strip beside the line,
+   * alternate copies mirrored so the seams meet. For artwork that cannot be moved as separate
+   * layers - a ticket whose paper and stub are one picture. Absent = followers as before.
+   */
+  cut?: number;
 }
 
 /** One declared follower of a growth rule. */
@@ -164,6 +180,11 @@ export interface DesignSvgRecipeBehaviour {
    *  separate layers, kept as fixed artwork by the author's choice. ADDITIVE: absent, the Credits
    *  text scrolls alone, exactly as saved. */
   artworkLayers?: string[];
+  /** The credits recipe with `options.artwork` only: EVERYTHING the file draws rolls as one
+   *  picture (texts, pictures, shapes, groups), not the Credits text alone - the owner's "a
+   *  template that scrolls anything that is in the svg" (2026-11-23). ADDITIVE: absent, the Credits
+   *  text (and `artworkLayers`) roll exactly as saved. */
+  wholeArtwork?: true;
 }
 
 /**
@@ -252,6 +273,9 @@ export interface DesignSvgPollBehaviour {
   /** The drawn VOTE NOW badge — shown while voting is open, hidden the moment it closes.
    *  This one IS the quiz's drawn-state model (plan §4, L2) reused unchanged. */
   badge?: string;
+  /** `figures`: a POLL RESULT (svg-template-library TL5), whose typed figures show from the take.
+   *  Absent on every vote made before, which waits for Show result as it always did. */
+  options?: { figures?: boolean };
 }
 
 /** One option row of a poll board. */
@@ -271,6 +295,9 @@ export interface DesignSvgPollRow {
   /** The drawn winner mark for this row — shown only once a winner is called, and never on a
    *  tie. A drawn state, exactly like the quiz's. */
   winner?: string;
+  /** The drawn count beside the bar ("12"): the row's own votes, shown with the result like the
+   *  figure (svg-template-library TL5). Absent on every board made before it. */
+  count?: string;
 }
 
 /**
@@ -318,6 +345,10 @@ export interface DesignSvgQuizRow {
   correct?: string;
   /** Shown on this row by the reveal when it is NOT the correct answer. */
   wrong?: string;
+  /** The row's own drawing (`Row A`: its plate and letter), shown while its Answer holds text, so
+   *  one board plays two, three or four answers (svg-template-library TL5). Absent on every board
+   *  made before it, which shows every row as drawn. */
+  row?: string;
 }
 
 /**
@@ -364,6 +395,11 @@ export type DesignSvgExtra =
       name: string;
       /** Two or more options, each a hidden layer with the word the operator presses. */
       options: { label: string; layer: string }[];
+      /** The option that shows from the take, by its layer: the one option the designer drew
+       *  VISIBLE (an alert level's resting level, svg-template-library TL5). With it the choice is
+       *  never empty: no "none" state and no empty value. Absent on every choice made before,
+       *  which starts empty as it always did. */
+      initial?: string;
     }
   | DesignSvgClock;
 
@@ -434,6 +470,19 @@ export interface DesignSvgField {
    * play time and never stored; this only says to spend it. Absent = false, the snap he ruled for.
    */
   nudge?: boolean;
+  /**
+   * KEEP IT ON ONE LINE: a longer value fills the room sideways and then gets smaller, and never
+   * wraps (owner, 2026-11-20: every text field chooses what happens when the text gets longer).
+   * Asked on the mapping step for a line with no box of its own, where there is no panel to
+   * grow. Absent = wraps into whatever room the drawing has, as every import before it did.
+   */
+  oneLine?: boolean;
+  /**
+   * THE BOX THE AUTHOR SET for this line (the Fields step's "Set text box"): a shape's or a drawn
+   * area's candidate id. The fit measures the line in it before any search, and a growth rule on
+   * it counts this line and no other box's. Absent = found by geometry, as every import before.
+   */
+  box?: string;
 }
 
 /** A declared block alignment: which edge a longer value fills from, and where a wrapped block

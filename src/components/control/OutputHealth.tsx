@@ -222,7 +222,8 @@ export function useExpectedOutputs(
  */
 export function announcedExpected(expected: readonly ExpectedOutput[], presence: LivePresenceView): ExpectedOutput[] {
   const here = new Set(presence.peers.map((p) => p.id));
-  return expected.map((e) => (here.has(e.id) ? { ...e, seen: 0 } : e));
+  // What it joined beside is this page's own to decide with, and no reader takes it.
+  return expected.map((e) => ({ id: e.id, name: e.name, seen: here.has(e.id) ? 0 : e.seen }));
 }
 
 

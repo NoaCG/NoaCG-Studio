@@ -18,11 +18,16 @@ import { alertRecipe } from './alert';
 import { surveyRecipe } from './survey';
 import { listRecipe } from './list';
 import { lineupRecipe } from './lineup';
+import { routeRecipe } from './route';
 import { puzzleRecipe } from './puzzle';
 import { revealRecipe } from './reveal';
 import { bingoRecipe } from './bingo';
 import { creditsRecipe } from './credits';
 import { clockRecipe } from './clock';
+import { rotationRecipe } from './rotation';
+import { crawlRecipe } from './crawl';
+import { wordCloudRecipe } from './wordcloud';
+import { speakingRecipe } from './speaking';
 
 export const BEHAVIOUR_RECIPES: readonly BehaviourRecipe[] = [
   quizRecipe,
@@ -35,10 +40,15 @@ export const BEHAVIOUR_RECIPES: readonly BehaviourRecipe[] = [
   surveyRecipe,
   listRecipe,
   lineupRecipe,
+  routeRecipe,
   puzzleRecipe,
   revealRecipe,
   bingoRecipe,
   creditsRecipe,
+  rotationRecipe,
+  crawlRecipe,
+  wordCloudRecipe,
+  speakingRecipe,
   switchRecipe,
   choiceRecipe,
   clockRecipe,

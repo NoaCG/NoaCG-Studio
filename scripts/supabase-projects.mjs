@@ -45,3 +45,13 @@ export function stagingRef(env = {}) {
   // the whitespace (scripts/configured-target.mjs, issue #2495).
   return (env.STAGING_SUPABASE_PROJECT_REF || DEFAULT_STAGING_REF).trim().toLowerCase();
 }
+
+/**
+ * Whether the staging project is paused on purpose. The owner pauses `noacg-staging` to free a
+ * free-tier slot; `STAGING_PAUSED=true` (a repository variable in Actions, or `.env` locally) then
+ * turns every staging step into a visible skip instead of a red run nobody can act on. Resume the
+ * project in Supabase within its restore window, then unset the variable.
+ */
+export function stagingPaused(env = {}) {
+  return String(env.STAGING_PAUSED ?? '').trim().toLowerCase() === 'true';
+}

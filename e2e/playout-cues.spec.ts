@@ -32,9 +32,14 @@
 // covers: src/control/liveCue.ts, src/control/cueItems.ts, src/control/storePart.ts, src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/components/home/ProductionShell.tsx
 // covers: src/control/airState.ts, src/control/sessionWire.ts
-// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
+// covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts, src/control/serverTaking.ts
 // covers: src/control/cueDraft.ts
 // covers: src/components/PlayoutSettingsPanel.tsx, src/control/playoutStatus.ts
+//
+// The timeline and Normalize (docs/AUDIO_TIMELINE_LOUDNESS_PLAN.md §3.5-3.6): the waveform the Bridge
+// reads, its handles, and the level a measurement sets.
+// covers: src/components/home/ClipTimeline.tsx, src/control/audioJobs.ts, src/control/trimEffects.ts
+// covers: src/components/home/{NormalizeRow,NormalizeAllDialog,ProductionSetupMenu}.tsx, src/control/loudness.ts
 
 import { test, expect, type Page, type Request, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent, openWorkingGraphicInEditor } from './_create';
@@ -86,7 +91,7 @@ interface FakeBridge {
   refuseTakeOnChannel?: number;
   templates: string[];
   /** What CLS lists; the default is one movie and one still at the top of the media folder. */
-  media?: { name: string; kind: string; frames?: number; fps?: number }[];
+  media?: { name: string; kind: string; frames?: number; fps?: number; bytes?: number }[];
   /** What `/health` says this Bridge understands; absent is a 0.4 Bridge, which lists nothing. */
   features?: string[];
   /** What `/status` says the server can do; absent is a 0.4 Bridge's answer. */
@@ -99,7 +104,27 @@ interface FakeBridge {
    *  envelopes above stay pinned exactly as they were. */
   cueIds: string[];
   thumbnails: string[];
+  /** With the `audio` feature: every job the page started, and a job left running until released. */
+  audioJobs?: { kind: string; name: string; trimIn?: number; trimOut?: number }[];
+  holdAudio?: boolean;
+  /** Awaited before a take is answered: the server still opening a big file. */
+  holdTake?: Promise<void>;
+  cancelledJobs?: string[];
+  /** What a measure job answers, per `trimIn` (absent: the whole file). */
+  measures?: Record<string, unknown>;
+  /** With the `media-copy` feature: every copy asked for; a copy left running until released; and
+   *  a copy refused with this sentence. A finished copy is listed in `media`, in upper case. */
+  copies?: { name: string; to: string }[];
+  holdCopy?: boolean;
+  refuseCopy?: string;
 }
+
+/** GIORNO's waveform as the Bridge reads it: quiet, with a loud stretch from 0:20 to 0:40. */
+const GIORNO_WAVE = (() => {
+  const n = 1200;
+  const level = (i: number) => (i >= 400 && i < 800 ? 0.9 : 0.1);
+  return { seconds: 60, min: Array.from({ length: n }, (_, i) => -level(i)), max: Array.from({ length: n }, (_, i) => level(i)) };
+})();
 
 async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promise<FakeBridge> {
   const state: FakeBridge = { templates: ['BK/SB01', 'HOUSE_STRAP/HOUSE_STRAP', 'HAIRLINE'], actions: [], cueIds: [], thumbnails: [], ...options };
@@ -195,7 +220,47 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
         });
         return;
       }
+      if (act?.verb === 'take' && state.holdTake) await state.holdTake;
       await json(route, 200, { ok: true, v: 2, raw: '202 CG OK' });
+      return;
+    }
+    if (path.startsWith('/audio/') && state.features?.includes('audio')) {
+      const jobs = (state.audioJobs ??= []);
+      const ask = body as { job?: { kind: string; name: string; trimIn?: number; trimOut?: number }; id?: string };
+      if (path === '/audio/start' && ask.job) jobs.push(ask.job);
+      const id = path === '/audio/start' ? `job-${jobs.length}` : (ask.id ?? '');
+      const job = jobs[Number(id.split('-')[1]) - 1];
+      if (path === '/audio/cancel') (state.cancelledJobs ??= []).push(id);
+      const cancelled = state.cancelledJobs?.includes(id);
+      const reply = cancelled
+        ? { state: 'cancelled', progress: 0.4 }
+        : path === '/audio/start' || state.holdAudio
+          ? { state: 'running', progress: 0.4 }
+          : job.kind === 'waveform'
+            ? { state: 'done', progress: 1, fileKey: '10485760:20260814221648', waveform: GIORNO_WAVE }
+            : { state: 'done', progress: 1, fileKey: '10485760:20260814221648', measure: state.measures?.[String(job.trimIn ?? '')] ?? { kind: 'measured', integrated: -31.2, truePeak: -12, seconds: 60, layout: 'stereo' } };
+      await json(route, 200, { ok: true, v: 2, id, ...reply });
+      return;
+    }
+    if (path.startsWith('/media/') && state.features?.includes('media-copy')) {
+      const copies = (state.copies ??= []);
+      const ask = body as { copy?: { name: string; to: string }; id?: string };
+      if (path === '/media/copy' && ask.copy) copies.push(ask.copy);
+      const id = path === '/media/copy' ? `copy-${copies.length}` : (ask.id ?? '');
+      const copy = copies[Number(id.split('-')[1]) - 1];
+      if (state.refuseCopy) {
+        await json(route, 200, { ok: true, v: 2, id, state: 'failed', progress: 0, problem: { code: 'exists', detail: state.refuseCopy } });
+        return;
+      }
+      if (path === '/media/copy' || state.holdCopy) {
+        await json(route, 200, { ok: true, v: 2, id, state: 'running', progress: 0.42 });
+        return;
+      }
+      const media = (state.media ??= []);
+      const from = media.find((item) => item.name === copy.name)!;
+      const copied = `${copy.name.slice(0, copy.name.lastIndexOf('/') + 1)}${copy.to}`.toUpperCase();
+      if (!media.some((item) => item.name === copied)) media.push({ ...from, name: copied });
+      await json(route, 200, { ok: true, v: 2, id, state: 'done', progress: 1, copied, listed: true });
       return;
     }
     await json(route, 404, { ok: false, v: 2, error: { hop: 'agent', code: 'usage', detail: `No route ${path}.` } });
@@ -341,6 +406,35 @@ test('a clip from the server becomes a cue on the clip layer, and Take, Pause, R
   await expect(page.getByTestId('program-monitor-name')).toHaveText('PROGRAM · NOT PUBLISHED');
 });
 
+test('a second press while a clip\'s Take is still out sends nothing: the clip is taken once (#2384)', async ({ page }) => {
+  // CasparCG answers PLAY only once it has opened the file, so a big clip's Take is out for a
+  // while, and the row still says off air. A second SPACE or TAKE then was a second Take that
+  // restarted the clip; now it waits for the first.
+  await seedSettings(page);
+  let release: () => void = () => {};
+  const bridge = await fakeBridge(page, { holdTake: new Promise<void>((r) => (release = r)) });
+  await productionPage(page);
+  await addClip(page);
+  const cue = page.locator('.pd-cue', { hasText: 'GIORNO' });
+  const takes = () => bridge.actions.filter((a) => (a as { verb?: string }).verb === 'take').length;
+  await parkFocusOffControls(page);
+  await page.keyboard.press(' ');
+  await expect.poll(takes).toBe(1);
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
+  await page.keyboard.press(' ');
+  await page.keyboard.press(' ');
+  await expect(cue).not.toContainText('ON AIR');
+  release();
+  await expect(cue).toContainText('ON AIR');
+  await expect(page.getByTestId('production-note')).toContainText('✓ Take: GIORNO on 1-10');
+  expect(takes()).toBe(1);
+  // Answered and drawn: SPACE is the toggle again, and takes it off.
+  await page.keyboard.press(' ');
+  await expect(cue).not.toContainText('ON AIR');
+  expect(bridge.actions.at(-1)).toMatchObject({ verb: 'out' });
+  expect(takes()).toBe(1);
+});
+
 test('a deep media library is browsed folder by folder, a long name gives way, and Add never leaves the popover', async ({ page }) => {
   const LONG = 'SPORTS/HOCKEY/2026_FINAL_THIRD_PERIOD_GOAL_REPLAY_SLOW_MOTION_CAMERA_ANGLE_B_WITH_CROWD_SOUND';
   await seedSettings(page);
@@ -394,6 +488,99 @@ test('a deep media library is browsed folder by folder, a long name gives way, a
   await selectAddedCue(page, LONG);
   await expect(page.getByTestId('playout-cue-where')).toContainText(LONG);
   await expect(page.getByTestId('cue-label')).toHaveValue(LONG.split('/').pop()!);
+});
+
+test('a media name CasparCG mishandles says to rename it with a safe name, and a very heavy clip suggests transcoding', async ({ page }) => {
+  await seedSettings(page);
+  await fakeBridge(page, {
+    media: [
+      { name: 'MÅL REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      // Another clip that happens to have the safe name, not a copy of it: a different size.
+      { name: 'MAL_REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 21_000_000 },
+      { name: 'KVÄLL/INTRO', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      { name: 'KVALL/OTHER', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      // Ten seconds at about 830 Mbit/s: uncompressed 1080p25.
+      { name: 'ALPHA_STING', kind: 'movie', frames: 250, fps: 25, bytes: 1_040_000_000 },
+    ],
+  });
+  await productionPage(page);
+  await page.getByTestId('add-from-server').click();
+  await page.getByTestId('picker-media').click();
+  await expect(page.getByTestId('picker-row')).toHaveCount(3);
+  if (process.env.NOACG_SHOT) await page.getByTestId('playout-picker').screenshot({ path: process.env.NOACG_SHOT });
+
+  // The unsafe name: the warning names a free safe name (MAL_REPLAY is taken). The row still adds.
+  const bad = page.locator('[data-testid="picker-row"][data-name="MÅL REPLAY"]');
+  await expect(bad.getByTestId('picker-rename')).toHaveText('Rename to MAL_REPLAY_2: CasparCG can fail on spaces and special letters.');
+  await expect(page.locator('[data-testid="picker-row"][data-name="MAL_REPLAY"]').getByTestId('picker-rename')).toHaveCount(0);
+  // A folder whose own name is unsafe says so too, with a name no folder beside it has.
+  await expect(page.locator('[data-testid="picker-folder"][data-name="KVÄLL"]')).toContainText('Rename to KVALL_2:');
+
+  // The heavy clip: advice only, with its data rate on hover.
+  const heavy = page.locator('[data-testid="picker-row"][data-name="ALPHA_STING"]').getByTestId('picker-heavy');
+  await expect(heavy).toHaveText('Very large file: it may play more reliably transcoded.');
+  await expect(heavy).toHaveAttribute('title', /832 Mbit\/s/);
+  await expect(page.getByTestId('picker-heavy')).toHaveCount(1);
+
+  // A typed name gets the same warning before it is added.
+  await page.getByTestId('picker-typed').fill('min klipp');
+  await expect(page.getByTestId('picker-typed-rename')).toHaveText('Rename to min_klipp: CasparCG can fail on spaces and special letters.');
+  await page.getByTestId('picker-typed').fill('MIN_KLIPP');
+  await expect(page.getByTestId('picker-typed-rename')).toHaveCount(0);
+
+  // A Bridge that cannot copy offers no copy.
+  await expect(page.getByTestId('picker-copy')).toHaveCount(0);
+
+  await bad.getByTestId('picker-add').click();
+  await selectAddedCue(page, 'MÅL REPLAY');
+});
+
+test('the Bridge copies a file to its safe name in one press, and the list then holds the copy, selected', async ({ page }) => {
+  await seedSettings(page);
+  const bridge = await fakeBridge(page, {
+    ...PLAYS_EVERYTHING,
+    features: [...PLAYS_EVERYTHING.features!, 'media-copy'],
+    holdCopy: true,
+    media: [
+      { name: 'KVÄLL/MÅL REPLAY', kind: 'movie', frames: 250, fps: 25, bytes: 20_000_000 },
+      { name: 'KVÄLL/SKÅL', kind: 'movie', frames: 250, fps: 25, bytes: 30_000_000 },
+      { name: 'KVÄLL/INTRO', kind: 'movie', frames: 250, fps: 25, bytes: 10_000_000 },
+    ],
+  });
+  await productionPage(page);
+  await page.getByTestId('add-from-server').click();
+  await page.getByTestId('picker-media').click();
+  await page.locator('[data-testid="picker-folder"][data-name="KVÄLL"]').click();
+  await expect(page.getByTestId('picker-row')).toHaveCount(3);
+  const row = (name: string) => page.locator(`[data-testid="picker-row"][data-name="${name}"]`);
+  // Only a name CasparCG mishandles is offered a copy.
+  await expect(row('KVÄLL/INTRO').getByTestId('picker-copy')).toHaveCount(0);
+  if (process.env.NOACG_SHOT) await page.getByTestId('playout-picker').screenshot({ path: `${process.env.NOACG_SHOT}-before.png` });
+
+  await row('KVÄLL/MÅL REPLAY').getByTestId('picker-copy').click();
+  await expect(row('KVÄLL/MÅL REPLAY').getByTestId('picker-copy')).toHaveText('Copying 42%');
+  await expect(row('KVÄLL/SKÅL').getByTestId('picker-copy')).toBeDisabled();
+  expect(bridge.copies).toEqual([{ name: 'KVÄLL/MÅL REPLAY', to: 'MAL_REPLAY' }]);
+  bridge.holdCopy = false;
+
+  // The list is asked again: the copy is there under the name the server lists, selected, and the
+  // original points to it rather than offering a second copy.
+  await expect(page.getByTestId('picker-row')).toHaveCount(4);
+  await expect(row('KVÄLL/MAL_REPLAY').getByTestId('picker-select')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row('KVÄLL/MÅL REPLAY').getByTestId('picker-rename')).toHaveText('Use MAL_REPLAY: a copy with a safe name is listed.');
+  await expect(row('KVÄLL/MÅL REPLAY').getByTestId('picker-copy')).toHaveCount(0);
+  if (process.env.NOACG_SHOT) await page.getByTestId('playout-picker').screenshot({ path: `${process.env.NOACG_SHOT}-after.png` });
+  await page.getByTestId('picker-add-selected').click();
+  await selectAddedCue(page, 'MAL_REPLAY');
+
+  // A copy the Bridge refuses says why on the row, and nothing new is listed.
+  bridge.refuseCopy = 'SKAL.mov is already in the folder, so nothing was copied.';
+  await page.getByTestId('add-from-server').click();
+  await page.getByTestId('picker-media').click();
+  await page.locator('[data-testid="picker-folder"][data-name="KVÄLL"]').click();
+  await row('KVÄLL/SKÅL').getByTestId('picker-copy').click();
+  await expect(row('KVÄLL/SKÅL').getByTestId('picker-copy-problem')).toContainText('is already in');
+  await expect(page.getByTestId('picker-row')).toHaveCount(4);
 });
 
 test('a clip set to Loop is taken with LOOP, the row says so, and the choice survives a reload', async ({ page }) => {
@@ -462,13 +649,12 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
   await level.focus();
   for (let i = 0; i < 12; i += 1) await page.keyboard.press('ArrowLeft');
   await expect(page.getByTestId('clip-level-value')).toHaveText('−12 dB');
-  // The trim, under Advanced: its summary says what is inside before it is opened.
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('whole clip');
-  await page.getByTestId('clip-advanced-toggle').click();
+  // The trim, in view beside the ending and fades; the row marks it once it is kept.
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveCount(0);
   await page.getByTestId('clip-trim-in').fill('0:05');
   await page.getByTestId('clip-trim-out').fill('20');
   await page.getByTestId('clip-trim-out').press('Enter');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:05–0:20');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:05 to 0:20');
   // The row and PREVIEW read what the cue plays, not the whole minute of the file.
   await expect(cue.getByTestId('cue-length')).toHaveText('0:15');
   await expect(page.getByTestId('preview-length')).toHaveText('0:15');
@@ -504,13 +690,39 @@ test('each setting goes out with its Take: Clear with a fade, a fade in, a level
     fadeOut: 0.5,
   });
 
+  // A fade is any length in seconds: the box shows what Short and Long are, and takes the rest.
+  await expect(page.getByTestId('clip-fade-in-seconds')).toHaveValue('1');
+  const fadeOut = page.getByTestId('clip-fade-out-seconds');
+  await expect(fadeOut).toHaveValue('0.5');
+  await fadeOut.fill('30');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-problem')).toHaveText('The longest fade is 10 s.');
+  await fadeOut.fill('3');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-problem')).toHaveCount(0);
+  await expect(page.getByTestId('clip-fade-out-short')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.getByTestId('clip-end-hint')).toContainText('fading out over its last 3 s');
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => (lastAction(bridge) as { playback?: { fadeOut?: number } } | undefined)?.playback?.fadeOut).toBe(3);
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => lastAction(bridge)).toEqual({
+    verb: 'out',
+    slot: { adapter: 'casparcg', channel: 1, layer: 10 },
+    item: { kind: 'media', name: 'GIORNO' },
+    fadeOut: 3,
+  });
+  // Empty is a cut, as the Cut button is.
+  await fadeOut.fill('');
+  await fadeOut.press('Enter');
+  await expect(page.getByTestId('clip-fade-out-cut')).toHaveAttribute('aria-checked', 'true');
+
   // Back to every default, the cue is the record it was: no playback at all, today's action.
   await page.getByTestId('clip-end-hold').click();
   await page.getByTestId('clip-fade-in-cut').click();
   await page.getByTestId('clip-fade-out-cut').click();
   await page.getByTestId('clip-level-reset').click();
   await page.getByTestId('clip-trim-clear').click();
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('whole clip');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveCount(0);
   await page.getByTestId('verb-take').click();
   await expect.poll(() => lastAction(bridge)).toEqual({ verb: 'take', item: { kind: 'media', name: 'GIORNO' }, slot: { adapter: 'casparcg', channel: 1, layer: 10 } });
   const playback = await page.evaluate(async () => {
@@ -525,16 +737,15 @@ test('a trim outside the file or ending before it starts is refused in the panel
   await fakeBridge(page, PLAYS_EVERYTHING);
   await productionPage(page);
   await addClip(page);
-  await page.getByTestId('clip-advanced-toggle').click();
   // GIORNO is 1:00 long.
   await page.getByTestId('clip-trim-in').fill('1:30');
   await page.getByTestId('clip-trim-in').press('Enter');
   await expect(page.getByTestId('clip-trim-problem')).toHaveText('The start lies past the end of the 1:00 file.');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('whole clip');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveCount(0);
   // A start that holds on its own is kept as the box is left...
   await page.getByTestId('clip-trim-in').fill('0:40');
   await page.getByTestId('clip-trim-in').press('Enter');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:40–end');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:40 to the end');
   // ...and an end before it, or a time that is not one, is refused and never saved.
   await page.getByTestId('clip-trim-out').fill('0:10');
   await page.getByTestId('clip-trim-out').press('Enter');
@@ -542,13 +753,193 @@ test('a trim outside the file or ending before it starts is refused in the panel
   await page.getByTestId('clip-trim-out').fill('soon');
   await page.getByTestId('clip-trim-out').press('Enter');
   await expect(page.getByTestId('clip-trim-problem')).toHaveText('Write a time as 0:05, 1:05.5 or 65.5.');
-  await expect(page.getByTestId('clip-advanced-summary')).toHaveText('0:40–end');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:40 to the end');
   await settleDurableWrites(page);
   const stored = await page.evaluate(async () => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
     return (loadShows()[0].cues ?? []).filter((c) => c.source === 'playout').map((c) => c.playback ?? null);
   });
   expect(stored).toEqual([{ trimIn: 40 }]);
+});
+
+test('the timeline draws the file\'s waveform and its handles set the part that airs, to the hundredth', async ({ page }) => {
+  await seedSettings(page);
+  const bridge = await fakeBridge(page, { ...PLAYS_EVERYTHING, features: [...PLAYS_EVERYTHING.features!, 'audio'], holdAudio: true });
+  await productionPage(page);
+  await addClip(page);
+  await page.getByTestId('clip-timeline-toggle').click();
+  const timeline = page.getByTestId('clip-timeline');
+  // The read is the Bridge's: progress while it runs, and Cancel stops it there.
+  await expect(page.getByTestId('clip-timeline-progress')).toHaveText('Reading the file… 40%');
+  await page.getByTestId('clip-timeline-cancel').click();
+  await expect(page.getByTestId('clip-timeline-problem')).toContainText('Stopped');
+  // Every job started so far was stopped on the Bridge: none is left reading a file nobody waits for
+  // (on the dev server React mounts the strip twice, so there may be two).
+  await expect.poll(() => bridge.cancelledJobs?.length).toBe(bridge.audioJobs?.length);
+  bridge.holdAudio = false;
+  await page.getByTestId('clip-timeline-retry').click();
+  await expect(timeline).toHaveAttribute('data-state', 'ready');
+  expect(new Set(bridge.audioJobs!.map((j) => JSON.stringify(j)))).toEqual(new Set([JSON.stringify({ kind: 'waveform', name: 'GIORNO', bins: 1200 })]));
+  const read = bridge.audioJobs!.length;
+
+  // The start from the keyboard: Shift moves a second at a time, and each press is kept.
+  const start = page.getByTestId('clip-timeline-in');
+  await start.focus();
+  for (let i = 0; i < 5; i += 1) await page.keyboard.press('Shift+ArrowRight');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:05 to the end');
+  // The end, dragged to the middle of the strip: GIORNO is 1:00, so about 0:30, kept on release.
+  const end = page.getByTestId('clip-timeline-out');
+  const strip = await timeline.locator('.pd-timeline-strip').boundingBox();
+  const at = await end.boundingBox();
+  await page.mouse.move(at!.x + at!.width / 2, at!.y + at!.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(strip!.x + strip!.width * 0.5, at!.y + at!.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', /^Plays 0:05 to 0:(29|30)/);
+  // One frame back from the keyboard, then exactly a known end to check the hundredths against.
+  await end.focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.getByTestId('clip-trim-out').fill('0:29.96');
+  await page.getByTestId('clip-trim-out').press('Enter');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:05 to 0:29.96');
+  await expect(page.getByTestId('clip-timeline-part')).toHaveText('0:05–0:29.96 · 0:24.96');
+  // Editing the start box never rounds away the end the timeline or a typed hundredth set.
+  await page.getByTestId('clip-trim-in').fill('0:06');
+  await page.getByTestId('clip-trim-in').press('Enter');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:06 to 0:29.96');
+  await expect(page.getByTestId('clip-trim-out')).toHaveValue('0:29.96');
+
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => (lastAction(bridge) as { playback?: unknown } | undefined)?.playback).toEqual({ trim: { in: 6, out: 29.96 } });
+
+  // Opened again, the waveform comes from this browser: the server lists the same file, so the
+  // Bridge reads nothing.
+  await page.getByTestId('clip-timeline-toggle').click();
+  await page.getByTestId('clip-timeline-toggle').click();
+  await expect(timeline).toHaveAttribute('data-state', 'ready');
+  expect(bridge.audioJobs).toHaveLength(read);
+});
+
+test('a Bridge without the audio reader says so on the timeline, and the typed start and end still work', async ({ page }) => {
+  await seedSettings(page);
+  await fakeBridge(page, PLAYS_EVERYTHING);
+  await productionPage(page);
+  await addClip(page);
+  await page.getByTestId('clip-timeline-toggle').click();
+  await expect(page.getByTestId('clip-timeline-problem')).toContainText('carries no audio reader');
+  await page.getByTestId('clip-trim-in').fill('0:05');
+  await page.getByTestId('clip-trim-in').press('Enter');
+  await expect(page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('cue-trim-mark')).toHaveAttribute('title', 'Plays 0:05 to the end');
+});
+
+/** The level of every server cue in the record, in rundown order. */
+async function storedLevels(page: Page): Promise<(number | null)[]> {
+  await settleDurableWrites(page);
+  return page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return (loadShows()[0].cues ?? []).filter((c) => c.source === 'playout').map((c) => c.playback?.levelDb ?? null);
+  });
+}
+
+const NORMALIZES = { features: ['playback', 'sequence', 'image-fit', 'audio', 'gain-20'], capabilities: ['end', 'fade', 'trim', 'level', 'sequence', 'image-fit'] };
+
+test('Normalize sets the level so the part airs at the target, and an older Bridge keeps a loud cue off air', async ({ page }) => {
+  await seedSettings(page);
+  // A Bridge with the audio reader but not gain-20: it would refuse a gain above +6 dB.
+  await fakeBridge(page, { ...NORMALIZES, features: ['playback', 'sequence', 'image-fit', 'audio'] });
+  await productionPage(page);
+  await addClip(page);
+  await expect(page.getByTestId('clip-normalize-unchecked')).toHaveText('Not yet checked on a real server');
+  // The Bridge measures the part at -31.2 LUFS: +8.2 dB brings it to -23.
+  await page.getByTestId('clip-normalize-run').click();
+  await expect(page.getByTestId('clip-normalize-state')).toHaveText('Normalized to −23 LUFS');
+  await expect(page.getByTestId('clip-level-value')).toHaveText('+8.2 dB');
+  await expect(page.getByTestId('playout-take-blocked')).toHaveText('This cue plays at +8.2 dB. Update NoaCG Bridge to take it, or bring its level to +6 dB or less.');
+  await expect(page.getByTestId('verb-take')).toBeDisabled();
+  // Moved by hand, the level stays where it is put and the result says it no longer describes it.
+  const level = page.getByTestId('clip-level');
+  await level.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('clip-level-value')).toHaveText('+7 dB');
+  await expect(page.getByTestId('clip-normalize-state')).toHaveText('Measured for an earlier version of this cue. Normalize again.');
+  expect(await storedLevels(page)).toEqual([7]);
+});
+
+test('a level moved while Normalize measures is kept, and a cancelled measurement changes nothing', async ({ page }) => {
+  await seedSettings(page);
+  const bridge = await fakeBridge(page, { ...NORMALIZES, holdAudio: true });
+  await productionPage(page);
+  await addClip(page);
+  await page.getByTestId('clip-normalize-run').click();
+  await expect(page.getByTestId('clip-normalize-run')).toHaveText('Measuring… 40%');
+  const level = page.getByTestId('clip-level');
+  await level.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('clip-level-value')).toHaveText('−1 dB');
+  bridge.holdAudio = false;
+  await expect(page.getByTestId('clip-normalize-state')).toHaveText('The cue changed while it was measured. Normalize again.');
+  expect(await storedLevels(page)).toEqual([-1]);
+  // Cancelled before the answer: the level stays where it was.
+  bridge.holdAudio = true;
+  await page.getByTestId('clip-normalize-run').click();
+  await expect(page.getByTestId('clip-normalize-cancel')).toBeVisible();
+  bridge.holdAudio = false;
+  await page.getByTestId('clip-normalize-cancel').click();
+  await expect(page.getByTestId('clip-normalize-run')).toHaveText('Normalize to −23 LUFS');
+  expect(await storedLevels(page)).toEqual([-1]);
+});
+
+test('a normalized cue goes out with its gain, and a loud file is held at -1 dBTP and says so', async ({ page }) => {
+  await seedSettings(page);
+  const bridge = await fakeBridge(page, { ...NORMALIZES, measures: { '': { kind: 'measured', integrated: -31, truePeak: -4, seconds: 60, layout: 'stereo' } } });
+  await productionPage(page);
+  await addClip(page);
+  await page.getByTestId('clip-normalize-run').click();
+  await expect(page.getByTestId('clip-normalize-state')).toHaveText('Airs at −28 LUFS, peak limited (target −23 LUFS)');
+  await expect(page.getByTestId('clip-level-value')).toHaveText('+3 dB');
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => (lastAction(bridge) as { playback?: { gain?: number } } | undefined)?.playback?.gain).toBeCloseTo(10 ** (3 / 20), 4);
+  expect(bridge.audioJobs).toEqual([{ kind: 'measure', name: 'GIORNO' }]);
+});
+
+test('Normalize all sets every clip to the production target in one undo step, and keeps a level set by hand', async ({ page }) => {
+  await seedSettings(page);
+  const bridge = await fakeBridge(page, { ...NORMALIZES, measures: { '': { kind: 'measured', integrated: -31.2, truePeak: -30, seconds: 60, layout: 'stereo' } } });
+  await productionPage(page);
+  await addClip(page);
+  await addClip(page);
+  // The second cue's level is set by hand: a bed kept low on purpose.
+  const level = page.getByTestId('clip-level');
+  await level.focus();
+  for (let i = 0; i < 6; i += 1) await page.keyboard.press('ArrowLeft');
+  await expect(page.getByTestId('clip-level-value')).toHaveText('−6 dB');
+  expect(await storedLevels(page)).toEqual([null, -6]);
+
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-normalize').click();
+  const dialog = page.getByTestId('normalize-all');
+  await expect(dialog).toContainText('2 clip and audio cues. Not yet checked on a real server.');
+  await expect(dialog.getByTestId('normalize-target')).toHaveValue('-23');
+  await dialog.getByTestId('normalize-target').selectOption('-16');
+  await expect(dialog.getByTestId('normalize-include-hand')).not.toBeChecked();
+  await dialog.getByTestId('normalize-start').click();
+  await expect(dialog.getByTestId('normalize-summary')).toContainText('1 cue set to −16 LUFS.');
+  await expect(dialog.getByTestId('normalize-summary')).toContainText('Kept the level set by hand on GIORNO.');
+  // The same file and part is read once.
+  expect(bridge.audioJobs).toEqual([{ kind: 'measure', name: 'GIORNO' }]);
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  expect(await storedLevels(page)).toEqual([15.2, -6]);
+  const target = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows()[0].loudnessTarget ?? null;
+  });
+  expect(target).toBe(-16);
+
+  // One undo brings every level back.
+  await parkFocusOffControls(page);
+  await settleDurableWrites(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => storedLevels(page)).toEqual([null, -6]);
 });
 
 test('an audio file plays on its own layer, 5, below the clips, and a still offers Hold only', async ({ page }) => {
@@ -572,6 +963,47 @@ test('an audio file plays on its own layer, 5, below the clips, and a still offe
   await addClip(page, 'LOGO');
   await expect(page.getByTestId('clip-end-still')).toHaveText('Holds until Out');
   await expect(page.getByTestId('clip-end')).toHaveCount(0);
+});
+
+test('a sound or a video shows its fades, start, end and ending without opening anything, the row marks them, and a graphic shows none', async ({ page }) => {
+  await seedSettings(page);
+  await fakeBridge(page, {
+    ...PLAYS_EVERYTHING,
+    media: [
+      { name: 'GIORNO', kind: 'movie', frames: 1500, fps: 25 },
+      { name: 'STING', kind: 'audio', frames: 750, fps: 25 },
+    ],
+  });
+  await productionPage(page);
+  const editor = page.getByTestId('playout-cue-editor');
+  for (const name of ['STING', 'GIORNO']) {
+    await addClip(page, name);
+    for (const id of ['clip-end-hold', 'clip-end-clear', 'clip-end-loop', 'clip-fade-in-cut', 'clip-fade-in-seconds', 'clip-fade-out-long', 'clip-fade-out-seconds', 'clip-trim-in', 'clip-trim-out']) {
+      await expect(editor.getByTestId(id), `${name}: ${id}`).toBeVisible();
+    }
+  }
+  // A cue without fades or a trim wears no mark.
+  const sting = page.locator('.pd-cue', { hasText: 'STING' });
+  const giorno = page.locator('.pd-cue', { hasText: 'GIORNO' });
+  await expect(sting.getByTestId('cue-fade-mark')).toHaveCount(0);
+  await expect(sting.getByTestId('cue-trim-mark')).toHaveCount(0);
+  // The video, trimmed: the row says what part plays.
+  await editor.getByTestId('clip-trim-in').fill('0:05');
+  await editor.getByTestId('clip-trim-out').fill('0:20');
+  await editor.getByTestId('clip-trim-out').press('Enter');
+  await expect(giorno.getByRole('img', { name: 'Plays 0:05 to 0:20' })).toBeVisible();
+  await expect(giorno.getByTestId('cue-fade-mark')).toHaveCount(0);
+  // The sound, faded out: the row says so, in the audio hue.
+  await sting.getByTestId('select-cue').click();
+  await editor.getByTestId('clip-fade-out-seconds').fill('3');
+  await editor.getByTestId('clip-fade-out-seconds').press('Enter');
+  await expect(sting.getByRole('img', { name: 'Fades out 3 s' })).toHaveText('◣');
+  await expect(sting.getByTestId('cue-fade-mark')).toHaveCSS('color', 'rgb(94, 234, 212)');
+  await expect(sting.getByTestId('cue-trim-mark')).toHaveCount(0);
+  // A graphic has none of these controls.
+  await page.locator('.pd-cue', { hasText: 'Hairline' }).getByTestId('select-cue').click();
+  await expect(page.getByTestId('playout-cue-editor')).toHaveCount(0);
+  for (const id of ['clip-settings', 'clip-fade', 'clip-part', 'clip-trim-in']) await expect(page.getByTestId(id)).toHaveCount(0);
 });
 
 test('a cue with a setting an old Bridge cannot play is not taken, and says why; a legacy cue still goes as it did', async ({ page }) => {
@@ -875,7 +1307,6 @@ test('one rundown cues a template on the graphics channel and a clip on the inse
   await expect(editor.getByTestId('playout-channel')).toBeVisible();
   await expect(editor.getByTestId('playout-channel')).toHaveValue('2');
   await expect(editor.getByTestId('playout-layer')).toHaveValue('10');
-  await expect(editor.getByTestId('clip-advanced-summary')).toHaveText('whole clip');
   await expect(editor.getByTestId('playout-cue-where')).toContainText('2-10');
   const stored = await page.evaluate(async () => {
     const { loadShows } = await __noacgImport('/src/model/shows.ts');
@@ -1028,7 +1459,6 @@ test('a take on a slot another cue holds replaces it, and a channel the studio d
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   await page.locator('.pd-cue', { hasText: 'GIORNO' }).getByTestId('select-cue').click();
-  await page.getByTestId('clip-advanced-toggle').click();
   const pick = page.getByTestId('playout-cue-editor').getByTestId('playout-channel');
   await expect(pick).toHaveValue('5');
   await expect(pick.locator('option:checked')).toHaveText('5 · not in Settings');
@@ -1147,7 +1577,7 @@ test('a re-take onto a channel the server refuses leaves nothing marked ON AIR, 
   // the take on 2-21 is refused, and the row stops claiming anything is up.
   await page.getByTestId('playout-cue-editor').getByTestId('playout-channel').selectOption('2');
   await page.getByTestId('verb-retake').click();
-  await expect(page.getByTestId('production-note')).toContainText('did not reach the playout server');
+  await expect(page.getByTestId('production-note')).toHaveText("Take failed: CasparCG refused 2-21 (401 CG ERROR). Check that channel 2 exists in the server's config.");
   expect(bridge.actions.slice(-2)).toMatchObject([
     { verb: 'out', slot: { channel: 1, layer: 21 } },
     { verb: 'take', slot: { channel: 2, layer: 21 } },
@@ -1155,6 +1585,56 @@ test('a re-take onto a channel the server refuses leaves nothing marked ON AIR, 
   await expect(strap).not.toContainText('ON AIR');
   await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
 });
+
+// THE STATUS SLOT (owner, after three live streams: "the buttons and layout jump up and down
+// because there's an error message"). A message arriving, wrapping to two lines, being replaced
+// and being read in full moves neither the verbs nor the cue editor, wide or narrow.
+for (const size of [{ width: 1600, height: 900 }, { width: 1100, height: 800 }]) {
+  test(`a playout error under the monitors moves no button and no editor at ${size.width}x${size.height}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await seedSettings(page, TWO_CHANNELS);
+    await fakeBridge(page, { refuseTakeOnChannel: 2 });
+    await productionPage(page);
+    await page.getByTestId('add-from-server').click();
+    await page.getByTestId('picker-field-ids').fill('f0');
+    await (await pickerFile(page, 'HOUSE_STRAP/HOUSE_STRAP')).getByTestId('picker-add').click();
+    await selectAddedCue(page, 'HOUSE_STRAP/HOUSE_STRAP');
+    const note = page.getByTestId('production-note');
+    // Where everything is: TAKE's face changes with what is on air, so a verb is held to its row
+    // (y and height), the editor and the slot to their whole box.
+    const where = async () => {
+      const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+      const [take, out, editor, slot] = await Promise.all(['verb-take', 'verb-out', 'playout-cue-editor', 'status-slot'].map(box));
+      return { take: [take.y, take.height], out: [out.y, out.height], editor, slot };
+    };
+    const shot = async (name: string) => {
+      if (process.env.NOACG_SHOTS) await page.screenshot({ path: `${process.env.NOACG_SHOTS}/status-slot-${size.width}-${name}.png` });
+    };
+    await expect(note).toHaveCount(0);
+    const rest = await where();
+    await shot('rest');
+
+    await page.getByTestId('verb-take').click();
+    await expect(note).toHaveText('✓ Take: HOUSE_STRAP/HOUSE_STRAP on 1-21');
+    expect(await where(), 'a one-line note moves nothing').toEqual(rest);
+
+    await page.getByTestId('playout-cue-editor').getByTestId('playout-channel').selectOption('2');
+    await page.getByTestId('verb-retake').click();
+    await expect(note).toHaveText("Take failed: CasparCG refused 2-21 (401 CG ERROR). Check that channel 2 exists in the server's config.");
+    expect(await where(), 'an error moves nothing').toEqual(rest);
+    await shot('error');
+
+    // Read in full: it opens over the control area, still moving nothing.
+    await page.getByTestId('status-slot').hover();
+    expect(await where(), 'reading the whole message moves nothing').toEqual(rest);
+    await page.mouse.move(0, 0);
+
+    await page.getByTestId('playout-cue-editor').getByTestId('playout-channel').selectOption('1');
+    await page.getByTestId('verb-take').click();
+    await expect(note).toHaveText('✓ Take: HOUSE_STRAP/HOUSE_STRAP on 1-21');
+    expect(await where(), 'the error replaced moves nothing').toEqual(rest);
+  });
+}
 
 test('vMix media browses the selected folder and plays on separate clip and audio players', async ({ page }, info) => {
   const folder = 'C:\\Videos';
@@ -1325,8 +1805,15 @@ test('vMix media browses the selected folder and plays on separate clip and audi
     // from the current pairing may now recover the instance, independently of that reply.
     await page.unroute(BRIDGE + '/state', unavailablePlayerReading);
   }
-  await expect(page.getByTestId('verb-take')).toBeEnabled();
-  await page.getByTestId('verb-take').click();
+  // That fresh read recovers the held take, which turns Take into Take off. Readings come every
+  // 10 s, so one used to land just before or after the press, and the press then sent nothing
+  // (#2801). Ask for the reading now, see the recovery, and Re-take for a fresh entrance.
+  const heldInstance = vmix.players.clips.instance;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(clipRow).toContainText('ON AIR');
+  await expect(page.getByTestId('verb-take')).toContainText('TAKE OFF');
+  await page.getByTestId('verb-retake').click();
+  await expect.poll(() => vmix.players.clips.instance).not.toBe(heldInstance);
   await expect(clipRow).toContainText('ON AIR');
   const retakenInstance = vmix.players.clips.instance;
   expect(retakenInstance).toBeTruthy();

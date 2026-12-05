@@ -89,7 +89,10 @@ const ACCEPTED_CLASSES = {
     'production_source_snapshots (0101, a trusted JSON source\'s accepted revision, epoch and status, ' +
     'docs/work-specs/playout-external-connectors/ E4.2) is read and written only by the three ' +
     'service-role control_source_*_by_key functions behind /api/data/source, with every client ' +
-    'privilege revoked and the absence asserted by 0101\'s self-check.',
+    'privilege revoked and the absence asserted by 0101\'s self-check. ' +
+    'control_data_presses (0125, #2617) holds the ids of the operator presses control_data_adjust_by_slug ' +
+    'applied, so a resend counts once; only that function reads or writes it, with every client ' +
+    'privilege revoked and the absence asserted by 0125\'s self-check.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
@@ -109,6 +112,12 @@ const ACCEPTED_CLASSES = {
     'the same slug doors with the same guards: the send and the report write only the log and the ' +
     'production head (control_heads), and the reads answer only what the old resolve and tail ' +
     'already did plus the sequence and per-graphic summary the log implies. ' +
+    'control_data_adjust_by_slug (0125, #2617) is control_data_patch_by_slug\'s door again for an ' +
+    'operator\'s press as "+N on a path" or a declared set: it folds the presses onto the stored ' +
+    'tree under the row lock and writes them through control_data_patch_by_slug, so every guard and ' +
+    'the command budget above apply unchanged. Its own table, control_data_presses, only records ' +
+    'press ids so a resend counts once; it takes at most 50 presses a call and 100 ids per ' +
+    'production in 5 s. ' +
     'control_ping_seq (0072) is the same door again: Prepare for Live sends it from the operator ' +
     'page, and it writes ONE log row with an empty graphic under the same locks and burst cap as ' +
     'control_send_seq, so no graphic, revision, cue or report changes - only the head sequence moves. ' +
@@ -121,6 +130,10 @@ const ACCEPTED_CLASSES = {
     'write only that production\'s panel_rooms row (who answers the panel, and until when). Like ' +
     'panel_claim they have no burst cap: a slug holder can move the panel between pages in a loop, ' +
     'which is less than the same slug already allows (operating the production). ' +
+    'panel_seen (0128, Companion connection health) is a panel-key door of the same kind: it stamps ' +
+    'only that key\'s own panel_keys row with when it was seen and the version and status the ' +
+    'module sent (each checked against a fixed shape, else stored as unknown), at most once per key ' +
+    'in 2 s, and answers only ok or the refusal hello would. It reaches no page, topic or log. ' +
     'control_cue_arm and control_cue_arms_for (0075, timed cues) are the same slug door again: the ' +
     'read answers only that production\'s countdowns, and the write moves only its arm row, its head ' +
     'and its log, under the head lock and the burst cap of control_send_seq. ' +
@@ -165,7 +178,7 @@ const ACCEPTED_CLASSES = {
     'are what let a policy read a table the caller cannot. The community_pack_* functions (0079, ' +
     '0080, 0086) are the only door to community_packs and community_pack_reports: each checks ' +
     'auth.uid() or is_moderator() inside. ' +
-    'The panel_* RPCs (0073, 0081) are the anon slug and panel-key doors reached by a signed-in caller. ' +
+    'The panel_* RPCs (0073, 0081, 0128) are the anon slug and panel-key doors reached by a signed-in caller. ' +
     'audience_operator_add (0095) and audience_operator_settle (0098) are the anon control-slug ' +
     'doors above, reached by a signed-in operator, and so is control_data_pause_by_slug (0100). ' +
     'control_data_owner_patch (0100, the owner\'s Data view on a published production) is granted to ' +
@@ -186,7 +199,9 @@ const ACCEPTED_CLASSES = {
     'with the suspension and hosted-feature checks, and touches only that production\'s parts; an ' +
     'image is stored under the name the server computes, and the missing check answers only about ' +
     'images the caller\'s own productions name. The output-slug reads above are reached by a ' +
-    'signed-in output too.',
+    'signed-in output too. ' +
+    '#2615 (0124): team_production_save_v2 and team_production_patch_v2 are those two saves with the same ' +
+    'checks and the same compare-and-swap, answering a refusal with its token alone.',
   auth_leaked_password_protection:
     'HaveIBeenPwned checking requires a paid plan. Revisit when the project moves to Pro. ' +
     '(Enabled on 2026-08-13, so this class should stay empty - a member returning means it was ' +

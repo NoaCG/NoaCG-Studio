@@ -34,7 +34,7 @@
 
 import { uuid } from '../model/id';
 import { AUDIENCE_LIMITS, OPERATOR_ADD_MAX, type AudienceRound, type AudienceSubmission, type CandidateInput, type RoundTarget, type SubmitResult } from './audienceTypes';
-import { CHAT_VOTES_MAX, chatVoter, inVoteWindow, latestPerVoter, voteOption, type ChatVote, type ChatVoteOutcome } from './chatVotes.ts';
+import { CHAT_VOTES_MAX, chatVoter, firstPerVoter, inVoteWindow, latestPerVoter, voteOption, type ChatVote, type ChatVoteOutcome } from './chatVotes.ts';
 import { twitchChatDriver } from './twitchChat';
 import { recordSpend, rememberKey, rememberedKey, youtubeChatDriver, type YouTubeIo } from './youtubeChat';
 
@@ -126,6 +126,22 @@ export interface ChatVoteDoor {
 
 /** How long a reading of the live round is used before it is read again. */
 export const CHAT_LIVE_READ_MS = 3_000;
+
+/** How long a reading of the live round and a vote send may take before they count as failed and
+ *  go to the retry: a call that never answers would otherwise hold every later line or vote. */
+export const CHAT_READ_LIMIT_MS = 5_000;
+export const CHAT_SEND_LIMIT_MS = 10_000;
+
+/** `call()`, failing after `ms`. A throw inside `call` is a failure too, never a stall. */
+function within<T>(call: () => Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const running = Promise.resolve().then(call);
+  running.catch(() => {}); // an answer that comes after the limit is ignored, a late failure too
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('no answer in time')), ms);
+  });
+  return Promise.race([running, limit]).finally(() => clearTimeout(timer));
+}
 
 /** The provenance a Twitch line carries when it goes in through the operator door. */
 export const TWITCH_SOURCE = 'Twitch chat';
@@ -334,6 +350,9 @@ export function createChatIntake(options: { youtubeIo?: YouTubeIo } = {}): ChatI
   let liveGeneration = 0;
   /** Per voter, the newest vote sorted so far (C4). Bounded like the dedupe set. */
   const newestSeen = new Map<string, ChatVote>();
+  /** In a round that does not allow changing a vote (0127), the voters whose first vote this page
+   *  has sorted, by round and voter: a later line from them cannot count, so it is never sent. */
+  const firstSeen = new Set<string>();
   /** The chain vote sends run on, one at a time. */
   let sending: Promise<void> = Promise.resolve();
   /** False while no production page is open in this tab: lines are not collected (C11). */
@@ -341,7 +360,15 @@ export function createChatIntake(options: { youtubeIo?: YouTubeIo } = {}): ChatI
   /** Lines waiting for a reading of the live round, in arrival order. */
   const unsorted: Array<{ runtime: SourceRuntime; message: ChatDriverMessage; text: string }> = [];
   let sorting = false;
-  const changed = () => listeners.forEach((cb) => cb());
+  // A listener that throws must not stop the counting or the sends this is called from.
+  const changed = () =>
+    listeners.forEach((cb) => {
+      try {
+        cb();
+      } catch (error) {
+        console.error(error);
+      }
+    });
   /** YouTube lines waiting for the operator door, per source: a page goes in as one call. */
   const outbox = new Map<SourceRuntime, CandidateInput[]>();
   /** Lines the door refused, kept for another try: the driver has read past them, so a dropped
@@ -436,7 +463,7 @@ export function createChatIntake(options: { youtubeIo?: YouTubeIo } = {}): ChatI
       // A reading that started before this page's Go live or Stop is thrown away and read again,
       // so it never overwrites what that press made live.
       const generation = liveGeneration;
-      const round = await door.live();
+      const round = await within(() => door.live(), CHAT_READ_LIMIT_MS);
       if (generation !== liveGeneration) continue;
       liveRead = { at: Date.now(), round };
       return round;
@@ -478,6 +505,16 @@ export function createChatIntake(options: { youtubeIo?: YouTubeIo } = {}): ChatI
               continue;
             }
             const vote = { voter, option, at: new Date(at).toISOString() };
+            // A final vote (0127): the first line from this voter is the vote, later ones are not.
+            if (round.allowChange === false) {
+              const key = `${round.id} ${voter}`;
+              if (firstSeen.has(key)) {
+                runtime.state.dropped += 1;
+                continue;
+              }
+              firstSeen.add(key);
+              if (firstSeen.size > 20_000) for (const old of firstSeen) if (firstSeen.size > 10_000) firstSeen.delete(old); else break;
+            }
             // C4: remember the newest vote seen from this voter, by platform time and then by
             // arrival, so a send that is retried later never overwrites it.
             const seen = newestSeen.get(voter);
@@ -499,15 +536,29 @@ export function createChatIntake(options: { youtubeIo?: YouTubeIo } = {}): ChatI
     }
   }
 
-  /** Send votes for `round`, CHAT_VOTES_MAX a call, each voter's latest only (C3, C4, C7). */
+  /** Send votes for `round`, CHAT_VOTES_MAX a call, each voter's latest only (C3, C4, C7), or each
+   *  voter's first when the round does not allow changing a vote (0127). */
   function sendVotes(round: AudienceRound, votes: Array<{ runtime: SourceRuntime; vote: ChatVote }>, tries: number, rerouted: boolean) {
-    const latest = new Set(latestPerVoter(votes.map((v) => v.vote)));
-    const kept = votes.filter((v) => latest.has(v.vote));
-    for (let at = 0; at < kept.length; at += CHAT_VOTES_MAX) {
-      const slice = kept.slice(at, at + CHAT_VOTES_MAX);
-      // One send at a time, in the order the votes arrived: the server breaks a tie of equal
-      // platform times by arrival, so two calls must never cross.
-      sending = sending.then(() => sendChunk(round, slice, tries, rerouted));
+    const pick = round.allowChange === false ? firstPerVoter : latestPerVoter;
+    const latest = new Set(pick(votes.map((v) => v.vote)));
+    // One call per source: the server answers only how many it counted, so a call that mixed
+    // sources would put a drop on whichever came first.
+    const bySource = new Map<SourceRuntime, Array<{ runtime: SourceRuntime; vote: ChatVote }>>();
+    for (const v of votes) {
+      if (!latest.has(v.vote)) continue;
+      const list = bySource.get(v.runtime) ?? [];
+      list.push(v);
+      bySource.set(v.runtime, list);
+    }
+    for (const kept of bySource.values()) {
+      for (let at = 0; at < kept.length; at += CHAT_VOTES_MAX) {
+        const slice = kept.slice(at, at + CHAT_VOTES_MAX);
+        // One send at a time, each voter's votes in the order they arrived: the server breaks a tie
+        // of equal platform times by arrival. Grouping by source cannot reorder a voter, whose
+        // votes are one source's and down to one per batch. A step that fails, or a call that
+        // runs out of time, never stops the steps after it.
+        sending = sending.then(() => sendChunk(round, slice, tries, rerouted)).catch(() => {});
+      }
     }
   }
 
@@ -515,7 +566,8 @@ export function createChatIntake(options: { youtubeIo?: YouTubeIo } = {}): ChatI
     const door = voteDoor;
     // A vote a newer one from the same voter has replaced since it was sorted (a retry, mostly)
     // is not sent: it would overwrite the newer choice when their platform times are equal.
-    const chunk = slice.filter((v) => newestSeen.get(v.vote.voter) === v.vote);
+    // A final round counts the first vote whatever came after, so nothing there is replaced.
+    const chunk = round.allowChange === false ? slice : slice.filter((v) => newestSeen.get(v.vote.voter) === v.vote);
     for (const v of slice) if (!chunk.includes(v)) v.runtime.state.dropped += 1;
     if (chunk.length === 0) return changed();
     const fail = () => {
@@ -527,8 +579,7 @@ export function createChatIntake(options: { youtubeIo?: YouTubeIo } = {}): ChatI
       setTimeout(() => sendVotes(round, chunk, tries + 1, rerouted), CHAT_ADD_RETRY_MS);
     };
     if (!door) return fail();
-    await door
-      .send(round.id, chunk.map((v) => v.vote))
+    await within(() => door.send(round.id, chunk.map((v) => v.vote)), CHAT_SEND_LIMIT_MS)
       .then(async (outcome) => {
         if (!outcome.closed) {
           // What the server counted: a vote older than one it already holds changes nothing, and

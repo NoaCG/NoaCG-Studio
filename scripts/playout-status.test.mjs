@@ -151,6 +151,10 @@ test('PROGRAM says what is known of the last command, and never more (data-sourc
   assert.equal(air({}).state, 'idle', 'nothing pressed yet: nothing to say');
   assert.equal(air({}).text, '');
   assert.equal(air({ sending: 1, owed: true, loggedAt: at }).state, 'pending', 'a send in flight outranks the last answer');
+  // #2655 R6: a Take sent until it lands says so, with Stop sending, ahead of everything else.
+  const still = air({ sending: 1, stillSending: true, unsent: 2, lost: true, loggedAt: at });
+  assert.deepEqual([still.state, still.text, still.stoppable], ['pending', 'still sending', true]);
+  assert.equal(air({ sending: 1, loggedAt: at }).stoppable, undefined, 'a send inside the old window offers no stop');
   const logged = air({ loggedAt: at });
   assert.equal(logged.state, 'logged');
   assert.equal(logged.text, `logged ${hms(at)}`);
@@ -207,4 +211,45 @@ test('an output opened before automatic updates reads amber with its name until 
   assert.equal(old.text, 'Reload Studio A when nothing is on air');
   assert.match(old.checks[0].label, /switches over by itself the next time nothing is on air there/);
   assert.equal(status({ oldOutputs: [] }).tone, 'ok');
+});
+
+test('a graphic added since the publish reads amber by name, never green "Ready" (studio session, 2026-11-23)', () => {
+  // A Join card and a results card added to a published rundown read "Ready" and did not play.
+  const one = status({ unpublished: ['House Join Card'] });
+  assert.equal(one.tone, 'warn');
+  assert.equal(one.text, 'Publish to play House Join Card');
+  assert.match(one.checks[0].label, /^House Join Card is not on the outputs yet, so a Take will not play it\.$/);
+  assert.match(one.checks[0].advice, /What is on air stays on air/);
+  const many = status({ unpublished: ['Join', 'Results', 'Lower third', 'Bug', 'Clock'] });
+  assert.equal(many.text, '5 graphics not published');
+  assert.match(many.checks[0].label, /^Join, Results, Lower third and 2 more are not on the outputs yet/);
+  assert.equal(status({ unpublished: [] }).tone, 'ok');
+  assert.equal(status({ unpublished: null }).tone, 'ok');
+  // Automatic updates own their own words for a save on its way; a publish running is grey.
+  assert.equal(status({ unpublished: ['Join'], autoPublish: { tone: 'amber', line: null } }).text, 'Updating outputs');
+  assert.equal(status({ unpublished: ['Join'], publishing: true }).tone, 'idle');
+});
+
+test('a graphic this page adds to the outputs by itself reads amber "Adding", and its refusal says why (live-production-reliability P2)', () => {
+  const adding = status({ unpublished: ['House Join Card'], addsNew: { refusal: null } });
+  assert.equal(adding.tone, 'warn', 'never green while the outputs lack it');
+  assert.equal(adding.text, 'Adding House Join Card');
+  assert.equal(adding.checks[0].label, 'Adding House Join Card to the outputs. Nothing else changes there.');
+  assert.equal(status({ unpublished: ['Join', 'Results'], addsNew: { refusal: null } }).text, 'Adding 2 graphics');
+  const refused = status({ unpublished: ['House Join Card'], addsNew: { refusal: 'it is in an OBS scene' } });
+  assert.equal(refused.tone, 'warn');
+  assert.equal(refused.text, 'Publish to play House Join Card');
+  assert.equal(refused.checks[0].label, 'House Join Card is not on the outputs yet: it is in an OBS scene.');
+  assert.match(refused.checks[0].advice, /^Publish changes\./);
+  assert.equal(status({ unpublished: [], addsNew: { refusal: null } }).tone, 'ok');
+});
+
+test('PROGRAM counts the bound presses not yet landed ahead of every other published state, and says nothing of them at 0 (#2617 R7)', async () => {
+  const { programAir } = await import('../src/control/playoutStatus.ts');
+  const at = Date.UTC(2026, 10, 20, 21, 0, 0);
+  const air = (f) => programAir({ published: true, sending: 0, owed: false, loggedAt: at, lost: false, ...f });
+  assert.deepEqual([air({ unsent: 1 }).text, air({ unsent: 1 }).state], ['1 press unsent', 'pending']);
+  assert.equal(air({ unsent: 3, sending: 2, owed: true, lost: true }).text, '3 presses unsent');
+  assert.deepEqual(air({ unsent: 0 }), air({}));
+  assert.equal(programAir({ published: false, sending: 0, owed: false, loggedAt: null, lost: false, unsent: 2 }).state, 'local');
 });

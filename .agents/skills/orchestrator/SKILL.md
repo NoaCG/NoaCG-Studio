@@ -7,6 +7,5 @@ Read `.agent-workflows/orchestrator.md` (relative to the repo root) now and foll
 it is the canonical procedure, shared with the Claude Code command of the same name. Text after
 `$orchestrator` is the owner's prompt and time window.
 
-Use the canonical cloud-delegate procedure for available native session/worktree tools,
-completion events and qualified wake/fallback selection. Native subagents share a machine;
-each row needs its own worktree and absolute command working directory.
+Codex runs a wave as the procedure's "Local waves" section says: native subagents through the
+cloud-delegate procedure, each row in its own worktree with an absolute command working directory.

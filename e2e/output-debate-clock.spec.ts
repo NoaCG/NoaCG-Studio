@@ -137,7 +137,12 @@ async function takeTheBoard(page: Page, debate: Debate): Promise<void> {
   await expect(clockB(page)).toHaveText('05:00');
 }
 
-/** A has spoken for a minute and banked 04:00; B took the floor 40 s ago and reads about 04:20. */
+/** A has spoken for a minute and banked 04:00; B took the floor 40 s ago and reads about 04:20.
+ *  The two Switches reach the board in one poll. On a busy runner a frame can fall between the
+ *  second one's stamp and its event, so the first one's runSpeakerA runs after B has the floor
+ *  (#2731: B read 06:01, then counted from 05:21). The engine ignores that overtaken call
+ *  (debateFloor.ts); verified by delaying every dispatch a frame, with the race in
+ *  scripts/speaking-timer.test.mjs. */
 async function aThenB(page: Page, debate: Debate): Promise<void> {
   debate.write({ t: 'event', event: 'switch' }, 100_000);
   debate.write({ t: 'event', event: 'switch' }, 40_000);

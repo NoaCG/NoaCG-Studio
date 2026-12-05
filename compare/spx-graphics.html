@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<!--
+  NOACG AND SPX GRAPHICS (/compare/spx-graphics, docs/work-specs/seo/spec.md AC-6). What SPX does
+  well, what NoaCG does, and how to use them together. Every claim about SPX links SPX's own page
+  (docs.spxgraphics.com or its GitHub README), read on 2026-12-04; re-read them when a fact here
+  may have changed. NoaCG's side is docs.html (#export), docs/SPX_ON_A_REAL_SERVER.md (what was
+  walked on real SPX servers), src/export/spxProject.ts and PlayoutPanel.tsx's Template file.
+  The voice is the docs page's (src/docs/AGENTS.md): plain information, no em dashes, no
+  superlatives, and nothing said against SPX.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPX Graphics and NoaCG: how they compare and work together - NoaCG Studio</title>
+  <meta
+    name="description"
+    content="SPX Graphics plays HTML and OGraf graphics from a rundown. NoaCG Studio makes graphics in the browser and exports them to SPX, as templates or as a ready project and rundown. What each does, and how to use them together."
+  />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://noacg.studio/compare/spx-graphics" />
+  <meta property="og:title" content="SPX Graphics and NoaCG Studio" />
+  <meta property="og:description" content="What SPX Graphics does well, what NoaCG does, and how to make SPX templates and rundowns with NoaCG." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://noacg.studio/compare/spx-graphics" />
+  <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/site-chrome.css" />
+  <link rel="stylesheet" href="/src/docs/docs.css" />
+</head>
+<body>
+  <div class="wrap">
+    <!--site:header-->
+
+    <div class="doc-hero">
+      <h1>SPX Graphics and NoaCG Studio</h1>
+      <p class="lede">
+        SPX Graphics is a controller that plays HTML and OGraf graphics from a rundown. NoaCG
+        Studio makes broadcast graphics in the browser, plays them, and exports them to other
+        systems, SPX among them. The two fit together: NoaCG makes the templates, SPX plays them.
+      </p>
+    </div>
+
+    <main class="doc-body">
+      <section id="spx">
+        <h2>What SPX Graphics does well</h2>
+        <ul>
+          <li><strong>Rundown control.</strong> Graphics are organised in projects and
+            rundowns, and rundown items can be played and edited with keyboard shortcuts
+            (<a href="https://docs.spxgraphics.com/Documentation/Graphics+Controller/Overview" rel="noopener">Graphics Controller</a>).</li>
+          <li><strong>Many video systems.</strong> One renderer URL goes into OBS, vMix,
+            Wirecast, XSplit and other software as a browser source, with layers split across
+            sources if needed
+            (<a href="https://docs.spxgraphics.com/Documentation/Renderer/Workflows/Live+Streaming+Software" rel="noopener">Live Streaming Software</a>).
+            It also drives CasparCG servers over AMCP
+            (<a href="https://docs.spxgraphics.com/Documentation/Renderer/Workflows/CasparCG+-+AMCP" rel="noopener">CasparCG</a>).</li>
+          <li><strong>Runs on your own machine.</strong> SPX can run on-premise with no internet
+            connection, or in the cloud
+            (<a href="https://github.com/TuomoKu/SPX-GC" rel="noopener">SPX-GC on GitHub</a>).</li>
+          <li><strong>Any HTML template, and OGraf.</strong> SPX plays HTML templates that carry
+            its template definition, and EBU OGraf templates, building the rundown controls from
+            the OGraf manifest
+            (<a href="https://docs.spxgraphics.com/Documentation/Graphic+Templates/Overview" rel="noopener">Templates</a>,
+            <a href="https://docs.spxgraphics.com/Documentation/Graphic+Templates/Formats/OGraf" rel="noopener">OGraf</a>).</li>
+          <li><strong>Extendable.</strong> Plugins add buttons, panels and functions to the
+            controller, and REST and TCP interfaces let other systems drive it
+            (<a href="https://docs.spxgraphics.com/Documentation/Graphics+Controller/Plugins+%26+Extensions" rel="noopener">Plugins</a>,
+            <a href="https://docs.spxgraphics.com/Documentation/Control+Interfaces/Overview" rel="noopener">Control interfaces</a>).</li>
+          <li><strong>Open source, with commercial editions.</strong> The open source version is
+            MIT licensed and can be used without limits or watermarks. SPX Solo packages it for
+            Windows, Mac and Linux; SPX Production and SPX Broadcast add features, support and,
+            in Broadcast, MOS and newsroom integration
+            (<a href="https://github.com/TuomoKu/SPX-GC" rel="noopener">SPX-GC on GitHub</a>,
+            <a href="https://docs.spxgraphics.com/Documentation/Products/Overview" rel="noopener">Products</a>).</li>
+        </ul>
+        <p>
+          SPX does not include a design tool, by choice: you bring templates made elsewhere
+          (<a href="https://github.com/TuomoKu/SPX-GC" rel="noopener">SPX-GC on GitHub</a>). Its
+          docs point to tools such as Loopic, Rive and After Effects
+          (<a href="https://docs.spxgraphics.com/Documentation/Graphic+Templates/Graphics+Creation/Overview" rel="noopener">Graphics creation</a>).
+        </p>
+      </section>
+
+      <section id="noacg">
+        <h2>What NoaCG does</h2>
+        <ul>
+          <li><strong>Makes the graphic.</strong> Start from a template, from your own SVG drawn
+            in Illustrator or Inkscape, or with your AI coding agent and the NoaCG CLI. Type the
+            text, choose the look and the motion, and add the fields an operator fills in.</li>
+          <li><strong>Plays it.</strong> A production holds graphics, a rundown of cues and one
+            output URL that OBS, vMix or CasparCG loads. NoaCG Playout runs the show from the
+            browser.</li>
+          <li><strong>Exports it.</strong> Every graphic exports to SPX, CasparCG, an OBS or vMix
+            overlay, OGraf, LiveOS and H2R Graphics.</li>
+        </ul>
+        <p>
+          NoaCG is free and open source (AGPL-3.0). Making and exporting graphics needs no
+          account.
+        </p>
+      </section>
+
+      <section id="together">
+        <h2>Use them together</h2>
+        <p>
+          If you already run SPX, NoaCG is a way to make its templates. Four routes; the first three
+          were tried on SPX 1.4.1 and 1.2.1:
+        </p>
+        <ul class="doc-rows">
+          <li><strong>One template</strong><span>Export a graphic with the SPX target. You get a
+            folder for SPX's <code>ASSETS/templates</code> folder, and its fields appear in the
+            SPX rundown by name. Play, Continue and Stop work as for any SPX template.</span></li>
+          <li><strong>A whole rundown</strong><span>Export a production with the SPX target. The
+            package carries a ready SPX project whose rundown holds the production's cues in
+            order, with their values. Copy its two folders into SPX and open the
+            project.</span></li>
+          <li><strong>The live production</strong><span>Press <strong>Template file</strong> in
+            a production's Playout panel and add the file to SPX. SPX then shows the live
+            production, cued from NoaCG, its control page or a phone.</span></li>
+          <li><strong>OGraf</strong><span>Export with the OGraf target. SPX 1.4.1 plays the
+            package in its rundown with its own controls. See <a href="/ograf">OGraf</a>.</span></li>
+        </ul>
+        <p>
+          The <a href="/docs#export">export guide</a> lists every target and what each package
+          holds.
+        </p>
+      </section>
+
+      <section id="sources">
+        <h2>Sources</h2>
+        <p>The statements about SPX come from these pages, read on 4 December 2026:</p>
+        <ul>
+          <li><a href="https://github.com/TuomoKu/SPX-GC" rel="noopener">SPX-GC README on GitHub</a></li>
+          <li><a href="https://docs.spxgraphics.com/Documentation/Products/Overview" rel="noopener">SPX products overview</a></li>
+          <li><a href="https://docs.spxgraphics.com/Documentation/Graphics+Controller/Overview" rel="noopener">Graphics Controller</a></li>
+          <li><a href="https://docs.spxgraphics.com/Documentation/Graphic+Templates/Overview" rel="noopener">Graphic templates</a></li>
+          <li><a href="https://docs.spxgraphics.com/Documentation/Graphic+Templates/Formats/OGraf" rel="noopener">OGraf templates</a></li>
+          <li><a href="https://docs.spxgraphics.com/Documentation/Graphic+Templates/Graphics+Creation/Overview" rel="noopener">Graphics creation</a></li>
+          <li><a href="https://docs.spxgraphics.com/Documentation/Renderer/Workflows/Live+Streaming+Software" rel="noopener">Live streaming software</a></li>
+          <li><a href="https://docs.spxgraphics.com/Documentation/Renderer/Workflows/CasparCG+-+AMCP" rel="noopener">CasparCG over AMCP</a></li>
+          <li><a href="https://docs.spxgraphics.com/Documentation/Graphics+Controller/Plugins+%26+Extensions" rel="noopener">Plugins and extensions</a></li>
+          <li><a href="https://docs.spxgraphics.com/Documentation/Control+Interfaces/Overview" rel="noopener">Control interfaces</a></li>
+        </ul>
+        <p><a href="/compare">Other comparisons</a></p>
+      </section>
+    </main>
+
+    <!--site:footer-->
+  </div>
+
+  <script type="module" src="/src/docs/docs.ts"></script>
+</body>
+</html>

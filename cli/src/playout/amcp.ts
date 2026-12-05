@@ -40,9 +40,13 @@ export const DEFAULT_TIMEOUT_MS = 4000;
  *  its own HTTP timeout toward the scanner, about 5 s (measured on 2.5.0, 2026-09-22), so a list
  *  command waits longer than a cue does - see LIST_TIMEOUT_MS in the adapter. */
 export class AmcpTimeout extends Error {
-  constructor(target: AmcpTarget, timeoutMs: number) {
+  /** The line was written to the server before the wait ran out, so it may still be run. A
+   *  server that never connected cannot have run it. */
+  readonly written: boolean;
+  constructor(target: AmcpTarget, timeoutMs: number, written = false) {
     super(`No answer from ${target.host}:${target.port} within ${timeoutMs}ms.`);
     this.name = 'AmcpTimeout';
+    this.written = written;
   }
 }
 
@@ -82,6 +86,7 @@ export function amcpSend(target: AmcpTarget, command: string): Promise<AmcpReply
     let buffer = '';
     let bytes = 0;
     let settled = false;
+    let written = false;
     let grace: NodeJS.Timeout | undefined;
     // UTF-8 can split across chunks; the decoder holds the partial character until the rest
     // arrives, where a per-chunk toString would have emitted a replacement character.
@@ -95,7 +100,7 @@ export function amcpSend(target: AmcpTarget, command: string): Promise<AmcpReply
       if (err) reject(err);
       else resolve(reply!);
     };
-    const timer = setTimeout(() => done(new AmcpTimeout(target, timeoutMs)), timeoutMs);
+    const timer = setTimeout(() => done(new AmcpTimeout(target, timeoutMs, written)), timeoutMs);
     try {
       socket = connect({ host: target.host, port: target.port });
     } catch (e) {
@@ -103,7 +108,10 @@ export function amcpSend(target: AmcpTarget, command: string): Promise<AmcpReply
       return;
     }
     socket.setNoDelay(true);
-    socket.on('connect', () => socket.write(`${command}\r\n`, 'utf8'));
+    socket.on('connect', () => {
+      socket.write(`${command}\r\n`, 'utf8');
+      written = true;
+    });
     socket.on('data', (chunk: Buffer) => {
       bytes += chunk.length;
       if (bytes > MAX_REPLY_BYTES) {

@@ -69,7 +69,7 @@ export const ALLOWED_ROOT_ENTRIES = new Set([
   // typecheck and build, and copied into Bitfocus's repository when published. Its own
   // `yarn test` and `yarn lint` cover it.
   'companion-module',
-  'docs.html', 'downloads.html', 'e2e',
+  'docs.html', 'tools.html', 'e2e',
   'eslint.config.js', 'index.html', 'join.html', 'ograf.html', 'output.html', 'package-lock.json',
   'package.json', 'packs', 'player-host', 'playwright.catalog.config.ts', 'playwright.config.ts',
   'playwright.live.config.ts',
@@ -82,8 +82,8 @@ export const ALLOWED_ROOT_ENTRIES = new Set([
   // Timing instruments (e2e/instruments/, issue #2089): the live config pointed at a folder no
   // suite runs, started by hand or by hosted-latency.yml's `spec` dispatch.
   'playwright.instrument.config.ts',
-  'privacy.html', 'public', 're-design', 'render-worker', 'roadmap.html', 'scripts', 'src',
-  'supabase', 'terms.html', 'tsconfig.api.json', 'tsconfig.json', 'vercel.json', 'vite.config.ts', 'whats-new.html',
+  'casparcg.html', 'compare', 'compare.html', 'privacy.html', 'public', 're-design', 'render-worker', 'roadmap.html', 'scripts', 'src',
+  'supabase', 'svg-templates.html', 'templates.html', 'terms.html', 'tsconfig.api.json', 'tsconfig.json', 'vercel.json', 'vite.config.ts', 'whats-new.html',
 ]);
 
 const PICTURE = /\.(png|jpe?g|webp|gif|avif|webm|mp4|mov)$/i;
@@ -93,7 +93,7 @@ const PICTURE = /\.(png|jpe?g|webp|gif|avif|webm|mp4|mov)$/i;
 export const KEPT_PICTURES = [
   // The README's two pictures: GitHub renders them on the repository's front page.
   /^docs\/images\/(browse|playout)\.png$/,
-  // The tutorial examples' previews: the examples are handed to users (docs.html, downloads.html).
+  // The tutorial examples' previews: the examples are handed to users (docs.html, tools.html).
   // A pack's frames/ is captured per run and stays untracked (.gitignore says why).
   /^docs\/tutorials\/(?!.*\/frames\/).+\.png$/i,
   // The creative benchmark's reference images, read by scripts/creative-pilot-bench.mjs.

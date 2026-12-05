@@ -4,7 +4,7 @@
 //
 // A SCORE KEEPS ITS DRAWN SIZE WHEN ITS DIGIT COUNT GROWS, WHILE ITS PLATE HOLDS IT.
 //
-// The downloadable scoreboard (docs/tutorials/svg-examples/SVG/scoreboard.svg) painted "10" at
+// The downloadable scoreboard (docs/tutorials/template-library/SVG/scoreboard.svg) painted "10" at
 // 59% of the drawn size and "100" at 37%, in a plate that held both. Two causes, one line each
 // below, both drawn the way exporters draw a score - one "0", centred in its own plate:
 //
@@ -32,6 +32,8 @@ const TOKENS = {
   PREFIX: constant('src/templates/importedDesign/shared.ts', 'PREFIX'),
   SVG_ALIGN_TOL: constant('src/templates/importedDesign/svg.ts', 'SVG_ALIGN_TOL'),
   SVG_LINE_HEIGHT: constant('src/templates/importedDesign/svg.ts', 'SVG_LINE_HEIGHT'),
+  SVG_BACKPLATE_SHARE: constant('src/templates/importedDesign/svg.ts', 'SVG_BACKPLATE_SHARE'),
+  PANEL_SAFE: constant('src/templates/importedDesign/svgLayout.ts', 'PANEL_SAFE'),
 };
 let FIT = readFileSync(root('src/templates/importedDesign/runtime/svgFit.js'), 'utf8').replace(/\r\n/g, '\n');
 for (const [name, value] of Object.entries(TOKENS)) FIT = FIT.split(`__${name}__`).join(value);
@@ -70,7 +72,7 @@ const STEP = ({ id, values }) => {
   });
   el.textContent = '0';
   window.fitSvgText();
-  return { rows: out, room: window.svgFitRoom[id].width, panel: window.svgFitContainer(el)?.id ?? null };
+  return { rows: out, room: window.svgFitRoom[id].width, panel: window.svgFitPanel(el)?.id ?? null };
 };
 
 for (const [id, cause] of [['f1', 'snug'], ['f2', 'roomy']]) {

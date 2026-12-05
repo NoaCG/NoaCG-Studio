@@ -386,8 +386,18 @@ function targetName(target: CasparTarget): string {
 }
 
 /** Turn a reply or a thrown socket error into the protocol's error, with the hop named. */
-function failure(target: CasparTarget, e: unknown, listing: boolean): AgentError {
+function failure(target: CasparTarget, e: unknown, listing: boolean, acting = false): AgentError {
   if (e instanceof AmcpTimeout) {
+    // An action line the server was given keeps running after the wait runs out: CasparCG answers
+    // PLAY only once it has opened the file, so a slow open airs the clip after this. Said as what
+    // it is, so the operator looks before pressing again rather than restarting the clip.
+    if (acting && e.written) {
+      return {
+        hop: 'target',
+        code: 'uncertain',
+        detail: `${targetName(target)} did not answer in time. It may still happen: check the output before you send it again.`,
+      };
+    }
     return {
       hop: 'target',
       code: 'unreachable',
@@ -432,13 +442,13 @@ function refusal(target: CasparTarget, reply: AmcpReply, listing: boolean): Agen
 
 /** One line to the server. A LISTING waits out the scanner's own timeout and reads a 501 as
  *  the scanner missing; a cue waits the default and reads a 501 as a refusal. */
-async function send(target: CasparTarget, line: string, listing = false, timeoutMs?: number): Promise<AdapterResult<AmcpReply>> {
+async function send(target: CasparTarget, line: string, listing = false, timeoutMs?: number, acting = false): Promise<AdapterResult<AmcpReply>> {
   try {
     const reply = await amcpSend(amcpTarget(target, timeoutMs ?? (listing ? LIST_TIMEOUT_MS : undefined)), line);
     if (reply.code >= 200 && reply.code < 300) return { ok: true, value: reply, raw: reply.status };
     return { ok: false, error: refusal(target, reply, listing) };
   } catch (e) {
-    return { ok: false, error: failure(target, e, listing) };
+    return { ok: false, error: failure(target, e, listing, acting) };
   }
 }
 
@@ -461,7 +471,9 @@ function casparCapabilities(version: string | undefined): TargetCapability[] {
  */
 export function createCasparcgAdapter(now: () => number = () => performance.now()): PlayoutAdapter<CasparTarget> {
   const rates = new Map<string, { rate: number; at: number }>();
-  const fitted = new Map<string, { url: string; name: string }>();
+  /** Each layer's Fit still: its file:// address and its name. `before`: the one it replaced, kept
+   *  while a PLAY not answered in time may still fail and leave that one up. */
+  const fitted = new Map<string, { url: string; name: string; before?: { url: string; name: string } }>();
   const rateKey = (target: CasparTarget, channel: number) => `${target.host}:${target.port} ${channel}`;
 
   /** One channel's INFO, read into its layers - and its rate remembered. */
@@ -477,8 +489,9 @@ export function createCasparcgAdapter(now: () => number = () => performance.now(
       if (info.fps && info.fps > 0) rates.set(rateKey(target, channel), { rate: info.fps, at: now() });
       const layers = info.layers.map(layer => {
         const reading = slotReading(layer);
-        const frame = fitted.get(`${rateKey(target, channel)}-${layer.layer}`);
-        if (!frame || reading.file !== frame.url) return reading;
+        const fit = fitted.get(`${rateKey(target, channel)}-${layer.layer}`);
+        const frame = fit && reading.file === fit.url ? fit : fit?.before && reading.file === fit.before.url ? fit.before : undefined;
+        if (!frame) return reading;
         const { segment: _segment, position: _position, starting: _starting, ...still } = reading;
         return { ...still, file: frame.name, producer: 'still' as const, loop: false };
       });
@@ -512,19 +525,29 @@ export function createCasparcgAdapter(now: () => number = () => performance.now(
    *  except the disarm a refused take owes a follower (see `disarmLine`). A later line refused is a
    *  warning on an action that did happen. */
   async function sendLines(target: CasparTarget, slot: Slot, lines: string[], disarm: boolean): Promise<ActResult & { sent?: number }> {
-    const first = await send(target, lines[0]);
+    const first = await send(target, lines[0], false, undefined, true);
     if (!first.ok) {
+      if (first.error.code === 'uncertain') {
+        // The server may still run it, and anything sent now waits behind it in the channel's one
+        // command queue: no disarm (a PLAY of a file empties the background anyway), and what was
+        // to follow it is said as not set rather than sent late.
+        if (lines.length === 1) return first;
+        return { ...first, error: { ...first.error, detail: `${first.error.detail} Its ending was not set.` } };
+      }
       if (!disarm) return first;
       const d = await send(target, disarmLine(slot));
       return d.ok ? { ...first, follower: null } : first;
     }
     const raws = [first.raw];
     for (let i = 1; i < lines.length; i++) {
-      const r = await send(target, lines[i]);
+      const r = await send(target, lines[i], false, undefined, true);
       if (!r.ok) {
         // Said after the page's "<label>: <clip> is on 2-10, but …": what was to follow the clip -
         // its Clear at the end, or the next file - did not go on the server.
-        return { ok: true, value: { warning: `the server refused what was to follow it: ${r.error.detail}` }, raw: raws.join('; '), sent: i };
+        const warning = r.error.code === 'uncertain'
+          ? `the server did not confirm what was to follow it: ${r.error.detail}`
+          : `the server refused what was to follow it: ${r.error.detail}`;
+        return { ok: true, value: { warning }, raw: raws.join('; '), sent: i };
       }
       raws.push(r.raw);
     }
@@ -574,9 +597,18 @@ export function createCasparcgAdapter(now: () => number = () => performance.now(
       if (!rate.ok) throw rate.error;
       const mix = fade === undefined ? '' : ` MIX ${framesAt(fade, rate.value as number)}`;
       const audio = action.playback?.gain === undefined ? '' : ` AF ${amcpQuote(volumeFilter(action.playback.gain))}`;
-      const play = await send(target, `PLAY ${at} ${amcpQuote(url)} VF ${amcpQuote(vf)}${audio}${mix}`);
+      const play = await send(target, `PLAY ${at} ${amcpQuote(url)} VF ${amcpQuote(vf)}${audio}${mix}`, false, undefined, true);
+      // Sent and not answered in time, the still may air late: its reading names it all the same,
+      // and nothing goes behind the PLAY in the channel's queue, so no disarm (`sendLines`).
+      const key = `${rateKey(target, slot.channel)}-${slot.layer}`;
+      if (!play.ok && play.error.code === 'uncertain') {
+        const before = fitted.get(key);
+        fitted.set(key, { url, name: action.item.name, ...(before ? { before: { url: before.url, name: before.name } } : {}) });
+        // The LOADBG above already replaced what waited behind the layer.
+        return { ...play, follower: null };
+      }
       if (!play.ok) throw play.error;
-      fitted.set(`${rateKey(target, slot.channel)}-${slot.layer}`, { url, name: action.item.name });
+      fitted.set(key, { url, name: action.item.name });
       return { ok: true, value: { follower: null }, raw: play.raw };
     } catch (error) {
       const reported = error && typeof error === 'object' && 'hop' in error && 'detail' in error ? error as AgentError : failure(target, error, false);

@@ -1,15 +1,16 @@
-// The public Downloads page (downloads.html + src/downloads/): NoaCG Bridge, the Companion module
+// The public Tools page (tools.html + src/downloads/): NoaCG Bridge, the Companion module
 // and the NoaCG CLI.
 // It borrows the docs stylesheet and copy buttons, and the landing links it from its nav, a band
-// and its footer, so both of those specs ride along. public/downloads/ holds the SVG examples
-// zip the page links, and downloads.spec.ts fetches it.
-// covers: {downloads.html,src/downloads/**,public/downloads/**}
+// and its footer, so both of those specs ride along. The build makes the Template Library's zips
+// and one-at-a-time files from its folder (scripts/svg-files.mjs, vite.config.ts), and the page
+// and the Template Library page (/svg-templates) link them.
+// covers: {tools.html,src/downloads/**}
+// covers: svg-templates.html, scripts/svg-files.mjs, vite.config.ts
 //
-// THE SVG EXAMPLES (docs/tutorials/svg-examples/) are a fixture set: e2e/svg-examples.spec.ts
-// imports their SVG/ files, so the ignore in scripts/e2e-affected.mjs carves the folder out, and
-// downloads.spec.ts rides along because it checks the committed zip still holds these files.
-// covers: docs/tutorials/svg-examples/**
-// covers: docs/tutorials/svg-templates/**
+// THE TEMPLATE LIBRARY (docs/tutorials/template-library/) is a fixture set: e2e/svg-examples.spec.ts
+// imports its SVG/ files, so the ignore in scripts/e2e-affected.mjs carves the folder out, and
+// downloads.spec.ts rides along because it checks the zips still hold these files.
+// covers: docs/tutorials/template-library/**, docs/template-library/coverage.json
 //
 // THE LANDING PAGE (index.html + src/landing/) carries the ways into this page - its nav, the
 // per-section download links, the footer - and the tests below assert them. Without this line a
@@ -19,19 +20,22 @@
 // THE CODING-AGENT PROMPT (scripts/agent-prompt.mjs) is rendered into this page at build, so a
 // change to its text or to the CLI version it names rides along here.
 // covers: scripts/agent-prompt.mjs, cli/package.json
+// covers: scripts/site-nav.mjs, src/site-chrome.css, scripts/app-clean-url.mjs, vercel.json
 
 import { test, expect, type Page } from '@playwright/test';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
 import JSZip from 'jszip';
-import { SVG_EXAMPLES_URL, SVG_EXAMPLES_ZIP_URL, SVG_TEMPLATES_URL, SVG_TEMPLATES_ZIP_URL } from '../src/downloads/links';
+import { SVG_TEMPLATES_CARD_URL, SVG_TEMPLATES_URL, TEMPLATE_LIBRARY_ZIP_URL } from '../src/downloads/links';
+import { LIBRARY_DIR, LIBRARY_ZIP, LIBRARY_ZIP_URL, SVG_PACKAGES, isListed, packageZip, packageZipUrl, previewsOf, readLibrary } from '../scripts/svg-files.mjs';
 import { AGENT_PROMPT } from '../scripts/agent-prompt.mjs';
 
-/** The inventory is also checked against the live behavior registry and real source assets. */
-const EXAMPLE_INVENTORY = JSON.parse(readFileSync(new URL('../docs/tutorials/svg-examples/examples.json', import.meta.url), 'utf8')) as { slug: string; preview: string; source?: 'illustrator' | 'svg' }[];
-const EXAMPLES = EXAMPLE_INVENTORY.map((entry) => entry.slug);
+/** The one inventory, also checked against the live behavior registry and real source assets. */
+interface LibraryEntry { slug: string; preview: string; packages: string[]; states?: { preview: string }[]; guide?: string }
+const INVENTORY = readLibrary() as LibraryEntry[];
+const previews = (entry: LibraryEntry) => previewsOf(entry) as string[];
+const inRepo = (file: string) => readFileSync(new URL(`../${LIBRARY_DIR}/${file}`, import.meta.url));
 
-// THE DOWNLOADS PAGE (/downloads, downloads.html + src/downloads/). NoaCG ships three things you
+// THE DOWNLOADS PAGE (/tools, tools.html + src/downloads/). NoaCG ships three things you
 // install - NoaCG Bridge, the Companion module and the NoaCG CLI - and a visitor has to be able to
 // find each from the landing page without knowing where to look (owner, 2026-09-23, 2026-11-04).
 //
@@ -85,26 +89,26 @@ test('the landing names the tools and links each download where it is introduced
   await fakeChannels(page, 'down');
   await page.setViewportSize({ width: 1366, height: 900 });
   await page.goto('/');
-  await expect(page.locator('header nav a[href="/downloads"]')).toBeVisible();
-  await expect(page.locator('footer a[href="/downloads"]')).toHaveCount(1);
+  await expect(page.locator('header nav a[href="/tools"]')).toBeVisible();
+  await expect(page.locator('footer a[href="/tools"]')).toHaveCount(1);
   // The short landing has no separate downloads band: each tool's download sits in the section
   // that introduces it, so a visitor meets the link where the question comes up.
   const playout = page.locator('#playout');
   await expect(playout).toContainText('NoaCG Bridge');
-  await expect(playout.locator('a[href="/downloads#bridge"]')).toBeVisible();
-  await expect(playout.locator('a[href="/downloads#companion"]')).toBeVisible();
+  await expect(playout.locator('a[href="/tools#bridge"]')).toBeVisible();
+  await expect(playout.locator('a[href="/tools#companion"]')).toBeVisible();
   const agents = page.locator('#agents');
   await expect(agents).toContainText('NoaCG CLI');
-  await expect(agents.locator('a[href="/downloads#cli"]')).toBeVisible();
+  await expect(agents.locator('a[href="/tools#cli"]')).toBeVisible();
 
-  await page.locator('header nav a[href="/downloads"]').click();
-  await expect(page).toHaveURL(/\/downloads$/);
-  await expect(page.locator('h1')).toHaveText('Three tools you can install');
+  await page.locator('header nav a[href="/tools"]').click();
+  await expect(page).toHaveURL(/\/tools$/);
+  await expect(page.locator('h1')).toHaveText('Tools');
 });
 
 test('each card resolves its own channel: the newest bridge-v* exe, and npm latest for the CLI', async ({ page }) => {
   await fakeChannels(page, 'ok');
-  await page.goto('/downloads');
+  await page.goto('/tools');
   const bridge = page.getByTestId('download-bridge');
   const cli = page.getByTestId('download-cli');
 
@@ -154,7 +158,7 @@ test('a Bridge release whose exe carries its version is the one offered, with it
     assets: [asset('bridge-v0.6.1', 'NoaCG-Bridge-0.6.1.exe'), asset('bridge-v0.6.1', 'NoaCG-Bridge-0.6.1.exe.sha256')],
   };
   await fakeChannels(page, 'ok', [versioned, ...releases]);
-  await page.goto('/downloads');
+  await page.goto('/tools');
   await expect(page.getByTestId('bridge-version')).toHaveText('0.6.1');
   const base = 'https://github.com/NoaCG/NoaCG-Studio/releases/download/bridge-v0.6.1';
   await expect(page.getByTestId('bridge-download')).toHaveAttribute('href', `${base}/NoaCG-Bridge-0.6.1.exe`);
@@ -163,7 +167,7 @@ test('a Bridge release whose exe carries its version is the one offered, with it
 
 test('with neither API answering the page still downloads the newest Bridge and reads "latest"', async ({ page }) => {
   await fakeChannels(page, 'down');
-  await page.goto('/downloads#bridge');
+  await page.goto('/tools#bridge');
   await expect(page.getByTestId('bridge-download')).toHaveAttribute(
     'href',
     'https://github.com/NoaCG/NoaCG-Studio/releases/latest',
@@ -194,8 +198,8 @@ test('the module card offers the newest companion-v* package, and the Bridge car
     moduleRelease({ tag_name: 'companion-v0.2.0', published_at: '2026-10-01T09:00:00Z', assets: [asset('companion-v0.2.0', 'noacg-studio-0.2.0.tgz')] }),
     ...releases,
   ]);
-  await page.goto('/downloads');
-  await expect(page.locator('h1')).toHaveText('Three tools you can install');
+  await page.goto('/tools');
+  await expect(page.locator('h1')).toHaveText('Tools');
   await expect(page.getByTestId('companion-version')).toHaveText('0.3.0');
   await expect(page.getByTestId('companion-download')).toHaveAttribute('href', `${MODULE_BASE}/noacg-studio-0.3.0.tgz`);
   await expect(page.locator('[data-checksum="companion"]')).toHaveAttribute('href', `${MODULE_BASE}/noacg-studio-0.3.0.tgz.sha256`);
@@ -206,7 +210,7 @@ test('the module card offers the newest companion-v* package, and the Bridge car
   await expect(page.getByTestId('cli-version')).toHaveText('0.4.2');
 
   // The steps a first pairing follows, as the page and Companion name them, in a reader's order.
-  await page.goto('/downloads#companion-setup');
+  await page.goto('/tools#companion-setup');
   await expect(page.locator('#companion-setup')).toBeInViewport();
   const steps = page.getByTestId('companion-steps').locator('li');
   await expect(steps).toHaveCount(4);
@@ -219,7 +223,7 @@ test('the module card offers the newest companion-v* package, and the Bridge car
 
 test('with no module release yet the card says so and offers no download, and the Bridge still works', async ({ page }) => {
   await fakeChannels(page, 'ok');
-  await page.goto('/downloads#companion');
+  await page.goto('/tools#companion');
   await expect(page.getByTestId('companion-version')).toHaveText('not released yet');
   await expect(page.getByTestId('companion-download')).toBeHidden();
   await expect(page.getByTestId('companion-release-notes')).toBeHidden();
@@ -230,7 +234,7 @@ test('with no module release yet the card says so and offers no download, and th
 test('a full page of newer releases never claims the module has none: the card keeps its search link', async ({ page }) => {
   const newer = Array.from({ length: 100 }, (_, i) => ({ ...releases[3], tag_name: `bridge-v1.0.${i}`, published_at: `2026-12-01T00:${String(i % 60).padStart(2, '0')}:00Z` }));
   await fakeChannels(page, 'ok', newer);
-  await page.goto('/downloads#companion');
+  await page.goto('/tools#companion');
   await expect(page.getByTestId('bridge-version')).toHaveText(/^1\.0\./);
   await expect(page.getByTestId('companion-version')).toHaveText('latest');
   await expect(page.getByTestId('companion-download')).toHaveAttribute('href', 'https://github.com/NoaCG/NoaCG-Studio/releases?q=companion&expanded=true');
@@ -238,7 +242,7 @@ test('a full page of newer releases never claims the module has none: the card k
 
 test('with GitHub not answering the module links its own releases, never the Bridge\'s latest', async ({ page }) => {
   await fakeChannels(page, 'down');
-  await page.goto('/downloads#companion');
+  await page.goto('/tools#companion');
   await expect(page.getByTestId('companion-version')).toHaveText('latest');
   const download = page.getByTestId('companion-download');
   await expect(download).toBeVisible();
@@ -248,7 +252,7 @@ test('with GitHub not answering the module links its own releases, never the Bri
 test('the tools sit side by side on a desktop, the module beside the Bridge, and stack on a phone', async ({ page }) => {
   await fakeChannels(page, 'down');
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/downloads');
+  await page.goto('/tools');
   const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
   const [bridge, companion, cli] = [await box('download-bridge'), await box('download-companion'), await box('download-cli')];
   expect(companion.x).toBeGreaterThan(bridge.x + bridge.width - 1);
@@ -265,7 +269,7 @@ test('the tools sit side by side on a desktop, the module beside the Bridge, and
 
 test('the Bridge card says which browsers work, and what to do about one that keeps asking', async ({ page }) => {
   await fakeChannels(page, 'down');
-  await page.goto('/downloads#browsers');
+  await page.goto('/tools#browsers');
   const table = page.getByTestId('bridge-browsers');
   await expect(table).toBeVisible();
   // One verdict per row, in the order a reader decides: the best, the one that works, the one that cannot.
@@ -285,84 +289,141 @@ test('the Bridge card says which browsers work, and what to do about one that ke
   await expect(page.getByTestId('download-bridge')).toContainText('LoopbackNetworkAccessAllowedForUrls');
 });
 
-test('the SVG examples sit under the tools and their zip is served from /downloads', async ({ page, request }) => {
+test('one SVG templates card holds the library zip, and the zip matches the repo', async ({ page, request }) => {
   await fakeChannels(page, 'down');
-  await page.goto('/downloads#svg-examples');
-  const card = page.getByTestId('download-svg-examples');
+  await page.goto(SVG_TEMPLATES_CARD_URL);
+  const card = page.getByTestId('download-svg-templates');
   await expect(card).toBeVisible();
-  // Example files, not a fourth tool: the heading still counts three tools.
-  await expect(page.locator('h1')).toHaveText('Three tools you can install');
-  await expect(card).toContainText('Illustrator');
-  await expect(card.getByTestId('svg-examples-download')).toHaveAttribute('href', SVG_EXAMPLES_ZIP_URL);
-  // The anchor a later surface (the Import step) links to is this card.
-  expect(SVG_EXAMPLES_URL).toBe('/downloads#svg-examples');
-  const zip = await request.get(SVG_EXAMPLES_ZIP_URL);
+  // Files to edit, not a fourth tool: the heading still counts three tools, and there is one card.
+  await expect(page.locator('h1')).toHaveText('Tools');
+  await expect(page.locator('[data-testid^="download-svg"]')).toHaveCount(1);
+  // One zip, no Examples set (svg-template-library AC-1).
+  expect(TEMPLATE_LIBRARY_ZIP_URL).toBe(LIBRARY_ZIP_URL);
+  await expect(card.locator('a[download]')).toHaveCount(1);
+  await expect(card.getByTestId('svg-templates-download')).toHaveAttribute('href', TEMPLATE_LIBRARY_ZIP_URL);
+  await expect(card.getByTestId('svg-templates-page')).toHaveAttribute('href', SVG_TEMPLATES_URL);
+  await expect(card).not.toContainText(/example/i);
+  // A card like the others: in the tool grid, as tall as its content, under the Bridge on a wide
+  // window and last on a phone.
+  // Both boxes in one read: the Bridge card grows as its version line resolves.
+  const [bridge, box] = await page.evaluate(() => ['bridge', 'svg-templates'].map((id) => document.getElementById(id)!.getBoundingClientRect().toJSON() as DOMRect));
+  expect(Math.abs(box.x - bridge.x), 'the SVG card shares the Bridge column').toBeLessThan(2);
+  expect(box.top).toBeGreaterThanOrEqual(bridge.bottom);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const tops = await page.locator('.dl-card').evaluateAll((cards) => cards.map((c) => [c.id, c.getBoundingClientRect().top] as const).sort((x, y) => x[1] - y[1]).map(([id]) => id));
+  expect(tops.at(-1)).toBe('svg-templates');
+  // The old examples card's address still lands on this card.
+  await page.goto('/tools#svg-examples');
+  await expect(page.locator('#svg-templates #svg-examples')).toHaveCount(1);
+
+  // The build makes the zip from the folder: every file in it is the repo's own.
+  const zip = await request.get(TEMPLATE_LIBRARY_ZIP_URL);
   expect(zip.status()).toBe(200);
   const bytes = await zip.body();
   // A zip starts with "PK": the server did not answer with the downloads page instead.
   expect(bytes.subarray(0, 2).toString('latin1')).toBe('PK');
   expect(bytes.length).toBeGreaterThan(100_000);
-  // The zip is committed, so it can go stale: every SVG and the README in it are the repo's own,
-  // and it holds the declared editable source, previews and authoring guides.
   const zipped = await JSZip.loadAsync(bytes);
-  for (const file of ['README.md', 'CLOCKS.md', 'EDITABLE-CREDITS.md', 'examples.json', ...EXAMPLES.map((name) => `SVG/${name}.svg`)]) {
-    const inZip = await zipped.file(`NoaCG-SVG-examples/${file}`)?.async('string');
-    const inRepo = readFileSync(fileURLToPath(new URL(`../docs/tutorials/svg-examples/${file}`, import.meta.url)), 'utf8');
-    expect(inZip?.replace(/\r\n/g, '\n'), `${file} in the zip - repack with scripts/illustrator/pack-svg-examples.mjs`).toBe(inRepo.replace(/\r\n/g, '\n'));
+  for (const file of ['README.md', 'CLOCKS.md', 'EDITABLE-CREDITS.md', ...INVENTORY.map((entry) => `SVG/${entry.slug}.svg`)]) {
+    const inZip = await zipped.file(`${LIBRARY_ZIP}/${file}`)?.async('string');
+    expect(inZip?.replace(/\r\n/g, '\n'), `${file} in the zip`).toBe(inRepo(file).toString('utf8').replace(/\r\n/g, '\n'));
   }
-  for (const file of ['README.pdf', ...EXAMPLE_INVENTORY.flatMap((entry) => [...(entry.source === 'svg' ? [] : [`Illustrator/${entry.slug}.ai`]), `Previews/${entry.preview}.png`])]) {
-    const native = zipped.file(`NoaCG-SVG-examples/${file}`);
+  expect(JSON.parse((await zipped.file(`${LIBRARY_ZIP}/library.json`)!.async('string')))).toEqual(INVENTORY);
+  const natives = ['README.pdf', ...INVENTORY.flatMap((entry) => previews(entry).map((name) => `Previews/${name}.png`))];
+  for (const entry of INVENTORY) if (existsSync(new URL(`../${LIBRARY_DIR}/Illustrator/${entry.slug}.ai`, import.meta.url))) natives.push(`Illustrator/${entry.slug}.ai`);
+  // The navy Illustrator sources stay downloadable as legacy (D2).
+  expect(natives.filter((file) => file.startsWith('Illustrator/')).length).toBeGreaterThan(15);
+  for (const file of natives) {
+    const native = zipped.file(`${LIBRARY_ZIP}/${file}`);
     expect(native, `${file} in the zip`).not.toBeNull();
-    expect(await native!.async('nodebuffer'), `${file} is the verified source artifact`).toEqual(readFileSync(new URL(`../docs/tutorials/svg-examples/${file}`, import.meta.url)));
+    expect(await native!.async('nodebuffer'), `${file} is the repo's own`).toEqual(inRepo(file));
   }
+});
 
-  // The same zip is linked from the docs, beside the layer names it teaches.
+test('the Template Library page shows every template by package and serves each file and package zip', async ({ page, request }) => {
+  await page.goto(SVG_TEMPLATES_URL);
+  await expect(page.locator('h1')).toBeVisible();
+  // No user-facing Examples set: one library, grouped by use (AC-1).
+  await expect(page.locator('main')).not.toContainText(/example/i);
+  await expect(page.getByTestId('svg-library-zip')).toHaveAttribute('href', LIBRARY_ZIP_URL);
+  const shown = new Set<string>();
+  for (const pkg of SVG_PACKAGES) {
+    const section = page.getByTestId(`svg-package-${pkg.id}`);
+    const entries = INVENTORY.filter((entry) => isListed(entry) && entry.packages.includes(pkg.id));
+    await expect(section.locator('.svg-tile')).toHaveCount(entries.length);
+    await expect(section.getByTestId(`svg-package-${pkg.id}-zip`)).toHaveAttribute('href', packageZipUrl(pkg));
+    const zip = await JSZip.loadAsync(await (await request.get(packageZipUrl(pkg))).body());
+    const inZip = Object.keys(zip.files).filter((name) => name.includes('/SVG/') && !zip.files[name].dir).sort();
+    expect(inZip, `${pkg.id} zip holds its templates`).toEqual(entries.map((entry) => `${packageZip(pkg)}/SVG/${entry.slug}.svg`).sort());
+    for (const entry of entries) {
+      shown.add(entry.slug);
+      const tile = section.getByTestId(`svg-package-${pkg.id}-${entry.slug}`);
+      const svg = await tile.locator('a[download]').getAttribute('href');
+      const response = await request.get(svg!);
+      expect(response.status(), `${entry.slug} SVG`).toBe(200);
+      expect((await response.text()).replace(/\r\n/g, '\n'), `${entry.slug} is the source SVG`).toBe(inRepo(`SVG/${entry.slug}.svg`).toString('utf8').replace(/\r\n/g, '\n'));
+      await expect(tile.locator('img')).toHaveCount(previews(entry).length);
+    }
+  }
+  // An unlisted template is off the page; it is still served for its old addresses (svg-files.test.mjs).
+  expect([...shown].sort(), 'every listed template sits in a package').toEqual(INVENTORY.filter(isListed).map((entry) => entry.slug).sort());
+  // Every preview has loaded: a missing PNG would leave a tile with a broken picture. Each one is
+  // decoded in turn: decoding every full-size preview at once (151 by TL5) made Chromium reject one
+  // on a CI runner ("The source image cannot be decoded") though every file decodes on its own.
+  await page.locator('.svg-tile img').evaluateAll(async (imgs) => {
+    for (const img of imgs as HTMLImageElement[]) {
+      img.loading = 'eager';
+      await img.decode();
+    }
+  });
+  expect(await page.locator('.svg-tile img').evaluateAll((imgs) => imgs.filter((img) => !(img as HTMLImageElement).naturalWidth).length)).toBe(0);
+  // The old set anchors still land on the library.
+  for (const anchor of ['examples', 'templates']) await expect(page.locator(`#${anchor}`)).toHaveCount(1);
+  // The docs point here instead of listing the files.
   await page.goto('/docs#svg-layers');
-  await expect(page.getByTestId('docs-svg-examples')).toHaveAttribute('href', SVG_EXAMPLES_ZIP_URL);
-  const gallery = page.locator('#svg-example-files + p + ul');
-  await expect(gallery.locator('a[download]')).toHaveCount(EXAMPLES.length);
-  for (const name of EXAMPLES) {
-    await expect(gallery.locator(`a[href="/docs/examples/svg-examples/${name}.svg"]`)).toHaveCount(1);
-    const response = await request.get(`/docs/examples/svg-examples/${name}.svg`);
-    expect(response.status(), `${name} public SVG`).toBe(200);
-  }
+  await expect(page.getByTestId('docs-svg-templates')).toHaveAttribute('href', SVG_TEMPLATES_URL);
 });
 
-test('the SVG templates have their own card and a zip that matches the repo', async ({ page, request }) => {
+test('the top bar is the landing top bar, with Tools as the current page', async ({ page }) => {
   await fakeChannels(page, 'down');
-  await page.goto('/downloads#svg-templates');
-  const card = page.getByTestId('download-svg-templates');
-  await expect(card).toBeVisible();
-  await expect(page.locator('h1')).toHaveText('Three tools you can install');
-  await expect(card.getByTestId('svg-templates-download')).toHaveAttribute('href', SVG_TEMPLATES_ZIP_URL);
-  expect(SVG_TEMPLATES_URL).toBe('/downloads#svg-templates');
-  const zip = await request.get(SVG_TEMPLATES_ZIP_URL);
-  expect(zip.status()).toBe(200);
-  const bytes = await zip.body();
-  expect(bytes.subarray(0, 2).toString('latin1')).toBe('PK');
-  // Committed, so it can go stale: every text file and picture in it is the repo's own.
-  const zipped = await JSZip.loadAsync(bytes);
-  const root = 'docs/tutorials/svg-templates';
-  const inventory = JSON.parse(readFileSync(new URL(`../${root}/templates.json`, import.meta.url), 'utf8')) as { slug: string; preview: string }[];
-  for (const file of ['README.md', 'templates.json', ...inventory.map((t) => `SVG/${t.slug}.svg`)]) {
-    const inZip = await zipped.file(`NoaCG-SVG-templates/${file}`)?.async('string');
-    const inRepo = readFileSync(new URL(`../${root}/${file}`, import.meta.url), 'utf8');
-    expect(inZip?.replace(/\r\n/g, '\n'), `${file} in the zip - repack with pack-svg-examples.mjs --set templates`).toBe(inRepo.replace(/\r\n/g, '\n'));
-  }
-  for (const file of ['README.pdf', ...inventory.map((t) => `Previews/${t.preview}.png`)]) {
-    const native = zipped.file(`NoaCG-SVG-templates/${file}`);
-    expect(native, `${file} in the zip`).not.toBeNull();
-    expect(await native!.async('nodebuffer'), `${file} is the repo's own`).toEqual(readFileSync(new URL(`../${root}/${file}`, import.meta.url)));
-  }
-});
-
-test('the top bar is the landing top bar, with Downloads as the current page', async ({ page }) => {
-  await fakeChannels(page, 'down');
-  await page.goto('/downloads');
+  await page.goto('/tools');
+  await expect(page).toHaveTitle('NoaCG Bridge for CasparCG, Companion module and CLI - NoaCG Studio');
   const nav = page.locator('header.top nav');
-  await expect(nav.locator('a')).toHaveText(['Create', 'Play or export', 'OGraf', "What's new", 'Docs', 'Downloads', 'Start creating']);
-  await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute('href', '/downloads');
+  await expect(nav.locator('a')).toHaveText(["What's new", 'Docs', 'Tools']);
+  await expect(nav.locator('a[aria-current="page"]')).toHaveAttribute('href', '/tools');
 });
+
+// The page was /downloads until 2026-12-03 (vercel.json redirects it; the dev and preview servers
+// read the same rule): an old link, its .html form and a card anchor still land on the card.
+test('the old Downloads address still opens the page, at the card it names', async ({ page }) => {
+  await fakeChannels(page, 'down');
+  await page.goto('/downloads#companion');
+  await expect(page).toHaveURL(/\/tools#companion$/);
+  await expect(page.locator('h1')).toHaveText('Tools');
+  await page.goto('/downloads.html');
+  await expect(page).toHaveURL(/\/tools$/);
+});
+
+// THE BAR ON A PHONE (owner, 2026-12-03): all three links stay, on a row under the logo, and
+// Start creating stays beside the logo. Nothing hidden, nothing past the screen's edge.
+for (const width of [320, 390]) {
+  test(`at ${width}px the bar keeps all three links and the button on screen`, async ({ page }) => {
+    await fakeChannels(page, 'down');
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/tools');
+    const links = page.locator('header.top nav a');
+    await expect(links).toHaveText(["What's new", 'Docs', 'Tools']);
+    for (const a of [...(await links.all()), page.locator('header.top a.btn-amber')]) {
+      await expect(a).toBeInViewport({ ratio: 1 });
+    }
+    const logo = await page.locator('header.top .wordmark').boundingBox();
+    const button = await page.locator('header.top a.btn-amber').boundingBox();
+    const tools = await page.locator('header.top nav a.prominent').boundingBox();
+    expect(Math.abs(button!.y + button!.height / 2 - (logo!.y + logo!.height / 2))).toBeLessThan(12);
+    expect(tools!.y).toBeGreaterThan(logo!.y + logo!.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+}
 
 // THE PROMPT LEADS THE CLI CARD (docs/work-specs/agent-delivery/spec.md AC-2). Owner, 2026-10-15:
 // one short prompt a person pastes into the agent session they already have open, with nothing
@@ -373,7 +434,7 @@ test('the top bar is the landing top bar, with Downloads as the current page', a
 test('the CLI card leads with one short prompt that copies whole and reads at every width', async ({ page, context }) => {
   await fakeChannels(page, 'down');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.goto('/downloads#cli-prompt');
+  await page.goto('/tools#cli-prompt');
   const cli = page.getByTestId('download-cli');
   const prompt = cli.getByTestId('agent-prompt');
   await expect(prompt).toHaveText(AGENT_PROMPT);
@@ -414,7 +475,7 @@ test('the CLI card leads with one short prompt that copies whole and reads at ev
 // button, at a desktop, a tablet and a phone width.
 test('no command runs under its Copy button, and none scrolls sideways, at any width', async ({ page }) => {
   await fakeChannels(page, 'down');
-  await page.goto('/downloads#cli');
+  await page.goto('/tools#cli');
   const plugin = page.locator('.dl-card .cmd', { hasText: '/plugin install noacg' });
   await expect(plugin.locator('.cmd-copy')).toBeVisible();
 

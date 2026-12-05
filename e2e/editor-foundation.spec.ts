@@ -62,7 +62,13 @@ async function seek(page: Page, time: number) {
     const { foundationDiagnostics } = await __noacgImport('/src/components/editorFoundation/Canvas.tsx');
     foundationDiagnostics()!.seek(time);
   }, time);
-  await expect.poll(() => page.getByTestId('foundation-canvas').getAttribute('data-request')).not.toBe(before);
+  // Any reply moves data-request, including one still owed to an earlier selection re-seek at the
+  // playhead (#2717). Wait for the reply that shows THIS time.
+  const canvas = page.getByTestId('foundation-canvas');
+  await expect.poll(async () => await canvas.getAttribute('data-request') !== before &&
+    await canvas.getAttribute('data-pending') === 'false' &&
+    Math.abs(Number(await canvas.getAttribute('data-pose-time')) - time) < .00001 &&
+    await canvas.getAttribute('data-pose-cue') === 'arriving').toBe(true);
 }
 async function shot(page: Page, name: string) {
   if (!evidence) return;

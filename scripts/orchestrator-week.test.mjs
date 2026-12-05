@@ -1,6 +1,9 @@
 // The weekly measurement's guard: each proxy it prints is pinned here with the case that must
 // count and the case that must not, because a number that quietly drifts is worse than none.
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import {
@@ -13,6 +16,7 @@ import {
   poolCounts,
   summarise,
   SYSTEM_PATHS,
+  wavePlans,
 } from './orchestrator-week.mjs';
 
 test('the window defaults to a week and refuses a nonsense length', () => {
@@ -113,7 +117,7 @@ test('a week with no surviving plan says so loudly instead of printing zeros', (
     skill: { commits: [], commonPathNow: { core: 1, marked: [], total: 1 }, commonPathThen: null },
   }).join('\n');
   assert.match(page, /NO WAVE PLAN FOUND\. The rows, pools and decisions below are UNMEASURED, not zero\./);
-  assert.match(page, /`C:\/repo\/docs\/handoffs` - exists, holds no `\*-wave-plan\.local\.md` at all/);
+  assert.match(page, /`C:\/repo\/docs\/handoffs` - exists, holds no wave plan at all/);
   assert.match(page, /`C:\/repo\/\.claude\/worktrees\/orchestrator\/docs\/handoffs` - the directory does not exist/);
   assert.match(page, /Decisions taken on the owner's behalf: \*\*UNMEASURED\*\*/);
   // The counts that do NOT come off a plan still print - the loss is bounded to what it really hit.
@@ -162,5 +166,31 @@ test('the system paths name files that exist, so a rename does not silently empt
   const root = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
   for (const entry of SYSTEM_PATHS) {
     assert.ok(existsSync(path.join(root, entry)), `${entry} does not exist`);
+  }
+});
+
+// A cloud wave's file reaches the laptop only through the private archive, under a tracked name
+// (`.md`, since that repository ignores `*.local.*`). A local wave sits in both places at once and
+// is one wave, not two.
+test('wave plans are read from the private archive too, one plan counted once', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'orchestrator-week-'));
+  try {
+    const store = path.join(root, 'store');
+    const archive = path.join(root, 'archive');
+    mkdirSync(store);
+    mkdirSync(archive);
+    writeFileSync(path.join(store, '2026-12-04-day-wave-plan.local.md'), '# Day wave 2026-12-04\n');
+    writeFileSync(path.join(archive, '2026-12-04-day-wave-plan.md'), '# Day wave 2026-12-04\n\n## Report\n');
+    writeFileSync(path.join(archive, '2026-12-05-night-wave-plan.md'), '# Night wave 2026-12-05\n');
+    writeFileSync(path.join(archive, 'obs-scenes.md'), 'not a wave\n');
+    const found = wavePlans([store, archive], 0);
+    assert.deepEqual(found.plans.map((plan) => plan.name), ['2026-12-04-day-wave-plan.md', '2026-12-05-night-wave-plan.md']);
+    assert.deepEqual(found.search.dirs.map((entry) => entry.planFiles), [1, 2]);
+    // Every file was written just now; the name's date, not that mtime, places it in the window.
+    const later = wavePlans([store, archive], Date.parse('2026-12-05T12:00:00Z'));
+    assert.deepEqual(later.plans.map((plan) => plan.name), ['2026-12-05-night-wave-plan.md']);
+    assert.equal(later.search.outsideWindow, 1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });

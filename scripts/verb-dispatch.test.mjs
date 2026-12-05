@@ -138,7 +138,7 @@ test('a held folder row: SPACE steps, takes, takes off or says why; 0 takes it o
 });
 
 test("what a panel's Take key is told it does (`space`) is what a press of it does: the key's words read this", () => {
-  const facts = { title: '', cursorRow: 'folder-row-F', cues, live: new Set(), refused: new Set(), folderRows: [], clip: null, configured: false, rowCount: 3, rows: [] };
+  const facts = { title: '', cursorRow: 'folder-row-F', cues, live: new Set(), refused: new Set(), taking: new Set(), folderRows: [], clip: null, configured: false, rowCount: 3, rows: [] };
   const told = (v) => {
     const { space, allowed } = panelSnapshot(v, facts);
     return [space, allowed.take, decideVerb('take', press(), v)];
@@ -229,4 +229,54 @@ test("Pause and Resume reach only the clip this page has up; P pauses or resumes
   assert.deepEqual(decideVerb('pause-toggle', press({ cue: 'v1' }), { ...reading(true), selectedCue: c1 }), { do: 'server', cue: v1, verb: 'resume', label: 'Resume' });
   assert.equal(reads, 2);
   assert.deepEqual(decideVerb('pause-toggle', press(), view()), { do: 'none' });
+});
+
+// A DOUBLE-CLICK ON THE TAKE BUTTON IS ONE TAKE (on air 2026-11-30, "Tågi på spår"): the first
+// click takes the cue, the second lands ~60 ms later on the same button, now wearing TAKE OFF, and
+// pulled the graphic after 0.13 s. A click that would take off what this page took within
+// TAKE_BOUNCE_MS is the second click of that double-click and does nothing; SPACE, a panel's key
+// and a click a moment later still take it off.
+test('a double-click on the Take button takes the cue once: the bounced click never takes it off', async () => {
+  const { takeBounce, TAKE_BOUNCE_MS } = await import('../src/control/takeBounce.ts');
+  let now = 1000;
+  const bounce = takeBounce(() => now);
+  const justTook = bounce.justTook;
+  bounce.took('c1');
+  now += 61;
+  assert.deepEqual(decideVerb('take', press({ pointer: true }), view(live, { justTook })), { do: 'none' });
+  // The keyboard and a panel are never a double-click.
+  assert.deepEqual(decideVerb('take', press(), view(live, { justTook })), { do: 'out-and-stage', cueId: 'c1' });
+  // Only the cue it took: another cue's Take off goes.
+  bounce.took('c2');
+  assert.deepEqual(decideVerb('take', press({ pointer: true }), view(live, { justTook })), { do: 'out-and-stage', cueId: 'c1' });
+  bounce.took('c1');
+  now += TAKE_BOUNCE_MS;
+  // A deliberate stop a moment later goes.
+  assert.deepEqual(decideVerb('take', press({ pointer: true }), view(live, { justTook })), { do: 'out-and-stage', cueId: 'c1' });
+  // A held folder row's TAKE OFF is the same button.
+  bounce.took('F');
+  now += 68;
+  assert.deepEqual(decideVerb('take', press({ pointer: true }), heldView(folder({ up: true }), {}, { justTook })), { do: 'none' });
+  assert.deepEqual(decideVerb('take', press(), heldView(folder({ up: true }), {}, { justTook })), { do: 'folder-out', folderId: 'F' });
+});
+
+test('a server cue whose Take is still out is not taken again by any route, and its TAKE waits (#2384)', () => {
+  const taking = (id) => id === 'v1';
+  const server = { selectedCue: v1, selectedGraphic: null };
+  // The second SPACE or TAKE press before the page has the Bridge's answer does nothing.
+  assert.deepEqual(decideVerb('take', press(), view(server, { taking })), { do: 'none' });
+  assert.deepEqual(decideVerb('take', undefined, view(server, { taking })), { do: 'none' });
+  assert.deepEqual(decideVerb('retake', press(), view({ ...server, selectedPlayoutLive: true }, { taking })), { do: 'none' });
+  assert.deepEqual(decideVerb('take-cue', press({ cue: 'v1' }), view({}, { taking })), { do: 'none' });
+  assert.deepEqual(decideVerb('trigger-cue', press({ cue: 'v1' }), view({}, { taking })), { do: 'none' });
+  // Taking it off is never held: once the page draws it on air, SPACE and a panel's key take it off.
+  assert.deepEqual(decideVerb('take', press(), view({ ...server, selectedPlayoutLive: true }, { taking })), { do: 'out-and-stage', cueId: 'v1' });
+  assert.deepEqual(decideVerb('take-cue', press({ cue: 'v1' }), view({}, { taking, onAirNow: () => true })), { do: 'take-off', cue: v1 });
+  // Only that cue: another one goes as before, and the first press itself did go.
+  assert.deepEqual(decideVerb('take', press(), view({}, { taking })), { do: 'take', cue: c1 });
+  assert.deepEqual(decideVerb('take', press(), view(server)), { do: 'take', cue: v1 });
+  // The button is drawn waiting while the Take is out, and as before once it is answered.
+  assert.equal(view({ ...server, selectedTaking: true }).take.disabled, true);
+  assert.equal(view(server).take.disabled, false);
+  assert.equal(view({ ...server, selectedPlayoutLive: true, selectedTaking: true }).take.disabled, false, 'its TAKE OFF still goes');
 });

@@ -9,16 +9,20 @@
 // break neither page sees alone.
 // covers: {docs.html,public/docs/**}
 //
-// The public Downloads page (downloads.html + src/downloads/): NoaCG Bridge, the Companion module
+// The public Tools page (tools.html + src/downloads/): NoaCG Bridge, the Companion module
 // and the NoaCG CLI.
 // It borrows the docs stylesheet and copy buttons, and the landing links it from its nav, a band
-// and its footer, so both of those specs ride along. public/downloads/ holds the SVG examples
-// zip the page links, and downloads.spec.ts fetches it.
-// covers: {downloads.html,src/downloads/**,public/downloads/**}
+// and its footer, so both of those specs ride along. The build makes the Template Library
+// zip the page links (scripts/svg-files.mjs), and downloads.spec.ts fetches it.
+// covers: {tools.html,src/downloads/**}
 //
 // What's new and the roadmap: two public pages the landing links, whose lists the build generates
 // from docs/whats-new/ and docs/GOALS.md (scripts/whats-new.mjs, scripts/roadmap.mjs).
 // covers: {whats-new.html,roadmap.html,docs/whats-new/**,docs/GOALS.md,scripts/whats-new.mjs,scripts/roadmap.mjs}
+//
+// The templates hub (/templates): every catalog design by category, its list generated from the
+// catalog (scripts/catalog-pages.mjs renderTemplatesHub), with each design's preview picture.
+// covers: {templates.html,src/hub/**,public/template-previews/**,scripts/catalog-pages.mjs,src/templates/contract.ts}
 
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from './_create';
@@ -84,13 +88,12 @@ test('the landing reads create first, then play or export', async ({ page }) => 
   await expect(page.locator('.hero')).toContainText(/free (?:and|&) open source/i);
   await expect(page.locator('#free')).toContainText('AGPL-3.0');
 
-  // Step 1 then step 2, straight after the hero, and the nav in the same order.
+  // Step 1 then step 2, straight after the hero. The bar links pages, not these sections
+  // (owner, 2026-12-03: the landing is short enough to scroll).
   const sections = page.locator('main > section');
   await expect(sections.nth(0)).toHaveAttribute('id', 'start');
   await expect(sections.nth(1)).toHaveAttribute('id', 'playout');
-  const sectionLinks = page.locator('header nav a.gh[href^="#"]');
-  await expect(sectionLinks.nth(0)).toHaveAttribute('href', '#start');
-  await expect(sectionLinks.nth(1)).toHaveAttribute('href', '#playout');
+  await expect(page.locator('header nav a[href^="#"]')).toHaveCount(0);
 
   // Create: the three ways, in the wizard's card order - a template, your own SVGs, your agent.
   const ways = page.locator('#start .way');
@@ -125,14 +128,13 @@ test('the landing reads create first, then play or export', async ({ page }) => 
   await expect(routes.nth(2)).toContainText('Export');
   await expect(routes.nth(2)).toContainText('not yet tested');
   await expect(playout).not.toContainText(/proven/i);
-  await expect(playout.locator('a[href="/downloads#bridge"]')).toHaveCount(1);
+  await expect(playout.locator('a[href="/tools#bridge"]')).toHaveCount(1);
 
-  // OGraf has its own section, reachable from the nav, linking the starters page, and every
+  // OGraf has its own section, linking the starters page, and every
   // direction card is marked as direction rather than shown as shipped. The number of dashed
   // cards is not pinned: a card turns solid in the commit that lands its rung (docs/GOALS.md).
   // Nothing in it may say the Bridge carries OGraf graphics.
   const ograf = page.locator('#ograf');
-  await expect(page.locator('header nav a[href="#ograf"]')).toHaveCount(1);
   await expect(ograf.locator('a[href="/ograf"]')).toHaveCount(1);
   const planned = await ograf.locator('.feat.planned').count();
   expect(planned).toBeGreaterThan(0);
@@ -140,10 +142,10 @@ test('the landing reads create first, then play or export', async ({ page }) => 
   await expect(ograf.locator('.feat:not(.planned) .soon')).toHaveCount(0);
   await expect(ograf).not.toContainText('Bridge');
 
-  // The docs home and the downloads page are reachable from the page chrome.
+  // The docs home and the Tools page are reachable from the page chrome.
   await expect(page.locator('header nav a[href="/docs"]')).toHaveCount(1);
   await expect(page.locator('footer a[href="/docs"]')).toHaveCount(1);
-  await expect(page.locator('footer a[href="/downloads"]')).toHaveCount(1);
+  await expect(page.locator('footer a[href="/tools"]')).toHaveCount(1);
 });
 
 test('the pages and anchors the landing links to exist', async ({ page }) => {
@@ -152,9 +154,9 @@ test('the pages and anchors the landing links to exist', async ({ page }) => {
   for (const [path, anchor] of [
     ['/', 'live'],
     ['/', 'how'],
-    ['/downloads', 'bridge'],
-    ['/downloads', 'companion'],
-    ['/downloads', 'cli'],
+    ['/tools', 'bridge'],
+    ['/tools', 'companion'],
+    ['/tools', 'cli'],
     ['/docs', 'agent-install'],
     ['/docs', 'svg'],
     ['/docs', 'dashboard'],
@@ -165,10 +167,30 @@ test('the pages and anchors the landing links to exist', async ({ page }) => {
   }
 });
 
+// The hub is how a reader, and a search engine, reaches each template page: the landing leads to
+// it, and it lists every design under its category with its own picture.
+test('the landing leads to the templates hub, which lists each design with its picture', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('a[href="/templates"]').first().click();
+  await expect(page).toHaveURL(/\/templates$/);
+  const hub = page.getByTestId('templates-hub');
+  await expect(hub.locator('section#lower-third h2')).toHaveText('Lower thirds');
+  const cards = hub.locator('.hub-grid a[href^="/templates/"]');
+  expect(await cards.count()).toBeGreaterThan(100);
+  // Every category the nav names is a section on the page.
+  for (const href of await hub.locator('.hub-nav a').evaluateAll((as) => as.map((a) => a.getAttribute('href')))) {
+    await expect(hub.locator(`section[id="${href!.slice(1)}"]`)).toHaveCount(1);
+  }
+  const first = cards.first().locator('img');
+  await first.scrollIntoViewIfNeeded();
+  await expect.poll(() => first.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1200);
+  expect(await first.getAttribute('src')).toMatch(/^\/template-previews\/[^/]+\.jpg$/);
+});
+
 // No public page scrolls sideways, from the smallest phone to a desktop. One long word was enough
 // to break it: a browser policy name in the Downloads page's body pushed the page 16px past a
 // 320px screen. The eight pages share the site's chrome, so one sweep holds them all.
-const PUBLIC_PAGES = ['/', '/docs', '/downloads', '/ograf', '/privacy', '/terms', '/roadmap', '/whats-new'];
+const PUBLIC_PAGES = ['/', '/docs', '/tools', '/casparcg', '/compare', '/compare/spx-graphics', '/compare/ograf-studio', '/compare/loopic', '/compare/singular-live', '/compare/h2r-graphics', '/ograf', '/templates', '/privacy', '/terms', '/roadmap', '/whats-new'];
 for (const width of [320, 375, 860, 1280]) {
   test(`every public page fits ${width}px without scrolling sideways`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

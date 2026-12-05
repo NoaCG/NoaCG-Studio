@@ -5,6 +5,7 @@ import { foldersContiguous, throughRefusal } from './showFolders.ts';
 import { selectionFrozen, selectionKeep, selectionReadOnly } from './productionData.ts';
 import { typedFrozen, typedKeep, typedValuesOf } from './ografTyped.ts';
 import { scrubHiddenWords } from './wordCues.ts';
+import { controlFrozen, controlKeep, isControlCue, isServerCue } from './controlCue.ts';
 
 /** Only prepared rundown data. Air, publication, datasets and production metadata stay outside. */
 export interface RundownSlice {
@@ -47,6 +48,15 @@ export const cueTextKey = (rundown: Pick<Show, 'cues'>, cueId: string): string |
 /** Whether a change made elsewhere left the text of the cue being typed as `expected` held it, the
  *  cue still there (#2572, D1). A move, a folder change or any other cue is elsewhere; its label,
  *  note, any of its values or its removal is not (D3). */
+/** Whether a queued save of the typed cue may write nothing (#2589, D9): `later` saves of the same
+ *  typing were handed over after the one at `position`, and they follow it in the queue with nothing
+ *  else between them (the latest at `latestAt`), so the newest carries the text and no operation
+ *  queued meanwhile, a group close, a move or an Undo, needed this one written first. Positions
+ *  count every operation the history queued, in order. */
+export function draftSaveOvertaken(position: number, later: number, latestAt: number | undefined): boolean {
+  return later > 0 && latestAt === position + later;
+}
+
 export const typedCueUnchanged = (cueId: string, now: RundownSlice, expected: RundownSlice): boolean => {
   const was = cueTextKey(expected, cueId);
   return was !== null && cueTextKey(now, cueId) === was;
@@ -88,7 +98,8 @@ export function rundownRefusal(slice: RundownSlice): string | null {
   const graphics = new Set(slice.graphics.map(g => g.id)), items = new Set(slice.playoutItems.map(i => i.id));
   const folders = new Map(slice.folders.map(f => [f.id, f]));
   for (const cue of slice.cues) {
-    if (!(cue.source === 'playout' ? items : graphics).has(cue.sourceId)) return 'The saved rundown references a missing source.';
+    // A control cue references no graphic and no server item (./controlCue.ts).
+    if (!isControlCue(cue) && !(isServerCue(cue) ? items : graphics).has(cue.sourceId)) return 'The saved rundown references a missing source.';
     if (cue.folderId && !folders.has(cue.folderId)) return 'The saved rundown references a missing folder.';
     if (cue.folderId && folders.get(cue.folderId)?.mode === 'through') {
       const refused = throughRefusal(cue, slice.playoutItems);
@@ -134,7 +145,7 @@ export function replaceRundown(show: Show, expected: RundownSlice, replacement: 
     if (now && typedValuesOf(now.typed) && typedValuesOf(cue.typed) && JSON.stringify(now.typed) !== to) typedMoved.set(cue.id, to);
   }
   const restored = new Set(copy.cues.map((c) => c.id));
-  const frozen = selectionFrozen(selectionKeep(show), next, restored, moved.size ? { cues: moved } : undefined) ?? typedFrozen(typedKeep(show), next, restored, typedMoved);
+  const frozen = selectionFrozen(selectionKeep(show), next, restored, moved.size ? { cues: moved } : undefined) ?? typedFrozen(typedKeep(show), next, restored, typedMoved) ?? controlFrozen(controlKeep(show), next, restored);
   return frozen ? { show: null, refused: frozen } : { show: next, refused: null };
 }
 

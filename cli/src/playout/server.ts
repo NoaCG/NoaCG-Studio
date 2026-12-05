@@ -30,12 +30,14 @@ import type { VmixAdapter } from './adapters/vmix.js';
 import { VmixDeadline, VmixPublicationUncertain } from './vmixMedia.js';
 import type { VmixAction } from './vmixPlayers.js';
 import {
+  MAX_GAIN_20,
   MAX_SEQUENCE_ENTRIES,
   MAX_VMIX_OVERLAYS,
   MIN_SEQUENCE_MEMBER_S,
   PLAYOUT_V,
   playedSeconds,
   type AgentError,
+  type AudioJobRequest,
   type BridgeFeature,
   type BridgeWireReply,
   VMIX_INPUT_KEY,
@@ -50,10 +52,15 @@ import {
 } from './protocol.js';
 import { SequenceRunner } from './runner.js';
 import { ServerLinks } from './links.js';
-import { fileServerMemory, readStudio, type ServerMemory } from './servers.js';
+import { fileServerMemory, readMediaFolder, readStudio, type ServerMemory } from './servers.js';
+import { AudioJobs } from './audio/jobs.js';
+import { checkMediaFolder, MediaFileError, resolveMediaFile } from './audio/mediaFiles.js';
+import { audioTools, type AudioTools } from './audio/tools.js';
+import { MediaCopies } from './mediaCopy.js';
 import { SlotMemoryBank } from './slots.js';
 import { PAIRING_TTL_MS, PairingCodes, secretMatches } from './token.js';
 import { noacgUrl } from '../config.js';
+import { OscError, OscSender, readOscRequest } from './osc.js';
 import { UsageError } from '../output.js';
 
 /** The Bridge's default port. Deliberately clear of the dev-port block (5174-5298) and of the
@@ -63,7 +70,7 @@ export const DEFAULT_BRIDGE_PORT = 8899;
 export const DEFAULT_AMCP_PORT = 5250;
 
 /** What this build understands beyond the routes every v2 Bridge answers (`/health`). */
-export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit'];
+export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc'];
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost', '0:0:0:0:0:0:0:1']);
 
@@ -140,6 +147,14 @@ export interface BridgeOptions {
   /** The Bridge's watch on each CasparCG server's connection (./links.ts). A test hands in its own
    *  to set how soon a lost link is tried again. */
   links?: ServerLinks;
+  /** OSC cues may send to public internet addresses (`noacg bridge --allow-public-osc`). Off, they
+   *  reach this computer, the studio network and VPNs only (docs/work-specs/osc-control-cues D6). */
+  allowPublicOsc?: boolean;
+  /** The OSC sender. A test hands in its own over a fake clock, resolver and socket. */
+  osc?: OscSender;
+  /** The audio reader (./audio/tools.ts). A test hands in its own; null means this Bridge has none,
+   *  and `audio` is not listed. */
+  audio?: () => Promise<AudioTools | null>;
 }
 
 // --- Request reading -------------------------------------------------------------------------
@@ -252,10 +267,10 @@ function readItem(v: unknown): ItemRef {
   return { kind, name, ...(label ? { label } : {}) };
 }
 
-/** The longest fade a clip takes, seconds. The page offers half a second and a second. */
+/** The longest fade a clip takes, seconds. The page offers any length up to it. */
 const MAX_FADE_S = 10;
-/** The loudest gain: +6 dB is 1.9953, so a level the page allows always fits. */
-const MAX_GAIN = 2;
+/** The loudest gain: +20 dB is 10 (`gain-20`), so a level the page allows always fits. */
+const MAX_GAIN = MAX_GAIN_20;
 
 const PLAYBACK_KEYS = new Set(['end', 'fadeIn', 'fadeOut', 'gain', 'trim']);
 
@@ -458,6 +473,24 @@ export function readAction(body: Record<string, unknown>): VmixAction {
   }
 }
 
+/** An audio job as the page asks for it, validated field by field. */
+function readAudioJob(v: unknown): AudioJobRequest {
+  if (!isRecord(v)) throw new UsageError('An audio job is { kind, name }.');
+  const { kind, name, trimIn, trimOut, bins } = v;
+  if (kind !== 'waveform' && kind !== 'measure') throw new UsageError('An audio job is a waveform or a measure.');
+  if (typeof name !== 'string' || !name.trim() || name.length > 1000) throw new UsageError('An audio job names a media file from the server\'s list.');
+  const point = (p: unknown, field: string) => {
+    if (p === undefined) return undefined;
+    if (typeof p !== 'number' || !Number.isFinite(p) || p < 0) throw new UsageError(`${field} is a number of seconds from 0.`);
+    return p;
+  };
+  const tin = point(trimIn, 'trimIn');
+  const tout = point(trimOut, 'trimOut');
+  if (tin !== undefined && tout !== undefined && tout <= tin) throw new UsageError('trimOut comes after trimIn.');
+  if (bins !== undefined && (typeof bins !== 'number' || !Number.isInteger(bins) || bins < 100 || bins > 4000)) throw new UsageError('A waveform has 100 to 4000 columns.');
+  return { kind, name, ...(tin !== undefined ? { trimIn: tin } : {}), ...(tout !== undefined ? { trimOut: tout } : {}), ...(bins !== undefined ? { bins } : {}) };
+}
+
 // --- The server -------------------------------------------------------------------------------
 
 /** Build the Bridge's HTTP server. Exported so a test can drive it on port 0. */
@@ -467,6 +500,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   const memory = options.memory ?? new SlotMemoryBank();
   const servers = options.servers ?? fileServerMemory();
   const pairings = options.pairings ?? new PairingCodes();
+  const osc = options.osc ?? new OscSender(options.allowPublicOsc === true);
   /** Remember a server the page connected to, and answer the list. A config folder that cannot be
    *  written costs the memory, never the connection. */
   const rememberServer = async (server: RememberedServer): Promise<RememberedServer[]> => {
@@ -478,6 +512,16 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
     }
   };
   const links = options.links ?? new ServerLinks(memory.session);
+  // THE AUDIO READER AND ITS JOBS (docs/AUDIO_TIMELINE_LOUDNESS_PLAN.md §3). The reader is found
+  // (unpacked from the exe) once, at start; a Bridge without one answers everything else as before.
+  const tools = options.audio ?? audioTools;
+  const hasAudio = () => tools().then((t) => !!t, (e: unknown) => {
+    log(`audio reader unavailable: ${e instanceof Error ? e.message : String(e)}`);
+    return false;
+  });
+  void hasAudio();
+  const audioJobs = new AudioJobs({ tools });
+  const mediaCopies = new MediaCopies();
   let runner = options.runner;
   if (!runner) {
     runner = new SequenceRunner({ memory, adapters: options.adapters, log });
@@ -531,10 +575,12 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
     // merely started for a different deployment. The reply carries presence, the protocol
     // version and the adapters, and nothing else: no token, no studio, no playout server.
     if (url === '/health' && req.method === 'GET') {
-      send(
-        200,
-        { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const] : [])] } satisfies BridgeWireReply<'/health'>,
-        true,
+      void hasAudio().then((audio) =>
+        send(
+          200,
+          { ok: true, agent: 'noacg-bridge', v: PLAYOUT_V, version: options.version, adapters: [...byId.keys()], features: [...BRIDGE_FEATURES, ...(audio && byId.has('casparcg') ? ['audio' as const] : []), ...(byId.has('casparcg') ? ['media-copy' as const] : []), ...(byId.has('vmix') ? ['vmix-output-key' as const, 'vmix-media' as const, 'vmix-player-out-guard' as const, 'vmix-player-transport-guard' as const] : [])] } satisfies BridgeWireReply<'/health'>,
+          true,
+        ),
       );
       return;
     }
@@ -606,6 +652,25 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           return;
         }
 
+        // ONE OSC MESSAGE (docs/work-specs/osc-control-cues D1, D6, D7): no playout target, no adapter.
+        // The send id is reserved before anything slow, so a repeat answers the first outcome.
+        if (url === '/osc') {
+          let request;
+          try {
+            request = readOscRequest(body);
+          } catch (e) {
+            if (e instanceof OscError) throw new UsageError(e.message);
+            throw e;
+          }
+          const r = await osc.send(request, receivedAt);
+          log(`osc ${request.host}:${request.port} ${request.address} -> ${r.ok ? `sent ${r.value.bytes} bytes to ${r.value.to}` : `${r.error.code}: ${r.error.message}`}${r.repeat ? ' (repeat, not sent again)' : ''}`);
+          if (!r.ok && r.error.code === 'usage') throw new UsageError(r.error.message);
+          send(200, r.ok
+            ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
+            : { ok: false, v: PLAYOUT_V, error: { hop: r.error.code === 'unreachable' ? 'target' : 'agent', code: r.error.code, detail: r.error.message } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
+          return;
+        }
+
         const target = readTarget(body, options.adapters);
         if (keyedVmixAct && target.adapter !== 'vmix') throw new UsageError('A keyed vMix action needs a vMix target.');
         const adapter = byId.get(target.adapter)!;
@@ -635,6 +700,96 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           log(`${at} studio setup kept (${studio.channels.length} channel${studio.channels.length === 1 ? '' : 's'}, output ${studio.output.channel}-${studio.output.layer})`);
           send(200, { ok: true, v: PLAYOUT_V, servers: list }, true);
           return;
+        }
+
+        // THE SERVER'S SHARED MEDIA FOLDER (docs/AUDIO_TIMELINE_LOUDNESS_PLAN.md §3.2), kept per
+        // remembered server like its studio setup, and checked against the files the server lists.
+        if (url === '/media-folder' || url.startsWith('/audio/') || url.startsWith('/media/')) {
+          if (target.adapter !== 'casparcg') throw new UsageError('Only a CasparCG server has a linked media folder.');
+          const remembered = async () => (await servers.list()).find((r) => r.host.toLowerCase() === target.host.toLowerCase() && r.port === target.port);
+          const listed = async () => {
+            const r = await adapter.list(target, 'media');
+            if (!r.ok) throw new MediaFileError('offline', `${at} could not list its files: ${r.error.detail}`);
+            return r.value;
+          };
+          if (url === '/media-folder') {
+            let list = await servers.list();
+            if (body.folder !== undefined) {
+              const folder = body.folder === null ? null : readMediaFolder(body.folder);
+              if (body.folder !== null && !folder) throw new UsageError('A media folder is a path, such as \\\\PLAYOUT\\media.');
+              const kept = await servers.setMediaFolder({ host: target.host, port: target.port }, folder);
+              if (!kept) throw new UsageError(`NoaCG Bridge has not connected to ${at}. Connect to it first, then its media folder is kept.`);
+              list = kept;
+              log(`${at} media folder ${folder ? `linked to ${folder}` : 'forgotten'}`);
+            }
+            const folder = list.find((r) => r.host.toLowerCase() === target.host.toLowerCase() && r.port === target.port)?.mediaFolder;
+            let items: { name: string; bytes?: number }[] = [];
+            let unlisted: string | null = null;
+            if (folder) {
+              const r = await adapter.list(target, 'media');
+              if (r.ok) items = r.value;
+              else unlisted = r.error.detail;
+            }
+            let check = await checkMediaFolder(folder, items);
+            // A server that did not list its files proves nothing about the folder: never "linked".
+            if (unlisted && check.state === 'linked') check = { state: 'unchecked', folder, detail: `${folder} can be read, but ${at} did not list its files, so it was not checked: ${unlisted}` };
+            send(200, { ok: true, v: PLAYOUT_V, servers: list, check }, true);
+            return;
+          }
+          if (url === '/audio/start') {
+            const request = readAudioJob(body.job);
+            const key = `${target.host.toLowerCase()}:${target.port}`;
+            const reply = audioJobs.start(key, request, async () => {
+              const folder = (await remembered())?.mediaFolder;
+              if (!folder) throw new MediaFileError('not-linked', 'Link the server\'s media folder in Settings, Playout to read its files.');
+              const items = await listed();
+              const item = items.find((i) => i.name === request.name) ?? (() => {
+                const same = items.filter((i) => i.name.toLowerCase() === request.name.toLowerCase());
+                return same.length === 1 ? same[0] : undefined;
+              })();
+              if (!item) throw new MediaFileError('missing', `${at} does not list ${request.name}.`);
+              const file = await resolveMediaFile(folder, item.name, item.bytes);
+              return { file, ...(item.bytes !== undefined ? { fileKey: `${item.bytes}:${item.changed ?? ''}` } : {}) };
+            });
+            log(`${at} audio ${request.kind} ${request.name} -> job ${reply.id.slice(0, 8)} ${reply.state}`);
+            send(200, { ...reply, v: PLAYOUT_V }, true);
+            return;
+          }
+          // A file copied to a CasparCG-safe name beside it (issue #2798, ./mediaCopy.ts).
+          if (url === '/media/copy') {
+            const ask = (body.copy ?? {}) as { name?: unknown; to?: unknown };
+            if (typeof ask.name !== 'string' || !ask.name || typeof ask.to !== 'string') throw new UsageError('A copy names a server file and the name to copy it to.');
+            const { name, to } = { name: ask.name, to: ask.to };
+            const reply = mediaCopies.start(async () => {
+              const folder = (await remembered())?.mediaFolder;
+              if (!folder) throw new MediaFileError('not-linked', 'Link the server\'s media folder in Settings, Playout, so NoaCG Bridge can reach its files.');
+              const item = (await listed()).find((i) => i.name === name);
+              if (!item) throw new MediaFileError('missing', `${at} does not list ${name}. Refresh the list.`);
+              return { folder, source: await resolveMediaFile(folder, item.name, item.bytes), to };
+            }, {
+              listed: async (leaf) => {
+                const want = (name.slice(0, name.lastIndexOf('/') + 1) + leaf).toLowerCase();
+                return (await listed()).find((i) => i.name.toLowerCase() === want)?.name;
+              },
+            });
+            log(`${at} copy ${name} as ${to} -> ${reply.id.slice(0, 8)}`);
+            send(200, { ...reply, v: PLAYOUT_V }, true);
+            return;
+          }
+          if (url === '/media/copy-job') {
+            const reply = mediaCopies.get(typeof body.id === 'string' ? body.id : '');
+            if (!reply) throw new UsageError('This Bridge has no such copy. It may have restarted: refresh the list.');
+            send(200, { ...reply, v: PLAYOUT_V }, true);
+            return;
+          }
+          if (url === '/audio/job' || url === '/audio/cancel') {
+            const id = typeof body.id === 'string' ? body.id : '';
+            const reply = url === '/audio/job' ? audioJobs.get(id) : audioJobs.cancel(id);
+            if (!reply) throw new UsageError('This Bridge has no such audio job. It may have restarted: start the job again.');
+            send(200, { ...reply, v: PLAYOUT_V }, true);
+            return;
+          }
+          throw new UsageError(`Unknown route ${url}.`);
         }
 
         // STATUS, and CONNECT: the same VERSION round trip, and on success a Connect makes the server

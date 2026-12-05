@@ -10,7 +10,7 @@ import { loadBackendConfig } from '../backend/config';
 import { oneAtATime } from '../backend/pacing';
 import { getSupabase } from '../backend/supabase';
 import { mintOid } from './commandRoads';
-import { workerInterval } from './workerTicker';
+import { workerInterval, workerTimeout } from './workerTicker';
 import { ATTEMPT_TIMEOUT_MS, RESEND_WINDOW_MS } from './failedSends';
 import {
   PANEL_PROTOCOL,
@@ -50,12 +50,22 @@ export interface PanelKeyRow {
   label: string;
   created_at: string;
   last_used_at: string | null;
+  /** The module's last liveness report, in seconds before the list was read, with the version and
+   *  status it reported (0128). Absent from a database before that; null for a module that never
+   *  reported. */
+  seen_s?: number | null;
+  module_version?: string | null;
+  module_status?: string | null;
 }
 
 export interface PanelList {
   claim: number;
   answering: { page: string; where: 'production' | 'control'; label: string; at: string } | null;
   panels: PanelKeyRow[];
+  /** Seconds since a revoked key of this production reported after its revoke, or null (0128). */
+  refused_s?: number | null;
+  /** When this page read the list, on its own clock: what `seen_s` and `refused_s` count back from. */
+  readAt: number;
 }
 
 async function call<T>(name: string, args: Record<string, unknown>): Promise<T> {
@@ -74,7 +84,7 @@ export async function panelPairStart(slug: string): Promise<{ code: string; expi
 
 export async function panelList(slug: string): Promise<PanelList> {
   const a = await call<PanelList & { ok: boolean }>('panel_list', { p_slug: slug });
-  return { claim: a.claim, answering: a.answering, panels: a.panels ?? [] };
+  return { claim: a.claim, answering: a.answering, panels: a.panels ?? [], refused_s: a.refused_s ?? null, readAt: Date.now() };
 }
 
 export async function panelRevoke(slug: string, keyId: string): Promise<void> {
@@ -88,6 +98,7 @@ export async function panelRevoke(slug: string, keyId: string): Promise<void> {
 export const PANEL_BEAT_MS = 4_000;
 
 export type AnswerStatus =
+  /** Taking the lease, or holding it while the press channel (re)joins: no press reaches the page. */
   | { kind: 'claiming' }
   | { kind: 'answering' }
   /** Another live page holds the panel; this page took nothing. */
@@ -131,15 +142,8 @@ export interface PanelAnswer {
 /** The longest a panel Take holds its cue's later panel Takes when it never settles. */
 export const TAKE_GUARD_MAX_MS = RESEND_WINDOW_MS + 2 * ATTEMPT_TIMEOUT_MS;
 
-/** One call of `fn`, on a timer a hidden tab cannot starve: an operator page often sits behind OBS,
- *  where setTimeout could wait a second. A press is held rarely, so a worker for each wait is cheap. */
-function afterUnstarved(ms: number, fn: () => void): () => void {
-  const stop = workerInterval(ms, () => {
-    stop();
-    fn();
-  });
-  return stop;
-}
+/** One call of `fn` on a timer a hidden tab cannot starve (./workerTicker.ts). */
+const afterUnstarved = workerTimeout;
 
 /** Sixteen lowercase letters and digits, the page id panel_lease accepts. */
 function pageId(): string {
@@ -258,6 +262,20 @@ export function answerPanel(opts: {
   let pressChannel: RealtimeChannel | null = null;
   let feedChannel: RealtimeChannel | null = null;
   let feedJoined = false;
+  /** Whether the press channel is joined: until it is (at the start, and again after a network or
+   *  Realtime drop, while the lease may well hold) a press reaches no page, so the page says it is
+   *  connecting rather than answering (issue #2521). */
+  let pressJoined = false;
+  /** The lease is taken and the beat runs. */
+  let leased = false;
+  let told: AnswerStatus['kind'] = 'claiming';
+  /** Answering only with the lease held and the press channel joined; connecting otherwise. */
+  const tell = () => {
+    const kind = leased && pressJoined ? 'answering' : 'claiming';
+    if (stopped || kind === told) return;
+    told = kind;
+    opts.onStatus({ kind });
+  };
   let ver = 0;
   let rowsVer = 0;
   let shown: PanelSnapshot | null = null;
@@ -501,7 +519,11 @@ export function answerPanel(opts: {
       void leave(old);
       void joinFeed(topic);
     });
-    ch.subscribe();
+    ch.subscribe((s) => {
+      if (pressChannel !== ch || stopped) return;
+      pressJoined = s === 'SUBSCRIBED';
+      tell();
+    });
     await joinFeed(answer.feedback_topic);
     /** Asked at the start, and again every 15 beats (a minute) until it says yes: 0103 may be
      *  applied while this page answers. */
@@ -539,7 +561,8 @@ export function answerPanel(opts: {
       // Not answered yet (offline at the start): asked again on the beat.
       askRelay();
     });
-    opts.onStatus({ kind: 'answering' });
+    leased = true;
+    tell();
   };
 
   /** Let go of a claim with a request that outlives the page (pagehide), best effort. */

@@ -97,6 +97,16 @@
   flex: 0 1 auto;
 }
 .pd-header h1 .pd-name { overflow: hidden; text-overflow: ellipsis; }
+/* The name is also the rename door: at rest it is the heading to the pixel (the playout baselines
+   hold the header), and only a hover or focus says it is a control - a shadow, so nothing moves. */
+.pd-header h1 .pd-name-edit {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0;
+  border-radius: 4px; cursor: text; white-space: nowrap; min-width: 0;
+}
+.pd-header h1 .pd-name-edit:hover, .pd-header h1 .pd-name-edit:focus-visible {
+  background: rgba(232, 237, 242, 0.06); box-shadow: 0 0 0 3px rgba(232, 237, 242, 0.06);
+}
+.pd-header h1 .pd-name-input { font: inherit; min-width: 0; width: 18ch; }
 /* ...and nothing else gives way. A control squeezed by the flex row wraps its label onto two
    lines ("+ New / graphic", measured at 1366 on 2026-09-23), which reads as broken; every
    control keeps its one-line width and the name above is what shrinks. */
@@ -164,11 +174,14 @@
 .pd-setup-menu .pd-target-dot { margin: 0 4px; }
 .pd-setup-note { margin-left: auto; padding-left: 14px; font-size: 12px; color: var(--text-dim); }
 .pd-setup-sep { height: 1px; margin: 4px 6px; background: var(--border); }
-/* Who answers the panel, said without opening Setup: green this page, amber taking it, and a quiet
-   "Use panel here" while another page has it. */
+/* The panel, said without opening Setup: answering here, green only while Companion reports in
+   (companionHealth.ts), amber while it does not or needs an update, red for a refused key; amber
+   taking it, and a quiet "Use panel here" while another page has it. */
 .pd-panel-status { font-size: 12px; font-weight: 700; padding: 4px 9px; white-space: nowrap; }
 .pd-panel-status--ok { color: #4ade80; border-color: rgba(74, 222, 128, 0.45); }
-.pd-panel-status--idle { color: #f59e0b; border-color: rgba(245, 158, 11, 0.5); }
+.pd-panel-status--idle,
+.pd-panel-status--warn { color: #f59e0b; border-color: rgba(245, 158, 11, 0.5); }
+.pd-panel-status--bad { color: #f87171; border-color: rgba(248, 113, 113, 0.55); }
 .pd-panel-status--held { color: var(--text-dim); font-weight: 600; }
 /* THE DATA INDICATOR (#2244): every source of the production in one chip, its panel listing each
    source's line with Pause. Green all reading, dim on a first read, amber paused or a problem, red
@@ -669,6 +682,53 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   }
 }
 
+/* THE STATUS SLOT (ProductionPage, under the stage head): the page's note and the rundown's in a
+   box whose height never changes, so a message arriving, clearing or wrapping cannot move the
+   cue editor under it - nor, on a phone, the monitors. Two lines are always reserved; a longer
+   message is clamped with its whole text in the tooltip, and hover or keyboard focus opens it
+   as an overlay on the control area rather than pushing anything. */
+.pd-status-slot {
+  flex: none;
+  position: relative;
+  z-index: 3;
+  height: 40px;
+  margin: 0 14px;
+  outline: none;
+}
+.pd-status-msgs {
+  position: absolute;
+  inset: 0 0 auto;
+  max-height: 100%;
+  overflow: hidden;
+  padding: 2px 0;
+  font-size: 13px;
+  line-height: 18px;
+  /* The open overlay lies over the cue editor; it must never take a press meant for a control
+     under it. Hover belongs to the slot's own 40px, so moving down onto the editor closes it. */
+  pointer-events: none;
+}
+.pd-status-msgs p {
+  margin: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.pd-status-msgs .pd-authoring-note { font-size: 12px; }
+/* Both notes at once: a line each, so neither hides the other. */
+.pd-status-msgs:has(> p):has(.pd-rundown-feedback:not(:empty)) p { -webkit-line-clamp: 1; line-clamp: 1; }
+.pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs:has(p) {
+  max-height: none;
+  padding: 2px 8px 8px;
+  margin: 0 -8px;
+  background: var(--bg-2, #14161c);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.pd-status-slot:is(:hover, :focus-visible) .pd-status-msgs p { display: block; }
+
 /* ── THE VERB COLUMN, and THE CLIP CLOCK under it (docs/CLIP_PLAYBACK_PLAN.md §6.4) ───────────
    The column holds the verbs and, only while a server clip is on air, the clock. The clock takes
    the height the column has LEFT beside PROGRAM and never more: `container-type: size` means
@@ -882,6 +942,18 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-air-pending,
 .pd-air-unknown,
 .pd-air-stale { color: var(--amber); }
+/* Stop sending, beside "still sending" (#2655): the tag itself lets clicks through to the frame. */
+.pd-air-stop {
+  pointer-events: auto;
+  margin-left: 8px;
+  padding: 1px 6px;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--amber);
+  border-radius: 3px;
+  cursor: pointer;
+}
 .pd-server-badge[data-stale] { color: var(--amber); }
 /* What the outputs say an imported OGraf package did, under PROGRAM's picture (E3.2a). */
 .pd-confirmed { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 2px; font-size: 12px; color: var(--text-dim); }
@@ -1735,10 +1807,17 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 }
 .pd-aud-live input { cursor: pointer; }
 .pd-aud-live .hint { flex: 1 1 100%; margin: 0; }
+/* A setting of one question, inside its composer: no rule above it, it belongs to the words. The
+   box drops the card's field margin, which lifted it off its label's line. */
+.pd-aud-check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.pd-aud-check input { cursor: pointer; margin: 0; }
+/* A vote's earlier counts, one line each under its tally. */
+.pd-aud-earlier { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .pd-aud-tally { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-/* Label, bar, count - the count is fixed-width and tabular so the numbers hold a column while
-   they change, which is the whole reason a live tally is readable at a glance. */
-.pd-aud-tally li { display: grid; grid-template-columns: minmax(0, 1fr) 40% 3.5em; align-items: center; gap: 10px; }
+/* Label, bar, count, share - the count and share are fixed-width and tabular so the numbers hold
+   a column while they change, which is the whole reason a live tally is readable at a glance. */
+.pd-aud-tally li { display: grid; grid-template-columns: minmax(0, 1fr) 36% 3.5em 3em; align-items: center; gap: 10px; }
+.pd-aud-tally-share { font-variant-numeric: tabular-nums; font-size: 12px; text-align: right; margin: 0; }
 .pd-aud-tally-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .pd-aud-correct-mark { color: var(--accent); font-weight: 700; }
 .pd-aud-tally-bar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
@@ -1774,8 +1853,30 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-aud-q-live { flex: none; font-size: 12px; font-weight: 650; color: var(--danger); }
 .pd-aud-q-actions { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .pd-aud-composer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-.pd-aud-composer > input, .pd-aud-composer > textarea { flex: 1 1 100%; }
-.pd-aud-composer .pd-aud-round-actions { flex: 1 1 100%; }
+/* Writing: the words on the left, the draft on a phone beside them, wrapping under on a narrow
+   column. The phone column is a phone's width at most, so the fields keep the room. */
+.pd-aud-composer--write { align-items: flex-start; gap: 12px; }
+.pd-aud-composer-fields { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pd-aud-composer-fields > input { margin-bottom: 0; }
+.pd-aud-composer-phone { flex: 0 1 260px; min-width: 0; }
+.pd-aud-composer-phone .hint { margin: 6px 0 0; font-size: 12px; }
+.pd-aud-composer-frame { margin-top: 0; }
+/* A vote's options, one row each: handle, letter, words, remove. The letter is the one phones and
+   chat votes use, so it sits where the eye starts the row. */
+.pd-aud-opts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.pd-aud-opt { display: flex; align-items: center; gap: 6px; }
+.pd-aud-opt.dragging { opacity: 0.5; }
+.pd-aud-opt > input { flex: 1; min-width: 0; margin-bottom: 0; }
+.pd-aud-opt input[readonly] { color: var(--text-dim); }
+.pd-aud-opt-key {
+  flex: none; width: 22px; text-align: center; font-size: 12px; font-weight: 700;
+  color: var(--text-dim); font-variant-numeric: tabular-nums;
+}
+.pd-aud-opt-grip, .pd-aud-opt-remove { flex: none; padding: 4px 6px; line-height: 1; }
+.pd-aud-opt-grip { cursor: grab; color: var(--text-dim); background: transparent; border-color: transparent; }
+.pd-aud-opt-grip:hover, .pd-aud-opt-grip:focus-visible { color: var(--text); }
+.pd-aud-opts-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.pd-aud-opts-foot .hint { font-size: 12px; }
 .pd-aud-more { margin-bottom: 12px; }
 .pd-aud-more > summary { cursor: pointer; font-size: 13px; color: var(--text-dim); padding: 4px 0; }
 .pd-aud-more[open] > summary { color: var(--text); }
@@ -1881,6 +1982,8 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-dataset-head { display: flex; align-items: center; gap: 10px; }
 .pd-dataset-name { font-size: 14px; font-weight: 600; max-width: 280px; }
 .pd-dataset-delete.armed { border-color: #7a2a2a; color: #ef4444; }
+/* A panel's Revoke, pressed once: the same armed look, since a revoked key never works again. */
+.panel-list .pd-verb.armed { border-color: #7a2a2a; color: #ef4444; }
 .pd-dataset-scroll { overflow-x: auto; margin-top: 8px; }
 .pd-table { border-collapse: collapse; width: 100%; }
 .pd-table th, .pd-table td { padding: 2px 4px 2px 0; text-align: left; }
@@ -2121,6 +2224,14 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 }
 .pd-cue-kind--graphic { color: var(--amber); background: rgba(246, 166, 35, 0.14); }
 .pd-cue-kind--clip { color: #60a5fa; background: rgba(96, 165, 250, 0.15); font-size: 9px; }
+/* An OSC cue: a one-shot message to a device, never on air (docs/work-specs/osc-control-cues). */
+.pd-cue-kind--control { color: #c084fc; background: rgba(192, 132, 252, 0.14); }
+.pd-osc-dest, .pd-osc-arg { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+.pd-osc-arg select { flex: 0 0 auto; }
+.pd-osc-arg input { flex: 1 1 8em; min-width: 0; }
+/* The On Out message: the same fields, under a hairline so the two messages read apart. */
+.pd-osc-out { grid-column: 1 / -1; display: grid; grid-template-columns: inherit; gap: 8px 14px; padding-top: 8px; border-top: 1px solid var(--line, rgba(255, 255, 255, 0.08)); }
+.pd-osc-tests { display: flex; gap: 8px; flex-wrap: wrap; }
 .pd-cue-kind--server { color: #cbd5e1; background: rgba(203, 213, 225, 0.1); }
 .pd-cue-kind--missing { color: var(--danger); background: rgba(239, 68, 68, 0.12); }
 .pd-rundown .pd-cue-label {
@@ -2167,6 +2278,15 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   border: 1px solid rgba(96, 165, 250, 0.5);
   border-radius: 4px;
   padding: 2px 5px;
+}
+/* NOT ON OUTPUTS inside the name's button (live-production-reliability P2): like NEXT ON SERVER it
+   gives way before the name does, down to `NOT…`, its tooltip saying the rest. */
+.pd-rundown .pd-cue-label .pd-cue-off {
+  flex: 0 100 auto;
+  min-width: 44px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* Said where the ON AIR tag stood until something else took the slot on the server. */
 .pd-cue-replaced { flex: none; font-size: 11px; font-style: italic; color: var(--amber); white-space: nowrap; }
@@ -2279,7 +2399,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   line-height: 1;
 }
 .pd-rundown .pd-folder-toggle:hover { color: var(--text); background: rgba(203, 213, 225, 0.1); }
-.pd-rundown .pd-cue-kind--folder { color: #cbd5e1; background: rgba(203, 213, 225, 0.14); font-size: 11px; }
+.pd-rundown .pd-cue-kind--folder { font-size: 11px; } /* slate, from the kind rule under ROWS THAT READ AT A GLANCE */
 .pd-rundown .pd-folder-cont { flex: none; font-size: 11.5px; font-style: italic; color: var(--text-dim); }
 .pd-rundown .pd-folder-count {
   flex: none;
@@ -2303,6 +2423,28 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-rundown .pd-tag.unsent { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(246, 166, 35, 0.7); }
 .pd-rundown .pd-tag.next,
 .pd-rundown .pd-tag.armed { color: #cfd8e6; box-shadow: inset 0 0 0 1px rgba(207, 216, 230, 0.55); }
+/* AN OSC CUE'S SEND (control/oscMarks.ts): it never goes on air, so its row says what the last send
+   came to in the OSC cue's own violet, amber when it may not have gone, and flashes once as it lands. */
+.pd-rundown .pd-tag.osc-sending { color: var(--text-dim); box-shadow: inset 0 0 0 1px rgba(192, 132, 252, 0.4); }
+.pd-rundown .pd-tag.osc-sent { color: #e9d5ff; box-shadow: inset 0 0 0 1px rgba(192, 132, 252, 0.75); font-variant-numeric: tabular-nums; }
+.pd-rundown .pd-tag.osc-warn { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(246, 166, 35, 0.7); }
+.pd-rundown .pd-tag.osc-owed { color: #1a1030; background: #c084fc; }
+.pd-osc-flash {
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: pd-osc-flash 1.2s ease-out forwards;
+}
+.pd-osc-flash--sent { background: rgba(192, 132, 252, 0.35); box-shadow: 0 0 0 2px rgba(192, 132, 252, 0.9); }
+.pd-osc-flash--warn { background: rgba(246, 166, 35, 0.25); box-shadow: 0 0 0 2px rgba(246, 166, 35, 0.85); }
+@keyframes pd-osc-flash {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pd-osc-flash { animation-duration: 0.01s; }
+}
 /* WHERE A DRAG LANDS: a line at the row's edge, in the cursor's colour - in by a step when it lands
    inside a folder, and across the header's box when it lands in a collapsed one. Red and dashed when
    it cannot land there; the note under the list says why. */
@@ -2339,13 +2481,45 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 /* A drop into a folder by its header lights the whole folder: the header boxed, its cues tinted
    (docs/CLIP_PLAYBACK_PLAN.md §20.2). */
 .pd-rundown .pd-cue[data-drop-target] { background-color: rgba(207, 216, 230, 0.1); box-shadow: inset 2px 0 0 #cfd8e6; }
-/* ROWS THAT READ AT A GLANCE (docs/CLIP_PLAYBACK_PLAN.md §20.3). The kind is the icon: a graphic
-   leaves amber, which is PREVIEW, and audio gets a tone of its own beside the clip's blue. The
-   CHANNEL is the slot's tone, named in the legend beside the count, only when the rundown plays on
-   two channels or more; its tones stay clear of red, amber and green. A folder's cues hang from a
-   thin line under their header. The left edge stays the cursor's. */
-.pd-rundown .pd-cue-kind--graphic { color: #e2e8f0; background: rgba(226, 232, 240, 0.12); }
-.pd-rundown .pd-cue-kind--audio { color: #5eead4; background: rgba(94, 234, 212, 0.14); font-size: 11px; }
+/* ROWS THAT READ AT A GLANCE (docs/CLIP_PLAYBACK_PLAN.md §20.3, GOALS outcome 5). The KIND is the
+   icon, one hue each and the same on every row: video blue, audio teal, a graphic pink (a server
+   template is a graphic too), a still lime, an OSC cue its violet; an item that says no kind stays
+   slate. Every hue stays clear of red, amber and green, which mean on air, preview and published,
+   so the icon still reads on a tinted ON AIR or PVW row. A SOLID chip with a near-black glyph: a
+   wash of the hue sank into the row's own tint, and the glyph keeps at least 6:1 on every hue. The CHANNEL is the slot's tone, named in the legend
+   beside the count, only when the rundown plays on two channels or more. A folder's cues hang from
+   a thin line under their header. The left edge stays the cursor's. */
+.pd-rundown .pd-cue-kind { --pd-kind: #cbd5e1; width: 20px; height: 20px; color: #0b0d10; background: var(--pd-kind); }
+.pd-rundown .pd-cue-kind--clip { --pd-kind: #60a5fa; }
+.pd-rundown .pd-cue-kind--audio { --pd-kind: #5eead4; font-size: 11px; }
+.pd-rundown .pd-cue-kind--graphic { --pd-kind: #f472b6; }
+.pd-rundown .pd-cue-kind--image { --pd-kind: #bef264; }
+.pd-rundown .pd-cue-kind--control { --pd-kind: #c084fc; }
+.pd-rundown .pd-cue-kind--missing { --pd-kind: var(--danger); }
+/* A clip's fades and trim after its name, in its kind's hue (video blue, audio teal), so they read
+   as the clip's own settings rather than a state. */
+.pd-rundown .pd-cue-mark--timing { font-size: 11px; color: #cbd5e1; }
+.pd-rundown .pd-cue-mark--timing.pd-cue-mark--clip { color: #60a5fa; }
+.pd-rundown .pd-cue-mark--timing.pd-cue-mark--audio { color: #5eead4; }
+/* MEDIA OFFLINE: the file a server cue plays is not on the server. Bright red and loud, as the owner
+   asked, yet never mistaken for ON AIR: the tag is STRIPED red where ON AIR is solid, and the row
+   gets a red frame and wash. The tag sits after the name and gives way before the name does,
+   down to a striped ⚠ (its tooltip saying the rest): at 1366 in a folder a word-sized minimum cut
+   ALPHA to "A…", and the stripes, the ⚠ and the frame still say it at any width. */
+.pd-rundown .pd-tag.offline {
+  flex: 0 100 auto;
+  min-width: 11px;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+  color: #fff;
+  background: repeating-linear-gradient(-45deg, #ef4444 0 6px, #b91c1c 6px 12px);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+}
+.pd-rundown .pd-cue.media-offline { box-shadow: inset 0 0 0 2px #ef4444; background-color: rgba(239, 68, 68, 0.16); }
+/* The name keeps its width on an offline row (up to most of the line, then its own ellipsis): the
+   tag is what gives way, and the frame and the stub still say offline. */
+.pd-rundown .pd-cue.media-offline .pd-cue-label strong { flex-shrink: 0; max-width: 70%; text-decoration: line-through rgba(239, 68, 68, 0.9) 2px; }
 .pd-rundown .pd-cue-layer[data-ch] { border-left: 3px solid var(--pd-ch); padding-left: 5px; border-radius: 2px; }
 .pd-rundown .pd-ch-legend { display: flex; gap: 10px; min-width: 0; overflow: hidden; font-size: 11px; color: var(--text-dim); }
 .pd-rundown .pd-ch-legend > span { border-left: 3px solid var(--pd-ch); padding-left: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2366,7 +2540,6 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 }
 .pd-rundown .pd-drop-end[data-drop='into'] { border: 2px solid #cfd8e6; color: var(--text); }
 .pd-rundown .pd-drop-end[data-drop='refused'] { border: 2px dashed var(--danger); }
-.pd-control-area .pd-authoring-note { margin: 0 0 8px; font-size: 12px; }
 .pd-rundown-feedback:empty { display: none; }
 /* The range's count and its verb, under the list while a shift-click selection stands. */
 .pd-rundown .pd-range-bar {
@@ -2415,7 +2588,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   .pd-body { display: flex; flex-direction: column; overflow: auto; overscroll-behavior: contain; }
   .pd-main,
   .pd-control-area { display: contents; }
-  .pd-rundown-feedback { order: 3; margin: 0 12px; }
+  .pd-status-slot { order: 1; margin: 8px 12px 0; }
   /* The stage head stands down HERE TOO, for the same reason .pd-main does: this breakpoint
      orders the monitors, the rail, the editor and the verb bar as siblings of one scrolling
      column, and a wrapper around two of them would take them out of that ordering - the verbs
@@ -2766,12 +2939,18 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-picker-crumb[aria-current='location'] { color: inherit; font-weight: 600; }
 .pd-picker-crumb:hover { text-decoration: underline; }
 .pd-picker-row:hover { background: rgba(255, 255, 255, 0.04); }
+.pd-picker-row:has(> .pd-picker-copy) { flex-wrap: wrap; row-gap: 2px; }
+.pd-picker-break { flex-basis: 100%; height: 0; }
+.pd-picker-row > .pd-picker-copy { margin: 0 0 4px 60px; font-size: 12px; }
 /* A clip's thumbnail at the frame's own aspect, so a 16:9 still is not cropped into a square. */
 .pd-picker-thumb { flex: none; width: 48px; height: 27px; border-radius: 3px; background: var(--void, #0a0c10); overflow: hidden; }
 .pd-picker-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pd-picker-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pd-picker-name strong { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pd-picker-name .muted { font-size: 11px; }
+/* A CasparCG name that may fail, or a clip heavy enough to transcode (src/model/mediaName.ts): advice, amber. */
+.pd-picker-warn { font-size: 11px; color: #f59e0b; white-space: normal; }
+p.pd-picker-warn { margin: 4px 0 0; }
 .pd-picker-typed { display: flex; gap: 6px; }
 .pd-picker-typed input:first-child { flex: 1; min-width: 0; }
 .pd-picker-typed input + input { width: 90px; flex: none; }
@@ -2782,7 +2961,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-clip-transport { gap: 6px; margin-bottom: 8px; }
 /* Why Take is off for this cue: in the editor's own words, where the operator looks before Take. */
 .pd-take-blocked { margin: 0 0 8px; font-size: 12px; }
-/* A CLIP'S SETTINGS (docs/CLIP_PLAYBACK_PLAN.md §6.5): At the end, Fade and Level, each one line -
+/* A CLIP'S SETTINGS (docs/CLIP_PLAYBACK_PLAN.md §6.5): Play, At the end, Fade and Level, each one line -
    its label in the settings' small caps, its choices, and what it does in muted type after them.
    The label column matches the band gutter, and under 620px of editor it goes above its control. */
 .pd-clip-settings { display: grid; gap: 8px; margin: 0 0 10px; }
@@ -2798,17 +2977,34 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-clip-hint { flex: 1 1 220px; min-width: 0; font-size: 11px; }
 .pd-clip-pair { display: inline-flex; align-items: center; gap: 6px; }
 .pd-clip-sub { font-size: 11px; color: var(--text-dim); }
+.pd-clip-fade-s { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--text-dim); }
+.pd-clip-fade-s input { width: 44px; text-align: right; font-family: var(--mono, monospace); font-size: 12px; }
+.pd-clip-fade-s input[aria-invalid] { border-color: var(--danger); }
+.pd-clip-problem { color: var(--danger); font-weight: 600; }
 .pd-clip-level { width: 220px; max-width: 100%; accent-color: var(--accent); }
 .pd-clip-db { min-width: 52px; font-family: var(--mono, monospace); font-size: 12px; }
 @container (max-width: 620px) {
   .pd-clip-row { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; }
   .pd-clip-label { width: auto; }
 }
-/* Its ADVANCED: the start and end in the file, then (on an older item) its kind. */
-.pd-clip-trim { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 14px; margin-top: 8px; }
-.pd-clip-trim .pd-field { width: 110px; }
+/* PLAY from ... to ...: the start and end in the file, a short clock box each. */
+.pd-clip-at { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-dim); }
+.pd-clip-at input { width: 72px; font-family: var(--mono, monospace); font-size: 12px; }
 .pd-clip-trim-note { margin: 6px 0 0; font-size: 12px; }
-.pd-clip-kind { margin-top: 8px; max-width: 260px; }
+.pd-clip-settings .pd-clip-trim-note { margin: 0; }
+.pd-clip-row .pd-clip-kind { flex: none; width: auto; max-width: 260px; }
+/* THE TIMELINE (home/ClipTimeline): the file's waveform, the part outside the trim shaded, two
+   handles. The canvas draws in its own `color`, so the waveform follows the theme's text. */
+.pd-timeline { margin-top: 8px; }
+.pd-timeline-strip { position: relative; height: 64px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-2); touch-action: none; }
+.pd-timeline-wave { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--text-dim); }
+.pd-timeline-shade { position: absolute; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
+.pd-timeline-handle { position: absolute; top: -3px; bottom: -3px; width: 12px; margin-left: -6px; cursor: ew-resize; outline: none; }
+.pd-timeline-handle::before { content: ''; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: var(--accent); }
+.pd-timeline-handle:focus-visible::before { width: 4px; left: 4px; box-shadow: 0 0 0 2px var(--bg); }
+.pd-timeline-handle[aria-disabled='true'] { cursor: not-allowed; }
+.pd-timeline-handle[aria-disabled='true']::before { background: var(--text-dim); }
+.pd-timeline-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; font-size: 12px; font-family: var(--mono, monospace); }
 /* A FOLDER'S PANEL (home/FolderEditor): the clip settings' rows, then what airs where, one line a cue. */
 .pd-folder-editor .pd-tag.part { color: #fca5a5; box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.8); }
 .pd-folder-editor .pd-tag.miss { color: var(--amber); box-shadow: inset 0 0 0 1px rgba(246, 166, 35, 0.7); }
@@ -2910,7 +3106,6 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pd-cue-hotkey { flex: none; padding: 1px 4px; font: 10px/1.2 monospace; color: #fff; border: 1px solid #a9b4c4; border-radius: 3px; }
 .pd-cue-type { flex: 0 100 auto; max-width: 96px; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); font-size: 10px; }
 .pd-cue-layer[data-ch]:not(.clash) { border-left: 2px solid var(--pd-ch); padding-left: 4px; }
-.pd-cue-kind:not(.pd-cue-kind--missing) { color: var(--text-dim); background: var(--surface); }
 .pd-cue-highlight-control { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 6px 0; }
 .pd-cue-highlight-control label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .pd-cue-highlight-control input[type=color] { width: 34px; height: 26px; padding: 2px; cursor: pointer; }
@@ -2950,3 +3145,14 @@ button.pd-auto.missed { flex: 0 100 auto; color: var(--amber); border-color: rgb
 .pd-shortcut-placeholder { color: var(--text-dim); font-size: 13px; }
 .pd-shortcut-line { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 13px; }
 
+/* An All together member's delay (FolderEditor): a short number box at the end of its row. */
+.pd-folder-editor .pd-folder-delay { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; }
+.pd-folder-editor .pd-folder-delay input { width: 4.5em; }
+/* THE AUDIENCE PICKERS (svg-template-library D6): the production's designs, then saved designs,
+   then built-ins, each group on its own row. A long or translated design name wraps inside its
+   button rather than widening the panel. */
+.pd-aud-choose { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.pd-aud-choose-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pd-aud-choose-group .hint { flex: 1 1 100%; }
+.pd-aud-choose button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+.pd-aud-choose > button { align-self: flex-start; }

@@ -96,8 +96,10 @@ window:
 ### Phone page (`/j/<name>`, `/join/<name>`, `/join?p=<slug>`)
 
 The look's colours, font and logo; the title; then the live question with one input (Open), large
-option buttons (Multiple choice) or a one-word input (Word). After sending: thanks, and for a
-vote the picked option, changeable while live. No question live: the waiting text.
+option buttons (Multiple choice) or a one-word input (Word). A tap on an option only picks it;
+**Vote** sends it (owner, studio session 2026-11-23). After sending: thanks, and for a vote "Your
+vote: <option>" read back from the server, changeable with **Change vote** while live. No question
+live: the waiting text.
 
 ## Question lifecycle
 
@@ -107,20 +109,23 @@ vote the picked option, changeable while live. No question live: the waiting tex
   an `audience_rounds` row extended with `question_id` (unique per production) and the kinds
   `open` and `word`, holding a snapshot of the text and options. Answers carry its `round_id`;
   votes already do. A viewer has one vote per question and can change it while the question is
-  live.
+  live, unless the question does not allow changing a vote (O3). A vote may also hold EARLIER
+  COUNTS: going live on a stopped vote that has votes asks each time (O1, revised 2026-11-23), and
+  a new count keeps the earlier round as an earlier count of that question.
 - **Go live** is one server function, `audience_go_live(slug, question)`: in one transaction it
   closes any other open round, opens this question's round (creating it the first time,
   reopening it after), and sets the state's mode, prompt and `question_id`. **Stop** is
   `audience_stop(slug)`: closes the round and sets waiting. Both bump `rev`. Concurrent presses
   end with exactly one open round: the later transaction wins. Going live again continues the
-  same count. The local provider does the same in memory.
+  same count, unless the operator chose Start a new count (O1, revised). The local provider does
+  the same in memory.
 - **Server checks**: `audience_submit` and `audience_vote` take the round id and the round's
   **revision** the phone read, and refuse a round that is not open or a revision that is not
   current; `question_id` is never taken from the client. The revision changes whenever the
   round's snapshot can change (an edit going live, Clear results), never on a plain reopen, so a
   phone that read the same question earlier still counts into the same result.
-- **Editing**: text and options are locked while the question is live, and locked once it has
-  answers, so the result always matches what was asked; Duplicate makes a new question that
+- **Editing**: text, options and the change policy are locked while the question is live, and
+  locked once it has answers, so the result always matches what was asked; Duplicate makes a new question that
   starts from zero. Type never changes after creation.
 - **Clear results**: in the question's menu, two presses, only while the question is not live.
   It removes that question's answers and votes (server function `audience_clear_results`) so a
@@ -326,6 +331,38 @@ notes".
   for a question, you can just make a new question."
 - **O2. Clear results** for testing, as above. Owner: "Yes, let's add the Clear Results button.
   It can be very useful when testing."
+
+## Owner decisions after the studio session (2026-11-23)
+
+From the studio session of 2026-11-23 (docs/work-specs/live-production-reliability/spec.md, P1).
+
+- **O1, revised: going live again asks each time.** Go live on a Multiple choice question that is
+  stopped and whose result has votes offers Continue the count (O1 as it was) or Start a new
+  count. A new count starts from zero and keeps the earlier result: its round is moved aside
+  (`question_id` cleared, `earlier_of` naming the question) in the same transaction and under the
+  same production row lock as every Go live, and it never goes live again, so a phone holding it
+  is refused as "That question has closed" and never counted into the new one. The selected
+  question lists its earlier counts with their date, totals and a CSV each. Clear results clears
+  the current count only. Open and Word questions keep one result: their answers are messages
+  filed by round, and a moved round would take them out of the question's message filter.
+  Migration 0127.
+- **O3. The change policy.** Each Multiple choice question has one setting, "Allow changing a
+  vote", on by default (as before). Off, a device's first vote is final: the database refuses a
+  second one ("your vote is already in"), the vote guard refuses an update of such a vote from any
+  writer, and a chat voter's first counted vote is final too. The phone is told before it votes
+  ("Your vote can't be changed after you send it.") and offers no Change vote after. The setting
+  is part of what was asked: it is sent with Go live, locked while live and once the question has
+  votes, and a change moves the round's revision.
+- **O4. Votes export.** "Export votes (CSV)" on the selected vote, and a CSV beside each earlier
+  count: each vote's time (when the server last took it), option letter and words, source (phone
+  or chat) and a voter key that is not the device token (ten hex digits of md5 of the production
+  id, the round id and the token, so one device is one voter within a count and cannot be followed
+  across counts; the production id, which phones never see, keeps a chat voter's public id from
+  being matched by hashing candidates).
+  Read by the control slug, like the tally (`audience_votes_export`).
+- **The burst cap** on phone votes is 3000 per round in any ten seconds (was 300), counted with a
+  bound over its own index, and its refusal says "Too many votes at once. Try again in a few
+  seconds." on the phone. The reasoning is in migration 0127's header.
 
 ## Review revisions (2026-11-09)
 
@@ -543,6 +580,11 @@ and the quota row and deletes the bucket once empty.
   `src/templates/shared/qrEncoder.min.js` by `scripts/qr-vendor.mjs` and checked against the
   installed package; the studio panel uses the package itself. "Add Join card to rundown" adds a
   cue to the production's Join card if it has one, else adds the card with its one cue.
+- A second built-in, `jc02` Join QR Code, is the code alone: the white plate and its quiet zone,
+  no panel and no words, with Join link as its only field. With no Join card yet, "Add Join card
+  to rundown" opens the Join picker with both built-ins (and any saved Join designs); the pick
+  adds that card with its one cue. The runtime bench counts a visible inline drawing as on air,
+  since this card has no text or image for it to see.
 - The link name moved from Links to Interaction's Join area. It shows only on a published
   production (where the link exists), so its offline test became a check that Links has no name
   control, and the claim, the empty-name refusal and the stale note are pinned against the real
@@ -813,7 +855,9 @@ fresh read-only review challenged them before the final assessment:
   arrives a few seconds late (YouTube is read every five seconds), so the panel says to wait a
   moment before Stop.
 - C7. Chat votes go in through `audience_operator_votes(slug, round, items)` with the control slug,
-  at most 500 a call. An item whose option or time cannot be read is skipped, never the whole call.
+  at most 500 a call and one call per source. An item whose option or time cannot be read is
+  skipped, never the whole call. A send that fails or gets no answer in 10 seconds is retried like
+  a failed one, and the sends after it go on (#2342).
   A source's "votes" figure is what the server counted; a vote that changed nothing (older than one
   it holds) shows as dropped.
 - C8. Each source has its own limits. A chat vote never passes the message throttle (the intake's
@@ -830,8 +874,8 @@ fresh read-only review challenged them before the final assessment:
   the panel says so. While a vote is live, a vote-shaped line that does not count (outside the
   window) is not a message either; it is counted as dropped on its source. A line is sorted against
   one reading of what is live: this page's own Go live or Stop is read at once, another operator's
-  within three seconds, and a failed reading is tried again, never taken as "nothing live". A
-  Twitch answer goes to the Open question that same reading named.
+  within three seconds, and a failed reading, or one with no answer in 5 seconds, is tried again,
+  never taken as "nothing live". A Twitch answer goes to the Open question that same reading named.
 - C12. Nothing here sends a Take, Update or graphic event (R16).
 - C13. An unpublished production runs C1 to C11 on the local provider, with chat votes kept in the
   local room store beside the phone votes (an additive field, store version unchanged). The

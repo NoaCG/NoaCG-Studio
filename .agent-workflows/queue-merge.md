@@ -146,6 +146,9 @@ research/monitoring chats stay open. Report the cleanup outcome with the landing
 
 Use the existing prepared environment and subscription. Keep the procedure above; select each
 operation by evidence, not the provider name. No laptop daemon is needed.
+`npm run queue:merge` works here too: its pull request steps use `gh api` REST, and auto-merge
+takes the REST route of step 5 when gh refuses GraphQL. It covers steps 2, 3 and 5 when status
+writes work; the `cloud-queue-merge.yml` dispatch in step 3 stays the fallback when they do not.
 
 1. Probe a repository/PR read, exact git fetch/push, Actions run/jobs read, a **whole failed job
    log**, dispatch/rerun, commit-status write and session-owned auto-merge separately as needed.
@@ -175,7 +178,9 @@ operation by evidence, not the provider name. No laptop daemon is needed.
    and held-run approval first; dispatch `ci.yml` with `require_review=true` only on confirmed
    absence. Never treat an API error as absence or a green stamp workflow as finished CI.
 5. Turn auto-merge on with `mcp__github__enable_pr_auto_merge`, pre-approved like local
-   `queue:merge` (`gh pr merge <n> --auto --match-head-commit <sha>` where gh works). It takes no
+   `queue:merge` (`gh pr merge <n> --auto --match-head-commit <sha>` where gh works; in Claude Code
+   cloud, which has neither, `gh api -X PUT repos/NoaCG/NoaCG-Studio/pulls/<n>/ccr/auto_merge`,
+   measured 2026-12-03 on #2792). It takes no
    head SHA: confirm the PR head is the reviewed SHA just before, re-read it just after, and on a
    moved head turn it off with `mcp__github__disable_pr_auto_merge`. Never use
    `mcp__github__merge_pull_request` or anything else that bypasses the queue. The

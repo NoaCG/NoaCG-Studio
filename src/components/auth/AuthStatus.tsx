@@ -12,7 +12,7 @@ import { DOWNLOADS_URL } from '../../downloads/links';
  * UI — the 🏠 Home button next to it is the always-available door to saved work). In hosted
  * mode: signed out → a "Sign in" button opening the SignInDialog; signed in → the profile
  * button (first name + Google avatar or initials) opening the account menu (Home · Settings ·
- * Downloads · Sign out). The app itself is never gated — this is the only always-visible entry
+ * Tools · Sign out). The app itself is never gated — this is the only always-visible entry
  * point into an account.
  *
  * IT STATES WHICH STATE IT IS IN, not only what it offers (owner, 2026-09-04: "it looks exactly
@@ -145,7 +145,7 @@ export default function AuthStatus() {
           {/* The installable tools (NoaCG Bridge, the Companion module, the NoaCG CLI) have one public page; the
               account menu is where a signed-in person looks for "what else is there". */}
           <a role="menuitem" href={DOWNLOADS_URL} className="account-menu-link" data-testid="menu-downloads">
-            Downloads
+            Tools
           </a>
           <div className="account-menu-sep" />
           <button role="menuitem" onClick={() => { setMenuOpen(false); void signOut(); }}>

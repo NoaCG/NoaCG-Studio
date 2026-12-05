@@ -187,6 +187,13 @@ function creditsRoll(target) {
   var endBlock = track.querySelector('.credits-end');
   var hasEndBeat = !!endBlock && endBlock.getBoundingClientRect().height > 0;
 
+  // A design that marks its box .credits-box--ride-end carries the closing mark IN the list (see
+  // creditsRide below).
+  if (hasEndBeat && box.classList.contains('credits-box--ride-end')) {
+    var ride = function () { return creditsLive(creditsRide(track, box), ride); };
+    return ride();
+  }
+
   // Where the LIST ends: at the closing mark when there is one (the mark is not part of the
   // roll), otherwise at the foot of the track. Travel until that point reaches the TOP of the
   // viewport and the last row has left the frame.
@@ -210,6 +217,29 @@ function creditsRoll(target) {
   );
   if (hasEndBeat) creditsEndBeat(seq, track, box, endBlock, 'y');
   return creditsLive(seq);
+}
+
+// creditsRide(track, box): the roll of a design whose closing mark is part of the list. The mark
+// rolls up behind the last name at the design's own gap and stops in the middle of the viewport,
+// at the same constant speed, with no separate beat and nothing hidden. It is registered as its
+// own rebuild, because where it stops depends on the rows: a correction on air that changes
+// their size (a logo cleared, a name added) measures the stop again, and creditsRestartLive puts
+// the new travel at the old one's place - the same start and pace, so nothing jumps.
+function creditsRide(track, box) {
+  var endBlock = track.querySelector('.credits-end');
+  if (!endBlock) return null;
+  var rideStart = box.clientHeight;                          // enter from below the viewport…
+  var rideEnd = creditsMoveBy(track, 'y', creditsMid(endBlock, 'y'), creditsMid(box, 'y'));
+  var ride = rideStart - rideEnd;                            // …until the mark is in the middle
+  if (ride <= 0) return null;
+  var seq = gsap.timeline();
+  seq.set(track, { attr: { 'data-credits': 'riding' } }, 0);
+  seq.fromTo(track,
+    { y: rideStart },
+    { y: rideEnd, duration: ride / (90 * creditsMotionSpeed()), ease: 'none' },
+    0
+  );
+  return seq;
 }
 
 // creditsLoop(): the roll that never ends — a repeating production-credits reel for a

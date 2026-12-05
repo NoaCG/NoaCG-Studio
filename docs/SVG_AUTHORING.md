@@ -4,14 +4,14 @@
 **Layer names in 30 seconds** (drawing an SVG to import into NoaCG; the full system is https://noacg.studio/docs#svg-layers):
 
 - Three layers, top of the Layers panel first: `Text` is what the operator types, `Moments` is what NoaCG shows or moves, `Board` stays as drawn. No moments, no `Moments` layer.
-- Name each text for what it is, the row last after a space: `Question`, `Answer A`, `Team 1`, `Score 1`. A title is `Title` and `Subtitle`, a name tag `Name` and `Role`, credits `Heading` and `Credits`.
+- Name each text for what it is, the row last after a space: `Question`, `Answer A`, `Team 1`, `Score 1`. A title is `Title` and `Subtitle`, a lower third `Name` and `Role`, credits `Heading` and `Credits`.
 - A moment is a hidden group, with its row where it has one: `Selected A`, `Flash 1`, `Full time`. A bar is drawn at full length and left visible: `Bar 1`.
 - On the Board the background is `Panel`, a plate under a text is that text's name plus box (`Question box`, `Answer box A`, `Score box 1`), and fixed words start with `static:` (`static:Letter A`).
 - Anything else on the Board is decoration with any name. Every name is English. Save with File > Save a Copy > SVG.
 <!-- layer-cheat-sheet:end -->
 
 The files that follow these names exactly are `public/docs/examples/` (a quiz, a scoreboard, a
-live vote, a countdown, end credits, a ticker and a name tag); copy a layer tree from one of them.
+live vote, a countdown, end credits, a ticker and a lower third); copy a layer tree from one of them.
 `npm run build` fails when one of them, or a tutorial's `import-ready/` or `SVG/` file, breaks the
 system (`scripts/check-example-layers.mjs`).
 
@@ -255,9 +255,9 @@ from you: a two-letter logotype really can be the text you want editable.
 ## 5b. Drawing a graphic that DOES something
 
 A graphic can carry behaviour the operator drives live, with real buttons on the control page.
-There are thirteen: a **quiz**, a **score tracker**, a **live vote**, a **countdown**, a
-**meter**, an **alert**, a **survey board**, a **stepped list**, a **lineup**, a **puzzle board**,
-a **reveal**, a **bingo caller** and a **credits roll**. A **clock** can sit beside any one of
+They are a **quiz**, a **scoreboard**, a **live vote**, a **countdown**, a **goal meter**, a
+**pop-up alert**, a **survey board**, a **stepped list**, a **lineup**, a **puzzle board**, a
+**reveal**, a **bingo caller** and **end credits**. A **clock** can sit beside any one of
 them except the countdown. You draw what each moment looks like; NoaCG decides when each one
 is on. Your artwork is never redrawn.
 
@@ -279,8 +279,10 @@ is on. Your artwork is never redrawn.
 **Any hidden layer can be a switch or part of a choice, with no behaviour at all.** Hide a layer and
 name it `show:Sponsor`, and the operator gets Show Sponsor and Hide Sponsor. Hide two or more and
 name them `choice:Status/Live`, `choice:Status/Replay`, `choice:Status/Standby`, and the operator
-gets one button per option, with one look showing at a time. Both work beside a quiz or a score
-tracker on the same graphic, and both are offered in the Fields step on every hidden layer that
+gets one button per option, with one look showing at a time, and Clear to show none again. Leave exactly one option visible and
+the choice starts on it and is never empty, as an alert level rests at its lowest level. Words
+drawn inside an option are part of its look and are never offered as fields. Both work beside a quiz or a
+scoreboard on the same graphic, and both are offered in the Fields step on every hidden layer that
 nothing else claimed, so the names are a shortcut here too.
 
 **Naming is a shortcut, not a rule.** Every layer below is a picker in the Fields step, so a file
@@ -315,13 +317,14 @@ one text layer per answer, then the moments:
 | correct (one per row) | `Correct A` | on the reveal, if it is the correct answer |
 | wrong (one per row) | `Wrong A` | on the reveal, if it is not |
 | locked in | `Locked in` | once the answer is locked (one, whole board) |
+| row (one per row) | `Answer row A` | the row's plate and letter, shown while that answer has text, so one board plays two, three or four answers |
 
-`Kysymys`, `Fråga` work as well as `Question`; `Vastaus A`, `Svar A` work as well as `Answer A`; `Picked A`, `Chosen A`, `Valittu A`, `Vald A` work as well as `Selected A`; `Right A`, `Oikein A`, `Rätt A` work as well as `Correct A`; `Incorrect A`, `Väärin A`, `Fel A` work as well as `Wrong A`; `Locked`, `Lukittu`, `Låst` work as well as `Locked in`.
+`Kysymys`, `Fråga` work as well as `Question`; `Vastaus A`, `Svar A` work as well as `Answer A`; `Picked A`, `Chosen A`, `Valittu A`, `Vald A` work as well as `Selected A`; `Right A`, `Oikein A`, `Rätt A` work as well as `Correct A`; `Incorrect A`, `Väärin A`, `Fel A` work as well as `Wrong A`; `Locked`, `Lukittu`, `Låst` work as well as `Locked in`; `Vastausrivi A`, `Svarsrad A` work as well as `Answer row A`.
 
 Two to six answers. The operator gets Select answer, Lock it in and Reveal correct.
 <!-- behaviour:quiz:end -->
 
-### The score tracker — a point, a flash, full time
+### The scoreboard - a point, a flash, full time
 
 **Two or more teams**, however many you drew. A row is a team name and a figure.
 
@@ -350,7 +353,7 @@ that is the road for when you have lost track rather than fumbled.
 **Home and Away boards work too**, they just are not proposed for you: a board with two rows called
 `Home` and `Away` needs one pick per row in the Fields step, or one press of Fill them in there,
 which takes the two names top to bottom and the figure sitting on each one's row. The numbering is
-what tells NoaCG a board is a score tracker rather than a versus card, and a wrong guess made
+what tells NoaCG a board is a scoreboard rather than a versus card, and a wrong guess made
 silently would be worse than none.
 
 ### The standings — change the points and the rows trade places
@@ -395,9 +398,10 @@ NoaCG **writes into** rather than fields anyone types.
 | percent (one per row) | `Percent 1` | appears with the result |
 | winner (one per row) | `Winner 1` | only on the row that won, and never on a tie |
 | total votes | `Total votes` | written from the round |
+| count (one per row) | `Count 1` | the row's own votes, shown with the result |
 | vote badge | `Vote badge` | while voting is open |
 
-`Kysymys`, `Fråga` work as well as `Question`; `Choice 1`, `Answer 1`, `Vaihtoehto 1`, `Alternativ 1` work as well as `Option 1`; `Palkki 1`, `Stapel 1` work as well as `Bar 1`; `Share 1`, `Osuus 1`, `Procent 1` work as well as `Percent 1`; `Voittaja 1`, `Vinnare 1` work as well as `Winner 1`; `Vote count`, `Ääntä`, `Röster` work as well as `Total votes`; `Äänestä`, `Rösta` work as well as `Vote badge`.
+`Kysymys`, `Fråga` work as well as `Question`; `Choice 1`, `Answer 1`, `Vaihtoehto 1`, `Alternativ 1` work as well as `Option 1`; `Palkki 1`, `Stapel 1` work as well as `Bar 1`; `Share 1`, `Osuus 1`, `Procent 1` work as well as `Percent 1`; `Voittaja 1`, `Vinnare 1` work as well as `Winner 1`; `Vote count`, `Ääntä`, `Röster` work as well as `Total votes`; `Määrä 1`, `Antal 1` work as well as `Count 1`; `Äänestä`, `Rösta` work as well as `Vote badge`.
 
 Two to eight options. The operator gets Close voting, Show result and Call the winner.
 <!-- behaviour:vote:end -->
@@ -424,7 +428,7 @@ board, so viewers can scan their way to the vote.
 
 For a match clock beside a score, a running time, or a "starts at 19:00" card. Draw one text
 layer reading minutes and seconds (`00:00`, `45:00`, `90:00`). Any name works. The Fields step
-then shows a **Clock** choice beside the behaviour, so a score tracker and a clock are one
+then shows a **Clock** choice beside the behaviour, so a scoreboard and a clock are one
 graphic. A time drawn with hours (`1:05:00`) is not offered the Clock.
 
 - **Counts up. You start it.** The operator gets Start, Pause and Reset.
@@ -479,7 +483,7 @@ separate looks, only one length per second remaining, so draw it full and NoaCG 
 
 **One clock per graphic.** If you draw a second time layer, leave it as ordinary text.
 
-### The meter - a bar fills toward a target
+### The goal meter - a bar fills toward a target
 
 For a fundraiser total, a signature count, anything that fills up. Draw the bar at its FULL
 length; NoaCG shortens it to the current figure's share of the target. Both figures are fields
@@ -490,22 +494,27 @@ with + and -, and nothing else is needed.
 |---|---|---|
 | bar | `Progress bar` | draw it at its FULL length - that length is the target |
 | percent | `Percent` | written as the current figure's share of the target |
+| tier (one per row) | `Tier 1` | the tier's name, written from its line in the Milestones box; hidden while the box has no line for it |
+| threshold (one per row) | `Threshold 1` | the tier's figure as typed after the bar sign in its line |
+| reached (one per row) | `Reached 1` | shown once Current is at or past the tier's figure |
+| segment (one per row) | `Segment 1` | draw it at its FULL length, from the tier before to this one; it fills as Current climbs between them |
+| milestone (one per row) | `Milestone 1` | the tier's own drawing (its node, its plate), hidden while the box has no line for it |
 
-`Meter` works as well as `Progress bar`; `Share`, `Osuus` work as well as `Percent`.
+`Meter` works as well as `Progress bar`; `Share`, `Osuus` work as well as `Percent`; `Stage 1`, `Taso 1` work as well as `Tier 1`; `Kynnys 1` works as well as `Threshold 1`; `Passed 1`, `Saavutettu 1` work as well as `Reached 1`; `Leg 1`, `Väli 1` work as well as `Segment 1`; `Virstanpylväs 1` works as well as `Milestone 1`.
 
-The operator gets the Current and Target figures, each with + and −.
+Up to eight tiers, in order, or none for a plain meter. The operator gets the Current and Target figures, each with + and −, plus the Milestones box (one line per tier, `Warm-up | 5000`) when you draw tiers.
 <!-- behaviour:meter:end -->
 
-### The alert - it plays, holds, and takes itself off
+### The pop-up alert - it plays, holds, and takes itself off
 
 For a follower pop, a donation flash, a strap that must not sit there. Nothing to draw or name:
-pick Alert in the Fields step and the graphic clears itself eight seconds after it lands.
+pick Pop-up alert in the Fields step and the graphic clears itself eight seconds after it lands.
 
 <!-- behaviour:alert:start - generated by scripts/behaviour-docs.mjs from src/templates/behaviours/words.json; edit the JSON, then `npm run write:behaviour-docs` -->
 | Layer | Name it | What it is |
 |---|---|---|
 
-The operator gets nothing extra: it clears itself after eight seconds, and Next clears it sooner.
+The operator gets nothing extra: it clears itself after eight seconds, and Next clears it sooner; tick Hold on air at import for a Hold on air button that keeps it up until Take it off.
 <!-- behaviour:alert:end -->
 
 ### The survey board - reveal the answers, count the strikes
@@ -532,7 +541,7 @@ total adds up the revealed points by itself.
 Two to eight answers. The operator gets Reveal 1, Reveal 2 and so on, Strike, Undo strike, Clear strikes and Reset board, plus the Answers box (one line per answer, `Toaster | 32`).
 <!-- behaviour:survey:end -->
 
-### The stepped list - one entry per Next press
+### The top list - one entry per Next press
 
 A top ten, an agenda, a rundown. Draw each entry as it looks revealed and NoaCG hides it until
 its number comes up on Next, so Continue on any playout server walks the list. The entries are
@@ -568,6 +577,30 @@ the On now figure says which row it is, so a controller can set it by number.
 Two to eight guests, in the order they come on. The operator gets Next guest, Previous guest, one button per guest, and Nobody on, plus the On now figure with + and −.
 <!-- behaviour:lineup:end -->
 
+### The route - stops on a track, Next and Back
+
+A station map, the evening's stops, a tour. The route sits at its start when the graphic is
+taken. Each Next reaches the next stop: the travelled track draws itself along the rail to it,
+then the stop fills in. Previous stop takes it back. Each stop's name is a box the operator can
+change at any time.
+
+**Draw the track as it looks travelled, one piece per stop**, each a stroke from the stop before
+to this one, drawn in the direction of travel. A piece drawn as a filled shape fades in instead
+of drawing. Draw the rail itself, the stops and the start as plain artwork.
+
+<!-- behaviour:route:start - generated by scripts/behaviour-docs.mjs from src/templates/behaviours/words.json; edit the JSON, then `npm run write:behaviour-docs` -->
+| Layer | Name it | What it is |
+|---|---|---|
+| stop (one per row) | `Stop 1` | the stop's name, a field the operator types |
+| track (one per row) | `Track 1` | the travelled track from the stop before to this one, drawn as a stroke in the direction of travel - it draws itself in when the route gets here |
+| reached (one per row) | `Reached 1` | shown once the route is at this stop or past it - it arrives when the track lands |
+| here (one per row) | `Here 1` | shown only on the stop the route is at |
+
+`Station 1`, `Pysäkki 1`, `Hållplats 1` work as well as `Stop 1`; `Travelled 1`, `Spår 1` work as well as `Track 1`; `Arrived 1`, `Visited 1` work as well as `Reached 1`; `Tässä 1`, `Här 1` work as well as `Here 1`.
+
+Two to twelve stops, in the order the route reaches them. The route starts before stop 1: draw the start as plain artwork, and name a text layer `Start` if it needs its own box. The operator gets Next stop and Previous stop, a box for each stop's name, and the At stop figure (how many stops are behind the route) with + and −.
+<!-- behaviour:route:end -->
+
 ### The puzzle board - letters appear as they are called
 
 The Wheel of Fortune board. Draw the tiles in a row and a letter on each as it looks revealed;
@@ -589,7 +622,7 @@ the rest.
 Four to forty tiles, numbered left to right and then down; the phrase is laid over them in that order, so put spaces where the tiles should stay blank. The operator gets Reveal letter and Undo letter (both read the Guess box), Solve and New puzzle, plus the Puzzle box (the phrase) and the Revealed letters box, one letter per line or all on one line.
 <!-- behaviour:puzzle:end -->
 
-### The reveal - typed text, sealed until one press
+### The hidden answer - typed text, sealed until one press
 
 A price, a winner, an envelope. A switch cannot do this, because hidden text is never a field:
 draw the text as it looks revealed, draw a cover over it, hide the cover, and NoaCG keeps the
@@ -628,12 +661,13 @@ in order, one per line, so a controller can also write the whole list.
 Five to ninety numbers, one Called layer each. Name the numeral on each tile Number 1, Number 2 and so on, and it stays your drawing instead of arriving as a field. The operator gets Call it, Take back and New game, plus the Number to call box with + and − and the Called numbers box (one number per line, in the order they were called).
 <!-- behaviour:bingo:end -->
 
-### The credits roll - in your styling, easy to edit
+### The end credits - in your styling, easy to edit
 
 Draw a sample of the credits with each role and each name as its own one-line text layer: a
 role look and a name look, the role above its names or beside its first name. The import reads
 the layout off the drawing, and the operator gets one list to paste or edit, kept in your
-styling. Draw the whole list as one text object instead and it scrolls as fixed artwork. No
+styling. Draw the whole list as one text object instead and it scrolls as fixed artwork, with
+any logo or shape in the file rolling along if you choose. No
 special names are needed: in the Fields step pick the first role, or the one text object. See section 9 below.
 
 <!-- behaviour:credits:start - generated by scripts/behaviour-docs.mjs from src/templates/behaviours/words.json; edit the JSON, then `npm run write:behaviour-docs` -->
@@ -646,6 +680,89 @@ special names are needed: in the Fields step pick the first role, or the one tex
 
 The operator gets one list of roles and names to paste or edit, plus Scroll speed (%) on a roll, or Card time (s) and Next card on cards. Credits kept as fixed artwork get Scroll speed (%) alone.
 <!-- behaviour:credits:end -->
+
+### The slideshow - slides that take turns on their own
+
+A rotating ticker, a sponsor rotation, a notice in two languages. Draw each turn's plate as its
+own group in Board, `Slide 1`, `Slide 2` and so on, all visible and stacked in one place. Its
+texts and pictures stay in the Text layer, one set per slide named with the slide's number
+(`Story 1`, `Story 2`; `f:Sponsor 1`, `f:Sponsor 2`): they are ordinary fields, and each shows
+only with its slide. A name used for one slide alone stays on air throughout. A text drawn as
+outlines and replaced by a placed line is not part of a slide; keep slide texts live. Keep every slide
+visible when you save; hide the others only while you edit one. On air slide 1 shows first, and
+every six seconds the next takes over, the first again after the last. Hold keeps the slide that
+is showing, Resume moves on, and Next slide moves on at once.
+
+<!-- behaviour:rotation:start - generated by scripts/behaviour-docs.mjs from src/templates/behaviours/words.json; edit the JSON, then `npm run write:behaviour-docs` -->
+| Layer | Name it | What it is |
+|---|---|---|
+| slide (one per row) | `Slide 1` | one turn of the rotation, shown while it is that slide's turn, with every text and picture named with its number (Story 1, Sponsor 1) |
+
+`Folie 1`, `Diapositiva 1` work as well as `Slide 1`.
+
+Two to eight slides, drawn visible and stacked in one place. A set of texts or pictures named for every slide (Story 1, Story 2) shows each with its slide. The operator gets Hold, Resume and Next slide.
+<!-- behaviour:rotation:end -->
+
+### The crawl - one line that travels
+
+A ticker crawl, an end-credits crawl. Draw one text layer named `Crawl` where the run starts, in
+the type it travels in, on a plate named `Crawl box` (the window it shows in; without one, the
+plate the text sits on). The operator types the items one per line in Items; NoaCG prints them as
+one run with a bullet between items and moves it right to left without a seam, at the pace
+Scroll speed (%) sets. A new list keeps moving from where it is; the take starts it again.
+
+<!-- behaviour:crawl:start - generated by scripts/behaviour-docs.mjs from src/templates/behaviours/words.json; edit the JSON, then `npm run write:behaviour-docs` -->
+| Layer | Name it | What it is |
+|---|---|---|
+| crawl | `Crawl` | the text that travels: drawn where the run starts, in the type it travels in |
+| crawl window | `Crawl box` | where the text shows (optional): without one, the plate the text sits on |
+
+`Marquee` works as well as `Crawl`; `Crawl window` works as well as `Crawl box`.
+
+The operator gets nothing extra: the Items box (one item per line) and Scroll speed (%), a percentage of the built-in pace.
+<!-- behaviour:crawl:end -->
+
+### The word cloud - the words a Word question gathered
+
+Draw one text layer per slot, `Word 1`, `Word 2` and so on, the most-sent word's slot first
+(usually the middle), each at the largest size its word should have and with a sample as wide as
+the slot may get; name the question `Question`. Interaction stages the words: each takes its
+slot, drawn between half and all of its size by how many sent it, and never wider than its
+sample. A slot with no word hides, and words past the last slot are left out.
+
+<!-- behaviour:wordcloud:start - generated by scripts/behaviour-docs.mjs from src/templates/behaviours/words.json; edit the JSON, then `npm run write:behaviour-docs` -->
+| Layer | Name it | What it is |
+|---|---|---|
+| word (one per row) | `Word 1` | one slot: written with the word staged for it, sized by its count, hidden when no word is staged for it |
+
+`Sana 1`, `Wort 1` work as well as `Word 1`.
+
+One to thirty slots, the most-sent word's first, each drawn at the largest size its word should have with a sample as wide as the slot. Name the question Question. The operator gets nothing extra: Interaction stages the Words box (one word and its count per line) and the Question.
+<!-- behaviour:wordcloud:end -->
+
+### The speaking timer - two clocks, one floor
+
+A debate board. Draw a time for each side, `Time A` and `Time B`, and optionally `Speaking A` and
+`Speaking B` (shown while that side holds the floor), `Out of time A` and `B`, a `Penalty` moment
+and a `Speaking time` allowance. Switch speaker passes the floor (the first press opens with A),
+and only the speaker's clock runs; Penalty docks the running side; Reset clocks puts both back to
+the allowance. The chair can type a time into either clock to correct it. The Speaking looks are
+what makes the import propose a speaking timer; without them, choose it under Graphic type. Keep
+the clocks live text: a clock drawn as outlines is not a text layer, so it cannot be bound as a clock.
+
+<!-- behaviour:speaking:start - generated by scripts/behaviour-docs.mjs from src/templates/behaviours/words.json; edit the JSON, then `npm run write:behaviour-docs` -->
+| Layer | Name it | What it is |
+|---|---|---|
+| time (one per row) | `Time A` | the side's clock: the time it has left, which the chair can type to correct |
+| speaking time | `Speaking time` | what both clocks reset to (optional): without it, the operator gets Speaking time each |
+| speaking (one per row) | `Speaking A` | shown while that side holds the floor |
+| out of time (one per row) | `Out of time A` | shown while that side's clock has run out |
+| penalty | `Penalty` | shown for a moment when a penalty is docked |
+
+`Aika A` works as well as `Time A`; `Allowance` works as well as `Speaking time`; `On the floor A` works as well as `Speaking A`; `Overtime A` works as well as `Out of time A`; `Docked` works as well as `Penalty`.
+
+Two sides, A and B. Switch speaker opens with A. The operator gets Switch speaker, Penalty and Reset clocks, plus Speaking time each (when you drew none) and Penalty (seconds).
+<!-- behaviour:speaking:end -->
 
 **One quiz option is worth knowing here.** Under Quiz in the Fields step, *Require lock before
 reveal* is on; untick it and Reveal correct works straight from a pick. *Reveal by itself* adds
@@ -828,8 +945,13 @@ Draw a short sample: each role and each name as its own text layer, one line eac
 - **Role above** its names, or **role beside** its first name with later names under it in
   the name column. Keep the roles on one aligned edge and the names on one aligned edge.
 - **A title above the block** in a look of its own stays an ordinary field.
+- **More air before a new team** than between ordinary groups is read as a section: the list
+  starts with a blank line there, and a blank line in any list the operator pastes gets that air.
+- **A logo above the first role or below the last name** rolls with the list. One below the last
+  name comes after the last row of whatever list the operator pastes, at the gap you drew, and it
+  may sit below the artboard. Keep both in the list's column.
 
-Choose **Credits roll** in the Fields step and pick the first role. The Credits preview
+Choose **End credits** in the Fields step and pick the first role. The Credits preview
 shows the roles and names it read. Where the columns of a role-beside drawing
 could be read either way, it asks which column holds the roles. **Show as** is *Editable, in
 this design's styling*, and **Plays as** is a **Roll**, **Hold still** (one page) or **Cards**
@@ -860,10 +982,21 @@ For one text object, set its fonts, sizes, alignment, line breaks and spacing in
 The text may extend below the artboard. Keep the artboard at the output frame size, such as
 1920 by 1080, and export the entire text object.
 
+### Everything in the file rolls
+
+Fixed artwork can roll as one picture: logos, pictures, shapes and the credits text move up
+together, so a logo drawn above the credits or below the last name rolls with them. Draw it all
+in one file, as tall as the credits need, and name a logo `f:Logo` or `f:End logo` if the operator
+should be able to replace it. In the Fields step, **Rolls** is *Everything in the file* or *The
+credits text*. It starts on *Everything in the file* when the file has a picture field or draws
+something below or above the artboard. Leave out a full-frame background: it would roll away.
+The template *End credits, full roll* is drawn this way.
+
 On Take a roll starts below the frame, moves upwards at a constant pace and stops after the
 last line has cleared the top. Out cancels it; Take again starts it from the bottom. The
 operator can change **Scroll speed (%)**. At 100 it moves 90 pixels a second in a 1080-high
 frame; 200 doubles the pace and 50 halves it. Speed changes apply on air without restarting.
+When everything rolls, Out stops the roll where it is and the graphic plays its own Out.
 
 Credits saved by an earlier version keep their pasted list and optional Credits box. See
 `docs/END_CREDITS.md` for the list format.

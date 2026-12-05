@@ -15,6 +15,7 @@ import {
   pollDrivenLayers,
   creditsSourceLayers,
   takenOff,
+  svgBoxExists,
   svgDesignOptions,
   svgClockTakes,
   svgCountdownDrawn,
@@ -29,6 +30,7 @@ import {
   type FillLayer,
 } from './fieldAutoMap';
 import { SVG_CANDIDATE_ATTR } from '../../../assets/svgImport';
+import { svgMarkupWithAreas, type SvgArea } from '../../../assets/svgAreas';
 import FontsSection from './FontsSection';
 import BehaviourSection from './BehaviourSection';
 import SectionHead from '../SectionHead';
@@ -40,6 +42,7 @@ import {
   proposeBannerGrowth,
   panelsHoldingText,
   panelOfEachLine,
+  lineCanWrap,
   type BoxFit,
   ALIGN_H,
   ALIGN_V,
@@ -98,6 +101,8 @@ interface Props {
    * is how a rectangle is told which way to grow without hunting for a second control.
    */
   onArmPick: (handler: ((candidateId: string, drag: 'x' | 'y' | null) => void) | null) => void;
+  /** The text rows to light up on the preview while a text box is being set: the lines in it. */
+  onMarks?: (selectors: string[]) => void;
 }
 
 /** The four rungs of the too-long ladder, as the select spells them (draft.ts owns the type -
@@ -192,8 +197,22 @@ export default function MapSvgFieldsStep({
   onArmCap,
   onArmDraw,
   onArmPick,
+  onMarks,
 }: Props) {
   const svg = draft.designSvg;
+  // The measuring render carries the drawn text boxes too, so a line set in one is measured in it.
+  const stageMarkup = useMemo(
+    () => (svg ? svgMarkupWithAreas(svg.markup, draft.svgAreas, SVG_CANDIDATE_ATTR) : ''),
+    [svg, draft.svgAreas],
+  );
+  // ── SET TEXT BOX (owner, 2026-11-23) ── the row whose box is being set, or null. While set, the
+  // preview answers this row: a click on a shape makes it the box, a drag draws one, and a click
+  // on another text adds it to the box or takes it out.
+  const [boxFor, setBoxFor] = useState<string | null>(null);
+  /** The boxes the author set, as [line, box] pairs - a key the measurement below re-runs on. */
+  const setBoxesKey = JSON.stringify(
+    draft.svgFields.filter((f) => f.box && svgBoxExists(draft, f.box)).map((f) => [f.candidateId, f.box]),
+  );
   const creditsLayers = useMemo(() => {
     const design = draft.svgBehaviour?.kind === 'recipe' && draft.svgBehaviour.recipe === 'credits' ? svgDesignOptions(draft) : undefined;
     return new Set(design ? [...creditsArtworkFields(design)].map((i) => design.fields[i].candidateId) : []);
@@ -232,9 +251,26 @@ export default function MapSvgFieldsStep({
       if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setSelectedId((s) => (s === id ? null : s));
     },
   });
+  // While a box is being set the preview outlines THE BOX, and lights the lines in it.
+  const editingBox = boxFor ? draft.svgFields.find((f) => f.candidateId === boxFor)?.box ?? null : null;
+  // The mode ends with its row: unticked, or gone with a new file.
+  const boxRowLive = !!boxFor && !!draft.svgFields.find((f) => f.candidateId === boxFor)?.on;
   useEffect(() => {
-    onHover(pointedId);
-  }, [pointedId, onHover]);
+    if (boxFor && !boxRowLive) setBoxFor(null);
+  }, [boxFor, boxRowLive]);
+  useEffect(() => {
+    onHover(boxFor ? editingBox ?? boxFor : pointedId);
+  }, [pointedId, onHover, boxFor, editingBox]);
+  const markKey = boxFor
+    ? draft.svgFields
+        .filter((f) => f.candidateId === boxFor || (editingBox && f.box === editingBox))
+        .map((f) => `[${SVG_CANDIDATE_ATTR}="${f.candidateId}"]`)
+        .join('|')
+    : '';
+  useEffect(() => {
+    onMarks?.(markKey ? markKey.split('|') : []);
+  }, [markKey, onMarks]);
+  useEffect(() => () => onMarks?.([]), [onMarks]);
   useEffect(() => () => onHover(null), [onHover]);
 
   // ── ADD A FIELD WHERE THE FILE DREW NOTHING (docs/SVG_IMPORT_PLAN.md §6a step 3) ──
@@ -297,9 +333,60 @@ export default function MapSvgFieldsStep({
 
   // Arming IS reporting the handler; disarming is reporting null, and so is leaving the step —
   // a canvas still armed for a graphic nobody is mapping any more would swallow the next drag.
+  /** The text or shape under a point of the artwork (fractions), measured on the step's own
+   *  render: a text before a shape, then the smallest shape - what someone pointing at it means. */
+  const layerAt = useCallback(
+    (fx: number, fy: number): string | null => {
+      const stage = stageRef.current;
+      const root = stage?.querySelector('svg')?.getBoundingClientRect();
+      if (!svg || !stage || !root || !(root.width > 0)) return null;
+      const x = root.left + fx * root.width;
+      const y = root.top + fy * root.height;
+      let best: { id: string; text: boolean; area: number } | null = null;
+      for (const id of [...draft.svgFields.map((f) => f.candidateId), ...svg.shapes.map((sh) => sh.id)]) {
+        const r = stage.querySelector(`[${SVG_CANDIDATE_ATTR}="${id}"]`)?.getBoundingClientRect();
+        if (!r || x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+        const text = draft.svgFields.some((f) => f.candidateId === id);
+        const area = r.width * r.height;
+        if (!best || (text && !best.text) || (text === best.text && area < best.area)) best = { id, text, area };
+      }
+      return best?.id ?? null;
+    },
+    [svg, draft.svgFields],
+  );
+  // The pick handler as it stands, for a click the draw surface caught (declared further down).
+  const pickRef = useRef<((candidateId: string, drag: 'x' | 'y' | null) => void) | null>(null);
+  // A BOX DRAWN on the preview for the row being set: the row's own drawn area moves to the new
+  // rectangle, or a new area is made. A click is not a box.
+  const drawTextBox = useCallback(
+    (box: { x: number; y: number; w: number; h: number }) => {
+      if (!boxFor) return;
+      // A CLICK, not a drag: the draw surface covers the preview while a box is being set, so a
+      // click on a shape or a text arrives here and is answered as the pick it is.
+      if (!(box.w > 0.01) || !(box.h > 0.01)) {
+        const hit = layerAt(box.x, box.y);
+        if (hit) pickRef.current?.(hit, null);
+        return;
+      }
+      const areas = draft.svgAreas ?? [];
+      const own = editingBox ? areas.find((a) => a.id === editingBox) : undefined;
+      let id = own?.id;
+      if (!id) {
+        let n = 0;
+        while (areas.some((a) => a.id === `a${n}`)) n += 1;
+        id = `a${n}`;
+      }
+      const area: SvgArea = { id, x: box.x, y: box.y, w: box.w, h: box.h };
+      onDraft({
+        svgAreas: own ? areas.map((a) => (a.id === id ? area : a)) : [...areas, area],
+        svgFields: draft.svgFields.map((f) => (f.candidateId === boxFor ? { ...f, box: id } : f)),
+      });
+    },
+    [boxFor, editingBox, draft.svgAreas, draft.svgFields, onDraft, layerAt],
+  );
   useEffect(() => {
-    onArmDraw(drawArmed ? placeDrawnField : null);
-  }, [drawArmed, placeDrawnField, onArmDraw]);
+    onArmDraw(boxFor ? drawTextBox : drawArmed ? placeDrawnField : null);
+  }, [boxFor, drawTextBox, drawArmed, placeDrawnField, onArmDraw]);
   useEffect(() => () => onArmDraw(null), [onArmDraw]);
 
   // ── WHAT TRAVELS WITH THE GROWING ELEMENT (docs/SVG_IMPORT_PLAN.md §6c) ──
@@ -438,6 +525,9 @@ export default function MapSvgFieldsStep({
   /** Text row -> its box, the room round it and the alignment it was drawn with, all in the
    *  LINE's own units (`boxFitOf`). What the preview overlay draws while that row is hovered. */
   const [boxFits, setBoxFits] = useState<Record<string, BoxFit>>({});
+  /** Text rows whose room holds a second line (`lineCanWrap`): the rows where "wraps" and "one
+   *  line" paint different things, and so the only rows offered that choice. */
+  const [wrapRoom, setWrapRoom] = useState<Set<string>>(new Set());
   /** Box -> how far it may grow and how far it may be told to grow (`growCapOf`). Measured for
    *  the boxes that CAN get taller and nothing else, so a board where nothing grows measures
    *  nothing at all. */
@@ -449,19 +539,34 @@ export default function MapSvgFieldsStep({
       setBoxOfRow({});
       setBoxLooks({});
       setBoxFits({});
+      setWrapRoom(new Set());
       return;
     }
-    setPanelIds(panelsHoldingText(stage, svg, boundMarkerIds, placedLines));
-    const grouped = withoutBackplates(stage, panelOfEachLine(stage, svg, allMarkerIds));
+    const said = new Map(JSON.parse(setBoxesKey) as [string, string][]);
+    setPanelIds([...new Set([...panelsHoldingText(stage, svg, boundMarkerIds, placedLines), ...said.values()])]);
+    const holders = panelOfEachLine(stage, svg, allMarkerIds);
+    const grouped = withoutBackplates(stage, holders);
+    // A BOX THE AUTHOR SET wins over the one the geometry found, for grouping and for the room.
+    for (const [lineId, boxId] of said) {
+      grouped[lineId] = boxId;
+      holders[lineId] = boxId;
+    }
     setBoxOfRow(grouped);
-    setBoxLooks(boxLooksOf(stage, svg, Object.values(grouped)));
+    const looks = boxLooksOf(stage, svg, Object.values(grouped));
+    for (const boxId of said.values()) {
+      if (!svg.shapes.some((sh) => sh.id === boxId)) looks[boxId] = { fill: 'transparent', name: 'Text box' };
+    }
+    setBoxLooks(looks);
     const fits: Record<string, BoxFit> = {};
     for (const [lineId, boxId] of Object.entries(grouped)) {
       const fit = boxFitOf(stage, lineId, boxId);
       if (fit) fits[lineId] = fit;
     }
     setBoxFits(fits);
-  }, [svg, boundMarkerIds, allMarkerIds, placedLines, fontKey]);
+    // Asked with the line's HOLDER, a backplate included: that is the room the runtime wraps into,
+    // even though the checklist does not group by a backplate.
+    setWrapRoom(new Set(allMarkerIds.filter((id) => lineCanWrap(stage, id, holders[id] ?? null, boundMarkerIds))));
+  }, [svg, boundMarkerIds, allMarkerIds, placedLines, fontKey, setBoxesKey, stageMarkup]);
 
   // ── WHERE EVERY LAYER SITS, FOR THE UNMATCHED COUNT (fieldAutoMap.ts, `isPlate`) ──
   // The notice says how many layers nothing is using, and without geometry it counts the board's
@@ -511,7 +616,7 @@ export default function MapSvgFieldsStep({
   // so the overlay is re-sent when the grid is clicked and not while the reader types.
   const hoveredAlign = pointedId ? draft.svgFields.find((f) => f.candidateId === pointedId)?.align : undefined;
   useEffect(() => {
-    const boxId = pointedId ? boxOfRow[pointedId] : undefined;
+    const boxId = pointedId && !boxFor ? boxOfRow[pointedId] : undefined;
     const fit = pointedId ? boxFits[pointedId] : undefined;
     onBoxOverlay(
       boxId && fit
@@ -524,7 +629,7 @@ export default function MapSvgFieldsStep({
           }
         : null,
     );
-  }, [pointedId, boxOfRow, boxFits, onBoxOverlay, hoveredAlign]);
+  }, [pointedId, boxOfRow, boxFits, onBoxOverlay, hoveredAlign, boxFor]);
   useEffect(() => () => onBoxOverlay(null), [onBoxOverlay]);
 
   // ── GROWTH IS CHOSEN PER BOX (docs/TEXT_BOX_BINDING.md, rung 4) ──
@@ -550,6 +655,41 @@ export default function MapSvgFieldsStep({
     (draft.svgStretch.on && draft.svgStretch.shapeId === boxId
       ? modeOfAxis(draft.svgStretch.axis)
       : 'shrink');
+  /** Where a box's middle sits across the artwork, as a fraction rounded to a tenth of a percent -
+   *  the default place for its cut line. Measured on the step's own render. */
+  const middleOf = (boxId: string): number | null => {
+    const area = draft.svgAreas?.find((a) => a.id === boxId);
+    const stage = stageRef.current;
+    const root = stage?.querySelector('svg')?.getBoundingClientRect();
+    const el = stage?.querySelector(`[${SVG_CANDIDATE_ATTR}="${boxId}"]`)?.getBoundingClientRect();
+    const mid = area
+      ? area.x + area.w / 2
+      : root && el && root.width > 0
+        ? ((el.left + el.right) / 2 - root.left) / root.width
+        : null;
+    return mid == null ? null : Math.round(mid * 1000) / 1000;
+  };
+  /** The cut a box gets when it starts to widen: a DRAWN box is cut through its middle, because
+   *  it was drawn on artwork that has no shape to move; a drawn shape keeps its followers. */
+  const cutsFor = (boxId: string, mode: StretchMode): Record<string, number> | undefined => {
+    const cuts = { ...(draft.svgStretch.cuts ?? {}) };
+    if (mode === 'shrink' || mode === 'grow-y') delete cuts[boxId];
+    else if (cuts[boxId] == null && draft.svgAreas?.some((a) => a.id === boxId)) {
+      const mid = middleOf(boxId);
+      if (mid != null) cuts[boxId] = mid;
+    }
+    return Object.keys(cuts).length ? cuts : undefined;
+  };
+  const toggleCut = (boxId: string) => {
+    const cuts = { ...(draft.svgStretch.cuts ?? {}) };
+    if (cuts[boxId] != null) delete cuts[boxId];
+    else {
+      const mid = middleOf(boxId);
+      if (mid == null) return;
+      cuts[boxId] = mid;
+    }
+    onDraft({ svgStretch: { ...draft.svgStretch, authored: true, cuts: Object.keys(cuts).length ? cuts : undefined } });
+  };
   /** Give one box its answer. Touching this is AUTHORING, like every other growth control: the
    *  measured default stops re-deriving from that moment on.
    *
@@ -558,7 +698,7 @@ export default function MapSvgFieldsStep({
    *  a second box growing beside it is an ordinary per-box row and derives its own at play time,
    *  which is what the runtime has always done for a rule with no declared list. */
   const setBoxMode = (boxId: string, mode: StretchMode) => {
-    const cur = draft.svgStretch;
+    const cur = { ...draft.svgStretch, cuts: cutsFor(boxId, mode) };
     const carrier = cur.on ? cur.shapeId : null;
     const rest = { ...perPanel };
     // The box's own answer is rewritten from scratch either way, so a box that used to be an
@@ -659,7 +799,7 @@ export default function MapSvgFieldsStep({
    *  the heading is now where its answer lives. So a heading appears wherever there is more than
    *  one place to put text, AND on the single box a lower third draws, whose hug would otherwise
    *  have no control at all. Text inside no shape still gets no heading of its own on a file
-   *  with one group: there is nothing to say about it and nothing to set. */
+   *  with one group: its too-long answer lives on its own row, like every line's. */
   const showBoxGroups = fieldGroups.length > 1 || !!fieldGroups[0]?.boxId;
 
   // ── HOW FAR A GROWING BOX MAY REACH (docs/TEXT_BOX_BINDING.md, rung 4) ──
@@ -799,10 +939,17 @@ export default function MapSvgFieldsStep({
         note: `${label}: stops at ${w.where}${w.lines ? `, room for ${w.lines} line${w.lines === 1 ? '' : 's'}` : ''}`,
       });
     }
+    // A CUT LINE for every widening box that has one: dragged sideways, anywhere on the artwork.
+    for (const [boxId, at] of Object.entries(draft.svgStretch.cuts ?? {})) {
+      const mode = modeOfBox(boxId);
+      if (mode !== 'grow-x' && mode !== 'grow-xy') continue;
+      const label = labels.get(boxId) ?? 'This box';
+      out.push({ id: `cut:${boxId}`, label, axis: 'x', dir: 1, margin: at, min: 0.02, max: 0.98, note: `${label}: cut line` });
+    }
     return out;
     // `capWords` is a pure reading of `svg` and the fit, both of which are dependencies here.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [capKey, capLabels, capFits, capsSet, svg]);
+  }, [capKey, capLabels, capFits, capsSet, svg, draft.svgStretch.cuts, draft.svgStretch.perPanel, draft.svgStretch.shapeId, draft.svgStretch.on, draft.svgStretch.axis]);
   useEffect(() => {
     onGrowCaps(growCaps);
   }, [growCaps, onGrowCaps]);
@@ -813,6 +960,12 @@ export default function MapSvgFieldsStep({
    *  the growth could not keep. */
   const setCap = useCallback(
     (boxId: string, margin: number) => {
+      if (boxId.startsWith('cut:')) {
+        const id = boxId.slice(4);
+        const at = Math.round(Math.min(0.98, Math.max(0.02, margin)) * 1000) / 1000;
+        onDraft({ svgStretch: { ...draft.svgStretch, authored: true, cuts: { ...(draft.svgStretch.cuts ?? {}), [id]: at } } });
+        return;
+      }
       const fit = capFits[boxId];
       if (!fit) return;
       const m = capClamped(fit, margin);
@@ -879,6 +1032,24 @@ export default function MapSvgFieldsStep({
   // and this decides, exactly as it does for a drawn box.
   const pickLayer = useCallback(
     (candidateId: string, drag: 'x' | 'y' | null) => {
+      // SETTING A TEXT BOX takes the gesture: a shape becomes the row's box, and another text is
+      // added to the box or taken out of it. Anything else does nothing.
+      if (boxFor) {
+        if (candidateId === boxFor) return;
+        if (svg?.shapes.some((sh) => sh.id === candidateId)) {
+          onDraft({ svgFields: draft.svgFields.map((f) => (f.candidateId === boxFor ? { ...f, box: candidateId } : f)) });
+          return;
+        }
+        const other = draft.svgFields.find((f) => f.candidateId === candidateId);
+        if (!other || !editingBox) return;
+        const inIt = other.box === editingBox;
+        onDraft({
+          svgFields: draft.svgFields.map((f) =>
+            f.candidateId === candidateId ? { ...f, box: inIt ? undefined : editingBox, on: inIt ? f.on : true } : f,
+          ),
+        });
+        return;
+      }
       // DECLARING FOLLOWERS takes the gesture while it is armed: the same pick that would
       // otherwise bind a field instead says "this travels" (plan §6c). The growing element
       // itself is never its own follower, and NEITHER IS A TEXT LAYER (owner walk, 2026-09-01):
@@ -986,9 +1157,12 @@ export default function MapSvgFieldsStep({
       followArmed,
       declaredFollowers,
       proposedText,
+      boxFor,
+      editingBox,
     ],
   );
 
+  pickRef.current = pickLayer;
   useEffect(() => {
     onArmPick(pickLayer);
   }, [pickLayer, onArmPick]);
@@ -1116,7 +1290,7 @@ export default function MapSvgFieldsStep({
           style={{ width: svg.width }}
           // The markup is our own sanitizer's output (script/handlers/foreignObject already
           // removed at import — assets/svgImport.ts), never raw user input.
-          dangerouslySetInnerHTML={{ __html: svg.markup }}
+          dangerouslySetInnerHTML={{ __html: stageMarkup }}
         />
       </div>
       {/* ONE LINE PER THING (docs/GOALS.md NOW goal 4): what is automatically visible is one
@@ -1254,6 +1428,22 @@ export default function MapSvgFieldsStep({
                       </option>
                     ))}
                   </select>
+                )}
+                {/* THE CUT LINE, for a box that widens: what is right of it slides, and artwork
+                    drawn across it is split there. Dragged on the preview. */}
+                {group.boxId && ['grow-x', 'grow-xy'].includes(modeOfBox(group.boxId)) && (
+                  <label
+                    className="map-svg-box-cut"
+                    title="Split the artwork at a line you drag on the preview: what is right of it moves out as the box widens, and the gap is filled from the strip beside the line. For artwork that is one picture."
+                  >
+                    <input
+                      type="checkbox"
+                      checked={draft.svgStretch.cuts?.[group.boxId] != null}
+                      onChange={() => toggleCut(group.boxId!)}
+                      data-testid={`map-svg-box-cut-${group.fields[0].candidateId}`}
+                    />
+                    cut line
+                  </label>
                 )}
               </p>
             )}
@@ -1417,6 +1607,42 @@ export default function MapSvgFieldsStep({
                       </div>
                     </div>
                   )}
+                  {/* WHAT THIS FIELD DOES WITH A LONG VALUE, its own answer (owner, 2026-11-20:
+                      "for any text field, you should be able to choose"), beside the box's own
+                      grow answer on the heading. Offered only where the two answers paint
+                      different things: where its room holds a second line, or its box may get
+                      taller (`wizard/offer-control-can-change-graphic-front`). A line with a
+                      title drawn right under it, curved text and a clock have one answer, and a
+                      field drawn on the artwork or an outlined-text stand-in always keeps to one
+                      line, so none of them is asked. Either way the room is used first. */}
+                  {f.on && f.kind !== 'countdown' && !creditsSources.has(f.candidateId) &&
+                    (wrapRoom.has(f.candidateId) ||
+                      (!!boxOfRow[f.candidateId] && ['grow-y', 'grow-xy'].includes(modeOfBox(boxOfRow[f.candidateId])))) && (
+                    <label className="save-field">
+                      <span>Too long</span>
+                      <select
+                        value={f.oneLine ? 'one' : 'wrap'}
+                        onChange={(e) => patchField(f.candidateId, { oneLine: e.target.value === 'one' || undefined })}
+                        title="What this text does once it has used the room it has: wrap onto more lines, or stay on one line. Either way it gets smaller last."
+                        data-testid={`map-svg-wrap-${f.candidateId}`}
+                      >
+                        <option value="wrap">wraps</option>
+                        <option value="one">one line</option>
+                      </select>
+                    </label>
+                  )}
+                  {f.on && f.kind !== 'countdown' && !creditsSources.has(f.candidateId) && (
+                    <button
+                      type="button"
+                      className={`map-svg-set-box${boxFor === f.candidateId ? ' active' : ''}`}
+                      aria-pressed={boxFor === f.candidateId}
+                      title="Set text box: click a shape on the preview, or drag the area this text may use."
+                      onClick={() => setBoxFor((b) => (b === f.candidateId ? null : f.candidateId))}
+                      data-testid={`map-svg-set-box-${f.candidateId}`}
+                    >
+                      Set text box
+                    </button>
+                  )}
                 </>
               )}
               {f.clock && !driven && (countdownOffered || !svgClockTakes(f)) && (
@@ -1486,6 +1712,25 @@ export default function MapSvgFieldsStep({
                 </span>
               )}
             </div>
+            {boxFor === f.candidateId && (
+              <div className="map-svg-box-edit" data-testid={`map-svg-box-edit-${f.candidateId}`}>
+                <span className="hint">
+                  {editingBox ? 'Click text to add or remove it. Drag again to redraw.' : 'Click a shape or drag an area on the preview.'}
+                </span>
+                {f.box && (
+                  <button
+                    type="button"
+                    onClick={() => patchField(f.candidateId, { box: undefined })}
+                    data-testid={`map-svg-box-clear-${f.candidateId}`}
+                  >
+                    Use the found box
+                  </button>
+                )}
+                <button type="button" onClick={() => setBoxFor(null)} data-testid={`map-svg-box-done-${f.candidateId}`}>
+                  Done
+                </button>
+              </div>
+            )}
             {/* THE NUDGE THE FILE RECORDED, handed back on request (owner, 2026-09-02: "what if
                 you want to have the text a little bit to the right, and it would fit the
                 design?"). Snapping onto the anchor is the default he ruled for, so the line is on
@@ -1629,8 +1874,9 @@ export default function MapSvgFieldsStep({
               not fit. What you are choosing is how much room the box gives it first.
             </p>
             <p>
-              Each box says it on its own row above, so one can grow while its neighbours stay.
-              We read your artwork and answered for you.
+              Each box says it on its own row above, so one can grow while its neighbours stay, and a
+              field with room for a second line says whether it wraps. We read your artwork and
+              answered for you.
             </p>
           </SectionHead>
           {/* WHICH BOXES GROW, said once. The ANSWERS live on the heading rows in the
@@ -1677,6 +1923,8 @@ export default function MapSvgFieldsStep({
               control that could only ever add a mistake. It renders when there is something the
               growth would actually carry, or a set the author already declared. */}
           {draft.svgStretch.on &&
+            // A CUT decides what travels (everything past it), so the list would change nothing.
+            draft.svgStretch.cuts?.[draft.svgStretch.shapeId ?? ''] == null &&
             (declaredFollowers.length > 0 || draft.svgStretch.followers != null) && (
             <div className="map-svg-followers" data-testid="map-svg-followers">
               {/* NAMED BY WHAT HAPPENS ON SCREEN (owner walk, 2026-09-01: "What travels with it

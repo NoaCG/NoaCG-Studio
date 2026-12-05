@@ -146,6 +146,8 @@ export interface WizardDraft extends SvgImportDraft {
   brandLogo: AssetFile | null;
   /** Which imported image goes into the variant's logo slot (relative assets/ path). */
   logoAssetPath: string | null;
+  /** The CLOSING picture on a design that opens and closes on two (`variant.openingLogo`). */
+  endLogoAssetPath: string | null;
   /** The Fields step's logo toggle on an 'optional'-logo variant; null = undecided
    *  (falls back to "a logo image was provided"). */
   logoEnabled: boolean | null;
@@ -199,6 +201,7 @@ export function initialDraft(): WizardDraft {
     importedImages: [],
     brandLogo: null,
     logoAssetPath: null,
+    endLogoAssetPath: null,
     logoEnabled: null,
     designArt: null,
     designOriginal: null,
@@ -256,6 +259,9 @@ export function draftToOptions(variant: TemplateVariant, draft: WizardDraft): Wi
     // person's own picture is still sitting in `logoAssetPath` underneath it - so clearing the
     // brand gives that picture straight back, with nothing to restore and nothing to guess.
     logoAssetPath: variant.logo !== 'none' ? mark?.path ?? draft.logoAssetPath ?? undefined : undefined,
+    // The closing mark of a two-logo design. A brand's mark opens it and never closes it: a
+    // production company's logo is not something a brand can know.
+    endLogoAssetPath: variant.logo !== 'none' && variant.openingLogo ? draft.endLogoAssetPath ?? undefined : undefined,
     // null = the user hasn't decided; resolveOptions then falls back to "an image exists" -
     // which a brand's mark now is, so a design declaring `defaultLogo: false` cannot silently
     // swallow it.

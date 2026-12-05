@@ -15,6 +15,7 @@ import type { VerbSelection } from './graphicVerbs';
 import { SPACE_FACES, spaceAction, type SpaceAction, type SpaceMode } from './spaceMode.ts';
 import { stepFace, type FolderStep } from './folderStep.ts';
 import { serverCueOffRefusal } from './takeBlockers.ts';
+import { isServerCue } from '../model/controlCue.ts';
 
 /** A held folder row, as the render sees it. */
 interface HeldFolder {
@@ -63,6 +64,10 @@ export interface VerbInputs {
   clearing: boolean;
   /** Something this page has up or is sending: a graphic layer, a server cue, a folder's Take. */
   anyUp: boolean;
+  /** The selected cue is an OSC cue that owes its own On Out message: Out sends it. */
+  selectedOwesOut?: boolean;
+  /** The selected server cue's Take is still out (./serverTaking.ts): its TAKE waits for the answer. */
+  selectedTaking?: boolean;
   /** Something plays on a slot this rundown uses with no cue to name it (asked only when needed). */
   unnamedUp: () => boolean;
 }
@@ -122,7 +127,7 @@ export function verbView(input: VerbInputs): VerbView {
   const spaceNext = spaceAction(input.spaceMode, { live: selectedCueIsLive, previewed: selectedCueStaged });
   /** A server cue cannot be taken while the server is off or the Bridge says it is not there. */
   const serverCueOn = input.serverCueOn ?? (selectedCue ? !serverCueOffRefusal(selectedCue, input.casparOn) : true);
-  const canTake = !!selectedCue && serverCueOn && !(selectedCue.source === 'playout' && input.bridgeDown);
+  const canTake = !!selectedCue && serverCueOn && !(isServerCue(selectedCue) && input.bridgeDown);
   const nextMoves = input.advances || (selectedPlayoutLive && input.selectedItemKind === 'template');
 
   const folderUp = !!folder && folder.up;
@@ -160,7 +165,8 @@ export function verbView(input: VerbInputs): VerbView {
     const blocked = input.takeBlocked;
     take = {
       space: spaceNext,
-      disabled: selectedCueIsLive ? !selectedLayerLive : !canTake || (spaceNext === 'take' && !!blocked),
+      // Waiting only where it would take again, as the dispatcher holds it: taking it off still goes.
+      disabled: (spaceNext === 'take' && !!input.selectedTaking) || (selectedCueIsLive ? !selectedLayerLive : !canTake || (spaceNext === 'take' && !!blocked)),
       title: spaceNext === 'take' && blocked ? blocked : SPACE_FACES[spaceNext].title,
     };
   }
@@ -169,7 +175,7 @@ export function verbView(input: VerbInputs): VerbView {
     retake: selectedCueIsLive,
     update: editingIsLive && !input.selectedVmix,
     next: selectedLayerLive && nextMoves,
-    out: folder ? folderUp || heldStarted : selectedLayerLive,
+    out: folder ? folderUp || heldStarted : selectedLayerLive || !!input.selectedOwesOut,
     pause: selectedClipUp,
     resume: selectedClipUp,
   };
@@ -215,6 +221,8 @@ export interface PanelFacts {
   /** The cues on air now, and those whose own Take would be refused. */
   live: ReadonlySet<string>;
   refused: ReadonlySet<string>;
+  /** The server cues whose Take is still out (./serverTaking.ts): a press would do nothing. */
+  taking: ReadonlySet<string>;
   /** The rundown's folder rows: a folder's own Take key is always refused. */
   folderRows: readonly string[];
   clip: PanelClip | null;
@@ -244,8 +252,9 @@ export function panelSnapshot(view: VerbView, facts: PanelFacts): PanelSnapshot 
       'pause-toggle': facts.clip !== null,
       'all-out': view.allOutEnabled,
     },
-    // A cue's own Take key is refused when its Take would not go; taking one off air never is.
-    blocked: [...facts.folderRows, ...facts.cues.filter((c) => !facts.live.has(c.id) && facts.refused.has(c.id)).map((c) => c.id)],
+    // A cue's own Take key is refused when its Take would not go, or is still out; taking one off
+    // air never is.
+    blocked: [...facts.folderRows, ...facts.cues.filter((c) => !facts.live.has(c.id) && (facts.refused.has(c.id) || facts.taking.has(c.id))).map((c) => c.id)],
     clip: facts.clip,
     bridge: !facts.configured ? 'off' : view.bridgeDown ? 'down' : 'ok',
     rows: facts.rows,

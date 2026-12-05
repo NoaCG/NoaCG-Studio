@@ -72,6 +72,7 @@ import { slotHolds } from './prepareLive.ts';
 import { casparOutputTarget, vmixPairing } from './playoutStatus.ts';
 import { applyReading, applyVmixReading } from './serverState.ts';
 import { pollServerState } from './serverStatePoll.ts';
+import { isServerCue } from '../model/controlCue.ts';
 
 /** How often the output's slot is read while it may be read. */
 export const SLOT_READ_MS = 10_000;
@@ -219,7 +220,7 @@ export function serverFileReferences(
   cues: readonly ShowCue[], items: readonly PlayoutItem[], vmix: boolean,
 ): { items: FileReference[]; refs: string[] } {
   const byId = new Map(items.map(item => [item.id, item]));
-  const refs = cues.filter(cue => cue.source === 'playout' && (byId.get(cue.sourceId)?.adapter === 'vmix') === vmix)
+  const refs = cues.filter(cue => isServerCue(cue) && (byId.get(cue.sourceId)?.adapter === 'vmix') === vmix)
     .map(cue => cue.sourceId);
   const files = new Set(refs);
   return { refs, items: items.filter(item => files.has(item.id)).map(({ id, kind, name, adapter }) => ({ id, kind, name, adapter })) };
@@ -306,6 +307,21 @@ export function serverFilesCheck(
   return { key: 'files', tone: 'warn', short: 'Checking server files…', label: `Checking referenced ${vmix ? 'vMix' : 'CasparCG'} files…` };
 }
 
+/**
+ * THE SERVER ITEMS WHOSE FILES ARE NOT THERE (GOALS outcome 5, the owner's "Media offline"): the ids
+ * the last file check could not find on the server, read only while that check is the rundown's
+ * current one and the server's list can be read. A list that could not be read names no item: the
+ * status panel says the list is unavailable, and a row is never called offline on a guess.
+ */
+export function offlineServerItems(
+  key: string | null, reading: BridgePart['serverFiles'], status: PlayoutResult | null, vmix: boolean,
+): readonly string[] {
+  if (!key || reading?.key !== key || !canReadServerFiles(status, vmix)) return NONE_OFFLINE;
+  return reading.missing ?? NONE_OFFLINE;
+}
+/** One empty answer, so a caller memoising on the answer sees the same one each time. */
+const NONE_OFFLINE: readonly string[] = [];
+
 export interface BridgeWatch {
   /** The page rendered: restart each poll whose key moved. */
   update: (inputs: BridgeInputs) => void;
@@ -316,6 +332,8 @@ export interface BridgeWatch {
   slotOwned: (loaded: boolean, target: string) => void;
   /** Read the server's state now: after an action. */
   wake: () => void;
+  /** List the rundown's server files again: a Take the server refused may have found one gone. */
+  recheckFiles: () => void;
   stop: () => void;
 }
 
@@ -359,6 +377,8 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   let alive = true;
   let inputs: BridgeInputs | null = null;
   let studioAsked = false;
+  /** Set by `recheckFiles` for the one file check it starts. */
+  let recheck = false;
   /** Bumped by an output action, so a slot read that was out before it is dropped. */
   let slotActions = 0;
   let wakeState: (() => void) | null = null;
@@ -751,7 +771,11 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
   // answers. Read-only listing; never a playback action.
   const startFiles = (key: string) => {
     let live = true;
-    writeBridge(session, { serverFiles: null });
+    // A recheck of the same files keeps the last answer up until the new one lands, so a row's
+    // MEDIA OFFLINE does not blink off while the server is asked again.
+    const keep = recheck && session.bridge.get().serverFiles?.key === key;
+    recheck = false;
+    if (!keep) writeBridge(session, { serverFiles: null });
     void (async () => {
       const settings = io.loadSettings();
       const requirements = JSON.parse(key) as { items: FileReference[]; refs: string[]; target: string | null; mediaRev?: number };
@@ -765,7 +789,10 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       const orphan = requirements.refs.some(id => !requirements.items.some(i => i.id === id));
       const check: StatusCheck | null = unavailable ? { key: 'files', tone: 'warn', short: 'Server files unavailable', label: `${server} file list unavailable`, advice: unavailable.detail }
         : missing.length || orphan ? { key: 'files', tone: 'bad', short: 'Server files missing', label: `Unavailable ${server} files: ${missing.map(i => i.name).join(', ')}${orphan ? ' (cue has no file definition)' : ''}`, advice: vmix ? 'Put the required files in the vMix media folder, then Check Readiness again.' : 'Copy the required pictures and videos to the server manually, then Check Readiness again.' } : null;
-      writeBridge(session, { serverFiles: { key, check } });
+      // Which items are missing, by id, so each rundown row can say it (offlineServerItems). A
+      // list that could not be read found nothing, and names nothing.
+      const ids = unavailable ? [] : missing.map(item => item.id);
+      writeBridge(session, { serverFiles: { key, check, ...(ids.length ? { missing: ids } : {}) } });
     })();
     return () => {
       live = false;
@@ -844,7 +871,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       && currentMediaSource(i.vmixPairing, i.mediaRev ?? 0);
     const playersUsed = (rundown: NonNullable<ReturnType<BridgeWatchAdapters['vmixRundown']>>) => {
       const players = new Set<VmixPlayer>();
-      const refs = new Set(rundown.cues.filter(c => c.source === 'playout').map(c => c.sourceId));
+      const refs = new Set(rundown.cues.filter(c => isServerCue(c)).map(c => c.sourceId));
       for (const item of rundown.playoutItems) {
         if (item.adapter !== 'vmix' || item.kind !== 'media' || !refs.has(item.id)) continue;
         const slot = adapters.slots.itemSlot(settings, item);
@@ -972,6 +999,13 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       }
     },
     wake: () => wakeState?.(),
+    recheckFiles: () => {
+      if (!alive) return;
+      recheck = true;
+      files.end();
+      follow();
+      recheck = false;
+    },
     stop: () => {
       if (!alive) return;
       alive = false;

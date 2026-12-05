@@ -47,6 +47,14 @@ export const NEVER_DEPLOYED_DIRS = [
   'supabase/', // migrations and config; generated types land in src/ and are caught there
 ];
 
+/**
+ * The exceptions inside a denied directory: what the build reads from `docs/` and writes into the
+ * site. The Template Library's folder is made into its downloads by vite.config.ts
+ * (scripts/svg-files.mjs), README.md included, since it goes into every zip, and its page shows
+ * the built-in alternatives from the coverage matrix. Checked before every deny rule.
+ */
+export const DEPLOYED_DOCS = ['docs/tutorials/template-library/', 'docs/template-library/coverage.json'];
+
 /** Single files that cannot reach the deployed artifact. */
 export const NEVER_DEPLOYED_FILES = ['LICENSE'];
 
@@ -68,6 +76,8 @@ export const DEPLOY_AFFECTING_SCRIPTS = new Set([
   // generators and what they read, the catalog index, /panel.json, the Skew Protection
   // pinning (deploy-affecting-paths.test.mjs walks the imports).
   'scripts/agent-prompt.mjs',
+  'scripts/behaviour-docs.mjs',
+  'scripts/catalog-pages.mjs',
   'scripts/catalogIndexPlugin.mjs',
   'scripts/measured-receipt.mjs',
   'scripts/measured.mjs',
@@ -75,6 +85,7 @@ export const DEPLOY_AFFECTING_SCRIPTS = new Set([
   'scripts/roadmap.mjs',
   'scripts/site-nav.mjs',
   'scripts/skewProtectionPlugin.mjs',
+  'scripts/svg-files.mjs',
   'scripts/whats-new.mjs',
   // The backend rule a test or measurement build is judged by (#2508). The site's own build sets
   // none of its switches, but it imports them, so an edit here still builds.
@@ -112,6 +123,7 @@ function isMarkdown(file) {
 export function affectsDeployment(file) {
   const p = String(file).trim().replace(/\\/g, '/').replace(/^\.\//, '');
   if (p === '') return false;
+  if (DEPLOYED_DOCS.some((prefix) => p === prefix || (prefix.endsWith('/') && p.startsWith(prefix)))) return true;
   if (isMarkdown(p)) return false;
   if (NEVER_DEPLOYED_FILES.includes(p)) return false;
   if (NEVER_DEPLOYED_DIRS.some((dir) => p.startsWith(dir))) return false;

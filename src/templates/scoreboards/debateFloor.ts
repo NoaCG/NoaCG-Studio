@@ -51,6 +51,25 @@ export const debateFloorSpxFields = (): SpxField[] => typeFieldsToSpx(DEBATE_FLO
  *  its own elements without the design repeating the field order a third time. */
 const idOf = (key: string): string => `f${DEBATE_FLOOR_FIELDS.findIndex((f) => f.key === key)}`;
 
+/** Where the engine finds its parts. The built-in board's are its own fixed ids and penalty badge;
+ *  an imported speaking timer (templates/behaviours/speaking.ts) names its own fields. */
+export interface DebateFloorParts {
+  clockA: string;
+  clockB: string;
+  allowance: string;
+  penalty: string;
+  /** Where "-10" is written when a penalty is docked, or '' for nowhere. */
+  penaltyBadge: string;
+}
+
+const BUILT_IN_PARTS: DebateFloorParts = {
+  clockA: idOf('clockA'),
+  clockB: idOf('clockB'),
+  allowance: idOf('allowance'),
+  penalty: idOf('penalty'),
+  penaltyBadge: '.scoreboard-penalty',
+};
+
 /**
  * THE TWO-CLOCK ENGINE — playout, not motion, so the design emits it OUTSIDE the marked
  * ANIMATION region and the timeline can never rewrite it (the shared/clock.ts rule).
@@ -84,7 +103,7 @@ const idOf = (key: string): string => `f${DEBATE_FLOOR_FIELDS.findIndex((f) => f
  * the same way. `data-speaking="a" | "b" | "allowance" | "penalty"` on the design's own markup
  * is the whole contract between them.
  */
-export function debateFloorRuntimeJs(): string {
+export function debateFloorRuntimeJs(parts: DebateFloorParts = BUILT_IN_PARTS): string {
   return `// ---- The debate floor's two clocks (playout, not motion — the machine calls into this) ----
 // One clock runs at a time: whoever holds the floor. The truth about how much time a speaker
 // has left is the number ON SCREEN, which is also the field the chair can retype mid-debate.
@@ -96,8 +115,9 @@ var debateLastPaint = { a: '', b: '' };   // what WE last wrote (anything else i
 var debateExpired = { a: false, b: false };
 var debateDocked = null;         // the side wearing a just-taken penalty, or null
 var debateOffAir = false;        // the board has gone down, and no Take or snap has brought it back
+var debateWireSince = 0;         // the instant the wire's stamp put the running side on, else 0
 
-function debateClockEl(side) { return document.getElementById(side === 'a' ? '${idOf('clockA')}' : '${idOf('clockB')}'); }
+function debateClockEl(side) { return document.getElementById(side === 'a' ? '${parts.clockA}' : '${parts.clockB}'); }
 
 // WHEN the thing that is happening happened. Inside an operator event forwarded by a renderer
 // this is the log row's own server time — the same instant every renderer of the production
@@ -176,13 +196,13 @@ function debateRemaining(side) {
 
 // The allowance each speaker gets, and the size of one penalty.
 function debateAllowance() {
-  var el = document.getElementById('${idOf('allowance')}');
+  var el = document.getElementById('${parts.allowance}');
   var seconds = debateParseTime(el ? el.textContent : '');
   return seconds > 0 ? seconds : 300;
 }
 
 function debatePenaltySeconds() {
-  var el = document.getElementById('${idOf('penalty')}');
+  var el = document.getElementById('${parts.penalty}');
   var seconds = parseInt(el ? String(el.textContent).replace(/\\s+/g, '') : '', 10);
   return seconds > 0 ? seconds : 10;
 }
@@ -245,7 +265,15 @@ function debateStart(side) {
   // Take on air putting the floor back on the speaker still counting (below), which changes nothing
   // either.
   if (debateActive === side && debateTimer) { debatePaintClockColors(); return; }
+  // A CALL THE WIRE HAS ALREADY OVERTAKEN. The machine's call runs a frame after its event, so on
+  // a busy renderer the NEXT row's stamp can arrive first: two Switches in one poll, and the first
+  // one's runSpeakerA lands after the second one's stamp has given B the floor. That stamp is newer
+  // than the event this call answers, so the floor has moved past it: holding B here would bank it
+  // at the old instant (B reads 06:01) and start A from a minute ago (#2731). The second Switch's
+  // own call arrives next and finds B running. A call from now or later still starts its side.
+  if (debateActive && debateTimer && debateWireSince > debateNow()) return;
   if (debateOffAir) return;
+  debateWireSince = 0;
   debateHold();
   debateActive = side;
   var left = debateRemaining(side);
@@ -264,6 +292,7 @@ function runSpeakerB() { debateStart('b'); }
 function holdClocks() {
   debateHold();
   debateActive = null;
+  debateWireSince = 0;
   debateOffAir = typeof noacgMachinePlay === 'function';
   debatePaintClockColors();
 }
@@ -310,6 +339,7 @@ if (typeof noacgSnap === 'function') {
 function resetClocks() {
   debateStopTimer();
   debateActive = null;
+  debateWireSince = 0;
   var full = debateAllowance();
   debatePaint('a', full);
   debatePaint('b', full);
@@ -320,7 +350,7 @@ function resetClocks() {
 // Dock the penalty from whoever is speaking. The running clock keeps running, just shorter —
 // a penalty is a deduction, not a stoppage.
 function applyPenalty() {
-  var badge = document.querySelector('.scoreboard-penalty');
+  var badge = ${parts.penaltyBadge ? `document.querySelector('${parts.penaltyBadge}')` : 'null'};
   var cost = debatePenaltySeconds();
   if (badge) badge.textContent = '-' + cost;
   if (!debateActive) return;
@@ -368,8 +398,8 @@ function clearPenaltyMark() {
 var debateSent = { a: null, b: null };   // the last value the WIRE delivered, not the painted time
 
 function debateSideOfField(key) {
-  if (key === '${idOf('clockA')}') return 'a';
-  if (key === '${idOf('clockB')}') return 'b';
+  if (key === '${parts.clockA}') return 'a';
+  if (key === '${parts.clockB}') return 'b';
   return null;
 }
 
@@ -401,6 +431,7 @@ function speakingClockUpdate(key, value) {
     // second, and what lets a renderer that boots mid-speech land on the right one.
     debateStopTimer();
     debateActive = side;
+    debateWireSince = origin;
     var left = Math.max(0, base - Math.max(0, Math.floor((Date.now() - origin) / 1000)));
     debateDeadline = Date.now() + left * 1000;
     debatePaint(side, left);

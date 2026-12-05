@@ -40,9 +40,10 @@ import type { BehaviourRecipe, RecipeContext, RecipeField, RecipePath } from '..
 import { REPAINT_CALL } from '../behaviours/recipe';
 import { recipeById } from '../behaviours/registry';
 import { behaviourDataJs, behaviourRuntimeJs, LOOK_CLASS, lookCss } from './behaviourRuntime';
-import { countdownIndex } from './artworkFields';
-import { PREFIX } from './shared';
+import { boundClock, countdownIndex } from './artworkFields';
+import { escapeHtml, PREFIX } from './shared';
 import { styledCredits } from './creditsRoll';
+import { debateFloorRuntimeJs } from '../scoreboards/debateFloor';
 
 // ── The module interface (the seam svg.ts speaks) ────────────────────────────────────────────
 
@@ -77,6 +78,9 @@ export interface BoundBehaviour {
   /** The line update() runs after writing the fields, so a data write never erases a look the
    *  machine still holds and a snap recovery repaints from the machine rather than the screen. */
   updateHook: string;
+  /** A line update() runs BEFORE the fit measures (the speaking timer's engine adopts its clocks'
+   *  values first, so the fit never measures a wire value), or '' for none. */
+  preFitHook: string;
   /** The extra steps the arc needs on the DEFAULT PATH - a lifecycle beat has to be authored as
    *  data, or SPX's `steps` would say one and stop sending Continue. */
   steps(data: AnimData): AnimData;
@@ -105,6 +109,9 @@ export interface BehaviourBinding {
   layers: Record<string, string | Record<string, string>>;
   /** Credits only: the styled binding, where the design builds it (`RecipeContext.credits`). */
   credits?: DesignSvgCredits;
+  /** The saved markup, so a recipe can read the text a bound layer draws (`RecipeContext.drawn`),
+   *  only when it asks. Never saved on the binding: the design already holds the markup. */
+  markup?: string;
 }
 
 /**
@@ -116,6 +123,11 @@ export interface BehaviourBinding {
  */
 export function boundBehaviour(svg: DesignSvg, artworkFields: SpxField[]): BoundBehaviour | null {
   const bindings = bindingsOf(svg);
+  // One clock engine per graphic (svg-template-library TL6, P4): the speaking timer's two clocks
+  // and a layer counted as a countdown or a match clock would be two engines on one board.
+  if (bindings.some((b) => b.recipe === 'speaking') && (countdownIndex(svg) !== -1 || boundClock(svg))) {
+    throw new Error('Behaviour: a graphic carries one clock at most (speaking timer, and a countdown or clock layer).');
+  }
   return bindings.length === 0 ? null : composeParts(artworkFields, bindings);
 }
 
@@ -129,7 +141,7 @@ export function bindingsOf(svg: DesignSvg): BehaviourBinding[] {
   else if (behaviour?.kind === 'timer') out.push(countdownBinding(svg, behaviour));
   else if (behaviour?.kind === 'score') out.push(scoreBinding(behaviour));
   else if (behaviour?.kind === 'recipe') {
-    const binding = recipeBinding(behaviour);
+    const binding = { ...recipeBinding(behaviour), markup: svg.markup };
     // A styled credits binding that builds (not one gone stale, which builds the editable roll).
     out.push(behaviour.credits && styledCredits(svg) ? { ...binding, credits: behaviour.credits } : binding);
   }
@@ -138,6 +150,73 @@ export function bindingsOf(svg: DesignSvg): BehaviourBinding[] {
     if (binding) out.push(binding);
   }
   return out;
+}
+
+/** The text drawn in one candidate of the saved markup: its element's text with the tags taken
+ *  out, a space between drawn lines, entities read and white space joined. DOM-free, so the build
+ *  reads the same in a browser, in the CLI and in Node. Empty when the candidate is not there. */
+export function drawnTextOf(markup: string, candidateId: string): string {
+  const mark = `${SVG_CANDIDATE_ATTR}="${candidateId}"`;
+  const found = markup.indexOf(mark);
+  if (found === -1) return '';
+  const opening = /<([A-Za-z][\w:-]*)/y;
+  opening.lastIndex = markup.lastIndexOf('<', found);
+  const tag = opening.exec(markup)?.[1];
+  const start = markup.indexOf('>', found);
+  if (!tag || start === -1 || markup[start - 1] === '/') return '';
+  const end = markup.indexOf(`</${tag}>`, start);
+  if (end === -1) return '';
+  // A tspan that starts a new LINE is a word apart; a run on the same line (kerning, a weight
+  // change, a superscript's baseline nudge) joins as textContent joins it. A line is the import
+  // reader's (`textFields` in assets/svgImport.ts): a baseline of its own (`y`) at least 0.8 em
+  // from the last, or `x` back at the margin with a `dy` step DOWN of at least 0.8 em. Without a
+  // drawn size in the markup, any `y` change or such a step counts.
+  const sizeOf = (attrs: string): number | null => {
+    const raw = /\sfont-size="([\d.]+)/.exec(attrs)?.[1] ?? /font-size:\s*([\d.]+)/.exec(attrs)?.[1];
+    return raw ? parseFloat(raw) : null;
+  };
+  const textSize = sizeOf(markup.slice(markup.lastIndexOf('<', found), start + 1));
+  let lineY: number | null = null;
+  let first = true;
+  const lines = markup.slice(start + 1, end).replace(/<tspan\b([^>]*)>/g, (_, attrs: string) => {
+    const size = sizeOf(attrs) ?? textSize;
+    const step = (gap: number) => (size === null ? gap > 0 : gap >= 0.8 * size);
+    const y = /\sy="([-\d.]+)/.exec(attrs);
+    const x = /\sx="/.test(attrs);
+    const dyRaw = /\sdy="([-\d.]+)(em)?/.exec(attrs);
+    const dy = dyRaw ? parseFloat(dyRaw[1]) * (dyRaw[2] && size !== null ? size : 1) : 0;
+    const yValue = y ? parseFloat(y[1]) : null;
+    const newLine = !first && (
+      (yValue !== null && lineY !== null && step(Math.abs(yValue - lineY))) ||
+      (yValue === null && x && (dyRaw?.[2] && size === null ? parseFloat(dyRaw[1]) >= 0.8 : step(dy)))
+    );
+    if (yValue !== null && (lineY === null || newLine)) lineY = yValue;
+    else if (newLine && lineY !== null) lineY += dy;
+    first = false;
+    return newLine ? ' ' : '';
+  });
+  const entities: Record<string, string> = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
+  // The tags out, by hand rather than by one pattern a broken tag could survive: each `<` starts
+  // a tag that ends at its `>`, and a `<` with no `>` after it is a broken tag, never text. A
+  // drawn text holds no raw angle bracket (the file writes `&lt;`), so a stray `>` goes too,
+  // before the entities are read.
+  const untagged = lines
+    .split('<')
+    .map((part, i) => {
+      if (i === 0) return part;
+      const close = part.indexOf('>');
+      return close === -1 ? '' : part.slice(close + 1);
+    })
+    .join('')
+    .split('>')
+    .join('');
+  return untagged
+    // One pass, so a decoded `&` never starts a second entity.
+    .replace(/&(#x[0-9a-f]+|#\d+|lt|gt|quot|apos|amp);/gi, (whole, name: string) =>
+      name[0] === '#' ? String.fromCodePoint(name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10)) : entities[name.toLowerCase()] ?? whole,
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** Per-row layer bindings from a list of rows, skipping the rows the designer left undrawn. */
@@ -167,6 +246,7 @@ function quizBinding(quiz: DesignSvgQuizBehaviour): BehaviourBinding {
       'answer.selected': perRow(keys, quiz.rows, (r) => r.selected),
       'answer.correct': perRow(keys, quiz.rows, (r) => r.correct),
       'answer.wrong': perRow(keys, quiz.rows, (r) => r.wrong),
+      'answer.row': perRow(keys, quiz.rows, (r) => r.row),
       locked: quiz.locked,
     }),
   };
@@ -201,6 +281,7 @@ function voteBinding(poll: DesignSvgPollBehaviour): BehaviourBinding {
   const keys = poll.rows.map((_, i) => String(i + 1));
   return {
     recipe: 'vote',
+    ...(poll.options?.figures ? { options: { figures: true } } : {}),
     rows: keys,
     fields: {},
     layers: layers({
@@ -209,6 +290,7 @@ function voteBinding(poll: DesignSvgPollBehaviour): BehaviourBinding {
       bar: perRow(keys, poll.rows, (r) => r.bar),
       percent: perRow(keys, poll.rows, (r) => r.value),
       winner: perRow(keys, poll.rows, (r) => r.winner),
+      count: perRow(keys, poll.rows, (r) => r.count),
       total: poll.total,
       badge: poll.badge,
     }),
@@ -265,9 +347,11 @@ function extraBinding(svg: DesignSvg, extra: DesignSvgExtra): BehaviourBinding |
   }
   const taken = new Set<string>();
   const keyed = extra.options.map((o) => ({ ...o, key: optionKey(o.label, taken) }));
+  const initial = extra.initial === undefined ? undefined : keyed.find((o) => o.layer === extra.initial)?.key;
   return {
     recipe: 'choice',
     name: extra.name,
+    ...(initial ? { options: { initial } } : {}),
     rows: keyed.map((o) => o.key),
     rowLabels: Object.fromEntries(keyed.map((o) => [o.key, o.label])),
     fields: {},
@@ -395,6 +479,14 @@ function compilePart(artworkFields: SpxField[], binding: BehaviourBinding, offse
       return key ? `${declared} ${key}` : declared;
     },
     bound: (role, key) => at(binding.layers, role, key) !== undefined || at(binding.fields, role, key) !== undefined,
+    drawn: (role, key) => {
+      const candidateId = at(binding.layers, role, key);
+      return candidateId && binding.markup ? drawnTextOf(binding.markup, candidateId) : '';
+    },
+    value: (role, key) => {
+      const index = at(binding.fields, role, key);
+      return index === undefined ? '' : String(artworkFields[index]?.value ?? '');
+    },
   };
   owned = recipe.fields(ctx);
   const ownedIds = owned.map((_, i) => `f${from + i}`);
@@ -443,24 +535,40 @@ function compilePart(artworkFields: SpxField[], binding: BehaviourBinding, offse
     ownedIds,
     hasLooks: lookRoles.size > 0,
     markLayers: (root) => {
+      // A field role's attribute for a reader outside the table (the speaking timer's clocks,
+      // `data-speaking`), on the element the field is bound to.
+      for (const role of recipe.roles.filter((r) => r.kind === 'field' && r.attr)) {
+        for (const key of role.perRow ? rows : [undefined]) {
+          const id = ctx.fieldId(role.id, key);
+          const el = id ? root.querySelector(`[id="${id}"]`) : null;
+          if (el && role.attr) el.setAttribute(role.attr.name, role.attr.value.replace('{row}', (key ?? '').toLowerCase()));
+        }
+      }
       for (const role of recipe.roles.filter((r) => r.kind === 'layer')) {
         const keys = role.perRow ? rows : [undefined];
         for (const key of keys) {
           const candidateId = at(binding.layers, role.id, key);
           if (!candidateId) continue;
-          const el = root.querySelector(`[${SVG_CANDIDATE_ATTR}="${candidateId}"]`);
-          if (!el) continue;
-          // A SPACE-SEPARATED list of tokens, like the growth stamp: one layer may play two
-          // roles, and a plain setAttribute would let the second erase the first.
-          const tokens = (el.getAttribute(BEHAVIOUR_ROLE_ATTR) ?? '').split(/\s+/).filter(Boolean);
-          const token = roleToken(ns(role.id), key);
-          if (!tokens.includes(token)) tokens.push(token);
-          el.setAttribute(BEHAVIOUR_ROLE_ATTR, tokens.join(' '));
-          if (lookRoles.has(role.id)) {
-            const own = (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
-            if (!own.includes(LOOK_CLASS)) own.push(LOOK_CLASS);
-            el.setAttribute('class', own.join(' '));
-            clearDrawnHiding(el);
+          const drawn = root.querySelector(`[${SVG_CANDIDATE_ATTR}="${candidateId}"]`);
+          if (!drawn) continue;
+          // A row look that covers its row's own fields (the rotation's slide: `Story 2` and
+          // `Sponsor 2` belong to `Slide 2`): see `rowFieldTargets`. Each field stays the
+          // operator's, already bound to its fN; what is stamped is a group wrapped around it.
+          const covered = role.rowFields && key ? rowFieldTargets(root, artworkFields, rows, key) : [];
+          for (const el of [drawn, ...covered]) {
+            if (!el) continue;
+            // A SPACE-SEPARATED list of tokens, like the growth stamp: one layer may play two
+            // roles, and a plain setAttribute would let the second erase the first.
+            const tokens = (el.getAttribute(BEHAVIOUR_ROLE_ATTR) ?? '').split(/\s+/).filter(Boolean);
+            const token = roleToken(ns(role.id), key);
+            if (!tokens.includes(token)) tokens.push(token);
+            el.setAttribute(BEHAVIOUR_ROLE_ATTR, tokens.join(' '));
+            if (lookRoles.has(role.id)) {
+              const own = (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
+              if (!own.includes(LOOK_CLASS)) own.push(LOOK_CLASS);
+              el.setAttribute('class', own.join(' '));
+              clearDrawnHiding(el);
+            }
           }
         }
       }
@@ -472,13 +580,134 @@ function compilePart(artworkFields: SpxField[], binding: BehaviourBinding, offse
   };
 }
 
+/** The importer's own names for a layer the designer did not name (assets/svgImport.ts): never
+ *  read as a set of slide fields, since every unnamed layer of a file carries one. */
+const UNNAMED_STEMS = new Set(['text', 'picture']);
+
+/** Which row each artwork field belongs to under `rowFieldTargets`' rule (field id -> row key);
+ *  pure, so the rule is tested in Node (scripts/rotation-slides.test.mjs). */
+export function rowFieldOwners(artworkFields: Pick<SpxField, 'field' | 'title'>[], rows: string[]): Map<string, string> {
+  const stemOf = (title: string, k: string): string | null => {
+    const m = new RegExp(`^(.*\\S)\\s+${k}$`, 'i').exec((title ?? '').trim());
+    return m ? m[1].toLowerCase() : null;
+  };
+  const stemsFor = (k: string) => new Set(artworkFields.map((f) => stemOf(f.title, k)).filter((x): x is string => !!x && !UNNAMED_STEMS.has(x)));
+  const first = rows.length > 0 ? stemsFor(rows[0]) : new Set<string>();
+  const sets = new Set([...first].filter((stem) => rows.slice(1).some((k) => stemsFor(k).has(stem))));
+  const owners = new Map<string, string>();
+  for (const f of artworkFields) {
+    for (const k of rows) {
+      const stem = stemOf(f.title, k);
+      if (stem && sets.has(stem)) owners.set(f.field, k);
+    }
+  }
+  return owners;
+}
+
+/**
+ * THE FIELDS A ROW LOOK COVERS, wrapped for its stamp (`RecipeRole.rowFields`, the rotation's slide).
+ *
+ * A field belongs to row `key` when it is named `<stem> <key>` and the SAME stem is also named for
+ * row 1 and for another row: a set drawn once per slide (`Story 1`, `Story 2`). A lone number is
+ * not a set - the importer numbers a repeated name from its second copy (`Kicker 2`, never
+ * `Kicker 1`), and names an unnamed layer `Text 3` - so neither is ever taken off another slide.
+ *
+ * What gets the look is a group wrapped around the field, never the field itself: the fit reads a
+ * field as laid out by its parent's box, so a field hidden by its own class would be fitted at
+ * zero width and air unfitted when its slide came round. A field that is a run inside a text (a
+ * `<tspan>`, a `<textPath>`) wraps its whole `<text>`, and only when that text holds no other
+ * field: SVG draws no `<g>` inside text. A picture painted through a pattern (Figma's placed
+ * raster) is bound on the `<image>` in `<defs>`, which hiding cannot reach, so the shapes that
+ * pattern paints are wrapped instead.
+ */
+function rowFieldTargets(root: Element, artworkFields: SpxField[], rows: string[], key: string): Element[] {
+  const owners = rowFieldOwners(artworkFields, rows);
+  const out: Element[] = [];
+  for (const f of artworkFields) {
+    if (owners.get(f.field) !== key) continue;
+    const bound = root.querySelector(`[id="${f.field}"]`);
+    if (!bound) continue;
+    let targets: Element[] = [bound];
+    if (bound.closest('defs')) targets = patternPainted(root, bound);
+    else if (bound.tagName.toLowerCase() !== 'text' && bound.parentElement?.closest('text')) {
+      const text = bound.parentElement.closest('text')!;
+      const others = Array.from(text.querySelectorAll('[id]')).filter((el) => el !== bound && /^f\d+$/.test(el.id));
+      targets = others.length === 0 ? [text] : [];
+    }
+    for (const target of targets) {
+      if (!target.parentNode) continue;
+      const wrap = root.ownerDocument.createElementNS(target.namespaceURI, 'g');
+      target.parentNode.insertBefore(wrap, target);
+      wrap.appendChild(target);
+      out.push(wrap);
+    }
+  }
+  return out;
+}
+
+/** The drawn shapes a pattern holding `image` paints (`fill="url(#p)"`, in an attribute or a style). */
+function patternPainted(root: Element, image: Element): Element[] {
+  const pattern = image.closest('pattern')
+    ?? Array.from(root.querySelectorAll('pattern')).find((p) => Array.from(p.querySelectorAll('use')).some((u) => (u.getAttribute('href') ?? u.getAttribute('xlink:href')) === `#${image.id}`));
+  if (!pattern?.id) return [];
+  const ref = `url(#${pattern.id})`;
+  return Array.from(root.querySelectorAll('*')).filter((el) => !el.closest('defs') && ((el.getAttribute('fill') ?? '').includes(ref) || (el.getAttribute('style') ?? '').includes(ref)));
+}
+
+/**
+ * The speaking timer's engine on imported artwork: the built-in Debate Floor's two clocks
+ * (scoreboards/debateFloor.ts), pointed at the fields the table names, and two adjustments the
+ * artwork needs. A clock's text keeps the one line the fit centred it on (the match clock does the
+ * same, svg.ts), and a side running out repaints, so its time-up look lights with no state or write.
+ */
+function speakingEngineJs(table: BehaviourData): string {
+  const fields = table.fields ?? {};
+  const time = (fields.time ?? {}) as Record<string, string>;
+  const one = (key: string) => (typeof fields[key] === 'string' ? (fields[key] as string) : '');
+  return `
+${debateFloorRuntimeJs({ clockA: time.A ?? '', clockB: time.B ?? '', allowance: one('allowance'), penalty: one('penalty'), penaltyBadge: '' })}
+// ---- The engine on the artwork (svg-template-library TL6) ----
+// A time painted WIDER than the fit measured (a Reset to a longer allowance, a wider face's digits)
+// is fitted again, once; a narrower one already fits. The match clock does the same (svg.ts).
+var noacgDebateFitted = { a: -1, b: -1 };
+function noacgDebateWidth(el) {
+  try { return el.getBBox().width; } catch (e) { return -1; }
+}
+if (typeof fitSvgText === 'function') {
+  var noacgDebateFit = fitSvgText;
+  fitSvgText = function () {
+    noacgDebateFit.apply(this, arguments);
+    var sides = ['a', 'b'];
+    for (var i = 0; i < sides.length; i++) {
+      var clock = debateClockEl(sides[i]);
+      if (clock) noacgDebateFitted[sides[i]] = noacgDebateWidth(clock);
+    }
+  };
+}
+var noacgDebatePaint = debatePaint;
+debatePaint = function (side, seconds) {
+  var el = debateClockEl(side);
+  var line = el && el.children.length === 1 && el.firstElementChild.tagName.toLowerCase() === 'tspan' ? el.firstElementChild : null;
+  var was = debateExpired[side];
+  noacgDebatePaint(side, seconds);
+  if (line && el.firstElementChild !== line) {
+    line.textContent = el.textContent;
+    el.textContent = '';
+    el.appendChild(line);
+  }
+  if (el && noacgDebateFitted[side] >= 0 && noacgDebateWidth(el) > noacgDebateFitted[side] + 0.5) fitSvgText();
+  if (was !== debateExpired[side] && typeof noacgRepaintTick === 'function') noacgRepaintTick();
+};
+`;
+}
+
 /** Compile one binding on its own - the shape the specs and the validator reason about. */
 export function compileBinding(artworkFields: SpxField[], binding: BehaviourBinding): BoundBehaviour {
   return composeParts(artworkFields, [binding]);
 }
 
 /** The recipes that each drive the one clock runtime a graphic can hold. */
-const CLOCK_RECIPES = new Set(['clock', 'countdown']);
+const CLOCK_RECIPES = new Set(['clock', 'countdown', 'speaking']);
 
 /**
  * Refuse a composition whose parts would share a name. The parts merge into ONE machine, ONE
@@ -536,6 +765,8 @@ export function composeParts(artworkFields: SpxField[], bindings: BehaviourBindi
   const withClock = parts.some((p) => Object.values(p.table.kinds ?? {}).some((spec) => spec.kind === 'clock'));
   // A figure a press adds to (the score board's): who scored is said by the press (behaviourRuntime.ts).
   const withAwards = parts.some((p) => Object.values(p.table.kinds ?? {}).some((spec) => spec.kind === 'number'));
+  // A speaking timer: the debate engine rides with the runtime, pointed at this graphic's fields.
+  const speaking = parts.some((p) => Object.values(p.table.kinds ?? {}).some((spec) => spec.kind === 'speaking'));
 
   const table = (): BehaviourData => {
     const merged: BehaviourData = {
@@ -576,9 +807,13 @@ export function composeParts(artworkFields: SpxField[], bindings: BehaviourBindi
         : `
     <!-- The behaviour's own values. SPX writes them here; the rules in template.js read them.
          None of these is ever drawn - the artwork's own layers are what the audience sees. -->
-${owned.map((field, i) => `    <div id="f${start + i}" class="${DATA_SOURCE_CLASS}">${field.value}</div>`).join('\n')}`,
-    js: () => `\n${behaviourDataJs(table())}${behaviourRuntimeJs(withClock, withAwards)}`,
+${owned.map((field, i) => `    <div id="f${start + i}" class="${DATA_SOURCE_CLASS}"${Object.entries(field.attrs ?? {}).map(([k, v]) => ` ${k}="${escapeHtml(v).replace(/"/g, '&quot;')}"`).join('')}>${escapeHtml(field.value)}</div>`).join('\n')}`,
+    js: () => `\n${behaviourDataJs(table())}${behaviourRuntimeJs(withClock, withAwards)}${speaking ? speakingEngineJs(table()) : ''}`,
     updateHook: `  if (typeof noacgRepaintData === 'function') noacgRepaintData();  // the behaviour's looks, gauges and readouts (below)`,
+    preFitHook: speaking
+      ? `  // The speaking timer's engine adopts its clocks' values before the fit measures them (below).
+  if (typeof speakingClockUpdate === 'function') for (var noacgKey in fields) if (Object.prototype.hasOwnProperty.call(fields, noacgKey)) speakingClockUpdate(noacgKey, fields[noacgKey]);`
+      : '',
     steps: (data) => {
       const paths = parts.map((p) => p.path).filter((p): p is RecipePath => !!p);
       if (paths.length === 0) return data;
@@ -604,6 +839,11 @@ ${owned.map((field, i) => `    <div id="f${start + i}" class="${DATA_SOURCE_CLAS
         layers: {},
       }));
       steps.splice(steps.length - 1, 0, ...extra);
+      const exitCalls = paths.flatMap((p) => p.exitCalls ?? []);
+      if (exitCalls.length > 0) {
+        const out = steps[steps.length - 1];
+        steps[steps.length - 1] = { ...out, calls: [...exitCalls.map((call) => ({ time: 0, call })), ...(out.calls ?? [])] };
+      }
       return { ...data, steps };
     },
     type: () => {

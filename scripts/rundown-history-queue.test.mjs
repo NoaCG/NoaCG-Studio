@@ -1,0 +1,106 @@
+// guards: src/components/home/useRundownHistory.ts
+// The history hook run for real over a fake store whose durable commits can be held, so the order
+// of the authoring queue can be driven by hand (#2394).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import * as history from '../src/model/rundownHistory.ts';
+
+const source = readFileSync(new URL('../src/components/home/useRundownHistory.ts', import.meta.url), 'utf8');
+const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+
+const deferred = () => Promise.withResolvers();
+const tick = () => new Promise(done => setTimeout(done, 0));
+
+function harness() {
+  let shows = [{ id: 'p', version: 2, name: 'Show', graphics: [{ id: 'g', name: 'G', template: {} }],
+    cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
+  const recovery = deferred();
+  const holds = [], observers = new Set(), notes = [], cancelled = [];
+  const put = next => {
+    shows = next;
+    const receipt = { sequence: 0, key: 'spx-gfx-shows', value: JSON.stringify(shows), account: 'me', hold: holds.shift() };
+    for (const observe of observers) observe(receipt);
+  };
+  const stubs = {
+    react: { useRef: value => ({ current: value }), useState: value => [value, () => {}], useEffect: run => { run(); } },
+    '../../backend/teamProductions': { subscribeTeamState: () => () => {}, getTeamState: () => ({ saving: {}, heads: {} }) },
+    '../../model/durableStore': {
+      canAuthorAccount: () => true, isDurableStoreActive: () => true, libraryInUse: () => 'me', unsettledWrites: () => [],
+      captureDurableWrites: (key, write) => {
+        const receipts = [], observe = receipt => { if (receipt.key === key) receipts.push(receipt); };
+        observers.add(observe);
+        try { return { result: write(), receipts }; } finally { observers.delete(observe); }
+      },
+      commitDurableReceipt: async receipt => { await receipt.hold; return null; },
+    },
+    '../../model/shows': {
+      loadShows: () => structuredClone(shows),
+      recoverPersonalCueDraft: async () => { await recovery.promise; return { settled: true }; },
+      restorePersonalRundown: async (_id, expected, replacement) => {
+        const { show, refused } = history.replaceRundown(shows[0], expected, replacement);
+        if (refused) return { status: 'refused', error: refused };
+        put([show]); return { status: 'saved' };
+      },
+    },
+    '../../model/rundownHistory': history,
+  };
+  const module = { exports: {} };
+  vm.runInNewContext(outputText, {
+    module, exports: module.exports, require: name => stubs[name], structuredClone, Promise, JSON, Set, Map, Error,
+    window: { addEventListener() {}, removeEventListener() {} },
+  });
+  const hook = module.exports.useRundownHistory(shows[0], () => {}, message => notes.push(message), () => null, () => cancelled.push(true));
+  const cue = id => shows[0].cues.find(c => c.id === id);
+  /** The checked writer `updateShowCueChecked` stands for: refuses a cue whose text moved. */
+  const setName = (id, name) => expected => {
+    if (history.cueFieldsKey(cue(id)) !== expected) return { shows, error: 'changed' };
+    put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { name } } : c) }]);
+    return { shows, error: null };
+  };
+  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, holds, notes, cancelled, recovery, elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
+}
+
+test('a group opened behind a queued draft write snapshots after it, so the new typing survives (#2394)', async () => {
+  const h = harness();
+  const stall = deferred();
+  // An earlier write is stalled on its durable commit.
+  h.holds.push(stall.promise);
+  h.hook.beginGroup('a:name', h.cue('a'));
+  const first = h.hook.writeDraft('a', h.setName('a', 'two'));
+  await tick();
+  // A later save of the same cue queues behind it (selecting another cue starts it).
+  const second = h.hook.writeDraft('a', h.setName('a', 'three'));
+  // Typing starts at once on another cue, while that save is still queued.
+  h.hook.beginGroup('b:name', h.cue('b'));
+  const typed = h.hook.writeDraft('b', h.setName('b', 'typed'));
+  stall.resolve();
+  assert.deepEqual(await Promise.all([first, second, typed]), [true, true, true]);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  assert.equal(h.cue('b').values.name, 'typed', 'the new draft is stored');
+  assert.equal(h.cue('a').values.name, 'three');
+  assert.equal(h.cancelled.length, 0, 'the typing was never discarded');
+  assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED), 'the history was not cleared');
+  // Both groups are steps: Undo takes the new typing back, then the earlier cue's edit.
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('b').values.name, 'one');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'one');
+});
+
+test('a change made elsewhere while the queue was busy is not taken in as the new group\'s start (#2394)', async () => {
+  const h = harness();
+  assert.equal(await h.hook.write(() => h.setName('a', 'two')(h.key('a')), 'Edit cue'), true);
+  // A recovery that checks nothing holds the queue; another tab renames cue a meanwhile.
+  const recovered = h.hook.recoverDraft({}, () => true);
+  await tick();
+  h.hook.beginGroup('b:name', h.cue('b'));
+  h.elsewhere(show => { show.cues[0].label = 'Renamed elsewhere'; return show; });
+  h.recovery.resolve();
+  await recovered;
+  await h.hook.settle();
+  assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the change is reported and the history cleared');
+});

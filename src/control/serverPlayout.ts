@@ -17,13 +17,14 @@ import type { PlayoutResult } from './playoutLink';
 import { MAX_SEQUENCE_ENTRIES, MIN_SEQUENCE_MEMBER_S, type PlayoutAction, type SequenceEntry, type Slot } from './playoutProtocol.ts';
 import { compareSlots, slotAddress } from './playoutSlots.ts';
 import { namedOnce } from './liveControls.ts';
-import { folderIdOf, folderMembers, folderMode, liveFolderIds, membersByFolder, throughRefusal } from '../model/showFolders.ts';
+import { folderIdOf, folderMembers, folderMode, liveFolderIds, membersByFolder, throughRefusal, togetherDelayMs } from '../model/showFolders.ts';
 import {
   asFolderMember,
   effectiveEnd,
   fileSeconds,
   memberProblem,
   NEEDS,
+  clearFade,
   outFade,
   playbackBlocker,
   playbackNeeds,
@@ -34,6 +35,7 @@ import {
   type MemberProblem,
   type PlaybackAbility,
 } from './cuePlayback.ts';
+import { isControlCue, isServerCue, OSC_NOT_YET } from '../model/controlCue.ts';
 
 /** One item up on the server: the cue that put it there and the SLOT it was taken to. */
 export interface ServerLive {
@@ -172,7 +174,7 @@ export function playNextTarget(
   const live = folders.length ? liveFolderIds(cues, folders) : new Set<string>();
   const at = cues.findIndex((c) => c.id === cueId);
   const cue = cues[at];
-  const item = cue?.source === 'playout' ? items.find((i) => i.id === cue.sourceId) : undefined;
+  const item = isServerCue(cue) ? items.find((i) => i.id === cue.sourceId) : undefined;
   if (!cue || !item || item.kind !== 'media') return { ok: false, reason: 'only a clip or an audio file plays the next one' };
   if (item.mediaKind === 'still') return { ok: false, reason: 'a still never ends, so nothing plays after it' };
   const address = addressOf(item);
@@ -180,7 +182,9 @@ export function playNextTarget(
   const elsewhere: { label: string; address: string }[] = [];
   for (let i = at + 1; i < cues.length; i++) {
     const c = cues[i];
-    const it = c.source === 'playout' ? items.find((x) => x.id === c.sourceId) : undefined;
+    // A control cue sends once and is no graphic to look past (osc-control-cues D3).
+    if (isControlCue(c)) continue;
+    const it = isServerCue(c) ? items.find((x) => x.id === c.sourceId) : undefined;
     if (!it || it.kind !== 'media') {
       graphics += 1;
       continue;
@@ -235,7 +239,7 @@ export function sequenceMembers(
   folders: readonly Pick<ShowFolder, 'id'>[] = [],
 ): { ok: true; members: SequenceMember[] } | { ok: false; reason: string } {
   const cue = cues.find((c) => c.id === cueId);
-  const item = cue?.source === 'playout' ? items.find((i) => i.id === cue.sourceId) : undefined;
+  const item = isServerCue(cue) ? items.find((i) => i.id === cue.sourceId) : undefined;
   if (!cue || !item) return { ok: false, reason: 'the cue is not in the rundown' };
   const members: SequenceMember[] = [{ cue, item }];
   while (effectiveEnd(members[members.length - 1].cue, members[members.length - 1].item) === 'next') {
@@ -271,15 +275,16 @@ export function takeBlocker(
   folders: readonly ShowFolder[] = [],
   graphicOf: FolderRundown['graphicOf'] = () => null,
   serverOff?: FolderRundown['serverOff'],
+  controlBlockerOf?: FolderRundown['controlBlockerOf'],
 ): string | null {
   // A folder by what it lacks: every cue names its source, and no folder does. Its mode cannot tell
   // them apart, since a folder record from another build may have none.
   if (!('sourceId' in target)) {
     const blockerOf = (c: ShowCue) => takeBlocker(c, cues, items, addressOf, ability, folders, graphicOf);
-    return folderTakeBlocker(target, folderMembers(cues, folders, target.id), { items, addressOf, graphicOf, ability, blockerOf, serverOff });
+    return folderTakeBlocker(target, folderMembers(cues, folders, target.id), { items, addressOf, graphicOf, ability, blockerOf, serverOff, controlBlockerOf });
   }
   const cue = target;
-  const item = cue.source === 'playout' ? items.find((i) => i.id === cue.sourceId) : undefined;
+  const item = isServerCue(cue) ? items.find((i) => i.id === cue.sourceId) : undefined;
   if (item?.adapter === 'vmix') {
     const blocked = vmixMediaBlocker(ability);
     if (blocked) return blocked;
@@ -347,7 +352,7 @@ export function endingAction(
     return { ...base, then: sequenceAction(members, slot).entries.slice(1) };
   }
   if (end === 'hold') return base;
-  const fadeOut = end === 'clear' ? outFade(cue) : undefined;
+  const fadeOut = end === 'clear' ? clearFade(cue, item) : undefined;
   return { ...base, playback: { end, ...(fadeOut !== undefined ? { fadeOut } : {}) } };
 }
 
@@ -504,6 +509,11 @@ export interface GraphicMember {
   layer: number;
 }
 
+/** An OSC cue of a folder: one message, sent once, never on air (docs/work-specs/osc-control-cues). */
+export interface ControlMember {
+  cue: ShowCue;
+}
+
 /** The rundown as the folder rules read it, with the page's own lookups handed in. */
 export interface FolderRundown {
   items: readonly PlayoutItem[];
@@ -516,10 +526,13 @@ export interface FolderRundown {
   blockerOf: (cue: ShowCue) => string | null;
   /** Disabled members are reported by the send path and occupy no slot in the plan. */
   serverOff?: (cue: ShowCue) => string | null;
+  /** Why an OSC cue would not send now (control/oscSend.ts `oscBlocker`), or null. Absent: this
+   *  page cannot send OSC, and a folder holding one is refused. */
+  controlBlockerOf?: (cue: ShowCue) => string | null;
 }
 
 export type TogetherPlan =
-  | { ok: true; server: readonly SequenceMember[]; graphics: readonly GraphicMember[] }
+  | { ok: true; server: readonly SequenceMember[]; graphics: readonly GraphicMember[]; controls: readonly ControlMember[] }
   | { ok: false; reason: string };
 
 /** The first two positions of a list that clash, earliest first, or null: what a folder's Take names. */
@@ -546,8 +559,17 @@ function bridgeGate(first: ShowCue | undefined, ability: PlaybackAbility | null)
 export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): TogetherPlan {
   const server: SequenceMember[] = [];
   const graphics: GraphicMember[] = [];
+  const controls: ControlMember[] = [];
   for (const cue of members) {
-    if (cue.source === 'playout') {
+    // An OSC cue that would not send refuses the whole Take before anything goes, naming it
+    // (docs/work-specs/osc-control-cues/spec.md D8).
+    if (isControlCue(cue)) {
+      const blocked = r.controlBlockerOf ? r.controlBlockerOf(cue) : OSC_NOT_YET(cue.label);
+      if (blocked) return { ok: false, reason: blocked.startsWith(cue.label) ? blocked : `${cue.label}: ${blocked}` };
+      controls.push({ cue });
+      continue;
+    }
+    if (isServerCue(cue)) {
       const item = r.items.find((i) => i.id === cue.sourceId);
       if (!item) return { ok: false, reason: `${cue.label} plays a file this production no longer lists.` };
       server.push({ cue, item });
@@ -584,7 +606,7 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
       return { ok: false, reason: `${m.cue.label}: This cue plays the next clip, and every cue of this folder starts at once. Set another ending to take it.` };
     }
   }
-  return { ok: true, server, graphics };
+  return { ok: true, server, graphics, controls };
 }
 
 /**
@@ -610,11 +632,18 @@ export interface MemberTake {
   /** Sent, and only its output can say whether it is on air: an imported OGraf package, whose
    *  Graphic answers on the output alone (control/ografOutcome.ts). */
   unconfirmed?: true;
+  /** Sent and not confirmed, so it may still happen: an OSC message whose send may have left this
+   *  computer (its On Out is owed all the same), or a server Take not answered in time. */
+  uncertain?: true;
+  /** With a server Take's `uncertain`: the slot it was sent to. */
+  sentTo?: Slot;
 }
 
 export interface MemberResult extends MemberTake {
   cueId: string;
   label: string;
+  /** An OSC cue: counted as sent, never as on air. */
+  control?: true;
   /** False when the folder was taken off before this member's turn came. */
   sent: boolean;
 }
@@ -623,10 +652,18 @@ export interface MemberResult extends MemberTake {
 export interface TogetherSend {
   server: (m: SequenceMember) => Promise<MemberTake>;
   graphic: (g: GraphicMember) => Promise<MemberTake>;
-  /** Take back off a member whose take landed after Out or All out stopped the run. */
-  off: (m: SequenceMember | GraphicMember) => Promise<void>;
+  /** An OSC cue's one send. Absent: OSC members are reported not sent. */
+  control?: (c: ControlMember) => Promise<MemberTake>;
+  /** Take back off a member whose take landed after Out or All out stopped the run. An OSC send is
+   *  never taken back: nothing undoes what a device already did. */
+  off: (m: SequenceMember | GraphicMember, at?: Slot) => Promise<void>;
   /** Out or All out has been pressed since the run began. */
   stopped: () => boolean;
+  /** Wait this long before a delayed member (`togetherDelayMs`). Absent: a real timer that ends
+   *  early once `stopped()`, so an Out frees the folder for a new Take at once. */
+  wait?: (ms: number) => Promise<void>;
+  /** The clock delays count on, in ms. Absent: `performance.now()`. */
+  now?: () => number;
 }
 
 /**
@@ -641,22 +678,66 @@ export async function runTogether(plan: Extract<TogetherPlan, { ok: true }>, sen
     const { cue } = member;
     if (send.stopped()) return { cueId: cue.id, label: cue.label, ok: false, sent: false, note: `${cue.label} was not sent: the folder was taken off first.` };
     const r = await go();
-    if (r.ok && send.stopped()) await send.off(member);
+    // Taken back off once it landed, or may still land: a server Take not answered in time (#2811).
+    if ((r.ok || r.uncertain) && send.stopped()) await send.off(member, r.ok ? undefined : r.sentTo);
     return { ...r, cueId: cue.id, label: cue.label, sent: true };
   };
+  const now = send.now ?? (() => performance.now());
+  const wait =
+    send.wait ??
+    ((ms: number) =>
+      new Promise<void>((resolve) => {
+        const end = now() + ms;
+        const tick = () => (send.stopped() || now() >= end ? resolve() : setTimeout(tick, Math.min(50, end - now())));
+        tick();
+      }));
   const results: MemberResult[] = [];
   for (const m of plan.server) results.push(await one(m, () => send.server(m)));
-  results.push(...(await Promise.all(plan.graphics.map((g) => one(g, () => send.graphic(g))))));
+  // A member's delay counts from here, when the graphics and OSC phase starts, so time spent on an
+  // earlier send is not waited again. A member still waiting when Out or All out comes is skipped
+  // (`one` and the loop below ask after the wait).
+  const start = now();
+  const untilDue = async (cue: ShowCue) => {
+    const left = togetherDelayMs(cue) - (now() - start);
+    if (left > 0) await wait(left);
+  };
+  const graphic = async (g: GraphicMember): Promise<MemberResult> => {
+    await untilDue(g.cue);
+    return one(g, () => send.graphic(g));
+  };
+  // OSC goes in the same phase as the graphics, without waiting for the cloud's answer to them, so
+  // the lights do not trail the picture by a round trip. Several OSC cues go one after another, in
+  // rundown order, so a desk receives them in the order they stand; each waits only what is left of
+  // its own delay.
+  const controls = async (): Promise<MemberResult[]> => {
+    const out: MemberResult[] = [];
+    for (const c of plan.controls) {
+      const { cue } = c;
+      await untilDue(cue);
+      if (send.stopped()) out.push({ cueId: cue.id, label: cue.label, ok: false, sent: false, control: true, note: `${cue.label} was not sent: the folder was taken off first.` });
+      else if (!send.control) out.push({ cueId: cue.id, label: cue.label, ok: false, sent: false, control: true, note: OSC_NOT_YET(cue.label) });
+      else out.push({ ...(await send.control(c)), cueId: cue.id, label: cue.label, sent: true, control: true });
+    }
+    return out;
+  };
+  const [shown, sent] = await Promise.all([Promise.all(plan.graphics.map(graphic)), controls()]);
+  results.push(...shown, ...sent);
   return results;
 }
 
 /** The note line after an All-together Take: `✓ Take: Opening, 3 of 3 on air`, or the count and
  *  every member's own sentence where one did not go, or went with a warning. */
 export function togetherNote(folderName: string, results: readonly MemberResult[]): string {
-  const up = results.filter((r) => r.ok && !r.unconfirmed).length;
+  // An OSC cue holds no air: it is counted as sent, apart from what is on air.
+  const airable = results.filter((r) => !r.control);
+  const oscs = results.filter((r) => r.control);
+  const up = airable.filter((r) => r.ok && !r.unconfirmed).length;
   // A member only its output can confirm is counted as sent, never as on air.
-  const pending = results.filter((r) => r.ok && r.unconfirmed).length;
-  const count = `${up} of ${results.length} on air${pending ? `, ${pending} sent to the outputs` : ''}`;
+  const pending = airable.filter((r) => r.ok && r.unconfirmed).length;
+  const oscSent = oscs.filter((r) => r.ok).length;
+  const osc = oscs.length ? `${oscSent} of ${oscs.length} OSC sent` : '';
+  const air = airable.length ? `${up} of ${airable.length} on air${pending ? `, ${pending} sent to the outputs` : ''}` : '';
+  const count = [air, osc].filter(Boolean).join(', ');
   // A sent member is already in the count; a ✓ only when every member is confirmed on air.
   const said = results.filter((r) => !r.ok || (!r.unconfirmed && !r.note.startsWith('✓')));
   if (!said.length) return `${pending ? '' : '✓ '}Take: ${folderName}, ${count}`;
@@ -684,6 +765,41 @@ export function clockRank(server: readonly SequenceMember[]): ReadonlyMap<string
   return new Map(ranked.map((r, rank) => [r.id, rank]));
 }
 
+/**
+ * WHY A PLAYOUT COMMAND FAILED, in the operator's words (owner, after three live streams: "the
+ * error message under the monitors wasn't always that helpful"). The Bridge writes one sentence
+ * per failure and hands on CasparCG's own status line (`raw`); a refusal by CasparCG is said here
+ * from its AMCP code, naming the file and the slot, with what to do next. Anything else - the
+ * Bridge down, a token, a server that did not answer - keeps the Bridge's own sentence, which
+ * already says what to do. `what` says what the command opened: one file or template (`name`),
+ * several (`sequence`), the NoaCG output page a Load puts on a slot (`kind: 'output'`), or nothing
+ * (an Out, Update, Next or Clear acts on what is already there).
+ */
+export function playoutTrouble(
+  result: Pick<PlayoutResult, 'state' | 'detail' | 'raw'>,
+  slot: Slot,
+  what: { name?: string; kind?: PlayoutItem['kind'] | 'output'; sequence?: true } = {},
+): string {
+  if (result.state !== 'server' || slot.adapter !== 'casparcg') return result.detail;
+  const code = Number(/^(\d{3})\b/.exec(result.raw ?? '')?.[1]);
+  if (!code) return result.detail;
+  const at = slotAddress(slot);
+  const raw = result.raw!.trim();
+  const named = what.name ? (what.kind === 'template' ? `the template ${what.name}` : what.name) : null;
+  if (code === 404) {
+    if (what.kind === 'output') return `CasparCG could not open the NoaCG output page on ${at} (${raw}). Check that the CasparCG machine can reach the internet and that its HTML producer is enabled.`;
+    if (named) return `Media offline: CasparCG could not find or open ${named} (${raw}). Check that it is in the server's ${what.kind === 'template' ? 'template' : 'media'} folder.`;
+    if (what.sequence) return `Media offline: CasparCG could not find or open one of the files (${raw}). Check the rundown for MEDIA OFFLINE.`;
+    return `CasparCG has nothing on ${at} to act on (${raw}). It may already be off.`;
+  }
+  if (code === 401) return `CasparCG refused ${at} (${raw}). Check that channel ${slot.channel} exists in the server's config.`;
+  if (code === 402 || code === 403) return `CasparCG refused a setting of this cue on ${at} (${raw}). Check the cue's settings.`;
+  if (code === 400) return `CasparCG did not understand the command NoaCG Bridge sent (${raw}). Update NoaCG Bridge; if it happens again, report it.`;
+  if (code === 502) return `CasparCG could not read ${named ?? `the file for ${at}`} (${raw}). The file may be damaged or in a format the server cannot play.`;
+  if (code >= 500) return `CasparCG failed on ${at} (${raw}). Check the server's log.`;
+  return result.detail;
+}
+
 /** One action the Bridge accepted, with what it said about the slot afterwards. */
 export interface AcceptedVerb {
   verb: ServerVerb;
@@ -701,6 +817,11 @@ export interface ServerVerbOutcome {
   ok: boolean;
   note: string;
   accepted: AcceptedVerb[];
+  /** The verb's own action was sent to CasparCG and not answered in time: it may still happen, as a
+   *  Take that airs late (issue #2811). Never set when the server refused it or was not reached. */
+  uncertain?: true;
+  /** With `uncertain`: the slot it was sent to, where an Out for it must go. */
+  sentTo?: Slot;
 }
 
 /**
@@ -715,6 +836,12 @@ export interface ServerVerbOutcome {
  * where the take WENT. `values` is read after any move-off below, at the moment the action is
  * built, as it always was.
  */
+/** A verb the server did not confirm. Sent and not answered, it may still happen, so that note never
+ *  says it failed; answered with a refusal, it did. */
+function notConfirmed(label: string, result: PlayoutResult, said: string): string {
+  return result.uncertain ? `${label} was sent but not confirmed: ${said}` : `${label} failed: ${said}`;
+}
+
 export async function runServerVerb({
   verb,
   cue,
@@ -762,7 +889,7 @@ export async function runServerVerb({
     if (off.state !== 'ok') {
       return {
         ok: false,
-        note: `${label} did not reach the playout server: ${item.name} is still on ${slotAddress(live.slot)} - ${off.detail}`,
+        note: notConfirmed(label, off, `${item.name} ${off.uncertain ? 'may still be' : 'is still'} on ${slotAddress(live.slot)}. ${playoutTrouble(off, live.slot)}`),
         accepted,
       };
     }
@@ -775,7 +902,16 @@ export async function runServerVerb({
       ? sequenceAction(sequence, slot, loop)
       : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
   const result = await act(action);
-  if (result.state !== 'ok') return { ok: false, note: `${label} did not reach the playout server: ${result.detail}`, accepted };
+  if (result.state !== 'ok') {
+    // Only a Take opens a file; every other verb acts on what is already on the slot.
+    const opened = verb !== 'take' ? {} : sequence && sequence.length > 1 ? { sequence: true as const } : item;
+    return {
+      ok: false,
+      note: notConfirmed(label, result, playoutTrouble(result, slot, opened)),
+      accepted,
+      ...(result.uncertain && slot.adapter === 'casparcg' ? { uncertain: true as const, sentTo: slot } : {}),
+    };
+  }
   took(verb, slot, result);
   // On air, and part of it did not go through (a Clear at the end the server refused): said as the
   // one untrue thing a tick would otherwise hide.

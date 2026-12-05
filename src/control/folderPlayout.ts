@@ -32,12 +32,16 @@ import type { LiveCueMap, VerbSent } from './liveCue';
 import type { FoldersPart, PlayoutSession } from './playoutSession';
 import type { FolderRundown, GraphicMember, MemberResult, MemberTake, SequenceMember, ServerVerb, ServerVerbOutcome } from './serverPlayout';
 import type { ServerOwnership } from './serverState';
+import type { Slot } from './playoutProtocol';
 import { folderMode } from '../model/showFolders.ts';
 import { clearAllCueBatches, clearCueItems } from './cueItems.ts';
 import { cueOnAir } from './folderAir.ts';
 import { folderStep, type StepMember } from './folderStep.ts';
 import { leftAlone, pressOuts, withLiveCue } from './liveCue.ts';
 import { clockRank, runTogether, togetherNote, togetherPlan } from './serverPlayout.ts';
+import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
+import { hasOscOut } from './oscSend.ts';
+import { storePart, type StorePart } from './storePart.ts';
 
 /** Why a run stopped: Out on its folder, All out (what lands after is cut), or the session's end
  *  (nothing more is sent at all). */
@@ -76,14 +80,18 @@ export interface FolderPage {
   liveCueOf: () => LiveCueMap;
   setLiveCue: (fold: (map: LiveCueMap) => LiveCueMap) => void;
   /** One verb on the playout server, reporting nothing; null when the cue has no item. */
-  serverVerb: (cue: ShowCue, verb: ServerVerb, label: string, options?: { cut?: boolean; takenAt?: number }) => Promise<ServerVerbOutcome | null>;
+  serverVerb: (cue: ShowCue, verb: ServerVerb, label: string, options?: { cut?: boolean; takenAt?: number; at?: Slot }) => Promise<ServerVerbOutcome | null>;
   /** An Out on a graphic is a press on its live candidate's layer (control/selectionAir.ts
    *  `pressOuts`). */
   selectionAired?: (graphic: string, cueId: string, take: { status: 'none' }, moves: boolean) => { landed: () => void; undo: (failed?: { uncertain?: true; stale?: true }) => void };
   /** A graphic cue's Take, reporting nothing; null when its graphic is gone. */
   takeGraphic: (cue: ShowCue, label: string) => Promise<MemberTake | null>;
-  /** A cue's own Take, as its TAKE button runs it. */
-  takeCue: (cue: ShowCue) => Promise<void>;
+  /** An OSC cue's one send (docs/work-specs/osc-control-cues D8); absent, OSC members are refused. */
+  controlTake?: (cue: ShowCue) => Promise<MemberTake>;
+  /** An OSC cue's On Out message, sent once; absent, nothing is sent on Out. */
+  controlOut?: (cue: ShowCue) => Promise<MemberTake>;
+  /** A cue's own Take, as its TAKE button runs it; 'uncertain' when a server cue's may still air. */
+  takeCue: (cue: ShowCue) => Promise<'uncertain' | void>;
   /** The page's sender (`sendVerb`). */
   send: (batches: ControlSendItem[][], label: string) => Promise<Sent>;
   /** Save the draft and close the history group: started once a folder's Take or step has sent,
@@ -95,6 +103,14 @@ export interface FolderPage {
 export interface FolderPlayoutIo {
   /** The clock a server take is stamped with (`performance.now`). */
   now: () => number;
+  /** Where a One-by-one folder's step is kept for this tab when the folder holds an OSC cue
+   *  (docs/work-specs/osc-control-cues/spec.md D8). An OSC cue is
+   *  never on air, so after a reload the air cannot say a step passed it, and the next press would
+   *  send it again. Absent: not kept. */
+  oscSteps?: { load: () => Record<string, string>; save: (steps: Record<string, string>) => void };
+  /** Which OSC cues each folder sent a Take for and owes an On Out message, kept for this tab so
+   *  an Out after a reload still sends it. Absent: kept in memory only. */
+  oscSent?: { load: () => Record<string, string[]>; save: (sent: Record<string, string[]>) => void };
 }
 
 export interface FolderPlayout {
@@ -106,20 +122,39 @@ export interface FolderPlayout {
   step: (folder: ShowFolder) => Promise<void>;
   /** Take cues off for a step; false, with the note said, when one did not go off. */
   off: (cues: readonly ShowCue[]) => Promise<boolean>;
-  /** Stop every folder still being sent. All out also sends every One-by-one folder to the top. */
+  /** Stop every folder still being sent. All out also sends every One-by-one folder to the top,
+   *  and every folder's owed On Out messages; it answers their failures' sentences. */
   /** `keep`: folders whose One-by-one step All out leaves where it is, the production's OBS
    *  scenes (obs-scenes OS1b C9). Their runs still stop. */
-  stopAll: (reason: 'all-out' | 'ended', keep?: ReadonlySet<string>) => void;
+  stopAll: (reason: 'all-out' | 'ended', keep?: ReadonlySet<string>) => Promise<string[]>;
   /** A folder's Take or step is still being sent. */
   running: (folderId: string) => boolean;
   /** Forget why these cues' last folder Take missed them: they were taken since, or taken off. */
   clearMisses: (ids: readonly string[]) => void;
   /** A cue of a One-by-one folder went on air, by whatever route: the folder's step stands on it. */
   noteStep: (cue: ShowCue) => void;
+  /** An OSC cue whose Take may have left: a One-by-one folder member's On Out is owed by its
+   *  folder, any other's by the cue itself, sent at its own Out or at All out. `since` is
+   *  `allOuts()` read at the press: when an All out came while the Take was on its way, the cue's
+   *  own On Out goes now, as a folder's does. */
+  oweOut: (cue: ShowCue, since?: number) => void;
+  /** How many All outs (and session ends) this session has had: a press reads it as it starts. */
+  allOuts: () => number;
+  /** Out on one OSC cue: send the On Out message it owes; the sentence to say, or null when it
+   *  owed none. */
+  outCue: (cue: ShowCue) => Promise<string | null>;
+  /** The OSC cues whose On Out message is owed: true for one that owes it itself (Out on the cue
+   *  sends it), false for one a folder owes. */
+  owedOuts: StorePart<ReadonlyMap<string, boolean>>;
+  /** After a reload, put back the One-by-one steps this tab kept for folders holding an OSC cue (`io.oscSteps`). */
+  restoreOscSteps: () => void;
   /** A failed send landed after all: each member's failure it settled is no miss any more.
    *  `settle` answers null for a sentence it settled (./failedSends.ts `heard`). */
   settleMisses: (settle: (shown: string) => string | null) => void;
 }
+
+/** The key an OSC cue taken on its own owes its On Out under, beside the folders' ids. */
+const ownKey = (cueId: string) => `cue:${cueId}`;
 
 /** Move the `folders` part. */
 function writeFolders(session: PlayoutSession, fold: (folders: FoldersPart) => FoldersPart) {
@@ -134,15 +169,105 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       const next = fold(f[key]);
       return next === f[key] ? f : { ...f, [key]: next };
     });
-  const steps = field('folderSteps');
+  const writeSteps = field('folderSteps');
+  /** A folder holding an OSC cue: its step is kept for the tab, wherever it stands, since the air
+   *  cannot say a step passed an OSC cue. */
+  const holdsOsc = (folderId: string, cues: readonly ShowCue[]) => cues.some((c) => c.folderId === folderId && isControlCue(c));
+  /** Keep the steps of folders that hold an OSC cue for this tab, every time the steps move. */
+  const keepOscSteps = () => {
+    if (!io.oscSteps) return;
+    const cues = page().cues;
+    const kept = Object.fromEntries(Object.entries(session.folders.get().folderSteps)
+      .filter((entry): entry is [string, string] => typeof entry[1] === 'string' && holdsOsc(entry[0], cues)));
+    io.oscSteps.save(kept);
+  };
+  const steps = (fold: (m: FoldersPart['folderSteps']) => FoldersPart['folderSteps']) => {
+    writeSteps(fold);
+    keepOscSteps();
+  };
   const misses = field('takeMisses');
+
+  // ON OUT MESSAGES. An OSC cue a folder sent is owed its On Out message when that folder goes out:
+  // Out, All out, or a One-by-one folder's last press. An OSC cue taken on its own owes it to
+  // itself, under its own key (`ownKey`), sent at Out on that cue or at All out (owner request of
+  // 2026-11-23: one cue holds the lights' go and their return). Only a cue whose Take message was
+  // sent is owed one, each is sent once, and a cue owes it once: a folder's debt replaces the
+  // cue's own, and a cue its folder already owes for takes on none of its own.
+  const owed: Record<string, string[]> = { ...(io.oscSent?.load() ?? {}) };
+  /** Each owed cue: true when it owes its On Out itself, false when a folder owes it. */
+  const owedNow = () => new Map(Object.entries(owed).flatMap(([key, ids]) => ids.map((id) => [id, key === ownKey(id)] as const)));
+  const owedOuts = storePart<ReadonlyMap<string, boolean>>(owedNow());
+  const keepOwed = () => {
+    io.oscSent?.save(Object.fromEntries(Object.entries(owed).filter(([, ids]) => ids.length)));
+    owedOuts.set(owedNow());
+  };
+  const owe = (key: string, cue: ShowCue) => {
+    if (!hasOscOut(cue)) return;
+    const own = ownKey(cue.id);
+    if (key === own && Object.entries(owed).some(([k, ids]) => k !== own && ids.includes(cue.id))) return;
+    if (key !== own) delete owed[own];
+    const ids = owed[key] ?? [];
+    if (!ids.includes(cue.id)) owed[key] = [...ids, cue.id];
+    keepOwed();
+  };
+  /** Send what a folder owes, in the order its cues were sent; the failures' sentences, and every
+   *  sentence into `said` when given. */
+  const sendOuts = async (p: FolderPage, folderId: string, said?: string[]): Promise<string[]> => {
+    const ids = owed[folderId] ?? [];
+    if (!ids.length) return [];
+    delete owed[folderId];
+    keepOwed();
+    const failed: string[] = [];
+    for (const id of ids) {
+      const cue = p.cues.find((c) => c.id === id);
+      if (!cue || !hasOscOut(cue) || !p.controlOut || !session.alive()) continue;
+      const r = await p.controlOut(cue);
+      said?.push(r.note);
+      if (!r.ok) failed.push(r.note);
+    }
+    return failed;
+  };
 
   const clearMisses = (ids: readonly string[]) =>
     misses((m) => (ids.some((id) => id in m) ? Object.fromEntries(Object.entries(m).filter(([id]) => !ids.includes(id))) : m));
 
+  /** After a reload: a folder holding an OSC cue stands where its step stood, unless this page
+   *  already moved it. */
+  const restoreOscSteps = () => {
+    const kept = io.oscSteps?.load() ?? {};
+    const cues = page().cues;
+    writeSteps((m) => {
+      const back = Object.entries(kept).filter(([folderId, cueId]) => !(folderId in m) && holdsOsc(folderId, cues) && cues.some((c) => c.id === cueId && c.folderId === folderId));
+      return back.length ? { ...m, ...Object.fromEntries(back) } : m;
+    });
+  };
+
   const noteStep = (cue: ShowCue) => {
     const folder = cue.folderId ? page().folders.get(cue.folderId) : undefined;
-    if (folder && folderMode(folder) === 'manual') steps((m) => (m[folder.id] === cue.id ? m : { ...m, [folder.id]: cue.id }));
+    if (!folder || folderMode(folder) !== 'manual') return;
+    steps((m) => (m[folder.id] === cue.id ? m : { ...m, [folder.id]: cue.id }));
+    if (isControlCue(cue)) owe(folder.id, cue);
+  };
+  /** Bumped by every All out and the session's end, so a Take that was on its way can tell. */
+  let stops = 0;
+  const oweOut = (cue: ShowCue, since?: number) => {
+    if (!isControlCue(cue)) return;
+    const folder = cue.folderId ? page().folders.get(cue.folderId) : undefined;
+    // A One-by-one member's late Take is its folder's step to settle (`step` sends what it owes).
+    if (folder && folderMode(folder) === 'manual') return owe(folder.id, cue);
+    if (since === undefined || since === stops) return owe(ownKey(cue.id), cue);
+    // All out came while this Take was on its way and found nothing owed: its On Out goes now.
+    const p = page();
+    if (!hasOscOut(cue) || !p.controlOut || !session.alive()) return;
+    void p.controlOut(cue).then((r) => {
+      if (!r.ok) p.note(r.note);
+    });
+  };
+  const outCue = async (cue: ShowCue): Promise<string | null> => {
+    if (!owed[ownKey(cue.id)]?.length) return null;
+    const said: string[] = [];
+    await sendOuts(page(), ownKey(cue.id), said);
+    return said.join(' ') || null;
   };
 
   /** Whether a cue is on air now, from the store as it stands and liveCue as last set. */
@@ -178,12 +303,13 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
   };
 
   /** Take back off a member whose take landed after Out or All out stopped its folder's Take. After
-   *  the session's end nothing is sent: what the server accepted stands. */
-  const offLate = async (p: FolderPage, m: SequenceMember | GraphicMember, reason: StopReason | null) => {
+   *  the session's end nothing is sent: what the server accepted stands. `at`: where a Take that may
+   *  still air was sent, since the page knows nothing of it up there. */
+  const offLate = async (p: FolderPage, m: SequenceMember | GraphicMember, reason: StopReason | null, at?: Slot) => {
     if (reason === 'ended' || !session.alive()) return;
     const cut = reason === 'all-out';
     if ('item' in m) {
-      const off = await p.serverVerb(m.cue, 'out', cut ? 'All out' : 'Out', cut ? { cut: true } : {});
+      const off = await p.serverVerb(m.cue, 'out', cut ? 'All out' : 'Out', { ...(cut ? { cut: true } : {}), ...(at ? { at } : {}) });
       if (off && !off.ok) p.note(off.note);
       return;
     }
@@ -209,8 +335,11 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
         const outcome = await p.serverVerb(members[0], 'take', `Take of ${p.folderName(folder)}`);
         if (!outcome) return;
         if (run.stop) {
-          // Out came while the Take was on its way: what it put up goes back off.
+          // Out came while the Take was on its way: what it put up goes back off. A Take the server
+          // did not answer in time may still air (#2811): its Out goes too, and the server runs it
+          // after the Take, so the clip leaves once it is up.
           if (outcome.ok) for (const m of members) if (onAirNow(p, m)) await offLate(p, { cue: m, item: p.itemOf(m)! }, run.stop);
+          if (outcome.uncertain) await offLate(p, { cue: members[0], item: p.itemOf(members[0])! }, run.stop, outcome.sentTo);
           return;
         }
         p.note(outcome.note);
@@ -227,7 +356,22 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       const results: MemberResult[] = await runTogether(plan, {
         server: async (m) => (await p.serverVerb(m.cue, 'take', `Take of ${m.cue.label}`, { takenAt: t0 + (rank.get(m.cue.id) ?? 0) })) ?? { ok: false, note: `${m.cue.label} plays a file this production no longer lists.` },
         graphic: async (g) => (await p.takeGraphic(g.cue, `Take of ${g.cue.label}`)) ?? { ok: false, note: `${g.cue.label} points at a graphic this production no longer has.` },
-        off: (m) => offLate(p, m, run.stop),
+        ...(p.controlTake ? {
+          control: async (c: { cue: ShowCue }) => {
+            const r = await p.controlTake!(c.cue);
+            if (!r.ok && !r.uncertain) return r;
+            // Out came while this message was on its way: the folder already sent what it owed, so
+            // this cue's On Out goes now. After the session's end nothing more is sent.
+            if (run.stop === 'out' || run.stop === 'all-out') {
+              if (hasOscOut(c.cue) && p.controlOut && session.alive()) {
+                const back = await p.controlOut(c.cue);
+                if (!back.ok) p.note(back.note);
+              }
+            } else owe(folder.id, c.cue);
+            return r;
+          },
+        } : {}),
+        off: (m, at) => offLate(p, m, run.stop, at),
         stopped: () => run.stop !== null,
       });
       if (run.stop) return;
@@ -257,25 +401,28 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     steps((m) => (m[folder.id] === null ? m : { ...m, [folder.id]: null }));
     const members = p.members.get(folder.id) ?? [];
     clearMisses(members.map((c) => c.id));
+    // The lights go back with the graphics, not after them.
+    const outs = sendOuts(p, folder.id);
     const notes: string[] = [];
-    for (const cue of members.filter((c) => c.source === 'playout' && onAirNow(p, c))) {
+    for (const cue of members.filter((c) => isServerCue(c) && onAirNow(p, c))) {
       const off = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
       if (off && !off.ok) notes.push(off.note);
     }
-    const graphicsFailed = await graphicsOff(p, members.filter((c) => c.source !== 'playout' && onAirNow(p, c)));
+    const graphicsFailed = await graphicsOff(p, members.filter((c) => isGraphicCue(c) && onAirNow(p, c)));
     if (graphicsFailed) notes.push(graphicsFailed);
+    notes.push(...(await outs));
     p.note(notes.length ? `Out: ${p.folderName(folder)} did not take all of it off. ${notes.join(' ')}` : `✓ Out: ${p.folderName(folder)}`);
   };
 
   const offWith = async (p: FolderPage, cues: readonly ShowCue[]): Promise<boolean> => {
-    for (const cue of cues.filter((c) => c.source === 'playout')) {
+    for (const cue of cues.filter(isServerCue)) {
       const res = await p.serverVerb(cue, 'out', `Out of ${cue.label}`);
       if (res && !res.ok) {
         p.note(res.note);
         return false;
       }
     }
-    const failed = await graphicsOff(p, cues.filter((c) => c.source !== 'playout'));
+    const failed = await graphicsOff(p, cues.filter(isGraphicCue));
     if (failed) p.note(failed);
     return !failed;
   };
@@ -308,17 +455,28 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
       if (!(await offWith(p, off))) return;
       if (!cue) {
         steps((m) => ({ ...m, [folder.id]: null }));
-        p.note(`✓ ${name}: back to its first cue`);
+        const failed = await sendOuts(p, folder.id);
+        p.note(failed.length ? failed.join(' ') : `✓ ${name}: back to its first cue`);
         return;
       }
       if (run.stop) return;
-      await p.takeCue(cue);
+      const took = await p.takeCue(cue);
       // Out or All out came while the take was on its way: what it put up goes back off, and the
       // folder stays back at the top, where Out put it, whatever that take remembered.
       if (!run.stop) return;
+      if (isControlCue(cue)) {
+        // Its Take landed after Out or All out had sent what the folder owed: its On Out goes now.
+        if (run.stop !== 'ended') {
+          const failed = await sendOuts(p, folder.id);
+          if (failed.length) p.note(failed.join(' '));
+        }
+        steps((m) => ({ ...m, [folder.id]: null }));
+        return;
+      }
       const item = p.itemOf(cue);
       if (item) {
-        if (onAirNow(p, cue)) await offLate(p, { cue, item }, run.stop);
+        // A Take not answered in time may still air (#2811): its Out is owed too, on its own slot.
+        if (took === 'uncertain' || onAirNow(p, cue)) await offLate(p, { cue, item }, run.stop);
       } else {
         const graphic = p.graphicOf(cue);
         if (graphic) await offLate(p, { cue, graphic, layer: 0 }, run.stop);
@@ -327,20 +485,25 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     }));
   };
 
-  const stopAll = (reason: 'all-out' | 'ended', keep?: ReadonlySet<string>) => {
+  const stopAll = async (reason: 'all-out' | 'ended', keep?: ReadonlySet<string>): Promise<string[]> => {
     // A folder's Take still being sent sends nothing more, and what of it lands after is cut too:
     // nothing airs after the panic control. A scene's too: what had not landed was not on air, so
     // cutting it leaves "out" out, and its server cues must never start after All out.
     for (const run of runs.values()) run.stop = reason;
+    stops += 1;
     if (reason === 'ended') {
       runs.clear();
-      return;
+      return [];
     }
     // Every One-by-one folder starts again from its first cue, but an OBS scene keeps its place.
     steps((m) => Object.fromEntries(Object.keys(m).map((id) => [id, keep?.has(id) ? m[id] : null])));
+    const p = page();
+    const failed: string[] = [];
+    for (const folderId of Object.keys(owed)) if (!keep?.has(folderId)) failed.push(...(await sendOuts(p, folderId)));
+    return failed;
   };
 
-  session.onDispose(() => stopAll('ended'));
+  session.onDispose(() => void stopAll('ended'));
 
   return {
     take,
@@ -351,6 +514,11 @@ export function createFolderPlayout(session: PlayoutSession, io: FolderPlayoutIo
     running: (folderId) => runs.has(folderId),
     clearMisses,
     noteStep,
+    oweOut,
+    allOuts: () => stops,
+    outCue,
+    owedOuts,
+    restoreOscSteps,
     settleMisses: (settle) =>
       misses((m) => {
         const kept = Object.entries(m).filter(([, missed]) => settle(missed) !== null);
