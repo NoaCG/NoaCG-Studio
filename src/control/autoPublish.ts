@@ -325,40 +325,45 @@ export function createAutoPublisher(io: AutoPublishIo): AutoPublisher {
 /**
  * WHICH CONFIRMATIONS ARE THIS PAGE'S SAVE (G3 section 3, "Its own saves"). The publisher starts a
  * moment after the page opens, so a save of the production can already be on its way then; it is
- * announced when confirmed like any later one (cicd-followup fix-2535, rules F1 to F5).
+ * announced when confirmed like any later one (cicd-followup fix-2535, rules F1 to F5). Each `next`
+ * answers whether that state confirms a save of this production.
  *
  * Personal: `confirmed` is the record identity (`updatedAt`) the server last confirmed, null when
- * unknown. Each sync state comes with the production's `updatedAt` now. `synced` means every local
- * change is confirmed, so it always moves that identity; it announces a save only after a pass this
- * page ran (`syncing`, not its own catch-up) and only when the record differs from the identity
- * last confirmed. A pass that confirms only other records, a catch-up, and another tab's change
- * confirmed by that tab (pending, then synced with no pass here) announce nothing.
- *
- * Team: `pending` is whether its save is pending when the publisher starts; a save is announced
- * when the pending state clears, outside a catch-up.
+ * unknown. `synced` means every local change is confirmed, so it always moves that identity (its
+ * `updatedAt` is read only then); it announces a save only after a pass this page ran (`syncing`,
+ * not its own catch-up) and only when the record differs from the identity last confirmed. A pass
+ * that confirms only other records, a catch-up, and another tab's change confirmed by that tab
+ * (pending, then synced with no pass here) announce nothing.
  */
-export function ownSaveWatch(start: { team: true; pending: boolean } | { team: false; confirmed: string | null }): {
-  /** A sync state (personal) or the team save state; answers whether it confirms a save of this production. */
-  next(state: { phase: string; updatedAt: string | null; catchingUp: boolean } | { pending: boolean; catchingUp: boolean }): boolean;
+export function syncSaveWatch(confirmed: string | null): {
+  next(phase: string, updatedAt: () => string | null, catchingUp: boolean): boolean;
 } {
-  let saving = start.team ? start.pending : false;
-  let confirmed = start.team ? null : start.confirmed;
+  let saving = false;
   return {
-    next(state) {
-      if ('pending' in state) {
-        const cleared = saving && !state.pending && !state.catchingUp;
-        saving = state.pending;
-        return cleared;
-      }
-      if (state.phase === 'syncing') {
-        saving = !state.catchingUp;
+    next(phase, updatedAt, catchingUp) {
+      if (phase === 'syncing') {
+        saving = !catchingUp;
         return false;
       }
-      if (state.phase !== 'synced') return false;
-      const own = saving && state.updatedAt !== confirmed;
+      if (phase !== 'synced') return false;
+      const now = updatedAt();
+      const own = saving && now !== confirmed;
       saving = false;
-      confirmed = state.updatedAt;
+      confirmed = now;
       return own;
+    },
+  };
+}
+
+/** Team: `pending` is whether its save is pending at the start; a save is announced when the
+ *  pending state clears, outside a catch-up. */
+export function teamSaveWatch(pending: boolean): { next(pending: boolean, catchingUp: boolean): boolean } {
+  let saving = pending;
+  return {
+    next(now, catchingUp) {
+      const cleared = saving && !now && !catchingUp;
+      saving = now;
+      return cleared;
     },
   };
 }

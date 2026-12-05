@@ -120,8 +120,8 @@ own, confirmed 30 s before the page noticed.
 
 ### Proof
 
-- Node: `scripts/auto-publish.test.mjs` F1, F2, F4, F5 over `ownSaveWatch`, which the hook
-  imports. Mutation: the old rule (baseline taken from the record at the start, team pending
+- Node: `scripts/auto-publish.test.mjs` F1, F2, F4, F5 over `syncSaveWatch` and `teamSaveWatch`
+  (`src/control/autoPublish.ts`), which the hook imports. Mutation: the old rule (baseline taken from the record at the start, team pending
   ignored) re-injected turns F1 and F4 red; restored, 16 of 16 pass.
 - e2e, local (this worker, local stack, one worker, retries 0), line 797 twice with traces:
   - before both fixes: j-0003 failed (publish 27.5 s after the save);
@@ -149,7 +149,7 @@ defect. Six findings, all confirmed against the code:
 - the trial's count and exclusion were not written down (nit; section below).
 
 One rule fixes the first three: `synced` means every local change is confirmed, so it always moves
-the identity (in the hook while the page may publish, and in `ownSaveWatch`), and only a pass this
+the identity (in the hook while the page may publish, and in `syncSaveWatch`), and only a pass this
 page ran (`syncing`, not a catch-up) can be its own save. New Node cases for the catch-up and the
 other tab. With `main`'s original rule re-injected, F1, F2 (other tab), F4 and F5 fail; restored,
 17 of 17 pass.
@@ -168,5 +168,15 @@ included).
 So neither the AC-5 signature nor #2535's AC-2 reproduces with the file alone, on CI or here. The
 CI failures happen in a configured shard, after the other specs of that shard ran in the same
 worker with the same account, and the retry (a fresh worker) passes.
+
+### /check simplify (four cleanup passes)
+
+Applied: the watch split into `syncSaveWatch` and `teamSaveWatch` (no union types), the team
+re-read driven by `teamSaveWatch` instead of a second hand-written edge, one `teamPending` and one
+`updatedAtOf` lookup, and the record read only on `synced`. Skipped, with reasons: reporting pushed
+record ids from `runSync` (a change to the shared sync engine outside this diff and its reviewed
+Rules, and it still could not tell a catch-up or another tab's write apart); dropping the identity
+update on every synced state or the team subscription once the revision is known (an O(1) store
+read per notice).
 
 (The AC-5 output signature at line 1101 and #2535's AC-2 are investigated separately below.)

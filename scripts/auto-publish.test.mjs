@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { createAutoPublisher, ownSaveWatch, OTHERS_GRACE_MS, RED_AFTER_MS, RED_HEADER } = await import('../src/control/autoPublish.ts');
+const { createAutoPublisher, syncSaveWatch, teamSaveWatch, OTHERS_GRACE_MS, RED_AFTER_MS, RED_HEADER } = await import('../src/control/autoPublish.ts');
 assert.equal(RED_HEADER, 'Saved, not on the outputs');
 
 /** A virtual clock with timers. */
@@ -308,12 +308,12 @@ test('R7: a sync with no newer save neither lifts a refusal nor restarts the fai
 // 'pending' at once, then 'syncing', then 'synced'. Each case asks only whether a save of this
 // production is announced, and how often.
 const personal = (confirmed, steps) => {
-  const watch = ownSaveWatch({ team: false, confirmed });
-  return steps.map(([phase, updatedAt, catchingUp = false]) => watch.next({ phase, updatedAt, catchingUp })).filter(Boolean).length;
+  const watch = syncSaveWatch(confirmed);
+  return steps.map(([phase, updatedAt, catchingUp = false]) => watch.next(phase, () => updatedAt, catchingUp)).filter(Boolean).length;
 };
 const team = (pending, steps) => {
-  const watch = ownSaveWatch({ team: true, pending });
-  return steps.map(([p, catchingUp = false]) => watch.next({ pending: p, catchingUp })).filter(Boolean).length;
+  const watch = teamSaveWatch(pending);
+  return steps.map(([p, catchingUp = false]) => watch.next(p, catchingUp)).filter(Boolean).length;
 };
 
 test('F1: a save of this production on its way when the publisher starts is announced once confirmed', () => {
