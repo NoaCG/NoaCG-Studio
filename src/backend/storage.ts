@@ -15,7 +15,6 @@
 
 import {
   loadAllLooks,
-  upsertLook,
   upsertLooks,
   deleteLook,
   type SavedLook,
@@ -24,8 +23,8 @@ import { loadLegacyBrand, saveLegacyBrand, clearLegacyBrand, type ProjectBrand }
 import { loadProject, upsertProject, clearProject, graphicSuperseded, type SavedProject } from '../model/project';
 import { loadAllShows, upsertShows, deleteShow, separateMergedScenes, type Show } from '../model/shows';
 import { mergeSyncedShow } from '../model/showSyncMerge';
-import { captureDurableWrites, commitDurableReceipt, readSyncBase, writeSyncBase } from '../model/durableStore';
-import { loadAllGraphics, upsertGraphic, upsertGraphics, deleteGraphic, type GraphicDoc } from '../model/library';
+import { captureDurableWrites, commitDurableReceipt, readSyncBase, writeSyncBase, type DurableKey } from '../model/durableStore';
+import { loadAllGraphics, upsertGraphics, deleteGraphic, type GraphicDoc } from '../model/library';
 import {
   loadAllSavedVideoRecords,
   upsertSavedVideoRecord,
@@ -140,6 +139,21 @@ export function toStoredRecord(kind: SyncKind, id: string, body: unknown): Store
 }
 
 /**
+ * Run one model write and answer once IndexedDB has KEPT it, throwing when it was refused. The
+ * durable store answers a write from its in-memory mirror at once and rolls the mirror back when
+ * the database refuses it later (storage full), so a sync that went on from the mirror's answer
+ * pushed, or counted as pulled, a version this device no longer held, and the next pass pushed
+ * the older one over the other device's edit (PR #2876 review). Every write's answer is claimed
+ * before the first refusal is thrown.
+ */
+async function kept(key: DurableKey, write: () => string | null | void): Promise<void> {
+  const { result, receipts } = captureDurableWrites(key, write);
+  if (typeof result === 'string' && result) throw new Error(result);
+  const refused = (await Promise.all(receipts.map(commitDurableReceipt))).find((error) => error !== null);
+  if (refused) throw new Error(refused);
+}
+
+/**
  * localStorage-backed provider — a thin async adapter over the existing model helpers, so there is
  * exactly one serialization path (no divergence between the live editor and the sync engine). list()
  * surfaces tombstones (loadAll*) so the sync engine can propagate deletes.
@@ -169,23 +183,14 @@ export class LocalStorageProvider implements StorageProvider {
     return all.find((r) => r.id === id) ?? null;
   }
 
+  /** Writes a pulled record, a merge, a settle or a conflicted copy, and answers only once it is kept:
+   *  a refused write throws (see `kept`). */
   async put(record: StoredRecord): Promise<void> {
-    if (record.kind === 'look') upsertLook(record.body as SavedLook);
-    else if (record.kind === 'show') {
-      // A refused write throws: the sync must never push a production as kept here (a merge, a
-      // settle, a copy) that this device does not hold. The durable store answers from its mirror
-      // at once and IndexedDB can still refuse the write after, rolling the mirror back (storage
-      // full), so the put answers only once the database has its write (PR #2876 review).
-      const { result, receipts } = captureDurableWrites('spx-gfx-shows', () => upsertShows([record.body as Show]));
-      if (result) throw new Error(result);
-      for (const receipt of receipts) {
-        const refused = await commitDurableReceipt(receipt);
-        if (refused) throw new Error(refused);
-      }
-    }
-    else if (record.kind === 'graphic') upsertGraphic(record.body as GraphicDoc);
-    else if (record.kind === 'video') upsertSavedVideoRecord(record.body as SavedVideoRecord);
-    else if (record.kind === 'project') upsertProject(record.body as SavedProject);
+    if (record.kind === 'look') await kept('spx-gfx-looks', () => upsertLooks([record.body as SavedLook]));
+    else if (record.kind === 'show') await kept('spx-gfx-shows', () => upsertShows([record.body as Show]));
+    else if (record.kind === 'graphic') await kept('spx-gfx-graphics', () => upsertGraphics([record.body as GraphicDoc]));
+    else if (record.kind === 'video') await kept('spx-gfx-video-saved', () => upsertSavedVideoRecord(record.body as SavedVideoRecord));
+    else if (record.kind === 'project') await kept('spx-gfx-project', () => upsertProject(record.body as SavedProject));
     else saveLegacyBrand(record.body as ProjectBrand);
   }
 
@@ -209,13 +214,14 @@ export class LocalStorageProvider implements StorageProvider {
       else if (record.kind === 'look') looks.push(record.body as SavedLook);
       else rest.push(record);
     }
-    const errors = [
-      graphics.length > 0 ? upsertGraphics(graphics) : null,
-      shows.length > 0 ? upsertShows(shows) : null,
-      looks.length > 0 ? upsertLooks(looks) : null,
-    ].filter((error): error is string => error !== null);
+    const writes = await Promise.allSettled([
+      graphics.length > 0 ? kept('spx-gfx-graphics', () => upsertGraphics(graphics)) : null,
+      shows.length > 0 ? kept('spx-gfx-shows', () => upsertShows(shows)) : null,
+      looks.length > 0 ? kept('spx-gfx-looks', () => upsertLooks(looks)) : null,
+    ]);
     for (const record of rest) await this.put(record);
-    if (errors.length > 0) throw new Error(errors[0]);
+    const refused = writes.find((write): write is PromiseRejectedResult => write.status === 'rejected');
+    if (refused) throw refused.reason;
   }
 
   /** The working draft stops being that graphic: another device's version holds its id now, so
