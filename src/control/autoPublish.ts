@@ -327,11 +327,12 @@ export function createAutoPublisher(io: AutoPublishIo): AutoPublisher {
  * moment after the page opens, so a save of the production can already be on its way then; it is
  * announced when confirmed like any later one (cicd-followup fix-2535, rules F1 to F5).
  *
- * Personal: `confirmed` is the record identity (`updatedAt`) the server last confirmed, as the page
- * read it on open; null when unknown. Each sync state is given with the production's `updatedAt`
- * now; a pass that ends synced after one this page did not start for its own catch-up is a save of
- * the production when the record differs from the identity last confirmed. A pass that confirms
- * only other records leaves it equal and announces nothing.
+ * Personal: `confirmed` is the record identity (`updatedAt`) the server last confirmed, null when
+ * unknown. Each sync state comes with the production's `updatedAt` now. `synced` means every local
+ * change is confirmed, so it always moves that identity; it announces a save only after a pass this
+ * page ran (`syncing`, not its own catch-up) and only when the record differs from the identity
+ * last confirmed. A pass that confirms only other records, a catch-up, and another tab's change
+ * confirmed by that tab (pending, then synced with no pass here) announce nothing.
  *
  * Team: `pending` is whether its save is pending when the publisher starts; a save is announced
  * when the pending state clears, outside a catch-up.
@@ -341,7 +342,7 @@ export function ownSaveWatch(start: { team: true; pending: boolean } | { team: f
   next(state: { phase: string; updatedAt: string | null; catchingUp: boolean } | { pending: boolean; catchingUp: boolean }): boolean;
 } {
   let saving = start.team ? start.pending : false;
-  let savedAt = start.team ? null : start.confirmed;
+  let confirmed = start.team ? null : start.confirmed;
   return {
     next(state) {
       if ('pending' in state) {
@@ -349,15 +350,15 @@ export function ownSaveWatch(start: { team: true; pending: boolean } | { team: f
         saving = state.pending;
         return cleared;
       }
-      if (state.phase === 'syncing' || state.phase === 'pending') {
+      if (state.phase === 'syncing') {
         saving = !state.catchingUp;
         return false;
       }
-      if (state.phase !== 'synced' || !saving) return false;
+      if (state.phase !== 'synced') return false;
+      const own = saving && state.updatedAt !== confirmed;
       saving = false;
-      if (state.updatedAt === savedAt) return false;
-      savedAt = state.updatedAt;
-      return true;
+      confirmed = state.updatedAt;
+      return own;
     },
   };
 }

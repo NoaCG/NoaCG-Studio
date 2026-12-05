@@ -130,4 +130,43 @@ own, confirmed 30 s before the page noticed.
     21:42:08.168, revision read at 08.201, publish at 08.605; the second run 21:42:30.502,
     30.530, 30.927.
 
+### /check review round 1 (code-review, high, on 23d00d29)
+
+Family: F2 ("a pass that confirms only other records announces nothing") and F4. Class: product
+defect. Six findings, all confirmed against the code:
+
+- the publisher's starting identity came only from the opening read, so saves confirmed while the
+  publisher was off (switch off, its read pending, a restart) left it stale and a later
+  other-record pass was announced (important);
+- a catch-up pass never moved the identity, so the next other-record pass was announced
+  (pre-existing on main, same class);
+- another tab's change of this production, adopted here and confirmed by that tab, was announced
+  as this page's save, skipping the grace that lets the saving page go first (pre-existing, same
+  class);
+- the team F6 re-read ran on every team-state notice while the revision was unknown, not only when
+  this production's save stopped pending (important);
+- F6 ignored a pass that wrote the row but ended `error` (nit);
+- the trial's count and exclusion were not written down (nit; section below).
+
+One rule fixes the first three: `synced` means every local change is confirmed, so it always moves
+the identity (in the hook while the page may publish, and in `ownSaveWatch`), and only a pass this
+page ran (`syncing`, not a catch-up) can be its own save. New Node cases for the catch-up and the
+other tab. With `main`'s original rule re-injected, F1, F2 (other tab), F4 and F5 fail; restored,
+17 of 17 pass.
+
+## Trials on CI runners
+
+**Pre-fix measurement**, written here after the run (the count was chosen before it: 7 whole-file
+repeats, the most that fit the trial's 75 minutes at the CI history's ~8 min a file). `npm run
+trial:publish-guard-measure`: `endurance.yml` on this branch at 9840cacf (no product change), one
+ubuntu-latest runner, local Supabase, one worker, retries off, the whole file in order 7 times
+except "two members" (it needs the teammate account, which the trial does not make; it has no
+recorded failure). Run [47570221179](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47570221179):
+**77 of 77 passed** (1.1 h). AC-5 passed 7 of 7, line 797 7 of 7 (53 s each, the 30 s wait
+included).
+
+So neither the AC-5 signature nor #2535's AC-2 reproduces with the file alone, on CI or here. The
+CI failures happen in a configured shard, after the other specs of that shard ran in the same
+worker with the same account, and the retry (a fresh worker) passes.
+
 (The AC-5 output signature at line 1101 and #2535's AC-2 are investigated separately below.)

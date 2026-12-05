@@ -344,7 +344,17 @@ test('F4: one announcement per pass that confirms a change of this production', 
   assert.equal(personal('t1', [['synced', 't1'], ['synced', 't1']]), 0, 'a replayed synced state is not a pass');
 });
 
-test('F5: the publisher\'s own catch-up pass announces nothing', () => {
+test('F5: the publisher\'s own catch-up pass announces nothing, and the next pass of other records neither', () => {
   assert.equal(personal('t1', [['syncing', 't2', true], ['synced', 't2', true]]), 0);
+  // The catch-up brought t3 from another device; a later pass pushes only another record.
+  assert.equal(personal('t1', [['syncing', 't1', true], ['synced', 't3', true], ['pending', 't3'], ['syncing', 't3'], ['synced', 't3']]), 0);
   assert.equal(team(true, [[false, true]]), 0);
+});
+
+test('F2: another tab\'s change of this production, confirmed by that tab, is not this page\'s save', () => {
+  // Adopted from another tab: the phase goes pending, then synced when that tab's pass confirms
+  // it, with no pass here. That tab publishes it; this page steps in only after the grace.
+  assert.equal(personal('t1', [['synced', 't1'], ['pending', 't5'], ['synced', 't5']]), 0);
+  // And this page's own save after it is still announced.
+  assert.equal(personal('t1', [['synced', 't1'], ['pending', 't5'], ['synced', 't5'], ['pending', 't6'], ['syncing', 't6'], ['synced', 't6']]), 1);
 });

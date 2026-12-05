@@ -151,8 +151,9 @@ export function useAutoPublish(o: {
   // G3 section 8: automatic mode also needs the record's revision known. A record not saved since
   // 0117 has none, and until its next save the page keeps Publish changes. Once known, it stays.
   const [revKnown, setRevKnown] = useState(false);
-  /** The record identity the server confirmed when the revision was read: a save of this production
-   *  still on its way when the publisher starts differs from it (ownSaveWatch). */
+  /** The record identity the server last confirmed: read with the revision, then moved by every
+   *  pass that ends synced. A save of this production still on its way when the publisher starts
+   *  differs from it (ownSaveWatch). */
   const confirmedIdentity = useRef<string | null>(null);
   useEffect(() => {
     setRevKnown(false);
@@ -167,7 +168,11 @@ export function useAutoPublish(o: {
     const readRevision = () => {
       if (known) return;
       void storedRevision({ id: showId, teamId: teamId ?? undefined }).then((r) => {
-        if (alive && r && !known) { known = true; confirmedIdentity.current = r.identity; setRevKnown(true); }
+        if (!alive || !r || known) return;
+        known = true;
+        // A pass that ended synced meanwhile holds a newer identity than this read.
+        confirmedIdentity.current ??= r.identity;
+        setRevKnown(true);
       }, () => {});
     };
     const ask = () => {
@@ -181,14 +186,19 @@ export function useAutoPublish(o: {
     // "Until its next save": a record this page has not yet stored (its first push still waits) or
     // stored before 0117 gets its revision from this page's own save, so the wait ends when that
     // save is confirmed, not at the next periodic read (sections 3 and 8). Read again only while
-    // unknown; the replayed state at subscription is not a save.
+    // unknown, and only when a save ends (a pass ends, or the team save stops pending); the state
+    // replayed at subscription is not one. A pass that ends synced also moves the confirmed identity.
     let replayed = false;
+    let teamPending = teamId ? getTeamState().saving[showId] === 'pending' : false;
     const offSaves = teamId
       ? subscribeTeamState(() => {
-          if (getTeamState().saving[showId] !== 'pending') readRevision();
+          const pending = getTeamState().saving[showId] === 'pending';
+          if (teamPending && !pending) readRevision();
+          teamPending = pending;
         })
       : onSyncState((state) => {
-          if (replayed && state.phase === 'synced') readRevision();
+          if (state.phase === 'synced') confirmedIdentity.current = loadShows().find((x) => x.id === showId)?.updatedAt ?? null;
+          if (replayed && (state.phase === 'synced' || state.phase === 'error')) readRevision();
         });
     replayed = true;
     ask();
@@ -350,10 +360,7 @@ export function useAutoPublish(o: {
           if (watch.next({ pending: getTeamState().saving[showId] === 'pending', catchingUp })) publisher.saved();
         })
       : onSyncState((s) => {
-          const updatedAt = current()?.updatedAt ?? null;
-          if (!watch.next({ phase: s.phase, updatedAt, catchingUp })) return;
-          // Confirmed now: a publisher started again (another account) starts from it.
-          confirmedIdentity.current = updatedAt;
+          if (!watch.next({ phase: s.phase, updatedAt: current()?.updatedAt ?? null, catchingUp })) return;
           if (MEASURE_HOOKS && editLoopMeasured()) tally('saved');
           publisher.saved();
         });
