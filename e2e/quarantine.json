@@ -26,11 +26,6 @@
       "since": "2026-11-30",
       "count": 4,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/46491269039/job/142104518124"
-    },
-    "e2e/production-data.spec.ts": {
-      "since": "2026-12-04",
-      "count": 3,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47243806550"
     }
   },
   "released": {
@@ -229,6 +224,10 @@
     "e2e/production-chat-intake.spec.ts": {
       "count": 3,
       "last": "2026-11-02"
+    },
+    "e2e/production-data.spec.ts": {
+      "count": 3,
+      "last": "2026-12-05"
     },
     "e2e/publish-output-setup.spec.ts": {
       "count": 3,
