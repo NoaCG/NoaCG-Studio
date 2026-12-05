@@ -807,6 +807,61 @@ test('nested SVG: the rotation and edge handles write what the fields write; its
   await archivo.dispose();
 });
 
+test('SVG fixed-side correction diagnostic', async ({ page }) => {
+  await open(page);
+  const svg = JSON.parse(readFileSync(new URL('../docs/research/editor-r1-foundation/fixture-svg.json', import.meta.url), 'utf8')) as Template;
+  svg.html = svg.html.replace(/(<text\b[^>]*id="f0"[\s\S]*?<\/text>)/, '<g id="test-parent" transform="translate(100,80) rotate(30) scale(2)">$1</g>').replace(/(<text\b[^>]*?)id="f0"/, '$1id="f0" transform="translate(-20 -40)"');
+  await editorWith(page, svg);
+  await select(page, '#f0');
+  const archivo = await (await preview(page)).evaluateHandle(() => Array.from(document.fonts).find(face => face.family === 'Archivo'));
+  expect(await archivo.evaluate(face => face?.status)).toBe('loaded');
+  const original = await source(page), steps = await history(page);
+  await turn(page, 25); await ready(page);
+  const rotation = (await base(page, '#f0')).rotation;
+  await undo(page);
+  await type(page, transform, 'Rotation', rotation);
+  await undo(page);
+  await page.getByRole('checkbox', { name: 'Link proportions' }).uncheck();
+  const dx = -20 * Math.cos(Math.PI / 6), dy = -20 * Math.sin(Math.PI / 6);
+  await drag(page, await edge(page, 3), dx, dy, { alt: true }); await ready(page);
+  const sx = (await base(page, '#f0')).scaleX;
+  await undo(page);
+  await type(page, transform, 'Scale X %', sx * 100);
+  await undo(page);
+  const side = () => Promise.all([corner(page, 1), corner(page, 2)]);
+  const before = await side();
+  await drag(page, await edge(page, 3), dx, dy); await ready(page);
+  const after = await side();
+  const largestDrift = (actual: Point[]) => Math.max(...actual.flatMap((p, i) => [Math.abs(p.x - before[i].x), Math.abs(p.y - before[i].y)]));
+  expect(largestDrift(after)).toBeGreaterThan(.6);
+  const parent = await (await preview(page)).locator('#test-parent').evaluate(element => {
+    const matrix = (element as SVGGraphicsElement).getScreenCTM()!;
+    return { a: matrix.a, b: matrix.b, c: matrix.c, d: matrix.d };
+  });
+  const scale = await fit(page);
+  const screenX = before.reduce((sum, p, i) => sum + p.x - after[i].x, 0) / (2 * scale);
+  const screenY = before.reduce((sum, p, i) => sum + p.y - after[i].y, 0) / (2 * scale);
+  const det = parent.a * parent.d - parent.b * parent.c;
+  const correction = { x: (parent.d * screenX - parent.c * screenY) / det, y: (parent.a * screenY - parent.b * screenX) / det };
+  const pose = await base(page, '#f0');
+  await evaluateInPage(page, async ({ x, y }) => {
+    const { activeEditorSession } = await __noacgImport('/src/components/editorFoundation/documentAdapter.ts');
+    const session = activeEditorSession();
+    session.execute({ documentId: session.documentId, expected: session.version(), transactionId: crypto.randomUUID(), operations: [{ kind: 'base.set', selector: '#f0', values: { x, y } }] });
+  }, { x: pose.x + correction.x, y: pose.y + correction.y });
+  await ready(page);
+  const corrected = await side();
+  console.log('SVG fixed-side evidence', JSON.stringify({ before, after, corrected, correction, scale, drift: largestDrift(after), correctedDrift: largestDrift(corrected) }));
+  expect(largestDrift(corrected)).toBeLessThanOrEqual(.6);
+  expect((await source(page)).html).toBe(original.html);
+  expect((await source(page)).js).toBe(original.js);
+  expect(await archivo.evaluate(face => !!face && document.fonts.has(face) && face.status === 'loaded')).toBe(true);
+  await undo(page); await undo(page);
+  expect(await source(page)).toEqual(original);
+  expect(await history(page)).toBe(steps);
+  await archivo.dispose();
+});
+
 // ---- Catalog ----
 
 test('catalog: on every layer with base placement an anchor and a 15 degree Rotation apply or refuse with a kept reason', async ({ page }) => {
