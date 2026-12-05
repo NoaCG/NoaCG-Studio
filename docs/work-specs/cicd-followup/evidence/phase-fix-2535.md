@@ -40,7 +40,13 @@ Reproduction attempt 1 (2026-12-05, this cloud worker, local Supabase stack from
 `scripts/configured-stack.mjs`, Supabase CLI 2.111.0, one worker, retries 0), the issue's exact
 command at e41d6cd0: 4 of 4 passed, AC-2 included (29.8 s).
 
-(Investigation continues below.)
+Further attempts, all passing AC-2: the issue's command twice more at f0078a87 (jobs j-0004,
+j-0005), the whole file once at 9840cacf (j-0003), and once at the recorded revision 32728fc6
+(job j-0007) in its own worktree against a second local stack built from that revision's own
+migrations (up to 0118), so old code met its own schema. 5 of 5. In the same morning as the issue,
+a679c5d44 changed how a whole save confirms its body with partial writes off (the mode AC-2 runs
+in); that is a candidate for having removed it, not shown. Not investigated further in this PR:
+#2535 stays open, without a fix claimed.
 
 ## A product race found on the way: a page's own save waits for the 30 s poll
 
@@ -208,4 +214,22 @@ here or on CI). This PR fixes the publisher defect it found and does not claim A
 whether AC-5 still fails in its own condition with these fixes in; any failure there is reported
 as AC-5 unresolved, not retried away.
 
-(The AC-5 output signature at line 1101 and #2535's AC-2 are investigated separately below.)
+## AC-5 (the CI flake): what was tried, and what remains
+
+- Alone: 2 of 2 locally (j-0002); in the whole file: 2 of 2 locally (j-0003, j-0010 not admitted),
+  7 of 7 on a CI runner (trial 47570221179).
+- The six failing CI attempts kept no trace (the configured suite keeps traces on retry only), and
+  their error context shows only the production page. In the passing retry's trace the output
+  booted in about 1 s (`control_output_resolve` at +0.8 s, ready at once).
+- Ruled out by reading `src/output/main.ts`: the output publishes `__noacgLive` right after its
+  first resolve answers a published payload; nothing else is awaited, and its self-reload for a new
+  build waits 5 minutes. So 60 s at 0 means the first resolve did not answer a stamped published
+  payload in that minute, or the page was not answering evaluate, in the shard's conditions only.
+- Not established. The spec stays quarantined; the stability brief's condition (2) says whether
+  it still fails with these fixes, and a failure there is reported as AC-5 unresolved.
+
+Nits from the final review, left with reasons: the spec's comment at line 834 still says the
+revision becomes known at the next 30 s read (now also on this page's own save); editing the
+quarantined spec would put it into this PR's selection for a comment. A server identity of null
+with the revision known starts the personal watch unknown, so the first own pass announces once
+(rare; `saved()` still checks `confirmedRevision`).
