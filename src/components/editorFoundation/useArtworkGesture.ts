@@ -46,7 +46,10 @@ export function useArtworkGesture(template: SpxTemplate, session: EditorSession,
   const current = useRef<Gesture | null>(null);
   useEffect(() => {
     current.current = null; setDraft(null); setError('');
-    return () => { current.current = null; };
+    return () => {
+      if (current.current?.ownsGesture()) session.cancel(false);
+      current.current = null;
+    };
   }, [session]);
   /** Preview a move's operations; a move back to where the drag began (a Shift turn snapping to its
    *  start) shows the source again, once. */

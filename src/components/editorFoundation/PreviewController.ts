@@ -236,7 +236,7 @@ export class PreviewController {
   previewCss(css: string, kind = 'drag') {
     this.transient = css !== this.template?.css;
     this.pendingCss = inlineAssetRefs(upgradeFontCss(css), this.resolvedAssets);
-    this.seek(this.targetTime, kind, this.targetCue);
+    this.seek(this.targetTime, kind, this.targetCue, undefined, true);
   }
   previewTemplate(template: SpxTemplate, kind = 'drag', copies: { source: string; target: string }[] = []) {
     if (kind === 'cancel' && this.ready && this.template && this.expected) { this.restoring = 'queued'; this.report(undefined, true); }
@@ -253,7 +253,7 @@ export class PreviewController {
     if (!this.draftMotion && template.js === this.template?.js && template.html === this.template?.html) { this.previewCss(template.css, kind); return; }
     this.draftMotion = template.js !== this.template?.js || template.html !== this.template?.html;
     this.pendingTemplate = template;
-    this.seek(this.targetTime, kind, this.targetCue);
+    this.seek(this.targetTime, kind, this.targetCue, undefined, true);
   }
   /** Measure the exact draft through the same sandbox and request correlation as the canvas. */
   measureDraft(template: SpxTemplate): Promise<PreviewReply | null> {
@@ -289,9 +289,17 @@ export class PreviewController {
     if (!probe && !this.loopProbe) return;
     this.seek(this.targetTime, probe ? 'loop' : 'restore', this.targetCue, probe);
   }
-  seek(time: number, kind = 'scrub', cue?: number, probe?: LoopProbe) {
+  seek(time: number, kind = 'scrub', cue?: number, probe?: LoopProbe, hasNewDraft = false) {
     if (kind !== 'measure-draft' && this.draftMeasurement) {
       this.finishDraftMeasurement(null);
+      // The measured resize's CSS may already have painted. A plain seek restores the
+      // source, while a caller supplying newer CSS retains ownership of its own draft.
+      if (!hasNewDraft && this.template) {
+        this.pendingCss = inlineAssetRefs(upgradeFontCss(this.template.css), this.resolvedAssets);
+        this.transient = false;
+        this.restoring = 'queued';
+        this.report(undefined, true);
+      }
       if (this.inFlight) this.watch();
     }
     if (probe || this.loopProbe) {
