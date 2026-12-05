@@ -7,6 +7,7 @@
 // covers: src/model/{accountScope,brand}.ts
 
 import { test, expect } from '@playwright/test';
+import { awaitDurableReady } from './_durable';
 
 // Era 5.2: the sync engine's merge policy is pure and must be provably correct offline. This drives
 // reconcile()/runSync() directly (the "logic check without UI" path) with crafted records and an
@@ -379,6 +380,8 @@ test('asset externalization: round-trips through a Storage stub', async ({ page 
 // itself is scripts/sync-production-merge.test.mjs's.
 test('a production another device changed merges this device\'s edit of another cue (#2562)', async ({ page }) => {
   await page.goto('/app');
+  // The seed rewrites the productions list, so it waits for the durable store (e2e/AGENTS.md).
+  await awaitDurableReady(page);
 
   const result = await page.evaluate(async () => {
     const { runSync } = await import('/src/backend/sync.ts?t=' + Date.now());
@@ -440,6 +443,8 @@ test('a production another device changed merges this device\'s edit of another 
 // and this device its own older version, which the next pass pushed over the other device's edit.
 test('a merged production IndexedDB refuses is not pushed, and merges again once storage takes it (#2562)', async ({ page }) => {
   await page.goto('/app');
+  // The seed rewrites the productions list, so it waits for the durable store (e2e/AGENTS.md).
+  await awaitDurableReady(page);
 
   const result = await page.evaluate(async () => {
     const { runSync } = await import('/src/backend/sync.ts?t=' + Date.now());
@@ -512,6 +517,8 @@ test('a merged production IndexedDB refuses is not pushed, and merges again once
 // over the other device's edit (PR #2876 review).
 test('a pulled production IndexedDB refuses stays owed: the next edit here merges with it, never over it', async ({ page }) => {
   await page.goto('/app');
+  // The seed rewrites the productions list, so it waits for the durable store (e2e/AGENTS.md).
+  await awaitDurableReady(page);
 
   const result = await page.evaluate(async () => {
     const { runSync } = await import('/src/backend/sync.ts?t=' + Date.now());
