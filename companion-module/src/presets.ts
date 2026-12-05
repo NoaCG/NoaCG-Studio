@@ -5,7 +5,20 @@ import type {
 } from '@companion-module/base'
 import { VERB_NAMES, rowOf, type PanelActions, type PanelRow, type PanelVerb } from './protocol.js'
 import { ACTION_VERBS, type GraphicKeyOptions } from './actions.js'
-import { AMBER, BLACK, DARK_AMBER, DIM, GREEN, GREY, RED, WHITE, type FeedbacksSchema } from './feedbacks.js'
+import {
+	AMBER,
+	BLACK,
+	DARK_AMBER,
+	DIM,
+	GREEN,
+	GREY,
+	GREYED,
+	RED,
+	WHITE,
+	dimmed,
+	type FeedbacksSchema,
+	type Lit,
+} from './feedbacks.js'
 import type { ModuleSchema } from './main.js'
 import type ModuleInstance from './main.js'
 
@@ -27,20 +40,44 @@ function statusFeedbacks(label: string): Feedback[] {
 	]
 }
 
-function verbFeedbacks(verb: PanelVerb, row = ''): Feedback[] {
+const LIT_COLOUR: Record<Lit, number> = { 'on-air': RED, selected: GREEN, 'take-off': RED, preview: DARK_AMBER }
+
+/** Grey words when the page would not run the key. On a key lit in a colour (`lit`, in the order its
+ *  colours are drawn) grey words would not read (#2157), so a lit key goes darker and its words lighter. */
+function verbFeedbacks(verb: PanelVerb, row = '', lit: Lit[] = []): Feedback[] {
 	return [
 		{ feedbackId: 'allowed', options: { verb, row }, isInverted: true, style: { color: GREY } },
+		...lit.map((l): Feedback => ({
+			feedbackId: 'lit_refused',
+			options: { verb, row, lit: l },
+			style: { bgcolor: dimmed(LIT_COLOUR[l]), color: GREYED },
+		})),
 		{ feedbackId: 'refused', options: { verb, row }, style: { bgcolor: AMBER, color: BLACK } },
 	]
 }
 
-/** What a graphic key shows: grey when its page would not run it, dark amber while it runs, amber
- *  when it failed or is not known, and dark with a question mark when its graphic no longer has it. */
+/** What a graphic key shows: grey when its page would not run it (on a darker green when it is the
+ *  option on air), dark amber while it runs, amber when it failed or is not known, and dark with a
+ *  question mark when its graphic no longer has it. */
 function graphicFeedbacks(o: GraphicKeyOptions, text: string): Feedback[] {
 	const key = { graphic: o.graphic, cap: o.cap }
 	return [
 		{ feedbackId: 'action_allowed', options: key, isInverted: true, style: { color: GREY } },
-		{ feedbackId: 'action_outcome', options: { ...key, outcome: 'running' }, style: { bgcolor: DARK_AMBER } },
+		...(o.option
+			? [
+					{
+						feedbackId: 'action_active_refused',
+						options: { ...key, option: o.option },
+						style: { bgcolor: dimmed(GREEN), color: GREYED },
+					} as const,
+				]
+			: []),
+		{
+			feedbackId: 'action_outcome',
+			options: { ...key, outcome: 'running' },
+			// White, so a key greyed while its press runs still reads on the dark amber.
+			style: { bgcolor: DARK_AMBER, color: WHITE },
+		},
 		{ feedbackId: 'action_outcome', options: { ...key, outcome: 'failed' }, style: { bgcolor: AMBER, color: BLACK } },
 		{
 			feedbackId: 'action_outcome',
@@ -141,13 +178,14 @@ export function buildPresets(
 		verb: PanelVerb,
 		extra: Feedback[] = [],
 		size: '14' | '18' | 'auto' = '18',
+		lit: Lit[] = [],
 	) => {
 		presets[id] = {
 			type: 'simple',
 			name,
 			style: { text, size, color: WHITE, bgcolor: BLACK },
 			steps: [{ down: [{ actionId: actionOf(verb), options: {} }], up: [] }],
-			feedbacks: [...extra, ...verbFeedbacks(verb), ...statusFeedbacks(label)],
+			feedbacks: [...extra, ...verbFeedbacks(verb, '', lit), ...statusFeedbacks(label)],
 		}
 	}
 	key(
@@ -173,6 +211,7 @@ export function buildPresets(
 			},
 		],
 		'14',
+		['take-off', 'preview'],
 	)
 	key('retake', 'Re-take', 'RE-TAKE', 'retake')
 	key('update', 'Update', 'UPDATE', 'update', [], '14')
@@ -256,7 +295,7 @@ export function buildPresets(
 				name: title,
 				style: { text, size: 'auto', color: WHITE, bgcolor: BLACK },
 				steps: [{ down: [{ actionId: action, options: { row: row.id } }], up: [] }],
-				feedbacks: [...tally(onAir), ...verbFeedbacks(verb, row.id), ...statusFeedbacks(label)],
+				feedbacks: [...tally(onAir), ...verbFeedbacks(verb, row.id, ['selected', 'on-air']), ...statusFeedbacks(label)],
 			}
 		}
 	}

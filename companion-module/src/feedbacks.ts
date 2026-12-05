@@ -18,7 +18,18 @@ export type FeedbacksSchema = {
 	action_unknown: { type: 'boolean'; options: { graphic: string; cap: string } }
 	action_active: { type: 'boolean'; options: { graphic: string; cap: string; option: string } }
 	action_outcome: { type: 'boolean'; options: { graphic: string; cap: string; outcome: string } }
+	lit_refused: { type: 'boolean'; options: { verb: string; row: string; lit: string } }
+	action_active_refused: { type: 'boolean'; options: { graphic: string; cap: string; option: string } }
 }
+
+/** What can light a key in a colour of its own: its cue on air or selected, or the Take key's next press. */
+export type Lit = 'on-air' | 'selected' | 'take-off' | 'preview'
+const LIT_CHOICES: DropdownChoice<Lit>[] = [
+	{ id: 'on-air', label: 'The cue is on air' },
+	{ id: 'selected', label: 'The cue is selected' },
+	{ id: 'take-off', label: 'Take takes it off air' },
+	{ id: 'preview', label: 'Take puts it on PREVIEW' },
+]
 
 /** Broadcast tally colours: program red, preview green, the warning amber. */
 export const RED = 0xcc0000
@@ -29,6 +40,15 @@ export const DIM = 0x333333
 export const GREY = 0x808080
 export const WHITE = 0xffffff
 export const BLACK = 0x000000
+/**
+ * A lit key its page would not run now (issue #2157): its colour at 40%, under GREYED words. Grey words
+ * on the full colour read at 1.5:1 on red and 1.1:1 on green; these read at 4.5:1 or better.
+ */
+export const GREYED = 0x999999
+export function dimmed(rgb: number): number {
+	const at = (shift: number) => Math.round(((rgb >> shift) & 255) * 0.4) << shift
+	return at(16) | at(8) | at(0)
+}
 
 const VERB_CHOICES: DropdownChoice<string>[] = PANEL_VERBS.map((v) => ({ id: v, label: VERB_NAMES[v] }))
 
@@ -52,6 +72,10 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 	const now = () => Date.now()
 	const { graphic: graphicOption, cap: capOption, option: optionOption } = graphicKeyOptions(self.panel.actions)
 	const keyOf = (o: { graphic: string; cap: string }) => capabilityState(self.panel.actions, o.graphic, o.cap)
+	const isActive = (o: { graphic: string; cap: string; option: string }) => {
+		const k = keyOf(o)
+		return !!k.cap && k.live !== null && k.cap.active === String(o.option)
+	}
 	self.setFeedbackDefinitions({
 		on_air: {
 			type: 'boolean',
@@ -174,10 +198,35 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 			description: 'This option of a pick is the one on air, as its block on the production page shows it.',
 			defaultStyle: { bgcolor: GREEN, color: WHITE },
 			options: [graphicOption, capOption, optionOption],
+			callback: (fb) => isActive(fb.options),
+		},
+		lit_refused: {
+			type: 'boolean',
+			name: 'Lit, and the action is not allowed now',
+			description:
+				'The key is lit (its cue on air or selected, or Take about to take off or preview) and the answering page would not run its action now, so the key can show a darker colour with readable grey words.',
+			defaultStyle: { bgcolor: dimmed(RED), color: GREYED },
+			options: [
+				{ id: 'verb', type: 'dropdown', label: 'Action', choices: VERB_CHOICES, default: 'take' },
+				forRow,
+				{ id: 'lit', type: 'dropdown', label: 'Lit when', choices: LIT_CHOICES, default: 'on-air' },
+			],
 			callback: (fb) => {
-				const k = keyOf(fb.options)
-				return !!k.cap && k.live !== null && k.cap.active === String(fb.options.option)
+				const { verb, row, lit } = fb.options as { verb: PanelVerb; row: string; lit: Lit }
+				if (isAllowed(self.panel.state, self.panel.rows, verb, row)) return false
+				if (lit === 'on-air') return isOnAir(self.panel.state, row)
+				if (lit === 'selected') return isSelected(self.panel.state, row)
+				return self.panel.state?.space === lit
 			},
+		},
+		action_active_refused: {
+			type: 'boolean',
+			name: 'Graphic action: option on air, and not allowed now',
+			description:
+				'This option of a pick is the one on air and the production page would not run it now, so the key can show a darker colour with readable grey words.',
+			defaultStyle: { bgcolor: dimmed(GREEN), color: GREYED },
+			options: [graphicOption, capOption, optionOption],
+			callback: (fb) => isActive(fb.options) && keyOf(fb.options).state !== 'allowed',
 		},
 		action_outcome: {
 			type: 'boolean',

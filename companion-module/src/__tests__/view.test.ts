@@ -128,6 +128,7 @@ test('presets: the transport, the clock, a Select key per row, a Take and a Play
 		'no_page',
 		'offline',
 		'refused',
+		'lit_refused',
 	])
 	for (const [id, p] of Object.entries(presets)) {
 		for (const step of p!.steps)

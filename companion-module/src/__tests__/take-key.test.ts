@@ -2,7 +2,18 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { CompanionPresetFeedback } from '@companion-module/base'
 import { UpdateActions } from '../actions.js'
-import { AMBER, BLACK, DARK_AMBER, GREY, RED, UpdateFeedbacks, WHITE, type FeedbacksSchema } from '../feedbacks.js'
+import {
+	AMBER,
+	BLACK,
+	DARK_AMBER,
+	GREY,
+	GREYED,
+	RED,
+	UpdateFeedbacks,
+	WHITE,
+	dimmed,
+	type FeedbacksSchema,
+} from '../feedbacks.js'
 import { PanelClient } from '../panel.js'
 import { buildPresets } from '../presets.js'
 import type { PanelRows, PanelState, PanelVerb } from '../protocol.js'
@@ -105,6 +116,14 @@ test('nothing selected: the grey Take every key shows when a press would do noth
 	const p = takePreset()
 	show(state({ selected: null, space: null, live: ['cue_b'], allowed: { take: false } }))
 	assert.deepEqual(draw(p.style, p.feedbacks), { text: 'TAKE\\n', color: GREY, bgcolor: BLACK })
+})
+
+test('on air with Take refused (a server cue with the Bridge down): OUT stays red, darker, in words that read (#2157)', async () => {
+	const { show, draw } = await paired()
+	const p = takePreset()
+	show(state({ selected: 'cue_vt', space: 'take-off', live: ['cue_vt'], allowed: { take: false } }))
+	assert.deepEqual(draw(p.style, p.feedbacks), { text: 'OUT\\nOpening VT', color: GREYED, bgcolor: dimmed(RED) })
+	assert.equal(dimmed(RED), 0x520000)
 })
 
 test('another cue on air: a press takes the selected one, so the key reads Take with its name, not red', async () => {
