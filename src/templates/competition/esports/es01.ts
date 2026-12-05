@@ -119,6 +119,25 @@ export const es01: TemplateVariant = defineEsportsVariant(
   background: rgba(0, 0, 0, 0.45);  /* a second, darker layer of the panel */
 }
 
+/* A side's colour, when set, is a hard bar along the foot of its score chip. */
+.${P}-side-a .${P}-chip {
+  box-shadow: inset 0 calc(-5px * var(--scale)) 0 var(--side-a, transparent);
+}
+.${P}-side-b .${P}-chip {
+  box-shadow: inset 0 calc(-5px * var(--scale)) 0 var(--side-b, transparent);
+}
+
+/* The faction line under the name — the stage line's quiet label voice. */
+.${P}-faction {
+  font-family: var(--font-label);
+  font-size: calc(20px * var(--scale) * var(--type-scale));
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
 .${P}-figure {
   font-size: calc(50px * var(--scale) * var(--type-scale));
   font-weight: var(--display-weight);
@@ -136,10 +155,12 @@ export const es01: TemplateVariant = defineEsportsVariant(
   background: transparent;         /* a real logo needs no plate behind it */
 }
 
-/* The series pips — the accent claims a map for its side. */
-.${P}-pip-a,
+/* The series pips — the accent (or the side's own colour) claims a map for its side. */
+.${P}-pip-a {
+  background: var(--side-a, var(--accent));  /* a side's colour when set, else the accent */
+}
 .${P}-pip-b {
-  background: var(--accent);
+  background: var(--side-b, var(--accent));
 }
 
 .${P}-series-label {

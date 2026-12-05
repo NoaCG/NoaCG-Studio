@@ -70,10 +70,22 @@ export const SCORE_FIELDS: TypeField[] = [
   { key: 'wordLive', label: 'Live word', kind: 'text', value: 'LIVE', role: 'data' },
   { key: 'wordFinal', label: 'Final word', kind: 'text', value: 'FINAL', role: 'data' },
   { key: 'wordPause', label: 'Pause word', kind: 'text', value: 'PAUSE', role: 'data' },
+  // A 1v1 match (an RTS duel) names each player's FACTION, and each side plays in a COLOUR.
+  // Appended after the phase words so every id above keeps its number. All four start EMPTY:
+  // an empty faction draws nothing and an empty colour leaves the design's own accent in
+  // place, so a team match looks exactly as it did. The colours are `color` fields — a side
+  // colour is the constrained choice that ftype is reserved for (the sports pack's precedent).
+  { key: 'factionA', label: 'Faction A', kind: 'text', value: '', role: 'data' },
+  { key: 'factionB', label: 'Faction B', kind: 'text', value: '', role: 'data' },
+  { key: 'colourA', label: 'Side A colour', kind: 'color', value: '', role: 'data' },
+  { key: 'colourB', label: 'Side B colour', kind: 'color', value: '', role: 'data' },
 ];
 
 /** The `fN` ids the four phase words compile to — SCORE_FIELDS' last four, in order. */
 const PHASE_IDS = { pre: 'f8', live: 'f9', final: 'f10', pause: 'f11' } as const;
+
+/** The `fN` ids of the two faction lines and the two side colours, in SCORE_FIELDS' order. */
+const SIDE_IDS = { factionA: 'f12', factionB: 'f13', colourA: 'f14', colourB: 'f15' } as const;
 
 export interface ScoreMarkupOptions {
   /** Whether the two team logo slots are drawn beside the names. */
@@ -87,10 +99,14 @@ export interface ScoreMarkupOptions {
 /** The scorebug's markup — the same DOM for every design; the CSS is what differs. */
 export function scoreMarkup(o: ResolvedOptions, opts: ScoreMarkupOptions): string {
   const value = (i: number, fallback: string) => o.lines[i]?.sample ?? fallback;
-  const side = (letter: 'a' | 'b', nameId: string, scoreId: string, logoId: string, name: string, score: string) =>
-    `      <!-- Side ${letter.toUpperCase()}: ${opts.logos ? 'logo, ' : ''}team name, map score. -->
+  const side = (letter: 'a' | 'b', nameId: string, scoreId: string, logoId: string, factionId: string, name: string, score: string) =>
+    `      <!-- Side ${letter.toUpperCase()}: ${opts.logos ? 'logo, ' : ''}team name over its faction, map score. -->
       <div class="${P}-side ${P}-side-${letter}">
-${opts.logos ? `        <div class="${P}-logo"><img id="${logoId}" alt="" style="display: none" /></div>\n` : ''}        <div class="${P}-mask ${P}-team-mask"><span id="${nameId}" class="${P}-team">${name}</span></div>
+${opts.logos ? `        <div class="${P}-logo"><img id="${logoId}" alt="" style="display: none" /></div>\n` : ''}        <div class="${P}-ident">
+          <div class="${P}-mask ${P}-team-mask"><span id="${nameId}" class="${P}-team">${name}</span></div>
+          <!-- The faction line: drawn only while it has text (compRepaint marks the side). -->
+          <div class="${P}-mask ${P}-faction-mask"><span id="${factionId}" class="${P}-faction"></span></div>
+        </div>
         <div class="${P}-chip"><span id="${scoreId}" class="${P}-figure">${score}</span></div>
       </div>`;
 
@@ -109,24 +125,27 @@ ${opts.logos ? `        <div class="${P}-logo"><img id="${logoId}" alt="" style=
       <div class="${P}-accent"></div>
       <!-- The body: the two sides around the series center. -->
       <div class="${P}-body">
-${side('a', 'f0', 'f1', 'f6', value(0, 'TEAM LIQUID'), value(1, '1'))}
-        <!-- The center: ${opts.center === 'pips' ? 'one pip per map of the series, filled as maps are won' : 'the score divider'}. -->
+${side('a', 'f0', 'f1', 'f6', SIDE_IDS.factionA, value(0, 'TEAM LIQUID'), value(1, '1'))}
+        <!-- The center: ${opts.center === 'pips' ? 'one pip per map of the series, filled as maps are won' : 'the score divider over the series format'}. -->
         <div class="${P}-center">
 ${
   opts.center === 'pips'
     ? `          <div class="${P}-pips" id="${P}-pips"></div>
           <span class="${P}-series-label" id="${P}-series-label">${SCORE_FIELDS[5].value}</span>`
-    : `          <span class="${P}-divider">:</span>`
+    : `          <span class="${P}-divider">:</span>
+          <span class="${P}-series-label" id="${P}-series-label">${SCORE_FIELDS[5].value}</span>`
 }
         </div>
-${side('b', 'f2', 'f3', 'f7', value(2, 'NAVI'), value(3, '1'))}
+${side('b', 'f2', 'f3', 'f7', SIDE_IDS.factionB, value(2, 'NAVI'), value(3, '1'))}
       </div>
     </div>
 ${hiddenSource('f5', SCORE_FIELDS[5].value, 'Series format (f5) — how many pips the center row draws.')}
 ${hiddenSource(PHASE_IDS.pre, SCORE_FIELDS[8].value, `Pre-match word (${PHASE_IDS.pre}) — what the phase chip says before the match starts.`)}
 ${hiddenSource(PHASE_IDS.live, SCORE_FIELDS[9].value, `Live word (${PHASE_IDS.live}) — what the phase chip says while the match runs.`)}
 ${hiddenSource(PHASE_IDS.final, SCORE_FIELDS[10].value, `Final word (${PHASE_IDS.final}) — what the phase chip says once the map is decided.`)}
-${hiddenSource(PHASE_IDS.pause, SCORE_FIELDS[11].value, `Pause word (${PHASE_IDS.pause}) — what the phase chip says during a technical pause.`)}`;
+${hiddenSource(PHASE_IDS.pause, SCORE_FIELDS[11].value, `Pause word (${PHASE_IDS.pause}) — what the phase chip says during a technical pause.`)}
+${hiddenSource(SIDE_IDS.colourA, SCORE_FIELDS[14].value, `Side A colour (${SIDE_IDS.colourA}) — lifted onto the page as --side-a; empty keeps the design's accent.`)}
+${hiddenSource(SIDE_IDS.colourB, SCORE_FIELDS[15].value, `Side B colour (${SIDE_IDS.colourB}) — lifted onto the page as --side-b; empty keeps the design's accent.`)}`;
 }
 
 /**
@@ -175,6 +194,7 @@ function compRebuild() {
 // value around.
 function compRepaint() {
   paintPhase();                    // the phase words are fields — an edit shows at once
+  paintSides();                    // the factions and side colours are fields too
   for (var i = 0; i < scoreIds.length; i++) {
     var el = document.getElementById(scoreIds[i]);
     if (!el) continue;
@@ -189,6 +209,25 @@ function compRepaint() {
         { scale: 1, duration: 0.4 / motionSpeed(), ease: 'back.out(1.7)' }
       );
     }
+  }
+}
+
+// paintSides(): the 1v1 data. A side whose faction has text gets .${P}-has-faction, which is
+// what draws its faction line — an empty one takes no room, so a team match keeps its strip.
+// The two side colours become --side-a / --side-b on the DOCUMENT element rather than on the
+// graphic's root: a snap clears every inline style inside the root (noacgResetGraphic), and a
+// colour is data, so it must outlive one. An empty colour removes the property and the
+// design's own accent shows through its var() fallback.
+function paintSides() {
+  var sides = [['a', '${SIDE_IDS.factionA}', '${SIDE_IDS.colourA}'], ['b', '${SIDE_IDS.factionB}', '${SIDE_IDS.colourB}']];
+  for (var i = 0; i < sides.length; i++) {
+    var side = document.querySelector('.${P}-side-' + sides[i][0]);
+    var faction = document.getElementById(sides[i][1]);
+    if (side) side.classList.toggle('${P}-has-faction', !!faction && faction.textContent.trim() !== '');
+    var colour = document.getElementById(sides[i][2]);
+    var value = colour ? colour.textContent.trim() : '';
+    if (value === '') document.documentElement.style.removeProperty('--side-' + sides[i][0]);
+    else document.documentElement.style.setProperty('--side-' + sides[i][0], value);
   }
 }
 
@@ -316,9 +355,22 @@ export function scoreStructureCss(opts: ScoreMarkupOptions): string {
   flex-direction: row-reverse;     /* chip toward the center, name facing outward */
 }
 
-.${P}-team-mask {
+.${P}-ident {
+  display: flex;                   /* the name over its faction line */
+  flex-direction: column;
   min-width: 0;                    /* flex children refuse to shrink without this */
   flex: 1;                         /* the name gives up width before the chip does */
+}
+/* The faction line takes no room until it has text — a team match keeps its strip. */
+.${P}-faction-mask {
+  display: none;
+}
+.${P}-has-faction .${P}-faction-mask {
+  display: block;
+}
+
+.${P}-faction {
+  white-space: nowrap;             /* one line, like the name above it */
 }
 
 .${P}-team {

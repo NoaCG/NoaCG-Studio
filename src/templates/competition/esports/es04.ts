@@ -114,6 +114,26 @@ export const es04: TemplateVariant = defineEsportsVariant(
   min-width: calc(55px * var(--scale));
 }
 
+/* A side's colour, when set, is a hairline under its figure — the design's one kind of mark. */
+.${P}-side-a .${P}-chip {
+  box-shadow: inset 0 calc(-3px * var(--scale)) 0 var(--side-a, transparent);
+}
+.${P}-side-b .${P}-chip {
+  box-shadow: inset 0 calc(-3px * var(--scale)) 0 var(--side-b, transparent);
+}
+
+/* The faction line under the name — small caps, dim, like the stage line. */
+.${P}-faction {
+  font-family: var(--font-label);
+  font-size: calc(20px * var(--scale) * var(--type-scale));
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+
 .${P}-figure {
   font-size: calc(38px * var(--scale) * var(--type-scale));
   font-weight: var(--display-weight);
@@ -134,6 +154,25 @@ export const es04: TemplateVariant = defineEsportsVariant(
   font-size: calc(30px * var(--scale) * var(--type-scale));
   font-weight: 400;
   line-height: 1;
+  color: var(--text-dim);
+}
+
+/* The series format hangs under the divider, out of the flow, so the colon stays on the
+   figures' line — small caps, said quietly. */
+.${P}-center {
+  position: relative;              /* the series label is placed against this */
+}
+.${P}-series-label {
+  position: absolute;              /* out of the flow: the score row keeps its height */
+  top: calc(100% + 12px * var(--scale));  /* under the colon, clear of the side-colour hairlines… */
+  left: 50%;
+  transform: translateX(-50%);     /* …and centred on it */
+  font-family: var(--font-label);
+  font-size: calc(20px * var(--scale) * var(--type-scale));
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  white-space: nowrap;             /* "BEST OF 5" stays one line under the colon */
   color: var(--text-dim);
 }
 
