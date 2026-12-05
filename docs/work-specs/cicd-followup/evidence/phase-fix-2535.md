@@ -41,3 +41,51 @@ Reproduction attempt 1 (2026-12-05, this cloud worker, local Supabase stack from
 command at e41d6cd0: 4 of 4 passed, AC-2 included (29.8 s).
 
 (Investigation continues below.)
+
+## A product race found on the way: a page's own save waits for the 30 s poll
+
+**Observed.** Local full-file run (job j-0003, 2026-12-05T21:10Z, at 9840cacf): line 797 failed,
+`production-status` never read "Updating outputs" within 30 s of the edit. Its trace: the edit's
+save landed at 21:19:35.786 (`POST documents`, 200) and the automatic publish started at
+21:20:03.256 (`PATCH control_shows`), right after the page's periodic read at 21:20:02.837, 27.5 s
+later. In CI's passing retry of AC-5 (run 47566661010), the step "the pictured graphic saved and
+published" also took 30.1 s. G3 section 3 says: "A publish starts as soon as this page's save of
+the production is confirmed ... for a personal production when a sync pass ends synced, for a
+team one when its save is no longer pending."
+
+**Cause (src/components/home/useAutoPublish.ts, the effect that runs the publisher).** The
+publisher starts only once the page is `active` (switch read, revision read), a moment after the
+page opens. It learns of its own save from the sync phase:
+
+- personal: `onSyncState` replays the current phase, so a subscriber joining while the edit's pass
+  is pending or running sets `wasSaving`; but `savedAt` was initialised from the record as it is
+  now, which already carries the edit, so when that pass ends synced `now === savedAt` and the
+  save is dropped. The publisher's opening check had answered "wait for the local save"
+  (`confirmedRevision` -> `{ wait: 'local' }`), so nothing publishes until the 30 s read, which
+  then treats the save as another page's and may add the 20 s grace;
+- team: `subscribeTeamState` does not replay and `wasSaving` starts false, so a team save already
+  pending when the publisher starts ends unseen, the same miss.
+
+Any edit made in the first seconds after a production page opens (before its push debounce and
+pass end) hits it. It is the class "a save under way when the publisher starts is never
+announced".
+
+### Rules (written before the code)
+
+- **F1** A save of this production that is not yet confirmed when the publisher starts (personal:
+  the sync phase is anything but `synced` at that moment; team: its save is `pending`) is
+  announced to the publisher (`saved`) when it is confirmed, exactly as a save made after the
+  start is.
+- **F2** When the publisher starts with nothing unconfirmed (personal: phase `synced`; team: no
+  save pending), a later pass that confirms only other records announces nothing (G3: "a sync of
+  another record lights nothing"), as before.
+- **F3** Unchanged: the publisher's own decisions (single flight, newest wins, grace for another
+  page's save, retries, refusals, red after 20 s); only which confirmations reach `saved()` changes.
+- **F4** No extra server read in the steady state: at most one `saved()` per pass that confirms a
+  change of this production, and none for a pass started with nothing of it unconfirmed.
+
+Observable proof planned: a Node test over the save-detection rule as a pure function
+(scripts/auto-publish.test.mjs), with the subscribe-mid-pass sequences for both paths, red on the
+current code; and the local e2e (line 797) and AC-5's first settle back under a few seconds.
+
+(The AC-5 output signature at line 1101 and #2535's AC-2 are investigated separately below.)
