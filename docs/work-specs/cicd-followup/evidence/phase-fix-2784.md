@@ -16,55 +16,103 @@ conflicting with `main`, until a person closes it. Five cases: #2633, #2643, #27
 
 ## Rules (written before coding)
 
-Each line is observable in what `node scripts/e2e-quarantine.mjs close-superseded` prints and does
-to the repository's open pull requests, given `main`'s `e2e/quarantine.json` and those PRs.
+Each line is observable in what `node scripts/e2e-quarantine.mjs close-obsolete` prints and does
+to the repository's open pull requests, given `main`'s `e2e/quarantine.json` and those PRs. The
+first draft (12c97830) had a Rules-first `/so`: AGREE WITH CORRECTIONS, B, five findings. This
+version answers them (marked /so-n) and folds in the owner's scope additions relayed by the
+coordinator on 2026-12-05 (marked owner-n).
 
-**The position of a spec.** A store puts one spec in one of three states: quarantined at count n
-(`specs[spec].count`), released at count n (`released[spec].count`), or absent. Counts only rise,
-and every step goes through `main`: an entry at count n is written from a released count n-1 (or
-none), and a release keeps the count. So the steps of one spec are ordered: quarantined 1 <
-released 1 < quarantined 2 < released 2 < ... Absent has no position.
+**The state of a spec.** A store puts one spec in one of: quarantined at count n
+(`specs[spec].count`), released at count n (`released[spec].count`), absent, or unreadable (a
+count that is not a positive integer, or the spec in both `specs` and `released`) (/so-5). State
+is kind plus count only; `since`, `run` and `last` are not compared (/so-5). Counts only rise and
+every step goes through `main`: an entry at count n is written from released n-1 (or absent, for
+n = 1) and a release keeps the count. So one spec's steps are ordered: quarantined 1 < released 1 <
+quarantined 2 < released 2 < ... (position 2n-1 and 2n). Absent and unreadable have no position.
 
 - R1. **A bot quarantine PR**, and only one, is a candidate: open, base `main`, head branch in this
-  repository named `quarantine/enter-*` or `quarantine/release-*`, opened by a bot account
-  (`user.type` is `Bot`), exactly one commit, and that commit changes `e2e/quarantine.json` and no
-  other file. Any other PR, a person's PR or a bot branch a person pushed to, is never closed and
-  never counts as superseding anything.
-- R2. **Its change** is read from the store at its commit's parent and at its head: every spec
-  whose state differs between the two, each with its target, the state it has at the head. An
-  enter branch's targets are all quarantined and a release branch's all released; a PR whose
-  change is empty, whose target is absent, or whose targets do not match its branch kind has an
-  unreadable change.
-- R3. **Main holds a target** when `main`'s position for that spec is at or past the target's:
-  quarantined n is held by quarantined n or anything later; released n by released n or anything
-  later. An absent spec on `main` holds nothing. (Departure from the brief's "equals": #2643 is a
-  listed case and only "at or past" closes it. A main at or past the step has already been through
-  it, so the PR can only repeat a step or undo a later one: a release of count n merged after `main`
-  re-entered the spec at n+1 would release an entry that has not earned its passes.)
-- R4. **A newer PR supersedes a target** when it is a candidate (R1) with a readable change (R2),
-  has a higher number, and its target for the same spec is at or past this one's.
-- R5. A candidate PR is **closed** when every target in its change is held by `main` (R3) or
-  superseded (R4). One target that is neither keeps the whole PR open.
-- R6. The close is a comment and then the close, never a merge and never a branch deletion. The
-  comment names, for each target, `main`'s commit SHA that was read and the spec's state there, or
-  the newer PR's number.
-- R7. **Fail safe.** If `main`'s commit or its store cannot be read, or the open PR list cannot be
-  read, nothing is closed. If one PR's commits, files or store versions cannot be read, that PR is
-  neither closed nor used to supersede another. A comment that fails leaves the PR open (no close
-  without the comment).
-- R8. Nothing here writes `e2e/quarantine.json`, opens a PR, or changes which specs are entered or
-  released, the release rule (20 passes), the gate, selector code, spec headers or covers lines.
-- R9. **Where it runs.** A job in `quarantine.yml` on every push to `main`, after the release job
-  (so it sees a release PR that run just opened), whether that job ran or was skipped, with the
-  workflow token and `pull-requests: write`. It never fails the workflow's other jobs, and one
-  run at a time. An enter PR opened by `ci.yml` or `configured-suite.yml` is swept on the next push
-  to `main`.
-- R10. **Bounded reads.** One pass makes at most 100 GitHub API calls: it reads at most 15
-  candidates (the newest by number) and says so when it skips older ones.
-- R11. Replay: against the five cases' stores as they were on `main` when each was closed by hand,
-  each of #2633, #2643, #2753, #2830 and #2797 is closed; an open PR whose change `main` does not
-  hold (the bot's current open PRs, if any) is not.
+  repository named `quarantine/enter-*` or `quarantine/release-*`, opened by
+  `noacg-automation-ci-prs[bot]` or `github-actions[bot]` (the two logins the bot opens PRs as),
+  exactly one commit, that commit's author and committer both the bot identity
+  (`41898282+github-actions[bot]@users.noreply.github.com`, `scripts/queue-pr.mjs`) and its one
+  parent known, and it changes `e2e/quarantine.json` and no other file (/so-1). Any other PR is
+  never closed and never supersedes anything. The branch name only selects candidates; it never
+  decides obsolescence (owner-1).
+- R2. **Its change** is read from the store at its commit's parent and at its head, never from its
+  title, branch name or a comment (owner-1). Every key besides `specs` and `released` must be
+  equal on both sides, and every spec whose entries differ must make a step the bot writes: absent
+  to quarantined 1, released n-1 to quarantined n, or quarantined n to released n. The change is
+  the list of target states at the head. A change that is empty, touches anything else, makes any
+  other step, or involves an unreadable state is unreadable, and the PR stays open (owner-2).
+- R3. **Main holds a target** when `main`'s position for that spec is at or past the target's.
+  An absent or unreadable spec on `main` holds nothing. `main` is read at its current head through
+  the API, not at the workflow's commit (/so-2). (Departure from the brief's "equals", agreed by
+  the Rules `/so`: #2643 is a listed case and only "at or past" closes it. A bot PR is cut from
+  `main` as it stood, so a `main` at or past the PR's step got there after the PR's evidence;
+  merging it could only repeat a step or undo a later one, such as releasing an entry re-entered
+  at n+1 that has not earned its passes.)
+- R4. **Superseded.** A PR whose change has exactly one target is superseded when a candidate
+  with a higher number and a readable change has the same target (same spec, kind and count)
+  (/so note: equals, not at-or-past). A PR with more than one target is never closed as
+  superseded, only when `main` holds every target (owner-2). A PR opened by the App is never
+  superseded by one opened by the workflow token (found after coding, see below).
+- R5. A candidate PR is **obsolete** when `main` holds every target (R3), or it is superseded
+  (R4). Anything else stays open.
+- R6. **Re-read before closing** (owner-3). Just before closing, `main`'s head, the PR, and the
+  superseding PR are read again. If the PR is no longer open it is left alone. If `main`'s head or
+  the PR's head moved, the PR's change and the decision are made again on the fresh reads; if the
+  superseding PR is no longer open at the head that was read, it no longer supersedes. Not
+  obsolete on the fresh reads: left open.
+- R7. **The close** is one comment and then the close, never a merge and never a branch deletion.
+  The comment says why the PR is obsolete and links the evidence: for each target, `main`'s commit
+  that was read and the spec's state there, or the superseding PR (owner-4). It carries a fixed
+  marker.
+- R8. **Idempotent** (owner-3, /so-2). A PR that already carries the marker is not commented on
+  again: if a person reopened it after the marker (an issue `reopened` event), it is left open for
+  good; otherwise (the close failed after the comment) it is closed without a second comment. A
+  second run over the same state closes nothing new and posts nothing.
+- R9. **Fail safe** (R7 of the first draft). If `main`'s head or its store, or the open PR list,
+  cannot be read, nothing is closed. If anything about one PR cannot be read, that PR is neither
+  closed nor used to supersede another. A comment that fails leaves the PR open.
+- R10. Nothing here writes `e2e/quarantine.json`, opens a PR, or changes which specs are entered
+  or released, the release rule (20 passes), the gate, selector code, spec headers or covers lines.
+- R11. **Where it runs** (owner-5). A step in `quarantine.yml`'s existing release job, with that
+  job's token and permissions (`pull-requests: write` is already there); no new credential or
+  permission. The job now runs on every push to `main` (its release step still only when the store
+  lists a spec), so an emptied store is still swept, and the sweep runs after the release step so
+  it sees a PR that step just opened. It never fails the workflow's other jobs. An enter PR opened
+  by `ci.yml` or `configured-suite.yml` is swept on the next push to `main`. (Changed after coding:
+  no concurrency group, see below; two overlapping sweeps keep one comment instead.)
+- R12. **Bounded reads.** One pass makes at most 100 GitHub API calls; a call past that fails,
+  and what it was for stays open. It reads at most 12 candidates (the newest by number) and says
+  so when it skips older ones.
+- R13. **A bot close reads as "a person said no"** to `alreadyQueued` (/so-4): the same branch
+  (same date and spec set) is not proposed again that day. Accepted, not changed (R10): a closed
+  PR's change is already on `main` or carried by an open newer PR, and the next day's run uses a
+  new branch.
+- R14. **Replay** (/so-3). Against `main`'s store as it was when each was closed by hand (read
+  through the API), #2633, #2643, #2753, #2830 and #2797 are each obsolete. Fixed negative cases
+  stay open: #2643 against `main` before its competing entry landed (released at 2), and a release
+  PR against a `main` that still has the spec quarantined at the same count.
 
 ## Rules found after coding
 
-(none yet)
+From the `/check` review (8 findings, all confirmed and fixed in one pass):
+
+- A1. A job-level concurrency group would cancel a waiting release job when pushes land close
+  together, and a cancelled job concludes the whole Quarantine run `cancelled`, which
+  `nightly.yml` reads as "not green" and re-runs its E2E shards. So no group. Instead two
+  overlapping sweeps that both post a close comment keep the earliest: after posting, the sweep
+  re-reads the comments and deletes its own if an earlier marker comment exists (R8).
+- A2. The PR that finally supersedes is the one re-read before the close (R6), whichever it is,
+  until one is still open at the head that was read, or none is left.
+- A3. A `reopened` event counts only when it is not before the earliest marker comment (R8).
+- A4. A PR opened by the App (`noacg-automation-ci-prs[bot]`) is never superseded by one opened
+  with the workflow token (`github-actions[bot]`): that PR's CI waits for a person, the App's
+  does not.
+- A5. `$comment` is not compared in R2: `serializeStore` rewrites it on every bot write, so a
+  reworded comment is the bot's own change.
+- A6. Comments, events and the open PR list are read across every page of 100, within the budget.
+  `gh api` output is read with a 64 MB buffer, since one page of 100 PRs is several MB.
+- A7. The release step also requires the `list` job to have succeeded (it used to run when
+  `list` failed, because an empty output is not `'[]'`).
