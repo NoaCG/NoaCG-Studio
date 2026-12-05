@@ -72,7 +72,12 @@ function graphicFeedbacks(o: GraphicKeyOptions, text: string): Feedback[] {
 					} as const,
 				]
 			: []),
-		{ feedbackId: 'action_outcome', options: { ...key, outcome: 'running' }, style: { bgcolor: DARK_AMBER } },
+		{
+			feedbackId: 'action_outcome',
+			options: { ...key, outcome: 'running' },
+			// White, so a key greyed while its press runs still reads on the dark amber.
+			style: { bgcolor: DARK_AMBER, color: WHITE },
+		},
 		{ feedbackId: 'action_outcome', options: { ...key, outcome: 'failed' }, style: { bgcolor: AMBER, color: BLACK } },
 		{
 			feedbackId: 'action_outcome',
