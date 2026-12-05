@@ -810,22 +810,8 @@ test('nested SVG: the rotation and edge handles write what the fields write; its
 for (const cancelBy of ['session replacement', 'composition selection'] as const) test(`nested SVG: a released resize is canceled by ${cancelBy}`, async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  await open(page);
-  const svg = JSON.parse(readFileSync(new URL('../docs/research/editor-r1-foundation/fixture-svg.json', import.meta.url), 'utf8')) as Template;
-  svg.html = svg.html.replace(/(<text\b[^>]*id="f0"[\s\S]*?<\/text>)/, '<g id="test-parent" transform="translate(100,80) rotate(30) scale(2)">$1</g>').replace(/(<text\b[^>]*?)id="f0"/, '$1id="f0" transform="translate(-20 -40)"');
-  await editorWith(page, svg);
-  await select(page, '#f0');
-  const before = await source(page), steps = await history(page);
-  const paintedScale = async () => (await preview(page)).locator('#f0').evaluate(element => getComputedStyle(element).getPropertyValue('--base-scale-x').trim());
-  const beforeScale = await paintedScale();
-  await page.getByRole('checkbox', { name: 'Link proportions' }).uncheck();
-  const side = await edge(page, 3);
-  await page.mouse.move(side.x, side.y);
-  await page.mouse.down();
-  await page.mouse.move(side.x - 20 * Math.cos(Math.PI / 6), side.y - 20 * Math.sin(Math.PI / 6), { steps: 4 });
-  await expect.poll(async () => parseFloat(await paintedScale())).toBeGreaterThan(1.02);
-  await page.evaluate(() => {
-    document.documentElement.dataset.holdEditorPose = 'on';
+  // Register before the app's listener so the held reply cannot reach the controller first.
+  await page.addInitScript(() => {
     let held: MessageEvent | undefined;
     addEventListener('message', event => {
       const state = document.documentElement.dataset;
@@ -840,9 +826,25 @@ for (const cancelBy of ['session replacement', 'composition selection'] as const
       if (held) dispatchEvent(new MessageEvent('message', { source: held.source, data: held.data }));
     }, { once: true });
   });
+  await open(page);
+  const svg = JSON.parse(readFileSync(new URL('../docs/research/editor-r1-foundation/fixture-svg.json', import.meta.url), 'utf8')) as Template;
+  svg.html = svg.html.replace(/(<text\b[^>]*id="f0"[\s\S]*?<\/text>)/, '<g id="test-parent" transform="translate(100,80) rotate(30) scale(2)">$1</g>').replace(/(<text\b[^>]*?)id="f0"/, '$1id="f0" transform="translate(-20 -40)"');
+  await editorWith(page, svg);
+  await select(page, '#f0');
+  const before = await source(page), steps = await history(page);
+  const paintedScale = async () => (await preview(page)).locator('#f0').evaluate(element => getComputedStyle(element).getPropertyValue('--base-scale-x').trim());
+  const beforeScale = await paintedScale();
+  await page.getByRole('checkbox', { name: 'Link proportions' }).uncheck();
+  const side = await edge(page, 3);
+  await page.mouse.move(side.x, side.y);
+  await page.mouse.down();
+  await page.mouse.move(side.x - 20 * Math.cos(Math.PI / 6), side.y - 20 * Math.sin(Math.PI / 6), { steps: 4 });
+  await expect.poll(async () => parseFloat(await paintedScale())).toBeGreaterThan(1.02);
+  await page.evaluate(() => { document.documentElement.dataset.holdEditorPose = 'on'; });
   await page.mouse.up();
   await expect(page.getByTestId('foundation-canvas')).toHaveAttribute('data-pending', 'true');
   await expect(page.locator('html')).toHaveAttribute('data-held-editor-pose', 'yes');
+  expect(await source(page)).toEqual(before);
   if (cancelBy === 'composition selection') {
     await page.getByRole('button', { name: 'Composition', exact: true }).click();
     await page.evaluate(() => dispatchEvent(new Event('test-release-editor-pose')));
