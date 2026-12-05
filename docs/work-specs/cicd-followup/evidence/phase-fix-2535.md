@@ -216,8 +216,8 @@ as AC-5 unresolved, not retried away.
 
 ## AC-5 (the CI flake): what was tried, and what remains
 
-- Alone: 2 of 2 locally (j-0002); in the whole file: 2 of 2 locally (j-0003, j-0010 not admitted),
-  7 of 7 on a CI runner (trial 47570221179).
+- Alone: 2 of 2 locally (j-0002); in the whole file: 1 of 1 locally (j-0003; the later j-0010 was
+  refused by the job queue and ran nothing) and 7 of 7 on a CI runner (trial 47570221179).
 - The six failing CI attempts kept no trace (the configured suite keeps traces on retry only), and
   their error context shows only the production page. In the passing retry's trace the output
   booted in about 1 s (`control_output_resolve` at +0.8 s, ready at once).
