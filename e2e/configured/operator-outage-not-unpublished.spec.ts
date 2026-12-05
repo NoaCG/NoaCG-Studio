@@ -161,8 +161,11 @@ test('an old control link opens its production, waits out an outage, and says so
 
   // AC-1: once the server answers, a signed-in member lands on the production's own page.
   outage.down = false;
-  await expect.poll(() => member.evaluate(() => location.hash), { timeout: 60_000 }).toBe(`#/production/${showId}`);
-  expect(await member.evaluate(() => location.search), 'the old query is gone from the address').toBe('');
+  // The forward is a real navigation (`location.replace` drops the query), so the address is read
+  // from the page, never by `evaluate`: an evaluate in flight when the new document commits throws
+  // "Execution context was destroyed", and `expect.poll` does not retry a callback that throws.
+  await expect(member).toHaveURL((url) => url.hash === `#/production/${showId}`, { timeout: 60_000 });
+  expect(new URL(member.url()).search, 'the old query is gone from the address').toBe('');
   await expect(member.getByTestId('production-page')).toBeVisible({ timeout: 60_000 });
   await expect(member.locator('.pd-name')).toHaveText(showName, { timeout: 60_000 });
   expect(outage.answered, 'the link asked again and the server answered').toBeGreaterThan(0);
@@ -173,7 +176,7 @@ test('an old control link opens its production, waits out an outage, and says so
   const anonContext = await browser.newContext();
   const visitor = await anonContext.newPage();
   await visitor.goto(`/app?control=${encodeURIComponent(slug as string)}`);
-  await expect.poll(() => visitor.evaluate(() => location.hash), { timeout: 60_000 }).toBe(`#/production/${showId}`);
+  await expect(visitor).toHaveURL((url) => url.hash === `#/production/${showId}`, { timeout: 60_000 });
   await expect(visitor.getByTestId('production-page').getByTestId('signin-prompt')).toContainText('Sign in to open this production', { timeout: 30_000 });
   await anonContext.close();
 
