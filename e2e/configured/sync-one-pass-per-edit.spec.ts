@@ -137,6 +137,81 @@ test('a tab that closes before its pass hands the pass to ONE of the tabs still 
   }
 });
 
+/** Write a production's cue labels the way an edit does: a new `updatedAt`, written to IndexedDB.
+ *  Creates the production when this device has none by that id. */
+async function writeCues(page: Page, id: string, name: string, labels: Record<string, string>): Promise<void> {
+  await page.evaluate(async ({ showId, showName, cueLabels }) => {
+    const { loadAllShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const updatedAt = new Date().toISOString();
+    const held = loadAllShows().find((s) => s.id === showId);
+    const cues = Object.entries(cueLabels).map(([cueId, label]) => ({ ...(held?.cues?.find((c) => c.id === cueId) ?? {}), id: cueId, label }));
+    upsertShow(held ? { ...held, cues, updatedAt } : { id: showId, name: showName, version: 2, graphics: [], cues, updatedAt });
+    await commitDurableWrites();
+  }, { showId: id, showName: name, cueLabels: labels });
+}
+
+/** The live productions on this device whose name carries `mark`, with their cue labels. */
+const productionsNamed = (page: Page, mark: string): Promise<{ id: string; name: string; cues: string[] }[]> =>
+  page.evaluate(async (m) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().filter((s) => s.name.includes(m)).map((s) => ({ id: s.id, name: s.name, cues: (s.cues ?? []).map((c) => c.label ?? '') }));
+  }, mark);
+
+async function removeProductions(page: Page, mark: string): Promise<void> {
+  await page.evaluate(async (m) => {
+    const { loadShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+    const { syncNow } = await __noacgImport('/src/backend/syncController.ts');
+    for (const s of loadShows().filter((x) => x.name.includes(m))) upsertShow({ ...s, deleted: true, updatedAt: new Date().toISOString() });
+    await syncNow();
+  }, mark);
+}
+
+test('a production another device edited takes this device\'s edit of another cue: no conflicted copy (#2562)', async ({ browser }) => {
+  test.skip(!haveCreds, 'needs E2E_EMAIL / E2E_PASSWORD');
+  test.setTimeout(180_000);
+  const one = await browser.newContext();
+  const two = await browser.newContext();
+  const a = await one.newPage();
+  const b = await two.newPage();
+  await signIn(a);
+  await settleSync(a);
+  await signIn(b);
+  await settleSync(b);
+
+  const mark = `#2562 ${Date.now()}`;
+  const id = await a.evaluate(() => crypto.randomUUID());
+  try {
+    await writeCues(a, id, `Merge ${mark}`, { a: 'A', b: 'B' });
+    expect(await syncOnce(a)).toBe(true);
+    await expect.poll(async () => (await syncOnce(b)) && (await productionsNamed(b, mark)).length, { timeout: 30_000 }).toBe(1);
+
+    // Device two edits cue a and saves it. Device one, which has not pulled since, edits cue b.
+    await writeCues(b, id, '', { a: 'A on two', b: 'B' });
+    expect(await syncOnce(b), 'device two saved its edit to the cloud').toBe(true);
+    await writeCues(a, id, '', { a: 'A', b: 'B on one' });
+    expect(await syncOnce(a)).toBe(true);
+
+    // Before #2562's fix: "Merge … (conflicted copy)" held B on one, and the production did not.
+    expect(await productionsNamed(a, mark), 'device one holds one production with both edits').toEqual(
+      [{ id, name: `Merge ${mark}`, cues: ['A on two', 'B on one'] }],
+    );
+    const stored = await a.evaluate(async (showId) => {
+      const { SupabaseProvider } = await __noacgImport('/src/backend/supabaseProvider.ts');
+      const record = await new SupabaseProvider().get('show', showId);
+      return ((record?.body as { cues?: { label?: string }[] } | undefined)?.cues ?? []).map((c) => c.label ?? '');
+    }, id);
+    expect(stored, 'the cloud record holds both edits').toEqual(['A on two', 'B on one']);
+    await expect.poll(async () => (await syncOnce(b)) && (await productionsNamed(b, mark)), { timeout: 30_000 }).toEqual(
+      [{ id, name: `Merge ${mark}`, cues: ['A on two', 'B on one'] }],
+    );
+  } finally {
+    await removeProductions(a, mark);
+    await one.close();
+    await two.close();
+  }
+});
+
 /** Rename a look the way an edit does: a new name and a new `updatedAt`, written to IndexedDB. */
 async function renameLook(page: Page, id: string, name: string): Promise<void> {
   await page.evaluate(async ({ lookId, lookName }) => {

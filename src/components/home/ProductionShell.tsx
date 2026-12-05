@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import SyncStatus from '../SyncStatus';
 import { routeHash, type ProductionSub } from '../../app/router';
 import { useDeferredEdits } from './useDeferredEdits';
@@ -24,6 +24,7 @@ import { useTeamState } from '../teams/useTeamState';
 import { editedWhen } from '../teams/teamLabels';
 import { cloudFailureWords } from '../../backend/supabase';
 import { dismissTeamNote, teamMemberName } from '../../backend/teamProductions';
+import { dismissMergeNote, onMergeNotes } from '../../backend/syncController';
 
 /** One empty rundown, so a production without cues hands the shortcut hook a stable list. */
 const NO_CUES: readonly ShowCue[] = [];
@@ -121,6 +122,10 @@ export default function ProductionShell({
   const head = teamState.heads[show.id];
   const saving = teamState.saving[show.id];
   const teamNote = teamState.notes[show.id];
+  // A personal production another device of this account saved meanwhile (backend/sync.ts, #2562).
+  const [mergeNotes, setMergeNotes] = useState<Record<string, string>>({});
+  useEffect(() => onMergeNotes(setMergeNotes), []);
+  const note = teamNote ?? mergeNotes[show.id];
   const edited = team && head ? `edited by ${teamMemberName(team.id, head.updatedBy)}, ${editedWhen(head.updatedAt)}` : '';
   // THE RUNDOWN'S WIDTH (home/RailResizer): the grid's second column and the handle on its edge
   // both read `--pd-rail-w`, so the two can never disagree about where the divider is.
@@ -350,11 +355,11 @@ export default function ProductionShell({
       </header>
       {/* A teammate's save changed this production under the operator, or a save failed. Said
           once, in words, and dismissable - never silent (TEAMS_PLAN §3). */}
-      {teamNote && (
+      {note && (
         <div className="pd-team-note" role="status" data-testid="production-team-note">
-          <span>{cloudFailureWords(teamNote)}</span>
+          <span>{cloudFailureWords(note)}</span>
           <div className="spacer" />
-          <button onClick={() => dismissTeamNote(show.id)}>OK</button>
+          <button onClick={() => (teamNote ? dismissTeamNote(show.id) : dismissMergeNote(show.id))}>OK</button>
         </div>
       )}
       <main className="pd-body" ref={body} style={{ '--pd-rail-w': `${rail.width}px` } as React.CSSProperties}>

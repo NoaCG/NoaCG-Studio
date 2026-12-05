@@ -373,3 +373,63 @@ test('asset externalization: round-trips through a Storage stub', async ({ page 
     nonBase64LeftInline: true,
   });
 });
+
+// #2562 through the REAL local store: the merge base a pass keeps lands in IndexedDB, and the next
+// pass merges a production both sides changed from it, with no "(conflicted copy)". The policy
+// itself is scripts/sync-production-merge.test.mjs's.
+test('a production another device changed merges this device\'s edit of another cue (#2562)', async ({ page }) => {
+  await page.goto('/app');
+
+  const result = await page.evaluate(async () => {
+    const { runSync } = await import('/src/backend/sync.ts?t=' + Date.now());
+    const { LocalStorageProvider } = await __noacgImport('/src/backend/storage.ts');
+    const { loadAllShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites, readSyncBase } = await __noacgImport('/src/model/durableStore.ts');
+
+    type Rec = { kind: string; id: string; updatedAt: string; deleted?: boolean; body: Record<string, unknown> };
+    const cloud = new Map<string, Rec>();
+    const remote = {
+      async list(kind: string) { return [...cloud.values()].filter((r) => r.kind === kind); },
+      async get(_kind: string, id: string) { return cloud.get(id) ?? null; },
+      async put(r: Rec) { cloud.set(r.id, structuredClone(r)); },
+      async remove(_kind: string, id: string) { cloud.delete(id); },
+    };
+    const local = new LocalStorageProvider();
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const stamp = async () => { await wait(); return new Date().toISOString(); };
+    const id = crypto.randomUUID();
+    const show = (updatedAt: string, a: string, b: string) => ({
+      id, name: 'Merge finals', version: 2 as const, updatedAt, graphics: [],
+      cues: [{ id: 'a', label: a }, { id: 'b', label: b }],
+    });
+    localStorage.removeItem('spx-gfx-sync');
+
+    upsertShow(show(await stamp(), 'A', 'B'));
+    await commitDurableWrites();
+    await runSync(local, remote);
+    const kept = await readSyncBase(`show:${id}`);
+
+    // The other device saves cue a; this device, which has not pulled it, edits cue b.
+    const there = show(await stamp(), 'A there', 'B');
+    cloud.set(id, { kind: 'show', id, updatedAt: there.updatedAt, deleted: false, body: there });
+    upsertShow(show(await stamp(), 'A', 'B here'));
+    await commitDurableWrites();
+    const pass = await runSync(local, remote);
+    await commitDurableWrites();
+
+    const labels = (s?: { cues?: { label: string }[] }) => (s?.cues ?? []).map((c) => c.label);
+    const here = loadAllShows().find((s) => s.id === id);
+    const out = {
+      baseKept: kept !== null,
+      conflicts: pass.conflicts,
+      copies: loadAllShows().filter((s) => s.name.includes('(conflicted copy)')).length,
+      here: labels(here),
+      cloud: labels(cloud.get(id)?.body as { cues?: { label: string }[] }),
+    };
+    upsertShow({ ...here!, deleted: true, updatedAt: new Date().toISOString() });
+    await commitDurableWrites();
+    return out;
+  });
+
+  expect(result).toEqual({ baseKept: true, conflicts: 0, copies: 0, here: ['A there', 'B here'], cloud: ['A there', 'B here'] });
+});
