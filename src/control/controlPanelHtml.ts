@@ -321,6 +321,8 @@ function renderPanelPage(title: string, graphics: EmittedGraphic[]): string {
   .events button:disabled:hover { border-color:var(--line); }
   .events button.destructive { border-color:#8a4a2a; background:#2d1c12; }
   .events button.destructive:hover { border-color:#e0763a; }
+  /* A choice's option on air (#2849): marked, and still looks pressable. */
+  .events button.active { border-color:var(--accent); color:var(--accent); }
   /* The cue row is pressed live, in a hurry, sometimes on a tablet beside the vision desk:
      every button is a comfortable target (44px, the standard touch minimum). */
   .actions { display:flex; gap:8px; padding-top:12px; }
@@ -485,7 +487,11 @@ GRAPHICS.forEach(function (g) {
     }).catch(function () { /* offline / blocked — the local BroadcastChannel path still works */ });
   }
 
-  function post(msg, failed) { if (ch) ch.postMessage(msg); sendRemote(msg); if (msg.t !== 'hello') { sendRelay(g.name, msg, failed); record(msg); } }
+  function post(msg, failed) {
+    if (ch) ch.postMessage(msg);
+    sendRemote(msg);
+    if (msg.t !== 'hello') { sendRelay(g.name, msg, failed); record(msg); unanswered = true; paintMarks(); }
+  }
   // PREPARED vs PUBLISHED: with Live off, edits stay in this panel (staged — the badge
   // says so) and go on air only on an explicit ✎ Update / ▶ Play. Nothing airs merely
   // because it was typed.
@@ -781,6 +787,23 @@ GRAPHICS.forEach(function (g) {
   // guard decides.
   var machineState = log.state; // last known — honest until the live graphic answers hello
   var eventBtns = [];
+  // A choice's option ON AIR (#2849, controlModel.ts isShowing): its buttons all stay pressable,
+  // so the graphic's answer names the ones its field shows (\`showing\`). Marked, and a press on
+  // one sends nothing. Never off air, and never between a send and the answer after it: the
+  // answer lags the send, and a stale mark must not swallow a press. Read only.
+  var unanswered = true;
+  function showingNow(ev) {
+    if (unanswered || !machineState || !machineState.groups || !groupsOnAir(machineState.groups) || !legalNow(ev)) return false;
+    return Object.prototype.toString.call(machineState.showing) === '[object Array]' && machineState.showing.indexOf(ev) !== -1;
+  }
+  function paintMarks() {
+    eventBtns.forEach(function (entry) {
+      var on = showingNow(entry.event);
+      entry.btn.className = (entry.destructive ? 'destructive' : '') + (on ? ' active' : '');
+      if (on) entry.btn.setAttribute('aria-pressed', 'true'); else entry.btn.removeAttribute('aria-pressed');
+      entry.btn.title = on ? entry.label + ' is on air now' : '';
+    });
+  }
   // A state without .groups is a template's own hand-written noacgMachineState() - treat it
   // as "not answered yet" everywhere below rather than crashing the whole panel on it.
   function legalNow(ev) {
@@ -810,6 +833,7 @@ GRAPHICS.forEach(function (g) {
       card.className = groupsOnAir(machineState.groups) ? 'card on-air' : 'card';
     }
     eventBtns.forEach(function (entry) { entry.btn.disabled = !legalNow(entry.event); });
+    paintMarks();
   }
   function groupsOnAir(groups) {
     if (groups.main !== undefined) return groups.main !== 'off';
@@ -911,12 +935,12 @@ GRAPHICS.forEach(function (g) {
         var e = declaredFor(a.event);
         if (!e) return;
         var btn = el('button', e.destructive ? { class: 'destructive' } : {}, ['⚡ ' + a.label]);
-        btn.onclick = function () { sendEvent(e); };
+        btn.onclick = function () { if (!showingNow(e.event)) sendEvent(e); };
         row.appendChild(btn);
         // Every button goes on the legality list, whichever of the three lists it was drawn
         // from - a pinned or hidden control that stopped greying would be the profile changing
         // behaviour, which is the one thing it may never do.
-        eventBtns.push({ event: e.event, btn: btn });
+        eventBtns.push({ event: e.event, btn: btn, label: a.label, destructive: !!e.destructive });
       });
       return row;
     };
@@ -1022,7 +1046,7 @@ GRAPHICS.forEach(function (g) {
     // answers: "over" rides alongside "state", never inside it.
     if (m.t === 'state') {
       if (m.over !== undefined) { overflow = m.over || []; paintOverflow(); }
-      if (m.state) { machineState = m.state; log.state = m.state; persistLog(); paintState(); }
+      if (m.state) { machineState = m.state; log.state = m.state; unanswered = false; persistLog(); paintState(); }
       if (m.state || m.over !== undefined) noteAnswer();
     }
     // A rebooted graphic (browser-source refresh, crash) announces itself: rebuild it from

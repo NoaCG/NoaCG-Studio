@@ -203,6 +203,7 @@ import {
   fieldDescriptors,
   formatMachineState,
   isEventLegal,
+  isShowing,
   backTarget,
   machineStateNames,
   movedStateNames,
@@ -943,6 +944,29 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const airedData = usePacedPart(session.air, airedOf);
   const airedRef = useRef(airedData);
   airedRef.current = airedData;
+  /** The graphics this page has sent something (a ⚡ press, new values) that their last answer does
+   *  not reflect yet. A choice's on-air mark is read from that answer (controlModel `isShowing`),
+   *  which lags a send by up to a poll, so until the next answer no option is marked and a press
+   *  is never swallowed by a stale mark (#2849). */
+  const [unanswered, setUnanswered] = useState<ReadonlySet<string>>(() => new Set());
+  const awaitAnswer = useCallback((graphic: string) => setUnanswered((s) => (s.has(graphic) ? s : new Set(s).add(graphic))), []);
+  const answered = useCallback(
+    (graphic: string) =>
+      setUnanswered((s) => {
+        if (!s.has(graphic)) return s;
+        const next = new Set(s);
+        next.delete(graphic);
+        return next;
+      }),
+    [],
+  );
+  const airedSeen = useRef(airedData);
+  useEffect(() => {
+    for (const graphic of new Set([...Object.keys(airedSeen.current), ...Object.keys(airedData)])) {
+      if (airedSeen.current[graphic] !== airedData[graphic]) awaitAnswer(graphic);
+    }
+    airedSeen.current = airedData;
+  }, [airedData, awaitAnswer]);
   /** What the WIRE said was live when this page resolved the production - null until it seeded,
    *  and never written by anything this operator does. The boot recovery below is keyed on it. */
   const bootLive = usePacedPart(session.air, bootLiveOf);
@@ -1161,6 +1185,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   }, []);
   const noteMachineState = useCallback(
     (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => {
+      // Any answer after a send reflects it: the graphic takes its messages in order.
+      answered(graphic);
       setMachineStates((m) => {
         if (JSON.stringify(m[graphic] ?? null) === JSON.stringify(state)) return m;
         return { ...m, [graphic]: state };
@@ -1173,7 +1199,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         return { ...m, [graphic]: overflow };
       });
     },
-    [],
+    [answered],
   );
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -4220,6 +4246,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const pressMarked = (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>) => {
     const graphic = sel.selectedGraphic;
     if (!graphic) return verbs.event(sel, button, named, args);
+    awaitAnswer(graphic);
     // The instance is the session's, as the press's own check reads it. Unpublished, the press
     // moves this page's PROGRAM and nothing else; published, a press taken with no output
     // reporting reads so, never as sent.
@@ -4243,6 +4270,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     live: selectedLayerLive,
     // A declared OGraf action is not the machine's: its legality is unknown, never greyed by it (E2.1).
     legal: (event) => !!events.find((b) => b.event === event)?.typed || isEventLegal(legality, event, machineState),
+    showing: (event) => !!selectedGraphic && !unanswered.has(selectedGraphic) && isShowing(machineState, event),
     labelOf: (key) => descriptors.find((d) => d.key === key)?.label,
     aired: selectedGraphic ? (airedData[selectedGraphic] ?? null) : null,
     fire: (b) => void fireEvent(b),
@@ -4402,6 +4430,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       aired: live ? (airedData[graphic] ?? null) : null,
       arrange: arrangeFor(show.profile, graphic),
       candidate: sel.editingCue ? candidateFields(sel.editingCue) : [],
+      unanswered: unanswered.has(graphic),
     });
     controlsThisRender.set(graphic, g);
     return g;
@@ -4478,6 +4507,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       actionButton: actionButtonFor({
         live,
         legal: g.legal,
+        showing: g.showing,
         labelOf: (key) => m.descriptors.find((d) => d.key === key)?.label,
         aired: g.aired,
         fire: (b) => void pressMarked(sel, b),
