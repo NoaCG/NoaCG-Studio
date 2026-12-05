@@ -295,14 +295,16 @@
 /* Short desktop windows include 1366x768 at native 125% browser zoom.
    Keep Properties full-width; tracks scroll inside the compact timeline. */
 @media (min-width: 901px) and (max-height: 600px) {
-  .ef-shell, .ef-shell.ef-group-open { grid-template-rows: 40px 32px minmax(200px, 1fr) 6px var(--ef-timeline-height, 180px) 24px; }
+  .ef-shell, .ef-shell.ef-group-open { grid-template-rows: 40px 32px minmax(200px, 1fr) 0 var(--ef-timeline-height, 180px) 24px; }
   .ef-header { padding-block: 4px; }
   .ef-document-strip { padding-block: 2px; }
   .ef-timeline { min-height: 180px; }
-  .ef-canvas { grid-template-rows: 38px auto minmax(0, 1fr); }
+  .ef-canvas { grid-template-rows: 34px auto minmax(0, 1fr); }
   .ef-canvas > .ef-caption { display: none; }
   .ef-arrangement { padding: 2px 6px; overflow-x: auto; }
   .ef-arrangement-row { flex-wrap: nowrap; width: max-content; min-width: 100%; gap: 4px 8px; }
+  /* The compact timeline is fixed. Keep its divider reachable at the seam without spending canvas height. */
+  .ef-divider-y { height: 6px; align-self: center; }
 }
 
 /* Dividers change layout preferences only. Each pane keeps its own scrollable content. */

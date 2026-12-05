@@ -500,13 +500,14 @@ test('clamped panel dividers preserve retained sizes when input ends at the same
   await page.addInitScript(({ key, preferred }) => {
     if (!localStorage.getItem(key)) localStorage.setItem(key, preferred);
   }, { key, preferred });
-  await page.setViewportSize({ width: 1120, height: 575 });
+  await page.setViewportSize({ width: 1093, height: 545 });
   await open(page);
   await ready(page);
   await page.getByRole('button', { name: /^Project/ }).first().click();
 
   const timeline = page.getByRole('separator', { name: 'Timeline height', exact: true });
   await expect(timeline).toHaveAttribute('aria-valuenow', '180');
+  expect((await page.getByTestId('foundation-canvas').boundingBox())!.height).toBeGreaterThanOrEqual(180);
   const stored = () => page.evaluate(key => localStorage.getItem(key), key);
   await timeline.click();
   expect(await stored()).toBe(preferred);
