@@ -42,24 +42,24 @@ Only "Companion needs an update" needs a new module download. Pairing again neve
 
 ### What the keys show
 
-| Look                                | Meaning                                                    |
-| ----------------------------------- | ---------------------------------------------------------- |
-| Red                                 | the cue is on air                                          |
-| Green                               | the cue is selected: what Take, Next and Out act on        |
-| Grey text                           | the page would not run this action now                     |
-| Amber flash                         | the press was refused or not answered                      |
-| Clip clock amber, then blinking red | 10 seconds left, then 5                                    |
-| "No operator page"                  | no page answers the panel; presses are refused, not queued |
+| Look                                | Meaning                                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Red                                 | the cue is on air                                                                               |
+| Green                               | the cue is selected: what Take, Next and Out act on                                             |
+| Grey text                           | the page would not run this action now; a red or green key goes darker, so its words still read |
+| Amber flash                         | the press was refused or not answered                                                           |
+| Clip clock amber, then blinking red | 10 seconds left, then 5                                                                         |
+| "No operator page"                  | no page answers the panel; presses are refused, not queued                                      |
 
 The **Take** key from **Show control** says what its next press does for the selected cue, without you doing anything:
 
-| Reads, for the selected cue | When                                                                                         | The next press                           |
-| --------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| TAKE and its name           | it is off air, even if another cue is on air; or a One-by-one folder has another cue to take | takes it, or that next cue               |
-| OUT and its name, on red    | it is on air                                                                                 | takes it off                             |
-| Grey words                  | the page would not run the press now; with nothing selected, TAKE and no name                | does nothing                             |
-| PREVIEW and its name        | the page puts a cue on PREVIEW before taking it                                              | puts it on PREVIEW                       |
-| FROM THE TOP                | a One-by-one folder has reached its end, no graphic up                                       | goes back to its first cue; nothing airs |
+| Reads, for the selected cue | When                                                                                                                  | The next press                           |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| TAKE and its name           | it is off air, even if another cue is on air; or a One-by-one folder has another cue to take                          | takes it, or that next cue               |
+| OUT and its name, on red    | it is on air                                                                                                          | takes it off                             |
+| Grey words                  | the page would not run the press now, on a darker red when its cue is on air; with nothing selected, TAKE and no name | does nothing                             |
+| PREVIEW and its name        | the page puts a cue on PREVIEW before taking it                                                                       | puts it on PREVIEW                       |
+| FROM THE TOP                | a One-by-one folder has reached its end, no graphic up                                                                | goes back to its first cue; nothing airs |
 
 A Take key from an older module can keep the words it was dragged with: it reads TAKE OFF instead of OUT, and never PREVIEW. To change it, drag the preset onto it again.
 

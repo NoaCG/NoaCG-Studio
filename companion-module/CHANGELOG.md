@@ -8,6 +8,10 @@ Write a section the way you would tell an operator what they get by importing ag
 
 ## Unreleased
 
+What to do: import the new file, then drag the presets onto your keys again to get the new look. Keys you leave as they are keep working.
+
+- A key the page would not run now no longer shows grey words on the full on-air red or selected green, which were hard to read (grey OUT on red when Take is refused with the Bridge down, for example). Such a key now goes a darker red, green or amber, with light grey words.
+
 ## 0.4.1 - 2026-11-24
 
 The first release of this work: 0.4.0 was never published, so this is the version to import after 0.3.0.
