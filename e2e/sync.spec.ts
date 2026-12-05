@@ -7,6 +7,7 @@
 // covers: src/model/{accountScope,brand}.ts
 
 import { test, expect } from '@playwright/test';
+import { awaitDurableReady } from './_durable';
 
 // Era 5.2: the sync engine's merge policy is pure and must be provably correct offline. This drives
 // reconcile()/runSync() directly (the "logic check without UI" path) with crafted records and an
@@ -379,6 +380,8 @@ test('asset externalization: round-trips through a Storage stub', async ({ page 
 // itself is scripts/sync-production-merge.test.mjs's.
 test('a production another device changed merges this device\'s edit of another cue (#2562)', async ({ page }) => {
   await page.goto('/app');
+  // The seed rewrites the productions list, so it waits for the durable store (e2e/AGENTS.md).
+  await awaitDurableReady(page);
 
   const result = await page.evaluate(async () => {
     const { runSync } = await import('/src/backend/sync.ts?t=' + Date.now());
@@ -432,4 +435,147 @@ test('a production another device changed merges this device\'s edit of another 
   });
 
   expect(result).toEqual({ baseKept: true, conflicts: 0, copies: 0, here: ['A there', 'B here'], cloud: ['A there', 'B here'] });
+});
+
+// The merged record goes up only once IndexedDB has KEPT it (PR #2876 review). The durable store
+// answers a write from its mirror at once and rolls the mirror back when IndexedDB refuses it later
+// (storage full). A merge pushed on the mirror's answer alone leaves the cloud holding the merge
+// and this device its own older version, which the next pass pushed over the other device's edit.
+test('a merged production IndexedDB refuses is not pushed, and merges again once storage takes it (#2562)', async ({ page }) => {
+  await page.goto('/app');
+  // The seed rewrites the productions list, so it waits for the durable store (e2e/AGENTS.md).
+  await awaitDurableReady(page);
+
+  const result = await page.evaluate(async () => {
+    const { runSync } = await import('/src/backend/sync.ts?t=' + Date.now());
+    const { LocalStorageProvider } = await __noacgImport('/src/backend/storage.ts');
+    const { loadAllShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+
+    type Rec = { kind: string; id: string; updatedAt: string; deleted?: boolean; body: Record<string, unknown> };
+    const cloud = new Map<string, Rec>();
+    const remote = {
+      async list(kind: string) { return [...cloud.values()].filter((r) => r.kind === kind); },
+      async get(_kind: string, id: string) { return cloud.get(id) ?? null; },
+      async put(r: Rec) { cloud.set(r.id, structuredClone(r)); },
+      async remove(_kind: string, id: string) { cloud.delete(id); },
+    };
+    const local = new LocalStorageProvider();
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const stamp = async () => { await wait(); return new Date().toISOString(); };
+    const id = crypto.randomUUID();
+    const show = (updatedAt: string, a: string, b: string) => ({
+      id, name: 'Refused merge', version: 2 as const, updatedAt, graphics: [],
+      cues: [{ id: 'a', label: a }, { id: 'b', label: b }],
+    });
+    localStorage.removeItem('spx-gfx-sync');
+    const labels = (s?: { cues?: { label: string }[] }) => (s?.cues ?? []).map((c) => c.label);
+    const cloudLabels = () => labels(cloud.get(id)?.body as { cues?: { label: string }[] });
+    const hereLabels = () => labels(loadAllShows().find((s) => s.id === id));
+
+    upsertShow(show(await stamp(), 'A', 'B'));
+    await commitDurableWrites();
+    await runSync(local, remote);
+    const there = show(await stamp(), 'A there', 'B');
+    cloud.set(id, { kind: 'show', id, updatedAt: there.updatedAt, deleted: false, body: there });
+    upsertShow(show(await stamp(), 'A', 'B here'));
+    await commitDurableWrites();
+
+    // IndexedDB refuses every write of the productions during the merging pass.
+    const put = IDBObjectStore.prototype.put;
+    let refuse = true;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      if (refuse && String(key).includes('spx-gfx-shows')) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+    let refused: { failures: number; cloud: string[]; here: string[] };
+    try {
+      const pass = await runSync(local, remote);
+      await commitDurableWrites();
+      refused = { failures: pass.failures.length, cloud: cloudLabels(), here: hereLabels() };
+    } finally {
+      refuse = false;
+      IDBObjectStore.prototype.put = put;
+    }
+    // Storage takes it again: two passes, as the debts of the refused one play out.
+    await runSync(local, remote);
+    await runSync(local, remote);
+    await commitDurableWrites();
+    const settled = { cloud: cloudLabels(), here: hereLabels(), copies: loadAllShows().filter((s) => s.name.includes('(conflicted copy)')).length };
+    const held = loadAllShows().find((s) => s.id === id);
+    upsertShow({ ...held!, deleted: true, updatedAt: new Date().toISOString() });
+    await commitDurableWrites();
+    return { refused, settled };
+  });
+
+  expect(result.refused, 'nothing went up on a write this device did not keep').toEqual({ failures: 1, cloud: ['A there', 'B'], here: ['A', 'B here'] });
+  expect(result.settled, 'the next passes merge both edits').toEqual({ cloud: ['A there', 'B here'], here: ['A there', 'B here'], copies: 0 });
+});
+
+// The same for a PULL: a production pulled into a store IndexedDB then refuses was counted as
+// pulled (and kept as the merge base), so this device's next edit of its older version went up
+// over the other device's edit (PR #2876 review).
+test('a pulled production IndexedDB refuses stays owed: the next edit here merges with it, never over it', async ({ page }) => {
+  await page.goto('/app');
+  // The seed rewrites the productions list, so it waits for the durable store (e2e/AGENTS.md).
+  await awaitDurableReady(page);
+
+  const result = await page.evaluate(async () => {
+    const { runSync } = await import('/src/backend/sync.ts?t=' + Date.now());
+    const { LocalStorageProvider } = await __noacgImport('/src/backend/storage.ts');
+    const { loadAllShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+
+    type Rec = { kind: string; id: string; updatedAt: string; deleted?: boolean; body: Record<string, unknown> };
+    const cloud = new Map<string, Rec>();
+    const remote = {
+      async list(kind: string) { return [...cloud.values()].filter((r) => r.kind === kind); },
+      async get(_kind: string, id: string) { return cloud.get(id) ?? null; },
+      async put(r: Rec) { cloud.set(r.id, structuredClone(r)); },
+      async remove(_kind: string, id: string) { cloud.delete(id); },
+    };
+    const local = new LocalStorageProvider();
+    const wait = () => new Promise((resolve) => setTimeout(resolve, 5));
+    const stamp = async () => { await wait(); return new Date().toISOString(); };
+    const id = crypto.randomUUID();
+    const show = (updatedAt: string, a: string, b: string) => ({
+      id, name: 'Refused pull', version: 2 as const, updatedAt, graphics: [],
+      cues: [{ id: 'a', label: a }, { id: 'b', label: b }],
+    });
+    localStorage.removeItem('spx-gfx-sync');
+    const label = (s?: { cues?: { label: string }[] }) => (s?.cues ?? []).map((c) => c.label);
+
+    upsertShow(show(await stamp(), 'A', 'B'));
+    await commitDurableWrites();
+    await runSync(local, remote);
+    const there = show(await stamp(), 'A there', 'B');
+    cloud.set(id, { kind: 'show', id, updatedAt: there.updatedAt, deleted: false, body: there });
+
+    const put = IDBObjectStore.prototype.put;
+    let refuse = true;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      if (refuse && String(key).includes('spx-gfx-shows')) throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+    try {
+      await runSync(local, remote);
+      await commitDurableWrites();
+    } finally {
+      refuse = false;
+      IDBObjectStore.prototype.put = put;
+    }
+    // This device, holding its older version again, edits cue b.
+    upsertShow(show(await stamp(), 'A', 'B here'));
+    await commitDurableWrites();
+    await runSync(local, remote);
+    await runSync(local, remote);
+    await commitDurableWrites();
+    const out = { cloud: label(cloud.get(id)?.body as { cues?: { label: string }[] }), here: label(loadAllShows().find((s) => s.id === id)) };
+    const held = loadAllShows().find((s) => s.id === id);
+    upsertShow({ ...held!, deleted: true, updatedAt: new Date().toISOString() });
+    await commitDurableWrites();
+    return out;
+  });
+
+  expect(result).toEqual({ cloud: ['A there', 'B here'], here: ['A there', 'B here'] });
 });
