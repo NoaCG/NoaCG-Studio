@@ -366,3 +366,34 @@ again:
 
 **Afterwards** the copy's obs-websocket was turned off, the copy was closed normally (zero leaks)
 and deleted with its config, recordings and scenes, and the local servers were stopped.
+
+## 12. A source that loads while its scene is not shown, 2026-12-05
+
+[Issue #2559](https://github.com/NoaCG/NoaCG-Studio/issues/2559): a scene link on a published
+production read blank in OBS until it was refreshed or its scene was shown. Measured on a portable
+copy of OBS Studio 33.0.1 (obs-browser 2.27.5, CEF 150), its own config, with twelve scene links of
+a stood-in production, each holding the Hairline lower third on air, loaded together into twelve
+scenes while another scene was on program. Pictures are `GetSourceScreenshot` of each scene, 480
+wide, counted as lit pixels. A control scene held a static page that paints a red box on load and
+runs no NoaCG code.
+
+| Step | Scene links | Control |
+|---|---|---|
+| 15 s after loading, scenes never shown | all 12 blank | blank |
+| Cut straight to a scene, no preview first | drawn 68 to 197 ms after the cut (11 cuts, most near 100 ms) | drawn 36 to 58 ms after |
+| All 12 refreshed while hidden | the ones shown before keep their last picture; the others stay blank | |
+| A scene put on preview in Studio Mode | drawn within 300 ms | |
+| Hidden more than 5 minutes, then a cut | drawn about 100 ms after the cut | |
+| OBS closed and started again, 20 s later | all 12 blank | blank |
+| …then a cut to a scene | drawn about 100 ms after the cut | drawn 58 ms after |
+
+So a source paints nothing until OBS first shows it, on preview or program, and a screenshot or a
+check of a scene that has not been shown since OBS started, or since its source was refreshed,
+reads blank whatever the page holds. That is what OS2 and OS7 saw. The page itself has its
+graphics back while hidden and draws them on the first frames OBS shows it, with no refresh and
+no preview; `e2e/output-scene-link.spec.ts` checks that for twelve links loading hidden at once.
+To see a scene drawn before a show, put it on preview once. On a straight cut to a scene never
+shown, the first picture comes 2 to 3 frames after the cut at 30 fps, against 1 to 2 for the
+static page; a scene taken from preview in Studio Mode has already been painted there.
+
+The copy was closed and deleted with its config, and the local servers were stopped.
