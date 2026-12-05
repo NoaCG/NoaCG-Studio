@@ -114,16 +114,32 @@
   },
   "portableContinuation": {
     "effort": "high",
-    "state": "qualification-submitted",
+    "state": "qualified-read-only-assessment-active",
     "nonce": "vmix-portable-20261205-qual-9d4c",
     "route": "Signed-in Chrome UI, Cloud NoaCG-Studio",
     "authorization": "Can we finish V6 and V7 in the cloud using fake vMix tests, and leave the real-vMix checks for when we have a licence again?",
-    "source": "8803578e85c905b2034f2d4fb35cf602138d6ace",
+    "source": "7e8223f34ec1e153e718270b66a38525f8acea96",
     "history": "Historical full run remains cancelled. New work has portable acceptance with real-vMix criteria deferred.",
     "prompt": "briefs/portable-qualification-9d4c.txt",
     "model": "gpt-6.2-sol",
     "nativeUrl": "https://chatgpt.com/local/6b1479d4-5d64-83ed-87c6-ad64d3e97051",
     "nativeId": "6b1479d4-5d64-83ed-87c6-ad64d3e97051",
-    "submissionEvidence": "Signed-in Chrome UI showed the exact qualification prompt and nonce in a new task, GPT-6.2 Sol High, Thinking and Stop controls. Source location was explicitly selected as Cloud NoaCG-Studio before submission."
+    "submissionEvidence": "Signed-in Chrome UI showed the exact qualification prompt and nonce in a new task, GPT-6.2 Sol High, Thinking and Stop controls. Source location was explicitly selected as Cloud NoaCG-Studio before submission.",
+    "hostId": "durable",
+    "qualifiedWorktree": "/workspace/noacg-vmix-portable-qual-9d4c",
+    "qualification": {
+      "hostname": "697a46e1eaa7",
+      "network": "Standalone network preflight and both worker preflights passed with supported network permission",
+      "runtime": "ccarenv_b64_Y2NhcmVudl9lZTBiNDExOTQ0MDg4MTkxOGQzNWYyMWViN2IzMjc0MQ",
+      "workerUtc": "2026-12-05T20:57:07Z",
+      "resources": "4 CPUs, 16 GiB RAM, 2 browser workers",
+      "modelEvidence": "Native read_thread metadata independently confirms gpt-6.2-sol and high"
+    },
+    "admission": {
+      "dayWave": "C:/claude/NoaCG-Studio/.git/noacg-jobs/wave-plans/2026-12-05-day-wave-plan.local.md",
+      "preparedProject": "portable-20261205/project.json",
+      "reason": "wave-plan-store refused because a separate 2026-12-05 day wave started at 21:00:31Z and runs alone. Awaiting explicit parallel-continuation permission. Historical full run remains cancelled.",
+      "state": "not-opened"
+    }
   }
 }
