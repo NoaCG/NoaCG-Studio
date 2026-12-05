@@ -70,22 +70,35 @@ Any edit made in the first seconds after a production page opens (before its pus
 pass end) hits it. It is the class "a save under way when the publisher starts is never
 announced".
 
-### Rules (written before the code)
+### Rules (written before the code; corrected after the Rules review)
 
-- **F1** A save of this production that is not yet confirmed when the publisher starts (personal:
-  the sync phase is anything but `synced` at that moment; team: its save is `pending`) is
-  announced to the publisher (`saved`) when it is confirmed, exactly as a save made after the
-  start is.
-- **F2** When the publisher starts with nothing unconfirmed (personal: phase `synced`; team: no
-  save pending), a later pass that confirms only other records announces nothing (G3: "a sync of
-  another record lights nothing"), as before.
+- **F1** A change of this production that the server has not confirmed when the publisher starts
+  is announced to the publisher (`saved`) when a pass confirms it, exactly as a save made after the
+  start is. Personal: "not confirmed" means the record's `updatedAt` differs from the identity the
+  server last confirmed for it (`documents.body_updated_at`, which the page already reads when it
+  opens, `storedRevision`), never the library-wide sync phase. Team: its save is pending when the
+  publisher starts, and is announced when the pending state clears.
+- **F2** When the publisher starts with this production confirmed (personal: `updatedAt` equals
+  the server's identity; team: no save pending), a later pass that confirms only other records
+  announces nothing (G3: "a sync of another record lights nothing"), as before. This holds also
+  when other records, or another tab's adopted changes, are unconfirmed at the start.
 - **F3** Unchanged: the publisher's own decisions (single flight, newest wins, grace for another
   page's save, retries, refusals, red after 20 s); only which confirmations reach `saved()` changes.
-- **F4** No extra server read in the steady state: at most one `saved()` per pass that confirms a
-  change of this production, and none for a pass started with nothing of it unconfirmed.
+- **F4** No extra server read: the start compares with the identity the opening read already
+  returned; at most one `saved()` per pass that confirms a change of this production.
+- **F5 (named, unchanged)** The publisher's own catch-up pass (`catchingUp`) announces nothing; an
+  own edit it happens to push is published by that same attempt, which reads the confirmed revision
+  right after the catch-up (`autoPublish.ts` `attempt`). An own edit made after that read is
+  announced by its own pass.
 
-Observable proof planned: a Node test over the save-detection rule as a pure function
-(scripts/auto-publish.test.mjs), with the subscribe-mid-pass sequences for both paths, red on the
-current code; and the local e2e (line 797) and AC-5's first settle back under a few seconds.
+Rules review: fresh read-only `/so` session_017SdbwNTBFMUe8N5nt9YSCa on f0078a87, verdict AGREE
+WITH CORRECTIONS, grade A; the corrections above (F1 personal by confirmed identity, F2 extended,
+team "clears", F5 named) are its findings.
+
+Observable proof planned: a Node test over the save-detection rule as a pure function that the
+hook itself imports (scripts/auto-publish.test.mjs): both start-mid-save cases, the cases that
+announce nothing, a failed pass and the catch-up, red on the current rule; and the e2e timing
+(line 797, AC-5's first settle) from repeated runs with a trace showing the publish seconds after
+the save.
 
 (The AC-5 output signature at line 1101 and #2535's AC-2 are investigated separately below.)

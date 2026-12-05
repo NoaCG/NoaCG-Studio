@@ -322,6 +322,46 @@ export function createAutoPublisher(io: AutoPublishIo): AutoPublisher {
   };
 }
 
+/**
+ * WHICH CONFIRMATIONS ARE THIS PAGE'S SAVE (G3 section 3, "Its own saves"). The publisher starts a
+ * moment after the page opens, so a save of the production can already be on its way then; it is
+ * announced when confirmed like any later one (cicd-followup fix-2535, rules F1 to F5).
+ *
+ * Personal: `confirmed` is the record identity (`updatedAt`) the server last confirmed, as the page
+ * read it on open; null when unknown. Each sync state is given with the production's `updatedAt`
+ * now; a pass that ends synced after one this page did not start for its own catch-up is a save of
+ * the production when the record differs from the identity last confirmed. A pass that confirms
+ * only other records leaves it equal and announces nothing.
+ *
+ * Team: `pending` is whether its save is pending when the publisher starts; a save is announced
+ * when the pending state clears, outside a catch-up.
+ */
+export function ownSaveWatch(start: { team: true; pending: boolean } | { team: false; confirmed: string | null }): {
+  /** A sync state (personal) or the team save state; answers whether it confirms a save of this production. */
+  next(state: { phase: string; updatedAt: string | null; catchingUp: boolean } | { pending: boolean; catchingUp: boolean }): boolean;
+} {
+  let saving = start.team ? start.pending : false;
+  let savedAt = start.team ? null : start.confirmed;
+  return {
+    next(state) {
+      if ('pending' in state) {
+        const cleared = saving && !state.pending && !state.catchingUp;
+        saving = state.pending;
+        return cleared;
+      }
+      if (state.phase === 'syncing' || state.phase === 'pending') {
+        saving = !state.catchingUp;
+        return false;
+      }
+      if (state.phase !== 'synced' || !saving) return false;
+      saving = false;
+      if (state.updatedAt === savedAt) return false;
+      savedAt = state.updatedAt;
+      return true;
+    },
+  };
+}
+
 /** The expected outputs whose newest entry is from a build before automatic updates (no `au`):
  *  they take changes only while a page asks, and switch over by reloading when nothing is on air
  *  there (G3 section 7). An output not present now says nothing either way. */
