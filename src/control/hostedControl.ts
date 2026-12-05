@@ -43,7 +43,7 @@ import { noteSend, withSender } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, SCENE_ID, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
-import { forgetOwnPublish, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
+import { forgetOwnPublish, forgetPublication, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
 import { graphicDigest, olderDesigns, readPayloadVersion, stampPayload, type PayloadVersion } from './payloadVersion';
 import { createSeqFollower, seqJoinRetryDelay, type HeadSummary, type SeqFrame, type SeqHead, type SeqTail } from './seqFollow';
 import { uuid } from '../model/id';
@@ -706,7 +706,7 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     const updatable = show.graphics.some((g) => older.includes(g.name) && newerLibraryDesign(g, library));
     throw new PublishBehind(`${older.join(', ')} on air ${one ? 'is' : 'are'} newer than this production's copy.${updatable ? ' Update it from the library first.' : ''}`);
   }
-  const expected: ExpectedVersion = { exists: !!prev, n: held?.n ?? null };
+  const expected: ExpectedVersion = { exists: !!prev, n: held?.n ?? null, at: held?.at };
   const output: OutputPayload = { ...built, ver: version };
   // The upsert names only the columns it owns, which is what keeps `audience_state` (0035) —
   // open/mode/prompt/round/rev, all of it live operator state — from being reset by a
@@ -1136,10 +1136,12 @@ export class PublishBehind extends Error {}
 const RACED = 'Another page published at the same moment. Publish again.';
 
 /** The published version a write may land on: no row yet, or the row as read, by its stamp's
- *  number (null: published before stamps). */
+ *  number (null: published before stamps) and its time ('' or absent: the number only). An
+ *  unpublish restarts the number, so the time tells a new publication from the one read (#2557). */
 interface ExpectedVersion {
   exists: boolean;
   n: number | null;
+  at?: string;
 }
 
 /**
@@ -1189,7 +1191,9 @@ export async function writeControlShow(
   if (expected.exists) {
     const write = () => {
       const update = sb.from('control_shows').update(columns).eq('id', id);
-      return (expected.n === null ? update.is(stampColumn, null) : update.eq(`${stampColumn}->>n`, String(expected.n))).select('id');
+      if (expected.n === null) return update.is(stampColumn, null).select('id');
+      const byNumber = update.eq(`${stampColumn}->>n`, String(expected.n));
+      return (expected.at ? byNumber.eq(`${stampColumn}->>at`, expected.at) : byNumber).select('id');
     };
     let landed = await write();
     if (stampColumn === 'published_ver' && behindPublicationGuard(landed.error)) {
@@ -1294,6 +1298,9 @@ export async function unpublishControlShow(id: string): Promise<void> {
   const sb = await getSupabase();
   if (!sb) return;
   await sb.from('control_shows').delete().eq('id', id);
+  // A publish after this one starts again from the row as it is then, never from this page's own
+  // last stamp, which named the publication just removed (#2557).
+  forgetPublication(id);
 }
 
 // ── The operator side (capability-addressed; works signed-out) ───────────────
