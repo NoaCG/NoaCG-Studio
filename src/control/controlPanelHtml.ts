@@ -490,7 +490,7 @@ GRAPHICS.forEach(function (g) {
   function post(msg, failed) {
     if (ch) ch.postMessage(msg);
     sendRemote(msg);
-    if (msg.t !== 'hello') { sendRelay(g.name, msg, failed); record(msg); unanswered = true; paintMarks(); }
+    if (msg.t !== 'hello') { sendRelay(g.name, msg, failed); record(msg); awaitAnswer(); }
   }
   // PREPARED vs PUBLISHED: with Live off, edits stay in this panel (staged — the badge
   // says so) and go on air only on an explicit ✎ Update / ▶ Play. Nothing airs merely
@@ -791,7 +791,15 @@ GRAPHICS.forEach(function (g) {
   // so the graphic's answer names the ones its field shows (\`showing\`). Marked, and a press on
   // one sends nothing. Never off air, and never between a send and the answer after it: the
   // answer lags the send, and a stale mark must not swallow a press. Read only.
+  // The graphic answers only when its state changes, so the wait also ends after 1.5 s.
   var unanswered = true;
+  var answerWait = null;
+  function awaitAnswer() {
+    unanswered = true;
+    clearTimeout(answerWait);
+    answerWait = setTimeout(function () { unanswered = false; paintMarks(); }, 1500);
+    paintMarks();
+  }
   function showingNow(ev) {
     if (unanswered || !machineState || !machineState.groups || !groupsOnAir(machineState.groups) || !legalNow(ev)) return false;
     return Object.prototype.toString.call(machineState.showing) === '[object Array]' && machineState.showing.indexOf(ev) !== -1;

@@ -643,7 +643,9 @@ export function isEventLegal(
  * the machine. (controlPanelHtml.ts keeps its own inline copy.)
  */
 export function isShowing(state: object | null | undefined, event: string): boolean {
-  const showing = (state as { showing?: unknown } | null | undefined)?.showing;
+  const { showing, groups } = (state ?? {}) as { showing?: unknown; groups?: Record<string, string> };
+  // Off air nothing is on air, though the field keeps its option.
+  if (groups?.main === 'off') return false;
   return Array.isArray(showing) && showing.includes(event);
 }
 

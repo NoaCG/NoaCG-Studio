@@ -950,12 +950,14 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** The graphics this page has sent a ⚡ press that their last answer does not reflect yet. A
    *  choice's on-air mark is read from that answer (controlModel `isShowing`), which lags a press
    *  by up to a poll, so until the next answer no option is marked and a press is never swallowed
-   *  by a stale mark (#2849). The monitor answers only when its state changes, so a press that
-   *  changes nothing gets no answer: the wait ends after ANSWER_WAIT_MS either way. */
+   *  by a stale mark (#2849). The wait holds while a press is still on its way, then ends at the
+   *  next answer, or after ANSWER_WAIT_MS since the monitor answers only when its state changes. */
   const [unanswered, setUnanswered] = useState<ReadonlySet<string>>(() => new Set());
   const answerWaits = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const pressesOut = useRef(new Map<string, number>());
   const answered = useCallback(
     (graphic: string) =>
+      !pressesOut.current.get(graphic) &&
       setUnanswered((s) => {
         if (!s.has(graphic)) return s;
         const next = new Set(s);
@@ -4251,11 +4253,18 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const pressMarked = (sel: VerbSelection, button: ControlButton, named?: string, args?: Record<string, unknown>) => {
     const graphic = sel.selectedGraphic;
     if (!graphic) return verbs.event(sel, button, named, args);
+    // A choice's mark waits for the answer after this press has gone (#2849).
+    pressesOut.current.set(graphic, (pressesOut.current.get(graphic) ?? 0) + 1);
     awaitAnswer(graphic);
     // The instance is the session's, as the press's own check reads it. Unpublished, the press
     // moves this page's PROGRAM and nothing else; published, a press taken with no output
     // reporting reads so, never as sent.
-    return pressMarks.press(graphic, button.event, session.air.get().liveCue[graphic] ?? null, () => verbs.event(sel, button, named, args), () => !hostedSlugRef.current || usableOutputRef.current);
+    const done = pressMarks.press(graphic, button.event, session.air.get().liveCue[graphic] ?? null, () => verbs.event(sel, button, named, args), () => !hostedSlugRef.current || usableOutputRef.current);
+    void done.finally(() => {
+      pressesOut.current.set(graphic, (pressesOut.current.get(graphic) ?? 1) - 1);
+      awaitAnswer(graphic);
+    });
+    return done;
   };
   const marksOf = (graphic: string | null) => (graphic ? { part: pressMarks.part, graphic } : undefined);
 
