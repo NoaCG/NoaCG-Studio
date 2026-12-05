@@ -15,7 +15,7 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
     }));
     writeFileSync(join(extension, 'worker.js'), 'chrome.runtime.onInstalled.addListener(() => {});');
     const context = await chromium.launchPersistentContext(info.outputPath('profile'), {
-      channel: 'chromium', headless: false, viewport: null, baseURL,
+      channel: 'chromium', headless: false, viewport: null, deviceScaleFactor: undefined, baseURL,
       args: [`--window-size=${width},${height}`, `--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
     });
     try {

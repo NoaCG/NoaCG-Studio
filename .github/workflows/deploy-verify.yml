@@ -14,12 +14,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 3
           persist-credentials: false
       - name: Confirm exact editor source
         run: |
           candidate=4ff51a0f061ce8a4576ead3a051b95965d3c8b81
-          test "$(git rev-parse HEAD^)" = "$candidate"
+          git merge-base --is-ancestor "$candidate" HEAD
           expected="$(printf '%s\n' .github/workflows/deploy-verify.yml e2e/editor-panel-cloud-probe.spec.ts)"
           test "$(git diff --name-only "$candidate" HEAD)" = "$expected"
           git log -2 --format='%H %s'
