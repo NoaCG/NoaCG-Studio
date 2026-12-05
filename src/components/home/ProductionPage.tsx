@@ -710,6 +710,9 @@ type ReaderPlan = [
   boolean,
 ];
 
+/** How long a ⚡ press hides a choice's on-air mark while no newer answer arrives (#2849). */
+const ANSWER_WAIT_MS = 1500;
+
 /**
  * `dock`: the same page drawn as the LIVE DOCK, a 300 px column for an OBS Custom Browser Dock
  * (docs/work-specs/obs-scenes/spec.md OS6 K1). Every hook, session and wire runs as on the full
@@ -944,12 +947,13 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const airedData = usePacedPart(session.air, airedOf);
   const airedRef = useRef(airedData);
   airedRef.current = airedData;
-  /** The graphics this page has sent something (a ⚡ press, new values) that their last answer does
-   *  not reflect yet. A choice's on-air mark is read from that answer (controlModel `isShowing`),
-   *  which lags a send by up to a poll, so until the next answer no option is marked and a press
-   *  is never swallowed by a stale mark (#2849). */
+  /** The graphics this page has sent a ⚡ press that their last answer does not reflect yet. A
+   *  choice's on-air mark is read from that answer (controlModel `isShowing`), which lags a press
+   *  by up to a poll, so until the next answer no option is marked and a press is never swallowed
+   *  by a stale mark (#2849). The monitor answers only when its state changes, so a press that
+   *  changes nothing gets no answer: the wait ends after ANSWER_WAIT_MS either way. */
   const [unanswered, setUnanswered] = useState<ReadonlySet<string>>(() => new Set());
-  const awaitAnswer = useCallback((graphic: string) => setUnanswered((s) => (s.has(graphic) ? s : new Set(s).add(graphic))), []);
+  const answerWaits = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const answered = useCallback(
     (graphic: string) =>
       setUnanswered((s) => {
@@ -960,13 +964,14 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       }),
     [],
   );
-  const airedSeen = useRef(airedData);
-  useEffect(() => {
-    for (const graphic of new Set([...Object.keys(airedSeen.current), ...Object.keys(airedData)])) {
-      if (airedSeen.current[graphic] !== airedData[graphic]) awaitAnswer(graphic);
-    }
-    airedSeen.current = airedData;
-  }, [airedData, awaitAnswer]);
+  const awaitAnswer = useCallback(
+    (graphic: string) => {
+      clearTimeout(answerWaits.current.get(graphic));
+      answerWaits.current.set(graphic, setTimeout(() => answered(graphic), ANSWER_WAIT_MS));
+      setUnanswered((s) => (s.has(graphic) ? s : new Set(s).add(graphic)));
+    },
+    [answered],
+  );
   /** What the WIRE said was live when this page resolved the production - null until it seeded,
    *  and never written by anything this operator does. The boot recovery below is keyed on it. */
   const bootLive = usePacedPart(session.air, bootLiveOf);
