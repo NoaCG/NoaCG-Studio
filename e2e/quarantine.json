@@ -17,6 +17,11 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43583442187"
     },
+    "e2e/configured/teams.spec.ts": {
+      "since": "2026-12-05",
+      "count": 3,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47434175852"
+    },
     "e2e/import-svg-credits.spec.ts": {
       "since": "2026-11-30",
       "count": 4,
@@ -112,10 +117,6 @@
     "e2e/configured/take-behind-out.spec.ts": {
       "count": 1,
       "last": "2026-10-22"
-    },
-    "e2e/configured/teams.spec.ts": {
-      "count": 2,
-      "last": "2026-12-03"
     },
     "e2e/cross-tab.spec.ts": {
       "count": 1,
