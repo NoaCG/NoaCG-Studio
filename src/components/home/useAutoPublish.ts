@@ -164,22 +164,38 @@ export function useAutoPublish(o: {
     }
     let alive = true;
     let known = false;
+    const readRevision = () => {
+      if (known) return;
+      void storedRevision({ id: showId, teamId: teamId ?? undefined }).then((r) => {
+        if (alive && r && !known) { known = true; confirmedIdentity.current = r.identity; setRevKnown(true); }
+      }, () => {});
+    };
     const ask = () => {
       void readSwitchKnown().then((on) => {
         if (!alive || on === null) return;
         setSwitchOn(on);
         setSwitchRead(true);
       }, () => {});
-      if (!known) {
-        void storedRevision({ id: showId, teamId: teamId ?? undefined }).then((r) => {
-          if (alive && r) { known = true; confirmedIdentity.current = r.identity; setRevKnown(true); }
-        }, () => {});
-      }
+      readRevision();
     };
+    // "Until its next save": a record this page has not yet stored (its first push still waits) or
+    // stored before 0117 gets its revision from this page's own save, so the wait ends when that
+    // save is confirmed, not at the next periodic read (sections 3 and 8). Read again only while
+    // unknown; the replayed state at subscription is not a save.
+    let replayed = false;
+    const offSaves = teamId
+      ? subscribeTeamState(() => {
+          if (getTeamState().saving[showId] !== 'pending') readRevision();
+        })
+      : onSyncState((state) => {
+          if (replayed && state.phase === 'synced') readRevision();
+        });
+    replayed = true;
     ask();
     const timer = setInterval(ask, CHECK_EVERY_MS);
     return () => {
       alive = false;
+      offSaves();
       clearInterval(timer);
     };
   }, [enabled, showId, teamId]);

@@ -101,4 +101,33 @@ announce nothing, a failed pass and the catch-up, red on the current rule; and t
 (line 797, AC-5's first settle) from repeated runs with a trace showing the publish seconds after
 the save.
 
+### Rules found after coding
+
+- **F6** A production page whose record revision is not known yet (G3 section 8: the record has no
+  row yet because its first push is still waiting, or it was stored before 0117) reads the revision
+  again as soon as this page's own save is confirmed (personal: a sync pass ends synced; team: its
+  save is not pending), not only on the 30 s read. Only while the revision is unknown; the state
+  replayed at subscription is not a save.
+
+How it was found: with F1 to F5 in place, line 797 still failed once in two (job j-0008, trace
+`out-797-fixed/...-repeat1`). Its trace: the revision read at 21:39:10.777 answered `[]`, because
+the production had no `documents` row yet; this page created it at 10.787 (`POST documents`, 201).
+The test publishes and reloads before the 2.5 s push debounce, so the page opened with the
+revision unknown, kept Publish changes, and asked again only at 21:39:40.742, 30 s later. The
+pre-fix failure (j-0003) shows the same: identity read at 21:19:32.879, row created at 33.130.
+G3 section 8 says the page keeps Publish changes "until its next save"; that save was the page's
+own, confirmed 30 s before the page noticed.
+
+### Proof
+
+- Node: `scripts/auto-publish.test.mjs` F1, F2, F4, F5 over `ownSaveWatch`, which the hook
+  imports. Mutation: the old rule (baseline taken from the record at the start, team pending
+  ignored) re-injected turns F1 and F4 red; restored, 16 of 16 pass.
+- e2e, local (this worker, local stack, one worker, retries 0), line 797 twice with traces:
+  - before both fixes: j-0003 failed (publish 27.5 s after the save);
+  - with F1 to F5 only: j-0008, 1 of 2 failed (the F6 case above);
+  - with F1 to F6: j-0009, 2 of 2 passed in 48.5 s (1.3 min before). Trace: save at
+    21:42:08.168, revision read at 08.201, publish at 08.605; the second run 21:42:30.502,
+    30.530, 30.927.
+
 (The AC-5 output signature at line 1101 and #2535's AC-2 are investigated separately below.)
