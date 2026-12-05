@@ -53,11 +53,6 @@
   },
   "inFlight": [
     {
-      "step": "fix #2784",
-      "session": "session_017SdbwMC7rgdbKTUEL5z8pY",
-      "note": "quarantine bot closes superseded PRs; launched 20:41Z"
-    },
-    {
       "step": "fix #2535 publish-guard",
       "session": "session_017SdbwRJm5CGgJS95ns3jx5"
     },
@@ -125,11 +120,14 @@
       "session": "session_017SdbwMC7rgdbKTUEL5z8pY",
       "nonce": "fix-2784-f-c5f1",
       "launchedAt": "2026-12-05T20:41:49Z",
-      "state": "queued",
+      "state": "landed",
       "row": "Risky",
       "pr": 2871,
       "head": "a4f921cefb5c6c9a3e6886384cbd0d254e369a69",
-      "stamped": "run 47570928805"
+      "stamped": "run 47570928805",
+      "merge": "49c9477ffd3f113b9a96c1b52084db9f4fafaf7d",
+      "closed": "auto",
+      "firstSweep": "run 47572100407: 0 closed, 0 left open, 1 call"
     },
     {
       "issue": 2535,
