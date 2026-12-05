@@ -56,6 +56,14 @@
       "step": "fix #2784",
       "session": "session_017SdbwMC7rgdbKTUEL5z8pY",
       "note": "quarantine bot closes superseded PRs; launched 20:41Z"
+    },
+    {
+      "step": "fix #2535 publish-guard",
+      "session": "session_017SdbwRJm5CGgJS95ns3jx5"
+    },
+    {
+      "step": "fix #2405 operator-outage + key-tick",
+      "session": "session_017SdbwQeGZ4xd3rQvcNMHWi"
     }
   ],
   "owner": [],
@@ -119,6 +127,23 @@
       "launchedAt": "2026-12-05T20:41:49Z",
       "state": "building",
       "row": "Risky"
+    },
+    {
+      "issue": 2535,
+      "session": "session_017SdbwRJm5CGgJS95ns3jx5",
+      "nonce": "fix-2535-f-7c4d",
+      "launchedAt": "2026-12-05T20:53:07Z",
+      "state": "building"
+    },
+    {
+      "issue": 2405,
+      "also": [
+        1874
+      ],
+      "session": "session_017SdbwQeGZ4xd3rQvcNMHWi",
+      "nonce": "fix-2405-f-bb23",
+      "launchedAt": "2026-12-05T20:53:10Z",
+      "state": "building"
     }
   ],
   "triggers": {
@@ -513,6 +538,11 @@
       "at": "2026-12-05T20:40Z",
       "by": "owner (coordinator session)",
       "what": "fix #2784 so the quarantine bot closes stale PRs"
+    },
+    {
+      "at": "2026-12-05T20:50Z",
+      "by": "owner (coordinator session)",
+      "what": "start the flake fixes: publish-guard (#2535) and operator-outage + key-tick (#2405, #1874); import-svg-credits and production-data after; Codex prompt not run in parallel"
     }
   ],
   "ownerAlarmSession": "session_017SdbwQfGaKDTYKsFgzGxY6",
