@@ -101,9 +101,10 @@ function noteMerges(result: SyncResult): void {
   const next = { ...mergeNotes };
   for (const m of said) {
     const at = new Date(m.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const lost = m.lost.length > 1 ? `${m.lost.slice(0, -1).join(', ')} and ${m.lost[m.lost.length - 1]}` : m.lost[0];
     next[m.id] = [
-      `Your other device saved this production at ${at}.`,
-      ...(m.lost.length > 0 ? [`Your change to ${m.lost.join(' and ')} was replaced by that version.`] : []),
+      `This production was also saved in another window or device at ${at}.`,
+      ...(lost ? [`Your change to ${lost} was replaced by that version.`] : []),
       ...(m.gathered ? ['A folder the two versions had pulled apart is back together in the rundown.'] : []),
     ].join(' ');
   }

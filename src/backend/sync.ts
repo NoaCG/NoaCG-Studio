@@ -350,11 +350,16 @@ export async function runSync(
     }
   }
   const merged: SyncMerge[] = [];
+  /** Merges that came out as the cloud's version: said once its pull lands. */
+  const mergedOnPull = new Map<string, SyncMerge>();
   // A pulled record was fetched after the listing, and may be a later version than it showed.
   const pulledHere = (r: StoredRecord): void => {
-    leftHere.set(recordKey(r), r.updatedAt);
-    leftInCloud.set(recordKey(r), r.updatedAt);
+    const key = recordKey(r);
+    leftHere.set(key, r.updatedAt);
+    leftInCloud.set(key, r.updatedAt);
     landed(r);
+    const said = mergedOnPull.get(key);
+    if (said) merged.push(said);
   };
   const pendingLocal: Record<string, string[]> = {};
   const unchanged = async (r: StoredRecord): Promise<boolean> => {
@@ -412,7 +417,7 @@ export async function runSync(
       const said: SyncMerge = { id: loser.id, name: recordName(winner!), lost: merge.lost, gathered: merge.gathered, at: winner!.updatedAt };
       // Nothing of this device's is left to send: the pull brings the cloud's version as it is.
       if (merge.record === winner) {
-        merged.push(said);
+        mergedOnPull.set(key, said);
         continue;
       }
       skipPull.add(key);
@@ -422,6 +427,8 @@ export async function runSync(
         await local.put(merge.record);
         leftHere.set(key, merge.record.updatedAt);
         leftInCloud.set(key, winner!.updatedAt);
+        // The cloud's version is under the merged one on both sides: the base until the push lands.
+        landed(winner!);
         plan.toRemote.push(merge.record);
         merged.push(said);
       } catch (e) {
@@ -567,20 +574,23 @@ export async function runSync(
     if (left !== undefined && left !== r.updatedAt) pendingLocal[key] ??= [leftInCloud.get(key) ?? ''];
   }
   sameWorkspace();
-  // The merge bases this pass found are kept. The meta names the newest version found even when
-  // keeping its body failed, so an older body is then read as no base, never as the current one.
+  // The merge bases this pass found are kept, and the meta names the version of each body kept.
   const bases = new Map<string, string | null>();
   if (keepsBases) {
     const present = new Set(after.filter((r) => r.kind === 'show' && !r.deleted).map(recordKey));
     for (const key of Object.keys(meta.bases)) {
       if (present.has(key) || agreed.has(key)) continue;
       bases.set(key, null);
+      sameWorkspace();
       await local.keepBase!({ kind: 'show', id: key.slice('show:'.length), updatedAt: '', deleted: true, body: null }).catch(() => undefined);
     }
     for (const [key, r] of agreed) {
       if (meta.bases[key] === r.updatedAt) continue;
-      bases.set(key, r.deleted ? null : r.updatedAt);
-      await local.keepBase!(r).catch(() => undefined);
+      // Before each write: the base is kept under the library in use, which must still be this pass's.
+      sameWorkspace();
+      // A base that could not be kept names none, so no older body is used and the next pass tries again.
+      const kept = await local.keepBase!(r).then(() => true, () => false);
+      bases.set(key, kept && !r.deleted ? r.updatedAt : null);
     }
     sameWorkspace();
   }

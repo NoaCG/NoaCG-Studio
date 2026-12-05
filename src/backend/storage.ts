@@ -22,7 +22,7 @@ import {
 } from '../model/packets';
 import { loadLegacyBrand, saveLegacyBrand, clearLegacyBrand, type ProjectBrand } from '../model/brand';
 import { loadProject, upsertProject, clearProject, graphicSuperseded, type SavedProject } from '../model/project';
-import { loadAllShows, upsertShow, upsertShows, deleteShow, separateMergedScenes, type Show } from '../model/shows';
+import { loadAllShows, upsertShows, deleteShow, separateMergedScenes, type Show } from '../model/shows';
 import { mergeSyncedShow } from '../model/showSyncMerge';
 import { readSyncBase, writeSyncBase } from '../model/durableStore';
 import { loadAllGraphics, upsertGraphic, upsertGraphics, deleteGraphic, type GraphicDoc } from '../model/library';
@@ -171,7 +171,12 @@ export class LocalStorageProvider implements StorageProvider {
 
   async put(record: StoredRecord): Promise<void> {
     if (record.kind === 'look') upsertLook(record.body as SavedLook);
-    else if (record.kind === 'show') upsertShow(record.body as Show);
+    else if (record.kind === 'show') {
+      // A refused write throws, as putMany's does: the sync must never push a production as kept
+      // here (a merge, a settle, a copy) that this device does not hold.
+      const error = upsertShows([record.body as Show]);
+      if (error) throw new Error(error);
+    }
     else if (record.kind === 'graphic') upsertGraphic(record.body as GraphicDoc);
     else if (record.kind === 'video') upsertSavedVideoRecord(record.body as SavedVideoRecord);
     else if (record.kind === 'project') upsertProject(record.body as SavedProject);

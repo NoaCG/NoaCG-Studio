@@ -150,6 +150,26 @@ test('the base is the version last held alike, kept across a reload, and moves w
   assert.deepEqual(copies(local), []);
 });
 
+test('a merge whose push failed keeps the cloud version under it as the base: a later delete there stands', async () => {
+  const { runSync } = loadSync();
+  const T0 = await now();
+  const remote = side([production(T0, [cue('a', 'A'), cue('b', 'B')])]);
+  const local = side([production(T0, [cue('a', 'A'), cue('b', 'B')])], { merges: true });
+  await runSync(local, remote);
+  // The other device adds cue x; this device edits cue b; the merged push does not get through.
+  remote.rows.set('p1', production(await now(), [cue('a', 'A'), cue('b', 'B'), cue('x', 'X')]));
+  local.rows.set('p1', production(await now(), [cue('a', 'A'), cue('b', 'B here')]));
+  const put = remote.put;
+  remote.put = async () => { throw new Error('did not answer'); };
+  await runSync(local, remote);
+  remote.put = put;
+  // The other device then deletes cue x.
+  remote.rows.set('p1', production(await now(), [cue('a', 'A'), cue('b', 'B')]));
+  await runSync(local, remote);
+  assert.deepEqual(labels(remote.rows.get('p1')), { a: 'A', b: 'B here' }, 'x stays deleted; the edit goes up');
+  assert.deepEqual(copies(local), []);
+});
+
 test('a sound\'s storage key, which only the cloud copy carries, is no edit of either side', async () => {
   const { runSync } = loadSync();
   const T0 = await now();
