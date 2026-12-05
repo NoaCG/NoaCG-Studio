@@ -974,7 +974,17 @@ test.describe('five accounts at once', () => {
       for (const [i, p] of scene.people.entries()) {
         const cues = await pageCues(p.page, scene.showId).catch((e) => String(e));
         const editing = await p.page.getByTestId('cue-editor').locator('input[type="text"]').first().inputValue({ timeout: 2_000 }).catch(() => null);
-        await testInfo.attach(`person-${i}-${p.role}.json`, { body: JSON.stringify({ email: p.email, cue: p.cue, editing, cues }, null, 2), contentType: 'application/json' });
+        // Why an edit stayed on the page: its save still owed, failed (and the line it said), or
+        // never attempted because the page could not author.
+        const saving = await p.page
+          .evaluate(async (id) => {
+            const { getTeamState, teamEditOwed } = await __noacgImport('/src/backend/teamProductions.ts');
+            const { canAuthorAccount } = await __noacgImport('/src/model/durableStore.ts');
+            const s = getTeamState();
+            return { owed: teamEditOwed(id), saving: s.saving[id] ?? null, note: s.notes[id] ?? null, loadError: s.loadError, canAuthor: canAuthorAccount(), online: navigator.onLine };
+          }, scene.showId)
+          .catch((e) => String(e));
+        await testInfo.attach(`person-${i}-${p.role}.json`, { body: JSON.stringify({ email: p.email, cue: p.cue, editing, cues, saving }, null, 2), contentType: 'application/json' });
         await testInfo.attach(`person-${i}-${p.role}.png`, { body: await p.page.screenshot().catch(() => Buffer.from('')), contentType: 'image/png' });
       }
     }
