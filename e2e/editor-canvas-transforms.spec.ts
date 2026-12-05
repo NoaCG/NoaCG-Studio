@@ -849,15 +849,18 @@ for (const cancelBy of ['session replacement', 'composition selection'] as const
   } else {
     await evaluateInPage(page, async () => {
       const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+      const { activeEditorSession } = await __noacgImport('/src/components/editorFoundation/documentAdapter.ts');
       delete document.documentElement.dataset.holdEditorPose;
       const state = useTemplateStore.getState();
+      const instance = activeEditorSession().instanceId;
       useTemplateStore.setState({ baseline: { ...state.baseline } });
+      if (activeEditorSession().instanceId === instance) throw new Error('Editor session did not retire');
     });
   }
   await ready(page);
-  expect(await paintedScale()).toBe(beforeScale);
   expect(await source(page)).toEqual(before);
   expect(await history(page)).toBe(steps);
+  await expect.poll(paintedScale).toBe(beforeScale);
   expect(errors).toEqual([]);
   await select(page, '#f0');
   await type(page, transform, 'Scale X %', 110);
