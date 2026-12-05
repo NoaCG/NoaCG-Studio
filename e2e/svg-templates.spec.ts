@@ -318,6 +318,14 @@ async function walkChoice(page: Page, air: FrameLocator, t: Template, name: stri
     await press(pressed).click();
     await only(pressed);
     await marked(pressed);
+    // This operator's own Update showing another option, then at once the option marked before
+    // it: the mark waits for the graphic's answer, so the press is never swallowed.
+    if (segmented) await field.getByRole('button', { name: sent, exact: true }).click();
+    else await field.selectOption(sent.toLowerCase());
+    await page.getByTestId('verb-update').click();
+    await press(pressed).click();
+    await only(pressed);
+    await marked(pressed);
   }
   // CLEAR (TL5): a choice that starts empty goes back to empty; Clear stays live, since data alone
   // can show an option while the machine rests on none.
