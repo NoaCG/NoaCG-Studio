@@ -116,3 +116,35 @@ From the `/check` review (8 findings, all confirmed and fixed in one pass):
   `gh api` output is read with a 64 MB buffer, since one page of 100 PRs is several MB.
 - A7. The release step also requires the `list` job to have succeeded (it used to run when
   `list` failed, because an empty output is not `'[]'`).
+
+From `/simplify`: the bot email comes from `BOT_IDENTITY` (now exported by `scripts/queue-pr.mjs`),
+store reads are cached per sha, the open PR list is read before `main` (a push with no bot PR
+costs one call), and a PR's commits and files are read two at a time. Skipped, with reasons:
+naming branches by outcome instead of date (it changes what a person's close blocks, an owner
+decision, and does not close PRs already open); carrying the targets in the PR body (the owner
+asked for the decision from the store and the diff, never from a PR's text); sharing helpers with
+`scripts/repair-wake.mjs` or `passHistories` (they differ in how they fail, and `passHistories` is
+release-rule code this fix must not touch).
+
+## Verification
+
+- `node --test scripts/e2e-quarantine.test.mjs`: 29 pass. The new tests derive from the Rules: a
+  reference model of `main`'s history (300 random histories; R3 against "has main's history been
+  through this state", which never compares counts), R2 steps, R4 supersession, and a fake GitHub
+  for held, superseded, still needed (two negative replays), mixed or unrelated or human changes,
+  running twice, a half-finished close, a reopened PR, overlapping sweeps, state that moves
+  between read and close (main, PR head, one or two superseding PRs), unreadable state, the call
+  budget and pagination.
+- Mutations, each one turns the suite red: held as "equals" instead of "at or past" (2 fail);
+  no files check; no commit identity check; multi-target supersession; no fresh decision; main
+  not re-read; no marker check; no reopen check; reopen time ignored; no overlap dedupe; other
+  store keys ignored (2 fail); any `[bot]` login; superseding PR not re-read; a workflow-token PR
+  superseding an App PR; `$comment` compared.
+- Replay (R14) through the API, reading each PR's own parent and head stores and `main`'s store
+  at the first-parent commit before each hand close: #2633 at e0e6395d, #2643 at e0e6395d, #2753
+  at ba0886ae, #2830 and #2797 at 48acbc78 are each obsolete; #2643 against its own base 33ec1465
+  (released at 2) is not. 24 API calls.
+- Live dry run of `closeObsolete` on the repository with writes refused: no bot PR open now,
+  nothing closed, 1 API call.
+- `npm run gates -- run --changed origin/main`: 190 tests pass, workflow and contract checks ok.
+  `npx eslint` on the three scripts: clean.

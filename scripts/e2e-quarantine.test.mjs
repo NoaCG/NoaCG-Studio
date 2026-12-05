@@ -314,7 +314,7 @@ test('Rule Q4: a plan that selects a quarantined spec states each gap on the run
 });
 
 // ---- Obsolete bot PRs (issue #2784, evidence/phase-fix-2784.md Rules R1 to R14) ----
-import { BOT_PR_AUTHORS, OBSOLETE_MARKER, closeObsolete, obsoleteVerdict, specState, storeChange } from './e2e-quarantine.mjs';
+import { OBSOLETE_MARKER, closeObsolete, obsoleteVerdict, specState, storeChange } from './e2e-quarantine.mjs';
 
 const REPO = 'NoaCG/NoaCG-Studio';
 const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
@@ -495,7 +495,6 @@ test('mixed, unrelated or human changes stay open, whatever main holds', () => {
   cases[8].commits = [...cases[8].commits, cases[8].commits[0]]; // a second commit on the branch
   const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: cases });
   assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, [1]);
-  assert.ok([...BOT_PR_AUTHORS].every((l) => l.endsWith('[bot]')));
 });
 
 test('running twice is harmless: no second comment, a failed close is finished, a reopened PR is left alone', () => {

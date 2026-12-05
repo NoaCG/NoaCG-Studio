@@ -46,7 +46,7 @@ import { fileURLToPath } from 'node:url';
 import { ghJsonLines, mainPushRuns } from './ci-failure-set.mjs';
 import { planIdentity, specFilterArg, specPath } from './e2e-spec-names.mjs';
 import { alarmOwner, findAlarmIssue, routeOrWarn } from './alarm-owner.mjs';
-import { alreadyQueued, configureBotIdentity, queuePullRequest, spawnRunner } from './queue-pr.mjs';
+import { BOT_IDENTITY, alreadyQueued, configureBotIdentity, queuePullRequest, spawnRunner } from './queue-pr.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const STORE_PATH = path.join(ROOT, 'e2e', 'quarantine.json');
@@ -390,9 +390,7 @@ export function queueStoreChange({ branch, title, body, mechanism, runUrl, mutat
 
 /** The logins the bot opens quarantine PRs as: the App, and the workflow token's fallback. */
 const APP_LOGIN = 'noacg-automation-ci-prs[bot]';
-export const BOT_PR_AUTHORS = new Set([APP_LOGIN, 'github-actions[bot]']);
-/** The identity `configureBotIdentity` commits as (scripts/queue-pr.mjs). */
-const BOT_COMMIT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
+const BOT_PR_AUTHORS = new Set([APP_LOGIN, 'github-actions[bot]']);
 /** The marker the close comment carries, so a later run never comments again. */
 export const OBSOLETE_MARKER = '<!-- quarantine-obsolete -->';
 const OBSOLETE_BRANCH = /^quarantine\/(enter|release)-/;
@@ -500,26 +498,29 @@ export function closeObsolete({ repo, api, log = console.log }) {
     if (calls > OBSOLETE_CALL_BUDGET) throw new Error(`the ${OBSOLETE_CALL_BUDGET}-call budget is spent`);
     return api(p, opts);
   };
+  const stores = new Map();
   const storeAt = (ref) => {
+    if (stores.has(ref)) return stores.get(ref);
     const file = call(`repos/${repo}/contents/e2e/quarantine.json?ref=${encodeURIComponent(ref)}`);
     if (file?.encoding !== 'base64' || typeof file.content !== 'string') throw new Error(`no store at ${ref}`);
     const store = storeShape(JSON.parse(Buffer.from(file.content, 'base64').toString('utf8')));
     if (!store) throw new Error(`the store at ${ref} is not a version-1 store`);
+    stores.set(ref, store);
     return store;
   };
-  const readMain = () => {
+  const mainHead = () => {
     const sha = call(`repos/${repo}/commits/main`)?.sha;
     if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('main has no readable head');
-    return { sha, store: storeAt(sha) };
+    return sha;
   };
   const isCandidate = (pr) => pr?.state === 'open' && pr.base?.ref === 'main' && OBSOLETE_BRANCH.test(pr.head?.ref ?? '')
     && pr.head?.repo?.full_name === repo && BOT_PR_AUTHORS.has(pr.user?.login);
   const changeOf = (pr) => {
-    const commits = call(`repos/${repo}/pulls/${pr.number}/commits?per_page=100`);
+    const commits = call(`repos/${repo}/pulls/${pr.number}/commits?per_page=2`);
     const [c] = Array.isArray(commits) ? commits : [];
     if (commits?.length !== 1 || c.sha !== pr.head.sha || c.parents?.length !== 1) return { unreadable: 'not exactly one commit at its head' };
-    if (c.commit?.author?.email !== BOT_COMMIT_EMAIL || c.commit?.committer?.email !== BOT_COMMIT_EMAIL) return { unreadable: 'its commit is not the bot\'s' };
-    const files = call(`repos/${repo}/pulls/${pr.number}/files?per_page=100`);
+    if (c.commit?.author?.email !== BOT_IDENTITY.email || c.commit?.committer?.email !== BOT_IDENTITY.email) return { unreadable: 'its commit is not the bot\'s' };
+    const files = call(`repos/${repo}/pulls/${pr.number}/files?per_page=2`);
     if (!Array.isArray(files) || files.length !== 1 || files[0]?.filename !== 'e2e/quarantine.json') return { unreadable: 'it changes more than e2e/quarantine.json' };
     return storeChange(storeAt(c.parents[0].sha), storeAt(pr.head.sha));
   };
@@ -535,9 +536,10 @@ export function closeObsolete({ repo, api, log = console.log }) {
     }
   };
 
-  let main = readMain();
-  const open = pages(`repos/${repo}/pulls?state=open&base=main`);
-  const all = open.filter(isCandidate).sort((a, b) => b.number - a.number);
+  const all = pages(`repos/${repo}/pulls?state=open&base=main`).filter(isCandidate).sort((a, b) => b.number - a.number);
+  // Main is read only when there is a bot PR to judge, and before any PR's change.
+  let main = all.length ? { sha: mainHead() } : null;
+  if (main) main.store = storeAt(main.sha);
   const candidates = all.slice(0, OBSOLETE_CANDIDATES);
   if (all.length > candidates.length) log(`::notice title=Quarantine PRs::${all.length - candidates.length} older bot PR(s) left for a later run.`);
   const read = candidates.map((pr) => ({ number: pr.number, login: pr.user.login, head: pr.head.sha, change: safely(() => changeOf(pr), (m) => ({ unreadable: m })) }));
@@ -548,8 +550,8 @@ export function closeObsolete({ repo, api, log = console.log }) {
     if (!first.obsolete) { kept.push({ number: p.number, why: first.why.join(' ') }); continue; }
     const outcome = safely(() => {
       // Rule R6: read main, this PR and the superseding PR again, and decide again on what moved.
-      const head = call(`repos/${repo}/commits/main`)?.sha;
-      if (head !== main.sha) main = readMain();
+      const head = mainHead();
+      if (head !== main.sha) main = { sha: head, store: storeAt(head) };
       const fresh = call(`repos/${repo}/pulls/${p.number}`);
       if (!isCandidate(fresh)) return { keep: 'it is no longer an open bot PR' };
       if (fresh.head.sha !== p.head) Object.assign(p, { head: fresh.head.sha, change: changeOf(fresh) });
@@ -565,8 +567,9 @@ export function closeObsolete({ repo, api, log = console.log }) {
       }
       if (!verdict.obsolete) return { keep: `on a fresh read: ${verdict.why.join(' ')}` };
       // Rule R8: never a second comment, and never close what a person reopened after the bot.
-      const marker = (list) => list.filter((c) => String(c?.body ?? '').includes(OBSOLETE_MARKER)).sort((a, b) => a.id - b.id);
-      const [earliest] = marker(pages(`repos/${repo}/issues/${p.number}/comments`));
+      const firstMarker = () => pages(`repos/${repo}/issues/${p.number}/comments`)
+        .filter((c) => String(c?.body ?? '').includes(OBSOLETE_MARKER)).sort((a, b) => a.id - b.id)[0];
+      const earliest = firstMarker();
       if (earliest) {
         const reopened = pages(`repos/${repo}/issues/${p.number}/events`)
           .some((e) => e?.event === 'reopened' && !(Date.parse(e.created_at) < Date.parse(earliest.created_at)));
@@ -574,8 +577,8 @@ export function closeObsolete({ repo, api, log = console.log }) {
       } else {
         const mine = call(`repos/${repo}/issues/${p.number}/comments`, { method: 'POST', fields: { body: obsoleteComment(verdict.why, repo) } });
         // Two sweeps that overlap may both post: the later comment is withdrawn, the first stays.
-        const [firstMarker] = marker(pages(`repos/${repo}/issues/${p.number}/comments`));
-        if (firstMarker && mine?.id && firstMarker.id !== mine.id) call(`repos/${repo}/issues/comments/${mine.id}`, { method: 'DELETE' });
+        const kept = firstMarker();
+        if (kept && mine?.id && kept.id !== mine.id) call(`repos/${repo}/issues/comments/${mine.id}`, { method: 'DELETE' });
       }
       call(`repos/${repo}/pulls/${p.number}`, { method: 'PATCH', fields: { state: 'closed' } });
       return { closed: verdict.why };
@@ -594,14 +597,12 @@ export function closeObsolete({ repo, api, log = console.log }) {
 
 /** `gh api` as closeObsolete's `api`: JSON in and out, a failed call throws. A page of 100 PRs is
  * several MB, past spawnSync's 1 MB default. */
-export function ghApi() {
-  return (p, { method = 'GET', fields = {} } = {}) => {
-    const args = ['api', '-X', method, p, ...Object.entries(fields).flatMap(([k, v]) => ['-f', `${k}=${v}`])];
-    const res = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
-    if (res.error || res.status !== 0) throw new Error(`gh api ${p.split('?')[0]} failed: ${res.error?.code || String(res.stderr ?? '').trim().split('\n')[0] || `exit ${res.status}`}`);
-    const out = String(res.stdout ?? '').trim();
-    return out ? JSON.parse(out) : null;
-  };
+export function ghApi(p, { method = 'GET', fields = {} } = {}) {
+  const args = ['api', '-X', method, p, ...Object.entries(fields).flatMap(([k, v]) => ['-f', `${k}=${v}`])];
+  const res = spawnSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true });
+  if (res.error || res.status !== 0) throw new Error(`gh api ${p.split('?')[0]} failed: ${res.error?.code || String(res.stderr ?? '').trim().split('\n')[0] || `exit ${res.status}`}`);
+  const out = String(res.stdout ?? '').trim();
+  return out ? JSON.parse(out) : null;
 }
 
 /** `--flag value` pairs, bare `--flag`s, and the rest positional. Shared with the retry's CLI. */
@@ -872,7 +873,7 @@ function main(argv) {
       return 2;
     }
     try {
-      closeObsolete({ repo, api: ghApi() });
+      closeObsolete({ repo, api: ghApi });
     } catch (e) {
       console.log(`::warning title=Quarantine PRs::nothing closed - ${String(e?.message ?? e).split('\n')[0]}`);
       return 1;
