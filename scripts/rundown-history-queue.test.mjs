@@ -63,10 +63,12 @@ function harness() {
     return { shows, error: null };
   };
   /** The recovery, once released, writes `name` into cue `id` (its owed text) and reports the change. */
-  const recovers = (id, name) => { recover = () => {
+  const recovers = (id, name, after = () => {}) => { recover = () => {
     const before = history.rundownSlice(shows[0]);
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { name } } : c) }]);
-    return { settled: true, change: { before, after: history.rundownSlice(shows[0]) } };
+    const change = { before, after: history.rundownSlice(shows[0]) };
+    after();
+    return { settled: true, change };
   }; };
   return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, holds, notes, cancelled, recovery, elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
 }
@@ -193,6 +195,27 @@ test('typing whose base is not the text the recovery replaced is not moved onto 
   assert.deepEqual(await Promise.all([recovered, typed]), [true, false]);
   await h.hook.settle();
   assert.equal(h.cue('a').values.name, 'owed', 'a typing from another text never overwrites the recovery');
+  assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the drop is reported');
+  assert.equal(h.cancelled.length, 1, 'the typing is discarded');
+  assert.equal(await h.hook.restore('undo'), false, 'nothing is left to undo');
+});
+
+test('a change elsewhere to another cue just after the recovery landed still keeps the typing on its cue (#2839)', async () => {
+  const h = harness();
+  h.recovers('a', 'owed', () => h.elsewhere(show => { show.cues[1].label = 'Renamed elsewhere'; return show; }));
+  const recovered = h.hook.recoverDraft({ cueId: 'a' }, () => true);
+  await tick();
+  h.hook.beginGroup('a:name', h.cue('a'));
+  const typed = h.hook.writeDraft('a', h.setName('a', 'typed'));
+  h.recovery.resolve();
+  assert.deepEqual(await Promise.all([recovered, typed]), [true, true]);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  assert.equal(h.cue('a').values.name, 'typed', 'the typing is stored over the recovered text');
+  assert.equal(h.cancelled.length, 0, 'the typing was never discarded');
+  // The history had nothing to lose; the typing is still one step back to the recovered text.
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'owed');
 });
 
 test('a change made elsewhere folded into the recovery is reported, never recorded as the start (#2839)', async () => {

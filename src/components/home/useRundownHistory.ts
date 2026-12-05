@@ -347,18 +347,21 @@ export function useRundownHistory(
       // out stops it being owed, and its write was judged inside the transaction (#2839).
       const current = result.change && fresh();
       const now = current ? rundownSlice(current) : null;
-      if (result.change && now && sameRundown(now, result.change.after)) {
+      if (result.change && now) {
         const { before, after } = result.change;
-        // Typing begun on the text the recovery replaced moves with it, as `perform` moves the
-        // typing active at its write: the typing is saved over the recovered text, one Undo apart.
-        const active = typing.current;
-        if (active?.cueId === edit.cueId && active.text !== null && active.text === cueTextKey(before, edit.cueId)) {
-          active.text = cueTextKey(after, edit.cueId);
+        // Typing begun on the text the recovery replaced moves with it while its cue holds the
+        // recovered text, as `perform` moves the typing active at its write: the typing is saved
+        // over the recovered text, one Undo apart.
+        const active = typing.current, recoveredText = cueTextKey(after, edit.cueId);
+        if (active?.cueId === edit.cueId && active.text !== null && active.text === cueTextKey(before, edit.cueId)
+          && cueTextKey(now, edit.cueId) === recoveredText) active.text = recoveredText;
+        // A step only for exactly what it wrote; a change made elsewhere folded into the recovery's
+        // starting point is never taken in. A change since it landed is judged later, as any is.
+        if (sameRundown(now, after)) {
+          const expected = recorded();
+          if (expected && !sameRundown(expected, before)) changedElsewhere(now);
+          else record(before, after, 'Save cue');
         }
-        // A change made elsewhere folded into the recovery's starting point is never taken in.
-        const expected = recorded();
-        if (expected && !sameRundown(expected, before)) changedElsewhere(now);
-        else record(before, after, 'Save cue');
       }
       return result.settled;
     }, false, { draft: true });
