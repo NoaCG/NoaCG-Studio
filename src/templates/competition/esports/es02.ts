@@ -167,16 +167,13 @@ ${scoreStructureCss(MARKUP)}
   box-shadow: none;
 }
 
-/* The series pips — amber (or the side's own colour) for a won map, with the house glow. */
+/* The series pips — a won map takes the side's own colour (the accent if none is set). The
+   house glow is for accent marks only, so a side-coloured pip carries none. */
 .${P}-pip-a {
   background: var(--side-a, var(--accent));  /* a side's colour when set, else the accent */
 }
 .${P}-pip-b {
   background: var(--side-b, var(--accent));
-}
-.${P}-pip-a,
-.${P}-pip-b {
-  box-shadow: var(--accent-glow);
 }
 
 .${P}-series-label {

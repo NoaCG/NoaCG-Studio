@@ -64,6 +64,7 @@ export const es04: TemplateVariant = defineEsportsVariant(
   flex-direction: column;          /* stacked */
   gap: calc(13px * var(--scale));  /* air between the stage line and the scores */
   padding-left: calc(23px * var(--scale));  /* room for the accent rule on the left */
+  padding-bottom: calc(34px * var(--scale));  /* room for the series format hanging under the divider */
   min-width: calc(950px * var(--scale));
   text-shadow: 0 calc(3px * var(--scale)) calc(13px * var(--scale)) rgba(0, 0, 0, 0.5);  /* legibility over video, with no panel to sit on */
 }
@@ -73,7 +74,7 @@ export const es04: TemplateVariant = defineEsportsVariant(
   position: absolute;              /* pinned along the left of the block */
   left: 0;
   top: calc(5px * var(--scale));   /* stops a hair short, top and bottom */
-  bottom: calc(5px * var(--scale));
+  bottom: calc(39px * var(--scale));  /* …and stops at the score row, above the room kept for the series format */
   width: var(--accent-weight);     /* the family's hairline weight */
   background: var(--accent);
   transform-origin: left center;

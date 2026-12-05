@@ -71,17 +71,18 @@ export const SCORE_FIELDS: TypeField[] = [
   { key: 'wordFinal', label: 'Final word', kind: 'text', value: 'FINAL', role: 'data' },
   { key: 'wordPause', label: 'Pause word', kind: 'text', value: 'PAUSE', role: 'data' },
   // A 1v1 match (an RTS duel) names each player's FACTION, and each side plays in a COLOUR.
-  // Appended after the phase words so every id above keeps its number. All four start EMPTY:
-  // an empty faction draws nothing and an empty colour leaves the design's own accent in
-  // place, so a team match looks exactly as it did. The colours are `color` fields — a side
-  // colour is the constrained choice that ftype is reserved for (the sports pack's precedent).
+  // Appended after the phase words so every id above keeps its number. The factions start
+  // EMPTY and an empty one draws nothing, so a team match keeps its strip. The colours are
+  // `color` fields — a side colour is the constrained choice that ftype is reserved for (the
+  // sports pack's precedent) — and they start as real colours, because a colour picker cannot
+  // hold "none": an empty value shows as black and saves as black.
   { key: 'factionA', label: 'Faction A', kind: 'text', value: '', role: 'data' },
   { key: 'factionB', label: 'Faction B', kind: 'text', value: '', role: 'data' },
-  { key: 'colourA', label: 'Side A colour', kind: 'color', value: '', role: 'data' },
-  { key: 'colourB', label: 'Side B colour', kind: 'color', value: '', role: 'data' },
+  { key: 'colourA', label: 'Side A colour', kind: 'color', value: '#e5484d', role: 'data' },
+  { key: 'colourB', label: 'Side B colour', kind: 'color', value: '#3b82f6', role: 'data' },
 ];
 
-/** The `fN` ids the four phase words compile to — SCORE_FIELDS' last four, in order. */
+/** The `fN` ids the four phase words compile to — SCORE_FIELDS[8..11], in order. */
 const PHASE_IDS = { pre: 'f8', live: 'f9', final: 'f10', pause: 'f11' } as const;
 
 /** The `fN` ids of the two faction lines and the two side colours, in SCORE_FIELDS' order. */
@@ -144,8 +145,8 @@ ${hiddenSource(PHASE_IDS.pre, SCORE_FIELDS[8].value, `Pre-match word (${PHASE_ID
 ${hiddenSource(PHASE_IDS.live, SCORE_FIELDS[9].value, `Live word (${PHASE_IDS.live}) — what the phase chip says while the match runs.`)}
 ${hiddenSource(PHASE_IDS.final, SCORE_FIELDS[10].value, `Final word (${PHASE_IDS.final}) — what the phase chip says once the map is decided.`)}
 ${hiddenSource(PHASE_IDS.pause, SCORE_FIELDS[11].value, `Pause word (${PHASE_IDS.pause}) — what the phase chip says during a technical pause.`)}
-${hiddenSource(SIDE_IDS.colourA, SCORE_FIELDS[14].value, `Side A colour (${SIDE_IDS.colourA}) — lifted onto the page as --side-a; empty keeps the design's accent.`)}
-${hiddenSource(SIDE_IDS.colourB, SCORE_FIELDS[15].value, `Side B colour (${SIDE_IDS.colourB}) — lifted onto the page as --side-b; empty keeps the design's accent.`)}`;
+${hiddenSource(SIDE_IDS.colourA, SCORE_FIELDS[14].value, `Side A colour (${SIDE_IDS.colourA}) — lifted onto the page as --side-a.`)}
+${hiddenSource(SIDE_IDS.colourB, SCORE_FIELDS[15].value, `Side B colour (${SIDE_IDS.colourB}) — lifted onto the page as --side-b.`)}`;
 }
 
 /**
@@ -370,6 +371,10 @@ export function scoreStructureCss(opts: ScoreMarkupOptions): string {
 }
 
 .${P}-faction {
+  display: block;                  /* fill the mask, so a long faction can be cut cleanly */
+  max-width: 100%;                 /* never wider than the name's column */
+  overflow: hidden;
+  text-overflow: ellipsis;         /* a faction too long for its side ends in "…", not mid-letter */
   white-space: nowrap;             /* one line, like the name above it */
 }
 
