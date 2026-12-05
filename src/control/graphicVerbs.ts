@@ -131,6 +131,9 @@ export interface VerbSender {
   /** The send's drawn state: one more or one fewer in flight, owed, when the log last took one,
    *  and a graphic sent with nothing reporting. */
   sending: (delta: 1 | -1) => void;
+  /** These graphics are being sent something: their choice marks wait for an answer
+   *  (./markWaits.ts). */
+  sent?: (graphics: readonly string[]) => void;
   owed: (owed: boolean) => void;
   loggedAt: (at: number) => void;
   noOutput: () => void;
@@ -594,6 +597,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const sendWith = async (p: VerbSender, batches: ControlSendItem[][], label: string, allOut = false, moved?: Record<string, string>): Promise<Sent> => {
     // This send's place among this page's presses: its debt and its landing are judged by it.
     const order = (sendOrder += 1);
+    p.sent?.([...new Set(batches.flat().map((item) => item.graphic))]);
     // The record of the production this press was made in: a press still ending after its
     // production closed books nothing into the next one's (#2655).
     const debts = p.debts();
