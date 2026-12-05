@@ -114,13 +114,16 @@
   },
   "portableContinuation": {
     "effort": "high",
-    "state": "qualification-prepared",
+    "state": "qualification-submitted",
     "nonce": "vmix-portable-20261205-qual-9d4c",
     "route": "Signed-in Chrome UI, Cloud NoaCG-Studio",
     "authorization": "Can we finish V6 and V7 in the cloud using fake vMix tests, and leave the real-vMix checks for when we have a licence again?",
     "source": "8803578e85c905b2034f2d4fb35cf602138d6ace",
     "history": "Historical full run remains cancelled. New work has portable acceptance with real-vMix criteria deferred.",
     "prompt": "briefs/portable-qualification-9d4c.txt",
-    "model": "gpt-6.2-sol"
+    "model": "gpt-6.2-sol",
+    "nativeUrl": "https://chatgpt.com/local/6b1479d4-5d64-83ed-87c6-ad64d3e97051",
+    "nativeId": "6b1479d4-5d64-83ed-87c6-ad64d3e97051",
+    "submissionEvidence": "Signed-in Chrome UI showed the exact qualification prompt and nonce in a new task, GPT-6.2 Sol High, Thinking and Stop controls. Source location was explicitly selected as Cloud NoaCG-Studio before submission."
   }
 }
