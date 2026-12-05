@@ -24,7 +24,7 @@ import { loadLegacyBrand, saveLegacyBrand, clearLegacyBrand, type ProjectBrand }
 import { loadProject, upsertProject, clearProject, graphicSuperseded, type SavedProject } from '../model/project';
 import { loadAllShows, upsertShows, deleteShow, separateMergedScenes, type Show } from '../model/shows';
 import { mergeSyncedShow } from '../model/showSyncMerge';
-import { readSyncBase, writeSyncBase } from '../model/durableStore';
+import { captureDurableWrites, commitDurableReceipt, readSyncBase, writeSyncBase } from '../model/durableStore';
 import { loadAllGraphics, upsertGraphic, upsertGraphics, deleteGraphic, type GraphicDoc } from '../model/library';
 import {
   loadAllSavedVideoRecords,
@@ -172,10 +172,16 @@ export class LocalStorageProvider implements StorageProvider {
   async put(record: StoredRecord): Promise<void> {
     if (record.kind === 'look') upsertLook(record.body as SavedLook);
     else if (record.kind === 'show') {
-      // A refused write throws, as putMany's does: the sync must never push a production as kept
-      // here (a merge, a settle, a copy) that this device does not hold.
-      const error = upsertShows([record.body as Show]);
-      if (error) throw new Error(error);
+      // A refused write throws: the sync must never push a production as kept here (a merge, a
+      // settle, a copy) that this device does not hold. The durable store answers from its mirror
+      // at once and IndexedDB can still refuse the write after, rolling the mirror back (storage
+      // full), so the put answers only once the database has its write (PR #2876 review).
+      const { result, receipts } = captureDurableWrites('spx-gfx-shows', () => upsertShows([record.body as Show]));
+      if (result) throw new Error(result);
+      for (const receipt of receipts) {
+        const refused = await commitDurableReceipt(receipt);
+        if (refused) throw new Error(refused);
+      }
     }
     else if (record.kind === 'graphic') upsertGraphic(record.body as GraphicDoc);
     else if (record.kind === 'video') upsertSavedVideoRecord(record.body as SavedVideoRecord);
