@@ -382,9 +382,9 @@ test('a production another device changed merges this device\'s edit of another 
 
   const result = await page.evaluate(async () => {
     const { runSync } = await import('/src/backend/sync.ts?t=' + Date.now());
-    const { LocalStorageProvider } = await import('/src/backend/storage.ts');
-    const { loadAllShows, upsertShow } = await import('/src/model/shows.ts');
-    const { commitDurableWrites, readSyncBase } = await import('/src/model/durableStore.ts');
+    const { LocalStorageProvider } = await __noacgImport('/src/backend/storage.ts');
+    const { loadAllShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites, readSyncBase } = await __noacgImport('/src/model/durableStore.ts');
 
     type Rec = { kind: string; id: string; updatedAt: string; deleted?: boolean; body: Record<string, unknown> };
     const cloud = new Map<string, Rec>();
