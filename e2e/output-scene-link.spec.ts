@@ -337,7 +337,7 @@ test('twelve scene links that load hidden, all at once, draw their graphics as s
   // with a static page too). What the page owes is the rest: its graphics on air put back while
   // hidden, so the first frame after the show has them. The Hairline design, a GSAP entrance under
   // the house machine, taken before any link loads.
-  test.setTimeout(180_000);
+  test.setTimeout(90_000);
   const n = 12;
   const keys = Array.from({ length: n }, (_, i) => `H${i + 1}`);
   const maker = await browser.newPage();
@@ -374,7 +374,7 @@ test('twelve scene links that load hidden, all at once, draw their graphics as s
     }),
   );
   await Promise.all(links.map((page, i) => page.goto(`/output?production=scene-probe&scene=sh${i + 1}`)));
-  for (const page of links) await expect.poll(async () => (await readyOf(page))?.n, { timeout: 60_000 }).toBe(1);
+  await Promise.all(links.map((page) => expect.poll(async () => (await readyOf(page))?.n, { timeout: 40_000 }).toBe(1)));
 
   const lit = async (page: Page) => {
     const shot = await page.screenshot({ omitBackground: true, animations: 'allow' });
