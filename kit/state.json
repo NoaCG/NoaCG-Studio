@@ -114,7 +114,7 @@
   },
   "portableContinuation": {
     "effort": "high",
-    "state": "qualified-read-only-assessment-active",
+    "state": "assessment-complete-awaiting-admission",
     "nonce": "vmix-portable-20261205-qual-9d4c",
     "route": "Signed-in Chrome UI, Cloud NoaCG-Studio",
     "authorization": "Can we finish V6 and V7 in the cloud using fake vMix tests, and leave the real-vMix checks for when we have a licence again?",
@@ -140,6 +140,8 @@
       "preparedProject": "portable-20261205/project.json",
       "reason": "wave-plan-store refused because a separate 2026-12-05 day wave started at 21:00:31Z and runs alone. Awaiting explicit parallel-continuation permission. Historical full run remains cancelled.",
       "state": "not-opened"
-    }
+    },
+    "assessment": "portable-v6-assessment-2026-12-05.md",
+    "assessmentResult": "Seven current-main conflicts. Normal live-ending ProductionPage wiring still missing. Fresh Rules review required. Cloud host was reprovisioned and owned clean checkout reconstructed. No implementation edits or repair attempts spent."
   }
 }
