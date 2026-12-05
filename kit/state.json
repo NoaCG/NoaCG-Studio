@@ -111,5 +111,16 @@
       "verdict": "AGREE"
     },
     "publicView": "Final public heartbeat summarizes product delivery and remaining criteria under root/write-everything-github-issues-pull-requests. Original owner authorization and disposition remain in the canonical ledger."
+  },
+  "portableContinuation": {
+    "effort": "high",
+    "state": "qualification-prepared",
+    "nonce": "vmix-portable-20261205-qual-9d4c",
+    "route": "Signed-in Chrome UI, Cloud NoaCG-Studio",
+    "authorization": "Can we finish V6 and V7 in the cloud using fake vMix tests, and leave the real-vMix checks for when we have a licence again?",
+    "source": "8803578e85c905b2034f2d4fb35cf602138d6ace",
+    "history": "Historical full run remains cancelled. New work has portable acceptance with real-vMix criteria deferred.",
+    "prompt": "briefs/portable-qualification-9d4c.txt",
+    "model": "gpt-6.2-sol"
   }
 }
