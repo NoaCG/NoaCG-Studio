@@ -35,19 +35,24 @@
     "originalBinding": "ccarenv_b64_Y2NhcmVudl8xNmNlODA4YjUyMzQ4MTkxYWE1ZmI1ZDQ0OGU1NGIzNA"
   },
   "waitingOn": {
-    "what": "V6 cloud builder is in focused review repair on the same branch and #2575. Local ProductionPage.tsx conflict cleared. Independent review and exact-head CI must pass before queueing. Real-vMix acceptance remains deferred."
+    "what": "V6 stopped at the agreed three-attempt timed-presentation repair cap. Fresh independent full-diff review 6b153120-df48-83ed-92e5-656249172043 graded 7005b830a623a48bbf818690f2b123b8988fd4bd B. Fake vMix proved the entrance ramp can raise an unmuted fader before trim in after the operator lifts the temporary mute and playback rewinds. Require an owner decision and explicit scoped repair authorization to resume this phase. V7 remains dependent. No licensed-device check is needed to reproduce this defect."
   },
   "inFlight": [
     {
-      "head": "7e8223f34ec1e153e718270b66a38525f8acea96",
-      "note": "Accepted Cloud turn 01a24a98-67c4-75e1-a1c6-af410b2bbff1. Brief checksum verified. Both local ProductionPage.tsx writers landed: #2947 at 7c612ebb6 and #2949 at 21ef49ed5 (merge-group CI 47631378655 passed). No open duplicate allocation at coordinator readback. Released ProductionPage.tsx to the same worker, confirmed in native user item 01a24aa6-50fb-70c3-9565-a23229ff25d0. Awaiting exact V6 checkpoint. Production editor wiring checkpoint 238f5c7eb2dfe0a28306b0987548242a0dfd6686. Worker reported a subsequent repair checkpoint with 175 Bridge, 87 Studio playout, 415 changed-path gate tests and 4 Chromium passing cases. Cloud build j-0004 timed out at its existing cap. Independent reassessment 6b152cc7-728c-83ed-82c1-bc150ca6206a examined unpublished 6234fcb9f93a0ec41d0420b7d5a6c679d9dd91ef and found repeated guarded-reveal findings; no green review supersedes them. Open-PR allocation rechecked at main c5a358713. Conditional same-branch fast-forward and draft #2575 reopen approved after exact reconciliation; coordinator retains landing controls. No queue or release yet.",
+      "head": "7005b830a623a48bbf818690f2b123b8988fd4bd",
+      "note": "Accepted Cloud turn 01a24a98-67c4-75e1-a1c6-af410b2bbff1. Brief checksum verified. Both local ProductionPage.tsx writers landed: #2947 at 7c612ebb6 and #2949 at 21ef49ed5 (merge-group CI 47631378655 passed). No open duplicate allocation at coordinator readback. Released ProductionPage.tsx to the same worker, confirmed in native user item 01a24aa6-50fb-70c3-9565-a23229ff25d0. Awaiting exact V6 checkpoint. Production editor wiring checkpoint 238f5c7eb2dfe0a28306b0987548242a0dfd6686. Worker reported a subsequent repair checkpoint with 175 Bridge, 87 Studio playout, 415 changed-path gate tests and 4 Chromium passing cases. Cloud build j-0004 timed out at its existing cap. Independent reassessment 6b152cc7-728c-83ed-82c1-bc150ca6206a examined unpublished 6234fcb9f93a0ec41d0420b7d5a6c679d9dd91ef and found repeated guarded-reveal findings; no green review supersedes them. Open-PR allocation rechecked at main c5a358713. Conditional same-branch fast-forward and draft #2575 reopen approved after exact reconciliation; coordinator retains landing controls. No queue or release yet. STOP checkpoint acknowledged by original Cloud worker in turn 01a24acc-c0d8-75d5-acb9-394e67107c41. Clean exact source backup fast-forward exit 0. Coordinator confirmed remote branch 7005b830a623a48bbf818690f2b123b8988fd4bd and #2575 closed draft, unmerged, no auto-merge. Independent reviewer 6b153120-df48-83ed-92e5-656249172043 graded B. Fake probe exit 1 reached unmuted fader 12 at 320 ms on trim starting at 1500 ms. Need Rules decisions on same-occurrence different in-trim stopped position and independent audio correction after a refused corrective alpha write. Exact checks: CLI build, release notes, Studio tsc and focused lint exit 0. 33 focused fake cases, 87 Studio, 415 changed-path cases pass. 383 Bridge cases pass, 2 skipped for Windows-only and FFmpeg. Chromium j-0007 4 pass exit 0. Earlier full Studio build j-0004 timed out at 5-minute cap. No PR checks on this head. Attempts by family: timed presentation 3, occurrence ownership 2, queued same-instance transport 1, release metadata 1, manual Out guidance 1. No product edits or launch wake pending.",
       "phase": "v6",
       "session": "6b1479d4-5d64-83ed-87c6-ad64d3e97051",
       "step": "build",
       "pr": 2575
     }
   ],
-  "owner": [],
+  "owner": [
+    {
+      "what": "Decide whether to authorize one further focused V6 repair with a fresh independent review after the three-attempt cap",
+      "where": "Same run and PR #2575"
+    }
+  ],
   "fixes": [],
   "triggers": []
 }
