@@ -140,7 +140,9 @@ export class EditorSession {
   begin(expected = this.version()) {
     this.check(this.documentId, expected);
     if (this.gesture) throw new Error('Finish or cancel the active gesture first.');
-    this.gesture = { expected, view: structuredClone(this.port.view()) };
+    const gesture = { expected, view: structuredClone(this.port.view()) };
+    this.gesture = gesture;
+    return () => this.gesture === gesture;
   }
   preview(operations: EditorOperation[]) {
     if (!this.gesture) throw new Error('No active gesture.');

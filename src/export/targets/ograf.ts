@@ -1344,7 +1344,7 @@ const TEMPLATE_HTML = ${JSON.stringify(sources.html)};
 const GRAPHIC_ID = ${JSON.stringify(graphicId)};
 ${baked ? `
 // PLACE AND SIZE, baked from the production that exported this package (docs/work-specs/
-// playout-adjustments/spec.md, phase 1b): applied to the canvas as it is claimed, by the same
+// playout-adjustments/spec.md, phase 1b): applied as the canvas is claimed, by the same
 // runtime an exported overlay applies to its own root, with the canvas's rect reads mapped back so
 // the design measures what it measures unadjusted.
 ${APPEARANCE_RUNTIME_JS}
@@ -1947,8 +1947,16 @@ class Graphic extends HTMLElement {
     root.appendChild(style);
     const canvas = document.createElement('div');
     canvas.setAttribute('data-noacg-graphic', GRAPHIC_ID);
-    root.appendChild(canvas);${baked ? `
-    noacgApplyAppearance(APPEARANCE, canvas);` : ''}
+    ${baked?.frame ? `// Apply the production adjustment outside the template's authored canvas, as in an
+    // HTML export where the adjustment lives on html and the design placement lives on body.
+    const frame = document.createElement('div');
+    frame.style.width = '${template.resolution.width}px';
+    frame.style.height = '${template.resolution.height}px';
+    root.appendChild(frame);
+    frame.appendChild(canvas);
+    noacgApplyAppearance({ v: APPEARANCE.v, frame: APPEARANCE.frame }, frame);
+    noacgApplyAppearance({ v: APPEARANCE.v, vars: APPEARANCE.vars }, canvas);` : `root.appendChild(canvas);${baked ? `
+    noacgApplyAppearance(APPEARANCE, canvas);` : ''}`}
     return canvas;
   }
 
