@@ -60,6 +60,9 @@ export function useRundownHistory(
   note: (message: string | null) => void,
   safety: (expected: RundownSlice, replacement: RundownSlice) => string | null,
   cancelDraft: () => void,
+  /** The typing's base moved under it by a write that was not its own (a recovery, another write of
+   *  this page): the cue draft moves the base its owed edit is recorded over with it (#2885). */
+  rebased?: (from: CueRecord, to: CueRecord) => void,
 ) {
   const identity = JSON.stringify([show?.id, show?.teamId, libraryInUse()]);
   const owner = useRef(identity); owner.current = identity;
@@ -71,7 +74,7 @@ export function useRundownHistory(
   const queued = useRef(0);
   const queue = useRef({ identity, count: 0, tail: Promise.resolve() as Promise<unknown> });
   if (queue.current.identity !== identity) queue.current = { identity, count: 0, tail: Promise.resolve() };
-  const callbacks = useRef({ update, note, safety, cancelDraft }); callbacks.current = { update, note, safety, cancelDraft };
+  const callbacks = useRef({ update, note, safety, cancelDraft, rebased }); callbacks.current = { update, note, safety, cancelDraft, rebased };
   const shown = useRef(show); shown.current = show;
   const [, redraw] = useState(0);
   const changed = () => redraw(n => n + 1);
@@ -96,6 +99,17 @@ export function useRundownHistory(
   };
   /** What the rundown should be by the history alone, under any open group or pending team save. */
   const recorded = () => history.current.peek('undo')?.after ?? history.current.peek('redo')?.before ?? keptAt.current;
+  /** Move `active`'s base to `to`'s text of its cue, telling the cue draft when the typing is not the
+   *  write's own: its owed edit must be recorded over the text the store now holds (#2885). */
+  const moveTyping = (active: Typing, from: RundownSlice, to: RundownSlice, own: boolean) => {
+    const was = from.cues?.find(cue => cue.id === active.cueId), now = to.cues?.find(cue => cue.id === active.cueId);
+    // A typing goes with its cue.
+    if (!now) { active.text = null; return; }
+    const text = cueFieldsKey(now);
+    if (active.text === text) return;
+    active.text = text;
+    if (!own && was) callbacks.current.rebased?.(was, now);
+  };
   const changedElsewhere = (now: RundownSlice | null) =>
     invalidate(RUNDOWN_CHANGED, matchesTyping(typing.current, now) ? now : null);
   const reconcile = () => {
@@ -245,7 +259,7 @@ export function useRundownHistory(
       for (const saved of new Set([draft, activeAtWrite])) {
         if (!saved || !matchesTyping(saved, before)) continue;
         const text = saved === draft && confirmedText !== null ? confirmedText : cueTextKey(intended, saved.cueId);
-        if (cueTextKey(acceptedSlice, saved.cueId) === text) saved.text = text;
+        if (cueTextKey(acceptedSlice, saved.cueId) === text) moveTyping(saved, before, acceptedSlice, saved === draft);
       }
     }
     // The history moved while the save was out: a change made elsewhere. A stored typed text whose
@@ -354,7 +368,7 @@ export function useRundownHistory(
         // over the recovered text, one Undo apart.
         const active = typing.current, recoveredText = cueTextKey(after, edit.cueId);
         if (active?.cueId === edit.cueId && active.text !== null && active.text === cueTextKey(before, edit.cueId)
-          && cueTextKey(now, edit.cueId) === recoveredText) active.text = recoveredText;
+          && cueTextKey(now, edit.cueId) === recoveredText) moveTyping(active, before, now, false);
         // A step only for exactly what it wrote; a change made elsewhere folded into the recovery's
         // starting point is never taken in. A change since it landed is judged later, as any is.
         if (sameRundown(now, after)) {
