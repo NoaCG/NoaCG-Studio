@@ -58,22 +58,25 @@ reply.
 
 ## Stability under CI conditions
 
-One recorded failure with this signature. Window (the same rule for #2922, #2927 and #2930): the CI
-readings of the failing test as it stands, from its file's last change before the quarantine entry
-to the entry, one reading per push to `main` (CI, or the quarantine run while quarantined). The
-spec last changed in 99e1d75 (merged 2026-11-13); the test itself is older (a16d0da, #709). CI push
-runs on `main` from 2026-11-14T00:00Z to the entry run's start, 2026-12-06T03:11:52Z: 225
-(`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`, `total_count`). p = 1/225 =
-0.00444. The quarantine entry's count of 3 counts entries over the spec's life; the earlier ones
-were released on 2026-10-17.
+One recorded failure with this signature, on `main`. Window (one rule for #2922, #2927 and #2930): the CI readings of the failing test from the last
+change on `main` to that test or to a helper it calls, up to its quarantine entry; one reading per
+push to `main` (the CI run, or the quarantine run while the spec was quarantined), and only
+failures on `main` count.
 
-n >= ln(0.05) / ln(1 - 0.00444) = 2.996 / 0.004454 = 673. One endurance job holds at most 400
+The spec's failing test and its `seek` helper last changed in 99e1d75 (on `main`
+2026-11-13T22:58:20Z); the test itself is older (a16d0da, #709). CI push runs on `main` from
+2026-11-13T22:58:20Z to the entry run's start, 2026-12-06T03:11:52Z: 226
+(`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`, `total_count`). p = 1/226 =
+0.00442. The quarantine entry's count of 3 counts entries over the spec's life; the earlier ones
+were released on 2026-10-11 and 2026-10-17.
+
+n >= ln(0.05) / ln(1 - 0.00442) = 2.996 / 0.004430 = 676. One endurance job holds at most 400
 offline repeats.
 
 First count, written before its runs: 600, as two runs of 300. It rested on a window starting
 2026-11-20 with no stated reason, and a correction added the false claim that the test first
 reached `main` on 2026-11-26 (the delta second opinion on 3ad08db found both). With the window
-above, 600 is short of 673.
+above, 600 is short of 676.
 
 **Count now: 900**, the 600 already run plus one more run of 300, written here before that run:
 `npm run trial:editor-groups-seek-posed -- --minutes 70` through `endurance.yml` on this branch's
