@@ -69,7 +69,9 @@ n >= ln(0.05) / ln(1 - 0.0073) = 2.996 / 0.00733 = 409.
 --minutes 75` (210 each) through `endurance.yml` on this branch's head (CI's one worker, retries
 off). Passing means 420 of 420.
 
-Results: pending.
+Results: **420 of 420 passed**, zero failures: endurance runs 47665717746 (job 146133099958) and
+47665719742 (job 146146799714), both on fe855cb, each "Trial verdict: 210 of 210 runs passed (210
+asked for) - PASS".
 
 ## Not checked
 
