@@ -49,12 +49,22 @@ Local: the whole file 23 of 23 (job j-0001, 2 workers).
 
 ## Regression proof
 
-Not achieved, as for #2927. That PR's two bounded fault injections (a CDP GC loop at the
-evaluate, and an orphaned promise under it) did not force the signature through `page.evaluate`,
-and #465 could not either; this spec's evaluate has the same shape, so no further injection was
-spent. The helper's own mutation proof is in #465 (raw CDP under a GC loop: red without the
-page-side registry, green with it). The mechanism is inferred from the signature, the trace and
-the page snapshot. #2953 is therefore referenced, not closed, until the spec leaves quarantine.
+Not achieved. `e2e/AGENTS.md` asks for an unreproduced race to be fault-injected, so two bounded
+injections were tried at this exact evaluate (line 19, the base file with temporary patches that
+leave line 19 in place), locally, one test, `--repeat-each 20 --retries 0`:
+
+| Job | Injection, through the old `page.evaluate` | Result |
+| --- | --- | --- |
+| j-0006 | after `s.execute(...)`, the function queues allocation churn (a 12-deep microtask chain, then 300k objects, and the same in a `setTimeout`), which puts collections into the work queued after the last statement, where #465 point 4 found the collection | 20 of 20 passed, no error |
+| j-0007 | the same, plus a test-side CDP `HeapProfiler.collectGarbage` loop every 5 ms for the whole `create()` call | 20 of 20 passed, no error |
+
+Both patches were reverted. Together with #2927's two attempts (a CDP GC loop, and an orphaned
+promise under it) and #465's 24 of 24 through `page.evaluate`, the signature has not been forced
+through Playwright's wrapper on this machine. The rule's red/green on the real path is therefore
+not available. The helper's own mutation proof is in #465: raw CDP under a GC loop fails with
+`Promise was collected` without the page-side registry and passes with it. The mechanism is
+inferred from the signature, the trace and the page snapshot. #2953 is referenced, not closed,
+until the spec leaves quarantine.
 
 ## Stability under CI conditions
 
@@ -72,7 +82,15 @@ n >= ln(0.05) / ln(1 - 0.004) = 2.996 / 0.004008 = 748.
 `npm run trial:editor-arrangement-held-evaluate -- --minutes 70` through `endurance.yml` on this
 branch (CI's one worker, retries off). Passing means 900 of 900.
 
-Results: (filled in after the runs)
+Results, all on a3134e2 (the spec and the trial script are unchanged since):
+
+| Endurance run | Job | Minutes | Verdict |
+|---|---|---|---|
+| 47632232067 | 146027176921 | 31 | 300 of 300 runs passed (300 asked for) - PASS |
+| 47637642151 | 146044410373 | 33 | 300 of 300 runs passed (300 asked for) - PASS |
+| 47640739315 | 146054311435 | 42 | 300 of 300 runs passed (300 asked for) - PASS |
+
+**Total: 900 of 900 passed**, zero failures.
 
 ## Not checked
 
