@@ -150,15 +150,16 @@ export const MERGE_QUEUE_ACTOR = 'github-merge-queue[bot]';
 const QUEUE_EVENTS = new Set(['added_to_merge_queue', 'removed_from_merge_queue', 'auto_merge_enabled', 'auto_merge_disabled']);
 
 /**
- * What a revert's timeline says about the queue: how many times the queue itself removed it, and
- * whether a person's act is the latest word (a removal by them, or auto-merge turned off).
+ * What a revert's timeline says about the queue: whether it is in the queue now (its latest queue
+ * event is an entry - `gh pr list` has no merge-queue field), how many times the queue itself
+ * removed it, and whether a person's act is the latest word (a removal by them, or auto-merge off).
  */
 export function queueHistory(events = []) {
   const queued = events.filter((e) => QUEUE_EVENTS.has(e?.event));
   const queueDrops = queued.filter((e) => e.event === 'removed_from_merge_queue' && e.actor?.login === MERGE_QUEUE_ACTOR).length;
   const last = queued.at(-1);
   const heldByPerson = Boolean(last) && (last.event === 'auto_merge_disabled' || (last.event === 'removed_from_merge_queue' && last.actor?.login !== MERGE_QUEUE_ACTOR));
-  return { queueDrops, heldByPerson };
+  return { inQueue: last?.event === 'added_to_merge_queue', queueDrops, heldByPerson };
 }
 export const NEEDS_PERSON_MARK = '<!-- revert-needs-person -->';
 
@@ -170,7 +171,7 @@ const count = (bodies, mark) => bodies.filter((b) => String(b ?? '').includes(ma
  */
 export function readOpenReverts({ gh = spawnRunner('gh'), contains = () => false, timeline = () => [] } = {}) {
   const res = gh(['pr', 'list', '--state', 'open', '--base', 'main', '--label', LAND_LABEL, '--limit', '50',
-    '--json', 'number,url,headRefName,author,isInMergeQueue,mergeStateStatus,body,comments'], { allowFailure: true });
+    '--json', 'number,url,headRefName,author,mergeStateStatus,body,comments'], { allowFailure: true });
   if (res.status !== 0) return { reverts: [], error: (res.err || res.out).split('\n')[0] };
   let prs;
   try {
@@ -190,7 +191,6 @@ export function readOpenReverts({ gh = spawnRunner('gh'), contains = () => false
         branch: pr.headRefName,
         redSha,
         failureHash: body.match(/<!-- red-main-failure-set: (\S+) -->/)?.[1] ?? null,
-        inQueue: Boolean(pr.isInMergeQueue),
         mergeState: pr.mergeStateStatus ?? 'UNKNOWN',
         requeues: count(comments, REQUEUED_MARK),
         ...queueHistory(timeline(pr.number)),

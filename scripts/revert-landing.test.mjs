@@ -136,28 +136,34 @@ const ev = (event, login = 'noacg-automation-ci-prs[bot]') => ({ event, actor: {
 test('the queue history comes off the timeline: removals by the queue count, a person\'s act is theirs', () => {
   // #1176's own timeline: queued by the bot, removed by the queue, auto-merge never turned off.
   const t1176 = [ev('labeled'), ev('auto_merge_enabled'), ev('added_to_merge_queue'), ev('cross-referenced', 'miwco'), ev('removed_from_merge_queue', MERGE_QUEUE_ACTOR)];
-  assert.deepEqual(queueHistory(t1176), { queueDrops: 1, heldByPerson: false });
-  assert.deepEqual(queueHistory([...t1176, ev('added_to_merge_queue'), ev('removed_from_merge_queue', MERGE_QUEUE_ACTOR)]), { queueDrops: 2, heldByPerson: false });
-  assert.deepEqual(queueHistory([ev('added_to_merge_queue'), ev('removed_from_merge_queue', 'miwco')]), { queueDrops: 0, heldByPerson: true });
-  assert.deepEqual(queueHistory([...t1176, ev('auto_merge_disabled', 'miwco')]), { queueDrops: 1, heldByPerson: true });
-  assert.deepEqual(queueHistory([]), { queueDrops: 0, heldByPerson: false });
+  assert.deepEqual(queueHistory(t1176), { inQueue: false, queueDrops: 1, heldByPerson: false });
+  assert.deepEqual(queueHistory([...t1176, ev('added_to_merge_queue')]), { inQueue: true, queueDrops: 1, heldByPerson: false }, 're-entered: in the queue again');
+  assert.deepEqual(queueHistory([...t1176, ev('added_to_merge_queue'), ev('removed_from_merge_queue', MERGE_QUEUE_ACTOR)]), { inQueue: false, queueDrops: 2, heldByPerson: false });
+  assert.deepEqual(queueHistory([ev('added_to_merge_queue'), ev('removed_from_merge_queue', 'miwco')]), { inQueue: false, queueDrops: 0, heldByPerson: true });
+  assert.deepEqual(queueHistory([...t1176, ev('auto_merge_disabled', 'miwco')]), { inQueue: false, queueDrops: 1, heldByPerson: true });
+  assert.deepEqual(queueHistory([]), { inQueue: false, queueDrops: 0, heldByPerson: false });
 });
 
 test('the open reverts are read off the pull request list: bot-made revert/ branches only, with their history', () => {
   const prs = [
-    { number: 2980, url: 'u', headRefName: 'revert/ddddddd', author: { is_bot: true }, isInMergeQueue: false, mergeStateStatus: 'DIRTY',
+    { number: 2980, url: 'u', headRefName: 'revert/ddddddd', author: { is_bot: true }, mergeStateStatus: 'DIRTY',
       body: `main went red at ${RED} (run): x.\n\n${failureSetMarker('abc123')}`, comments: [{ body: `again ${REQUEUED_MARK}` }, { body: `told ${NEEDS_PERSON_MARK}` }] },
     { number: 1, url: 'u', headRefName: 'revert/eeeeeee', author: { is_bot: false }, body: '' },
     { number: 2, url: 'u', headRefName: 'claude/x', author: { is_bot: true }, body: '' },
   ];
   const asked = [];
+  let fields = '';
   const { reverts } = readOpenReverts({
-    gh: () => ({ status: 0, out: JSON.stringify(prs), err: '' }),
+    gh: (args) => { fields = args[args.indexOf('--json') + 1]; return { status: 0, out: JSON.stringify(prs), err: '' }; },
     contains: (sha) => { asked.push(sha); return true; },
     timeline: (n) => (n === 2980 ? [ev('added_to_merge_queue'), ev('removed_from_merge_queue', MERGE_QUEUE_ACTOR)] : []),
   });
   assert.deepEqual(reverts, [{ number: 2980, url: 'u', branch: 'revert/ddddddd', redSha: RED, failureHash: 'abc123', inQueue: false, mergeState: 'DIRTY', requeues: 1, queueDrops: 1, heldByPerson: false, notified: true, contained: true }]);
   assert.deepEqual(asked, [RED]);
+  // Only fields `gh pr list --json` accepts (gh 2.89 and 2.96): one it does not know fails the whole
+  // call before any request, and the rule would then check nothing.
+  const GH_PR_LIST_FIELDS = new Set(['additions', 'author', 'autoMergeRequest', 'body', 'comments', 'headRefName', 'labels', 'mergeStateStatus', 'mergeable', 'number', 'state', 'title', 'url']);
+  assert.deepEqual(fields.split(',').filter((f) => !GH_PR_LIST_FIELDS.has(f)), []);
   assert.match(readOpenReverts({ gh: () => ({ status: 1, out: '', err: 'HTTP 502' }) }).error, /HTTP 502/);
 });
 
