@@ -17,6 +17,11 @@
       "count": 4,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47638099849"
     },
+    "e2e/editor-steps.spec.ts": {
+      "since": "2026-12-06",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47642740173"
+    },
     "e2e/production-data.spec.ts": {
       "since": "2026-12-06",
       "count": 4,
