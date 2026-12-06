@@ -14,6 +14,7 @@ test('the emitted crop maps onto the fixed output frame for both axes and scales
       const css = source + rule(values, size), decoded = read(css, size);
       const [top, right, bottom, left] = /clip-path: inset\(([^)]+)\)/.exec(decoded.owned.block)[1].split(' ').map(value => Number(value.slice(0, -2)));
       const { x, y, scale } = decoded.values;
+      assert.ok(decoded.owned.block.includes(`  transform: translate(${x}px, ${y}px) scale(${scale});\n`), 'the emitted placement must use the transform syntax supported by CasparCG 2.3');
       const boundaries = [x + scale * left, y + scale * top, x + scale * (size.width - right), y + scale * (size.height - bottom)];
       for (const [index, expected] of [0, 0, size.width, size.height].entries()) assert.ok(Math.abs(boundaries[index] - expected) < 1e-9, JSON.stringify({ values, size, boundaries, index }));
       assert.equal(decoded.css, source); assert.equal(rule(decoded.values, size), decoded.owned.block);
@@ -34,7 +35,7 @@ test('nested, duplicated, tampered and incomplete owners are refused without ado
   const owned = rule({ x: 120, y: -30, scale: .8 }, resolution);
   const variants = [source + owned + owned, '@media(min-width:99999px){' + owned + '}\n', '@media(min-width:99999px)' + owned,
     '/* parked' + owned + '*/', 'p{content:"' + owned + '";}\n', source + owned + '@media(min-width:1px){',
-    source + owned.replace('clip-path: inset(', 'clip-path: inset(1px '), source + owned.replace('  scale: 0.8;', '  scale: 0.8;\n  opacity: 0.5;')];
+    source + owned.replace('clip-path: inset(', 'clip-path: inset(1px '), source + owned.replace('  transform-origin:', '  opacity: 0.5;\n  transform-origin:')];
   for (const css of variants) { assert.throws(() => read(css, resolution)); assert.equal(authoring(css, resolution), css); }
   assert.throws(() => read(source + owned, { width: 1921, height: 1080 }));
   assert.equal(authoring(source + owned, { width: 1921, height: 1080 }), source + owned);
@@ -43,5 +44,5 @@ test('pasteboard removes only its recognized crop and retains placement and fore
   const owned = rule({ x: -80, y: 90, scale: 1.25 }, resolution), css = source + owned;
   const result = authoring(css, resolution);
   assert.equal(result, source + owned.replace(/^ {2}clip-path:[^\n]+\n/m, ''));
-  assert.ok(result.includes('.foreign{clip-path:inset(2px);}')); assert.ok(result.includes('translate: -80px 90px;')); assert.equal(authoring(source, resolution), source);
+  assert.ok(result.includes('.foreign{clip-path:inset(2px);}')); assert.ok(result.includes('transform: translate(-80px, 90px) scale(1.25);')); assert.equal(authoring(source, resolution), source);
 });

@@ -762,9 +762,11 @@ test('E5F unsupported whole graphic sources refuse without mutation', async ({ p
   expect(results.values).toEqual({ x: 123, y: -45, scale: .75 }); expect(results.resetEqual).toBe(true);
 });
 
-for (const target of ['spx', 'casparcg', 'html-overlay', 'ograf']) test('E5F whole graphic export motion parity: ' + target, async ({ page }) => {
+for (const variant of ['spx', 'casparcg', 'html-overlay', 'ograf', 'ograf with production adjustment']) test('E5F whole graphic export motion parity: ' + variant, async ({ page }) => {
+  const adjusted = variant === 'ograf with production adjustment';
+  const target = adjusted ? 'ograf' : variant;
   await currentHairline(page);
-  const built = await page.evaluate(async ({ original, target }) => {
+  const built = await page.evaluate(async ({ original, target, adjusted }) => {
     const { editComposition } = await __noacgImport('/src/blocks/compositionEdits.ts');
     const { losslessAnimData } = await __noacgImport('/src/blocks/animData.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
@@ -772,7 +774,8 @@ for (const target of ['spx', 'casparcg', 'html-overlay', 'ograf']) test('E5F who
       html: original.html.replace('</body>', '<div id="left-edge" data-gfx></div><div id="right-edge" data-gfx></div></body>'),
       css: original.css + '\n#left-edge,#right-edge { position:absolute;top:300px;width:100px;height:80px;background:rgb(231,57,71); }\n#left-edge{left:-50px}#right-edge{left:2300px}' }, changed = editComposition(t, { x: 120, y: -30, scale: .8 });
     const exporter = (await __noacgImport('/src/export/registry.ts')).EXPORT_TARGETS.find(t => t.id === target)!;
-    const zip = await exporter.build(changed), untransformed = await exporter.build(t);
+    const zip = await exporter.build(changed, adjusted ? { appearance: { v: 1, frame: { dx: 50, dy: 10, s: .9, ox: 200, oy: 120 } } } : undefined);
+    const untransformed = await exporter.build(t);
     const files = async (archive: typeof zip) => Object.fromEntries(await Promise.all(Object.keys(archive.files).filter(n => !archive.files[n].dir).map(async n => [n.slice(n.indexOf('/') + 1), await archive.file(n)!.async('base64')])));
     const pasteboardTemplate = { ...changed, css: changed.css + '\n#left-edge{clip-path:inset(0 0 0 20px)}' };
     const pasteboard = target === 'spx' ? composeDocument(pasteboardTemplate, { simulate: false, authoring: { padX: 200, padY: 100 } }) : '';
@@ -780,7 +783,7 @@ for (const target of ['spx', 'casparcg', 'html-overlay', 'ograf']) test('E5F who
     return { framed, pasteboard, baselineFiles: await files(untransformed), unembeddedBaseline: target === 'spx' ? composeDocument(t, { simulate: false }) : '', duration: losslessAnimData(t.js)!.steps[0].duration / losslessAnimData(t.js)!.speed,
       files: Object.fromEntries(await Promise.all(Object.keys(zip.files).filter(n => !zip.files[n].dir).map(async n => [n.slice(n.indexOf('/') + 1), await zip.file(n)!.async('base64')]))),
       resolution: changed.resolution };
-  }, { original: await source(page), target });
+  }, { original: await source(page), target, adjusted });
   const baseline = await page.context().newPage(), output = await page.context().newPage();
   for (const view of [baseline, output]) await view.setViewportSize({ width: built.resolution.width, height: built.resolution.height });
   const mount = async (view: Page, files: Record<string, string>) => {
@@ -840,11 +843,12 @@ for (const target of ['spx', 'casparcg', 'html-overlay', 'ograf']) test('E5F who
     await frames(); style.remove(); await frames();
   });
   const screenshot = await output.screenshot({ omitBackground: true });
-  const pixels = await output.evaluate(async b64 => {
+  const pixels = await output.evaluate(async ({ b64, adjusted }) => {
     const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext('2d')!; context.drawImage(bitmap, 0, 0);
-    return [[90, 220], [140, 250], [1970, 220]].map(([x, y]) => [...context.getImageData(x, y, 1, 1).data]);
-  }, screenshot.toString('base64'));
+    const points = adjusted ? [[151, 220], [196, 247], [1843, 220]] : [[90, 220], [140, 250], [1970, 220]];
+    return points.map(([x, y]) => [...context.getImageData(x, y, 1, 1).data]);
+  }, { b64: screenshot.toString('base64'), adjusted });
   writeFileSync(test.info().outputPath('fixed-frame-paint.png'), screenshot);
   await test.info().attach('fixed-frame-paint', { body: screenshot, contentType: 'image/png' });
   expect(pixels).toEqual([[231, 57, 71, 255], [231, 57, 71, 255], [0, 0, 0, 0]]);

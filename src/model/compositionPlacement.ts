@@ -20,7 +20,8 @@ function cropLine(values: CompositionValues, resolution: Pick<Resolution, 'width
 export function compositionPlacementRule(input: CompositionValues, resolution: Pick<Resolution, 'width' | 'height'>): string {
   const values = normalizedComposition(input), { x, y, scale } = values;
   if (x === 0 && y === 0 && scale === 1) return '';
-  return MARK + 'body {\n  translate: ' + x + 'px ' + y + 'px;\n  scale: ' + scale + ';\n  transform-origin: 0 0;\n  overflow: visible !important;\n' + cropLine(values, resolution) + '}\n';
+  // CasparCG 2.3's Chromium 71 supports transform, but ignores the individual properties.
+  return MARK + 'body {\n  transform: translate(' + x + 'px, ' + y + 'px) scale(' + scale + ');\n  transform-origin: 0 0;\n  overflow: visible !important;\n' + cropLine(values, resolution) + '}\n';
 }
 
 /** An owner must begin at a complete top-level rule boundary, outside CSS literals. */
@@ -53,7 +54,7 @@ export function readCompositionPlacement(css: string, resolution: Pick<Resolutio
   if (at < 0) return { css, values: { x: 0, y: 0, scale: 1 }, owned: null };
   if (css.indexOf(MARK, at + MARK.length) >= 0 || !ruleBoundary(css.slice(0, at))) unsupported();
   const start = at + MARK.length;
-  const match = /^body \{\n {2}translate: (\S+)px (\S+)px;\n {2}scale: (\S+);\n[\s\S]*?\n\}\n/.exec(css.slice(start));
+  const match = /^body \{\n {2}transform: translate\((\S+)px, (\S+)px\) scale\((\S+)\);\n[\s\S]*?\n\}\n/.exec(css.slice(start));
   if (!match) unsupported();
   const values = normalizedComposition({ x: Number(match![1]), y: Number(match![2]), scale: Number(match![3]) });
   const block = MARK + match![0];
