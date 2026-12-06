@@ -259,3 +259,12 @@ test('the body names the revert, or the reason there is none, and says what the 
   assert.match(skipped, /No second run/);
   assert.ok(!/refuses to merge onto it/.test(skipped), 'the queue no longer refuses on a red main; the body must not claim it does');
 });
+
+test('a revert that left the queue is news: it comments even over a repeat of the same failure set', () => {
+  const bodies = [`report ${marker(HASH)}`];
+  assert.equal(planRedMainComment({ existing: 12, bodies, sha: SHA, hash: HASH }).action, 'withhold');
+  assert.equal(planRedMainComment({ existing: 12, bodies, sha: SHA, hash: HASH, news: true }).action, 'comment');
+  const body = issueBody({ sha: SHA, runUrl: 'u', items: ['job: Build'], hash: HASH, rerun: 'failure', revertNotes: ['Revert #2980 (u) left the merge queue without landing; it was brought up to date with main and queued again.'] });
+  assert.match(body, /Revert #2980 \(u\) left the merge queue without landing; it was brought up to date with main and queued again\./);
+  assert.match(body, /The failed job was re-run once on this same commit and failed again/);
+});

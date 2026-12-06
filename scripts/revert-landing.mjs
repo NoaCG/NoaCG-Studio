@@ -22,7 +22,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { alreadyQueued, configureBotIdentity, queuePullRequest, spawnRunner } from './queue-pr.mjs';
+import { alreadyQueued, configureBotIdentity, LAND_LABEL, queuePullRequest, spawnRunner } from './queue-pr.mjs';
 
 const ZERO_SHA = '0'.repeat(40);
 
@@ -63,8 +63,8 @@ export function revertTitle(commits, sha) {
   return `Revert the ${commits.length} landings up to ${String(sha).slice(0, 7)} - main went red`;
 }
 
-export function revertBody({ commits, sha, since, runUrl, failing }) {
-  return [
+export function revertBody({ commits, sha, since, runUrl, failing, hash = '' }) {
+  const lines = [
     `main went red at ${sha} (${runUrl}): ${failing || 'see the run'}.`,
     'The failure survived a second run on the same commit, and the last main commit',
     `with a verdict (${String(since).slice(0, 7)}) was green, so everything since it is reverted. Fix forward on a`,
@@ -72,14 +72,18 @@ export function revertBody({ commits, sha, since, runUrl, failing }) {
     '',
     `Reverted (first-parent commits ${String(since).slice(0, 7)}..${String(sha).slice(0, 7)}):`,
     ...commits.map((c) => `- ${c.hash.slice(0, 7)} ${c.subject}`),
-  ].join('\n');
+  ];
+  // The failure this revert answers, in the alarm's own marker, so a later red run can tell
+  // whether main is still red for THIS reason before it queues the revert again.
+  if (hash) lines.push('', failureSetMarker(hash));
+  return lines.join('\n');
 }
 
 /**
  * Do it. Returns `{ status: 'queued', url, number }`, `{ status: 'skipped', reason }` or
  * `{ status: 'failed', reason }` - never throws for a reason the issue should carry instead.
  */
-export function revertLanding({ since, sha, runUrl = '', failing = '', dryRun = false, git = spawnRunner('git'), gh = spawnRunner('gh') }) {
+export function revertLanding({ since, sha, runUrl = '', failing = '', hash = '', dryRun = false, git = spawnRunner('git'), gh = spawnRunner('gh') }) {
   if (!isUsableSha(since) || !isUsableSha(sha)) {
     return { status: 'skipped', reason: 'no main commit with a verdict bounds the range, so the culprit cannot be named' };
   }
@@ -107,13 +111,170 @@ export function revertLanding({ since, sha, runUrl = '', failing = '', dryRun = 
     }
   }
   const title = revertTitle(commits, sha);
-  const body = revertBody({ commits, sha, since, runUrl, failing });
+  const body = revertBody({ commits, sha, since, runUrl, failing, hash });
   try {
     const pr = queuePullRequest({ branch, title, body, mechanism: `revert of ${since.slice(0, 7)}..${sha.slice(0, 7)}, main red on ${failing || 'CI'}`, runUrl, diffBase: sha, force: state.state === 'stale-branch', git, gh });
     return { status: 'queued', url: pr.url, number: pr.number, commits };
   } catch (error) {
     return { status: 'failed', reason: `queueing the revert failed: ${error.message}` };
   }
+}
+
+/** The marker scripts/red-main-issue.mjs puts on the alarm; the same text names a revert's failure. */
+export function failureSetMarker(hash) {
+  return `<!-- red-main-failure-set: ${hash} -->`;
+}
+
+// A REVERT THAT STOPS MOVING (issue #1202). A queued revert is the alarm's answer to a red main,
+// and the alarm reads "handled" while it is open. Twice it was not handled: #1176 was removed from
+// the merge queue after another landing went in ahead of it and nothing re-queued it (main red two
+// more hours), and #2980 kept its auto-merge with a conflict after main was fixed forward, so it
+// sat open and unlandable while its alarm closed "Green again". So every main verdict, and every
+// failed merge-queue run of a revert, looks at the open revert pull requests and does one of:
+//   - main is green at a commit that contains the revert's red commit: the revert is not needed.
+//     Close it with a comment saying why, and delete its branch so a later red run on that commit
+//     is not read as "a person closed this revert" (`alreadyQueued`);
+//   - main is red, the revert is out of the queue (no auto-merge, a conflict, or its own
+//     merge-queue run failed), and main is red for the SAME failure it answers: bring it up to
+//     date with main and queue it again, once;
+//   - out of the queue a second time, red for another reason, or no longer merging cleanly: say
+//     it needs a person, on the pull request and on the alarm, once.
+// Every outcome is written into the alarm issue as well as the pull request.
+
+/** Comment markers on a revert pull request: the counters the rule above reads. */
+export const REQUEUED_MARK = '<!-- revert-requeued -->';
+export const DROPPED_MARK = '<!-- revert-dropped -->';
+export const NEEDS_PERSON_MARK = '<!-- revert-needs-person -->';
+
+const count = (bodies, mark) => bodies.filter((b) => String(b ?? '').includes(mark)).length;
+
+/**
+ * The open automatic reverts, as the plan below reads them. `contains(redSha)` answers whether
+ * main's tested commit has the revert's red commit in its history.
+ */
+export function readOpenReverts({ gh = spawnRunner('gh'), contains = () => false } = {}) {
+  const res = gh(['pr', 'list', '--state', 'open', '--base', 'main', '--label', LAND_LABEL, '--limit', '50',
+    '--json', 'number,url,headRefName,author,isInMergeQueue,mergeStateStatus,autoMergeRequest,body,comments'], { allowFailure: true });
+  if (res.status !== 0) return { reverts: [], error: (res.err || res.out).split('\n')[0] };
+  let prs;
+  try {
+    prs = JSON.parse(res.out || '[]');
+  } catch {
+    return { reverts: [], error: 'the pull request list was not JSON' };
+  }
+  const reverts = prs
+    .filter((pr) => /^revert\//.test(pr.headRefName ?? '') && pr.author?.is_bot)
+    .map((pr) => {
+      const body = String(pr.body ?? '');
+      const comments = (pr.comments ?? []).map((c) => c.body);
+      const redSha = body.match(/main went red at ([0-9a-f]{40})/)?.[1] ?? null;
+      return {
+        number: pr.number,
+        url: pr.url,
+        branch: pr.headRefName,
+        redSha,
+        failureHash: body.match(/<!-- red-main-failure-set: (\S+) -->/)?.[1] ?? null,
+        inQueue: Boolean(pr.isInMergeQueue),
+        autoMerge: Boolean(pr.autoMergeRequest),
+        mergeState: pr.mergeStateStatus ?? 'UNKNOWN',
+        requeues: count(comments, REQUEUED_MARK),
+        drops: count(comments, DROPPED_MARK),
+        notified: count(comments, NEEDS_PERSON_MARK) > 0,
+        contained: redSha ? Boolean(contains(redSha)) : false,
+      };
+    });
+  return { reverts };
+}
+
+/**
+ * WHAT TO DO WITH EACH OPEN REVERT. Pure: this is the rule that decides whether a revert is
+ * dropped, re-landed or handed to a person, and it must be checkable by hand.
+ *
+ * @param {object} input
+ * @param {object[]} input.reverts from `readOpenReverts`
+ * @param {boolean} input.green this verdict on main is green
+ * @param {string} [input.hash] the failure set main is red on now (red runs)
+ * @param {number|null} [input.justCreated] a revert this very run opened: it has not had a chance yet
+ * @returns {object[]} each revert with `action` (close | requeue | needs-person | leave), `reason`, `news`
+ */
+export function planOpenReverts({ reverts = [], green = false, hash = 'unknown', justCreated = null } = {}) {
+  return reverts.map((r) => ({ ...r, ...decideRevert(r, { green, hash, justCreated }) }));
+}
+
+function decideRevert(r, { green, hash, justCreated }) {
+  if (green) {
+    if (r.contained) return { action: 'close', reason: 'main is green again without it', news: true };
+    return { action: 'leave', reason: 'this green verdict is for a commit before the revert\'s red one', news: false };
+  }
+  if (r.number === justCreated) return { action: 'leave', reason: 'opened by this run', news: false };
+  if (r.inQueue) return { action: 'leave', reason: 'in the merge queue', news: false };
+  const dropped = !r.autoMerge || r.mergeState === 'DIRTY' || r.drops > r.requeues;
+  if (!dropped) return { action: 'leave', reason: 'waiting for its checks before it enters the queue', news: false };
+  let why = '';
+  if (r.requeues >= 1) why = 'it left the queue again after it was re-queued once';
+  else if (hash === 'unknown' || !r.failureHash || r.failureHash !== hash) why = 'main is red now on a different failure from the one it answered, so it might revert innocent code';
+  if (why) return { action: 'needs-person', reason: why, news: !r.notified };
+  return { action: 'requeue', reason: 'it left the merge queue while main is still red on the failure it answers', news: true };
+}
+
+/** The comment a revert closed as no longer needed carries. */
+export function closeComment({ sha, runUrl }) {
+  return `Main is green again at ${sha} (${runUrl}) without this revert: the fault was fixed forward or did not come back. Closed as no longer needed. If main goes red again, the red-main alarm opens a new revert.`;
+}
+
+/** The alarm's line for one revert the rule acted on, or null for one it left alone. */
+export function revertNote(r, { sha }) {
+  const ref = `Revert #${r.number} (${r.url})`;
+  if (r.action === 'close') return `${ref} was closed as no longer needed: main is green at ${String(sha).slice(0, 7)} without it.`;
+  if (r.action === 'requeue') return `${ref} left the merge queue without landing; it was brought up to date with main and queued again.`;
+  if (r.action === 'needs-person') return `${ref} left the merge queue without landing and was not queued again: ${r.reason}. It needs a person: land a fix forward, or close the revert.`;
+  return null;
+}
+
+/** Merge current main into the revert's branch and queue it again. Never throws. */
+export function requeueRevert(r, { runUrl = '', git = spawnRunner('git'), gh = spawnRunner('gh') } = {}) {
+  const fetched = git(['fetch', '--deepen=200', 'origin', '+refs/heads/main:refs/remotes/origin/main', `+refs/heads/${r.branch}:refs/remotes/origin/${r.branch}`], { allowFailure: true });
+  if (fetched.status !== 0) return { ok: false, reason: `its branch could not be fetched (${(fetched.err || fetched.out).split('\n')[0]})` };
+  configureBotIdentity(git);
+  git(['checkout', '-q', '-B', r.branch, `origin/${r.branch}`]);
+  const merged = git(['merge', '--no-edit', 'origin/main'], { allowFailure: true });
+  if (merged.status !== 0) {
+    git(['merge', '--abort'], { allowFailure: true });
+    return { ok: false, reason: 'it no longer merges cleanly with main' };
+  }
+  const main = git(['rev-parse', 'origin/main']).out;
+  try {
+    queuePullRequest({ branch: r.branch, title: '', body: '', mechanism: `revert re-queued onto ${main.slice(0, 7)}`, runUrl, diffBase: main, git, gh });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, reason: `queueing it again failed: ${error.message.split('\n')[0]}` };
+  }
+}
+
+/**
+ * Carry out a plan: close, re-queue, or hand to a person, each with its comment on the pull
+ * request. Returns the plan with the outcome folded in (a re-queue that failed is needs-person).
+ */
+export function actOnReverts(plan, { sha, runUrl = '', git = spawnRunner('git'), gh = spawnRunner('gh') } = {}) {
+  return plan.map((r) => {
+    if (r.action === 'close') {
+      gh(['pr', 'close', String(r.number), '--delete-branch', '--comment', closeComment({ sha, runUrl })], { allowFailure: true });
+      return r;
+    }
+    let done = r;
+    if (r.action === 'requeue') {
+      const res = requeueRevert(r, { runUrl, git, gh });
+      if (res.ok) {
+        gh(['pr', 'comment', String(r.number), '--body', `This revert left the merge queue without landing while main is still red (${runUrl}). It was brought up to date with main and queued again. If it leaves again, it is handed to a person.\n\n${REQUEUED_MARK}`], { allowFailure: true });
+        return r;
+      }
+      done = { ...r, action: 'needs-person', reason: res.reason, news: true };
+    }
+    if (done.action === 'needs-person' && done.news) {
+      gh(['pr', 'comment', String(r.number), '--body', `This revert left the merge queue without landing and was not queued again: ${done.reason}. Main is still red (${runUrl}); land a fix forward, or close this.\n\n${NEEDS_PERSON_MARK}`], { allowFailure: true });
+    }
+    return done;
+  });
 }
 
 // The CLI is for a person reading a range before trusting the mechanism; ci.yml reaches

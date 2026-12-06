@@ -1754,14 +1754,32 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/red-main-issue.mjs
 
+      # GREEN closes the alarm, and with it every automatic revert this green commit no longer
+      # needs: one still open while main went green another way (fixed forward, or the fault did
+      # not come back) is closed with a comment saying so, and the alarm names it (issue #1202,
+      # revert #2980 left open after its alarm closed). `--green` in scripts/red-main-issue.mjs.
       - name: Close the red-main issue
         if: ${{ needs.gate.result == 'success' && needs.e2e.result != 'cancelled' && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
+          NOACG_BOT_GH_TOKEN: ${{ steps.bot.outputs.token }}
+          NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
           GH_REPO: ${{ github.repository }}
-        run: |
-          TITLE="CI is red on main"
-          EXISTING="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')"
-          if [ -n "$EXISTING" ]; then
-            gh issue close "$EXISTING" --comment "Green again at ${{ github.sha }}: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          fi
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/red-main-issue.mjs --green
+
+      # A REVERT THE QUEUE DROPPED. A failed merge-queue run removes its pull request from the
+      # queue; when that pull request is an automatic revert, it is marked as dropped and decided
+      # at once against main as it is now - queued again onto current main, closed as no longer
+      # needed, or handed to a person - and the alarm says which (issue #1202, revert #1176).
+      - name: A revert the merge queue dropped
+        if: ${{ github.event_name == 'merge_group' && needs.gate.result == 'failure' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOACG_BOT_GH_TOKEN: ${{ steps.bot.outputs.token }}
+          NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
+          GH_REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/red-main-issue.mjs --merge-group
