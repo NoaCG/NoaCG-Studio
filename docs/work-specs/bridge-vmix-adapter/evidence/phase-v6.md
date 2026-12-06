@@ -237,3 +237,24 @@ refuses higher gain before any mixer write. CasparCG keeps its +20 dB path.
 `sideEnds` identifies `cli/package.json` as ending all measured groups.
 The #1967 cf13 hold has ended. Recheck current allocations and hold status before
 queue admission.
+
+The first independent full-diff review assessed
+`238f5c7eb2dfe0a28306b0987548242a0dfd6686` at grade B. Three state-rule failures
+were reproduced before the repairs. A queued Pause, Resume, Out or All out retains
+its authority when an Ending changes the same instance. A conclusive foreign
+selection retires the old instance even when the playback state or duration
+is unreadable. A steady-level trimmed Loop confirms its intended fader before
+reveal, while an active entrance keeps its existing ramp. The portable release
+number and work-record spec digest now match. The historical closeout remains
+the prior evidence referenced by the record.
+
+Studio production build job `j-0004` reached the worker's five-minute cap on
+the first reviewed head. Its result is incomplete. CLI build, targeted Studio
+checks and local browser verification are separate evidence.
+
+After the review repairs, the Linux CLI build and release-notes checks passed.
+All 175 selected CLI cases and 87 Studio playout Node cases passed. Studio
+TypeScript and focused ESLint passed. Queue job `j-0005` passed four Chromium
+cases, including the guarded live-ending workflow and legacy vMix media
+transport. The changed-path gates passed 415 tests. The work-spec scope check
+reports an open record with zero validation problems.

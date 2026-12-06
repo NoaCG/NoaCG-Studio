@@ -3765,6 +3765,23 @@ test('AC-12: the scalar guard rejects a duplicate GUID before checking its list 
   assert.equal(original.state, 'Running');
 });
 
+test('AC-12: a trimmed Loop keeps its cover when the exact occurrence has the wrong steady level', async t => {
+  const fixture = await timedFixture(t);
+  const taken = await fixture.take('clip B.mp4', {
+    playback: { end: 'loop', trim: { in: 0.5, out: 2 }, gain: 0.0625 },
+  });
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  assert.equal(fixture.row().fader, 50);
+  fixture.row().fader = 90;
+  const previous = fixture.fake.functions.length;
+  await fixture.advance(2000);
+  const writes = fixture.fake.functions.slice(previous);
+  assert.ok(writes.some(fn => fn.name === 'SetPosition'), 'the owned rewind reached its reveal check');
+  assert.ok(writes.every(fn => fn.name !== 'AudioOn' && !(fn.name === 'SetAlpha' && Number(fn.params.Value) > 0)));
+  assert.equal(fixture.row().alpha, 0);
+  assert.equal(fixture.row().muted, true);
+});
+
 test('AC-12: a short Loop restarts under cover without restarting or jumping its entrance', async t => {
   const fixture = await timedFixture(t);
   const take = await fixture.take('clip B.mp4', { playback: { trim: { in: 0.5, out: 0.6 }, end: 'loop', fadeIn: 1 } });
@@ -5040,15 +5057,22 @@ test('AC-12: a conclusive readiness refusal retires an earlier own mute before r
 });
 
 test('AC-12: a diagnostic full read retires an armed Hold on a foreign occurrence', async t => {
-  for (const mode of ['healthy status', 'foreign status', 'foreign state with malformed peer']) {
+  for (const mode of ['healthy status', 'foreign status', 'foreign status with unknown state',
+    'foreign status without duration', 'foreign state with malformed peer']) {
     await t.test(mode, async t => {
-      const fixture = await timedFixture(t);
+      let fault = false;
+      const fixture = await timedFixture(t, {
+        transformXml: body => fault && mode === 'foreign status without duration' ? body.replace(/ duration="[^"]*"/, '') : body,
+      });
       const result = await fixture.take('clip B.mp4', { playback: { trim: { in: 0.5, out: 0.9 } } });
       assert.equal(result.ok, true);
       const clips = fixture.row();
       const list = clips.list;
       const before = fixture.fake.functions.length;
       if (mode !== 'healthy status') clips.list = [join(fixture.root, 'clip A.mp4')];
+      const originalState = clips.state;
+      if (mode === 'foreign status with unknown state') clips.state = 'Buffering';
+      fault = true;
       if (mode === 'foreign state with malformed peer') {
         const peer = fixture.fake.add('VideoList', 'NoaCG Audio');
         peer.state = 'InvalidPlaybackState';
@@ -5059,6 +5083,8 @@ test('AC-12: a diagnostic full read retires an armed Hold on a foreign occurrenc
       } else {
         assert.equal((await fixture.adapter.status(fixture.target)).ok, true);
       }
+      fault = false;
+      clips.state = originalState;
       clips.list = list;
       await fixture.advance(470);
       const healthy = mode === 'healthy status';

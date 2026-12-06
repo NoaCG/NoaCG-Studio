@@ -823,10 +823,11 @@ picker from the unsigned exe; a preset saved with the players.
 
 ### V6 build notes
 
-Bridge 0.13.0 gives one owned vMix player occurrence its trim, Hold, Loop, Clear, fades and
-level. The clock reports the actual segment. The [V6 evidence](evidence/phase-v6.md) records
-native seek and fade observations, the bounded cover, and the previous verified main and revert
-command. Folder and sequence playback remain in V7.
+The portable V6 candidate is Bridge 0.15.0. It gives one owned vMix player occurrence its trim,
+Hold, Loop, Clear, fades and level. The clock reports the actual segment. The
+[V6 evidence](evidence/phase-v6.md) records earlier native seek and fade observations, the
+bounded cover, and the previous verified main and revert command. Device verification for
+this candidate remains pending. Folder and sequence playback remain in V7.
 
 ### V5 build notes
 

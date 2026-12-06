@@ -281,21 +281,25 @@ export interface VmixXml {
   inputs: VmixInput[];
   shortTitles: Map<string, string>;
   blanks: Set<string>;
+  selections: Map<string, VmixSelection>;
   lists: Map<string, VmixVideoList>;
   overlays: Map<number, number>;
   reportedOverlays: Set<number>;
 }
 
-export interface VmixVideoList {
+export interface VmixSelection {
   items: string[];
   /** The XML uses a one-based index. No item may be selected while the list changes. */
   selected: number;
+  /** Omitted when this input did not report audio mute state. */
+  muted?: boolean;
+}
+
+export interface VmixVideoList extends VmixSelection {
   state: string;
   positionMs: number;
   durationMs: number;
   loop: boolean;
-  /** Omitted when this input did not report audio mute state. */
-  muted?: boolean;
   /** vMix's measured amplitude in percent, when the XML reports one. */
   volume?: number;
 }
@@ -365,6 +369,7 @@ export function parseVmixXml(xml: string): VmixXml | undefined {
   const inputs: VmixInput[] = [];
   const shortTitles = new Map<string, string>();
   const blanks = new Set<string>();
+  const selections = new Map<string, VmixSelection>();
   const lists = new Map<string, VmixVideoList>();
   const overlays = new Map<number, number>();
   const reportedOverlays = new Set<number>();
@@ -374,7 +379,14 @@ export function parseVmixXml(xml: string): VmixXml | undefined {
   let channel: number | undefined;
   let version = '';
   let edition = '';
-  let videoList: { key: string; value?: VmixVideoList; seen: boolean; invalid: boolean; marked: number[] } | undefined;
+  let videoList: {
+    key: string;
+    selection?: VmixSelection;
+    playback?: Omit<VmixVideoList, keyof VmixSelection>;
+    seen: boolean;
+    invalid: boolean;
+    marked: number[];
+  } | undefined;
   let listDepth: number | undefined;
   let item: { text: string; selected: boolean } | undefined;
 
@@ -428,14 +440,14 @@ export function parseVmixXml(xml: string): VmixXml | undefined {
         const durationMs = stateInteger(attribute('duration'));
         const state = attribute('state');
         const loop = stateBoolean(attribute('loop'));
-        // An unreadable mute field cannot prove audio readiness. The other list fields still
-        // identify the selected occurrence independently of that setting.
         const muted = stateBoolean(attribute('muted'));
         const volume = nativeVolume(attribute('volume'));
-        const value = selected !== undefined && positionMs !== undefined && durationMs !== undefined && state && loop !== undefined
-          ? { items: [], selected, state, positionMs, durationMs, loop, ...(muted !== undefined ? { muted } : {}), ...(volume !== undefined ? { volume } : {}) }
+        // List identity and playback timing can be reported independently.
+        const selection = selected === undefined ? undefined : { items: [], selected, ...(muted !== undefined ? { muted } : {}) };
+        const playback = positionMs !== undefined && durationMs !== undefined && state && loop !== undefined
+          ? { state, positionMs, durationMs, loop, ...(volume !== undefined ? { volume } : {}) }
           : undefined;
-        videoList = { key, value, seen: false, invalid: false, marked: [] };
+        videoList = { key, selection, playback, seen: false, invalid: false, marked: [] };
       }
     } else if (depth === 3 && section === 'overlays') {
       const number = tag.attributes.number;
@@ -492,7 +504,7 @@ export function parseVmixXml(xml: string): VmixXml | undefined {
     }
     if (videoList && listDepth !== undefined) {
       if (item && depth === listDepth + 1) {
-        const items = videoList.value?.items;
+        const items = videoList.selection?.items;
         if (!item.text) videoList.invalid = true;
         if (items) {
           items.push(item.text);
@@ -503,9 +515,12 @@ export function parseVmixXml(xml: string): VmixXml | undefined {
       if (depth === listDepth) listDepth = undefined;
     }
     if (videoList && depth === 3) {
-      const { value, key, seen, invalid, marked } = videoList;
-      if (value && seen && !invalid && value.selected <= Math.max(1, value.items.length) &&
-          selectedMarkerMatches(marked, value.selected)) lists.set(key, value);
+      const { selection, playback, key, seen, invalid, marked } = videoList;
+      if (selection && seen && !invalid && selection.selected <= Math.max(1, selection.items.length) &&
+          selectedMarkerMatches(marked, selection.selected)) {
+        selections.set(key, selection);
+        if (playback) lists.set(key, { ...selection, ...playback });
+      }
       videoList = undefined;
     }
     if (depth === 2) section = undefined;
@@ -518,5 +533,5 @@ export function parseVmixXml(xml: string): VmixXml | undefined {
     return;
   }
   if (!VMIX_VERSION.test(version) || !edition || !seen.has('inputs') || !seen.has('overlays')) return;
-  return { version, edition, inputs, shortTitles, blanks, lists, overlays, reportedOverlays };
+  return { version, edition, inputs, shortTitles, blanks, selections, lists, overlays, reportedOverlays };
 }

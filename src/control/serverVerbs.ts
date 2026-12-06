@@ -99,7 +99,7 @@ export async function finishVmixAllOut(
     await allOut(async cue => {
       const owner = original[cue.sourceId];
       if (!pairing || !owner?.instance || owner.cueId !== cue.id || owner.slot.adapter !== 'vmix') return null;
-      const owns = () => store.ownership.get().onAir[cue.sourceId] === owner;
+      const owns = () => sameVmixInstance(store.ownership.get().onAir[cue.sourceId], owner);
       const result = await cut(cue, { settings, pairing, instance: owner.instance, current: () => paired, owns });
       return result ?? { ok: false, note: 'All out: The vMix connection or playback instance changed before the cut.', accepted: [] };
     });
@@ -136,11 +136,7 @@ export function runVmixAndRecord(
   const owns = () => {
     if (verb === 'take') return true;
     if (!expected?.instance || expected.cueId !== cue.id) return false;
-    const live = store.ownership.get().onAir[item.id];
-    if (verb === 'ending') {
-      return sameVmixInstance(live, expected);
-    }
-    return live === expected;
+    return sameVmixInstance(store.ownership.get().onAir[item.id], expected);
   };
   let wake = false;
   return store.runVmix(slot.player, (accept, sessionUnchanged) => {

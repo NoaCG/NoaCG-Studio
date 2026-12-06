@@ -402,6 +402,45 @@ test('vMix serializes explicitly selected live endings for the same instance and
   assert.equal(r.h.store.ownership.get().onAir[r.clips.id].cueId, r.b.id);
 });
 
+test('a pending vMix Ending leaves transport authority on the same instance', async t => {
+  for (const verb of ['pause', 'resume', 'out', 'All out']) {
+    await t.test(verb, async () => {
+      const r = vmixRig();
+      await r.press(r.a, 'take');
+      const { instance } = r.h.store.ownership.get().onAir[r.clips.id];
+      const sent = Promise.withResolvers();
+      const reply = Promise.withResolvers();
+      const actions = [];
+      r.h.io.act = async (_, action) => {
+        actions.push(action);
+        const result = { ...r.accept(action), instance };
+        if (action.verb === 'ending') {
+          sent.resolve();
+          await reply.promise;
+        }
+        return result;
+      };
+      const changing = r.press({ ...r.a, playback: { end: 'loop' } }, 'ending');
+      await sent.promise;
+      const next = verb === 'All out'
+        ? finishVmixAllOut(r.h.store, r.h.io.loadSettings(), () => () => {}, async (cut) => {
+          assert.equal((await cut(r.a)).ok, true);
+        }, async (cue, scope) => {
+          await changing;
+          assert.equal(scope.owns(), true);
+          return r.press(cue, 'out');
+        })
+        : r.press(r.a, verb).then(result => assert.equal(result.ok, true));
+      reply.resolve();
+      assert.equal((await changing).ok, true);
+      await next;
+      assert.deepEqual(actions.map(action => [action.verb, action.expectedPlayerInstance]), [
+        ['ending', instance], [verb === 'All out' ? 'out' : verb, instance],
+      ]);
+    });
+  }
+});
+
 test('vMix has no live Ending dispatch for a still or Play next and cannot adopt an uncertain ending', async () => {
   const r = vmixRig();
   const edited = { ...r.a, playback: { end: 'loop' } };

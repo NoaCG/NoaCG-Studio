@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ActResult, AdapterResult } from './adapters/casparcg.js';
 import { MAX_VMIX_LEVEL_DB, type AgentError, type MediaPlayback, type PlayoutAction, type SlotState, type VmixInput, type VmixPlayer } from './protocol.js';
 import { sameVmixPath, VMIX_PLAYERS, VMIX_PLAYER_TITLE, vmixMediaKind, vmixMediaName, VmixDeadline, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia } from './vmixMedia.js';
-import { vmixInputXPath, vmixOccurrenceXPath, type VmixVideoList, type VmixXml } from './vmixTcp.js';
+import { vmixInputXPath, vmixOccurrenceXPath, type VmixSelection, type VmixVideoList, type VmixXml } from './vmixTcp.js';
 import { VMIX_CLOCK_POLL_MS, VMIX_FRAME_MS, VMIX_RAMP_REPLACEMENT_MS, VMIX_SEEK_SETTLE_MS, VMIX_VOLUME_TOLERANCE, fadeFrame, faderVolume, gainSettings, trimSegment, vmixClipClock, volumeAt, type AlphaFade, type ClipSegment, type VmixClipClock } from './vmixClipTimer.js';
 
 type Failure = { ok: false; error: AgentError };
@@ -18,6 +18,7 @@ export interface PlayerTransition {
   player: VmixPlayer;
   key: string;
   classify: (list: VmixVideoList | undefined) => TransitionStep | undefined;
+  continuesSelection?: (selection: VmixSelection) => boolean;
   loop?: boolean;
 }
 export interface PlayerMixer {
@@ -193,7 +194,7 @@ function sameItems(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((file, i) => sameVmixPath(file, b[i]));
 }
 
-function sameSelection(a: VmixVideoList, b: VmixVideoList): boolean {
+function sameSelection(a: VmixSelection, b: VmixSelection): boolean {
   return a.selected === b.selected && sameItems(a.items, b.items);
 }
 
@@ -529,9 +530,8 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       if (!saved) continue;
       let step: TransitionStep | undefined;
       for (const [key, presentation] of saved.presentations) {
-        const raw = xml.lists.get(key);
-        const list = raw && readablePlayback(raw) ? raw : undefined;
-        observeUnmuted(presentation, raw?.muted);
+        const list = playbackList(xml, key);
+        observeUnmuted(presentation, xml.selections.get(key)?.muted);
         const cover = presentation.cover;
         if (cover?.mute && cover.mute.connectionId !== connectionId) delete cover.mute;
         const ownTransition = pending?.key === key && pending.player === player;
@@ -546,16 +546,22 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       const { work, take } = saved;
       if (!take) continue;
       const list = playbackList(xml, take.key);
+      const selection = xml.selections.get(take.key);
       const stillList = xml.inputs.some(input => input.key === take.key && input.type === 'VideoList');
       const timed = take.timedConnectionId !== undefined;
-      const own = pending?.key === take.key && pending.player === player && step ? pending : undefined;
+      const pendingHere = pending?.key === take.key && pending.player === player ? pending : undefined;
+      const own = step && pendingHere;
       if (own && (step === 'selection' || step === 'empty')) {
         retireTake(saved, take);
         continue;
       }
       const wasLooping = take.list.loop;
+      // An unready snapshot can still prove a different ordered list or selected index.
+      // An acknowledged append or prefix removal can explain its own continuing selection.
+      const foreign = selection && !own && (list || !pendingHere?.continuesSelection?.(selection)) &&
+        (!sameItems(take.list.items, selection.items) || (selection.selected > 0 && take.list.selected !== selection.selected));
       const lost = !stillList || (timed && take.timedConnectionId !== connectionId) ||
-        (list && !own && !sameSelection(take.list, list)) ||
+        foreign ||
         (list?.durationMs && timed && (list.durationMs !== take.list.durationMs ||
           (list.loop !== wasLooping && list.loop !== own?.loop))) ||
         (list?.durationMs && rewound(take, list.positionMs, wasLooping));
@@ -585,8 +591,9 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
 
   function transition(
     mixer: PlayerMixer, presentation: PlayerPresentation, previous: MediaOccurrence,
-    { successor, after = 'continuing', loop, preserveV5Partial = false, allowUnknownTiming = false }: {
+    { successor, continuesSelection, after = 'continuing', loop, preserveV5Partial = false, allowUnknownTiming = false }: {
       successor?: (list: VmixVideoList) => boolean;
+      continuesSelection?: (selection: VmixSelection) => boolean;
       after?: Exclude<TransitionStep, 'predecessor'>;
       loop?: boolean;
       preserveV5Partial?: boolean;
@@ -598,6 +605,7 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       player: presentation.player,
       key: previous.key,
       loop,
+      continuesSelection,
       classify(list) {
         if (list) {
           const retainsTiming = previous.list.durationMs === 0 || list.durationMs === previous.list.durationMs ||
@@ -1108,7 +1116,8 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     if ('error' in playing) return false;
     const fade = take.presentation.fade;
     const alpha = fade ? fadeFrame(fade, clock.now()).alpha : 255;
-    return !!await revealCovered(mixer, take, send, alpha, { states: ['Running'], segment: take.trim, seek: playing.seek });
+    const fader = fade?.kind === 'in' ? undefined : take.fader;
+    return !!await revealCovered(mixer, take, send, alpha, { states: ['Running'], segment: take.trim, seek: playing.seek, fader });
   }
 
   async function states(port: number, xml: VmixXml, until: number): Promise<SlotState[]> {
@@ -1285,10 +1294,11 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const added = await send('ListAdd', file);
     if (!added.ok) return added;
     const currentIndex = before.items.length ? before.selected : 1;
-    const appendedInOrder = (list: VmixVideoList) => list.selected === currentIndex && sameItems(list.items, appended);
+    const appendedInOrder = (list: VmixSelection) => list.selected === currentIndex && sameItems(list.items, appended);
     const addedList = await observe(port, player, mixer, key, appendedInOrder,
       { transition: handoff(before, {
         successor: list => list.loop === before.loop && appendedInOrder(list),
+        continuesSelection: before.items.length ? appendedInOrder : undefined,
         after: before.items.length ? 'continuing' : 'selection',
       }) });
     if (addedList && 'error' in addedList) return addedList;
@@ -1368,9 +1378,10 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       if (!result.ok) return partial(result);
       removedAt = Date.now();
       const expected = appended.slice(remove);
-      const suffix = (list: VmixVideoList) => list.selected === index - remove && list.loop === loop && sameItems(list.items, expected);
+      const suffixSelection = (list: VmixSelection) => list.selected === index - remove && sameItems(list.items, expected);
+      const suffix = (list: VmixVideoList) => list.loop === loop && suffixSelection(list);
       const prefixTransition = transition(mixer, presentation, started, {
-        successor: suffix, preserveV5Partial: !timed && !hidden,
+        successor: suffix, continuesSelection: suffixSelection, preserveV5Partial: !timed && !hidden,
       });
       const after = await observe(port, player, mixer, key, list => suffix(list) &&
         (list.state === 'Running' || (list.state === 'Completed' && list.durationMs > 0 && list.positionMs >= list.durationMs)),
