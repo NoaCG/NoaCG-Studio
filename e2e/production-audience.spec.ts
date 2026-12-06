@@ -1024,7 +1024,24 @@ test('a vote with nowhere to go offers a vote board instead of writing a cue nob
     });
   expect((await cues()).filter((c) => c.label.startsWith('Vote —'))).toHaveLength(0);
 
+  // #2683: the first pick adds the board, then the counts cannot be read (the room reads as empty
+  // for this one press). The board and its sample cue stay, and the retry, through the production's
+  // own boards where the board is listed now, fills that cue rather than adding one beside it.
+  await audience.evaluate(() => {
+    const own = Storage.prototype.getItem;
+    (window as unknown as { __roomRead: typeof own }).__roomRead = own;
+    Storage.prototype.getItem = function (this: Storage, key: string) {
+      return key === 'spx-gfx-audience-room' ? null : own.call(this, key);
+    };
+  });
   await audience.getByTestId('result-choose-board').filter({ hasText: 'House Vote' }).click();
+  await expect(audience.getByTestId('audience-note')).toHaveText('The counts could not be read, so nothing was written. Try again.');
+  await audience.evaluate(() => {
+    Storage.prototype.getItem = (window as unknown as { __roomRead: Storage['getItem'] }).__roomRead;
+  });
+  expect((await cues()).filter((c) => c.label === 'House Vote')).toHaveLength(1);
+  await audience.getByTestId('audience-round-stage').click();
+  await audience.getByTestId('result-choose-graphic').filter({ hasText: 'House Vote' }).click();
   await expect(audience.getByTestId('audience-note')).toContainText('✓ Added a result cue on “House Vote”');
   await expect.poll(async () => (await cues()).filter((c) => c.label.startsWith('Vote —'))).toHaveLength(1);
   // The board's one seeded cue became the result cue: no extra sample cue was left behind.

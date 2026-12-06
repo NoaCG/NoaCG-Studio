@@ -73,7 +73,7 @@ import {
 } from '../../model/questions';
 import { countWordTallies, type WordCount, type WordTally } from '../../model/wordCloud';
 import { stageWords, wordDestinationOf } from '../../control/wordStaging';
-import { copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, seededCue, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign } from '../../control/audiencePickers';
+import { catalogLeftover, copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign } from '../../control/audiencePickers';
 import { joinCardOf, joinCuesWithName } from '../../model/joinCues';
 import {
   chatIntakeFor,
@@ -170,21 +170,25 @@ async function addCatalogDesign(show: Show, idOrName: string): Promise<{ shows: 
   ]);
   const variant = variantById(idOrName) ?? variantsFor('audience').find((v) => v.name === idOrName);
   if (!variant) return { shows: null, graphicId: null, cueId: null, error: 'That graphic is not in this build.' };
+  // A pick of this built-in that failed after the graphic landed left it with its sample cue
+  // (#2683): picked again, that graphic and cue are filled rather than a second pair added.
+  const shows0 = loadShows();
+  const left = catalogLeftover(shows0.find((x) => x.id === show.id) ?? show, variant.id, seedValues);
+  if (left) return { shows: shows0, ...left, error: null };
   const built = buildDraftTemplate(variant, mergeDraft(initialDraft(), { variantId: variant.id, lines: variant.suggestedLines.map((l) => ({ ...l })) }));
   // A free name, on the production as stored: a same-named graphic already in the pool (one that
   // lost its result fields, or the production's own design beside the built-ins, D6) would
   // otherwise be REPLACED by this one, artwork and all.
-  const stored = loadShows().find((x) => x.id === show.id) ?? show;
+  const stored = shows0.find((x) => x.id === show.id) ?? show;
   const name = freeName(stored.graphics.map((g) => g.name), built.name);
   const template = name === built.name ? built : { ...built, name };
-  const { shows, error } = addGraphicToShow(show.id, template, {});
+  const { shows, error } = addGraphicToShow(show.id, template, { pick: { catalog: variant.id } });
   const failure = error ?? (await commitDurableWrites());
   if (failure) return { shows, graphicId: null, cueId: null, error: failure };
   const after = shows.find((x) => x.id === show.id);
   const before = new Set(stored.graphics.map((g) => g.id));
   const graphic = after?.graphics.find((g) => !before.has(g.id)) ?? null;
-  const cue = graphic ? after?.cues?.find((c) => c.sourceId === graphic.id) ?? null : null;
-  return { shows, graphicId: graphic?.id ?? null, cueId: cue?.id ?? null, error: graphic ? null : 'The graphic was not added.' };
+  return { shows, graphicId: graphic?.id ?? null, cueId: graphic?.pickSeed?.cue ?? null, error: graphic ? null : 'The graphic was not added.' };
 }
 
 /** A result cue's name in the rundown (tests and older cues know it by its prefix). */
@@ -207,7 +211,7 @@ async function addSavedDesign(show: Show, savedId: string): Promise<{ shows: Sho
   let shows: Show[] = loadShows();
   const plan = savedCopyPlan(shows.find((x) => x.id === show.id) ?? show, doc);
   if ('name' in plan) {
-    const added = addGraphicToShow(show.id, plan.name === doc.template.name ? doc.template : { ...doc.template, name: plan.name }, { graphicId: doc.id });
+    const added = addGraphicToShow(show.id, plan.name === doc.template.name ? doc.template : { ...doc.template, name: plan.name }, { graphicId: doc.id, pick: {} });
     shows = added.shows;
     const failure = added.error ?? (await commitDurableWrites());
     if (failure) return { shows, graphicId: null, cueId: null, error: failure };
@@ -216,7 +220,7 @@ async function addSavedDesign(show: Show, savedId: string): Promise<{ shows: Sho
   const copy = after ? linkedCopy(after, doc.id) : null;
   const graphic = after?.graphics.find((g) => g.id === copy) ?? null;
   if (!after || !graphic) return { shows, graphicId: null, cueId: null, error: 'The design was not added.' };
-  return { shows, graphicId: graphic.id, cueId: seededCue(after, graphic.id, seedValues(graphic.template.fields)), error: null };
+  return { shows, graphicId: graphic.id, cueId: copySeededCue(after, graphic.id, seedValues) ?? null, error: null };
 }
 
 /** Where a pick came from: a production graphic, a saved design or a built-in. */
@@ -1821,6 +1825,10 @@ export default function ProductionAudienceWorkspace({
         }
         chosen = made.graphicId;
         adopt = made.cueId;
+      } else {
+        // The one Join card a pick added and a failed write left with its sample cue: fill it (#2683).
+        const card = joinCardOf(show);
+        adopt = storedSeededCue(show, card === 'choose' ? null : card);
       }
       const staged = stageShowJoin(show.id, joinUrl, { chosen, adopt });
       setShows(staged.shows);

@@ -47,6 +47,7 @@ import { ownReaderHolds } from './ownReaderHolds';
 import { loadGraphics, type GraphicDoc } from './library';
 import { settleGraphics } from './copySettle.ts';
 import { poolPlacement } from './poolIdentity.ts';
+import { untouchedSeed } from './seedCue.ts';
 import { accentColor, playoutSystem, readOutputSetup, type ProductionOutputSetup, type RundownColors } from './outputSetup';
 import { loadTeamShows, teamShowIds, writeTeamShow } from './teamShows';
 import {
@@ -890,7 +891,7 @@ export function upsertShows(shows: Show[]): string | null {
 export function addGraphicToShow(
   showId: string,
   added: SpxTemplate,
-  opts?: { graphicId?: string | null },
+  opts?: { graphicId?: string | null; pick?: { catalog?: string } },
 ): { shows: Show[]; error: string | null } {
   const all = readEditable();
   if (!canAuthorAccount()) return { shows: all.filter(s => !s.deleted), error: 'Account editing is paused. Sign in again; pending work is preserved.' };
@@ -934,13 +935,12 @@ export function addGraphicToShow(
   };
   if (existing >= 0) show.graphics[existing] = graphic;
   else {
-    show.graphics.push(graphic);
     // A new pool graphic starts with one cue seeded from its field defaults, so the cue
-    // rundown is never empty-but-working (docs/CLOUD_PLAYOUT.md §2).
-    show.cues = [
-      ...(show.cues ?? []),
-      { id: uuid(), sourceId: graphic.id, label: template.name, values: seedValues(template.fields) },
-    ];
+    // rundown is never empty-but-working (docs/CLOUD_PLAYOUT.md §2). A graphic an audience pick
+    // adds records that cue, so a retry after a failed stage fills it (#2683, SavedGraphic.pickSeed).
+    const seed: ShowCue = { id: uuid(), sourceId: graphic.id, label: template.name, values: seedValues(template.fields) };
+    show.graphics.push(opts?.pick ? { ...graphic, pickSeed: { cue: seed.id, ...(opts.pick.catalog ? { catalog: opts.pick.catalog } : {}) } } : graphic);
+    show.cues = [...(show.cues ?? []), seed];
   }
   show.updatedAt = nowIso();
   return { shows: all.filter((s) => !s.deleted), error: saveAll(all) };
@@ -2970,6 +2970,19 @@ export function setShowJoinPage(showId: string, patch: { title?: string; waiting
 }
 
 /**
+ * The cue `adopt` names, while it is still on the record being written as the untouched sample cue
+ * of its graphic that it was when the press read it (model/seedCue.ts) and no question's result
+ * uses it. Another tab or operator may have edited it or staged onto it meanwhile, and then it is
+ * theirs: never filled over, never removed (#2683).
+ */
+function sampleCue(show: Show, adopt: string | null | undefined): ShowCue | undefined {
+  if (!adopt || Object.values(readResultCues(show.resultCues)).includes(adopt)) return undefined;
+  const cue = show.cues?.find((c) => c.id === adopt);
+  const graphic = cue && show.graphics.find((g) => g.id === cue.sourceId);
+  return graphic && untouchedSeed(cue as ShowCue & Record<string, unknown>, graphic.name, seedValues(graphic.template.fields)) ? cue : undefined;
+}
+
+/**
  * "Add results to rundown" and Stop's final counts (interaction phase 3, S1 to S9): write a
  * question's result into its one result cue, deciding update or add on the production as stored
  * NOW (a rebased write, S4), so a second press, another tab or a synced second operator updates the
@@ -3016,9 +3029,10 @@ export function stageShowResult(
     const graphic = show.graphics.find((g) => g.id === p.graphicId)!;
     const values = opts.valuesFor(graphic.template.fields ?? [])!;
     let cue = p.kind === 'update' ? show.cues?.find((c) => c.id === p.cueId) : undefined;
-    if (!cue && opts.adopt) cue = show.cues?.find((c) => c.id === opts.adopt && c.sourceId === graphic.id);
-    // A catalog board's seeded cue that this write does not use goes with it: one press, one cue.
-    if (opts.adopt && cue?.id !== opts.adopt) show.cues = (show.cues ?? []).filter((c) => c.id !== opts.adopt);
+    const adopt = sampleCue(show, opts.adopt);
+    if (!cue && adopt?.sourceId === graphic.id) cue = adopt;
+    // A picked board's sample cue that this write does not use goes with it: one press, one cue.
+    if (adopt && cue !== adopt) show.cues = (show.cues ?? []).filter((c) => c !== adopt);
     if (cue) {
       cue.values = { ...cue.values, ...values };
       if (p.kind === 'add') cue.label = opts.label;
@@ -3051,7 +3065,7 @@ export function stageShowJoin(
   let cueId: string | null = null;
   const newId = uuid();
   const { shows, error } = patchShowChecked(showId, (show) => {
-    const p = planJoinCue(show, opts.chosen ?? null, opts.adopt ?? null);
+    const p = planJoinCue(show, opts.chosen ?? null, sampleCue(show, opts.adopt)?.id ?? null);
     plan = p;
     cueId = null;
     if (p.kind !== 'update' && p.kind !== 'add') return false;
