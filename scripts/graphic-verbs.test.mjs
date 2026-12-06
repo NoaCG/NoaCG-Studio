@@ -1294,6 +1294,23 @@ test("a vote board press sends the on-air cue's figures as an update ahead of it
   await pressing;
 });
 
+test("Continue on a vote board waits for a Take still out on its layer, and sends no figures once another cue took it (#2725 review)", async () => {
+  const a = graphicCue('a1', 'Score', { f1: 'Yes | 4\nNo | 2', f2: '6 votes · voting closed' });
+  const b = graphicCue('b1', 'Score', { f1: 'Red | 0\nBlue | 0', f2: '0 votes · voting open' });
+  const r = rig({ liveCue: { Score: 'a1' }, voteFigures: { Score: ['f1', 'f2'] } });
+  const taking = r.verbs.take(b);
+  await settle();
+  const going = r.verbs.next(sel({ selectedCue: a, selectedGraphic: 'Score', selectedLayerLive: true, airCue: a }));
+  await settle();
+  assert.equal(r.sends.length, 1, 'Continue waits for the Take before it');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await taking;
+  await going;
+  await settle();
+  assert.equal(r.sends.length, 1, "nothing of A's vote goes onto B");
+  assert.ok(r.notes.some((n) => n.includes('changed')));
+});
+
 test('a bound event moves the tree once it went or its outcome is unknown, and not when refused, failed with an answer, skipped or superseded (fix-2617 R8a)', async () => {
   const unanswered = () => Object.assign(new Error('the server did not answer'), { unanswered: true });
   for (const [answer, pressed, outcome] of [

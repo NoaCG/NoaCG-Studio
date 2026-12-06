@@ -1058,8 +1058,15 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return;
     }
     if (!graphic || !sel.selectedLayerLive) return;
-    const native = !!sel.airCue && !typedSendRefusal(sel.airCue) && !p.typedAiring?.(graphic);
-    await runWith(s, [[...(native ? figuresFor(p, sel, graphic) : []), { graphic, msg: { t: 'next' } }]], 'Next');
+    const vote = !!sel.airCue && !!p.voteFigures?.(graphic).length && !typedSendRefusal(sel.airCue) && !p.typedAiring?.(graphic);
+    if (!vote) return void (await runWith(s, [[{ graphic, msg: { t: 'next' } }]], 'Next'));
+    // A vote's Continue carries the cue's figures, so like any live press it goes after the press
+    // before it on the layer, and only while that cue still holds it.
+    const still = instance(s, graphic, sel.airCue);
+    if (!still()) return;
+    await afterPress(graphic, async () => {
+      if (still()) await runWith(s, [[...figuresFor(p, sel, graphic), { graphic, msg: { t: 'next' } }]], 'Next');
+    });
   };
 
   /** One graphic off; the sender moves its marker from the answer. */
