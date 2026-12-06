@@ -82,10 +82,15 @@ Results (endurance.yml, `trial:operator-outage-old-link`, 75 runs each, retries 
 | Trial | Run | Head | Result |
 | --- | --- | --- | --- |
 | 1 | 47570031228 | 6432abde | success, 75 of 75 passed |
-| 2 to 5 | (running) | | |
+| 2 | 47592577208 | b5fb2685 | success, 75 of 75 passed |
+| 3 | 47598783471 | b5fb2685 | success, 75 of 75 passed |
+| 4 | 47603186989 | b5fb2685 | success, 75 of 75 passed |
+| 5 | 47607494171 | b5fb2685 | success, 75 of 75 passed |
 
-Trials 2 to 5 run on the head after the merge of `main` (the spec and the trial script are the
-same; only `main`'s other changes come in).
+**375 of 375 passed, zero failures: the brief's pass.** Trials 2 to 5 ran on the head after the
+first merge of `main`; the spec and the trial script are the same at both heads, only `main`'s
+other changes came in. The final head adds a second merge of `main` (a `package.json` conflict
+between `trial:` script lines) and this record, nothing else.
 
 ## Release
 
