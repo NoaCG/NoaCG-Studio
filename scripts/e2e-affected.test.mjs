@@ -32,6 +32,8 @@ import {
   helperImporters,
   checkoutRawImporters,
   devServerModules,
+  suiteSetupModules,
+  checkoutSuiteSetup,
   helperReach,
   importClosure,
   integrationBase,
@@ -446,6 +448,73 @@ test('the startup closure follows every import form, across extensions, and skip
   assert.equal(plan.mode, 'full');
   assert.deepEqual(plan.unmapped, ['scripts/a.mjs']);
   assert.equal(planFor(['scripts/gone.mjs'], { devServer: closure }).mode, 'none');
+});
+
+// WHAT THE PLAYWRIGHT SETUP LOADS IS NEVER IGNORED (#1334). These load before every spec through
+// the configs, e2e/_offline-guard.ts (globalSetup) or e2e-runs, and planned `mode: none` or only
+// the catalog gate: a fault in one breaks every spec at setup while its own PR ran none. Each now
+// plans the critical journeys as a smoke set; the set is derived, so the names are checked both ways.
+test('every module the Playwright setup loads plans specs, and the set is derived from the configs', () => {
+  const { offline } = checkoutSuiteSetup();
+  const specsOnDisk = specFilesOnDisk();
+  const smoke = CRITICAL.filter((s) => specsOnDisk.includes(s));
+  assert.ok(smoke.length > 0, 'the critical journeys exist');
+  const named = ['rules', 'command-match', 'windows-processes', 'contracts-lib', 'frontmatter'];
+  for (const name of named) {
+    const file = `scripts/${name}.mjs`;
+    assert.ok(offline.has(file), `${file} is found from playwright.config.ts`);
+    for (const sprintFocus of [false, true]) {
+      const plan = planFor([file], { sprintFocus, specsOnDisk, quarantined: [] });
+      assert.notEqual(plan.mode, 'none', `${file}, sprintFocus ${sprintFocus}`);
+      for (const s of smoke) assert.ok(plan.specs.includes(s), `${file} runs ${s}`);
+      assert.deepEqual(plan.setupPlanned, [file]);
+    }
+  }
+  // Every setup script plans something, so a module added to the setup cannot fall silent.
+  for (const file of [...offline].filter((f) => f.startsWith('scripts/'))) {
+    assert.notEqual(planFor([file], { specsOnDisk }).mode, 'none', file);
+  }
+  // The reporters count: e2e-run-integrity is named by path, never imported by the offline config.
+  assert.ok(offline.has('scripts/e2e-run-integrity.mjs'));
+  // The machinery CORE names still escalates, as before.
+  for (const file of ['scripts/dev-port.mjs', 'scripts/port-registry.mjs', 'scripts/e2e-runs.mjs', 'scripts/e2e-workers.mjs', 'scripts/execution-profile.mjs']) {
+    assert.ok(offline.has(file), file);
+    assert.equal(planFor([file]).mode, 'full', file);
+  }
+  // A script nothing in the setup imports is still ignored.
+  assert.ok(!offline.has('scripts/check-workflows.mjs'));
+  assert.equal(planFor(['scripts/check-workflows.mjs']).mode, 'none');
+});
+
+test('the setup closure roots at the config, its imports and the paths it names, not comments', () => {
+  const files = new Map([
+    ['playwright.config.ts', "import { a } from './scripts/a.mjs';\n// tsconfig maps it to './e2e/_trace.ts'\nexport default { reporter: [['./scripts/rep.mjs']], globalSetup: './e2e/_guard.ts' };\n"],
+    ['playwright.catalog.config.ts', "import { a } from './scripts/a.mjs';\nexport default { reporter: [['./scripts/cat.mjs']] };\n"],
+    ['scripts/a.mjs', 'export const a = 1;\n'],
+    ['scripts/rep.mjs', 'export default class {}\n'],
+    ['scripts/cat.mjs', 'export default class {}\n'],
+    ['e2e/_guard.ts', "import { b } from '../scripts/b.mjs';\n"],
+    ['scripts/b.mjs', "import { c } from './c.mjs';\n"],
+    ['scripts/c.mjs', 'export const c = 1;\n'],
+    ['e2e/_trace.ts', "import { t } from '../scripts/t.mjs';\n"],
+    ['scripts/t.mjs', 'export const t = 1;\n'],
+  ]);
+  const setup = suiteSetupModules((f) => files.get(f) ?? null);
+  assert.deepEqual([...setup.offline].sort(), ['e2e/_guard.ts', 'playwright.config.ts', 'scripts/a.mjs', 'scripts/b.mjs', 'scripts/c.mjs', 'scripts/rep.mjs']);
+  assert.deepEqual([...setup.catalog].sort(), ['playwright.catalog.config.ts', 'scripts/cat.mjs']);
+  const opts = { suiteSetup: setup, devServer: new Set(), critical: ['smoke.spec.ts'], quarantined: [], readers: null, traced: null };
+  const deep = planFor(['scripts/c.mjs'], opts);
+  assert.deepEqual([deep.mode, deep.specs, deep.setupPlanned], ['subset', ['smoke.spec.ts'], ['scripts/c.mjs']]);
+  // Loaded only by the catalog config: only the catalog gate exercises it.
+  const cat = planFor(['scripts/cat.mjs'], opts);
+  assert.equal(cat.catalog, true);
+  assert.deepEqual(cat.specs, []);
+  // With every journey quarantined, a setup change escalates rather than plan an empty run.
+  assert.equal(planFor(['scripts/c.mjs'], { ...opts, quarantined: ['e2e/smoke.spec.ts'] }).mode, 'full');
+  // A caller asking for covering specs only (collision-check) gets no smoke set and no escalation.
+  assert.equal(planFor(['scripts/c.mjs'], { ...opts, critical: [] }).mode, 'none');
+  // Outside the closure, still ignored.
+  assert.equal(planFor(['scripts/t.mjs'], opts).mode, 'none');
 });
 
 // A `?raw` FILE PLANS ITS IMPORTER (#1138). The SVG runtime is ES5 that svg.ts reads `?raw` and
@@ -2021,10 +2090,11 @@ test('ci04: the CLI CI branches on raises the catalog gate for a reached module 
 
 test('ci04: a script a catalog spec imports raises the catalog gate though the offline suite ignores it', () => {
   assert.ok(checkoutCatalogReach().has('scripts/rules.mjs'), 'mark-height and multicol-containment import it');
-  const plan = planFor(['scripts/rules.mjs'], { sprintFocus: true });
+  const plan = planFor(['scripts/rules.mjs'], { sprintFocus: true, quarantined: [] });
   assert.equal(plan.catalog, true);
   // ci05: the offline specs that import it by path are its readers now; before, it planned none.
-  assert.deepEqual(plan.specs, ['creative-pilot.spec.ts', 'no-old-editor.spec.ts', 'project.spec.ts', 'stage-fit-determinism.spec.ts', 'template-escaping.spec.ts']);
+  // #1334: globalSetup loads it before every spec, so the critical journeys join them as a smoke set.
+  assert.deepEqual(plan.specs, withCritical(['creative-pilot.spec.ts', 'no-old-editor.spec.ts', 'project.spec.ts', 'stage-fit-determinism.spec.ts', 'template-escaping.spec.ts']));
   assert.equal(plan.focusApplied, false);
 });
 

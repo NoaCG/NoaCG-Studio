@@ -219,8 +219,8 @@ const CORE = [
   // configs and by the offline globalSetup: the port every spec connects to, the worker count,
   // and the cross-checkout queue that runs before any test does. Naming them here rather than
   // leaving them to the unmapped fallback records WHY they escalate - they are foundations, not
-  // files nobody got round to mapping. Their exception in IGNORE above is what lets them reach
-  // this list at all.
+  // files nobody got round to mapping. The setup closure (`suiteSetupModules`) is what lets them
+  // past IGNORE to this list at all.
   /^scripts\/(dev-port|port-registry|e2e-runs|e2e-workers|execution-profile)\.mjs$/,
   /^playwright\.config\.ts$/,
   /^(package|package-lock)\.json$/,
@@ -284,9 +284,11 @@ const APP_SHELL = /^app\.html$/;
 // plans that spec" fails when a header names a script this list leaves ignored.
 //
 // What the DEV SERVER loads is not listed here: it is read off vite.config.ts's imports
-// (`devServerModules`, #957) and passes IGNORE the same way.
+// (`devServerModules`, #957) and passes IGNORE the same way. Nor is what the PLAYWRIGHT SETUP
+// loads before every spec (dev-port, e2e-runs, e2e-workers, rules and their imports): it is read
+// off the configs and their globalSetup and reporters (`suiteSetupModules`, #1334).
 const SUITE_CRITICAL_SCRIPTS =
-  'build-player-host|dev-port|port-registry|e2e-runs|e2e-workers|execution-profile|e2e-affected|e2e-lists|e2e-trace|e2e-dev-server-specs|e2e-build-sources|build-news-pack|build-production-pack|packs/';
+  'build-player-host|e2e-affected|e2e-lists|e2e-trace|e2e-dev-server-specs|e2e-build-sources|build-news-pack|build-production-pack|packs/';
 // `.env.example` is a template a human copies; nothing loads it. Vite and the dev-server middleware
 // read `.env`, and a spec drives a dev server that has never opened the example - so escalating on
 // it ran 53 specs to prove nothing. It already has a real gate in `npm run build`:
@@ -555,6 +557,37 @@ let devServerCache = null;
 export function devServerModules() {
   devServerCache ??= importClosure('vite.config.ts', readCheckout);
   return devServerCache;
+}
+
+/**
+ * EVERY MODULE THE PLAYWRIGHT SETUP LOADS BEFORE A SPEC RUNS (#1334): each offline config, what it
+ * imports, and the files it names by path for Playwright to load (`globalSetup`, `reporter`),
+ * followed through their relative imports. A fault in one breaks every spec at setup, yet IGNORE's
+ * wholesale `scripts/` rule swallowed most of them: scripts/command-match.mjs, imported by
+ * e2e-runs, which globalSetup calls before any test, planned `mode: none` - the 2026-08-06 failure.
+ * Read off the configs, so a module added to the setup is covered with no edit here.
+ *
+ * `offline` is what playwright.config.ts loads; `catalog` what playwright.catalog.config.ts loads
+ * that the offline setup does not, which only the catalog gate can exercise.
+ *
+ * @param {(file: string) => string | null} read a repo-relative path's text, or null when absent
+ * @returns {{ offline: Set<string>, catalog: Set<string> }}
+ */
+export function suiteSetupModules(read) {
+  const closureOf = (config) => {
+    // A string a comment line quotes is not loaded (playwright.config.ts mentions e2e/_trace.ts).
+    const named = [...withoutLineComments(read(config) ?? '').matchAll(/['"]\.\/((?:e2e|scripts)\/[^'"]+\.(?:m?js|ts))['"]/g)].map((m) => m[1]);
+    return new Set([config, ...named].flatMap((root) => (read(root) === null ? [] : [...importClosure(root, read)])));
+  };
+  const offline = closureOf('playwright.config.ts');
+  return { offline, catalog: new Set([...closureOf('playwright.catalog.config.ts')].filter((f) => !offline.has(f))) };
+}
+
+/** `suiteSetupModules` over this checkout, read once per process. */
+let suiteSetupCache = null;
+export function checkoutSuiteSetup() {
+  suiteSetupCache ??= suiteSetupModules(readCheckout);
+  return suiteSetupCache;
 }
 
 /**
@@ -1053,7 +1086,7 @@ export function reachesBackend(file, graph) {
  */
 export function planFor(
   changed,
-  { sprintFocus = false, specsOnDisk = null, coverage = COVERAGE, copyEdits = new Map(), specTexts = new Map(), baselined = [], measuring = [], traced = null, helpers = null, devServer = devServerModules(), rawImporters = null, catalogReach, readers,
+  { sprintFocus = false, specsOnDisk = null, coverage = COVERAGE, copyEdits = new Map(), specTexts = new Map(), baselined = [], measuring = [], traced = null, helpers = null, devServer = devServerModules(), suiteSetup, quarantined, rawImporters = null, catalogReach, readers,
     configuredCoverage = CONFIGURED_COVERAGE, configuredOnDisk = CONFIGURED_SPECS, configuredShared = configuredFullFor, appGraph, critical = CRITICAL, central: centralRules = CENTRAL } = {},
 ) {
   // Built on first use: a change of only specs, helpers or CORE files never reads e2e/ for it.
@@ -1116,6 +1149,18 @@ export function planFor(
   // A changed `?raw` file plans the module that inlines it as well as itself, with that module's
   // whole coverage: the copy path never narrows an importer brought in this way.
   const rawPlanned = changed.filter((f) => rawEdges.has(f));
+  // THE SETUP SMOKE SET (#1334): the critical journeys this run will actually block on. Read only
+  // when a changed file needs it; the quarantine leaves a journey out exactly as the run will.
+  const setupPlanned = [];
+  let setupSmoke = null;
+  const smokeSet = () => {
+    if (setupSmoke) return setupSmoke;
+    const out = new Set((quarantined ?? quarantineOnDisk()).map(planIdentity));
+    setupSmoke = critical.filter((s) => !out.has(s) && (!onDisk || onDisk.has(s)));
+    return setupSmoke;
+  };
+  const setup = suiteSetup ?? (changed.some((f) => f.startsWith('scripts/')) ? checkoutSuiteSetup() : { offline: new Set(), catalog: new Set() });
+  const inSetup = (file) => setup.offline.has(file) || setup.catalog.has(file);
   const viaRaw = new Set(rawPlanned.flatMap((f) => rawEdges.get(f)));
 
   for (const file of new Set([...changed, ...viaRaw])) {
@@ -1148,8 +1193,25 @@ export function planFor(
     // The specs that read this file by path or open it by route (`readerIndex`), asked before
     // IGNORE too: a fixture under the ignored `scripts/` is still something a spec reads. They join
     // the plan wherever a header's specs would, and never stand in for an escalation.
-    if (IGNORE.some((r) => r.test(file)) && !devServer.has(file)) {
+    const ignored = IGNORE.some((r) => r.test(file));
+    if (ignored && !devServer.has(file) && !inSetup(file)) {
       addReaders(file);
+      continue;
+    }
+    // A module the Playwright setup loads, which IGNORE would have swallowed (#1334). Its fault
+    // breaks every spec at setup, so any one spec detects it: it runs the critical journeys as a
+    // smoke set, not the whole suite (scripts/rules.mjs alone changes several times a week), beside
+    // its readers and headers. A setup module CORE names (the port, the worker count, the run queue)
+    // still escalates below, and a dev-server module keeps its own rule. With no journey left to
+    // block on it escalates, so the run is never empty; a caller that passes `critical: []` asks for
+    // covering specs only (collision-check) and gets its readers.
+    if (ignored && !devServer.has(file) && !CORE.some((r) => r.test(file))) {
+      setupPlanned.push(file);
+      addReaders(file);
+      for (const c of coverage) if (c.test(file)) specs.add(c.spec);
+      if (setup.catalog.has(file)) catalog = true;
+      else if (critical.length > 0 && smokeSet().length === 0) escalate(file);
+      else if (setup.offline.has(file)) for (const s of smokeSet()) specs.add(s);
       continue;
     }
     if (CATALOG_TRIGGERS.some((r) => r.test(file))) catalog = true;
@@ -1282,7 +1344,7 @@ export function planFor(
   return {
     mode, specs: list, catalog, configured, configuredSpecs, configuredAll,
     configuredReasons: { whole: [...configuredWhole].sort(), files: Object.fromEntries([...configuredWhy].sort()) },
-    unmapped, focusApplied, copyOnly, helperPlanned, rawPlanned, readPlanned,
+    unmapped, focusApplied, copyOnly, helperPlanned, rawPlanned, readPlanned, setupPlanned,
     critical: { product: productFiles.length > 0, added: criticalAdded },
     traced: full ? [] : traceOnly,
     tracedProblem: tracedEscalated.length > 0 ? traced.problem : null,
