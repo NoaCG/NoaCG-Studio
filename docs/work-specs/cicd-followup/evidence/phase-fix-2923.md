@@ -98,6 +98,33 @@ after the measurement started and before any stability run.
 
 **Pass condition.** Every run passes, zero failures, and exactly N ran.
 
+**A change to the rule after the measurement started.** The first version of this brief (ff56b6457)
+said k/300 and "split over runs of at most 300". cde5dbaae, pushed after measurement run
+47614713175 had started and before any stability run, changed it to k/n over the runs that
+finished, and to dispatches of 100. The reason: at about 15 s per run, 300 runs do not fit in 70
+minutes, so k/300 would understate the rate of a run cut short.
+
 ## Results
 
-Filled in after the runs.
+| Run | Head | Result |
+| --- | --- | --- |
+| Pre-fix measurement [47614713175](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47614713175) (`trial:data-quiz-bank-measure`, unchanged spec) | ff56b6457 | **281 passed, 0 failed.** The 70-minute cap interrupted run 282 (status `skipped`, no error) and 18 never started, so the trial's verdict is red for being cut short, not for a failure. k/n = 0/281. |
+| Stability [47615289009](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47615289009) (`trial:data-quiz-bank-load`, fixed spec) | cde5dbaae | **100 of 100 passed, 0 failed, exactly 100 ran, verdict PASS** (20.5 min, 1 worker, retries off). |
+
+The measurement had no failures, so by the brief's rule r is the CI history rate (1 in 22) and
+N = 100. That rests on history, not on a rate measured here: a single test alone on a quiet runner
+did not hit the window in 281 runs, while the failures came from loaded CI shards (busy runners,
+two tabs, neighbouring specs). The mechanism itself is shown by the fault injection above, which
+fails the old test at the CI line and passes the fixed one.
+
+The spec is not in `e2e/quarantine.json` on main (it left by the automatic release route on
+2026-12-05, 5d01f0163), so nothing is released here. If it fails and then passes on one commit
+again, `ci.yml` puts it back through the documented route.
+
+## Left for later
+
+- `e2e/quiz-pilot.spec.ts` (about lines 45 to 52) settles a Data tab, closes it, then presses Load
+  next row on the Playout tab: the same class, at low risk, because row 0 was complete long
+  before. If a follow-up fixes it, move `settleIntoPlayout` to `e2e/_durable.ts` then. Found by the
+  /so on cde5dbaae.
+- The product fix for the cross-tab window is #796.
