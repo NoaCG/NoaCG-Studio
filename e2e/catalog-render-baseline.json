@@ -4250,18 +4250,19 @@
       "body>script[2]": "82d7438e5a12ea26"
     },
     "ig01": {
-      "#count": "8",
+      "#count": "9",
       "body": "8d64b94dad61c592",
       "body>div.infographic[1]": "846a456461b3b04c",
       "body>div.infographic[1]>div.infographic-box[1]": "db16b2084c5d0676",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-value[1]": "a84acb0308aee52b",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-rule[1]": "d1db33a79ba483b4",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-label[1]": "8c68b6ca1156e2bc",
+      "body>div.infographic[1]>div.noacg-data-source[1]": "931a670cd9f9a032",
       "body>script[1]": "931a670cd9f9a032",
       "body>script[2]": "931a670cd9f9a032"
     },
     "ig02": {
-      "#count": "26",
+      "#count": "27",
       "body": "e9384811efda3b35",
       "body>div.infographic[1]": "6d32cfbe9cc244c7",
       "body>div.infographic[1]>div.infographic-box[1]": "6d6c58b5cd648a87",
@@ -4286,6 +4287,7 @@
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[3]>div.infographic-bar-track[1]": "90957c1ac8b0133a",
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[3]>div.infographic-bar-track[1]>div.infographic-bar-fill[1]": "5d82ca8880cd00e8",
       "body>div.infographic[1]>div.noacg-data-source[1]": "82d7438e5a12ea26",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "82d7438e5a12ea26",
       "body>script[1]": "82d7438e5a12ea26",
       "body>script[2]": "82d7438e5a12ea26"
     },
@@ -4321,7 +4323,7 @@
       "body>script[2]": "a09c79f61a84b019"
     },
     "ig04": {
-      "#count": "15",
+      "#count": "16",
       "body": "e9384811efda3b35",
       "body>div.infographic[1]": "c7d052f28d57a6ac",
       "body>div.infographic[1]>div.infographic-box[1]": "208f2f08017e5a51",
@@ -4335,11 +4337,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-ring[1]>div.infographic-readout[1]>div.infographic-figure[1]>span.infographic-value[1]": "305744164cd0d7d9",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-ring[1]>div.infographic-readout[1]>div.infographic-figure[1]>span.infographic-pct[1]": "b7d69c86a12db159",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-ring[1]>div.infographic-readout[1]>div.infographic-answer[1]": "29b02327c28b0093",
+      "body>div.infographic[1]>div.noacg-data-source[1]": "82d7438e5a12ea26",
       "body>script[1]": "82d7438e5a12ea26",
       "body>script[2]": "82d7438e5a12ea26"
     },
     "ig05": {
-      "#count": "15",
+      "#count": "16",
       "body": "8d64b94dad61c592",
       "body>div.infographic[1]": "e1335393790ba4d3",
       "body>div.infographic[1]>div.infographic-box[1]": "70f2d726e8e32e20",
@@ -4353,6 +4356,7 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-footer[1]>span.infographic-sub[1]": "5f2d6b4627ac5b72",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-footer[1]>span.infographic-goal[1]": "6a5c161185b0c80a",
       "body>div.infographic[1]>div.noacg-data-source[1]": "931a670cd9f9a032",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "931a670cd9f9a032",
       "body>script[1]": "931a670cd9f9a032",
       "body>script[2]": "931a670cd9f9a032"
     },
@@ -4381,7 +4385,7 @@
       "body>script[2]": "931a670cd9f9a032"
     },
     "ig07": {
-      "#count": "40",
+      "#count": "41",
       "body": "8f4467beac6ca09a",
       "body>div.infographic[1]": "16e530cc60c61d0f",
       "body>div.infographic[1]>div.infographic-box[1]": "fb8e307c24542301",
@@ -4420,6 +4424,7 @@
       "body>div.infographic[1]>div.noacg-data-source[1]": "025f66a7e3046cca",
       "body>div.infographic[1]>div.noacg-data-source[2]": "025f66a7e3046cca",
       "body>div.infographic[1]>div.noacg-data-source[3]": "025f66a7e3046cca",
+      "body>div.infographic[1]>div.noacg-data-source[4]": "025f66a7e3046cca",
       "body>script[1]": "025f66a7e3046cca",
       "body>script[2]": "025f66a7e3046cca"
     },
@@ -4496,7 +4501,7 @@
       "body>script[2]": "a09c79f61a84b019"
     },
     "ig11": {
-      "#count": "26",
+      "#count": "27",
       "body": "7656d82cb777eea8",
       "body>div.infographic[1]": "767719616fe4354a",
       "body>div.infographic[1]>div.infographic-box[1]": "993a797b0ceba81a",
@@ -4521,11 +4526,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[3]>div.infographic-bar-track[1]": "9b214bf6cede8653",
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[3]>div.infographic-bar-track[1]>div.infographic-bar-fill[1]": "2df20720a186513f",
       "body>div.infographic[1]>div.noacg-data-source[1]": "c41646ce27b0f36d",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "c41646ce27b0f36d",
       "body>script[1]": "c41646ce27b0f36d",
       "body>script[2]": "c41646ce27b0f36d"
     },
     "ig12": {
-      "#count": "20",
+      "#count": "21",
       "body": "eb7734706eb8ee01",
       "body>div.infographic[1]": "cd85011865ddd810",
       "body>div.infographic[1]>div.infographic-box[1]": "20d6996a375a2252",
@@ -4544,11 +4550,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[2]>div.infographic-bar-track[1]": "346a20277580c67f",
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[2]>div.infographic-bar-track[1]>div.infographic-bar-fill[1]": "c91466024f84d82e",
       "body>div.infographic[1]>div.noacg-data-source[1]": "a09c79f61a84b019",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "a09c79f61a84b019",
       "body>script[1]": "a09c79f61a84b019",
       "body>script[2]": "a09c79f61a84b019"
     },
     "ig13": {
-      "#count": "27",
+      "#count": "28",
       "body": "8d64b94dad61c592",
       "body>div.infographic[1]": "2f828f8804ae3fe6",
       "body>div.infographic[1]>div.infographic-box[1]": "fa4ada1433cc4622",
@@ -4574,6 +4581,7 @@
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[3]>div.infographic-bar-track[1]": "9c4afb068c088eda",
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[3]>div.infographic-bar-track[1]>div.infographic-bar-fill[1]": "a58f89f4f92ca2e8",
       "body>div.infographic[1]>div.noacg-data-source[1]": "931a670cd9f9a032",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "931a670cd9f9a032",
       "body>script[1]": "931a670cd9f9a032",
       "body>script[2]": "931a670cd9f9a032"
     },
@@ -4746,7 +4754,7 @@
       "body>script[2]": "c41646ce27b0f36d"
     },
     "ig22": {
-      "#count": "16",
+      "#count": "17",
       "body": "7656d82cb777eea8",
       "body>div.infographic[1]": "0dca67fa7a5453e1",
       "body>div.infographic[1]>div.infographic-accent[1]": "9e08570ae346ec8d",
@@ -4761,11 +4769,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-track[1]>div.infographic-bar-fill[1]": "795d3f93d8861536",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-goal-line[1]": "6d2060749493a65b",
       "body>div.infographic[1]>div.noacg-data-source[1]": "c41646ce27b0f36d",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "c41646ce27b0f36d",
       "body>script[1]": "c41646ce27b0f36d",
       "body>script[2]": "c41646ce27b0f36d"
     },
     "ig23": {
-      "#count": "17",
+      "#count": "18",
       "body": "e9384811efda3b35",
       "body>div.infographic[1]": "fe54cf7e90e7978c",
       "body>div.infographic[1]>div.infographic-box[1]": "753c59149fec2ff7",
@@ -4781,11 +4790,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-ring[1]>div.infographic-readout[1]>div.infographic-percent[1]": "19aa8a4979d07223",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-goal-line[1]": "89077fdb60682384",
       "body>div.infographic[1]>div.noacg-data-source[1]": "82d7438e5a12ea26",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "82d7438e5a12ea26",
       "body>script[1]": "82d7438e5a12ea26",
       "body>script[2]": "82d7438e5a12ea26"
     },
     "ig24": {
-      "#count": "33",
+      "#count": "34",
       "body": "7656d82cb777eea8",
       "body>div.infographic[1]": "eae02c4d0d207c6c",
       "body>div.infographic[1]>div.infographic-accent[1]": "6d78fe6491e43a73",
@@ -4817,11 +4827,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-rail[1]>div.infographic-nodes[1]>div.infographic-node[2]>span.infographic-node-label[1]": "ed52f65e82e1f240",
       "body>div.infographic[1]>div.noacg-data-source[1]": "c41646ce27b0f36d",
       "body>div.infographic[1]>div.noacg-data-source[2]": "c41646ce27b0f36d",
+      "body>div.infographic[1]>div.noacg-data-source[3]": "c41646ce27b0f36d",
       "body>script[1]": "c41646ce27b0f36d",
       "body>script[2]": "c41646ce27b0f36d"
     },
     "ig25": {
-      "#count": "33",
+      "#count": "34",
       "body": "eb7734706eb8ee01",
       "body>div.infographic[1]": "91723e8a59f8beda",
       "body>div.infographic[1]>div.infographic-accent[1]": "d92dd778a0c2e265",
@@ -4853,6 +4864,7 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-rail[1]>div.infographic-nodes[1]>div.infographic-node[2]>span.infographic-node-label[1]": "252fb2d44f83da74",
       "body>div.infographic[1]>div.noacg-data-source[1]": "a09c79f61a84b019",
       "body>div.infographic[1]>div.noacg-data-source[2]": "a09c79f61a84b019",
+      "body>div.infographic[1]>div.noacg-data-source[3]": "a09c79f61a84b019",
       "body>script[1]": "a09c79f61a84b019",
       "body>script[2]": "a09c79f61a84b019"
     },
@@ -4988,7 +5000,7 @@
       "body>script[2]": "931a670cd9f9a032"
     },
     "ig30": {
-      "#count": "16",
+      "#count": "17",
       "body": "8d64b94dad61c592",
       "body>div.infographic[1]": "701139b44ae2714a",
       "body>div.infographic[1]>div.infographic-box[1]": "0314df920f69cd5d",
@@ -5003,11 +5015,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-track[1]>div.infographic-bar-fill[1]": "81cd657d326cddc4",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-goal-line[1]": "6a8bf2b83b26f619",
       "body>div.infographic[1]>div.noacg-data-source[1]": "931a670cd9f9a032",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "931a670cd9f9a032",
       "body>script[1]": "931a670cd9f9a032",
       "body>script[2]": "931a670cd9f9a032"
     },
     "ig31": {
-      "#count": "16",
+      "#count": "17",
       "body": "eb7734706eb8ee01",
       "body>div.infographic[1]": "3e5d323b00465773",
       "body>div.infographic[1]>div.infographic-accent[1]": "374411d99e9eba36",
@@ -5022,11 +5035,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-track[1]>div.infographic-bar-fill[1]": "0bff7e49b5d37a0e",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-goal-line[1]": "fde9a8013cc3d195",
       "body>div.infographic[1]>div.noacg-data-source[1]": "a09c79f61a84b019",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "a09c79f61a84b019",
       "body>script[1]": "a09c79f61a84b019",
       "body>script[2]": "a09c79f61a84b019"
     },
     "ig32": {
-      "#count": "32",
+      "#count": "33",
       "body": "8d64b94dad61c592",
       "body>div.infographic[1]": "f977aee03521c017",
       "body>div.infographic[1]>div.infographic-box[1]": "8c42520e682fc2dc",
@@ -5057,11 +5071,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-rail[1]>div.infographic-nodes[1]>div.infographic-node[2]>span.infographic-node-label[1]": "8ac876ff1eb5f6fc",
       "body>div.infographic[1]>div.noacg-data-source[1]": "931a670cd9f9a032",
       "body>div.infographic[1]>div.noacg-data-source[2]": "931a670cd9f9a032",
+      "body>div.infographic[1]>div.noacg-data-source[3]": "931a670cd9f9a032",
       "body>script[1]": "931a670cd9f9a032",
       "body>script[2]": "931a670cd9f9a032"
     },
     "ig33": {
-      "#count": "32",
+      "#count": "33",
       "body": "e9384811efda3b35",
       "body>div.infographic[1]": "f3acd70a17737bef",
       "body>div.infographic[1]>div.infographic-box[1]": "068a639d0319cad4",
@@ -5092,11 +5107,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-rail[1]>div.infographic-nodes[1]>div.infographic-node[2]>span.infographic-node-label[1]": "95c7e276bf670b8f",
       "body>div.infographic[1]>div.noacg-data-source[1]": "82d7438e5a12ea26",
       "body>div.infographic[1]>div.noacg-data-source[2]": "82d7438e5a12ea26",
+      "body>div.infographic[1]>div.noacg-data-source[3]": "82d7438e5a12ea26",
       "body>script[1]": "82d7438e5a12ea26",
       "body>script[2]": "82d7438e5a12ea26"
     },
     "ig34": {
-      "#count": "42",
+      "#count": "43",
       "body": "8f4467beac6ca09a",
       "body>div.infographic[1]": "54b8a102401cb7d9",
       "body>div.infographic[1]>div.infographic-box[1]": "a3e965655df3764e",
@@ -5137,11 +5153,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[4]>div.infographic-bar-track[1]>div.infographic-bar-fill[1]>span.infographic-bar-cap[1]>span.infographic-bar-num[1]": "19a89f1f2a714358",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-unit[1]": "3df12d1fb49035a4",
       "body>div.infographic[1]>div.noacg-data-source[1]": "025f66a7e3046cca",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "025f66a7e3046cca",
       "body>script[1]": "025f66a7e3046cca",
       "body>script[2]": "025f66a7e3046cca"
     },
     "ig35": {
-      "#count": "17",
+      "#count": "18",
       "body": "8f4467beac6ca09a",
       "body>div.infographic[1]": "16e8c056c38e474a",
       "body>div.infographic[1]>div.infographic-box[1]": "3a7bfed9b0d457b5",
@@ -5157,11 +5174,12 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-seat-line[1]": "8fe57bfc217af8d8",
       "body>div.infographic[1]>div.noacg-data-source[1]": "025f66a7e3046cca",
       "body>div.infographic[1]>div.noacg-data-source[2]": "025f66a7e3046cca",
+      "body>div.infographic[1]>div.noacg-data-source[3]": "025f66a7e3046cca",
       "body>script[1]": "025f66a7e3046cca",
       "body>script[2]": "025f66a7e3046cca"
     },
     "ig36": {
-      "#count": "19",
+      "#count": "20",
       "body": "8f4467beac6ca09a",
       "body>div.infographic[1]": "60742b8d40fc4079",
       "body>div.infographic[1]>div.infographic-box[1]": "36d3d3615ae44d95",
@@ -5179,6 +5197,7 @@
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-body[1]>div.infographic-compare[1]>div.infographic-swing[1]": "3e035e025fbe2f1a",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-body[1]>div.infographic-compare[1]>div.infographic-against[1]": "2020e155853fed92",
       "body>div.infographic[1]>div.noacg-data-source[1]": "025f66a7e3046cca",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "025f66a7e3046cca",
       "body>script[1]": "025f66a7e3046cca",
       "body>script[2]": "025f66a7e3046cca"
     },
@@ -5211,7 +5230,7 @@
       "body>script[2]": "c41646ce27b0f36d"
     },
     "ig38": {
-      "#count": "36",
+      "#count": "37",
       "body": "7656d82cb777eea8",
       "body>div.infographic[1]": "2962d5eec7dbf8bc",
       "body>div.infographic[1]>div.infographic-box[1]": "fe653d30492ce674",
@@ -5246,6 +5265,7 @@
       "body>div.infographic[1]>div.infographic-box[1]>div[1]>div.infographic-row[3]>div.infographic-bar-track[1]>div.infographic-bar-fill[1]>span.infographic-bar-cap[1]>span.infographic-bar-num[1]": "e05a213dc6b31370",
       "body>div.infographic[1]>div.infographic-box[1]>div.infographic-unit[1]": "801c607e6336c358",
       "body>div.infographic[1]>div.noacg-data-source[1]": "c41646ce27b0f36d",
+      "body>div.infographic[1]>div.noacg-data-source[2]": "c41646ce27b0f36d",
       "body>script[1]": "c41646ce27b0f36d",
       "body>script[2]": "c41646ce27b0f36d"
     },
