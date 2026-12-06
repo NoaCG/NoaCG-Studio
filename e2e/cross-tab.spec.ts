@@ -171,3 +171,26 @@ test('an adopted write is left to the writer’s sync only when the writer syncs
     .toContain('push-here');
 });
 
+// A TEAM SAVE IS NOT A LIBRARY CHANGE (#2686). Each team save writes the team outbox, which other
+// tabs adopt like any durable write. It is marked team-only, so their library sync runs no pass and
+// does not wait on a confirmation the writer, which runs no pass for it either, would never send.
+test('another tab’s team outbox write is adopted as a team change, not a library change', async ({ page, context }) => {
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  const b = await context.newPage();
+  await b.goto('/app');
+  await awaitDurableReady(b);
+  await b.evaluate(async () => {
+    const { changeTeamOnly } = await __noacgImport('/src/model/durableStore.ts');
+    const heard: boolean[] = [];
+    (window as unknown as { __teamOnly: boolean[] }).__teamOnly = heard;
+    window.addEventListener('spx-data-changed', (e) => heard.push(changeTeamOnly(e)));
+  });
+  await page.evaluate(async () => {
+    const { durable } = await __noacgImport('/src/model/durableStore.ts');
+    durable.setItem('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: null, edits: {} }));
+  });
+  await settleDurableWrites(page);
+  await expect.poll(() => b.evaluate(() => (window as unknown as { __teamOnly: boolean[] }).__teamOnly)).toEqual([true]);
+});
+

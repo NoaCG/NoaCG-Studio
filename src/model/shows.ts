@@ -30,7 +30,7 @@ import type { ShowProfile } from './profile';
 import { put, readShowProfile, serializeShowProfile } from './profile';
 import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readOgrafDeclared, readTypedArgs, TYPED_ARGS_VERSION, TYPED_MAX_DEPTH, typedFrozen, typedKeep, typedReadOnly, typedValuesOf, type TypedAction, type TypedArgs, type TypedReceipt, type TypedValues } from './ografTyped';
 import type { JsonValue } from './productionData';
-import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
+import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, TEAM_ONLY_CHANGE, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
@@ -669,9 +669,9 @@ const nowIso = () => new Date().toISOString();
 /** See packets.ts BACKFILL_TS — a stable old timestamp for records saved before updatedAt. */
 const BACKFILL_TS = '1970-01-01T00:00:00.000Z';
 
-function notifyDataChanged(): void {
+function notifyDataChanged(teamOnly = false): void {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('spx-data-changed'));
+    window.dispatchEvent(new CustomEvent('spx-data-changed', teamOnly ? { detail: TEAM_ONLY_CHANGE } : undefined));
   }
 }
 
@@ -704,8 +704,13 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
     }
   }
   try {
-    durable.setItem(SHOWS_KEY, JSON.stringify(personal));
-    notifyDataChanged();
+    // A save that left every personal record as stored (an edit to a team production) writes
+    // nothing here: library sync would run a full pass for it, and other tabs adopt the write
+    // and wait for that pass's confirmation (#2686).
+    const value = JSON.stringify(personal);
+    const teamOnly = value === durable.getItem(SHOWS_KEY);
+    if (!teamOnly) durable.setItem(SHOWS_KEY, value);
+    notifyDataChanged(teamOnly);
     return null;
   } catch {
     return 'Browser storage is full — remove a graphic from the show or delete an old show.';

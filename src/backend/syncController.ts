@@ -9,7 +9,7 @@ import { backoffDelay, focusPassDue } from './pacing';
 import { CLOUD_NO_ANSWER, cloudFailureWords } from './supabase';
 import { consumeDeliberateSignOut, getSignedInUserId, subscribeAuth } from './auth';
 import { bindLibraryToAccount, followLibraryChangesInOtherTabs } from './accountLibrary';
-import { canAuthorAccount, changeSyncedElsewhere, commitDurableWrites, libraryInUse, markOwnWritesSynced, setAccountAuthoringEnabled } from '../model/durableStore';
+import { canAuthorAccount, changeSyncedElsewhere, changeTeamOnly, commitDurableWrites, libraryInUse, markOwnWritesSynced, setAccountAuthoringEnabled } from '../model/durableStore';
 import { LocalStorageProvider } from './storage';
 import { SupabaseProvider } from './supabaseProvider';
 import { libraryHasArrived, runSync, tombstoneCutoff, type SyncResult } from './sync';
@@ -411,6 +411,9 @@ export async function syncNow(): Promise<SyncPassReceipt> {
 const DEBOUNCE_MS = 2500;
 let debounce: ReturnType<typeof setTimeout> | null = null;
 function scheduleSync(event?: Event): void {
+  // A change to team records only leaves the personal library as it was: nothing to push or confirm,
+  // and a debounce a personal edit armed before it runs as it would have (#2686).
+  if (event && changeTeamOnly(event)) return;
   revision++;
   const elsewhere = !!event && changeSyncedElsewhere(event);
   if (!elsewhere) {

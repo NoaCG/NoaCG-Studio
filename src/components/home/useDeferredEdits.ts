@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { canAuthorAccount } from '../../model/durableStore';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { canAuthorAccount, TEAM_ONLY_CHANGE } from '../../model/durableStore';
+
+/** True under a team production's page: what is typed there is saved to the team, not the personal
+ *  library, so a keystroke does not ask library sync for a pass (durableStore `TEAM_ONLY_CHANGE`). */
+export const TeamProductionEdits = createContext(false);
 
 /**
  * ONE EDIT, ONE WRITE — where the text a person is typing lives until the edit is over.
@@ -57,6 +61,7 @@ export type DeferredEdits = {
 /** `settle: false`: no commit after a pause, only when the edit is over (blur, Enter, leaving), for a
  *  box whose half-typed value would act (a size of 8 % on the way to 84 %). */
 export function useDeferredEdits(commit: (key: string, text: string, closing: boolean) => void, { settle = true }: { settle?: boolean } = {}): DeferredEdits {
+  const team = useContext(TeamProductionEdits);
   const [edit, setEdit] = useState<PendingEdit | null>(null);
   // The ref, not the state, is what the timer and the unload listeners read: they are registered
   // once and would otherwise hold the first render's `edit` for ever. `type` and `flush` are the
@@ -94,7 +99,7 @@ export function useDeferredEdits(commit: (key: string, text: string, closing: bo
   const type = useCallback(
     (key: string, text: string) => {
       if (!canAuthorAccount()) return;
-      window.dispatchEvent(new CustomEvent('spx-account-edit-pending'));
+      window.dispatchEvent(new CustomEvent('spx-account-edit-pending', team ? { detail: TEAM_ONLY_CHANGE } : undefined));
       // A different box: land the edit that one holds before this one takes over. Clicking away
       // blurs first in practice; this is what makes it not matter if something ever does not.
       if (editRef.current && editRef.current.key !== key) flush();
@@ -104,7 +109,7 @@ export function useDeferredEdits(commit: (key: string, text: string, closing: bo
       stopTimer();
       if (settle) timer.current = setTimeout(() => flush(), EDIT_SETTLE_MS);
     },
-    [flush, settle],
+    [flush, settle, team],
   );
 
   useEffect(() => {

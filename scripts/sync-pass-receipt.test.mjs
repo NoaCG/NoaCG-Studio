@@ -36,7 +36,7 @@ function controller(timers = [], browser = { navigator: {} }) {
     './accountLibrary': { followLibraryChangesInOtherTabs: noop, bindLibraryToAccount: async () => 'ready' },
     '../model/durableStore': { libraryInUse: () => 'owner', canAuthorAccount: () => true,
       commitDurableWrites: async () => null, markOwnWritesSynced: noop, setAccountAuthoringEnabled: noop,
-      changeSyncedElsewhere: (event) => event.adopted === true },
+      changeSyncedElsewhere: (event) => event.adopted === true, changeTeamOnly: () => false },
     './storage': { LocalStorageProvider: class {} },
     './supabaseProvider': { SupabaseProvider: class { async purgeTombstones() {} } },
     './sync': { libraryHasArrived: () => true, runSync: () => { const pass = deferred(); passes.push(pass); return pass.promise; } },

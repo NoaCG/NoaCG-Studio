@@ -24,7 +24,7 @@
 
 import type { Show } from './shows';
 import type { TeamCueDraftText } from './teamShowMerge';
-import { assertAccountAuthoring } from './durableStore';
+import { assertAccountAuthoring, TEAM_ONLY_CHANGE } from './durableStore';
 import { scrubHiddenWords } from './wordCues';
 
 /** What the store knows about its own contents: `off` (no team session - offline, signed out, or
@@ -38,8 +38,9 @@ let status: TeamShowsStatus = 'off';
 type TeamShowEdit = (showId: string, draft: TeamCueDraftText | undefined, previous: Show | null) => void;
 const editListeners = new Set<TeamShowEdit>();
 
+/** Every change here is to team records only, so library sync runs no pass for it (TEAM_ONLY_CHANGE). */
 function notifyDataChanged(): void {
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: TEAM_ONLY_CHANGE }));
 }
 
 /** Every team production this tab holds, as fresh copies (see the header on why copies). */
