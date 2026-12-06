@@ -31,13 +31,11 @@
 // `scripts/behaviour-docs.mjs` carries a plain-JS twin of `rowTokenOf` so the docs' example names
 // can be checked against the same words without a TypeScript runtime; keep the two in step.
 
-import { extraPrefixOf, type ExtraPrefix, type SvgImportResult } from '../../assets/svgImport';
+// The tokenizer's two rules live with the reader, which uses them to keep a row group's text its
+// own name (svgImport.ts, candidateName); written once, so the two readings cannot drift.
+import { extraPrefixOf, KEY_TOKEN, TOKEN_GAP, type ExtraPrefix, type SvgImportResult } from '../../assets/svgImport';
 import type { BehaviourRecipe, RecipeRole } from './recipe';
 import { BEHAVIOUR_RECIPES } from './registry';
-
-/** The tokenizer's two rules, written once: what separates tokens, and what a key token is. */
-const TOKEN_GAP = /[\s_-]+/;
-const KEY_TOKEN = /^(?:[A-Za-z]|\d+)$/;
 
 /** A layer name split into its row KEY and the HEAD the role words are matched against. */
 export function rowTokenOf(label: string): { key: string | null; head: string } {
