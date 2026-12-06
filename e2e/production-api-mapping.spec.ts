@@ -406,6 +406,7 @@ test('a ticker reads the sample\'s list: the record key kept, a column picked by
   await expect(review.getByTestId('cue-connect-save-error')).toContainText('saved mapping cannot be read here');
   await expect(review.getByTestId('cue-connect-save-error')).toContainText('Replacing it changes how Index Strip reads this connector.');
   await expect(review.getByTestId('cue-connect-replace')).toHaveText('Replace the saved mapping');
+  await review.getByTestId('cue-connect-confirm').scrollIntoViewIfNeeded();
   await testInfo.attach('replace-unreadable-mapping', { body: await review.screenshot(), contentType: 'image/png' });
   expect(await stored(page, showId)).toEqual(unreadable);
   // The explicit replace: Hairline's outputs kept, the ticker's list from its record key and first column.

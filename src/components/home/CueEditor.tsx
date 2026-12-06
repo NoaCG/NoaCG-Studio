@@ -879,18 +879,19 @@ function CueConnectReview({
             {matched} connected · {attention} need{attention === 1 ? 's' : ''} attention · Used by {usedBy} cue{usedBy === 1 ? '' : 's'}
             {removed.length > 0 && <span className="status-warn" data-testid="cue-connect-removed"> · {removed.join(', ')} no longer in this production</span>}
           </p>
+          {/* Above the buttons: they do not wrap, so a refusal beside them would be squeezed. */}
+          {saveError && (
+            <p className="status-warn" data-testid="cue-connect-save-error">
+              {saveError}
+              {replaces && replaces.length > 0 && <> Replacing it changes how {replaces.length === 1 ? `${replaces[0]} reads` : `${replaces.slice(0, -1).join(', ')} and ${replaces[replaces.length - 1]} read`} this connector.</>}
+            </p>
+          )}
+          {replaces && planInput && (
+            <button type="button" disabled={saving} onClick={() => void connectJson(connectorPlan({ ...planInput, replace: true }))} data-testid="cue-connect-replace">
+              Replace the saved mapping
+            </button>
+          )}
           <div className="row">
-            {saveError && (
-              <p className="status-warn" data-testid="cue-connect-save-error">
-                {saveError}
-                {replaces && replaces.length > 0 && <> Replacing it changes how {replaces.length === 1 ? `${replaces[0]} reads` : `${replaces.slice(0, -1).join(', ')} and ${replaces[replaces.length - 1]} read`} this connector.</>}
-              </p>
-            )}
-            {replaces && planInput && (
-              <button type="button" disabled={saving} onClick={() => void connectJson(connectorPlan({ ...planInput, replace: true }))} data-testid="cue-connect-replace">
-                Replace the saved mapping
-              </button>
-            )}
             <button type="button" className="primary" disabled={(noTab && !firstTab) || saving} onClick={() => void confirm()} data-testid="cue-connect-confirm">
               {api ? 'Connect to another system' : 'Connect'}
             </button>
