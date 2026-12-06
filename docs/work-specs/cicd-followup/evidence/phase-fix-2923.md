@@ -89,8 +89,12 @@ commit that adds this brief, which holds the unchanged spec.
 
 - If the pre-fix measurement has no failures, r is the history rate: -2.9957 / ln(0.9545) =
   -2.9957 / -0.0465 = 64.4, so N >= 65. **N = 100** (1 - 0.9545^100 = 0.9905).
-- If it has failures, r is the measured rate k/300, and N = max(100, ceil(ln(0.05) / ln(1 - k/300))),
-  split over several runs of at most 300 if it exceeds 300.
+- If it has failures, r is the measured rate k/n (n = the runs that finished), and
+  N = max(100, ceil(ln(0.05) / ln(1 - k/n))).
+
+**How N runs.** `npm run trial:data-quiz-bank-load` (100 runs, `--minutes 60`) on the reviewed head,
+dispatched ceil(N/100) times; all of its runs count toward N. This line and the script were added
+after the measurement started and before any stability run.
 
 **Pass condition.** Every run passes, zero failures, and exactly N ran.
 
