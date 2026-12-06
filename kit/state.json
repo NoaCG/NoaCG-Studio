@@ -134,11 +134,12 @@
       "session": "session_017SdbwRJm5CGgJS95ns3jx5",
       "nonce": "fix-2535-f-7c4d",
       "launchedAt": "2026-12-05T20:53:07Z",
-      "state": "queued",
+      "state": "landed",
       "pr": 2880,
       "head": "c8745ae38e896a2ce294ed23b8006ac697fedbdc",
       "stamped": "run 47602911557",
-      "note": "auto-publish product fix; AC-5 mechanism not established; leftover branch claude/plan-cicd-followup-fix-2535-merge-hold (proxy refuses delete)"
+      "note": "auto-publish product fix; AC-5 mechanism not established; leftover branch claude/plan-cicd-followup-fix-2535-merge-hold (proxy refuses delete)",
+      "merge": "15bc6fac"
     },
     {
       "issue": 2405,
@@ -408,6 +409,10 @@
     {
       "checkin": "2026-12-01T07:15Z",
       "note": "no new reset (66ab49d3); quarantine 9 specs (set churns: releases and new entries); #2447 still open, marked overdue; closed obsolete bot PR #2753; filed #2784 (quarantine bot leaves superseded PRs open)"
+    },
+    {
+      "at": "2026-12-06T03:39:00.081Z",
+      "event": "fix-2535 landed #2880 at 15bc6fac; publish-guard stays quarantined until 20 passes on main"
     }
   ],
   "decisions": [
