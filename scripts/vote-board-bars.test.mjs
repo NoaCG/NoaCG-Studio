@@ -115,6 +115,20 @@ const FIGMA_QUIZ_ROWS = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80
     + `<text id="${QUIZ_COPY[i]}" x="20" y="${i * 120 + 60}" font-size="30" fill="#fff">${QUIZ_COPY[i]}</text></g>`).join('')
   + `</svg>`;
 
+/** A Figma scoreboard: each score group holds a plate and a figure Figma named after its copy
+ *  ("1", "2"). A bare figure is not a row part, so the figure still takes "Score 1". */
+const FIGMA_SCOREBOARD = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 300">`
+  + [1, 2].map((n) => `<text id="Team ${n}" x="20" y="${n * 120}" font-size="30" fill="#fff">Side ${n === 1 ? 'Home' : 'Away'}</text>`
+    + `<g id="Score ${n}"><rect id="Plate" x="500" y="${n * 120 - 60}" width="120" height="80" fill="#161B24"/>`
+    + `<text data-name="${n}" x="540" y="${n * 120}" font-size="40" fill="#fff">${n}</text></g>`).join('')
+  + `</svg>`;
+
+/** Runs in the browser: the reader's text labels and the proposed recipe. */
+const LABELS_AND_RECIPE = ({ markup }) => {
+  const svg = window.NOACG_SVG.importSvgMarkup(markup);
+  return { texts: svg.candidates.map((c) => c.label), recipe: window.NOACG_NAMING.bestProposal(svg)?.recipe ?? null };
+};
+
 /** Runs in the browser: build the board as the wizard would, take it, land a vote, and measure
  *  every bar against the length it was drawn at. */
 const VOTE = async ({ markup, shares }) => {
@@ -170,6 +184,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
     rowGroups: await page.evaluate(PROPOSE, { markup: rowGroupBoard() }),
     flatGroups: await page.evaluate(PROPOSE, { markup: flatGroupBoard() }),
     figmaQuiz: await page.evaluate(TEXT_LABELS, { markup: FIGMA_QUIZ_ROWS }),
+    figmaScore: await page.evaluate(LABELS_AND_RECIPE, { markup: FIGMA_SCOREBOARD }),
   };
 });
 
@@ -202,6 +217,11 @@ for (const kind of ['rowGroups', 'flatGroups']) {
 
 test('a text named after copy that is not its row still takes its row group\'s name', () => {
   assert.deepEqual(runs.figmaQuiz, ['Answer A', 'Answer B', 'Answer C', 'Answer D']);
+});
+
+test('a scoreboard figure named after its copy still takes its score group\'s name and is proposed', () => {
+  assert.deepEqual(runs.figmaScore.texts, ['Team 1', 'Score 1', 'Team 2', 'Score 2']);
+  assert.equal(runs.figmaScore.recipe, 'score');
 });
 
 for (const kind of ['square', 'rounded']) {
