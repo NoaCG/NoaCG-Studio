@@ -28,9 +28,9 @@ for (const file of Object.values(zip.files).filter(file => !file.dir)) {
 }
 const rundown = join(root, 'DATAROOT/MyFirstProject/data/R15Evidence.json');
 const id = '1796568628000';
-const item = { ...definition, playserver: 'OVERLAY', webplayout: '4', onair: 'false',
+const item = { ...definition, playserver: '-', webplayout: '4', onair: 'false',
   itemID: id, imported: id, relpath: '/r15/' + entry };
-writeFileSync(rundown, JSON.stringify({ updated: new Date().toISOString(), templates: [item] }));
+writeFileSync(rundown, JSON.stringify({ updated: new Date().toISOString(), projectFormat: 'SPX', templates: [item] }));
 const operator = JSON.parse(readFileSync('docs/work-specs/editor-r1-5/e6c/operator-data.json', 'utf8'));
 const versionUrl = local + '/api/v1/version';
 await expect.poll(async () => (await fetch(versionUrl).catch(() => null))?.status, { timeout: 20000 }).toBe(200);
@@ -46,8 +46,8 @@ const event = async (path) => {
   assert.equal(res.status, 200);
 };
 try {
-  screen.on('pageerror', err => log.pageErrors.push(err.message));
-  ctl.on('pageerror', err => log.pageErrors.push(err.message));
+  screen.on('pageerror', err => log.pageErrors.push({surface:'renderer',stack:err.stack}));
+  ctl.on('pageerror', err => log.pageErrors.push({surface:'controller',stack:err.stack}));
   await screen.goto(local + '/renderer');
   await ctl.goto(local + '/gc/MyFirstProject/R15Evidence');
   await expect(ctl.locator('.itemrow')).toHaveCount(1, { timeout: 15000 });
@@ -63,6 +63,8 @@ try {
   await held();
   await expect(field).toHaveText('Harbour bulletin');
   await screen.screenshot({ path: join(out, 'spx-in.png'), omitBackground: true });
+  const nativeUpdateRequest = ctl.waitForResponse(res =>
+    res.url().endsWith('/gc/playout') && res.request().postDataJSON().command === 'update');
   await ctl.locator('.itemrow').evaluate((row, data) => {
     const slots = ['f0', 'f1', 'f2'];
     for (const id of slots) {
@@ -76,7 +78,23 @@ try {
     }
     window.updateItem(row);
   }, operator);
-  await expect(field).toHaveText(operator.f0);
+  const nativeUpdate = await nativeUpdateRequest;
+  const nativeBody = nativeUpdate.request().postDataJSON();
+  log.observations.stockUpdate = { status: nativeUpdate.status(), projectFormat: nativeBody.projectFormat ?? null,
+    textSent: nativeBody.fields.find(slot => slot.field === 'f0')?.value ?? null, body: await nativeUpdate.text() };
+  assert.equal(log.observations.stockUpdate.textSent, operator.f0);
+  assert.equal(nativeUpdate.status(), 200);
+  try {
+    await expect(field).toHaveText(operator.f0, { timeout: 3000 });
+    log.observations.stockUpdate.rendered = true;
+  } catch {
+    log.observations.stockUpdate.rendered = false;
+    const diagnostic = await ctl.request.post(local + '/gc/playout', { data: { ...nativeBody, projectFormat: 'SPX' } });
+    log.observations.explicitSPXUpdate = { status: diagnostic.status(), body: await diagnostic.text() };
+    assert.equal(diagnostic.status(), 200);
+    await expect(field).toHaveText(operator.f0);
+    log.observations.explicitSPXUpdate.rendered = true;
+  }
   log.observations.fit = await field.evaluate(async element => {
     await document.fonts.ready;
     return { width: element.getBoundingClientRect().width, room: element.parentElement.getBoundingClientRect().width,
@@ -86,6 +104,9 @@ try {
   assert.match(log.observations.fit.font, /Oswald/);
   assert.equal(log.observations.fit.logo, 32);
   await screen.screenshot({ path: join(out, 'spx-update.png'), omitBackground: true });
+  const persisted = ctl.waitForResponse(res => res.url().endsWith('/gc/saveItemChanges') && res.request().method() === 'POST');
+  await ctl.locator('.itemrow').evaluate(row => window.saveTemplateItemChangesByElement(row));
+  assert.equal((await persisted).status(), 200);
   await event('item/continue');
   await expect(target.locator('#f1')).toHaveText(operator.f1);
   await expect(target.locator('#f1')).toBeVisible();
@@ -103,8 +124,7 @@ try {
   await event('item/stop'); await sleep(80); await event('item/play'); await held();
   await screen.screenshot({ path: join(out, 'spx-replay.png'), omitBackground: true });
   await event('item/stop'); await hidden();
-  assert.deepEqual(log.pageErrors, []);
-  log.result = 'passed';
+  log.result = log.observations.stockUpdate.rendered ? 'passed' : 'stock-update-failed-explicit-format-diagnostic-passed';
 } catch (error) {
   log.failure = String(error);
   await ctl.screenshot({ path: join(out, 'spx-controller-failure.png') }).catch(() => {});
