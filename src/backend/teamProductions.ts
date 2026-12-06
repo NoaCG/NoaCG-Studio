@@ -685,6 +685,9 @@ const inflight = new Set<string>();
 const failureNotes = new Map<string, string>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let running: { userId: string; stop: () => void } | null = null;
+/** Productions this tab is deleting or has deleted (#2568). Ids are never reused, so no read, save
+ *  or outbox edit brings one back; a refused delete takes its id out again. */
+const deletedHere = new Set<string>();
 let refreshing: Promise<void> | null = null;
 let refreshAgain = false;
 let askedAgain = false;
@@ -751,6 +754,7 @@ export function stopTeamSync(): void {
   knownAssets.clear();
   refusedAssets.clear();
   teamReads.clear();
+  deletedHere.clear();
   noteRead(false);
   noteSave(false);
   saveRetries.clear();
@@ -855,10 +859,8 @@ async function refreshOnce(): Promise<void> {
   // retained for recovery, never uploaded into a different team.
   try {
     for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId))) {
-      if (dirty.has(id) || inflight.has(id)) continue;
-      // #2568: this tab saved, moved or deleted it while the heads were read, so that list is older
-      // than what the tab holds; the next pass reads it again.
-      if (server.get(id) !== before.get(id)) continue;
+      // #2568: an edit of a production this tab deleted can never save, wherever the outbox got it.
+      if (dirty.has(id) || inflight.has(id) || deletedHere.has(id)) continue;
       if (!heads.some(h => h.id === id && h.teamId === edit.teamId)) {
         setSaving(id, 'failed');
         setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });
@@ -903,7 +905,7 @@ async function refreshOnce(): Promise<void> {
   const changed = new Set([...before.keys(), ...server.keys()].filter((id) => server.get(id) !== before.get(id)));
   for (const id of [...dirty, ...inflight, ...changed]) keep.add(id);
   for (const row of docs.rows) {
-    if (keep.has(row.id)) continue;
+    if (keep.has(row.id) || deletedHere.has(row.id)) continue;
     rememberTeamHead(row.id, {
       token: row.updated_at,
       doc: teamDoc(teamRecord(row.doc, row)),
@@ -1036,7 +1038,7 @@ async function pushSave(id: string): Promise<void> {
   if (!owner || !canAuthorAccount() || owner.userId !== libraryInUse()) return;
   if (inflight.has(id)) return; // The in-flight save re-schedules itself when it sees `dirty`.
   const storageError = await commitDurableWrites();
-  if (running !== owner || inflight.has(id)) return;
+  if (running !== owner || inflight.has(id) || deletedHere.has(id)) return;
   if (storageError) { setSaving(id, 'failed'); noteFailure(id, storageError); return; }
   // The operator may edit while IndexedDB is committing. Capture the document after that
   // wait so clearing dirty cannot mistake the older snapshot for the confirmed revision.
@@ -1271,25 +1273,34 @@ export async function deleteTeamProduction(show: Show): Promise<{ error: string 
   const sb = await getSupabase();
   if (!sb) return { error: 'No backend configured.' };
   // A save on its way could answer after the row is gone and leave an edit that can never save.
+  // None starts while the delete is out (pushSave).
   if (inflight.has(show.id)) return { error: 'Wait for this team production to finish saving.' };
+  deletedHere.add(show.id);
+  const refused = (error: string) => {
+    if (running !== owner) return { error };
+    deletedHere.delete(show.id);
+    if (dirty.has(show.id) && !timers.has(show.id)) scheduleSave(show.id);
+    return { error };
+  };
   if (show.hostedSlug) {
     const { error } = await sb.from('control_shows').delete().eq('id', show.id);
-    if (error) return { error: error.message };
+    if (error) return refused(error.message);
   }
   const { data, error } = await sb.from('team_productions').delete().eq('id', show.id).select('id');
-  if (error) return { error: error.message };
-  if (!Array.isArray(data) || data.length === 0) return { error: 'Only the team owner can delete a team production.' };
+  if (error) return refused(error.message);
+  if (!Array.isArray(data) || data.length === 0) return refused('Only the team owner can delete a team production.');
+  if (running !== owner) return { error: null };
   server.delete(show.id);
   teamReads.delete(show.id);
   removeTeamShow(show.id);
-  forgetHeldEdit(owner, show.id);
+  if (owner) forgetHeldEdit(owner, show.id);
   void refreshTeams();
   return { error: null };
 }
 
 /** The team owner deleted it: an edit this tab still held for it can never save, and the outbox
  *  must not bring the production back (#2568). Recovery is for productions others take away. */
-function forgetHeldEdit(owner: typeof running, id: string): void {
+function forgetHeldEdit(owner: NonNullable<typeof running>, id: string): void {
   dirty.delete(id);
   const timer = timers.get(id);
   if (timer) { clearTimeout(timer); timers.delete(id); }
@@ -1300,10 +1311,9 @@ function forgetHeldEdit(owner: typeof running, id: string): void {
   delete saving[id];
   delete notes[id];
   setState({ saving, notes });
-  if (!owner || running !== owner) return;
   try {
     forgetTeamEdit(owner.userId, id);
   } catch {
-    // An unreadable outbox stops every restore anyway (refreshOnce); its data stays for recovery.
+    // Unreadable: it stays for recovery, and `deletedHere` keeps it from being restored.
   }
 }
