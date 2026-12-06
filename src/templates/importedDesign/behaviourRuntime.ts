@@ -1027,52 +1027,76 @@ function noacgArriveDone(el, drawn) {
   if (drawn !== null && drawn !== undefined) el.setAttribute('transform', drawn);
 }
 
-// noacgGaugeFull(el): the layer as the designer drew it, which is what 100% means. Measured at
-// rest, once, and only a REAL measurement is remembered: getBBox throws in some engines and
-// answers zero in others while the element is unlaid-out, and caching that would retire the
-// gauge for the life of the page.
-function noacgGaugeFull(el, token) {
-  var memory = noacgBehaviourMemory.gauges;
-  if (memory[token] > 0) return memory[token];
-  var w = el.hasAttribute('width') ? parseFloat(el.getAttribute('width')) : NaN;
-  if (isNaN(w) || !(w > 0)) {
-    try { w = el.getBBox().width; } catch (e) { w = 0; }
-  }
-  if (w > 0) memory[token] = w;
-  return w > 0 ? w : 0;
+// noacgGaugeDrawn(el): the layer as the designer drew it, in its own units: its box, and whether
+// it STANDS UP (taller than wide), which makes it a column that grows from its bottom edge rather
+// than a bar that grows from its left one. A rectangle is read from its own attributes, anything
+// else from its box. Read at rest, once, and kept on the element itself, since one role may stamp
+// several drawings and a column drained shorter than it is wide is still a column. A transform is
+// not looked through: a bar drawn across and turned upright already grows along its own length.
+// Only a REAL measurement is kept: getBBox throws in some engines and answers zero in others
+// while the element is unlaid-out, and keeping that would retire the gauge for the life of the
+// page.
+function noacgGaugeDrawn(el) {
+  if (el.noacgGaugeDrawn) return el.noacgGaugeDrawn;
+  var box = null;
+  try { box = el.getBBox(); } catch (e) { box = null; }
+  var read = function (name, measured) {
+    var v = el.hasAttribute(name) ? parseFloat(el.getAttribute(name)) : NaN;
+    return isNaN(v) ? measured : v;
+  };
+  var width = read('width', box ? box.width : 0);
+  var height = read('height', box ? box.height : 0);
+  if (!(width > 0)) return null;
+  el.noacgGaugeDrawn = {
+    x: read('x', box ? box.x : 0), y: read('y', box ? box.y : 0), width: width, height: height,
+    upright: height > width,
+  };
+  return el.noacgGaugeDrawn;
 }
 
-// noacgGaugeShape(el): what a gauge drawn as a PATH or a POLYGON needs to be filled without
-// squashing its ends, read once at rest and kept on the element itself, since one role may
-// stamp several drawings: its drawn points and its box. Null for any other drawing, which is
-// scaled instead.
-function noacgGaugeShape(el) {
+// noacgGaugeFull(drawn, token): the drawn length, which is what 100% means: the width of a bar,
+// the height of a column. Remembered per token, the first real measurement.
+function noacgGaugeFull(drawn, token) {
+  var memory = noacgBehaviourMemory.gauges;
+  if (memory[token] > 0) return memory[token];
+  var length = drawn ? (drawn.upright ? drawn.height : drawn.width) : 0;
+  if (length > 0) memory[token] = length;
+  return length > 0 ? length : 0;
+}
+
+// noacgGaugeShape(el, drawn): what a gauge drawn as a PATH or a POLYGON needs to be filled
+// without squashing its ends, kept on the element itself beside its drawn box: its drawn points.
+// Null for any other drawing, which is sized or scaled instead.
+function noacgGaugeShape(el, drawn) {
   var tag = (el.tagName || '').toLowerCase();
   var attr = tag === 'path' ? 'd' : tag === 'polygon' ? 'points' : null;
-  if (!attr || typeof svgShiftPoints !== 'function') return null;
+  if (!attr || !drawn || typeof svgShiftPoints !== 'function') return null;
   if (el.noacgGaugeShape) return el.noacgGaugeShape;
-  var box;
-  try { box = el.getBBox(); } catch (e) { return null; }
-  if (!(box.width > 0)) return null;
-  el.noacgGaugeShape = { attr: attr, drawn: el.getAttribute(attr), box: box, state: { share: 1 }, squeezed: false };
+  el.noacgGaugeShape = { attr: attr, drawn: el.getAttribute(attr), box: drawn, state: { share: 1 }, squeezed: false };
   return el.noacgGaugeShape;
 }
 
-// noacgGaugeFill(el, shape, share): a path gauge at a share. Its far half moves in, the way a
-// path panel grows (SHAPE_SHIFT_JS), so the drawn rounded ends keep their shape. It stops where
-// the two ends would meet, a length of its own height, and only below that is the little that
-// is left scaled down to the share.
+// noacgGaugeFill(el, shape, share): a path gauge at a share. Its far half moves in (a column's
+// top half moves down), the way a path panel grows (SHAPE_SHIFT_JS), so the drawn rounded ends
+// keep their shape. It stops where the two ends would meet, a length of its own thickness, and
+// only below that is the little that is left scaled down to the share, toward its start.
 function noacgGaugeFill(el, shape, share) {
   var box = shape.box;
-  var want = box.width * share;
+  var up = box.upright;
+  var want = (up ? box.height : box.width) * share;
   var length = Math.max(want, Math.min(box.width, box.height));
   var shift = shape.attr === 'd' ? svgShiftPathD : svgShiftPoints;
-  el.setAttribute(shape.attr, shift(shape.drawn, 'x', box.x + box.width / 2, 1, length - box.width));
+  el.setAttribute(shape.attr, up
+    ? shift(shape.drawn, 'y', box.y + box.height / 2, -1, length - box.height)
+    : shift(shape.drawn, 'x', box.x + box.width / 2, 1, length - box.width));
   var squeeze = length > 0 ? want / length : 0;
   // Scaled only while it is shorter than its own ends, and put back once, so a bar that never
   // gets that short is never given a transform at all.
-  if (squeeze < 1) gsap.set(el, { scaleX: squeeze, svgOrigin: box.x + ' ' + (box.y + box.height / 2) });
-  else if (shape.squeezed) gsap.set(el, { scaleX: 1 });
+  if (squeeze < 1) {
+    gsap.set(el, up
+      ? { scaleY: squeeze, svgOrigin: (box.x + box.width / 2) + ' ' + (box.y + box.height) }
+      : { scaleX: squeeze, svgOrigin: box.x + ' ' + (box.y + box.height / 2) });
+  } else if (shape.squeezed) gsap.set(el, up ? { scaleY: 1 } : { scaleX: 1 });
   shape.squeezed = squeeze < 1;
 }
 
@@ -1080,12 +1104,15 @@ function noacgGaugeFill(el, shape, share) {
 // NEVER ITS SCALE - scaling squashes a rounded cap - and a rounded bar drawn as a path (which is
 // how Illustrator writes one) has its far half moved instead (noacgGaugeFill). Anything else the
 // designer drew is scaled about its own left edge, so it grows or drains from where it starts.
+// A COLUMN (drawn taller than wide) does the same upward: its height is set with its bottom held
+// where it was drawn, its top half moves, or it is scaled about its bottom edge.
 function noacgGauge(el, token, share, motion) {
-  var full = noacgGaugeFull(el, token);
+  var drawn = noacgGaugeDrawn(el);
+  var full = noacgGaugeFull(drawn, token);
   if (!(full > 0) || typeof gsap === 'undefined') return;
   if (share < 0) share = 0;
   if (share > 1) share = 1;
-  var shape = noacgGaugeShape(el);
+  var shape = noacgGaugeShape(el, drawn);
   if (shape) {
     // The share itself is tweened, and every frame redraws the points from the drawn ones.
     gsap.killTweensOf(shape.state);
@@ -1095,7 +1122,12 @@ function noacgGauge(el, token, share, motion) {
     return;
   }
   var to;
-  if (el.hasAttribute('width')) to = { attr: { width: full * share } };
+  if (drawn && drawn.upright) {
+    var bottom = drawn.y + drawn.height;
+    to = el.hasAttribute('height')
+      ? { attr: { height: full * share, y: bottom - full * share } }
+      : { scaleY: share, svgOrigin: (drawn.x + drawn.width / 2) + ' ' + bottom };
+  } else if (el.hasAttribute('width')) to = { attr: { width: full * share } };
   else {
     var box;
     try { box = el.getBBox(); } catch (e) { return; }

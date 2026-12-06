@@ -1,0 +1,149 @@
+// gate: factory
+// needs: browser
+// guards: src/assets/svgImport.ts, src/templates/behaviours/**, src/templates/importedDesign/**, src/components/wizard/import/draft.ts, src/preview/composeDocument.ts
+//
+// A VOTE BOARD DRAWN AS COLUMNS GROWS ITS BARS UPWARD (issue #2344).
+//
+// A bar drawn taller than wide is a column: it stands on its bottom edge and its height follows the
+// share, where a bar drawn across grows from its left end (scripts/vote-board-bars.test.mjs). Three
+// boards, every layer named the way the docs teach:
+//
+//   - square columns, <rect>: the height is set and the bottom stays where it was drawn;
+//   - rounded columns, <path> (how Illustrator writes a rounded rectangle): the top half moves down,
+//     so the rounded ends keep their shape, and only a share shorter than the ends is scaled;
+//   - a bar drawn ACROSS and turned upright by a transform: it already grows along its own length,
+//     which is now upward, and must keep doing so rather than be read as a column of its own.
+//
+// All on the real import, the real proposal and the real composer, in Chromium, on a clock this
+// file drives (scripts/driven-clock.mjs).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { withBundledPage } from './catalog-emit.mjs';
+import { installDrivenPage } from './driven-clock.mjs';
+import { measured } from './measured.mjs';
+
+const entry = (rel) => fileURLToPath(new URL(`../src/${rel}`, import.meta.url));
+const SPECS = [
+  { entry: entry('assets/svgImport.ts'), globalName: 'NOACG_SVG' },
+  { entry: entry('templates/behaviours/naming.ts'), globalName: 'NOACG_NAMING' },
+  { entry: entry('components/wizard/import/draft.ts'), globalName: 'NOACG_DRAFT' },
+  { entry: entry('templates/importedDesign/svg.ts'), globalName: 'NOACG_IMPORTED' },
+  { entry: entry('preview/composeDocument.ts'), globalName: 'NOACG_COMPOSE' },
+];
+
+const OPTIONS = 5;
+const WIDE = 120;
+const TALL = 600;
+const TOP = 220;
+/** The first share is shorter than a rounded column's own ends (120 px of 600 is 20%). */
+const SHARES = [5, 20, 25, 25, 25];
+
+/** A rounded column as Illustrator writes one: a path, never a rect with rx. */
+const pill = (x, y, w, h) => {
+  const r = w / 2;
+  return `M${x},${y + r}C${x},${y + r / 2} ${x + r / 2},${y} ${x + r},${y}`
+    + `S${x + w},${y + r / 2} ${x + w},${y + r}V${y + h - r}`
+    + `C${x + w},${y + h - r / 2} ${x + w - r / 2},${y + h} ${x + r},${y + h}`
+    + `S${x},${y + h - r / 2} ${x},${y + h - r}Z`;
+};
+
+/** A full-frame vote board with one column per option: the share above it, the option below. */
+function board(kind) {
+  const cols = Array.from({ length: OPTIONS }, (_, i) => {
+    const n = i + 1;
+    const x = 360 + i * 260;
+    const name = `id="Bar_x20_${n}" data-name="Bar ${n}" fill="#F6A623"`;
+    const bar = kind === 'rounded'
+      ? `<path ${name} d="${pill(x, TOP, WIDE, TALL)}"/>`
+      : kind === 'turned'
+        // Drawn TALL wide and WIDE high about the column's centre, then turned a quarter left, so
+        // its own left end sits on the column's bottom edge.
+        ? `<rect ${name} x="${x + WIDE / 2 - TALL / 2}" y="${TOP + TALL / 2 - WIDE / 2}" width="${TALL}" height="${WIDE}" transform="rotate(-90 ${x + WIDE / 2} ${TOP + TALL / 2})"/>`
+        : `<rect ${name} x="${x}" y="${TOP}" width="${WIDE}" height="${TALL}"/>`;
+    return `<text id="Figure_x20_${n}" data-name="Percent ${n}" x="${x}" y="${TOP - 24}" font-size="32" fill="#fff">0%</text>`
+      + `<text id="Option_x20_${n}" data-name="Option ${n}" x="${x}" y="${TOP + TALL + 56}" font-size="32" fill="#fff">Option ${n}</text>`
+      + `<rect id="Track_x20_${n}" data-name="Track ${n}" x="${x}" y="${TOP}" width="${WIDE}" height="${TALL}" fill="#1B2431"/>`
+      + bar;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">`
+    + `<rect id="Backplate" x="0" y="0" width="1920" height="1080" fill="#0D1017"/>`
+    + `<text id="Question" x="360" y="110" font-size="56" fill="#fff">Which one?</text>`
+    + cols.join('')
+    + `</svg>`;
+}
+
+/** Runs in the browser: build the board as the wizard would, take it, land a vote, and measure
+ *  every column on screen against how it was drawn. */
+const VOTE = async ({ markup, shares }) => {
+  const svg = window.NOACG_SVG.importSvgMarkup(markup);
+  const draft = window.__importDraft(svg);
+  const template = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: window.NOACG_DRAFT.svgDesignOptions(draft) });
+  const options = template.fields.find((f) => f.title === 'Options');
+  if (!options) return { error: `no Options field (behaviour ${JSON.stringify(draft.svgBehaviour?.kind)})` };
+
+  const w = await window.__mountDesign(template);
+  const bars = [...w.document.querySelectorAll('[data-name^="Bar "], [id^="Bar_x20_"]')]
+    .filter((el, i, all) => all.indexOf(el) === i && /^(rect|path)$/i.test(el.tagName));
+  const measure = (el) => {
+    const r = el.getBoundingClientRect();
+    const m = el.getScreenCTM();
+    return { width: r.width, height: r.height, bottom: r.bottom, scaleY: Math.round(Math.hypot(m.c, m.d) * 1000) / 1000 };
+  };
+  const drawn = bars.map(measure);
+  const round = JSON.stringify({ [options.field]: shares.map((s, i) => `Option ${i + 1} | ${s}`).join('\n') });
+  w.update(round);
+  w.play();
+  w.__advance(4000);
+  // The bars move on a data repaint with the board on air, which is how a round lands.
+  w.update(round);
+  w.__advance(4000);
+  const after = bars.map(measure);
+  document.getElementById('fx')?.remove();
+  const total = shares.reduce((a, b) => a + b, 0);
+  return {
+    bars: bars.length,
+    rows: after.map((a, i) => ({
+      want: Math.round((drawn[i].height * shares[i]) / total),
+      got: Math.round(a.height),
+      // Its ends are as long as it is wide; longer than that, nothing may squash them.
+      longerThanEnds: (drawn[i].height * shares[i]) / total >= drawn[i].width,
+      squashed: Math.abs(a.scaleY - drawn[i].scaleY) > 0.01,
+      bottom: Math.abs(a.bottom - drawn[i].bottom) <= 1,
+      width: Math.abs(a.width - drawn[i].width) <= 1,
+    })),
+  };
+};
+
+const KINDS = ['square', 'rounded', 'turned'];
+const runs = await withBundledPage(SPECS, async (page) => {
+  await installDrivenPage(page);
+  const out = {};
+  for (const kind of KINDS) out[kind] = await page.evaluate(VOTE, { markup: board(kind), shares: SHARES });
+  return out;
+});
+
+measured(OPTIONS * KINDS.length, 'upright vote board columns voted');
+
+for (const kind of KINDS) {
+  test(`every ${kind} column rises to its share of the vote from the bottom it was drawn on`, () => {
+    const run = runs[kind];
+    assert.equal(run.error, undefined);
+    assert.equal(run.bars, OPTIONS);
+    const off = run.rows.map((r, i) => {
+      const said = [];
+      if (Math.abs(r.got - r.want) > 3) said.push(`${r.got}px for ${r.want}px`);
+      if (!r.bottom) said.push('its bottom moved');
+      if (!r.width) said.push('its width changed');
+      return said.length ? `Bar ${i + 1}: ${said.join(', ')}` : null;
+    }).filter(Boolean);
+    assert.deepEqual(off, []);
+  });
+}
+
+test('a rounded column is never squashed while it is longer than its own ends', () => {
+  const rows = runs.rounded.rows;
+  assert.ok(rows.some((r) => !r.longerThanEnds), 'the vote has a share shorter than the ends, which is scaled');
+  const squashed = rows.map((r, i) => (r.longerThanEnds && r.squashed ? `Bar ${i + 1}` : null)).filter(Boolean);
+  assert.deepEqual(squashed, []);
+});

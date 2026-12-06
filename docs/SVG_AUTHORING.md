@@ -407,8 +407,9 @@ Two to eight options. The operator gets Close voting, Show result and Call the w
 <!-- behaviour:vote:end -->
 
 **A bar is the one layer you draw at an extreme rather than as a moment.** It has no separate
-looks — it has one length per share — so draw it full and NoaCG scales it. Everything else in the
-table is either written into or switched on and off.
+looks — it has one length per share — so draw it full and NoaCG scales it. Drawn across, it grows
+from its left end; drawn standing up (taller than wide), it grows from its bottom. Everything else
+in the table is either written into or switched on and off.
 
 **A layer the vote writes stops being a field the operator types into**, and the Fields step says
 which. Two writers on one layer is a graphic whose operator watches their own typing be
