@@ -839,11 +839,11 @@ const BASELINE = {
     text: {
       rest: ['f0 1 100 fits', 'f1 1 100 fits', 'f2 1 100 fits', 'f3 1 100 fits', 'f4 1 100 fits', 'f5 1 100 fits'],
       short: ['f0 1 100 fits', 'f1 1 100 fits', 'f2 1 100 fits', 'f3 1 100 fits', 'f4 1 100 fits', 'f5 1 100 fits'],
-      over1: ['f0 1 99 fits', 'f1 1 55 over', 'f2 1 96 fits', 'f3 3 100 fits', 'f4 2 100 fits', 'f5 2 100 fits'],
-      over2: ['f0 1 79 fits', 'f1 2 50 over', 'f2 1 77 fits', 'f3 3 100 fits', 'f4 2 100 fits', 'f5 2 100 fits'],
-      over3: ['f0 1 55 over', 'f1 2 45 over', 'f2 1 55 over', 'f3 5 100 fits', 'f4 2 100 fits', 'f5 2 100 fits'],
-      absurd: ['f0 2 45 over', 'f1 3 32 over', 'f2 2 50 over', 'f3 8 100 fits', 'f4 4 100 fits', 'f5 4 100 fits'],
-      unbroken: ['f0 1 100 fits', 'f1 1 55 over', 'f2 1 100 fits', 'f3 1 55 over', 'f4 1 100 fits', 'f5 1 100 fits'],
+      over1: ['f0 1 99 fits', 'f1 2 50 over', 'f2 2 50 over', 'f3 5 100 fits', 'f4 3 100 fits', 'f5 2 100 fits'],
+      over2: ['f0 1 79 fits', 'f1 2 45 over', 'f2 2 50 over', 'f3 6 100 fits', 'f4 4 100 fits', 'f5 2 100 fits'],
+      over3: ['f0 1 55 over', 'f1 3 32 over', 'f2 2 36 over', 'f3 9 100 fits', 'f4 5 100 fits', 'f5 2 100 fits'],
+      absurd: ['f0 2 45 over', 'f1 3 30 over', 'f2 3 32 over', 'f3 11 81 fits', 'f4 8 100 fits', 'f5 4 100 fits'],
+      unbroken: ['f0 1 100 fits', 'f1 1 32 over', 'f2 1 55 over', 'f3 1 30 over', 'f4 1 55 over', 'f5 1 100 fits'],
     },
   },
   'credits-3': {
@@ -1053,11 +1053,11 @@ const BASELINE = {
     text: {
       rest: ['f0 1 100 fits', 'f1 1 100 fits', 'f2 1 100 fits', 'f3 1 100 fits', 'f4 1 100 fits', 'f5 1 100 fits', 'f6 1 100 fits'],
       short: ['f0 1 100 fits', 'f1 1 100 fits', 'f2 1 100 fits', 'f3 1 100 fits', 'f4 1 100 fits', 'f5 1 100 fits', 'f6 1 100 fits'],
-      over1: ['f0 1 100 fits', 'f1 3 55 fits', 'f2 1 100 fits', 'f3 3 55 fits', 'f4 1 100 fits', 'f5 2 45 over', 'f6 2 100 fits'],
-      over2: ['f0 2 100 fits', 'f1 3 55 fits', 'f2 1 100 fits', 'f3 3 55 fits', 'f4 1 100 fits', 'f5 2 40 over', 'f6 2 100 fits'],
-      over3: ['f0 2 100 fits', 'f1 4 45 over', 'f2 1 100 fits', 'f3 4 45 over', 'f4 1 100 fits', 'f5 3 30 over', 'f6 3 100 fits'],
-      absurd: ['f0 3 81 fits', 'f1 4 36 over', 'f2 1 100 fits', 'f3 5 36 over', 'f4 1 100 fits', 'f5 3 30 over', 'f6 5 100 fits'],
-      unbroken: ['f0 1 100 fits', 'f1 1 30 over', 'f2 1 100 fits', 'f3 1 30 over', 'f4 1 100 fits', 'f5 1 30 over', 'f6 1 73 fits'],
+      over1: ['f0 1 100 fits', 'f1 3 55 fits', 'f2 1 100 fits', 'f3 3 55 fits', 'f4 1 100 fits', 'f5 2 30 over', 'f6 3 100 fits'],
+      over2: ['f0 2 100 fits', 'f1 3 55 fits', 'f2 1 100 fits', 'f3 3 55 fits', 'f4 1 100 fits', 'f5 3 30 over', 'f6 3 100 fits'],
+      over3: ['f0 2 100 fits', 'f1 4 45 over', 'f2 1 100 fits', 'f3 4 45 over', 'f4 1 100 fits', 'f5 3 30 over', 'f6 5 100 fits'],
+      absurd: ['f0 3 81 fits', 'f1 4 36 over', 'f2 1 100 fits', 'f3 5 36 over', 'f4 1 100 fits', 'f5 3 30 over', 'f6 7 100 fits'],
+      unbroken: ['f0 1 100 fits', 'f1 1 30 over', 'f2 1 100 fits', 'f3 1 30 over', 'f4 1 100 fits', 'f5 1 30 over', 'f6 1 55 fits'],
     },
   },
 };
