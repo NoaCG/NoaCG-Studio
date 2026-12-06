@@ -383,12 +383,8 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
           writeFileSync(info.outputPath(file.suggestedFilename()), bytes);
         }
       } finally { await receiver.close(); }
-      expect(await zoom()).toBe(1.25);
-      expect(record.pageErrors).toEqual([]);
-      expect(record.assetFailures).toEqual([]);
-      const after = await version();
-      record.finalVersion = after;
-      expect(after.commit).toBe(before.commit);
+      record.stages.push('downloaded SPX, CasparCG and OGraf play, data update, stop and replay');
+      await dialog.getByTitle('Close', { exact: true }).click();
       await saved.getByTestId('open-graphic').click();
       await page.getByTestId('control-open-editor').click();
       await ready();
@@ -404,7 +400,12 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       await expect(otherProject.getByRole('button', { name: /Untitled graphic/ })).toHaveCount(1);
       await expect(project.getByRole('button')).toHaveCount(1);
       record.stages.push('second blank graphic is independent in its new project');
-      record.stages.push('downloaded SPX, CasparCG and OGraf play, data update, stop and replay');
+      expect(await zoom()).toBe(1.25);
+      expect(record.pageErrors).toEqual([]);
+      expect(record.assetFailures).toEqual([]);
+      const after = await version();
+      record.finalVersion = after;
+      expect(after.commit).toBe(before.commit);
     } catch (error) {
       record.failure = typedError(error);
       await shot(context, page, info.outputPath('failure.png')).catch(() => {});
