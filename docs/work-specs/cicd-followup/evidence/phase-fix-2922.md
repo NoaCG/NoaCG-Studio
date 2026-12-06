@@ -75,19 +75,24 @@ for the Out under test (tween held at progress 0.4) the tween is killed at once 
 
 ## Stability under CI conditions
 
-Rate from CI history. Window (the same rule for #2922, #2927 and #2930): the CI readings of the
-failing test as it stands, from its file's last change before the failures to the quarantine
-entry, one reading per push to `main` (CI, or the quarantine run while quarantined). The spec last
-changed in ba44e861 (2026-11-30T11:16Z); both recorded failures (2026-11-30 and 2026-12-06) fall
-after it. CI push runs on `main` from 2026-11-30T11:17Z to the entry run's start,
-2026-12-06T03:47:31Z: 76 (`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`,
-`total_count`). p = 2/76 = 0.0263.
+Window (one rule for #2922, #2927 and #2930): the CI readings of the failing test from the last
+change on `main` to that test or to a helper it calls, up to its quarantine entry; one reading per
+push to `main` (the CI run, or the quarantine run while the spec was quarantined), and only
+failures on `main` count.
 
-n >= ln(0.05) / ln(1 - 0.0263) = 2.996 / 0.02666 = 113.
+The failing test (line 146) last changed in 067d55849 (2026-11-23T12:33:25Z); the later ba44e861
+(2026-11-30) only added a test at the end of the file. Of the two recorded failures, only the
+2026-12-06 one is on `main`: the 2026-11-30 one (run 46491269039) is a pull request run. CI push
+runs on `main` from 2026-11-23T12:33:25Z to the entry run's start, 2026-12-06T03:47:31Z: 100
+(`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`, `total_count`). p = 1/100 =
+0.01.
+
+n >= ln(0.05) / ln(1 - 0.01) = 2.996 / 0.01005 = 299.
 
 The count written before the run was 300, from a window starting 2026-11-20 with no stated reason
-(188 runs, p >= 0.0106, n >= 281; the second opinion on #2931 found that start date unexplained).
-300 also covers the 113 the rule above asks for, so the count stands. **Count: 300.**
+(the second opinions on #2931 and on 059a139 found that, a pull request failure counted as a `main`
+one, and the wrong start commit). Under the rule above 300 still covers the 299 it asks for, so
+the count stands, with almost no margin. **Count: 300.**
 
 Run: `npm run trial:import-svg-credits-out-poll -- --minutes 70` through `endurance.yml`
 (ubuntu-latest, CI's one worker, retries off), on this branch's head. Passing means 300 of 300.
