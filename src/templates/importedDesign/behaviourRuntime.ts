@@ -1079,9 +1079,11 @@ function noacgGaugeEnd(el, drawn) {
   }
   var v = drawn.upright ? { x: m.c, y: m.d } : { x: m.a, y: m.b };
   var far = Math.abs(v.x) >= Math.abs(v.y) ? v.x < 0 : v.y > 0;
-  // A mirror ALONG its length still has its thickness facing the way it was drawn (down for a bar,
-  // right for a column); one across its length does not, and is only the screen rule's business.
-  var along = drawn.upright ? m.a > 0 && Math.abs(m.a) >= Math.abs(m.b) : m.d > 0 && Math.abs(m.d) > Math.abs(m.c);
+  // A reflected layer is read as the mirror that needs the least turning: ALONG its length when
+  // that length now runs back against the way it was drawn (leftward for a bar, upward for a
+  // column), across it otherwise, which is only the screen rule's business. Its thickness is not
+  // consulted, so a shear does not change the reading.
+  var along = drawn.upright ? m.d < 0 : m.a < 0;
   drawn.far = m.a * m.d - m.b * m.c < 0 && along ? !far : far;
   return drawn;
 }
