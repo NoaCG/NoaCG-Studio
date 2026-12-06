@@ -79,7 +79,14 @@ n >= ln(0.05) / ln(1 - 0.00957) = 2.996 / 0.009616 = 312 readings.
 branch (CI's one worker, retries off). Each run asks 2 tests x 170 = 340 test runs; passing means
 680 of 680 test runs, 340 readings of the pair.
 
-Results: (filled in after the runs)
+Results, both on fd92f91 (the spec and the trial script are unchanged since):
+
+| Endurance run | Job | Minutes | Verdict |
+|---|---|---|---|
+| 47632234362 | 146027184121 | 55 | 340 of 340 runs passed (340 asked for) - PASS |
+| 47637644781 | 146044417491 | 39 | 340 of 340 runs passed (340 asked for) - PASS |
+
+**Total: 680 of 680 test runs passed** (340 readings of the pair), zero failures.
 
 ## Not checked
 
