@@ -30,6 +30,7 @@
     "trial:teams-five-lost-edit": "node scripts/configured-trial.mjs --spec e2e/configured/teams.spec.ts --grep \"five people on one production\" --repeat 40",
     "trial:debate-clock-two-switches": "node scripts/configured-trial.mjs --spec e2e/output-debate-clock.spec.ts --grep \"A.s second turn: the next Switch|floor stays with B until|already down brings it back|Snap to rest that reaches|Switch that reaches a board already down|leaves a waiting speaker|second turn leaves the running clock|time retyped mid-debate|reboots mid-debate keeps both|Take after an Out starts|Take on air is a resend|penalty docks the running|Reset returns both clocks\" --repeat 23",
     "trial:playout-cues-trim-boxes": "node scripts/configured-trial.mjs --spec e2e/playout-cues.spec.ts --grep \"the timeline draws|a handle moved from the keyboard\" --repeat 120",
+    "trial:editor-arrangement-held-evaluate": "node scripts/configured-trial.mjs --spec e2e/editor-arrangement.spec.ts --grep \"alignment edges reach rendered bounds\" --repeat 300",
     "trial:editor-projects-rollback-note": "node scripts/configured-trial.mjs --spec e2e/editor-projects.spec.ts --grep \"interrupted rollback (target|confirmation)-refused\" --repeat 170",
     "trial:import-svg-credits-out-poll": "node scripts/configured-trial.mjs --spec e2e/import-svg-credits.spec.ts --grep \"preserve the complete design\" --repeat 300",
     "dev:bench": "node scripts/dev-bench.mjs",
