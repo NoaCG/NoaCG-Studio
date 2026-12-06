@@ -216,8 +216,8 @@ export function settleAnswer(
   answer: SendAnswer | null,
   graphics: readonly string[],
   sender: string,
-  /** #2655 R6a: an earlier attempt of this press went unanswered, so a copy may have landed. Its
-   *  number: a refusal is then read against the head it carries. */
+  /** #2655 R6a: an earlier attempt of this press ended without proof that it wrote nothing, so a
+   *  copy may have landed. Its number: a refusal is then read against the head it carries. */
   uncertain?: { press: number },
 ): { outcome: 'landed' | 'superseded'; skipped: string[] } {
   // An answer this page cannot read came after the server may have applied the press: `unread`.

@@ -2307,7 +2307,8 @@ const seqQueue = createGraphicFifo(ATTEMPT_TIMEOUT_MS);
 /** One verb on protocol 2: queued in its graphics' lanes (All out is not), sent and resent like
  *  any verb, and its answer settled - a stale refusal throws the plain sentence. A HELD press
  *  (#2655 R1) is sent until it lands; a refusal or an answered error after one of its attempts
- *  went unanswered is read as R6a says. The lanes are keyed by production slug and graphic. */
+ *  ended without proof that it wrote nothing is read as R6a says (a busy head is such proof,
+ *  #2673). The lanes are keyed by production slug and graphic. */
 async function sendSeqVerb(
   slug: string,
   wire: WireItem[],
@@ -2321,8 +2322,11 @@ async function sendSeqVerb(
   const keys = graphics.map((graphic) => `${slug}:${graphic}`);
   const { held, stop } = lane;
   let settled: { outcome: 'landed' | 'superseded'; skipped: string[] } = { outcome: 'landed', skipped: [] };
-  // An attempt went unanswered in a way that may have written it (not one refused before it wrote).
-  let mayHaveLanded = false;
+  // The attempts answered with an error that wrote nothing (`isWroteNothing`: a busy head, a
+  // gateway's 408 or 429, a held resend code). Any other attempt that ended without landing, cut at
+  // its deadline among them, may have written a copy that landed or may still land (R6a, #2673).
+  const rolledBack = new Set<number>();
+  const mayHaveLanded = (before: number) => Array.from({ length: before }, (_, i) => i).some((i) => !rolledBack.has(i));
   const send = ({ waitedBehindHeld }: { waitedBehindHeld: boolean }) => {
     // A press that waited behind a held one gets its window from when it leaves (R7b); any other
     // that waited past its own window has no fair attempt left: it is unanswered, never a 0 ms
@@ -2331,22 +2335,23 @@ async function sendSeqVerb(
     if (!held && deadline - Date.now() < MIN_ATTEMPT_MS) return Promise.reject(unansweredError());
     return sendWithResend(
       async (signal, attempt) => {
-        // Earlier attempts went unanswered: a copy of them may have landed (R6a).
-        const uncertain = held && attempt > 0;
+        // An earlier attempt not proven rolled back: a copy of it may have landed (R6a). Read at
+        // the answer, so a proof that arrived meanwhile counts.
+        const uncertain = () => held && mayHaveLanded(attempt);
         // AN ALL OUT'S COPY SAYS SO (#2656) once an earlier one may have landed: the server then
         // refuses it on a head published since the press, which cannot know whether that copy
         // landed on the one before. Until then it goes as it always did, applied whatever the epoch.
-        const copy = allOut && held && mayHaveLanded ? { ...sender, held: true as const } : sender;
+        const copy = allOut && uncertain() ? { ...sender, held: true as const } : sender;
         try {
           // An All out is refused only as superseded (a later All out of this page stands over it)
           // or across a republish: each says what it says, whatever went unanswered before.
           const answer = await sendSeqBatch(slug, wire, copy, signal, held);
-          settled = settleAnswer(session, answer, graphics, sender.id, uncertain && !allOut ? { press: sender.press } : undefined);
+          settled = settleAnswer(session, answer, graphics, sender.id, uncertain() && !allOut ? { press: sender.press } : undefined);
           // A late copy of an All out that landed earlier leaves alone what was pressed over it since.
           if (allOut) settled = { ...settled, skipped: [...new Set([...settled.skipped, ...standingOver(answer, graphics, sender)])] };
         } catch (e) {
-          if (isUncertain(e) && !isWroteNothing(e)) mayHaveLanded = true;
-          if (uncertain && !(allOut && isStale(e)) && !isUncertain(e)) throw maybeLandedError((e as Error).message);
+          if (isWroteNothing(e)) rolledBack.add(attempt);
+          if (uncertain() && !(allOut && isStale(e)) && !isUncertain(e)) throw maybeLandedError((e as Error).message);
           throw e;
         }
       },
