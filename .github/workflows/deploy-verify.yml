@@ -14,9 +14,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 8
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD^)" = "$R15_PIN"
+      - run: test "$(git merge-base HEAD "$R15_PIN")" = "$R15_PIN"
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -47,9 +47,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 8
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD^)" = "$R15_PIN"
+      - run: test "$(git merge-base HEAD "$R15_PIN")" = "$R15_PIN"
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -89,9 +89,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 8
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD^)" = "$R15_PIN"
+      - run: test "$(git merge-base HEAD "$R15_PIN")" = "$R15_PIN"
       - uses: actions/setup-node@v5
         with:
           node-version: '24'

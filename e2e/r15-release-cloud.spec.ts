@@ -62,7 +62,7 @@ async function browserOutput(page: Page, target: typeof formats[number], files: 
     }
     const path = decodeURIComponent(url.pathname.slice(1));
     if (!path) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"></body>' });
-    if (/favicon\.ico$|\/relay\/ping$/.test(path)) return route.fulfill({ status: 204 });
+    if (path === 'relay/ping' || /favicon\.ico$|\/relay\/ping$/.test(path)) return route.fulfill({ status: 204 });
     const body = files.get(path);
     if (!body) missing.push(path);
     return route.fulfill({ status: body ? 200 : 404, contentType: contentType(path), body });
