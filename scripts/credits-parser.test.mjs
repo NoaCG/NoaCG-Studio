@@ -201,3 +201,25 @@ test("a schedule's item keeps its commas: the text after its time is one slot", 
   // The same line read as credits splits at the comma, which is what a credit list wants.
   assert.deepEqual(only('13:00 | Lunch, foyer'), [{ type: 'group', role: '13:00', names: ['Lunch', 'foyer'] }]);
 });
+
+test("a schedule's leading time is the time whole, typed with or without a separator (#2963)", () => {
+  const slot = (role, name) => ({ type: 'group', role, names: [name] });
+  assert.deepEqual(parseCreditItems('13:00 Lunch\n9:30 Doors open\n13.00 Panel: Kim, Jo\n14:00'), [[
+    slot('13:00', 'Lunch'),
+    slot('9:30', 'Doors open'),
+    slot('13.00', 'Panel: Kim, Jo'),
+    { type: 'group', role: '14:00', names: [] },
+  ]]);
+  // A further separator inside the item is kept, a tab pasted out of a table reading as a pipe.
+  assert.deepEqual(parseCreditItems('13:00 | Lunch | foyer\n14:00\tPanel\tRoom 2\n15:00 Talk | Hall\n16:00|Close'), [[
+    slot('13:00', 'Lunch | foyer'),
+    slot('14:00', 'Panel | Room 2'),
+    slot('15:00', 'Talk | Hall'),
+    slot('16:00', 'Close'),
+  ]]);
+  // A time line is a marked role, so a capitals line in a schedule stays an item.
+  assert.deepEqual(parseCreditItems('13.00 Lunch\nKEYNOTE'), [[{ type: 'group', role: '13.00', names: ['Lunch', 'KEYNOTE'] }]]);
+  // Credit lists keep their own reading: the colon still ends a role there.
+  assert.deepEqual(only('13:00 Lunch'), [{ type: 'group', role: '13', names: ['00 Lunch'] }]);
+  assert.deepEqual(only('Camera	Kim	Jo'), [{ type: 'group', role: 'Camera', names: ['Kim Jo'] }]);
+});
