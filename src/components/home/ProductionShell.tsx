@@ -302,7 +302,10 @@ export default function ProductionShell({
         {/* One chip for both kinds of production (playout-workflow-simplification AC-12): a team
             production reads its own save, in the same words. */}
         {data}
-        <SyncStatus team={show.teamId ? { productionId: show.id, name: team?.name, saving, note: teamNote, readError: teamState.loadError } : undefined} />
+        <SyncStatus
+          team={show.teamId ? { productionId: show.id, name: team?.name, saving, note: teamNote, readError: teamState.loadError } : undefined}
+          askOnOpen={show.graphics.length === 0}
+        />
         {/* WHO ANSWERS THE PANEL (panel lease L8), only with a panel paired or answering. Answering
             here, whether Companion is connected (panelChip: green only for "Companion connected"),
             and "Panel …" while taking it; both open its dialog as the Setup menu's item does. On
