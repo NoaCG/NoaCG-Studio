@@ -35,12 +35,12 @@
     "originalBinding": "ccarenv_b64_Y2NhcmVudl8xNmNlODA4YjUyMzQ4MTkxYWE1ZmI1ZDQ0OGU1NGIzNA"
   },
   "waitingOn": {
-    "what": "PR #2947 landed as 7c612ebb6. Local PR #2949 still holds ProductionPage.tsx. Cloud verified the pinned brief and has started the non-overlapping Bridge and test reconciliation. Real-vMix acceptance remains deferred."
+    "what": "Local conflict cleared. V6 remains in Cloud implementation and targeted verification. Real-vMix acceptance remains deferred."
   },
   "inFlight": [
     {
       "head": "7e8223f34ec1e153e718270b66a38525f8acea96",
-      "note": "Accepted Cloud turn 01a24a98-67c4-75e1-a1c6-af410b2bbff1. Brief checksum verified. Seven conflicts at main 7c612ebb6 are outside ProductionPage.tsx.",
+      "note": "Accepted Cloud turn 01a24a98-67c4-75e1-a1c6-af410b2bbff1. Brief checksum verified. Both local ProductionPage.tsx writers landed: #2947 at 7c612ebb6 and #2949 at 21ef49ed5 (merge-group CI 47631378655 passed). No open duplicate allocation at coordinator readback. Released ProductionPage.tsx to the same worker, confirmed in native user item 01a24aa6-50fb-70c3-9565-a23229ff25d0. Awaiting exact V6 checkpoint.",
       "phase": "v6",
       "session": "6b1479d4-5d64-83ed-87c6-ad64d3e97051",
       "step": "build",
