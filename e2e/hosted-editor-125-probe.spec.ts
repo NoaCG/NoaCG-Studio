@@ -117,6 +117,7 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       args: ['--window-size=' + width + ',' + height, '--disable-extensions-except=' + extension, '--load-extension=' + extension],
     });
     const page = context.pages()[0];
+    page.setDefaultTimeout(12_000);
     const record = { target: host, fixture, width, height,
       browser: await page.evaluate(() => navigator.userAgent), stages: [] as string[], outputs: [] as Awaited<ReturnType<typeof playPackage>>[],
       pageErrors: [] as string[], assetFailures: [] as string[], browserRequests: [] as string[],
@@ -199,6 +200,7 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
         y: page.getByRole('textbox', { name: 'Graphic position Y', exact: true }),
         scale: page.getByRole('textbox', { name: 'Graphic scale %', exact: true }),
       };
+      const wholeGraphic = editor.locator('.ef-track[data-selector=".imported-design"] .ef-layer');
       const undo = editor.getByRole('button', { name: 'Undo', exact: true });
       const redo = editor.getByRole('button', { name: 'Redo', exact: true });
       const newGraphic = editor.getByRole('button', { name: /New graphic/ }).first();
@@ -253,6 +255,9 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       await expect(rectangle).toBeVisible();
       record.stages.push('draw rectangle, add editable text, Undo and Redo, cancel unsafe departure');
 
+      await wholeGraphic.click();
+      await expect(placement.x).toBeVisible();
+      record.wholeGraphicPositionAnimationAvailable = await editor.getByRole('button', { name: /^(Enable|Disable) Position X animation$/ }).count() === 1;
       await setPlacement(placement.x, '96');
       await setPlacement(placement.y, '30');
       await setPlacement(placement.scale, '90');
@@ -301,6 +306,7 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       await page.reload();
       await project.getByRole('button', { name: new RegExp(savedName) }).click();
       await ready();
+      await wholeGraphic.click();
       await expect(field).toHaveText(editedText);
       await expect(rectangle).toBeVisible();
       await expect(placement.x).toHaveValue('96');
