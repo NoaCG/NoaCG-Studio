@@ -17,8 +17,10 @@
 //    to another card: the operator is asked again.
 //
 // Decided on the production as stored when the write runs (model/shows.ts `stageShowJoin`), like a
-// result cue (./resultCues.ts). Pure: type imports only (scripts/audience-pickers.test.mjs).
+// result cue (./resultCues.ts). Pure: type imports and the import-free join path parser only
+// (scripts/audience-pickers.test.mjs).
 
+import { joinSlugFrom } from '../join/joinPath';
 import type { Show } from './shows';
 
 type Field = { field: string; title?: string };
@@ -73,4 +75,50 @@ export function planJoinCue(show: Pick<Show, 'graphics' | 'cues' | 'joinTarget'>
   const cues = (show.cues ?? []).filter((c) => c.sourceId === card);
   const cue = cues.find((c) => c.id === adopt) ?? cues.find((c) => c.label === JOIN_CUE_LABEL) ?? cues.find((c) => !(c.values?.[field] ?? '').trim());
   return cue ? { kind: 'update', cueId: cue.id, graphicId: card } : { kind: 'add', graphicId: card };
+}
+
+// A RENAMED LINK (interaction spec, "Join card and QR layer"; #2320). A cue keeps the link it was
+// filled with, and the old `/j/<name>` stops working when the name changes, so Interaction offers
+// to move the cues that carry it. A cue carries the old name when its Join link, read as an
+// address on any origin, is `/j/<old>` or `/join/<old>` (../join/joinPath.ts): a link filled on a
+// preview, another origin or in the older readable form is the same dead link. Only plain cues
+// move: a cue with a live candidate, typed data or a control message keeps its bytes (shows.ts
+// `patchShowChecked` refuses a write that touches them), so it is neither counted nor written.
+
+/** The ids of the cues whose Join link leads to the join name `slug`. */
+export function joinCuesWithName(show: Pick<Show, 'graphics' | 'cues'>, slug: string): string[] {
+  if (!slug) return [];
+  const fields = new Map(show.graphics.map((g) => [g.id, joinLinkField(g.template.fields ?? [])]));
+  return (show.cues ?? [])
+    .filter((c) => {
+      const field = fields.get(c.sourceId);
+      if (!field || c.selection !== undefined || c.typed !== undefined || c.control !== undefined) return false;
+      return linkName(c.values?.[field]) === slug;
+    })
+    .map((c) => c.id);
+}
+
+/** Point every cue whose Join link leads to `fromSlug` at `toLink`: values only, nothing airs.
+ *  Returns how many cues changed. */
+export function relinkJoinCues(show: Pick<Show, 'graphics' | 'cues'>, fromSlug: string, toLink: string): number {
+  const ids = new Set(joinCuesWithName(show, fromSlug));
+  let changed = 0;
+  for (const cue of show.cues ?? []) {
+    if (!ids.has(cue.id)) continue;
+    const field = joinLinkField(show.graphics.find((g) => g.id === cue.sourceId)!.template.fields ?? [])!;
+    if (cue.values?.[field] === toLink) continue;
+    cue.values = { ...cue.values, [field]: toLink };
+    changed++;
+  }
+  return changed;
+}
+
+/** The join name a stored link leads to, or null when it is not a join address. */
+function linkName(value: string | undefined): string | null {
+  try {
+    const url = new URL((value ?? '').trim());
+    return joinSlugFrom(url.pathname, url.search);
+  } catch {
+    return null;
+  }
 }

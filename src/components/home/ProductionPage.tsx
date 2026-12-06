@@ -4916,7 +4916,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
               note: nameNote,
               busy,
               onDraft: (v) => { setNameDraft(v); setNameNote(null); },
-              onClaim: () => void claimName(),
+              onClaim: claimName,
             }}
           />
         </AccountAuthoringGate>

@@ -209,23 +209,26 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
    * Claim the readable audience name. The database owns every rule (0035's shape constraint,
    * reserved list and unique index), so this only asks and reports - and on success it adopts
    * the name locally, because `joinUrl` is built from the stored slug and would otherwise keep
-   * showing the old one until a republish.
+   * showing the old one until a republish. Resolves to the claimed name, or null when the claim
+   * did not happen.
    */
-  const claimName = async () => {
-    if (accountBlocks(CLAIM_NEEDS_ACCOUNT)) return;
+  const claimName = async (): Promise<string | null> => {
+    if (accountBlocks(CLAIM_NEEDS_ACCOUNT)) return null;
     setBusy(true);
     try {
       const failure = await claimJoinName(show.id, nameDraft);
       if (failure) {
         setNameNote(failure);
-        return;
+        return null;
       }
       const claimed = nameDraft.trim();
       setShows(setShowAudienceSlugs(show.id, { joinSlug: claimed, presenterSlug: show.presenterSlug }));
       setNameDraft('');
       setNameNote(`✓ The audience link is now /j/${claimed}`);
+      return claimed;
     } catch (e) {
       setNameNote((e as Error).message);
+      return null;
     } finally {
       setBusy(false);
     }

@@ -41,7 +41,7 @@ import { JOIN_PAGE_LIMITS } from './joinPage';
 import { readQuestions, setWordHidden, type ShowQuestion } from './questions';
 import { scrubHiddenWords } from './wordCues';
 import { planResultCue, readResultCues, type ResultPlan, type ResultTargetKey } from './resultCues';
-import { JOIN_CUE_LABEL, joinLinkField, planJoinCue, type JoinPlan } from './joinCues';
+import { JOIN_CUE_LABEL, joinLinkField, planJoinCue, relinkJoinCues, type JoinPlan } from './joinCues';
 import { hasLiveData } from './liveDataMark';
 import { ownReaderHolds } from './ownReaderHolds';
 import { loadGraphics, type GraphicDoc } from './library';
@@ -3071,6 +3071,26 @@ export function stageShowJoin(
     return true;
   }, true);
   return { shows, error, outcome: () => (error ? { plan: null, cueId: null } : { plan, cueId }) };
+}
+
+/**
+ * After the link's name changed, the operator's one press moves every cue whose Join link still
+ * leads to the old name onto the current link (./joinCues.ts `relinkJoinCues`). Values only:
+ * nothing airs, and a cue on air keeps what it shows until its ✎ Update. Decided on the record as
+ * stored when the write runs, so a cue another tab added is moved too; read `outcome()` after the
+ * durable write settles for how many moved.
+ */
+export function relinkShowJoinCues(showId: string, fromSlug: string, toLink: string): { shows: Show[]; error: string | null; outcome: () => number } {
+  let moved = 0;
+  // This tab's copy may be behind the stored record: its pass still lets the stored pass decide.
+  let firstPass = true;
+  const { shows, error } = patchShowChecked(showId, (show) => {
+    const local = firstPass;
+    firstPass = false;
+    moved = relinkJoinCues(show, fromSlug, toLink);
+    return moved > 0 || (local && !show.teamId && !teamShowIds().has(showId));
+  }, true);
+  return { shows, error, outcome: () => (error ? 0 : moved) };
 }
 
 /** Remember where messages go (Show.messageTarget), or forget it with `null`. Part of a prepare,

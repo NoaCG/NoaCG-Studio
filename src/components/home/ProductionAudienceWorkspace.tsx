@@ -10,6 +10,7 @@ import {
   loadShows,
   seedValues,
   setShowJoinPage,
+  relinkShowJoinCues,
   stageShowJoin,
   setShowQuestions,
   showQuestions,
@@ -73,7 +74,7 @@ import {
 import { countWordTallies, type WordCount, type WordTally } from '../../model/wordCloud';
 import { stageWords, wordDestinationOf } from '../../control/wordStaging';
 import { copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, seededCue, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign } from '../../control/audiencePickers';
-import { joinCardOf } from '../../model/joinCues';
+import { joinCardOf, joinCuesWithName } from '../../model/joinCues';
 import {
   chatIntakeFor,
   chatPlatformWord,
@@ -917,7 +918,7 @@ export default function ProductionAudienceWorkspace({
   publish?: { run: () => void; unavailable: string | null } | null;
   /** The link's name (moved here from Links): the claim stays with the page, which owns its
    *  account gate (useProductionPublish.ts `claimName`). */
-  joinName?: { draft: string; note: string | null; busy: boolean; onDraft: (value: string) => void; onClaim: () => void } | null;
+  joinName?: { draft: string; note: string | null; busy: boolean; onDraft: (value: string) => void; onClaim: () => Promise<string | null> } | null;
 }) {
   // ONE provider per PRODUCTION. The local one is held ABOVE this component (the workspace
   // unmounts on every trip to Playout or Data, and an inbox that emptied itself on a tab
@@ -1834,6 +1835,43 @@ export default function ProductionAudienceWorkspace({
       setQrBusy(false);
     }
   };
+
+  /**
+   * A NEW NAME LEAVES OLD CUES BEHIND (interaction spec, "Join card and QR layer"; #2320): a cue
+   * keeps the link it was filled with, and the old one stops working. After this page's claim
+   * succeeds it offers one press that moves the cues still leading to the old name onto the new
+   * link (model/joinCues.ts `relinkJoinCues`). The count is read from the production as it is
+   * now, so the offer goes once nothing carries the old name; it holds only while the claimed
+   * link is still the production's (another tab may rename again) and on this production.
+   */
+  const [relink, setRelink] = useState<{ showId: string; from: string; to: string } | null>(null);
+  const relinkCount = relink && relink.showId === show.id && relink.to === joinUrl ? joinCuesWithName(show, relink.from).length : 0;
+  const claimJoinName = async () => {
+    if (!joinName || joinName.busy) return;
+    const from = show.joinSlug;
+    const claimed = await joinName.onClaim();
+    if (claimed && from && claimed !== from) setRelink({ showId: show.id, from, to: joinPageUrl(claimed) });
+  };
+  const applyRelink = async () => {
+    if (!relink || qrBusy) return;
+    setQrBusy(true);
+    try {
+      const staged = relinkShowJoinCues(relink.showId, relink.from, relink.to);
+      setShows(staged.shows);
+      const failure = staged.error ?? (await commitDurableWrites());
+      const moved = staged.outcome();
+      if (!failure) setRelink(null);
+      setNote(
+        failure
+          ? `The cues were not updated: ${failure}`
+          : moved
+            ? `✓ ${moved === 1 ? '1 cue has' : `${moved} cues have`} the new link. A cue on air shows it after Update.`
+            : 'No cue has the old link now.',
+      );
+    } finally {
+      setQrBusy(false);
+    }
+  };
   const [copied, setCopied] = useState(false);
   const selectedTally = selectedRound ? tallies[selectedRound.id] : undefined;
   const sum = (counts: number[] | undefined) => (counts ?? []).reduce((a, b) => a + b, 0);
@@ -2153,11 +2191,11 @@ export default function ProductionAudienceWorkspace({
                         title="Changing the name stops the old link"
                         onChange={(e) => joinName.onDraft(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') joinName.onClaim();
+                          if (e.key === 'Enter') void claimJoinName();
                         }}
                         data-testid="join-name-input"
                       />
-                      <button onClick={joinName.onClaim} disabled={joinName.busy || !joinName.draft.trim()} data-testid="join-name-claim">
+                      <button onClick={() => void claimJoinName()} disabled={joinName.busy || !joinName.draft.trim()} data-testid="join-name-claim">
                         Use this name
                       </button>
                     </div>
@@ -2166,6 +2204,14 @@ export default function ProductionAudienceWorkspace({
                     <p className={joinName.note.startsWith('✓') ? 'status-ok' : 'status-bad'} data-testid="join-name-note">
                       {joinName.note}
                     </p>
+                  )}
+                  {relinkCount > 0 && (
+                    <div className="pd-aud-round-actions" data-testid="join-relink">
+                      <span className="hint">{relinkCount === 1 ? '1 cue still has' : `${relinkCount} cues still have`} the old link.</span>
+                      <button disabled={qrBusy} onClick={() => void applyRelink()} data-testid="join-relink-apply">
+                        Update to new link
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
