@@ -5,8 +5,8 @@ Builder session on branch `claude/plan-cicd-followup-fix-q1206-groups`, from `ma
 Issues: #2930 (this cause), #2371 (quarantine incidents), #2768 (stale quarantine).
 Row class: test-only fix (a spec and a trial script).
 
-Why four overnight entries are not one cause: `phase-fix-2922.md` (four shards, four signatures,
-four mechanisms). This is the third cause, in its own PR.
+Why four overnight entries are not one cause: `phase-fix-2922.md`, which lands with #2924 (four
+shards, four signatures, four mechanisms). This is the third cause, in its own PR.
 
 ## What CI recorded
 
@@ -59,14 +59,19 @@ reply.
 ## Stability under CI conditions
 
 One recorded failure with this signature. Upper bound on readings: one per push to `main` from
-2026-11-20 to 2026-12-06, 188 CI push runs. p >= 1/188 = 0.00532.
+2026-11-20 to 2026-12-06, 188 CI push runs. p >= 1/188 = 0.00532. (The test first reached `main`
+on 2026-11-26, so this window over-counts readings: p is understated and n oversized, which is the
+conservative direction. The quarantine entry's count of 3 counts entries over the spec's life; the
+earlier ones were released on 2026-10-17.)
 
 n >= ln(0.05) / ln(1 - 0.00532) = 2.996 / 0.005334 = 562. One endurance job holds at most 400
 offline repeats, so **the count is 600, as two runs of 300**, written here before either runs:
 `npm run trial:editor-groups-seek-posed -- --minutes 70` through `endurance.yml` twice on this
 branch's head (CI's one worker, retries off). Passing means 600 of 600.
 
-Result: pending.
+Result: **600 of 600 passed**, zero failures: endurance run 47615262240 (job 145973845226) and
+run 47615365150 (job 145984803081, 39.6 min), both on 3c68157, each "Trial verdict: 300 of 300
+runs passed (300 asked for) - PASS".
 
 ## Not checked
 
