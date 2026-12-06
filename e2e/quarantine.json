@@ -22,11 +22,6 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47642740173"
     },
-    "e2e/production-data.spec.ts": {
-      "since": "2026-12-06",
-      "count": 4,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47620352587"
-    },
     "e2e/sync-dot.spec.ts": {
       "since": "2026-12-06",
       "count": 2,
@@ -237,6 +232,10 @@
     "e2e/production-chat-intake.spec.ts": {
       "count": 3,
       "last": "2026-11-02"
+    },
+    "e2e/production-data.spec.ts": {
+      "count": 4,
+      "last": "2026-12-06"
     },
     "e2e/publish-output-setup.spec.ts": {
       "count": 3,
