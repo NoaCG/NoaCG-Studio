@@ -31,13 +31,21 @@ async function productionFor(page: Page, name: string): Promise<string> {
 
 /**
  * Land the Data tab's edits AND wait until the Playout tab has picked them up, before the Playout
- * tab acts on them (#2923). The Data workspace is its own browser tab, and each tab reads from its
- * own copy of the saved documents: a write in one reaches the other a moment later, when the other
- * re-reads it (src/model/durableStore.ts, "CROSS-TAB INVALIDATION"; closing that window is #796).
- * `settleDurableWrites(data)` covers only the first half. A row loaded before the second half
- * copies the row as it was, and a load is a one-time copy, so the cue keeps the old cell: on a busy
- * runner the quiz row loaded 90 ms after its last cell was typed, with the correct answer empty.
- * A person switching tabs never acts that fast; e2e/cross-tab.spec.ts waits the same way.
+ * tab ACTS on them: loads a row, picks a side, or takes a cue whose field was just bound (#2923).
+ * The Data workspace is its own browser tab, and each tab reads from its own copy of the saved
+ * documents (the tables and the bindings are on the production record): a write in one reaches
+ * the other a moment later, when the other re-reads it (src/model/durableStore.ts, "CROSS-TAB
+ * INVALIDATION"; closing that window is #796). `settleDurableWrites(data)` covers only the first
+ * half. A row loaded before the second half is copied as it was, and a load is a one-time copy, so
+ * the cue keeps the old cell: on a busy runner the quiz row loaded 90 ms after its last cell was
+ * typed, with the correct answer empty. A person switching tabs never acts that fast;
+ * e2e/cross-tab.spec.ts waits the same way. Where the Playout tab only ASSERTS next, the assertion
+ * waits by itself and `settleDurableWrites` is enough.
+ *
+ * The adoption schedules the page's re-render, and the row a load copies comes from that render.
+ * Each poll reads the Playout tab FIRST and yields a task before answering, then reads the Data tab,
+ * so a render scheduled by the adoption has that task and the Data tab's round trip to run before
+ * the next action reaches the page.
  */
 async function settleIntoPlayout(data: Page, page: Page): Promise<void> {
   await settleDurableWrites(data);
@@ -922,7 +930,7 @@ test('a ± press on a bound field moves the shared value, and every graphic boun
   await data.getByTestId('bind-Club Scorebug-f1').fill('match.home.score');
   await expect(data.getByTestId('bind-value-House Score-f1')).toHaveText('0');
   await expect(data.getByTestId('bind-value-Club Scorebug-f1')).toHaveText('0');
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
 
   // ── Both on air, each on its own layer ──
   await page.getByTestId('verb-take').click();
@@ -975,7 +983,7 @@ test('a quiz revealed beside a running clock: bound values update both, the cloc
   await data.getByTestId('bind-Arena Quiz-f0').fill('quiz.question');
   await data.getByTestId('bind-Club Scorebug-f1').fill('match.home.score');
   await expect(data.getByTestId('bind-value-Club Scorebug-f1')).toHaveText('0');
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
 
   const quiz = page.frameLocator('[data-testid="program-stage"] iframe[data-layer="20"]');
   const bug = page.frameLocator('[data-testid="program-stage"] iframe[data-layer="21"]');
@@ -1036,7 +1044,7 @@ test('an adjust on a bound field patches the tree, and the event still fires', a
   await addValue(data, 'match.home.score', '2');
   await data.getByTestId('bind-House Score-f1').fill('match.home.score');
   await data.getByTestId('bind-Club Scorebug-f1').fill('match.home.score');
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
 
   await page.getByTestId('verb-take').click();
   await cues.nth(1).locator('.pd-cue-label').click();

@@ -57,10 +57,13 @@ fault-injected instead of repeated:
 
 `settleIntoPlayout(data, page)` in the spec: it settles the Data tab's writes, then polls until
 the Playout tab's copy of the productions (`durable.getItem('spx-gfx-shows')`) equals the Data
-tab's. It waits on observable state, not on time. It replaces `settleDurableWrites(data)` at the six
-places where the Playout tab then acts on what the Data tab wrote (load a row, pick a side, Load
-next row); the places followed only by an assertion on the Playout tab keep `settleDurableWrites`,
-because an assertion waits for its state anyway. No assertion, timeout, retry count or header line
+tab's. It waits on observable state, not on time. It replaces `settleDurableWrites(data)` at the
+nine places where the Playout tab then acts on what the Data tab wrote: six that load a row, pick a
+side or press Load next row, and three that press Take right after binding a field on the Data tab
+(bindings are on the same production record, so the same window applies; the /check review found
+these three, and they were converted in the same pass as the class). The places followed only by
+an assertion on the Playout tab keep `settleDurableWrites`, because an assertion waits for its
+state anyway, and the places that act on the Data tab itself need nothing more. No assertion, timeout, retry count or header line
 changed. If the cross-tab announcement were removed, the wait would never end, so the spec still
 guards it.
 
