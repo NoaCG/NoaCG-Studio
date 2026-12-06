@@ -163,7 +163,7 @@
     {
       "id": "fix-q1206",
       "nonce": "fix-q1206-f-a3c1",
-      "state": "queued",
+      "state": "landed",
       "session": "session_017SdbwP56V5dQNAfusR92i1",
       "branch": "claude/plan-cicd-followup-fix-q1206",
       "specs": [
@@ -182,12 +182,17 @@
         2927,
         2930
       ],
-      "stamped": true
+      "stamped": true,
+      "merges": {
+        "2924": "76356f4d",
+        "2928": "ce397c44",
+        "2931": "1abdaf79"
+      }
     },
     {
       "id": "fix-pd",
       "nonce": "fix-pd-f-7e52",
-      "state": "queued",
+      "state": "landed",
       "session": "session_017SdbwPwWNDc1nAoVuGBiDB",
       "branch": "claude/plan-cicd-followup-fix-production-data",
       "specs": [
@@ -195,7 +200,8 @@
       ],
       "pr": 2932,
       "issue": 2923,
-      "stamped": true
+      "stamped": true,
+      "merge": "646af8e2"
     }
   ],
   "triggers": {
@@ -479,6 +485,10 @@
     {
       "at": "2026-12-06T08:28:55.793Z",
       "event": "fix-q1206 receipt: no shared cause; #2924 credits, #2928 foundation, #2931 groups stamped and queued; playout-cues already fixed in product by #2909; new unrelated flake #2939 (editor-projects)"
+    },
+    {
+      "at": "2026-12-06T08:40:34.721Z",
+      "event": "landed #2932 646af8e2, #2924 76356f4d, #2928 ce397c44, #2931 1abdaf79; workers archived"
     }
   ],
   "decisions": [
