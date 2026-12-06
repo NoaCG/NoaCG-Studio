@@ -36,7 +36,7 @@ export function variableValues(panel: PanelClient, now: number): VariablesSchema
 	const values: VariablesSchema = {
 		production: panel.title,
 		selected: rowLabel(rows, state?.selected ?? null),
-		take_next: state?.step?.next?.label ?? '',
+		take_next: state?.step?.next ? state.step.next.label || rowLabel(rows, state.step.next.cue) : '',
 		on_air: (state?.live ?? []).map((id) => rowLabel(rows, id) || id).join(', '),
 		clip_name: clock.label,
 		clip_left: clock.text,
