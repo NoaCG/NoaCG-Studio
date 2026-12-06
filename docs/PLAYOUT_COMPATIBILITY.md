@@ -30,6 +30,7 @@ own browser, so the template has to work there too (measured on SPX 1.4.1 and 1.
 | **CasparCG 2.4.x** | **Chromium 117** | **THE SUPPORTED FLOOR** |
 | OBS Studio 31.x and 32.x | Chromium 127 | measured 2026-09-30 on 32.2.1 (`docs/OBS_ON_A_REAL_HOST.md`) |
 | CasparCG 2.5.x | Chromium 142 | measured 2026-08-07 |
+| OBS Studio 33.x | Chromium 150 | measured 2026-12-05 on 33.0.1 (`docs/OBS_ON_A_REAL_HOST.md` §12) |
 | SPX Graphics | on air, the host that loads its renderer; its monitor copy, the operator's browser | measured 2026-09-30 |
 
 `PLAYOUT_ENGINES` and `SUPPORTED_FLOOR` in `src/validation/engineSupport.ts` are the source of
