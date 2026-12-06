@@ -1,0 +1,73 @@
+# fix-2927: the editor-foundation evaluate that lost its promise
+
+Owner-requested scoped flake repair during the cicd-followup run (#1967), started 2026-12-06.
+Builder session on branch `claude/plan-cicd-followup-fix-q1206-foundation`, from `main` at
+015d05c. Issues: #2927 (this cause), #2371 (quarantine incidents), #2768 (stale quarantine).
+Row class: test-only fix (a spec and a trial script).
+
+Why four overnight entries are not one cause: `phase-fix-2922.md` (four shards, four signatures,
+four mechanisms). This is the second cause, in its own PR.
+
+## What CI recorded
+
+Run 47586919014, job 145884079710 (shard 9/15), on `main` at dacae1e. Test "same-path asset
+bytes rebuild; key-only edits keep frame; old protocol identities refuse", line 219, second pass
+of the colour loop (`blue`):
+
+    Error: page.evaluate: Execution context was destroyed, most likely because of a navigation.
+
+The trace (artifact `test-results-9`):
+
+- The evaluate started at t=211535 and failed; the main page never navigated. There is no load
+  event, and the page snapshot at failure is still the editor with the seeded F4 graphic.
+- The screencast frame at t=211710 shows the blue square: the function ran through
+  `applyTemplate`, then the evaluate failed.
+
+## The cause
+
+`docs/research/context-destroyed-flake.md` (#465): Playwright's Chromium `page.evaluate`
+rewrites every protocol error into those words, and only the rewritten form ends with a full
+stop; a real navigation reaches the spec without it. The error it hides is `Promise was
+collected`: the bundled Chromium's V8 holds the awaited promise only weakly, so a garbage
+collection can take it after the function ran, when the function's last statement queues page
+work. Line 219's last statement is `s.applyTemplate(...)`. Class: test synchronization (the
+harness loses the answer; the product did the work).
+
+Not reproduced locally. The research note could not trigger the collection through
+`page.evaluate` either (24 of 24 under forced GC loops), so the mechanism is inferred from the
+signature (the full stop), the trace (no navigation, the mutation applied) and the shape of the
+function. Local run of the whole file on the fix: 12 of 12 passed (job j-0010).
+
+## The fix
+
+The note's remedy, "move a site that fails this way to `evaluateInPage`": `e2e/_evaluate.ts`
+sends the evaluate over its own CDP session and holds the promise in the page until the reply.
+This file's `seed` already uses it. The fix moves every other evaluate in the file that changes
+the store or the editor session, the same class: lines 170, 207, 219, 295, 315, 342, 356, 373,
+385 and 390. Reads (`getState().template`, metrics) and the diagnostics `seek` stay as they
+were. No assertion, timeout or retry changes. Arguments and results already travel as plain
+data, which `evaluateInPage` needs.
+
+## Regression proof
+
+No deterministic fault injection exists for a V8 collection through `page.evaluate`. The helper's
+own mutation proof is in #465 (a CDP GC loop: green with the page-side registry, red with it
+removed, the red message naming `Promise was collected`). This PR adds no new mechanism; it puts
+the failing site behind the proven one.
+
+## Stability under CI conditions
+
+One recorded failure with this signature for this spec. Upper bound on readings: one per push to
+`main` from 2026-11-20 to 2026-12-06, 188 CI push runs. p >= 1/188 = 0.00532.
+
+n >= ln(0.05) / ln(1 - 0.00532) = 2.996 / 0.005334 = 562. One endurance job holds at most 400
+offline repeats, so **the count is 600, as two runs of 300**, written here before either runs:
+`npm run trial:editor-foundation-held-evaluate -- --minutes 70` through `endurance.yml` twice on
+this branch's head (CI's one worker, retries off). Passing means 600 of 600.
+
+Result: pending.
+
+## Not checked
+
+- The trial runs the test alone, not after its shard's neighbours.
+- `e2e/quarantine.json` is untouched. The spec leaves quarantine only through the normal passes.
