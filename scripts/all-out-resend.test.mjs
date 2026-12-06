@@ -261,3 +261,55 @@ test('Stop sending during the wait between waves: an All out sent once keeps its
   assert.ok(Date.now() - at < 1_000, 'ended at the stop, not after the wait');
   assert.equal(heldCopies.length, 20, 'the second wave never left');
 });
+
+/** The server's answer to a held All out copy on a production published again since the press
+ *  (0130 step 4). */
+const republished = { data: { ok: false, refused: 'stale', why: 'epoch', epoch: '00000000-0000-4000-8000-00000000b001', graphics: {}, stale: ['G'], all_out_once: true }, error: null, status: 200 };
+const gatewayTimeout = { data: null, error: { message: 'Request Timeout', code: '' }, status: 408 };
+const hang = () => new Promise(() => {});
+
+test('an All out refused for a republish after a copy nobody answered may have reached air: never "air did not change" (#3001)', async () => {
+  const m = await load();
+  const copies = backend({ allOutOnce: true, allOut: (n) => (n === 1 ? nobody : republished) });
+  await pageThatTook(m);
+  const failed = await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => assert.fail('refused, not landed'), (e) => e);
+  assert.deepEqual(copies.map((c) => c.sender.held === true), [false, true]);
+  // The first, unmarked copy can still commit on the new head: 0130 step 4 refuses only held copies.
+  assert.equal(failed.maybeLanded, true, `an earlier copy may have landed (${failed.message})`);
+  assert.equal(failed.unread, true, 'owed until its row is heard');
+  assert.notEqual(failed.stale, true, 'not read as the plain refusal');
+  assert.doesNotMatch(failed.message, /did not change/);
+});
+
+test('a gateway\'s 408 proves nothing: the next copy of an All out is marked held, and a republish refusal of it may have reached air', async () => {
+  const m = await load();
+  const copies = backend({ allOutOnce: true, allOut: (n) => (n === 1 ? gatewayTimeout : republished) });
+  await pageThatTook(m);
+  const failed = await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => assert.fail('refused, not landed'), (e) => e);
+  assert.deepEqual(copies.map((c) => c.sender.held === true), [false, true]);
+  assert.equal(failed.maybeLanded, true, `an earlier copy may have landed (${failed.message})`);
+});
+
+test('an All out copy cut at 8 s with its request never ended: the next is marked held, and a republish refusal of it may have reached air', async () => {
+  // The transport ignores the cut, so only the cut itself says the first copy went unanswered.
+  const m = await load();
+  const copies = backend({ allOutOnce: true, allOut: (n) => (n === 1 ? hang() : republished) });
+  await pageThatTook(m);
+  const failed = await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => assert.fail('refused, not landed'), (e) => e);
+  assert.deepEqual(copies.map((c) => c.sender.held === true), [false, true]);
+  assert.equal(failed.maybeLanded, true, `an earlier copy may have landed (${failed.message})`);
+});
+
+test('an All out refused for a republish after its cut copy answered late that it wrote nothing reads as the refusal', async () => {
+  // Copy 1 is cut at 8 s; copy 2 leaves marked held; copy 1's busy answer then arrives (rolled
+  // back), and only after it the refusal of copy 2.
+  const m = await load();
+  const late = (ms, answer) => new Promise((resolve) => setTimeout(() => resolve(answer), ms));
+  const busy = { data: null, error: { message: 'canceling statement due to lock timeout', code: '55P03' }, status: 500 };
+  const copies = backend({ allOutOnce: true, allOut: (n) => (n === 1 ? late(9_000, busy) : late(3_000, republished)) });
+  await pageThatTook(m);
+  const failed = await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => assert.fail('refused, not landed'), (e) => e);
+  assert.deepEqual(copies.map((c) => c.sender.held === true), [false, true]);
+  assert.equal(failed.stale, true, `read as the refusal (${failed.message})`);
+  assert.notEqual(failed.maybeLanded, true);
+});

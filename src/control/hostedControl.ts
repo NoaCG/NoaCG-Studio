@@ -2343,16 +2343,20 @@ async function sendSeqVerb(
         // landed on the one before. Until then it goes as it always did, applied whatever the epoch.
         const copy = allOut && uncertain() ? { ...sender, held: true as const } : sender;
         try {
-          // An All out is refused only as superseded (a later All out of this page stands over it)
-          // or across a republish: each says what it says, whatever went unanswered before.
+          // An All out is refused only as superseded (a later All out of this page stands over it:
+          // said as it is) or across a republish (read below).
           const answer = await sendSeqBatch(slug, wire, copy, signal, held);
           settled = settleAnswer(session, answer, graphics, sender.id, uncertain() && !allOut ? { press: sender.press } : undefined);
           // A late copy of an All out that landed earlier leaves alone what was pressed over it since.
           if (allOut) settled = { ...settled, skipped: [...new Set([...settled.skipped, ...standingOver(answer, graphics, sender)])] };
         } catch (e) {
           if (isWroteNothing(e)) rolledBack.add(attempt);
-          if (uncertain() && !(allOut && isStale(e)) && !isUncertain(e)) throw maybeLandedError((e as Error).message);
-          throw e;
+          // A held All out refused across a republish is no exception (#3001): its first, unmarked
+          // copy may still commit on the new head (0130 step 4 refuses held copies only).
+          // The stale sentence says "air did not change", so its reason is put plainly instead.
+          if (!uncertain() || isUncertain(e)) throw e;
+          if (!isStale(e)) throw maybeLandedError((e as Error).message);
+          throw maybeLandedError((e as { epochChanged?: unknown }).epochChanged === true ? 'the production was published again' : 'another screen changed it while it was being sent');
         }
       },
       // Newest wins by ending the earlier press (`laneEnders`): a later press that only modifies the
