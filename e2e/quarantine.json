@@ -27,11 +27,6 @@
       "count": 5,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47586919014"
     },
-    "e2e/import-svg-credits.spec.ts": {
-      "since": "2026-11-30",
-      "count": 4,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/46491269039/job/142104518124"
-    },
     "e2e/playout-cues.spec.ts": {
       "since": "2026-12-06",
       "count": 4,
@@ -190,6 +185,10 @@
     "e2e/import-svg-corpus.spec.ts": {
       "count": 2,
       "last": "2026-11-13"
+    },
+    "e2e/import-svg-credits.spec.ts": {
+      "count": 4,
+      "last": "2026-12-06"
     },
     "e2e/import-svg.spec.ts": {
       "count": 5,
