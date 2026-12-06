@@ -1,5 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { canAuthorAccount } from '../../model/durableStore';
+
+/** True under a team production's page: what is typed there is saved to the team, not the personal
+ *  library, so a keystroke does not ask library sync for a pass (durableStore `changeTeamOnly`).
+ *  Only boxes that write the production itself (or nothing the library syncs) belong under it. */
+export const TeamProductionEdits = createContext(false);
 
 /**
  * ONE EDIT, ONE WRITE — where the text a person is typing lives until the edit is over.
@@ -56,7 +61,15 @@ export type DeferredEdits = {
 /** Closing commits must capture text synchronously before account pause or teardown. */
 /** `settle: false`: no commit after a pause, only when the edit is over (blur, Enter, leaving), for a
  *  box whose half-typed value would act (a size of 8 % on the way to 84 %). */
-export function useDeferredEdits(commit: (key: string, text: string, closing: boolean) => void, { settle = true }: { settle?: boolean } = {}): DeferredEdits {
+/** `teamKey`: for a list of productions, whether the box under this key is a team production's
+ *  (TeamProductionEdits answers for a whole page of one production). */
+export function useDeferredEdits(
+  commit: (key: string, text: string, closing: boolean) => void,
+  { settle = true, teamKey }: { settle?: boolean; teamKey?: (key: string) => boolean } = {},
+): DeferredEdits {
+  const teamPage = useContext(TeamProductionEdits);
+  const teamKeyRef = useRef(teamKey);
+  teamKeyRef.current = teamKey;
   const [edit, setEdit] = useState<PendingEdit | null>(null);
   // The ref, not the state, is what the timer and the unload listeners read: they are registered
   // once and would otherwise hold the first render's `edit` for ever. `type` and `flush` are the
@@ -94,7 +107,8 @@ export function useDeferredEdits(commit: (key: string, text: string, closing: bo
   const type = useCallback(
     (key: string, text: string) => {
       if (!canAuthorAccount()) return;
-      window.dispatchEvent(new CustomEvent('spx-account-edit-pending'));
+      const teamOnly = teamPage || teamKeyRef.current?.(key) === true;
+      window.dispatchEvent(new CustomEvent('spx-account-edit-pending', { detail: { teamOnly } }));
       // A different box: land the edit that one holds before this one takes over. Clicking away
       // blurs first in practice; this is what makes it not matter if something ever does not.
       if (editRef.current && editRef.current.key !== key) flush();
@@ -104,7 +118,7 @@ export function useDeferredEdits(commit: (key: string, text: string, closing: bo
       stopTimer();
       if (settle) timer.current = setTimeout(() => flush(), EDIT_SETTLE_MS);
     },
-    [flush, settle],
+    [flush, settle, teamPage],
   );
 
   useEffect(() => {

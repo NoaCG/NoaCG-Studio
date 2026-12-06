@@ -1057,7 +1057,9 @@ async function adoptWrite(key: string, syncedElsewhere: boolean): Promise<void> 
     if (value === null) mirror.delete(key);
     else mirror.set(key, value);
     if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { syncedElsewhere } }));
+      // Another tab's team outbox is a team save, which library sync does not carry.
+      const teamOnly = key === 'spx-gfx-team-outbox';
+      window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { syncedElsewhere, teamOnly } }));
     }
   } catch {
     /* the mirror keeps what it had */
@@ -1069,6 +1071,16 @@ async function adoptWrite(key: string, syncedElsewhere: boolean): Promise<void> 
  *  because the writer's own pass pushes it. */
 export function changeSyncedElsewhere(event: Event): boolean {
   return (event as CustomEvent<{ syncedElsewhere?: boolean } | null>).detail?.syncedElsewhere === true;
+}
+
+/** TEAM-ONLY CHANGES (#2686). A team production lives on the server, never in the personal library
+ *  (model/teamShows.ts), so a change that touches only team records - a team save, a teammate's
+ *  save arriving, team typing - has nothing for library sync to push. Its `spx-data-changed` or
+ *  `spx-account-edit-pending` carries `detail: { teamOnly: true }`: surfaces re-read on it as on
+ *  any change, and library sync runs no pass for it. Before this, every team save cost a full
+ *  personal pass. */
+export function changeTeamOnly(event: Event): boolean {
+  return (event as CustomEvent<{ teamOnly?: boolean } | null>).detail?.teamOnly === true;
 }
 
 function startCrossTabInvalidation(): void {

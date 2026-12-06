@@ -669,9 +669,9 @@ const nowIso = () => new Date().toISOString();
 /** See packets.ts BACKFILL_TS — a stable old timestamp for records saved before updatedAt. */
 const BACKFILL_TS = '1970-01-01T00:00:00.000Z';
 
-function notifyDataChanged(): void {
+function notifyDataChanged(teamOnly = false): void {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('spx-data-changed'));
+    window.dispatchEvent(new CustomEvent('spx-data-changed', teamOnly ? { detail: { teamOnly } } : undefined));
   }
 }
 
@@ -704,8 +704,13 @@ function saveAll(list: Show[], draft?: { showId: string; text: TeamCueDraftText 
     }
   }
   try {
-    durable.setItem(SHOWS_KEY, JSON.stringify(personal));
-    notifyDataChanged();
+    // A save that left every personal record as stored (an edit to a team production) writes
+    // nothing here: library sync would run a full pass for it, and other tabs adopt the write
+    // and wait for that pass's confirmation (#2686).
+    const value = JSON.stringify(personal);
+    const teamOnly = value === durable.getItem(SHOWS_KEY);
+    if (!teamOnly) durable.setItem(SHOWS_KEY, value);
+    notifyDataChanged(teamOnly);
     return null;
   } catch {
     return 'Browser storage is full — remove a graphic from the show or delete an old show.';

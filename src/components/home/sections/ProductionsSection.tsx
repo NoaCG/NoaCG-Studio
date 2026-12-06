@@ -437,7 +437,7 @@ export default function ProductionsSection({
       if (failure) setRenameError({ id, message: failure });
       onChanged();
     })();
-  }, { settle: false });
+  }, { settle: false, teamKey: (id) => !!productions.find((p) => p.id === id)?.teamId });
   const closeRename = () => {
     nameEdits.flush();
     setRenaming(null);

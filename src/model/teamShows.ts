@@ -38,8 +38,9 @@ let status: TeamShowsStatus = 'off';
 type TeamShowEdit = (showId: string, draft: TeamCueDraftText | undefined, previous: Show | null) => void;
 const editListeners = new Set<TeamShowEdit>();
 
+/** Every change here is to team records only, so library sync runs no pass for it (durableStore `changeTeamOnly`). */
 function notifyDataChanged(): void {
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { teamOnly: true } }));
 }
 
 /** Every team production this tab holds, as fresh copies (see the header on why copies). */
