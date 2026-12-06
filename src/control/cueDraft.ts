@@ -219,7 +219,9 @@ export function unsentNow(
 }
 
 const fieldsOf = (d: DraftPart): CueFields => ({ label: d.label, note: d.note || null, values: d.values });
-type DraftHandoff = { text: CueFields };
+/** A text the cue may hold under the typing: one handed to the store, or (`moved`) one a write that
+ *  was not the typing's own moved a handed text to. */
+type DraftHandoff = { text: CueFields; moved?: true };
 type DraftStream = {
   id: string;
   account: string | null;
@@ -300,7 +302,11 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     if (startedFrom?.cueId === d.cueId) startedFrom.texts.push(entry);
     return entry;
   };
-  const bases = () => startedFrom ? startedFrom.stream ? [startedFrom.original] : startedFrom.texts.map(entry => entry.text) : [];
+  /** A tracked typing is recovered over its committed save's text or its first text, or over a text
+   *  a write not its own moved a saved text to (`rebased`); any other over every text listed. */
+  const bases = () => !startedFrom ? []
+    : startedFrom.stream ? [startedFrom.original, ...startedFrom.texts.filter(entry => entry.moved).map(entry => entry.text)]
+      : startedFrom.texts.map(entry => entry.text);
   const textOf = (cue: CueRecord): CueFields => ({ label: cue.label, note: cue.note ?? null, values: { ...cue.values } });
   const refreshOwn = (cueId: string) => {
     const owed = recorded !== null && io.owed.read();
@@ -314,10 +320,9 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     const at = startedFrom?.texts.indexOf(entry) ?? -1;
     if (!startedFrom || at < 0) return;
     startedFrom.texts = startedFrom.texts.slice(at);
-    if (actual) {
-      entry.text = textOf(actual);
-      if (!startedFrom.stream) refreshOwn(actual.id);
-    }
+    if (actual) entry.text = textOf(actual);
+    // A tracked typing's moves older than this save went with the texts before it.
+    if (actual || startedFrom.stream) refreshOwn(startedFrom.cueId);
   };
   let timer: unknown = null;
   const replaceDraft = (draft: DraftPart | null) => session.apply((parts) => ({ ...parts, draft }));
@@ -559,12 +564,24 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     rebased: (from, to) => {
       if (startedFrom?.cueId !== to.id) return;
       const moved = textOf(to);
-      // A tracked typing is recovered over its first text alone (model/shows.ts
-      // `recoverPersonalCueDraft`), so that text moves; any other lists the new text with the rest.
+      // A tracked typing is recovered over its first text with no save committed, else over its
+      // committed save's text or a listed move (model/shows.ts `recoveredCueFields`). A move of its
+      // first text replaces it; a move of a saved text, or of an earlier move, is listed (#2885).
+      // Both when a save held the first text again. Any other lists the new text with the rest.
       if (startedFrom.stream) {
-        if (!holds(from, startedFrom.original)) return;
-        for (const entry of startedFrom.texts) if (entry.text === startedFrom.original) entry.text = moved;
-        startedFrom.original = moved;
+        const { original } = startedFrom;
+        const fromOriginal = holds(from, original);
+        const fromMove = startedFrom.texts.find(entry => entry.moved && holds(from, entry.text));
+        // Listed right after the newest save it moved, so a save handed later and confirmed drops it.
+        let fromSaved = -1;
+        startedFrom.texts.forEach((entry, at) => { if (!entry.moved && entry.text !== original && holds(from, entry.text)) fromSaved = at; });
+        if (!fromOriginal && !fromMove && fromSaved < 0) return;
+        if (fromOriginal) {
+          for (const entry of startedFrom.texts) if (entry.text === original) entry.text = moved;
+          startedFrom.original = moved;
+        }
+        if (fromMove) fromMove.text = moved;
+        else if (fromSaved >= 0) startedFrom.texts.splice(fromSaved + 1, 0, { text: moved, moved: true });
       } else if (startedFrom.texts.some(entry => holds(from, entry.text))) startedFrom.texts.push({ text: moved });
       else return;
       // A record this page already wrote (a hide before the move) is moved with it.

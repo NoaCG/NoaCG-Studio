@@ -32,7 +32,7 @@ import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readO
 import type { JsonValue } from './productionData';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
-import { followCueCommit, type CueFields, type DraftCommitId } from './cueDraftCommit';
+import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
@@ -1824,12 +1824,8 @@ export async function recoverPersonalCueDraft(
     const current = list.find(show => show.id === showId && !show.deleted && !show.teamId);
     const cue = current?.cues?.find(candidate => candidate.id === edit.cueId);
     if (!current || !cue) return { unchanged: true };
-    const actual = cueFieldsKey(cue);
-    const baseline = prior ? [prior.text] : edit.bases.slice(0, 1);
-    if (actual === cueFieldsKey(edit.fields) || !baseline.some(text => cueFieldsKey(text) === actual)) {
-      return { unchanged: true };
-    }
-    const fields = prior ? followCueCommit(edit.fields, prior.submitted, prior.text) : edit.fields;
+    const fields = recoveredCueFields(edit, prior, cueFieldsKey(cue), cueFieldsKey);
+    if (!fields) return { unchanged: true };
     const before = rundownSlice(current);
     const refused = storedPatch(show => {
       const target = show.cues?.find(candidate => candidate.id === edit.cueId);

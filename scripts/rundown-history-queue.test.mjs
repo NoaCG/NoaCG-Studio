@@ -18,25 +18,30 @@ function harness() {
   let shows = [{ id: 'p', version: 2, name: 'Show', graphics: [{ id: 'g', name: 'G', template: {} }],
     cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
   const recovery = deferred();
-  const holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [];
+  const holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [], unsettled = new Set();
   /** What the held recovery writes once released, as `recoverPersonalCueDraft` answers it. */
   let recover = () => ({ settled: true });
   const put = next => {
     shows = next;
     const receipt = { sequence: 0, key: 'spx-gfx-shows', value: JSON.stringify(shows), account: 'me', hold: holds.shift() };
+    // A held commit is a write still settling (`unsettledWrites`); its hold answers its error, if any.
+    if (receipt.hold) {
+      unsettled.add(receipt);
+      receipt.settled = receipt.hold.then(error => { unsettled.delete(receipt); return error ?? null; });
+    }
     for (const observe of observers) observe(receipt);
   };
   const stubs = {
     react: { useRef: value => ({ current: value }), useState: value => [value, () => {}], useEffect: run => { run(); } },
     '../../backend/teamProductions': { subscribeTeamState: () => () => {}, getTeamState: () => ({ saving: {}, heads: {} }) },
     '../../model/durableStore': {
-      canAuthorAccount: () => true, isDurableStoreActive: () => true, libraryInUse: () => 'me', unsettledWrites: () => [],
+      canAuthorAccount: () => true, isDurableStoreActive: () => true, libraryInUse: () => 'me', unsettledWrites: () => [...unsettled],
       captureDurableWrites: (key, write) => {
         const receipts = [], observe = receipt => { if (receipt.key === key) receipts.push(receipt); };
         observers.add(observe);
         try { return { result: write(), receipts }; } finally { observers.delete(observe); }
       },
-      commitDurableReceipt: async receipt => { await receipt.hold; return null; },
+      commitDurableReceipt: async receipt => (await receipt.hold) ?? null,
     },
     '../../model/shows': {
       loadShows: () => structuredClone(shows),
@@ -49,10 +54,10 @@ function harness() {
     },
     '../../model/rundownHistory': history,
   };
-  const module = { exports: {} };
+  const module = { exports: {} }, events = {};
   vm.runInNewContext(outputText, {
     module, exports: module.exports, require: name => stubs[name], structuredClone, Promise, JSON, Set, Map, Error,
-    window: { addEventListener() {}, removeEventListener() {} },
+    window: { addEventListener: (type, run) => { events[type] = run; }, removeEventListener() {} },
   });
   const hook = module.exports.useRundownHistory(shows[0], () => {}, message => notes.push(message), () => null, () => cancelled.push(true),
     (from, to) => rebases.push([from.id, from.values.name, to.values.name]));
@@ -71,7 +76,14 @@ function harness() {
     after();
     return { settled: true, change };
   }; };
-  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, holds, notes, cancelled, rebases, recovery,
+  /** The recovery commits `name` into cue `id` over the stored `base` while a later write of this
+   *  page still holds the mirror: the mirror is left as it is, as `conditionalDurableWrite` leaves it. */
+  const recoversUnderLaterWrite = (id, base, name) => { recover = () => {
+    const at = value => history.rundownSlice({ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { name: value } } : c) });
+    return { settled: true, change: { before: at(base), after: at(name) } };
+  }; };
+  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
+    pause: () => events['noacg-account-authoring'](), notes, cancelled, rebases, recovery,
     remove: id => () => { put([{ ...shows[0], cues: shows[0].cues.filter(c => c.id !== id) }]); return { shows, error: null }; },
     elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
 }
@@ -275,4 +287,56 @@ test('a typing whose cue this page deleted goes with it, and its late save chang
   assert.deepEqual(h.rebases, []);
   assert.equal(await h.hook.restore('undo'), true, 'the delete is still a step');
   assert.equal(h.cue('a').values.name, 'one');
+});
+
+/** #2885: typing starts on cue a while a recovery is out, and the page hides while the recovery's
+ *  transaction is committing: the hide's save of the typing is in the mirror, unsettled, and the
+ *  recovery commits behind it without touching the mirror. */
+async function hideDuringRecoveryCommit() {
+  const h = harness();
+  h.recoversUnderLaterWrite('a', 'one', 'owed');
+  const recovered = h.hook.recoverDraft({ cueId: 'a' }, () => true);
+  await tick();
+  h.hook.beginGroup('a:name', h.cue('a'));
+  const refusal = deferred();
+  h.holds.push(refusal.promise);
+  const retained = h.hook.retainDraft('a', h.setName('a', 'typed'));
+  assert.equal(h.cue('a').values.name, 'typed', 'the hide\'s save is in the mirror');
+  h.recovery.resolve();
+  await tick();
+  /** The hide's save is refused in its transaction (the store holds the recovered text): the mirror
+   *  rolls back to the store. */
+  const refuse = () => {
+    h.elsewhere(show => { show.cues[0].values = { name: 'owed' }; return show; });
+    refusal.resolve(history.RUNDOWN_CHANGED);
+  };
+  return { h, recovered, retained, refuse };
+}
+
+test('a recovery that committed under a hide\'s save moves the typing once that save is refused (#2885)', async () => {
+  const { h, recovered, retained, refuse } = await hideDuringRecoveryCommit();
+  refuse();
+  assert.deepEqual(await Promise.all([recovered, retained]), [true, false]);
+  assert.deepEqual(h.rebases, [['a', 'one', 'owed']], 'the cue draft moves its base to the recovered text');
+  // The typing stays owed after the refused hide save: its next save lands over the recovered text.
+  assert.equal(await h.hook.writeDraft('a', h.setName('a', 'typed')), true);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  assert.equal(h.cue('a').values.name, 'typed', 'the typing is not lost');
+  assert.equal(h.cancelled.length, 0, 'the typing was never discarded');
+  assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED), 'the history was not cleared');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'owed', 'the recovered text is one Undo away');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'one');
+});
+
+test('a recovery waiting on a hide\'s save moves nothing once the editing session changed (#2885)', async () => {
+  const { h, recovered, refuse } = await hideDuringRecoveryCommit();
+  h.pause();
+  refuse();
+  assert.equal(await recovered, true);
+  await h.hook.settle();
+  assert.deepEqual(h.rebases, [], 'no base moves for a session that ended');
+  assert.equal(await h.hook.restore('undo'), false, 'no step was recorded');
 });
