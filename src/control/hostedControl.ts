@@ -3028,13 +3028,16 @@ function readLogRow(payload: unknown): ControlEventRow | null {
   return row as ControlEventRow;
 }
 
-/** The published row's version stamp, read as one field so the payload is not downloaded: what
+/** The published row's version stamp, read from its own column so the payload is not opened: what
  *  adoption matches copies against (designs/G1.md section 5). Null when unreadable, unpublished,
  *  or published before stamps. */
 export async function readPublishedStamp(showId: string): Promise<PayloadVersion | null> {
   const sb = await getSupabase();
   if (!sb) return null;
-  const { data, error } = await sb.from('control_shows').select('ver:output->ver').eq('id', showId).maybeSingle();
+  // `published_ver` (0118), which a publication in parts moves without writing `output` (#2670);
+  // an instance behind 0118 has only the payload's own stamp.
+  let { data, error } = await sb.from('control_shows').select('ver:published_ver').eq('id', showId).maybeSingle();
+  if (behindPublicationGuard(error)) ({ data, error } = await sb.from('control_shows').select('ver:output->ver').eq('id', showId).maybeSingle());
   if (error || !data) return null;
   return readPayloadVersion((data as { ver?: unknown }).ver);
 }

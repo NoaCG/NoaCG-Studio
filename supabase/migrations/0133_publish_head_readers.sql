@@ -1,4 +1,4 @@
--- live-path: eight control_* readers of the published payload replaced with their signatures and grants unchanged, and three new control_* helpers behind them
+-- live-path: nine control_* readers of the published payload replaced with their signatures and grants unchanged, and three new control_* helpers behind them
 --
 -- READERS COMPOSE FROM THE HEAD (#2670, fix plan step 2).
 --
@@ -25,6 +25,8 @@
 --                                 revision and the file's bytes from the head's parts.
 --   control_output_audio_manifest: the stamp and the sound list from the head.
 --   control_data_resolve:         the cues from the head.
+--   control_output_head (0120):   its head by the same test, so it is served exactly when the
+--                                 readers above compose from it.
 --
 -- control_output_seen, named in the plan, only stamps output_seen_at and never read the payload, so
 -- it is unchanged.
@@ -35,8 +37,8 @@
 -- readers read `output` again.
 --
 -- Backwards compatible with every open page and output: no signature, column, grant or policy
--- changes; each answer has the shape it had. Revert: create the eight readers again as 0071, 0131,
--- 0105, 0076 and 0047 define them, then drop the three helpers.
+-- changes; each answer has the shape it had. Revert: create the nine readers again as 0071, 0131,
+-- 0105, 0076, 0047 and 0120 define them, then drop the three helpers.
 
 set lock_timeout = '2s';
 set statement_timeout = '30s';
@@ -88,6 +90,31 @@ begin
   return (p_head - 'graphics') || jsonb_build_object('graphics', v_graphics);
 end $$;
 revoke all on function public.control_published_output(uuid, jsonb, jsonb) from public, anon, authenticated;
+
+-- 0120's head read, by the same test as every reader here (it also needs every part stored), so an
+-- output reading the head and one reading the payload are never served two publications.
+create or replace function public.control_output_head(p_output_slug text)
+returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare
+  v_s    record;
+  v_h    public.control_heads%rowtype;
+  v_live jsonb;
+begin
+  select s.id, s.title, s.live, s.published_ver, s.published_head into v_s
+    from public.control_shows s where s.output_slug = p_output_slug and p_output_slug is not null;
+  if v_s.id is null then return null; end if;
+  select * into v_h from public.control_heads h where h.show_id = v_s.id;
+  v_live := public.control_live_merged(v_s.live, v_h.live);
+  return jsonb_build_object(
+    'proto', 2,
+    'id', v_s.id, 'title', v_s.title,
+    'head', case when public.control_head_current(v_s.id, v_s.published_head, v_s.published_ver) then v_s.published_head end,
+    'live', public.control_live_seq(v_s.id, v_live, coalesce(v_h.seq, 0)),
+    'last_event_id', coalesce((select max(e.id) from public.control_events e where e.show_id = v_s.id), 0),
+    'epoch', v_h.epoch, 'seq', coalesce(v_h.seq, 0), 'graphics', coalesce(v_h.graphics, '{}'::jsonb),
+    'legacy', public.control_head_legacy(v_s.id, v_live));
+end $$;
 
 -- 0071's, with the payload composed.
 create or replace function public.control_show_by_slug(p_slug text)
@@ -271,7 +298,7 @@ declare
   v_id    uuid;
   v_name  text;
 begin
-  foreach v_name in array array['control_show_by_slug(text)', 'control_output_by_slug(text)', 'control_show_resolve(text)', 'control_output_resolve(text)'] loop
+  foreach v_name in array array['control_show_by_slug(text)', 'control_output_by_slug(text)', 'control_show_resolve(text)', 'control_output_resolve(text)', 'control_output_head(text)'] loop
     if not has_function_privilege('anon', 'public.' || v_name, 'EXECUTE') or not has_function_privilege('authenticated', 'public.' || v_name, 'EXECUTE') then
       raise exception '0133: a page can no longer call %', v_name;
     end if;
@@ -349,6 +376,9 @@ begin
        or public.control_output_ograf_show(v_oslug, 'new', v_old) is not null then
       raise exception '0133: control_output_ograf_show did not answer from the head';
     end if;
+    if public.control_output_head(v_oslug)->'head' is distinct from v_head then
+      raise exception '0133: control_output_head did not answer the current head';
+    end if;
     v_txt := public.control_output_ograf_file(v_show, v_oslug, v_rev, 'a.png');
     if v_txt is distinct from v_img or public.control_output_ograf_file(v_show, v_oslug, v_rev, 'b.png') is not null then
       raise exception '0133: control_output_ograf_file answered %', v_txt;
@@ -357,6 +387,11 @@ begin
     -- The partial_writes switch off: no reader serves the head (0120's kill switch).
     update public.system_settings set value = '{"on": false}' where key = 'partial_writes';
     if public.control_output_resolve(v_oslug)->'output' is distinct from v_stale
+       or (select b.output from public.control_output_by_slug(v_oslug) b) is distinct from v_stale
+       or (select b.output from public.control_show_by_slug(v_slug) b) is distinct from v_stale
+       or public.control_show_resolve(v_slug)->'output' is distinct from v_stale
+       or public.control_output_ograf_file(v_show, v_oslug, v_old, 'a.png') is distinct from 'data:image/png;base64,QUFBQQ=='
+       or public.control_output_head(v_oslug)->>'head' is not null
        or (select d.cues from public.control_data_resolve(v_key) d) is distinct from '[{"id":"old"}]'::jsonb
        or public.control_output_audio_manifest(v_oslug, 'old') is null
        or public.control_output_ograf_show(v_oslug, 'old', v_old) is distinct from v_show then
@@ -423,7 +458,8 @@ begin
        or (select d.cues from public.control_data_resolve(v_key) d) is distinct from '[{"id":"whole"}]'::jsonb
        or public.control_output_audio_manifest(v_oslug, 'whole') is null
        or public.control_output_ograf_show(v_oslug, 'whole', v_old) is distinct from v_show
-       or public.control_output_ograf_file(v_show, v_oslug, v_old, 'a.png') is distinct from 'data:image/png;base64,QUFBQQ==' then
+       or public.control_output_ograf_file(v_show, v_oslug, v_old, 'a.png') is distinct from 'data:image/png;base64,QUFBQQ=='
+       or public.control_output_head(v_oslug)->>'head' is not null then
       raise exception '0133: a head naming a missing part did not send every reader to output';
     end if;
 
