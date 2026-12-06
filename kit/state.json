@@ -155,6 +155,29 @@
         2894
       ],
       "stamped": true
+    },
+    {
+      "id": "fix-q1206",
+      "nonce": "fix-q1206-f-a3c1",
+      "state": "building",
+      "session": "session_017SdbwP56V5dQNAfusR92i1",
+      "branch": "claude/plan-cicd-followup-fix-q1206",
+      "specs": [
+        "import-svg-credits",
+        "editor-foundation",
+        "editor-groups",
+        "playout-cues"
+      ]
+    },
+    {
+      "id": "fix-pd",
+      "nonce": "fix-pd-f-7e52",
+      "state": "building",
+      "session": "session_017SdbwPwWNDc1nAoVuGBiDB",
+      "branch": "claude/plan-cicd-followup-fix-production-data",
+      "specs": [
+        "production-data"
+      ]
     }
   ],
   "triggers": {
@@ -422,6 +445,10 @@
     {
       "at": "2026-12-06T05:32:12.313Z",
       "event": "fix-2405 receipt: #2872 (operator-outage, test sync) and #2894 (key-tick, product) stamped and queued"
+    },
+    {
+      "at": "2026-12-06T05:34:01.339Z",
+      "event": "launched fix-q1206 (4 quarantined specs, 3 new overnight) and fix-pd (production-data)"
     }
   ],
   "decisions": [
