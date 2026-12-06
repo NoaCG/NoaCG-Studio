@@ -1,0 +1,289 @@
+// Disposable run of the public, anonymous editor. All authoring stays in this browser profile.
+import { chromium, expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import JSZip from 'jszip';
+
+const host = 'https://noacg.studio';
+const fixture = 'e2e/fixtures/illustrator-lower-third.svg';
+const sourceText = 'Alexandra Riva';
+const editedText = 'Mira Chen';
+const operatorText = 'Mira Chen Live';
+const artwork = '.imported-design';
+const targets = ['SPX export', 'CasparCG export', 'OGraf (EBU) export'] as const;
+const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const typedError = (value: unknown) => value instanceof Error ? value.message : String(value);
+
+async function shot(context: BrowserContext, page: Page, path: string) {
+  const session = await context.newCDPSession(page);
+  try {
+    const { data } = await session.send('Page.captureScreenshot', { format: 'png', fromSurface: true, captureBeyondViewport: false });
+    writeFileSync(path, Buffer.from(data, 'base64'));
+  } finally { await session.detach(); }
+}
+
+function contentType(path: string) {
+  const types: Record<string, string> = {
+    js: 'application/javascript', mjs: 'application/javascript', css: 'text/css',
+    svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', woff2: 'font/woff2', json: 'application/json',
+  };
+  return types[path.split('.').pop() ?? ''] ?? 'text/html';
+}
+
+async function playPackage(context: BrowserContext, bytes: Buffer, target: typeof targets[number], screenshot: string) {
+  const zip = await JSZip.loadAsync(bytes);
+  const files = Object.fromEntries(await Promise.all(Object.values(zip.files).filter(file => !file.dir).map(async file =>
+    [file.name.slice(file.name.indexOf('/') + 1), await file.async('nodebuffer')] as const)));
+  const page = await context.newPage();
+  const errors: string[] = [];
+  const failures: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('response', response => { if (response.status() >= 400) failures.push(new URL(response.url()).pathname); });
+  await page.route('http://walk-output.local/**', route => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname.slice(1));
+    const body = files[path];
+    return route.fulfill({ status: body || !path ? 200 : 404, contentType: contentType(path), body: body ?? '<!doctype html><body style="margin:0"></body>' });
+  });
+  const ograf = target.startsWith('OGraf');
+  try {
+    if (ograf) {
+      expect(Object.keys(files).some(path => path.endsWith('.ograf.json'))).toBe(true);
+      await page.goto('http://walk-output.local/');
+      const loaded = await page.evaluate(async () => {
+        const { default: Graphic } = await import('http://walk-output.local/graphic.mjs');
+        customElements.define('hosted-receiving-check', Graphic);
+        const element = document.createElement('hosted-receiving-check') as HTMLElement & { load(params: unknown): Promise<{ statusCode: number }> };
+        document.body.append(element);
+        return (await element.load({ data: {} })).statusCode;
+      });
+      expect(loaded).toBe(200);
+    } else {
+      const file = Object.keys(files).find(path => path.endsWith('.html') && !path.includes('controlpanel'));
+      expect(file).toBeTruthy();
+      await page.goto('http://walk-output.local/' + file);
+    }
+    const root = page.locator(artwork);
+    const field = page.locator('#f0');
+    const opacity = () => root.evaluate(element => getComputedStyle(element).opacity);
+    const action = (verb: 'play' | 'stop' | 'update', value = '') => page.evaluate(async ({ ograf, verb, value }) => {
+      if (ograf) {
+        const element = document.querySelector('hosted-receiving-check') as HTMLElement & {
+          playAction(params: unknown): Promise<{ statusCode: number }>;
+          stopAction(params: unknown): Promise<{ statusCode: number }>;
+          updateAction(params: unknown): Promise<{ statusCode: number }>;
+        };
+        if (verb === 'play') return (await element.playAction({})).statusCode;
+        if (verb === 'stop') return (await element.stopAction({})).statusCode;
+        return (await element.updateAction({ data: { f0: value } })).statusCode;
+      }
+      const runtime = window as unknown as { play(): void; stop(): void; update(data: string): void };
+      if (verb === 'update') runtime.update(JSON.stringify({ f0: value }));
+      else runtime[verb]();
+      return 200;
+    }, { ograf, verb, value });
+    expect(await action('play')).toBe(200);
+    await expect.poll(opacity).toBe('1');
+    await expect(field).toHaveText(editedText);
+    await expect(page.locator('svg.imported-design-art')).toBeVisible();
+    await shot(context, page, screenshot);
+    expect(await action('update', operatorText)).toBe(200);
+    await expect(field).toHaveText(operatorText);
+    expect(await action('stop')).toBe(200);
+    await expect.poll(opacity).toBe('0');
+    expect(await action('play')).toBe(200);
+    await expect.poll(opacity).toBe('1');
+    await expect(field).toHaveText(operatorText);
+    expect(errors).toEqual([]);
+    expect(failures).toEqual([]);
+    return { target, sha256: hash(bytes), size: bytes.length, files: Object.keys(files).length,
+      in: editedText, update: operatorText, outOpacity: 0, replay: operatorText };
+  } finally { await page.close(); }
+}
+
+for (const [width, height] of [[1366, 768], [1920, 1080]]) {
+  test('hosted SVG import to playout at native 125% in ' + width + 'x' + height, async ({}, info) => {
+    const extension = info.outputPath('zoom-extension');
+    mkdirSync(extension, { recursive: true });
+    writeFileSync(join(extension, 'manifest.json'), JSON.stringify({
+      manifest_version: 3, name: 'Hosted editor zoom measurement', version: '1.0',
+      permissions: ['tabs'], background: { service_worker: 'worker.js' },
+    }));
+    writeFileSync(join(extension, 'worker.js'), 'chrome.runtime.onInstalled.addListener(() => {});');
+    const context = await chromium.launchPersistentContext(info.outputPath('profile'), {
+      channel: 'chromium', headless: false, viewport: null, baseURL: host,
+      args: ['--window-size=' + width + ',' + height, '--disable-extensions-except=' + extension, '--load-extension=' + extension],
+    });
+    const page = context.pages()[0];
+    const record = { target: host, fixture, fixtureSha256: hash(readFileSync(fixture)), width, height,
+      browser: await page.evaluate(() => navigator.userAgent), stages: [] as string[], outputs: [] as Awaited<ReturnType<typeof playPackage>>[],
+      pageErrors: [] as string[], assetFailures: [] as string[], browserRequests: [] as string[],
+    } as Record<string, unknown> & { stages: string[]; outputs: Awaited<ReturnType<typeof playPackage>>[]; pageErrors: string[];
+      assetFailures: string[]; browserRequests: string[] };
+    page.on('pageerror', error => record.pageErrors.push(error.message));
+    page.on('response', response => {
+      const url = new URL(response.url());
+      if (url.origin === host && url.pathname.startsWith('/assets/') && response.status() >= 400) {
+        record.assetFailures.push(response.status() + ' ' + url.pathname);
+      }
+    });
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method())) {
+        record.browserRequests.push(request.method() + ' ' + url.origin + url.pathname);
+      }
+    });
+    const version = async () => {
+      const reply = await context.request.get('/version.json?walkthrough=' + Date.now(), { headers: { 'cache-control': 'no-cache' } });
+      expect(reply.ok()).toBe(true);
+      return await reply.json() as { commit: string; lastDeployAffectingCommit: string };
+    };
+    try {
+      const before = await version();
+      record.initialVersion = before;
+      expect(before.commit).toBe(process.env.HOSTED_REVISION);
+      await page.goto('/app?editor=foundation#/new');
+      const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+      const zoom = (factor?: number) => worker.evaluate(async ({ origin, factor }) => {
+        const api = (globalThis as unknown as { chrome: { tabs: {
+          query(filter: { url: string }): Promise<Array<{ id: number; url: string }>>;
+          setZoom(id: number, scale: number): Promise<void>;
+          getZoom(id: number): Promise<number>;
+        } } }).chrome.tabs;
+        const tab = (await api.query({ url: origin + '/*' })).find(tab => tab.url?.startsWith(origin + '/app'));
+        if (!tab) throw new Error('Public editor tab missing');
+        if (factor !== undefined) await api.setZoom(tab.id, factor);
+        return api.getZoom(tab.id);
+      }, { origin: host, factor });
+      expect(await zoom(1.25)).toBe(1.25);
+      const geometry = () => page.evaluate(() => ({
+        outerWidth, outerHeight, innerWidth, innerHeight, devicePixelRatio, visualScale: visualViewport?.scale,
+      }));
+      await expect.poll(geometry).toMatchObject({ outerWidth: width, outerHeight: height, devicePixelRatio: 1.25, visualScale: 1 });
+      record.geometry = await geometry();
+      record.stages.push('native 125%');
+      const noThanks = page.getByRole('button', { name: 'No thanks', exact: true });
+      await page.addLocatorHandler(noThanks, () => noThanks.click());
+      await page.locator('[data-entry="import-graphic"]').click();
+      await page.locator('.wz-drop input[type=file]').setInputFiles(fixture);
+      await expect(page.getByTestId('import-svg-card')).toBeVisible();
+      await shot(context, page, info.outputPath('01-import.png'));
+      await page.getByTestId('wz-skip-to-finish').click();
+      await page.getByTestId('wz-finish-edit-artwork').click();
+
+      const canvas = page.getByTestId('foundation-canvas');
+      const frame = page.frameLocator('iframe[title="Foundation graphic preview"]');
+      const field = frame.locator('#f0');
+      const row = page.locator('.ef-track:not(.ef-property-track)[data-selector="#f0"]');
+      const ready = async () => {
+        await expect(canvas).toHaveAttribute('data-pending', 'false');
+        await expect(page.locator('.ef-stage-error')).toHaveCount(0);
+        await expect(canvas).toBeVisible();
+      };
+      const seekSettled = async () => {
+        const ruler = page.getByRole('slider', { name: 'Playhead', exact: true });
+        await ruler.press('Home');
+        for (const key of ['Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight']) {
+          await ruler.press(key);
+        }
+        await expect(ruler).toHaveAttribute('aria-valuenow', '1');
+        await ready();
+      };
+      await ready();
+      await seekSettled();
+      expect((await canvas.boundingBox())!.height).toBeGreaterThanOrEqual(180);
+      await expect(frame.locator('svg.imported-design-art')).toBeVisible();
+      await expect(field).toHaveText(sourceText);
+      await row.locator('.ef-layer').click();
+      const offset = page.locator('.ef-animation-properties').getByRole('textbox', { name: 'Position X', exact: true });
+      await expect(offset).toHaveValue('80');
+      await offset.fill('94');
+      await offset.press('Enter');
+      await expect(offset).toHaveValue('94');
+      await page.getByRole('button', { name: 'Undo', exact: true }).click();
+      await expect(offset).toHaveValue('80');
+      await page.getByRole('button', { name: 'Redo', exact: true }).click();
+      await expect(offset).toHaveValue('94');
+      await page.getByRole('textbox', { name: 'Artwork text', exact: true }).fill(editedText);
+      await page.getByRole('button', { name: 'Apply text', exact: true }).click();
+      await expect(field).toHaveText(editedText);
+      record.stages.push('SVG import, text, position, Undo and Redo');
+      await shot(context, page, info.outputPath('02-edited.png'));
+
+      const savedName = 'Hosted SVG rehearsal ' + width;
+      await page.getByTestId('save-graphic').click();
+      await page.getByTestId('save-name').fill(savedName);
+      await page.getByTestId('save-confirm').click();
+      await expect(page.getByTestId('save-status')).toHaveText('Saved');
+      await page.getByTestId('open-home').click();
+      await page.reload();
+      await page.getByTestId('home-nav-graphics').click();
+      const saved = page.locator('.lib-row', { hasText: savedName });
+      await saved.getByTestId('open-graphic').click();
+      await expect(page.getByTestId('graphic-control-page')).toBeVisible();
+      await page.getByTestId('control-open-editor').click();
+      await ready();
+      await seekSettled();
+      await row.locator('.ef-layer').click();
+      await expect(page.locator('.ef-document-name')).toHaveText(savedName);
+      await expect(field).toHaveText(editedText);
+      await expect(offset).toHaveValue('94');
+      expect(await zoom()).toBe(1.25);
+      record.stages.push('save, reload, reopen from library, verify saved edits');
+      await shot(context, page, info.outputPath('03-reopened.png'));
+
+      await page.getByTestId('open-home').click();
+      await page.getByTestId('home-nav-graphics').click();
+      await saved.getByTestId('open-graphic').click();
+      const rehearsal = page.frameLocator('.control-page-preview iframe');
+      const opacity = () => rehearsal.locator(artwork).evaluate(element => getComputedStyle(element).opacity);
+      await expect(rehearsal.locator('#f0')).toHaveText(editedText);
+      await page.getByTestId('control-play').click();
+      await expect.poll(opacity).toBe('1');
+      await page.getByTestId('control-stop').click();
+      await expect.poll(opacity).toBe('0');
+      await page.getByTestId('control-play').click();
+      await expect.poll(opacity).toBe('1');
+      await expect(rehearsal.locator('#f0')).toHaveText(editedText);
+      expect(await zoom()).toBe(1.25);
+      await shot(context, page, info.outputPath('04-rehearsal.png'));
+      record.stages.push('hosted rehearsal In, Out and replay');
+
+      await page.getByTestId('control-home').click();
+      await page.getByTestId('home-nav-graphics').click();
+      await saved.getByTestId('row-menu').click();
+      await saved.getByTestId('export-graphic').click();
+      const dialog = page.getByTestId('export-window');
+      const receiver = await chromium.launch({ headless: true });
+      const receiverContext = await receiver.newContext({ viewport: { width: 1920, height: 1080 } });
+      try {
+        for (const target of targets) {
+          await dialog.getByRole('radio', { name: target, exact: false }).check();
+          const pending = page.waitForEvent('download');
+          await dialog.getByRole('button', { name: 'Validate & download (' + target + ')', exact: true }).click();
+          const file = await pending;
+          expect(await file.failure()).toBeNull();
+          const bytes = readFileSync((await file.path())!);
+          const screenshot = info.outputPath('05-' + target.split(' ')[0].toLowerCase() + '.png');
+          record.outputs.push(await playPackage(receiverContext, bytes, target, screenshot));
+          writeFileSync(info.outputPath(file.suggestedFilename()), bytes);
+        }
+      } finally { await receiver.close(); }
+      expect(await zoom()).toBe(1.25);
+      expect(record.pageErrors).toEqual([]);
+      expect(record.assetFailures).toEqual([]);
+      const after = await version();
+      record.finalVersion = after;
+      expect(after.commit).toBe(before.commit);
+      record.stages.push('downloaded SPX, CasparCG and OGraf play, data update, stop and replay');
+    } catch (error) {
+      record.failure = typedError(error);
+      await shot(context, page, info.outputPath('failure.png')).catch(() => {});
+      writeFileSync(info.outputPath('failure-aria.txt'), await page.locator('body').ariaSnapshot().catch(typedError));
+      throw error;
+    } finally {
+      writeFileSync(info.outputPath('receipt.json'), JSON.stringify(record, null, 2));
+      await context.close();
+    }
+  });
+}
