@@ -5799,6 +5799,122 @@ test('AC-12: missing timing or a diagnostic Audio mute disarms without discardin
   }
 });
 
+test('AC-12: guarded Ending and Resume publish only after a fresh post-file witness', async t => {
+  for (const verb of ['ending', 'resume']) {
+    for (const fault of ['rewind', 'replacement', 'timing', 'phase', 'routing', 'folder rewind', 'folder changed', 'folder failed', 'current']) {
+      await t.test(`${verb}, ${fault}`, async t => {
+        const player = fault === 'routing' ? 'audio' : 'clips';
+        const file = player === 'audio' ? 'sting.wav' : 'clip B.mp4';
+        const title = player === 'audio' ? 'NoaCG Audio' : 'NoaCG Clips';
+        const command = verb === 'ending' ? 'LoopOff' : 'Play';
+        let changing = false;
+        let acknowledged = false;
+        let checked = false;
+        let changedFolder = false;
+        const fixture = await timedFixture(t, {
+          inputs: [{ type: 'VideoList', title, muted: false }],
+          afterFunction(name) {
+            if (changing && name === command) acknowledged = true;
+            return false;
+          },
+        });
+        const take = await fixture.take(file, { playback: { end: verb === 'resume' ? 'clear' : 'hold' } });
+        assert.equal(take.ok, true, JSON.stringify(take));
+        const row = fixture.fake.inputs.find(input => input.title === title);
+        const slot = fixture.player(player);
+        const act = (verb, playback) => fixture.adapter.act(fixture.target, {
+          verb, slot, item: { kind: 'media', name: file }, expectedPlayerInstance: take.instance,
+          requireMeasuredPlayer: true, ...(playback && { playback }),
+        });
+        row.position = 2000;
+        const state = async () => (await fixture.adapter.overlays(fixture.target)).value.players?.find(input => input.player === player);
+        assert.equal((await state()).instance, take.instance);
+        if (verb === 'resume') assert.equal((await act('pause')).ok, true);
+        const relativeFile = fixture.media.relativeFile;
+        fixture.media.relativeFile = async (...args) => {
+          const verified = await relativeFile(...args);
+          if (!acknowledged || checked) return verified;
+          checked = true;
+          if (fault === 'rewind') row.position = 100;
+          if (fault === 'replacement') row.list = [join(fixture.root, 'clip A.mp4')];
+          if (fault === 'timing') Object.assign(row, { position: 0, duration: 0 });
+          if (fault === 'phase') row.state = 'Paused';
+          if (fault === 'routing') row.muted = true;
+          if (fault === 'current') row.position = 2200;
+          return verified;
+        };
+        const folder = fixture.media.folder;
+        fixture.media.folder = async (...args) => {
+          const root = await folder(...args);
+          if (checked && !changedFolder && fault.startsWith('folder')) {
+            changedFolder = true;
+            if (fault === 'folder changed') return join(root, 'different');
+            if (fault === 'folder failed') throw new Error('Folder lookup failed');
+            row.position = 100;
+          }
+          return root;
+        };
+        const before = fixture.fake.functions.length;
+        changing = true;
+        const result = await act(verb, verb === 'ending' ? { end: 'clear' } : undefined);
+        assert.equal(checked, true);
+        if (fault.startsWith('folder')) assert.equal(changedFolder, true);
+        assert.deepEqual(fixture.fake.functions.slice(before).map(write => [write.name, write.params.Input]), [[command, row.key]]);
+        if (fault === 'current') {
+          assert.equal(result.ok, true, JSON.stringify(result));
+          assert.equal(result.instance, take.instance);
+          assert.equal((await state()).position, 2.2);
+          assert.equal(fixture.callbacks.size, 1);
+        } else {
+          assert.equal(result.ok, false, JSON.stringify(result));
+          assert.equal(result.error.code, 'uncertain');
+          assert.equal(result.instance, undefined);
+          assert.equal(fixture.callbacks.size, 0);
+          if (['rewind', 'replacement', 'folder rewind'].includes(fault)) assert.equal((await state())?.instance, undefined);
+          await fixture.advance(5000);
+          assert.equal(fixture.fake.functions.length, before + 1);
+          assert.equal(row.list.length, 1);
+        }
+      });
+    }
+  }
+});
+
+test('AC-12: final Ending proof preserves an established native Loop wrap', async t => {
+  let ending = false;
+  const fixture = await timedFixture(t, {
+    afterFunction(name) {
+      if (ending && name === 'LoopOff') fixture.row().position = 100;
+      return false;
+    },
+  });
+  const take = await fixture.take('clip B.mp4', { playback: { end: 'loop' } });
+  assert.equal(take.ok, true);
+  fixture.row().position = 3800;
+  assert.equal((await fixture.read()).instance, take.instance);
+  ending = true;
+  const clear = await fixture.expected(take.instance, 'ending', { playback: { end: 'clear' } });
+  assert.equal(clear.ok, true, JSON.stringify(clear));
+  assert.equal(clear.instance, take.instance);
+  assert.equal(fixture.row().loop, false);
+  assert.equal(fixture.callbacks.size, 1);
+});
+
+test('vMix plain Resume keeps passive V5 identity when native timing is 0/0', async t => {
+  const fixture = await timedFixture(t);
+  const take = await fixture.take('clip B.mp4');
+  assert.equal(take.ok, true);
+  const act = verb => fixture.adapter.act(fixture.target, { verb, slot: fixture.player() });
+  assert.equal((await act('pause')).ok, true);
+  Object.assign(fixture.row(), { duration: 0, position: 0 });
+  const before = fixture.fake.functions.length;
+  const resume = await act('resume');
+  assert.equal(resume.ok, true, JSON.stringify(resume));
+  assert.equal(resume.instance, take.instance);
+  assert.deepEqual(fixture.fake.functions.slice(before).map(write => write.name), ['Play']);
+  assert.equal(fixture.callbacks.size, 0);
+});
+
 test('AC-12: an acknowledged live ending may change the measured Loop mode', async t => {
   const fixture = await timedFixture(t, { loopDelayMs: 70 });
   const take = await fixture.take('clip B.mp4', { playback: { end: 'clear' } });

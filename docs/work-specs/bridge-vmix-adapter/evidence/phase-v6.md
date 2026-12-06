@@ -477,3 +477,45 @@ the gain-only 0/0 path passed. The Linux CLI build, 171 focused fake TCP cases,
 16-case boundary run also covered the added post-Play fault. This uses the one
 authorized rewind repair after the replacement Take, guarded Out,
 stopped-frame and pre-trim repairs and three prior timed-presentation attempts.
+
+## Confirm Ending and Resume after the last file check
+
+The independent full-diff review of `1d444f0110eac8100224c89020233dd08f379934`
+returned grade B. Both Take rewind repairs passed. A post-acknowledgment media
+lookup could still invalidate the observation used by guarded Hold to Clear
+and guarded untrimmed Resume of a paused Clear. A rewind from 2,000 to 100 ms
+or a foreign replacement during that lookup returned the old instance as a
+success and armed Clear. The next state read retired the instance.
+
+An acknowledged Ending or Resume requires a fresh native read after the last
+file or media-folder lookup before Bridge commits the ending, returns success
+for the instance or arms work. That read must positively confirm the same
+resolved occurrence and generation, continuity, expected phase, native Loop
+and required route. An established native Loop can still wrap as the
+acknowledged change is first confirmed. The final read uses the resulting
+Loop and continuity point. Resume must confirm Running and any active trim.
+A stopped Ending must keep its exact frozen frame. Passive V5 0/0 and an
+operator-muted legacy Audio Ending remain supported without timed authority.
+Media scope must still agree with the checked occurrence. Covered recovery
+requires positive proof before its own guarded writes and fresh confirmation
+of its resulting presentation. Semantic ending and timer state follow that
+proof. A missing, changed or failed scope or native confirmation returns
+uncertainty and grants no further write or timer. A definite takeover or
+rewind retires the instance under the existing Rules.
+
+The fresh Rules reviewer `v6_ending_resume_once_rules` returned **AGREE WITH
+CORRECTIONS** before product edits. The maintained fake reproduced all four
+stale successes on `1d444f01` (exit 1). The repaired focused CLI run passed
+128 cases (exit 0), including both actions with rewind, replacement, timing,
+phase, route and folder faults, plus continued playback, native Loop and
+passive 0/0 controls. The Linux CLI build, Studio typecheck and focused lint
+passed. The focused Studio run passed 87 cases, the changed-path gate passed
+415, and Chromium job `j-0013` passed four cases (all exit 0).
+
+The wider CLI selector also picked up a Take diagnostic assertion (AC-9).
+Its 129 passes and one failure gave exit 1. The isolated assertion failed
+with the same uncertainty message on pinned source and the candidate. The
+expected diagnostic advises Clear or Out. That Take path was outside this
+Ending and Resume repair. This is one additional owner-authorized attempt
+after the rewind, replacement Take, guarded Out, stopped-frame and pre-trim
+repairs, and three earlier timed-presentation attempts.

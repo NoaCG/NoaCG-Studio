@@ -1580,18 +1580,18 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       return current;
     };
     const changed = () => refused(VMIX_PLAYER_TITLE[player] + ' no longer holds the playback instance this action expected.');
-    const ownedIn = (xml: VmixXml) => {
+    const ownedIn = (xml: VmixXml, instance = guardedInstance) => {
       const candidate = match(xml);
       const saved = reconcileObserved(port, player, candidate);
-      if (guardedInstance && candidate && !('error' in candidate) && saved?.take?.presented && saved.take.id === guardedInstance) return candidate;
+      if (instance && candidate && !('error' in candidate) && saved?.take?.presented && saved.take.id === instance) return candidate;
     };
     const canConfirmTiming = (list: VmixVideoList) => {
       const timedEnding = action.verb === 'ending' && expectedInstance !== undefined;
       return (!action.requireMeasuredPlayer && !fadedOut && !timedEnding && guardedInstance === expectedInstance) || hasTiming(list);
     };
-    const rereadOwned = async () => {
+    const rereadOwned = async (instance = guardedInstance) => {
       const latest = await mixer.read();
-      const candidate = latest.ok && ownedIn(latest.value);
+      const candidate = latest.ok && ownedIn(latest.value, instance);
       if (!candidate) return changed();
       return canConfirmTiming(candidate.list) ? candidate
         : refused('vMix did not confirm playback timing on ' + VMIX_PLAYER_TITLE[player] + '. Wait for the player to report it.');
@@ -1736,12 +1736,15 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const { key } = current.input;
     const expectedList = current.list;
     const take = saved.take;
+    const generation = saved.generation;
+    const endingOrResume = action.verb === 'ending' || action.verb === 'resume';
     const send = keyed(mixer, key);
     const nextEnd = action.verb === 'ending' ? action.playback?.end ?? 'hold' : undefined;
     const loop = nextEnd === 'loop' && !take?.trim;
     const verb = action.verb === 'ending' ? (loop ? 'LoopOn' : 'LoopOff') : action.verb === 'resume' ? 'Play' : 'Pause';
     let after: VmixVideoList | Failure | undefined;
     let emptyMuteSource: MediaOccurrence | undefined;
+    let restoredPresentation: Pick<OccurrenceGuard, 'fader' | 'muted'> | undefined;
     let raw: string;
     if (action.verb === 'pause' && transferred) {
       after = expectedList;
@@ -1772,10 +1775,12 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
             delete take.presentation.fade;
             delete take.presentation.stoppedExit;
           }
+          restoredPresentation = { fader, muted: revealed.muted };
           after = revealed;
         } else {
           const revealed = await restorePresentation(mixer, take, send, running);
           if ('error' in revealed) return revealed;
+          restoredPresentation = { fader: take.fader, muted: revealed.muted };
           after = revealed;
         }
       }
@@ -1835,9 +1840,44 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
           : undefined,
       });
     }
-    if (after && 'error' in after) return after;
+    const unconfirmed = () => uncertain('confirming the current player after ' + verb);
+    if (after && 'error' in after) return endingOrResume ? unconfirmed() : after;
     if (!after || (action.verb === 'resume' && !readyForPlayback(player, after))) {
       return uncertain(empty ? 'emptying the player' : verb);
+    }
+    // Resolve media scope before the native witness used for publication or covered restoration.
+    let publicationRoot: string | undefined;
+    const confirmPublication = async (expected: VmixVideoList, active: TakeIdentity) => {
+      try {
+        const fresh = await rereadOwned(active.id);
+        if ('error' in fresh || fresh.input.key !== key || saved.take !== active || saved.generation !== generation) return;
+        const list = fresh.list;
+        const measured = guardedInstance !== undefined || active.timedConnectionId !== undefined;
+        const passiveEnding = !measured && action.verb === 'ending';
+        const muted = restoredPresentation?.muted ?? (passiveEnding ? expected.muted : guardFor(active).muted);
+        const fader = restoredPresentation?.fader ?? guardFor(active).fader;
+        const naturallyCompleted = action.verb === 'ending' && expected.state === 'Running' && !expected.loop &&
+          list.state === 'Completed' && list.durationMs > 0 && list.positionMs === list.durationMs;
+        if (!sameSelection(list, expected) || list.loop !== expected.loop ||
+            (measured && (!hasTiming(list, active.file) || list.durationMs !== expected.durationMs)) ||
+            (list.state !== expected.state && !naturallyCompleted) ||
+            (expected.state !== 'Running' && list.positionMs !== expected.positionMs) ||
+            (muted !== undefined && list.muted !== muted) || (fader !== undefined && !volumeAt(list.volume, fader)) ||
+            (action.verb === 'resume' && (list.state !== 'Running' || (active.trim && !inSegment(list, active.trim))))) return;
+        return list;
+      } catch {
+        return;
+      }
+    };
+    if (endingOrResume && take) {
+      try {
+        publicationRoot = setup.root ?? await withinVmixDeadline(mixer.until, () => media.folder(port));
+      } catch {
+        return unconfirmed();
+      }
+      const proved = await confirmPublication(after, take);
+      if (!proved || !sameVmixPath(publicationRoot, take.root)) return unconfirmed();
+      after = proved;
     }
     if (empty) {
       delete saved.take;
@@ -1855,10 +1895,6 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       const { presentation } = take;
       if (!presentation.cover) rememberSelection(take, after);
       else if (transferred) take.list = after;
-      if (nextEnd !== undefined && action.verb === 'ending') {
-        take.end = nextEnd;
-        take.fadeOut = action.playback?.fadeOut === undefined ? undefined : Math.round(action.playback.fadeOut * 1000);
-      }
       const entrance = !transferred && presentation.fade?.kind === 'in';
       if (guardedInstance && (!presentation.cover || transferred) && !entrance &&
           (presentation.alpha !== 255 || presentation.ramp || presentation.stoppedExit)) {
@@ -1867,13 +1903,23 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
         const revealed = await restorePresentation(mixer, take, send, phase);
         if ('error' in revealed) return revealed;
         after = revealed;
+        if (endingOrResume) {
+          restoredPresentation = { fader: take.fader, muted: revealed.muted };
+          const proved = await confirmPublication(after, take);
+          if (!proved) return unconfirmed();
+          after = proved;
+        }
+      }
+      if (nextEnd !== undefined && action.verb === 'ending') {
+        take.end = nextEnd;
+        take.fadeOut = action.playback?.fadeOut === undefined ? undefined : Math.round(action.playback.fadeOut * 1000);
       }
       if ((guardedInstance || trim && action.verb === 'resume') && (action.verb === 'resume' || nextEnd !== undefined)) {
         take.armed = after.state === 'Running' || (after.state === 'Completed' && nextEnd === 'clear');
       }
       const keepEntrance = !presentation.cover && entrance;
       if (!presentation.cover && (keepEntrance || take.armed && (take.trim || take.end === 'clear'))) {
-        const root = setup.root ?? await withinVmixDeadline(mixer.until, () => media.folder(port));
+        const root = publicationRoot ?? setup.root ?? await withinVmixDeadline(mixer.until, () => media.folder(port));
         attachWork(port, player, saved, take, mixer, root, { pausedAtBoundary: after.state === 'Paused' });
       }
     }
