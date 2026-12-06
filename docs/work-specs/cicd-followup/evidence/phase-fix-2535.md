@@ -221,7 +221,7 @@ at 6e25f921 (the reviewed code; later commits change only this file and the merg
 **77 of 77 passed** in 53.4 min (pre-fix 1.1 h). Line 797 took about 31 s a run (53 s pre-fix).
 
 **(2) met.** 13 configured-suite dispatches at fd463b20 (the same code as 6e25f921), one after
-another, 4 shards, the workflow's own worker count. publish-guard passed on the first attempt in
+another except runs 3 and 4, which overlapped (a dispatch the script misread as failed), 4 shards, the workflow's own worker count. publish-guard passed on the first attempt in
 all 13, 0 failures and 0 retries:
 
 | # | Run | Run result | publish-guard first attempt |
