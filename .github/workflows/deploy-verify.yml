@@ -11,12 +11,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 4
+          ref: 8417301c6e1f378214508fbb77847bd4396e1c2f
+          fetch-depth: 8
           persist-credentials: false
-      - name: Confirm product commit and evidence-only workflow change
+      - name: Confirm exact feature-branch checkout
         run: |
-          test "$(git rev-parse HEAD^^)" = 9d7accfe854890b5a23b622262a2c7499404f797
-          test "$(git diff --name-only 9d7accfe854890b5a23b622262a2c7499404f797 HEAD)" = .github/workflows/deploy-verify.yml
+          test "$(git rev-parse HEAD)" = 8417301c6e1f378214508fbb77847bd4396e1c2f
+          git status --short --branch
+          git diff --name-only 22531bea986e14568c65d19a21666bf9c6e8bb0c HEAD
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -31,7 +33,8 @@ jobs:
           job="$(grep -oE 'j-[0-9]+' /tmp/noacg-blank-placement-queue.txt | head -1)"
           test -n "$job"
           node scripts/jobs.mjs wait "$job" --timeout-min 6
-      - name: Affected source gates
+          node scripts/jobs.mjs log "$job"
+      - name: Affected source gates on the product tree
         run: timeout 5m npm run gates -- run --changed 22531bea986e14568c65d19a21666bf9c6e8bb0c
       - uses: actions/upload-artifact@v4
         if: always()
