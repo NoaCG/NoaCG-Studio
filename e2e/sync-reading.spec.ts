@@ -24,6 +24,9 @@ test('a device-only workspace names no account, signed out or not', () => {
 
 test('an expired session asks to resume and names nobody', () => {
   expect(readSync({ phase: 'offline' }, at({ user: null }))).toMatchObject({ tone: 'warn', action: 'resume', account: null });
+  // The session timer ends the session before the auth state drops its user.
+  expect(readSync({ phase: 'offline' }, at())).toMatchObject({ tone: 'warn', action: 'resume', account: null });
+  expect(readSync({ phase: 'offline' }, at(), { save: { productionId: 'p', name: 'Crew' }, since: null })).toMatchObject({ action: 'resume', account: null });
 });
 
 test('another account signed in over a library it does not own is not named', () => {

@@ -101,5 +101,8 @@ export function readSync(state: SyncState, context: SyncContext, team?: { save: 
   const words = team ? describeTeam(team.save, state, team.since, context) : describe(state, context);
   const { user, library } = context;
   const ours = !!user && (!!team || library === user.id);
-  return { ...words, account: words.tone !== 'local' && ours ? user!.email ?? null : null };
+  // An expired session can keep its user in the auth state (syncController ends it on a timer), so
+  // a reading that asks to resume names nobody either way.
+  const named = ours && words.tone !== 'local' && words.action !== 'resume';
+  return { ...words, account: named ? user!.email ?? null : null };
 }
