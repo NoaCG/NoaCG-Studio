@@ -34,8 +34,19 @@
     "policy": "Codex Cloud NoaCG-Studio, restricted network enforced, Approve for me. Desktop coordinator keeps its existing managed permissions. No unattended wake.",
     "originalBinding": "ccarenv_b64_Y2NhcmVudl8xNmNlODA4YjUyMzQ4MTkxYWE1ZmI1ZDQ0OGU1NGIzNA"
   },
-  "waitingOn": null,
-  "inFlight": [],
+  "waitingOn": {
+    "what": "PRs #2947 and #2949 currently allocate ProductionPage.tsx. Cloud can build on other paths. Real-vMix acceptance remains deferred."
+  },
+  "inFlight": [
+    {
+      "head": "7e8223f34ec1e153e718270b66a38525f8acea96",
+      "note": "Cloud build acknowledged. Isolated Bridge and test work first.",
+      "phase": "v6",
+      "session": "6b1479d4-5d64-83ed-87c6-ad64d3e97051",
+      "step": "build",
+      "pr": 2575
+    }
+  ],
   "owner": [],
   "fixes": [],
   "triggers": []
