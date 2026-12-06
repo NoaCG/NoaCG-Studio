@@ -998,7 +998,9 @@ test.describe('five accounts at once', () => {
     test.setTimeout(120_000);
     scene = await openScene(browser, page, 5);
     const before = await serverState(scene);
-    const report = await run(scene, { ms: 30_000, tickMs: 3_000, messageEveryMs: 9_000, reloadAt: 0.3, offlineAt: 0.5, offlineMs: 8_000 });
+    // Six Takes, each pressed while everyone works, however long the runner takes to drive the
+    // pages: a run that fits only five in 30 s goes on until the sixth has run (#2889).
+    const report = await run(scene, { ms: 30_000, takes: 6, tickMs: 3_000, messageEveryMs: 9_000, reloadAt: 0.3, offlineAt: 0.5, offlineMs: 8_000 });
     expect(report.errors, 'every role ran to the end').toEqual([]);
     expect(report.reloads, 'one page reloaded').toBe(1);
     expect(report.offline, 'one page lost its connection and got it back').not.toBeNull();
@@ -1006,6 +1008,9 @@ test.describe('five accounts at once', () => {
     // No command lost.
     expect(report.takes.length).toBeGreaterThan(5);
     expect(report.takes.filter((t) => t.ranAt === null).map((t) => t.label), 'every Take ran on the output').toEqual([]);
+    // The bound a 30 s window of as many Takes as fit used to imply, stated on its own so it does not
+    // depend on how fast the runner drives the pages (every Take ran in 53 to 522 ms over 40 runs, #2889).
+    expect(report.takes.filter((t) => t.ranAt !== null && t.ranAt - t.pressAt > 2_000).map((t) => `${t.label}: ${Math.round(t.ranAt! - t.pressAt)} ms`), 'every Take ran within 2 s of its press').toEqual([]);
     expect(report.goals).toBeGreaterThan(3);
     expect(report.messages.filter((m) => !m.prepared), 'every message became a cue').toEqual([]);
 
@@ -1038,7 +1043,7 @@ test.describe('five accounts at once', () => {
     for (const label of [...s.takes, s.score]) expect(state.cues[label], `${label}, which nobody writes, keeps its text`).toBe(before.cues[label]);
     for (const m of report.messages) expect(state.labels, `a cue from "${m.body}"`).toContain(m.body);
     expect(state.conflicted, 'no conflicted copy anywhere').toEqual([]);
-    test.info().annotations.push({ type: 'press to ran (ms, not judged here)', description: JSON.stringify(report.takes.map((t) => Math.round(t.ranAt! - t.pressAt))) });
+    test.info().annotations.push({ type: 'press to ran (ms)', description: JSON.stringify(report.takes.map((t) => Math.round(t.ranAt! - t.pressAt))) });
   });
 
   function pickCues(cues: Record<string, string>, labels: string[]): Record<string, string> {

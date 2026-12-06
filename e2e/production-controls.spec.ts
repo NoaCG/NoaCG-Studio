@@ -221,7 +221,7 @@ test('published, a Take is pending until the command log answers, then logged, n
 // row id, where a send that commits late can air over a later Take. It used to go there for good
 // on any refused resolve, silently. Now a refusal is asked again, and a page that does end up
 // there (a server with no sequence road) says so under the on-air chip.
-async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown) => { status: number; body: unknown } | { delay: number } | null): Promise<{ sendsSeq: () => number; sendsById: () => number; numbered: { t: string; press: number }[] }> {
+async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown, body: unknown) => { status: number; body: unknown } | { delay: number } | null): Promise<{ sendsSeq: () => number; sendsById: () => number; numbered: { t: string; press: number }[] }> {
   const backend = await standInBackend(page);
   let fixture: unknown = null;
   let seq = 0;
@@ -232,7 +232,7 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown)
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS', 'content-type': 'application/json' };
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const rpc = new URL(req.url()).pathname.split('/').pop() ?? '';
-    const special = answer(rpc, fixture);
+    const special = answer(rpc, fixture, rpc === 'control_send_seq' ? req.postDataJSON() : null);
     if (special && 'delay' in special) await new Promise((r) => setTimeout(r, special.delay));
     else if (special) return route.fulfill({ status: special.status, headers, body: JSON.stringify(special.body) });
     if (rpc === 'control_show_resolve') return route.fulfill({ status: 200, headers, body: JSON.stringify(fixture) });
@@ -289,6 +289,50 @@ test('a Take nobody answers says "still sending", and leaving the production sto
   const left = sends.length;
   await page.waitForTimeout(10_000);
   expect(sends.length, 'nothing is sent after the production closed').toBe(left);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+// #2656: on a server that applies an All out once (its answers say all_out_once), an All out nobody
+// answers is sent until it lands, past the old 4 s window: every copy after the first is marked
+// `held`, "still sending" with Stop sending appears, and All out can be pressed again. Stop sending
+// ends it with words, and no copy leaves after.
+test('an All out nobody answers is sent until it lands, frees All out, and Stop sending ends it (#2656)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const allOuts: { at: number; held: boolean }[] = [];
+  page.on('request', (r) => {
+    if (!r.url().includes('/rpc/control_send_seq') || r.method() !== 'POST') return;
+    const sender = (r.postDataJSON() as { p_sender: { all_out?: true; held?: true } }).p_sender;
+    if (sender.all_out) allOuts.push({ at: Date.now(), held: sender.held === true });
+  });
+  const epoch = '00000000-0000-4000-8000-00000000a656';
+  await publishedPage(page, (rpc, fixture, body) =>
+    rpc === 'control_show_resolve'
+      ? { status: 200, body: { ...(fixture as object), epoch } }
+      : rpc === 'control_send_seq'
+        ? (body as { p_sender: { all_out?: true } }).p_sender.all_out
+          ? { delay: 120_000 }
+          : { status: 200, body: { ok: true, epoch, head: { graphics: {} }, skipped: [], all_out_once: true } }
+        : null,
+  );
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  const air = page.getByTestId('program-air');
+  await expect(air).toHaveAttribute('data-state', 'logged');
+  const allOut = page.getByTestId('verb-out-all');
+  await allOut.click();
+  await expect(allOut).toHaveText('Clearing…');
+  await expect(air).toHaveText(/still sending/, { timeout: 10_000 });
+  await expect(page.getByTestId('stop-sending')).toBeVisible();
+  await expect(allOut, 'the panic control is free again').toHaveText('■ All out');
+  await expect(allOut).toBeEnabled();
+  await expect.poll(() => allOuts.length, { message: 'sent again past the old window', timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  expect(allOuts.map((a) => a.held).slice(0, 2), 'the first copy goes unmarked, every later one `held`').toEqual([false, true]);
+  await page.getByTestId('stop-sending').click();
+  await expect(page.getByTestId('production-note')).toContainText('sending stopped');
+  await expect(page.getByTestId('stop-sending')).toHaveCount(0);
+  const left = allOuts.length;
+  await page.waitForTimeout(10_000);
+  expect(allOuts.length, 'nothing is sent after Stop sending').toBe(left);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 });
 

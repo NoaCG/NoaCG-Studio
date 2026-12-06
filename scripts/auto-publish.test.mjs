@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { createAutoPublisher, OTHERS_GRACE_MS, RED_AFTER_MS, RED_HEADER } = await import('../src/control/autoPublish.ts');
+const { createAutoPublisher, syncSaveWatch, teamSaveWatch, OTHERS_GRACE_MS, RED_AFTER_MS, RED_HEADER } = await import('../src/control/autoPublish.ts');
 assert.equal(RED_HEADER, 'Saved, not on the outputs');
 
 /** A virtual clock with timers. */
@@ -300,4 +300,61 @@ test('R7: a sync with no newer save neither lifts a refusal nor restarts the fai
   failing.pub.saved(); await settle();
   assert.equal(failing.pub.view().tone, 'red', 'two failures are not forgotten by a sync with no newer save');
   failing.pub.stop();
+});
+
+// WHICH CONFIRMATIONS ARE THIS PAGE'S SAVE (G3 section 3 "Its own saves"; cicd-followup fix-2535
+// rules F1 to F5). The sequences are what the page sees: the sync controller replays its current
+// state to a new subscriber (syncController.ts onSyncState), and a local edit makes the phase
+// 'pending' at once, then 'syncing', then 'synced'. Each case asks only whether a save of this
+// production is announced, and how often.
+const personal = (confirmed, steps) => {
+  const watch = syncSaveWatch(confirmed);
+  return steps.map(([phase, updatedAt, catchingUp = false]) => watch.next(phase, () => updatedAt, catchingUp)).filter(Boolean).length;
+};
+const team = (pending, steps) => {
+  const watch = teamSaveWatch(pending);
+  return steps.map(([p, catchingUp = false]) => watch.next(p, catchingUp)).filter(Boolean).length;
+};
+
+test('F1: a save of this production on its way when the publisher starts is announced once confirmed', () => {
+  // The edit (t2) was made before the start; the server last confirmed t1.
+  assert.equal(personal('t1', [['pending', 't2'], ['syncing', 't2'], ['synced', 't2']]), 1, 'started while its push waited');
+  assert.equal(personal('t1', [['syncing', 't2'], ['synced', 't2']]), 1, 'started while its pass ran');
+  // A pass that fails, then one that confirms it.
+  assert.equal(personal('t1', [['syncing', 't2'], ['error', 't2'], ['syncing', 't2'], ['synced', 't2']]), 1, 'after a failed pass');
+  assert.equal(personal('t1', [['error', 't2'], ['syncing', 't2'], ['synced', 't2']]), 1, 'started on a failed pass');
+  assert.equal(personal('t1', [['offline', 't2'], ['pending', 't2'], ['syncing', 't2'], ['synced', 't2']]), 1, 'started offline');
+  // Team: started while its save was pending, announced when that clears.
+  assert.equal(team(true, [[true], [false]]), 1);
+});
+
+test('F2: a start with this production confirmed announces only its later saves, not other records', () => {
+  // The record equals what the server confirmed; another record (or another tab's adopted change)
+  // is unconfirmed at the start, and its pass confirms nothing of this production.
+  assert.equal(personal('t1', [['pending', 't1'], ['syncing', 't1'], ['synced', 't1']]), 0, 'another record unconfirmed at the start');
+  assert.equal(personal('t1', [['synced', 't1'], ['pending', 't1'], ['syncing', 't1'], ['synced', 't1']]), 0, 'another record saved later');
+  assert.equal(personal('t1', [['synced', 't1'], ['pending', 't2'], ['syncing', 't2'], ['synced', 't2']]), 1, 'its own later save');
+  assert.equal(team(false, [[false], [true], [false]]), 1, 'a team save after the start');
+  assert.equal(team(false, [[false], [false]]), 0, 'no team save');
+});
+
+test('F4: one announcement per pass that confirms a change of this production', () => {
+  assert.equal(personal('t1', [['syncing', 't2'], ['synced', 't2'], ['syncing', 't2'], ['synced', 't2']]), 1, 'the next pass of other records');
+  assert.equal(personal('t1', [['syncing', 't2'], ['synced', 't2'], ['pending', 't3'], ['syncing', 't3'], ['synced', 't3']]), 2, 'two saves, two passes');
+  assert.equal(personal('t1', [['synced', 't1'], ['synced', 't1']]), 0, 'a replayed synced state is not a pass');
+});
+
+test('F5: the publisher\'s own catch-up pass announces nothing, and the next pass of other records neither', () => {
+  assert.equal(personal('t1', [['syncing', 't2', true], ['synced', 't2', true]]), 0);
+  // The catch-up brought t3 from another device; a later pass pushes only another record.
+  assert.equal(personal('t1', [['syncing', 't1', true], ['synced', 't3', true], ['pending', 't3'], ['syncing', 't3'], ['synced', 't3']]), 0);
+  assert.equal(team(true, [[false, true]]), 0);
+});
+
+test('F2: another tab\'s change of this production, confirmed by that tab, is not this page\'s save', () => {
+  // Adopted from another tab: the phase goes pending, then synced when that tab's pass confirms
+  // it, with no pass here. That tab publishes it; this page steps in only after the grace.
+  assert.equal(personal('t1', [['synced', 't1'], ['pending', 't5'], ['synced', 't5']]), 0);
+  // And this page's own save after it is still announced.
+  assert.equal(personal('t1', [['synced', 't1'], ['pending', 't5'], ['synced', 't5'], ['pending', 't6'], ['syncing', 't6'], ['synced', 't6']]), 1);
 });
