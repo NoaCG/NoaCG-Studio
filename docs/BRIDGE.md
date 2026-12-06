@@ -291,6 +291,10 @@ while a clip is playing to change the ending of that playback. **Out** uses the 
 If vMix cannot settle at the chosen point, Bridge keeps the replacement black and silent
 and reports the failure. Check trims on your media before the show.
 
+A fade can run for up to 10 seconds at an automatic Clear. For manual **Out**, the fade and
+verification must both fit the seven-second Bridge request. Bridge refuses an Out that cannot
+fit and leaves playback as it was. Choose a shorter fade or select **Cut** for an immediate Out.
+
 Bridge runs the clip's boundaries and fades on the owned Video List while it is running.
 vMix clip levels go up to +6 dB. vMix accepts whole fader points and whole positive dB,
 so Bridge rounds the converted cue level to the nearest value the mixer can apply.

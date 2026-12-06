@@ -117,6 +117,8 @@ export async function startFakeVmix(options = {}) {
     if (selector.includes('[@volume and number(@volume)=0]') && fields.volume !== 0) return;
     const frozen = /\[@position=(\d+)\]/.exec(selector);
     if (frozen && input.position !== Number(frozen[1])) return;
+    const unmoved = /\[not\(@state='(\w+)' and @position=(\d+)\)\]/.exec(selector);
+    if (unmoved && input.state === unmoved[1] && input.position === Number(unmoved[2])) return;
     const level = /\[\@volume and number\(\@volume\) >= ([.\d]+) and number\(\@volume\) <= ([.\d]+)\]/.exec(selector);
     if (level && (fields.volume < Number(level[1]) || fields.volume > Number(level[2]))) return;
     const field = /\/@(position|volume|state|muted)$/.exec(selector)?.[1];

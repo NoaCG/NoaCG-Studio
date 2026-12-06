@@ -4108,14 +4108,17 @@ test('AC-12: malformed or expired native trim observations cannot release black 
 
 
 test('AC-12: a deep rewind after an acknowledged reveal step only recloses its exact occurrence', async t => {
-  for (const [mode, step, replacement, operatorMuted = false] of [
+  for (const [mode, step, replacement, operatorMuted = false, changeMute = false] of [
     ['Take', 'AudioOn', false], ['Take', 'SetAlpha', false],
     ['Loop', 'AudioOn', false], ['Loop', 'SetAlpha', false],
     ['Loop', 'SetAlpha', true],
     ['Take', 'SetAlpha', false, true],
+    ['Loop', 'SetAlpha', false, false, true],
+    ['Take', 'SetAlpha', false, true, true],
     ['Resume', 'AudioOn', false], ['Resume', 'SetAlpha', false],
   ]) {
-    const route = replacement ? ' with a foreign selection' : operatorMuted ? ' on an operator-muted Clip' : '';
+    const route = replacement ? ' with a foreign selection' : changeMute ? ` with an operator ${operatorMuted ? 'unmute' : 'mute'}`
+      : operatorMuted ? ' on an operator-muted Clip' : '';
     await t.test(`${mode} after ${step}${route}`, async t => {
       let armed = false;
       let beforeRepair;
@@ -4126,6 +4129,7 @@ test('AC-12: a deep rewind after an acknowledged reveal step only recloses its e
           beforeRepair = fixture.fake.functions.length;
           fixture.row().position = 200;
           if (replacement) fixture.row().list = [join(fixture.root, 'clip A.mp4')];
+          if (changeMute) fixture.row().muted = !operatorMuted;
           return false;
         },
       });
@@ -4146,13 +4150,107 @@ test('AC-12: a deep rewind after an acknowledged reveal step only recloses its e
       assert.notEqual(beforeRepair, undefined, 'the selected reveal step ran and was acknowledged');
       const expected = replacement ? [] : [
         ...(step === 'SetAlpha' ? ['SetAlpha'] : []),
-        ...(operatorMuted ? [] : ['AudioOff']),
+        ...(operatorMuted || changeMute ? [] : ['AudioOff']),
       ];
       assert.deepEqual(fixture.fake.functions.slice(beforeRepair).map(write => write.name), expected);
       assert.equal(fixture.row().alpha, replacement ? 255 : 0);
-      assert.equal(fixture.row().muted, !replacement);
+      assert.equal(fixture.row().muted, changeMute ? !operatorMuted : !replacement);
       await fixture.advance(2400);
       assert.deepEqual(fixture.fake.functions.slice(beforeRepair).map(write => write.name), expected);
+    });
+  }
+});
+
+test('AC-12: stopped Out restoration only reveals the admitted trim frame', async t => {
+  for (const [verb, fault] of [
+    ['pause', 'AudioOn'], ['ending', 'AudioOn'], ['pause', 'SetAlpha'], ['ending', 'SetAlpha'],
+    ['ending', 'unchanged'], ['ending', 'foreign'], ['pause', 'running'], ['pause', 'pre-in stop'], ['legacy pause', 'SetAlpha'],
+  ]) {
+    await t.test(`${verb}, ${fault}`, async t => {
+      let restoring = false;
+      let changedAt;
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: false }],
+        afterFunction(name, params) {
+          const row = fixture.row();
+          if (name === 'SetVolumeFade' && params.Value === '0,100') row.volumeRamp.duration = 300;
+          if (!restoring && fault === 'pre-in stop' && name === 'SetAlpha' && params.Value === '0' && row.position >= 1600) {
+            row.position = 1490;
+          }
+          if (!restoring || changedAt !== undefined) return false;
+          if (name === 'SetVolumeFade' && params.Value === '100,40') void fixture.advance(90);
+          if (name === 'AudioOn' && fault === 'AudioOn' ||
+              name === 'SetAlpha' && params.Value === '255' && ['SetAlpha', 'foreign', 'running'].includes(fault)) {
+            changedAt = fixture.fake.functions.length;
+            if (fault === 'running') row.state = 'Running';
+            else row.position = 1490;
+            if (fault === 'foreign') row.list = [join(fixture.root, 'clip A.mp4')];
+          }
+          return false;
+        },
+      });
+      const take = await fixture.take('clip B.mp4', { playback: { trim: { in: 1.5, out: 1.6 } } });
+      assert.equal(take.ok, true, JSON.stringify(take));
+      const out = fixture.expected(take.instance, 'out', { fadeOut: 0.1 });
+      await fixture.joinTurn();
+      await fixture.advance(104);
+      const row = fixture.row();
+      assert.equal(row.state, 'Paused');
+      assert.equal(row.alpha, 0);
+      assert.equal(row.position >= 1600, fault !== 'pre-in stop');
+      const frozen = row.position;
+      const before = fixture.fake.functions.length;
+      restoring = true;
+      const restore = verb === 'legacy pause' ? await fixture.adapter.act(fixture.target, { verb: 'pause', slot: fixture.player() })
+        : await fixture.expected(take.instance, verb, verb === 'ending' ? { playback: { end: 'hold' } } : {});
+      assert.equal(restore.ok, fault === 'unchanged', JSON.stringify(restore));
+      if (fault === 'unchanged') {
+        assert.equal(row.position, frozen);
+        assert.equal(row.alpha, 255);
+        assert.equal(row.muted, false);
+      } else if (fault === 'pre-in stop') {
+        assert.equal(fixture.fake.functions.length, before);
+      } else {
+        assert.notEqual(changedAt, undefined);
+        const repair = fault === 'foreign' ? [] : fault === 'AudioOn' ? ['AudioOff'] : ['SetAlpha', 'AudioOff'];
+        assert.deepEqual(fixture.fake.functions.slice(changedAt).map(write => write.name), repair);
+        assert.equal(row.alpha, fault === 'foreign' ? 255 : 0);
+        assert.equal(row.muted, fault !== 'foreign');
+        if (fault !== 'foreign') {
+          Object.assign(row, { state: 'Paused', position: frozen });
+          const after = fixture.fake.functions.length;
+          assert.equal((await fixture.expected(take.instance, 'pause')).ok, false);
+          assert.equal(fixture.fake.functions.length, after);
+        }
+      }
+      await fixture.advance(600);
+      assert.equal((await out).ok, false);
+      assert.equal(row.list.length, 1);
+    });
+  }
+});
+
+test('AC-12: a rewind during the first entrance audio or picture exposure recloses that write', async t => {
+  for (const step of ['SetVolumeFade', 'SetAlpha']) {
+    await t.test(step, async t => {
+      let exposure;
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: false }],
+        afterFunction(name, params) {
+          if (name !== step || exposure !== undefined || name === 'SetAlpha' && Number(params.Value) === 0) return false;
+          fixture.row().position = 200;
+          exposure = fixture.fake.functions.length;
+          return false;
+        },
+      });
+      const take = await fixture.take('clip B.mp4', { playback: { trim: { in: 1.5, out: 2 }, fadeIn: 1 } });
+      assert.equal(take.ok, step === 'SetAlpha', JSON.stringify(take));
+      await fixture.advance(120);
+      assert.notEqual(exposure, undefined);
+      const writes = fixture.fake.functions.slice(exposure);
+      assert.deepEqual(writes.map(write => write.name), [step === 'SetAlpha' ? 'SetAlpha' : 'AudioOff']);
+      assert.equal(fixture.row().alpha, 0);
+      assert.equal(fixture.row().muted, step === 'SetVolumeFade');
     });
   }
 });

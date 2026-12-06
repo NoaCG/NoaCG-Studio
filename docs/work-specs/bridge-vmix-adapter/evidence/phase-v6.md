@@ -276,3 +276,23 @@ instance. Full reads now require credible timing to treat an empty list as
 conclusive. A structurally known nonempty takeover remains conclusive when
 playback timing is unreadable. The Linux CLI build and 24 focused fake-vMix
 cases for these repairs passed.
+
+A third independent full-diff review assessed
+`e8871ace6ea5b81d196841bcb28303f77f49d495` at grade B. The three-file Bridge
+run on that head passed 368 cases and skipped two. The reviewer found that
+Pause or Ending taking over a stopped Out could leave a reveal exposed after
+a native rewind. The repeated-family reassessment also located the first
+audible and visible entrance writes and a below-in stopped phase that could be
+admitted for restoration. These cases reproduced in the fake mixer before
+the repair.
+
+An admitted frozen stop may hold at or beyond trim out. A fresh exact sample
+showing a different stopped position or playback state invalidates that stop,
+including when it subsequently returns. A stop below trim in grants no restore.
+The first audible entrance and the first visible frame require a fresh guard
+after their acknowledged writes. On a confirmed unsafe position, the Bridge
+reverses only the picture and audio writes that the failed reveal opened.
+Picture correction preserves the operator's audio route. Audio correction
+requires a freshly confirmed unmuted route. Ambiguous or foreign observations
+grant no corrective write. The cue editor and Bridge guide explain the
+seven-second verification window for manual Out and the Cut choice.

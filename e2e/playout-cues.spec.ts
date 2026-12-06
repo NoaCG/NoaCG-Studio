@@ -2104,6 +2104,7 @@ test('vMix timed capabilities send trimmed Take, live endings and guarded faded 
   await page.getByTestId('clip-end-clear').click();
   await page.getByTestId('clip-fade-in-long').click();
   await page.getByTestId('clip-fade-out-short').click();
+  await expect(page.getByTestId('clip-fade-out-seconds')).toHaveAttribute('title', /Manual Out must fit the seven-second Bridge request/);
   const level = page.getByTestId('clip-level');
   await expect(level).toHaveAttribute('max', '6');
   await level.press('ArrowRight');

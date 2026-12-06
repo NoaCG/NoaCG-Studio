@@ -616,6 +616,10 @@ function FadeBox({
     { settle: false },
   );
   const id = which === 'fadeIn' ? 'fade-in' : 'fade-out';
+  const manualVmixOut = which === 'fadeOut' && item.adapter === 'vmix';
+  const durationHint = `Up to ${MAX_FADE_S} s` + (manualVmixOut
+    ? '. Manual Out must fit the seven-second Bridge request, including verification. Choose Cut for an immediate Out.'
+    : '');
   return (
     <>
       <span className="pd-clip-fade-s">
@@ -628,7 +632,7 @@ function FadeBox({
           aria-label={`Fade ${which === 'fadeIn' ? 'in' : 'out'} in seconds`}
           aria-invalid={problem ? true : undefined}
           disabled={!!blocked && saved === undefined}
-          title={blocked && saved === undefined ? blocked : `Up to ${MAX_FADE_S} s`}
+          title={blocked && saved === undefined ? blocked : durationHint}
           onChange={(e) => edits.type(id, e.target.value)}
           onBlur={edits.flush}
           onKeyDown={(e) => {
