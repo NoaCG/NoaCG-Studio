@@ -386,6 +386,7 @@ test("L1 AC-8: presets list the pinned graphics' live controls only, picks as op
 		[
 			'action_active',
 			'action_allowed',
+			'action_active_refused',
 			'action_outcome',
 			'action_outcome',
 			'action_outcome',

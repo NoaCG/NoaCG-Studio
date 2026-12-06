@@ -126,6 +126,27 @@ ${scoreStructureCss(MARKUP)}
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
+/* A side's colour, when set, underlines its chip inside the amber keyline. */
+.${P}-side-a .${P}-chip {
+  box-shadow: inset 0 calc(-4px * var(--scale)) 0 var(--side-a, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+.${P}-side-b .${P}-chip {
+  box-shadow: inset 0 calc(-4px * var(--scale)) 0 var(--side-b, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* The faction line under the name: mono, like the stage line. */
+.${P}-faction {
+  font-family: var(--font-label);  /* JetBrains Mono, the house label face */
+  font-size: calc(20px * var(--scale) * var(--type-scale));
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
 .${P}-figure {
   font-size: calc(48px * var(--scale) * var(--type-scale));
   font-weight: var(--display-weight);
@@ -146,11 +167,13 @@ ${scoreStructureCss(MARKUP)}
   box-shadow: none;
 }
 
-/* The series pips — amber for a won map, with the house glow on the leading side. */
-.${P}-pip-a,
+/* The series pips — a won map takes the side's own colour (the accent if none is set). The
+   house glow is for accent marks only, so a side-coloured pip carries none. */
+.${P}-pip-a {
+  background: var(--side-a, var(--accent));  /* a side's colour when set, else the accent */
+}
 .${P}-pip-b {
-  background: var(--accent);
-  box-shadow: var(--accent-glow);
+  background: var(--side-b, var(--accent));
 }
 
 .${P}-series-label {

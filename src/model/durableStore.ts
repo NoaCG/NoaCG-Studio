@@ -68,6 +68,7 @@ const DB_VERSION = 1;
 const STORE = 'kv';
 const MIGRATED_KEY = '__migrated-from-localstorage';
 const CUE_COMMIT_PREFIX = '__cue-draft-v1:';
+const SYNC_BASE_PREFIX = '__sync-base-v1:';
 const cueCommitKey = (showId: string, stream: string, account: string | null) =>
   accountKey(CUE_COMMIT_PREFIX + encodeURIComponent(showId) + ':' + stream, account);
 
@@ -344,6 +345,23 @@ export async function readAudioBlob(hash: string): Promise<Blob | null> {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error);
   });
+}
+
+/** THE SYNC'S MERGE BASE of one record (backend/sync.ts, #2562): the version this device and the
+ *  cloud last held alike, as JSON. Read only when a pass merges, so never in the mirror. Null when
+ *  none is kept or IndexedDB is not in use. */
+export async function readSyncBase(key: string): Promise<string | null> {
+  await hydrateDurableStore();
+  if (!db || !usingIndexedDb) return null;
+  const raw = await idbReadRecord(db, physical(SYNC_BASE_PREFIX + key));
+  return typeof raw === 'string' ? raw : null;
+}
+
+/** Keep (or with null, forget) the merge base of one record. Rejects when IndexedDB refused it. */
+export async function writeSyncBase(key: string, json: string | null): Promise<void> {
+  await hydrateDurableStore();
+  if (!db || !usingIndexedDb) return;
+  await idbWrite(db, [[physical(SYNC_BASE_PREFIX + key), json]]);
 }
 
 export async function writeAudioBlob(hash: string, blob: Blob): Promise<void> {

@@ -157,10 +157,10 @@ test('the frozen cut of a saved runtime: every kind it defines, both spellings, 
   assert.deepEqual(R.readsOfRuntime('var x = 1;'), { status: 'none' });
 });
 
-for (const withClock of [false, true]) {
+for (const withShowing of [false, true]) for (const withClock of [false, true]) {
   for (const withAwards of [false, true]) {
-    test(`the emitted runtime (clock ${withClock}, awards ${withAwards}) reads exactly what its READS declares`, () => {
-      const js = behaviourRuntimeJs(withClock, withAwards);
+    test(`the emitted runtime (clock ${withClock}, awards ${withAwards}, showing ${withShowing}) reads exactly what its READS declares`, () => {
+      const js = behaviourRuntimeJs(withClock, withAwards, withShowing);
       const declared = R.readsOfRuntime(js);
       assert.equal(declared.status, 'declared');
       const code = codeReads(js);

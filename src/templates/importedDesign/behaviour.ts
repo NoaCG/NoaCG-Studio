@@ -765,6 +765,8 @@ export function composeParts(artworkFields: SpxField[], bindings: BehaviourBindi
   const withClock = parts.some((p) => Object.values(p.table.kinds ?? {}).some((spec) => spec.kind === 'clock'));
   // A figure a press adds to (the score board's): who scored is said by the press (behaviourRuntime.ts).
   const withAwards = parts.some((p) => Object.values(p.table.kinds ?? {}).some((spec) => spec.kind === 'number'));
+  // A choice: its buttons stay pressable, so the answer names the one its field shows (#2849).
+  const withShowing = parts.some((p) => p.recipe.id === 'choice');
   // A speaking timer: the debate engine rides with the runtime, pointed at this graphic's fields.
   const speaking = parts.some((p) => Object.values(p.table.kinds ?? {}).some((spec) => spec.kind === 'speaking'));
 
@@ -808,7 +810,7 @@ export function composeParts(artworkFields: SpxField[], bindings: BehaviourBindi
     <!-- The behaviour's own values. SPX writes them here; the rules in template.js read them.
          None of these is ever drawn - the artwork's own layers are what the audience sees. -->
 ${owned.map((field, i) => `    <div id="f${start + i}" class="${DATA_SOURCE_CLASS}"${Object.entries(field.attrs ?? {}).map(([k, v]) => ` ${k}="${escapeHtml(v).replace(/"/g, '&quot;')}"`).join('')}>${escapeHtml(field.value)}</div>`).join('\n')}`,
-    js: () => `\n${behaviourDataJs(table())}${behaviourRuntimeJs(withClock, withAwards)}${speaking ? speakingEngineJs(table()) : ''}`,
+    js: () => `\n${behaviourDataJs(table())}${behaviourRuntimeJs(withClock, withAwards, withShowing)}${speaking ? speakingEngineJs(table()) : ''}`,
     updateHook: `  if (typeof noacgRepaintData === 'function') noacgRepaintData();  // the behaviour's looks, gauges and readouts (below)`,
     preFitHook: speaking
       ? `  // The speaking timer's engine adopts its clocks' values before the fit measures them (below).

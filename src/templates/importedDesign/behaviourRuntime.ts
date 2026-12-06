@@ -84,7 +84,7 @@ var NOACG_BEHAVIOUR = ${serializeBehaviourData(data)};
  * The runtime. `withClock` emits the clock's own paint hook, so a tick repaints; only a design
  * whose table names a clock kind asks for it (a second definition would shadow a catalog one).
  */
-export function behaviourRuntimeJs(withClock: boolean, withAwards = false): string {
+export function behaviourRuntimeJs(withClock: boolean, withAwards = false, withShowing = false): string {
   return `
 // ── The behaviour runtime ───────────────────────────────────────────────────
 // Reads NOACG_BEHAVIOUR (above) and the machine's state, and paints YOUR drawings: a look is
@@ -1918,6 +1918,44 @@ if (typeof noacgSnap === 'function') {
       }
     }
     return noacgSnapBare.apply(this, arguments);
+  };
+}` : ''}${withShowing ? `
+
+// ── Showing (the option a choice's field shows, #2849) ──────────────────────
+// A choice's buttons all stay pressable (each option re-enterable from itself), because data
+// can show an option the machine is not on: data never moves the machine. So the machine's
+// pointer cannot say which button is on air; the FIELD can. The machine-state answer carries
+// \`showing\`, the events of the buttons whose option the field shows now, beside \`groups\` and
+// never inside it. A button counts when the machine keeps it pressable on its own option (a
+// self-arrow) and it sets one row-pick field to a row that field shows. Read only.
+function noacgShowing() {
+  if (typeof NOACG_ANIM === 'undefined' || !NOACG_ANIM.machine) return null;
+  var machine = NOACG_ANIM.machine, kinds = NOACG_BEHAVIOUR.kinds || {}, again = {}, out = null;
+  var groups = machine.groups || [], controls = machine.controls || [];
+  for (var g = 0; g < groups.length; g++) {
+    var moves = groups[g].transitions || [];
+    for (var t = 0; t < moves.length; t++) if (moves[t].event && moves[t].from === moves[t].to) again[moves[t].event] = true;
+  }
+  for (var i = 0; i < controls.length; i++) {
+    var c = controls[i], set = c.set || {}, keys = [];
+    if (!c.event || again[c.event] !== true) continue;
+    for (var k in set) if (Object.prototype.hasOwnProperty.call(set, k)) keys.push(k);
+    if (keys.length !== 1 || !Object.prototype.hasOwnProperty.call(kinds, keys[0])) continue;
+    var spec = kinds[keys[0]];
+    if (!spec || spec.kind !== 'row-pick') continue;
+    var rows = noacgRowsOf(spec.rows), want = String(set[keys[0]]).toUpperCase(), row = null;
+    for (var r = 0; r < rows.length; r++) if (String(rows[r]).toUpperCase() === want) row = rows[r];
+    if (row !== null && noacgKinds['row-pick'].fact(keys[0], spec, 'picked', row)) (out = out || []).push(c.event);
+  }
+  return out;
+}
+if (typeof noacgMachineState === 'function') {
+  var noacgMachineStateUnshown = noacgMachineState;
+  noacgMachineState = function () {
+    var out = noacgMachineStateUnshown.apply(this, arguments);
+    var showing = out ? noacgShowing() : null;
+    if (showing) out.showing = showing;
+    return out;
   };
 }` : ''}
 `;
