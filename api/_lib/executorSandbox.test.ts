@@ -445,13 +445,19 @@ class HungStopSession extends FakeSession {
   }
 }
 
-/** Shorten the real timeout so a test need not wait for it, and report the limits asked for. */
+/**
+ * Shorten the real timeout so a test need not wait for it, and report the limits asked for.
+ * The short signal aborts the way `AbortSignal.timeout` does, but from an ordinary timer: Node 22
+ * lets a timeout signal's timer end the process even while a listener waits on it (Node 24 does
+ * not), and then node:test cancels a test whose only pending work is that timer (#2842).
+ */
 function shortTimeouts(t: TestContext): number[] {
-  const real = AbortSignal.timeout.bind(AbortSignal);
   const limits: number[] = [];
   t.mock.method(AbortSignal, 'timeout', (ms: number) => {
     limits.push(ms);
-    return real(5);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError')), 5);
+    return controller.signal;
   });
   t.mock.method(console, 'error', () => {});
   return limits;
