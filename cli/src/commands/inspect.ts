@@ -6,6 +6,28 @@ import { BridgeClient, type BridgeInspection } from '../bridgeClient.js';
 import { EXIT_OK, refuseStrayArgs, table, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { readPackageInput } from '../workspace.js';
 
+const labelOf = (descriptors: BridgeInspection['descriptors']) => (key: string) => descriptors.find((d) => d.key === key)?.label || key;
+
+/**
+ * What one button does, in the operator's words - the sentence the dashboard's hint composes
+ * (src/control/controlModel.ts `adjustWords`), so the person confirming the buttons reads the
+ * same thing they will meet on air. `inspect` is the gate with a person in it, so nothing is
+ * left out: a field with no operator label is named by its id rather than dropped, and a press
+ * that cannot be undone says so first, the way the panels colour it red.
+ */
+export function buttonDoes(b: BridgeInspection['buttons'][number], label: (key: string) => string): string {
+  const moved = new Set([...Object.keys(b.adjust ?? {}), ...Object.keys(b.set ?? {}), ...Object.keys(b.add ?? {}), ...Object.keys(b.remove ?? {})]);
+  const words = [
+    ...Object.entries(b.adjust ?? {}).map(([k, d]) => `${label(k)} ${d > 0 ? '+' : ''}${d}`),
+    ...Object.entries(b.set ?? {}).map(([k, v]) => `${label(k)} to ${v || '(empty)'}`),
+    ...Object.entries(b.add ?? {}).map(([k, src]) => `${label(src)} into ${label(k)}`),
+    ...Object.entries(b.remove ?? {}).map(([k, src]) => `${label(src)} out of ${label(k)}`),
+    ...(b.payload ?? []).filter((k) => !moved.has(k)).map((k) => `carries ${label(k)}`),
+  ];
+  const text = words.join(', ') || '-';
+  return b.destructive ? `DESTRUCTIVE: ${text}` : text;
+}
+
 export function describeInspection(i: BridgeInspection): string {
   const lines: string[] = [];
   lines.push(`Inputs (${i.descriptors.length})`);
@@ -18,7 +40,7 @@ export function describeInspection(i: BridgeInspection): string {
   lines.push(`Buttons (${i.buttons.length})`);
   lines.push(
     i.buttons.length
-      ? table([['event', 'label', 'section', 'payload'], ...i.buttons.map((b) => [b.event, b.label, b.section ?? 'Actions', [...(b.payload ?? []), ...Object.entries(b.adjust ?? {}).map(([k, d]) => `${k}${d > 0 ? '+' : ''}${d}`)].join(' ') || '-'])])
+      ? table([['event', 'label', 'section', 'does'], ...i.buttons.map((b) => [b.event, b.label, b.section ?? 'Actions', buttonDoes(b, labelOf(i.descriptors))])])
       : '  (none beyond Take / Update / Next / Out)',
   );
   lines.push('');
@@ -32,7 +54,7 @@ export function describeInspection(i: BridgeInspection): string {
 
 /** The panel as the operator meets it: LIVE is pressed on air, PREP is typed before it. */
 function describePanel(descriptors: BridgeInspection['descriptors'], panel: NonNullable<BridgeInspection['panel']>): string[] {
-  const label = (key: string) => descriptors.find((d) => d.key === key)?.label || key;
+  const label = labelOf(descriptors);
   const live = [
     ...panel.controls.map((c) => (c.pick ? `${c.label}: ${c.pick.options.map((o) => o.label).join(' | ')}` : c.label)),
     ...panel.steppers.map((k) => `${label(k)} -/+`),
@@ -49,7 +71,7 @@ function describePanel(descriptors: BridgeInspection['descriptors'], panel: NonN
 export async function runInspect(args: ParsedArgs, out: Out): Promise<number> {
   const input = args._[1];
   if (!input) throw new UsageError('inspect needs a package directory or .zip.');
-  refuseStrayArgs(args, 1);
+  refuseStrayArgs(args, 1, 'noacg inspect "./My graphic"');
   const { bytes, fileName } = await readPackageInput(input);
   const bridge = await BridgeClient.connect();
   try {

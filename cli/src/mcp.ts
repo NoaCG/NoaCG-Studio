@@ -52,7 +52,7 @@ const ARGUMENTS = {
   out: arg(z.string(), 'new dir (scaffold) or .noacgpack.json (pack)'),
   type: arg(z.string(), 'a type id (see types)'),
   design: arg(z.string(), 'a design id, or "neutral"'),
-  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image; select options as Label:select=a|b|c'),
+  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select as Label:select=a|b|c'),
   name: arg(z.string(), 'graphic/production name'),
   values: arg(z.record(z.string(), z.string()), 'initial field values'),
   palette: arg(z.string()),
@@ -167,7 +167,7 @@ function need(input: Input, key: 'path' | 'out' | 'topic'): string {
 }
 
 /** An argument no verb in this call reads is refused, never dropped. */
-function refuseStray(input: Input): void {
+function refuseUnreadArgs(input: Input): void {
   const stray = (Object.keys(input) as Array<keyof Input>).filter((k) => k !== 'command' && input[k] !== undefined && !READS[input.command].includes(k as ArgName));
   if (stray.length) throw new UsageError(`noacg ${input.command} does not take ${stray.map((k) => `"${k}"`).join(', ')}.`);
 }
@@ -353,7 +353,7 @@ export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
     // A throw - a usage error, an IO error, the bridge refusing - becomes a tool error carrying
     // the message; the SDK does that itself, so nothing is caught here.
     async (input) => {
-      refuseStray(input);
+      refuseUnreadArgs(input);
       return VERBS[input.command](input);
     },
   );

@@ -164,14 +164,16 @@ export function replaceDefinitionInHtml(html: string, settings: SpxSettings, fie
     `<script[^>]*id=["']${DEFINITION_SCRIPT_ID}["'][^>]*>[\\s\\S]*?<\\/script>`,
     'i',
   );
+  // Replacement FUNCTIONS, never strings: a field value is the author's text, and `$$`, `$&` or
+  // `$'` in it would otherwise be read as replacement patterns and rewrite the definition.
   if (scriptRegex.test(html)) {
-    return html.replace(scriptRegex, block);
+    return html.replace(scriptRegex, () => block);
   }
   if (/<\/head>/i.test(html)) {
-    return html.replace(/<\/head>/i, `  ${block}\n</head>`);
+    return html.replace(/<\/head>/i, () => `  ${block}\n</head>`);
   }
   if (/<\/body>/i.test(html)) {
-    return html.replace(/<\/body>/i, `  ${block}\n</body>`);
+    return html.replace(/<\/body>/i, () => `  ${block}\n</body>`);
   }
   return html + '\n' + block;
 }

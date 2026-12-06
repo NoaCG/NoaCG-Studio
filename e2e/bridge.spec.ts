@@ -79,12 +79,28 @@ test('the three scaffold paths validate clean with every field id in the markup'
     const run = async (req: unknown) => {
       const { template } = await b.scaffold(req);
       const v = await b.validate(template, { bench: false });
-      return { ok: v.ok, type: template.type, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js) };
+      // The order the markup's own definition carries: what the exported package hands SPX.
+      const definition = /SPXGCTemplateDefinition\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/.exec(template.html)?.[1];
+      const dataFields = definition ? (JSON.parse(definition) as { DataFields: { field: string; value?: string }[] }).DataFields : [];
+      const written = dataFields.map((f) => f.field);
+      const values = dataFields.map((f) => f.value ?? '');
+      return { ok: v.ok, type: template.type, written, values, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js) };
     };
     return {
       chassis: await run({ type: 'scoreboard', design: 'sb01', name: 'Chassis' }),
       neutral: await run({ type: 'scoreboard', design: 'neutral', name: 'Neutral' }),
       typeless: await run({ fields: [{ label: 'Artist', kind: 'text', value: 'Anna' }, { label: 'Song', kind: 'text', value: 'Lights' }, { label: 'Cover', kind: 'image' }, { label: 'Progress', kind: 'number', value: '42' }], name: 'Now playing' }),
+      // #769: the declared order reaches the definition (the cue editor bands numbered rows), and
+      // `hidden` is the undrawn holder the contract teaches, beside a select nobody has picked yet.
+      interleaved: await run({ fields: [
+        { label: 'Name 1', kind: 'text', value: 'Ann' }, { label: 'Points 1', kind: 'number', value: '0' },
+        { label: 'Name 2', kind: 'text', value: 'Bo' }, { label: 'Points 2', kind: 'number', value: '0' },
+        { label: 'Shown', kind: 'hidden', value: 'A' },
+        { label: 'Pick', kind: 'select', value: '', options: [{ label: '(none)', value: '' }, { label: 'A', value: 'A' }] },
+      ], name: 'Totals board' }),
+      // A label may repeat; order follows the declaration, never the label.
+      // ...and a value is the author's text, `$` sequences included, when the definition is rewritten.
+      repeated: await run({ fields: [{ label: 'A', kind: 'text', value: "Tom $$ $& $' Jo" }, { label: 'B', kind: 'number' }, { label: 'A', kind: 'number' }], name: 'Repeated' }),
     };
   });
   for (const [name, r] of Object.entries(result)) {
@@ -96,6 +112,10 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.neutral.fields).toEqual(['f0:textfield', 'f1:number', 'f2:textfield', 'f3:number']);
   expect(result.typeless.type).toBe('blank');
   expect(result.typeless.fields).toEqual(['f0:textfield', 'f1:textfield', 'f2:filelist', 'f3:number']);
+  expect(result.interleaved.fields).toEqual(['f0:textfield', 'f2:number', 'f1:textfield', 'f3:number', 'f4:hidden', 'f5:dropdown']);
+  expect(result.interleaved.written, 'the definition in the markup keeps the declared order too').toEqual(['f0', 'f2', 'f1', 'f3', 'f4', 'f5']);
+  expect(result.repeated.written).toEqual(['f0', 'f1', 'f2']);
+  expect(result.repeated.values[0]).toBe("Tom $$ $& $' Jo");
 });
 
 test('a dual package round-trips through the bridge and reports a stale generated half', async ({ page }) => {

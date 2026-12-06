@@ -121,9 +121,14 @@ export function refuseStray(verb: string, stray: string[], takes: string, exampl
   // show. Telling an operator who typed `caspar stop nonsense` to add quotes sends them looking
   // for a value to quote that was never there, and `--server "my caspar box"` would have them
   // resolving a hostname with spaces in it.
+  //
+  // A verb whose one argument is a word with no space in it (a docs topic, a delivery id) has
+  // neither: the honest advice there is that it takes one word and got more.
   const advice = example
     ? `A value containing a space needs quotes: ${example}.`
-    : 'Everything this verb takes is a flag, so drop the word or hand it to the flag it belongs to.';
+    : takes === 'no argument'
+      ? 'Everything this verb takes is a flag, so drop the word or hand it to the flag it belongs to.'
+      : `Give it ${takes} and drop the rest.`;
   throw new UsageError(
     `${verb} takes ${takes} outside its flags, but also got ${stray.map((s) => `"${s}"`).join(', ')}. ${advice}`,
   );

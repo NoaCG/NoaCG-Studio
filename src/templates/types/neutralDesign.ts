@@ -28,6 +28,7 @@
 
 import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField } from '../../model/types';
+import { replaceDefinitionInHtml } from '../../model/spxDefinition';
 import { paletteById, type ResolvedOptions, type TemplateVariant, type WizardOptions } from '../../model/wizard';
 import { DATA_SOURCE_CLASS, dataSourceCss } from '../shared/base';
 import { lineMasksFor, makeDefineVariant, type CategorySpec, type StandardDesign } from '../shared/standard';
@@ -422,8 +423,9 @@ ${hasHolders ? `\n${dataSourceCss}\n` : ''}`,
 export interface NeutralFieldSpec {
   /** The operator-facing label ("Artist", "Progress"). */
   label: string;
-  /** The control kind (model/fieldModel.ts). */
-  kind: FieldKind;
+  /** The control kind (model/fieldModel.ts), or `hidden`: a value the runtime reads and nobody
+   *  draws (contract §5b) - SPX's `hidden` ftype in a `.noacg-data-source` holder. */
+  kind: FieldKind | 'hidden';
   /** The starting value. */
   value?: string;
   /** `select` only: the allowed choices. */
@@ -440,8 +442,9 @@ const NEUTRAL_CATEGORY: CategorySpec = {
 };
 const defineNeutralVariant = makeDefineVariant(NEUTRAL_CATEGORY);
 
-const ftypeForKind = (kind: FieldKind): SpxField['ftype'] => {
+const ftypeForKind = (kind: NeutralFieldSpec['kind']): SpxField['ftype'] => {
   switch (kind) {
+    case 'hidden': return 'hidden';
     case 'lines': return 'textarea';
     case 'number': return 'number';
     case 'image': return 'filelist';
@@ -456,13 +459,21 @@ const ftypeForKind = (kind: FieldKind): SpxField['ftype'] => {
  * A valid `blank` template from an arbitrary field list: text fields as the masked lines (ids
  * in declaration order among themselves), every other field as a design-owned element after
  * them - a visible value for numbers, lists, selects, toggles and colours, an image element for
- * pictures. No machine is declared, so the implicit linear one applies and the operator gets an
- * input per field plus the lifecycle verbs. The prefix is `graphic`; the agent renames freely.
+ * pictures, and a `hidden` value as an undrawn holder after the box. No machine is declared, so
+ * the implicit linear one applies and the operator gets an input per field plus the lifecycle
+ * verbs. The prefix is `graphic`; the agent renames freely.
+ *
+ * The DEFINITION keeps the declared order, ids and all: the cue editor bands numbered rows
+ * (control/cueFieldGroups.ts), so "Name 1, Points 1, Name 2, Points 2" must reach the operator as
+ * written. Only the markup groups the lines first, which is the design's to rearrange.
  */
 export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptions & { name?: string } = {}) {
   const name = options.name?.trim() || 'Graphic';
   const texts = fields.filter((f) => f.kind === 'text');
   const others = fields.filter((f) => f.kind !== 'text');
+  // Each declared field's place in the list, by the id the assembler gives it: a label can repeat.
+  const declaredAt = new Map(fields.map((f, i) => [f, i]));
+  const rankById = new Map<string, number>(texts.map((f, j) => [`f${j}`, declaredAt.get(f) as number]));
   const variant = defineNeutralVariant(
     {
       id: 'graphic-neutral',
@@ -484,6 +495,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
     (o) => {
       const p = NEUTRAL_CATEGORY.prefix;
       const base = o.lines.length + o.extraFields.length;
+      others.forEach((f, i) => rankById.set(`f${base + i}`, declaredAt.get(f) as number));
       const extraFields: SpxField[] = others.map((f, i) => ({
         field: `f${base + i}`,
         ftype: ftypeForKind(f.kind),
@@ -494,8 +506,14 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
           ? { items: f.options.map((opt) => ({ text: opt.label, value: String(opt.value) })) }
           : {}),
       }));
-      const extras = others.map((f, i) => {
+      const holders: string[] = [];
+      const extras = others.flatMap((f, i) => {
         const id = `f${base + i}`;
+        if (f.kind === 'hidden') {
+          holders.push(`    <!-- ${f.label} (${id}): input only. SPX writes it here and the runtime reads it. -->\n` +
+            `    <div id="${id}" class="${DATA_SOURCE_CLASS}">${escapeText(f.value ?? '')}</div>`);
+          return [];
+        }
         if (f.kind === 'image') {
           return `        <!-- ${f.label} (${id}) — an image path; empty hides the element. -->\n` +
             `        <img id="${id}" class="${p}-logo" alt="" />`;
@@ -512,11 +530,20 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
         ...extras,
         `      </div>`,
         `    </div>`,
+        ...holders,
       ].join('\n');
-      return { html, css: neutralCss(p, { accent: false, holders: false }), hasAccent: false, extraFields };
+      return { html, css: neutralCss(p, { accent: false, holders: holders.length > 0 }), hasAccent: false, extraFields };
     },
   );
-  return variant.create(options);
+  const template = variant.create(options);
+  // The assembler emits the lines first and the other fields after; put the definition back in
+  // the order the author declared. A field no declaration made (none today) keeps its place.
+  const declared = template.fields.filter((f) => rankById.has(f.field));
+  declared.sort((a, b) => (rankById.get(a.field) as number) - (rankById.get(b.field) as number));
+  let next = 0;
+  const ordered = template.fields.map((f) => (rankById.has(f.field) ? declared[next++] : f));
+  // The definition is already written into the markup, so it is written again from the new order.
+  return { ...template, fields: ordered, html: replaceDefinitionInHtml(template.html, template.settings, ordered) };
 }
 
 function escapeText(text: string): string {

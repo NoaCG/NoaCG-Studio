@@ -103,7 +103,7 @@ export async function regenerateInPlace(
 export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
   const input = args._[1];
   if (!input) throw new UsageError('validate needs a package directory or .zip.');
-  refuseStrayArgs(args, 1);
+  refuseStrayArgs(args, 1, 'noacg validate "./My graphic" --screenshots "./My shots"');
   const bench = flagBool(args, 'bench', true);
   const houseContract = flagBool(args, 'house-contract', true);
   const shotsDir = flagString(args, 'screenshots');
