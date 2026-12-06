@@ -246,10 +246,11 @@ export class SupabaseProvider implements StorageProvider {
       // A base of another version is a save made elsewhere: a patch onto it would replace that save.
       // Read from the row just now, it is what the row holds, so nothing is uploaded for a write that
       // cannot land.
-      if (expected && base && !held && !expected.includes(base.at)) throw this.stale(record.kind);
+      const fits = !expected || !base || expected.includes(base.at);
+      if (!fits && !held) throw this.stale(record.kind);
       const built = await diff(base?.map ?? null, record.body as Record<string, unknown>, unitPace);
       map = built.map;
-      if (base && (!expected || expected.includes(base.at))) {
+      if (base && fits) {
         if (await this.patch(sb, uid, record, base.rev, built.ops, built.map)) return;
         this.bases.delete(record.id);
       }
