@@ -823,7 +823,8 @@ test('back online, a team save that failed while offline goes at once, not after
   const settle = () => new Promise(resolve => setImmediate(resolve));
   h.edit('Typed offline');
   h.disk.resolve(null);
-  // Offline: the three typed saves and the retries between them all fail at the fetch.
+  // Offline: five saves fail at the fetch, as the typed saves and the retries between them did there
+  // (each typed text flushes its save at once, so the retry timers themselves are not run here).
   const offline = { data: null, error: { message: 'TypeError: Failed to fetch' } };
   for (let i = 0; i < 5; i++) {
     h.answers.push(offline);
