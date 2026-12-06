@@ -752,6 +752,54 @@ test('All out answered with a graphic pressed again keeps that graphic up; a fai
   assert.equal(r2.log.filter(([k]) => k === 'headsStillOn').length, 0);
 });
 
+// #2656: All out is sent until it lands, but the offline clear (offline-clear O1) and the panic
+// button do not wait for that: past the old 4 s window it clears through the Bridge once, All out
+// can be pressed again, and the sentence the unload asks the operator to act on stays said.
+test('an All out still being sent past the old window clears through the Bridge once, frees the button and keeps its sentence (#2656)', async () => {
+  const stops = [];
+  const r = rig({ liveCue: { Strap: 'c1' }, ioWith: { stopSending: (opts) => stops.push(opts) } });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  const a = r.verbs.allOut();
+  await settle();
+  assert.deepEqual(stops, [{ keepAllOuts: true }], 'an earlier All out still being sent goes on');
+  // Each batch still out says so; the first says it for the press.
+  r.sends[0].stillSending();
+  r.sends[0].stillSending();
+  await settle();
+  assert.deepEqual(r.log.filter(([k]) => k === 'clearing'), [['clearing', true], ['clearing', false]], 'All out can be pressed again');
+  assert.deepEqual(r.notes, ['bridge: All out did not reach the cloud in time.']);
+  // It lands later: the heads are asked as always, and the unload's sentence is not lost.
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await a;
+  assert.equal(r.log.filter(([k]) => k === 'headsStillOn').length, 1);
+  assert.equal(r.log.filter(([k]) => k === 'clearing').length, 2, 'a later All out clearing now is left alone');
+  assert.deepEqual(r.notes.at(-1), 'bridge: All out did not reach the cloud in time.');
+
+  // Stopped after the unload: the stop is said, and so is what the unload asks for.
+  const r2 = rig({ liveCue: { Strap: 'c1' } });
+  r2.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  const b = r2.verbs.allOut();
+  await settle();
+  r2.sends[0].stillSending();
+  await settle();
+  r2.sends[0].answer.reject(new Error('sending stopped'));
+  await b;
+  assert.deepEqual(r2.notes.at(-1), 'bridge: All out failed: sending stopped. bridge: All out did not reach the cloud in time.');
+
+  // Nothing of this production on CasparCG: nothing is said until the send ends.
+  const r3 = rig({ liveCue: { Strap: 'c1' } });
+  r3.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  r3.page.clearThroughBridge = async (note) => note;
+  const c = r3.verbs.allOut();
+  await settle();
+  r3.sends[0].stillSending();
+  await settle();
+  assert.deepEqual(r3.notes, []);
+  r3.sends[0].answer.resolve({ ...noneLeft });
+  await c;
+  assert.deepEqual(r3.notes, []);
+});
+
 test('guarded All out keeps a failed player cut through a second success and a graphic failure', async () => {
   const r = rig({ liveCue: { Strap: 'c1' } });
   r.page.livePlayoutLayers = [{ cue: serverCue('audio') }, { cue: serverCue('clips') }];
