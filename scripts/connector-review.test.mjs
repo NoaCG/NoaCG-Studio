@@ -333,8 +333,12 @@ describe('a stored recipe this build cannot read is refused, and replaced only e
       if (name === 'a later version') {
         assert.equal(p.replaces, undefined);
         assert.equal(save(mapping, true).source, undefined);
-      } else {
+      } else if (name === 'a bad output') {
         assert.deepEqual(p.replaces, ['Ticker'], 'the replace names the graphic whose reading it changes');
+      } else {
+        // Made for another source or revision it applies nowhere; with an unknown key or no
+        // outputs every output still reads: nobody's reading changes.
+        assert.deepEqual(p.replaces, []);
       }
     });
   }
@@ -368,9 +372,14 @@ describe('a stored recipe this build cannot read is refused, and replaced only e
     const rows = review.proposeConnector([{ key: 'f1', label: 'Home score' }], review.jsonOffers('e1', SAMPLE), shared[GRAPHIC], {}, () => false, () => true);
     const plan = (replace) =>
       review.connectorPlan({ graphic: GRAPHIC, bindings: shared, source: { id: 'e1', label: 'Results', config: { ...config(stale), lists } }, rows, choices: {}, collections: review.jsonOffers('e1', SAMPLE).collections, adapters: {}, columns: {}, replace });
-    assert.deepEqual(plan(false).replaces, ['Ticker']);
+    assert.deepEqual(plan(false).replaces, [], 'a recipe for another revision applies nowhere: nothing of it is lost');
     const p = plan(true);
     assert.deepEqual(p.source.config.lists, lists);
+    assert.match(
+      review.connectorPlan({ graphic: GRAPHIC, bindings: shared, source: { id: 'e1', label: 'Results', config: { ...config(stale), lists } }, rows, choices: {}, collections: [], adapters: {}, columns: {}, replace: true }).error,
+      /cannot be replaced: the sample has no scorers list/,
+      'a list the sample does not carry is never left to be read whole',
+    );
     assert.deepEqual(p.source.config.mapping.outputs.scorers, { from: 'scorers', id: 'id', columns: [{ from: 'name' }] });
     const out = mapping.projectSource({ sourceId: 'e1', payload: SAMPLE, bindings: p.bindings, fieldsOf: () => null, lists, mapping: p.source.config.mapping, configRevision: 3 });
     assert.equal(out.writes['external.e1.scorers'], 'Aino\nEero');
@@ -380,7 +389,10 @@ describe('a stored recipe this build cannot read is refused, and replaced only e
     assert.deepEqual(review.usableOutputs(recipe, 'e1', 3), { outputs: recipe.outputs, lost: [] });
     assert.deepEqual(review.usableOutputs(badAway, 'e1', 3), { outputs: { 'match.home.score': score }, lost: ['away'] });
     assert.deepEqual(review.usableOutputs({ ...recipe, outputs: { ...recipe.outputs, away: null } }, 'e1', 3), { outputs: { 'match.home.score': score }, lost: ['away'] });
-    assert.deepEqual(review.usableOutputs({ ...recipe, sourceId: 'e2' }, 'e1', 3), { outputs: {}, lost: null });
+    assert.deepEqual(review.usableOutputs({ ...recipe, sourceId: 'e2' }, 'e1', 3), { outputs: {}, lost: [] });
+    assert.deepEqual(review.usableOutputs({ ...recipe, configRevision: 2 }, 'e1', 3), { outputs: {}, lost: [] });
+    assert.deepEqual(review.usableOutputs({ ...recipe, token: 'x' }, 'e1', 3), { outputs: recipe.outputs, lost: [] });
+    assert.deepEqual(review.usableOutputs({ ...recipe, outputs: 'x' }, 'e1', 3), { outputs: {}, lost: null });
     assert.deepEqual(review.usableOutputs({ v: 2 }, 'e1', 3), { outputs: {}, lost: null });
     assert.deepEqual(review.usableOutputs(undefined, 'e1', 3), { outputs: {}, lost: [] });
   });

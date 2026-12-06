@@ -17,7 +17,7 @@
 // fences it on the configuration this review read. scripts/connector-review.test.mjs drives it.
 
 import type { BracketAdapter } from './bracketAdapter.js';
-import { mappingEntries, proposeMapping, recipeEnvelopeError, RECIPE_VERSION, sourcePaths, sourcePrefix, withBindings, type BindingEntry, type MappingRow, type OfferedValue, type ProductionBindings, type RecipeList, type RecipeValue, type SourceRecipe } from '../model/productionData.ts';
+import { mappingEntries, proposeMapping, RECIPE_VERSION, sourcePaths, sourcePrefix, withBindings, type BindingEntry, type MappingRow, type OfferedValue, type ProductionBindings, type RecipeList, type RecipeValue, type SourceRecipe } from '../model/productionData.ts';
 import { isObject, readExternalRegistration, SEGMENT, type SourceListAdapter } from './externalSource.ts';
 import { MAX_SEGMENTS, readSourceRecipe, scalarText } from './sourceMapping.ts';
 /** How much of a sample is offered, so a hostile one costs a bounded walk. */
@@ -214,19 +214,23 @@ export type ConnectorPlan =
     };
 
 /**
- * What of a stored recipe this build can still use: every output when it reads, else, under an
- * envelope made for this source and revision, each output that reads on its own. `lost` names the
- * leaves whose output cannot be read, or is null when the envelope itself is not readable (another
- * source or revision, an unknown key, a later version): then nothing of it can be told apart.
+ * What of a stored recipe this build can still use: every output when it reads, else, when it was
+ * made for this source and config revision, each output that reads on its own. `lost` names the
+ * leaves whose output cannot be read, none for a recipe made for another source or revision (it
+ * applies nowhere), or is null when its outputs cannot be told apart (a later version, no outputs).
  */
 export function usableOutputs(raw: unknown, sourceId: string, configRevision: number | undefined): { outputs: Record<string, RecipeValue | RecipeList>; lost: string[] | null } {
   const read = readSourceRecipe(raw, sourceId, configRevision);
   if (read.status === 'none') return { outputs: {}, lost: [] };
   if (read.status === 'ok') return { outputs: { ...read.recipe.outputs }, lost: [] };
-  if (read.status === 'read-only' || recipeEnvelopeError(raw, sourceId, configRevision)) return { outputs: {}, lost: null };
+  const r = isObject(raw) ? raw : {};
+  if (read.status === 'read-only' || r.v !== RECIPE_VERSION) return { outputs: {}, lost: null };
+  // Made for another source or config revision, it applies nowhere: nothing it holds is lost.
+  if (r.sourceId !== sourceId || r.configRevision !== configRevision) return { outputs: {}, lost: [] };
+  if (!isObject(r.outputs)) return { outputs: {}, lost: null };
   const outputs: Record<string, RecipeValue | RecipeList> = {};
   const lost: string[] = [];
-  for (const [leaf, output] of Object.entries((raw as { outputs: Record<string, unknown> }).outputs)) {
+  for (const [leaf, output] of Object.entries(r.outputs)) {
     const one = readSourceRecipe({ v: RECIPE_VERSION, sourceId, configRevision, outputs: { [leaf]: output } }, sourceId, configRevision);
     if (one.status === 'ok') outputs[leaf] = one.recipe.outputs[leaf];
     else lost.push(leaf);
@@ -316,7 +320,6 @@ export function connectorPlan(o: {
   }
 
   if (before?.status === 'invalid') {
-    const remade = new Set(mine.map((p) => p.path.slice(prefix.length)));
     const losing = (leaf: string) => usable.lost === null || usable.lost.includes(leaf);
     if (!o.replace) {
       // Who reads a leaf whose output goes: another graphic, or a field of this one the review
@@ -326,11 +329,13 @@ export function connectorPlan(o: {
         .map((p) => p.graphic);
       return { error: refusal(before.error), replaces: [...new Set(replaces)].sort() };
     }
-    // A list another graphic reads would otherwise be read whole, every key of every record: it
-    // starts again from its record key and default columns, when the sample carries it.
+    // A list left with no output would be read whole, every key of every record: it starts again
+    // from its record key and default columns, so the sample must carry it.
     for (const leaf of bound) {
+      if (outputs[leaf] || !lists[leaf]) continue;
       const collection = byPath.get(`${prefix}${leaf}`);
-      if (!remade.has(leaf) && !outputs[leaf] && lists[leaf] && collection) outputs[leaf] = listOutput(collection, lists[leaf], undefined, undefined);
+      if (!collection) return { error: `This mapping cannot be replaced: the sample has no ${leaf} list.` };
+      outputs[leaf] = listOutput(collection, lists[leaf], undefined, undefined);
     }
   }
 

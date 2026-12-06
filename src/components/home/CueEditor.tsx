@@ -883,7 +883,7 @@ function CueConnectReview({
             {saveError && (
               <p className="status-warn" data-testid="cue-connect-save-error">
                 {saveError}
-                {replaces && replaces.length > 0 && <> Replacing it changes how {replaces.join(', ')} read{replaces.length === 1 ? 's' : ''} this connector.</>}
+                {replaces && replaces.length > 0 && <> Replacing it changes how {replaces.length === 1 ? `${replaces[0]} reads` : `${replaces.slice(0, -1).join(', ')} and ${replaces[replaces.length - 1]} read`} this connector.</>}
               </p>
             )}
             {replaces && planInput && (
