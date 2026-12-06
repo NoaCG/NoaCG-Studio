@@ -635,6 +635,25 @@ export function isEventLegal(
   return Object.entries(perGroup).some(([groupId, froms]) => froms.includes(groups[groupId]));
 }
 
+/**
+ * Is this button's option ON AIR? A choice's buttons all stay pressable (data can show an option
+ * the machine is not on, #2703), so the machine cannot say which one is up; the graphic's answer
+ * names them in `showing`, read off the field (importedDesign/behaviourRuntime.ts, #2849). A
+ * surface marks such a button, and pressing it again does nothing. Read only: it never moves
+ * the machine. (controlPanelHtml.ts keeps its own inline copy.)
+ */
+export function isShowing(state: object | null | undefined, event: string): boolean {
+  const { showing, groups } = (state ?? {}) as { showing?: unknown; groups?: Record<string, string> };
+  // Off air nothing is on air, though the field keeps its option.
+  if (groups?.main === 'off') return false;
+  return Array.isArray(showing) && showing.includes(event);
+}
+
+/** The tooltip on a marked button (`isShowing`). */
+export function showingTitle(label: string): string {
+  return `${label} is on air now`;
+}
+
 /** The tooltip on a button `isEventLegal` greys out, in the operator's words. It names the
  *  BUTTON, never the machine's event id: "revealChoice has no arrow out of the current state"
  *  told a student nothing at the Friday rehearsal (2026-09-21). */

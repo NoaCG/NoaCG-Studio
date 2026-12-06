@@ -182,7 +182,7 @@ Then, in this order, on each `press`:
    | Verb | Refused `stale` when |
    |---|---|
    | `take`, `retake`, `update`, `next`, `out`, `pause`, `resume` | `target` is not the row selected now |
-   | `take` | also: what `take` does now (`space`) differs from what it did at `seen`, or `seen` is no longer in the ring |
+   | `take` | also: what `take` does now (`space`, or a held One-by-one folder's next cue, `step.next`) differs from what it did at `seen`, or `seen` is no longer in the ring |
    | `take-cue` | `target` is not a row now, or whether it is on air differs from at `seen` |
    | `select-cue` | `target` is not a row now |
    | `trigger-cue` | `target` is not a cue row now, or was not one at `seen`, or `seen` is no longer in the ring |
@@ -315,7 +315,8 @@ refresh.
     "estimated": false, "next": null
   },
   "warn": [10, 5],
-  "bridge": "ok"
+  "bridge": "ok",
+  "step": null
 }
 ```
 
@@ -329,6 +330,7 @@ refresh.
 | `blocked` | row ids whose `take-cue` or `trigger-cue` would be refused now |
 | `clip` | null, or the clip the clock follows: `phase` is `counting`, `holding`, `paused` or `looping`; `start` and `end` in the page's clock (ms) or null when unknown; `remaining` in seconds at `at` |
 | `bridge` | `ok`, `down`, or `off` when this page has no Bridge configured |
+| `step` | null, or for a held One-by-one folder `{"next": {"cue": "cue_8f2a", "label": "Score"}, "started": true, "up": true}`: `next` the cue a press of `take` airs next (null at the folder's end), `started` when the page's TAKE reads NEXT (something of the folder taken or up), `up` when part of the folder is on air or its Take is being sent. A `take` press is `stale` when `next` changed since its key was drawn. Added in issue #2156; absent from an older page, and an older module ignores it |
 
 Readers ignore fields they do not know. `v` changes only for an incompatible change; a module that
 meets an unknown `v` shows "Update the NoaCG module".

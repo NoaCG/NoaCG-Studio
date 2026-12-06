@@ -80,6 +80,18 @@ test('a row published before stamps is matched by a null published_ver, and anot
   assert.ok(!touchesOutput(sb.requests[0]));
 });
 
+// An unpublish restarts the number (#2557): the write names the stamp's time too, so it never lands
+// on a teammate's new publication of the same number. A stamp read with no time names the number only.
+test('the press lands only over the stamp it read, by its number and its time', async () => {
+  const { writeControlShow } = await load();
+  const sb = client([{ data: [], error: null }, { data: [{ id: 'p' }], error: null }]);
+  assert.equal(await writeControlShow(sb, { id: 'p', output: {} }, { exists: true, n: 1, at: '2026-12-06T10:00:00.000Z' }), 'moved');
+  const calls = sb.requests[0].filter(([m]) => m === 'eq');
+  assert.deepEqual(calls.slice(1), [['eq', 'published_ver->>n', '1'], ['eq', 'published_ver->>at', '2026-12-06T10:00:00.000Z']]);
+  assert.equal(await writeControlShow(sb, { id: 'p', output: {} }, { exists: true, n: 1, at: '' }), null);
+  assert.ok(!named(sb.requests[1]).includes('eq:published_ver->>at'), named(sb.requests[1]).join(' '));
+});
+
 test('an instance behind 0118 falls back once to the payload stamp, for the read and the write', async () => {
   const { readPublishedWhole, writeControlShow } = await load();
   const missing = { data: null, error: { code: '42703', message: 'column control_shows.published_ver does not exist' } };

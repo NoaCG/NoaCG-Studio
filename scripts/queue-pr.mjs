@@ -46,7 +46,7 @@ export const REVIEW_CONTEXT = 'noacg/reviewed';
 export const LAND_LABEL = 'land';
 
 /** The identity a workflow's commits carry, so a reader can tell a bot landing from a session's. */
-const BOT_IDENTITY = {
+export const BOT_IDENTITY = {
   name: 'github-actions[bot]',
   email: '41898282+github-actions[bot]@users.noreply.github.com',
 };

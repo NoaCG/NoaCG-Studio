@@ -19,6 +19,8 @@ function harness() {
     cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
   const recovery = deferred();
   const holds = [], observers = new Set(), notes = [], cancelled = [];
+  /** What the held recovery writes once released, as `recoverPersonalCueDraft` answers it. */
+  let recover = () => ({ settled: true });
   const put = next => {
     shows = next;
     const receipt = { sequence: 0, key: 'spx-gfx-shows', value: JSON.stringify(shows), account: 'me', hold: holds.shift() };
@@ -38,7 +40,7 @@ function harness() {
     },
     '../../model/shows': {
       loadShows: () => structuredClone(shows),
-      recoverPersonalCueDraft: async () => { await recovery.promise; return { settled: true }; },
+      recoverPersonalCueDraft: async () => { await recovery.promise; return recover(); },
       restorePersonalRundown: async (_id, expected, replacement) => {
         const { show, refused } = history.replaceRundown(shows[0], expected, replacement);
         if (refused) return { status: 'refused', error: refused };
@@ -60,7 +62,15 @@ function harness() {
     put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { name } } : c) }]);
     return { shows, error: null };
   };
-  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, holds, notes, cancelled, recovery, elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
+  /** The recovery, once released, writes `name` into cue `id` (its owed text) and reports the change. */
+  const recovers = (id, name, after = () => {}) => { recover = () => {
+    const before = history.rundownSlice(shows[0]);
+    put([{ ...shows[0], cues: shows[0].cues.map(c => c.id === id ? { ...c, values: { name } } : c) }]);
+    const change = { before, after: history.rundownSlice(shows[0]) };
+    after();
+    return { settled: true, change };
+  }; };
+  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, holds, notes, cancelled, recovery, elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
 }
 
 test('a group opened behind a queued draft write snapshots after it, so the new typing survives (#2394)', async () => {
@@ -103,4 +113,126 @@ test('a change made elsewhere while the queue was busy is not taken in as the ne
   await recovered;
   await h.hook.settle();
   assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the change is reported and the history cleared');
+});
+
+test('typing started on a cue while its recovery is queued is saved over the recovered text, undo kept (#2839)', async () => {
+  const h = harness();
+  h.recovers('a', 'owed');
+  const recovered = h.hook.recoverDraft({ cueId: 'a' }, () => true);
+  await tick();
+  // The operator types on cue a from the record as the page still shows it, before the recovery lands.
+  h.hook.beginGroup('a:name', h.cue('a'));
+  const typed = h.hook.writeDraft('a', h.setName('a', 'typed'));
+  h.recovery.resolve();
+  assert.deepEqual(await Promise.all([recovered, typed]), [true, true]);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  assert.equal(h.cue('a').values.name, 'typed', 'the typing is stored over the recovered text');
+  assert.equal(h.cancelled.length, 0, 'the typing was never discarded');
+  assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED), 'the history was not cleared');
+  // Undo takes the typing back to the recovered text, then the recovery back.
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'owed');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'one');
+});
+
+test('a recovery that lands after typing made it no longer owed is still a step, so the history stays whole (#2839)', async () => {
+  const h = harness();
+  assert.equal(await h.hook.write(() => h.setName('b', 'two')(h.key('b')), 'Edit cue'), true);
+  // The page stops owing the recovery once typing starts; this one was already past its check.
+  let owed = true;
+  h.recovers('a', 'owed');
+  const recovered = h.hook.recoverDraft({ cueId: 'a' }, () => owed);
+  await tick();
+  owed = false;
+  h.hook.beginGroup('a:name', h.cue('a'));
+  const typed = h.hook.writeDraft('a', h.setName('a', 'typed'));
+  h.recovery.resolve();
+  assert.deepEqual(await Promise.all([recovered, typed]), [true, true]);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  assert.equal(h.cue('a').values.name, 'typed');
+  assert.equal(h.cancelled.length, 0, 'the typing was never discarded');
+  assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED), 'the history was not cleared');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'owed');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'one');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('b').values.name, 'one', 'the edit before the recovery is still a step');
+});
+
+test('typing on another cue while a recovery lands is untouched and the history kept (#2839)', async () => {
+  const h = harness();
+  h.recovers('a', 'owed');
+  const recovered = h.hook.recoverDraft({ cueId: 'a' }, () => true);
+  await tick();
+  h.hook.beginGroup('b:name', h.cue('b'));
+  const typed = h.hook.writeDraft('b', h.setName('b', 'typed'));
+  h.recovery.resolve();
+  assert.deepEqual(await Promise.all([recovered, typed]), [true, true]);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  assert.equal(h.cue('a').values.name, 'owed');
+  assert.equal(h.cue('b').values.name, 'typed');
+  assert.equal(h.cancelled.length, 0);
+  assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED));
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('b').values.name, 'one');
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'one');
+});
+
+test('typing whose base is not the text the recovery replaced is not moved onto it (#2839)', async () => {
+  const h = harness();
+  h.recovers('a', 'owed');
+  const recovered = h.hook.recoverDraft({ cueId: 'a' }, () => true);
+  await tick();
+  h.hook.beginGroup('a:name', { ...h.cue('a'), values: { name: 'other' } });
+  const typed = h.hook.writeDraft('a', h.setName('a', 'typed'));
+  h.recovery.resolve();
+  assert.deepEqual(await Promise.all([recovered, typed]), [true, false]);
+  await h.hook.settle();
+  assert.equal(h.cue('a').values.name, 'owed', 'a typing from another text never overwrites the recovery');
+  assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the drop is reported');
+  assert.equal(h.cancelled.length, 1, 'the typing is discarded');
+  assert.equal(await h.hook.restore('undo'), false, 'nothing is left to undo');
+});
+
+test('a change elsewhere to another cue just after the recovery landed still keeps the typing on its cue (#2839)', async () => {
+  const h = harness();
+  h.recovers('a', 'owed', () => h.elsewhere(show => { show.cues[1].label = 'Renamed elsewhere'; return show; }));
+  const recovered = h.hook.recoverDraft({ cueId: 'a' }, () => true);
+  await tick();
+  h.hook.beginGroup('a:name', h.cue('a'));
+  const typed = h.hook.writeDraft('a', h.setName('a', 'typed'));
+  h.recovery.resolve();
+  assert.deepEqual(await Promise.all([recovered, typed]), [true, true]);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  assert.equal(h.cue('a').values.name, 'typed', 'the typing is stored over the recovered text');
+  assert.equal(h.cancelled.length, 0, 'the typing was never discarded');
+  // The history had nothing to lose; the typing is still one step back to the recovered text.
+  assert.equal(await h.hook.restore('undo'), true);
+  assert.equal(h.cue('a').values.name, 'owed');
+});
+
+test('a change made elsewhere folded into the recovery is reported, never recorded as the start (#2839)', async () => {
+  const h = harness();
+  assert.equal(await h.hook.write(() => h.setName('b', 'two')(h.key('b')), 'Edit cue'), true);
+  h.recovers('a', 'owed');
+  const recovered = h.hook.recoverDraft({ cueId: 'a' }, () => true);
+  await tick();
+  h.hook.beginGroup('a:name', h.cue('a'));
+  // Another tab renames cue b before the recovery reads the store.
+  h.elsewhere(show => { show.cues[1].label = 'Renamed elsewhere'; return show; });
+  const typed = h.hook.writeDraft('a', h.setName('a', 'typed'));
+  h.recovery.resolve();
+  assert.deepEqual(await Promise.all([recovered, typed]), [true, true]);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the change is reported and the history cleared');
+  assert.equal(h.cue('a').values.name, 'typed', 'the typing is kept through the clear');
+  assert.equal(h.cancelled.length, 0);
 });
