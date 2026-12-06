@@ -162,6 +162,8 @@ const RETRY_LOCK = 'noacg-sync-retry';
 let unansweredPasses = 0;
 let retry: ReturnType<typeof setTimeout> | undefined;
 let releaseRetryLock: (() => void) | undefined;
+/** The last pass found a push refused as stale and asked for the pass that resolves it. */
+let staleFollowUp = false;
 function retryIfUnanswered(unanswered: boolean): void {
   if (!unanswered) return stopRetrying();
   unansweredPasses++;
@@ -317,6 +319,10 @@ export async function syncNow(): Promise<SyncPassReceipt> {
     retryIfUnanswered(result.unanswered === true);
     // Completed reads answer this caller even when a newer revision queues another pass.
     receipt = { completed: true };
+    // A push the cloud refused for a save made elsewhere meanwhile is resolved by the next pass
+    // (sync.ts header, #2925): it runs now, once. A second refusal in a row waits for the next edit.
+    staleFollowUp = !!result.stale && !staleFollowUp;
+    if (staleFollowUp) passSoon();
     if (result.failures.length > 0) {
       // The pass completed and the bookmark advanced, but some records could not be applied —
       // surface them (SyncStatus shows the detail in its panel). They retry next pass.
@@ -413,6 +419,11 @@ function scheduleSync(event?: Event): void {
   }
   if (libraryInUse()) setState({ phase: 'pending', firstPass: !checkedThisPage, detail: 'Not saved to cloud. Changes on this device are awaiting confirmation.' });
   if (elsewhere) return;
+  passSoon();
+}
+
+/** One pass, run once the debounce has passed. */
+function passSoon(): void {
   if (debounce) clearTimeout(debounce);
   debounce = setTimeout(() => {
     debounce = null;

@@ -53,6 +53,18 @@ export function isPutDenied(e: unknown): boolean {
   return e instanceof Error && (e as Error & { putDenied?: boolean }).putDenied === true;
 }
 
+// A put() given the version it expects to replace (`over`) that found another in its place: a save
+// made elsewhere since the caller read the backend (#2925). Nothing was written; the sync engine
+// carries the record to a pass that sees the other save, and resolves the two there.
+export function markPutStale<E extends Error>(e: E): E {
+  (e as E & { putStale?: boolean }).putStale = true;
+  return e;
+}
+
+export function isPutStale(e: unknown): boolean {
+  return e instanceof Error && (e as Error & { putStale?: boolean }).putStale === true;
+}
+
 /** Per-user singleton kinds: at most one per user, so the sync engine reconciles them by KIND
  *  (not id) and never makes a "(conflicted copy)". The cloud row uses a per-user deterministic id. */
 export const SINGLETON_KINDS: SyncKind[] = ['brand', 'project'];
@@ -93,7 +105,10 @@ export interface StorageProvider {
    *  assets still referenced, not restored). An id the backend no longer holds is simply absent.
    *  Required of a provider whose list() returns summaries. */
   getMany?(kind: SyncKind, ids: string[]): Promise<StoredRecord[]>;
-  put(record: StoredRecord): Promise<void>;
+  /** `over`, when given, is the version (`updatedAt`) of the record the caller read on this side:
+   *  the write lands only while this side still holds that version or this record's own, and is
+   *  otherwise refused with a stale mark (`markPutStale`), writing nothing. */
+  put(record: StoredRecord, over?: string): Promise<void>;
   /** Several records in one write per kind, where the provider can: a sync pull hands over
    *  everything it fetched at once. Rejects when any kind's write failed. */
   putMany?(records: StoredRecord[]): Promise<void>;

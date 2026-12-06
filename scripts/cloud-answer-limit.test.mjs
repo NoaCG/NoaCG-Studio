@@ -133,7 +133,7 @@ function syncEngine() {
   const store = new Map();
   const stubs = {
     './assets': { hasStorageSentinel: (body) => JSON.stringify(body).includes('spx-storage:') },
-    './storage': { isPutDenied: () => false, isSingleton: () => false },
+    './storage': { isPutDenied: () => false, isPutStale: () => false, isSingleton: () => false },
     '../model/id': { uuid: () => crypto.randomUUID() },
     '../model/accountScope': { accountKey: (key) => key },
     // The send-time settle (live-publishing W2) is copy-settle.test.mjs's; these records hold no production.

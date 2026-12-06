@@ -22,7 +22,7 @@ function loadSync(meta = new Map()) {
   }).outputText;
   const stubs = {
     './assets': { hasStorageSentinel: () => false },
-    './storage': { isPutDenied: () => false, isSingleton: (kind) => kind === 'brand' || kind === 'project' },
+    './storage': { isPutDenied: () => false, isPutStale: () => false, isSingleton: (kind) => kind === 'brand' || kind === 'project' },
     '../model/id': { uuid: () => crypto.randomUUID() },
     '../model/accountScope': { accountKey: (key) => `${key}@owner` },
     '../model/copySettle': { needsSettle: () => false, settleGraphics: (graphics) => ({ graphics, changed: false }) },
