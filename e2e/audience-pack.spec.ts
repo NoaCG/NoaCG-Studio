@@ -194,6 +194,67 @@ test('a question with no name reads as anonymous, and no separator is left dangl
   }
 });
 
+// ── The Q&A card's empty answer (#2846) ──────────────────────────────────────
+
+// A viewer message prepared onto a Q&A card starts with an empty Answer. Show answer pressed
+// before anyone typed one must air nothing: no empty accent edge, keyline or glass block under
+// the question. The step still advances, and an answer typed afterwards appears in place.
+test('a Q&A card with an empty answer reveals nothing on Show answer, live and exported', async ({ page }) => {
+  await toApp(page);
+  const report = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const { composeSelfContainedHtml } = await __noacgImport('/src/export/selfContained.ts');
+    // Land every tween in flight, each frame, until the page shows what the press should.
+    async function landUntil(win, check, label) {
+      await waitFor(function () {
+        win.gsap.globalTimeline.getChildren(true, true, true).forEach(function (t) {
+          try { t.progress(1); } catch (e) { void e; }
+        });
+        return check();
+      }, label);
+    }
+    async function walk(win, doc, id) {
+      const root = doc.querySelector('.audience');
+      const answer = doc.querySelector('.audience-answer');
+      win.update(JSON.stringify({ f2: '' }));
+      win.play();
+      await landUntil(win, () => win.getComputedStyle(root).opacity === '1', id + ' entrance');
+      // Show answer. Its reveal reaching full opacity is the proof the step really ran. Only the
+      // press's own timeline is landed: forcing every finished tween again would replay the
+      // entrance's pre-hide over the revealed answer.
+      finish(win.next());
+      await waitFor(() => win.getComputedStyle(answer).opacity === '1', id + ' Show answer');
+      const empty = { shown: shown(win, doc, '.audience-answer'), height: Math.round(answer.getBoundingClientRect().height) };
+      win.update(JSON.stringify({ f2: 'Start with the unglamorous jobs.' }));
+      await new Promise((r) => setTimeout(r, 30));
+      const answered = { shown: shown(win, doc, '.audience-answer'), height: Math.round(answer.getBoundingClientRect().height) };
+      return { empty, answered };
+    }
+    const out = [];
+    for (const id of ['qa01', 'qa02', 'qa03', 'qa04']) {
+      const live = await boot(id);
+      out.push({ id, how: 'live', ...(await walk(live.win, live.doc, id)) });
+      // The exported single file carries the same runtime and CSS, so it must behave the same.
+      const html = await composeSelfContainedHtml(live.tpl);
+      const f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;left:-4000px;top:0;width:1920px;height:1080px;border:0;';
+      document.body.appendChild(f);
+      await new Promise((res) => { f.onload = res; f.srcdoc = html; });
+      await waitFor(() => typeof f.contentWindow.play === 'function' && typeof f.contentWindow.next === 'function', id + ' export readiness');
+      out.push({ id, how: 'exported', ...(await walk(f.contentWindow, f.contentDocument, id)) });
+      f.remove();
+      live.frame.remove();
+    }
+    return out;
+  })()`);
+  for (const r of report as Array<{ id: string; how: string; empty: Record<string, unknown>; answered: { shown: boolean; height: number } }>) {
+    const at = `${r.id} (${r.how})`;
+    expect(r.empty, `${at}: Show answer with no answer draws nothing`).toEqual({ shown: false, height: 0 });
+    expect(r.answered.shown, `${at}: an answer typed after Show answer appears in place`).toBe(true);
+    expect(r.answered.height, `${at}: the typed answer takes its room`).toBeGreaterThan(0);
+  }
+});
+
 // ── The queue's content edge cases ───────────────────────────────────────────
 
 test('the queue survives a bare list, a single entry, and an index past the end', async ({ page }) => {
