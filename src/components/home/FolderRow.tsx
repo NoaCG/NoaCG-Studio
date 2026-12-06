@@ -189,7 +189,7 @@ export default function FolderRow({
           )}
           {scene?.on && scene.onCopy && (
             <button role="menuitem" onClick={scene.onCopy} title="The browser source link for this OBS scene" data-testid="folder-obs-scene-copy">
-              {scene.copied ? 'Copied ✓' : 'Copy scene link'}
+              {scene.copied ? 'Link copied' : 'Copy scene link'}
             </button>
           )}
           <button role="menuitem" onClick={onRemove} title={`Remove the folder. Its ${cues(total)} stay in the rundown where they are.`} data-testid="remove-folder">

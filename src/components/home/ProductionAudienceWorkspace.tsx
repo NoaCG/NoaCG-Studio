@@ -2105,7 +2105,7 @@ export default function ProductionAudienceWorkspace({
                   <div className="pd-aud-round-actions">
                     <code className="prod-url" data-testid="join-link">{joinUrl}</code>
                     <button onClick={() => void copyLink(joinUrl).then((ok) => setCopied(ok))} data-testid="join-copy">
-                      {copied ? '✓ Copied' : 'Copy'}
+                      {copied ? 'Link copied' : 'Copy'}
                     </button>
                   </div>
                   <div className="pd-aud-round-actions">
