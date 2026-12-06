@@ -12,19 +12,23 @@ const source = readFileSync(new URL('../src/templates/poll/results.ts', import.m
 const start = source.indexOf('const WATCH_JS = `') + 'const WATCH_JS = `'.length;
 const runtime = source.slice(start, source.indexOf('`;', start)).replace(/\$\{[^}]+\}/g, '1');
 
-/** A board of rows whose figures measure `fallback` px wide until the faces load, `face` after. */
+/** A board of rows whose figures measure `fallback` px wide until the faces load, `face` after,
+ *  for the final share; a shorter text that a count-up shows measures narrower. */
 function board({ loading, fallback = 64.2, face = 93.4 }) {
   let settle;
   const fonts = { status: loading ? 'loading' : 'loaded', ready: loading ? new Promise((r) => { settle = r; }) : Promise.resolve() };
   const style = new Map();
   let measures = 0;
-  const figure = { getBoundingClientRect: () => ({ width: fonts.status === 'loaded' ? face : fallback }) };
+  const value = { textContent: '43.2%', getAttribute: (k) => (k === 'data-target' ? '43.2%' : null) };
+  const figure = {
+    getBoundingClientRect: () => ({ width: (fonts.status === 'loaded' ? face : fallback) * (value.textContent.length / 5) }),
+  };
   const host = {
     attrs: {},
     style: { setProperty: (k, v) => style.set(k, v), removeProperty: (k) => { measures++; style.delete(k); } },
     getAttribute(k) { return this.attrs[k] ?? null; },
     setAttribute(k, v) { this.attrs[k] = v; },
-    querySelectorAll: (sel) => (sel === '.poll-row' ? [{}, {}] : sel === '.poll-row-figures' ? [figure, figure] : []),
+    querySelectorAll: (sel) => ({ '.poll-row': [{}, {}], '.poll-row-figures': [figure, figure], '.poll-row-value': [value] })[sel] ?? [],
   };
   const document = {
     readyState: 'complete',
@@ -39,7 +43,7 @@ function board({ loading, fallback = 64.2, face = 93.4 }) {
   };
   vm.runInNewContext(runtime, context);
   const land = async () => { fonts.status = 'loaded'; settle(); await fonts.ready; await null; };
-  return { column: () => style.get('--poll-fig-w'), measures: () => measures, land, context };
+  return { column: () => style.get('--poll-fig-w'), measures: () => measures, land, context, value };
 }
 
 test('a column measured while the face loads is measured again in the face', async () => {
@@ -64,4 +68,12 @@ test('with the faces already in, the board lays out once', async () => {
   assert.equal(b.column(), '94px');
   await null; await null;
   assert.equal(b.measures(), 1);
+});
+
+test('a face landing mid count-up measures the final share, and leaves the count where it was', async () => {
+  const b = board({ loading: true });
+  b.value.textContent = '9%';
+  await b.land();
+  assert.equal(b.column(), '94px');
+  assert.equal(b.value.textContent, '9%');
 });
