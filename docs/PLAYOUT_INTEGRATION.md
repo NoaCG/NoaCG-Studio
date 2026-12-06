@@ -262,6 +262,11 @@ OBS-specific notes (the dock, local-file and refresh behaviour below was measure
   pairs with it and drives it, no relay needed. A source added with **Local file** does not
   have that address (OBS serves it as `http://absolute/<path>`), so serve the folder and use its
   http address for both. For remote operation, sign in on the other device and open the production page.
+- **A browser source paints nothing until OBS first shows it**, on preview or on program. A
+  scene not shown since OBS started reads blank in a screenshot or a scene check even when its
+  graphics are on air; on the first cut it draws 2 to 3 frames late. To see a scene drawn before
+  the show, put it on preview once (OBS 33.0.1, `docs/OBS_ON_A_REAL_HOST.md` §12).
+- **OBS 33 renders with Chromium 150**, OBS 31 and 32 with Chromium 127: both above NoaCG's floor.
 
 ## 5. vMix
 
@@ -285,6 +290,29 @@ start Bridge on the port it names and pair it again.
 **Source unverified** means Bridge sees the Browser on the overlay but cannot read its current
 page. You can still **Unload** it. Before using **Load** again, check the Browser in vMix,
 unload it if needed, and remove it when safe.
+
+### Clips, stills and audio
+
+With Bridge 0.12.0 or newer, the rundown's media files play in vMix too.
+
+1. In **Settings > Playout**, press **Choose folder…** and pick the media folder on the vMix
+   computer. Until you do, Bridge uses your Videos folder. Bridge only lists and plays files
+   inside that folder.
+2. In the production, **From vMix…** adds a clip, still or audio file from that folder as a cue.
+3. The first Take makes a Video List input called **NoaCG Clips** (clips and stills) or
+   **NoaCG Audio** (audio). Later Takes reuse it.
+4. NoaCG never cuts Program. Put **NoaCG Clips** where you want it in your vMix setup, and cut to
+   it yourself, the way you would to any other input.
+
+A vMix cue has Take, Out, Pause and Resume, and Loop or Hold at the end. Out stops the player and
+empties its list. A new Take on the same player replaces the clip that is playing. The clip clock
+follows the player, and a reload finds a clip this running Bridge started. If someone plays other
+media in that input from vMix, the cue says **replaced on the server** and its controls no
+longer act on that player. After restarting Bridge, check the players in vMix before taking the cue again.
+
+Not on vMix yet: trim, fades, level, Play next and folders that play through. There is one
+player per kind, so two clips cannot crossfade. vMix Basic HD has no Video List, so it cannot
+play clips this way.
 
 ### Add a Browser input by hand
 
