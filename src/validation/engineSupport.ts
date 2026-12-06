@@ -137,8 +137,9 @@ export interface PlayoutEngine {
  *
  * 117 is CasparCG 2.4 — not an audience estimate, but the server the maintainer's school runs
  * productions on, which makes it the oldest engine anyone here has to satisfy. OBS 32.2.1 reports
- * 127 (2026-09-30), CasparCG 2.5 reports 142 and OBS 33.0.1 reports 150 (2026-12-05). vMix 29 reports 115 (2026-10-12): below the floor,
- * but above everything the catalogue uses, so it renders the catalogue as designed. SPX is
+ * 127 (2026-09-30), CasparCG 2.5 reports 142 and OBS 33.0.1 reports 150 (2026-12-05). vMix 29
+ * reports 115 (2026-10-12): below the floor, but above everything the catalogue uses, so it
+ * renders the catalogue as designed. SPX is
  * not an engine of its own: on air its renderer runs in whatever host loads it (OBS, vMix,
  * CasparCG), and the operator's browser runs a monitor copy (docs/SPX_ON_A_REAL_SERVER.md §5).
  * The catalogue's own ceiling is 111 (`color-mix()`), so it clears this today with six versions
