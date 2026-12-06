@@ -149,12 +149,16 @@
       "session": "session_017SdbwQeGZ4xd3rQvcNMHWi",
       "nonce": "fix-2405-f-bb23",
       "launchedAt": "2026-12-05T20:53:10Z",
-      "state": "queued",
+      "state": "landed",
       "prs": [
         2872,
         2894
       ],
-      "stamped": true
+      "stamped": true,
+      "merges": {
+        "2872": "015d05cc",
+        "2894": "500eff3d"
+      }
     },
     {
       "id": "fix-q1206",
@@ -449,6 +453,10 @@
     {
       "at": "2026-12-06T05:34:01.339Z",
       "event": "launched fix-q1206 (4 quarantined specs, 3 new overnight) and fix-pd (production-data)"
+    },
+    {
+      "at": "2026-12-06T05:43:32.804Z",
+      "event": "fix-2405 landed: #2872 at 015d05cc, #2894 at 500eff3d"
     }
   ],
   "decisions": [
