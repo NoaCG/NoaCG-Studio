@@ -25,22 +25,24 @@ export function median(values) {
 }
 
 /** Times `tries` small reads, after one untimed read that opens the connection. A read that takes
- *  longer than `timeoutMs` counts as `timeoutMs`. A refusal throws: its time would be the time of
- *  an error, not of work. */
+ *  longer than `timeoutMs`, a server error (a sick staging answers 503) or a dropped connection
+ *  counts as `timeoutMs`. A 4xx throws: that is a wrong key or URL, and its time would be the time
+ *  of a refusal, not of work. */
 export async function measureStaging({ url, key, tries = 15, timeoutMs = 10_000 }) {
   if (!url || !key) throw new Error('staging health: the Supabase URL and service key are not set');
   const probe = `${url.replace(/\/$/, '')}${PROBE_PATH}`;
   const headers = { apikey: key, authorization: `Bearer ${key}` };
   const once = async () => {
     const t0 = performance.now();
+    let r, body;
     try {
-      const r = await fetch(probe, { headers, signal: AbortSignal.timeout(timeoutMs) });
-      const body = await r.text();
-      if (!r.ok) throw new Error(`staging health: the probe was refused (${r.status}): ${body.slice(0, 200)}`);
-    } catch (e) {
-      if (e instanceof Error && e.name === 'TimeoutError') return timeoutMs;
-      throw e;
+      r = await fetch(probe, { headers, signal: AbortSignal.timeout(timeoutMs) });
+      body = await r.text();
+    } catch {
+      return timeoutMs;
     }
+    if (r.status >= 500) return timeoutMs;
+    if (!r.ok) throw new Error(`staging health: the probe was refused (${r.status}): ${body.slice(0, 200)}`);
     return Math.round(performance.now() - t0);
   };
   await once();

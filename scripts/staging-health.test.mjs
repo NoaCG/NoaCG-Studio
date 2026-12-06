@@ -62,6 +62,19 @@ test('a request past the timeout counts as the timeout, not as an error', async 
   }
 });
 
+test('a server error or a closed port counts as the slowest answer, so it is refused in plain words', async () => {
+  const s = await stand(1, 503);
+  try {
+    const r = await measureStaging({ url: s.url, key: 'k', tries: 2, timeoutMs: 700 });
+    assert.deepEqual(r.samples, [700, 700]);
+  } finally {
+    await s.close();
+  }
+  const closed = await stand(1);
+  await closed.close();
+  await assert.rejects(requireHealthyStaging({ url: closed.url, key: 'k', tries: 2, timeoutMs: 700 }), /^Error: Staging is not healthy enough to soak/);
+});
+
 test('a refused probe throws instead of reading as healthy', async () => {
   const s = await stand(1, 401);
   try {
