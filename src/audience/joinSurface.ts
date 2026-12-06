@@ -49,7 +49,7 @@ const STYLE_ID = 'noacg-join-style';
  *  on a 5-inch screen needs the layout to be the same one every time. */
 const CSS = `
 .nj { --nj-accent:#ffb84d; --nj-text:#f4f4f5; --nj-muted:#a3a3a6; --nj-panel:#141417; --nj-card-text:#f4f4f5;
-  --nj-card-muted:#a6a6a8; --nj-edge:#77777b; --nj-on-accent:#151006; --nj-accent-line:#ffb84d; --nj-accent-text:#ffb84d;
+  --nj-card-muted:#a6a6a8; --nj-edge:#77777b; --nj-outline:#77777b; --nj-on-accent:#151006; --nj-accent-line:#ffb84d; --nj-accent-text:#ffb84d;
   --nj-font: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   min-height:100%; box-sizing:border-box; margin:0 auto; max-width:560px;
   /* viewport-fit=cover means the page runs under the notch and the home indicator, so the
@@ -66,7 +66,7 @@ const CSS = `
 /* The border does the work, not the fill: a production's published panel colour is often within
    a few percent of the page behind it (the studio's own is rgba(10,12,16,.86) on #0b0b0d), and a
    card that reads as a card only for SOME brands is not a card. */
-.nj-card { background:var(--nj-panel); color:var(--nj-card-text); border:1px solid var(--nj-edge); border-radius:14px;
+.nj-card { background:var(--nj-panel); color:var(--nj-card-text); border:1px solid var(--nj-outline); border-radius:14px;
   padding:16px; margin-bottom:14px; }
 /* margin, not margin-bottom: the presenter view uses this class on a <p>, which would otherwise
    keep the browser's 1em top margin and sit lower in its card than the same label does here. */
@@ -171,6 +171,7 @@ function applyBrand(root: HTMLElement, brand: AudienceBrand | null | undefined):
     '--nj-card-text': c.cardText,
     '--nj-card-muted': c.cardMuted,
     '--nj-edge': c.cardEdge,
+    '--nj-outline': c.cardOutline,
     '--nj-accent': c.accent,
     '--nj-on-accent': c.onAccent,
     '--nj-accent-line': c.accentLine,
