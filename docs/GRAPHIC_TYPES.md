@@ -291,7 +291,7 @@ family a cell is in.
 | Recap / actions | — | ig21 House Actions | – |
 | Three-answer board | — | qz10 House Triple | the quiz board's machine, unchanged |
 | Two-answer board | — | qz06 House Split | the quiz board's machine, unchanged |
-| Live vote | — | pl01 House Vote | timer voting window + branches `closed` / `called` |
+| Live vote | — | pl01 House Vote | branches `closed` / `called`; only the operator closes the vote |
 | Viewer question | — | aq01 House Question | – |
 | Q&A card | — | qa01 House Q&A | `answer` on the walk |
 | Chat highlight | — | ch01 House Comment | timer self-dismiss + pose `held` |
@@ -315,11 +315,12 @@ reading as claims rather than as entries:
 - **Two of the five audience types persist no machine at all.** A viewer question and a prayer
   request come on and go off; the derived machine is already right, so nothing is written down.
   They are still distinct TYPES — different fields, different meaning, different control page.
-- **Both timer types close a real loop.** The live vote's voting window and the chat highlight's
-  dwell are `gsap.delayedCall` transitions armed when the entrance settles, so the bench's
-  timeScale and the render pipeline's virtual clock drive them, and a settled or scrubbed graphic
-  never arms one. Their KNOWN LIMIT is stated in the type files: the delay is authored on the
-  arrow, not a per-play operator field, and both graphics carry a manual button beside it.
+- **A timer closes a real loop.** The chat highlight's dwell is a `gsap.delayedCall` transition
+  armed when the entrance settles, so the bench's timeScale and the render pipeline's virtual clock
+  drive it, and a settled or scrubbed graphic never arms one. Its KNOWN LIMIT is stated in the type
+  file: the delay is authored on the arrow, not a per-play operator field, and the graphic carries
+  a manual button beside it. The live vote had a 20-second voting window too; it closed the vote
+  on air while the audience was still voting, so only the operator closes a vote now (#2333).
 
 The seven below them are the TITLE / TOPIC / INFORMATION pack (`src/templates/pack4/`). They
 carry no frequency count because the reference sheet asked which graphics a format needs and

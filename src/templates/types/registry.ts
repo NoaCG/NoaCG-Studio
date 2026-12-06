@@ -132,7 +132,7 @@ export const TYPES: GraphicType[] = [
   awardRevealType,
   threeAnswerBoardType, // the same arc at three rows…
   twoAnswerBoardType,   // …and at two: the pick is data, so the machine never changed
-  livePollType,       // the vote WHILE it happens — the type that closes itself on a timer
+  livePollType,       // the vote WHILE it happens — the operator closes it
   resultBoardType,    // the vote's RESULT: three layouts by three placements, with a Figures choice
   // The AUDIENCE family (types/audience.ts): what the people watching sent in. Two of the five
   // carry no machine at all, which is the "persist a machine only when the derived one is

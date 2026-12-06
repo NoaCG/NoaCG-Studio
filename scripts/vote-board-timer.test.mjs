@@ -1,0 +1,63 @@
+// guards: src/templates/types/livePoll.ts
+// guards: src/templates/types/resultBoard.ts
+// guards: src/blocks/animMigration.ts
+//
+// ONLY THE OPERATOR CLOSES A VOTE (issue #2333). The built-in vote boards (House, Volt, Frost,
+// Clean and Floor Vote, and the nine result boards) used to carry a 20-second `timer` arrow from
+// Voting to Closed, so a board on air dropped its VOTE NOW badge by itself while phones were still
+// voting. A timer the graphic fires changes a visible fact no controller can observe
+// (docs/OGRAF_STATE_IN_FIELDS.md 4b), so no vote machine may carry one: Close voting, Show result
+// and Next are the operator's. The imported vote recipe walks the same machine (vote.ts), and a
+// board saved before the fix loses the arrow wherever it is previewed, saved, aired or exported
+// (blocks/animMigration.ts `prepareOutRuntime`).
+//
+//   node --test scripts/vote-board-timer.test.mjs
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import './lib/tsResolve.mjs';
+
+const { LIVE_POLL_MACHINE, livePollType } = await import('../src/templates/types/livePoll.ts');
+const { resultBoardType } = await import('../src/templates/types/resultBoard.ts');
+const { parseAnimData } = await import('../src/blocks/animData.ts');
+const { prepareOutRuntime } = await import('../src/blocks/animMigration.ts');
+
+const edges = (machine) => (machine.main?.branches ?? []).flatMap((b) => b.edges).concat(machine.main?.edges ?? []);
+
+test('no vote board closes voting by itself; the operator still can', () => {
+  for (const [name, machine] of [['shared vote arc', LIVE_POLL_MACHINE], ['live vote', livePollType.machine], ['vote results', resultBoardType.machine]]) {
+    assert.deepEqual(edges(machine).filter((e) => e.trigger === 'timer'), [], `${name} carries a timer arrow`);
+    assert.ok(
+      edges(machine).some((e) => e.to === 'closed' && e.trigger === 'operator' && e.event === 'close'),
+      `${name} lost the operator's Close voting`,
+    );
+  }
+});
+
+// A vote board as saved (the imported vote recipe's compiled machine, the same arc), with the
+// catalog's old window written into its stored literal the way a board saved before the fix
+// carries it: right after the operator's Close voting, as the catalog compiled it.
+const board = JSON.parse(readFileSync(new URL('./fixtures/pre-tl2/vote.json', import.meta.url), 'utf8')).js;
+const main = (js) => parseAnimData(js).machine.groups[0];
+const close = /\n( *)\{ "from": "voting", "to": "closed", "trigger": "operator", "event": "close" \},?\n/;
+assert.match(board, close, 'the fixture stores Close voting on one line');
+function withWindow(after) {
+  return board.replace(close, (line, pad) => `\n${pad}{ "from": "voting", "to": "closed", "trigger": "timer", "after": ${after} },${line.slice(1)}`);
+}
+
+test('a saved imported vote board walks the arc with no window', () => {
+  assert.deepEqual(main(board).transitions.filter((t) => t.trigger === 'timer'), []);
+  assert.ok(main(board).transitions.some((t) => t.to === 'closed' && t.trigger === 'operator' && t.event === 'close'));
+});
+
+test('a board saved with the old 20-second window loses it; a window drawn by hand stays', () => {
+  const saved = withWindow(20);
+  assert.equal(main(saved).transitions.filter((t) => t.trigger === 'timer').length, 1);
+  const prepared = prepareOutRuntime(saved);
+  assert.deepEqual(main(prepared).transitions.filter((t) => t.trigger === 'timer'), []);
+  assert.deepEqual(main(prepared).transitions, main(board).transitions);
+  assert.equal(prepareOutRuntime(prepared), prepared, 'the upgrade settles in one pass');
+
+  const drawn = main(prepareOutRuntime(withWindow(90))).transitions.filter((t) => t.trigger === 'timer');
+  assert.deepEqual(drawn.map((t) => t.after), [90]);
+});

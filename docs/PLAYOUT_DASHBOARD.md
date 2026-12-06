@@ -1031,10 +1031,10 @@ Both were decisions rather than defects, so they went to the owner. The rulings:
    truth about what can happen. Normal driving remains the ⚡ actions and » Next.
 2. **A per-play TIMER value: NO second clock.** The quiz frames carry a `TIMER (SEC)` stepper as
    an operator field; the state model says a timer transition's delay is authored data ON THE
-   ARROW, and both timer types decline a per-play field in their own files (`types/livePoll.ts`:
-   *"the window's length is AUTHORED data on the arrow … not a field the operator sets per play"*).
+   ARROW, and the timer types decline a per-play field in their own files.
    **Ruled:** the arrow stays authoritative, and the real need behind the drawing is answered
-   instead — **an armed timer must be VISIBLE**. Today the live vote closes itself after 20 s with
-   nothing on any operator surface saying it will, which is the actual complaint
-   (`CONTROL_PANEL_PARITY.md` §5.5); ending a window early stays the manual button that already
-   exists ("Close voting"). Not built yet — it is the open item those sections now point at.
+   instead — **an armed timer must be VISIBLE**. The live vote closed itself after 20 s with
+   nothing on any operator surface saying it would, which was the actual complaint
+   (`CONTROL_PANEL_PARITY.md` §5.5); that window was removed in #2333, so only the operator's
+   "Close voting" ends a vote. Visibility for the remaining timers is not built yet — it is the
+   open item those sections now point at.
