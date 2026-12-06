@@ -258,3 +258,21 @@ TypeScript and focused ESLint passed. Queue job `j-0005` passed four Chromium
 cases, including the guarded live-ending workflow and legacy vMix media
 transport. The changed-path gates passed 415 tests. The work-spec scope check
 reports an open record with zero validation problems.
+
+The next independent full-diff review assessed
+`6234fcb9f93a0ec41d0420b7d5a6c679d9dd91ef` at grade B. A native rewind outside
+the trim immediately after an acknowledged audio or picture reveal could leave
+that presentation exposed. The Rules reassessment distinguished the strict
+proof for continued playback from the fresh exact evidence required to reverse
+only the just-acknowledged writes. With that evidence the Bridge restores its
+cover in the same turn, then disarms or retires the occurrence. A foreign or
+uncertain selection gives no authority for those corrections. An operator-muted
+Clip keeps its audio route. Loop and Resume require the intended steady fader
+once the entrance has elapsed, including when a native ramp is still settling.
+
+The three-file Bridge regression run on `6234fcb9f` also found that a transient
+empty selection with contradictory playback timing retired the passive V5
+instance. Full reads now require credible timing to treat an empty list as
+conclusive. A structurally known nonempty takeover remains conclusive when
+playback timing is unreadable. The Linux CLI build and 24 focused fake-vMix
+cases for these repairs passed.

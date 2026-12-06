@@ -476,12 +476,16 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     return Number.isSafeInteger(position) && position <= duration ? position : 'invalid';
   }
 
-  async function samplePosition(mixer: PlayerMixer, occurrence: Occurrence, guard: OccurrenceGuard, until = mixer.until): Promise<PositionObservation> {
+  async function readPosition(mixer: PlayerMixer, occurrence: Occurrence, guard: OccurrenceGuard, until = mixer.until): Promise<PositionObservation> {
     if (Date.now() >= until) return 'invalid';
     const raw = await mixer.readText(occurrencePath(occurrence, guard) + '/@position', until);
     if (Date.now() >= until) return 'invalid';
     if (typeof raw !== 'string') observeUnmuted(occurrence.presentation, guard.muted);
-    const position = parsePosition(raw, occurrence.list.durationMs);
+    return parsePosition(raw, occurrence.list.durationMs);
+  }
+
+  async function samplePosition(mixer: PlayerMixer, occurrence: Occurrence, guard: OccurrenceGuard, until = mixer.until): Promise<PositionObservation> {
+    const position = await readPosition(mixer, occurrence, guard, until);
     if (position === 'missing') return position;
     if (isPosition(position) && confirmContinuity(occurrence, position, guard) &&
         (!guard.segment || withinSegment(position, guard.segment)) &&
@@ -490,10 +494,10 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     return 'invalid';
   }
 
-  async function observePosition(mixer: PlayerMixer, occurrence: Occurrence, guard: OccurrenceGuard): Promise<PositionObservation> {
+  async function observePosition(mixer: PlayerMixer, occurrence: Occurrence, guard: OccurrenceGuard, sample = samplePosition): Promise<PositionObservation> {
     const limit = Math.min(mixer.until, Date.now() + 450);
     while (Date.now() < limit) {
-      const position = await samplePosition(mixer, occurrence, guard, limit);
+      const position = await sample(mixer, occurrence, guard, limit);
       if (position !== 'missing') return position;
       await poll(VMIX_FRAME_MS);
     }
@@ -556,9 +560,11 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
         continue;
       }
       const wasLooping = take.list.loop;
-      // An unready snapshot can still prove a different ordered list or selected index.
+      // An unready snapshot can still prove a different nonempty selection.
+      // An empty list carrying live timing can be a transient incomplete read.
       // An acknowledged append or prefix removal can explain its own continuing selection.
-      const foreign = selection && !own && (list || !pendingHere?.continuesSelection?.(selection)) &&
+      const foreign = selection && (selection.items.length > 0 || list !== undefined) &&
+        !own && (list || !pendingHere?.continuesSelection?.(selection)) &&
         (!sameItems(take.list.items, selection.items) || (selection.selected > 0 && take.list.selected !== selection.selected));
       const lost = !stillList || (timed && take.timedConnectionId !== connectionId) ||
         foreign ||
@@ -669,23 +675,36 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
   }
 
   async function recloseOutOfRange(
-    mixer: PlayerMixer, take: TakeIdentity, send: PlayerSend, phase: PresentationPhase, muted?: boolean, opened = false,
+    mixer: PlayerMixer, take: TakeIdentity, send: PlayerSend, phase: PresentationPhase,
+    muted: boolean, opened: { audio: boolean; alpha: boolean },
   ) {
     const { segment } = phase;
-    if (!segment) return;
+    if (!segment || (!opened.audio && !opened.alpha)) return;
+    const states = ['Running', 'Paused', 'Completed'] as const;
+    // The failed reveal's presentation writes may be reversed using fresh exact evidence of
+    // the same occurrence. Its position here grants no playback continuity.
     const outside = async () => {
-      const position = await samplePosition(mixer, take, { muted, seek: phase.seek });
-      return isPosition(position) && !withinSegment(position, segment);
+      const position = await readPosition(mixer, take, { states, muted });
+      return isPosition(position) && !withinSegment(position, segment) ? position : undefined;
     };
-    if (!await outside()) return;
-    if (take.presentation.alpha !== 0) {
-      if (!(await send('SetAlpha', 0)).ok) return;
-      take.presentation.alpha = 0;
-      if (opened && !await outside()) return;
-    }
+    const position = await outside();
+    if (position === undefined) return;
     const cover = take.presentation.cover;
-    if (opened && cover && mixer.connectionId !== undefined && (await send('AudioOff')).ok &&
-        isPosition(await observePosition(mixer, take, { muted: true, seek: phase.seek }))) {
+    let closedAudio = false;
+    try {
+      if (opened.alpha) {
+        if (!(await send('SetAlpha', 0)).ok) return;
+        take.presentation.alpha = 0;
+        if (opened.audio && await outside() === undefined) return;
+      }
+      if (opened.audio && cover && mixer.connectionId !== undefined) closedAudio = (await send('AudioOff')).ok;
+    } finally {
+      // Record a conclusive native rewind after reversing the writes it made unsafe.
+      const owner = take.owner;
+      if (!phase.seek && owner?.take === take && rewound(take, position, take.list.loop)) retireTake(owner, take);
+    }
+    if (closedAudio && cover && mixer.connectionId !== undefined &&
+        isPosition(await observePosition(mixer, take, { states, muted: true }, readPosition))) {
       cover.mute = { connectionId: mixer.connectionId, root: take.root, list: take.list };
     }
   }
@@ -1038,33 +1057,39 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const { presentation } = take;
     const original = presentation.cover?.originalMute;
     if (original === undefined || (presentation.player === 'audio' && original)) return;
+    const guard = { ...phase, muted: original };
+    const opened = { audio: false, alpha: false };
+    const reject = async () => {
+      await recloseOutOfRange(mixer, take, send, phase, original, opened);
+      disarmOccurrence(take);
+    };
     const currentMute = await readMute(mixer, presentation, take, phase);
     if (currentMute === undefined || (original && !currentMute)) return;
-    const opening = !original && currentMute;
-    if (opening) {
+    if (!original && currentMute) {
       if (!ownsMute(mixer, presentation, take) || !isPosition(await samplePosition(mixer, take, { ...phase, muted: true })) ||
           !await openMute(presentation, send)) return;
-      const opened = await observePosition(mixer, take, { muted: false, seek: phase.seek });
-      if (!isPosition(opened)) return;
-      if (phase.segment && !withinSegment(opened, phase.segment)) {
-        await recloseOutOfRange(mixer, take, send, phase, false, true);
+      opened.audio = true;
+      const position = await observePosition(mixer, take, { muted: false }, readPosition);
+      if (!isPosition(position) || (phase.segment && !withinSegment(position, phase.segment))) {
+        await reject();
         return;
       }
     }
-    const guard = { ...phase, muted: original };
-    let position = await samplePosition(mixer, take, guard);
-    if (!isPosition(position)) {
-      if (opening) await recloseOutOfRange(mixer, take, send, phase, guard.muted, true);
-      return;
-    }
+    const verify = async () => {
+      const position = await readPosition(mixer, take, guard);
+      if (isPosition(position) && (!guard.segment || withinSegment(position, guard.segment)) &&
+          (guard.position === undefined || position === guard.position) &&
+          confirmContinuity(take, position, guard)) return position;
+      await reject();
+    };
+    let position = await verify();
+    if (position === undefined) return;
     if (presentation.alpha !== alpha) {
       if (!(await send('SetAlpha', alpha)).ok) return;
       presentation.alpha = alpha;
-      position = await samplePosition(mixer, take, guard);
-      if (!isPosition(position)) {
-        await recloseOutOfRange(mixer, take, send, phase, guard.muted, opening);
-        return;
-      }
+      opened.alpha = alpha > 0;
+      position = await verify();
+      if (position === undefined) return;
     }
     const revealed = {
       ...take.list, state: phase.states[0], positionMs: position, muted: guard.muted,
@@ -1115,9 +1140,11 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const playing = await startCovered(mixer, take, send, true);
     if ('error' in playing) return false;
     const fade = take.presentation.fade;
-    const alpha = fade ? fadeFrame(fade, clock.now()).alpha : 255;
-    const fader = fade?.kind === 'in' ? undefined : take.fader;
-    return !!await revealCovered(mixer, take, send, alpha, { states: ['Running'], segment: take.trim, seek: playing.seek, fader });
+    const frame = fade && fadeFrame(fade, clock.now());
+    const fader = fade?.kind === 'in' && frame?.nextAt !== undefined ? undefined : take.fader;
+    return !!await revealCovered(mixer, take, send, frame?.alpha ?? 255, {
+      states: ['Running'], segment: take.trim, seek: playing.seek, fader,
+    });
   }
 
   async function states(port: number, xml: VmixXml, until: number): Promise<SlotState[]> {
@@ -1635,8 +1662,9 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
         const playing = await startCovered(mixer, take, send);
         if ('error' in playing) return playing;
         if (entrance || exiting) {
-          const alpha = entrance ? fadeFrame(entrance, clock.now()).alpha : 255;
-          const revealed = await revealCovered(mixer, take, send, alpha, exiting ? { ...running, fader: take.fader } : running);
+          const frame = entrance && fadeFrame(entrance, clock.now());
+          const fader = frame?.nextAt === undefined ? take.fader : undefined;
+          const revealed = await revealCovered(mixer, take, send, frame?.alpha ?? 255, { ...running, fader });
           if (!revealed) return uncertain('revealing the resumed clip');
           if (exiting) {
             delete take.presentation.fade;

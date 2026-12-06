@@ -3782,6 +3782,44 @@ test('AC-12: a trimmed Loop keeps its cover when the exact occurrence has the wr
   assert.equal(fixture.row().muted, true);
 });
 
+test('AC-12: Loop and Resume require the steady fader once an entrance has elapsed', async t => {
+  for (const mode of ['Loop', 'Resume']) {
+    await t.test(mode, async t => {
+      let fault = false;
+      let beforeReveal;
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: false }],
+        afterFunction(name) {
+          if (!fault || name !== 'Play') return false;
+          beforeReveal = fixture.fake.functions.length;
+          delete fixture.row().volumeRamp;
+          fixture.row().fader = 90;
+          return false;
+        },
+      });
+      const take = await fixture.take('clip B.mp4', {
+        playback: { trim: { in: 0.5, out: mode === 'Loop' ? 1.5 : 3 }, end: mode === 'Loop' ? 'loop' : 'hold', fadeIn: 1 },
+      });
+      assert.equal(take.ok, true, JSON.stringify(take));
+      if (mode === 'Resume') {
+        await fixture.advance(120);
+        assert.equal((await fixture.expected(take.instance, 'pause')).ok, true);
+        // Keep the native ramp unsettled when the Bridge reaches the entrance endpoint.
+        fixture.row().volumeRamp.duration = 1500;
+        await fixture.advance(1000);
+      }
+      fault = true;
+      if (mode === 'Loop') await fixture.advance(1100);
+      else assert.equal((await fixture.expected(take.instance, 'resume')).ok, false);
+      assert.notEqual(beforeReveal, undefined, 'the replacement playback was confirmed under cover');
+      const writes = fixture.fake.functions.slice(beforeReveal);
+      assert.ok(writes.every(fn => fn.name !== 'AudioOn' && !(fn.name === 'SetAlpha' && Number(fn.params.Value) > 0)));
+      assert.equal(fixture.row().alpha, 0);
+      assert.equal(fixture.row().muted, true);
+    });
+  }
+});
+
 test('AC-12: a short Loop restarts under cover without restarting or jumping its entrance', async t => {
   const fixture = await timedFixture(t);
   const take = await fixture.take('clip B.mp4', { playback: { trim: { in: 0.5, out: 0.6 }, end: 'loop', fadeIn: 1 } });
@@ -4068,6 +4106,56 @@ test('AC-12: malformed or expired native trim observations cannot release black 
   }
 });
 
+
+test('AC-12: a deep rewind after an acknowledged reveal step only recloses its exact occurrence', async t => {
+  for (const [mode, step, replacement, operatorMuted = false] of [
+    ['Take', 'AudioOn', false], ['Take', 'SetAlpha', false],
+    ['Loop', 'AudioOn', false], ['Loop', 'SetAlpha', false],
+    ['Loop', 'SetAlpha', true],
+    ['Take', 'SetAlpha', false, true],
+    ['Resume', 'AudioOn', false], ['Resume', 'SetAlpha', false],
+  ]) {
+    const route = replacement ? ' with a foreign selection' : operatorMuted ? ' on an operator-muted Clip' : '';
+    await t.test(`${mode} after ${step}${route}`, async t => {
+      let armed = false;
+      let beforeRepair;
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: operatorMuted }],
+        afterFunction(name, params) {
+          if (!armed || beforeRepair !== undefined || name !== step || (step === 'SetAlpha' && params.Value !== '255')) return false;
+          beforeRepair = fixture.fake.functions.length;
+          fixture.row().position = 200;
+          if (replacement) fixture.row().list = [join(fixture.root, 'clip A.mp4')];
+          return false;
+        },
+      });
+      armed = mode === 'Take';
+      const take = await fixture.take('clip B.mp4', {
+        playback: { trim: { in: 1.5, out: 2 }, end: mode === 'Loop' ? 'loop' : 'hold' },
+      });
+      assert.equal(take.ok, mode !== 'Take', JSON.stringify(take));
+      if (mode === 'Loop') {
+        armed = true;
+        await fixture.advance(600);
+      }
+      if (mode === 'Resume') {
+        assert.equal((await fixture.expected(take.instance, 'pause')).ok, true);
+        armed = true;
+        assert.equal((await fixture.expected(take.instance, 'resume')).ok, false);
+      }
+      assert.notEqual(beforeRepair, undefined, 'the selected reveal step ran and was acknowledged');
+      const expected = replacement ? [] : [
+        ...(step === 'SetAlpha' ? ['SetAlpha'] : []),
+        ...(operatorMuted ? [] : ['AudioOff']),
+      ];
+      assert.deepEqual(fixture.fake.functions.slice(beforeRepair).map(write => write.name), expected);
+      assert.equal(fixture.row().alpha, replacement ? 255 : 0);
+      assert.equal(fixture.row().muted, !replacement);
+      await fixture.advance(2400);
+      assert.deepEqual(fixture.fake.functions.slice(beforeRepair).map(write => write.name), expected);
+    });
+  }
+});
 
 test('AC-12: fade-in needs hard zero on the exact still-muted occurrence before opening audio', async t => {
   let played = false;
