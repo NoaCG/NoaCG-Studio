@@ -317,6 +317,23 @@ function holdsSeveralTextLayers(node: Element, peers?: readonly Element[]): bool
   return false;
 }
 
+/** The layer-name tokenizer's two rules (templates/behaviours/naming.ts reads names with them):
+ *  what separates tokens, and what a ROW KEY token is - a single letter or a whole number. */
+export const TOKEN_GAP = /[\s_-]+/;
+export const KEY_TOKEN = /^(?:[A-Za-z]|\d+)$/;
+
+/** A name's row key, upper-cased, when exactly one of its tokens is one: `Option 1` and
+ *  `Options 1` are both row 1, `Amsterdam` and `Team 1 Score 2` have none. */
+function rowKeyOf(name: string): string | null {
+  const keys = name.trim().split(TOKEN_GAP).filter((t) => KEY_TOKEN.test(t));
+  return keys.length === 1 ? keys[0].toUpperCase() : null;
+}
+
+/** Does this group hold nothing drawn, only text? */
+function holdsOnlyText(g: Element): boolean {
+  return !g.querySelector('rect, path, polygon, circle, ellipse, line, polyline, image, use');
+}
+
 /** The nearest named layer for a candidate: its own name, else the closest named ancestor
  *  group inside the svg (Illustrator/Figma name GROUPS, and the text sits inside one).
  *
@@ -326,7 +343,14 @@ function holdsSeveralTextLayers(node: Element, peers?: readonly Element[]): bool
  *  bracket's `<text id="Champion">Champion</text>` inside `<g id="Words">` keeps the name its
  *  author typed rather than arriving as "Words"
  *  (https://github.com/NoaCG/NoaCG-Studio/blob/ea01a688e0102db9051d77f82ac7ceb47150d776/docs/backlog/text-layer-named-after-its-own-copy-loses-its-name.md). With nothing named above
- *  it at all, its own words are the only name there is - better than "Text 7". */
+ *  it at all, its own words are the only name there is - better than "Text 7".
+ *
+ *  A ROW GROUP is not the name of its text either (#2345). A vote board drawn with each row in
+ *  its own group, `<g id="Options 1">` holding `<text id="Option 1">Option 1</text>` and the
+ *  `Bar 1` rect, names ROW 1, and the text is that row's option: climbing turned it into
+ *  "Options 1", which no role reads, and the board was proposed as nothing. The evidence is the
+ *  row key both names carry, on a wrapper that also holds a drawing; Figma's copy names
+ *  ("Amsterdam") carry no key, so the quiz rows they sit in still climb to "Answer A". */
 function candidateName(
   el: Element,
   root: Element,
@@ -342,7 +366,9 @@ function candidateName(
     if (name && node !== el && extraPrefixOf(name)) break;
     if (name) {
       if (!namesItsOwnCopy(node, name)) {
-        if (ownWords && holdsSeveralTextLayers(node, peers)) return { name: ownWords, fromGroup: false, source: ownNode };
+        const key = ownWords ? rowKeyOf(ownWords) : null;
+        const rowGroup = key !== null && key === rowKeyOf(name) && !holdsOnlyText(node);
+        if (ownWords && (rowGroup || holdsSeveralTextLayers(node, peers))) return { name: ownWords, fromGroup: false, source: ownNode };
         return { name, fromGroup: ownWords !== '', source: node };
       }
       if (!ownWords) {
@@ -1703,7 +1729,6 @@ export function importSvgMarkup(source: string): SvgImportResult {
   // picker beside the field called Question (row E's walk, 2026-09-21). A group that also holds
   // shapes (a badge left visible with its auto-named caption) is still a drawing and stays.
   const namedTexts = new Set<Element>();
-  const holdsOnlyText = (g: Element) => !g.querySelector('rect, path, polygon, circle, ellipse, line, polyline, image, use');
   const candidates: SvgTextCandidate[] = nodes.map((el, i) => {
     const id = `t${i}`;
     el.setAttribute(SVG_CANDIDATE_ATTR, id);

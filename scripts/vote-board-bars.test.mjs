@@ -62,18 +62,56 @@ function board(rounded) {
     + `</svg>`;
 }
 
-/** Runs in the browser: import, propose, and say which bars the vote can bind. */
+/** The board a designer organises by ROW (issue #2345): each option's label and bar wrapped in a
+ *  group of its own, the texts named after their placeholder words the way Figma names them. */
+function rowGroupBoard() {
+  const rows = [1, 2, 3, 4].map((n) => `<g id="Options ${n}">`
+    + `<text id="Option ${n}" x="60" y="${170 + n * 90}" font-size="32" fill="#fff">Option ${n}</text>`
+    + `<rect id="Bar ${n}" x="360" y="${140 + n * 90}" width="600" height="40" fill="#f2a900"/></g>`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="700" viewBox="0 0 1300 700">`
+    + `<rect id="Plate" width="1300" height="700" fill="#101820"/>`
+    + `<text id="Question" x="60" y="120" font-size="48" fill="#fff">Which way tonight?</text>`
+    + rows.join('')
+    + `</svg>`;
+}
+
+/** The same layers in two plain groups, the shape that always worked. */
+function flatGroupBoard() {
+  const texts = [1, 2, 3, 4].map((n) => `<text id="Option ${n}" x="60" y="${170 + n * 90}" font-size="32" fill="#fff">Option ${n}</text>`);
+  const bars = [1, 2, 3, 4].map((n) => `<rect id="Bar ${n}" x="360" y="${140 + n * 90}" width="600" height="40" fill="#f2a900"/>`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1300" height="700" viewBox="0 0 1300 700">`
+    + `<rect id="Plate" width="1300" height="700" fill="#101820"/>`
+    + `<g id="Bars">${bars.join('')}</g>`
+    + `<g id="Words"><text id="Question" x="60" y="120" font-size="48" fill="#fff">Which way tonight?</text>${texts.join('')}</g>`
+    + `</svg>`;
+}
+
+/** Runs in the browser: import, propose, and say which bars and option texts the vote can bind. */
 const PROPOSE = ({ markup }) => {
   const svg = window.NOACG_SVG.importSvgMarkup(markup);
   const label = (id) => svg.shapes.find((s) => s.id === id)?.label ?? null;
+  const text = (id) => svg.candidates.find((c) => c.id === id)?.label ?? null;
   const proposal = window.NOACG_NAMING.bestProposal(svg);
   const bars = proposal?.layers?.bar ?? {};
+  const options = proposal?.layers?.option ?? {};
   return {
     inventory: svg.shapes.map((s) => s.label),
+    texts: svg.candidates.map((c) => c.label),
     recipe: proposal?.recipe ?? null,
     bound: Object.keys(bars).sort((a, b) => a - b).map((k) => `${k}: ${label(bars[k])}`),
+    options: Object.keys(options).sort((a, b) => a - b).map((k) => `${k}: ${text(options[k])}`),
   };
 };
+
+/** Runs in the browser: the labels the reader gives the text layers. */
+const TEXT_LABELS = ({ markup }) => window.NOACG_SVG.importSvgMarkup(markup).candidates.map((c) => c.label);
+
+/** A Figma quiz row: the answer group holds a plate its designer named and a text Figma named
+ *  after its copy. The copy carries no row key, so the row's name is still the text's. */
+const FIGMA_QUIZ_ROWS = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400">`
+  + ['A', 'B'].map((k, i) => `<g id="Answer ${k}"><rect id="Plate" x="0" y="${i * 120}" width="700" height="100" fill="#161B24"/>`
+    + `<text id="${['Amsterdam', 'Helsinki'][i]}" x="20" y="${i * 120 + 60}" font-size="30" fill="#fff">${['Amsterdam', 'Helsinki'][i]}</text></g>`).join('')
+  + `</svg>`;
 
 /** Runs in the browser: build the board as the wizard would, take it, land a vote, and measure
  *  every bar against the length it was drawn at. */
@@ -127,10 +165,13 @@ const runs = await withBundledPage(SPECS, async (page) => {
     rounded: await page.evaluate(PROPOSE, { markup: board(true) }),
     roundedVote: await page.evaluate(VOTE, { markup: board(true), shares: SHARES }),
     squareVote: await page.evaluate(VOTE, { markup: board(false), shares: SHARES }),
+    rowGroups: await page.evaluate(PROPOSE, { markup: rowGroupBoard() }),
+    flatGroups: await page.evaluate(PROPOSE, { markup: flatGroupBoard() }),
+    figmaQuiz: await page.evaluate(TEXT_LABELS, { markup: FIGMA_QUIZ_ROWS }),
   };
 });
 
-measured(OPTIONS * 2, 'vote board bars proposed, square and rounded');
+measured(OPTIONS * 2 + 4 * 2, 'vote board bars proposed, square, rounded, row groups and flat groups');
 
 const wanted = Array.from({ length: OPTIONS }, (_, i) => `${i + 1}: Bar ${i + 1}`);
 
@@ -142,6 +183,23 @@ test('an eight-option vote board proposes every bar it drew', () => {
 test('so does the same board with rounded bars drawn as paths', () => {
   assert.equal(runs.rounded.recipe, 'vote');
   assert.deepEqual(runs.rounded.bound, wanted, `inventory: ${runs.rounded.inventory.join(', ')}`);
+});
+
+// Issue #2345: a group per row named the row ("Options 1"), and the climb past the text named
+// after its own words gave the text that name, which no role reads, so the board proposed nothing.
+const fourBars = [1, 2, 3, 4].map((n) => `${n}: Bar ${n}`);
+const fourOptions = [1, 2, 3, 4].map((n) => `${n}: Option ${n}`);
+for (const kind of ['rowGroups', 'flatGroups']) {
+  test(`a vote board drawn in ${kind === 'rowGroups' ? 'a group per row' : 'two plain groups'} is proposed as a vote with every row`, () => {
+    const run = runs[kind];
+    assert.equal(run.recipe, 'vote', `texts: ${run.texts.join(', ')}`);
+    assert.deepEqual(run.bound, fourBars, `inventory: ${run.inventory.join(', ')}`);
+    assert.deepEqual(run.options, fourOptions, `texts: ${run.texts.join(', ')}`);
+  });
+}
+
+test('a Figma text named after its copy still takes its row group\'s name', () => {
+  assert.deepEqual(runs.figmaQuiz, ['Answer A', 'Answer B']);
 });
 
 for (const kind of ['square', 'rounded']) {
