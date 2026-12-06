@@ -206,7 +206,7 @@
     {
       "id": "fix-ea",
       "nonce": "fix-ea-f-4b19",
-      "state": "partly-landed",
+      "state": "landed",
       "session": "session_017SdbwQnWQRwBdxBiHuTQxt",
       "branch": "claude/plan-cicd-followup-fix-editor-arrangement",
       "specs": [
@@ -223,6 +223,7 @@
       ],
       "stamped": true,
       "merges": {
+        "2955": "4e26bef3",
         "2956": "318fabf3"
       }
     }
@@ -524,6 +525,10 @@
     {
       "at": "2026-12-06T14:00:35.844Z",
       "event": "#2956 landed 318fabf3, main green, #2939 closed; #2955 hit a package.json conflict, coordinator merged main (6b26b8f9), re-stamp after CI"
+    },
+    {
+      "at": "2026-12-06T14:31:32.070Z",
+      "event": "#2955 landed 4e26bef3 after re-stamp; fix-ea worker archived"
     }
   ],
   "decisions": [
