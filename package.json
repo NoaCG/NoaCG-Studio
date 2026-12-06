@@ -16,6 +16,7 @@
     "endurance:election": "node scripts/endurance-election.mjs",
     "endurance:replay-smoke": "node scripts/replay-smoke.mjs",
     "trial:late-send-abandoned": "node scripts/configured-trial.mjs --spec e2e/configured/late-send-abandoned.spec.ts --repeat 40",
+    "trial:editor-groups-seek-posed": "node scripts/configured-trial.mjs --spec e2e/editor-groups.spec.ts --grep \"SVG group pivot is centered\" --repeat 300",
     "trial:import-svg-growth-limit": "node scripts/configured-trial.mjs --spec e2e/import-svg.spec.ts --grep \"cannot be dragged past either\" --repeat 270",
     "trial:chat-intake-newest-100": "node scripts/configured-trial.mjs --spec e2e/production-chat-intake.spec.ts --grep \"one press brings the newest 100\" --repeat 100",
     "trial:data-quiz-bank-measure": "node scripts/configured-trial.mjs --spec e2e/production-data.spec.ts --grep \"a quiz bank authored on the Data tab\" --repeat 300",
