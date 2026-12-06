@@ -6,6 +6,7 @@
 // the OGraf manifest -> operator-surface adapter (control). The CLI under cli/ has its own
 // package tests (CI) and `npm run bench:cli`; a change there runs no e2e spec.
 // covers: {bridge.html,src/bridge/**}
+// covers: src/components/wizard/import/svgDefault.ts
 //
 // The host document moved out of src/bridge/ (both entries load it) and took its specs along.
 // covers: src/control/ografHost.ts
@@ -36,7 +37,11 @@ import JSZip from 'jszip';
 type Bridge = {
   hello(): Promise<{ channel: string; v: number }>;
   types(): Promise<Array<{ id: string; neutral: boolean; fields: unknown[]; events: unknown[] }>>;
-  scaffold(req: unknown): Promise<{ template: Template; notes: string[] }>;
+  scaffold(req: unknown): Promise<{
+    template: Template;
+    notes: string[];
+    mapping?: { behaviour: string | null; boxes: { role: string; row?: string; layer: string | null; nameIt?: string; filledBecause?: string }[]; empty: number; spare: number; filled?: number };
+  }>;
   validate(t: Template, o?: { bench?: boolean }): Promise<{ ok: boolean; benchSkipped: string | null; merged: { errors: { rule: string; message: string }[]; warnings: { rule: string }[] }; readiness: { id: string; state: string }[] }>;
   normalize(t: Template): { template: Template; converted: boolean; dataRegion: boolean; note: string; stepsRewritten?: { from: string; to: string } };
   exportPackage(t: Template, o?: unknown): Promise<Uint8Array>;
@@ -116,6 +121,65 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.interleaved.written, 'the definition in the markup keeps the declared order too').toEqual(['f0', 'f2', 'f1', 'f3', 'f4', 'f5']);
   expect(result.repeated.written).toEqual(['f0', 'f1', 'f2']);
   expect(result.repeated.values[0]).toBe("Tom $$ $& $' Jo");
+});
+
+test('an SVG scaffold says its mapping, and --fill fills what the names left empty as the step does', async ({ page }) => {
+  // #768: an agent given someone's SVG imports it through `noacg scaffold --svg` and sees no
+  // pickers, so the mapping step's three answers come back as data - what each box is bound to, the
+  // name that would fill an empty one, and with `fill` the step's own Fill them in. The board is
+  // the one import-svg-behaviour.spec.ts presses Fill on; the two must agree pick for pick. This
+  // page loads none of the studio's CSS, so it also proves the measurement brings its own stage.
+  await toBridge(page);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+  <g id="Board"><rect x="0" y="600" width="1920" height="480" fill="#111"/></g>
+  <text id="Question" data-name="Question" x="120" y="700" font-family="Arial" font-size="40" fill="#fff">Which river is the longest?</text>
+  <text id="Answer_x20_A" data-name="Answer A" x="120" y="800" font-family="Arial" font-size="32" fill="#fff">Kemijoki</text>
+  <text id="Answer_x20_B" data-name="Answer B" x="120" y="880" font-family="Arial" font-size="32" fill="#fff">Tornionjoki</text>
+  <text id="Answer_x20_C" data-name="Answer C" x="120" y="960" font-family="Arial" font-size="32" fill="#fff">Oulujoki</text>
+  <text id="Answer_x20_D" data-name="Answer D" x="120" y="1040" font-family="Arial" font-size="32" fill="#fff">Iijoki</text>
+  <g id="Layer_x20_7" data-name="Layer 7" display="none"><rect x="100" y="770" width="600" height="44" fill="#f6a623"/></g>
+  <g id="Layer_x20_8" data-name="Layer 8" display="none"><rect x="100" y="850" width="600" height="44" fill="#2f9e5b"/></g>
+  <g id="Layer_x20_9" data-name="Layer 9" display="none"><rect x="100" y="770" width="600" height="44" fill="#a8323c"/></g>
+  <g id="Layer_x20_10" data-name="Layer 10" display="none"><rect x="1500" y="640" width="260" height="52" fill="#f6a623"/></g>
+  <g id="Layer_x20_11" data-name="Layer 11" display="none"><rect x="1500" y="850" width="120" height="44" fill="#2f9e5b"/></g>
+</svg>`;
+  const result = await page.evaluate(async (markup) => {
+    const b = window.noacgBridge;
+    const plain = await b.scaffold({ svg: markup, fileName: 'river-quiz.svg' });
+    const filled = await b.scaffold({ svg: markup, fileName: 'river-quiz.svg', fill: true });
+    const v = await b.validate(filled.template, { bench: false });
+    const roles = (html: string) => [...html.matchAll(/data-noacg-role="([^"]+)"/g)].map((m) => m[1]).sort();
+    return {
+      name: plain.template.name,
+      plain: plain.mapping,
+      filled: filled.mapping,
+      plainRoles: roles(plain.template.html),
+      filledRoles: roles(filled.template.html),
+      ok: v.ok,
+      errors: v.merged.errors.map((e) => e.rule),
+    };
+  }, svg);
+
+  // Named after the file, as the studio names a dropped one.
+  expect(result.name).toBe('River quiz');
+  // The step's own count on this board: seventeen empty boxes, five layers nothing uses.
+  expect(result.plain?.behaviour).toBe('quiz');
+  expect([result.plain?.empty, result.plain?.spare]).toEqual([17, 5]);
+  const box = (m: typeof result.plain, role: string, row?: string) => m?.boxes.find((x) => x.role === role && x.row === row);
+  expect(box(result.plain, 'Answer', 'A')?.layer).toBe('Answer A');
+  expect(box(result.plain, 'selected', 'A')).toMatchObject({ layer: null, nameIt: 'Selected A' });
+  expect(box(result.plain, 'Locked in')).toMatchObject({ layer: null, nameIt: 'Locked in' });
+  expect(result.plainRoles).toEqual([]);
+
+  // The fill: pick for pick what the step's press chooses, with its reason, and built in.
+  expect(result.filled?.filled).toBe(3);
+  expect(box(result.filled, 'wrong', 'A')).toMatchObject({ layer: 'Layer 9' });
+  expect(box(result.filled, 'wrong', 'A')?.filledBecause).toContain('the red drawing on row A');
+  expect(box(result.filled, 'selected', 'A')).toMatchObject({ layer: 'Layer 7' });
+  expect(box(result.filled, 'correct', 'B')?.filledBecause).toContain('the green drawing on row B');
+  expect(box(result.filled, 'Locked in')?.layer).toBeNull();
+  expect(result.filledRoles).toEqual(['answer.correct/B', 'answer.selected/A', 'answer.wrong/A']);
+  expect(result.ok, result.errors.join(', ')).toBe(true);
 });
 
 test('a dual package round-trips through the bridge and reports a stale generated half', async ({ page }) => {

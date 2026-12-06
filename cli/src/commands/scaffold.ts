@@ -5,8 +5,8 @@
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { BridgeClient, type NeutralFieldSpec, type ScaffoldRequest, type ScaffoldStyle } from '../bridgeClient.js';
-import { EXIT_OK, flagList, flagNumber, flagString, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
+import { BridgeClient, type NeutralFieldSpec, type ScaffoldRequest, type ScaffoldStyle, type SvgMapping } from '../bridgeClient.js';
+import { EXIT_OK, flagBool, flagList, flagNumber, flagString, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { isEmptyDir, unzipTo } from '../workspace.js';
 
 // `hidden` is a value the runtime reads and nobody draws (a word source, a reported field): the
@@ -70,6 +70,17 @@ function styleFrom(args: ParsedArgs): ScaffoldStyle | undefined {
   return Object.keys(style).length ? style : undefined;
 }
 
+/** One line per mapping box: what it is bound to, the name that would fill it, or why it was filled. */
+export function mappingLines(mapping: SvgMapping): string[] {
+  return mapping.boxes.map((b) => {
+    const role = b.role.charAt(0).toUpperCase() + b.role.slice(1);
+    const box = b.row ? `${role} ${b.row}` : role;
+    if (b.layer && b.filledBecause) return `${box} <- "${b.layer}" (filled: ${b.filledBecause})`;
+    if (b.layer) return `${box} <- "${b.layer}"`;
+    return b.nameIt ? `${box}: empty - name a layer "${b.nameIt}"` : `${box}: empty`;
+  });
+}
+
 export function scaffoldRequestFrom(args: ParsedArgs): ScaffoldRequest {
   // `scaffold` takes nothing outside its flags, so a leftover word is always an unquoted value -
   // see refuseStrayArgs for what it used to cost.
@@ -82,12 +93,20 @@ export function scaffoldRequestFrom(args: ParsedArgs): ScaffoldRequest {
   if ([fields, type, svg].filter(Boolean).length > 1) {
     throw new UsageError('Use one of --type (a registered graphic type), --fields (a typeless graphic) or --svg (your own artwork).');
   }
+  const fill = flagBool(args, 'fill', false);
   if (svg) {
     if (flagString(args, 'design') || flagList(args, 'set').length) {
       throw new UsageError('--svg takes your artwork as it is: --design and --set belong to --type.');
     }
-    return { svg: readSvg(svg), ...(name ? { name } : {}), ...(style ? { style } : {}) };
+    return {
+      svg: readSvg(svg),
+      fileName: path.basename(svg),
+      ...(fill ? { fill } : {}),
+      ...(name ? { name } : {}),
+      ...(style ? { style } : {}),
+    };
   }
+  if (fill) throw new UsageError('--fill belongs to --svg: it fills the boxes your layer names left empty.');
   if (fields) return { fields: parseFieldList(fields), ...(name ? { name } : {}), ...(style ? { style } : {}) };
   if (!type) throw new UsageError('scaffold needs --type <id> (see `noacg types`), --fields "Label:kind[=value],..." or --svg <file.svg>.');
   const values: Record<string, string> = {};
@@ -115,18 +134,28 @@ export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
   const req = scaffoldRequestFrom(args);
   const bridge = await BridgeClient.connect();
   try {
-    const { template, notes } = await bridge.scaffold(req);
+    const { template, notes, mapping } = await bridge.scaffold(req);
     const zip = await bridge.exportPackage(template);
     const files = await unzipTo(zip, outDir);
-    out.result({ ok: true, dir: path.resolve(outDir), name: template.name, type: template.type, fields: template.fields, files, notes });
+    out.result({ ok: true, dir: path.resolve(outDir), name: template.name, type: template.type, fields: template.fields, files, notes, ...(mapping ? { mapping } : {}) });
     out.say(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(outDir)}`);
     out.say('');
     for (const n of notes) out.say(`- ${n}`);
+    if (mapping?.boxes.length) {
+      out.say('');
+      out.say(`Mapping (${mapping.behaviour}):`);
+      for (const line of mappingLines(mapping)) out.say(`  ${line}`);
+    }
     out.say('');
     out.say('Files:');
     for (const f of files) out.say(`  ${f}`);
     out.say('');
-    out.say('Next: design it (edit the sources), then `noacg validate ' + outDir + ' --screenshots ./shots`.');
+    // ON AN SVG THE ARTWORK IS THE GRAPHIC (#768): the road is the names, never a redraw.
+    out.say(
+      'svg' in req
+        ? 'Next: `noacg validate ' + outDir + ' --screenshots ./shots` and look at the frames. To change what maps, rename layers in the SVG and scaffold again; never redraw the artwork.'
+        : 'Next: design it (edit the sources), then `noacg validate ' + outDir + ' --screenshots ./shots`.',
+    );
     return EXIT_OK;
   } finally {
     await bridge.close();

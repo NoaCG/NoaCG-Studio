@@ -45,7 +45,9 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>
                                  Kinds: text lines number color select toggle image hidden.
                                  A select lists its options: "Pick:select=|A|B" (leading | = none).
-  scaffold --svg <file.svg> [--name N] --out <dir>
+  scaffold --svg <file.svg> [--fill] [--name N] --out <dir>
+                                 Your artwork as it is: layer names decide fields and behaviour;
+                                 prints the mapping. --fill fills empty boxes from layer positions.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]

@@ -35,7 +35,7 @@ import { flagBool, flagList, flagNumber, flagString, parseArgs, table, UsageErro
 import { FRAMES_MARKER, isGeneratedFile, markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo, zipDirectory } from '../dist/workspace.js';
 import { AGENT_KEY_PREFIX, credentialsPath, displayPrefix, forgetKey, isAgentKey, resolveKey, storeKey } from '../dist/auth.js';
 import { bridgeVersion, cliVersion, configDir, credentialsDir, noacgUrl } from '../dist/config.js';
-import { parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
+import { mappingLines, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
 import { openUrl, openUrlCommand } from '../dist/openUrl.js';
 
 const exec = promisify(execFile);
@@ -1871,6 +1871,27 @@ test('validate never flags a prep field for having no control: Answers shown, a 
   assert.deepEqual(live(machine([]), ['f0', 'f4']), []);
 });
 
+test('scaffold --svg prints each mapping box as bound, filled with its reason, or the name that would fill it', () => {
+  const lines = mappingLines({
+    behaviour: 'quiz',
+    empty: 2,
+    spare: 1,
+    filled: 1,
+    boxes: [
+      { role: 'Answer', row: 'A', layer: 'Answer A' },
+      { role: 'wrong', row: 'A', layer: 'Layer 9', filledBecause: 'the red drawing on row A' },
+      { role: 'selected', row: 'B', layer: null, nameIt: 'Selected B' },
+      { role: 'Locked in', layer: null },
+    ],
+  });
+  assert.deepEqual(lines, [
+    'Answer A <- "Answer A"',
+    'Wrong A <- "Layer 9" (filled: the red drawing on row A)',
+    'Selected B: empty - name a layer "Selected B"',
+    'Locked in: empty',
+  ]);
+});
+
 test('scaffold --svg reads the artwork file into the request, and refuses a second source or a missing file', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-svg-'));
   const file = path.join(dir, 'board.svg');
@@ -1878,9 +1899,13 @@ test('scaffold --svg reads the artwork file into the request, and refuses a seco
   await fs.writeFile(file, markup);
   assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--name', 'Board', '--zone', 'bottom-left'])), {
     svg: markup,
+    fileName: 'board.svg',
     name: 'Board',
     style: { zone: 'bottom-left' },
   });
+  // --fill asks the mapping step's Fill them in; it means nothing without artwork.
+  assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--fill', '--out', 'x'])), { svg: markup, fileName: 'board.svg', fill: true });
+  assert.throws(() => scaffoldRequestFrom(parseArgs(['--fields', 'A:text', '--fill'])), /--fill belongs to --svg/);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--type', 'scoreboard'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--set', 'question=Hi'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', path.join(dir, 'missing.svg')])), /cannot read/);

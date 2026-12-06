@@ -21,6 +21,7 @@ import {
   emptyTimerDraft,
   extraLayerName,
   scoreDrawnPool,
+  svgFillInventory,
   svgClockOption,
   svgClockRows,
   svgClockTarget,
@@ -41,7 +42,6 @@ import {
   clearFill,
   fillGap,
   nameHint,
-  pickersOf,
   proposeFill,
   recipeIdOf,
   rowKeysOf,
@@ -661,21 +661,10 @@ export default function BehaviourSection({
   const typeLine = typeRecipe ? `${typeRecipe.name}: ${typeRecipe.description}` : LOWER_THIRD_LINE;
 
   // ── THE STEP EXPLAINS ITSELF, AND OFFERS TO DO THE REST (fieldAutoMap.ts) ──
-  // The inventories the fill may draw on are EXACTLY what the pickers below offer, for the same
-  // reason `scoreDrawnPool` gives: a guess that picks something a box cannot show is a binding
-  // the reader cannot correct. The quiz's and the score board's text is the ticked rows; the
-  // vote's and any generic recipe's is every text layer; the quiz's drawings are groups only.
+  // The inventories the fill may draw on are EXACTLY what the pickers below offer
+  // (draft.ts `svgFillInventory`, which `noacg scaffold --svg` reads too).
   const recipeId = behaviour ? recipeIdOf(behaviour) : null;
-  const fillText: FillLayer[] =
-    quiz || score
-      ? onFields.map((f) => ({ id: f.candidateId, label: f.title, numeric: f.numeric }))
-      : textLayers.map((c) => ({ id: c.id, label: c.label, numeric: c.numeric }));
-  const fillDrawn: FillLayer[] = quiz
-    ? (draft.designSvg?.groups ?? []).map((g) => ({ id: g.id, label: g.label, hidden: g.hidden }))
-    : scoreDrawn.map((g) => ({ id: g.id, label: g.label, hidden: g.hidden }));
-  // A hidden group already declared a switch or a choice is in use, whatever the pickers say.
-  const fillTaken = draft.svgExtras.map((e) => e.candidateId);
-  const fillPickers = behaviour ? pickersOf(behaviour, fillText).filter((pick) => recipeId !== 'credits' || pick.role !== 'box') : [];
+  const { text: fillText, drawn: fillDrawn, taken: fillTaken, pickers: fillPickers } = svgFillInventory(draft, textLayers);
   /** Each row's key as the hints and the fill speak it - the key the row's own layer carries. */
   const rowKeyAt = behaviour ? rowKeysOf(behaviour, fillText) : [];
   /** A layer with the box the artwork was measured at, so the count can tell the board's own

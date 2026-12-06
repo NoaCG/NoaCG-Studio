@@ -14,6 +14,7 @@ import {
   modeOfAxis,
   pollDrivenLayers,
   creditsSourceLayers,
+  svgBehaviourTextLayers,
   takenOff,
   svgBoxExists,
   svgDesignOptions,
@@ -1260,7 +1261,7 @@ export default function MapSvgFieldsStep({
   // into a layer nobody can see and air a blank row. One already bound stays listed, so its
   // picker still shows what it holds; the draft keeps such a layer drawn (`takenOff`).
   const gone = new Set(draft.svgFields.filter((f) => takenOff(f, pollDriven)).map((f) => f.candidateId));
-  const behaviourTextLayers = textLayers.filter((c) => !gone.has(c.id));
+  const behaviourTextLayers = svgBehaviourTextLayers(draft);
 
 
   // WHAT THE OPERATOR CAN ACTUALLY TYPE INTO, which is not the same as what is ticked: a layer

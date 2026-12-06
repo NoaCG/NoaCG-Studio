@@ -115,10 +115,19 @@ export interface NeutralFieldSpec {
 export type ScaffoldRequest =
   | { type: string; design?: string; name?: string; values?: Record<string, string>; style?: ScaffoldStyle }
   | { fields: NeutralFieldSpec[]; name?: string; style?: ScaffoldStyle }
-  | { svg: string; name?: string; style?: ScaffoldStyle };
+  | { svg: string; fileName?: string; fill?: boolean; name?: string; style?: ScaffoldStyle };
+/** The SVG import's mapping step as data (src/components/wizard/import/svgDefault.ts). */
+export interface SvgMapping {
+  behaviour: string | null;
+  boxes: Array<{ role: string; row?: string; layer: string | null; nameIt?: string; filledBecause?: string }>;
+  empty: number;
+  spare: number;
+  filled?: number;
+}
 export interface ScaffoldResult {
   template: SpxTemplate;
   notes: string[];
+  mapping?: SvgMapping;
 }
 
 export interface OgrafPackageRead {

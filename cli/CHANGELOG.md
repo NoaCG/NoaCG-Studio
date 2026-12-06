@@ -15,8 +15,11 @@ internal names.
 `noacg scaffold --svg <file.svg>` makes a graphic from your own SVG artwork, the way the studio's
 import does: the layer names decide the fields and any behaviour. A vote board drawn with
 `Question`, `Option 1`, `Bar 1` (at full length) and `Vote count` layers moves its bars to each
-option's share, and a layer named `QR` draws the graphic's Join link as a QR code. It needs a
-NoaCG deployment that has this change.
+option's share, and a layer named `QR` draws the graphic's Join link as a QR code. It prints
+the mapping: each part of the behaviour with the layer it uses, or the layer name that would
+fill it. `--fill` fills the parts your names left empty, from where each unused layer sits and its
+colour, and says why it chose each one. The graphic is named after the file. It needs a NoaCG
+deployment that has this change.
 
 A first session is smoother:
 
