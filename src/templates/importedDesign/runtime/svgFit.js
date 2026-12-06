@@ -1288,20 +1288,28 @@ function measureSvgRoom() {
       // it as well (#1148): a neighbour pens it, half the drawn type short, and a cap bounds it
       // by the margin the design keeps on the anchored side, without penning - exactly as the
       // two bound a line on its right.
-      if (align.h === 'end') {
+      //
+      // A CENTRED line grows both ways, so its left is bounded too (#1171): a long title painted
+      // leftwards over the crest beside it. Its room is symmetric about the anchor, so a neighbour
+      // on the left limits it to twice the distance from the anchor, half the drawn type short.
+      // Its margins are centring rather than composition, so a cap keeps half the type as well.
+      if (align.h === 'end' || align.h === 'middle') {
+        var centred = align.h === 'middle';
         var before = svgFitNeighbour(el, panel, -1);
         if (before.edge > panel.left + 0.5) {
           // Where the line is anchored, which an author's declared anchor moves off where it
           // was drawn (svgAlignOf).
           var own = el.getBBox();
-          var shift = align.anchor != null ? (align.anchor - (own.x + own.width)) / scale : 0;
-          var keep = before.cap ? Math.max(0, panel.right - box.right - shift) : gap;
-          var reach = Math.max(svgFitWidths[el.id], (box.right + shift - keep - before.edge) * scale);
-          if (!before.cap) facing.push({ near: before.near, right: el, shift: shift, reach: box.right + shift - room.width / scale });
+          var shift = align.anchor != null ? (align.anchor - (own.x + (centred ? own.width / 2 : own.width))) / scale : 0;
+          var at = (centred ? (box.left + box.right) / 2 : box.right) + shift;
+          var keep = before.cap && !centred ? Math.max(0, panel.right - box.right - shift) : gap;
+          var reach = Math.max(svgFitWidths[el.id], (at - keep - before.edge) * (centred ? 2 : 1) * scale);
           room.width = Math.min(room.width, reach);
-          // Penned on its left ALONE, it still gains from a panel widening rightwards: its anchor
-          // travels with the right edge and the neighbour stays (svgGrowDir grows a penned line's
-          // panel rightwards), so it may still ask for that growth.
+          if (!before.cap) facing.push({ near: before.near, right: el, at: at, centred: centred, reach: at - room.width / scale / (centred ? 2 : 1) });
+          // Penned on its left ALONE, it still gains from a panel widening rightwards (svgGrowDir
+          // grows a penned line's panel rightwards) while the neighbour stays: an end anchor
+          // travels the whole grant, a centred one half of it, which its symmetric room doubles.
+          // Either way the room gains the grant, so it may still ask for that growth.
           if (!before.cap) { room.widens = !room.penned; room.penned = true; }
         }
       }
@@ -1478,12 +1486,14 @@ function measureSvgRoom() {
     var r = measured[pair.right.id];
     var penned = left && penNear[left.id];
     if (!l || !leftRoom.align || leftRoom.align.h === 'end' || !penned || !pair.right.contains(penned)) continue;
-    var middle = (l.box.right + r.box.left + pair.shift) / 2;
+    // A centred right line grows only half its width leftwards, so it reaches the middle with
+    // twice the room an end-anchored one needs.
+    var middle = (l.box.right + pair.at - (pair.centred ? r.box.width / 2 : r.box.width)) / 2;
     var meet = Math.max(middle, pair.reach);
     leftRoom.width = Math.max(svgFitWidths[left.id], Math.min(leftRoom.width, (meet - l.gap - l.box.left) * l.scale));
     if (pair.reach < middle) {
       var rightRoom = svgFitRoom[pair.right.id];
-      rightRoom.width = Math.max(svgFitWidths[pair.right.id], Math.min(rightRoom.width, (r.box.right + pair.shift - r.gap - middle) * r.scale));
+      rightRoom.width = Math.max(svgFitWidths[pair.right.id], Math.min(rightRoom.width, (pair.at - r.gap - middle) * (pair.centred ? 2 : 1) * r.scale));
     }
   }
   // Put each value back in the shape it was in - the drawn LINES where the value is the drawn
