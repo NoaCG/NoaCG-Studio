@@ -7,11 +7,6 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43583442187"
     },
-    "e2e/editor-groups.spec.ts": {
-      "since": "2026-12-06",
-      "count": 3,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47602010248"
-    },
     "e2e/import-svg-credits.spec.ts": {
       "since": "2026-12-06",
       "count": 5,
@@ -142,6 +137,10 @@
     },
     "e2e/editor-foundation.spec.ts": {
       "count": 5,
+      "last": "2026-12-06"
+    },
+    "e2e/editor-groups.spec.ts": {
+      "count": 3,
       "last": "2026-12-06"
     },
     "e2e/editor-images.spec.ts": {
