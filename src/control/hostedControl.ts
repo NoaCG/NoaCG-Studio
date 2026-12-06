@@ -2323,7 +2323,7 @@ async function sendSeqVerb(
   const { held, stop } = lane;
   let settled: { outcome: 'landed' | 'superseded'; skipped: string[] } = { outcome: 'landed', skipped: [] };
   // The attempts answered with an error that wrote nothing (`isWroteNothing`: a busy head, a
-  // gateway's 429, a held resend code). Any other attempt that ended without landing, cut at
+  // gateway's 429, a held resend code, no client). Any other attempt that ended without landing, cut at
   // its deadline among them, may have written a copy that landed or may still land (R6a, #2673).
   const rolledBack = new Set<number>();
   const mayHaveLanded = (before: number) => Array.from({ length: before }, (_, i) => i).some((i) => !rolledBack.has(i));
