@@ -33,7 +33,7 @@ import {
 import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
 import { canAuthorAccount, commitDurableWrites, libraryInUse } from '../model/durableStore';
-import { acknowledgeTeamEdit, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
+import { acknowledgeTeamEdit, forgetTeamEdit, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownSlice, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
 import { backoffDelay } from './pacing';
@@ -856,6 +856,9 @@ async function refreshOnce(): Promise<void> {
   try {
     for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId))) {
       if (dirty.has(id) || inflight.has(id)) continue;
+      // #2568: this tab saved, moved or deleted it while the heads were read, so that list is older
+      // than what the tab holds; the next pass reads it again.
+      if (server.get(id) !== before.get(id)) continue;
       if (!heads.some(h => h.id === id && h.teamId === edit.teamId)) {
         setSaving(id, 'failed');
         setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });
@@ -1264,8 +1267,11 @@ export async function moveProductionToTeam(show: Show, teamId: string): Promise<
  * orphan 0061 had to sweep up for personal productions.
  */
 export async function deleteTeamProduction(show: Show): Promise<{ error: string | null }> {
+  const owner = running;
   const sb = await getSupabase();
   if (!sb) return { error: 'No backend configured.' };
+  // A save on its way could answer after the row is gone and leave an edit that can never save.
+  if (inflight.has(show.id)) return { error: 'Wait for this team production to finish saving.' };
   if (show.hostedSlug) {
     const { error } = await sb.from('control_shows').delete().eq('id', show.id);
     if (error) return { error: error.message };
@@ -1276,6 +1282,28 @@ export async function deleteTeamProduction(show: Show): Promise<{ error: string 
   server.delete(show.id);
   teamReads.delete(show.id);
   removeTeamShow(show.id);
+  forgetHeldEdit(owner, show.id);
   void refreshTeams();
   return { error: null };
+}
+
+/** The team owner deleted it: an edit this tab still held for it can never save, and the outbox
+ *  must not bring the production back (#2568). Recovery is for productions others take away. */
+function forgetHeldEdit(owner: typeof running, id: string): void {
+  dirty.delete(id);
+  const timer = timers.get(id);
+  if (timer) { clearTimeout(timer); timers.delete(id); }
+  localCueDrafts.delete(id);
+  saveRetries.delete(id);
+  failureNotes.delete(id);
+  const saving = { ...state.saving }, notes = { ...state.notes };
+  delete saving[id];
+  delete notes[id];
+  setState({ saving, notes });
+  if (!owner || running !== owner) return;
+  try {
+    forgetTeamEdit(owner.userId, id);
+  } catch {
+    // An unreadable outbox stops every restore anyway (refreshOnce); its data stays for recovery.
+  }
 }
