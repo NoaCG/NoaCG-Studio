@@ -258,12 +258,13 @@ test('an edit made during a pass survives a save of the same record from another
     await expect.poll(async () => (await syncOnce(b)) && (await looksNamed(b, `Shared ${mark}`)).length, { timeout: 30_000 }).toBe(1);
 
     // Hold the first cloud write of device one's next pass. That pass has listed the cloud by
-    // then, so what follows happens inside it, after it looked.
+    // then, so what follows happens inside it, after it looked. A record the cloud already holds
+    // goes up as an update over the version the pass listed (#2925), a new one as an insert.
     let release = () => {};
     const released = new Promise<void>((resolve) => (release = resolve));
     let held = false;
     await a.route('**/rest/v1/documents**', async (route) => {
-      if (route.request().method() !== 'POST' || held) return route.continue();
+      if (!['POST', 'PATCH'].includes(route.request().method()) || held) return route.continue();
       held = true;
       await released;
       await route.continue();

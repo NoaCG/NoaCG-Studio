@@ -6,6 +6,7 @@
 // an amber dot says why and has a retry that works. Never a false Synced, signed out or offline.
 import { test, expect, type Page } from '@playwright/test';
 import { settleDurableWrites } from './_durable';
+import { conditionalUpdate } from './_cloudDocuments';
 import { draw, ready, seek, source } from './_layerProperty';
 
 const owner = '00000000-0000-4000-8000-000000000001', team = '00000000-0000-4000-8000-000000000010';
@@ -108,6 +109,11 @@ async function cloud(page: Page) {
         if (state.beforeWrite) await state.beforeWrite(row);
         state.rows.set(row.id, row);
         return respond({ body: row.body });
+      }
+      if (request.method() === 'PATCH') {
+        const changes = request.postDataJSON();
+        if (state.beforeWrite) await state.beforeWrite(changes);
+        return respond(conditionalUpdate(url, state.rows, changes));
       }
     }
     return respond([]);

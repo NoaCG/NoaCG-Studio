@@ -14,6 +14,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { seedSettings, fakeBridge } from './_fakeBridge';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { conditionalUpdate } from './_cloudDocuments';
 import { parkFocusOffControls, holdKeyRepeats } from './_keys';
 import { chooseType, pickDesign } from './_browse';
 
@@ -564,6 +565,10 @@ test('cloud acknowledgement covers the current working revision; failed writes s
         rows.set(row.id, row);
         return respond({ body: row.body });
       }
+      if (request.method() === 'PATCH') {
+        if (failWrites) return respond({ message: 'Injected cloud write failure', code: 'XX000' }, 503);
+        return respond(conditionalUpdate(url, rows, request.postDataJSON()));
+      }
       return respond([]);
     }
     return respond([]);
@@ -657,6 +662,7 @@ test('a second tab returns to Synced when the tab that made the change confirms 
         return respond(url.searchParams.get('select')?.includes('body,') ? found : found.map(row => ({ id: row.id, deleted: row.deleted, updatedAt: row.body.updatedAt })));
       }
       if (request.method() === 'POST') { const row = request.postDataJSON(); rows.set(row.id, row); return respond({ body: row.body }); }
+      if (request.method() === 'PATCH') return respond(conditionalUpdate(url, rows, request.postDataJSON()));
       return respond([]);
     }
     return respond([]);

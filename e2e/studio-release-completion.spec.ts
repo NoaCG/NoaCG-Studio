@@ -10,6 +10,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { seedSettings, fakeBridge } from './_fakeBridge';
 import { settleDurableWrites } from './_durable';
+import { conditionalUpdate } from './_cloudDocuments';
 import { parkFocusOffControls } from './_keys';
 
 async function rehearsal(page: Page) {
@@ -206,6 +207,10 @@ test('Refresh retrieves a newer personal rundown, flushes a draft, and exposes a
         const row = request.postDataJSON();
         rows.set(row.id, row);
         return respond({ body: row.body });
+      }
+      if (request.method() === 'PATCH') {
+        if (failWrites) return respond({ message: 'Injected cloud write failure', code: 'XX000' }, 503);
+        return respond(conditionalUpdate(url, rows, request.postDataJSON()));
       }
     }
     return respond([]);
