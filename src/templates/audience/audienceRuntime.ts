@@ -8,6 +8,25 @@ import { motionSpeedJs } from '../shared/base';
 import QR_ENCODER_JS from '../shared/qrEncoder.min.js?raw';
 
 /**
+ * The Q&A card's answer marker: the root carries `audience-no-answer` while the Answer field is
+ * empty, and the card's CSS takes the answer block out of the layout (qaCard.ts answerCss).
+ *
+ * A viewer message prepared onto the card starts with an empty Answer, and the block's top
+ * margin and accent edge or keyline would otherwise air as an empty bar when Show answer is
+ * pressed before anyone typed. Like the attribution marks it is DATA, never a state: the Answer
+ * step still advances, and an answer typed afterwards appears in place.
+ */
+export const AUDIENCE_ANSWER_JS = `// ---- The answer (Q&A card) ----
+
+// audienceAnswerMark(): mark the root while the answer is empty, so the CSS collapses its block
+// instead of airing an empty accent edge or keyline under the question.
+function audienceAnswerMark() {
+  var root = document.querySelector('.audience');
+  var answer = document.querySelector('.audience-answer-text');
+  if (root && answer) root.classList.toggle('audience-no-answer', answer.textContent.trim() === '');
+}`;
+
+/**
  * The attribution runtime, in every audience graphic.
  *
  * `audienceAttribution()` derives two presentation classes from the DATA: whether a name was

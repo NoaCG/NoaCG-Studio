@@ -204,51 +204,52 @@ test('a Q&A card with an empty answer reveals nothing on Show answer, live and e
   const report = await page.evaluate(`(async () => {
     ${HARNESS}
     const { composeSelfContainedHtml } = await __noacgImport('/src/export/selfContained.ts');
-    function height(doc) { return Math.round(doc.querySelector('.audience-box').getBoundingClientRect().height); }
-    async function walk(win, doc) {
+    // Land every tween in flight, each frame, until the page shows what the press should.
+    async function landUntil(win, check, label) {
+      await waitFor(function () {
+        win.gsap.globalTimeline.getChildren(true, true, true).forEach(function (t) {
+          try { t.progress(1); } catch (e) { void e; }
+        });
+        return check();
+      }, label);
+    }
+    async function walk(win, doc, id) {
+      const root = doc.querySelector('.audience');
+      const answer = doc.querySelector('.audience-answer');
       win.update(JSON.stringify({ f2: '' }));
-      settle(win);
-      await new Promise((r) => setTimeout(r, 30));
-      const question = height(doc);
-      // Show answer, then land every tween it started.
-      const step = win.next();
-      if (step && typeof step.progress === 'function') step.progress(1);
-      await new Promise((r) => setTimeout(r, 30));
-      win.gsap.globalTimeline.getChildren(true, true, true).forEach(function (t) {
-        try { t.progress(1); } catch (e) { void e; }
-      });
-      const empty = { shown: shown(win, doc, '.audience-answer'), grew: height(doc) - question };
+      win.play();
+      await landUntil(win, () => win.getComputedStyle(root).opacity === '1', id + ' entrance');
+      // Show answer. Its reveal reaching full opacity is the proof the step really ran.
+      win.next();
+      await landUntil(win, () => win.getComputedStyle(answer).opacity === '1', id + ' Show answer');
+      const empty = { shown: shown(win, doc, '.audience-answer'), height: Math.round(answer.getBoundingClientRect().height) };
       win.update(JSON.stringify({ f2: 'Start with the unglamorous jobs.' }));
       await new Promise((r) => setTimeout(r, 30));
-      const answered = {
-        shown: shown(win, doc, '.audience-answer'),
-        opacity: win.getComputedStyle(doc.querySelector('.audience-answer')).opacity,
-        grew: height(doc) - question,
-      };
+      const answered = { shown: shown(win, doc, '.audience-answer'), height: Math.round(answer.getBoundingClientRect().height) };
       return { empty, answered };
     }
     const out = [];
     for (const id of ['qa01', 'qa02', 'qa03', 'qa04']) {
       const live = await boot(id);
-      out.push({ id, how: 'live', ...(await walk(live.win, live.doc)) });
+      out.push({ id, how: 'live', ...(await walk(live.win, live.doc, id)) });
       // The exported single file carries the same runtime and CSS, so it must behave the same.
+      const html = await composeSelfContainedHtml(live.tpl);
       const f = document.createElement('iframe');
       f.style.cssText = 'position:fixed;left:-4000px;top:0;width:1920px;height:1080px;border:0;';
       document.body.appendChild(f);
-      await new Promise((res) => { f.onload = res; f.srcdoc = composeSelfContainedHtml(live.tpl); });
+      await new Promise((res) => { f.onload = res; f.srcdoc = html; });
       await waitFor(() => typeof f.contentWindow.play === 'function' && typeof f.contentWindow.next === 'function', id + ' export readiness');
-      out.push({ id, how: 'exported', ...(await walk(f.contentWindow, f.contentDocument)) });
+      out.push({ id, how: 'exported', ...(await walk(f.contentWindow, f.contentDocument, id)) });
       f.remove();
       live.frame.remove();
     }
     return out;
   })()`);
-  for (const r of report as Array<{ id: string; how: string; empty: Record<string, unknown>; answered: Record<string, unknown> & { grew: number } }>) {
+  for (const r of report as Array<{ id: string; how: string; empty: Record<string, unknown>; answered: { shown: boolean; height: number } }>) {
     const at = `${r.id} (${r.how})`;
-    expect(r.empty, `${at}: Show answer with no answer draws nothing`).toEqual({ shown: false, grew: 0 });
-    // Opacity 1 is the proof the Answer step really ran while the block was collapsed.
-    expect(r.answered, `${at}: an answer typed after Show answer appears in place`).toMatchObject({ shown: true, opacity: '1' });
-    expect(r.answered.grew, `${at}: the typed answer takes its room`).toBeGreaterThan(0);
+    expect(r.empty, `${at}: Show answer with no answer draws nothing`).toEqual({ shown: false, height: 0 });
+    expect(r.answered.shown, `${at}: an answer typed after Show answer appears in place`).toBe(true);
+    expect(r.answered.height, `${at}: the typed answer takes its room`).toBeGreaterThan(0);
   }
 });
 

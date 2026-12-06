@@ -62,7 +62,7 @@ import { stageFitRuntimeJs } from '../shared/stageFit';
 import type { AnimData, AnimStep } from '../../blocks/animData';
 import type { PresetConfig } from '../lowerThirds/animPresets';
 import { audiencePresetById } from './audiencePresets';
-import { AUDIENCE_ATTRIBUTION_JS, AUDIENCE_JOIN_JS, AUDIENCE_QUEUE_JS, AUDIENCE_WORDS_JS, audienceJoinJs } from './audienceRuntime';
+import { AUDIENCE_ANSWER_JS, AUDIENCE_ATTRIBUTION_JS, AUDIENCE_JOIN_JS, AUDIENCE_QUEUE_JS, AUDIENCE_WORDS_JS, audienceJoinJs } from './audienceRuntime';
 import { resolveTokens, type ThemeTokens, type TokenOverrides } from '../../model/themeTokens';
 
 // ── Forms ────────────────────────────────────────────────────────────────────
@@ -152,6 +152,9 @@ export const QA_FORM: AudienceForm = {
     { title: 'Asked by', sample: 'Marcus T.' },
     { title: 'Source', sample: 'Zoom Q&A' },
   ],
+  repaint: 'audienceAnswerMark();',
+  repaintNote: '                  // an empty answer collapses its block',
+  runtimeJs: AUDIENCE_ANSWER_JS,
   refine: withAnswerStep,
 };
 
