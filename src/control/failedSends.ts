@@ -132,9 +132,11 @@ export function isHeadBusy(e: unknown): boolean {
   return (e as { headBusy?: unknown } | null)?.headBusy === true;
 }
 
-/** An Error for a send refused before it wrote anything that passes a moment later (a gateway's 408
- *  or 429, the burst cap, a retry code, the head busy): unanswered, so sent again, but no copy of it
- *  can have landed. An All out's next copy is not marked `held` after one (#2656). */
+/** An Error for a send refused before it wrote anything that passes a moment later (a gateway's 429,
+ *  the burst cap, a retry code, the head busy): unanswered, so sent again, but no copy of it can
+ *  have landed. An All out's next copy is not marked `held` after one (#2656), and a held press's
+ *  later refusal reads plainly after only such attempts (#2655 R6a, #2673): flag nothing here that
+ *  may have reached the database. */
 export function wroteNothingError(): Error {
   return Object.assign(unansweredError(), { wroteNothing: true });
 }
@@ -219,7 +221,7 @@ export function rpcFailure(rpc: string, error: { message: string; code?: string 
  * still being retried when the operator presses Out on its graphic stops trying, because landing
  * after the Out would put the graphic back on air. Each attempt is abandoned at its own deadline
  * (ATTEMPT_TIMEOUT_MS, and never past the window), and `send` is handed the signal that cancels
- * its request then, and the attempt's number (0 first: a later one follows an unanswered one).
+ * its request then, and the attempt's number (0 first: a later one follows one that did not land).
  * The error thrown is the last attempt's.
  *
  * A HELD press (`held`, #2655 R2) has no window: its deadline is ignored, every attempt is cut at

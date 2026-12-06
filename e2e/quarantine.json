@@ -12,6 +12,11 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43583442187"
     },
+    "e2e/editor-canvas-short-height.spec.ts": {
+      "since": "2026-12-06",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47670223059"
+    },
     "e2e/editor-groups.spec.ts": {
       "since": "2026-12-06",
       "count": 4,
@@ -21,11 +26,6 @@
       "since": "2026-12-06",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47642740173"
-    },
-    "e2e/sync-dot.spec.ts": {
-      "since": "2026-12-06",
-      "count": 2,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47636639751"
     }
   },
   "released": {
@@ -244,6 +244,10 @@
     "e2e/rundown-history.spec.ts": {
       "count": 3,
       "last": "2026-10-30"
+    },
+    "e2e/sync-dot.spec.ts": {
+      "count": 2,
+      "last": "2026-12-06"
     },
     "e2e/ticker-linked-update.spec.ts": {
       "count": 1,

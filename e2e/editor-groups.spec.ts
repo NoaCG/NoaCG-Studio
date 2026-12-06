@@ -309,7 +309,9 @@ test('template search, UI-created shapes and Pen, group and member motion, save/
   await page.screenshot({path: test.info().outputPath('desktop.png'),fullPage:true});
   for(const [width,height,label] of [[1366,768,'laptop'],[1093,614,'laptop-125']] as const){
     await page.setViewportSize({width,height});await expect(page.getByRole('button',{name:'Group selection',exact:true})).toBeVisible();
-    expect((await page.getByTestId('foundation-canvas').boundingBox())!.height).toBeGreaterThan(150);
+    // The panels follow the window one ResizeObserver answer and render later (usePanelLayout), so
+    // the first read after a resize can still be the previous size's layout (#2990): wait for this one's.
+    await expect.poll(async()=>(await page.getByTestId('foundation-canvas').boundingBox())!.height).toBeGreaterThan(150);
     const timeline=(await page.getByTestId('foundation-timeline').boundingBox())!,footer=(await page.locator('.ef-status').boundingBox())!;
     expect(timeline.y+timeline.height).toBeLessThanOrEqual(footer.y+1);
     const member=(await page.locator('.ef-track[data-selector="'+ids[0]+'"]').boundingBox())!,tracks=(await page.locator('.ef-track-scroll').boundingBox())!;
