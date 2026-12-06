@@ -85,6 +85,18 @@ test('a greyed verb or a blocked cue is not allowed; a verb this page does not r
   assert.equal(judgePress(press({ verb: 'pause', target: 'cue_a' }), snap(), snap(), new Set(['take'])).outcome, 'not-here');
 });
 
+test('Play now is judged by its own list when the page gives one; Take a cue keeps `blocked` (#2835)', () => {
+  const runs = new Set([...ALL, 'trigger-cue']);
+  const onAir = snap({ live: ['cue_b'], playBlocked: ['cue_b'] });
+  assert.deepEqual(judgePress(press({ verb: 'trigger-cue', target: 'cue_b' }), onAir, onAir, runs), { outcome: 'not-allowed', note: 'Play now, keep selection is not allowed right now' });
+  assert.equal(judgePress(press({ verb: 'take-cue', target: 'cue_b' }), onAir, onAir, runs), null);
+  // Without the list (another page's snapshot), `blocked` answers for both.
+  assert.equal(judgePress(press({ verb: 'trigger-cue', target: 'cue_b' }), snap({ blocked: ['cue_b'] }), snap(), runs).outcome, 'not-allowed');
+  assert.equal(judgePress(press({ verb: 'trigger-cue', target: 'cue_b' }), snap(), snap(), runs), null);
+  // The list is not on the wire, so a change of it alone republishes nothing.
+  assert.equal(snapshotChanged(snap(), snap({ playBlocked: ['cue_b'] })), false);
+});
+
 test('a press id is remembered with its answer, for ten minutes and the last 256', () => {
   const m = new PressMemory(3, 1000);
   m.remember('a:1', { outcome: 'ran' }, 0);

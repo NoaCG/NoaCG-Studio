@@ -236,6 +236,12 @@ export interface PanelFacts {
 
 /** What a panel's keys show (protocol.md §8), from the same view the verb bar greys with. */
 export function panelSnapshot(view: VerbView, facts: PanelFacts): PanelSnapshot {
+  // A cue's own Take key is refused when its Take would not go, or is still out; taking one off
+  // air never is.
+  const blocked = [...facts.folderRows, ...facts.cues.filter((c) => !facts.live.has(c.id) && (facts.refused.has(c.id) || facts.taking.has(c.id))).map((c) => c.id)];
+  // Play now plays a cue, never takes it off: while its server Take is still out it does nothing,
+  // on air or not (verbDispatch.ts `stillTaking`; issue #2835).
+  const retaking = facts.cues.filter((c) => facts.live.has(c.id) && facts.taking.has(c.id)).map((c) => c.id);
   return {
     title: facts.title,
     // The row the verbs act on: a held folder's header, else the selected cue itself, even while its
@@ -258,9 +264,8 @@ export function panelSnapshot(view: VerbView, facts: PanelFacts): PanelSnapshot 
       'pause-toggle': facts.clip !== null,
       'all-out': view.allOutEnabled,
     },
-    // A cue's own Take key is refused when its Take would not go, or is still out; taking one off
-    // air never is.
-    blocked: [...facts.folderRows, ...facts.cues.filter((c) => !facts.live.has(c.id) && (facts.refused.has(c.id) || facts.taking.has(c.id))).map((c) => c.id)],
+    blocked,
+    playBlocked: retaking.length ? [...blocked, ...retaking] : blocked,
     clip: facts.clip,
     bridge: !facts.configured ? 'off' : view.bridgeDown ? 'down' : 'ok',
     rows: facts.rows,
