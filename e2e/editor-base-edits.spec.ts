@@ -665,7 +665,7 @@ test('E5F whole graphic controls preserve motion, source and durable history', a
     expect(a.width).toBeCloseTo(b.width * .8, 1); expect(a.height).toBeCloseTo(b.height * .8, 1);
   }
   await page.getByRole('button', { name: 'Undo', exact: true }).click(); await ready(page);
-  expect((await source(page)).css).toContain('scale: 1;');
+  expect((await source(page)).css).toContain('transform: translate(120px, -30px) scale(1);');
   await page.getByRole('button', { name: 'Redo', exact: true }).click(); await ready(page); expect(await source(page)).toEqual(changed);
   await saveThroughDialog(page, 'Whole composition'); await settleDurableWrites(page); const saved = await source(page);
   await page.reload(); await ready(page); expect(await source(page)).toEqual(saved);
