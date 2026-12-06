@@ -25,7 +25,8 @@
 -- Order. Triggers fire by name: ab_head, b_output, then the two guards and the audio stamp. When a
 -- statement writes both (today's publish in parts, whose head and output carry the same stamp), the
 -- head's decision is the output's, and b_output then sets the stamp from output as before. So every
--- write that names output lands, skips or is refused exactly as today. An insert is still stamped
+-- write that names output lands, skips or is refused exactly as today. That holds while a writer of
+-- both gives them one stamp: with two, the head's would decide first. An insert is still stamped
 -- from output only: every insert carries output.
 --
 -- Backwards compatible with every open page: no signature, column, grant or policy changes, and no
@@ -216,7 +217,7 @@ begin
                       'control_shows_team_designs_guard', 'control_stamp_audio_owner');
   if v_order is distinct from array['control_publication_guard_ab_head', 'control_publication_guard_b_output', 'control_shows_production_authoring_guard',
                                     'control_shows_team_designs_guard', 'control_stamp_audio_owner'] then
-    raise exception '0132: the head guard must fire before b_output, and both before the guards and the stamp; triggers fire as %', v_order;
+    raise exception '0132: the five triggers, whose names set the firing order (head guard, b_output, the guards, the stamp), are %', v_order;
   end if;
   foreach v_name in array v_order loop
     select array_agg(a.attname::text) into v_cols
@@ -264,7 +265,7 @@ begin
     update public.control_shows set published_head = jsonb_build_object('v', 1, 'ver', jsonb_build_object('n', 3, 'h', 'h1', 'r', v_r1)) where id = v_show;
     get diagnostics v_n = row_count;
     select s.published_ver into v_got from public.control_shows s where s.id = v_show;
-    if v_n <> 0 or v_got->>'h' <> 'h2' or (select s.published_head->'ver'->>'h' from public.control_shows s where s.id = v_show) <> 'h2' then
+    if v_n <> 0 or v_got->>'h' is distinct from 'h2' or (select s.published_head->'ver'->>'h' from public.control_shows s where s.id = v_show) is distinct from 'h2' then
       raise exception '0132: an older head replaced a newer one';
     end if;
 
@@ -281,7 +282,7 @@ begin
     -- A head with no stamp: lands, no stamp moves.
     update public.control_shows set published_head = '{"v":1}' where id = v_show;
     select s.published_rev, s.published_ver into v_rev, v_got from public.control_shows s where s.id = v_show;
-    if v_rev is distinct from v_r2 or v_got->>'h' <> 'h2' then raise exception '0132: a head with no stamp moved the stamps'; end if;
+    if v_rev is distinct from v_r2 or v_got->>'h' is distinct from 'h2' then raise exception '0132: a head with no stamp moved the stamps'; end if;
 
     -- No revision, switch on: refused with the words. Switch off: lands and clears the revision.
     update public.system_settings set value = '{"on": true}' where key = 'auto_publish';
@@ -296,18 +297,18 @@ begin
     update public.system_settings set value = '{"on": false}' where key = 'auto_publish';
     update public.control_shows set published_head = '{"v":1,"ver":{"n":4,"h":"h4"}}' where id = v_show;
     select s.published_rev, s.published_ver into v_rev, v_got from public.control_shows s where s.id = v_show;
-    if v_rev is not null or v_got->>'h' <> 'h4' then raise exception '0132: an unversioned head left a revision claim'; end if;
+    if v_rev is not null or v_got->>'h' is distinct from 'h4' then raise exception '0132: an unversioned head left a revision claim'; end if;
 
     -- An output write is stamped from output, as before; head and output together land as one.
     update public.control_shows set output = jsonb_build_object('v', 1, 'ver', jsonb_build_object('n', 5, 'h', 'h5', 'r', v_r2)) where id = v_show;
     select s.published_rev, s.published_ver into v_rev, v_got from public.control_shows s where s.id = v_show;
-    if v_rev is distinct from v_r2 or v_got->>'h' <> 'h5' then raise exception '0132: an output write stamped % at revision %', v_got, v_rev; end if;
+    if v_rev is distinct from v_r2 or v_got->>'h' is distinct from 'h5' then raise exception '0132: an output write stamped % at revision %', v_got, v_rev; end if;
     update public.control_shows
        set output = jsonb_build_object('v', 1, 'ver', jsonb_build_object('n', 6, 'h', 'h6', 'r', v_r2)),
            published_head = jsonb_build_object('v', 1, 'ver', jsonb_build_object('n', 6, 'h', 'h6', 'r', v_r2))
      where id = v_show;
     select s.published_rev, s.published_ver into v_rev, v_got from public.control_shows s where s.id = v_show;
-    if v_rev is distinct from v_r2 or v_got->>'h' <> 'h6' then raise exception '0132: a publish in parts stamped % at revision %', v_got, v_rev; end if;
+    if v_rev is distinct from v_r2 or v_got->>'h' is distinct from 'h6' then raise exception '0132: a publish in parts stamped % at revision %', v_got, v_rev; end if;
 
     -- The audio owner: a head-only publish stamps who published it; a heartbeat does not.
     if v_users[2] is not null then
