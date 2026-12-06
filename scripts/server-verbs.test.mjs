@@ -12,7 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { finishVmixAllOut, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
+const { finishVmixAllOut, runAndRecord, runVmixAndRecord, vmixLiveEnding } = await import('../src/control/serverVerbs.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
@@ -331,6 +331,28 @@ test('vMix live Ending keeps the selected instance and clock anchor through Hold
     assert.deepEqual(r.h.store.timing.get()[address], { ...timing, loop: end === 'loop' });
   }
   assert.deepEqual(r.sent.map(([, verb]) => verb), ['take', 'ending', 'ending', 'ending']);
+});
+
+test('a vMix editor ending is scoped to the rendered cue, pairing and instance', async () => {
+  const r = vmixRig();
+  const changes = [];
+  const editor = () => vmixLiveEnding(r.h.store, r.a, r.clips, 'paired', edited => changes.push(edited));
+  assert.equal(editor(), undefined);
+  await r.press(r.a, 'take');
+  const first = editor();
+  assert.equal(first.end, 'hold');
+  const edited = { ...r.a, playback: { end: 'loop' } };
+  first.change(edited);
+  first.change({ ...edited, sourceId: r.audio.id });
+  assert.deepEqual(changes, [edited]);
+
+  await r.press(r.a, 'take');
+  first.change(edited);
+  const replacement = editor();
+  r.h.store.bindVmix('other');
+  r.h.store.bindVmix('paired');
+  replacement.change(edited);
+  assert.deepEqual(changes, [edited]);
 });
 
 test('a live vMix ending reply needs the held Bridge session and an advancing generation', async (t) => {

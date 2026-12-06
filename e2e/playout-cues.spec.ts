@@ -2158,6 +2158,14 @@ test('vMix timed capabilities send trimmed Take, live endings and guarded faded 
     expect(media.actions).toHaveLength(index + 1);
   }
 
+  // Reload recovers this occurrence, while a nonloop sample leaves its live ending unspecified.
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(row).toContainText('ON AIR');
+  await row.getByTestId('select-cue').click();
+  await expect(page.getByTestId('clip-end-clear')).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByTestId('clip-end-hint')).toContainText('applies at the next Take');
+
   const finishEnding = Promise.withResolvers<void>();
   const isEnding = (request: Request) => request.method() === 'POST' && request.postDataJSON()?.action?.verb === 'ending-player-held';
   let endingSent = false;

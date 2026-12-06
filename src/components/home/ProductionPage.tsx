@@ -114,7 +114,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
-import { runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { runAndRecord, finishVmixAllOut, runVmixAndRecord, vmixLiveEnding, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
@@ -5491,6 +5491,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
             })()}
             onEdit={editDraft}
             onTransport={onVerb}
+            liveEnding={vmixLiveEnding(serverPlayout, editingCue, selectedPlayoutItem, vmixBinding,
+              (cue) => { void playoutVerb(cue, 'ending', 'Change ending'); })}
             setShows={setShows}
             trimBreaks={(trim) => trimBreaks(takeContext, editingCue.id, trim)}
             loudnessTarget={show.loudnessTarget}

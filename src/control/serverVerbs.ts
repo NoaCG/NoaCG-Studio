@@ -14,7 +14,7 @@ import type { PlayoutResult, PlayoutSettings } from './playoutLink';
 import type { PlayoutAction, Slot } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TakeContext } from './takeBlockers';
-import { folderRun, runServerVerb, sequenceAction, sequenceMembers, type SequenceMember, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
+import { folderRun, runServerVerb, sequenceAction, sequenceMembers, type SequenceMember, type ServerLive, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
 import { applyAccepted, applyClearedSlot, vmixCueIdentity } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { effectiveEnd, segmentSeconds } from './cuePlayback.ts';
@@ -57,6 +57,29 @@ export interface VmixAllOutCut {
   instance: string;
   current: () => boolean;
   owns: () => boolean;
+}
+
+const sameVmixInstance = (current: ServerLive | undefined, held: ServerLive): boolean =>
+  !!held.instance && current?.instance === held.instance && current.cueId === held.cueId &&
+  slotAddress(current.slot) === slotAddress(held.slot);
+
+/** The editor can target the rendered owner until its pairing or exact playback changes. */
+export function vmixLiveEnding(
+  store: ServerPlayoutStore, cue: ShowCue, item: PlayoutItem, pairingKey: string | null, change: (cue: ShowCue) => void,
+) {
+  const pairing = store.vmixBinding();
+  const held = store.ownership.get().onAir[item.id];
+  if (!pairing || pairing.key !== pairingKey || item.adapter !== 'vmix' || item.kind !== 'media' || item.mediaKind === 'still' ||
+      cue.sourceId !== item.id || !held?.instance || held.cueId !== cue.id ||
+      held.slot.adapter !== 'vmix' || !('player' in held.slot)) return;
+  return {
+    end: held.end,
+    change(edited: ShowCue) {
+      if (edited.id !== cue.id || edited.sourceId !== item.id || store.vmixBinding() !== pairing ||
+          !sameVmixInstance(store.ownership.get().onAir[item.id], held)) return;
+      change(edited);
+    },
+  };
 }
 
 /** Keep the accepted player instances and their pairing until the last cut settles, including
@@ -115,7 +138,7 @@ export function runVmixAndRecord(
     if (!expected?.instance || expected.cueId !== cue.id) return false;
     const live = store.ownership.get().onAir[item.id];
     if (verb === 'ending') {
-      return live?.instance === expected.instance && live.cueId === cue.id && slotAddress(live.slot) === slotAddress(slot);
+      return sameVmixInstance(live, expected);
     }
     return live === expected;
   };

@@ -200,3 +200,40 @@ before removing the list.
 - Bridge 0.12.0 is the newest version on main and GitHub at this checkpoint. The intended release is Bridge 0.13.0 with operator notes at the top of `cli/BRIDGE_CHANGELOG.md` and incremental coverage in `docs/BRIDGE.md`. The independent checker verifies `release-bridge.yml` and the Windows download asset on the exact merge.
 - Previous verified main SHA is `6da76c942cc19136b67ed0235d8074733b129257` (V5). Revert the landed change with `git revert -m 1 <V6 merge SHA>` through the merge queue. Release and tag records follow the separate Bridge release procedure. No migration is planned.
 - At this checkpoint, the #1967 cf13 hold ended on 2026-11-09 at 19:50 UTC. #2285 is closed. Open #2573, #2569, #2552 and #2423 share no planned path. Recheck allocations, the hold and `sideEnds` against the actual PR files before queue admission.
+
+## Portable continuation on 2026-12-06
+
+The software continuation starts from `7e8223f34ec1e153e718270b66a38525f8acea96`.
+Previous main for this candidate is `21ef49ed5f111e6eda271463726555ad17a40d24`,
+which includes the #2947 and #2949 changes to the production page. The rollback
+after landing is `git revert -m 1 <V6 merge SHA>` through the merge queue. The
+V6 release candidate is Bridge 0.15.0. Main and the latest published Bridge
+were 0.14.0 at reconciliation.
+
+The independent Rules-first reassessment required three refinements. Record
+usable occurrence evidence before checking the proposed action. An unreadable
+full snapshot or an unusable timed position can disarm work while retaining the
+passive instance and trusted position. A later matching observation alone
+leaves automatic work disarmed. An accepted explicit Out continues to use its
+own exact checks when another verb misses the stricter proof it needs to take
+over the fade. Conclusive takeover retires the instance.
+
+The production cue editor saves Hold, Loop or Clear and can send it through the
+existing guarded verb for the exact cue, item, player instance and timed
+pairing shown. Replies must advance the player's generation in the held
+Bridge session. An accepted change preserves the cue and clock anchor.
+After reload, a nonloop reading recovers the instance while leaving the live
+ending unspecified. A new accepted choice gives the editor a live value.
+The vMix editor and Take validation cap the level at +6 dB, and the Bridge
+refuses higher gain before any mixer write. CasparCG keeps its +20 dB path.
+
+| Software criterion | Cloud evidence |
+|---|---|
+| Trim, endpoints, fade and level, pause and resume, takeover and uncertainty | CLI TypeScript and 172 selected fake TCP and audio Bridge checks passed. The unreadable full snapshot case first reproduced an automatic Clear after authority became ambiguous. Full and compact cases now preserve the passive instance and require an explicit acceptance to rearm. The existing legacy Pause case verifies that a refused transfer leaves the prior guarded Out in control. |
+| Live ending ownership and level validation | 82 Studio Node cases passed. The new reply checks first reproduced acceptance of a stale generation and a different Bridge session, then proved both are refused. The rendered editor scope case covers a same-cue replacement and a pairing change. |
+| Normal production controls | Queue job `j-0003` passed three Chromium cases. The new journey verifies live Hold, Loop and Clear, reload recovery and invalidation during a pending reply. The earlier baseline `j-0002` exposed the missing live-ending dispatch. The CasparCG settings and #2909 timeline-keyboard checks also passed. |
+| Independent verification and release | Final review, normal CI, configured selection, queue landing and exact-merge Windows workflow, executable and checksum remain separate checks. Real-vMix verification stays pending for the licensed host. |
+
+`sideEnds` identifies `cli/package.json` as ending all measured groups.
+The #1967 cf13 hold has ended. Recheck current allocations and hold status before
+queue admission.
