@@ -21,6 +21,7 @@
     "trial:data-connect-save": "node scripts/configured-trial.mjs --spec e2e/production-data.spec.ts --grep \"Connect closes only once the save landed\" --repeat 100",
     "trial:controls-adjust-measure": "node scripts/configured-trial.mjs --spec e2e/production-controls.spec.ts --grep \"Adjust moves a lower third to the other side\" --repeat 150",
     "trial:controls-look-on-off": "node scripts/configured-trial.mjs --spec e2e/production-controls.spec.ts --grep \"Setup ▾ Look turns a production look on and off\" --repeat 360",
+    "trial:operator-outage-old-link": "node scripts/configured-trial.mjs --spec e2e/configured/operator-outage-not-unpublished.spec.ts --grep \"an old control link opens its production\" --repeat 75",
     "trial:publish-guard-measure": "node scripts/configured-trial.mjs --spec e2e/configured/publish-guard.spec.ts --grep \"^(?!.*two members)\" --repeat 7",
     "trial:teams-five-lost-edit": "node scripts/configured-trial.mjs --spec e2e/configured/teams.spec.ts --grep \"five people on one production\" --repeat 40",
     "trial:playout-cues-trim-boxes": "node scripts/configured-trial.mjs --spec e2e/playout-cues.spec.ts --grep \"the timeline draws|a handle moved from the keyboard\" --repeat 120",
