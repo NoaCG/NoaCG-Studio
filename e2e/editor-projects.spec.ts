@@ -345,6 +345,8 @@ for (const crash of ['intent-refused', 'target-refused', 'confirmation-refused']
     const row = page.locator(`[data-installation="${installed.id}"]`);
     await row.getByRole('button', { name: 'Retry rollback', exact: true }).click();
     await expect(row).toContainText('rolled-back');
+    // The row shows the staged status while its receipt still saves; the note comes once the retry returned.
+    await expect(page.getByTestId('project-note')).toHaveText('Installation rolled back.');
   }
   const recovered = await page.evaluate(async ({ id, needsIntent }) => {
     const I = await __noacgImport('/src/control/projectInstallation.ts');
