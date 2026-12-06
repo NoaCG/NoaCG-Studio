@@ -42,3 +42,23 @@ live-publishing`.
   checks are listed for the final check and never counted as passed.
 - A target the phase 2 numbers prove wrong goes to the owner before the phase that depends on it.
 - Phase 9 is the owner's final check; `next` hands it over with the checklist phase 8 prepared.
+
+## Phase 9 on hosted staging
+
+Staging is a free project, so its database is small and a heavy evening can use it up. A soak on a
+tired staging measures the project, not the product, and on 2026-11-22 two such soaks knocked it
+over (#2684).
+
+- **A soak checks staging first and refuses when it is slow.** `scripts/staging-health.mjs` times
+  15 small reads and stops the run, in plain words, when their median is above 400 ms (healthy is
+  about 130 to 220 ms from a runner). The soak and pairs instruments call it before they change a
+  switch, and the soak calls it again after set-up, right before the timed run. A refusal is a
+  result: write it down, let staging rest, and run later. Never raise the limit to get a run in.
+- **60-graphic steps go last in an evening, never before a soak.** A 60-graphic save or publish
+  writes 2.6 to 2.9 MB of database log and holds about 60 MB of database memory; both failing
+  soaks came after such runs. Start an evening with the soaks and pairs.
+- **How to run one.** The instruments are not on `main`: apply
+  `evidence/phase-9-soak-gate/instruments.patch` on a scratch branch from `main`, then dispatch
+  `hosted-latency.yml` from it with `spec` set to the instrument, for example
+  `e2e/instruments/p9r-3p-prod.ts` (3 people, switches as production has them). Results are the
+  `P9RESULT` lines in shard 1's log and the `hosted-results-1` artifact.
