@@ -203,6 +203,9 @@ export interface GraphicPage {
   unsavedValues?: (cueId: string) => Readonly<Record<string, string>> | undefined;
   /** A graphic's bound fields, field key to tree path. */
   boundFields: (graphic: string) => Record<string, string>;
+  /** A vote board's figures (control/resultStaging.ts `pollFieldMap`): the options, count line and
+   *  status a board press re-sends from the on-air cue (#2725). Absent or empty: none ride. */
+  voteFigures?: (graphic: string) => readonly string[];
   /** What a Take or an Update of this cue may send for its live candidate, from the newest tree
    *  (control/selectionAir.ts `selectionTake`). */
   selectionFor: (cue: ShowCue, graphic: string) => SelectionTake;
@@ -1055,7 +1058,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       return;
     }
     if (!graphic || !sel.selectedLayerLive) return;
-    await runWith(s, [[{ graphic, msg: { t: 'next' } }]], 'Next');
+    const native = !!sel.airCue && !typedSendRefusal(sel.airCue) && !p.typedAiring?.(graphic);
+    await runWith(s, [[...(native ? figuresFor(p, sel, graphic) : []), { graphic, msg: { t: 'next' } }]], 'Next');
   };
 
   /** One graphic off; the sender moves its marker from the answer. */
@@ -1178,6 +1182,23 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     return aired ? { ...kept, ...aired } : kept;
   };
 
+  /**
+   * A VOTE BOARD'S FIGURES RIDE ITS BOARD PRESSES (#2725). Stop in Interaction rewrites the result
+   * cue to its final counts ("voting closed") but airs nothing; Close voting, Show result, Call the
+   * winner and Continue are the operator's presses on that board, so each sends the on-air cue's
+   * figures as an update ahead of its event, in the same batch. The update writes fields only and
+   * the event alone moves the board. A bound field is the tree's, and a field the press moves
+   * rides its own payload, so neither is sent here.
+   */
+  const figuresFor = (p: GraphicPage, sel: VerbSelection, graphic: string, skip: readonly string[] = []): ControlSendItem[] => {
+    const keys = p.voteFigures?.(graphic) ?? [];
+    if (keys.length === 0 || !sel.airCue) return [];
+    const values = airValues(p, sel);
+    const bound = p.boundFields(graphic);
+    const data = Object.fromEntries(keys.filter((key) => !bound[key] && !skip.includes(key) && values[key] !== undefined).map((key) => [key, values[key]]));
+    return Object.keys(data).length > 0 ? [{ graphic, msg: { t: 'update' as const, data } }] : [];
+  };
+
   const pressEvent = async (s: VerbSender, p: GraphicPage, sel: VerbSelection, button: ControlButton, graphic: string, bound: Record<string, string>, movedList: string[], still: () => boolean): Promise<PressDone | Queued> => {
     // An event may READ a live candidate's fields, never move one: that figure would be in no
     // revision (E7.1).
@@ -1216,7 +1237,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     let outcome: Sent;
     let saved: Promise<unknown> | undefined;
     try {
-      outcome = await sendWith(s, [[{ graphic, msg }]], `Event ${button.event}`, false, adjusted);
+      outcome = await sendWith(s, [[...figuresFor(p, sel, graphic, movedList), { graphic, msg }]], `Event ${button.event}`, false, adjusted);
     } finally {
       saved = saveAfter(p);
     }

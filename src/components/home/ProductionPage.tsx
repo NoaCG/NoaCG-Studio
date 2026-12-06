@@ -3897,6 +3897,10 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       await flushDraft(); await history.closeGroup();
     },
     boundFields,
+    voteFigures: (graphic) => {
+      const map = pollFieldMap(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []);
+      return map ? [map.options, map.count, map.status].filter((f): f is string => !!f) : [];
+    },
     selectionFor: (cue, graphic) => selectionTake(cue, graphic, selectionFacts()),
     // After the wait: a typed form's edit it landed is in the record, newer than this render's cue.
     typedFor: (cue, graphic) => {
