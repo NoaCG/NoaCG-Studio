@@ -72,15 +72,16 @@ passes (the PR says `Refs`, not `Fixes`).
 
 ## Stability under CI conditions
 
-One recorded failure with this signature for this spec, on `main`. Window (one rule for #2922, #2927 and #2930): the CI readings of the failing test from the last
-change on `main` to that test or to a helper it calls, up to its quarantine entry; one reading per
-push to `main` (the CI run, or the quarantine run while the spec was quarantined), and only
-failures on `main` count.
+One recorded failure with this signature for this spec, on `main`. Window (one rule for #2922, #2927
+and #2930): the CI readings of the failing test from the last change on `main` to that test or to a
+helper it calls, up to its quarantine entry; one reading per push to `main` (the CI run, or the
+quarantine run while the spec was quarantined), and only failures on `main` count.
 
-The failing test last changed in 99e1d75 (on `main` 2026-11-13T22:58:20Z); the later c80c1463
-(2026-12-04) changed only the `seek` helper, which this test does not call. The other quarantine
-entry in the window (2026-11-23) failed at lines 88 and 99, the #2717 cause, not this test. CI
-push runs on `main` from 2026-11-13T22:58:20Z to the entry run's start, 2026-12-06T00:17:02Z: 214
+The failing test last changed in 99e1d75 (committed 2026-11-13T22:58:20Z, on `main` from 23:48:30Z
+through #2524; no `main` push run falls between the two); the later c80c1463 (2026-12-04) changed
+only the `seek` helper, which this test does not call. The other quarantine entry in the window
+(2026-11-23) failed at line 99 (the assertion at line 121), the #2717 cause, not this test. CI push
+runs on `main` from 2026-11-13T22:58:20Z to the entry run's start, 2026-12-06T00:17:02Z: 214
 (`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`, `total_count`). p = 1/214 =
 0.00467. (The quarantine entry's count of 5 is the number of times the spec has entered quarantine
 over its history, from several causes, for example #2717.)
