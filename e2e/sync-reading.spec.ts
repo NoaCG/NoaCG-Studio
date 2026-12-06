@@ -43,5 +43,6 @@ test('a team production names the team it is saved to, and who is saving', () =>
   const save = { productionId: 'p', name: 'Evening crew' };
   expect(readSync({ phase: 'synced' }, at({ library: 'someone-else' }), { save, since: null })).toMatchObject({ summary: 'Synced', detail: 'Saved to Evening crew.', account: me.email });
   expect(readSync({ phase: 'synced' }, at(), { save: { productionId: 'p' }, since: null }).detail).toBe('Saved to the team.');
+  expect(readSync({ phase: 'synced' }, at(), { save: { productionId: 'p', name: 'Acme Inc.' }, since: null }).detail).toBe('Saved to Acme Inc.');
   expect(readSync({ phase: 'offline' }, at({ user: null }), { save, since: null })).toMatchObject({ action: 'resume', account: null });
 });

@@ -92,7 +92,7 @@ function describeTeam(team: TeamSave, state: SyncState, since: number | null, co
   if (offline) return inFlight(OFFLINE, OFFLINE, team.saving === 'pending' ? since : state.unconfirmedSince, now);
   if (team.saving === 'pending') return inFlight(failure(team.note ?? 'Saving to the team.', offline), STILL_WAITING, since, now);
   if (team.readError) return notSynced(failure(team.readError, offline));
-  return synced(`Saved to ${team.name?.trim() || 'the team'}.`);
+  return synced(`Saved to ${team.name?.trim().replace(/\.$/, '') || 'the team'}.`);
 }
 
 /** The chip's reading: where the work is saved, and whose it is. A team production's work belongs
@@ -100,6 +100,6 @@ function describeTeam(team: TeamSave, state: SyncState, since: number | null, co
 export function readSync(state: SyncState, context: SyncContext, team?: { save: TeamSave; since: number | null }): Reading {
   const words = team ? describeTeam(team.save, state, team.since, context) : describe(state, context);
   const { user, library } = context;
-  const ours = !!user && (team ? true : library === user.id);
+  const ours = !!user && (!!team || library === user.id);
   return { ...words, account: words.tone !== 'local' && ours ? user!.email ?? null : null };
 }
