@@ -125,14 +125,24 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       const final = sample.frames.at(-1)?.[property];
       const firstStableAfterUp = sample.frames.find((f,i,a) => f.at >= end && f.pending === 'false' &&
         f[property] === final && a.slice(i).every(later => later[property] === final && later.pending === 'false'));
-      return { durationMs:end-start, trustedMoves:moves.length, changes:changes.length,
+      return { durationMs:end-start, trustedMoves:moves.length, trustedMovesPerSecond:moves.length*1000/(end-start), changes:changes.length,
         changesPerSecond:changes.length * 1000 / (end-start), maxChangeGapMs:gaps.length ? Math.max(...gaps) : null,
         settledDomAfterUpMs:firstStableAfterUp ? firstStableAfterUp.at - end : null, final };
     };
+    const driver = await context.newCDPSession(page);
     const drag = async (x,y,dx) => {
       await page.mouse.move(x,y);
       await page.mouse.down();
-      for (let i=1;i<=38;i++) { await page.mouse.move(x + i*dx/38,y); await sleep(15); }
+      const start = performance.now(), pending = new Set();
+      for (let i=1;i<=60;i++) {
+        const delay = start + i*1000/60 - performance.now();
+        if (delay > 0) await sleep(delay);
+        if (pending.size >= 4) await Promise.race(pending);
+        const sent = driver.send('Input.dispatchMouseEvent', { type:'mouseMoved', buttons:1, button:'left', x:x+i*dx/60, y });
+        pending.add(sent);
+        void sent.then(()=>pending.delete(sent),()=>pending.delete(sent));
+      }
+      await Promise.all(pending);
       await page.mouse.up();
     };
     const layout = page.getByRole('slider',{name:'Playhead',exact:true});
@@ -159,7 +169,8 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       assert.ok(stats.trustedMoves >= 20 && stats.changes > 0);
       view.scrubs.push({ ...stats, raw });
     }
-    view.rollup = { selections:range(view.selections.map(s=>s.selectionMs).filter(Number.isFinite)),
+    await driver.detach();
+    view.rollup = { dragTrustedMovesPerSecond:range(view.drags.map(s=>s.trustedMovesPerSecond)), scrubTrustedMovesPerSecond:range(view.scrubs.map(s=>s.trustedMovesPerSecond)), selections:range(view.selections.map(s=>s.selectionMs).filter(Number.isFinite)),
       dragDomChangesPerSecond:range(view.drags.map(s=>s.changesPerSecond)), dragDomLargestGapMs:range(view.drags.map(s=>s.maxChangeGapMs).filter(Number.isFinite)),
       dragDomSettleMs:range(view.drags.map(s=>s.settledDomAfterUpMs).filter(Number.isFinite)),
       scrubDomChangesPerSecond:range(view.scrubs.map(s=>s.changesPerSecond)) };

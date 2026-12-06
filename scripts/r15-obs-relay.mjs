@@ -105,8 +105,6 @@ try {
   await request('SetCurrentProgramScene', { sceneName });
   await request('CreateInput', { sceneName, inputName: 'Underlay', inputKind: 'color_source_v3',
     inputSettings: { color: 4293717228, width: 1920, height: 1080 }, sceneItemEnabled: true });
-  await request('CreateInput', { sceneName, inputName: 'Candidate browser source', inputKind: 'browser_source',
-    inputSettings: { url: address + '/' + encodeURI(overlay.slice(baseDir.length)), width: 1920, height: 1080, shutdown: false, fps: 25 }, sceneItemEnabled: true });
   const frame = async name => {
     const { imageData } = await request('GetSourceScreenshot', { sourceName: sceneName, imageFormat: 'png', imageWidth: 1920, imageHeight: 1080 });
     const data = Buffer.from(imageData.split(',')[1], 'base64');
@@ -123,12 +121,11 @@ try {
     if (visible ? changed > 800 : changed < 40) return receipt.frames[name] = { changed, sha256: image.sha256 };
     return null;
   });
-await until('Browser Source loaded', async () => {
-    const log = readFileSync(join(out, 'relay.log'), 'utf8');
-    return log.includes('GET /' + overlay.slice(baseDir.length) + ' ') && log.includes('GET /relay/log?after=');
-  });
-  await command('out'); await sleep(1100);
   const baseline = await frame('relay-light-underlay');
+  await request('CreateInput', { sceneName, inputName: 'Candidate browser source', inputKind: 'browser_source',
+    inputSettings: {url: address + '/' + encodeURI(overlay.slice(baseDir.length)), width:1920,height:1080,shutdown:false,fps:25}, sceneItemEnabled:true });
+  await compare('relay-autoplay', baseline, true);
+  await command('out'); await compare('relay-initial-out', baseline, false);
   await command('in'); await compare('relay-in', baseline, true);
   await sleep(900);
   await frame('relay-before-update');
