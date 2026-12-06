@@ -3,7 +3,8 @@
 // that pass listed the cloud, is never silently overwritten (#2153). Both versions predate the
 // bookmark the pass sets at its end, so the bookmark alone reads neither as changed. The same
 // holds for an edit whose push failed in that pass. And none of it may turn an ordinary edit
-// into a false conflict.
+// into a false conflict. Nor is a save elsewhere after the pass read the cloud, of a record this
+// device left alone, or one dated before the bookmark by a clock that runs behind (#2240).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -226,5 +227,64 @@ test('a version saved elsewhere between the listing and the fetch, edited here d
   await runSync(local, remote);
   const next = await runSync(local, remote);
   assert.deepEqual({ pushed: next.pushed, conflicts: next.conflicts }, { pushed: 1, conflicts: 0 });
+  assert.equal(remote.rows.get('shared').body.name, 'Edit on one');
+});
+
+test('a save elsewhere after the pass read the cloud, of a record this device left alone, survives a later edit here (#2240)', async () => {
+  const { runSync, local, remote } = await synced();
+  // Dated after the listing, before the bookmark the pass sets at its end.
+  remote.onPut = () => edit(remote, 'shared', 'Edit on two');
+  await runSync(local, remote);
+  await edit(local, 'shared', 'Edit on one');
+  const next = await runSync(local, remote);
+  assert.equal(next.conflicts, 1, 'both sides changed since the version the pass left in the cloud');
+  assert.deepEqual(names(local), ['Edit on one (conflicted copy)', 'Edit on two', 'Trigger edited']);
+  const settled = await runSync(local, remote);
+  assert.deepEqual({ pushed: settled.pushed, pulled: settled.pulled, conflicts: settled.conflicts }, { pushed: 0, pulled: 0, conflicts: 0 });
+  assert.deepEqual(names(remote), names(local));
+});
+
+test('a save elsewhere after the pass read the cloud, with no edit here, is pulled on the next pass', async () => {
+  const { runSync, local, remote } = await synced();
+  remote.onPut = () => edit(remote, 'shared', 'Edit on two');
+  await runSync(local, remote);
+  const next = await runSync(local, remote);
+  assert.deepEqual({ pushed: next.pushed, pulled: next.pulled, conflicts: next.conflicts }, { pushed: 0, pulled: 1, conflicts: 0 });
+  assert.equal(local.rows.get('shared').body.name, 'Edit on two');
+});
+
+test('a save from a device whose clock runs behind, dated before the version here, is pulled, not overwritten (#2240)', async () => {
+  const { runSync, local, remote } = await synced();
+  await runSync(local, remote);
+  const behind = new Date(Date.parse(local.rows.get('shared').updatedAt) - 60_000).toISOString();
+  remote.rows.set('shared', graphic('shared', 'Edit on two', behind));
+  const next = await runSync(local, remote);
+  assert.deepEqual({ pushed: next.pushed, pulled: next.pulled, conflicts: next.conflicts }, { pushed: 0, pulled: 1, conflicts: 0 });
+  assert.equal(remote.rows.get('shared').body.name, 'Edit on two');
+  assert.equal(local.rows.get('shared').body.name, 'Edit on two');
+});
+
+test('a save elsewhere whose pull failed, then an edit here, both survive', async () => {
+  const { runSync, local, remote } = await synced();
+  await edit(remote, 'shared', 'Edit on two');
+  const putMany = local.putMany.bind(local);
+  local.putMany = async () => {
+    local.putMany = putMany;
+    throw new Error('the local store refused the write');
+  };
+  const failed = await runSync(local, remote);
+  assert.deepEqual(Array.from(failed.failures, (f) => f.id), ['shared']);
+  await edit(local, 'shared', 'Edit on one');
+  const next = await runSync(local, remote);
+  assert.equal(next.conflicts, 1);
+  assert.deepEqual(names(local), ['Edit on one (conflicted copy)', 'Edit on two', 'Trigger edited']);
+});
+
+test('an edit here of a record the last pass left alone is pushed: no false conflict', async () => {
+  const { runSync, local, remote } = await synced();
+  await runSync(local, remote);
+  await edit(local, 'shared', 'Edit on one');
+  const next = await runSync(local, remote);
+  assert.deepEqual({ pushed: next.pushed, pulled: next.pulled, conflicts: next.conflicts }, { pushed: 1, pulled: 0, conflicts: 0 });
   assert.equal(remote.rows.get('shared').body.name, 'Edit on one');
 });
