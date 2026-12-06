@@ -34,6 +34,7 @@ import {
   clockSpecFromHtml,
   clockValueAfterUpdate,
   plainClockValue,
+  rowInstant,
   speakingClockAfterUpdate,
   speakingClockRowEffect,
   speakingClocksFromHtml,
@@ -232,6 +233,9 @@ export function programItems(air: AirPart, items: readonly ReplayItem[], specs: 
         }
         staged = { graphic: item.graphic, msg: { ...msg, data: forwarded } };
       }
+      // An event carries the instant its stamp below is written at, as on /output: the engine reads
+      // it to tell a penalty the wire has already docked from one it must dock itself (#2914).
+      if (msg.t === 'event') staged = { graphic: item.graphic, msg: { ...msg, at: rowInstant(item.created_at, now) } };
       const effect = speakingClockRowEffect({ msg, created_at: item.created_at }, pair, held, now);
       if (effect || moved) speaking = { ...speaking, [item.graphic]: effect ? { ...held, ...effect.values } : held };
       if (effect) around(staged, { graphic: item.graphic, msg: { t: 'update', data: effect.values } }, effect.when);

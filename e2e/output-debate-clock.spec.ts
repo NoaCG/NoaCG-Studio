@@ -572,9 +572,15 @@ test('a penalty docks the running clock and keeps it running, and the next Updat
   await takeTheBoard(page, debate);
   await aThenB(page, debate);
   const before = await read(clockB(page));
+  const wroteAt = Date.now();
 
   debate.write({ t: 'event', event: 'penalty' });
   await expect.poll(() => read(clockB(page)), { timeout: 20_000 }).toBeLessThanOrEqual(before - 10);
+  // ONE dock of 10 s, not two: the wire's stamp lands before the engine's call, which must not
+  // take the penalty again (#2914). The slack is the time that really passed, plus a second.
+  const docked = await read(clockB(page));
+  const elapsed = Math.ceil((Date.now() - wroteAt) / 1000);
+  expect(docked, `before ${before}, after ${docked}, ${elapsed} s later`).toBeGreaterThanOrEqual(before - 10 - elapsed - 1);
   await updateTheRound(page, debate, 'DOCKED');
   const b = await read(clockB(page));
   expect(b).toBeLessThanOrEqual(before - 10);

@@ -354,6 +354,12 @@ function applyPenalty() {
   var cost = debatePenaltySeconds();
   if (badge) badge.textContent = '-' + cost;
   if (!debateActive) return;
+  // THE WIRE HAS ALREADY DOCKED IT. On /output and PROGRAM the penalty's own stamp follows its
+  // event, and this call runs a frame after the event, so the running side usually arrives here
+  // stamped at this event's instant with the docked time. Docking again would take the penalty
+  // twice (#2914). A newer stamp is a Switch from the same poll, whose wire already docked the
+  // speaker this penalty was for. A renderer the wire never stamps still docks here.
+  if (debateWireSince >= debateNow()) { debateDocked = debateActive; debatePaintClockColors(); return; }
   var live = debateTimer
     ? Math.max(0, Math.ceil((debateDeadline - debateNow()) / 1000))
     : debateRemaining(debateActive);

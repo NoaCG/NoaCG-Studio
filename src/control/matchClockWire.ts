@@ -682,8 +682,9 @@ export function speakingClockRowEffect(
     case 'penalty': {
       // A penalty is a deduction, not a stoppage: the docked clock keeps running, just shorter,
       // so it is re-stamped at the same instant. With nobody speaking there is nothing to dock,
-      // which is what the engine's `applyPenalty` also does. AFTER, because the engine docks it
-      // too — writing first would dock it twice.
+      // which is what the engine's `applyPenalty` also does. AFTER the event, but the machine's
+      // call runs a frame later still, so this stamp usually lands first: the engine sees the
+      // running side already stamped at the event's instant and does not dock it again (#2914).
       if (!running) return null;
       const cost = Number.parseInt(held?.[clocks.penaltyField ?? ''] ?? clocks.penaltySeed, 10)
         || SPEAKING_PENALTY_FALLBACK;
