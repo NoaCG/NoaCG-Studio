@@ -65,6 +65,11 @@ function answerCss(family: StyleTag): string {
 ${rule}
   will-change: transform, opacity; /* the reveal fades and lifts it */
 }
+/* An empty answer takes no room and draws nothing, so Show answer before anyone typed one airs
+   no empty edge or keyline (audienceAnswerMark in audienceRuntime.ts marks the root). */
+.audience-no-answer .audience-answer {
+  display: none;
+}
 .audience-answer-text {
   display: -webkit-box;            /* the clamp below needs the box layout mode… */
   -webkit-box-orient: vertical;    /* …stacking the lines */
