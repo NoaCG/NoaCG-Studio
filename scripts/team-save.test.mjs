@@ -799,12 +799,13 @@ test('a read answered after the session ended is dropped, and the next session r
   assert.deepEqual(plain(h.requests[3].p_map), { f: 's1', m: {} });
 });
 
-// #2715: the five-person check's offline editor typed three texts while its browser was offline.
-// Each save failed at the fetch, and each failure doubled the production's retry wait (#2618), so
-// the next save was set for 22 to 38 s later. Back online, the read went at once and the save kept
-// waiting, past the check's deadline: the record and the publication still had the text typed
-// before the connection went.
-test('back online, a team save that failed while offline goes at once, not after its backoff (#2715)', async () => {
+// #2715, as the trace of a failing five-person check shows it (endurance run 47580928578, run 15):
+// the editor whose browser went offline typed four texts there, and each save failed at the fetch,
+// doubling the production's wait (#2618). Back online, its save carried the token from before and
+// was refused four times running while two teammates kept saving; that counted as one more failure,
+// so the next try waited 22 to 38 s and the check's deadline passed with the text typed before the
+// connection went still in the record. Online, the waits the offline failures built are forgotten.
+async function offlineThenOnline() {
   const timers = [];
   const listeners = {};
   const globals = {
@@ -820,28 +821,53 @@ test('back online, a team save that failed while offline goes at once, not after
   const heads = [{ id: 'show', team_id: 'team', updated_at: 'base', updated_by: 'owner' }];
   const from = () => ({ select: () => ({ order: async () => ({ data: heads, error: null }) }) });
   const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { start: true, globals, teams, from });
-  const settle = () => new Promise(resolve => setImmediate(resolve));
+  const stored = storedOf(h.local());
   h.edit('Typed offline');
   h.disk.resolve(null);
-  // Offline: five saves fail at the fetch, as the typed saves and the retries between them did there
-  // (each typed text flushes its save at once, so the retry timers themselves are not run here).
-  const offline = { data: null, error: { message: 'TypeError: Failed to fetch' } };
-  for (let i = 0; i < 5; i++) {
-    h.answers.push(offline);
+  // Each typed text flushes its save at once (useRundownHistory's commit), so the saves are pushed
+  // here directly; the retry timers between them are not run.
+  for (let i = 0; i < 4; i++) {
+    h.answers.push({ data: null, error: { message: 'TypeError: Failed to fetch' } });
     await h.controller.pushForTest('show');
   }
   const waiting = () => timers.filter(t => t.live);
   assert.equal(h.controller.getTeamState().saving.show, 'failed');
-  assert.ok(Math.min(...waiting().map(t => t.ms)) >= 22_500, 'offline, the retry waits out the backoff');
+  assert.ok(Math.min(...waiting().map(t => t.ms)) >= 12_000, 'offline, the retry waits out the backoff');
   listeners.online();
-  await settle();
+  await new Promise(resolve => setImmediate(resolve));
+  return { h, stored, waiting };
+}
+
+test('back online, a team save that failed offline is set to go on its debounce, not after its backoff (#2715)', async () => {
+  const { h, waiting } = await offlineThenOnline();
   const next = waiting();
   assert.equal(next.length, 1, 'one save is set to go');
   assert.ok(next[0].ms <= 600, `back online, the save goes within its debounce, not in ${next[0].ms} ms`);
   h.answers.push({ data: { saved: true, updated_at: 'back' }, error: null });
   next[0].live = false;
   next[0].run();
-  for (let i = 0; i < 5 && h.controller.getTeamState().saving.show; i++) await settle();
+  for (let i = 0; i < 5 && h.controller.getTeamState().saving.show; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.at(-1).p_doc.name, 'Typed offline');
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'the typed text is saved');
+});
+
+test('back online, a team save refused four times by busy teammates tries again within its first backoff (#2715)', async () => {
+  const { h, stored, waiting } = await offlineThenOnline();
+  for (let i = 1; i <= 4; i++) h.answers.push(refusal(`t${i}`), changes(`t${i}`, everyMember(stored)));
+  await h.controller.pushForTest('show');
+  assert.equal(h.controller.getTeamState().notes.show, 'Teammates keep saving this production - your edit is on screen but not saved yet.');
+  const retry = waiting();
+  assert.equal(retry.length, 1, 'one retry is set');
+  assert.ok(retry[0].ms <= 2_500, `the retry waits its first backoff, not ${retry[0].ms} ms`);
+  h.answers.push({ data: { saved: true, updated_at: 't5' }, error: null });
+  retry[0].live = false;
+  retry[0].run();
+  // The retry goes through the debounce, as every save does.
+  const debounced = waiting();
+  assert.equal(debounced.length, 1);
+  debounced[0].live = false;
+  debounced[0].run();
+  for (let i = 0; i < 5 && h.controller.getTeamState().saving.show; i++) await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.requests.at(-1).p_doc.name, 'Typed offline');
   assert.equal(h.controller.getTeamState().saving.show, undefined, 'the typed text is saved');
 });
