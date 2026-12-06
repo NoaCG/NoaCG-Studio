@@ -202,7 +202,7 @@ export function BrowserSourceRow({
       <div className="pd-pp-url-row">
         <code className="pd-pp-url" data-testid="output-url">{url ?? 'Available after publishing'}</code>
         <button type="button" onClick={onCopy} disabled={!url} data-testid="copy-output-url">
-          {copied ? '✓ Copied' : 'Copy'}
+          {copied ? 'Link copied' : 'Copy'}
         </button>
         <button
           type="button"

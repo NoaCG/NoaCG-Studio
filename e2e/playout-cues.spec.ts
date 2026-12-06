@@ -820,6 +820,34 @@ test('the timeline draws the file\'s waveform and its handles set the part that 
   expect(bridge.audioJobs).toHaveLength(read);
 });
 
+// The test above once failed at its `0:06` step: the end box still showed the drag's 0:30 when
+// `fill` selected it, the ArrowLeft's 0:29.96 was written under the selection a task later, and the
+// typed text was appended to it ("0:29.960:29.96"), which then refused every later commit. The
+// window is one Scheduler task, so this test does not wait for it to open: it holds the next task
+// off entirely and asks whether the boxes already show the record (fault injection matched the
+// failure at the `0:06` step to its line and column; see the pull request that added this test).
+test('a handle moved from the keyboard is in the typed box before the next key can arrive', async ({ page }) => {
+  await seedSettings(page);
+  await fakeBridge(page, { ...PLAYS_EVERYTHING, features: [...PLAYS_EVERYTHING.features!, 'audio'] });
+  await productionPage(page);
+  await addClip(page);
+  await page.getByTestId('clip-timeline-toggle').click();
+  await expect(page.getByTestId('clip-timeline')).toHaveAttribute('data-state', 'ready');
+  await expect(page.getByTestId('clip-trim-in')).toHaveValue('');
+  // One Shift+ArrowRight on the start handle, then microtasks only: no task runs before the read,
+  // as none may run between a key and the next one an operator or a test sends.
+  const seen = await page.evaluate(async () => {
+    const handle = document.querySelector<HTMLElement>('[data-testid="clip-timeline-in"]')!;
+    handle.focus();
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    const box = document.querySelector<HTMLInputElement>('[data-testid="clip-trim-in"]')!.value;
+    const mark = [...document.querySelectorAll('.pd-cue')].find((row) => row.textContent?.includes('GIORNO'))?.querySelector('[data-testid="cue-trim-mark"]');
+    return { box, title: mark?.getAttribute('title') ?? null };
+  });
+  expect(seen).toEqual({ box: '0:01', title: 'Plays 0:01 to the end' });
+});
+
 test('a Bridge without the audio reader says so on the timeline, and the typed start and end still work', async ({ page }) => {
   await seedSettings(page);
   await fakeBridge(page, PLAYS_EVERYTHING);

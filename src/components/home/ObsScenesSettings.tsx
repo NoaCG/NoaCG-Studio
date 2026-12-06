@@ -52,7 +52,7 @@ export default function ObsScenesSettings({ show, outputUrl, copied, onCopy }: {
                 <div className="pd-pp-url-row">
                   <code className="pd-pp-url" data-testid="settings-obs-scene-link">{link ?? 'Available after publishing'}</code>
                   <button type="button" disabled={!link} onClick={() => link && onCopy(`scene:${scene.id}`, link)} data-testid="settings-obs-scene-copy">
-                    {copied === `scene:${scene.id}` ? '✓ Copied' : 'Copy'}
+                    {copied === `scene:${scene.id}` ? 'Link copied' : 'Copy'}
                   </button>
                 </div>
               </li>
@@ -71,7 +71,7 @@ export default function ObsScenesSettings({ show, outputUrl, copied, onCopy }: {
         <div className="pd-pp-url-row">
           <code className="pd-pp-url" data-testid="settings-obs-dock-link">{dockLink(show.id)}</code>
           <button type="button" onClick={() => onCopy('dock', dockLink(show.id))} data-testid="settings-obs-dock-copy">
-            {copied === 'dock' ? '✓ Copied' : 'Copy'}
+            {copied === 'dock' ? 'Link copied' : 'Copy'}
           </button>
         </div>
       </div>
@@ -82,7 +82,7 @@ export default function ObsScenesSettings({ show, outputUrl, copied, onCopy }: {
           onClick={() => outputUrl && onCopy('scene:*', allSceneLinks(scenes, outputUrl))}
           data-testid="settings-obs-copy-all"
         >
-          {copied === 'scene:*' ? '✓ Copied' : 'Copy all links'}
+          {copied === 'scene:*' ? 'Links copied' : 'Copy all links'}
         </button>
         <a href={OBS_SCENES_GUIDE_URL} target="_blank" rel="noopener" data-testid="settings-obs-guide">
           OBS scenes guide

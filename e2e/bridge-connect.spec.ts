@@ -782,7 +782,7 @@ test('another browser pairs from a copied link: this page before pairing, a fres
   // Before pairing: not the browser the operator uses? This page's own link, its code not spent.
   await page.getByTestId('bridge-pair-copy-copy').click();
   await expect(page.getByTestId('bridge-pair-copy-link')).toHaveValue(page.url());
-  await expect(page.getByTestId('bridge-pair-copy-done')).toHaveText('Copied. Paste it into the other browser’s address bar. It works once, within two minutes.');
+  await expect(page.getByTestId('bridge-pair-copy-done')).toHaveText('Link copied. Paste it into the other browser’s address bar. It works once, within two minutes.');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(page.url());
 
   // After pairing here, the Bridge opens one more code for the next browser.

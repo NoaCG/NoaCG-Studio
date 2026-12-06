@@ -493,10 +493,10 @@ test('OBS scenes: one row per scene in the panel, Playout settings copies each l
   expect(links.every((l) => new URL(l).searchParams.get('production') === 'probe-output')).toBe(true);
   const clipboard = () => page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, '\n'));
   await settings.getByTestId('settings-obs-scene-copy').nth(1).click();
-  await expect(settings.getByTestId('settings-obs-scene-copy').nth(1)).toHaveText('✓ Copied');
+  await expect(settings.getByTestId('settings-obs-scene-copy').nth(1)).toHaveText('Link copied');
   expect(await clipboard()).toBe(links[1]);
   await settings.getByTestId('settings-obs-copy-all').click();
-  await expect(settings.getByTestId('settings-obs-copy-all')).toHaveText('✓ Copied');
+  await expect(settings.getByTestId('settings-obs-copy-all')).toHaveText('Links copied');
   expect(await clipboard()).toBe(`Gameplay: ${links[0]}\nDesk: ${links[1]}`);
   await page.getByTestId('playout-settings-close').click();
 
