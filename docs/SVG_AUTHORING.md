@@ -409,8 +409,8 @@ Two to eight options. The operator gets Close voting, Show result and Call the w
 **A bar is the one layer you draw at an extreme rather than as a moment.** It has no separate
 looks, only one length per share, so draw it full and NoaCG scales it. Drawn across, it grows from
 its left end; drawn standing up (taller than wide), it grows from its bottom. Rotated, it grows
-along its own length from the end that shows on the left, or at the bottom; mirrored, it still
-grows from its own start. The timer bar, the goal meter's bar and its segments follow the same
+along its own length from the end that shows on the left, or at the bottom; mirrored end to
+end, it still grows from its own start. The timer bar, the goal meter's bar and its segments follow the same
 rule. Everything else in the table is either written into or switched on and off.
 
 **A layer the vote writes stops being a field the operator types into**, and the Fields step says

@@ -18,7 +18,9 @@
 // And the other way round (issue #2974): a bar drawn TALL and turned a quarter to lie flat, as a
 // rect or a rounded path, or turned by the group around it, grows along its own length from the
 // end that is on the LEFT on screen, never from the right. A bar drawn across and MIRRORED keeps
-// growing from its own start, which is now on the right: a reflection is the designer's choice.
+// growing from its own start, which is now on the right: a reflection ALONG its length is the
+// designer's choice. One across its length (a bar flipped top to bottom, a column left to right)
+// changes nothing.
 //
 // All on the real import, the real proposal and the real composer, in Chromium, on a clock this
 // file drives (scripts/driven-clock.mjs).
@@ -72,6 +74,9 @@ function board(kind) {
         // Drawn TALL wide and WIDE high about the column's centre, then turned a quarter left, so
         // its own left end sits on the column's bottom edge.
         ? `<rect ${name} x="${x + WIDE / 2 - TALL / 2}" y="${TOP + TALL / 2 - WIDE / 2}" width="${TALL}" height="${WIDE}" transform="rotate(-90 ${x + WIDE / 2} ${TOP + TALL / 2})"/>`
+      : kind === 'flippedColumn'
+        // Mirrored left to right: a reflection ACROSS its length, so it still rises from its bottom.
+        ? `<rect ${name} x="${x}" y="${TOP}" width="${WIDE}" height="${TALL}" transform="matrix(-1 0 0 1 ${2 * x + WIDE} 0)"/>`
       : kind === 'turnedRight'
         // The same bar turned a quarter RIGHT: its own left end is now at the top of the column.
         ? `<rect ${name} x="${x + WIDE / 2 - TALL / 2}" y="${TOP + TALL / 2 - WIDE / 2}" width="${TALL}" height="${WIDE}" transform="rotate(90 ${x + WIDE / 2} ${TOP + TALL / 2})"/>`
@@ -95,8 +100,9 @@ const LEFT = 360;
 
 /** A full-frame vote board with one bar per option lying across, each DRAWN STANDING (THICK wide,
  *  ACROSS tall) about its track's centre and turned a quarter left to lie on the track, so its own
- *  top is at the track's left end. `laidGroup` turns a group around an upright rect instead, and
- *  `mirrored` is a bar drawn across and reflected, so its own start is at the track's right end. */
+ *  top is at the track's left end. `laidGroup` turns a group around an upright rect instead.
+ *  `mirrored` is a bar drawn across and mirrored left to right, so its own start is at the track's
+ *  right end; `flipped` the same bar mirrored top to bottom, which leaves its start on the left. */
 function rows(kind) {
   const lines = Array.from({ length: OPTIONS }, (_, i) => {
     const n = i + 1;
@@ -109,6 +115,9 @@ function rows(kind) {
     const y0 = cy - ACROSS / 2;
     const bar = kind === 'laidRounded'
       ? `<path ${name} d="${pill(x0, y0, THICK, ACROSS)}" ${turn}/>`
+      : kind === 'flipped'
+        // Mirrored top to bottom: a reflection ACROSS its length, so it still grows from its left.
+        ? `<rect ${name} x="${LEFT}" y="${y}" width="${ACROSS}" height="${THICK}" transform="matrix(1 0 0 -1 0 ${2 * cy})"/>`
       : kind === 'mirrored'
         ? `<rect ${name} x="${LEFT}" y="${y}" width="${ACROSS}" height="${THICK}" transform="matrix(-1 0 0 1 ${2 * cx} 0)"/>`
       : kind === 'laidGroup'
@@ -198,9 +207,9 @@ const EMPTIED = async ({ markup, axis }) => {
   return { drawn, emptied, full };
 };
 
-const KINDS = ['square', 'rounded', 'turned', 'turnedRight'];
+const KINDS = ['square', 'rounded', 'turned', 'turnedRight', 'flippedColumn'];
 /** Bars lying across, measured along their screen width from their screen left edge. */
-const LAID = ['laid', 'laidRounded', 'laidGroup'];
+const LAID = ['laid', 'laidRounded', 'laidGroup', 'flipped'];
 const STROKES = { strokeUp: 'height', strokeAcross: 'width' };
 const { runs, emptied } = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
@@ -242,7 +251,7 @@ for (const kind of Object.keys(STROKES)) {
 }
 
 const ACROSS_CASES = [
-  ...LAID.map((kind) => [kind, `every ${kind} bar, drawn standing and turned to lie flat, grows to its share from its left end`, 'left']),
+  ...LAID.map((kind) => [kind, `every ${kind} bar lying across grows to its share from its left end`, 'left']),
   ['mirrored', 'every mirrored bar grows to its share from its own start, on the right', 'right'],
 ];
 for (const [kind, title, from] of ACROSS_CASES) {
