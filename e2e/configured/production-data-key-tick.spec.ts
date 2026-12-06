@@ -26,6 +26,12 @@
 // a sign-in page in turn. None of those writes an update row, so the output keeps the last good
 // lines, the row's status says why and goes stale; the next good read writes the newest lines
 // once, and the row's status is the server's good read again.
+//
+// The Resume press after a reload flaked (#2405, #1874) because the data panel's Pause/Resume took
+// presses while account editing was still paused and dropped them. Verified by fault injection:
+// holding `setAccountAuthoringEnabled(true)` back 6 s on that reload failed the old page at the
+// Resume step (row still paused, the recorded `:230` signature) and passes now, because the
+// button waits disabled (docs/work-specs/cicd-followup/evidence/phase-fix-2405.md).
 
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
@@ -232,6 +238,22 @@ test('a Sheet connected after publishing moves the output at once; the tick skip
   await expect.poll(async () => (await row(showId)).sources[0].paused, { timeout: 10_000 }).toBe(true);
   await pause.click();
   await expect.poll(async () => (await row(showId)).sources[0].paused ?? false, { timeout: 10_000 }).toBe(false);
+
+  // While account editing is paused (after every page load until the account session is bound
+  // again, or a session that expired) the record refuses every change, so the button is not
+  // offered rather than taking a press and dropping it (#2405: the Resume press above used to land
+  // in that window after the reload and vanish). Paused and resumed here through the app's own
+  // switch, with no reload in between.
+  const authoring = (enabled: boolean) =>
+    page.evaluate(async (on) => {
+      const { setAccountAuthoringEnabled } = await __noacgImport('/src/model/durableStore.ts');
+      setAccountAuthoringEnabled(on);
+      await new Promise((r) => setTimeout(r));
+    }, enabled);
+  await authoring(false);
+  await expect(pause).toBeDisabled();
+  await authoring(true);
+  await expect(pause).toBeEnabled();
 
   // Resumed with every page gone, the tick reads it again.
   await leave(page);

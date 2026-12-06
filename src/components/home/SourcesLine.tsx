@@ -12,6 +12,8 @@ import type { GraphicDoc } from '../../model/library';
 import type { SavedGraphic } from '../../model/packets';
 import { sourcePaths } from '../../model/productionData';
 import { heldListOnAir, heldListsWaiting } from '../../control/contentFormats';
+import { canAuthorAccount } from '../../model/durableStore';
+import { useAccountAuthoring } from '../AccountAuthoringGate';
 import type { LiveCueMap } from '../../control/liveCue';
 
 /** A graphic of the production whose own code reads a Sheet (the retired block, data-sources C6). */
@@ -174,8 +176,11 @@ export function FileAskButton({ source, status, store }: { source: ShowSource; s
   );
 }
 
-/** Pause or Resume a source, and read at once on Resume so the line does not wait an interval. */
+/** Pause or Resume a source, and read at once on Resume so the line does not wait an interval.
+ *  While account editing is paused the record refuses every change, so the press is not taken:
+ *  the buttons are disabled then, and this guards a press that beat their re-render. */
 export function toggleSourcePause(show: Show, setShows: (shows: Show[]) => void, store: SourceStatusStore, source: ShowSource) {
+  if (!canAuthorAccount()) return;
   setShows(setShowSourcePaused(show.id, source.id, !source.paused));
   if (source.paused) store.poke(source.id);
 }
@@ -236,6 +241,9 @@ function CurrentMatchPicker({ source, status, control }: { source: ShowSource; s
 /** One source's line in the data panel: name, status, stale, the fix when it fails, and Pause. */
 export function SourceLine({ show, setShows, source, store, currentMatch }: { show: Show; setShows: (shows: Show[]) => void; source: ShowSource; store: SourceStatusStore; currentMatch?: CurrentMatchControl }) {
   const { status, now } = useSourceStatus(store, source.id);
+  // Outside the Data workspace's AccountAuthoringGate (the header panel, the live dock), so it
+  // follows the same rule itself: no Pause or Resume while account editing is paused (#2405).
+  const authoring = useAccountAuthoring();
   return (
     <div
       className="pd-source-line hint"
@@ -248,7 +256,7 @@ export function SourceLine({ show, setShows, source, store, currentMatch }: { sh
         {sourceKindWord(source)}: {source.label} · {statusWords(source.paused, status, now)}
         {status?.stale && !source.paused && <strong className="status-warn"> · stale</strong>}
       </span>{' '}
-      <button type="button" onClick={() => toggleSourcePause(show, setShows, store, source)} data-testid="source-pause">
+      <button type="button" disabled={!authoring} onClick={() => toggleSourcePause(show, setShows, store, source)} data-testid="source-pause">
         {source.paused ? 'Resume' : 'Pause'}
       </button>
       <FileAskButton source={source} status={status} store={store} />
