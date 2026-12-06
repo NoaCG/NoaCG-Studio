@@ -3,7 +3,7 @@ import { saveAs } from 'file-saver';
 import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
-import { chosenPath, externalReadOnly, mappingEntries, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type ResolvedValues } from '../../model/productionData';
+import { chosenPath, externalReadOnly, mappingEntries, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
 import { nextRow, type CueDataRow } from '../../control/cueData';
 import { groupHeading, type CueFieldGroup } from '../../control/cueFieldGroups';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
@@ -372,6 +372,11 @@ function CueConnectReview({
       ? projectSource({ sourceId: id, payload: reviewed!.sample, bindings: plan.bindings, fieldsOf: drawn, lists: plan.source.config.lists, mapping: plan.source.config.mapping, configRevision: plan.source.config.configRevision })
       : null;
   const leafOf = (path: string) => path.slice(`external.${id}.`.length);
+  /** A leaf's own output: `constructor` is a leaf, never what every object inherits. */
+  const outputAt = (outputs: Record<string, RecipeValue | RecipeList>, path: string) => {
+    const leaf = leafOf(path);
+    return Object.prototype.hasOwnProperty.call(outputs, leaf) ? outputs[leaf] : undefined;
+  };
   /** A field already showing this source's value whose output the review changes: the database
    *  writes it again only when the provider's answer changes (docs/DATA_API.md), so it says so. */
   const storedOutputs = savedOutputs;
@@ -381,7 +386,7 @@ function CueConnectReview({
     path !== null &&
     path === bound[fieldId] &&
     (values[fieldId] ?? '') !== '' &&
-    JSON.stringify(storedOutputs[leafOf(path)]) !== JSON.stringify(plannedOutputs[leafOf(path)]);
+    JSON.stringify(outputAt(storedOutputs, path)) !== JSON.stringify(outputAt(plannedOutputs, path));
   const writes = (path: string): string | null =>
     projection ? (projection.writes[path] ?? null) : pathValue(connectedFields(proposed, path, drawn), sample.get(path) ?? '');
   /** Whether the read says anything for a path: a connector's whole sample, else its offered values. */
@@ -865,7 +870,7 @@ function CueConnectReview({
                       <ConnectorColumns
                         fieldId={row.fieldId}
                         collection={list}
-                        picked={columnsFor(list, adapters[row.fieldId], columns[row.fieldId], path === null ? undefined : storedOutputs[leafOf(path)])}
+                        picked={columnsFor(list, adapters[row.fieldId], columns[row.fieldId], path === null ? undefined : outputAt(storedOutputs, path))}
                         onPick={(next) => setColumns((c) => ({ ...c, [row.fieldId]: next }))}
                       />
                     </td>

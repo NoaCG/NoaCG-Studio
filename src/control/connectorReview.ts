@@ -45,6 +45,9 @@ export interface JsonOffers {
   collections: JsonCollection[];
 }
 
+/** A leaf is a key of its own: `constructor` names a leaf, never what every object inherits. */
+const hasOwn = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
+
 const words = (keys: string[]) => keys.join(' ').replace(/[_-]+/g, ' ').trim();
 
 /** The record key of a list: `id` or `key` when unique, else the first unique key, else none. */
@@ -309,7 +312,7 @@ export function connectorPlan(o: {
     const leaf = path.slice(prefix.length);
     const adapter = o.adapters[fieldId];
     const collection = byPath.get(path);
-    const stored = usable.outputs[leaf];
+    const stored = hasOwn(usable.outputs, leaf) ? usable.outputs[leaf] : undefined;
     if (adapter && collection) {
       outputs[leaf] = listOutput(collection, adapter, o.columns[fieldId], stored);
       lists[leaf] = adapter;
@@ -332,7 +335,7 @@ export function connectorPlan(o: {
     // A list left with no output would be read whole, every key of every record: it starts again
     // from its record key and default columns, so the sample must carry it.
     for (const leaf of bound) {
-      if (outputs[leaf] || !lists[leaf]) continue;
+      if (hasOwn(outputs, leaf) || !hasOwn(lists, leaf)) continue;
       const collection = byPath.get(`${prefix}${leaf}`);
       if (!collection) return { error: `This mapping cannot be replaced: the sample has no ${leaf} list.` };
       outputs[leaf] = listOutput(collection, lists[leaf], undefined, undefined);
@@ -373,7 +376,7 @@ export function needsRepair(
   const offered = new Set([...offers.scalars.map((s) => s.path), ...offers.collections.map((c) => c.path)]);
   const input = (path: string) => {
     const leaf = path.slice(prefix.length);
-    return Object.prototype.hasOwnProperty.call(outputs, leaf) ? `${prefix}${outputs[leaf].from}` : path;
+    return hasOwn(outputs, leaf) ? `${prefix}${outputs[leaf].from}` : path;
   };
   return new Set(Object.entries(current).filter(([, path]) => path.startsWith(prefix) && !offered.has(input(path))).map(([fieldId]) => fieldId));
 }

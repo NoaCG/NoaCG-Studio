@@ -385,6 +385,19 @@ describe('a stored recipe this build cannot read is refused, and replaced only e
     assert.equal(out.writes['external.e1.scorers'], 'Aino\nEero');
   });
 
+  test('a leaf named like an inherited property (constructor) is read as its own: a list restarts, a value gets its output', () => {
+    const sample = { constructor: SAMPLE.scorers, toString: 'HIFK' };
+    const offers = review.jsonOffers('e1', sample);
+    const shared = { [GRAPHIC]: { f1: 'external.e1.toString' }, Ticker: { f0: 'external.e1.constructor' } };
+    const stale = { v: 1, sourceId: 'e1', configRevision: 2, outputs: { constructor: { from: 'constructor', id: 'id', columns: [{ from: 'minute' }] } } };
+    const rows = review.proposeConnector([{ key: 'f1', label: 'Home' }], offers, shared[GRAPHIC], {}, () => false, () => true);
+    const p = review.connectorPlan({ graphic: GRAPHIC, bindings: shared, source: { id: 'e1', label: 'Results', config: { ...config(stale), lists: { constructor: 'lines' } } }, rows, choices: {}, collections: offers.collections, adapters: {}, columns: {}, replace: true });
+    const outputs = p.source.config.mapping.outputs;
+    assert.ok(Object.hasOwn(outputs, 'constructor'), 'the list is not left to be read whole');
+    assert.deepEqual(outputs.constructor, { from: 'constructor', id: 'id', columns: [{ from: 'name' }] });
+    assert.deepEqual(outputs.toString, { from: 'toString' });
+  });
+
   test('what of a stored recipe is still usable: all of a readable one, each readable output under a readable envelope, nothing else', () => {
     assert.deepEqual(review.usableOutputs(recipe, 'e1', 3), { outputs: recipe.outputs, lost: [] });
     assert.deepEqual(review.usableOutputs(badAway, 'e1', 3), { outputs: { 'match.home.score': score }, lost: ['away'] });
