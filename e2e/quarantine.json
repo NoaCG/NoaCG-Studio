@@ -12,6 +12,11 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43583442187"
     },
+    "e2e/editor-canvas-short-height.spec.ts": {
+      "since": "2026-12-06",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47670223059"
+    },
     "e2e/editor-groups.spec.ts": {
       "since": "2026-12-06",
       "count": 4,
