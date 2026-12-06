@@ -102,8 +102,8 @@ type PressItem = { graphic: string; msg: { t: string } };
  * so neither is held.
  *
  * All out is never refused as stale, so it is held only on a server that answers a copy of it as a
- * duplicate once its page's panic mark covers it (`allOutOnce`, migration 0130, #2656); until a
- * page has heard that, All out keeps the 4 s window.
+ * duplicate once its page's panic mark covers it (`allOutOnce`, migration 0130, #2656; the resolve
+ * says it too from 0131, #2905); until a page has heard that, All out keeps the 4 s window.
  */
 export function heldPress(items: readonly PressItem[], epoch: string | null, allOut: boolean, allOutOnce = false): boolean {
   if ((allOut && !allOutOnce) || !epoch || items.length === 0) return false;
@@ -131,7 +131,8 @@ export type SendAnswer = (
     }
 ) & {
   /** The server answers a copy of an All out as a duplicate once its page's panic mark covers it
-   *  (migration 0130), so All out may be sent until it lands (`heldPress`). */
+   *  (migration 0130; the resolve says it too from 0131), so All out may be sent until it lands
+   *  (`heldPress`). */
   allOutOnce: boolean;
 };
 
