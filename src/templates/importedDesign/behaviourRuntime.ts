@@ -1028,16 +1028,15 @@ function noacgArriveDone(el, drawn) {
 }
 
 // noacgGaugeDrawn(el): the layer as the designer drew it, in its own units: its box, and whether
-// it STANDS UP (taller than wide), which makes it a column that grows from its bottom edge rather
-// than a bar that grows from its left one. A rectangle is read from its own attributes, anything
-// else from its box. Read at rest, once, and kept on the element itself, since one role may stamp
-// several drawings and a column drained shorter than it is wide is still a column. A transform is
-// not looked through: a bar drawn across and turned upright already grows along its own length.
-// Only a REAL measurement is kept: getBBox throws in some engines and answers zero in others
-// while the element is unlaid-out, and keeping that would retire the gauge for the life of the
-// page.
+// it STANDS UP (taller than wide), which makes its own length its height rather than its width.
+// A rectangle is read from its own attributes, anything else from its box. Read at rest, once,
+// and kept on the element itself, since one role may stamp several drawings and a column drained
+// shorter than it is wide is still a column. Which END of that length it grows from is read from
+// how it shows on screen (noacgGaugeEnd). Only a REAL measurement is kept: getBBox throws in some
+// engines and answers zero in others while the element is unlaid-out, and keeping that would
+// retire the gauge for the life of the page.
 function noacgGaugeDrawn(el) {
-  if (el.noacgGaugeDrawn) return el.noacgGaugeDrawn;
+  if (el.noacgGaugeDrawn) return noacgGaugeEnd(el, el.noacgGaugeDrawn);
   var box = null;
   try { box = el.getBBox(); } catch (e) { box = null; }
   var read = function (name, measured) {
@@ -1051,9 +1050,36 @@ function noacgGaugeDrawn(el) {
   // kept like any other, since a share of zero collapses it to a point that measures nothing.
   el.noacgGaugeDrawn = {
     x: read('x', box ? box.x : 0), y: read('y', box ? box.y : 0), width: width, height: height,
-    upright: height > width,
+    upright: height > width, far: height > width, seen: false,
   };
-  return el.noacgGaugeDrawn;
+  return noacgGaugeEnd(el, el.noacgGaugeDrawn);
+}
+
+// noacgGaugeEnd(el, drawn): sets drawn.far, whether the gauge grows from the FAR end of its own
+// length (its right, or its bottom) rather than the near one. A gauge grows from its START AS
+// SEEN ON SCREEN: the left end of a bar that shows across, the bottom of one that shows upright
+// (a layer turned exactly 45 degrees counts as across). So its own length is carried through
+// every transform above it (getScreenCTM): a bar drawn tall and turned a quarter to lie flat grows
+// from the end now on the left, a bar drawn across and turned upright from the end now at the
+// bottom. A REFLECTION is the designer's choice and is kept: a mirrored bar grows from the other
+// end, the way its own drawing does (and a group flipping in on its entrance changes nothing).
+// A matrix that flattens the layer (a group at scale 0 mid-entrance) says nothing: the layer's own
+// transform answers for now, else the last answer stands, and the screen is read again next paint.
+function noacgGaugeEnd(el, drawn) {
+  if (drawn.seen) return drawn;
+  var flat = function (mx) { return !mx || Math.abs(mx.a * mx.d - mx.b * mx.c) < 1e-9; };
+  var m = null;
+  try { m = el.getScreenCTM(); } catch (e) { m = null; }
+  if (!flat(m)) drawn.seen = true;
+  else {
+    try { m = el.transform && el.transform.baseVal.consolidate(); } catch (e) { m = null; }
+    m = m ? m.matrix : null;
+    if (flat(m)) return drawn;
+  }
+  var v = drawn.upright ? { x: m.c, y: m.d } : { x: m.a, y: m.b };
+  var far = Math.abs(v.x) >= Math.abs(v.y) ? v.x < 0 : v.y > 0;
+  drawn.far = m.a * m.d - m.b * m.c < 0 ? !far : far;
+  return drawn;
 }
 
 // noacgGaugeFull(drawn, token): the drawn length, which is what 100% means: the width of a bar,
@@ -1078,36 +1104,43 @@ function noacgGaugeShape(el, drawn) {
   return el.noacgGaugeShape;
 }
 
-// noacgGaugeFill(el, shape, share): a path gauge at a share. Its far half moves in (a column's
-// top half moves down), the way a path panel grows (SHAPE_SHIFT_JS), so the drawn rounded ends
-// keep their shape. It stops where the two ends would meet, a length of its own thickness, and
-// only below that is the little that is left scaled down to the share, toward its start.
+// noacgGaugeFill(el, shape, share): a path gauge at a share. The half away from its start moves
+// in, the way a path panel grows (SHAPE_SHIFT_JS), so the drawn rounded ends keep their shape. It
+// stops where the two ends would meet, a length of its own thickness, and only below that is the
+// little that is left scaled down to the share, toward its start.
 function noacgGaugeFill(el, shape, share) {
   var box = shape.box;
   var up = box.upright;
   var want = (up ? box.height : box.width) * share;
   var length = Math.max(want, Math.min(box.width, box.height));
   var shift = shape.attr === 'd' ? svgShiftPathD : svgShiftPoints;
+  // Growing from the far end moves the near half (the other way), from the near end the far half.
   el.setAttribute(shape.attr, up
-    ? shift(shape.drawn, 'y', box.y + box.height / 2, -1, length - box.height)
-    : shift(shape.drawn, 'x', box.x + box.width / 2, 1, length - box.width));
+    ? shift(shape.drawn, 'y', box.y + box.height / 2, box.far ? -1 : 1, length - box.height)
+    : shift(shape.drawn, 'x', box.x + box.width / 2, box.far ? -1 : 1, length - box.width));
   var squeeze = length > 0 ? want / length : 0;
   // Scaled only while it is shorter than its own ends, and put back once, so a bar that never
   // gets that short is never given a transform at all.
-  if (squeeze < 1) {
-    gsap.set(el, up
-      ? { scaleY: squeeze, svgOrigin: (box.x + box.width / 2) + ' ' + (box.y + box.height) }
-      : { scaleX: squeeze, svgOrigin: box.x + ' ' + (box.y + box.height / 2) });
-  } else if (shape.squeezed) gsap.set(el, up ? { scaleY: 1 } : { scaleX: 1 });
+  if (squeeze < 1) gsap.set(el, noacgGaugeScale(box, squeeze));
+  else if (shape.squeezed) gsap.set(el, up ? { scaleY: 1 } : { scaleX: 1 });
   shape.squeezed = squeeze < 1;
 }
 
-// noacgGauge(el, token, share, motion): one gauge at one share. A RECTANGLE'S WIDTH IS SET,
-// NEVER ITS SCALE - scaling squashes a rounded cap - and a rounded bar drawn as a path (which is
-// how Illustrator writes one) has its far half moved instead (noacgGaugeFill). Anything else the
-// designer drew is scaled about its own left edge, so it grows or drains from where it starts.
-// A COLUMN (drawn taller than wide) does the same upward: its height is set with its bottom held
-// where it was drawn, its top half moves, or it is scaled about its bottom edge.
+// noacgGaugeScale(drawn, share): a gauge scaled along its own length about its start. The origin
+// is given in the layer's own box (transformOrigin), never in the space above it (svgOrigin),
+// where a layer with a transform of its own would put it somewhere else.
+function noacgGaugeScale(drawn, share) {
+  var end = drawn.far ? '100%' : '0%';
+  return drawn.upright
+    ? { scaleY: share, transformOrigin: '50% ' + end }
+    : { scaleX: share, transformOrigin: end + ' 50%' };
+}
+
+// noacgGauge(el, token, share, motion): one gauge at one share, along its own length from its
+// start (noacgGaugeEnd). A RECTANGLE'S WIDTH (a column's height) IS SET, NEVER ITS SCALE -
+// scaling squashes a rounded cap - with its start held where it was drawn, and a rounded bar
+// drawn as a path (which is how Illustrator writes one) has its other half moved instead
+// (noacgGaugeFill). Anything else the designer drew is scaled about its start.
 function noacgGauge(el, token, share, motion) {
   var drawn = noacgGaugeDrawn(el);
   var full = noacgGaugeFull(drawn, token);
@@ -1124,18 +1157,18 @@ function noacgGauge(el, token, share, motion) {
     gsap.to(shape.state, { share: share, duration: motion.duration, ease: motion.ease, delay: motion.delay || 0, onUpdate: paint });
     return;
   }
+  var size = drawn.upright ? 'height' : 'width';
   var to;
-  if (drawn && drawn.upright) {
-    var bottom = drawn.y + drawn.height;
-    to = el.hasAttribute('height')
-      ? { attr: { height: full * share, y: bottom - full * share } }
-      : { scaleY: share, svgOrigin: (drawn.x + drawn.width / 2) + ' ' + bottom };
-  } else if (el.hasAttribute('width')) to = { attr: { width: full * share } };
-  else {
-    var box;
-    try { box = el.getBBox(); } catch (e) { return; }
-    to = { scaleX: share, svgOrigin: box.x + ' ' + (box.y + box.height / 2) };
-  }
+  if (el.hasAttribute(size)) {
+    to = { attr: {} };
+    to.attr[size] = full * share;
+    // Its start is written every time: from the far end the near edge moves with the size, so the
+    // far one stays where it was drawn; from the near end it is the drawn one, even after a paint
+    // that read the other end (noacgGaugeEnd).
+    var near = drawn.upright ? drawn.y : drawn.x;
+    var span = drawn.upright ? drawn.height : drawn.width;
+    to.attr[drawn.upright ? 'y' : 'x'] = drawn.far ? near + span - full * share : near;
+  } else to = noacgGaugeScale(drawn, share);
   if (!motion) return gsap.set(el, to);
   to.duration = motion.duration; to.ease = motion.ease; to.delay = motion.delay || 0;
   if (motion.overwrite) to.overwrite = true;

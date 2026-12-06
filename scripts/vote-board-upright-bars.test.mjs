@@ -12,7 +12,13 @@
 //   - rounded columns, <path> (how Illustrator writes a rounded rectangle): the top half moves down,
 //     so the rounded ends keep their shape, and only a share shorter than the ends is scaled;
 //   - a bar drawn ACROSS and turned upright by a transform: it already grows along its own length,
-//     which is now upward, and must keep doing so rather than be read as a column of its own.
+//     which is now upward, and must keep doing so rather than be read as a column of its own; turned
+//     either way, it rises from the end that is at the bottom on screen.
+//
+// And the other way round (issue #2974): a bar drawn TALL and turned a quarter to lie flat, as a
+// rect or a rounded path, or turned by the group around it, grows along its own length from the
+// end that is on the LEFT on screen, never from the right. A bar drawn across and MIRRORED keeps
+// growing from its own start, which is now on the right: a reflection is the designer's choice.
 //
 // All on the real import, the real proposal and the real composer, in Chromium, on a clock this
 // file drives (scripts/driven-clock.mjs).
@@ -66,6 +72,9 @@ function board(kind) {
         // Drawn TALL wide and WIDE high about the column's centre, then turned a quarter left, so
         // its own left end sits on the column's bottom edge.
         ? `<rect ${name} x="${x + WIDE / 2 - TALL / 2}" y="${TOP + TALL / 2 - WIDE / 2}" width="${TALL}" height="${WIDE}" transform="rotate(-90 ${x + WIDE / 2} ${TOP + TALL / 2})"/>`
+      : kind === 'turnedRight'
+        // The same bar turned a quarter RIGHT: its own left end is now at the top of the column.
+        ? `<rect ${name} x="${x + WIDE / 2 - TALL / 2}" y="${TOP + TALL / 2 - WIDE / 2}" width="${TALL}" height="${WIDE}" transform="rotate(90 ${x + WIDE / 2} ${TOP + TALL / 2})"/>`
         : `<rect ${name} x="${x}" y="${TOP}" width="${WIDE}" height="${TALL}"/>`;
     return `<text id="Figure_x20_${n}" data-name="Percent ${n}" x="${x}" y="${TOP - 24}" font-size="32" fill="#fff">0%</text>`
       + `<text id="Option_x20_${n}" data-name="Option ${n}" x="${x}" y="${TOP + TALL + 56}" font-size="32" fill="#fff">Option ${n}</text>`
@@ -79,9 +88,47 @@ function board(kind) {
     + `</svg>`;
 }
 
+const ACROSS = 1200;
+/** Thicker than the first share is long (5% of 1200 px is 60 px), so a rounded bar is scaled there. */
+const THICK = 80;
+const LEFT = 360;
+
+/** A full-frame vote board with one bar per option lying across, each DRAWN STANDING (THICK wide,
+ *  ACROSS tall) about its track's centre and turned a quarter left to lie on the track, so its own
+ *  top is at the track's left end. `laidGroup` turns a group around an upright rect instead, and
+ *  `mirrored` is a bar drawn across and reflected, so its own start is at the track's right end. */
+function rows(kind) {
+  const lines = Array.from({ length: OPTIONS }, (_, i) => {
+    const n = i + 1;
+    const y = 220 + i * 150;
+    const cx = LEFT + ACROSS / 2;
+    const cy = y + THICK / 2;
+    const name = `id="Bar_x20_${n}" data-name="Bar ${n}" fill="#F6A623"`;
+    const turn = `transform="rotate(-90 ${cx} ${cy})"`;
+    const x0 = cx - THICK / 2;
+    const y0 = cy - ACROSS / 2;
+    const bar = kind === 'laidRounded'
+      ? `<path ${name} d="${pill(x0, y0, THICK, ACROSS)}" ${turn}/>`
+      : kind === 'mirrored'
+        ? `<rect ${name} x="${LEFT}" y="${y}" width="${ACROSS}" height="${THICK}" transform="matrix(-1 0 0 1 ${2 * cx} 0)"/>`
+      : kind === 'laidGroup'
+        ? `<g ${turn}><rect ${name} x="${x0}" y="${y0}" width="${THICK}" height="${ACROSS}"/></g>`
+        : `<rect ${name} x="${x0}" y="${y0}" width="${THICK}" height="${ACROSS}" ${turn}/>`;
+    return `<text id="Option_x20_${n}" data-name="Option ${n}" x="${LEFT}" y="${y - 14}" font-size="32" fill="#fff">Option ${n}</text>`
+      + `<text id="Figure_x20_${n}" data-name="Percent ${n}" x="${LEFT + ACROSS + 30}" y="${y + 44}" font-size="32" fill="#fff">0%</text>`
+      + `<rect id="Track_x20_${n}" data-name="Track ${n}" x="${LEFT}" y="${y}" width="${ACROSS}" height="${THICK}" fill="#1B2431"/>`
+      + bar;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080">`
+    + `<rect id="Backplate" x="0" y="0" width="1920" height="1080" fill="#0D1017"/>`
+    + `<text id="Question" x="${LEFT}" y="110" font-size="56" fill="#fff">Which one?</text>`
+    + lines.join('')
+    + `</svg>`;
+}
+
 /** Runs in the browser: build the board as the wizard would, take it, land a vote, and measure
  *  every column on screen against how it was drawn. */
-const VOTE = async ({ markup, shares }) => {
+const VOTE = async ({ markup, shares, from }) => {
   const svg = window.NOACG_SVG.importSvgMarkup(markup);
   const draft = window.__importDraft(svg);
   const template = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: window.NOACG_DRAFT.svgDesignOptions(draft) });
@@ -94,7 +141,10 @@ const VOTE = async ({ markup, shares }) => {
   const measure = (el) => {
     const r = el.getBoundingClientRect();
     const m = el.getScreenCTM();
-    return { width: r.width, height: r.height, bottom: r.bottom, scaleY: Math.round(Math.hypot(m.c, m.d) * 1000) / 1000 };
+    return from
+      // A bar lying across: its length is its width on screen, it starts at its `from` edge.
+      ? { width: r.height, height: r.width, bottom: r[from], scaleY: Math.round(Math.hypot(m.c, m.d) * 1000) / 1000 }
+      : { width: r.width, height: r.height, bottom: r.bottom, scaleY: Math.round(Math.hypot(m.c, m.d) * 1000) / 1000 };
   };
   const drawn = bars.map(measure);
   const round = JSON.stringify({ [options.field]: shares.map((s, i) => `Option ${i + 1} | ${s}`).join('\n') });
@@ -148,18 +198,22 @@ const EMPTIED = async ({ markup, axis }) => {
   return { drawn, emptied, full };
 };
 
-const KINDS = ['square', 'rounded', 'turned'];
+const KINDS = ['square', 'rounded', 'turned', 'turnedRight'];
+/** Bars lying across, measured along their screen width from their screen left edge. */
+const LAID = ['laid', 'laidRounded', 'laidGroup'];
 const STROKES = { strokeUp: 'height', strokeAcross: 'width' };
 const { runs, emptied } = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   const out = {};
   for (const kind of KINDS) out[kind] = await page.evaluate(VOTE, { markup: board(kind), shares: SHARES });
+  for (const kind of LAID) out[kind] = await page.evaluate(VOTE, { markup: rows(kind), shares: SHARES, from: 'left' });
+  out.mirrored = await page.evaluate(VOTE, { markup: rows('mirrored'), shares: SHARES, from: 'right' });
   const back = {};
   for (const [kind, axis] of Object.entries(STROKES)) back[kind] = await page.evaluate(EMPTIED, { markup: board(kind), axis });
   return { runs: out, emptied: back };
 });
 
-measured(KINDS.reduce((n, kind) => n + (runs[kind].rows?.length ?? 0), 0) + Object.keys(emptied).length, 'upright vote board columns voted');
+measured([...KINDS, ...LAID, 'mirrored'].reduce((n, kind) => n + (runs[kind].rows?.length ?? 0), 0) + Object.keys(emptied).length, 'upright vote board columns voted');
 
 for (const kind of KINDS) {
   test(`every ${kind} column rises to its share of the vote from the bottom it was drawn on`, () => {
@@ -187,9 +241,31 @@ for (const kind of Object.keys(STROKES)) {
   });
 }
 
+const ACROSS_CASES = [
+  ...LAID.map((kind) => [kind, `every ${kind} bar, drawn standing and turned to lie flat, grows to its share from its left end`, 'left']),
+  ['mirrored', 'every mirrored bar grows to its share from its own start, on the right', 'right'],
+];
+for (const [kind, title, from] of ACROSS_CASES) {
+  test(title, () => {
+    const run = runs[kind];
+    assert.equal(run.error, undefined);
+    assert.equal(run.bars, OPTIONS);
+    const off = run.rows.map((r, i) => {
+      const said = [];
+      if (Math.abs(r.got - r.want) > 3) said.push(`${r.got}px for ${r.want}px`);
+      if (!r.bottom) said.push(`its ${from} end moved`);
+      if (!r.width) said.push('its thickness changed');
+      return said.length ? `Bar ${i + 1}: ${said.join(', ')}` : null;
+    }).filter(Boolean);
+    assert.deepEqual(off, []);
+  });
+}
+
 test('a rounded column is never squashed while it is longer than its own ends', () => {
-  const rows = runs.rounded.rows;
-  assert.ok(rows.some((r) => !r.longerThanEnds), 'the vote has a share shorter than the ends, which is scaled');
-  const squashed = rows.map((r, i) => (r.longerThanEnds && r.squashed ? `Bar ${i + 1}` : null)).filter(Boolean);
-  assert.deepEqual(squashed, []);
+  for (const kind of ['rounded', 'laidRounded']) {
+    const rows = runs[kind].rows;
+    assert.ok(rows.some((r) => !r.longerThanEnds), `${kind}: the vote has a share shorter than the ends, which is scaled`);
+    const squashed = rows.map((r, i) => (r.longerThanEnds && r.squashed ? `Bar ${i + 1}` : null)).filter(Boolean);
+    assert.deepEqual(squashed, [], kind);
+  }
 });
