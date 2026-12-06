@@ -1,7 +1,8 @@
-// THE STUDIO SVG DROP'S DEFAULTS, as one pure function: what the mapping step would build from a
-// dropped SVG if nobody touched it. The `noacg` CLI's `scaffold --svg` (src/bridge) calls exactly
-// this, so a graphic made from the command line is the studio's own default by construction,
-// never a second copy of its rules (interaction spec AC-13, "the same from the CLI").
+// THE STUDIO SVG DROP'S DEFAULTS: what the mapping step would build from a dropped SVG if nobody
+// touched it, or if the only touch was its Fill them in press. The `noacg` CLI's `scaffold --svg`
+// (src/bridge) calls exactly this, so a graphic made from the command line is the studio's own
+// default by construction, never a second copy of its rules (interaction spec AC-13, "the same
+// from the CLI").
 //
 // Its own file, beside the index rather than through it, because the index also carries the
 // step components and the bridge page must not load React to answer a scaffold
@@ -16,14 +17,8 @@ import type { DesignSvg } from '../../../model/wizard';
 import { rolesOf } from '../../../templates/behaviours/recipe';
 export { graphicNameFromFile } from './draft';
 import { behaviourBindingGaps, svgBehaviourTextLayers, svgDesignOptions, svgDraftFromImport, svgFillInventory } from './draft';
-import { artworkInk, fillGap, namesThatFill, pickersOf, proposeFill, recipeIdOf, withFill, type FillLayer, type FillPick } from './fieldAutoMap';
+import { artworkInk, fillGap, namesThatFill, proposeFill, recipeIdOf, withFill, type FillLayer, type FillPick } from './fieldAutoMap';
 import { measureBoxes, measureLayers } from './stageMeasure';
-
-/** The DesignSvg the studio builds from this import by default, for a frame of this size. */
-export function svgDefaultDesign(result: SvgImportResult, resolution: { width: number; height: number }): DesignSvg | undefined {
-  const patch = svgDraftFromImport(result, { resolution, previous: { name: '', designSvg: null } });
-  return svgDesignOptions({ ...patch, designKeepBakedText: false });
-}
 
 // ── THE MAPPING, SAID OUT LOUD FOR AN AGENT (https://github.com/NoaCG/NoaCG-Studio/issues/768) ──
 // The step shows three things beside its pickers: the name that would fill an empty box, the count
@@ -128,17 +123,18 @@ export async function svgDefaultImport(
   }
   // Every layer by its name in the file, not only the fill's pools: a box may hold any of them.
   const labelOf = new Map([...svg.candidates, ...svg.groups, ...svg.shapes, ...svg.images, ...svg.outlines].map((l) => [l.id, l.label]));
-  const boxes: SvgMappingBox[] = pickersOf(behaviour, inv.text)
-    .filter((p) => recipeId !== 'credits' || p.role !== 'box')
+  // The step's boxes as the fill left them: a box keeps its own value, an empty one takes its pick.
+  const boxes: SvgMappingBox[] = inv.pickers
     .filter((p) => !roles.find((r) => r.id === p.role)?.countdown)
     .map((p) => {
       const role = roles.find((r) => r.id === p.role)?.label ?? p.role;
-      const pick = picks.find((k) => k.role === p.role && k.key === p.key);
-      const hint = p.value ? null : namesThatFill(recipeId, p.role, p.key)[0];
+      const pick = p.value ? undefined : picks.find((k) => k.role === p.role && k.key === p.key);
+      const value = p.value || pick?.candidateId;
+      const hint = value ? null : namesThatFill(recipeId, p.role, p.key)[0];
       return {
         role,
         ...(p.key ? { row: p.key } : {}),
-        layer: p.value ? (labelOf.get(p.value) ?? p.value) : null,
+        layer: value ? (labelOf.get(value) ?? value) : null,
         ...(hint ? { nameIt: hint } : {}),
         ...(pick ? { filledBecause: pick.reason } : {}),
       };
