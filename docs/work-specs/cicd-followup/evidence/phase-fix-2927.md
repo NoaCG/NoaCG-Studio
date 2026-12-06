@@ -53,14 +53,28 @@ data, which `evaluateInPage` needs.
 
 ## Regression proof
 
-No deterministic fault injection exists for a V8 collection through `page.evaluate`. The helper's
-own mutation proof is in #465 (a CDP GC loop: green with the page-side registry, red with it
-removed, the red message naming `Promise was collected`). This PR adds no new mechanism; it puts
-the failing site behind the proven one.
+Not achieved. `e2e/AGENTS.md` asks for an unreproduced race to be fault-injected, so two bounded
+injections were tried at this test's evaluate on the base code (origin/main), locally, one worker:
+
+| Run | Injection | Result |
+| --- | --- | --- |
+| j-0017 | a CDP `HeapProfiler.collectGarbage` loop every 10 ms around the colour loop, the loop run 15 times, `--repeat-each 8`: 240 store-mutating evaluates through `page.evaluate` | 8 of 8 passed, no error |
+| j-0018 | the research note's step 2 shape: the `blue` evaluate ends by awaiting an orphaned promise, under the same GC loop, through `page.evaluate` | hung until the 30 s test timeout at 222:16; no collected-promise message (Playwright's wrapper kept the promise reachable) |
+| j-0019 | the same, through `evaluateInPage` | hung until the test timeout, as it must for a promise that never settles |
+
+So the CI signature was not forced at this evaluate, and the race is not reproduced. This agrees
+with #465, which could not trigger the collection through `page.evaluate` either. The mechanism
+stays inferred from the signature, the trace and the shape of the function. The helper's own
+mutation proof is in #465 (raw CDP under a GC loop: red without the page-side registry, green
+with it). The change is the remedy the research note prescribes for a site that fails this way;
+it is not a timing change. #2927 therefore stays open until the spec leaves quarantine by its
+passes (the PR says `Refs`, not `Fixes`).
 
 ## Stability under CI conditions
 
-One recorded failure with this signature for this spec. Upper bound on readings: one per push to
+One recorded failure with this signature for this spec. (The quarantine entry's count of 5 is
+the number of times the spec has entered quarantine over its history, from several causes, for
+example #2717; more failures would only raise p and make the count below more conservative.) Upper bound on readings: one per push to
 `main` from 2026-11-20 to 2026-12-06, 188 CI push runs. p >= 1/188 = 0.00532.
 
 n >= ln(0.05) / ln(1 - 0.00532) = 2.996 / 0.005334 = 562. One endurance job holds at most 400
@@ -70,7 +84,9 @@ this branch's head (CI's one worker, retries off). Passing means 600 of 600. Bot
 dispatched on ba1dd59; the commit after it changes only `seek` and `resetMetrics`, which the
 trial's test does not call, so the trial still measures the code that lands.
 
-Result: pending.
+Result: **600 of 600 passed**, zero failures: endurance run 47614751598 (job 145972234328,
+36.2 min) and run 47615363405 (job 145981732563, 25.5 min), both on ba1dd59, each "Trial
+verdict: 300 of 300 runs passed (300 asked for) - PASS".
 
 ## Not checked
 
