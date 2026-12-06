@@ -58,14 +58,15 @@ reply.
 
 ## Stability under CI conditions
 
-One recorded failure with this signature, on `main`. Window (one rule for #2922, #2927 and #2930): the CI readings of the failing test from the last
-change on `main` to that test or to a helper it calls, up to its quarantine entry; one reading per
-push to `main` (the CI run, or the quarantine run while the spec was quarantined), and only
-failures on `main` count.
+One recorded failure with this signature, on `main`. Window (one rule for #2922, #2927 and #2930):
+the CI readings of the failing test from the last change on `main` to that test or to a helper it
+calls, up to its quarantine entry; one reading per push to `main` (the CI run, or the quarantine run
+while the spec was quarantined), and only failures on `main` count.
 
-The spec's failing test and its `seek` helper last changed in 99e1d75 (on `main`
-2026-11-13T22:58:20Z); the test itself is older (a16d0da, #709). CI push runs on `main` from
-2026-11-13T22:58:20Z to the entry run's start, 2026-12-06T03:11:52Z: 226
+The spec's failing test and its `seek` helper last changed in 99e1d75 (committed
+2026-11-13T22:58:20Z, on `main` from 23:48:30Z through #2524; no `main` push run falls between the
+two); the test itself is older (a16d0da, #709). CI push runs on `main` from 2026-11-13T22:58:20Z to
+the entry run's start, 2026-12-06T03:11:52Z: 226
 (`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`, `total_count`). p = 1/226 =
 0.00442. The quarantine entry's count of 3 counts entries over the spec's life; the earlier ones
 were released on 2026-10-11 and 2026-10-17.
