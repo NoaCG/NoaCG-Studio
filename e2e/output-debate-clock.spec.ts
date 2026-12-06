@@ -62,6 +62,8 @@ async function openDebate(page: Page, savedOn?: string): Promise<Debate> {
     const start = spec.js.indexOf("// ---- The debate floor's two clocks");
     const tail = '} else {\n  paintIdleDebateClocks();\n}\n';
     const end = spec.js.indexOf(tail, start) + tail.length;
+    expect(start, 'dc01 carries the engine header').toBeGreaterThanOrEqual(0);
+    expect(end, 'and its closing lines after it').toBeGreaterThan(start + tail.length);
     spec.js = spec.js.slice(0, start) + olderEngine(savedOn) + spec.js.slice(end);
   }
 
