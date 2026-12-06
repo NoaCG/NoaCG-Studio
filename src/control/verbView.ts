@@ -265,7 +265,7 @@ export function panelSnapshot(view: VerbView, facts: PanelFacts): PanelSnapshot 
       'all-out': view.allOutEnabled,
     },
     blocked,
-    playBlocked: retaking.length ? [...blocked, ...retaking] : blocked,
+    playBlocked: [...blocked, ...retaking],
     clip: facts.clip,
     bridge: !facts.configured ? 'off' : view.bridgeDown ? 'down' : 'ok',
     rows: facts.rows,
