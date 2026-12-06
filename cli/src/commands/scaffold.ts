@@ -9,7 +9,9 @@ import { BridgeClient, type NeutralFieldSpec, type ScaffoldRequest, type Scaffol
 import { EXIT_OK, flagList, flagNumber, flagString, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { isEmptyDir, unzipTo } from '../workspace.js';
 
-const KINDS = new Set(['text', 'lines', 'number', 'color', 'select', 'toggle', 'image']);
+// `hidden` is a value the runtime reads and nobody draws (a word source, a reported field): the
+// contract teaches it (references/contract.md §5b), so the scaffold declares it too.
+const KINDS = new Set(['text', 'lines', 'number', 'color', 'select', 'toggle', 'image', 'hidden']);
 
 /** `"Artist:text=Anna,Progress:number=42,Mood:select=calm|loud"` -> field specs. */
 export function parseFieldList(spec: string): NeutralFieldSpec[] {
@@ -25,9 +27,12 @@ export function parseFieldList(spec: string): NeutralFieldSpec[] {
       if (!KINDS.has(kind)) throw new UsageError(`--fields: "${label}" has kind "${kind}"; kinds are ${[...KINDS].join(', ')}.`);
       const raw = m[3];
       if (kind === 'select') {
-        const options = (raw ?? '').split('|').map((o) => o.trim()).filter(Boolean);
-        if (!options.length) throw new UsageError(`--fields: select "${label}" needs options, e.g. ${label}:select=a|b|c.`);
-        return { label, kind, value: options[0], options: options.map((o) => ({ label: o, value: o })) };
+        // A LEADING empty option is a pick nobody has made yet (`Pick:select=|A|B`), a real state
+        // on a votes board; empties anywhere else are typos and dropped.
+        const parts = (raw ?? '').split('|').map((o) => o.trim());
+        const options = [...(parts.length > 1 && parts[0] === '' ? [''] : []), ...parts.filter(Boolean)];
+        if (!options.filter(Boolean).length) throw new UsageError(`--fields: select "${label}" needs options, e.g. ${label}:select=a|b|c.`);
+        return { label, kind, value: options[0], options: options.map((o) => ({ label: o || '(none)', value: o })) };
       }
       return { label, kind, ...(raw !== undefined ? { value: raw } : {}) };
     });

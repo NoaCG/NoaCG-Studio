@@ -133,6 +133,15 @@ test('parseFieldList: an empty default is kept, and blank items are dropped', ()
   assert.deepEqual(parseFieldList('A,,  ,B').map((f) => f.label), ['A', 'B']);
 });
 
+test('parseFieldList takes the hidden kind the contract teaches, and a leading empty select option (#769)', () => {
+  assert.deepEqual(parseFieldList('Shown:hidden=A'), [{ label: 'Shown', kind: 'hidden', value: 'A' }]);
+  const [pick] = parseFieldList('Pick 1:select=|A|B');
+  assert.equal(pick.value, '', 'nothing picked yet is the default');
+  assert.deepEqual(pick.options.map((o) => o.value), ['', 'A', 'B']);
+  assert.deepEqual(parseFieldList('Mood:select=calm||loud|')[0].options.map((o) => o.value), ['calm', 'loud'], 'an inner or trailing empty is a typo');
+  assert.throws(() => parseFieldList('Mood:select=|'), (e) => e instanceof UsageError && /needs options/.test(e.message));
+});
+
 test('parseFieldList refuses an unknown kind and a select with no options', () => {
   assert.throws(() => parseFieldList('Score:tally=3'), (e) => e instanceof UsageError && /kinds are/.test(e.message));
   assert.throws(() => parseFieldList('Mood:select'), (e) => e instanceof UsageError && /needs options/.test(e.message));
@@ -497,6 +506,26 @@ test('--version prints the version, on stdout, as JSON when asked', async () => 
   assert.deepEqual(JSON.parse(json.stdout), { ok: true, version: cliVersion() });
 });
 
+test('asking for help exits 0, and a named verb gets its own usage (#769)', async () => {
+  // `noacg --help` used to exit 2, which an agent reads as a usage error, and `noacg scaffold
+  // --help` printed the whole tool's usage instead of scaffold's.
+  const all = await run(['--help']);
+  assert.equal(all.code, 0);
+  assert.match(all.stdout, /Usage: noacg <command>/);
+  for (const args of [['scaffold', '--help'], ['help', 'scaffold'], ['--help', 'scaffold']]) {
+    const one = await run(args);
+    assert.equal(one.code, 0, args.join(' '));
+    assert.match(one.stdout, /^Usage: noacg scaffold/, args.join(' '));
+    assert.match(one.stdout, /scaffold --fields "Label:kind/, args.join(' '));
+    assert.match(one.stdout, /Kinds: text lines number color select toggle image hidden\./, args.join(' '));
+    assert.doesNotMatch(one.stdout, /\n {2}validate /, `${args.join(' ')}: only scaffold's lines`);
+  }
+  // A continuation line belongs to its verb.
+  const shot = await run(['screenshot', '--help']);
+  assert.match(shot.stdout, /--background transparent\|checker/);
+  assert.doesNotMatch(shot.stdout, /\n {2}coverage /);
+});
+
 test('no command is exit 2 with usage; `help` is exit 0; an unknown command is exit 2', async () => {
   const none = await run([]);
   assert.equal(none.code, 2, 'a bare `noacg` is a usage error, so a script notices');
@@ -569,6 +598,21 @@ test('a word left outside a command\'s flags is refused, on scaffold and on save
   const saved = await run(['save', path.join(dir, 'graphic'), 'scoreboard', '--name', 'Football', '--json'], closed);
   assert.equal(saved.code, 2, 'a stray word is a usage error, not a refusal');
   assert.match(JSON.parse(saved.stdout).error, /"scoreboard"/);
+
+  // #769: a verb that takes a package is told to quote the path, never to drop the word - an
+  // unquoted `C:\\My Shots\\frame.png` is exactly what the guard exists to catch. A verb whose one
+  // argument is a single word (a docs topic, a delivery id) is told it takes one.
+  for (const verb of ['inspect', 'screenshot', 'validate', 'coverage']) {
+    const r = await run([verb, path.join(dir, 'graphic'), 'Shots', '--json'], closed);
+    assert.equal(r.code, 2, verb);
+    const error = JSON.parse(r.stdout).error;
+    assert.match(error, new RegExp(`needs quotes: noacg ${verb} "`), `${verb}: ${error}`);
+    assert.doesNotMatch(error, /drop the word|Everything this verb takes is a flag/, `${verb}: ${error}`);
+  }
+  for (const [verb, word] of [['docs', 'contract'], ['status', '123e4567-e89b-42d3-a456-426614174000']]) {
+    const error = JSON.parse((await run([verb, word, 'extra', '--json'], closed)).stdout).error;
+    assert.match(error, /Give it one argument and drop the rest\./, `${verb}: ${error}`);
+  }
 
   // The package argument itself is not a stray word: inspect gets past the grammar and fails on
   // the closed port instead, which is a different message.
@@ -1757,6 +1801,31 @@ test('inspect prints the panel as LIVE and PREP: a pick group as its options, a 
     text,
   );
   assert.ok(!text.includes('Advice:'), 'a panel with live controls carries no advice');
+});
+
+test('inspect says what each button does in field labels, and marks one that cannot be undone (#769)', () => {
+  const descriptors = [
+    { key: 'f1', label: 'Points 1', kind: 'number', defaultValue: 0 },
+    { key: 'f3', label: 'Points 2', kind: 'number', defaultValue: 0 },
+    { key: 'f15', label: 'Correct', kind: 'text', defaultValue: '' },
+    { key: 'f7', label: 'Songs', kind: 'lines', defaultValue: '' },
+  ];
+  const buttons = [
+    { event: 'plus1', label: '+1', section: 'Panelist 1', adjust: { f1: 1 } },
+    { event: 'newGame', label: 'New game', section: 'Game', payload: ['f1', 'f3'], set: { f1: '0', f3: '0' }, destructive: true },
+    { event: 'reveal', label: 'Reveal performer', section: 'Song', payload: ['f15'] },
+    { event: 'queue', label: 'Queue', add: { f7: 'f15' } },
+    { event: 'hidden', label: 'Mark', payload: ['f9'] },
+  ];
+  const text = describeInspection(inspection(descriptors, buttons, []));
+  const row = (event) => text.split('\n').find((l) => l.startsWith(`${event} `))?.replace(/ +/g, ' ');
+  assert.ok(text.includes('event '), text);
+  assert.equal(row('plus1'), 'plus1 +1 Panelist 1 Points 1 +1');
+  assert.equal(row('newGame'), 'newGame New game Game DESTRUCTIVE: Points 1 to 0, Points 2 to 0');
+  assert.equal(row('reveal'), 'reveal Reveal performer Song carries Correct');
+  assert.equal(row('queue'), 'queue Queue Actions Correct into Songs');
+  assert.equal(row('hidden'), 'hidden Mark Actions carries f9', 'a field with no label is named, never dropped');
+  assert.ok(!/\bf15\b/.test(text.split('Buttons')[1].split('Steps')[0]), 'a labelled field is never shown by its id');
 });
 
 test('inspect advises once when LIVE holds nothing but the transport verbs', () => {

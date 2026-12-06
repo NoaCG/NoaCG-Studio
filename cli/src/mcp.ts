@@ -167,7 +167,7 @@ function need(input: Input, key: 'path' | 'out' | 'topic'): string {
 }
 
 /** An argument no verb in this call reads is refused, never dropped. */
-function refuseStray(input: Input): void {
+function refuseUnreadArgs(input: Input): void {
   const stray = (Object.keys(input) as Array<keyof Input>).filter((k) => k !== 'command' && input[k] !== undefined && !READS[input.command].includes(k as ArgName));
   if (stray.length) throw new UsageError(`noacg ${input.command} does not take ${stray.map((k) => `"${k}"`).join(', ')}.`);
 }
@@ -353,7 +353,7 @@ export async function runMcp(args: ParsedArgs, _out: Out): Promise<number> {
     // A throw - a usage error, an IO error, the bridge refusing - becomes a tool error carrying
     // the message; the SDK does that itself, so nothing is caught here.
     async (input) => {
-      refuseStray(input);
+      refuseUnreadArgs(input);
       return VERBS[input.command](input);
     },
   );

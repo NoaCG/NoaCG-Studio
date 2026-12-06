@@ -422,8 +422,9 @@ ${hasHolders ? `\n${dataSourceCss}\n` : ''}`,
 export interface NeutralFieldSpec {
   /** The operator-facing label ("Artist", "Progress"). */
   label: string;
-  /** The control kind (model/fieldModel.ts). */
-  kind: FieldKind;
+  /** The control kind (model/fieldModel.ts), or `hidden`: a value the runtime reads and nobody
+   *  draws (contract §5b) - SPX's `hidden` ftype in a `.noacg-data-source` holder. */
+  kind: FieldKind | 'hidden';
   /** The starting value. */
   value?: string;
   /** `select` only: the allowed choices. */
@@ -440,8 +441,9 @@ const NEUTRAL_CATEGORY: CategorySpec = {
 };
 const defineNeutralVariant = makeDefineVariant(NEUTRAL_CATEGORY);
 
-const ftypeForKind = (kind: FieldKind): SpxField['ftype'] => {
+const ftypeForKind = (kind: NeutralFieldSpec['kind']): SpxField['ftype'] => {
   switch (kind) {
+    case 'hidden': return 'hidden';
     case 'lines': return 'textarea';
     case 'number': return 'number';
     case 'image': return 'filelist';
@@ -456,8 +458,13 @@ const ftypeForKind = (kind: FieldKind): SpxField['ftype'] => {
  * A valid `blank` template from an arbitrary field list: text fields as the masked lines (ids
  * in declaration order among themselves), every other field as a design-owned element after
  * them - a visible value for numbers, lists, selects, toggles and colours, an image element for
- * pictures. No machine is declared, so the implicit linear one applies and the operator gets an
- * input per field plus the lifecycle verbs. The prefix is `graphic`; the agent renames freely.
+ * pictures, and a `hidden` value as an undrawn holder after the box. No machine is declared, so
+ * the implicit linear one applies and the operator gets an input per field plus the lifecycle
+ * verbs. The prefix is `graphic`; the agent renames freely.
+ *
+ * The DEFINITION keeps the declared order, ids and all: the cue editor bands numbered rows
+ * (control/cueFieldGroups.ts), so "Name 1, Points 1, Name 2, Points 2" must reach the operator as
+ * written. Only the markup groups the lines first, which is the design's to rearrange.
  */
 export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptions & { name?: string } = {}) {
   const name = options.name?.trim() || 'Graphic';
@@ -494,8 +501,14 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
           ? { items: f.options.map((opt) => ({ text: opt.label, value: String(opt.value) })) }
           : {}),
       }));
-      const extras = others.map((f, i) => {
+      const holders: string[] = [];
+      const extras = others.flatMap((f, i) => {
         const id = `f${base + i}`;
+        if (f.kind === 'hidden') {
+          holders.push(`    <!-- ${f.label} (${id}) — input only: SPX writes it here, the runtime reads it. -->\n` +
+            `    <div id="${id}" class="${DATA_SOURCE_CLASS}">${escapeText(f.value ?? '')}</div>`);
+          return [];
+        }
         if (f.kind === 'image') {
           return `        <!-- ${f.label} (${id}) — an image path; empty hides the element. -->\n` +
             `        <img id="${id}" class="${p}-logo" alt="" />`;
@@ -512,11 +525,20 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
         ...extras,
         `      </div>`,
         `    </div>`,
+        ...holders,
       ].join('\n');
-      return { html, css: neutralCss(p, { accent: false, holders: false }), hasAccent: false, extraFields };
+      return { html, css: neutralCss(p, { accent: false, holders: holders.length > 0 }), hasAccent: false, extraFields };
     },
   );
-  return variant.create(options);
+  const template = variant.create(options);
+  // The assembler emits the lines first and the other fields after; put the definition back in
+  // the order the author declared. Each declared field is found by its own title, so a
+  // design-added field (none today) keeps its place at the end.
+  const rank = new Map(fields.map((f, i) => [f.label, i]));
+  const declared = template.fields.filter((f) => rank.has(f.title));
+  declared.sort((a, b) => (rank.get(a.title) as number) - (rank.get(b.title) as number));
+  let next = 0;
+  return { ...template, fields: template.fields.map((f) => (rank.has(f.title) ? declared[next++] : f)) };
 }
 
 function escapeText(text: string): string {

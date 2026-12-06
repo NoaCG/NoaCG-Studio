@@ -43,6 +43,8 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   types                          The graphic types NoaCG knows: fields, events, designs, neutral scaffold.
   scaffold --type <id> [--design <id>|neutral] [--name N] [--set key=value]... --out <dir>
   scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>
+                                 Kinds: text lines number color select toggle image hidden.
+                                 A select lists its options: "Pick:select=|A|B" (leading | = none).
   scaffold --svg <file.svg> [--name N] --out <dir>
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
@@ -84,6 +86,21 @@ Environment: NOACG_URL (default https://noacg.studio), NOACG_BROWSER (a Chromium
              NOACG_CREDENTIALS_DIR (where login keeps its key; default the config dir).
 Exit codes: 0 clean, 1 findings / refused, 2 usage or IO error.`;
 
+/** One verb's lines of USAGE - its own line(s) and their indented continuation - or null for a
+ *  word that is not a verb. Cut from the one text, so the two can never disagree. */
+function usageFor(verb: string): string | null {
+  const lines = USAGE.split('\n');
+  const verbLine = (l: string) => /^  [a-z]/.test(l);
+  const picked: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!verbLine(lines[i]) || lines[i].slice(2).split(' ')[0] !== verb) continue;
+    picked.push(lines[i]);
+    while (i + 1 < lines.length && /^ {3,}\S/.test(lines[i + 1]) && !verbLine(lines[i + 1])) picked.push(lines[++i]);
+  }
+  if (!picked.length) return null;
+  return `Usage: noacg ${verb} ...   (add --json for machine-readable output; noacg --help lists every command)\n\n${picked.join('\n')}`;
+}
+
 type Command = (args: ParsedArgs, out: Out) => Promise<number>;
 
 const COMMANDS: Record<string, Command> = {
@@ -119,9 +136,18 @@ async function main(): Promise<number> {
     out.say(cliVersion());
     return EXIT_OK;
   }
-  if (!name || args.flags.help === true || name === 'help') {
+  // Asking for help is not a mistake: `--help` and `help` exit 0, with one verb's usage when
+  // one is named (`noacg scaffold --help`, `noacg help scaffold`, `noacg --help scaffold`).
+  // Only a bare `noacg` is a usage error, so a script that forgot its verb notices.
+  const helpFlag = args.flags.help;
+  if (helpFlag !== undefined || name === 'help') {
+    const topic = name === 'help' ? args._[1] : typeof helpFlag === 'string' ? helpFlag : name;
+    out.say((topic && usageFor(topic)) || USAGE);
+    return EXIT_OK;
+  }
+  if (!name) {
     out.say(USAGE);
-    return name ? EXIT_OK : EXIT_USAGE;
+    return EXIT_USAGE;
   }
   const command = COMMANDS[name];
   if (!command) {

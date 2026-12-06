@@ -85,6 +85,14 @@ test('the three scaffold paths validate clean with every field id in the markup'
       chassis: await run({ type: 'scoreboard', design: 'sb01', name: 'Chassis' }),
       neutral: await run({ type: 'scoreboard', design: 'neutral', name: 'Neutral' }),
       typeless: await run({ fields: [{ label: 'Artist', kind: 'text', value: 'Anna' }, { label: 'Song', kind: 'text', value: 'Lights' }, { label: 'Cover', kind: 'image' }, { label: 'Progress', kind: 'number', value: '42' }], name: 'Now playing' }),
+      // #769: the declared order reaches the definition (the cue editor bands numbered rows), and
+      // `hidden` is the undrawn holder the contract teaches, beside a select nobody has picked yet.
+      interleaved: await run({ fields: [
+        { label: 'Name 1', kind: 'text', value: 'Ann' }, { label: 'Points 1', kind: 'number', value: '0' },
+        { label: 'Name 2', kind: 'text', value: 'Bo' }, { label: 'Points 2', kind: 'number', value: '0' },
+        { label: 'Shown', kind: 'hidden', value: 'A' },
+        { label: 'Pick', kind: 'select', value: '', options: [{ label: '(none)', value: '' }, { label: 'A', value: 'A' }] },
+      ], name: 'Totals board' }),
     };
   });
   for (const [name, r] of Object.entries(result)) {
@@ -96,6 +104,7 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.neutral.fields).toEqual(['f0:textfield', 'f1:number', 'f2:textfield', 'f3:number']);
   expect(result.typeless.type).toBe('blank');
   expect(result.typeless.fields).toEqual(['f0:textfield', 'f1:textfield', 'f2:filelist', 'f3:number']);
+  expect(result.interleaved.fields).toEqual(['f0:textfield', 'f2:number', 'f1:textfield', 'f3:number', 'f4:hidden', 'f5:dropdown']);
 });
 
 test('a dual package round-trips through the bridge and reports a stale generated half', async ({ page }) => {

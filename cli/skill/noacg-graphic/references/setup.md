@@ -19,8 +19,10 @@ changed graphic needs the CLI.
    an existing installation. It must match 0.12.4 for this package. Otherwise install that exact
    version or use `npx -y @noacg/cli@0.12.4 <command>` for each call. A newer CLI or plugin is
    a separate reviewed version; do not silently switch to npm's latest.
-3. Run `noacg doctor`. Install system Chrome or Edge if it reports no browser. An explicit
-   `NOACG_BROWSER` may name a supported Chromium executable. No browser is bundled.
+3. Run `noacg doctor`. It exits 0 when ready. A non-zero exit ends with a `NOT READY:` line
+   naming what failed and the fix; for no browser, install system Chrome or Edge, or name a
+   supported Chromium executable in `NOACG_BROWSER`. No browser is bundled. If it still fails,
+   tell the user that line and stop.
 4. Commands use https://noacg.studio by default. For a self-hosted deployment, explicitly set
    `NOACG_URL` to its origin and rerun doctor. Its `/bridge` page must serve the existing CLI
    protocol. Reachability or protocol failures are setup failures, not a validated graphic.

@@ -46,7 +46,7 @@ async function readStress(file: string | undefined): Promise<Record<string, stri
 export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
   const input = args._[1];
   if (!input) throw new UsageError('coverage needs a package directory or .zip.');
-  refuseStrayArgs(args, 1);
+  refuseStrayArgs(args, 1, 'noacg coverage "./My graphic" --out "./My coverage"');
   refuseBareFlags(args, ['out', 'stress']);
   const outDir = flagString(args, 'out');
   if (!outDir) throw new UsageError('coverage needs --out <dir> for its frames.');

@@ -31,7 +31,7 @@ export async function runScreenshot(args: ParsedArgs, out: Out): Promise<number>
   const eventFlags = flagList(args, 'event');
   const atFlag = flagString(args, 'at');
   if (!input) throw new UsageError('screenshot needs a package directory or .zip.');
-  refuseStrayArgs(args, 1);
+  refuseStrayArgs(args, 1, 'noacg screenshot "./My graphic" --out "C:\\My Shots\\frame.png"');
   if (!outPath) throw new UsageError('screenshot needs --out <file.png>.');
   if (!['off', 'onair', 'stress'].includes(state)) throw new UsageError('--state is off, onair or stress.');
   const sequence = eventFlags.length > 0 || atFlag !== undefined;

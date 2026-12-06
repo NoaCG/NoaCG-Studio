@@ -18,6 +18,20 @@ import does: the layer names decide the fields and any behaviour. A vote board d
 option's share, and a layer named `QR` draws the graphic's Join link as a QR code. It needs a
 NoaCG deployment that has this change.
 
+A first session is smoother:
+
+- `noacg --help` exits 0, and `noacg <command> --help` prints that command's usage only.
+- `noacg inspect` says what each button does in the operator's field names, such as
+  `Points 1 to 0, Points 2 to 0`, and starts a button that cannot be undone with `DESTRUCTIVE:`.
+  It used to print field ids such as `f15`, or `-` for a reset.
+- `scaffold --fields` takes the `hidden` kind (a value the graphic reads but never draws) and a
+  select whose first option is empty (`Pick:select=|A|B`). Fields keep the order you declare
+  them in. The kind and the order need a NoaCG deployment that has this change.
+- A path with a space left unquoted is told to add quotes, where some commands used to say to
+  delete the word.
+- `noacg types` never prints a line wider than the terminal. A narrow one gets one block per type.
+- When `noacg doctor` fails, its last line starts `NOT READY:` and names the fix.
+
 ## 0.12.4 - 2026-10-30
 
 The CLI and MCP server now use patched dependencies, including their input validator and HTTP

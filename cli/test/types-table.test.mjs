@@ -109,10 +109,33 @@ test('short columns return their unused budget to a long list', () => {
   assert.equal(lines[0].length, 80);
 });
 
-test('widths clamp at 60 and 200', () => {
-  assert.equal(typesTable(fixture, 40), typesTable(fixture, 60));
+test('widths clamp at 200', () => {
   assert.equal(typesTable(fixture, 400), typesTable(fixture, 200));
   assert.equal(typesTable([], 80), 'type  fields  events  designs  neutral');
+});
+
+// #769: the table used to clamp to 60 columns and keep its three header floors, so a 40-column
+// terminal got a 60-column table, and from a 27-character type id even 60 columns overflowed.
+// Below the point where the columns fit, each type is stacked instead - still never wider.
+for (const idLength of [18, 27, 46]) {
+  test(`no line is wider than the terminal with a ${idLength}-character type id, at 30 to 200 columns`, () => {
+    const id = 'x'.repeat(idLength);
+    const types = [...fixture, summary(id, [['name'], ['title']], ['show', 'hide'], ['clean', 'boxed'])];
+    for (let columns = Math.max(30, idLength); columns <= 200; columns++) {
+      const lines = typesTable(types, columns).split('\n');
+      for (const line of lines) assert.ok(line.length <= columns, `${line.length} > ${columns}: ${line}`);
+      assert.ok(lines.some((line) => line.split(' ').includes(id)), `${columns}: the id survives whole`);
+    }
+  });
+}
+
+test('a terminal too narrow for the columns gets each type stacked, lists elided to whole items', () => {
+  const text = typesTable(fixture, 40);
+  assert.ok(text.startsWith('lower-third  neutral yes\n  fields name:text title:text\n  events show hide\n  designs clean boxed\n'), text);
+  const designs = text.split('\n').find((l) => l.startsWith('  designs classic'));
+  assert.match(designs, /^  designs (?:\S+ )+\+\d+$/, designs);
+  const shown = designs.split(' ').slice(3, -1).length;
+  assert.equal(shown + Number(designs.split('+').pop()), 8, 'the dropped count is exact');
 });
 
 test('no width means no elision - a pipe gets every id in full', () => {

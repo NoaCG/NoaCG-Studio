@@ -245,3 +245,16 @@ test('doctor recommends the CLI version the installed plugin runs, never one its
   const none = await doctorWith(t, { latest: '9.9.9' });
   assert.match(none, /^update {7}npm's latest @noacg\/cli is 9\.9\.9 - run: npm i -g @noacg\/cli@latest$/m);
 });
+
+test('a doctor that is not ready ends with one line naming what failed and the fix (#769)', async (t) => {
+  // The setup prompt used to ask an agent to infer failure from "browser NONE" inside a report
+  // that otherwise reads as a success. The last line now says it, beside the non-zero exit.
+  const home = await tempDir(t, 'doctor-not-ready');
+  const cache = path.join(home, 'latest.json');
+  const { version } = JSON.parse(await fs.readFile(path.join(DIST, '..', 'package.json'), 'utf8'));
+  await fs.writeFile(cache, JSON.stringify({ latest: version, checkedAt: Date.now() }));
+  const { stdout, code } = await runDoctor(home, cache);
+  assert.notEqual(code, 0);
+  const last = stdout.trimEnd().split('\n').pop();
+  assert.match(last, /^NOT READY: no browser to drive\. Install Google Chrome or Microsoft Edge, or set NOACG_BROWSER/);
+});

@@ -39,8 +39,12 @@ export function typesTable(types: BridgeTypeSummary[], columns?: number): string
   if (columns === undefined || !Number.isFinite(columns) || columns <= 0) return table(rows);
   const natural = rows[0].map((_, i) => Math.max(...rows.map((row) => row[i].length)));
   const widths = [...natural];
-  const terminalWidth = Math.max(60, Math.min(200, Math.floor(columns)));
+  const terminalWidth = Math.min(200, Math.floor(columns));
   let remaining = terminalWidth - natural[0] - natural[4] - 8;
+  // Ids are never cut (a cut id cannot be pasted into --type), so once the id leaves the three
+  // list columns less than their headers ("fields", "events", "designs": 19), no row of columns
+  // fits. Stack each type instead, every line within the terminal.
+  if (remaining < rows[0].slice(1, 4).reduce((sum, h) => sum + h.length, 0)) return typesStacked(rows, terminalWidth);
   let pending = [1, 2, 3];
 
   // Twelve characters keep short fields and common event names useful. At the narrow clamp,
@@ -76,6 +80,19 @@ export function typesTable(types: BridgeTypeSummary[], columns?: number): string
     const text = r > 0 && i > 0 && i < 4 ? elideItems(cell, widths[i]) : cell;
     return i < 4 ? text.padEnd(widths[i]) : text;
   })));
+}
+
+/** One block per type for a terminal too narrow for the columns: the id and whether it has a
+ *  neutral scaffold, then each list on its own indented line, elided to whole items. */
+function typesStacked(rows: string[][], width: number): string {
+  const [head, ...body] = rows;
+  return body.map((row) => [
+    `${row[0]}  ${head[4]} ${row[4]}`.length <= width ? `${row[0]}  ${head[4]} ${row[4]}` : row[0],
+    ...[1, 2, 3].map((i) => {
+      const prefix = `  ${head[i]} `;
+      return prefix + elideItems(row[i], Math.max(0, width - prefix.length));
+    }),
+  ].join('\n')).join('\n');
 }
 
 export async function runTypes(args: ParsedArgs, out: Out): Promise<number> {
