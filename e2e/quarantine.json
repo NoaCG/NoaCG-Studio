@@ -12,11 +12,6 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43583442187"
     },
-    "e2e/editor-arrangement.spec.ts": {
-      "since": "2026-12-06",
-      "count": 3,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47628742315"
-    },
     "e2e/editor-groups.spec.ts": {
       "since": "2026-12-06",
       "count": 4,
@@ -26,11 +21,6 @@
       "since": "2026-12-06",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47642740173"
-    },
-    "e2e/production-data.spec.ts": {
-      "since": "2026-12-06",
-      "count": 4,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47620352587"
     },
     "e2e/sync-dot.spec.ts": {
       "since": "2026-12-06",
@@ -139,6 +129,10 @@
       "count": 1,
       "last": "2026-10-08"
     },
+    "e2e/editor-arrangement.spec.ts": {
+      "count": 3,
+      "last": "2026-12-06"
+    },
     "e2e/editor-base-edits.spec.ts": {
       "count": 2,
       "last": "2026-10-11"
@@ -238,6 +232,10 @@
     "e2e/production-chat-intake.spec.ts": {
       "count": 3,
       "last": "2026-11-02"
+    },
+    "e2e/production-data.spec.ts": {
+      "count": 4,
+      "last": "2026-12-06"
     },
     "e2e/publish-output-setup.spec.ts": {
       "count": 3,
