@@ -54,15 +54,18 @@ const { readPublishedBoxes, prefetchPublishedBoxes, storedBoxes, notePublishedBo
 const HD = { width: 1920, height: 1080 };
 const cueWith = (id, y) => ({ id, graphic: 'G', values: {}, adjust: { graphicId: 'g1', box: { info: { x: 0, y, w: 10, h: 10 }, paint: null, minText: null }, frame: HD, stage: HD } });
 const verOf = (n, at = `2026-11-14T00:00:0${n}Z`) => ({ n, at, h: 'h', g: { G: 'dg' } });
-/** A server whose stored publication is `pub()` at each read; `fail` answers an error; `hold` delays it. */
+/** A server whose stored publication is `pub()` at each read, its head current unless `stale`;
+ *  `fail` answers an error; `hold` delays it. `selects` lists what each read named. */
 function boxesServer(pub, opts = {}) {
   let reads = 0;
-  const q = { select: () => q, eq: () => q, maybeSingle: async () => {
+  const selects = [];
+  const q = { select: (columns) => { selects.push(columns); return q; }, eq: () => q, maybeSingle: async () => {
     reads++;
     if (opts.hold) await opts.hold;
-    return opts.fail?.() ? { data: null, error: { message: 'down' } } : { data: pub(), error: null };
+    const p = pub();
+    return opts.fail?.() ? { data: null, error: { message: 'down' } } : { data: { ...p, hver: opts.stale ? null : p.ver }, error: null };
   } };
-  return { sb: { from: () => q }, reads: () => reads };
+  return { sb: { from: () => q }, reads: () => reads, selects };
 }
 
 test('a production opened again reads the stored boxes afresh, with their stamp', async () => {
@@ -103,6 +106,21 @@ test('a failed read, or a publication with no stamp, is not kept: the next publi
   assert.equal(server.reads(), 2);
   const unstamped = boxesServer(() => ({ cues: [cueWith('c1', 3)], ver: null }));
   assert.equal(await readPublishedBoxes(unstamped.sb, 's5'), null);
+});
+
+// #2670: the cues come from the head while it is the publication's, and from `output` only when it
+// is not (a whole publish moved the stamp off it).
+test('the stored boxes come from a current head, and from output only when the head is stale', async () => {
+  forgetPublishedParts();
+  const current = boxesServer(() => ({ cues: [cueWith('c1', 4)], ver: verOf(4) }));
+  assert.equal((await readPublishedBoxes(current.sb, 's7')).boxes.get('c1').box.info.y, 4);
+  assert.equal(current.reads(), 1);
+  assert.match(current.selects[0], /cues:published_head->cues/);
+  assert.doesNotMatch(current.selects.join(' '), /output/);
+  const stale = boxesServer(() => ({ cues: [cueWith('c1', 6)], ver: verOf(6) }), { stale: true });
+  assert.equal((await readPublishedBoxes(stale.sb, 's8')).boxes.get('c1').box.info.y, 6);
+  assert.equal(stale.reads(), 2);
+  assert.equal(stale.selects[1], 'cues:output->cues');
 });
 
 test('this page\'s own landing replaces the snapshot, even over a read still in flight', async () => {

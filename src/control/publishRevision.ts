@@ -31,6 +31,7 @@ import type { ObsScene } from '../model/obsScenes';
 import { sendsIdle } from './sendsInFlight';
 import type { AudienceBrand } from '../audience/audienceBrand';
 import { partialWritesOn } from '../backend/partialWrites';
+import { readPublishedKeys } from './publishedRead';
 import { carriedFrom, forgetOwnPublish, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts, stampKey } from './publishParts';
 
 /** Resolves on a later task: a click queued meanwhile runs first. */
@@ -78,23 +79,12 @@ interface StoredStamp {
 }
 
 export async function readStamp(sb: Sb, id: string): Promise<StoredStamp> {
-  // The scenes from the head when it is the publication's (live-publishing G4): reading one key of
-  // `output` makes the server open the whole payload.
-  const head = await partialWritesOn();
-  const { data, error } = await sb.from('control_shows').select(head ? 'published_ver, published_rev, hscenes:published_head->scenes, hn:published_head->ver->n' : 'published_ver, published_rev, scenes:output->scenes').eq('id', id).maybeSingle();
+  // The scenes from the head while it is the publication's (#2670): reading one key of `output`
+  // makes the server open the whole payload, and a publication in parts may not write it.
+  const { data, error } = await readPublishedKeys(sb, id, ['scenes'], { columns: 'published_rev' });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   if (!data) return { exists: false, ver: null, rev: null, scenes: [] };
-  const row = data as { published_ver?: unknown; published_rev?: unknown; scenes?: unknown; hscenes?: unknown; hn?: unknown };
-  if (head) {
-    const v = readPayloadVersion(row.published_ver);
-    if (v && row.hn === v.n) row.scenes = row.hscenes;
-    else {
-      const whole = await sb.from('control_shows').select('scenes:output->scenes').eq('id', id).maybeSingle();
-      if (whole.error) throw Object.assign(new Error(whole.error.message), { code: whole.error.code });
-      row.scenes = (whole.data as { scenes?: unknown } | null)?.scenes;
-    }
-  }
-  return { exists: true, ver: readPayloadVersion(row.published_ver), rev: typeof row.published_rev === 'number' ? row.published_rev : null, scenes: readScenes(row.scenes) ?? [] };
+  return { exists: true, ver: readPayloadVersion(data.ver), rev: typeof data.published_rev === 'number' ? data.published_rev : null, scenes: readScenes(data.scenes) ?? [] };
 }
 
 /** The panel entries as published, read only when this publisher's library lacks a graphic's record

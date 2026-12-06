@@ -62,7 +62,7 @@ const touchesOutput = (calls) => named(calls).some((n) => n.includes('output->ve
 
 test('the press reads the stamp from published_ver and lands only over its number there', async () => {
   const { readPublishedWhole, writeControlShow } = await load();
-  const sb = client([{ data: { ver: { n: 4 }, scenes: [], panel: [] }, error: null }, { data: [{ id: 'p' }], error: null }]);
+  const sb = client([{ data: { ver: { n: 4 }, hver: { n: 4 }, scenes: [], panel: [] }, error: null }, { data: [{ id: 'p' }], error: null }]);
   const prev = await readPublishedWhole(sb, 'p');
   assert.deepEqual(prev.ver, { n: 4 });
   assert.equal(await writeControlShow(sb, { id: 'p', output: { ver: { n: 5 } } }, { exists: true, n: 4 }), null);
