@@ -30,9 +30,11 @@ import { fileURLToPath } from 'node:url';
 
 import { describeFailureSet, fetchFailureSet, ghJsonLines, jobIdentity, mainPushRuns, setHash } from './ci-failure-set.mjs';
 import { spawnRunner } from './queue-pr.mjs';
-import { revertLanding } from './revert-landing.mjs';
+import { actOnReverts, failureSetMarker, planOpenReverts, readOpenReverts, revertLanding, revertNote } from './revert-landing.mjs';
 
-export const TITLE = 'CI is red on main';
+// The alarm's title. ci.yml passes it as ISSUE_TITLE, so the workflow states which rolling alarm
+// it files (scripts/alarm-issues.test.mjs reads the titles out of the workflows).
+export const TITLE = process.env.ISSUE_TITLE || 'CI is red on main';
 
 /**
  * SHOULD THIS RUN REVERT WHAT IT TESTED? Pure, for the same reason `planRedMainComment` is: a
@@ -135,7 +137,7 @@ function gitLines(args) {
 
 /** The HTML comment that carries the failure set from one run to the next, through the issue. */
 export function marker(hash) {
-  return `<!-- red-main-failure-set: ${hash} -->`;
+  return failureSetMarker(hash);
 }
 
 /**
@@ -167,8 +169,12 @@ export function alarmSet({ items = [], hash = 'unknown', cancelled = [] } = {}) 
  * it. Pure, because this is the decision that either keeps the owner informed or quietly stops
  * telling him things, and it must be checkable without a repository or a network.
  */
-export function planRedMainComment({ existing = null, bodies = [], sha = '', hash = 'unknown' } = {}) {
+export function planRedMainComment({ existing = null, bodies = [], sha = '', hash = 'unknown', news = false } = {}) {
   if (!existing) return { action: 'create', reason: 'no open red-main issue yet' };
+
+  // A revert that left the merge queue is news whatever the failure set (issue #1202): the alarm
+  // read "handled" while it was not, so a change in who is handling it is always said.
+  if (news) return { action: 'comment', reason: 'an open revert left the merge queue, or was handed to a person' };
 
   // THE EXISTING REFUSAL, kept exactly as it was: a re-run of a commit already reported adds
   // nothing at all, whatever it failed on. This is checked first because it is the stronger
@@ -197,7 +203,7 @@ export function planRedMainComment({ existing = null, bodies = [], sha = '', has
 }
 
 /** The issue body / comment text. The failing specs are IN it, so the alarm names the fault. */
-export function issueBody({ sha, runUrl, items, hash, cancelled = [], retry = 'skipped', retried = 0, rerun = 'skipped', revert = null }) {
+export function issueBody({ sha, runUrl, items, hash, cancelled = [], retry = 'skipped', retried = 0, rerun = 'skipped', revert = null, revertNotes = [] }) {
   const outOfTime = items.length === 0 && cancelled.length > 0;
   const lines = [`Commit ${sha} ${outOfTime ? 'did not finish CI inside its time limits' : 'failed CI'}: ${runUrl}`];
   if (!outOfTime) lines.push('', `Failing: ${describeFailureSet(items, { max: 12 })}`);
@@ -229,6 +235,7 @@ export function issueBody({ sha, runUrl, items, hash, cancelled = [], retry = 's
   } else if (revert && !outOfTime) {
     lines.push('', `Not reverted automatically: ${revert.reason}.`);
   }
+  for (const note of revertNotes) lines.push('', note);
   lines.push(
     '',
     outOfTime
@@ -246,8 +253,8 @@ function gh(args) {
   return { ok: res.status === 0, out: String(res.stdout ?? '').trim(), err: String(res.stderr ?? '').trim() };
 }
 
-function findIssue() {
-  const res = gh(['issue', 'list', '--state', 'open', '--search', `"${TITLE}" in:title`, '--json', 'number', '--jq', '.[0].number']);
+function findIssue(state = 'open') {
+  const res = gh(['issue', 'list', '--state', state, '--search', `"${TITLE}" in:title`, '--json', 'number', '--jq', '.[0].number']);
   return res.ok && res.out ? res.out : null;
 }
 
@@ -256,7 +263,80 @@ function readBodies(number) {
   return res.ok ? res.out.split('\n') : [];
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** Does `sha` have `redSha` in its history? The compare API, because the runner's clone is shallow. */
+function containsCommit(sha) {
+  return (redSha) => {
+    const res = gh(['api', `repos/{owner}/{repo}/compare/${redSha}...${sha}`, '--jq', '.status']);
+    return res.ok && (res.out === 'ahead' || res.out === 'identical');
+  };
+}
+
+/** The revert writes use the bot's App token when the workflow has one, so a re-queue starts CI. */
+const botGh = () => spawnRunner('gh', { token: process.env.NOACG_BOT_GH_TOKEN ?? '' });
+
+/** A pull request's timeline events (one page: a revert's timeline is short). */
+function timelineOf(number) {
+  const res = gh(['api', `repos/{owner}/{repo}/issues/${number}/timeline?per_page=100`]);
+  try {
+    return res.ok ? JSON.parse(res.out) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Read, decide and act on the open reverts: the alarm's lines for what was done, and whether any
+ * is news. Never throws - the alarm itself must still be written when this part fails.
+ */
+function handleOpenReverts({ green, sha, hash = 'unknown', runUrl, justCreated = null }) {
+  try {
+    const { reverts, error } = readOpenReverts({ gh: botGh(), contains: containsCommit(sha), timeline: timelineOf });
+    if (error) throw new Error(`could not list them: ${error}`);
+    const done = actOnReverts(planOpenReverts({ reverts, green, hash, justCreated }), { sha, runUrl, gh: botGh() });
+    for (const r of done) console.log(`Revert #${r.number}: ${r.action} - ${r.reason}`);
+    return { notes: done.map((r) => revertNote(r, { sha })).filter(Boolean), news: done.some((r) => r.news), closed: done.some((r) => r.action === 'close') };
+  } catch (error) {
+    console.log(`::warning title=Open reverts::${error.message}`);
+    return { notes: [`The open revert pull requests could not be checked (${String(error.message).split('\n')[0]}).`], news: true, closed: false };
+  }
+}
+
+/** Green on main: close the alarm, and every revert this green verdict makes unnecessary. */
+function onGreen({ sha, runUrl }) {
+  const { notes, closed } = handleOpenReverts({ green: true, sha, runUrl });
+  const open = findIssue();
+  const text = [`Green again at ${sha}: ${runUrl}`, ...notes].join('\n\n');
+  if (open) gh(['issue', 'close', open, '--comment', text]);
+  else if (closed) {
+    // The alarm closed on an earlier green while a revert stayed open (#2980): say so on it.
+    const last = findIssue('closed');
+    if (last) gh(['issue', 'comment', last, '--body', notes.join('\n\n')]);
+  }
+}
+
+/**
+ * A merge-queue run failed, so the queue may just have removed a revert - in a batch, not
+ * necessarily the group's head. While the alarm is open (main is red), decide every open revert
+ * against main as it is now; the queue's own removal is on each one's timeline. With no alarm
+ * open, or no way to tell, nothing is touched: the next green main closes what it makes unneeded.
+ */
+function onMergeGroupFailure({ runUrl }) {
+  const open = findIssue();
+  if (!open) return console.log('No open red-main alarm, so no revert is answering a red main; nothing to check.');
+  const main = gh(['api', 'repos/{owner}/{repo}/commits/main', '--jq', '.sha']);
+  if (!main.ok || !main.out) return console.log(`::warning title=Open reverts::main's commit could not be read (${main.err}); nothing checked.`);
+  const bodies = readBodies(open);
+  const hash = [...bodies].reverse().map((b) => b.match(/<!-- red-main-failure-set: (\S+) -->/)?.[1]).find(Boolean) ?? 'unknown';
+  const { notes, news } = handleOpenReverts({ green: false, sha: main.out, hash, runUrl });
+  if (news && notes.length > 0) gh(['issue', 'comment', open, '--body', `Still red. ${notes.join('\n\n')}`]);
+}
+
+const isMain = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain && process.argv.includes('--green')) {
+  onGreen({ sha: process.env.SHA ?? '', runUrl: process.env.RUN_URL ?? '' });
+} else if (isMain && process.argv.includes('--merge-group')) {
+  onMergeGroupFailure({ runUrl: process.env.RUN_URL ?? '' });
+} else if (isMain) {
   const sha = process.env.SHA ?? '';
   const runUrl = process.env.RUN_URL ?? '';
   const repo = process.env.GH_REPO;
@@ -266,10 +346,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   // The revert below reads the failures alone - running out of time names no culprit.
   const alarm = alarmSet({ items, hash, cancelled });
   const existing = findIssue();
-  // `readBodies` on a live issue returns the body plus every comment; joined with newlines by the
-  // jq filter above, so a comment is one element per line - which is enough for both the substring
-  // checks the decision makes, and cheaper than paging structured comment objects.
-  const decision = planRedMainComment({ existing, bodies: existing ? readBodies(existing) : [], sha, hash: alarm.hash });
 
   // THE REVERT, decided before the issue is written so the issue can name it. The last verdict
   // is looked up lazily, only once the cheaper rules have not already said no.
@@ -289,13 +365,22 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     // The revert queues with the bot's App token when the workflow has one (NOACG_BOT_GH_TOKEN),
     // so its pull request starts its own CI; the issue comments stay on the workflow token.
     const gh = spawnRunner('gh', { token: process.env.NOACG_BOT_GH_TOKEN ?? '' });
-    revert = revertLanding({ since: verdict.since, sha, runUrl, failing: describeFailureSet(items, { max: 4 }), gh });
+    revert = revertLanding({ since: verdict.since, sha, runUrl, failing: describeFailureSet(items, { max: 4 }), hash: alarm.hash, gh });
     console.log(revert.status === 'queued' ? `Revert queued: ${revert.url}` : `::warning title=Revert::${revert.status}: ${revert.reason}`);
   } else {
     revert = { status: 'skipped', reason: verdict.reason };
     console.log(`::notice title=Revert::not reverting - ${verdict.reason}`);
   }
-  const body = issueBody({ sha, runUrl, items, hash: alarm.hash, cancelled, retry, retried, revert });
+  // THE OPEN REVERTS (issue #1202): one that left the queue is re-queued or handed to a person,
+  // and the alarm says which. Not on a run with no verdict: nothing is known to be broken then.
+  const reverts = exhausted || items.length === 0
+    ? { notes: [], news: false }
+    : handleOpenReverts({ green: false, sha, hash: alarm.hash, runUrl, justCreated: revert.status === 'queued' && !revert.existing ? revert.number : null });
+  const body = issueBody({ sha, runUrl, items, hash: alarm.hash, cancelled, retry, retried, rerun, revert, revertNotes: reverts.notes });
+  // `readBodies` on a live issue returns the body plus every comment; joined with newlines by the
+  // jq filter above, so a comment is one element per line - which is enough for both the substring
+  // checks the decision makes, and cheaper than paging structured comment objects.
+  const decision = planRedMainComment({ existing, bodies: existing ? readBodies(existing) : [], sha, hash: alarm.hash, news: reverts.news });
 
   if (decision.action === 'create') {
     console.log(`Filing the red-main issue: ${decision.reason}`);

@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { batchCommits, isUsableSha, revertBody, revertBranchName, revertCommands, revertLanding, revertTitle } from './revert-landing.mjs';
+import { actOnReverts, batchCommits, closeComment, failureSetMarker, isUsableSha, MERGE_QUEUE_ACTOR, NEEDS_PERSON_MARK, planOpenReverts, queueHistory, readOpenReverts, REQUEUED_MARK, revertBody, revertBranchName, revertCommands, revertLanding, revertNote, revertTitle } from './revert-landing.mjs';
 
 const H = (c) => c.repeat(40);
 const LOG = [
@@ -120,4 +120,139 @@ test('the title and body name the commit, the run, the failure and every reverte
   assert.match(body, /e2e\/x\.spec\.ts/);
   assert.match(body, /with a verdict \(4444444\) was green/);
   assert.match(body, /- 1111111 Merge pull request #70/);
+});
+
+// ISSUE #1202: a revert that stops moving is never silent. Revert #1176 was removed from the
+// merge queue and nothing re-queued it; revert #2980 stayed open after main was fixed forward.
+
+const RED = H('d');
+const OPEN_REVERT = {
+  number: 2980, url: 'https://github.com/o/r/pull/2980', branch: 'revert/ddddddd', redSha: RED, failureHash: 'abc123',
+  inQueue: false, mergeState: 'BLOCKED', requeues: 0, queueDrops: 0, heldByPerson: false, notified: false, contained: true,
+};
+const only = (plan) => { assert.equal(plan.length, 1); return plan[0]; };
+const ev = (event, login = 'noacg-automation-ci-prs[bot]') => ({ event, actor: { login } });
+
+test('the queue history comes off the timeline: removals by the queue count, a person\'s act is theirs', () => {
+  // #1176's own timeline: queued by the bot, removed by the queue, auto-merge never turned off.
+  const t1176 = [ev('labeled'), ev('auto_merge_enabled'), ev('added_to_merge_queue'), ev('cross-referenced', 'miwco'), ev('removed_from_merge_queue', MERGE_QUEUE_ACTOR)];
+  assert.deepEqual(queueHistory(t1176), { inQueue: false, queueDrops: 1, heldByPerson: false });
+  assert.deepEqual(queueHistory([...t1176, ev('added_to_merge_queue')]), { inQueue: true, queueDrops: 1, heldByPerson: false }, 're-entered: in the queue again');
+  assert.deepEqual(queueHistory([...t1176, ev('added_to_merge_queue'), ev('removed_from_merge_queue', MERGE_QUEUE_ACTOR)]), { inQueue: false, queueDrops: 2, heldByPerson: false });
+  assert.deepEqual(queueHistory([ev('added_to_merge_queue'), ev('removed_from_merge_queue', 'miwco')]), { inQueue: false, queueDrops: 0, heldByPerson: true });
+  assert.deepEqual(queueHistory([...t1176, ev('auto_merge_disabled', 'miwco')]), { inQueue: false, queueDrops: 1, heldByPerson: true });
+  assert.deepEqual(queueHistory([]), { inQueue: false, queueDrops: 0, heldByPerson: false });
+});
+
+test('the open reverts are read off the pull request list: bot-made revert/ branches only, with their history', () => {
+  const prs = [
+    { number: 2980, url: 'u', headRefName: 'revert/ddddddd', author: { is_bot: true }, mergeStateStatus: 'DIRTY',
+      body: `main went red at ${RED} (run): x.\n\n${failureSetMarker('abc123')}`, comments: [{ body: `again ${REQUEUED_MARK}` }, { body: `told ${NEEDS_PERSON_MARK}` }] },
+    { number: 1, url: 'u', headRefName: 'revert/eeeeeee', author: { is_bot: false }, body: '' },
+    { number: 2, url: 'u', headRefName: 'claude/x', author: { is_bot: true }, body: '' },
+  ];
+  const asked = [];
+  let fields = '';
+  const { reverts } = readOpenReverts({
+    gh: (args) => { fields = args[args.indexOf('--json') + 1]; return { status: 0, out: JSON.stringify(prs), err: '' }; },
+    contains: (sha) => { asked.push(sha); return true; },
+    timeline: (n) => (n === 2980 ? [ev('added_to_merge_queue'), ev('removed_from_merge_queue', MERGE_QUEUE_ACTOR)] : []),
+  });
+  assert.deepEqual(reverts, [{ number: 2980, url: 'u', branch: 'revert/ddddddd', redSha: RED, failureHash: 'abc123', inQueue: false, mergeState: 'DIRTY', requeues: 1, queueDrops: 1, heldByPerson: false, notified: true, contained: true }]);
+  assert.deepEqual(asked, [RED]);
+  // Only fields `gh pr list --json` accepts (gh 2.89 and 2.96): one it does not know fails the whole
+  // call before any request, and the rule would then check nothing.
+  const GH_PR_LIST_FIELDS = new Set(['additions', 'author', 'autoMergeRequest', 'body', 'comments', 'headRefName', 'labels', 'mergeStateStatus', 'mergeable', 'number', 'state', 'title', 'url']);
+  assert.deepEqual(fields.split(',').filter((f) => !GH_PR_LIST_FIELDS.has(f)), []);
+  assert.match(readOpenReverts({ gh: () => ({ status: 1, out: '', err: 'HTTP 502' }) }).error, /HTTP 502/);
+});
+
+test('main green by a fix forward: the revert is closed with a comment saying why, and the alarm names it', () => {
+  const r = only(planOpenReverts({ reverts: [OPEN_REVERT], green: true }));
+  assert.equal(r.action, 'close');
+  assert.equal(r.news, true);
+  const { calls, gh } = fakeGh();
+  actOnReverts([r], { sha: H('f'), runUrl: 'https://run/2', gh, git: fakeGit().git });
+  assert.deepEqual(calls, [['pr', 'close', '2980', '--delete-branch', '--comment', closeComment({ sha: H('f'), runUrl: 'https://run/2' })]]);
+  assert.match(closeComment({ sha: H('f'), runUrl: 'https://run/2' }), /green again at f{40} \(https:\/\/run\/2\) without this revert.*Closed as no longer needed/);
+  assert.match(revertNote(r, { sha: H('f') }), /^Revert #2980 \(https:\/\/github\.com\/o\/r\/pull\/2980\) was closed as no longer needed: main is green at fffffff without it\.$/);
+});
+
+test('a green verdict for a commit before the red one closes nothing', () => {
+  const r = only(planOpenReverts({ reverts: [{ ...OPEN_REVERT, contained: false }], green: true }));
+  assert.equal(r.action, 'leave');
+  assert.equal(revertNote(r, { sha: H('f') }), null);
+});
+
+test('a revert the queue removed while main is red on its failure is re-queued onto current main, and the alarm says so', () => {
+  const r = only(planOpenReverts({ reverts: [{ ...OPEN_REVERT, queueDrops: 1 }], hash: 'abc123' }));
+  assert.equal(r.action, 'requeue');
+  assert.equal(r.news, true);
+  const g = fakeGit();
+  const { calls, gh } = fakeGh({ openPr: { number: 2980, url: OPEN_REVERT.url } });
+  const [done] = actOnReverts([r], { sha: H('f'), runUrl: 'https://run/3', git: g.git, gh });
+  assert.equal(done.action, 'requeue');
+  assert.ok(g.calls.some((c) => c[0] === 'fetch' && c.includes('+refs/heads/revert/ddddddd:refs/remotes/origin/revert/ddddddd')));
+  assert.ok(g.calls.some((c) => c.join(' ') === 'merge --no-edit origin/main'), 'brought up to date with current main');
+  assert.ok(g.calls.some((c) => c.join(' ') === 'push origin refs/heads/revert/ddddddd:refs/heads/revert/ddddddd'), 'a fast-forward push, never a force');
+  assert.ok(calls.some((c) => c.join(' ') === 'pr merge 2980 --auto'), 'queued again');
+  assert.ok(calls.some((c) => c[0] === 'pr' && c[1] === 'comment' && c.at(-1).includes(REQUEUED_MARK)), 'the counter is written');
+  assert.match(revertNote(done, { sha: H('f') }), /^Revert #2980 .* left the merge queue without landing; it was brought up to date with main and queued again\.$/);
+});
+
+test('a re-queue that cannot merge main, or that throws, hands the revert to a person and never throws itself', () => {
+  const r = only(planOpenReverts({ reverts: [{ ...OPEN_REVERT, queueDrops: 1 }], hash: 'abc123' }));
+  const g = fakeGit();
+  const conflicting = (args) => (args[0] === 'merge' && args[1] === '--no-edit' ? { status: 1, out: 'CONFLICT', err: '' } : g.git(args));
+  const { calls, gh } = fakeGh();
+  const [done] = actOnReverts([r], { sha: H('f'), runUrl: 'u', git: conflicting, gh });
+  assert.equal(done.action, 'needs-person');
+  assert.ok(g.calls.some((c) => c.join(' ') === 'merge --abort'));
+  assert.ok(!calls.some((c) => c[0] === 'pr' && c[1] === 'merge'), 'nothing queued');
+  assert.ok(calls.some((c) => c[1] === 'comment' && c.at(-1).includes(NEEDS_PERSON_MARK) && c.at(-1).includes('no longer merges cleanly with main')));
+  assert.match(revertNote(done, { sha: H('f') }), /was not queued again: it no longer merges cleanly with main\. It needs a person/);
+  const throwing = (args) => { if (args[0] === 'checkout') throw new Error('git checkout failed: dirty tree'); return g.git(args); };
+  const [thrown] = actOnReverts([r], { sha: H('f'), runUrl: 'u', git: throwing, gh: fakeGh().gh });
+  assert.equal(thrown.action, 'needs-person');
+  assert.match(thrown.reason, /re-queueing failed: git checkout failed: dirty tree/);
+});
+
+test('a conflict, a second removal, or a red main on another failure goes to a person once, never a re-queue', () => {
+  const cases = [
+    [{ mergeState: 'DIRTY' }, 'abc123', /conflicts with main/],
+    [{ queueDrops: 2, requeues: 1 }, 'abc123', /removed it again after it was re-queued once/],
+    [{ queueDrops: 1 }, 'zzz999', /different failure/],
+    [{ queueDrops: 1 }, 'unknown', /different failure/],
+    [{ queueDrops: 1, failureHash: null }, 'abc123', /different failure/],
+  ];
+  for (const [over, hash, why] of cases) {
+    const r = only(planOpenReverts({ reverts: [{ ...OPEN_REVERT, ...over }], hash }));
+    assert.equal(r.action, 'needs-person', JSON.stringify(over));
+    assert.match(r.reason, why);
+    assert.equal(r.news, true);
+  }
+  const told = only(planOpenReverts({ reverts: [{ ...OPEN_REVERT, mergeState: 'DIRTY', notified: true }], hash: 'abc123' }));
+  assert.equal(told.news, false, 'said once, not on every red run');
+  const { calls, gh } = fakeGh();
+  actOnReverts([told], { sha: H('f'), gh, git: fakeGit().git });
+  assert.deepEqual(calls, []);
+});
+
+test('a revert in the queue, waiting for its checks, held by a person, or opened by this run is left alone', () => {
+  const cases = [
+    { inQueue: true, queueDrops: 1 },
+    { queueDrops: 1, requeues: 1 }, // re-queued, waiting for its new checks
+    { queueDrops: 1, heldByPerson: true }, // a person took it out: their call
+    { queueDrops: 1, number: 77, justCreated: 77 },
+  ];
+  for (const { justCreated = null, ...over } of cases) {
+    const r = only(planOpenReverts({ reverts: [{ ...OPEN_REVERT, ...over }], hash: 'abc123', justCreated }));
+    assert.equal(r.action, 'leave', JSON.stringify(over));
+    assert.equal(r.news, false);
+  }
+});
+
+test('the revert body carries the failure it answers, for the re-queue rule to compare', () => {
+  const body = revertBody({ commits: [{ hash: H('1'), merge: false, subject: 's' }], sha: H('1'), since: H('4'), runUrl: 'r', failing: 'f', hash: 'abc123' });
+  assert.ok(body.endsWith(failureSetMarker('abc123')));
 });
