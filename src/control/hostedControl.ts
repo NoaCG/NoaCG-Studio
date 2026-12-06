@@ -1431,8 +1431,13 @@ export async function controlShowBySlug(slug: string): Promise<RpcAnswer<Resolve
   const next = await askSeqRoad(sb, 'control_show_resolve', { p_slug: slug }, { sends: true });
   if (next) {
     if (!next.ok) return next;
-    if (next.value) unknownSlugs.delete(slug);
-    else unknownSlugs.add(slug);
+    if (next.value) {
+      unknownSlugs.delete(slug);
+      // Migration 0131: the resolve says it too, so an All out that is this page's first press is
+      // sent until it lands (#2905). It only raises the flag: a resolve without it (0131 held for a
+      // quiet window) must not undo what a send answer taught; the send answers lower it.
+      if (next.value.all_out_once === true) allOutOnce = true;
+    } else unknownSlugs.add(slug);
     return { ok: true, value: next.value ? readResolvedShow(next.value, seqPlanFor(slug, next.value)) : null };
   }
   seqSessions.delete(slug);
@@ -1806,10 +1811,10 @@ export function stopSending(opts?: { keepAllOuts?: boolean }): void {
   endedAllOuts.abort(stoppedError());
 }
 
-/** Whether the last `control_send_seq` answer said that this server answers a copy of an All out as
- *  a duplicate once its page's panic mark covers it (migration 0130). Until one has, All out keeps
- *  the 4 s window (seqSend.ts `heldPress`), so a page whose first press is All out sends it once.
- *  One server answers every production of this page. */
+/** Whether the last `control_send_seq` answer (migration 0130) or `control_show_resolve` answer
+ *  (0131) said that this server answers a copy of an All out as a duplicate once its page's panic
+ *  mark covers it. Until one has, All out keeps the 4 s window (seqSend.ts `heldPress`). One server
+ *  answers every production of this page. */
 let allOutOnce = false;
 
 /**

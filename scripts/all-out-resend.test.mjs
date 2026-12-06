@@ -1,9 +1,9 @@
 // guards: src/control/hostedControl.ts, src/control/seqSend.ts
 //
 // ALL OUT IS SENT UNTIL IT LANDS (#2656), the page's half. The real send module, bundled with a
-// stand-in backend: the resolve teaches the page its epoch, an answer teaches it whether the server
-// applies an All out once (migration 0130's `all_out_once`), and every control_send_seq the page
-// makes is recorded. The server half is the migration's self-check and
+// stand-in backend: the resolve teaches the page its epoch, the resolve (migration 0131) and every
+// answer (0130) teach it whether the server applies an All out once (`all_out_once`), and every
+// control_send_seq the page makes is recorded. The server half is the migration's self-check and
 // e2e/configured/all-out-once.spec.ts. The clock is real: an unanswered copy (a 503) is sent again
 // at 0.4, 1 and 2 s, then every 4 s (failedSends.ts), so each test runs a few seconds.
 
@@ -55,15 +55,16 @@ const SLUG = 'all-out-resend';
 const landed = (allOutOnce) => ({ data: { ok: true, epoch: EPOCH, head: { graphics: { G: { rev: 2, on: true } } }, skipped: [], ...(allOutOnce ? { all_out_once: true } : {}) }, error: null, status: 200 });
 const nobody = { data: null, error: { message: 'Service Unavailable', code: '' }, status: 503 };
 
-/** The backend: the resolve answers, a Take lands (saying all_out_once or not), and an All out is
- *  answered by `allOut(copy)`. Every All out copy is recorded with its sender and when it left. */
-function backend({ allOutOnce, allOut }) {
+/** The backend: the resolve answers (saying all_out_once when `resolveSays`), a Take lands (saying
+ *  all_out_once or not), and an All out is answered by `allOut(copy)`. Every All out copy is
+ *  recorded with its sender and when it left. */
+function backend({ allOutOnce, allOut, resolveSays = false }) {
   const copies = [];
   globalThis.__allOutBackend = {
     rpc(name, args) {
       let signal;
       const answer = async () => {
-        if (name === 'control_show_resolve') return { data: { id: 'p', title: 'P', epoch: EPOCH, seq: 0, graphics: { G: { rev: 1, on: true } } }, error: null, status: 200 };
+        if (name === 'control_show_resolve') return { data: { id: 'p', title: 'P', epoch: EPOCH, seq: 0, graphics: { G: { rev: 1, on: true } }, ...(resolveSays ? { all_out_once: true } : {}) }, error: null, status: 200 };
         if (name !== 'control_send_seq') return { data: null, error: { message: `no ${name} here`, code: 'PGRST202' }, status: 404 };
         if (!args.p_sender.all_out) return landed(allOutOnce);
         copies.push({ at: Date.now(), sender: args.p_sender });
@@ -120,6 +121,58 @@ test('once the server said all_out_once, an All out is sent past 4 s until it la
   assert.ok(copies.every((c) => c.sender.all_out === true && c.sender.press === copies[0].sender.press), 'one press, sent again');
   assert.equal(stillSending, 1, 'told once, as the old window ended');
   assert.equal(m.stillSendingCount(), 0, 'no longer still sending once it landed');
+});
+
+test('a page whose first press after it opens is All out, on a server whose resolve says all_out_once, sends it past 4 s until it lands (#2905)', async () => {
+  const m = await load();
+  let stillSending = 0;
+  // Unanswered for 6 s, then it lands. No Take before it: the page learned only from its resolve.
+  const t0 = Date.now();
+  const copies = backend({ allOutOnce: true, resolveSays: true, allOut: () => (Date.now() - t0 < 6_000 ? nobody : landed(true)) });
+  assert.equal((await m.controlShowBySlug(SLUG)).ok, true);
+  const sent = await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true, stillSending: () => (stillSending += 1) });
+  assert.deepEqual(sent.skipped, []);
+  assert.ok(copies.at(-1).at - copies[0].at > 4_000, `a copy left after the old window (${copies.at(-1).at - copies[0].at} ms)`);
+  assert.equal(copies[0].sender.held, undefined, 'the first copy goes as it always did');
+  assert.ok(copies.slice(1).every((c) => c.sender.held === true), 'every later copy says held');
+  assert.equal(stillSending, 1, '"still sending" once the old window ended');
+  assert.equal(m.stillSendingCount(), 0);
+});
+
+test('a first-press All out the resolve made held ends at Stop sending; a send answer that no longer says all_out_once is believed', async () => {
+  const m = await load();
+  const copies = backend({ allOutOnce: false, resolveSays: true, allOut: () => nobody });
+  assert.equal((await m.controlShowBySlug(SLUG)).ok, true);
+  const t0 = Date.now();
+  const outcome = m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => 'landed', (e) => e.message);
+  // Until the copy due at about 7.4 s (0.4, 1 and 2 s apart, then 4 s) has left.
+  while (copies.length === 0 || copies.at(-1).at - copies[0].at <= 4_000) {
+    assert.ok(Date.now() - t0 < 15_000, 'still sent after the old window');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.ok(copies.slice(1).every((c) => c.sender.held === true), 'every later copy says held');
+  m.stopSending();
+  assert.equal(await outcome, 'sending stopped');
+  // A Take answered without all_out_once: the next All out keeps the 4 s window again.
+  await m.sendControlVerb({ slug: SLUG, showId: null, items: [{ graphic: 'G', msg: { t: 'play' } }] });
+  const before = copies.length;
+  const started = Date.now();
+  await assert.rejects(m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }));
+  assert.ok(Date.now() - started < 5_000, 'given up at the old window');
+  assert.ok(copies.slice(before).every((c) => c.sender.held === undefined), 'no copy says held');
+});
+
+test('a resolve that does not say all_out_once (0131 not yet applied) leaves what a send answer taught', async () => {
+  const m = await load();
+  const copies = backend({ allOutOnce: true, allOut: () => nobody });
+  await pageThatTook(m);
+  // A reconnect resolves again.
+  assert.equal((await m.controlShowBySlug(SLUG)).ok, true);
+  const outcome = m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => 'landed', (e) => e.message);
+  while (copies.length < 2) await new Promise((resolve) => setTimeout(resolve, 20));
+  m.stopSending();
+  assert.equal(await outcome, 'sending stopped');
+  assert.equal(copies[1].sender.held, true, 'still sent until it lands');
 });
 
 test('Stop sending ends an All out still being sent; a later All out does not, and nothing leaves after the stop', async () => {

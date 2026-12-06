@@ -1,4 +1,4 @@
-// covers: supabase/migrations/0130_all_out_once.sql
+// covers: supabase/migrations/0130_all_out_once.sql, supabase/migrations/0131_all_out_once_resolve.sql
 //
 // ISSUE #2656, against a real database. A page sends an All out again until it lands, so a copy of
 // one can arrive long after the original landed: after the head's `recent` list (64 keys) forgot it,
@@ -70,8 +70,13 @@ test.describe('All out applied once (configured)', () => {
     const head = async () => ((await admin.from('control_heads').select('graphics').eq('show_id', id).single()).data?.graphics ?? {}) as Head;
     const rowsOf = async (graphic: string, after: number) =>
       ((await admin.from('control_events').select('seq, msg').eq('show_id', id).eq('graphic', graphic).gt('seq', after)).data ?? []) as { seq: number }[];
+    const resolve = async () => {
+      const { data, error } = await operator.rpc('control_show_resolve', { p_slug: slug });
+      expect(error, `control_show_resolve answered ${JSON.stringify(error)}`).toBeNull();
+      return data as { all_out_once?: boolean } | null;
+    };
     const remove = () => admin.from('control_shows').delete().eq('id', id);
-    return { id, output, send, head, rowsOf, remove };
+    return { id, output, send, head, rowsOf, resolve, remove };
   }
 
   test('a late copy of a landed All out never takes another screen\'s later Take off air, after `recent` forgot it', async () => {
@@ -109,6 +114,8 @@ test.describe('All out applied once (configured)', () => {
     expect((await p.head()).G, 'G stays on, as the other screen left it').toMatchObject({ on: true, by: OTHER });
     // Every answer tells a page it may send All out until it lands.
     expect([taken, landed, retake, late].map((answer) => answer.all_out_once)).toEqual([true, true, true, true]);
+    // So does the resolve, so a page whose first press is All out sends it until it lands (#2905).
+    expect((await p.resolve())?.all_out_once, 'the resolve says all_out_once').toBe(true);
     await p.remove();
   });
 
