@@ -225,6 +225,19 @@
         "2955": "4e26bef3",
         "2956": "318fabf3"
       }
+    },
+    {
+      "id": "fix-q1206b",
+      "nonce": "fix-q1206b-f-9d27",
+      "state": "building",
+      "session": "session_017SdbwMzRRZ1GYr4zNxiiNj",
+      "branch": "claude/plan-cicd-followup-fix-q1206b",
+      "specs": [
+        "editor-groups:272",
+        "production-data-key-tick",
+        "editor-steps",
+        "sync-dot"
+      ]
     }
   ],
   "triggers": {
@@ -532,6 +545,10 @@
     {
       "at": "2026-12-06T14:59:51.126Z",
       "event": "cf18 check: blocked; reset unchanged; 0 restarts; earliest 2026-12-20"
+    },
+    {
+      "at": "2026-12-06T15:00:37.044Z",
+      "event": "launched fix-q1206b for the four incidents blocking cf18; cf18 check re-scheduled 2026-12-20T15:00Z"
     }
   ],
   "decisions": [
