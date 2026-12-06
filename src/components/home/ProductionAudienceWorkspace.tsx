@@ -10,6 +10,7 @@ import {
   loadShows,
   seedValues,
   setShowJoinPage,
+  relinkShowJoinCues,
   stageShowJoin,
   setShowQuestions,
   showQuestions,
@@ -73,7 +74,7 @@ import {
 import { countWordTallies, type WordCount, type WordTally } from '../../model/wordCloud';
 import { stageWords, wordDestinationOf } from '../../control/wordStaging';
 import { copySeededCue, joinPress, linkedCopy, pickerItems, savedCopyPlan, seededCue, type PickerGroup, type PickerItem, type PickerKind, type SavedDesign } from '../../control/audiencePickers';
-import { joinCardOf } from '../../model/joinCues';
+import { joinCardOf, joinCuesWithName } from '../../model/joinCues';
 import {
   chatIntakeFor,
   chatPlatformWord,
@@ -917,7 +918,16 @@ export default function ProductionAudienceWorkspace({
   publish?: { run: () => void; unavailable: string | null } | null;
   /** The link's name (moved here from Links): the claim stays with the page, which owns its
    *  account gate (useProductionPublish.ts `claimName`). */
-  joinName?: { draft: string; note: string | null; busy: boolean; onDraft: (value: string) => void; onClaim: () => void } | null;
+  joinName?: {
+    draft: string;
+    note: string | null;
+    busy: boolean;
+    onDraft: (value: string) => void;
+    onClaim: () => void;
+    /** The names this page gave up since their cues were last moved (#2320). */
+    renamedFrom: readonly string[];
+    onRelinked: () => void;
+  } | null;
 }) {
   // ONE provider per PRODUCTION. The local one is held ABOVE this component (the workspace
   // unmounts on every trip to Playout or Data, and an inbox that emptied itself on a tab
@@ -1834,6 +1844,36 @@ export default function ProductionAudienceWorkspace({
       setQrBusy(false);
     }
   };
+
+  /**
+   * A NEW NAME LEAVES OLD CUES BEHIND (interaction spec, "Join card and QR layer"; #2320): a cue
+   * keeps the link it was filled with, and the old one stops working. After a claim on this page,
+   * one press moves the cues still leading to a name it gave up onto the current link
+   * (model/joinCues.ts `relinkJoinCues`). The count is read from the production as it is now, so
+   * the offer goes once nothing carries an old name, whoever moved them.
+   */
+  const oldNames = (joinName?.renamedFrom ?? []).filter((s) => s !== show.joinSlug);
+  const relinkCount = joinUrl ? joinCuesWithName(show, oldNames).length : 0;
+  const applyRelink = async () => {
+    if (!joinUrl || !show.joinSlug || qrBusy) return;
+    setQrBusy(true);
+    try {
+      const staged = relinkShowJoinCues(show.id, oldNames, show.joinSlug, joinUrl);
+      setShows(staged.shows);
+      const failure = staged.error ?? (await commitDurableWrites());
+      const moved = staged.outcome();
+      if (!failure) joinName?.onRelinked();
+      setNote(
+        failure
+          ? `The cues were not updated: ${failure}`
+          : moved
+            ? `✓ ${moved === 1 ? '1 cue has' : `${moved} cues have`} the new link. A cue on air shows it after Update.`
+            : 'No cue has the old link now.',
+      );
+    } finally {
+      setQrBusy(false);
+    }
+  };
   const [copied, setCopied] = useState(false);
   const selectedTally = selectedRound ? tallies[selectedRound.id] : undefined;
   const sum = (counts: number[] | undefined) => (counts ?? []).reduce((a, b) => a + b, 0);
@@ -2166,6 +2206,14 @@ export default function ProductionAudienceWorkspace({
                     <p className={joinName.note.startsWith('✓') ? 'status-ok' : 'status-bad'} data-testid="join-name-note">
                       {joinName.note}
                     </p>
+                  )}
+                  {relinkCount > 0 && (
+                    <div className="pd-aud-round-actions" data-testid="join-relink">
+                      <span className="hint">{relinkCount === 1 ? '1 cue still has' : `${relinkCount} cues still have`} the old link.</span>
+                      <button disabled={qrBusy} onClick={() => void applyRelink()} data-testid="join-relink-apply">
+                        Update to new link
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
