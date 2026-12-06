@@ -163,7 +163,7 @@
     {
       "id": "fix-q1206",
       "nonce": "fix-q1206-f-a3c1",
-      "state": "building",
+      "state": "queued",
       "session": "session_017SdbwP56V5dQNAfusR92i1",
       "branch": "claude/plan-cicd-followup-fix-q1206",
       "specs": [
@@ -171,7 +171,18 @@
         "editor-foundation",
         "editor-groups",
         "playout-cues"
-      ]
+      ],
+      "prs": [
+        2924,
+        2928,
+        2931
+      ],
+      "issues": [
+        2922,
+        2927,
+        2930
+      ],
+      "stamped": true
     },
     {
       "id": "fix-pd",
@@ -464,6 +475,10 @@
     {
       "at": "2026-12-06T08:25:26.922Z",
       "event": "fix-pd receipt: #2932 (test sync, Data tab vs Playout tab adoption), stamped and queued; follow-up quiz-pilot same class noted in evidence"
+    },
+    {
+      "at": "2026-12-06T08:28:55.793Z",
+      "event": "fix-q1206 receipt: no shared cause; #2924 credits, #2928 foundation, #2931 groups stamped and queued; playout-cues already fixed in product by #2909; new unrelated flake #2939 (editor-projects)"
     }
   ],
   "decisions": [
@@ -608,6 +623,10 @@
     {
       "at": "2026-12-06T05:32:12.299Z",
       "decision": "Accept #2894 key-tick without the ~18 h bounded stability run; deterministic injection proof and new spec step stand in. Operational, delegated."
+    },
+    {
+      "at": "2026-12-06T08:28:55.793Z",
+      "decision": "Land #2928 (editor-foundation) as hardening without a reproduced race: documented remedy, not a timing change, Refs #2927 kept open. Operational, delegated."
     }
   ],
   "ownerAlarmSession": "session_017SdbwQfGaKDTYKsFgzGxY6",
