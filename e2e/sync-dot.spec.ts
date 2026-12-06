@@ -383,7 +383,9 @@ test('a failed team save goes again by itself within its backoff, one at a time,
   state.saveTimeout = true;
   await edit(page, id, 'Not after sign-out');
   for (let second = 0; second < 3 && state.saves === before + 1; second++) await step(page, state);
-  expect(state.saves).toBe(before + 2);
+  // The save leaves on its debounce, but reaches the mock only after its real-time hops: a count read
+  // at once can miss a save the last step started (#2991).
+  await expect.poll(() => state.saves).toBe(before + 2);
   await expect.poll(() => state.savesOut).toBe(0);
   await signOut(page);
   // As TeamSync does when the session ends (this spec starts the controller by hand).
