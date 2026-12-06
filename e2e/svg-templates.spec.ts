@@ -17,7 +17,7 @@
 // covers: docs/tutorials/template-library/**
 // covers: src/templates/importedDesign/creditsRoll.ts
 
-import { test, expect, type Browser, type BrowserContext, type FrameLocator, type Page } from '@playwright/test';
+import { test, expect, type Browser, type BrowserContext, type FrameLocator, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dropSvg, intoProduction } from './_svg-import';
@@ -268,7 +268,19 @@ async function walkChoice(page: Page, air: FrameLocator, t: Template, name: stri
   };
   // An option's button reads its name after the control's mark ("⚡ Replay").
   const press = (label: string) => page.getByTestId('cue-actions').getByRole('button', { name: new RegExp(`^\\W*${label}$`) });
+  // The option the field shows is marked on its button, still pressable (#2849): the graphic
+  // reports it beside its machine state, and the mark follows data as the look does.
+  const marked = async (label: string | null) => {
+    for (const o of choice.options) {
+      if (o === label) await expect(press(o), `${o} is marked on air`).toHaveAttribute('aria-pressed', 'true');
+      else await expect(press(o), `${o} is not marked`).not.toHaveAttribute('aria-pressed', 'true');
+      await expect(press(o)).toBeEnabled();
+    }
+  };
+  const chip = page.getByTestId('machine-state-chip');
+  const rows = page.getByTestId('action-log-row');
   await only(choice.start);
+  await marked(choice.start);
   const state = await fieldFor(air, choice.name);
   // A field of a few values is drawn as buttons, a longer one as a dropdown; either lists them.
   const field = page.getByTestId(`cue-field-${state}`);
@@ -281,7 +293,7 @@ async function walkChoice(page: Page, air: FrameLocator, t: Template, name: stri
   for (const [i, o] of choice.options.filter((label) => label !== choice.start).entries()) {
     await press(o).click();
     await only(o);
-    await expect(press(o), `${o} stays live while it shows`).toBeEnabled();
+    await marked(o);
     if (i === 0) await checkAir(page, air, `${t.slug}-2-${o.toLowerCase()}`);
   }
   // An option sent as data after a press: the pressed option's button brings it back in one press.
@@ -289,11 +301,31 @@ async function walkChoice(page: Page, air: FrameLocator, t: Template, name: stri
     const [pressed, sent] = choice.options.slice(-2);
     await press(pressed).click();
     await only(pressed);
+    await marked(pressed);
+    const machine = await chip.textContent();
     await air.locator('svg').first().evaluate((_, v) => (window as unknown as { update(raw: string): void }).update(JSON.stringify({ [v.id]: v.value })), { id: state, value: sent.toLowerCase() });
     await only(sent);
-    await expect(press(pressed), `${pressed} stays live while data shows ${sent}`).toBeEnabled();
+    // The mark moves with the data; the machine stays where the press left it.
+    await marked(sent);
+    await expect(chip, 'data never moves the machine').toHaveText(machine!);
+    // Pressing the marked option again sends nothing.
+    const logged = await rows.count();
+    await press(sent).click();
+    await page.waitForTimeout(1200);
+    await expect(rows).toHaveCount(logged);
+    await expect(chip).toHaveText(machine!);
+    await only(sent);
     await press(pressed).click();
     await only(pressed);
+    await marked(pressed);
+    // This operator's own Update showing another option, then at once the option marked before
+    // it: the mark waits for the graphic's answer, so the press is never swallowed.
+    if (segmented) await field.getByRole('button', { name: sent, exact: true }).click();
+    else await field.selectOption(sent.toLowerCase());
+    await page.getByTestId('verb-update').click();
+    await press(pressed).click();
+    await only(pressed);
+    await marked(pressed);
   }
   // CLEAR (TL5): a choice that starts empty goes back to empty; Clear stays live, since data alone
   // can show an option while the machine rests on none.
@@ -302,6 +334,7 @@ async function walkChoice(page: Page, air: FrameLocator, t: Template, name: stri
     await only(null);
     await air.locator('svg').first().evaluate((_, v) => (window as unknown as { update(raw: string): void }).update(JSON.stringify({ [v.id]: v.value })), { id: state, value: choice.options[0].toLowerCase() });
     await only(choice.options[0]);
+    await marked(choice.options[0]);
     await expect(press('Clear'), 'Clear takes away an option data showed').toBeEnabled();
     await press('Clear').click();
     await only(null);
@@ -321,7 +354,7 @@ async function walkChoice(page: Page, air: FrameLocator, t: Template, name: stri
     const other = choice.options.find((o) => o !== choice.start)!;
     await air.locator('svg').first().evaluate((_, v) => (window as unknown as { update(raw: string): void }).update(JSON.stringify({ [v.id]: v.value })), { id: state, value: other.toLowerCase() });
     await only(other);
-    await expect(press(choice.start)).toBeEnabled();
+    await marked(other);
     await press(choice.start).click();
     await only(choice.start);
   }
@@ -1675,6 +1708,86 @@ test('Vote results with counts, Poll result, Alert level, Winner card and Scoreb
     expect(lit(seen.first), `${id}: the bug starts on First`).toEqual([periods[0]]);
     if (id !== 'html-overlay') expect(lit(seen.second), `${id}: Interval sent as data shows alone`).toEqual([periods[1]]);
   }
+});
+
+// THE EXPORTED CONTROLLER MARKS THE LEVEL ON AIR (#2849), as the production page's button row
+// does: the graphic reports the option its field shows, the controller marks that button and
+// keeps it pressable, a press on it sends nothing, and data moves the mark but never the machine.
+test('Alert level: the exported controller marks the level on air, and pressing it again sends nothing', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  const t = templates.find((entry) => entry.slug === 'alert-level')!;
+  await importTemplate(page, t);
+  await page.getByTestId('verb-take').click();
+  const level = await fieldFor(page.frameLocator('[data-testid="program-stage"] iframe'), 'Level');
+  await page.getByTestId('verb-out').click();
+  const files = await page.evaluate(async (production) => {
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { EXPORT_TARGETS } = await __noacgImport('/src/export/registry.ts');
+    const template = shows.loadShows().find((s: { name: string }) => s.name === production)!.graphics[0].template;
+    const zip = await EXPORT_TARGETS.find((target: { id: string }) => target.id === 'spx')!.build(template, { sampleData: {}, graphicUsage: 'both' });
+    const out: Record<string, string> = {};
+    for (const name of Object.keys(zip.files)) if (!zip.files[name].dir && /\.(s?html|js|css)$/.test(name)) out[name.slice(name.indexOf('/') + 1)] = await zip.file(name)!.async('string');
+    return out;
+  }, `${t.name} template`);
+  const origin = 'http://alert-panel.local/';
+  const serve = (route: Route) => {
+    const path = new URL(route.request().url()).pathname;
+    const body = files[path.replace(/^\//, '')];
+    if (body == null) return route.fulfill({ status: 404, body: 'not found' });
+    return route.fulfill({ status: 200, contentType: path.endsWith('.css') ? 'text/css' : path.endsWith('.js') ? 'application/javascript' : 'text/html', body });
+  };
+  const graphicFile = Object.keys(files).find((n) => n.endsWith('.html') && !n.includes('/') && !/control/i.test(n))!;
+  const graphic = await context.newPage();
+  await graphic.route(`${origin}**`, serve);
+  await graphic.goto(origin + graphicFile, { waitUntil: 'load' });
+  const panel = await context.newPage();
+  await panel.route(`${origin}**`, serve);
+  await panel.goto(`${origin}controlpanel.shtml`, { waitUntil: 'load' });
+  const channel = await panel.evaluate(() => (window as unknown as { GRAPHICS: { channel: string }[] }).GRAPHICS[0].channel);
+  // Every event the graphic is sent, counted where it arrives.
+  await graphic.evaluate((name) => {
+    const seen = window as unknown as { noacgEvents: number };
+    seen.noacgEvents = 0;
+    new BroadcastChannel(name).onmessage = (ev) => {
+      if (ev.data && ev.data.t === 'event') seen.noacgEvents++;
+    };
+  }, channel);
+  const events = () => graphic.evaluate(() => (window as unknown as { noacgEvents: number }).noacgEvents);
+  const shows = (label: string) => expect(graphic.locator(`[data-noacg-role~="choice.level.option/${label.toUpperCase()}"]`)).toHaveClass(/imported-design-on/);
+  const button = (label: string) => panel.getByRole('button', { name: `⚡ ${label}`, exact: true });
+  const marked = async (label: string) => {
+    for (const o of ['Advisory', 'Watch', 'Warning', 'Emergency']) {
+      if (o === label) await expect(button(o), `${o} is marked on air`).toHaveAttribute('aria-pressed', 'true');
+      else await expect(button(o), `${o} is not marked`).not.toHaveAttribute('aria-pressed', 'true');
+      await expect(button(o)).toBeEnabled();
+    }
+  };
+
+  await panel.getByRole('button', { name: '▶ Play' }).click();
+  await shows('Advisory');
+  await marked('Advisory');
+  await button('Watch').click();
+  await shows('Watch');
+  await marked('Watch');
+  // Data from elsewhere (a host, another panel) shows Warning: the mark moves, the machine stays.
+  const chip = panel.locator('.state-chip');
+  const machine = await chip.textContent();
+  await panel.evaluate(({ name, level }) => new BroadcastChannel(name).postMessage({ t: 'update', data: { [level]: 'warning' } }), { name: channel, level });
+  await shows('Warning');
+  await marked('Warning');
+  await expect(chip, 'data never moves the machine').toHaveText(machine!);
+  // Pressing the marked level sends nothing; an unmarked one goes.
+  const before = await events();
+  await button('Warning').click();
+  await panel.waitForTimeout(500);
+  expect(await events(), 'the marked button sent nothing').toBe(before);
+  await shows('Warning');
+  await button('Watch').click();
+  await expect.poll(events).toBe(before + 1);
+  await shows('Watch');
+  await marked('Watch');
+  await panel.close();
+  await graphic.close();
 });
 
 // TL5 group 5 (AC-7): Clear is data (the choice's field set empty), so every host clears a verdict;

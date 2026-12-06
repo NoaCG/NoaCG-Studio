@@ -4,22 +4,16 @@
 // look, no arc. This is the other half of the same subject — the vote while it is happening —
 // and the difference is entirely in the states:
 //
-//     voting ──(timer: the window runs out)──▶ closed ──▶ result ──▶ called
-//        │      ──(operator: "Close voting")──▶            ▲
+//     voting ──(operator: "Close voting")──▶ closed ──▶ result ──▶ called
 //        └──────────────── next / "Show result" ───────────┘
 //
-// TWO WAYS TO CLOSE, and that is the point. The window is a real `timer` transition — a
-// `gsap.delayedCall` armed by the interpreter when the entrance timeline settles, so the bench's
-// timeScale and the render pipeline's virtual clock drive it for free, and a scrubbed or settled
-// board never arms one and so can never close the vote under the operator. The manual "Close
-// voting" button is the same arrow drawn by hand, because on air the presenter's "that's it,
-// voting is closed" is what actually ends a vote; the window is the safety net behind it.
-//
-// KNOWN LIMIT, stated rather than hidden: the window's length is AUTHORED data on the arrow
-// (editable in the node editor, or in the JSON), not a field the operator sets per play. Timer
-// transitions carry a fixed `after`, and inventing a second, field-driven clock that could
-// disagree with it would be worse than saying so. Shows that need a per-play window close by
-// hand — which is the button above, and the commoner workflow anyway.
+// ONLY THE OPERATOR CLOSES THE VOTE (issue #2333). The board used to arm a 20-second `timer`
+// arrow from voting to closed as a "safety net", which on air dropped the VOTE NOW badge while
+// phones were still voting: votes arrive over minutes, and the graphic cannot tell anyone it closed
+// itself. A timer on operator-visible state is a fact no controller can observe
+// (docs/OGRAF_STATE_IN_FIELDS.md 4b), so it went, here and therefore on every board that walks this
+// arc. The presenter's "that's it, voting is closed" is the Close voting button; Show result and
+// Next still walk straight on, so a board on a bare playout server runs the whole arc.
 //
 // The WINNER is a call, not a keyframe, for the same reason the quiz's answer reveal is: which
 // row wins depends on the counts the operator typed, so it has no fixed target. Everything else
@@ -36,18 +30,13 @@ import { pl05, PL05_SAMPLES } from '../poll/pl05';
 import { POLL_CONTENT } from '../poll/shared';
 import type { GraphicType, TypeControlEvent, TypeMachine } from './graphicType';
 
-/** The voting window, in speed-relative seconds: how long the board holds the vote open before
- *  closing it by itself. Short enough that a preview shows the whole arc without a wait, and
- *  the one number to change when a show wants a longer window. */
-const VOTING_WINDOW = 20;
-
 /**
  * THE LIVE VOTE'S ARC, exported so imported artwork can walk it too
  * (docs/GRAPHIC_BEHAVIOUR_PLAN.md §12). A student's own poll board is the same graphic drawn by
  * somebody else: the vote is open, it closes, the figures land, a winner is called. Sharing the
  * declaration rather than restating it is the same move the answer board's machine made for the
- * quiz pilot, and it has the same payoff — a binding that needs a different arc FILTERS this one
- * (the imported board drops the automatic window below), so the two can never drift.
+ * quiz pilot, and it has the same payoff — a binding that needs a different arc FILTERS this one,
+ * so the two can never drift.
  */
 export const LIVE_POLL_MACHINE: TypeMachine = {
   main: {
@@ -73,10 +62,7 @@ export const LIVE_POLL_MACHINE: TypeMachine = {
           },
         },
         edges: [
-          // The window: armed when the entrance settles, and cancelled the moment the
-          // operator leaves the state by any other arrow.
-          { from: { waypoint: 0 }, to: 'closed', trigger: 'timer', after: VOTING_WINDOW },
-          // The presenter's own "that's it" — the same arrow, drawn by hand.
+          // The presenter's own "that's it". The only way in: no timer closes a vote.
           { from: { waypoint: 0 }, to: 'closed', trigger: 'operator', event: 'close' },
           { from: 'closed', to: { waypoint: 1 }, trigger: 'operator', event: 'result' },
           // And the rejoin, so an operator who closed the vote can still just press Next.

@@ -766,6 +766,51 @@ test('tracked cue draft recovery reads the stored predecessor when the productio
   await expect(row(page, 'Other stored edit')).toBeVisible();
 });
 
+// #2885: the typing's save committed, another write of the page moved the cue from there, and the
+// tab died before the next save landed. The moved text is listed under the edit; any other is not.
+for (const [stored, recovered] of [['Moved by another write', true], ['Changed in another tab', false]] as const) {
+  test(`tracked cue draft recovery over a ${recovered ? 'listed move' : 'text it does not list'} of its committed save (#2885)`, async ({ page }) => {
+    const ids = await seed(page);
+    await page.goto('/app#/home');
+    await expect(page.getByTestId('home-page')).toBeVisible();
+    await page.evaluate(async ({ showId, cueId, stored }) => {
+      const { durable } = await __noacgImport('/src/model/durableStore.ts');
+      const key = 'spx-gfx-shows';
+      const docs = JSON.parse(durable.getItem(key)!) as Show[];
+      const cue = docs.find(doc => doc.id === showId)!.cues!.find(item => item.id === cueId)!;
+      const base = { label: cue.label, note: cue.note ?? null, values: cue.values };
+      const saved = { ...base, label: 'First saved revision' };
+      const stream = '00000000-0000-4000-8000-000000000003';
+      localStorage.setItem('spx-gfx-owed-cue-edits', JSON.stringify({ v: 1, shows: {
+        [showId]: { cueId, bases: [base, { ...base, label: 'Moved by another write' }], fields: { ...base, label: 'Typed after the move' }, commit: { stream, revision: 2 } },
+      } }));
+      cue.label = stored;
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open('noacg-studio');
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction('kv', 'readwrite');
+          const store = tx.objectStore('kv');
+          store.put(JSON.stringify(docs), key);
+          store.put(JSON.stringify({ v: 1, cueId, revision: 1, text: saved, submitted: saved }),
+            '__cue-draft-v1:' + encodeURIComponent(showId) + ':' + stream);
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+        });
+      } finally { db.close(); }
+    }, { showId: ids.show, cueId: ids.cues[0], stored });
+    await page.goto('/app#/production/' + ids.show);
+    await expect(page.getByTestId('production-page')).toBeVisible();
+    await expect.poll(() => page.evaluate(id =>
+      JSON.parse(localStorage.getItem('spx-gfx-owed-cue-edits') ?? '{}').shows?.[id] ?? null, ids.show)).toBeNull();
+    await expect(row(page, 'Typed after the move')).toHaveCount(recovered ? 1 : 0);
+    await expect(row(page, stored)).toHaveCount(recovered ? 0 : 1);
+  });
+}
+
 test('tracked cue draft receipt survives a temporary hide and is removed on disposal', async ({ page }) => {
   const ids = await seed(page);
   await select(page, 'Alpha');

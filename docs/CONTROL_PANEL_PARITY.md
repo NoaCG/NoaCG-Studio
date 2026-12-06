@@ -107,10 +107,9 @@ the graphic only on Update or Play.
 - **Walk, measured:** `enter` -(close)→ `closed` -(result)→ `result` -(call)→ `called`.
   `Call the winner` is greyed until the figures are on screen, which is the type's own claim.
 - **Missing / to know:**
-  - **The 20-second voting window is invisible and unreachable.** It is a `timer` arrow authored on
-    the type (`VOTING_WINDOW`), so the board closes itself while the operator watches, with nothing
-    on the page saying it will, and no way to set it per play. The type file states this as a known
-    limit; the control page does not.
+  - **The 20-second voting window is gone (#2333).** It was a `timer` arrow authored on the type,
+    so the board closed itself while the operator watched, with nothing on the page saying it would.
+    Only the operator closes a vote now.
   - **`called` is a dead end for » Next.** The branch has no outgoing arrow, so after calling a
     winner the only way off air is ■ Stop. Pressing » Next does nothing and says nothing.
 
@@ -248,8 +247,9 @@ never got that treatment.
 the chip flipped to `closed` on its own between the 20 s and 22 s samples - the authored window,
 armed when the entrance settled, exactly as the type says. The page shows nothing about it before
 or after: no countdown, no "closing in", no way to set the window per play, and afterwards nothing
-distinguishes "the operator closed it" from "it closed itself". Two shipped types close a real loop
-on a timer (live vote, chat highlight) and a third (transition) clears itself; none of them can say
+distinguishes "the operator closed it" from "it closed itself". (The live vote's window was removed
+in #2333.) One shipped type closes a real loop on a timer (chat highlight) and another (transition)
+clears itself; none of them can say
 so on an operator surface.
 
 The approved quiz blueprints go further than "say so": they carry a `TIMER (SEC)` **stepper as an

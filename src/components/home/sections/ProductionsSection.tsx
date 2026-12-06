@@ -610,7 +610,7 @@ export default function ProductionsSection({
             title="Copy the browser-output URL (the one your playout client loads)"
             data-testid="copy-production-output"
           >
-            {copiedLink === r.id ? '✓ Copied' : <><IconLink /> Output URL</>}
+            {copiedLink === r.id ? 'Link copied' : <><IconLink /> Output URL</>}
           </button>
         )}
         <button

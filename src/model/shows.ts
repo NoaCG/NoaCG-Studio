@@ -11,6 +11,7 @@ import type { ProjectBrand } from './brand';
 import {
   collectionFields,
   externalReadOnly,
+  recipeEnvelopeError,
   selectedFields,
   selectionFrozen,
   selectionKeep,
@@ -31,7 +32,7 @@ import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readO
 import type { JsonValue } from './productionData';
 import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
-import { followCueCommit, type CueFields, type DraftCommitId } from './cueDraftCommit';
+import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
 import type { TeamCueDraftText } from './teamShowMerge';
 import { uuid } from './id';
@@ -1823,12 +1824,8 @@ export async function recoverPersonalCueDraft(
     const current = list.find(show => show.id === showId && !show.deleted && !show.teamId);
     const cue = current?.cues?.find(candidate => candidate.id === edit.cueId);
     if (!current || !cue) return { unchanged: true };
-    const actual = cueFieldsKey(cue);
-    const baseline = prior ? [prior.text] : edit.bases.slice(0, 1);
-    if (actual === cueFieldsKey(edit.fields) || !baseline.some(text => cueFieldsKey(text) === actual)) {
-      return { unchanged: true };
-    }
-    const fields = prior ? followCueCommit(edit.fields, prior.submitted, prior.text) : edit.fields;
+    const fields = recoveredCueFields(edit, prior, cueFieldsKey(cue), cueFieldsKey);
+    if (!fields) return { unchanged: true };
     const before = rundownSlice(current);
     const refused = storedPatch(show => {
       const target = show.cues?.find(candidate => candidate.id === edit.cueId);
@@ -2758,8 +2755,12 @@ export function connectShowSource(
  * mapping, in one write. Called by control/connectorReview.ts `connectConnector` only, which builds
  * the configuration and lets through only a recipe `readSourceRecipe` reads (no other key can sit
  * in a show or an export). REVISION-FENCED: `fence` is the reused source's configuration as the
- * review read it (JSON), and a source whose configuration moved since, or one held read-only (a
- * later version), refuses the whole write. A refused field is reported, never bound.
+ * review read it (JSON). The whole write is refused when the stored source's configuration moved
+ * since or it is held read-only (a later version), and when the incoming configuration is of a
+ * later version, has no whole config revision, or carries a recipe whose envelope is not this
+ * version's, for this source and revision (productionData `recipeEnvelopeError`; each output's
+ * grammar is checked by connectorReview's `readSourceRecipe` before it calls here). A refused field
+ * is reported, never bound.
  */
 export function connectConnectorSource(
   showId: string,
@@ -2773,6 +2774,13 @@ export function connectConnectorSource(
     const existing = at < 0 ? null : show.sources![at];
     if (existing && (existing.kind !== 'external' || externalReadOnly(existing))) return 'This connector was set up by a later version, so it is read-only here.';
     if ((existing ? JSON.stringify(existing.config) : null) !== fence) return 'This connector changed while the review was open. Read it again.';
+    // This build writes only a registration and recipe of its own versions, made for this source
+    // and its config revision (the outputs' own grammar is connectorReview's `readSourceRecipe`).
+    if (externalReadOnly(source)) return 'This build cannot save a connector of a later version.';
+    const { v, configRevision, mapping } = (source.config ?? {}) as { v?: unknown; configRevision?: unknown; mapping?: unknown };
+    if (v !== 1 || typeof configRevision !== 'number' || !Number.isInteger(configRevision) || configRevision < 1) return 'This connector has no configuration this build reads.';
+    const problem = mapping === undefined || mapping === null ? null : recipeEnvelopeError(mapping, source.id, configRevision);
+    if (problem) return `This mapping cannot be saved: ${problem}.`;
     const before = JSON.stringify([show.bindings, show.sources]);
     // A reused source keeps its Pause and id; its name and configuration are the review's.
     const next = existing ? { ...existing, label: source.label.trim() || existing.label, config: source.config } : source;

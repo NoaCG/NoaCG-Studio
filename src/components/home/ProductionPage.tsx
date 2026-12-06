@@ -115,6 +115,7 @@ import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
 import { runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
+import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
 import { createOscMarks } from '../../control/oscMarks';
 import { decideVerb } from '../../control/verbDispatch';
@@ -203,6 +204,7 @@ import {
   fieldDescriptors,
   formatMachineState,
   isEventLegal,
+  isShowing,
   backTarget,
   machineStateNames,
   movedStateNames,
@@ -535,6 +537,8 @@ const oscSentStore = (showId: string): NonNullable<FolderPlayoutIo['oscSent']> =
     },
   };
 };
+/** The operator's Stop sending: every press of this page still out, an All out included (#2656). */
+const stopEverySend = () => stopSending();
 /** The verbs' browser half (control/graphicVerbs.ts): the wire's doors, the press rules of
  *  control/controlModel.ts (which Node cannot load), the clock and the bound presses' timer. */
 const GRAPHIC_VERB_IO: GraphicVerbIo = {
@@ -943,6 +947,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const airedData = usePacedPart(session.air, airedOf);
   const airedRef = useRef(airedData);
   airedRef.current = airedData;
+  /** When a choice's on-air mark can be trusted: not between this page's send to a graphic and its
+   *  answer after it (control/markWaits.ts, #2849). */
+  const markWaits = useMemo(() => createMarkWaits({ setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) }), []);
+  useEffect(() => () => markWaits.dispose(), [markWaits]);
+  const waitingMarks = useStorePart(markWaits.part);
   /** What the WIRE said was live when this page resolved the production - null until it seeded,
    *  and never written by anything this operator does. The boot recovery below is keyed on it. */
   const bootLive = usePacedPart(session.air, bootLiveOf);
@@ -1161,6 +1170,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   }, []);
   const noteMachineState = useCallback(
     (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => {
+      // Any answer after a send reflects it: the graphic takes its messages in order.
+      markWaits.answered(graphic);
       setMachineStates((m) => {
         if (JSON.stringify(m[graphic] ?? null) === JSON.stringify(state)) return m;
         return { ...m, [graphic]: state };
@@ -1173,7 +1184,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         return { ...m, [graphic]: overflow };
       });
     },
-    [],
+    [markWaits],
   );
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -1874,7 +1885,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     return typedWrites.current.then(() => native);
   }, [flushCueDraft]);
   const drawnDraft = useDrawnDraft(cueDraft.part, session.geometry as StorePart<unknown>);
-  const history = useRundownHistory(show ?? null, setShows, setRundownNote, (a, b) => historySafety.current(a, b), cancelDraft);
+  const history = useRundownHistory(show ?? null, setShows, setRundownNote, (a, b) => historySafety.current(a, b), cancelDraft, cueDraft.rebased);
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);
   // An edit recorded when a page of this production last went (control/cueDraft.ts `recover`),
@@ -3107,7 +3118,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       // When this page's newest send left: its row can arrive before its answer does.
       if (delta > 0) lastSendRef.current = wallClock();
       setSendingNow((n) => Math.max(0, n + delta));
+      markWaits.sending(delta);
     },
+    sent: markWaits.sent,
     owed: setSendOwed,
     loggedAt: setLoggedAt,
     noOutput: () => setNoOutputTake(true),
@@ -3886,6 +3899,10 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       await flushDraft(); await history.closeGroup();
     },
     boundFields,
+    voteFigures: (graphic) => {
+      const map = pollFieldMap(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []);
+      return map ? [map.options, map.count, map.status].filter((f): f is string => !!f) : [];
+    },
     selectionFor: (cue, graphic) => selectionTake(cue, graphic, selectionFacts()),
     // After the wait: a typed form's edit it landed is in the record, newer than this render's cue.
     typedFor: (cue, graphic) => {
@@ -4243,6 +4260,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     live: selectedLayerLive,
     // A declared OGraf action is not the machine's: its legality is unknown, never greyed by it (E2.1).
     legal: (event) => !!events.find((b) => b.event === event)?.typed || isEventLegal(legality, event, machineState),
+    showing: (event) => !!selectedGraphic && !waitingMarks.has(selectedGraphic) && isShowing(machineState, event),
     labelOf: (key) => descriptors.find((d) => d.key === key)?.label,
     aired: selectedGraphic ? (airedData[selectedGraphic] ?? null) : null,
     fire: (b) => void fireEvent(b),
@@ -4402,6 +4420,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       aired: live ? (airedData[graphic] ?? null) : null,
       arrange: arrangeFor(show.profile, graphic),
       candidate: sel.editingCue ? candidateFields(sel.editingCue) : [],
+      unanswered: waitingMarks.has(graphic),
     });
     controlsThisRender.set(graphic, g);
     return g;
@@ -4478,6 +4497,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       actionButton: actionButtonFor({
         live,
         legal: g.legal,
+        showing: g.showing,
         labelOf: (key) => m.descriptors.find((d) => d.key === key)?.label,
         aired: g.aired,
         fire: (b) => void pressMarked(sel, b),
@@ -4684,7 +4704,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         selected={selectedFolder ? folderName(selectedFolder) : (selectedCue?.label ?? null)}
         note={note}
         stillSending={stillSending}
-        onStopSending={stopSending}
+        onStopSending={stopEverySend}
         now={now}
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
@@ -4984,7 +5004,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           onReady={programReady}
           onOverflow={notePreviewOverflow}
           air={programAir({ published: !!hostedSlug, sending: sendingNow, owed: sendOwed, unsent: pressesUnsent, stillSending, loggedAt, lost: !!hostedSlug && (offline || resolveWaiting), ran: ranLast })}
-          onStopSending={stopSending}
+          onStopSending={stopEverySend}
           serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
           programChip={
             chipGraphic ? (

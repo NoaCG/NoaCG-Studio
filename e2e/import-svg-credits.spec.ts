@@ -225,7 +225,10 @@ test('imported artwork credits preserve the complete design and roll off the who
   expect(replay.top).toBeCloseTo(start.top, 1);
   await pose(0.4);
   await page.getByTestId('verb-out').click();
-  await expect.poll(() => text.evaluate(() => (window as unknown as { noacgCreditsTween: unknown }).noacgCreditsTween)).toBeNull();
+  // Out stops the roll on the out animation's first tick, so a read can come first. Each read
+  // returns whether the tween is gone, never the tween: a live GSAP tween does not come back
+  // through evaluate at all, so one early read would outlast the whole poll.
+  await expect.poll(() => text.evaluate(() => (window as unknown as { noacgCreditsTween: unknown }).noacgCreditsTween === null)).toBe(true);
 
   // The downloadable browser overlay must carry the same artwork and engine without the app.
   const b64 = await page.evaluate(async () => {
@@ -914,7 +917,7 @@ async function lateFaceWalk(page: Page, builds: RollBuild[]) {
     await page.evaluate(() => (window as unknown as { stop(): void }).stop());
     // Out stops the roll, the editable one included (#2098), so a face landing after Out
     // measures no hidden roll.
-    await expect.poll(() => page.evaluate(() => (window as unknown as { noacgCreditsTween: unknown }).noacgCreditsTween), `${at}: Out stops the roll`).toBeNull();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { noacgCreditsTween: unknown }).noacgCreditsTween === null), `${at}: Out stops the roll`).toBe(true);
     await page.evaluate(() => { (window as unknown as { noacgCreditsOut?: unknown; noacgCreditsTween: unknown }).noacgCreditsOut = (window as unknown as { noacgCreditsTween: unknown }).noacgCreditsTween; });
     await page.evaluate(() => (window as unknown as { play(): void }).play());
     await expect.poll(() => page.evaluate(() => { const w = window as unknown as { noacgCreditsTween: unknown; noacgCreditsOut?: unknown }; return !!w.noacgCreditsTween && w.noacgCreditsTween !== w.noacgCreditsOut; }), `${at}: the replay starts`).toBe(true);
@@ -1592,7 +1595,7 @@ test('fixed-artwork credits drawn as separate layers enter and leave the whole f
       });
       for (const d of travel) expect(Math.abs(d - travel[0]), `${at}, ${take}: one block: ${travel.join(', ')}`).toBeLessThan(0.5);
       await page.evaluate(() => (window as unknown as { stop(): void }).stop());
-      await expect.poll(() => page.evaluate(() => (window as unknown as { noacgCreditsTween: unknown }).noacgCreditsTween), `${at}, ${take}: Out stops the roll`).toBeNull();
+      await expect.poll(() => page.evaluate(() => (window as unknown as { noacgCreditsTween: unknown }).noacgCreditsTween === null), `${at}, ${take}: Out stops the roll`).toBe(true);
     }
   }
 });

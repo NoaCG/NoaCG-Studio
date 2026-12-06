@@ -58,7 +58,7 @@ async function frame(page: Page) {
 }
 async function seek(page: Page, time: number) {
   const before = await page.getByTestId('foundation-canvas').getAttribute('data-request');
-  await page.evaluate(async time => {
+  await evaluateInPage(page, async time => {
     const { foundationDiagnostics } = await __noacgImport('/src/components/editorFoundation/Canvas.tsx');
     foundationDiagnostics()!.seek(time);
   }, time);
@@ -168,7 +168,7 @@ test('actual imported SVG wizard output loads with fields and artwork preserved'
 
 test('registry batch is atomic, undo/redo exact, cancellation and stale input preserve source', async ({ page }) => {
   await seed(page, true);
-  const result = await page.evaluate(async () => {
+  const result = await evaluateInPage(page, async () => {
     const { activeEditorSession } = await __noacgImport('/src/components/editorFoundation/documentAdapter.ts');
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
     const { parseAnimData } = await __noacgImport('/src/blocks/animData.ts');
@@ -205,7 +205,7 @@ test('registry batch is atomic, undo/redo exact, cancellation and stale input pr
 test('same-path asset bytes rebuild; key-only edits keep frame; old protocol identities refuse', async ({ page }) => {
   await seed(page, true);
   const initialGeneration = await page.getByTestId('foundation-canvas').getAttribute('data-generation');
-  await page.evaluate(async () => {
+  await evaluateInPage(page, async () => {
     const { activeEditorSession } = await __noacgImport('/src/components/editorFoundation/documentAdapter.ts');
     const { parseAnimData } = await __noacgImport('/src/blocks/animData.ts');
     const s = activeEditorSession(); const data = parseAnimData(s.port.read().js)!;
@@ -217,7 +217,7 @@ test('same-path asset bytes rebuild; key-only edits keep frame; old protocol ide
   expect(await page.getByTestId('foundation-canvas').getAttribute('data-generation')).toBe(initialGeneration);
   for (const colour of ['red', 'blue']) {
     const before = await page.getByTestId('foundation-canvas').getAttribute('data-generation');
-    await page.evaluate(async colour => {
+    await evaluateInPage(page, async colour => {
       const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
       const s = useTemplateStore.getState();
       const data = 'data:image/svg+xml;base64,' + btoa('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="' + colour + '"/></svg>');
@@ -272,7 +272,7 @@ test('F4 records input-to-presented-pose latency and responsive geometry', async
   const results: unknown[] = [];
   for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
     await page.setViewportSize(viewport);
-    await page.evaluate(async () => (await __noacgImport('/src/components/editorFoundation/Canvas.tsx')).foundationDiagnostics()!.resetMetrics());
+    await evaluateInPage(page, async () => (await __noacgImport('/src/components/editorFoundation/Canvas.tsx')).foundationDiagnostics()!.resetMetrics());
     for (let i = 0; i < 30; i++) {
       await page.locator('.ef-track[data-selector="#f' + (i % 5) + '"] .ef-layer').click();
       await seek(page, i % 2 ? .8 : 1.6);
@@ -293,7 +293,7 @@ test('zero-time key apply and undo paint the canonical values without rebuilding
   await page.getByRole('slider', { name: 'Playhead' }).focus();
   await page.keyboard.press('Home');
   await seek(page, 0);
-  await page.evaluate(async () => {
+  await evaluateInPage(page, async () => {
     const { activeEditorSession } = await __noacgImport('/src/components/editorFoundation/documentAdapter.ts');
     const session = activeEditorSession();
     session.execute({ documentId: session.documentId, expected: session.version(), transactionId: 'pixel-key',
@@ -313,7 +313,7 @@ test('zero-time key apply and undo paint the canonical values without rebuilding
 test('25/30 fps and half/normal/double speed use one effective clock and preserve stored keys', async ({ page }) => {
   await seed(page, true);
   for (const fps of [25, 30]) for (const speed of [.5, 1, 2]) {
-    const source = await page.evaluate(async ({ fps, speed }) => {
+    const source = await evaluateInPage(page, async ({ fps, speed }) => {
       const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
       const { parseAnimData, spliceAnimData } = await __noacgImport('/src/blocks/animData.ts');
       const s = useTemplateStore.getState(); const data = parseAnimData(s.template.js)!;
@@ -340,7 +340,7 @@ test('25/30 fps and half/normal/double speed use one effective clock and preserv
 
 test('confirmed save and reopen retain source, fields and assets after registry edits', async ({ page }) => {
   await seed(page, true);
-  const saved = await page.evaluate(async () => {
+  const saved = await evaluateInPage(page, async () => {
     const { activeEditorSession } = await __noacgImport('/src/components/editorFoundation/documentAdapter.ts');
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
     const { saveGraphicAs } = await __noacgImport('/src/store/saveActions.ts');
@@ -354,7 +354,7 @@ test('confirmed save and reopen retain source, fields and assets after registry 
     return { template: useTemplateStore.getState().template, id: useTemplateStore.getState().saved.graphicId };
   });
   await page.reload(); await ready(page);
-  const reopened = await page.evaluate(async id => {
+  const reopened = await evaluateInPage(page, async id => {
     const { graphicById } = await __noacgImport('/src/model/library.ts');
     const { openGraphicDoc } = await __noacgImport('/src/store/saveActions.ts');
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
@@ -371,7 +371,7 @@ test('scrub suppresses calls at zero and mid-step; broken source reports failure
   // write, so `ready` alone can pass on the OLD frame's settled state and the frame is then
   // replaced under the effect-count read below (CI, 2026-09-21). Wait for the rebuild first.
   const generation = await page.getByTestId('foundation-canvas').getAttribute('data-generation');
-  const original = await page.evaluate(async () => {
+  const original = await evaluateInPage(page, async () => {
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
     const { parseAnimData, spliceAnimData } = await __noacgImport('/src/blocks/animData.ts');
     const s = useTemplateStore.getState(); const data = parseAnimData(s.template.js)!;
@@ -383,12 +383,12 @@ test('scrub suppresses calls at zero and mid-step; broken source reports failure
   await ready(page);
   for (const time of [0, 1, .2, 3.5, 0]) await seek(page, time);
   expect(await (await frame(page)).evaluate(() => (window as unknown as { effectCount: number }).effectCount)).toBe(0);
-  await page.evaluate(async original => {
+  await evaluateInPage(page, async original => {
     const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
     useTemplateStore.getState().applyTemplate({ ...original, js: 'throw new Error("R1 deliberate failure");' });
   }, original);
   await expect(page.locator('.ef-stage-error')).toContainText('R1 deliberate failure');
-  await page.evaluate(async original => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().applyTemplate(original), original);
+  await evaluateInPage(page, async original => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().applyTemplate(original), original);
   await ready(page);
 });
 

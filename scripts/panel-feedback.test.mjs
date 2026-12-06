@@ -51,6 +51,10 @@ test("Take refuses when the toggle's direction changed since the key was drawn, 
   // The key said TAKE; the cue went on air from another screen, so SPACE would now take it off.
   assert.equal(judgePress(press(), snap({ space: 'take-off', live: ['cue_a'] }), snap(), ALL).outcome, 'stale');
   assert.equal(judgePress(press(), snap(), undefined, ALL).outcome, 'stale');
+  // A held One-by-one folder: its key named the cue a press takes next, so another next cue is stale (#2156).
+  const at = (cue) => snap({ selected: 'fold', step: { next: { cue, label: cue }, started: true, up: true } });
+  assert.equal(judgePress(press({ target: 'fold' }), at('cue_b'), at('cue_b'), ALL), null);
+  assert.deepEqual(judgePress(press({ target: 'fold' }), at('cue_c'), at('cue_b'), ALL), { outcome: 'stale', note: 'what Take does changed' });
 });
 
 test('walking the rundown and All out are never stale', () => {
@@ -79,6 +83,18 @@ test('a greyed verb or a blocked cue is not allowed; a verb this page does not r
   assert.deepEqual(judgePress(press({ verb: 'out' }), snap({ allowed: allowed({ out: false }) }), snap(), ALL), { outcome: 'not-allowed', note: 'Out is not allowed right now' });
   assert.equal(judgePress(press({ verb: 'take-cue', target: 'cue_b' }), snap({ blocked: ['cue_b'] }), snap(), ALL).outcome, 'not-allowed');
   assert.equal(judgePress(press({ verb: 'pause', target: 'cue_a' }), snap(), snap(), new Set(['take'])).outcome, 'not-here');
+});
+
+test('Play now is judged by its own list when the page gives one; Take a cue keeps `blocked` (#2835)', () => {
+  const runs = new Set([...ALL, 'trigger-cue']);
+  const onAir = snap({ live: ['cue_b'], playBlocked: ['cue_b'] });
+  assert.deepEqual(judgePress(press({ verb: 'trigger-cue', target: 'cue_b' }), onAir, onAir, runs), { outcome: 'not-allowed', note: 'Play now, keep selection is not allowed right now' });
+  assert.equal(judgePress(press({ verb: 'take-cue', target: 'cue_b' }), onAir, onAir, runs), null);
+  // Without the list (another page's snapshot), `blocked` answers for both.
+  assert.equal(judgePress(press({ verb: 'trigger-cue', target: 'cue_b' }), snap({ blocked: ['cue_b'] }), snap(), runs).outcome, 'not-allowed');
+  assert.equal(judgePress(press({ verb: 'trigger-cue', target: 'cue_b' }), snap(), snap(), runs), null);
+  // The list is not on the wire, so a change of it alone republishes nothing.
+  assert.equal(snapshotChanged(snap(), snap({ playBlocked: ['cue_b'] })), false);
 });
 
 test('a press id is remembered with its answer, for ten minutes and the last 256', () => {
@@ -131,8 +147,12 @@ test('a press reads only from a well-formed payload with press_id, never Realtim
 
 test('the wire state and rows carry what protocol §8 names, rows capped', () => {
   const s = wireState(snap(), { ver: 4, rowsVer: 1, page: 'p', claim: 2, where: 'control', label: 'Phone', at: 9 });
-  assert.deepEqual(Object.keys(s).sort(), ['allowed', 'at', 'blocked', 'bridge', 'claim', 'clip', 'label', 'live', 'page', 'rowsVer', 'selected', 'space', 'title', 'v', 'ver', 'warn', 'where'].sort());
+  assert.deepEqual(Object.keys(s).sort(), ['allowed', 'at', 'blocked', 'bridge', 'claim', 'clip', 'label', 'live', 'page', 'rowsVer', 'selected', 'space', 'step', 'title', 'v', 'ver', 'warn', 'where'].sort());
   assert.deepEqual(s.warn, [10, 5]);
+  // No folder step: null on the wire, never absent (#2156).
+  assert.equal(s.step, null);
+  const step = { next: { cue: 'cue_b', label: 'Ben' }, started: true, up: true };
+  assert.deepEqual(wireState(snap({ step }), { ver: 4, rowsVer: 1, page: 'p', claim: 2, where: 'production', label: 'Desk', at: 9 }).step, step);
   const many = Array.from({ length: PANEL_ROWS_MAX + 5 }, (_, i) => ({ id: `c${i}`, label: `${i}`, kind: 'cue', source: 'graphic' }));
   const r = wireRows(many, 3);
   assert.equal(r.rows.length, PANEL_ROWS_MAX);

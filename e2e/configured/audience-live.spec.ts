@@ -108,7 +108,7 @@ test.describe(() => {
     try {
       expect(await reader.read(await join.getByTestId('join-qr').screenshot()), 'the QR on screen').toBe(joinUrl);
       await join.getByTestId('join-copy').click();
-      await expect(join.getByTestId('join-copy')).toHaveText('✓ Copied');
+      await expect(join.getByTestId('join-copy')).toHaveText('Link copied');
       expect(await ws.evaluate(() => navigator.clipboard.readText())).toBe(joinUrl);
       const [png] = await Promise.all([ws.waitForEvent('download'), join.getByTestId('join-qr-png').click()]);
       expect(png.suggestedFilename()).toBe(`join-${expected}.png`);

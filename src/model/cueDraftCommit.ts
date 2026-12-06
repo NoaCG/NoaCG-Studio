@@ -24,6 +24,23 @@ export function isCueDraftFields(value: unknown): value is CueFields {
     && Object.values(values).every(field => typeof field === 'string');
 }
 
+/** What a tracked recovery writes over a stored cue whose text is `actual` (as `key` reads a text),
+ *  or null to leave it. With no committed save of the typing, only over the text the typing started
+ *  from. With one (`prior`), over that save's text, following it; or over a text a write that was not
+ *  the typing's own moved a saved text to (`bases` after the first, control/cueDraft.ts `rebased`),
+ *  where the typing is written whole, as the page's next save would have written it (#2885). */
+export function recoveredCueFields(
+  edit: { bases: CueFields[]; fields: CueFields },
+  prior: DraftCommit | undefined,
+  actual: string,
+  key: (text: CueFields) => string,
+): CueFields | null {
+  if (actual === key(edit.fields)) return null;
+  if (!prior) return edit.bases.length && key(edit.bases[0]) === actual ? edit.fields : null;
+  if (key(prior.text) === actual) return followCueCommit(edit.fields, prior.submitted, prior.text);
+  return edit.bases.slice(1).some(text => key(text) === actual) ? edit.fields : null;
+}
+
 /** A newer edit inherits accepted fields unless the operator changed them again. */
 export function followCueCommit(fields: CueFields, submitted: CueFields, text: CueFields): CueFields {
   const values = { ...text.values };

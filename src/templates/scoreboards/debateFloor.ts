@@ -116,6 +116,7 @@ var debateExpired = { a: false, b: false };
 var debateDocked = null;         // the side wearing a just-taken penalty, or null
 var debateOffAir = false;        // the board has gone down, and no Take or snap has brought it back
 var debateWireSince = 0;         // the instant the wire's stamp put the running side on, else 0
+var debateWireRestamped = null;  // the side the wire last re-stamped while it held the floor (a dock)
 
 function debateClockEl(side) { return document.getElementById(side === 'a' ? '${parts.clockA}' : '${parts.clockB}'); }
 
@@ -354,6 +355,18 @@ function applyPenalty() {
   var cost = debatePenaltySeconds();
   if (badge) badge.textContent = '-' + cost;
   if (!debateActive) return;
+  // THE WIRE HAS ALREADY DOCKED IT. On /output and PROGRAM the penalty's own stamp follows its
+  // event, and this call runs a frame after the event, so the running side usually arrives here
+  // stamped at this event's instant with the docked time. Docking again would take the penalty
+  // twice (#2914). A newer stamp is a Switch from the same poll: the wire has docked the speaker
+  // this penalty was for, and that side, not the one now speaking, wears it. A renderer the wire
+  // never stamps still docks here.
+  if (debateWireSince >= debateNow()) {
+    debateDocked = debateWireRestamped || debateActive;
+    debateWireRestamped = null;
+    debatePaintClockColors();
+    return;
+  }
   var live = debateTimer
     ? Math.max(0, Math.ceil((debateDeadline - debateNow()) / 1000))
     : debateRemaining(debateActive);
@@ -429,6 +442,9 @@ function speakingClockUpdate(key, value) {
     // The wire says this side is running, and what it read when. Anchoring to the origin rather
     // than to this browser is what makes two browser sources of the same debate paint the same
     // second, and what lets a renderer that boots mid-speech land on the right one.
+    // A stamp for the side already speaking re-anchors it (a penalty's dock); one for the other
+    // side is a Switch, which leaves that record alone.
+    if (side === debateActive) debateWireRestamped = side;
     debateStopTimer();
     debateActive = side;
     debateWireSince = origin;

@@ -24,7 +24,9 @@ const deferred = () => {
 };
 
 /** Execute the real save controller with a delayed disk and RPC, without an account/server. */
-function harness(pending = true, graphics = [], storage = undefined, settle = { settleGraphics: (graphics) => ({ graphics, changed: false }) }, retainFails = { left: 0 }, cues = undefined, extra = {}) {
+/** `env` (#2715): `start` runs the controller's own start, with `globals` (the browser's timers and
+ *  events), `teams` and `from` (the reads a start makes) standing in for the page. */
+function harness(pending = true, graphics = [], storage = undefined, settle = { settleGraphics: (graphics) => ({ graphics, changed: false }) }, retainFails = { left: 0 }, cues = undefined, extra = {}, env = {}) {
   const disk = deferred();
   const request = deferred();
   const requests = [];
@@ -33,8 +35,8 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   let local = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics, ...(cues ? { cues } : {}), ...extra };
   let retained = { local };
   const stubs = {
-    './supabase': { getSupabase: async () => ({ storage, rpc: async (name, args) => { if (name === 'team_designs_state') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
-    './teams': {},
+    './supabase': { getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_designs_state') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
+    './teams': env.teams ?? {},
     './assets': assets,
     './pacing': pacing,
     // Saves in parts (live-publishing G4) are off here: the whole save these tests pin.
@@ -43,7 +45,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     // Team designs (live-publishing G5) are not installed here: records are whole, as these tests pin.
     './teamDesigns': { forgetDesigns: () => {}, savesSplit: () => false, splitRecord: async () => null, resolveRecord: async (_id, doc) => doc },
     '../model/shows': { separateMergedScenes: show => show },
-    '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: doc => { local = doc; }, clearTeamShows: () => {} },
+    '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: doc => { local = doc; }, clearTeamShows: () => {}, applyServerTeamShows: () => {}, setTeamShowsStatus: () => {}, onTeamShowEdit: () => () => {} },
     '../model/rundownHistory': history,
     '../model/teamShowMerge': teamMerge,
     // The send-time settle (live-publishing W2) is copy-settle.test.mjs's; nothing here differs in design.
@@ -56,13 +58,14 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
       },
       pendingTeamEdits: () => retained ? { show: retained } : {},
       acknowledgeTeamEdit: (_owner, _id, sent) => { if (JSON.stringify(retained?.local) === JSON.stringify(sent)) retained = null; },
+      forgetTeamEdit: () => { retained = null; },
     },
   };
   // Only seed the controller's existing revision and announce real edits. No save implementation
   // is duplicated here: flushTeamProduction/pushSave are the production module's own functions.
   const setup = `
     export function seedForTest(doc: Show, pending: boolean) {
-      running = { userId: 'owner', stop: () => {} };
+      running ??= { userId: 'owner', stop: () => {} };
       server.set(doc.id, { token: 'base', doc, teamId: 'team', updatedBy: 'owner' });
       if (pending) { dirty.add(doc.id); setSaving(doc.id, 'pending'); }
     }
@@ -78,7 +81,8 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   vm.runInNewContext(compiled, { exports, require: name => {
     assert.ok(name in stubs, `unexpected dependency: ${name}`);
     return stubs[name];
-  }, setTimeout: () => 1, clearTimeout: () => {} });
+  }, setTimeout: () => 1, clearTimeout: () => {}, ...env.globals });
+  if (env.start) exports.startTeamSync('owner');
   exports.seedForTest(local, pending);
   return {
     controller: exports, disk, request, requests, names, answers,
@@ -477,7 +481,7 @@ function refreshHarness() {
         ? { in: (_col, ids) => { fetched.push(ids); const d = deferred(); docs.push(d); return d.promise; } }
         : { order: () => { if (!reads.headsHeld) return Promise.resolve({ data: heads, error: null }); const d = deferred(); headReads.push(d); return d.promise; } },
       insert: (row) => ({ select: () => ({ single: async () => ({ data: { id: row.id, team_id: row.team_id, updated_at: 'moved', updated_by: 'owner' }, error: null }) }) }),
-      delete: () => ({ eq: (_col, id) => ({ select: async () => ({ data: [{ id }], error: null }) }) }),
+      delete: () => ({ eq: (_col, id) => ({ select: async () => { heads = heads.filter(h => h.id !== id); return { data: [{ id }], error: null }; } }) }),
     }),
     // A database before team designs (live-publishing G5): the state call answers that it is absent.
     rpc: async (name) => (name === 'team_designs_state' ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } : answers.shift()),
@@ -509,7 +513,7 @@ function refreshHarness() {
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (graphics) => ({ graphics, changed: false }) },
     '../model/durableStore': { canAuthorAccount: () => true, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
-    '../model/teamOutbox': { retainTeamEdit: () => {}, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox },
+    '../model/teamOutbox': { retainTeamEdit: () => {}, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox, forgetTeamEdit: (_owner, id) => { delete outbox[id]; } },
   };
   const setup = `
     export function seedForTest(doc: Show) {
@@ -655,6 +659,77 @@ test('an edit the pass restores from the outbox shows the head the server just l
   assert.equal(h.controller.getTeamState().heads.show.updatedAt, 't2');
 });
 
+test('a production this tab deletes while the heads are read is not brought back by its outbox edit (#2568)', async () => {
+  const h = refreshHarness();
+  const first = { id: 'show', teamId: 'team', version: 2, name: 'First', graphics: [] };
+  // A tab's first pass: the edit is in the outbox, neither dirty nor on its way.
+  h.outbox.show = { token: 'base', base: first, local: { ...first, name: 'Mine' }, teamId: 'team', updatedBy: 'owner' };
+  h.reads.headsHeld = true;
+  const pass = h.controller.refreshForTest();
+  while (h.headReads.length === 0) await h.settle();
+  const listed = h.heads(); // the list as the server answered before the delete
+  h.reads.held = true;
+  h.reads.headsHeld = false;
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  assert.deepEqual(Object.keys(h.outbox), [], 'its held edit went with it');
+  // Another window of this account still held the edit and writes it back.
+  h.outbox.show = { token: 'base', base: first, local: { ...first, name: 'Mine' }, teamId: 'team', updatedBy: 'owner' };
+  h.headReads[0].resolve({ data: listed, error: null });
+  // The old list makes `show` look unread; the read answers with the row as it was then.
+  let done = false;
+  void pass.then(() => { done = true; });
+  while (!done && h.docs.length === 0) await h.settle();
+  h.docs[0]?.resolve({ data: [{ ...listed[0], doc: { id: 'show', version: 2, name: 'First', graphics: [] } }], error: null });
+  await pass;
+  assert.equal(h.name('show'), undefined, 'the deleted production stays off the page');
+  assert.equal(h.controller.knownForTest('show'), undefined);
+  assert.equal(h.controller.getTeamState().heads.show, undefined);
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'and no save is owed for it');
+  assert.deepEqual(h.fetched.at(-1), ['show'], 'the row the old list named was read and not taken');
+  h.reads.held = false;
+  await h.controller.refreshForTest();
+  assert.equal(h.name('show'), undefined, 'a later pass does not restore it either');
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+  assert.equal(h.controller.getTeamState().notes.show, undefined);
+});
+
+test('a save asked for while the delete is out does not go (#2568)', async () => {
+  const h = refreshHarness();
+  h.edit('show', 'Mine');
+  const unsent = { data: { saved: true, updated_at: 't3', updated_by: 'owner' }, error: null };
+  h.answers.push(unsent);
+  const deleting = h.controller.deleteTeamProduction({ id: 'show' });
+  const flushing = h.controller.flushTeamProduction('show');
+  assert.equal((await deleting).error, null);
+  await flushing;
+  assert.deepEqual(h.answers, [unsent], 'no save was sent');
+  assert.equal(h.name('show'), undefined);
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+});
+
+test('a production deleted with an unsaved edit leaves no save owed (#2568)', async () => {
+  const h = refreshHarness();
+  h.edit('show', 'Mine');
+  assert.equal(h.controller.getTeamState().saving.show, 'pending');
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  await h.controller.refreshForTest();
+  assert.equal(h.name('show'), undefined);
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+  assert.equal(h.controller.getTeamState().notes.show, undefined);
+});
+
+test('a production is not deleted while its save is on the way (#2568)', async () => {
+  const h = harness(false);
+  h.edit('Mine');
+  const saving = h.controller.pushForTest('show');
+  h.disk.resolve(null);
+  while (h.requests.length === 0) await new Promise(resolve => setImmediate(resolve));
+  assert.match((await h.controller.deleteTeamProduction({ id: 'show' })).error, /finish saving/);
+  assert.equal(h.local().name, 'Mine', 'the production stays as it was');
+  h.request.resolve({ data: { saved: true, updated_at: 't2', updated_by: 'owner' }, error: null });
+  await saving;
+});
+
 // #2615 (evidence/fix-2615.md): a refusal from the v2 functions carries the token alone; the page
 // reads what changed since the version it last read, applies it to the stored form it kept, merges
 // as before and saves again.
@@ -794,4 +869,97 @@ test('a read answered after the session ended is dropped, and the next session r
   h.answers.push(refusal('t2'), changes('t2', everyMember(stored)), { data: { saved: true, updated_at: 't3' }, error: null });
   await h.controller.pushForTest('show');
   assert.deepEqual(plain(h.requests[3].p_map), { f: 's1', m: {} });
+});
+
+// #2715, as the trace of a failing five-person check shows it (endurance run 47580928578, run 15):
+// the editor whose browser went offline typed four texts there, and each save failed at the fetch,
+// doubling the production's wait (#2618). Back online, its save carried the token from before and
+// was refused four times running while two teammates kept saving; that counted as one more failure,
+// so the next try waited 22 to 38 s and the check's deadline passed with the text typed before the
+// connection went still in the record. Online, the waits the offline failures built are forgotten.
+async function offlineThenOnline({ online = true } = {}) {
+  const timers = [];
+  const listeners = {};
+  const globals = {
+    setTimeout: (run, ms) => timers.push({ run, ms, live: true }),
+    clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
+    setInterval: () => 0,
+    clearInterval: () => {},
+    window: { addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener: () => {} },
+    document: { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} },
+  };
+  // Every read answers: being back online is not what the save waits for.
+  const teams = { listMyTeams: async () => ({ teams: [], error: null }), listMyTeamMembers: async () => ({ members: [], error: null }) };
+  const heads = [{ id: 'show', team_id: 'team', updated_at: 'base', updated_by: 'owner' }];
+  const from = () => ({ select: () => ({ order: async () => ({ data: heads, error: null }) }) });
+  const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { start: true, globals, teams, from });
+  const stored = storedOf(h.local());
+  h.edit('Typed offline');
+  h.disk.resolve(null);
+  // Each typed text flushes its save at once (useRundownHistory's commit), so the saves are pushed
+  // here directly; the retry timers between them are not run.
+  for (let i = 0; i < 4; i++) {
+    h.answers.push({ data: null, error: { message: 'TypeError: Failed to fetch' } });
+    await h.controller.pushForTest('show');
+  }
+  const waiting = () => timers.filter(t => t.live);
+  assert.equal(h.controller.getTeamState().saving.show, 'failed');
+  assert.ok(Math.min(...waiting().map(t => t.ms)) >= 12_000, 'offline, the retry waits out the backoff');
+  if (online) {
+    listeners.online();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return { h, stored, waiting, listeners };
+}
+
+test('back online, a team save that failed offline is set to go on its debounce, not after its backoff (#2715)', async () => {
+  const { h, waiting } = await offlineThenOnline();
+  const next = waiting();
+  assert.equal(next.length, 1, 'one save is set to go');
+  assert.ok(next[0].ms <= 600, `back online, the save goes within its debounce, not in ${next[0].ms} ms`);
+  h.answers.push({ data: { saved: true, updated_at: 'back' }, error: null });
+  next[0].live = false;
+  next[0].run();
+  for (let i = 0; i < 5 && h.controller.getTeamState().saving.show; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.at(-1).p_doc.name, 'Typed offline');
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'the typed text is saved');
+});
+
+test('back online, a team save refused four times by busy teammates tries again within its first backoff (#2715)', async () => {
+  const { h, stored, waiting } = await offlineThenOnline();
+  for (let i = 1; i <= 4; i++) h.answers.push(refusal(`t${i}`), changes(`t${i}`, everyMember(stored)));
+  await h.controller.pushForTest('show');
+  assert.equal(h.controller.getTeamState().notes.show, 'Teammates keep saving this production - your edit is on screen but not saved yet.');
+  const retry = waiting();
+  assert.equal(retry.length, 1, 'one retry is set');
+  assert.ok(retry[0].ms <= 2_500, `the retry waits its first backoff, not ${retry[0].ms} ms`);
+  h.answers.push({ data: { saved: true, updated_at: 't5' }, error: null });
+  retry[0].live = false;
+  retry[0].run();
+  // The retry goes through the debounce, as every save does.
+  const debounced = waiting();
+  assert.equal(debounced.length, 1);
+  debounced[0].live = false;
+  debounced[0].run();
+  for (let i = 0; i < 5 && h.controller.getTeamState().saving.show; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.at(-1).p_doc.name, 'Typed offline');
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'the typed text is saved');
+});
+
+test('back online, a team save already on its way is not sent twice and its failure waits only its first backoff (#2715)', async () => {
+  const { h, waiting, listeners } = await offlineThenOnline({ online: false });
+  // The connection is back and a save is out before the browser says so; the server has not answered.
+  const out = h.controller.pushForTest('show');
+  for (let i = 0; i < 10 && h.requests.length < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.length, 5, 'the save is out');
+  const before = waiting();
+  listeners.online();
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(waiting(), before, 'no second save is set while one is out');
+  assert.equal(h.requests.length, 5, 'no second save is sent');
+  h.request.resolve({ data: null, error: { message: 'TypeError: Failed to fetch' } });
+  await out;
+  const retry = waiting();
+  assert.equal(retry.length, 1, 'one retry is set');
+  assert.ok(retry[0].ms <= 2_500, `the failure counts from the online, not after four more: ${retry[0].ms} ms`);
 });

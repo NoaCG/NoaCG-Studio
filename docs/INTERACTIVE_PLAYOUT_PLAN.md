@@ -91,7 +91,7 @@ exports are touched.
 | G5 | No presenter view; capability model is binary (control = write, output = render) |
 | G6 | Quiz machine lacks an answers-open beat, a hidden-pick-then-reveal beat, and audience-result display |
 | G7 | Moderation cannot edit a submission (status only); nothing converts a submission into a cue |
-| G8 | Poll voting window is authored on the arrow, not per play; no re-open after reveal |
+| G8 | No re-open after reveal (the voting window part is resolved: #2333 removed it, so only the operator closes a vote) |
 | G9 | **Recovery defect (found in plan review):** `noacgSnap` replays with suppressed callbacks, so the quiz's call-driven `selected`/`locked` visuals do not survive snap recovery; and the quiz runtime's `update()` unconditionally `clearReveal()`s, so a live ✎ Update mid-lock wipes the lock visual while the machine still reports Locked |
 
 ## Architecture decisions

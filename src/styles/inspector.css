@@ -9,6 +9,7 @@
 .lib-menu.sync-panel { width: min(260px, calc(100vw - 16px)); padding: 10px 12px; gap: 6px; }
 .sync-panel-summary { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .sync-panel .hint { margin: 0; white-space: normal; overflow-wrap: anywhere; }
+.sync-panel .sync-panel-account { padding-top: 6px; border-top: 1px solid var(--border); }
 .lib-menu.sync-panel .sync-panel-action { align-self: flex-start; background: var(--bg-3); border-color: var(--border); padding: 5px 12px; }
 .lib-menu.sync-panel .sync-panel-action:hover { background: #202836; }
 .account-save-notice { position: fixed; bottom: 8px; left: 8px; right: 8px; z-index: var(--z-notice); display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: #35270f; border: 1px solid var(--amber); color: #fff4d7; font-size: 12px; border-radius: 6px; flex-wrap: wrap; }
