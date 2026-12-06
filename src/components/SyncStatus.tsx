@@ -8,6 +8,7 @@ import { useAuthState } from './auth/useAuthState';
 import { NOT_SYNCED_AFTER_MS, readSync, type TeamSave } from './syncReading';
 import { useAccountAuthoring } from './AccountAuthoringGate';
 import LibMenu from './home/LibMenu';
+import { ASKED_KEY, asksSignInAtOpen } from './home/signInAtOpen';
 
 const isOffline = () => typeof navigator !== 'undefined' && !navigator.onLine;
 
@@ -22,11 +23,12 @@ const isOffline = () => typeof navigator !== 'undefined' && !navigator.onLine;
  * AccountSaveNotice, so the chip is never the only place a failure shows. The details also say
  * where the work went and whose it is (#2129): the editor and the production header carry no
  * account control, so this panel is where an operator on another machine checks both. The words
- * live in syncReading.ts.
+ * live in syncReading.ts. `askOnOpen` (an empty personal production) lets the panel open by
+ * itself once on this device for a signed-out visitor (home/signInAtOpen.ts, #2128).
  */
-export default function SyncStatus({ team }: { team?: TeamSave } = {}) {
+export default function SyncStatus({ team, askOnOpen = false }: { team?: TeamSave; askOnOpen?: boolean } = {}) {
   const [state, setState] = useState(getSyncState);
-  const { user } = useAuthState();
+  const { user, status: authStatus } = useAuthState();
   const authoring = useAccountAuthoring();
   const personalLibrary = !team && !!libraryInUse();
   // The library can reopen before the new pass supersedes the expired session's phase.
@@ -64,15 +66,26 @@ export default function SyncStatus({ team }: { team?: TeamSave } = {}) {
     return () => window.clearTimeout(timer);
   }, [since]);
 
-  // Unconfigured builds stay offline. Configured anonymous work is explicitly local.
-  if (!isBackendConfigured()) return null;
-
   // `now` moves at the minute mark (the effect above), which is the only moment the word can change
   // with no new state behind it.
   const context = { now, offline: isOffline(), library: libraryInUse(), user };
   const { tone, summary, detail, action, account } = team
     ? readSync(state, context, { save: team, since: teamSince })
     : readSync(displayed, context);
+
+  const deviceOnly = tone === 'local' && action === 'sign-in';
+  const personal = !team;
+  useEffect(() => {
+    if (!isBackendConfigured()) return;
+    let asked = true;
+    try { asked = localStorage.getItem(ASKED_KEY) !== null; } catch { /* unreadable: never ask */ }
+    if (!asksSignInAtOpen({ authStatus, deviceOnly, emptyPersonal: askOnOpen && personal, offline: isOffline(), asked })) return;
+    try { localStorage.setItem(ASKED_KEY, '1'); } catch { return; }
+    setOpen(true);
+  }, [askOnOpen, personal, authStatus, deviceOnly]);
+
+  // Unconfigured builds stay offline. Configured anonymous work is explicitly local.
+  if (!isBackendConfigured()) return null;
   // The chip's one word: the summary, except a device-only workspace, which says Local.
   const word = tone === 'local' ? 'Local' : summary;
   const act = () => {

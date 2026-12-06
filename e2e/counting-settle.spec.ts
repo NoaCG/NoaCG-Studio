@@ -256,6 +256,7 @@ const PLAYED = (seed: 'update' | 'markup', manual = true) => `(async () => {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 ${DRIVE_JS(manual)}
   const designs = []; const readings = [];
+  const firstFrame = { checked: 0, faults: [] };
   for (const cat of Object.keys(CATALOG)) {
     for (const variant of CATALOG[cat]) {
       const tpl = variant.create({});
@@ -342,6 +343,33 @@ ${DRIVE_JS(manual)}
       if (!Object.keys(before).length) { f.remove(); continue; }
       const step = ownClock(w);
       try { w.play(); } catch (e) { /* a broken template fails elsewhere */ }
+      // THE TAKE ENDS ON THE ENTRANCE'S FIRST FRAME, and nothing writes over it (the capture rule,
+      // templates/infographics/AGENTS.md). play() paints that frame before it returns, so every
+      // opening zero the entrance sets at time 0 must still be on its readout now, in the
+      // document. A rebuild run after the entrance is built breaks exactly this: it writes the
+      // figure back over the zero, or replaces the rows the entrance holds, which then counts on
+      // nodes nobody sees. Neither shows in the readings below - a replaced row never moves, and
+      // a figure written early is hidden by the panel's own fade - so it is read off the timeline.
+      const tl0 = w.activeTl;
+      if (tl0 && tl0.getChildren) {
+        const zeroes = new Map();
+        const walk = (tl) => {
+          for (const c of tl.getChildren(false, true, true)) {
+            if (c.startTime() > 1e-9) continue;
+            if (c.getChildren) { walk(c); continue; }
+            if (c.duration() !== 0 || !c.vars || !('textContent' in c.vars)) continue;
+            for (const t of c.targets()) if (t && t.nodeType === 1) zeroes.set(t, String(c.vars.textContent).trim());
+          }
+        };
+        walk(tl0);
+        for (const [el, text] of zeroes) {
+          firstFrame.checked++;
+          const name = el.id || el.className || el.tagName;
+          const shown = (el.textContent || '').trim();
+          if (!el.isConnected) firstFrame.faults.push(variant.id + ' [' + name + '] is counted on a node the take removed from the document');
+          else if (shown !== text) firstFrame.faults.push(variant.id + ' [' + name + '] shows "' + shown + '" over its opening "' + text + '" when the take returns');
+        }
+      }
       // The nodes the take just produced. Only a play() or an update() replaces them and neither
       // runs again below, so the entrance can be read off these rather than re-querying the
       // document (and re-deriving every ordinal) on all 45 frames.
@@ -388,7 +416,7 @@ ${DRIVE_JS(manual)}
       f.remove();
     }
   }
-  return { designs, readings };
+  return { designs, readings, firstFrame };
 })()`;
 
 // BOTH SEEDING ORDERS, because only one of them was ever covered. `update` is the playout order
@@ -401,9 +429,10 @@ for (const seed of ['update', 'markup'] as const) {
     await page.goto('/app');
     await page.keyboard.press('Escape');
 
-    const { designs, readings } = (await page.evaluate(PLAYED(seed))) as {
+    const { designs, readings, firstFrame } = (await page.evaluate(PLAYED(seed))) as {
       designs: string[];
       readings: Played[];
+      firstFrame: { checked: number; faults: string[] };
     };
 
     // The same reason the settle sweep states its floors: a discovery pass that discovers nothing
@@ -411,6 +440,11 @@ for (const seed of ['update', 'markup'] as const) {
     // across ten of them are counted by an entrance. Floors, not equalities.
     expect(designs.length, 'designs carrying the counting mark').toBeGreaterThan(30);
     expect(readings.filter((r) => r.counts).length, 'readouts an entrance counts').toBeGreaterThan(8);
+
+    // THE CAPTURE RULE: the take leaves its entrance's first frame as painted. The floor keeps a
+    // timeline walk that found no opening zeroes from passing.
+    expect(firstFrame.checked, 'opening zeroes read when the take returns').toBeGreaterThan(8);
+    expect(firstFrame.faults, 'readouts the take changed after painting the first frame').toEqual([]);
 
     // A readout the sweep scoped and then never SAW is not a pass. It has to be reported, or a
     // design whose entrance reveals its figure later than the 45-frame window drops out of every

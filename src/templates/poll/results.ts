@@ -123,6 +123,7 @@ function pollDonutPaint() {
 // pollLayout(): the row count, on the rows and on the board, for the stylesheet (two columns,
 // one-line names, a smaller ring), and the ring. Called inside every rebuild, before update()
 // fits the text, so the fit measures the layout the rows will have.
+var pollLayoutAwaitsFonts = false;
 function pollLayout() {
   var host = document.getElementById('poll-rows');
   if (!host) return;
@@ -131,12 +132,27 @@ function pollLayout() {
   var box = host.closest ? host.closest('.poll-box') : null;
   if (box && box.getAttribute('data-rows') !== n) box.setAttribute('data-rows', n);
   // One width for every row's figures, the widest, so every track has the same length and the
-  // bars compare: a count of 1 000 beside one of 999 must not shorten its own track.
+  // bars compare: a count of 1 000 beside one of 999 must not shorten its own track. Measured
+  // with each share's final text, as a count-up running meanwhile shows a shorter one.
   host.style.removeProperty('--poll-fig-w');
+  var values = host.querySelectorAll('.poll-row-value'), shown = [];
+  for (var v = 0; v < values.length; v++) {
+    shown[v] = values[v].textContent;
+    values[v].textContent = values[v].getAttribute('data-target') || shown[v];
+  }
   var figures = host.querySelectorAll('.poll-row-figures'), widest = 0;
   for (var i = 0; i < figures.length; i++) widest = Math.max(widest, figures[i].getBoundingClientRect().width);
+  for (var w = 0; w < values.length; w++) values[w].textContent = shown[w];
   if (widest > 0) host.style.setProperty('--poll-fig-w', Math.ceil(widest) + 'px');
   pollDonutPaint();
+  // A face still loading measured the fallback's figures, so the column, and every track with
+  // it, would depend on how fast the face arrived: lay out again once it is in. An old player
+  // whose font set has no ready promise keeps the first measure.
+  if (!pollLayoutAwaitsFonts && document.fonts && document.fonts.status === 'loading'
+      && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+    pollLayoutAwaitsFonts = true;
+    document.fonts.ready.then(function () { pollLayoutAwaitsFonts = false; pollLayout(); });
+  }
 }
 
 // The board's three moments that touch the figures, extended for this layout: a rebuild lays the
@@ -171,7 +187,8 @@ pollResetBoard = function () {
   pollDonutPaint();
 };
 
-// pollLayoutWatch(): lay out once at load; a donut also repaints its ring whenever a track moves.
+// pollLayoutWatch(): lay out at load (pollLayout itself again once the faces land); a donut also
+// repaints its ring whenever a track moves.
 function pollLayoutWatch() {
   var host = document.getElementById('poll-rows');
   if (!host || host.pollWatched) return;

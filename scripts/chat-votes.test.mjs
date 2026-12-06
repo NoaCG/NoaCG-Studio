@@ -532,6 +532,35 @@ test('a vote send that never answers fails after its limit and is retried, and t
   assert.equal(intake.sources()[0].votes, 2);
 });
 
+// Issue #2836: the retry re-sends the identical vote, and the room counts it again. The figure must
+// still read one vote: the answer to the call that ran out of time is never counted, only the
+// retry's. A room that answered 0 for an identical re-send would show this counted vote as dropped.
+test('a vote whose first send reached the room but never answered shows once after its retry', async (t) => {
+  timedClock(t, tw.goLiveAt);
+  const { backend } = room(t);
+  const q = await backend.goLive(VOTE);
+  const answers = [];
+  const intake = createChatIntake();
+  t.after(() => intake.stopAll());
+  intake.setVotes({
+    live: async () => openRoundOf(await backend.rounds()),
+    send: async (roundId, votes) => {
+      const outcome = await backend.chatVotes(roundId, votes);
+      answers.push(outcome.counted);
+      return answers.length === 1 ? new Promise(() => {}) : outcome; // the first answer is lost
+    },
+  });
+  const source = intake.addTest('T');
+  source.push('One', 'b', 'r1', { at: at(tw.goLiveAt, 1), voter: 'tw:1' });
+  await drain();
+  await later(CHAT_SEND_LIMIT_MS);
+  await later(CHAT_ADD_RETRY_MS);
+  assert.deepEqual(answers, [1, 1], 'the identical vote reached the room twice');
+  assert.deepEqual((await backend.tally(q.id)).chat, [0, 1, 0], 'the voter holds one vote');
+  const [state] = intake.sources();
+  assert.deepEqual([state.votes, state.dropped], [1, 0], 'the source shows one vote and no drop');
+});
+
 test('a vote send that throws does not stop the votes after it', async (t) => {
   timedClock(t, tw.goLiveAt);
   const sent = [];

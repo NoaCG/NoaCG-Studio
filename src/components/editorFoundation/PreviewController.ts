@@ -13,6 +13,7 @@ import { baseValues, creationParent } from '../../blocks/baseEdits';
 
 export interface LatencySample { kind: string; inputAt: number; presentedAt: number; ms: number; revision: Revision; requestId: number }
 export interface PreviewMetrics { samples: LatencySample[]; frameIntervals: number[]; longTasks: number[]; parentLongTasks: number[]; parentFrameIntervals: number[]; rejected: number }
+const PREVIEW_TIMEOUT_MS = 10_000;
 function withoutAnimation(js: string) {
   const range = locateAnimData(js);
   return range ? js.slice(0, range.start) + js.slice(range.end) : js;
@@ -54,6 +55,7 @@ export class PreviewController {
   private loopProbe?: LoopProbe;
   private pendingCss: string | null = null;
   private pendingTemplate: SpxTemplate | null = null;
+  private draftMeasurement?: { requestId?: number; resolve: (reply: PreviewReply | null) => void; timeout: ReturnType<typeof setTimeout> };
   private pendingCopies: { source: string; attributes: [string, string][][] }[] = [];
   private draftMotion = false;
   /** A cancelled draft's source pose is owed (#1750). The source revision does not move on a
@@ -81,6 +83,8 @@ export class PreviewController {
     }
   }
   dispose() {
+    this.finishDraftMeasurement(null);
+    this.ready = false;
     ++this.loadEpoch;
     clearTimeout(this.timeout);
     cancelAnimationFrame(this.pendingFrame);
@@ -106,7 +110,7 @@ export class PreviewController {
       return;
     }
     this.acknowledgement = message; this.previewError = message.kind === 'error' ? message.message ?? 'Preview failed.' : null;
-    if (message.kind === 'error') { clearTimeout(this.timeout); this.inFlight = false; this.queued = false; this.ready = false; this.restoring = null; this.report(message, false); return; }
+    if (message.kind === 'error') { this.finishDraftMeasurement(null); clearTimeout(this.timeout); this.inFlight = false; this.queued = false; this.ready = false; this.restoring = null; this.report(message, false); return; }
     if (message.kind !== 'ready' && message.kind !== 'pose') return;
     clearTimeout(this.timeout);
     const now = performance.timeOrigin + performance.now();
@@ -121,7 +125,8 @@ export class PreviewController {
     this.ready = true;
     // Only the latest request's reply is accepted, so once the restore is sent this reply is it.
     if (typeof this.restoring === 'number') this.restoring = null;
-    this.report(message, this.restoring !== null);
+    this.report(message, this.restoring !== null || !!this.draftMeasurement);
+    if (this.draftMeasurement?.requestId === message.requestId) this.finishDraftMeasurement(message);
     // Source update / undo waits for matching readiness, then restores the latest pose.
     if (!wasReady) this.seek(this.targetTime, 'restore', this.targetCue, this.loopProbe);
     else if (this.queued) this.flush();
@@ -132,15 +137,18 @@ export class PreviewController {
   }
   private watch() {
     clearTimeout(this.timeout);
-    this.timeout = setTimeout(() => {
-      if (this.expected) this.report({ ...this.expected, kind: 'error',
-        message: 'Preview did not answer. Reload the preview or return to the existing editor.' }, false);
-      this.previewError = 'Preview did not answer.';
-      this.ready = false;
-      this.restoring = null;
-    }, 10000);
+    this.timeout = setTimeout(this.previewTimedOut, PREVIEW_TIMEOUT_MS);
   }
+  private previewTimedOut = () => {
+    this.finishDraftMeasurement(null);
+    if (this.expected) this.report({ ...this.expected, kind: 'error',
+      message: 'Preview did not answer. Reload the preview or return to the existing editor.' }, false);
+    this.previewError = 'Preview did not answer.';
+    this.ready = false;
+    this.restoring = null;
+  };
   async load(template: SpxTemplate, revision: Revision, sampleData: Record<string, string>, time: number, cue?: number) {
+    this.finishDraftMeasurement(null);
     // A draft can replace DOM, CSS and motion. Source acceptance must clear all of it,
     // including a cancellation queued for the next frame.
     const canReuseFrame = !this.draftMotion && !this.pendingTemplate;
@@ -228,7 +236,7 @@ export class PreviewController {
   previewCss(css: string, kind = 'drag') {
     this.transient = css !== this.template?.css;
     this.pendingCss = inlineAssetRefs(upgradeFontCss(css), this.resolvedAssets);
-    this.seek(this.targetTime, kind, this.targetCue);
+    this.seek(this.targetTime, kind, this.targetCue, undefined, true);
   }
   previewTemplate(template: SpxTemplate, kind = 'drag', copies: { source: string; target: string }[] = []) {
     if (kind === 'cancel' && this.ready && this.template && this.expected) { this.restoring = 'queued'; this.report(undefined, true); }
@@ -245,7 +253,30 @@ export class PreviewController {
     if (!this.draftMotion && template.js === this.template?.js && template.html === this.template?.html) { this.previewCss(template.css, kind); return; }
     this.draftMotion = template.js !== this.template?.js || template.html !== this.template?.html;
     this.pendingTemplate = template;
-    this.seek(this.targetTime, kind, this.targetCue);
+    this.seek(this.targetTime, kind, this.targetCue, undefined, true);
+  }
+  /** Measure the exact draft through the same sandbox and request correlation as the canvas. */
+  measureDraft(template: SpxTemplate): Promise<PreviewReply | null> {
+    if (!this.ready || this.draftMeasurement || this.loopProbe || this.exitMode) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const measurement = { resolve, timeout: setTimeout(this.previewTimedOut, PREVIEW_TIMEOUT_MS) };
+      this.draftMeasurement = measurement;
+      this.report(undefined, true);
+      try { this.previewTemplate(template, 'measure-draft'); }
+      catch { this.finishDraftMeasurement(null); }
+    });
+  }
+  private finishDraftMeasurement(reply: PreviewReply | null) {
+    const measurement = this.draftMeasurement;
+    if (!measurement) return;
+    this.draftMeasurement = undefined;
+    clearTimeout(measurement.timeout);
+    measurement.resolve(reply);
+  }
+  restoreMeasuredDraft(reply: PreviewReply | null) {
+    if (reply && this.acknowledgement === reply && this.expected?.requestId === reply.requestId && this.transient && !this.queued && this.ready && this.template) {
+      this.previewTemplate(this.template, 'cancel');
+    }
   }
   startExit() {
     if (this.exitMode || !this.ready || !this.expected) return false;
@@ -258,7 +289,19 @@ export class PreviewController {
     if (!probe && !this.loopProbe) return;
     this.seek(this.targetTime, probe ? 'loop' : 'restore', this.targetCue, probe);
   }
-  seek(time: number, kind = 'scrub', cue?: number, probe?: LoopProbe) {
+  seek(time: number, kind = 'scrub', cue?: number, probe?: LoopProbe, hasNewDraft = false) {
+    if (kind !== 'measure-draft' && this.draftMeasurement) {
+      this.finishDraftMeasurement(null);
+      // The measured resize's CSS may already have painted. A plain seek restores the
+      // source, while a caller supplying newer CSS retains ownership of its own draft.
+      if (!hasNewDraft && this.template) {
+        this.pendingCss = inlineAssetRefs(upgradeFontCss(this.template.css), this.resolvedAssets);
+        this.transient = false;
+        this.restoring = 'queued';
+        this.report(undefined, true);
+      }
+      if (this.inFlight) this.watch();
+    }
     if (probe || this.loopProbe) {
       this.restoring = 'queued';
       this.report(undefined, true);
@@ -290,7 +333,8 @@ export class PreviewController {
     const exitKind = this.exitMode === 'start' ? 'exit-start' : this.exitMode === 'running' ? 'exit-time' : null;
     if (exitKind) { position.time = Math.max(0, this.targetTime - this.timeline!.out); this.exitMode = 'running'; }
     this.expected = this.envelope(this.expected.revision);
-    if (this.restoring === 'queued') this.restoring = this.expected.requestId;
+    if (this.kind === 'measure-draft' && this.draftMeasurement) this.draftMeasurement.requestId = this.expected.requestId;
+    if (this.restoring === 'queued') { this.restoring = this.expected.requestId; this.watch(); }
     const css = this.pendingCss;
     this.pendingCss = null;
     const draft = this.pendingTemplate, copies = this.pendingCopies;

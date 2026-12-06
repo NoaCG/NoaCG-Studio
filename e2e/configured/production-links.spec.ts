@@ -1,9 +1,10 @@
 // covers: src/components/home/{ProductionLinks.tsx,useProductionPublish.ts}, supabase/migrations/0040_production_url_identity.sql
+// covers: src/model/profile.ts, supabase/migrations/0058_control_profile.sql
 
 import { publishProduction } from '../_publish';
 import { test, expect } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
-import { haveCreds, signIn, unpublishForCleanup } from './_helpers';
+import { haveCreds, SERVICE_ROLE_KEY, signIn, SUPABASE_URL, unpublishForCleanup } from './_helpers';
 
 // A PRODUCTION'S URLS OUTLIVE UNPUBLISHING (docs/CLOUD_PLAYOUT.md §3, migration 0040).
 //
@@ -21,10 +22,15 @@ import { haveCreds, signIn, unpublishForCleanup } from './_helpers';
 // no row to delete, no trigger to fire and no slug to compare — the only honest proof runs the
 // real publish/unpublish path against the real backend. It also fails, correctly, against a
 // project that has not had 0040 applied yet.
+//
+// THE CONTROL PROFILE RIDES THE SAME TWO PUBLISHES (issue #2365, migration 0058): the first,
+// with no profile, writes `{}`; the second, after a profile is set, writes its canonical form.
+// Read straight from `control_shows.profile` with the service role, so a publish that silently
+// stopped writing the column fails here rather than only on the operator's panel.
 
 test.skip(!haveCreds, 'E2E_EMAIL / E2E_PASSWORD unset — configured-mode spec');
 
-test('unpublishing and publishing again keeps every capability URL', async ({ page }) => {
+test('unpublishing and publishing again keeps every capability URL, and each publish writes the control profile', async ({ page }) => {
   test.setTimeout(180_000);
   await signIn(page);
   await page.keyboard.press('Escape'); // the wizard signIn leaves open — not this walk
@@ -67,6 +73,17 @@ test('unpublishing and publishing again keeps every capability URL', async ({ pa
         presenter: s?.presenterSlug ?? null,
       };
     }, showName);
+  const showId = await page.evaluate(async (name) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((x) => x.name === name)!.id, showName);
+  /** `control_shows.profile` as stored, read with the service role rather than through the app. */
+  const storedProfile = async () => {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/control_shows?id=eq.${showId}&select=profile`, {
+      headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` },
+    });
+    expect(res.status, 'the service role reads the published row').toBe(200);
+    const rows = (await res.json()) as { profile: unknown }[];
+    expect(rows, 'one published row').toHaveLength(1);
+    return rows[0].profile;
+  };
 
   await publishProduction(page);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
@@ -94,6 +111,8 @@ test('unpublishing and publishing again keeps every capability URL', async ({ pa
   expect(first.output).toBeTruthy();
   expect(first.join).toBeTruthy();
   expect(first.presenter).toBeTruthy();
+  // No profile on the production: the column holds the empty object, never null.
+  expect(await storedProfile()).toEqual({});
   const firstShown = await shownLinks();
   // A slug can hold "+", which a URL carries encoded.
   expect(decodeURIComponent(firstShown.presenter)).toContain(first.presenter!);
@@ -107,6 +126,21 @@ test('unpublishing and publishing again keeps every capability URL', async ({ pa
   expect(between.control).toBeNull();
   expect(between.output).toBeNull();
 
+  // A profile, handed over out of canonical order and with entries that say nothing, which the
+  // setter and the publish must not store.
+  const graphicName = await page.evaluate(async (id) => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const show = S.loadShows().find((x) => x.id === id)!;
+    const name = show.graphics[0].name;
+    const set = S.setShowProfile(id, {
+      v: 1,
+      arrange: { [name]: { out: { pinned: true, hidden: false, name: 'Clear' }, in: { section: 'Main', order: 2 }, quiet: {} } },
+      pinnedGraphics: [name],
+    });
+    if (set.refused) throw new Error('the profile was refused');
+    return name;
+  }, showId);
+
   await publishProduction(page);
   await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'true', { timeout: 30_000 });
   await expect(panel).toBeVisible();
@@ -114,6 +148,12 @@ test('unpublishing and publishing again keeps every capability URL', async ({ pa
   await expect(panel).toBeHidden();
 
   expect(await capabilities()).toEqual(first);
+  // jsonb keeps no key order, so this compares content: the empty entry and `hidden: false` gone.
+  expect(await storedProfile(), 'the canonical profile, as published').toStrictEqual({
+    v: 1,
+    arrange: { [graphicName]: { in: { order: 2, section: 'Main' }, out: { name: 'Clear', pinned: true } } },
+    pinnedGraphics: [graphicName],
+  });
   expect(await shownLinks()).toEqual(firstShown);
 
   // Teardown: this account is shared by the live suite, and a reserved join name is reserved for

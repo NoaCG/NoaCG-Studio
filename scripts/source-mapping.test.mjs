@@ -503,6 +503,12 @@ describe('a recipe holds last good and names the correction, never a valid empty
     assert.deepEqual(mapped(results(), ticker, recipe(list({ from: 'constructor.prototype' })), { lists: lines }).missing, ['board']);
     // The correction names what to fix.
     assert.match(mapped(results(), both, recipe(good, { configRevision: 1 }), { lists: lines }).held.error, /config revision 1, not 2/);
+    // A missing locale or zone reads as missing; a present but unusable one is quoted back.
+    const formatSays = (format) => mapped(results(), both, recipe({ at: { from: 'updated', format } }), { lists: lines }).held.error;
+    assert.match(formatSays({ kind: 'number', decimals: 0 }), /a number format needs a locale this build formats, like fi-FI$/);
+    assert.match(formatSays({ kind: 'number', locale: 'xx-XX', decimals: 0 }), /like fi-FI \(not "xx-XX"\)$/);
+    assert.match(formatSays({ kind: 'date', locale: 'fi-FI', show: 'time' }), /a date format needs a known time zone, like Europe\/Helsinki$/);
+    assert.match(formatSays({ kind: 'date', locale: 'fi-FI', timeZone: 'Mars/Olympus', show: 'time' }), /like Europe\/Helsinki \(not "Mars\/Olympus"\)$/);
   });
 });
 

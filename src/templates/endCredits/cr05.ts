@@ -118,7 +118,7 @@ export const cr05: TemplateVariant = defineCreditsVariant(
   overflow-wrap: break-word;       /* break very long unbroken words */
 }
 
-/* A line with no time of its own — a note between items ("Lunch, foyer"). */
+/* A line with no time of its own — a note between items ("Coffee in the foyer"). */
 .credits-entry {
   padding: calc(11px * var(--scale)) 0;  /* the same list rhythm as a timed row */
   padding-left: calc(230px * var(--scale));  /* aligned to the item column, not the time column */
@@ -191,6 +191,8 @@ function renderEndBlock(noteHtml, logoSrc) {
            '<div class="credits-year">' + noteHtml + '</div>' +
          '</div>';
 }`,
+    // A schedule's item is one slot: "13:00 | Lunch, foyer" must not split at its comma.
+    oneItemPerLine: true,
     tokens: {
       accentWeight: 'calc(3px * var(--scale))',
       displayWeight: '600',

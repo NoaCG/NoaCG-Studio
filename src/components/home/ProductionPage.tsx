@@ -265,6 +265,7 @@ import { isBackendConfigured } from '../../backend/config';
 import { partialWritesOn } from '../../backend/partialWrites';
 import { useAuthState } from '../auth/useAuthState';
 import SignInPrompt from '../auth/SignInPrompt';
+import { useSignInCarry } from './useSignInCarry';
 import { productionWhenSynced } from '../../backend/graphicWhenSynced';
 import { useAuthUi } from '../auth/authUi';
 import ActionLog from './ActionLog';
@@ -794,6 +795,12 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     };
     // authStatus re-asks once the session resolves, and after a sign-in from the prompt below.
   }, [id, hasShow, backendConfigured, authStatus]);
+  const replaceRoute = useRouter((s) => s.replace);
+  const openCarried = useCallback((made: string) => {
+    setShows(loadShows());
+    replaceRoute({ view: 'production', id: made });
+  }, [replaceRoute]);
+  useSignInCarry({ routeId: id, show, backendConfigured, authStatus, user, lookedUp: lookup === 'unknown', open: openCarried });
   const [accentPreview, setAccentPreview] = useState<{ productionId: string; cueId: string; color: string } | null>(null);
   /** The account's "Use CasparCG in new productions": it decides the CasparCG switch of a new
    *  production until the operator sets it (model/outputSetup.ts), so only a production whose
@@ -817,7 +824,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const publishState = useProductionPublish({ authStatus, signInOpen });
   const {
     statusOpen, setStatusOpen, linksOpen, setLinksOpen, busy, publishing, copied, nameDraft, setNameDraft, nameNote,
-    setNameNote, setReplaceAsk, vmixReplace, setVmixReplace, slotBusy,
+    setNameNote, renamedFrom, setRenamedFrom, setReplaceAsk, vmixReplace, setVmixReplace, slotBusy,
   } = publishState;
 
   const [note, setNote] = useState<string | null>(null);
@@ -4910,6 +4917,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
               busy,
               onDraft: (v) => { setNameDraft(v); setNameNote(null); },
               onClaim: () => void claimName(),
+              renamedFrom: renamedFrom?.showId === show.id ? renamedFrom.slugs : [],
+              onRelinked: () => setRenamedFrom(null),
             }}
           />
         </AccountAuthoringGate>

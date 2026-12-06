@@ -1,0 +1,180 @@
+// guards: src/backend/sync.ts
+// Two tabs syncing one library each run their own pass, and the pass that ends last writes the
+// whole sync meta, so a debt the other tab recorded meanwhile (a push or pull that failed, a
+// conflicted copy not yet written) is gone from it (#2926). That may cost a false conflicted
+// copy, never a silent overwrite: the last pass reads the library again before it sets its
+// bookmark, so an edit it did not push is carried by its own pendingLocal or is newer than its
+// bookmark, and a cloud save it did not pull differs from the cloud version it names. These
+// tests hold one tab's pass at each point where the other tab's whole pass can run, record a
+// debt there, and check that both edits survive what comes after.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const compiled = ts.transpileModule(readFileSync(new URL('../src/backend/sync.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText;
+
+/** One tab: its own copy of the engine, over the localStorage every tab of the browser shares. */
+function tab(storage) {
+  const exports = {};
+  const stubs = {
+    './assets': { hasStorageSentinel: () => false },
+    './storage': { isPutDenied: () => false, isPutStale: (e) => e?.putStale === true, isSingleton: () => false },
+    '../model/id': { uuid: () => crypto.randomUUID() },
+    '../model/accountScope': { accountKey: (key) => `${key}@owner` },
+    '../model/copySettle': { needsSettle: () => false, settleGraphics: (graphics) => ({ graphics, changed: false }) },
+  };
+  vm.runInNewContext(compiled, {
+    exports,
+    require: (name) => {
+      assert.ok(name in stubs, `unexpected dependency: ${name}`);
+      return stubs[name];
+    },
+    localStorage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+    Date,
+    JSON,
+  });
+  return exports;
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 3));
+/** A fresh timestamp, strictly later than the last one taken. */
+async function now() {
+  await tick();
+  return new Date().toISOString();
+}
+const graphic = (id, name, updatedAt) => ({ kind: 'graphic', id, updatedAt, deleted: false, body: { id, name, updatedAt, deleted: false } });
+const names = (rows) => [...rows.values()].map((r) => r.body.name).sort();
+
+/** One tab's access to a side both tabs share (`rows`): the library, or the cloud, which lists
+ *  summaries as Supabase does. `onList[n]` runs once the n-th graphics listing is taken, `onPut`
+ *  inside the first put; `refuse(record)` fails a put. A put naming the version it read lands only
+ *  while the cloud holds it or the record's own, as SupabaseProvider's does. */
+function access(rows, { cloud = false } = {}) {
+  return {
+    onList: {},
+    onPut: null,
+    refuse: () => false,
+    refusePutMany: false,
+    lists: 0,
+    async list(kind) {
+      const listed = [...rows.values()].filter((r) => r.kind === kind)
+        .map((r) => (cloud ? { kind: r.kind, id: r.id, updatedAt: r.updatedAt, deleted: r.deleted, body: {}, summary: true } : r));
+      if (kind === 'graphic') await this.onList[++this.lists]?.();
+      return listed;
+    },
+    async getMany(kind, ids) { return ids.map((id) => rows.get(id)).filter(Boolean); },
+    async get(kind, id) { return rows.get(id) ?? null; },
+    async put(record, over) {
+      const hook = this.onPut;
+      this.onPut = null;
+      await hook?.();
+      if (this.refuse(record)) throw new Error('The cloud did not answer.');
+      if (over !== undefined && ![over, record.updatedAt].includes(rows.get(record.id)?.updatedAt)) {
+        throw Object.assign(new Error('Cloud put(graphic) not made: it was saved elsewhere meanwhile.'), { putStale: true });
+      }
+      rows.set(record.id, record);
+    },
+    async putMany(records) {
+      if (this.refusePutMany) throw new Error('The library refused the write.');
+      for (const r of records) rows.set(r.id, r);
+    },
+  };
+}
+
+/** Where tab B's pass is held while tab A runs a whole pass. */
+const HOLDS = ['after it lists the library', 'after it lists the cloud', 'inside its own push', 'after its last read of the library'];
+
+/** Both tabs on one synced library holding `shared` and `other`; tab B's pass is started and held
+ *  at `hold`. `run(B)` releases it and waits for it to end. */
+async function twoTabs(hold) {
+  const storage = new Map();
+  const library = new Map([graphic('shared', 'Shared', await now()), graphic('other', 'Other', await now())].map((r) => [r.id, r]));
+  const cloud = new Map();
+  const A = tab(storage);
+  const B = tab(storage);
+  const syncA = (setUp = () => {}) => {
+    const here = access(library);
+    const there = access(cloud, { cloud: true });
+    setUp(here, there);
+    return A.runSync(here, there);
+  };
+  await syncA();
+  // B has a push of its own to make, so it can be held inside one.
+  if (hold === 'inside its own push') library.set('other', graphic('other', 'Other edited', await now()));
+  const here = access(library);
+  const there = access(cloud, { cloud: true });
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  const reached = new Promise((resolve) => {
+    const wait = async () => { resolve(); await held; };
+    if (hold === 'after it lists the library') here.onList[1] = wait;
+    if (hold === 'after it lists the cloud') there.onList[1] = wait;
+    if (hold === 'inside its own push') there.onPut = wait;
+    if (hold === 'after its last read of the library') here.onList[2] = wait;
+  });
+  const passB = B.runSync(here, there);
+  await reached;
+  return { library, cloud, syncA, endB: async () => { release(); await passB; } };
+}
+
+for (const hold of HOLDS) {
+  test(`a push tab A could not make survives tab B's pass held ${hold}`, async () => {
+    const { library, cloud, syncA, endB } = await twoTabs(hold);
+    library.set('shared', graphic('shared', 'Edit here', await now()));
+    const a = await syncA((here, there) => (there.refuse = (r) => r.id === 'shared'));
+    assert.deepEqual(Array.from(a.failures, (f) => f.op), ['push']);
+    await endB();
+    cloud.set('shared', graphic('shared', 'Edit there', await now()));
+    await syncA();
+    assert.ok(names(library).includes('Edit here (conflicted copy)'), `this device's edit is kept: ${names(library)}`);
+    assert.equal(library.get('shared').body.name, 'Edit there', 'the cloud wins as canonical');
+  });
+
+  test(`a push the cloud refused as stale in tab A survives tab B's pass held ${hold}`, async () => {
+    const { library, cloud, syncA, endB } = await twoTabs(hold);
+    library.set('shared', graphic('shared', 'Edit here', await now()));
+    const a = await syncA((here, there) => (there.onPut = async () => cloud.set('shared', graphic('shared', 'Edit there', await now()))));
+    assert.equal(a.stale, 1);
+    await endB();
+    await syncA();
+    assert.ok(names(library).includes('Edit here (conflicted copy)'), `this device's edit is kept: ${names(library)}`);
+    assert.equal(library.get('shared').body.name, 'Edit there', 'the cloud wins as canonical');
+  });
+
+  test(`a pull tab A could not land survives tab B's pass held ${hold}`, async () => {
+    const { library, cloud, syncA, endB } = await twoTabs(hold);
+    cloud.set('shared', graphic('shared', 'Edit there', await now()));
+    const a = await syncA((here) => (here.refusePutMany = true));
+    assert.deepEqual(Array.from(a.failures, (f) => f.op), ['pull']);
+    await endB();
+    // Tab B may have pulled the save itself; an edit after that is a later edit, not a concurrent one.
+    const pulledByB = library.get('shared').body.name === 'Edit there';
+    library.set('shared', graphic('shared', 'Edit here', await now()));
+    await syncA();
+    if (pulledByB) assert.equal(cloud.get('shared').body.name, 'Edit here', 'an edit of the pulled version is pushed');
+    else {
+      assert.ok(names(library).includes('Edit here (conflicted copy)'), `this device's edit is kept: ${names(library)}`);
+      assert.equal(library.get('shared').body.name, 'Edit there', 'the cloud wins as canonical');
+    }
+  });
+
+  test(`a conflicted copy tab A could not write survives tab B's pass held ${hold}`, async () => {
+    const { library, cloud, syncA, endB } = await twoTabs(hold);
+    library.set('shared', graphic('shared', 'Edit here', await now()));
+    cloud.set('shared', graphic('shared', 'Edit there', await now()));
+    const a = await syncA((here) => {
+      const put = here.put.bind(here);
+      here.put = (record, over) => (record.id === 'shared' ? put(record, over) : Promise.reject(new Error('The library refused the write.')));
+    });
+    assert.deepEqual(Array.from(a.failures, (f) => f.op), ['conflict-copy']);
+    await endB();
+    await syncA();
+    await syncA();
+    assert.deepEqual(names(library).filter((n) => n.startsWith('Edit')), ['Edit here (conflicted copy)', 'Edit there']);
+    assert.equal(library.get('shared').body.name, 'Edit there', 'the cloud wins as canonical');
+  });
+}

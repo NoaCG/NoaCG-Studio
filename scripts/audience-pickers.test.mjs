@@ -8,8 +8,8 @@
 // every accessible name distinct; a saved design copied in under a free name and reused by
 // identity; the seeded cue a pick fills; the Join card choice (none: the picker with both built-ins;
 // one, several, remembered, deleted, replaced, synced) with one Join cue per card holding the
-// current link; and the message rule that leaves quiz boards out while a remembered choice keeps
-// working.
+// current link; the cues a renamed link left behind, counted and moved (#2320); and the message
+// rule that leaves quiz boards out while a remembered choice keeps working.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -18,7 +18,7 @@ import './lib/tsResolve.mjs';
 const { pickerItems, fitsPicker, savedCopyPlan, seededCue, linkedCopy, copySeededCue, joinPress } = await import('../src/control/audiencePickers.ts');
 const { planResultCue } = await import('../src/model/resultCues.ts');
 const { pollFieldMap } = await import('../src/control/resultStaging.ts');
-const { planJoinCue, joinCardOf, joinLinkField } = await import('../src/model/joinCues.ts');
+const { planJoinCue, joinCardOf, joinLinkField, joinCuesWithName, relinkJoinCues } = await import('../src/model/joinCues.ts');
 const { messageDestinations, destinationRefusal, rememberedDestination, takesMessages } = await import('../src/control/messageStaging.ts');
 
 const f = (field, title) => ({ field, title, ftype: 'textfield' });
@@ -129,6 +129,53 @@ test('Join: the Join cue is the one this press made or one with no link yet; oth
   assert.deepEqual(planJoinCue({ graphics: [card], cues: [cue('mine', 'Sponsor link', 'x'), cue('join', 'Join card', 'old')] }), { kind: 'update', cueId: 'join', graphicId: 'j1' });
   // A seeded cue with no link yet is filled.
   assert.deepEqual(planJoinCue({ graphics: [card], cues: [cue('seed', 'Card', '')] }), { kind: 'update', cueId: 'seed', graphicId: 'j1' });
+});
+
+test('Join: after a rename, the cues still leading to the old name are counted and moved, nothing else (#2320)', () => {
+  const OLD = 'https://noacg.studio/j/old-name';
+  const NEW = 'https://noacg.studio/j/new-name';
+  const cue = (id, sourceId, values, extra = {}) => ({ id, sourceId, label: id, values, ...extra });
+  const show = () => ({
+    graphics: [graphic('j1', 'Card', JOIN), graphic('j2', 'QR', [f('a', 'Join link')]), graphic('m', 'Strap', MESSAGE)],
+    cues: [
+      cue('staged', 'j1', { f0: 'Scan me', f1: OLD }),
+      cue('other-origin', 'j2', { a: ' http://localhost:5173/j/old-name ' }),
+      cue('readable-form', 'j1', { f1: 'https://preview.example/join/old-name/' }),
+      cue('current', 'j1', { f1: NEW }),
+      cue('longer-name', 'j1', { f1: 'https://noacg.studio/j/old-namex' }),
+      cue('sponsor', 'j1', { f1: 'https://example.org/old-name' }),
+      cue('sponsor-query', 'j1', { f1: 'https://shop.example/sale?p=old-name' }),
+      cue('no-scheme', 'j1', { f1: 'noacg.studio/j/old-name' }),
+      cue('query-form', 'j1', { f1: 'https://noacg.studio/join?p=older-name' }),
+      cue('empty', 'j1', { f1: '' }),
+      cue('not-a-card', 'm', { f0: OLD }),
+      cue('wrong-field', 'j1', { f0: OLD }),
+      cue('live-candidate', 'j1', { f1: OLD }, { selection: { v: 1 } }),
+      cue('typed', 'j1', { f1: OLD }, { typed: { v: 1 } }),
+    ],
+  });
+  const moving = ['staged', 'other-origin', 'readable-form', 'no-scheme'];
+  assert.deepEqual(joinCuesWithName(show(), ['old-name']), moving);
+  assert.deepEqual(joinCuesWithName(show(), []), [], 'no old name, nothing counted');
+  assert.deepEqual(joinCuesWithName(show(), ['']), []);
+  assert.deepEqual(joinCuesWithName(show(), ['Old-Name']), [], 'names compare exactly, as the database does');
+  // Renamed twice before the press: every name given up counts.
+  assert.deepEqual(joinCuesWithName(show(), ['older-name', 'old-name']), [...moving, 'query-form']);
+
+  const s = show();
+  const before = structuredClone(s);
+  assert.equal(relinkJoinCues(s, ['old-name'], NEW), 4);
+  for (const c of s.cues) {
+    const was = before.cues.find((b) => b.id === c.id);
+    const field = c.sourceId === 'j2' ? 'a' : 'f1';
+    if (moving.includes(c.id)) assert.deepEqual(c.values, { ...was.values, [field]: NEW }, `${c.id}: only its Join link changes`);
+    else assert.deepEqual(c, was, `${c.id} keeps every byte`);
+    assert.equal(c.label, was.label);
+  }
+  assert.deepEqual(joinCuesWithName(s, ['old-name']), [], 'the offer has nothing left to count');
+  assert.equal(relinkJoinCues(s, ['old-name'], NEW), 0, 'a second press changes nothing');
+  // Renamed back: the cues on the current link are the old ones now, and move as such.
+  assert.deepEqual(joinCuesWithName(s, ['new-name']), ['staged', 'other-origin', 'readable-form', 'current', 'no-scheme']);
 });
 
 test('Join: an explicit pick that is no longer a Join card asks again rather than writing to another card', () => {

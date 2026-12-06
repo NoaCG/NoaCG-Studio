@@ -2,20 +2,40 @@
   "$comment": "Specs that failed and then passed on the same commit (scripts/e2e-quarantine.mjs). They run on every push to main (quarantine.yml; configured-suite.yml for e2e/configured/) and leave after RELEASE_AFTER consecutive passes. Entries are written by ci.yml and configured-suite.yml through the merge queue; edit by hand only to release early.",
   "version": 1,
   "specs": {
+    "e2e/configured/production-data-key-tick.spec.ts": {
+      "since": "2026-12-06",
+      "count": 5,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47643537404"
+    },
     "e2e/configured/publish-guard.spec.ts": {
       "since": "2026-11-14",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43583442187"
     },
-    "e2e/import-svg-credits.spec.ts": {
+    "e2e/editor-arrangement.spec.ts": {
       "since": "2026-12-06",
-      "count": 5,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47605016193"
+      "count": 3,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47628742315"
+    },
+    "e2e/editor-groups.spec.ts": {
+      "since": "2026-12-06",
+      "count": 4,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47638099849"
+    },
+    "e2e/editor-steps.spec.ts": {
+      "since": "2026-12-06",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47642740173"
     },
     "e2e/production-data.spec.ts": {
       "since": "2026-12-06",
       "count": 4,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47620352587"
+    },
+    "e2e/sync-dot.spec.ts": {
+      "since": "2026-12-06",
+      "count": 2,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47636639751"
     }
   },
   "released": {
@@ -87,10 +107,6 @@
       "count": 1,
       "last": "2026-10-22"
     },
-    "e2e/configured/production-data-key-tick.spec.ts": {
-      "count": 4,
-      "last": "2026-12-06"
-    },
     "e2e/configured/production-data-key.spec.ts": {
       "count": 5,
       "last": "2026-10-25"
@@ -123,10 +139,6 @@
       "count": 1,
       "last": "2026-10-08"
     },
-    "e2e/editor-arrangement.spec.ts": {
-      "count": 2,
-      "last": "2026-10-17"
-    },
     "e2e/editor-base-edits.spec.ts": {
       "count": 2,
       "last": "2026-10-11"
@@ -137,10 +149,6 @@
     },
     "e2e/editor-foundation.spec.ts": {
       "count": 5,
-      "last": "2026-12-06"
-    },
-    "e2e/editor-groups.spec.ts": {
-      "count": 3,
       "last": "2026-12-06"
     },
     "e2e/editor-images.spec.ts": {
@@ -186,6 +194,10 @@
     "e2e/import-svg-corpus.spec.ts": {
       "count": 2,
       "last": "2026-11-13"
+    },
+    "e2e/import-svg-credits.spec.ts": {
+      "count": 5,
+      "last": "2026-12-06"
     },
     "e2e/import-svg.spec.ts": {
       "count": 5,
@@ -234,10 +246,6 @@
     "e2e/rundown-history.spec.ts": {
       "count": 3,
       "last": "2026-10-30"
-    },
-    "e2e/sync-dot.spec.ts": {
-      "count": 1,
-      "last": "2026-11-26"
     },
     "e2e/ticker-linked-update.spec.ts": {
       "count": 1,
