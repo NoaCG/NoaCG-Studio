@@ -1008,7 +1008,8 @@ test('(e) a planned job read the budget stopped makes its stratum partial, so a 
 });
 
 test('(c) a re-run landing is one attempt\'s work in the slowdown series, never the sum of its attempts', () => {
-  const job = (min, attempt) => ({ name: 'Configured E2E shard 1/4', status: 'completed', started_at: '2026-10-30T00:00:00Z', completed_at: new Date(Date.parse('2026-10-30T00:00:00Z') + min * 60_000).toISOString(), attempt });
+  const start = (attempt) => Date.parse('2026-10-30T00:00:00Z') + (attempt - 1) * 3_600_000;
+  const job = (min, attempt) => ({ name: 'Configured E2E shard 1/4', status: 'completed', started_at: new Date(start(attempt)).toISOString(), completed_at: new Date(start(attempt) + min * 60_000).toISOString(), attempt });
   const run = (i, attempts) => ({ id: i, workflow: 'configured-suite.yml', event: 'push', branch: 'main', sha: `m${i}`, created: `2026-10-${String(10 + i).padStart(2, '0')}T00:00:00Z`, conclusion: 'success', jobs: [...Array(attempts)].map((_, a) => job(20, a + 1)) });
   const series = seriesOf([run(1, 1), run(2, 1), run(3, 1), run(4, 2), run(5, 2), run(6, 2)]).backend;
   assert.deepEqual(series.map((p) => p.value), [20, 20, 20, 20, 20, 20]);
@@ -1161,11 +1162,26 @@ test('Rule E11: a week with no landing is partial', () => {
 });
 
 test('Rule E12: cost counts every attempt; a slowdown point counts the latest attempt only', () => {
-  const job = (attempt) => ({ name: 'Configured E2E shard 1/4', status: 'completed', started_at: '2026-10-30T00:00:00Z', completed_at: '2026-10-30T00:20:00Z', attempt });
+  const job = (attempt) => ({ name: 'Configured E2E shard 1/4', status: 'completed', started_at: `2026-10-30T0${attempt}:00:00Z`, completed_at: `2026-10-30T0${attempt}:20:00Z`, attempt });
   const rerun = { id: 1, workflow: 'configured-suite.yml', event: 'push', branch: 'main', sha: 'r', created: '2026-10-20T00:00:00Z', conclusion: 'success', jobs: [job(1), job(2)] };
   const landing = { id: 2, workflow: 'ci.yml', event: 'push', branch: 'main', sha: 'l', created: '2026-10-20T00:00:00Z', conclusion: 'success', jobs: [] };
   assert.equal(priceRuns([rerun, landing], { days: 7 }).tiers.backend.perLanding, 40);
   assert.equal(seriesOf([rerun]).backend[0].value, 20);
+});
+
+test('#2168: the jobs a re-run attempt only copied add nothing to cost; a job that ran again still counts', () => {
+  // As GitHub lists them: attempt 2 repeats the jobs it did not re-run, with attempt 1's times.
+  const job = (name, attempt, from, to) => ({ name, status: 'completed', started_at: `2026-10-30T${from}:00Z`, completed_at: `2026-10-30T${to}:00Z`, attempt });
+  const rerun = { id: 1, workflow: 'configured-suite.yml', event: 'push', branch: 'main', sha: 'r', created: '2026-10-20T00:00:00Z', conclusion: 'success', jobs: [
+    job('Configured E2E shard 1/4', 1, '00:00', '00:20'), job('Configured E2E shard 2/4', 1, '00:00', '00:15'),
+    job('Configured E2E shard 1/4', 2, '00:00', '00:20'), job('Configured E2E shard 2/4', 2, '01:00', '01:15'),
+  ] };
+  const landing = { id: 2, workflow: 'ci.yml', event: 'push', branch: 'main', sha: 'l', created: '2026-10-20T00:00:00Z', conclusion: 'success', jobs: [] };
+  const priced = priceRuns([rerun, landing], { days: 7 });
+  assert.equal(priced.tiers.backend.perLanding, 50, 'shard 1 once (20), shard 2 twice (15 + 15)');
+  assert.equal(priced.jobs['configured-suite.yml/Configured E2E shard 1/4'].perLanding, 20, 'the copy of shard 1 adds nothing');
+  assert.equal(priced.jobs['configured-suite.yml/Configured E2E shard 2/4'].perLanding, 30, 'the shard that ran again counts twice');
+  assert.equal(seriesOf([rerun]).backend[0].value, 35, 'a series point is still the latest attempt\'s work');
 });
 
 test('Rule E13: a slowdown point is complete only for a successful, fully read, fixed-workload run; points compare within one workload', () => {

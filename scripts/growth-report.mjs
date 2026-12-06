@@ -67,6 +67,9 @@ export function makeReader(budget, run = (args) => execFileSync('gh', args, { en
 }
 
 const minutes = (j) => (j.started_at && j.completed_at ? Math.max(0, (Date.parse(j.completed_at) - Date.parse(j.started_at)) / 60_000) : 0);
+// A re-run attempt lists the jobs it did not re-run again, with the earlier attempt's times: those
+// copies never ran, so a job counts once per name and start and end within its run.
+const ranJobs = (jobs) => [...new Map(jobs.map((j) => [`${j.name}\n${j.started_at}\n${j.completed_at}`, j])).values()];
 
 /** Evenly spread `k` of `n` indices, always including the first and the last. */
 export function spread(n, k) {
@@ -100,7 +103,7 @@ export function priceRuns(runs, { days }) {
     if (unfinished) for (const t of TIERS) totals[t].partial.push(`${key}: ${unfinished} run(s) still unfinished`);
     const perRun = Object.fromEntries(TIERS.map((t) => [t, 0]));
     const perJob = {};
-    for (const r of sampled) for (const j of r.jobs) { perRun[tierOfJob(r.workflow, j.name)] += minutes(j); perJob[`${r.workflow}/${j.name}`] = (perJob[`${r.workflow}/${j.name}`] ?? 0) + minutes(j); }
+    for (const r of sampled) for (const j of ranJobs(r.jobs)) { perRun[tierOfJob(r.workflow, j.name)] += minutes(j); perJob[`${r.workflow}/${j.name}`] = (perJob[`${r.workflow}/${j.name}`] ?? 0) + minutes(j); }
     for (const t of TIERS) totals[t][bucket] += (perRun[t] / sampled.length) * list.length;
     for (const [k, v] of Object.entries(perJob)) { jobs[k] ??= { landing: 0, scheduled: 0 }; jobs[k][bucket] += (v / sampled.length) * list.length; }
   }
@@ -133,7 +136,7 @@ export function seriesOf(runs) {
   for (const r of pushes) {
     const per = Object.fromEntries(TIERS.map((t) => [t, 0]));
     const names = Object.fromEntries(TIERS.map((t) => [t, new Set()]));
-    // `filter=all` returns every attempt's jobs: cost counts them all, but a series point is the work
+    // `filter=all` returns every attempt's jobs: cost counts each that ran, but a series point is the work
     // of one attempt, or a re-run landing would read as a slowdown.
     const last = Math.max(1, ...r.jobs.map((j) => j.attempt ?? 1));
     for (const j of r.jobs.filter((x) => (x.attempt ?? 1) === last)) { const t = tierOfJob(r.workflow, j.name); per[t] += minutes(j); names[t].add(j.name); }
