@@ -15,7 +15,8 @@
 //
 // Pure and Node-importable (scripts/audience-pickers.test.mjs): it reads records, writes nothing.
 
-import type { Show } from '../model/shows';
+import type { Show, ShowCue } from '../model/shows';
+import { untouchedSeed } from '../model/seedCue';
 import { joinCards, joinLinkField } from '../model/joinCues';
 import { wordCloudFields } from '../model/wordCloud';
 import { freeName } from '../model/poolIdentity';
@@ -132,37 +133,65 @@ export function savedCopyPlan(show: Pick<Show, 'graphics'>, saved: Pick<SavedDes
 
 /**
  * The cue a pick should fill on a graphic it just brought in: the graphic's only cue while that
- * cue is still exactly what adding the graphic seeded and no question's result maps to it. A copy
- * made a moment ago, or one a failed save left behind, is filled rather than left blank beside a
- * second cue.
+ * cue is still exactly what adding the graphic seeded (model/seedCue.ts; `name` is the graphic's,
+ * which the seed takes as its label) and no question's result maps to it. A copy made a moment
+ * ago, or one a failed save left behind, is filled rather than left blank beside a second cue.
  */
 export function seededCue(
   show: Pick<Show, 'cues' | 'resultCues'>,
   graphicId: string,
   seed: Record<string, string>,
+  name?: string,
 ): string | null {
   const cues = (show.cues ?? []).filter((c) => c.sourceId === graphicId);
   if (cues.length !== 1) return null;
   const [cue] = cues;
   if (Object.values(show.resultCues ?? {}).includes(cue.id)) return null;
-  const values = cue.values ?? {};
-  const keys = new Set([...Object.keys(values), ...Object.keys(seed)]);
-  for (const k of keys) if ((values[k] ?? '') !== (seed[k] ?? '')) return null;
-  return cue.id;
+  return untouchedSeed(cue as ShowCue & Record<string, unknown>, name ?? cue.label, seed) ? cue.id : null;
+}
+
+type Seed = (fields: Show['graphics'][number]['template']['fields']) => Record<string, string>;
+
+/** The sample cue a pick added with its graphic, while it is still untouched (#2683). A graphic a
+ *  pick adds records that cue's id (`pickSeed`), so a cue the operator made later, identical as it
+ *  may be, is never taken for it. A saved design's copy from before that record is matched as
+ *  before: its one untouched cue. */
+function pickSample(show: Pick<Show, 'cues' | 'resultCues'>, g: Show['graphics'][number], seed: Seed): string | null {
+  const cue = seededCue(show, g.id, seed(g.template.fields), g.name);
+  return !g.pickSeed || cue === g.pickSeed.cue ? cue : null;
 }
 
 /**
- * The untouched seeded cue of a production graphic that is a saved design's copy (null when it has
- * none left), or undefined for any other graphic. Every road to a destination asks it - a pick,
- * the remembered target, a question's own result graphic - so a retry after a failed write fills
- * the cue the first try left, whichever road it takes (R2). `seed` is model/shows.ts
- * `seedValues`, handed in so this stays Node-importable.
+ * The untouched seeded cue of a production graphic that a pick brought in (a saved design's copy
+ * or a built-in), null when it has none left, or undefined for any other graphic. Every road to a
+ * destination asks it - a pick, the remembered target, a question's own result graphic - so a
+ * retry after a failed read or write fills the cue the first try left, whichever road it takes
+ * (R2, #2683). An OBS scene's copy carries the marks along but is the scene's own, so it is never
+ * one. `seed` is model/shows.ts `seedValues`, handed in so this stays Node-importable.
  */
 export function copySeededCue(
   show: Pick<Show, 'graphics' | 'cues' | 'resultCues'>,
   graphicId: string | null | undefined,
-  seed: (fields: Show['graphics'][number]['template']['fields']) => Record<string, string>,
+  seed: Seed,
 ): string | null | undefined {
-  const copy = graphicId ? show.graphics.find((g) => g.id === graphicId && g.graphicId) : undefined;
-  return copy ? seededCue(show, copy.id, seed(copy.template.fields)) : undefined;
+  const g = graphicId ? show.graphics.find((x) => x.id === graphicId && !x.sceneCopyOf) : undefined;
+  return g && (g.pickSeed || g.graphicId) ? pickSample(show, g, seed) : undefined;
+}
+
+/**
+ * A built-in picked again after its first pick failed (#2683): the graphic that pick added from the
+ * same catalog design, with its sample cue still untouched, to fill rather than adding a second
+ * graphic beside it. Null when there is none, and then the built-in is added as before.
+ */
+export function catalogLeftover(
+  show: Pick<Show, 'graphics' | 'cues' | 'resultCues'>,
+  catalogId: string,
+  seed: Seed,
+): { graphicId: string; cueId: string } | null {
+  for (const g of show.graphics) {
+    if (g.sceneCopyOf || g.pickSeed?.catalog !== catalogId) continue;
+    const cueId = pickSample(show, g, seed);
+    if (cueId) return { graphicId: g.id, cueId };
+  }
+  return null;
 }

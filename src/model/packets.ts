@@ -80,6 +80,12 @@ export interface SavedGraphic {
    *  one was copied from when a second OBS scene took it, so the next cue of that graphic added to
    *  the same scene finds this copy. Meaningful only in a `Show.graphics` pool. */
   sceneCopyOf?: string;
+  /** ADDITIVE OPTIONAL (#2683): when an audience pick added this graphic, the id of the sample cue
+   *  it arrived with and, for a built-in design, that catalog design's id, so a retry after a
+   *  failed stage fills that cue (control/audiencePickers.ts `copySeededCue`, `catalogLeftover`)
+   *  rather than leaving it blank beside a second one. Written only when the graphic is added, so a
+   *  design replaced by name loses it. Meaningful only in a `Show.graphics` pool. */
+  pickSeed?: { cue: string; catalog?: string };
 }
 
 export interface Packet {

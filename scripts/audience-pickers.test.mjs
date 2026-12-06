@@ -1,6 +1,7 @@
 // guards: src/control/audiencePickers.ts
 // guards: src/model/joinCues.ts
 // guards: src/control/messageStaging.ts
+// guards: src/model/seedCue.ts
 //
 // THE AUDIENCE PICKERS (docs/work-specs/svg-template-library/spec.md D6, "Pickers and targets";
 // phase TL1, AC-4, AC-9, AC-10), in Node. Pinned: the order (production, saved, built-in); a saved
@@ -12,10 +13,16 @@
 // rule that leaves quiz boards out while a remembered choice keeps working.
 
 import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
 import './lib/tsResolve.mjs';
 
-const { pickerItems, fitsPicker, savedCopyPlan, seededCue, linkedCopy, copySeededCue, joinPress } = await import('../src/control/audiencePickers.ts');
+const { pickerItems, fitsPicker, savedCopyPlan, seededCue, linkedCopy, copySeededCue, catalogLeftover, joinPress } = await import('../src/control/audiencePickers.ts');
 const { planResultCue } = await import('../src/model/resultCues.ts');
 const { pollFieldMap } = await import('../src/control/resultStaging.ts');
 const { planJoinCue, joinCardOf, joinLinkField, joinCuesWithName, relinkJoinCues } = await import('../src/model/joinCues.ts');
@@ -223,4 +230,102 @@ test('a retry after a failed staging write fills the copy\'s leftover seeded cue
   assert.equal(copySeededCue({ ...show, graphics: [graphic('copy', 'House Vote', VOTE)] }, 'copy', seed), undefined);
   assert.equal(copySeededCue({ ...show, cues: [{ id: 'seed', sourceId: 'copy', label: 'x', values: { ...seed(VOTE), f0: 'typed' } }] }, 'copy', seed), null);
   assert.equal(copySeededCue({ ...show, resultCues: { q0: 'seed' } }, 'copy', seed), null, 'a result cue already in use');
+  // An OBS scene's copy carries the link along, but its cues are the scene's own.
+  assert.equal(copySeededCue({ ...show, graphics: [{ ...copy, sceneCopyOf: 'other' }] }, 'copy', seed), undefined);
+  // A seed cue the operator renamed, noted or coloured is theirs now, even with its values untouched.
+  for (const touched of [{ label: 'Mine' }, { note: 'keep' }, { accentColor: '#f00' }]) {
+    assert.equal(copySeededCue({ ...show, cues: [{ ...show.cues[0], ...touched }] }, 'copy', seed), null, JSON.stringify(touched));
+  }
+});
+
+test('#2683: a retry after a failed stage on a built-in fills the sample cue that pick added, and no cue the operator made', () => {
+  // The first pick added House Vote from the catalog with its one sample cue, then the counts
+  // could not be read (or the save was refused), so the sample cue stayed.
+  const seed = (fields) => Object.fromEntries((fields ?? []).map((f) => [f.field, '']));
+  const board = graphic('hv', 'House Vote', VOTE, { pickSeed: { cue: 'seed', catalog: 'vb01' } });
+  const sample = { id: 'seed', sourceId: 'hv', label: 'House Vote', values: seed(VOTE) };
+  const show = { graphics: [board], cues: [sample], resultCues: {} };
+  // Picked again from the production group, or reached through the remembered target: the sample is filled.
+  assert.equal(copySeededCue(show, 'hv', seed), 'seed');
+  // Picked again from the built-ins: the leftover board and its sample are reused, not a second board.
+  assert.deepEqual(catalogLeftover(show, 'vb01', seed), { graphicId: 'hv', cueId: 'seed' });
+  assert.equal(catalogLeftover(show, 'vb02', seed), null, 'another built-in');
+  // Never a cue the operator made or touched, never one a question already uses.
+  const own = { id: 'mine', sourceId: 'hv', label: 'House Vote', values: seed(VOTE) };
+  const after = { ...show, cues: [own] };
+  assert.equal(copySeededCue(after, 'hv', seed), null, 'the sample went and the operator pressed + cue: identical, but theirs');
+  assert.equal(catalogLeftover(after, 'vb01', seed), null);
+  assert.equal(copySeededCue({ ...show, cues: [{ ...sample, values: { ...sample.values, f0: 'typed' } }] }, 'hv', seed), null, 'edited values');
+  assert.equal(copySeededCue({ ...show, cues: [{ ...sample, label: 'Mine' }] }, 'hv', seed), null, 'renamed');
+  assert.equal(copySeededCue({ ...show, cues: [sample, own] }, 'hv', seed), null, 'a second cue beside it');
+  assert.equal(copySeededCue({ ...show, resultCues: { q1: 'seed' } }, 'hv', seed), null, 'a result cue in use');
+  assert.equal(catalogLeftover({ ...show, resultCues: { q1: 'seed' } }, 'vb01', seed), null);
+  // An OBS scene copy of the board carries the marker along, and is never the leftover.
+  const scene = { ...board, id: 'hv2', sceneCopyOf: 'hv' };
+  const scened = { graphics: [scene], cues: [{ ...sample, sourceId: 'hv2' }], resultCues: {} };
+  assert.equal(copySeededCue(scened, 'hv2', seed), undefined);
+  assert.equal(catalogLeftover(scened, 'vb01', seed), null);
+  // A graphic with no marker (added before this, or another way) keeps the old road.
+  assert.equal(copySeededCue({ ...show, graphics: [graphic('hv', 'House Vote', VOTE)] }, 'hv', seed), undefined);
+});
+
+test('#2683: the record a pick writes marks its sample cue, and a write fills it only while it is still untouched', async () => {
+  // model/shows.ts as the app runs it, over an in-memory localStorage.
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const dir = mkdtempSync(path.join(tmpdir(), 'audience-pickers-'));
+  const previous = globalThis.localStorage;
+  try {
+    const bundle = await rolldown({ input: path.join(root, 'src/model/shows.ts'), platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+    const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+    await bundle.close();
+    const file = path.join(dir, 'shows.mjs');
+    writeFileSync(file, output[0].code);
+    const kept = new Map();
+    globalThis.localStorage = {
+      getItem: (k) => kept.get(k) ?? null,
+      setItem: (k, v) => kept.set(k, String(v)),
+      removeItem: (k) => kept.delete(k),
+      key: (i) => [...kept.keys()][i] ?? null,
+      get length() {
+        return kept.size;
+      },
+    };
+    const shows = await import(pathToFileURL(file).href);
+    const template = { name: 'House Vote', type: 'poll', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, html: '<div></div>', css: '', js: '', fields: VOTE.map((x) => ({ ...x, value: '' })), settings: {}, assets: [], layers: [] };
+    const show = shows.createShowNamed('Derby night');
+    const read = () => shows.loadShows().find((x) => x.id === show.id);
+    const stage = (adopt, chosen) =>
+      shows.stageShowResult(show.id, 'q1', { valuesFor: () => ({ f0: 'Who wins?' }), label: 'Vote: Who wins?', chosen, adopt });
+
+    // The pick adds the board with its sample cue, and the graphic records that cue.
+    assert.equal(shows.addGraphicToShow(show.id, template, { pick: { catalog: 'vb01' } }).error, null);
+    const board = read().graphics[0];
+    const sample = read().cues[0];
+    assert.deepEqual(board.pickSeed, { cue: sample.id, catalog: 'vb01' });
+    assert.deepEqual(catalogLeftover(read(), 'vb01', shows.seedValues), { graphicId: board.id, cueId: sample.id });
+
+    // Edited in another tab between the press and its write: never filled over, never removed.
+    shows.updateShowCue(show.id, sample.id, { note: 'mine' });
+    assert.equal(stage(sample.id, board.id).error, null);
+    assert.equal(read().cues.length, 2, 'the edited cue stays and the result gets its own');
+    assert.equal(read().cues.find((c) => c.id === sample.id).values.f0, '');
+
+    // Untouched at write time: the sample becomes the result cue, and no second cue appears.
+    const other = shows.createShowNamed('Cup night');
+    shows.addGraphicToShow(other.id, template, { pick: { catalog: 'vb01' } });
+    const otherSample = shows.loadShows().find((x) => x.id === other.id).cues[0];
+    const staged = shows.stageShowResult(other.id, 'q1', { valuesFor: () => ({ f0: 'Who wins?' }), label: 'Vote: Who wins?', chosen: otherSample.sourceId, adopt: otherSample.id });
+    assert.equal(staged.outcome().cueId, otherSample.id);
+    assert.deepEqual(shows.loadShows().find((x) => x.id === other.id).cues.map((c) => c.id), [otherSample.id]);
+
+    // A design added again by name is replaced, and loses the mark: its cues are no pick's sample.
+    shows.addGraphicToShow(show.id, template);
+    assert.equal(read().graphics[0].pickSeed, undefined);
+    // A graphic added any other way carries no mark.
+    shows.addGraphicToShow(show.id, { ...template, name: 'Plain board' });
+    assert.equal(read().graphics[1].pickSeed, undefined);
+  } finally {
+    globalThis.localStorage = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
