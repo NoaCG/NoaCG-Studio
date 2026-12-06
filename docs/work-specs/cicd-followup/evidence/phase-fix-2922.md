@@ -20,7 +20,7 @@ was read (job log, and for the three still open the failure's trace and page sna
 Four shards, four signatures, four different mechanisms. The import-svg-credits failure is not
 new: the same test failed at the same line with the same message on 2026-11-30 (job 142104518124,
 run 46491269039), before any of the 2026-12-05 commits. The playout-cues one was already found and
-fixed in the product by #2909 (landed 04:30Z). The CI jobs build with `vite build` and serve the
+fixed in the product by #2909 (landed 2026-12-06). The CI jobs build with `vite build` and serve the
 build, so a dev server's dependency reload is not a shared cause. No shared helper or fixture
 appears in all of them. Conclusion: no shared cause shown; one PR per cause, this one first.
 
@@ -57,7 +57,7 @@ await expect.poll(() => text.evaluate(() => window.noacgCreditsTween === null)).
 ```
 
 `=== null` keeps the assertion exact (undefined or a live tween still fail). The file's two other
-Out polls (lines 917 and 1595, the same pattern on the output page) get the same change. No
+Out polls (lines 917 and 1595 on main, 920 and 1598 after this change; the same pattern on the output page) get the same change. No
 assertion is removed, no timeout or retry changes, no wait is added.
 
 ## Regression proof (fault injection, local, one worker, retries 0)
@@ -86,10 +86,15 @@ run.
 Run: `npm run trial:import-svg-credits-out-poll -- --minutes 70` through `endurance.yml`
 (ubuntu-latest, CI's one worker, retries off), on this branch's head. Passing means 300 of 300.
 
-Result: pending.
+Result: **300 of 300 passed**, zero failures (endurance run 47614397739, job 145971122949, on
+46b2ea6, 55.5 min): "Trial verdict: 300 of 300 runs passed (300 asked for) - PASS".
 
 ## Not checked
 
 - The spec runs alone in the trial, not after its shard's neighbours, so the runner is less loaded
   than in CI. The fault injection above is the proof that does not depend on load.
+- Other reads in the spec return the tween inside an object where null is expected (lines 133,
+  141, 717, 1014 after this change). They meet a live tween only when the product is already
+  broken, so they are not a flake source; they would then hang instead of failing with a diff.
+  Left as they are (raised as optional by the second opinion on 46b2ea6).
 - `e2e/quarantine.json` is untouched. The spec leaves quarantine only through the normal passes.
