@@ -134,16 +134,32 @@ export function failureSetMarker(hash) {
 //   - main is green at a commit that contains the revert's red commit: the revert is not needed.
 //     Close it with a comment saying why, and delete its branch so a later red run on that commit
 //     is not read as "a person closed this revert" (`alreadyQueued`);
-//   - main is red, the revert is out of the queue (no auto-merge, a conflict, or its own
-//     merge-queue run failed), and main is red for the SAME failure it answers: bring it up to
-//     date with main and queue it again, once;
-//   - out of the queue a second time, red for another reason, or no longer merging cleanly: say
-//     it needs a person, on the pull request and on the alarm, once.
+//   - main is red, the merge queue removed the revert (its timeline's `removed_from_merge_queue`
+//     by the queue itself - GitHub leaves auto-merge on, so that flag proves nothing), and main is
+//     red for the SAME failure it answers: bring it up to date with main and queue it again, once;
+//   - removed a second time, red for another reason, or conflicting with main: say it needs a
+//     person, on the pull request and on the alarm, once;
+//   - a person took it out of the queue or turned auto-merge off: that is their decision, left alone.
 // Every outcome is written into the alarm issue as well as the pull request.
 
 /** Comment markers on a revert pull request: the counters the rule above reads. */
 export const REQUEUED_MARK = '<!-- revert-requeued -->';
-export const DROPPED_MARK = '<!-- revert-dropped -->';
+
+/** The account GitHub's merge queue acts as; a removal by anyone else is a person's decision. */
+export const MERGE_QUEUE_ACTOR = 'github-merge-queue[bot]';
+const QUEUE_EVENTS = new Set(['added_to_merge_queue', 'removed_from_merge_queue', 'auto_merge_enabled', 'auto_merge_disabled']);
+
+/**
+ * What a revert's timeline says about the queue: how many times the queue itself removed it, and
+ * whether a person's act is the latest word (a removal by them, or auto-merge turned off).
+ */
+export function queueHistory(events = []) {
+  const queued = events.filter((e) => QUEUE_EVENTS.has(e?.event));
+  const queueDrops = queued.filter((e) => e.event === 'removed_from_merge_queue' && e.actor?.login === MERGE_QUEUE_ACTOR).length;
+  const last = queued.at(-1);
+  const heldByPerson = Boolean(last) && (last.event === 'auto_merge_disabled' || (last.event === 'removed_from_merge_queue' && last.actor?.login !== MERGE_QUEUE_ACTOR));
+  return { queueDrops, heldByPerson };
+}
 export const NEEDS_PERSON_MARK = '<!-- revert-needs-person -->';
 
 const count = (bodies, mark) => bodies.filter((b) => String(b ?? '').includes(mark)).length;
@@ -152,9 +168,9 @@ const count = (bodies, mark) => bodies.filter((b) => String(b ?? '').includes(ma
  * The open automatic reverts, as the plan below reads them. `contains(redSha)` answers whether
  * main's tested commit has the revert's red commit in its history.
  */
-export function readOpenReverts({ gh = spawnRunner('gh'), contains = () => false } = {}) {
+export function readOpenReverts({ gh = spawnRunner('gh'), contains = () => false, timeline = () => [] } = {}) {
   const res = gh(['pr', 'list', '--state', 'open', '--base', 'main', '--label', LAND_LABEL, '--limit', '50',
-    '--json', 'number,url,headRefName,author,isInMergeQueue,mergeStateStatus,autoMergeRequest,body,comments'], { allowFailure: true });
+    '--json', 'number,url,headRefName,author,isInMergeQueue,mergeStateStatus,body,comments'], { allowFailure: true });
   if (res.status !== 0) return { reverts: [], error: (res.err || res.out).split('\n')[0] };
   let prs;
   try {
@@ -175,10 +191,9 @@ export function readOpenReverts({ gh = spawnRunner('gh'), contains = () => false
         redSha,
         failureHash: body.match(/<!-- red-main-failure-set: (\S+) -->/)?.[1] ?? null,
         inQueue: Boolean(pr.isInMergeQueue),
-        autoMerge: Boolean(pr.autoMergeRequest),
         mergeState: pr.mergeStateStatus ?? 'UNKNOWN',
         requeues: count(comments, REQUEUED_MARK),
-        drops: count(comments, DROPPED_MARK),
+        ...queueHistory(timeline(pr.number)),
         notified: count(comments, NEEDS_PERSON_MARK) > 0,
         contained: redSha ? Boolean(contains(redSha)) : false,
       };
@@ -208,13 +223,14 @@ function decideRevert(r, { green, hash, justCreated }) {
   }
   if (r.number === justCreated) return { action: 'leave', reason: 'opened by this run', news: false };
   if (r.inQueue) return { action: 'leave', reason: 'in the merge queue', news: false };
-  const dropped = !r.autoMerge || r.mergeState === 'DIRTY' || r.drops > r.requeues;
-  if (!dropped) return { action: 'leave', reason: 'waiting for its checks before it enters the queue', news: false };
+  if (r.heldByPerson) return { action: 'leave', reason: 'a person took it out of the queue', news: false };
   let why = '';
-  if (r.requeues >= 1) why = 'it left the queue again after it was re-queued once';
+  if (r.mergeState === 'DIRTY') why = 'it conflicts with main';
+  else if (r.queueDrops <= r.requeues) return { action: 'leave', reason: 'waiting for its checks before it enters the queue', news: false };
+  else if (r.requeues >= 1) why = 'the queue removed it again after it was re-queued once';
   else if (hash === 'unknown' || !r.failureHash || r.failureHash !== hash) why = 'main is red now on a different failure from the one it answered, so it might revert innocent code';
   if (why) return { action: 'needs-person', reason: why, news: !r.notified };
-  return { action: 'requeue', reason: 'it left the merge queue while main is still red on the failure it answers', news: true };
+  return { action: 'requeue', reason: 'the merge queue removed it while main is still red on the failure it answers', news: true };
 }
 
 /** The comment a revert closed as no longer needed carries. */
@@ -227,12 +243,20 @@ export function revertNote(r, { sha }) {
   const ref = `Revert #${r.number} (${r.url})`;
   if (r.action === 'close') return `${ref} was closed as no longer needed: main is green at ${String(sha).slice(0, 7)} without it.`;
   if (r.action === 'requeue') return `${ref} left the merge queue without landing; it was brought up to date with main and queued again.`;
-  if (r.action === 'needs-person') return `${ref} left the merge queue without landing and was not queued again: ${r.reason}. It needs a person: land a fix forward, or close the revert.`;
+  if (r.action === 'needs-person') return `${ref} is not landing and was not queued again: ${r.reason}. It needs a person: land a fix forward, or close the revert.`;
   return null;
 }
 
 /** Merge current main into the revert's branch and queue it again. Never throws. */
-export function requeueRevert(r, { runUrl = '', git = spawnRunner('git'), gh = spawnRunner('gh') } = {}) {
+export function requeueRevert(r, opts = {}) {
+  try {
+    return requeueOrThrow(r, opts);
+  } catch (error) {
+    return { ok: false, reason: `re-queueing failed: ${String(error.message).split('\n')[0]}` };
+  }
+}
+
+function requeueOrThrow(r, { runUrl = '', git = spawnRunner('git'), gh = spawnRunner('gh') }) {
   const fetched = git(['fetch', '--deepen=200', 'origin', '+refs/heads/main:refs/remotes/origin/main', `+refs/heads/${r.branch}:refs/remotes/origin/${r.branch}`], { allowFailure: true });
   if (fetched.status !== 0) return { ok: false, reason: `its branch could not be fetched (${(fetched.err || fetched.out).split('\n')[0]})` };
   configureBotIdentity(git);
@@ -243,12 +267,8 @@ export function requeueRevert(r, { runUrl = '', git = spawnRunner('git'), gh = s
     return { ok: false, reason: 'it no longer merges cleanly with main' };
   }
   const main = git(['rev-parse', 'origin/main']).out;
-  try {
-    queuePullRequest({ branch: r.branch, title: '', body: '', mechanism: `revert re-queued onto ${main.slice(0, 7)}`, runUrl, diffBase: main, git, gh });
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, reason: `queueing it again failed: ${error.message.split('\n')[0]}` };
-  }
+  queuePullRequest({ branch: r.branch, title: '', body: '', mechanism: `revert re-queued onto ${main.slice(0, 7)}`, runUrl, diffBase: main, git, gh });
+  return { ok: true };
 }
 
 /**
@@ -265,13 +285,13 @@ export function actOnReverts(plan, { sha, runUrl = '', git = spawnRunner('git'),
     if (r.action === 'requeue') {
       const res = requeueRevert(r, { runUrl, git, gh });
       if (res.ok) {
-        gh(['pr', 'comment', String(r.number), '--body', `This revert left the merge queue without landing while main is still red (${runUrl}). It was brought up to date with main and queued again. If it leaves again, it is handed to a person.\n\n${REQUEUED_MARK}`], { allowFailure: true });
+        gh(['pr', 'comment', String(r.number), '--body', `The merge queue removed this revert while main is still red (${runUrl}). It was brought up to date with main and queued again. If the queue removes it again, it is handed to a person.\n\n${REQUEUED_MARK}`], { allowFailure: true });
         return r;
       }
       done = { ...r, action: 'needs-person', reason: res.reason, news: true };
     }
     if (done.action === 'needs-person' && done.news) {
-      gh(['pr', 'comment', String(r.number), '--body', `This revert left the merge queue without landing and was not queued again: ${done.reason}. Main is still red (${runUrl}); land a fix forward, or close this.\n\n${NEEDS_PERSON_MARK}`], { allowFailure: true });
+      gh(['pr', 'comment', String(r.number), '--body', `This revert is not landing and was not queued again: ${done.reason}. Main is still red (${runUrl}); land a fix forward, or close this.\n\n${NEEDS_PERSON_MARK}`], { allowFailure: true });
     }
     return done;
   });

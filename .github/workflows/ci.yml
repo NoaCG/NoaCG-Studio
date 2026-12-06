@@ -1769,10 +1769,11 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/red-main-issue.mjs --green
 
-      # A REVERT THE QUEUE DROPPED. A failed merge-queue run removes its pull request from the
-      # queue; when that pull request is an automatic revert, it is marked as dropped and decided
-      # at once against main as it is now - queued again onto current main, closed as no longer
-      # needed, or handed to a person - and the alarm says which (issue #1202, revert #1176).
+      # A REVERT THE QUEUE DROPPED. A failed merge-queue run removes its pull requests from the
+      # queue, and nothing lands on a red main to start the next check, so while the alarm is open
+      # every open automatic revert is decided at once against main as it is now: queued again
+      # onto current main, or handed to a person, and the alarm says which (issue #1202, #1176).
+      # REF and the group's head are not read: a revert can sit anywhere in a batch.
       - name: A revert the merge queue dropped
         if: ${{ github.event_name == 'merge_group' && needs.gate.result == 'failure' }}
         env:
@@ -1780,6 +1781,5 @@ jobs:
           NOACG_BOT_GH_TOKEN: ${{ steps.bot.outputs.token }}
           NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
           GH_REPO: ${{ github.repository }}
-          REF: ${{ github.ref }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/red-main-issue.mjs --merge-group

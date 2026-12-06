@@ -30,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describeFailureSet, fetchFailureSet, ghJsonLines, jobIdentity, mainPushRuns, setHash } from './ci-failure-set.mjs';
 import { spawnRunner } from './queue-pr.mjs';
-import { actOnReverts, DROPPED_MARK, failureSetMarker, planOpenReverts, readOpenReverts, revertLanding, revertNote } from './revert-landing.mjs';
+import { actOnReverts, failureSetMarker, planOpenReverts, readOpenReverts, revertLanding, revertNote } from './revert-landing.mjs';
 
 export const TITLE = 'CI is red on main';
 
@@ -272,26 +272,40 @@ function containsCommit(sha) {
 /** The revert writes use the bot's App token when the workflow has one, so a re-queue starts CI. */
 const botGh = () => spawnRunner('gh', { token: process.env.NOACG_BOT_GH_TOKEN ?? '' });
 
-/** Read, decide and act on the open reverts; the alarm's lines for what was done, and whether any is news. */
-function handleOpenReverts({ green, sha, hash = 'unknown', runUrl, justCreated = null, only = null }) {
-  const { reverts, error } = readOpenReverts({ gh: botGh(), contains: containsCommit(sha) });
-  if (error) {
-    console.log(`::warning title=Open reverts::could not list them: ${error}`);
-    return { notes: [`The open revert pull requests could not be read (${error}), so none was checked.`], news: true };
+/** A pull request's timeline events (one page: a revert's timeline is short). */
+function timelineOf(number) {
+  const res = gh(['api', `repos/{owner}/{repo}/issues/${number}/timeline?per_page=100`]);
+  try {
+    return res.ok ? JSON.parse(res.out) : [];
+  } catch {
+    return [];
   }
-  const mine = only === null ? reverts : reverts.filter((r) => r.number === only);
-  const done = actOnReverts(planOpenReverts({ reverts: mine, green, hash, justCreated }), { sha, runUrl, gh: botGh() });
-  for (const r of done) console.log(`Revert #${r.number}: ${r.action} - ${r.reason}`);
-  return { notes: done.map((r) => revertNote(r, { sha })).filter(Boolean), news: done.some((r) => r.news) };
+}
+
+/**
+ * Read, decide and act on the open reverts: the alarm's lines for what was done, and whether any
+ * is news. Never throws - the alarm itself must still be written when this part fails.
+ */
+function handleOpenReverts({ green, sha, hash = 'unknown', runUrl, justCreated = null }) {
+  try {
+    const { reverts, error } = readOpenReverts({ gh: botGh(), contains: containsCommit(sha), timeline: timelineOf });
+    if (error) throw new Error(`could not list them: ${error}`);
+    const done = actOnReverts(planOpenReverts({ reverts, green, hash, justCreated }), { sha, runUrl, gh: botGh() });
+    for (const r of done) console.log(`Revert #${r.number}: ${r.action} - ${r.reason}`);
+    return { notes: done.map((r) => revertNote(r, { sha })).filter(Boolean), news: done.some((r) => r.news), closed: done.some((r) => r.action === 'close') };
+  } catch (error) {
+    console.log(`::warning title=Open reverts::${error.message}`);
+    return { notes: [`The open revert pull requests could not be checked (${String(error.message).split('\n')[0]}).`], news: true, closed: false };
+  }
 }
 
 /** Green on main: close the alarm, and every revert this green verdict makes unnecessary. */
 function onGreen({ sha, runUrl }) {
-  const { notes } = handleOpenReverts({ green: true, sha, runUrl });
+  const { notes, closed } = handleOpenReverts({ green: true, sha, runUrl });
   const open = findIssue();
   const text = [`Green again at ${sha}: ${runUrl}`, ...notes].join('\n\n');
   if (open) gh(['issue', 'close', open, '--comment', text]);
-  else if (notes.length > 0) {
+  else if (closed) {
     // The alarm closed on an earlier green while a revert stayed open (#2980): say so on it.
     const last = findIssue('closed');
     if (last) gh(['issue', 'comment', last, '--body', notes.join('\n\n')]);
@@ -299,35 +313,29 @@ function onGreen({ sha, runUrl }) {
 }
 
 /**
- * A merge-queue run failed. If it was an automatic revert's, the queue has dropped it: mark it
- * on the pull request and decide against main as it is now.
+ * A merge-queue run failed, so the queue may just have removed a revert - in a batch, not
+ * necessarily the group's head. While the alarm is open (main is red), decide every open revert
+ * against main as it is now; the queue's own removal is on each one's timeline. With no alarm
+ * open, or no way to tell, nothing is touched: the next green main closes what it makes unneeded.
  */
-function onMergeGroupFailure({ ref, runUrl }) {
-  const number = Number(ref.match(/\/pr-(\d+)-/)?.[1] ?? 0);
-  if (!number) return console.log('Not a pull request merge group; nothing to check.');
-  const pr = gh(['pr', 'view', String(number), '--json', 'headRefName', '--jq', '.headRefName']);
-  if (!pr.ok || !/^revert\//.test(pr.out)) return console.log(`#${number} is not an automatic revert; nothing to check.`);
-  botGh()(['pr', 'comment', String(number), '--body', `This revert's merge-queue run failed (${runUrl}), so it left the queue.\n\n${DROPPED_MARK}`], { allowFailure: true });
-  const main = gh(['api', 'repos/{owner}/{repo}/commits/main', '--jq', '.sha']).out;
+function onMergeGroupFailure({ runUrl }) {
   const open = findIssue();
-  if (!open) {
-    // No alarm open: main is green, so the revert is closed if main already contains its red commit.
-    const { notes } = handleOpenReverts({ green: true, sha: main, runUrl, only: number });
-    const last = findIssue('closed');
-    if (last && notes.length > 0) gh(['issue', 'comment', last, '--body', notes.join('\n\n')]);
-    return;
-  }
+  if (!open) return console.log('No open red-main alarm, so no revert is answering a red main; nothing to check.');
+  const main = gh(['api', 'repos/{owner}/{repo}/commits/main', '--jq', '.sha']);
+  if (!main.ok || !main.out) return console.log(`::warning title=Open reverts::main's commit could not be read (${main.err}); nothing checked.`);
   const bodies = readBodies(open);
   const hash = [...bodies].reverse().map((b) => b.match(/<!-- red-main-failure-set: (\S+) -->/)?.[1]).find(Boolean) ?? 'unknown';
-  const { notes } = handleOpenReverts({ green: false, sha: main, hash, runUrl, only: number });
-  if (notes.length > 0) gh(['issue', 'comment', open, '--body', `Still red. ${notes.join('\n\n')}`]);
+  const { notes, news } = handleOpenReverts({ green: false, sha: main.out, hash, runUrl });
+  if (news && notes.length > 0) gh(['issue', 'comment', open, '--body', `Still red. ${notes.join('\n\n')}`]);
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv.includes('--green')) {
+const isMain = Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain && process.argv.includes('--green')) {
   onGreen({ sha: process.env.SHA ?? '', runUrl: process.env.RUN_URL ?? '' });
-} else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url) && process.argv.includes('--merge-group')) {
-  onMergeGroupFailure({ ref: process.env.REF ?? '', runUrl: process.env.RUN_URL ?? '' });
-} else if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {  const sha = process.env.SHA ?? '';
+} else if (isMain && process.argv.includes('--merge-group')) {
+  onMergeGroupFailure({ runUrl: process.env.RUN_URL ?? '' });
+} else if (isMain) {
+  const sha = process.env.SHA ?? '';
   const runUrl = process.env.RUN_URL ?? '';
   const repo = process.env.GH_REPO;
   const retry = process.env.RETRY_RESULT ?? 'skipped';
