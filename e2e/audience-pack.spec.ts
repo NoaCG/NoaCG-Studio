@@ -219,9 +219,11 @@ test('a Q&A card with an empty answer reveals nothing on Show answer, live and e
       win.update(JSON.stringify({ f2: '' }));
       win.play();
       await landUntil(win, () => win.getComputedStyle(root).opacity === '1', id + ' entrance');
-      // Show answer. Its reveal reaching full opacity is the proof the step really ran.
-      win.next();
-      await landUntil(win, () => win.getComputedStyle(answer).opacity === '1', id + ' Show answer');
+      // Show answer. Its reveal reaching full opacity is the proof the step really ran. Only the
+      // press's own timeline is landed: forcing every finished tween again would replay the
+      // entrance's pre-hide over the revealed answer.
+      finish(win.next());
+      await waitFor(() => win.getComputedStyle(answer).opacity === '1', id + ' Show answer');
       const empty = { shown: shown(win, doc, '.audience-answer'), height: Math.round(answer.getBoundingClientRect().height) };
       win.update(JSON.stringify({ f2: 'Start with the unglamorous jobs.' }));
       await new Promise((r) => setTimeout(r, 30));
