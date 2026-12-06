@@ -241,10 +241,14 @@ export class SupabaseProvider implements StorageProvider {
     const inParts = record.kind === 'show' && !record.deleted && (await partialWritesOn());
     let map: UnitMap | null = null;
     if (inParts) {
-      const base = this.bases.get(record.id) ?? (await readRecordBase(sb, record.id));
+      const held = this.bases.get(record.id);
+      const base = held ?? (await readRecordBase(sb, record.id));
+      // A base of another version is a save made elsewhere: a patch onto it would replace that save.
+      // Read from the row just now, it is what the row holds, so nothing is uploaded for a write that
+      // cannot land.
+      if (expected && base && !held && !expected.includes(base.at)) throw this.stale(record.kind);
       const built = await diff(base?.map ?? null, record.body as Record<string, unknown>, unitPace);
       map = built.map;
-      // A base of another version is a save made elsewhere: a patch onto it would replace that save.
       if (base && (!expected || expected.includes(base.at))) {
         if (await this.patch(sb, uid, record, base.rev, built.ops, built.map)) return;
         this.bases.delete(record.id);
@@ -257,7 +261,9 @@ export class SupabaseProvider implements StorageProvider {
     const srcName = (record.body as { name?: unknown }).name;
     // Singletons (brand, project) use a per-user deterministic id so there is exactly one row per
     // user per kind; packets/looks keep their own uuid. Pin user_id before awaiting uploads so
-    // RLS rejects a session switch during this write. onConflict:'id' upserts.
+    // RLS rejects a session switch during this write. onConflict:'id' upserts. A push naming the
+    // version it read (`expected`) updates instead, and row security then hides another account's
+    // row rather than refusing it: see the refusal below.
     const rowId = isSingleton(record.kind) ? deterministicUuid(`${uid}:${record.kind}`) : record.id;
     const row = {
       id: rowId,
@@ -287,9 +293,15 @@ export class SupabaseProvider implements StorageProvider {
       throw err;
     }
     if (expected && !answered) {
-      // The listing this pass read may have missed that save (a delta listing, `list`): the next reads in full.
-      this.known = null;
-      throw markPutStale(new Error(`Cloud put(${record.kind}) not made: it was saved elsewhere meanwhile. Both versions are kept on the next pass.`));
+      // No row updated: either the row holds another version, or row security hid it from this
+      // write (a suspended account, a session switched meanwhile), which an upsert reports as
+      // 42501. A row that still reads as an expected version was refused, not saved elsewhere.
+      const { data: now, error: unread } = await sb.from(TABLE).select('updatedAt:body->updatedAt').eq('id', rowId).maybeSingle();
+      if (unread) throw new Error(`Cloud put(${record.kind}) failed: ${unread.message}`);
+      if (now && expected.includes(bodyUpdatedAt(now))) {
+        throw markPutDenied(new Error(`Cloud put(${record.kind}) failed: the row-level security policy refused the write.`));
+      }
+      throw this.stale(record.kind);
     }
     const stored = confirmed as { body_updated_at?: unknown; rev?: unknown } | null;
     if (!stored || (inParts ? bodyUpdatedAt({ updatedAt: stored.body_updated_at }) : stored.body_updated_at) !== record.updatedAt) {
@@ -304,6 +316,13 @@ export class SupabaseProvider implements StorageProvider {
     }
   }
 
+
+  /** A push refused because the row holds a save made elsewhere since it was read (#2925). The
+   *  listing this pass read may have missed that save (a delta listing, `list`): the next reads in full. */
+  private stale(kind: SyncKind): Error {
+    this.known = null;
+    return markPutStale(new Error(`Cloud put(${kind}) not made: it was saved elsewhere meanwhile. The next pass reconciles the two.`));
+  }
 
   /** One patch save. True when it landed and confirmed this record; false when the base was
    *  replaced (the caller saves whole). A failure to reach the server throws, as a whole save's. */

@@ -44,7 +44,7 @@ function provider(answer, { parts = false } = {}) {
     './storage': {
       bodyUpdatedAt,
       isSingleton: () => false,
-      markPutDenied: (e) => e,
+      markPutDenied: (e) => Object.assign(e, { putDenied: true }),
       markPutStale: (e) => Object.assign(e, { putStale: true }),
       toStoredRecord: (kind, id, body) => ({ kind, id, updatedAt: bodyUpdatedAt(body), deleted: Boolean(body?.deleted), body }),
     },
@@ -80,6 +80,13 @@ test('a row holding another version is left as it is, and the push is refused as
   await assert.rejects(p.put(graphic('v2'), 'v1'), (e) => e.putStale === true && /saved elsewhere/.test(e.message));
 });
 
+test('a row that still holds the version the push read, yet was not updated, was refused, not saved elsewhere', async () => {
+  // Row security hides a row from an update (a suspended account) where an upsert reports 42501.
+  const { p, requests } = provider((calls) => (calls[0][0] === 'select' ? { data: { updatedAt: 'v1' }, error: null } : { data: null, error: null }));
+  await assert.rejects(p.put(graphic('v2'), 'v1'), (e) => e.putDenied === true && e.putStale !== true);
+  assert.deepEqual(plain(requests)[1].slice(0, 2), [['select', 'updatedAt:body->updatedAt'], ['eq', 'id', 'g1']]);
+});
+
 test('a record the listing did not show, or showed with no version of its own, is written as before', async () => {
   for (const over of [undefined, EPOCH]) {
     const { p, requests } = provider(() => ({ data: { body: { updatedAt: 'v2' } }, error: null }));
@@ -104,10 +111,21 @@ test('a production is patched onto a base of the version the push read', async (
   assert.deepEqual(plain(requests).map((calls) => calls[0][0] === 'rpc' ? calls[0][1] : calls[0][0]), ['select', 'documents_show_patch']);
 });
 
-test('a production whose row holds a save made elsewhere is not patched over it', async () => {
+test('a production whose row holds a save made elsewhere is neither patched nor written over it', async () => {
   const { p, requests } = provider(partsAnswer('w', false), { parts: true });
   await assert.rejects(p.put(show('v2'), 'v1'), (e) => e.putStale === true);
+  assert.deepEqual(plain(requests).map((calls) => calls[0][0]), ['select'], 'refused on the base it read, before any upload or write');
+});
+
+test('a production whose kept base is of another version is not patched, and goes up whole only over the version read', async () => {
+  let elsewhere = false;
+  const { p, requests } = provider((calls) => (elsewhere && calls[0][0] !== 'select' ? { data: null, error: null } : partsAnswer('v1', true)(calls)), { parts: true });
+  await p.put(show('v2'), 'v1');
+  // This page keeps the version it wrote as its base; another device's save then moves the row on.
+  elsewhere = true;
+  requests.length = 0;
+  await assert.rejects(p.put(show('v3'), 'w'), (e) => e.putStale === true);
   const asked = plain(requests).map((calls) => calls.map(([name, ...args]) => (name === 'rpc' ? args[0] : name)));
   assert.equal(asked.flat().includes('documents_show_patch'), false);
-  assert.deepEqual(asked[1], ['update', 'eq', 'in', 'select', 'maybeSingle']);
+  assert.deepEqual(asked[0], ['update', 'eq', 'in', 'select', 'maybeSingle']);
 });
