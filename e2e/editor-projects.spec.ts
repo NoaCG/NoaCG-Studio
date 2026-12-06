@@ -1,4 +1,4 @@
-// covers: src/blocks/compositionEdits.ts
+// covers: src/blocks/{compositionEdits,compositionSource}.ts
 // covers: src/components/editorFoundation/{ProjectPanel,ProjectStarter,documentAdapter,session,operations}.{ts,tsx}
 // covers: src/components/editorFoundation/projects.css, src/components/home/sections/ProjectsSection.tsx
 // covers: src/model/{project,authoringDocument,brandApplication,projectInstallation}.ts
@@ -1726,13 +1726,23 @@ test('E5F text in a blank graphic keeps whole-graphic placement', async ({ page 
   await expect(text).toHaveText('Rehearsal Desk');
   const before = (await blankState(page)).source;
   expect(before.js).toContain('function fitPlacedText()');
+  const textBounds = () => text.evaluate(element => {
+    const { left, width } = element.getBoundingClientRect();
+    return { left, width };
+  });
+  const original = await textBounds();
+  expect(original.width).toBeGreaterThan(0);
 
   await page.locator('.ef-track[data-selector=".imported-design"] .ef-layer').click();
   const x = page.getByRole('textbox', { name: 'Graphic position X', exact: true });
   const scale = page.getByRole('textbox', { name: 'Graphic scale %', exact: true });
   await expect(x).toHaveValue('0');
   await x.fill('96'); await x.press('Enter');
+  await readyArtwork(page);
+  await expect.poll(async () => (await textBounds()).left).toBeCloseTo(original.left + 96, 1);
   await scale.fill('90'); await scale.press('Enter');
+  await readyArtwork(page);
+  await expect.poll(async () => (await textBounds()).width).toBeCloseTo(original.width * .9, 1);
   await expect(scale).toHaveValue('90');
   const placed = (await blankState(page)).source;
   expect(placed.css).toContain('transform: translate(96px, 0px) scale(0.9);');
