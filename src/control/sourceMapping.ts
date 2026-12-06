@@ -20,7 +20,9 @@
 import { fillList, valueFor } from './contentFormats.js';
 import { atPath, isObject, PATH, SEGMENT, type JsonValue, type SourceListAdapter } from './externalSource.js';
 import {
+  MAX_RECIPE_OUTPUTS,
   RECIPE_VERSION,
+  recipeEnvelopeError,
   SELECTION_VERSION,
   sourcePaths,
   sourcePrefix,
@@ -132,7 +134,7 @@ function leafText(value: unknown, adapter: SourceListAdapter | undefined): strin
 // evaluates nothing at all, so no leaf of the source is written from half a recipe.
 
 // The recipe's bounds. Each is pinned at its edge by scripts/source-mapping.test.mjs.
-const MAX_OUTPUTS = 32;
+const MAX_OUTPUTS = MAX_RECIPE_OUTPUTS;
 const MAX_COLUMNS = 8;
 const MAX_LIMIT = 500;
 export const MAX_SEGMENTS = 8;
@@ -249,17 +251,11 @@ export function readSourceRecipe(raw: unknown, sourceId: string, configRevision:
   // A cleared recipe (null) is no recipe, like an absent one.
   if (raw === undefined || raw === null) return { status: 'none' };
   const no = (error: string): RecipeRead => ({ status: 'invalid', error });
-  if (!isObject(raw)) return no('the mapping is not a recipe');
-  if (typeof raw.v === 'number' && raw.v > RECIPE_VERSION) return { status: 'read-only', version: raw.v };
-  if (raw.v !== RECIPE_VERSION) return no('the mapping has no version');
-  if (!onlyKeys(raw, ['v', 'sourceId', 'configRevision', 'outputs'])) return no('the mapping has v, sourceId, configRevision and outputs only');
-  if (raw.sourceId !== sourceId) return no('the mapping was made for another source: connect it to this one again');
-  if (raw.configRevision !== configRevision) return no(`the mapping was made for config revision ${String(raw.configRevision)}, not ${String(configRevision)}: review it again`);
-  const outputs = raw.outputs;
-  if (!isObject(outputs)) return no('the mapping has no outputs');
-  const leaves = Object.keys(outputs);
-  if (leaves.length < 1 || leaves.length > MAX_OUTPUTS) return no(`the mapping has 1 to ${MAX_OUTPUTS} outputs`);
-  for (const leaf of leaves) {
+  if (isObject(raw) && typeof raw.v === 'number' && raw.v > RECIPE_VERSION) return { status: 'read-only', version: raw.v };
+  const envelope = recipeEnvelopeError(raw, sourceId, configRevision);
+  if (envelope) return no(envelope);
+  const outputs = (raw as { outputs: Record<string, unknown> }).outputs;
+  for (const leaf of Object.keys(outputs)) {
     if (!recipePath(leaf)) return no(`output ${JSON.stringify(leaf)} is not a dotted path of at most ${MAX_SEGMENTS} keys`);
     const output = outputs[leaf];
     const error = isObject(output) && 'columns' in output ? listError(output, `output ${leaf}`) : valueError(output, `output ${leaf}`);

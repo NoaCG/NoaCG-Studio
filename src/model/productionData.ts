@@ -581,6 +581,29 @@ export interface RecipeList {
 
 /** The recipe format this build reads; a later one is kept and never evaluated. */
 export const RECIPE_VERSION = 1;
+/** How many outputs a recipe names at most (pinned at its edge by scripts/source-mapping.test.mjs). */
+export const MAX_RECIPE_OUTPUTS = 32;
+
+/**
+ * What is wrong with a recipe's envelope for this source and config revision, or null: a recipe of
+ * this version, with known keys only, made for this source and revision, naming 1 to
+ * MAX_RECIPE_OUTPUTS outputs. A later version is the caller's to tell apart first (it is kept, read
+ * only). Each output's own grammar is control/sourceMapping.ts `readSourceRecipe`, which starts here;
+ * model/shows.ts `connectConnectorSource` checks this much before it writes a recipe.
+ */
+export function recipeEnvelopeError(raw: unknown, sourceId: string, configRevision: number | undefined): string | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return 'the mapping is not a recipe';
+  const r = raw as Record<string, unknown>;
+  if (r.v !== RECIPE_VERSION) return 'the mapping has no version';
+  if (!Object.keys(r).every((k) => ['v', 'sourceId', 'configRevision', 'outputs'].includes(k))) return 'the mapping has v, sourceId, configRevision and outputs only';
+  if (r.sourceId !== sourceId) return 'the mapping was made for another source: connect it to this one again';
+  if (r.configRevision !== configRevision) return `the mapping was made for config revision ${String(r.configRevision)}, not ${String(configRevision)}: review it again`;
+  const outputs = r.outputs;
+  if (typeof outputs !== 'object' || outputs === null || Array.isArray(outputs)) return 'the mapping has no outputs';
+  const count = Object.keys(outputs).length;
+  if (count < 1 || count > MAX_RECIPE_OUTPUTS) return `the mapping has 1 to ${MAX_RECIPE_OUTPUTS} outputs`;
+  return null;
+}
 
 export interface SourceRecipe {
   v: typeof RECIPE_VERSION;

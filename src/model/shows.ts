@@ -11,6 +11,7 @@ import type { ProjectBrand } from './brand';
 import {
   collectionFields,
   externalReadOnly,
+  recipeEnvelopeError,
   selectedFields,
   selectionFrozen,
   selectionKeep,
@@ -2759,7 +2760,8 @@ export function connectShowSource(
  * the configuration and lets through only a recipe `readSourceRecipe` reads (no other key can sit
  * in a show or an export). REVISION-FENCED: `fence` is the reused source's configuration as the
  * review read it (JSON), and a source whose configuration moved since, or one held read-only (a
- * later version), refuses the whole write. A refused field is reported, never bound.
+ * later version), refuses the whole write, as does a source of a later version or a recipe made for
+ * another source or config revision. A refused field is reported, never bound.
  */
 export function connectConnectorSource(
   showId: string,
@@ -2773,6 +2775,12 @@ export function connectConnectorSource(
     const existing = at < 0 ? null : show.sources![at];
     if (existing && (existing.kind !== 'external' || externalReadOnly(existing))) return 'This connector was set up by a later version, so it is read-only here.';
     if ((existing ? JSON.stringify(existing.config) : null) !== fence) return 'This connector changed while the review was open. Read it again.';
+    // This build writes only a registration and recipe of its own versions, made for this source
+    // and its config revision (the outputs' own grammar is connectorReview's `readSourceRecipe`).
+    if (externalReadOnly(source)) return 'This build cannot save a connector of a later version.';
+    const { mapping, configRevision } = source.config as { mapping?: unknown; configRevision?: number };
+    const problem = mapping === undefined || mapping === null ? null : recipeEnvelopeError(mapping, source.id, configRevision);
+    if (problem) return `This mapping cannot be saved: ${problem}.`;
     const before = JSON.stringify([show.bindings, show.sources]);
     // A reused source keeps its Pause and id; its name and configuration are the review's.
     const next = existing ? { ...existing, label: source.label.trim() || existing.label, config: source.config } : source;

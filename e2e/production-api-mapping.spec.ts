@@ -300,16 +300,31 @@ test('save, reload and reconnect keep the recipe; a changed schema asks for repa
   expect(item).not.toMatch(/bearer|authorization|token|secret/i);
 
   // ── A recipe of a later version: kept, read-only, never offered for editing or exported. ──
+  // This build's write door refuses to write one, so the record is stored as a later build left it,
+  // past every write door, and the page reopened on it.
   const later = await page.evaluate(async ({ sid, src }) => {
     const { connectConnectorSource, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { durable, commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
     const source = loadShows().find((s) => s.id === sid)!.sources!.find((s) => s.id === src)!;
     const config = { ...(source.config as Record<string, unknown>), mapping: { v: 2, steps: ['a later shape'] } };
-    const set = connectConnectorSource(sid, { ...source, config } as never, [], JSON.stringify(source.config)).error;
-    const again = connectConnectorSource(sid, source as never, [], JSON.stringify(config)).error;
-    return { set, again };
+    const refused = connectConnectorSource(sid, { ...source, config } as never, [], JSON.stringify(source.config)).error;
+    const list = JSON.parse(durable.getItem('spx-gfx-shows') ?? '[]') as { id: string; sources?: { id: string; config: unknown }[] }[];
+    list.find((s) => s.id === sid)!.sources!.find((s) => s.id === src)!.config = config;
+    durable.setItem('spx-gfx-shows', JSON.stringify(list));
+    return { refused, committed: await commitDurableWrites() };
   }, { sid: showId, src: id });
-  expect(later.set).toBeNull();
-  expect(later.again).toMatch(/read-only/);
+  expect(later.refused).toMatch(/later version/);
+  expect(later.committed).toBeNull();
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+  await awaitDurableReady(page);
+  const again = await page.evaluate(async ({ sid, src }) => {
+    const { connectConnectorSource, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const source = loadShows().find((s) => s.id === sid)!.sources!.find((s) => s.id === src)!;
+    const config = { ...(source.config as Record<string, unknown>), mapping: { v: 1, sourceId: src, configRevision: 1, outputs: { 'guest.full_name': { from: 'guest.full_name' } } } };
+    return connectConnectorSource(sid, { ...source, config } as never, [], JSON.stringify(source.config)).error;
+  }, { sid: showId, src: id });
+  expect(again).toMatch(/read-only/);
   review = await openReview(page);
   await expect(review.getByTestId('cue-connect-reuse').locator('option', { hasText: 'Connector: Guests' })).toBeDisabled();
   await page.keyboard.press('Escape');
