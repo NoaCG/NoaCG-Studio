@@ -188,19 +188,24 @@ function knownZone(zone: unknown): boolean {
   });
 }
 
+// A missing field reads as missing; only a value that is there but unusable is quoted back.
+function given(value: unknown): string {
+  return value === undefined ? '' : ` (not ${JSON.stringify(value)})`;
+}
+
 function formatError(f: unknown): string | null {
   if (!isObject(f)) return 'a format is an object';
   if (f.kind !== 'number' && f.kind !== 'date') return 'a format kind is number or date';
   if (!onlyKeys(f, f.kind === 'number' ? ['kind', 'locale', 'decimals'] : ['kind', 'locale', 'timeZone', 'show'])) {
     return f.kind === 'number' ? 'a number format has kind, locale and decimals only' : 'a date format has kind, locale, timeZone and show only';
   }
-  if (!supportedLocale(f.locale, f.kind)) return `a ${f.kind} format needs a locale this build formats, like fi-FI (not ${JSON.stringify(f.locale)})`;
+  if (!supportedLocale(f.locale, f.kind)) return `a ${f.kind} format needs a locale this build formats, like fi-FI${given(f.locale)}`;
   if (f.kind === 'number') {
     const d = f.decimals;
     if (typeof d !== 'number' || !Number.isInteger(d) || d < 0 || d > MAX_DECIMALS) return `decimals is a whole number from 0 to ${MAX_DECIMALS}`;
     return null;
   }
-  if (!knownZone(f.timeZone)) return `a date format needs a known time zone, like Europe/Helsinki (not ${JSON.stringify(f.timeZone)})`;
+  if (!knownZone(f.timeZone)) return `a date format needs a known time zone, like Europe/Helsinki${given(f.timeZone)}`;
   if (typeof f.show !== 'string' || !SHOWS.has(f.show)) return 'show is date, time or datetime';
   return null;
 }
