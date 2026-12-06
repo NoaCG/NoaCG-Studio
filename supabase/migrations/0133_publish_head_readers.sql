@@ -211,7 +211,7 @@ returns uuid language sql stable security definer set search_path = '' as $$
 $$;
 
 -- 0105's: one file of that package revision. From a current head, the part's asset names its image
--- by content name (0120), read from control_assets.
+-- by content name (0120), read from control_assets; a file the head does not hold is none.
 create or replace function public.control_output_ograf_file(p_show uuid, p_output_slug text, p_revision text, p_path text)
 returns text language plpgsql stable security definer set search_path = '' as $$
 declare
@@ -234,8 +234,9 @@ begin
          and a->>'path' = p_path
        limit 1
         into v_txt;
-    -- A revision names its bytes, so a file the head's parts do not hold is the same in `output`.
-    if v_txt is not null then return v_txt; end if;
+    -- The head's answer, none included: a package the head no longer names is unpublished, even
+    -- while `output` still holds it, as control_output_ograf_show already answers.
+    return v_txt;
   end if;
   return (
     select a->>'data'
@@ -380,7 +381,8 @@ begin
       raise exception '0133: control_output_head did not answer the current head';
     end if;
     v_txt := public.control_output_ograf_file(v_show, v_oslug, v_rev, 'a.png');
-    if v_txt is distinct from v_img or public.control_output_ograf_file(v_show, v_oslug, v_rev, 'b.png') is not null then
+    if v_txt is distinct from v_img or public.control_output_ograf_file(v_show, v_oslug, v_rev, 'b.png') is not null
+       or public.control_output_ograf_file(v_show, v_oslug, v_old, 'a.png') is not null then
       raise exception '0133: control_output_ograf_file answered %', v_txt;
     end if;
 
