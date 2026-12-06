@@ -16,7 +16,7 @@ import { assertProductionGate, ProductionGateError } from '../validation/product
 import { buildPanelSpec, copyDigest, graphicSpec, outputCuesOf, readPublishedWhole, writeControlShow, type CuePublished, type OutputGraphicSpec, type OutputPayload } from './hostedControl';
 import { additiveRefusal, newGraphicNames, planAdditive, recordAfterAdd, SOUND_NOT_SENT, SOUND_NOT_UPLOADED, uploadSounds, type AddedGraphic, type AdditiveOutcome } from './additivePublish';
 import { readPayloadVersion, type PayloadVersion } from './payloadVersion';
-import { forgetOwnPublish, notePublishedBoxes } from './publishParts';
+import { forgetOwnPublish, notePublishedBoxes, stampKey } from './publishParts';
 import { classifyFailure } from './autoPublish';
 
 /** What an attempt hands the page besides its outcome: the stamp stored now, and the payload when
@@ -96,7 +96,7 @@ export async function publishNewGraphics(
   if ((await signedIn()) !== uploader) return { kind: 'transient', reason: 'the account on this page changed' };
   let error: Awaited<ReturnType<typeof writeControlShow>>;
   try {
-    error = await writeControlShow(sb, { id: show.id, output: plan.output, panel: plan.panel }, { exists: true, n: plan.base.n });
+    error = await writeControlShow(sb, { id: show.id, output: plan.output, panel: plan.panel }, { exists: true, n: plan.base.n, at: plan.base.at });
   } catch (e) {
     return outcomeOf(e);
   }
@@ -105,7 +105,7 @@ export async function publishNewGraphics(
     // says which, read through the column the write filtered on.
     const again = await readPublishedWhole(sb, show.id).catch(() => null);
     const now = readPayloadVersion(again?.ver);
-    if (now && now.n === plan.base.n) return { kind: 'refused', reason: DENIED_WORDS };
+    if (now && stampKey(now) === stampKey(plan.base)) return { kind: 'refused', reason: DENIED_WORDS };
     return { kind: 'transient', reason: 'another page published at the same moment' };
   }
   if (error) return outcomeOf(error);

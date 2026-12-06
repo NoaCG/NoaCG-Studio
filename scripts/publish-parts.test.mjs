@@ -127,3 +127,52 @@ test('a stamp is its number and its time: an unpublished production restarting a
   assert.equal(carriedFrom(of), undefined);
   assert.equal(carriedFrom(Object.assign(of, { carriedFrom: '1|t' })), '1|t');
 });
+
+// A STALE STAMP OF THIS PAGE'S OWN (#2557). An unpublish deletes the row and a teammate's republish
+// starts again at n = 1, so the page's own last publish (n = 1, its own time) names the same number
+// as the new publication. The call names the stored stamp's time as well (the server lands only on
+// that publication, migration 0129), and the maps this page holds for its own stamp stand in as the
+// base only for that very stamp.
+test('a publish names the stored stamp by its number and its time, and builds on held maps only for that stamp', async () => {
+  forgetPublishedParts();
+  let reads = 0;
+  const calls = [];
+  const q = { select: () => q, eq: () => q, maybeSingle: async () => { reads++; return { data: null, error: null }; } };
+  const sb = {
+    from: () => q,
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      return { data: { landed: true, n: args.p_ver?.n, brand: null }, error: null, status: 200 };
+    },
+  };
+  const built = { v: 2, cues: [], graphics: [] };
+  const cols = { title: 't', bindings: {}, sources: [], collections: [], profile: null };
+  const stamp = (n, hour) => ({ n, at: `2026-12-06T${hour}:00:00.000Z`, h: 'h', g: {} });
+  const publish = (next, stored) => publishInParts(sb, 'stale', built, [], next, stored, cols);
+
+  // This page's first publish: no stamp stored. The time is named all the same, as null.
+  assert.equal((await publish(stamp(1, 10), null)).kind, 'landed');
+  assert.ok('p_named_at' in calls.at(-1).args, 'the call always names the stored time');
+  assert.equal(calls.at(-1).args.p_named_at, null);
+
+  // Unpublished, and a teammate published n = 1 again: this page holds maps for its own n = 1, yet
+  // over the teammate's it names that stamp's time and reads the stored maps.
+  let before = reads;
+  await publish(stamp(2, 12), stamp(1, 11));
+  assert.equal(calls.at(-1).args.p_named_n, 1);
+  assert.equal(calls.at(-1).args.p_named_at, stamp(1, 11).at);
+  assert.ok(reads > before, 'the maps held for this page\'s own n = 1 did not stand in');
+  assert.ok('whole' in calls.at(-1).args.p_head, 'nothing is patched from another publication\'s maps');
+
+  // Over its own last publish, still stored: its maps stand in, nothing is read, a patch goes.
+  before = reads;
+  await publish(stamp(3, 13), stamp(2, 12));
+  assert.equal(reads, before, 'this page\'s own stamp, still stored, needs no read');
+  assert.equal(calls.at(-1).args.p_named_at, stamp(2, 12).at);
+  assert.ok('ops' in calls.at(-1).args.p_head);
+
+  // The same number with another time is another publication: read again.
+  before = reads;
+  await publish(stamp(4, 15), stamp(3, 14));
+  assert.ok(reads > before);
+});

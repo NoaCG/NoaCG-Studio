@@ -104,7 +104,7 @@ async function heldPanelIfNeeded(sb: Sb, show: Show, library: GraphicDoc[], stor
   // The panel this page last published is the stored one while the stamp is still that publish's:
   // its entries are already known, so the whole panel is not read again (live-publishing G4).
   const mine = ownPublish(show.id);
-  if (mine && stored && mine.ver.n === stored.n) return mine.panel;
+  if (mine && stored && stampKey(mine.ver) === stampKey(stored)) return mine.panel;
   // With parts on, only the entries of the graphics this library lacks (migration 0120).
   if (await partialWritesOn()) return publishedPanelEntries(sb, show.id, show.graphics.filter((g) => !resolveSavedGraphicDoc(g, library)).map((g) => g.name));
   const { data, error } = await sb.from('control_shows').select('panel').eq('id', show.id).maybeSingle();
@@ -214,7 +214,8 @@ export async function publishRevision(
     const library = loadGraphics();
     // The cheap exits first: a production unpublished meanwhile, or a revision already shown.
     // With parts on, the stamp this page's own last publish wrote stands in for a read: the server
-    // writes only over the `n` named, so a stale one answers `moved` and is read below.
+    // writes only over the stamp named (its `n` and its time), so a stale one answers `moved` and is
+    // read below.
     const mine = (await partialWritesOn()) && !force && !fresh ? ownPublish(show.id) : null;
     let stored: StoredStamp = mine ? { exists: true, ver: mine.ver, rev: mine.rev, scenes: mine.scenes as ObsScene[] } : await readStamp(sb, show.id);
     const heldPanel = stored.exists ? await heldPanelIfNeeded(sb, show, library, stored.ver) : [];
@@ -281,8 +282,12 @@ export async function publishRevision(
       if (carried !== undefined && carried !== stampKey(stored.ver)) {
         return fresh ? { kind: 'transient', reason: 'other pages published at the same moment' } : publishRevision(show, rev, measure, force, true);
       }
-      const named = stored.ver ? stored.ver.n : null;
-      const filter = named !== null ? `published_ver->>n=eq.${named}` : 'published_ver=is.null';
+      // The stamp by its number and its time: an unpublish restarts the number, so a stale stamp of
+      // this page's own never lands on a teammate's new publication (#2557).
+      const named = stampKey(stored.ver);
+      const filter = stored.ver
+        ? `published_ver->>n=eq.${stored.ver.n}${stored.ver.at ? `&published_ver->>at=eq.${encodeURIComponent(stored.ver.at)}` : ''}`
+        : 'published_ver=is.null';
       const ver: PayloadVersion = { ...(await stampFromDigests(g, built.resolution, stored.ver, new Date(), edited)), r: rev, c };
       let landed = 0;
       if (inParts) {
@@ -311,7 +316,7 @@ export async function publishRevision(
       if (!stored.exists) return { kind: 'gone' };
       if (!force && stored.rev !== null && stored.rev >= rev) return { kind: 'superseded' };
       // The stamp is still the one named and the revision is behind, yet nothing matched: not a race.
-      if ((stored.ver ? stored.ver.n : null) === named) return DENIED;
+      if (stampKey(stored.ver) === named) return DENIED;
       if (tries >= 2) return { kind: 'transient', reason: 'other pages published at the same moment' };
     }
   } catch (e) {
