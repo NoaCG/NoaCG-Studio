@@ -41,20 +41,13 @@ const POLL_LIVE_CHOICES = [
 ];
 
 /**
- * The live vote's arc, with one change to the catalog's: NO AUTOMATIC VOTING WINDOW. The catalog
- * board arms a 20-second timer as a safety net behind the presenter; on a board fed by a real
- * audience that timer is a hazard - votes arrive over minutes, and an arrow nobody drew would
- * close the vote under the operator. Closing is a repaint here rather than keyframes on a part we
- * did not draw; `compileControls` drops nothing, because every arrow survives.
+ * The live vote's arc. It carries no automatic voting window: on a board fed by a real audience
+ * votes arrive over minutes, and an arrow nobody drew would close the vote under the operator
+ * (issue #2333 removed it from the shared arc too). Closing is a repaint here rather than
+ * keyframes on a part we did not draw; `compileControls` drops nothing, because every arrow
+ * survives.
  */
-const VOTE_MACHINE: TypeMachine = withRepaint({
-  main: {
-    ...LIVE_POLL_MACHINE.main,
-    branches: (LIVE_POLL_MACHINE.main?.branches ?? []).map((b) =>
-      b.id === 'closed' ? { ...b, edges: b.edges.filter((e) => e.trigger !== 'timer') } : b,
-    ),
-  },
-});
+const VOTE_MACHINE: TypeMachine = withRepaint(LIVE_POLL_MACHINE);
 
 export const voteRecipe: BehaviourRecipe = {
   id: 'vote',

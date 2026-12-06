@@ -168,8 +168,8 @@ live: the waiting text.
   changeable with **Change**.
 - **Closing**: Stop writes "voting closed" into the staged cue's count line, as closing a round
   does today. It reaches air only through Update or the live-figures switch. It never moves the
-  board to its result state; the reveal stays the operator's press. A cue staged from a vote
-  drops the board's automatic voting timer, the same way imported boards drop it today.
+  board to its result state; the reveal stays the operator's press. No vote board carries an
+  automatic voting timer: imported boards never did, and the catalog boards dropped it (#2333).
 
 ## Graphics
 

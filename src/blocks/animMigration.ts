@@ -1,4 +1,4 @@
-import { losslessAnimData } from './animData';
+import { locateAnimData, losslessAnimData, parseAnimData, serializeAnimData, type AnimData } from './animData';
 import { STOP_AGAIN_GUARD_JS, writeOutData } from '../templates/shared/animRuntime';
 import { upgradeSvgFitRuntime } from '../assets/svgFitUpgrade';
 
@@ -28,11 +28,66 @@ const STOP_UPGRADES = [
   "  gsap.killTweensOf('*');\n  activeTl = buildOutTimeline();\n  return activeTl;\n}",
 ].map((rest) => [OLD_STOP_OPENING + rest, `function stop() {\n  ${STOP_AGAIN_GUARD_JS}\n  if (activeTl) activeTl.kill();\n${rest}`]);
 
+/**
+ * The built-in vote boards' 20-second voting window as a board saved before #2333 carries it: a
+ * `timer` arrow into `closed` beside the operator's Close voting, on the live vote arc (it has a
+ * `called` state). It closed the vote on air while phones were still voting, so it is dropped.
+ * Only the catalog's own 20 seconds is: a window someone retimed by hand stays as they drew it.
+ *
+ * It works on the stored literal rather than on `losslessAnimData`, because a compiled machine is
+ * stored without the lifecycle arrows a read injects, so no saved board reads back losslessly. The
+ * literal is rewritten only when the serializer reproduces it with nothing but that arrow gone.
+ */
+function dropVotingWindow(js: string): string {
+  const at = locateAnimData(js);
+  if (!at) return js;
+  let stored: AnimData;
+  try {
+    stored = JSON.parse(js.slice(at.start, at.end)) as AnimData;
+  } catch {
+    return js;
+  }
+  // Off-shape data degrades rather than crashes (blocks/AGENTS.md): only a block the reader accepts
+  // is walked, and every list is checked before it is read.
+  if (!parseAnimData(js) || !Array.isArray(stored.machine?.groups)) return js;
+  let dropped = false;
+  for (const group of stored.machine.groups) {
+    if (!Array.isArray(group?.states) || !Array.isArray(group.transitions)) continue;
+    const voteArc =
+      group.states.some((s) => s?.id === 'called') &&
+      group.transitions.some((t) => t?.to === 'closed' && t.trigger === 'operator' && t.event === 'close');
+    if (!voteArc) continue;
+    const kept = group.transitions.filter((t) => !(t?.to === 'closed' && t.trigger === 'timer' && t.after === 20));
+    if (kept.length === group.transitions.length) continue;
+    group.transitions = kept;
+    dropped = true;
+  }
+  if (!dropped) return js;
+  let literal: string;
+  try {
+    literal = serializeAnimData(stored);
+    if (!sameContent(JSON.parse(literal), stored)) return js;
+  } catch {
+    return js;
+  }
+  return js.slice(0, at.start) + literal + js.slice(at.end);
+}
+
+function sameContent(a: unknown, b: unknown): boolean {
+  const ordered = (value: unknown): string => {
+    if (Array.isArray(value)) return '[' + value.map(ordered).join(',') + ']';
+    if (value && typeof value === 'object') return '{' + Object.entries(value).sort(([x], [y]) => x.localeCompare(y)).map(([k, v]) => JSON.stringify(k) + ':' + ordered(v)).join(',') + '}';
+    return JSON.stringify(value);
+  };
+  return ordered(a) === ordered(b);
+}
+
 /** Use the same known runtime for preview, save and export; preserve foreign source. */
 export function prepareOutRuntime(js: string): string {
   js = js.split(OLD_STRETCH_EDGE_WALK).join(STRETCH_EDGE_WALK);
   js = upgradeSvgFitRuntime(js);
   for (const [old, upgraded] of STOP_UPGRADES) js = js.split(old).join(upgraded);
+  js = dropVotingWindow(js);
   const data = losslessAnimData(js);
   if (!data) return js;
   if (data.steps.length === 1) {
