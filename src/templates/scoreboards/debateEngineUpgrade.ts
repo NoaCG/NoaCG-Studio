@@ -15,7 +15,8 @@
 import { contentHash } from '../../model/contentHash';
 import { debateFloorRuntimeJs, type DebateFloorParts } from './debateFloor';
 
-const HEADER = "// ---- The debate floor's two clocks (playout, not motion — the machine calls into this) ----\n";
+/** How every released engine's header line begins. The whole region is hashed, header too. */
+const HEADER = "// ---- The debate floor's two clocks (playout, not motion";
 const TAIL = '} else {\n  paintIdleDebateClocks();\n}\n';
 
 /** The current engine's hash, with its ids taken out. A test holds it to the generator. */
@@ -77,11 +78,11 @@ export function readDebateEngine(region: string): { parts: DebateFloorParts; has
 
 /** The board's code with a released older debate engine replaced by the current one; else as it is. */
 export function upgradeDebateEngine(js: string): string {
-  const first = js.indexOf(HEADER.slice(0, -1));
-  if (first === -1 || js.indexOf(HEADER.slice(0, -1), first + 1) !== -1) return js;
+  const first = js.indexOf(HEADER);
+  if (first === -1 || js.indexOf(HEADER, first + 1) !== -1) return js;
   // A file that went through Windows keeps its line endings: read the region as LF, write it back
   // in its own.
-  const eol = js.startsWith('\r\n', first + HEADER.length - 1) ? '\r\n' : '\n';
+  const eol = js.charAt(js.indexOf('\n', first) - 1) === '\r' ? '\r\n' : '\n';
   const tail = js.indexOf(TAIL.replace(/\n/g, eol), first);
   if (tail === -1) return js;
   const end = tail + TAIL.replace(/\n/g, eol).length;
