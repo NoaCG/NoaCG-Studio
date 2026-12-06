@@ -38,8 +38,10 @@
 //     device whose clock runs behind dates its saves before the bookmark and before the version
 //     here. Read by the bookmark, either would be pushed over by the next edit here. Only a record
 //     the map does not name (a first pass, or a meta saved without it) falls back to the bookmark.
-//     Another tab's pass may write the meta after this one, map and all: an older map only makes a
-//     later edit a false conflict, never an overwrite. The map holds what the cloud's LISTING
+//     Another tab's pass may write the meta after this one, map, debts and all (#2926): an older map
+//     only makes a later edit a false conflict, never an overwrite, and a debt it drops is one that
+//     pass reads for itself, an edit as carried or newer than its bookmark, a save elsewhere as
+//     differing from its map (scripts/sync-two-tabs.test.mjs). The map holds what the cloud's LISTING
 //     showed, so a save a cached listing has not shown yet (supabaseProvider.ts) is seen when it is.
 // A PUSH NAMES THE VERSION IT REPLACES (#2925). A save elsewhere between the listing and a push of
 // the same record would be replaced by it, and the map would then name this device's version. So
