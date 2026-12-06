@@ -88,7 +88,8 @@ n >= ln(0.05) / ln(1 - 0.0476) = 2.996 / 0.0488 = 62.
 --minutes 75` through `endurance.yml` on this branch's head (CI's one worker, retries off). Passing
 means 100 of 100.
 
-Results: pending.
+Results: **100 of 100 passed**, zero failures: endurance run 47665715836 (job 146133093703) on
+11f398b, "Trial verdict: 100 of 100 runs passed (100 asked for) - PASS".
 
 ## Not checked
 
