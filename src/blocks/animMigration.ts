@@ -1,6 +1,7 @@
 import { losslessAnimData } from './animData';
 import { STOP_AGAIN_GUARD_JS, writeOutData } from '../templates/shared/animRuntime';
 import { upgradeSvgFitRuntime } from '../assets/svgFitUpgrade';
+import { upgradeDebateEngine } from '../templates/scoreboards/debateEngineUpgrade';
 
 // Output composers opt into the raster-fit correction; save/import/equivalence do not.
 export { preparePlacedTextOutput } from '../templates/shared/textFit';
@@ -32,6 +33,7 @@ const STOP_UPGRADES = [
 export function prepareOutRuntime(js: string): string {
   js = js.split(OLD_STRETCH_EDGE_WALK).join(STRETCH_EDGE_WALK);
   js = upgradeSvgFitRuntime(js);
+  js = upgradeDebateEngine(js);
   for (const [old, upgraded] of STOP_UPGRADES) js = js.split(old).join(upgraded);
   const data = losslessAnimData(js);
   if (!data) return js;
