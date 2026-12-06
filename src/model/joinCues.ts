@@ -17,10 +17,8 @@
 //    to another card: the operator is asked again.
 //
 // Decided on the production as stored when the write runs (model/shows.ts `stageShowJoin`), like a
-// result cue (./resultCues.ts). Pure: type imports and the import-free join path parser only
-// (scripts/audience-pickers.test.mjs).
+// result cue (./resultCues.ts). Pure: type imports only (scripts/audience-pickers.test.mjs).
 
-import { joinSlugFrom } from '../join/joinPath';
 import type { Show } from './shows';
 
 type Field = { field: string; title?: string };
@@ -81,10 +79,11 @@ export function planJoinCue(show: Pick<Show, 'graphics' | 'cues' | 'joinTarget'>
 // filled with, and the old `/j/<name>` stops working when the name changes, so Interaction offers
 // to move the cues that carry an old name (every name this page gave up since the last move). A
 // cue carries one when its Join link, read as an address on any origin, is `/j/<old>`,
-// `/join/<old>` or `/join?p=<old>` (../join/joinPath.ts): a link filled on a preview, another
-// origin or in an older form is the same dead link. Only plain cues move: a cue with a live
-// candidate, typed data or a control message keeps its bytes (shows.ts `patchShowChecked` refuses
-// a write that touches them), so it is neither counted nor written.
+// `/join/<old>` or `/join?p=<old>` (the join page's three doors, join/joinPath.ts, read here
+// without importing it, as the model layer imports nothing above it): a link filled on a preview,
+// another origin or in an older form is the same dead link. Only plain cues move: a cue with a
+// live candidate, typed data or a control message keeps its bytes (shows.ts `patchShowChecked`
+// refuses a write that touches them), so it is neither counted nor written.
 
 /** The ids of the cues whose Join link leads to one of the join names `slugs`. */
 export function joinCuesWithName(show: Pick<Show, 'graphics' | 'cues'>, slugs: readonly string[]): string[] {
@@ -126,7 +125,15 @@ function linkName(value: string | undefined): string | null {
   } catch {
     return null;
   }
-  // Only the join page's own paths: another site's `?p=` is not a join link.
-  if (!/^\/j(?:oin)?(?:\/|$)/.test(url.pathname)) return null;
-  return joinSlugFrom(url.pathname, url.search);
+  // Only the join page's own paths: another site's `?p=` is not a join link. A query `p` wins over
+  // a path, as on the join page.
+  const path = /^\/j(?:oin)?(?:\/([^/]*)\/?)?$/.exec(url.pathname);
+  if (!path) return null;
+  const query = url.searchParams.get('p');
+  if (query) return query;
+  try {
+    return path[1] ? decodeURIComponent(path[1]) : null;
+  } catch {
+    return null;
+  }
 }
