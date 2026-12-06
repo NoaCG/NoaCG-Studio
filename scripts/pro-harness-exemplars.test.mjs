@@ -368,3 +368,17 @@ test('a role with too few samples is left out rather than shown as the type\'s n
   assert.deepEqual(corpus.typeSizes.map((entry) => entry.role), ['name']);
   assert.deepEqual(corpus.typeSizes[0].sizes, { n: 3, min: 40, median: 44, max: 48 });
 });
+
+test('a tie on sample count keeps the larger sizes, so display parts survive the role cut', () => {
+  // Ten roles at one count, the shape of the esports card after #2877: alphabetical order cut
+  // `team` and `title` for 20px labels. The larger median wins the tie; the role word orders
+  // only roles that tie on both.
+  const sizes = { alpha: 20, bravo: 20, charlie: 20, delta: 20, echo: 20, foxtrot: 20, golf: 20, team: 40, title: 26, zulu: 20 };
+  const css = Object.entries(sizes).map(([role, px]) => `.x-${role} {\n  font-size: ${px}px;\n}`).join('\n');
+  const measured = exemplars.mergeMeasurements([1, 2, 3].map(() => exemplars.measureCss(css)));
+  const corpus = exemplars.reduceCorpus({ category: 'x', typeIds: [], designs: 3, files: 3 }, measured);
+  assert.deepEqual(
+    corpus.typeSizes.map((entry) => entry.role),
+    ['team', 'title', 'alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot'],
+  );
+});
