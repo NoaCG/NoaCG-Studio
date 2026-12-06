@@ -1039,7 +1039,7 @@ test('a vote with nowhere to go offers a vote board instead of writing a cue nob
   await audience.evaluate(() => {
     Storage.prototype.getItem = (window as unknown as { __roomRead: Storage['getItem'] }).__roomRead;
   });
-  expect((await cues()).filter((c) => c.label === 'House Vote')).toHaveLength(1);
+  await expect.poll(async () => (await cues()).filter((c) => c.label === 'House Vote')).toHaveLength(1);
   await audience.getByTestId('audience-round-stage').click();
   await audience.getByTestId('result-choose-graphic').filter({ hasText: 'House Vote' }).click();
   await expect(audience.getByTestId('audience-note')).toContainText('✓ Added a result cue on “House Vote”');

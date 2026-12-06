@@ -2973,7 +2973,8 @@ export function setShowJoinPage(showId: string, patch: { title?: string; waiting
  * The cue `adopt` names, while it is still on the record being written as the untouched sample cue
  * of its graphic that it was when the press read it (model/seedCue.ts) and no question's result
  * uses it. Another tab or operator may have edited it or staged onto it meanwhile, and then it is
- * theirs: never filled over, never removed (#2683).
+ * theirs: it is no longer adopted or removed as a sample (#2683). The Join plan's own rule for a
+ * card's cues (model/joinCues.ts `planJoinCue`) still applies after that.
  */
 function sampleCue(show: Show, adopt: string | null | undefined): ShowCue | undefined {
   if (!adopt || Object.values(readResultCues(show.resultCues)).includes(adopt)) return undefined;
