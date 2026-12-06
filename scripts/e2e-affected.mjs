@@ -112,7 +112,7 @@ export function effectivePlan({ mode, blocking }) {
   return { mode: blocking.length === 0 && mode !== 'none' ? 'none' : mode, specs: blocking };
 }
 
-function quarantineOnDisk() {
+export function quarantineOnDisk() {
   try {
     return quarantinedSpecs(readQuarantine());
   } catch (error) {
@@ -219,9 +219,11 @@ const CORE = [
   // configs and by the offline globalSetup: the port every spec connects to, the worker count,
   // and the cross-checkout queue that runs before any test does. Naming them here rather than
   // leaving them to the unmapped fallback records WHY they escalate - they are foundations, not
-  // files nobody got round to mapping. The setup closure (`suiteSetupModules`) is what lets them
-  // past IGNORE to this list at all.
-  /^scripts\/(dev-port|port-registry|e2e-runs|e2e-workers|execution-profile)\.mjs$/,
+  // files nobody got round to mapping. A CORE path is never ignored, so they reach this list
+  // whether or not the setup closure finds them.
+  // port-probe is here because dev-port LAUNCHES it (a child process, which the import closure
+  // cannot see) and its answer decides the port every spec connects to.
+  /^scripts\/(dev-port|port-registry|port-probe|e2e-runs|e2e-workers|execution-profile)\.mjs$/,
   /^playwright\.config\.ts$/,
   /^(package|package-lock)\.json$/,
   /^vite\.config/,
@@ -251,14 +253,15 @@ const APP_SHELL = /^app\.html$/;
 // unlike benchmarks/creative/, whose brief bank creative-routing.spec.ts really does read.
 //
 // `scripts/` is ignored WHOLESALE on the premise that it is local tooling the app never loads,
-// which makes the exception list load-bearing: anything under it that the SUITE ITSELF imports
-// must be named here, or a change to it runs no spec at all. The Playwright configs and the
-// offline globalSetup import dev-port (hence port-registry, which it imports in turn) for the
-// port, e2e-workers for the worker count, and e2e-runs for the cross-checkout queue. A fault in
-// any of those does not break one flow - it breaks every spec in the suite, which is the exact
-// profile of a file that must escalate. Measured the hard way on 2026-08-06: a commit rewriting
-// e2e-runs' checkout attribution, which globalSetup calls before a single test starts, produced
-// plan `mode: none` and a green gate that had run zero specs.
+// which makes the exceptions load-bearing: anything under it that the SUITE ITSELF loads must get
+// past IGNORE, or a change to it runs no spec at all. What the Playwright configs and the offline
+// globalSetup load is read off them (`suiteSetupModules`, #1334) rather than listed here: dev-port
+// for the port, e2e-workers for the worker count, e2e-runs for the cross-checkout queue, rules,
+// and their imports. A fault in any of those does not break one flow - it breaks every spec in the
+// suite. Measured the hard way on 2026-08-06: a commit rewriting e2e-runs' checkout attribution,
+// which globalSetup calls before a single test starts, produced plan `mode: none` and a green gate
+// that had run zero specs. CORE names the port, worker and queue machinery, which escalates; the
+// rest of the setup plans the critical journeys as a smoke set (planFor).
 //
 // Add to the IGNORE list only for a file that genuinely cannot change what a spec sees. The
 // script's safety comes from failing TOWARD running more (an unmapped path escalates), so a
@@ -575,8 +578,11 @@ export function devServerModules() {
  */
 export function suiteSetupModules(read) {
   const closureOf = (config) => {
-    // A string a comment line quotes is not loaded (playwright.config.ts mentions e2e/_trace.ts).
-    const named = [...withoutLineComments(read(config) ?? '').matchAll(/['"]\.\/((?:e2e|scripts)\/[^'"]+\.(?:m?js|ts))['"]/g)].map((m) => m[1]);
+    // A string a comment line quotes is not loaded (playwright.config.ts mentions e2e/_trace.ts),
+    // and neither is one on a line that reads `process.env`: that is a mode the PR gate does not
+    // run (the trace reporter loads only under NOACG_E2E_TRACE, and pulls in the planner's graph).
+    const lines = withoutLineComments(read(config) ?? '').split('\n').filter((l) => !l.includes('process.env'));
+    const named = lines.flatMap((l) => [...l.matchAll(/['"](?:\.\/)?([\w-]+\/[^'"\s]+\.[cm]?[jt]s)['"]/g)].map((m) => m[1]));
     return new Set([config, ...named].flatMap((root) => (read(root) === null ? [] : [...importClosure(root, read)])));
   };
   const offline = closureOf('playwright.config.ts');
@@ -1079,7 +1085,10 @@ export function reachesBackend(file, graph) {
  *           specTexts?: Map<string, string>, baselined?: string[], measuring?: string[],
  *           traced?: { files: Map<string, string[]>, broad: Set<string>, problem: string | null } | null,
  *           helpers?: ReturnType<typeof helperReach> | null,
- *           devServer?: Set<string>, rawImporters?: Map<string, string[]> }} [opts]
+ *           devServer?: Set<string>, rawImporters?: Map<string, string[]>,
+ *           suiteSetup?: { offline: Set<string>, catalog: Set<string> }, quarantined?: string[] }} [opts]
+ *   `suiteSetup` (`suiteSetupModules`) is what the Playwright setup loads; `quarantined` the store
+ *   identities its smoke set leaves out (read from e2e/quarantine.json when omitted).
  *   `traced` is the nightly's map (`readTracedMap`); null leaves it out, which only tests do.
  * @returns {{ mode: 'none'|'subset'|'full', specs: string[], catalog: boolean, unmapped: string[],
  *             focusApplied: boolean, copyOnly: string[], helperPlanned: string[], rawPlanned: string[], readPlanned: string[] }}
@@ -1194,7 +1203,7 @@ export function planFor(
     // IGNORE too: a fixture under the ignored `scripts/` is still something a spec reads. They join
     // the plan wherever a header's specs would, and never stand in for an escalation.
     const ignored = IGNORE.some((r) => r.test(file));
-    if (ignored && !devServer.has(file) && !inSetup(file)) {
+    if (ignored && !devServer.has(file) && !inSetup(file) && !CORE.some((r) => r.test(file))) {
       addReaders(file);
       continue;
     }
@@ -2176,7 +2185,7 @@ export function parseArgs(args) {
  * @param {{ count: number, noun: string, hypothetical: boolean }} opts  `count` and `noun` name
  *   the input list ("N changed files" for a diff, "N path(s)" for `--files`).
  */
-function narratePlan(log, { mode, specs: plan, catalog: catalogAffected, configured, configuredSpecs = [], configuredAll = false, configuredReasons = { whole: [] }, unmapped, focusApplied, copyOnly = [], helperPlanned = [], rawPlanned = [], readPlanned = [], traced = [], tracedProblem = null, tracedEscalated = [], tracedBroad = [], catalogReachUnknown = false }, { count, noun, hypothetical, catalogHere = true }) {
+function narratePlan(log, { mode, specs: plan, catalog: catalogAffected, configured, configuredSpecs = [], configuredAll = false, configuredReasons = { whole: [] }, unmapped, focusApplied, copyOnly = [], helperPlanned = [], rawPlanned = [], readPlanned = [], setupPlanned = [], traced = [], tracedProblem = null, tracedEscalated = [], tracedBroad = [], catalogReachUnknown = false }, { count, noun, hypothetical, catalogHere = true }) {
   // What made the plan escalate, so the line that says so names the cause the reader has to fix.
   const why = ['core/unmapped', tracedProblem && 'untraced', tracedBroad.length > 0 && BROAD_ESCALATES && 'broad'].filter(Boolean).join('/');
   if (catalogReachUnknown) {
@@ -2202,6 +2211,10 @@ function narratePlan(log, { mode, specs: plan, catalog: catalogAffected, configu
   if (readPlanned.length > 0) {
     log(`e2e-affected: ${readPlanned.length} file(s) a spec reads from disk or opens by route - their readers are planned beside them (readerIndex):`);
     for (const f of readPlanned) log('  -', f);
+  }
+  if (setupPlanned.length > 0) {
+    log(`e2e-affected: ${setupPlanned.length} module(s) the Playwright setup loads before every spec - the critical journeys run as a smoke set (suiteSetupModules):`);
+    for (const f of setupPlanned) log('  -', f);
   }
   if (helperPlanned.length > 0) {
     log(`e2e-affected: ${helperPlanned.length} e2e helper(s) planned by the specs that import them, directly or through another helper:`);

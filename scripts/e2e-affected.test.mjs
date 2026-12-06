@@ -480,7 +480,13 @@ test('every module the Playwright setup loads plans specs, and the set is derive
   for (const file of ['scripts/dev-port.mjs', 'scripts/port-registry.mjs', 'scripts/e2e-runs.mjs', 'scripts/e2e-workers.mjs', 'scripts/execution-profile.mjs']) {
     assert.ok(offline.has(file), file);
     assert.equal(planFor([file]).mode, 'full', file);
+    // CORE is never ignored, so a closure that misses one still escalates it.
+    assert.equal(planFor([file], { suiteSetup: { offline: new Set(), catalog: new Set() } }).mode, 'full', `${file} without the closure`);
   }
+  // dev-port LAUNCHES port-probe, which no import shows: CORE names it.
+  assert.equal(planFor(['scripts/port-probe.mjs']).mode, 'full');
+  // A reporter loaded only in the nightly trace mode is not PR setup, and does not drag the planner's graph in.
+  assert.ok(!offline.has('scripts/e2e-trace-reporter.mjs') && !offline.has('scripts/queue-pr.mjs'));
   // A script nothing in the setup imports is still ignored.
   assert.ok(!offline.has('scripts/check-workflows.mjs'));
   assert.equal(planFor(['scripts/check-workflows.mjs']).mode, 'none');
@@ -488,7 +494,7 @@ test('every module the Playwright setup loads plans specs, and the set is derive
 
 test('the setup closure roots at the config, its imports and the paths it names, not comments', () => {
   const files = new Map([
-    ['playwright.config.ts', "import { a } from './scripts/a.mjs';\n// tsconfig maps it to './e2e/_trace.ts'\nexport default { reporter: [['./scripts/rep.mjs']], globalSetup: './e2e/_guard.ts' };\n"],
+    ['playwright.config.ts', "import { a } from './scripts/a.mjs';\n// tsconfig maps it to './e2e/_trace.ts'\nexport default { reporter: [\n  ...(process.env.TRACE ? [['./scripts/t.mjs']] : []),\n  ['./scripts/rep.mjs'],\n], globalSetup: 'e2e/_guard.ts' };\n"],
     ['playwright.catalog.config.ts', "import { a } from './scripts/a.mjs';\nexport default { reporter: [['./scripts/cat.mjs']] };\n"],
     ['scripts/a.mjs', 'export const a = 1;\n'],
     ['scripts/rep.mjs', 'export default class {}\n'],

@@ -92,7 +92,7 @@ export async function compare(opts) {
   const specsOnDisk = specFilesOnDisk();
   // The import graphs this checkout's planner reads from disk, handed to both planners: the old one
   // is a copy in a removed directory, and both should answer about the same tree.
-  const graphs = { devServer: newPlanner.devServerModules(), rawImporters: newPlanner.checkoutRawImporters(), ...(newPlanner.checkoutSuiteSetup ? { suiteSetup: newPlanner.checkoutSuiteSetup() } : {}) };
+  const graphs = { devServer: newPlanner.devServerModules(), rawImporters: newPlanner.checkoutRawImporters(), suiteSetup: newPlanner.checkoutSuiteSetup(), quarantined: newPlanner.quarantineOnDisk() };
   const cases = [];
 
   for (const sha of lines(git('rev-list', '--first-parent', '-n', String(opts.landings), opts.old))) {
