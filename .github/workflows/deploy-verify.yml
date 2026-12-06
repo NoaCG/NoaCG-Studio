@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 8
+          fetch-depth: 16
           persist-credentials: false
       - name: Confirm evidence-only changes
         run: |
@@ -31,7 +31,7 @@ jobs:
         run: |
           revision="$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' "https://noacg.studio/version.json?walkthrough=$(date +%s)" | jq -er .commit)"
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
-          editor_merge=73e11069aa3c5c0f521a15d1d897dd71c64ef047
+          editor_merge=9d7accfe854890b5a23b622262a2c7499404f797
           merge_base="$(gh api "repos/$GITHUB_REPOSITORY/compare/$editor_merge...$revision" --jq .merge_base_commit.sha)"
           test "$merge_base" = "$editor_merge"
           echo "HOSTED_REVISION=$revision" >> "$GITHUB_ENV"
