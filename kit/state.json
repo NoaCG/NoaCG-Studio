@@ -229,7 +229,7 @@
     {
       "id": "fix-q1206b",
       "nonce": "fix-q1206b-f-9d27",
-      "state": "building",
+      "state": "queued",
       "session": "session_017SdbwMzRRZ1GYr4zNxiiNj",
       "branch": "claude/plan-cicd-followup-fix-q1206b",
       "specs": [
@@ -237,6 +237,21 @@
         "production-data-key-tick",
         "editor-steps",
         "sync-dot"
+      ],
+      "prs": [
+        2994,
+        2995
+      ],
+      "issues": [
+        2990,
+        2991,
+        2992,
+        2405
+      ],
+      "stamped": true,
+      "notReproduced": [
+        "editor-steps #2992",
+        "key-tick #2405"
       ]
     }
   ],
@@ -549,6 +564,10 @@
     {
       "at": "2026-12-06T15:00:37.044Z",
       "event": "launched fix-q1206b for the four incidents blocking cf18; cf18 check re-scheduled 2026-12-20T15:00Z"
+    },
+    {
+      "at": "2026-12-06T17:17:23.974Z",
+      "event": "fix-q1206b receipt: #2994 editor-groups and #2995 sync-dot stamped and queued; editor-steps and key-tick not reproduced, left to release passes"
     }
   ],
   "decisions": [
