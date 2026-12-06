@@ -181,6 +181,22 @@ test('a personal edit still costs one pass, also with a team edit after it insid
   assert.equal(p.api.getSyncState().phase, 'synced');
 });
 
+test('one save that changes a team and a personal production still costs one pass', async () => {
+  kept.clear();
+  const personal = shows.createShowNamed('Personal');
+  const p = page();
+  await p.start();
+  teamShows.applyServerTeamShows([teamShow('Team')]);
+  const team = shows.loadShows().find((s) => s.id === 'team-show');
+  const mine = shows.loadShows().find((s) => s.id === personal.id);
+  assert.equal(shows.upsertShows([{ ...team, name: 'Team, renamed' }, { ...mine, name: 'Personal, renamed' }]), null);
+  assert.equal(teamShows.loadTeamShows()[0].name, 'Team, renamed', 'the team half is made');
+  assert.equal(p.api.getSyncState().phase, 'pending', 'the personal half waits for its pass');
+  await p.settle();
+  assert.deepEqual(p.requests, { get: 6, delete: 0 }, 'one pass pushes the personal half');
+  assert.equal(p.api.getSyncState().phase, 'synced');
+});
+
 test('a personal library stored in an older shape is written once on the first team save, then never', async () => {
   kept.clear();
   localStorage.setItem('spx-gfx-shows', JSON.stringify([{ id: 'old', name: 'Older record', graphics: [] }]));
