@@ -805,7 +805,7 @@ test('a read answered after the session ended is dropped, and the next session r
 // was refused four times running while two teammates kept saving; that counted as one more failure,
 // so the next try waited 22 to 38 s and the check's deadline passed with the text typed before the
 // connection went still in the record. Online, the waits the offline failures built are forgotten.
-async function offlineThenOnline() {
+async function offlineThenOnline({ online = true } = {}) {
   const timers = [];
   const listeners = {};
   const globals = {
@@ -833,9 +833,11 @@ async function offlineThenOnline() {
   const waiting = () => timers.filter(t => t.live);
   assert.equal(h.controller.getTeamState().saving.show, 'failed');
   assert.ok(Math.min(...waiting().map(t => t.ms)) >= 12_000, 'offline, the retry waits out the backoff');
-  listeners.online();
-  await new Promise(resolve => setImmediate(resolve));
-  return { h, stored, waiting };
+  if (online) {
+    listeners.online();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return { h, stored, waiting, listeners };
 }
 
 test('back online, a team save that failed offline is set to go on its debounce, not after its backoff (#2715)', async () => {
@@ -870,4 +872,22 @@ test('back online, a team save refused four times by busy teammates tries again 
   for (let i = 0; i < 5 && h.controller.getTeamState().saving.show; i++) await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.requests.at(-1).p_doc.name, 'Typed offline');
   assert.equal(h.controller.getTeamState().saving.show, undefined, 'the typed text is saved');
+});
+
+test('back online, a team save already on its way is not sent twice and its failure waits only its first backoff (#2715)', async () => {
+  const { h, waiting, listeners } = await offlineThenOnline({ online: false });
+  // The connection is back and a save is out before the browser says so; the server has not answered.
+  const out = h.controller.pushForTest('show');
+  for (let i = 0; i < 10 && h.requests.length < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.length, 5, 'the save is out');
+  const before = waiting();
+  listeners.online();
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(waiting(), before, 'no second save is set while one is out');
+  assert.equal(h.requests.length, 5, 'no second save is sent');
+  h.request.resolve({ data: null, error: { message: 'TypeError: Failed to fetch' } });
+  await out;
+  const retry = waiting();
+  assert.equal(retry.length, 1, 'one retry is set');
+  assert.ok(retry[0].ms <= 2_500, `the failure counts from the online, not after four more: ${retry[0].ms} ms`);
 });
