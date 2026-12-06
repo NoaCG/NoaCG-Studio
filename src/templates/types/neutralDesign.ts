@@ -28,6 +28,7 @@
 
 import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField } from '../../model/types';
+import { replaceDefinitionInHtml } from '../../model/spxDefinition';
 import { paletteById, type ResolvedOptions, type TemplateVariant, type WizardOptions } from '../../model/wizard';
 import { DATA_SOURCE_CLASS, dataSourceCss } from '../shared/base';
 import { lineMasksFor, makeDefineVariant, type CategorySpec, type StandardDesign } from '../shared/standard';
@@ -538,7 +539,9 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
   const declared = template.fields.filter((f) => rank.has(f.title));
   declared.sort((a, b) => (rank.get(a.title) as number) - (rank.get(b.title) as number));
   let next = 0;
-  return { ...template, fields: template.fields.map((f) => (rank.has(f.title) ? declared[next++] : f)) };
+  const ordered = template.fields.map((f) => (rank.has(f.title) ? declared[next++] : f));
+  // The definition is already written into the markup, so it is written again from the new order.
+  return { ...template, fields: ordered, html: replaceDefinitionInHtml(template.html, template.settings, ordered) };
 }
 
 function escapeText(text: string): string {

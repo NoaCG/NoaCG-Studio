@@ -79,7 +79,10 @@ test('the three scaffold paths validate clean with every field id in the markup'
     const run = async (req: unknown) => {
       const { template } = await b.scaffold(req);
       const v = await b.validate(template, { bench: false });
-      return { ok: v.ok, type: template.type, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js) };
+      // The order the markup's own definition carries: what the exported package hands SPX.
+      const definition = /SPXGCTemplateDefinition\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/.exec(template.html)?.[1];
+      const written = definition ? (JSON.parse(definition) as { DataFields: { field: string }[] }).DataFields.map((f) => f.field) : [];
+      return { ok: v.ok, type: template.type, written, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js) };
     };
     return {
       chassis: await run({ type: 'scoreboard', design: 'sb01', name: 'Chassis' }),
@@ -105,6 +108,7 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.typeless.type).toBe('blank');
   expect(result.typeless.fields).toEqual(['f0:textfield', 'f1:textfield', 'f2:filelist', 'f3:number']);
   expect(result.interleaved.fields).toEqual(['f0:textfield', 'f2:number', 'f1:textfield', 'f3:number', 'f4:hidden', 'f5:dropdown']);
+  expect(result.interleaved.written, 'the definition in the markup keeps the declared order too').toEqual(['f0', 'f2', 'f1', 'f3', 'f4', 'f5']);
 });
 
 test('a dual package round-trips through the bridge and reports a stale generated half', async ({ page }) => {
