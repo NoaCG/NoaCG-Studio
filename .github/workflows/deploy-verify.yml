@@ -11,12 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 4
           persist-credentials: false
       - name: Confirm product commit and evidence-only workflow change
         run: |
-          test "$(git rev-parse HEAD^)" = 9d7accfe854890b5a23b622262a2c7499404f797
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/deploy-verify.yml
+          test "$(git rev-parse HEAD^^)" = 9d7accfe854890b5a23b622262a2c7499404f797
+          test "$(git diff --name-only 9d7accfe854890b5a23b622262a2c7499404f797 HEAD)" = .github/workflows/deploy-verify.yml
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -32,7 +32,7 @@ jobs:
           test -n "$job"
           node scripts/jobs.mjs wait "$job" --timeout-min 6
       - name: Affected source gates
-        run: timeout 5m npm run gates -- run --changed HEAD^^
+        run: timeout 5m npm run gates -- run --changed 22531bea986e14568c65d19a21666bf9c6e8bb0c
       - uses: actions/upload-artifact@v4
         if: always()
         with:
