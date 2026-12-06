@@ -81,8 +81,10 @@ test('the three scaffold paths validate clean with every field id in the markup'
       const v = await b.validate(template, { bench: false });
       // The order the markup's own definition carries: what the exported package hands SPX.
       const definition = /SPXGCTemplateDefinition\s*=\s*(\{[\s\S]*?\})\s*;?\s*<\/script>/.exec(template.html)?.[1];
-      const written = definition ? (JSON.parse(definition) as { DataFields: { field: string }[] }).DataFields.map((f) => f.field) : [];
-      return { ok: v.ok, type: template.type, written, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js) };
+      const dataFields = definition ? (JSON.parse(definition) as { DataFields: { field: string; value?: string }[] }).DataFields : [];
+      const written = dataFields.map((f) => f.field);
+      const values = dataFields.map((f) => f.value ?? '');
+      return { ok: v.ok, type: template.type, written, values, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js) };
     };
     return {
       chassis: await run({ type: 'scoreboard', design: 'sb01', name: 'Chassis' }),
@@ -97,7 +99,8 @@ test('the three scaffold paths validate clean with every field id in the markup'
         { label: 'Pick', kind: 'select', value: '', options: [{ label: '(none)', value: '' }, { label: 'A', value: 'A' }] },
       ], name: 'Totals board' }),
       // A label may repeat; order follows the declaration, never the label.
-      repeated: await run({ fields: [{ label: 'A', kind: 'text' }, { label: 'B', kind: 'number' }, { label: 'A', kind: 'number' }], name: 'Repeated' }),
+      // ...and a value is the author's text, `$` sequences included, when the definition is rewritten.
+      repeated: await run({ fields: [{ label: 'A', kind: 'text', value: "Tom $$ $& $' Jo" }, { label: 'B', kind: 'number' }, { label: 'A', kind: 'number' }], name: 'Repeated' }),
     };
   });
   for (const [name, r] of Object.entries(result)) {
@@ -112,6 +115,7 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.interleaved.fields).toEqual(['f0:textfield', 'f2:number', 'f1:textfield', 'f3:number', 'f4:hidden', 'f5:dropdown']);
   expect(result.interleaved.written, 'the definition in the markup keeps the declared order too').toEqual(['f0', 'f2', 'f1', 'f3', 'f4', 'f5']);
   expect(result.repeated.written).toEqual(['f0', 'f1', 'f2']);
+  expect(result.repeated.values[0]).toBe("Tom $$ $& $' Jo");
 });
 
 test('a dual package round-trips through the bridge and reports a stale generated half', async ({ page }) => {
