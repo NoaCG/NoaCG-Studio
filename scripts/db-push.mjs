@@ -853,6 +853,40 @@ export function localMigrations(dir = MIGRATIONS) {
     .sort((a, b) => a.version.localeCompare(b.version));
 }
 
+/** A Management API answer that was not OK, keeping its status so `unreachable` can read it. */
+export class ManagementApiError extends Error {
+  constructor(status, apiMessage) {
+    super(`management API answered ${status}: ${apiMessage}`);
+    this.status = status;
+    this.apiMessage = apiMessage;
+  }
+}
+
+/**
+ * Why the project could not be asked at all, in plain words, or null when the error is not that.
+ *
+ * Post-land failed eight times in 14 days (2026-11-27 to 12-06) on exactly two answers, both before
+ * anything was pushed. Seven were 400 "Database is possibly not accessible at the moment" from the
+ * STAGING project while it sat paused to free a free-tier slot (runs 45972837802, 45978566957,
+ * 46126265271, 46436847625, 46444163934, 46457337031, 46493724215); `STAGING_PAUSED` now skips
+ * that push. One was a 502 for production that the advisors call hit in the same minute (run
+ * 47616961109): Supabase's own outage. Both used to surface as a stack trace. The run still fails,
+ * because production may now lack a migration the landed app expects; it just says why.
+ */
+export function unreachable(error) {
+  if (error?.name === 'AbortError') {
+    return `Supabase's Management API did not answer within ${API_TIMEOUT_MS / 1000} s. That is on Supabase's side, not a defect in this repository.`;
+  }
+  if (!(error instanceof ManagementApiError)) return null;
+  if (error.status >= 500) {
+    return `Supabase's Management API failed (HTTP ${error.status}). That is an outage on Supabase's side, not a defect in this repository.`;
+  }
+  if (error.status === 400 && /not accessible/i.test(error.apiMessage)) {
+    return `Supabase says the database is not accessible ("${error.apiMessage}"), which is what a paused or restarting project answers. If this is staging, paused on purpose, set the STAGING_PAUSED repository variable to true.`;
+  }
+  return null;
+}
+
 /** One Management API query. An explicit AbortController with a timer this CLEARS, rather than
  *  `AbortSignal.timeout()`: that helper leaves a live libuv handle behind and exiting while it is
  *  closing aborts the process on Windows (the trap scripts/migration-drift.mjs hit first). */
@@ -867,7 +901,7 @@ async function query(ref, token, sql) {
       signal: controller.signal,
     });
     const body = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(`management API answered ${response.status}: ${body?.message || ''}`);
+    if (!response.ok) throw new ManagementApiError(response.status, body?.message || '');
     if (!Array.isArray(body)) throw new Error(body?.message || 'unexpected response shape');
     return body;
   } finally {
@@ -1181,7 +1215,20 @@ async function main(argv) {
     return 2;
   }
 
-  const decision = await plan({ ref, token, allow });
+  let decision;
+  try {
+    decision = await plan({ ref, token, allow });
+  } catch (error) {
+    const reason = unreachable(error);
+    if (!reason) throw error;
+    const retry = named ? `npm run db:push -- --ref ${ref}` : 'npm run db:push';
+    const text = `Nothing was pushed to ${ref}: ${reason} The next landing tries again, or run ${retry} once it answers.`;
+    if (asJson) console.log(JSON.stringify({ status: 'unreachable', ref, reason }));
+    // In Actions the annotation is the message: it reaches the run's summary, not just its log.
+    if (!asJson && process.env.GITHUB_ACTIONS === 'true') console.log(`::error title=Migrations not applied::${text}`);
+    else console.error(text);
+    return 1;
+  }
 
   if (decision.status === 'drifted') {
     console.error(`REFUSED: the ledger on ${ref} does not match this repository.`);
