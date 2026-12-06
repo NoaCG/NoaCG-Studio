@@ -918,7 +918,16 @@ export default function ProductionAudienceWorkspace({
   publish?: { run: () => void; unavailable: string | null } | null;
   /** The link's name (moved here from Links): the claim stays with the page, which owns its
    *  account gate (useProductionPublish.ts `claimName`). */
-  joinName?: { draft: string; note: string | null; busy: boolean; onDraft: (value: string) => void; onClaim: () => Promise<string | null> } | null;
+  joinName?: {
+    draft: string;
+    note: string | null;
+    busy: boolean;
+    onDraft: (value: string) => void;
+    onClaim: () => void;
+    /** The names this page gave up since their cues were last moved (#2320). */
+    renamedFrom: readonly string[];
+    onRelinked: () => void;
+  } | null;
 }) {
   // ONE provider per PRODUCTION. The local one is held ABOVE this component (the workspace
   // unmounts on every trip to Playout or Data, and an inbox that emptied itself on a tab
@@ -1838,29 +1847,22 @@ export default function ProductionAudienceWorkspace({
 
   /**
    * A NEW NAME LEAVES OLD CUES BEHIND (interaction spec, "Join card and QR layer"; #2320): a cue
-   * keeps the link it was filled with, and the old one stops working. After this page's claim
-   * succeeds it offers one press that moves the cues still leading to the old name onto the new
-   * link (model/joinCues.ts `relinkJoinCues`). The count is read from the production as it is
-   * now, so the offer goes once nothing carries the old name; it holds only while the claimed
-   * link is still the production's (another tab may rename again) and on this production.
+   * keeps the link it was filled with, and the old one stops working. After a claim on this page,
+   * one press moves the cues still leading to a name it gave up onto the current link
+   * (model/joinCues.ts `relinkJoinCues`). The count is read from the production as it is now, so
+   * the offer goes once nothing carries an old name, whoever moved them.
    */
-  const [relink, setRelink] = useState<{ showId: string; from: string; to: string } | null>(null);
-  const relinkCount = relink && relink.showId === show.id && relink.to === joinUrl ? joinCuesWithName(show, relink.from).length : 0;
-  const claimJoinName = async () => {
-    if (!joinName || joinName.busy) return;
-    const from = show.joinSlug;
-    const claimed = await joinName.onClaim();
-    if (claimed && from && claimed !== from) setRelink({ showId: show.id, from, to: joinPageUrl(claimed) });
-  };
+  const oldNames = (joinName?.renamedFrom ?? []).filter((s) => s !== show.joinSlug);
+  const relinkCount = joinUrl ? joinCuesWithName(show, oldNames).length : 0;
   const applyRelink = async () => {
-    if (!relink || qrBusy) return;
+    if (!joinUrl || !show.joinSlug || qrBusy) return;
     setQrBusy(true);
     try {
-      const staged = relinkShowJoinCues(relink.showId, relink.from, relink.to);
+      const staged = relinkShowJoinCues(show.id, oldNames, show.joinSlug, joinUrl);
       setShows(staged.shows);
       const failure = staged.error ?? (await commitDurableWrites());
       const moved = staged.outcome();
-      if (!failure) setRelink(null);
+      if (!failure) joinName?.onRelinked();
       setNote(
         failure
           ? `The cues were not updated: ${failure}`
@@ -2191,11 +2193,11 @@ export default function ProductionAudienceWorkspace({
                         title="Changing the name stops the old link"
                         onChange={(e) => joinName.onDraft(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') void claimJoinName();
+                          if (e.key === 'Enter') joinName.onClaim();
                         }}
                         data-testid="join-name-input"
                       />
-                      <button onClick={() => void claimJoinName()} disabled={joinName.busy || !joinName.draft.trim()} data-testid="join-name-claim">
+                      <button onClick={joinName.onClaim} disabled={joinName.busy || !joinName.draft.trim()} data-testid="join-name-claim">
                         Use this name
                       </button>
                     </div>

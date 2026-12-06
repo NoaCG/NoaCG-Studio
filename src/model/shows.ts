@@ -3075,19 +3075,27 @@ export function stageShowJoin(
 
 /**
  * After the link's name changed, the operator's one press moves every cue whose Join link still
- * leads to the old name onto the current link (./joinCues.ts `relinkJoinCues`). Values only:
- * nothing airs, and a cue on air keeps what it shows until its ✎ Update. Decided on the record as
- * stored when the write runs, so a cue another tab added is moved too; read `outcome()` after the
- * durable write settles for how many moved.
+ * leads to an old name onto the current link, `toLink` for the name `toSlug`
+ * (./joinCues.ts `relinkJoinCues`). Values only: nothing airs, and a cue on air keeps what it shows
+ * until its ✎ Update. Decided on the record as stored when the write runs, so a cue another tab
+ * added is moved too, and a name another tab claimed since is never written over or away; read
+ * `outcome()` after the durable write settles for how many moved.
  */
-export function relinkShowJoinCues(showId: string, fromSlug: string, toLink: string): { shows: Show[]; error: string | null; outcome: () => number } {
+export function relinkShowJoinCues(
+  showId: string,
+  fromSlugs: readonly string[],
+  toSlug: string,
+  toLink: string,
+): { shows: Show[]; error: string | null; outcome: () => number } {
   let moved = 0;
   // This tab's copy may be behind the stored record: its pass still lets the stored pass decide.
   let firstPass = true;
   const { shows, error } = patchShowChecked(showId, (show) => {
     const local = firstPass;
     firstPass = false;
-    moved = relinkJoinCues(show, fromSlug, toLink);
+    moved = 0;
+    if (show.joinSlug !== toSlug) return 'The link name changed in another tab. Look at it and try again.';
+    moved = relinkJoinCues(show, fromSlugs.filter((s) => s !== toSlug), toLink);
     return moved > 0 || (local && !show.teamId && !teamShowIds().has(showId));
   }, true);
   return { shows, error, outcome: () => (error ? 0 : moved) };

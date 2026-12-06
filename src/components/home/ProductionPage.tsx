@@ -824,7 +824,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const publishState = useProductionPublish({ authStatus, signInOpen });
   const {
     statusOpen, setStatusOpen, linksOpen, setLinksOpen, busy, publishing, copied, nameDraft, setNameDraft, nameNote,
-    setNameNote, setReplaceAsk, vmixReplace, setVmixReplace, slotBusy,
+    setNameNote, renamedFrom, setRenamedFrom, setReplaceAsk, vmixReplace, setVmixReplace, slotBusy,
   } = publishState;
 
   const [note, setNote] = useState<string | null>(null);
@@ -4916,7 +4916,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
               note: nameNote,
               busy,
               onDraft: (v) => { setNameDraft(v); setNameNote(null); },
-              onClaim: claimName,
+              onClaim: () => void claimName(),
+              renamedFrom: renamedFrom?.showId === show.id ? renamedFrom.slugs : [],
+              onRelinked: () => setRenamedFrom(null),
             }}
           />
         </AccountAuthoringGate>

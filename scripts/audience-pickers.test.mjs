@@ -144,6 +144,9 @@ test('Join: after a rename, the cues still leading to the old name are counted a
       cue('current', 'j1', { f1: NEW }),
       cue('longer-name', 'j1', { f1: 'https://noacg.studio/j/old-namex' }),
       cue('sponsor', 'j1', { f1: 'https://example.org/old-name' }),
+      cue('sponsor-query', 'j1', { f1: 'https://shop.example/sale?p=old-name' }),
+      cue('no-scheme', 'j1', { f1: 'noacg.studio/j/old-name' }),
+      cue('query-form', 'j1', { f1: 'https://noacg.studio/join?p=older-name' }),
       cue('empty', 'j1', { f1: '' }),
       cue('not-a-card', 'm', { f0: OLD }),
       cue('wrong-field', 'j1', { f0: OLD }),
@@ -151,14 +154,17 @@ test('Join: after a rename, the cues still leading to the old name are counted a
       cue('typed', 'j1', { f1: OLD }, { typed: { v: 1 } }),
     ],
   });
-  const moving = ['staged', 'other-origin', 'readable-form'];
-  assert.deepEqual(joinCuesWithName(show(), 'old-name'), moving);
-  assert.deepEqual(joinCuesWithName(show(), ''), [], 'no old name, nothing counted');
-  assert.deepEqual(joinCuesWithName(show(), 'Old-Name'), [], 'names compare exactly, as the database does');
+  const moving = ['staged', 'other-origin', 'readable-form', 'no-scheme'];
+  assert.deepEqual(joinCuesWithName(show(), ['old-name']), moving);
+  assert.deepEqual(joinCuesWithName(show(), []), [], 'no old name, nothing counted');
+  assert.deepEqual(joinCuesWithName(show(), ['']), []);
+  assert.deepEqual(joinCuesWithName(show(), ['Old-Name']), [], 'names compare exactly, as the database does');
+  // Renamed twice before the press: every name given up counts.
+  assert.deepEqual(joinCuesWithName(show(), ['older-name', 'old-name']), [...moving, 'query-form']);
 
   const s = show();
   const before = structuredClone(s);
-  assert.equal(relinkJoinCues(s, 'old-name', NEW), 3);
+  assert.equal(relinkJoinCues(s, ['old-name'], NEW), 4);
   for (const c of s.cues) {
     const was = before.cues.find((b) => b.id === c.id);
     const field = c.sourceId === 'j2' ? 'a' : 'f1';
@@ -166,10 +172,10 @@ test('Join: after a rename, the cues still leading to the old name are counted a
     else assert.deepEqual(c, was, `${c.id} keeps every byte`);
     assert.equal(c.label, was.label);
   }
-  assert.deepEqual(joinCuesWithName(s, 'old-name'), [], 'the offer has nothing left to count');
-  assert.equal(relinkJoinCues(s, 'old-name', NEW), 0, 'a second press changes nothing');
+  assert.deepEqual(joinCuesWithName(s, ['old-name']), [], 'the offer has nothing left to count');
+  assert.equal(relinkJoinCues(s, ['old-name'], NEW), 0, 'a second press changes nothing');
   // Renamed back: the cues on the current link are the old ones now, and move as such.
-  assert.deepEqual(joinCuesWithName(s, 'new-name'), ['staged', 'other-origin', 'readable-form', 'current']);
+  assert.deepEqual(joinCuesWithName(s, ['new-name']), ['staged', 'other-origin', 'readable-form', 'current', 'no-scheme']);
 });
 
 test('Join: an explicit pick that is no longer a Join card asks again rather than writing to another card', () => {
