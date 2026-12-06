@@ -195,7 +195,7 @@ export function staleSentence(e: Error): string {
 
 /** An Error for a stale refusal, carrying the plain sentence and the flag the pages word by. */
 export function staleError(graphics: readonly string[], epochChanged = false): Error {
-  return Object.assign(new Error(staleNotice(graphics, epochChanged)), { stale: true, graphics: [...graphics] });
+  return Object.assign(new Error(staleNotice(graphics, epochChanged)), { stale: true, epochChanged, graphics: [...graphics] });
 }
 
 export function isStale(e: unknown): boolean {

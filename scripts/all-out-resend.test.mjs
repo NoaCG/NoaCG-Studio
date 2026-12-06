@@ -281,12 +281,13 @@ test('an All out refused for a republish after a copy nobody answered may have r
   assert.doesNotMatch(failed.message, /did not change/);
 });
 
-test('a gateway\'s 408 proves nothing: the next copy of an All out is marked held', async () => {
+test('a gateway\'s 408 proves nothing: the next copy of an All out is marked held, and a republish refusal of it may have reached air', async () => {
   const m = await load();
-  const copies = backend({ allOutOnce: true, allOut: (n) => (n === 1 ? gatewayTimeout : landed(true)) });
+  const copies = backend({ allOutOnce: true, allOut: (n) => (n === 1 ? gatewayTimeout : republished) });
   await pageThatTook(m);
-  await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true });
+  const failed = await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => assert.fail('refused, not landed'), (e) => e);
   assert.deepEqual(copies.map((c) => c.sender.held === true), [false, true]);
+  assert.equal(failed.maybeLanded, true, `an earlier copy may have landed (${failed.message})`);
 });
 
 test('an All out copy cut at 8 s with its request never ended: the next is marked held, and a republish refusal of it may have reached air', async () => {
@@ -305,7 +306,7 @@ test('an All out refused for a republish after its cut copy answered late that i
   const m = await load();
   const late = (ms, answer) => new Promise((resolve) => setTimeout(() => resolve(answer), ms));
   const busy = { data: null, error: { message: 'canceling statement due to lock timeout', code: '55P03' }, status: 500 };
-  const copies = backend({ allOutOnce: true, allOut: (n) => (n === 1 ? late(9_000, busy) : late(1_500, republished)) });
+  const copies = backend({ allOutOnce: true, allOut: (n) => (n === 1 ? late(9_000, busy) : late(3_000, republished)) });
   await pageThatTook(m);
   const failed = await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => assert.fail('refused, not landed'), (e) => e);
   assert.deepEqual(copies.map((c) => c.sender.held === true), [false, true]);

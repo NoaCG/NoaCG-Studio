@@ -2353,8 +2353,10 @@ async function sendSeqVerb(
           if (isWroteNothing(e)) rolledBack.add(attempt);
           // A held All out refused across a republish is no exception (#3001): its first, unmarked
           // copy may still commit on the new head (0130 step 4 refuses held copies only).
-          if (uncertain() && !isUncertain(e)) throw maybeLandedError(isStale(e) ? 'the production was published again' : (e as Error).message);
-          throw e;
+          // The stale sentence says "air did not change", so its reason is put plainly instead.
+          if (!uncertain() || isUncertain(e)) throw e;
+          if (!isStale(e)) throw maybeLandedError((e as Error).message);
+          throw maybeLandedError((e as { epochChanged?: unknown }).epochChanged === true ? 'the production was published again' : 'another screen changed it while it was being sent');
         }
       },
       // Newest wins by ending the earlier press (`laneEnders`): a later press that only modifies the
