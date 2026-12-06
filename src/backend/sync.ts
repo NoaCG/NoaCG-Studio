@@ -41,6 +41,7 @@
 //     Another tab's pass may write the meta after this one, map and all: an older map only makes a
 //     later edit a false conflict, never an overwrite. The map holds what the cloud's LISTING
 //     showed, so a save a cached listing has not shown yet (supabaseProvider.ts) is seen when it is.
+//     STILL OPEN: a push replaces a save made elsewhere after the listing showed it (#2925).
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
 //
@@ -703,6 +704,9 @@ interface SyncMeta {
   cloud: Record<string, string>;
 }
 
+const stringMap = (v: unknown): Record<string, string> =>
+  Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, s]) => typeof s === 'string'));
+
 function loadSyncMeta(): SyncMeta {
   try {
     const m = JSON.parse(localStorage.getItem(accountKey(SYNC_META_KEY)) ?? '{}') as Partial<SyncMeta>;
@@ -719,12 +723,8 @@ function loadSyncMeta(): SyncMeta {
           .filter(([, versions]) => versions.length > 0),
       ),
       pullsOwed: m.pullsOwed === true,
-      bases: Object.fromEntries(
-        Object.entries(m.bases && typeof m.bases === 'object' ? m.bases : {}).filter(([, v]) => typeof v === 'string'),
-      ) as Record<string, string>,
-      cloud: Object.fromEntries(
-        Object.entries(m.cloud && typeof m.cloud === 'object' ? m.cloud : {}).filter(([, v]) => typeof v === 'string'),
-      ) as Record<string, string>,
+      bases: stringMap(m.bases),
+      cloud: stringMap(m.cloud),
     };
   } catch {
     return { lastSyncedAt: EPOCH, pendingPush: [], pendingConflict: [], pendingPull: [], pendingLocal: {}, pullsOwed: false, bases: {}, cloud: {} };
