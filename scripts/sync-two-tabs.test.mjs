@@ -168,7 +168,7 @@ for (const hold of HOLDS) {
     cloud.set('shared', graphic('shared', 'Edit there', await now()));
     const a = await syncA((here) => {
       const put = here.put.bind(here);
-      here.put = (record, over) => (record.id === 'shared' || record.id === 'other' ? put(record, over) : Promise.reject(new Error('The library refused the write.')));
+      here.put = (record, over) => (record.id === 'shared' ? put(record, over) : Promise.reject(new Error('The library refused the write.')));
     });
     assert.deepEqual(Array.from(a.failures, (f) => f.op), ['conflict-copy']);
     await endB();
