@@ -48,10 +48,14 @@ const LINES = {
   sideB: new RegExp(`^  if \\(key === '${ID}'\\) return 'b';$`, 'gm'),
 };
 
-/** The one match of a line, or null when it is missing or there twice. */
-function only(text: string, re: RegExp): RegExpMatchArray | null {
-  const all = [...text.matchAll(re)];
-  return all.length === 1 ? all[0] : null;
+/** The one match of a line, or null when it is missing or there twice. An exec loop, not
+ *  matchAll: this reaches /output, and CasparCG 2.3's Chromium 71 has no matchAll. */
+function only(text: string, re: RegExp): RegExpExecArray | null {
+  re.lastIndex = 0;
+  const first = re.exec(text);
+  const again = first ? re.exec(text) : null;
+  re.lastIndex = 0;
+  return first && !again ? first : null;
 }
 
 /**
