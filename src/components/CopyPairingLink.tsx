@@ -55,7 +55,7 @@ export default function CopyPairingLink({
         <>
           <input className="bridge-copy-link" readOnly value={state.url} onFocus={(e) => e.target.select()} aria-label="Pairing link" data-testid={`${testId}-link`} />
           <p className="hint" data-testid={`${testId}-done`}>
-            {state.copied ? 'Copied. ' : 'Copy the link above. '}Paste it into the other browser&rsquo;s address bar. It works once, within two minutes.
+            {state.copied ? 'Link copied. ' : 'Copy the link above. '}Paste it into the other browser&rsquo;s address bar. It works once, within two minutes.
           </p>
         </>
       )}

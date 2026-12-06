@@ -419,7 +419,7 @@ function Dialog() {
                 <div className="team-linkrow">
                   <input readOnly value={joinTeamLink(selected.joinCode)} data-testid="team-join-link" />
                   <button onClick={copy} data-testid="copy-team-link">
-                    {copied ? '✓ Copied' : 'Copy link'}
+                    {copied ? 'Link copied' : 'Copy link'}
                   </button>
                 </div>
                 <p className="team-code-alt">
