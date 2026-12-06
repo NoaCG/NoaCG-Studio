@@ -196,6 +196,8 @@ test("a schedule's item keeps its commas: the text after its time is one slot", 
     { type: 'group', role: '13:00', names: ['Lunch, foyer', 'Coffee, tea and cake'] },
     { type: 'group', role: '14:00', names: ['Panel: Kim, Jo'] },
   ]]);
+  // A time with its item on the next line is still one slot, never an empty one.
+  assert.deepEqual(parseCreditItems('13:00 |\nLunch'), [[{ type: 'group', role: '13:00', names: ['Lunch'] }]]);
   // The same line read as credits splits at the comma, which is what a credit list wants.
   assert.deepEqual(only('13:00 | Lunch, foyer'), [{ type: 'group', role: '13:00', names: ['Lunch', 'foyer'] }]);
 });

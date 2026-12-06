@@ -261,8 +261,7 @@ function readCredits(text, escape, oneItemPerLine) {
   // ("Camera: Kim Park, Jo Berg"), each its own name. Only a ROLE's names split: a loose line
   // such as "Special thanks to everyone, near and far" stays whole.
   function addNames(text) {
-    if (oneItemPerLine) { group.names.push(esc(text.trim())); return; }
-    text.split(',').forEach(function (name) {
+    (oneItemPerLine ? [text] : text.split(',')).forEach(function (name) {
       if (name.trim()) group.names.push(esc(name.trim()));
     });
   }

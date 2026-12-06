@@ -169,6 +169,8 @@ optional Credits box. The catalog credits described above also keep their editab
 
 ## For maintainers
 
+- A design whose lines are items rather than names sets `oneItemPerLine` (`CreditsDesign`); its
+  runtime reads through `parseCreditItems`, the same parser with no comma split. cr05 does.
 - The parser is `parseCredits` in `src/templates/endCredits/shared.ts` (`CREDITS_PARSER_JS`),
   emitted into the catalog rolls and legacy editable imported-SVG rolls
   (`src/templates/importedDesign/creditsRoll.ts`, declared by `src/templates/behaviours/credits.ts`)
