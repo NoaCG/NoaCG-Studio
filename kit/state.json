@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "project": "plan-vmix-portable-2026-12-05",
+  "plan": "vmix-portable",
+  "spec": "docs/work-specs/bridge-vmix-adapter/spec.md",
+  "issue": 2289,
+  "coordinator": {
+    "session": "01a1bb0e-ec06-7111-ae29-89b778de221e",
+    "environment": "codex-desktop-windows",
+    "return": "Return exact source, tests and PR/check receipts to the active coordinator through the native Cloud thread."
+  },
+  "authorization": {
+    "line": "Can we finish V6 and V7 in the cloud using fake vMix tests, and leave the real-vMix checks for when we have a licence again? Allow V6–V7 to continue in Cloud alongside the local wave. Use separate branches and resources, wait on shared-file conflicts, and defer real-vMix checks until we have a licence.",
+    "deadline": "2026-12-19T21:03:23.315Z",
+    "standing": {
+      "untilComplete": "Continue until the approved scope is complete. I explicitly authorize untilComplete and automatic blockRenewal.",
+      "blockRenewal": "I explicitly authorize untilComplete and automatic blockRenewal."
+    }
+  },
+  "execution": {
+    "harness": "codex",
+    "mode": "active"
+  },
+  "branchPrefix": "codex",
+  "brief": {
+    "read": "Read portable-continuation-2026-12-05.md, phase-v6.md, current #1967, phase-cf13 section 7.4 and Bridge release instructions.",
+    "rules": "This continuation may run alongside the local day wave with separate resources. Wait on any shared-file allocation. Run no installed vMix. Preserve CasparCG and operator control of Program, Preview and transitions. Keep CI workflows, selection, budgets, retry rules, quarantine and existing assertions intact. Use sideEnds on actual changed paths before any queue action. Retain prior failures and repair counts."
+  },
+  "qualification": {
+    "worker": "6b1479d4-5d64-83ed-87c6-ad64d3e97051",
+    "route": "Cloud NoaCG-Studio through signed-in Chrome and verified native follow-up",
+    "model": "gpt-6.2-sol",
+    "effort": "high",
+    "policy": "Codex Cloud NoaCG-Studio, restricted network enforced, Approve for me. Desktop coordinator keeps its existing managed permissions. No unattended wake.",
+    "originalBinding": "ccarenv_b64_Y2NhcmVudl8xNmNlODA4YjUyMzQ4MTkxYWE1ZmI1ZDQ0OGU1NGIzNA"
+  },
+  "waitingOn": null,
+  "inFlight": [],
+  "owner": [],
+  "fixes": [],
+  "triggers": []
+}
