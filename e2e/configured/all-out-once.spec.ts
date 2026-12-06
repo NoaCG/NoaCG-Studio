@@ -164,14 +164,14 @@ test.describe('All out applied once (configured)', () => {
     expect(retake.ok, 'another screen takes G on the new head').toBe(true);
     expect(retake.epoch).not.toBe(oldEpoch);
 
-    // A later copy of the All out (the page marks each copy after the first `held`): refused as
+    // A later copy of the All out (the page marks `held` each copy sent after one that may have landed): refused as
     // from another head, nothing written.
     const late = await p.send(items, allOut);
     expect(late).toMatchObject({ ok: false, refused: 'stale', why: 'epoch' });
     expect(await p.rowsOf('G', retake.seq_to!)).toEqual([]);
     expect((await p.head()).G).toMatchObject({ on: true, by: OTHER });
 
-    // A first copy, and every All out of a page built before this, is never refused, as before.
+    // An unmarked copy, and every All out of a page built before this, is never refused, as before.
     const once = await p.send(allOutOf('G'), { id: S, press: 3, epoch: oldEpoch, base: {}, all_out: true });
     expect(once).toMatchObject({ ok: true });
     expect((await p.head()).G).toMatchObject({ on: false });

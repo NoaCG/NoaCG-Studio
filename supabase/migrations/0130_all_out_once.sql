@@ -17,9 +17,9 @@
 --   step 5  An All out numbered below the mark is refused as superseded, as every other press of
 --           that page made before its All out already is: a later All out of the page stands over
 --           it, and its graphics are that one's to clear.
---   step 4  An All out copy that says `held` (a page sends it on every copy after the first) is
+--   step 4  An All out copy that says `held` (a page marks each copy sent after one that may have landed) is
 --           refused across a republish like any other press: a head made again by an unpublish
---           and a publish remembers neither the mark nor `recent`. A first copy, and every All
+--           and a publish remembers neither the mark nor `recent`. An unmarked copy, and every All
 --           out of a page built before this file, is never refused there, as before.
 --   answers Every answer carries `all_out_once: true`. A page sends an All out until it lands only
 --           after it has seen that, so until this file is applied every page keeps the 4 s window.
@@ -138,7 +138,7 @@ begin
 
   -- 4. A page following another epoch (the production was unpublished and published again) knows
   --    nothing current: it re-learns from this answer. Not an All out, which is never refused,
-  --    except a copy after the first of one sent until it lands (`held`, 0130): this head cannot
+  --    except a copy sent after one that may have landed (`held`, 0130): this head cannot
   --    know whether an earlier copy landed on the one before.
   if v_epoch is not null and v_epoch <> v_head.epoch and (not v_all_out or v_held) then
     return jsonb_build_object('ok', false, 'refused', 'stale', 'why', 'epoch', 'epoch', v_head.epoch, 'all_out_once', true,
@@ -345,7 +345,7 @@ begin
   end if;
 
   -- (c) Against another head (the production published again): a later copy of an All out sent
-  --     until it lands is refused and writes nothing; a first copy, or an All out of a page built
+  --     until it lands is refused and writes nothing; an unmarked copy, or an All out of a page built
   --     before 0130, is never refused.
   set local role anon;
   v_ans := public.control_send_seq(v_slug, v_stop,
