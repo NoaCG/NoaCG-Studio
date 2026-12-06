@@ -125,11 +125,22 @@ export function isMaybeLanded(e: unknown): boolean {
 /** An Error for a send the command head refused while held by another commit (55P03): unanswered,
  *  and the copy is gone from the server (R2a). */
 export function headBusyError(): Error {
-  return Object.assign(unansweredError(), { headBusy: true });
+  return Object.assign(wroteNothingError(), { headBusy: true });
 }
 
 export function isHeadBusy(e: unknown): boolean {
   return (e as { headBusy?: unknown } | null)?.headBusy === true;
+}
+
+/** An Error for a send refused before it wrote anything that passes a moment later (a gateway's 408
+ *  or 429, the burst cap, a retry code, the head busy): unanswered, so sent again, but no copy of it
+ *  can have landed. An All out's next copy is not marked `held` after one (#2656). */
+export function wroteNothingError(): Error {
+  return Object.assign(unansweredError(), { wroteNothing: true });
+}
+
+export function isWroteNothing(e: unknown): boolean {
+  return (e as { wroteNothing?: unknown } | null)?.wroteNothing === true;
 }
 
 export function isUnanswered(e: unknown): boolean {
@@ -276,7 +287,7 @@ export async function sendWithResend(
 }
 
 /** `wait`, or as soon as `stop` aborts, whichever is first. */
-function abortable(wait: Promise<void>, stop?: AbortSignal): Promise<void> {
+export function abortable(wait: Promise<void>, stop?: AbortSignal): Promise<void> {
   if (!stop) return wait;
   return new Promise<void>((resolve) => {
     if (stop.aborted) return resolve();

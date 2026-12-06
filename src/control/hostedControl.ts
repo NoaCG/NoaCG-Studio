@@ -38,7 +38,7 @@ import { isForeignGraphic, verifyForeignPackage } from '../model/foreignPackage'
 import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, logTopic, oidOf, readCommandFrame, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
-import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, headBusyError, isRefusal, isUnanswered, isUncertain, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, type SeqRoadAsker } from './failedSends';
+import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { noteSend, withSender } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, SCENE_ID, type ObsScene } from '../model/obsScenes';
@@ -2057,7 +2057,7 @@ async function sendControlVerbOnce(opts: {
         // An attempt already on its way still gets its answer (up to 8 s); if the later press lands
         // first, the record finds this one already paid (failedSends.ts `wouldOwe`). An All out
         // sent until it lands ends so with its production (`closed`, #2656).
-        settled: eitherSignal(landedRow.signal, laneEnd.signal, closed.signal).signal,
+        settled: eitherSignal(landedRow.signal, laneEnd.signal, ...(ownStop ? [closed.signal] : [])).signal,
       });
       sent.skipped = settled.skipped;
       if (settled.superseded) sent.superseded = Object.keys(sender.base);
@@ -2229,14 +2229,8 @@ async function sendControlVerbsOnce(
           // sent once is never stopped and keeps its pace under the burst cap.
           const sender = senders[index];
           const heldWave = !!sender && heldPress(batch, sender.epoch ?? null, true, allOutOnce);
-          const stopped = heldWave ? pressStop : undefined;
-          let ended = () => {};
-          await new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, Math.max(0, waveLanded + BURST_WINDOW_MS - Date.now()));
-            ended = () => (clearTimeout(timer), resolve());
-            stopped?.addEventListener('abort', ended, { once: true });
-          });
-          stopped?.removeEventListener('abort', ended);
+          const paced = new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, waveLanded + BURST_WINDOW_MS - Date.now())));
+          await abortable(paced, heldWave ? pressStop : undefined);
         }
         const base = senders[index]?.base;
         if (session && base) items = batch.filter((item) => (session.revs.get(item.graphic) ?? 0) <= (base[item.graphic] ?? 0));
@@ -2346,8 +2340,8 @@ async function sendSeqVerb(
           // A late copy of an All out that landed earlier leaves alone what was pressed over it since.
           if (allOut) settled = { ...settled, skipped: [...new Set([...settled.skipped, ...standingOver(answer, graphics, sender)])] };
         } catch (e) {
-          if (isUncertain(e) && (e as { wroteNothing?: unknown }).wroteNothing !== true) mayHaveLanded = true;
-          if (uncertain && !(allOut && isStale(e)) && !isUnanswered(e) && (e as { unread?: unknown }).unread !== true) throw maybeLandedError((e as Error).message);
+          if (isUncertain(e) && !isWroteNothing(e)) mayHaveLanded = true;
+          if (uncertain && !(allOut && isStale(e)) && !isUncertain(e)) throw maybeLandedError((e as Error).message);
           throw e;
         }
       },
@@ -2377,12 +2371,12 @@ async function sendSeqVerb(
  * seen (migration 0071). A lock timeout (55P03: the head held past the RPC's own 1 s, which is below
  * every attempt's cut so the answer arrives) wrote nothing and the send is idempotent, so it
  * counts as unanswered and is sent again (review latency:F9 and latency:L2), soon for a held press
- * (`headBusyError`, #2671 R2a). Each failure known to have written nothing says so (`wroteNothing`):
+ * (`headBusyError`, #2671 R2a). Each failure known to have written nothing says so (`wroteNothingError`):
  * an All out's next copy is not marked `held` after one (#2656).
  */
 async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody, signal: AbortSignal, held = false): Promise<SendAnswer | null> {
   const sb = await getSupabase();
-  if (!sb) throw Object.assign(unansweredError(), { wroteNothing: true });
+  if (!sb) throw wroteNothingError();
   const { data, error, status } = await sb
     .rpc('control_send_seq', { p_slug: slug, p_items: items, p_sender: sender })
     .abortSignal(signal);
@@ -2391,11 +2385,11 @@ async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody,
     // 429 on any press, and for a press sent until it lands the burst cap and the retry codes too.
     if (status === 408 || status === 429 || (held && HELD_RESEND_CODES.has(error.code ?? ''))) {
       console.warn(`[control] control_send_seq: ${status} ${error.code ?? ''} ${error.message.slice(0, 160)}`);
-      throw Object.assign(unansweredError(), { wroteNothing: true });
+      throw wroteNothingError();
     }
     if (error.code === '55P03') {
       console.warn(`[control] control_send_seq: ${status} 55P03 ${error.message.slice(0, 160)}`);
-      throw Object.assign(headBusyError(), { wroteNothing: true });
+      throw headBusyError();
     }
     throw rpcFailure('control_send_seq', error, status);
   }

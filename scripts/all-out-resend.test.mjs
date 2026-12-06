@@ -31,16 +31,23 @@ const standInClient = {
   },
 };
 
-/** A fresh copy of the send module, so what one page learned does not carry into the next test. */
-async function load() {
-  const entry = path.join(dir, `entry-${Math.random().toString(36).slice(2)}.ts`);
+/** The send module, bundled once. */
+async function bundled() {
+  const entry = path.join(dir, 'entry.ts');
   writeFileSync(entry, `export { controlShowBySlug, sendControlVerb, sendControlVerbs, stopSending, stillSendingCount } from ${JSON.stringify(path.join(root, 'src/control/hostedControl.ts'))};`);
   const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuffix, standInClient], logLevel: 'silent' });
   const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
   await bundle.close();
   const file = `${entry}.mjs`;
   writeFileSync(file, output[0].code);
-  return import(pathToFileURL(file).href);
+  return pathToFileURL(file).href;
+}
+const moduleUrl = bundled();
+let loads = 0;
+
+/** A fresh instance of the send module, so what one page learned does not carry into the next test. */
+async function load() {
+  return import(`${await moduleUrl}?page=${(loads += 1)}`);
 }
 
 const EPOCH = '00000000-0000-4000-8000-00000000a656';
