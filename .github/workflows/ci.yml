@@ -1743,6 +1743,7 @@ jobs:
           # The revert queues with the bot's token; the issue stays on the workflow token.
           NOACG_BOT_GH_TOKEN: ${{ steps.bot.outputs.token }}
           NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
+          ISSUE_TITLE: CI is red on main
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
           SHA: ${{ github.sha }}
@@ -1764,6 +1765,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NOACG_BOT_GH_TOKEN: ${{ steps.bot.outputs.token }}
           NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
+          ISSUE_TITLE: CI is red on main
           GH_REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -1780,6 +1782,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           NOACG_BOT_GH_TOKEN: ${{ steps.bot.outputs.token }}
           NOACG_BOT_TOKEN: ${{ steps.bot.outputs.token != '' && 'app' || 'workflow' }}
+          ISSUE_TITLE: CI is red on main
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node scripts/red-main-issue.mjs --merge-group

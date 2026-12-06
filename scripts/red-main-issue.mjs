@@ -32,7 +32,9 @@ import { describeFailureSet, fetchFailureSet, ghJsonLines, jobIdentity, mainPush
 import { spawnRunner } from './queue-pr.mjs';
 import { actOnReverts, failureSetMarker, planOpenReverts, readOpenReverts, revertLanding, revertNote } from './revert-landing.mjs';
 
-export const TITLE = 'CI is red on main';
+// The alarm's title. ci.yml passes it as ISSUE_TITLE, so the workflow states which rolling alarm
+// it files (scripts/alarm-issues.test.mjs reads the titles out of the workflows).
+export const TITLE = process.env.ISSUE_TITLE || 'CI is red on main';
 
 /**
  * SHOULD THIS RUN REVERT WHAT IT TESTED? Pure, for the same reason `planRedMainComment` is: a
