@@ -15,15 +15,16 @@
 
 import {
   loadAllLooks,
-  upsertLook,
   upsertLooks,
   deleteLook,
   type SavedLook,
 } from '../model/packets';
 import { loadLegacyBrand, saveLegacyBrand, clearLegacyBrand, type ProjectBrand } from '../model/brand';
 import { loadProject, upsertProject, clearProject, graphicSuperseded, type SavedProject } from '../model/project';
-import { loadAllShows, upsertShow, upsertShows, deleteShow, type Show } from '../model/shows';
-import { loadAllGraphics, upsertGraphic, upsertGraphics, deleteGraphic, type GraphicDoc } from '../model/library';
+import { loadAllShows, upsertShows, deleteShow, separateMergedScenes, type Show } from '../model/shows';
+import { mergeSyncedShow } from '../model/showSyncMerge';
+import { captureDurableWrites, commitDurableReceipt, readSyncBase, writeSyncBase, type DurableKey } from '../model/durableStore';
+import { loadAllGraphics, upsertGraphics, deleteGraphic, type GraphicDoc } from '../model/library';
 import {
   loadAllSavedVideoRecords,
   upsertSavedVideoRecord,
@@ -101,6 +102,15 @@ export interface StorageProvider {
    *  replace it, and its own edit has just been written as `copy`, a "(conflicted copy)".
    *  Answers the records of this side it rewrote in response. */
   lostConflict?(record: StoredRecord, copy: StoredRecord): StoredRecord[];
+  /** THE MERGE BASE (sync.ts, #2562): the version of a record this side and the other last held
+   *  alike, or null when none is kept. */
+  readBase?(kind: SyncKind, id: string): Promise<StoredRecord | null>;
+  /** Keep `record` as that version of its record; `deleted` forgets it. Rejects when it could not. */
+  keepBase?(record: StoredRecord): Promise<void>;
+  /** A record both sides changed since `base`, merged into one, or null when its kind is not
+   *  merged (it gets a "(conflicted copy)"). `theirs` is returned as it is when the merge holds
+   *  nothing more. `lost` names what of `ours` gave way to `theirs`. */
+  mergeConflict?(base: StoredRecord, ours: StoredRecord, theirs: StoredRecord): { record: StoredRecord; lost: string[]; gathered: boolean } | null;
 }
 
 // The project brand is a per-user singleton. NOTE: 'default' is NOT a valid uuid, so brand is
@@ -126,6 +136,21 @@ export function toStoredRecord(kind: SyncKind, id: string, body: unknown): Store
     deleted: Boolean((body as { deleted?: unknown } | null)?.deleted),
     body,
   };
+}
+
+/**
+ * Run one model write and answer once IndexedDB has KEPT it, throwing when it was refused. The
+ * durable store answers a write from its in-memory mirror at once and rolls the mirror back when
+ * the database refuses it later (storage full), so a sync that went on from the mirror's answer
+ * pushed, or counted as pulled, a version this device no longer held, and the next pass pushed
+ * the older one over the other device's edit (PR #2876 review). Every write's answer is claimed
+ * before the first refusal is thrown.
+ */
+async function kept(key: DurableKey, write: () => string | null | void): Promise<void> {
+  const { result, receipts } = captureDurableWrites(key, write);
+  if (typeof result === 'string' && result) throw new Error(result);
+  const refused = (await Promise.all(receipts.map(commitDurableReceipt))).find((error) => error !== null);
+  if (refused) throw new Error(refused);
 }
 
 /**
@@ -158,12 +183,14 @@ export class LocalStorageProvider implements StorageProvider {
     return all.find((r) => r.id === id) ?? null;
   }
 
+  /** Writes a pulled record, a merge, a settle or a conflicted copy, and answers only once it is kept:
+   *  a refused write throws (see `kept`). */
   async put(record: StoredRecord): Promise<void> {
-    if (record.kind === 'look') upsertLook(record.body as SavedLook);
-    else if (record.kind === 'show') upsertShow(record.body as Show);
-    else if (record.kind === 'graphic') upsertGraphic(record.body as GraphicDoc);
-    else if (record.kind === 'video') upsertSavedVideoRecord(record.body as SavedVideoRecord);
-    else if (record.kind === 'project') upsertProject(record.body as SavedProject);
+    if (record.kind === 'look') await kept('spx-gfx-looks', () => upsertLooks([record.body as SavedLook]));
+    else if (record.kind === 'show') await kept('spx-gfx-shows', () => upsertShows([record.body as Show]));
+    else if (record.kind === 'graphic') await kept('spx-gfx-graphics', () => upsertGraphics([record.body as GraphicDoc]));
+    else if (record.kind === 'video') await kept('spx-gfx-video-saved', () => upsertSavedVideoRecord(record.body as SavedVideoRecord));
+    else if (record.kind === 'project') await kept('spx-gfx-project', () => upsertProject(record.body as SavedProject));
     else saveLegacyBrand(record.body as ProjectBrand);
   }
 
@@ -187,13 +214,14 @@ export class LocalStorageProvider implements StorageProvider {
       else if (record.kind === 'look') looks.push(record.body as SavedLook);
       else rest.push(record);
     }
-    const errors = [
-      graphics.length > 0 ? upsertGraphics(graphics) : null,
-      shows.length > 0 ? upsertShows(shows) : null,
-      looks.length > 0 ? upsertLooks(looks) : null,
-    ].filter((error): error is string => error !== null);
+    const writes = await Promise.allSettled([
+      graphics.length > 0 ? kept('spx-gfx-graphics', () => upsertGraphics(graphics)) : null,
+      shows.length > 0 ? kept('spx-gfx-shows', () => upsertShows(shows)) : null,
+      looks.length > 0 ? kept('spx-gfx-looks', () => upsertLooks(looks)) : null,
+    ]);
     for (const record of rest) await this.put(record);
-    if (errors.length > 0) throw new Error(errors[0]);
+    const refused = writes.find((write): write is PromiseRejectedResult => write.status === 'rejected');
+    if (refused) throw refused.reason;
   }
 
   /** The working draft stops being that graphic: another device's version holds its id now, so
@@ -205,6 +233,28 @@ export class LocalStorageProvider implements StorageProvider {
     if (!graphicSuperseded(record.id, { id: copy.id, template, legibility, aiSpec, aiThread })) return [];
     const project = loadProject();
     return project ? [toStoredRecord('project', project.id, project)] : [];
+  }
+
+  async readBase(kind: SyncKind, id: string): Promise<StoredRecord | null> {
+    const json = await readSyncBase(`${kind}:${id}`);
+    if (json === null) return null;
+    const record = JSON.parse(json) as StoredRecord;
+    return record.kind === kind && record.id === id ? record : null;
+  }
+
+  async keepBase(record: StoredRecord): Promise<void> {
+    await writeSyncBase(`${record.kind}:${record.id}`, record.deleted ? null : JSON.stringify(record));
+  }
+
+  /** A production is merged by the team rule (model/showSyncMerge.ts), then its OBS scenes are
+   *  separated as a team merge's are. Other kinds keep their "(conflicted copy)". */
+  mergeConflict(base: StoredRecord, ours: StoredRecord, theirs: StoredRecord): { record: StoredRecord; lost: string[]; gathered: boolean } | null {
+    if (ours.kind !== 'show') return null;
+    const now = new Date().toISOString();
+    const merged = mergeSyncedShow(base.body as Show, ours.body as Show, theirs.body as Show, now);
+    const said = { lost: merged.lost, gathered: merged.gathered };
+    if (merged.theirs) return { record: theirs, ...said };
+    return { record: toStoredRecord('show', ours.id, separateMergedScenes(merged.doc, theirs.body as Show)), ...said };
   }
 
   async remove(kind: SyncKind, id: string): Promise<void> {

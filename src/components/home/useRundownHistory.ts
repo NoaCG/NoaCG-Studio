@@ -343,10 +343,24 @@ export function useRundownHistory(
       if (!owns()) return result.settled;
       callbacks.current.update(loadShows());
       if (!result.settled && valid() && result.error) callbacks.current.note(result.error);
-      if (result.change && valid()) {
-        const current = fresh();
-        if (current && sameRundown(rundownSlice(current), result.change.after)) {
-          record(result.change.before, result.change.after, 'Save cue');
+      // A recovery that landed is a step even once no longer owed: typing that starts while it is
+      // out stops it being owed, and its write was judged inside the transaction (#2839).
+      const current = result.change && fresh();
+      const now = current ? rundownSlice(current) : null;
+      if (result.change && now) {
+        const { before, after } = result.change;
+        // Typing begun on the text the recovery replaced moves with it while its cue holds the
+        // recovered text, as `perform` moves the typing active at its write: the typing is saved
+        // over the recovered text, one Undo apart.
+        const active = typing.current, recoveredText = cueTextKey(after, edit.cueId);
+        if (active?.cueId === edit.cueId && active.text !== null && active.text === cueTextKey(before, edit.cueId)
+          && cueTextKey(now, edit.cueId) === recoveredText) active.text = recoveredText;
+        // A step only for exactly what it wrote; a change made elsewhere folded into the recovery's
+        // starting point is never taken in. A change since it landed is judged later, as any is.
+        if (sameRundown(now, after)) {
+          const expected = recorded();
+          if (expected && !sameRundown(expected, before)) changedElsewhere(now);
+          else record(before, after, 'Save cue');
         }
       }
       return result.settled;

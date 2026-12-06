@@ -76,8 +76,8 @@ interface TakeButton {
   space: SpaceAction;
   disabled: boolean;
   title: string;
-  /** A One-by-one folder's own words for the step, when the held folder has one. */
-  step?: { text: string; title: string; tone: 'take' | 'off' | 'still' };
+  /** A One-by-one folder's own words for the step, when the held folder has one, and the cue it takes next. */
+  step?: { text: string; title: string; tone: 'take' | 'off' | 'still'; next: { cue: string; label: string } | null };
 }
 
 export interface VerbView extends VerbSelection {
@@ -154,7 +154,8 @@ export function verbView(input: VerbInputs): VerbView {
     const words = stepFace(step, folder.name, folder.labelOf, folder.stepped || folder.up);
     const space: SpaceAction = words.tone === 'off' ? 'take-off' : words.tone === 'still' ? 'preview' : 'take';
     const blocked = step.kind === 'take' ? !folderCanTake || !!folderBlocked : step.kind === 'none';
-    take = { space, disabled: blocked, title: step.kind === 'take' ? (folderBlocked ?? words.title) : words.title, step: words };
+    const next = step.kind === 'take' ? { cue: step.cueId, label: folder.labelOf(step.cueId) } : null;
+    take = { space, disabled: blocked, title: step.kind === 'take' ? (folderBlocked ?? words.title) : words.title, step: { ...words, next } };
   } else if (folder) {
     take = {
       space: folderSpace,
@@ -243,6 +244,11 @@ export function panelSnapshot(view: VerbView, facts: PanelFacts): PanelSnapshot 
     // A One-by-one folder's step back to the top airs nothing and is no preview, though the bar paints it like one.
     space: view.take.step?.tone === 'still' ? 'from-the-top' : view.folderHeld || view.selectedCue ? view.take.space : null,
     live: [...facts.live],
+    // A held One-by-one folder's step (issue #2156): the cue a press takes next, whether the folder has
+    // been started (the page's NEXT), and whether part of it is up.
+    step: view.take.step
+      ? { next: view.take.step.next, started: view.heldStarted || view.folderUp, up: view.folderUp }
+      : null,
     allowed: {
       // The dispatcher's Take of a cue also waits for `canTake` (a server cue while the Bridge is down).
       take: !view.take.disabled && (view.folderHeld || view.canTake),

@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ComponentProps, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { adjustWords, controlName, illegalEventTitle, labelCarriesDelta, type ArrangedControl, type ArrangedControls, type ControlButton } from '../../control/controlModel';
+import { adjustWords, controlName, illegalEventTitle, labelCarriesDelta, showingTitle, type ArrangedControl, type ArrangedControls, type ControlButton } from '../../control/controlModel';
 import { pickButton } from '../../control/liveControls';
 import type { FieldDescriptor } from '../../model/fieldModel';
 import type { ArrangeEntry, ShowProfile } from '../../model/profile';
@@ -14,6 +14,9 @@ import type { StorePart } from '../../control/storePart';
 export interface ActionContext {
   live: boolean;
   legal: (event: string) => boolean;
+  /** Whether a button's option is on air (controlModel `isShowing`): a choice's, read off its
+   *  field. Marked, and a press on it does nothing. Absent: nothing is marked. */
+  showing?: (event: string) => boolean;
   labelOf: (key: string) => string | undefined;
   aired: Record<string, string> | null;
   fire: (button: ControlButton) => void;
@@ -64,12 +67,17 @@ export function actionButtonFor(ctx: ActionContext) {
   return ({ button: b, label, named, options }: ArrangedControl, section?: string): ReactNode => {
     const legal = ctx.legal(b.event);
     const name = controlName(label, section);
+    // A choice's option on air (#2849): marked the way a pick marks its option, still pressable,
+    // and pressing it again sends nothing. Never off air, where nothing is on air to mark.
+    const showing = ctx.live && legal && !!ctx.showing?.(b.event);
     // Empty when everything the press moves is a hidden holder, which is the reported-field
     // pattern: the hint then falls through to the payload. The delta is dropped when the BUTTON
     // already carries it, so a "+1" press reads "moves Points 3 with it" rather than saying one
     // twice.
     const moved = adjustWords(b, ctx.labelOf, { delta: !labelCarriesDelta(b, label) });
-    const title = !ctx.live
+    const title = showing
+      ? showingTitle(name)
+      : !ctx.live
       ? 'The graphic is not on air. Take the cue first.'
       : !legal
         ? illegalEventTitle(label)
@@ -116,10 +124,13 @@ export function actionButtonFor(ctx: ActionContext) {
         event={b.event}
         // A label that names a player holds a FIXED slot, so a name sent mid-show never moves the
         // buttons under the operator's finger; a long one truncates and the hover has it whole.
-        className={`pd-action${b.destructive ? ' destructive' : ''}${named ? ' named' : ''}`}
+        className={`pd-action${b.destructive ? ' destructive' : ''}${named ? ' named' : ''}${showing ? ' active' : ''}`}
+        aria-pressed={showing || undefined}
         disabled={!ctx.live || !legal}
         title={title}
-        onClick={() => ctx.fire(b)}
+        onClick={() => {
+          if (!showing) ctx.fire(b);
+        }}
         data-testid={`cue-action-${b.event}`}
         data-sends-first
       >

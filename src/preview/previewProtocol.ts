@@ -177,6 +177,8 @@ export interface PreviewMachineState {
   groups?: Record<string, string>;
   /** A score board's latched scoring rows (figure group -> field), beside `groups` (#1908). */
   awards?: Record<string, string>;
+  /** The events of a choice's buttons whose option its field shows now, beside `groups` (#2849). */
+  showing?: string[];
   /** The list a credits take on air holds while a newer one waits (field id -> list): never the
    *  template's own answer, but the stage's fold of `PreviewStateMessage.held`, so the output's
    *  report banks it and a rebuild takes it again before restating the newest (#2075). */

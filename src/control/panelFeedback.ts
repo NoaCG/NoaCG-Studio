@@ -69,6 +69,17 @@ export interface PanelSnapshot {
   clip: PanelClip | null;
   bridge: 'ok' | 'down' | 'off';
   rows: PanelRow[];
+  /** A held One-by-one folder's step (protocol §8), null otherwise. */
+  step?: PanelStep | null;
+}
+
+export interface PanelStep {
+  /** The cue a press takes next; null at the folder's end. */
+  next: { cue: string; label: string } | null;
+  /** Something of the folder has been taken, so the page's Take reads NEXT. */
+  started: boolean;
+  /** Part of the folder is on air, or its Take is being sent. */
+  up: boolean;
 }
 
 /**
@@ -185,6 +196,7 @@ export function wireState(s: PanelSnapshot, m: PanelMeta) {
     clip: s.clip,
     warn: PANEL_WARN,
     bridge: s.bridge,
+    step: s.step ?? null,
   };
 }
 
@@ -503,7 +515,8 @@ export function judgePress(
   if (SELECTED_ROW_VERBS.includes(verb) && target !== (now.selected ?? '')) {
     return { outcome: 'stale', note: 'the selection moved' };
   }
-  if (verb === 'take' && (!then || then.space !== now.space)) {
+  // A held One-by-one folder's key names the cue it takes: another one next is another press.
+  if (verb === 'take' && (!then || then.space !== now.space || then.step?.next?.cue !== now.step?.next?.cue)) {
     return then ? TAKE_CHANGED : { outcome: 'stale', note: 'the key was drawn too long ago' };
   }
   if ((verb === 'select-cue' || verb === 'take-cue' || verb === 'trigger-cue') && !isRow(target)) {
