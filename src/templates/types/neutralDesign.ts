@@ -471,6 +471,9 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
   const name = options.name?.trim() || 'Graphic';
   const texts = fields.filter((f) => f.kind === 'text');
   const others = fields.filter((f) => f.kind !== 'text');
+  // Each declared field's place in the list, by the id the assembler gives it: a label can repeat.
+  const declaredAt = new Map(fields.map((f, i) => [f, i]));
+  const rankById = new Map<string, number>(texts.map((f, j) => [`f${j}`, declaredAt.get(f) as number]));
   const variant = defineNeutralVariant(
     {
       id: 'graphic-neutral',
@@ -492,6 +495,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
     (o) => {
       const p = NEUTRAL_CATEGORY.prefix;
       const base = o.lines.length + o.extraFields.length;
+      others.forEach((f, i) => rankById.set(`f${base + i}`, declaredAt.get(f) as number));
       const extraFields: SpxField[] = others.map((f, i) => ({
         field: `f${base + i}`,
         ftype: ftypeForKind(f.kind),
@@ -533,13 +537,11 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
   );
   const template = variant.create(options);
   // The assembler emits the lines first and the other fields after; put the definition back in
-  // the order the author declared. Each declared field is found by its own title, so a
-  // design-added field (none today) keeps its place at the end.
-  const rank = new Map(fields.map((f, i) => [f.label, i]));
-  const declared = template.fields.filter((f) => rank.has(f.title));
-  declared.sort((a, b) => (rank.get(a.title) as number) - (rank.get(b.title) as number));
+  // the order the author declared. A field no declaration made (none today) keeps its place.
+  const declared = template.fields.filter((f) => rankById.has(f.field));
+  declared.sort((a, b) => (rankById.get(a.field) as number) - (rankById.get(b.field) as number));
   let next = 0;
-  const ordered = template.fields.map((f) => (rank.has(f.title) ? declared[next++] : f));
+  const ordered = template.fields.map((f) => (rankById.has(f.field) ? declared[next++] : f));
   // The definition is already written into the markup, so it is written again from the new order.
   return { ...template, fields: ordered, html: replaceDefinitionInHtml(template.html, template.settings, ordered) };
 }

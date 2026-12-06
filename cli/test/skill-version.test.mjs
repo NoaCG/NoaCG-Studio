@@ -256,5 +256,6 @@ test('a doctor that is not ready ends with one line naming what failed and the f
   const { stdout, code } = await runDoctor(home, cache);
   assert.notEqual(code, 0);
   const last = stdout.trimEnd().split('\n').pop();
-  assert.match(last, /^NOT READY: no browser to drive\. Install Google Chrome or Microsoft Edge, or set NOACG_BROWSER/);
+  // runDoctor points NOACG_BROWSER at a file that does not exist, so the line names that setting.
+  assert.match(last, /^NOT READY: NOACG_BROWSER \(.*no-such-browser\) does not start a browser\. Point it at a Chromium executable, or unset it/);
 });

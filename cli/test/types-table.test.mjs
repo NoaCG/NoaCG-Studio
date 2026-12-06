@@ -122,12 +122,19 @@ for (const idLength of [18, 27, 46]) {
     const id = 'x'.repeat(idLength);
     const types = [...fixture, summary(id, [['name'], ['title']], ['show', 'hide'], ['clean', 'boxed'])];
     for (let columns = Math.max(30, idLength); columns <= 200; columns++) {
+      // (below 30 the table renders as at 30: asserted below)
       const lines = typesTable(types, columns).split('\n');
       for (const line of lines) assert.ok(line.length <= columns, `${line.length} > ${columns}: ${line}`);
       assert.ok(lines.some((line) => line.split(' ').includes(id)), `${columns}: the id survives whole`);
     }
   });
 }
+
+test('below 30 columns the table renders as at 30, and a stacked id too long for its line keeps neutral on its own', () => {
+  assert.equal(typesTable(fixture, 12), typesTable(fixture, 30));
+  const long = summary('y'.repeat(24), [['name']], ['show'], ['clean']);
+  assert.ok(typesTable([long], 30).startsWith(`${'y'.repeat(24)}\n  neutral yes\n`), typesTable([long], 30));
+});
 
 test('a terminal too narrow for the columns gets each type stacked, lists elided to whole items', () => {
   const text = typesTable(fixture, 40);

@@ -520,6 +520,10 @@ test('asking for help exits 0, and a named verb gets its own usage (#769)', asyn
     assert.match(one.stdout, /Kinds: text lines number color select toggle image hidden\./, args.join(' '));
     assert.doesNotMatch(one.stdout, /\n {2}validate /, `${args.join(' ')}: only scaffold's lines`);
   }
+  // `--help` before a path takes the path as its value; the verb typed first still decides.
+  const before = await run(['inspect', '--help', './graphic']);
+  assert.equal(before.code, 0);
+  assert.match(before.stdout, /^Usage: noacg inspect/);
   // A continuation line belongs to its verb.
   const shot = await run(['screenshot', '--help']);
   assert.match(shot.stdout, /--background transparent\|checker/);

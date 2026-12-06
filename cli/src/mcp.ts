@@ -52,7 +52,7 @@ const ARGUMENTS = {
   out: arg(z.string(), 'new dir (scaffold) or .noacgpack.json (pack)'),
   type: arg(z.string(), 'a type id (see types)'),
   design: arg(z.string(), 'a design id, or "neutral"'),
-  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image; select options as Label:select=a|b|c'),
+  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select as Label:select=a|b|c'),
   name: arg(z.string(), 'graphic/production name'),
   values: arg(z.record(z.string(), z.string()), 'initial field values'),
   palette: arg(z.string()),

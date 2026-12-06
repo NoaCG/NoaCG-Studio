@@ -141,7 +141,9 @@ async function main(): Promise<number> {
   // Only a bare `noacg` is a usage error, so a script that forgot its verb notices.
   const helpFlag = args.flags.help;
   if (helpFlag !== undefined || name === 'help') {
-    const topic = name === 'help' ? args._[1] : typeof helpFlag === 'string' ? helpFlag : name;
+    // `--help` swallows the next word as its value, so `inspect --help ./g` names a path there:
+    // a verb typed first wins, and the flag's word counts only when no verb came before it.
+    const topic = name === 'help' ? args._[1] : name ?? (typeof helpFlag === 'string' ? helpFlag : undefined);
     out.say((topic && usageFor(topic)) || USAGE);
     return EXIT_OK;
   }

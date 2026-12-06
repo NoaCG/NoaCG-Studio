@@ -96,6 +96,8 @@ test('the three scaffold paths validate clean with every field id in the markup'
         { label: 'Shown', kind: 'hidden', value: 'A' },
         { label: 'Pick', kind: 'select', value: '', options: [{ label: '(none)', value: '' }, { label: 'A', value: 'A' }] },
       ], name: 'Totals board' }),
+      // A label may repeat; order follows the declaration, never the label.
+      repeated: await run({ fields: [{ label: 'A', kind: 'text' }, { label: 'B', kind: 'number' }, { label: 'A', kind: 'number' }], name: 'Repeated' }),
     };
   });
   for (const [name, r] of Object.entries(result)) {
@@ -109,6 +111,7 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.typeless.fields).toEqual(['f0:textfield', 'f1:textfield', 'f2:filelist', 'f3:number']);
   expect(result.interleaved.fields).toEqual(['f0:textfield', 'f2:number', 'f1:textfield', 'f3:number', 'f4:hidden', 'f5:dropdown']);
   expect(result.interleaved.written, 'the definition in the markup keeps the declared order too').toEqual(['f0', 'f2', 'f1', 'f3', 'f4', 'f5']);
+  expect(result.repeated.written).toEqual(['f0', 'f1', 'f2']);
 });
 
 test('a dual package round-trips through the bridge and reports a stale generated half', async ({ page }) => {

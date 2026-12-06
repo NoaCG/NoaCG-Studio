@@ -39,7 +39,8 @@ export function typesTable(types: BridgeTypeSummary[], columns?: number): string
   if (columns === undefined || !Number.isFinite(columns) || columns <= 0) return table(rows);
   const natural = rows[0].map((_, i) => Math.max(...rows.map((row) => row[i].length)));
   const widths = [...natural];
-  const terminalWidth = Math.min(200, Math.floor(columns));
+  // 30 columns is the narrowest the stacked layout below keeps within; below it, render as at 30.
+  const terminalWidth = Math.max(30, Math.min(200, Math.floor(columns)));
   let remaining = terminalWidth - natural[0] - natural[4] - 8;
   // Ids are never cut (a cut id cannot be pasted into --type), so once the id leaves the three
   // list columns less than their headers ("fields", "events", "designs": 19), no row of columns
@@ -87,7 +88,7 @@ export function typesTable(types: BridgeTypeSummary[], columns?: number): string
 function typesStacked(rows: string[][], width: number): string {
   const [head, ...body] = rows;
   return body.map((row) => [
-    `${row[0]}  ${head[4]} ${row[4]}`.length <= width ? `${row[0]}  ${head[4]} ${row[4]}` : row[0],
+    ...(`${row[0]}  ${head[4]} ${row[4]}`.length <= width ? [`${row[0]}  ${head[4]} ${row[4]}`] : [row[0], `  ${head[4]} ${row[4]}`]),
     ...[1, 2, 3].map((i) => {
       const prefix = `  ${head[i]} `;
       return prefix + elideItems(row[i], Math.max(0, width - prefix.length));

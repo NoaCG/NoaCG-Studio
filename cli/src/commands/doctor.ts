@@ -11,7 +11,7 @@
 
 import { browserLabel, launchBrowser } from '../browser.js';
 import { BridgeClient } from '../bridgeClient.js';
-import { cliVersion, configDir, credentialsDir, noacgUrl, UNKNOWN_VERSION } from '../config.js';
+import { browserExecutable, cliVersion, configDir, credentialsDir, noacgUrl, UNKNOWN_VERSION } from '../config.js';
 import { displayPrefix, resolveKey } from '../auth.js';
 import { fetchLatestVersion, isBehind } from '../npmLatest.mjs';
 import { installedPlugins, type InstalledPlugin } from '../skillVersion.js';
@@ -123,7 +123,9 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   out.say(
     report.browser
       ? `NOT READY: no NoaCG bridge at ${report.url}. Check the address (NOACG_URL) and that the deployment is up, then run doctor again.`
-      : 'NOT READY: no browser to drive. Install Google Chrome or Microsoft Edge, or set NOACG_BROWSER to a Chromium executable, then run doctor again.',
+      : browserExecutable()
+        ? `NOT READY: NOACG_BROWSER (${browserExecutable()}) does not start a browser. Point it at a Chromium executable, or unset it to use Google Chrome or Microsoft Edge, then run doctor again.`
+        : 'NOT READY: no browser to drive. Install Google Chrome or Microsoft Edge, or set NOACG_BROWSER to a Chromium executable, then run doctor again.',
   );
   return EXIT_USAGE;
 }
