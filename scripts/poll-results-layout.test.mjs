@@ -1,0 +1,67 @@
+// guards: src/templates/poll/results.ts
+// The result boards pin one figures column, the widest figures, so every track has the same
+// length (pollLayout). Measured while the face is still loading, that width is the fallback's,
+// and the tracks would depend on how fast the face arrived (issue #2962): the layout runs again
+// once the faces land. The real layout is covered by e2e/catalog-baseline.spec.ts.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+
+const source = readFileSync(new URL('../src/templates/poll/results.ts', import.meta.url), 'utf8');
+const start = source.indexOf('const WATCH_JS = `') + 'const WATCH_JS = `'.length;
+const runtime = source.slice(start, source.indexOf('`;', start)).replace(/\$\{[^}]+\}/g, '1');
+
+/** A board of rows whose figures measure `fallback` px wide until the faces load, `face` after. */
+function board({ loading, fallback = 64.2, face = 93.4 }) {
+  let settle;
+  const fonts = { status: loading ? 'loading' : 'loaded', ready: loading ? new Promise((r) => { settle = r; }) : Promise.resolve() };
+  const style = new Map();
+  let measures = 0;
+  const figure = { getBoundingClientRect: () => ({ width: fonts.status === 'loaded' ? face : fallback }) };
+  const host = {
+    attrs: {},
+    style: { setProperty: (k, v) => style.set(k, v), removeProperty: (k) => { measures++; style.delete(k); } },
+    getAttribute(k) { return this.attrs[k] ?? null; },
+    setAttribute(k, v) { this.attrs[k] = v; },
+    querySelectorAll: (sel) => (sel === '.poll-row' ? [{}, {}] : sel === '.poll-row-figures' ? [figure, figure] : []),
+  };
+  const document = {
+    readyState: 'complete',
+    fonts,
+    getElementById: (id) => (id === 'poll-rows' ? host : null),
+    querySelector: () => null,
+    querySelectorAll: () => [],
+  };
+  const context = {
+    document,
+    pollRebuild() {}, pollBarsGrow() {}, pollPaintState() {}, pollResetBoard() {}, motionSpeed: () => 1,
+  };
+  vm.runInNewContext(runtime, context);
+  const land = async () => { fonts.status = 'loaded'; settle(); await fonts.ready; await null; };
+  return { column: () => style.get('--poll-fig-w'), measures: () => measures, land, context };
+}
+
+test('a column measured while the face loads is measured again in the face', async () => {
+  const b = board({ loading: true });
+  assert.equal(b.column(), '65px'); // the fallback's figures, for now
+  await b.land();
+  assert.equal(b.column(), '94px');
+});
+
+test('rebuilds while the face loads wait for it once', async () => {
+  const b = board({ loading: true });
+  b.context.pollRebuild();
+  b.context.pollRebuild();
+  const before = b.measures();
+  await b.land();
+  assert.equal(b.measures(), before + 1);
+  assert.equal(b.column(), '94px');
+});
+
+test('with the faces already in, the board lays out once', async () => {
+  const b = board({ loading: false });
+  assert.equal(b.column(), '94px');
+  await null; await null;
+  assert.equal(b.measures(), 1);
+});
