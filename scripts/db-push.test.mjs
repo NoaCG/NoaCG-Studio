@@ -33,6 +33,8 @@ import {
   holdAlarms,
   holdOverdue,
   ledgerDrift,
+  ManagementApiError,
+  plan,
   liveHold,
   livePathHeader,
   livePathNames,
@@ -45,6 +47,7 @@ import {
   stagedWorkdir,
   timeoutMs,
   unknownArgs,
+  unreachable,
 } from './db-push.mjs';
 
 // ── The arguments: an unknown one stops the run before it contacts anything ─────────────────────
@@ -749,4 +752,41 @@ test("the real push answers the CLI's own confirmation, so a captured hand run c
   assert.deepEqual(PUSH_ARGS.slice(0, 3), ['db', 'push', '--linked']);
   assert.ok(PUSH_ARGS.includes('--yes'));
   assert.ok(!PUSH_ARGS.includes('--dry-run'));
+});
+
+// ── A project that cannot be asked: say so plainly, and still fail ──────────────────────────────
+// The eight post-land failures of 2026-11-27..12-06 were all one of these two answers, read before
+// anything was pushed, and each surfaced as a stack trace (run ids in db-push.mjs, `unreachable`).
+
+async function planAgainst(status, body) {
+  const real = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify(body), { status });
+  try {
+    return await plan({ ref: 'abcdefghijklmnop', token: 'test' });
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+
+test('a paused project answers 400 "not accessible", and that is named with what to set', async () => {
+  const error = await planAgainst(400, { message: 'Database is possibly not accessible at the moment' }).catch((e) => e);
+  assert.ok(error instanceof ManagementApiError);
+  assert.equal(error.status, 400);
+  const reason = unreachable(error);
+  assert.match(reason, /paused or restarting/);
+  assert.match(reason, /STAGING_PAUSED/);
+});
+
+test("a 5xx or a timeout is Supabase's outage, not a defect here", async () => {
+  const error = await planAgainst(502, {}).catch((e) => e);
+  assert.match(unreachable(error), /HTTP 502\). That is an outage on Supabase's side/);
+  const timeout = Object.assign(new Error('aborted'), { name: 'AbortError' });
+  assert.match(unreachable(timeout), /did not answer within 30 s/);
+});
+
+test('any other failure is not explained away: a bad token, bad SQL or our own bug stays an error', async () => {
+  assert.equal(unreachable(new ManagementApiError(401, 'Unauthorized')), null);
+  assert.equal(unreachable(new ManagementApiError(400, 'syntax error at or near "selec"')), null);
+  assert.equal(unreachable(new TypeError('x is undefined')), null);
+  assert.equal(unreachable(undefined), null);
 });
