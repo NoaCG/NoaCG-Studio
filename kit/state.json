@@ -176,12 +176,15 @@
     {
       "id": "fix-pd",
       "nonce": "fix-pd-f-7e52",
-      "state": "building",
+      "state": "queued",
       "session": "session_017SdbwPwWNDc1nAoVuGBiDB",
       "branch": "claude/plan-cicd-followup-fix-production-data",
       "specs": [
         "production-data"
-      ]
+      ],
+      "pr": 2932,
+      "issue": 2923,
+      "stamped": true
     }
   ],
   "triggers": {
@@ -457,6 +460,10 @@
     {
       "at": "2026-12-06T05:43:32.804Z",
       "event": "fix-2405 landed: #2872 at 015d05cc, #2894 at 500eff3d"
+    },
+    {
+      "at": "2026-12-06T08:25:26.922Z",
+      "event": "fix-pd receipt: #2932 (test sync, Data tab vs Playout tab adoption), stamped and queued; follow-up quiz-pilot same class noted in evidence"
     }
   ],
   "decisions": [
