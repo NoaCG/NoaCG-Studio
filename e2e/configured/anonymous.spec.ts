@@ -19,6 +19,10 @@
 // SIGNING UP: what the dialog says after "Create account" is decided from the server's reply, and
 // only a real project can give the reply with a session (the "signing up" block at the end).
 // covers: src/backend/{auth,signUpOutcome}.ts
+//
+// THE ACCOUNT QUESTION WHEN A PRODUCTION OPENS (#2128): the chip's panel opening by itself, once,
+// and an empty production following a sign-in into the account. Offline the chip renders nothing.
+// covers: src/components/home/{signInAtOpen,useSignInCarry}.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -220,6 +224,71 @@ test.describe('anonymous visitor (open editor)', () => {
     await expect(start).toBeVisible();
     await expect(page.getByTestId('production-status')).toHaveAttribute('data-started', 'false');
     await expect(page.getByTestId('production-status')).toContainText('Not published');
+  });
+
+  test('signed out, opening an empty production asks once, without holding anything up', async ({ page, browser }, testInfo) => {
+    // #2128: the account question used to come first at Publish, after the work was done. Now the
+    // cloud chip's own panel opens by itself the first time an empty production opens, once per
+    // device. It is a popover, not a dialog: local work carries on under it.
+    await page.goto('/app');
+    await dismissWizard(page);
+    const make = (name: string) => page.evaluate(async (n) => {
+      const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+      return createShowNamed(n).id as string;
+    }, name);
+    const open = (showId: string) => page.evaluate((id) => { window.location.hash = `#/production/${id}`; }, showId);
+    const first = await make('Asked Show');
+    await open(first);
+    await expect(page.getByTestId('production-page')).toBeVisible();
+    const panel = page.getByTestId('sync-panel');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText('Saved on this device only');
+    await expect(panel.getByTestId('sync-action')).toHaveText('Sign in');
+    await expect(page.getByTestId('sync-status')).toHaveAttribute('aria-expanded', 'true');
+    // Not a wall: no dialog, and the press that dismisses it still reaches what it was aimed at.
+    await expect(page.locator('[aria-modal="true"]')).toHaveCount(0);
+    await expect(page.locator('.auth-card')).toHaveCount(0);
+    await testInfo.attach('production-opens-asking', { body: await page.screenshot(), contentType: 'image/png' });
+    await page.getByTestId('production-setup').click();
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByTestId('export-production')).toBeVisible();
+    await page.keyboard.press('Escape');
+
+    // Asked once: not again on this production, after a reload, or on the next new one.
+    await page.evaluate(() => { window.location.hash = '#/home'; });
+    await expect(page.getByTestId('home-page')).toBeVisible();
+    await open(first);
+    await expect(page.getByTestId('production-page')).toBeVisible();
+    await page.reload();
+    await expect(page.getByTestId('production-page')).toBeVisible();
+    await open(await make('Second Show'));
+    await expect(page.getByTestId('production-name')).toHaveText('Second Show');
+    await expect(page.getByTestId('sync-status')).toHaveText('Local');
+    await expect(panel).toHaveCount(0);
+    await testInfo.attach('production-opens-after-asking', { body: await page.screenshot(), contentType: 'image/png' });
+
+    // A production that already holds work is never asked over: a sign-in opens the account's own
+    // library, so it would hide that work.
+    const fresh = await browser.newContext();
+    try {
+      const other = await fresh.newPage();
+      await other.goto('/app');
+      await dismissWizard(other);
+      const busy = await other.evaluate(async () => {
+        const { createShowNamed, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+        const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+        const id = createShowNamed('Busy Show').id as string;
+        const { error } = addGraphicToShow(id, variantsFor('lower-third')[0].create({}));
+        if (error) throw new Error(error);
+        return id;
+      });
+      await other.evaluate((id) => { window.location.hash = `#/production/${id}`; }, busy);
+      await expect(other.getByTestId('production-name')).toHaveText('Busy Show');
+      await expect(other.getByTestId('sync-status')).toHaveText('Local');
+      await expect(other.getByTestId('sync-panel')).toHaveCount(0);
+    } finally {
+      await fresh.close();
+    }
   });
 
   test('signed out, a control-panel link offers a sign-in that actually opens', async ({ page }) => {
@@ -425,5 +494,52 @@ test.describe('signing up (configured)', () => {
     await expect(page.locator('.auth-note')).toHaveText('Check your email to confirm your account, then sign in.');
     await expect(page.locator('.auth-card')).toBeVisible();
     await expect(page.getByTestId('auth-state')).toHaveText('Not signed in');
+  });
+
+  test('signing in from the ask an empty production raised opens that production in the account', async ({ page }, testInfo) => {
+    test.skip(!SERVICE_ROLE_KEY, 'needs SUPABASE_SERVICE_ROLE_KEY to make and delete the account it signs in to');
+    // #2128: a sign-in opens the account's own library and leaves the signed-out workspace behind
+    // (backend/accountLibrary.ts), so the page signed in from used to read "not found". An empty
+    // production loses nothing by moving, and its name comes along.
+    const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+    const email = `e2e-sign-in-at-open@${E2E_EMAIL.split('@')[1] || 'noacg.local'}`;
+    const password = 'noacg-e2e-sign-in-at-open-pw';
+    await mintAccount(admin, email, password);
+    try {
+      await page.goto('/app');
+      await dismissWizard(page);
+      const anonymous = await page.evaluate(async () => {
+        const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+        return createShowNamed('Carried Show').id as string;
+      });
+      await page.evaluate((id) => { window.location.hash = `#/production/${id}`; }, anonymous);
+      const panel = page.getByTestId('sync-panel');
+      await expect(panel).toBeVisible();
+      await panel.getByTestId('sync-action').click();
+      await page.locator('#auth-email').fill(email);
+      await page.locator('#auth-pass').fill(password);
+      await page.locator('.auth-card').getByRole('button', { name: 'Sign in', exact: true }).click();
+
+      // The reload lands on a production of the same name, now the account's, at its own address.
+      await expect(page).toHaveURL((url) => url.hash.startsWith('#/production/') && !url.hash.includes(anonymous), { timeout: 60_000 });
+      await expect(page.getByTestId('production-name')).toHaveText('Carried Show', { timeout: 30_000 });
+      await expect(page.getByTestId('production-missing')).toHaveCount(0);
+      await expect(page.getByTestId('sync-status')).not.toHaveText('Local');
+      await expect(page.getByTestId('sync-panel')).toHaveCount(0);
+      expect(await page.evaluate(async () => {
+        const { libraryInUse } = await __noacgImport('/src/model/durableStore.ts');
+        return libraryInUse();
+      })).not.toBeNull();
+      await testInfo.attach('production-after-sign-in', { body: await page.screenshot(), contentType: 'image/png' });
+      // Made once: the note is spent, so a reload does not make a second one.
+      await page.reload();
+      await expect(page.getByTestId('production-name')).toHaveText('Carried Show', { timeout: 30_000 });
+      expect(await page.evaluate(async () => {
+        const { loadShows } = await __noacgImport('/src/model/shows.ts');
+        return loadShows().filter((s: { name: string }) => s.name === 'Carried Show').length;
+      })).toBe(1);
+    } finally {
+      await deleteAccountByEmail(admin, email);
+    }
   });
 });

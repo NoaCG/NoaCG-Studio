@@ -103,6 +103,10 @@ export default function ProductionShell({
   renders?: number;
   children: React.ReactNode;
 }) {
+  // Whether this production was empty when it opened (#2128): the account question belongs to the
+  // opening, so emptying a production later never raises it over the work.
+  const [opened, setOpened] = useState({ id: show.id, empty: show.graphics.length === 0 });
+  if (opened.id !== show.id) setOpened({ id: show.id, empty: show.graphics.length === 0 });
   // The verb keys (docs/PLAYOUT_DASHBOARD.md §2) come from the SHARED keymap, so the hosted
   // control page cannot drift away from this one again — see components/playoutKeys.ts.
   //
@@ -302,7 +306,10 @@ export default function ProductionShell({
         {/* One chip for both kinds of production (playout-workflow-simplification AC-12): a team
             production reads its own save, in the same words. */}
         {data}
-        <SyncStatus team={show.teamId ? { productionId: show.id, name: team?.name, saving, note: teamNote, readError: teamState.loadError } : undefined} />
+        <SyncStatus
+          team={show.teamId ? { productionId: show.id, name: team?.name, saving, note: teamNote, readError: teamState.loadError } : undefined}
+          askOnOpen={opened.id === show.id && opened.empty && show.graphics.length === 0}
+        />
         {/* WHO ANSWERS THE PANEL (panel lease L8), only with a panel paired or answering. Answering
             here, whether Companion is connected (panelChip: green only for "Companion connected"),
             and "Panel …" while taking it; both open its dialog as the Setup menu's item does. On
