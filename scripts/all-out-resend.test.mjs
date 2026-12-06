@@ -132,3 +132,30 @@ test('Stop sending ends an All out still being sent; a later All out does not, a
   await new Promise((resolve) => setTimeout(resolve, 2_500));
   assert.equal(copies.length, beforeStop, 'no copy left after Stop sending');
 });
+
+/** An All out of 21 graphics: two rows each, so the 21st leaves in a second wave a burst window
+ *  after the first landed (allOut.ts). */
+const wideAllOut = Array.from({ length: 21 }, (_, i) => [{ graphic: `W${i}`, msg: { t: 'stop', sound: false } }, { graphic: `W${i}`, msg: { t: 'cue', cue: null } }]);
+
+test('Stop sending during the wait between waves: an All out sent once keeps its pace and lands; one sent until it lands sends no further wave', async () => {
+  const once = await load();
+  const onceCopies = backend({ allOutOnce: false, allOut: () => landed(false) });
+  await pageThatTook(once);
+  const paced = once.sendControlVerbs({ slug: SLUG, showId: null, batches: wideAllOut, allOut: true });
+  while (onceCopies.length < 20) await new Promise((resolve) => setTimeout(resolve, 20));
+  once.stopSending();
+  await paced;
+  assert.equal(onceCopies.length, 21, 'every wave left');
+  assert.ok(onceCopies[20].at - onceCopies[19].at >= 4_500, `the second wave kept its pace (${onceCopies[20].at - onceCopies[19].at} ms)`);
+
+  const held = await load();
+  const heldCopies = backend({ allOutOnce: true, allOut: () => landed(true) });
+  await pageThatTook(held);
+  const stopped = held.sendControlVerbs({ slug: SLUG, showId: null, batches: wideAllOut, allOut: true }).then(() => 'landed', (e) => e.message);
+  while (heldCopies.length < 20) await new Promise((resolve) => setTimeout(resolve, 20));
+  const at = Date.now();
+  held.stopSending();
+  assert.equal(await stopped, 'sending stopped');
+  assert.ok(Date.now() - at < 1_000, 'ended at the stop, not after the wait');
+  assert.equal(heldCopies.length, 20, 'the second wave never left');
+});

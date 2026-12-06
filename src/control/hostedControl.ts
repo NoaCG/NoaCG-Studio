@@ -2192,7 +2192,7 @@ async function sendControlVerbsOnce(
   }
   const stop = one.stop ?? stopControl.signal;
   // Read at the press, so the operator's Stop sending ends every batch of this All out still to
-  // leave, a wait between its waves included (#2656).
+  // leave that is sent until it lands, a wait between its waves included (#2656).
   const pressStop = one.allOut ? (one.allOutStop ?? allOutStop.signal) : undefined;
   if (!roadKnown(one.slug) || roadWaits.has(one.slug)) await roadDecided(one.slug, pressedAt + RESEND_WINDOW_MS - MIN_ATTEMPT_MS);
   const session = seqSessions.get(one.slug);
@@ -2211,9 +2211,13 @@ async function sendControlVerbsOnce(
       let items = batch;
       if (waves[index] > 0) {
         if (waves[index] !== waves[index - 1]) {
+          // A wave sent until it lands is not sent once stopped, so its wait ends with the stop; one
+          // sent once is never stopped and keeps its pace under the burst cap.
+          const sender = senders[index];
+          const heldWave = !!sender && heldPress(batch, sender.epoch ?? null, true, allOutOnce);
           await new Promise<void>((resolve) => {
             const timer = setTimeout(resolve, Math.max(0, waveLanded + BURST_WINDOW_MS - Date.now()));
-            pressStop?.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
+            if (heldWave) pressStop?.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
           });
         }
         const base = senders[index]?.base;
