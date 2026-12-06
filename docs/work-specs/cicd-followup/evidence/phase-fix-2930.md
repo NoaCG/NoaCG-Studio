@@ -85,7 +85,9 @@ head (CI's one worker, retries off). Passing means 900 of 900.
 
 Results so far: **600 of 600 passed**: endurance run 47615262240 (job 145973845226) and run
 47615365150 (job 145984803081, 39.6 min), both on 3c68157, each "Trial verdict: 300 of 300 runs
-passed (300 asked for) - PASS". The third run: pending.
+passed (300 asked for) - PASS". The third run: **300 of 300 passed**, endurance run 47622498730
+(job 145996494905, 42.9 min) on 178cdab, the same verdict. **Total: 900 of 900 passed**, zero
+failures.
 
 ## Not checked
 
