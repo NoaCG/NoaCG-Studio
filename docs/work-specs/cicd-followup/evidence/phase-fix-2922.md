@@ -75,13 +75,19 @@ for the Out under test (tween held at progress 0.4) the tween is killed at once 
 
 ## Stability under CI conditions
 
-Rate from CI history: two recorded failures (2026-11-30, 2026-12-06). Upper bound on readings:
-one per push to `main` from 2026-11-20 to 2026-12-06, 188 CI push runs (the spec runs in CI or in
-the quarantine run on each). p >= 2/188 = 0.0106.
+Rate from CI history. Window (the same rule for #2922, #2927 and #2930): the CI readings of the
+failing test as it stands, from its file's last change before the failures to the quarantine
+entry, one reading per push to `main` (CI, or the quarantine run while quarantined). The spec last
+changed in ba44e861 (2026-11-30T11:16Z); both recorded failures (2026-11-30 and 2026-12-06) fall
+after it. CI push runs on `main` from 2026-11-30T11:17Z to the entry run's start,
+2026-12-06T03:47:31Z: 76 (`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`,
+`total_count`). p = 2/76 = 0.0263.
 
-Repeats for at least a 95% chance of one failure at that rate:
-n >= ln(0.05) / ln(1 - 0.0106) = 2.996 / 0.01066 = 281. **Count: 300**, written here before the
-run.
+n >= ln(0.05) / ln(1 - 0.0263) = 2.996 / 0.02666 = 113.
+
+The count written before the run was 300, from a window starting 2026-11-20 with no stated reason
+(188 runs, p >= 0.0106, n >= 281; the second opinion on #2931 found that start date unexplained).
+300 also covers the 113 the rule above asks for, so the count stands. **Count: 300.**
 
 Run: `npm run trial:import-svg-credits-out-poll -- --minutes 70` through `endurance.yml`
 (ubuntu-latest, CI's one worker, retries off), on this branch's head. Passing means 300 of 300.
