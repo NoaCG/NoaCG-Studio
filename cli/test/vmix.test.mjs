@@ -3304,7 +3304,7 @@ test('AC-8: native empty-list Loop ACK leaves loop false, so Take applies it aft
   const result = await take('clip A.mp4', { loop: true });
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(input.loop, true);
-  assert.deepEqual(fake.functions.slice(-7).map(fn => fn.name), ['ListAdd', 'LoopOn', 'SetAlpha', 'SetVolume', 'SetGain', 'SelectIndex', 'Play']);
+  assert.deepEqual(fake.functions.slice(-7).map(fn => fn.name), ['ListAdd', 'LoopOn', 'SetAlpha', 'SelectIndex', 'SetVolume', 'SetGain', 'Play']);
 });
 
 test('AC-8: an acknowledged populated Loop no-op never selects or plays the replacement', async t => {
@@ -3321,7 +3321,8 @@ test('AC-8: an acknowledged populated Loop no-op never selects or plays the repl
   assert.equal(input.selectedIndex, 1);
   assert.equal(input.state, 'Running');
   assert.equal(input.loop, false);
-  assert.deepEqual(fake.functions.slice(-3).map(fn => fn.name), ['ListAdd', 'LoopOn', 'SetAlpha']);
+  const append = fake.functions.findIndex(fn => fn.name === 'ListAdd');
+  assert.deepEqual(fake.functions.slice(append).map(fn => fn.name), ['ListAdd', 'LoopOn']);
 });
 
 /** The fake media and Bridge timers share a controllable clock. An explicit read joins each port turn. */
@@ -4546,6 +4547,118 @@ test('AC-12: the faded Out waiter expires even when its deferred turn never star
   });
 });
 
+
+test('AC-12: replacement Take applies level only after proving the new selection', async t => {
+  for (const outcome of ['refused', 'uncertain', 'unconfirmed', 'accepted']) {
+    await t.test(outcome, async t => {
+      let prior;
+      let selectionIndex;
+      const levels = [];
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: false }],
+        afterFunction(name, params, socket) {
+          if (!prior) return false;
+          const row = fixture.row();
+          if (['SetVolume', 'SetVolumeFade', 'SetGain'].includes(name)) {
+            levels.push({ name, file: row.list[row.selectedIndex - 1], key: params.Input });
+          }
+          if (name !== 'SelectIndex') return false;
+          selectionIndex = fixture.fake.functions.length - 1;
+          if (outcome === 'accepted') return false;
+          Object.assign(row, prior);
+          if (outcome === 'uncertain') socket.destroy();
+          else if (outcome === 'refused') socket.write('FUNCTION ER Selection refused\r\n');
+          else return false;
+          return true;
+        },
+      }, undefined, { timeoutMs: 1800 });
+      const original = await fixture.take('clip A.mp4', { playback: { gain: 0.25 } });
+      assert.equal(original.ok, true, JSON.stringify(original));
+      const row = fixture.row();
+      const { selectedIndex, duration, position, state, gain, fader } = row;
+      prior = { selectedIndex, duration, position, state };
+      const replacement = await fixture.take('clip B.mp4', { playback: { gain: 10 ** (6 / 20) } });
+      assert.equal(replacement.ok, outcome === 'accepted', JSON.stringify(replacement));
+      assert.notEqual(selectionIndex, undefined);
+      if (outcome === 'accepted') {
+        assert.deepEqual(levels.map(({ name }) => name), ['SetVolume', 'SetGain']);
+        assert.ok(levels.every(({ file, key }) => file === join(fixture.root, 'clip B.mp4') && key === row.key));
+        assert.equal(row.gain, 6);
+        assert.equal(row.fader, 100);
+        assert.equal((await fixture.read()).instance, replacement.instance);
+      } else {
+        assert.deepEqual(levels, []);
+        assert.deepEqual(fixture.fake.functions.slice(selectionIndex + 1), []);
+        assert.equal(row.list[row.selectedIndex - 1], join(fixture.root, 'clip A.mp4'));
+        assert.equal(row.gain, gain);
+        assert.equal(row.fader, fader);
+        assert.equal(row.state, 'Running');
+        assert.equal(row.alpha, 255);
+        assert.equal(row.muted, false);
+      }
+      const count = fixture.fake.functions.length;
+      await fixture.advance(600);
+      assert.equal(fixture.fake.functions.length, count);
+    });
+  }
+});
+
+test('AC-12: covered untrimmed Take proves the selected occurrence and cover after checking files', async t => {
+  for (const evidence of ['foreign selection', 'mute lifted', 'fader raised', 'missing', 'malformed', 'intact', 'operator muted']) {
+    await t.test(evidence, async t => {
+      let selected = false;
+      let afterFileCheck;
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: evidence === 'operator muted' }],
+        afterFunction(name) {
+          if (name === 'SelectIndex') selected = true;
+          return false;
+        },
+        hook(line, socket) {
+          if (afterFileCheck === undefined || !line.startsWith('XMLTEXT ') || !line.endsWith('/@position')) return false;
+          if (evidence === 'missing') socket.write('XMLTEXT ER XML Entry Not Found\r\n');
+          else if (evidence === 'malformed') socket.write('XMLTEXT OK malformed\r\n');
+          else return false;
+          return true;
+        },
+      });
+      const relativeFile = fixture.media.relativeFile;
+      fixture.media.relativeFile = async (...args) => {
+        const result = await relativeFile(...args);
+        if (selected && afterFileCheck === undefined) {
+          afterFileCheck = fixture.fake.functions.length;
+          const row = fixture.row();
+          if (evidence === 'foreign selection') Object.assign(row, {
+            list: [join(fixture.root, 'clip A.mp4')], state: 'Paused',
+          });
+          if (evidence === 'mute lifted') row.muted = false;
+          if (evidence === 'fader raised') row.fader = 40;
+        }
+        return result;
+      };
+      const result = await fixture.take('clip B.mp4', { playback: { fadeIn: 1 } });
+      const accepted = evidence === 'intact' || evidence === 'operator muted';
+      assert.notEqual(afterFileCheck, undefined);
+      assert.equal(result.ok, accepted, JSON.stringify(result));
+      const row = fixture.row();
+      if (accepted) {
+        const writes = fixture.fake.functions.slice(afterFileCheck);
+        assert.ok(writes.every(write => write.params.Input === row.key));
+        assert.equal(writes.filter(write => write.name === 'Play').length, 1);
+        assert.equal(writes.filter(write => write.name === 'SetVolumeFade').length, 1);
+        assert.equal(row.muted, evidence === 'operator muted');
+        assert.equal(row.list[row.selectedIndex - 1], join(fixture.root, 'clip B.mp4'));
+      } else {
+        await fixture.advance(600);
+        assert.deepEqual(fixture.fake.functions.slice(afterFileCheck), []);
+        assert.equal(row.alpha, 0);
+        assert.equal(row.muted, evidence !== 'mute lifted');
+        assert.equal(fixture.callbacks.size, 0);
+        assert.equal((await fixture.read())?.instance, undefined);
+      }
+    });
+  }
+});
 
 test('AC-12: covered gain-only Take waits for its post-removal occurrence before reveal', async t => {
   for (const measured of [true, false]) {

@@ -1310,43 +1310,60 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const { fader, db } = gainSettings(playback?.gain);
     const timed = trimmed || fadeIn !== undefined || end === 'clear';
     const send = keyed(mixer, key);
-    const autoNext = await send('AutoPlayNextOff');
-    if (!autoNext.ok) return autoNext;
-
     const snapshot = await mixer.read();
     const presentation = presentationFor(saved, player, key);
-    const before = snapshot.ok && playbackList(snapshot.value, key);
-    if (!before) return uncertain('setting up the Take');
-    const currentProblem = await playbackProblem(port, player, key, before, mixer.until);
+    const observed = snapshot.ok && playbackList(snapshot.value, key);
+    if (!observed) return uncertain('setting up the Take');
+    const currentProblem = await playbackProblem(port, player, key, observed, mixer.until);
     if (currentProblem) return currentProblem;
-    const occurrence = { ...(saved.take?.key === key ? saved.take : undefined), key, root, list: before, presentation };
-    const repairingMute = before.muted === true && ownsMute(mixer, presentation, occurrence);
-    if ((!readyForPlayback(player, before) && !repairingMute) || !sameSelection(preparedList, before)) {
+    const occurrence = { ...(saved.take?.key === key ? saved.take : undefined), key, root, list: observed, presentation };
+    const repairingMute = observed.muted === true && ownsMute(mixer, presentation, occurrence);
+    if ((!readyForPlayback(player, observed) && !repairingMute) || !sameSelection(preparedList, observed)) {
       return uncertain('setting up the Take');
     }
     const file = await withinVmixDeadline(mixer.until, () => media.file(port, action.item.name));
     if (!sameVmixPath(initialPath, file)) return refused('The vMix media path changed during Take. Check the folder and try again.');
-    delete presentation.stoppedExit;
     const coverMute = () => presentation.cover?.originalMute === undefined ? undefined : true;
+    // Keep the file checks upstream of this native-only witness. It also accepts legacy 0/0.
+    const readStage = async (expected: VmixVideoList, { muted = coverMute(), fader, states }: OccurrenceGuard = {}) => {
+      const raw = await mixer.read();
+      const list = raw.ok && playbackList(raw.value, key);
+      if (!list || !sameSelection(expected, list) || list.loop !== expected.loop || (timed && list.durationMs !== expected.durationMs) ||
+          !readyForPlayback(player, list, muted) || (states && !states.some(state => state === list.state)) ||
+          (fader !== undefined && !volumeAt(list.volume, fader))) return;
+      return list;
+    };
+    const before = await readStage(observed, { muted: observed.muted });
+    if (!before) return uncertain('confirming the player before setting up the Take');
+    const autoNext = await send('AutoPlayNextOff');
+    if (!autoNext.ok) return autoNext;
+    delete presentation.stoppedExit;
     const timedCover = trimmed || fadeIn !== undefined || !!presentation.cover || !!presentation.ramp ||
       !!presentation.fade || presentation.alpha !== 255;
     const v6Take = timed || playback?.gain !== undefined;
     const hidden = timedCover || (v6Take && before.items.length > 0 && saved.take?.key !== key);
-    if (hidden && !await muteCover(mixer, presentation, send, occurrence)) {
+    if (hidden && !await muteCover(mixer, presentation, send, { ...occurrence, list: before })) {
       return uncertain('covering the player before selection');
     }
     const audibleWhenReady = (list: VmixVideoList) => readyForPlayback(player, list, coverMute());
     const handoff = (from: VmixVideoList, options?: Parameters<typeof transition>[3]) =>
       timed || hidden ? transition(mixer, presentation, { ...occurrence, list: from }, options) : undefined;
+    const stoppedStates = ['Paused', 'Completed'] as const;
+    let predecessor = before;
     if (trimmed) {
+      if (!await readStage(before)) return uncertain('confirming the player before Pause');
       const pause = await send('Pause');
       if (!pause.ok) return pause;
       const stopped = await observe(port, player, mixer, key, list => sameSelection(before, list) && list.state !== 'Running',
         { transition: handoff(before) });
       if (stopped && 'error' in stopped) return stopped;
       if (!stopped) return uncertain('pausing the list before a trimmed Take');
+      predecessor = stopped;
     }
     const appended = [...before.items, file];
+    if (!await readStage(predecessor, { states: trimmed ? stoppedStates : undefined })) {
+      return uncertain('confirming the player before adding the file');
+    }
     const added = await send('ListAdd', file);
     if (!added.ok) return added;
     const currentIndex = before.items.length ? before.selected : 1;
@@ -1361,14 +1378,9 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     if (!addedList || !audibleWhenReady(addedList)) return uncertain('adding the file');
 
     // vMix acknowledges Loop on an empty list without applying it.
+    if (!await readStage(addedList)) return uncertain('confirming the player before setting its loop');
     const ending = await send(loop ? 'LoopOn' : 'LoopOff');
     if (!ending.ok) return ending;
-    if (hidden) presentation.cover ??= {};
-    if (!hidden || presentation.alpha !== 0 || presentation.cover?.originalMute === undefined) {
-      const alpha = await send('SetAlpha', hidden ? 0 : 255);
-      if (!alpha.ok) return alpha;
-      presentation.alpha = hidden ? 0 : 255;
-    }
     const sameAppend = (list: VmixVideoList) => sameSelection(list, addedList) && audibleWhenReady(list);
     // Stop polling if the occurrence changes while vMix applies the setting.
     const readyForSelect = (list: VmixVideoList) => sameAppend(list) && list.loop === loop && (!trimmed || list.state !== 'Running');
@@ -1377,15 +1389,27 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     if (configured && 'error' in configured) return configured;
     if (!configured || !readyForSelect(configured)) return uncertain('setting the Take loop');
     const beforeSelect = stageRead(port, player, mixer, key, readyForSelect, coverMute());
-    const volume = await putVolume(presentation, send, hidden ? 0 : fader, beforeSelect, mixer.until, hidden);
-    if (!volume.ok) return volume;
-    if (presentation.cover) presentation.cover.zeroVolume = true;
-    const gain = await send('SetGain', db);
-    if (!gain.ok) return gain;
+    if (hidden) {
+      if (presentation.alpha !== 0 || !await readStage(configured, { muted: true })) {
+        return uncertain('confirming cover before settling the player level');
+      }
+      const volume = await putVolume(presentation, send, 0, beforeSelect, mixer.until, true);
+      if (!volume.ok) return volume;
+      if (presentation.cover) presentation.cover.zeroVolume = true;
+    } else {
+      if (!await readStage(configured)) return uncertain('confirming the player before setting alpha');
+      const alpha = await send('SetAlpha', 255);
+      if (!alpha.ok) return alpha;
+      presentation.alpha = 255;
+    }
     if (!await beforeSelect()) return uncertain('confirming the list before selection');
 
     const index = appended.length;
     const selected = (list: VmixVideoList) => list.selected === index && list.loop === loop && sameItems(list.items, appended);
+    const coveredStage = hidden ? { muted: true, fader: 0 } : {};
+    if (!await readStage(configured, { ...coveredStage, states: trimmed ? stoppedStates : undefined })) {
+      return uncertain('confirming the player before selecting the file');
+    }
     const selection = await send('SelectIndex', String(index));
     if (!selection.ok) return selection;
     const selectedAt = Date.now();
@@ -1402,14 +1426,32 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       trim, end, fadeOut, fader, presentation, presented: !hidden, armed: false,
       timedConnectionId: timed ? mixer.connectionId : undefined,
     };
+    if (timed || hidden) {
+      const states = trimmed ? stoppedStates : ['Running', ...stoppedStates] as const;
+      const position = await confirmSelectionPublication(mixer, started, states, selectedAt);
+      if (!isPosition(position)) return uncertain('confirming the selected file before setting its level');
+    }
+    if (!hidden) {
+      if (!await readStage(selectedList)) return uncertain('confirming the selected file before setting its fader');
+      const volume = await send('SetVolume', fader);
+      if (!volume.ok) return volume;
+    }
+    const levelStage = hidden ? coveredStage : { fader: v6Take ? fader : undefined };
+    if (!await readStage(selectedList, levelStage)) return uncertain('confirming the selected file before setting its gain');
+    const gain = await send('SetGain', db);
+    if (!gain.ok) return gain;
     let playing: VmixVideoList | Failure | undefined;
     if (trim) {
-      const position = await confirmSelectionPublication(mixer, started, ['Paused', 'Completed'], selectedAt);
-      if (!isPosition(position)) return uncertain('confirming the selected stopped trim');
       const running = await startCovered(mixer, started, send, true);
       if ('error' in running) return running;
       playing = running.list;
     } else {
+      const ready = hidden
+        ? presentation.alpha === 0 && isPosition(await samplePosition(mixer, started, {
+          ...coveredStage, states: ['Running', ...stoppedStates],
+        }))
+        : await readStage(selectedList, levelStage);
+      if (!ready) return uncertain('confirming the selected file before Play');
       const play = await send('Play');
       if (!play.ok) return play;
       playing = await observe(port, player, mixer, key,
@@ -1430,6 +1472,9 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     } });
     let removedAt: number | undefined;
     for (let remove = 1; remove < index; remove += 1) {
+      if (!await readStage(started.list, { ...coveredStage, states: ['Running', 'Completed'] })) {
+        return partial(uncertain('confirming the selected file before removing earlier items'));
+      }
       const result = await send('ListRemove', '1');
       if (!result.ok) return partial(result);
       removedAt = Date.now();

@@ -395,3 +395,43 @@ CLI build, 104 focused fake TCP cases, 87 Studio playout Node cases and 415
 changed-path gate tests passed. This uses the one authorized guarded Out repair
 after the pre-trim and stopped-frame repairs and the three prior
 timed-presentation attempts.
+
+## Verify the replacement before changing its level or starting it
+
+The independent full-diff review of `66d89bd1513a75e27b3e68e1a77bcf603fd1da42`
+returned grade B. Guarded Out passed its new cases. A gain-only replacement
+that native vMix refused at SelectIndex left the old clip playing at +6 dB,
+up from unity. A covered untrimmed replacement also sent Play to a different
+selection when the selected list changed while media files were being checked.
+Both cases reproduced on the exact starting commit with the fake mixer.
+
+Take applies the incoming cue's level only after a fresh exact selection read
+confirms the successor. A refused or unconfirmed selection leaves the level of
+a visible predecessor alone. A covered Take can first prepare black and hard
+zero as required for safety. It still waits for the selected successor before
+applying the cue's gain. After file checks and earlier acknowledgments, the
+next ownership-dependent write needs a fresh exact native witness. This
+applies to the existing player's auto-next setting, predecessor Pause and
+append, loop and alpha, protective zero, selection, the successor's gain,
+fader and Play, prefix removal, and the final restore or ramp. A covered
+SelectIndex and untrimmed Play require current mute and hard zero on the
+exact occurrence. vMix does not return alpha in its native state. Picture
+cover relies on Bridge's acknowledged black. A foreign or unreadable witness
+grants no Play or subsequent effect.
+Originally muted Clips stay muted. The existing V5 timing fallback, temporary
+mute handoff and bounded observation rules still apply. A refused or uncertain
+command stops the attempt without a repeat. These are native observations and
+acknowledgments in one mixer turn, with the same observation-to-write gap as
+the other keyed functions.
+
+Independent Rules review `/root/v6_take_once_rules` agreed with corrections
+that made the write boundaries explicit. The maintained fake TCP cases
+reproduced both defects before the repair. Refused, uncertain and unconfirmed
+selection now leave the visible predecessor's level alone. Successful
+replacement writes level on the verified successor. A foreign selection,
+lost mute, raised fader or missing or malformed proof after the file check
+stops the covered entrance before Play. The valid covered and operator-muted
+cases pass. The Linux CLI build, 159 focused fake TCP cases, 87 Studio playout
+Node cases and 415 changed-path tests passed. This uses the one authorized
+replacement Take repair after the guarded Out, stopped-frame and pre-trim
+repairs and the three prior timed-presentation attempts.
