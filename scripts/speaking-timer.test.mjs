@@ -30,7 +30,7 @@ const { parseBehaviourData } = await load('src/blocks/behaviourData.ts');
 
 /** The Debate Floor engine's bytes (sha256 of `debateFloorRuntimeJs()`): TL6's at d69fa42, plus the
  *  guard against an overtaken call (#2731) and against docking a penalty the wire has docked (#2914). */
-const BUILT_IN_ENGINE = 'a7b1ea9c786cd843273c92d8faf9f92180e2bf9a52400d6eec121fd2963da79e';
+const BUILT_IN_ENGINE = '24c7ac6e0517e93e7e1aba967e7a7a9af9fb903261a141fc6a1e5283dc7c85bd';
 
 const artwork = [
   { field: 'f0', ftype: 'textfield', title: 'Debater A', value: 'Maya' },
@@ -39,7 +39,7 @@ const artwork = [
 ];
 const binding = { recipe: 'speaking', rows: ['A', 'B'], fields: { time: { A: 1, B: 2 } }, layers: { 'time.speaking': { A: 'c0', B: 'c1' }, penalty: 'c2' } };
 
-test('the built-in Debate Floor engine is the one it always was', () => {
+test('the built-in Debate Floor engine is the one pinned above', () => {
   assert.equal(createHash('sha256').update(debateFloorRuntimeJs()).digest('hex'), BUILT_IN_ENGINE);
 });
 
@@ -182,4 +182,5 @@ test('a penalty and a Switch in one poll dock only the speaker the penalty was f
   ctx.applyPenalty();
   ctx.runSpeakerA();
   assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:08', 1]);
+  assert.equal(ctx.debateDocked, 'b', 'the docked speaker wears the penalty, not the one now speaking');
 });
