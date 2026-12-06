@@ -156,7 +156,7 @@ test('a team save, and a teammate\'s save arriving, cost the personal library sy
   assert.equal(teamShows.loadTeamShows()[0].name, 'Team, renamed', 'the team edit is made');
   assert.equal(localStorage.getItem('spx-gfx-shows'), before, 'and the personal library is not rewritten for it');
   teamShows.applyServerTeamShow(teamShow('Team, from a teammate'));
-  window.dispatchEvent(new CustomEvent('spx-account-edit-pending', { detail: durableStore.TEAM_ONLY_CHANGE }));
+  window.dispatchEvent(new CustomEvent('spx-account-edit-pending', { detail: { teamOnly: true } }));
   await p.settle();
   heard.stop();
   // Before #2686: 6 GETs and 1 DELETE for these, as for any personal edit.

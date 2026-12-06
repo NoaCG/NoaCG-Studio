@@ -30,7 +30,7 @@ import type { ShowProfile } from './profile';
 import { put, readShowProfile, serializeShowProfile } from './profile';
 import { actionArgsOf, actionSchemaOf, migrateToTyped, nativeOf, readJson, readOgrafDeclared, readTypedArgs, TYPED_ARGS_VERSION, TYPED_MAX_DEPTH, typedFrozen, typedKeep, typedReadOnly, typedValuesOf, type TypedAction, type TypedArgs, type TypedReceipt, type TypedValues } from './ografTyped';
 import type { JsonValue } from './productionData';
-import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, TEAM_ONLY_CHANGE, type ConditionalWriteResult } from './durableStore';
+import { canAuthorAccount, conditionalDurableWrite, durable, rebasedDurableSet, hasPendingShowsRebase, isDurableStoreActive, type ConditionalWriteResult } from './durableStore';
 import { cueFieldsKey, cueTextKey, rundownSlice, replaceRundown, RUNDOWN_CHANGED, type RundownSlice } from './rundownHistory';
 import { followCueCommit, recoveredCueFields, type CueFields, type DraftCommitId } from './cueDraftCommit';
 import type { OwedCueEdit } from './owedCueEdit';
@@ -671,7 +671,7 @@ const BACKFILL_TS = '1970-01-01T00:00:00.000Z';
 
 function notifyDataChanged(teamOnly = false): void {
   if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('spx-data-changed', teamOnly ? { detail: TEAM_ONLY_CHANGE } : undefined));
+    window.dispatchEvent(new CustomEvent('spx-data-changed', teamOnly ? { detail: { teamOnly } } : undefined));
   }
 }
 

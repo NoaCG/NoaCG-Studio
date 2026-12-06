@@ -1076,10 +1076,9 @@ export function changeSyncedElsewhere(event: Event): boolean {
 /** TEAM-ONLY CHANGES (#2686). A team production lives on the server, never in the personal library
  *  (model/teamShows.ts), so a change that touches only team records - a team save, a teammate's
  *  save arriving, team typing - has nothing for library sync to push. Its `spx-data-changed` or
- *  `spx-account-edit-pending` carries this detail: surfaces re-read on it as on any change, and
- *  library sync runs no pass for it. Before this, every team save cost a full personal pass. */
-export const TEAM_ONLY_CHANGE = { teamOnly: true } as const;
-
+ *  `spx-account-edit-pending` carries `detail: { teamOnly: true }`: surfaces re-read on it as on
+ *  any change, and library sync runs no pass for it. Before this, every team save cost a full
+ *  personal pass. */
 export function changeTeamOnly(event: Event): boolean {
   return (event as CustomEvent<{ teamOnly?: boolean } | null>).detail?.teamOnly === true;
 }

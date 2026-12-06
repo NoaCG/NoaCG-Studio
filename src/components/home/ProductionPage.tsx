@@ -42,7 +42,7 @@ import {
 } from '../../model/shows';
 import { folderMode } from '../../model/showFolders';
 import { cursorRowId, folderName, rangeCueIds, rowCueIds, rowTestId, rundownView, type RundownRow } from '../../model/rundownRows';
-import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse, TEAM_ONLY_CHANGE } from '../../model/durableStore';
+import { canAuthorAccount, commitDurableWrites, forgetCueDraftCommit, isDurableStoreActive, libraryInUse } from '../../model/durableStore';
 import { TeamProductionEdits } from './useDeferredEdits';
 import { uuid } from '../../model/id';
 import { accountCasparDefault, destinationUrl, readOutputSetup, routeColor, wantsAccountOutputDefault, withCasparSwitch, withPlayoutSystem } from '../../model/outputSetup';
@@ -1835,7 +1835,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       createCueDraft(session, {
         canWrite: canAuthorAccount,
         editing: (group, freshCue) => {
-          window.dispatchEvent(new CustomEvent('spx-account-edit-pending', personal.current ? undefined : { detail: TEAM_ONLY_CHANGE }));
+          window.dispatchEvent(new CustomEvent('spx-account-edit-pending', { detail: { teamOnly: !personal.current } }));
           historyRef.current?.beginGroup(group, freshCue);
         },
         // The history is the page's, which moves on with the page: a draft of a production the
@@ -4692,10 +4692,10 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   };
 
   /** What is typed on this page is saved where the production lives (TeamProductionEdits). */
-  const savedHere = (page: ReactNode) => <TeamProductionEdits.Provider value={!!show.teamId}>{page}</TeamProductionEdits.Provider>;
+  const withTeamEdits = (page: ReactNode) => <TeamProductionEdits.Provider value={!!show.teamId}>{page}</TeamProductionEdits.Provider>;
 
   if (dock) {
-    return savedHere(
+    return withTeamEdits(
       <LiveDock
         show={show}
         setShows={setShows}
@@ -4726,7 +4726,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     );
   }
 
-  return savedHere(
+  return withTeamEdits(
     <ProductionShell
       show={show}
       data={<DataIndicator show={show} setShows={setShows} store={sourceStatus} ownReaders={ownReaders} currentMatch={currentMatch} />}

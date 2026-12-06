@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { canAuthorAccount, TEAM_ONLY_CHANGE } from '../../model/durableStore';
+import { canAuthorAccount } from '../../model/durableStore';
 
 /** True under a team production's page: what is typed there is saved to the team, not the personal
- *  library, so a keystroke does not ask library sync for a pass (durableStore `TEAM_ONLY_CHANGE`).
+ *  library, so a keystroke does not ask library sync for a pass (durableStore `changeTeamOnly`).
  *  Only boxes that write the production itself (or nothing the library syncs) belong under it. */
 export const TeamProductionEdits = createContext(false);
 
@@ -107,8 +107,8 @@ export function useDeferredEdits(
   const type = useCallback(
     (key: string, text: string) => {
       if (!canAuthorAccount()) return;
-      const team = teamPage || teamKeyRef.current?.(key) === true;
-      window.dispatchEvent(new CustomEvent('spx-account-edit-pending', team ? { detail: TEAM_ONLY_CHANGE } : undefined));
+      const teamOnly = teamPage || teamKeyRef.current?.(key) === true;
+      window.dispatchEvent(new CustomEvent('spx-account-edit-pending', { detail: { teamOnly } }));
       // A different box: land the edit that one holds before this one takes over. Clicking away
       // blurs first in practice; this is what makes it not matter if something ever does not.
       if (editRef.current && editRef.current.key !== key) flush();
