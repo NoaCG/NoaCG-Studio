@@ -8,8 +8,10 @@
 //     revision, rebuilt from known keys only (a token cannot reach a show or an export), let
 //     through only when readSourceRecipe reads it, and fenced on the configuration the review read;
 //   - a stored recipe this build cannot read refuses the save, so no other graphic's output is
-//     dropped, and model/shows.ts `connectConnectorSource` writes only a recipe for this source and
-//     config revision, of this version (issue #1691);
+//     dropped (issue #1691), naming the graphics an explicit replace would change; the replace
+//     keeps each output that still reads and drops only the rest (issue #2916); and
+//     model/shows.ts `connectConnectorSource` writes only a recipe for this source and config
+//     revision, of this version;
 //   - a changed schema marks the mapping for repair and keeps its binding;
 //   - the sample read: through the agent when one holds the source, the hosted fetcher otherwise,
 //     never applied, and the data key never sent to the hosted fetcher.
@@ -297,17 +299,18 @@ describe('a reconnect keeps what the source already reads', () => {
   });
 });
 
-describe('a stored recipe this build cannot read is refused, never replaced (#1691)', () => {
+describe('a stored recipe this build cannot read is refused, and replaced only explicitly (#1691, #2916)', () => {
   // Scorebug reads a list and a formatted score; Ticker reads the away team through its own output.
   const away = { from: 'match.away.name', fallback: '?' };
   const score = { from: 'match.home.score', format: { kind: 'number', locale: 'fi-FI', decimals: 1 } };
   const recipe = { v: 1, sourceId: 'e1', configRevision: 3, outputs: { 'match.home.score': score, away } };
   const config = (mapping) => ({ v: 1, configRevision: 3, endpoint: 'https://results.example/live', mapping });
   const bindings = { [GRAPHIC]: { f1: 'external.e1.match.home.score' }, Ticker: { f0: 'external.e1.away' } };
-  const save = (mapping) => {
+  const save = (mapping, replace) => {
     const rows = review.proposeConnector([{ key: 'f1', label: 'Home score' }], review.jsonOffers('e1', SAMPLE), bindings[GRAPHIC], {}, () => false, () => true);
-    return review.connectorPlan({ graphic: GRAPHIC, bindings, source: { id: 'e1', label: 'Results', config: config(mapping) }, rows, choices: {}, collections: [], adapters: {}, columns: {} });
+    return review.connectorPlan({ graphic: GRAPHIC, bindings, source: { id: 'e1', label: 'Results', config: config(mapping) }, rows, choices: {}, collections: [], adapters: {}, columns: {}, ...(replace ? { replace } : {}) });
   };
+  const badAway = { ...recipe, outputs: { ...recipe.outputs, away: { from: 'match.away.name', format: { kind: 'number' } } } };
 
   test('a readable recipe: the other graphic\'s output and this one\'s format are written back', () => {
     assert.deepEqual(save(recipe).source.config.mapping.outputs, recipe.outputs);
@@ -318,7 +321,7 @@ describe('a stored recipe this build cannot read is refused, never replaced (#16
     ['another source', { ...recipe, sourceId: 'e2' }, /another source/],
     ['an unknown key', { ...recipe, token: 'x' }, /outputs only/],
     ['no outputs', { ...recipe, outputs: {} }, /1 to 32 outputs/],
-    ['a bad output', { ...recipe, outputs: { ...recipe.outputs, away: { from: 'match.away.name', format: { kind: 'number' } } } }, /output away/],
+    ['a bad output', badAway, /output away/],
     ['a later version', { v: 2, steps: ['a later shape'] }, /version 2, a later one/],
   ]) {
     test(`${name}: the save is refused, naming why`, () => {
@@ -326,8 +329,61 @@ describe('a stored recipe this build cannot read is refused, never replaced (#16
       assert.equal(p.source, undefined, 'nothing to write: Ticker would lose its output');
       assert.match(p.error, /saved mapping cannot be read here .*It is kept as it is/);
       assert.match(p.error, reason);
+      // A later version is read-only here: no replace is offered, and none is made.
+      if (name === 'a later version') {
+        assert.equal(p.replaces, undefined);
+        assert.equal(save(mapping, true).source, undefined);
+      } else {
+        assert.deepEqual(p.replaces, ['Ticker'], 'the replace names the graphic whose reading it changes');
+      }
     });
   }
+
+  test('a replace keeps each output that still reads and drops only the unreadable one', () => {
+    const p = save(badAway, true);
+    assert.deepEqual(p.source.config.mapping, { v: 1, sourceId: 'e1', configRevision: 3, outputs: { 'match.home.score': score } }, 'the format kept, the bad output gone');
+    assert.deepEqual(p.bindings.Ticker, bindings.Ticker, 'Ticker stays connected, reading its own path');
+    assert.equal(p.fence, JSON.stringify(config(badAway)), 'fenced on the configuration the review read');
+    assert.equal(mapping.readSourceRecipe(p.source.config.mapping, 'e1', 3).status, 'ok');
+  });
+
+  test('an unreadable output only this review remakes names nobody, and the replace remakes it', () => {
+    const badScore = { ...recipe, outputs: { ...recipe.outputs, 'match.home.score': { from: 'match.home.score', format: { kind: 'date' } } } };
+    assert.deepEqual(save(badScore).replaces, []);
+    assert.deepEqual(save(badScore, true).source.config.mapping.outputs, { 'match.home.score': { from: 'match.home.score' }, away });
+  });
+
+  test('a replace over a recipe for another config revision carries nothing over', () => {
+    assert.deepEqual(save({ ...recipe, configRevision: 2 }, true).source.config.mapping, { v: 1, sourceId: 'e1', configRevision: 3, outputs: { 'match.home.score': { from: 'match.home.score' } } });
+  });
+
+  test('a replace over a readable recipe is the ordinary save', () => {
+    assert.deepEqual(save(recipe, true), save(recipe));
+  });
+
+  test('a list another graphic reads starts again from its record key and default columns, never read whole', () => {
+    const lists = { scorers: 'lines' };
+    const shared = { [GRAPHIC]: { f1: 'external.e1.match.home.score' }, Ticker: { f0: 'external.e1.scorers' } };
+    const stale = { v: 1, sourceId: 'e1', configRevision: 2, outputs: { scorers: { from: 'scorers', id: 'id', columns: [{ from: 'minute' }] } } };
+    const rows = review.proposeConnector([{ key: 'f1', label: 'Home score' }], review.jsonOffers('e1', SAMPLE), shared[GRAPHIC], {}, () => false, () => true);
+    const plan = (replace) =>
+      review.connectorPlan({ graphic: GRAPHIC, bindings: shared, source: { id: 'e1', label: 'Results', config: { ...config(stale), lists } }, rows, choices: {}, collections: review.jsonOffers('e1', SAMPLE).collections, adapters: {}, columns: {}, replace });
+    assert.deepEqual(plan(false).replaces, ['Ticker']);
+    const p = plan(true);
+    assert.deepEqual(p.source.config.lists, lists);
+    assert.deepEqual(p.source.config.mapping.outputs.scorers, { from: 'scorers', id: 'id', columns: [{ from: 'name' }] });
+    const out = mapping.projectSource({ sourceId: 'e1', payload: SAMPLE, bindings: p.bindings, fieldsOf: () => null, lists, mapping: p.source.config.mapping, configRevision: 3 });
+    assert.equal(out.writes['external.e1.scorers'], 'Aino\nEero');
+  });
+
+  test('what of a stored recipe is still usable: all of a readable one, each readable output under a readable envelope, nothing else', () => {
+    assert.deepEqual(review.usableOutputs(recipe, 'e1', 3), { outputs: recipe.outputs, lost: [] });
+    assert.deepEqual(review.usableOutputs(badAway, 'e1', 3), { outputs: { 'match.home.score': score }, lost: ['away'] });
+    assert.deepEqual(review.usableOutputs({ ...recipe, outputs: { ...recipe.outputs, away: null } }, 'e1', 3), { outputs: { 'match.home.score': score }, lost: ['away'] });
+    assert.deepEqual(review.usableOutputs({ ...recipe, sourceId: 'e2' }, 'e1', 3), { outputs: {}, lost: null });
+    assert.deepEqual(review.usableOutputs({ v: 2 }, 'e1', 3), { outputs: {}, lost: null });
+    assert.deepEqual(review.usableOutputs(undefined, 'e1', 3), { outputs: {}, lost: [] });
+  });
 });
 
 describe('the write door checks the recipe it writes (#1691)', () => {

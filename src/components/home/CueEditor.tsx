@@ -38,7 +38,7 @@ import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../.
 import { fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
 import { canPickFiles, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
-import { columnsFor, connectorPlan, jsonOffers, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource } from '../../control/connectorReview';
+import { columnsFor, connectorPlan, jsonOffers, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource } from '../../control/connectorReview';
 import { collectionReads, JSON_DEFAULT_EVERY_MS, jsonEveryMs } from '../../control/jsonSource';
 import { bracketReviewSample, bracketRowKeys, bracketRowPaths, bracketSectionKeys, bracketSectionPaths, FIELDS_FOR, PLAYER_FIELD_KEYS, readSourceAdapter, type BracketAdapter, type BracketFieldKey, type PlayerFieldKey } from '../../control/bracketAdapter';
 import { projectSource, type CollectionEntity } from '../../control/sourceMapping';
@@ -321,7 +321,8 @@ function CueConnectReview({
       ? proposeMapping(fields, offered, bound, refuses, holds)
       : [];
   // A bound leaf needs repair when the input the saved recipe reads for it is gone from the sample.
-  const savedOutputs = reuse?.kind === 'external' ? (reuse.config.mapping?.outputs ?? {}) : {};
+  // Only outputs this build reads: a malformed one stored past the review is not read here.
+  const savedOutputs = reuse?.kind === 'external' ? usableOutputs(reuse.config.mapping, reuse.id, reuse.config.configRevision).outputs : {};
   // A bracket's paths are made by its adapter, not found in the answer: none is "gone" from it.
   const repairs = offers && !bracket ? needsRepair(bound, id, offers, savedOutputs) : new Set<string>();
   /** What a row may pick: a list field the sample's lists, any other its values. */
@@ -348,8 +349,8 @@ function CueConnectReview({
   // leave them, every field on the path, one form for all of them (sheetSource `pathValue`).
   const proposed = { ...(show.bindings ?? {}), [poolGraphic.name]: { ...bound, ...Object.fromEntries(entries.map((e) => [e.fieldId, e.path ?? ''])) } };
   const drawn = (g: string) => (g === poolGraphic.name ? descriptors : fieldsOf(g));
-  const plan = json
-    ? connectorPlan({
+  const planInput: Parameters<typeof connectorPlan>[0] | null = json
+    ? {
         graphic: poolGraphic.name,
         bindings: show.bindings,
         source: reusedConnector ? { ...reusedConnector, label: label.trim() || reusedConnector.label } : { id, label: label.trim() || poolGraphic.name, endpoint: json.json },
@@ -361,8 +362,11 @@ function CueConnectReview({
         // Not offered: whatever the source holds stays (R13).
         ...(noacgEvery === undefined ? {} : { read: noacgEvery === null ? null : { everyMs: jsonEveryMs(noacgEvery) } }),
         ...(bracketSetting?.for === id ? { adapter: bracketSetting.adapter } : {}),
-      })
+      }
     : null;
+  const plan = planInput ? connectorPlan(planInput) : null;
+  /** The graphics an explicit replace of the unreadable saved mapping the save refused changes. */
+  const replaces = plan && 'error' in plan && saveError === plan.error ? plan.replaces : undefined;
   const projection =
     plan && !('error' in plan)
       ? projectSource({ sourceId: id, payload: reviewed!.sample, bindings: plan.bindings, fieldsOf: drawn, lists: plan.source.config.lists, mapping: plan.source.config.mapping, configRevision: plan.source.config.configRevision })
@@ -496,11 +500,7 @@ function CueConnectReview({
   const confirm = async () => {
     if (!read || 'error' in read || saving) return;
     if ('api' in read) return finish(connectApiFields(show.id, entries), null);
-    if ('json' in read) {
-      if (!plan || 'error' in plan) return setSaveError(plan?.error ?? 'Nothing to connect.');
-      if (bracketProblem) return setSaveError(`The bracket cannot be read: ${bracketProblem}.`);
-      return finish(connectConnectorSource(show.id, plan.source, plan.entries, plan.fence), null);
-    }
+    if ('json' in read) return connectJson(plan);
     if (id === '') return;
     // A new file's handle is kept in this browser first, so the reader finds it at its first read.
     if (!reuse && 'file' in read) await saveFileHandle(id, read.file.handle);
@@ -519,6 +519,12 @@ function CueConnectReview({
     let result = connectShowSource(show.id, source, entries);
     if (!result.error && reuse && label.trim() && label.trim() !== reuse.label) result = { ...result, shows: renameShowSource(show.id, reuse.id, label) };
     await finish(result, source.id);
+  };
+  /** A connector's one write. Replace the saved mapping passes the replacing plan (#2916). */
+  const connectJson = (made: ReturnType<typeof connectorPlan> | null) => {
+    if (!made || 'error' in made) return setSaveError(made?.error ?? 'Nothing to connect.');
+    if (bracketProblem) return setSaveError(`The bracket cannot be read: ${bracketProblem}.`);
+    return finish(connectConnectorSource(show.id, made.source, made.entries, made.fence), null);
   };
   /** The one write's outcome: the review closes only once storage has agreed to it. */
   const finish = async (result: { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null) => {
@@ -877,7 +883,13 @@ function CueConnectReview({
             {saveError && (
               <p className="status-warn" data-testid="cue-connect-save-error">
                 {saveError}
+                {replaces && replaces.length > 0 && <> Replacing it changes how {replaces.join(', ')} read{replaces.length === 1 ? 's' : ''} this connector.</>}
               </p>
+            )}
+            {replaces && planInput && (
+              <button type="button" disabled={saving} onClick={() => void connectJson(connectorPlan({ ...planInput, replace: true }))} data-testid="cue-connect-replace">
+                Replace the saved mapping
+              </button>
             )}
             <button type="button" className="primary" disabled={(noTab && !firstTab) || saving} onClick={() => void confirm()} data-testid="cue-connect-confirm">
               {api ? 'Connect to another system' : 'Connect'}

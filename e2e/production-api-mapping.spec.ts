@@ -339,7 +339,7 @@ test('save, reload and reconnect keep the recipe; a changed schema asks for repa
 
 const preview = (page: Page) => page.frameLocator('iframe[title="Cue preview"]');
 
-test('a ticker reads the sample\'s list: the record key kept, a column picked by its key, the list registered', async ({ page }) => {
+test('a ticker reads the sample\'s list: the record key kept, a column picked by its key, the list registered; an unreadable saved mapping is replaced only explicitly', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   await stubSample(page, GUESTS('Aino Virtanen', 'Mayor of Espoo'));
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
@@ -384,6 +384,40 @@ test('a ticker reads the sample\'s list: the record key kept, a column picked by
   await review.getByTestId('cue-connect-column-f0-0').selectOption('name');
   await expect(review.getByTestId('cue-connect-next-change-f0')).toHaveText(' · on air at the provider’s next change');
   await review.getByTestId('cue-connect-cancel').click();
+
+  // ── A saved mapping this build cannot read (#2916): the ticker's list output is malformed, written
+  // past the review through the write door, which checks the recipe's envelope only. ──
+  const seeded = await page.evaluate(async ({ sid, src }) => {
+    const { connectConnectorSource, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const source = loadShows().find((s) => s.id === sid)!.sources!.find((s) => s.id === src)!;
+    const config = source.config as { mapping: { outputs: Record<string, unknown> } };
+    const mapping = { ...config.mapping, outputs: { ...config.mapping.outputs, panel: { from: 'panel', id: 'id', columns: [{ from: 'seat', format: { kind: 'number' } }] } } };
+    const error = connectConnectorSource(sid, { ...source, config: { ...config, mapping } } as never, [], JSON.stringify(source.config)).error;
+    return { error, committed: await commitDurableWrites() };
+  }, { sid: showId, src: id });
+  expect(seeded).toEqual({ error: null, committed: null });
+  const unreadable = await stored(page, showId);
+  // Hairline's review: a save is refused, naming the graphic a replace would change.
+  await page.getByTestId('cue-list').locator('.pd-cue').nth(0).locator('.pd-cue-label').click();
+  review = await reuseConnector(page);
+  await expect(review.getByTestId('cue-connect-replace')).toHaveCount(0);
+  await review.getByTestId('cue-connect-confirm').click();
+  await expect(review.getByTestId('cue-connect-save-error')).toContainText('saved mapping cannot be read here');
+  await expect(review.getByTestId('cue-connect-save-error')).toContainText('Replacing it changes how Index Strip reads this connector.');
+  await expect(review.getByTestId('cue-connect-replace')).toHaveText('Replace the saved mapping');
+  await testInfo.attach('replace-unreadable-mapping', { body: await review.screenshot(), contentType: 'image/png' });
+  expect(await stored(page, showId)).toEqual(unreadable);
+  // The explicit replace: Hairline's outputs kept, the ticker's list from its record key and first column.
+  await review.getByTestId('cue-connect-replace').click();
+  await expect(review).toBeHidden();
+  const replaced = await stored(page, showId);
+  const outputs = (replaced.sources[0].config.mapping as { outputs: Record<string, unknown> }).outputs;
+  expect(outputs.panel).toEqual({ from: 'panel', id: 'id', columns: [{ from: 'name' }] });
+  const kept = (unreadable.sources[0].config.mapping as { outputs: Record<string, unknown> }).outputs;
+  for (const leaf of Object.keys(kept).filter((l) => l !== 'panel')) expect(outputs[leaf]).toEqual(kept[leaf]);
+  expect(replaced.bindings).toEqual(unreadable.bindings);
+  expect(replaced.sources[0].config.lists).toEqual({ panel: 'lines' });
 });
 
 test('with the OBS scenes switch on, NoaCG reads a public JSON address at its interval: one snapshot, checked and changed, Pause and Resume, a failure writes nothing', async ({ page }) => {
