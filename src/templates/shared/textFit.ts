@@ -21,7 +21,6 @@
 
 /** The marker `ensureTextFitRuntime` tests for — present means the runtime is already in. */
 export const TEXT_FIT_MARKER = 'function fitPlacedText';
-export const TEXT_FIT_RUNTIME_HEADER = 'Fit placed text to its slot (design-owned — the timeline never touches this).';
 
 /**
  * The marker of the OTHER fit — the imported-SVG FIT LADDER

@@ -17,7 +17,7 @@
 
 import type { SpxTemplate } from '../model/types';
 import { FONTS, fontById, fontFaceCss, fontStack } from '../model/fonts';
-import { SVG_TEXT_FIT_MARKER, TEXT_FIT_HOOK, TEXT_FIT_MARKER, TEXT_FIT_RUNTIME_HEADER, TEXT_FIT_RUNTIME_JS } from '../templates/shared/textFit';
+import { SVG_TEXT_FIT_MARKER, TEXT_FIT_HOOK, TEXT_FIT_MARKER, TEXT_FIT_RUNTIME_JS } from '../templates/shared/textFit';
 import { addFieldToDefinition, addLayer, appendCss, appendJs, nextFieldId, setCssDeclaration } from './edit';
 
 export interface LinePlacement {
@@ -350,6 +350,11 @@ export function lineFit(html: string, css: string, fieldId: string): LineFit | n
   };
 }
 
+/** The block emitted on first authoring of a placed text line. */
+export function appendPlacedTextFitRuntime(js: string): string {
+  return appendJs(js, 'Fit placed text to its slot (design-owned — the timeline never touches this).', TEXT_FIT_RUNTIME_JS);
+}
+
 /**
  * Emit the shrink runtime into a template's JS, once. Idempotent (the shared-bootstrap
  * pattern blocks/lottieInsert.ts uses): the block is appended only when absent, and the
@@ -364,7 +369,7 @@ export function ensureTextFitRuntime(template: SpxTemplate): SpxTemplate {
   if (template.js.includes(SVG_TEXT_FIT_MARKER)) return template;
   let js = template.js;
   if (!js.includes(TEXT_FIT_MARKER)) {
-    js = appendJs(js, TEXT_FIT_RUNTIME_HEADER, TEXT_FIT_RUNTIME_JS);
+    js = appendPlacedTextFitRuntime(js);
   }
   if (!js.includes('typeof fitPlacedText')) {
     // The generated update()'s exact shape (templates/shared/base.ts runtimeJs). A
