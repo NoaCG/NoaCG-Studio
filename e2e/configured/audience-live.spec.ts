@@ -288,8 +288,27 @@ test.describe(() => {
       const renamed = joinUrl.replace(`/j/${expected}`, `/j/${claimed}`);
       await expect(join.getByTestId('join-link')).toHaveText(renamed);
       expect(await reader.read(await join.getByTestId('join-qr').screenshot()), 'the QR after the rename').toBe(renamed);
+      // The Join card cue still carries the old, dead link: Interaction offers one press to move
+      // it, and nothing changes until it is pressed (#2320).
+      const relink = join.getByTestId('join-relink');
+      await expect(relink).toHaveText(/1 cue still has the old link\./);
+      await test.info().attach('join-relink', { body: await relink.screenshot(), contentType: 'image/png' });
+      expect(await joinCues(), 'the offer changes nothing by itself').toEqual([joinUrl]);
+      await relink.getByTestId('join-relink-apply').click();
+      await expect(ws.getByTestId('audience-note')).toContainText('1 cue has the new link');
+      await expect(relink).toHaveCount(0);
+      await settleDurableWrites(ws);
+      expect(await joinCues()).toEqual([renamed]);
+      // Renamed again, Add Join card to rundown still finds its cue and moves it, and the offer
+      // goes by itself once no cue carries the old name.
+      const again = `${claimed}-b`;
+      await join.getByTestId('join-name-input').fill(again);
+      await claim.click();
+      await expect(ws.getByTestId('join-name-note')).toContainText(`/j/${again}`, { timeout: 20_000 });
+      await expect(relink).toBeVisible();
       await join.getByTestId('join-card-add').click();
-      await expect.poll(joinCues, { timeout: 20_000 }).toEqual([renamed]);
+      await expect.poll(joinCues, { timeout: 20_000 }).toEqual([renamed.replace(`/j/${claimed}`, `/j/${again}`)]);
+      await expect(relink).toHaveCount(0);
       // Typing again clears the verdict: a note left under a different name is about the wrong name.
       await join.getByTestId('join-name-input').fill('another-name');
       await expect(ws.getByTestId('join-name-note')).toHaveCount(0);

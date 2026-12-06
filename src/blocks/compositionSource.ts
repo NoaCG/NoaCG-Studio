@@ -5,6 +5,8 @@ import { canWriteAnchorData } from '../templates/shared/animRuntime';
 import { losslessAnimData } from './animData';
 import { allTimelines } from './animMachine';
 import { inspectCss } from './edit';
+import { appendPlacedTextFitRuntime } from './designLayout';
+import { preparePlacedTextOutput } from '../templates/shared/textFit';
 
 export function refuseComposition(reason: string): never {
   throw new Error(reason + ' Whole-graphic placement is unavailable; source is preserved.');
@@ -22,7 +24,12 @@ export function compositionSource(template: SpxTemplate, css: string) {
   // interpreter must remain the shared scaffold. Artwork/data edits do not rewrite that code.
   const withoutTitle = (source: string) => normalize(source.slice(source.indexOf('\n') + 1));
   const title = template.js.replace(/\r\n/g, '\n').split('\n')[0];
-  if (!/^\/\/ [^\r\u2028\u2029]*$/.test(title) || withoutTitle(template.js) !== withoutTitle(runtimeJs('', region))) refuseComposition('This source has custom playback helpers.');
+  const generated = runtimeJs('', region);
+  // Drawing ordinary text appends this fitter to the generated source. Compare the
+  // entire scaffold after normalizing the exact older fitter that output also recognizes.
+  const knownPlayback = withoutTitle(template.js) === withoutTitle(generated)
+    || withoutTitle(preparePlacedTextOutput(template.js)) === withoutTitle(appendPlacedTextFitRuntime(generated));
+  if (!/^\/\/ [^\r\u2028\u2029]*$/.test(title) || !knownPlayback) refuseComposition('This source has custom playback helpers.');
   if (data!.machine?.groups.some(group => group.transitions.some(edge => edge.style && edge.style !== 'cut')) || allTimelines(data!).some(step => step.calls?.length || step.dynamics?.length)) refuseComposition('This source uses measured or custom choreography.');
   const doc = new DOMParser().parseFromString(template.html, 'text/html');
   if ([...doc.documentElement.attributes].some(attr => !['lang', 'style'].includes(attr.name)) || [...doc.body.attributes].some(attr => attr.name !== 'style')) refuseComposition('This source has a nonstandard document canvas.');

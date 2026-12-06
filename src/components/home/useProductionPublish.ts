@@ -101,6 +101,9 @@ export function useProductionPublish({ authStatus, signInOpen }: { authStatus: A
   /** The readable audience name being typed, and what the database said about the last claim. */
   const [nameDraft, setNameDraft] = useState('');
   const [nameNote, setNameNote] = useState<string | null>(null);
+  /** The names this page gave up by claiming another, by production, until their cues are moved
+   *  (ProductionAudienceWorkspace's offer, #2320). Held here so a trip to Playout keeps it. */
+  const [renamedFrom, setRenamedFrom] = useState<{ showId: string; slugs: string[] } | null>(null);
   /** Publish found another production on the slot: Load waits for "Replace". */
   const [replaceAsk, setReplaceAsk] = useState(false);
   const [vmixReplace, setVmixReplace] = useState<VmixReplace>();
@@ -129,7 +132,7 @@ export function useProductionPublish({ authStatus, signInOpen }: { authStatus: A
   }, [authStatus, signInOpen]);
   return {
     statusOpen, setStatusOpen, linksOpen, setLinksOpen, busy, setBusy, publishing, setPublishing, copied, setCopied,
-    nameDraft, setNameDraft, nameNote, setNameNote, replaceAsk, setReplaceAsk, vmixReplace, setVmixReplace, slotBusy, setSlotBusy, slotBusyRef,
+    nameDraft, setNameDraft, nameNote, setNameNote, renamedFrom, setRenamedFrom, replaceAsk, setReplaceAsk, vmixReplace, setVmixReplace, slotBusy, setSlotBusy, slotBusyRef,
     publishAfterSignIn, publishRef, vmixNoteRef,
   };
 }
@@ -177,7 +180,7 @@ interface PublishActionsIo {
 
 /** The publish, slot and links handlers, built on every render after the page's early return. */
 export function publishActions(state: ProductionPublishState, io: PublishActionsIo) {
-  const { setBusy, setPublishing, setCopied, nameDraft, setNameDraft, setNameNote, setReplaceAsk, setVmixReplace, setStatusOpen, setSlotBusy, slotBusyRef, publishAfterSignIn, publishRef, vmixNoteRef } = state;
+  const { setBusy, setPublishing, setCopied, nameDraft, setNameDraft, setNameNote, setRenamedFrom, setReplaceAsk, setVmixReplace, setStatusOpen, setSlotBusy, slotBusyRef, publishAfterSignIn, publishRef, vmixNoteRef } = state;
   const {
     show, setShows, setNote, backendConfigured, authStatus, needsSignIn, openSignIn, user, outputUrl, browserOutputUrl,
     hostedSlug, slotReadable, outputSlot, onAirChanged, flushDraft, history, legacyCasparActivity, accountCaspar, publishedReaders,
@@ -209,7 +212,8 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
    * Claim the readable audience name. The database owns every rule (0035's shape constraint,
    * reserved list and unique index), so this only asks and reports - and on success it adopts
    * the name locally, because `joinUrl` is built from the stored slug and would otherwise keep
-   * showing the old one until a republish.
+   * showing the old one until a republish. The name given up is remembered for the offer to move
+   * the cues that still carry it (`renamedFrom`).
    */
   const claimName = async () => {
     if (accountBlocks(CLAIM_NEEDS_ACCOUNT)) return;
@@ -221,6 +225,10 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
         return;
       }
       const claimed = nameDraft.trim();
+      const from = show.joinSlug;
+      if (from && from !== claimed) {
+        setRenamedFrom((prev) => ({ showId: show.id, slugs: [...new Set([...(prev?.showId === show.id ? prev.slugs : []), from])] }));
+      }
       setShows(setShowAudienceSlugs(show.id, { joinSlug: claimed, presenterSlug: show.presenterSlug }));
       setNameDraft('');
       setNameNote(`✓ The audience link is now /j/${claimed}`);

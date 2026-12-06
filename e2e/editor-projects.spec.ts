@@ -1,4 +1,4 @@
-// covers: src/blocks/compositionEdits.ts
+// covers: src/blocks/{compositionEdits,compositionSource}.ts
 // covers: src/components/editorFoundation/{ProjectPanel,ProjectStarter,documentAdapter,session,operations}.{ts,tsx}
 // covers: src/components/editorFoundation/projects.css, src/components/home/sections/ProjectsSection.tsx
 // covers: src/model/{project,authoringDocument,brandApplication,projectInstallation}.ts
@@ -346,6 +346,8 @@ for (const crash of ['intent-refused', 'target-refused', 'confirmation-refused']
     const row = page.locator(`[data-installation="${installed.id}"]`);
     await row.getByRole('button', { name: 'Retry rollback', exact: true }).click();
     await expect(row).toContainText('rolled-back');
+    // The row shows the staged status while its receipt still saves; the note comes once the retry returned.
+    await expect(page.getByTestId('project-note')).toHaveText('Installation rolled back.');
   }
   const recovered = await page.evaluate(async ({ id, needsIntent }) => {
     const I = await __noacgImport('/src/control/projectInstallation.ts');
@@ -1704,6 +1706,60 @@ test('blank creation opens usable authoring directly', async ({ page }, info) =>
   await page.locator(`[data-document="${blank.id}"]`).click();
   expect(await page.evaluate(async () => (await __noacgImport('/src/store/templateStore.ts')).useTemplateStore.getState().template)).toEqual(saved.template);
   await blankRenderedExports(page, info);
+});
+
+
+test('E5F text in a blank graphic keeps whole-graphic placement', async ({ page }) => {
+  await page.goto('/app?editor=foundation#/new');
+  await page.getByRole('button', { name: 'Blank graphic', exact: true }).click();
+  await readyArtwork(page);
+  await page.getByRole('button', { name: 'text tool', exact: true }).click();
+  const box = await page.locator('.ef-artboard').boundingBox();
+  expect(box).toBeTruthy();
+  await page.mouse.move(box!.x + box!.width * .2, box!.y + box!.height * .4);
+  await page.mouse.down();
+  await page.mouse.move(box!.x + box!.width * .55, box!.y + box!.height * .55, { steps: 5 });
+  await page.mouse.up();
+  await page.getByRole('textbox', { name: 'Artwork text', exact: true }).fill('Rehearsal Desk');
+  await page.getByRole('button', { name: 'Apply text', exact: true }).click();
+  const text = page.frameLocator('iframe[title="Foundation graphic preview"]').locator('#f0');
+  await expect(text).toHaveText('Rehearsal Desk');
+  const before = (await blankState(page)).source;
+  expect(before.js).toContain('function fitPlacedText()');
+  const textBounds = () => text.evaluate(element => {
+    const { left, width } = element.getBoundingClientRect();
+    return { left, width };
+  });
+  const original = await textBounds();
+  expect(original.width).toBeGreaterThan(0);
+
+  await page.locator('.ef-track[data-selector=".imported-design"] .ef-layer').click();
+  const x = page.getByRole('textbox', { name: 'Graphic position X', exact: true });
+  const scale = page.getByRole('textbox', { name: 'Graphic scale %', exact: true });
+  await expect(x).toHaveValue('0');
+  await x.fill('96'); await x.press('Enter');
+  await readyArtwork(page);
+  await expect.poll(async () => (await textBounds()).left).toBeCloseTo(original.left + 96, 1);
+  await scale.fill('90'); await scale.press('Enter');
+  await readyArtwork(page);
+  await expect.poll(async () => (await textBounds()).width).toBeCloseTo(original.width * .9, 1);
+  await expect(scale).toHaveValue('90');
+  const placed = (await blankState(page)).source;
+  expect(placed.css).toContain('transform: translate(96px, 0px) scale(0.9);');
+  expect({ ...placed, css: before.css }).toEqual(before);
+  await expect(text).toHaveText('Rehearsal Desk');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(scale).toHaveValue('100');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(scale).toHaveValue('90');
+
+  const refused = await page.evaluate(async (source) => {
+    const { compositionValues } = await __noacgImport('/src/blocks/compositionEdits.ts');
+    const changed = { ...source, js: source.js.replace('var FIT_MIN_RATIO = 0.55;', 'var FIT_MIN_RATIO = 0.6;') };
+    try { compositionValues(changed); return false; }
+    catch (error) { return String(error).includes('custom playback helpers'); }
+  }, before);
+  expect(refused).toBe(true);
 });
 
 
