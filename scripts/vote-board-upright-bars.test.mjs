@@ -97,6 +97,8 @@ const ACROSS = 1200;
 /** Thicker than the first share is long (5% of 1200 px is 60 px), so a rounded bar is scaled there. */
 const THICK = 80;
 const LEFT = 360;
+/** A shear past 45 degrees (tan 60), the way svgGeometry reads an Illustrator skew. */
+const SHEAR = 1.732;
 
 /** A full-frame vote board with one bar per option lying across, each DRAWN STANDING (THICK wide,
  *  ACROSS tall) about its track's centre and turned a quarter left to lie on the track, so its own
@@ -118,6 +120,10 @@ function rows(kind) {
       : kind === 'flipped'
         // Mirrored top to bottom: a reflection ACROSS its length, so it still grows from its left.
         ? `<rect ${name} x="${LEFT}" y="${y}" width="${ACROSS}" height="${THICK}" transform="matrix(1 0 0 -1 0 ${2 * cy})"/>`
+      : kind === 'sheared'
+        // Mirrored end to end and sheared along its length (more than 45 degrees, so its thickness
+        // leans further across than down): still a mirror along its length, started on the right.
+        ? `<rect ${name} x="${LEFT}" y="${y}" width="${ACROSS}" height="${THICK}" transform="matrix(-1 0 ${SHEAR} 1 ${2 * LEFT + ACROSS - SHEAR * y} 0)"/>`
       : kind === 'mirrored'
         ? `<rect ${name} x="${LEFT}" y="${y}" width="${ACROSS}" height="${THICK}" transform="matrix(-1 0 0 1 ${2 * cx} 0)"/>`
       : kind === 'laidGroup'
@@ -137,7 +143,7 @@ function rows(kind) {
 
 /** Runs in the browser: build the board as the wizard would, take it, land a vote, and measure
  *  every column on screen against how it was drawn. */
-const VOTE = async ({ markup, shares, from }) => {
+const VOTE = async ({ markup, shares, from, lean = 0 }) => {
   const svg = window.NOACG_SVG.importSvgMarkup(markup);
   const draft = window.__importDraft(svg);
   const template = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: window.NOACG_DRAFT.svgDesignOptions(draft) });
@@ -169,7 +175,8 @@ const VOTE = async ({ markup, shares, from }) => {
   return {
     bars: bars.length,
     rows: after.map((a, i) => ({
-      want: Math.round((drawn[i].height * shares[i]) / total),
+      // A sheared bar's box is longer than the bar by its lean, at every share.
+      want: Math.round(((drawn[i].height - lean) * shares[i]) / total + lean),
       got: Math.round(a.height),
       // Its ends are as long as it is wide; longer than that, nothing may squash them.
       longerThanEnds: (drawn[i].height * shares[i]) / total >= drawn[i].width,
@@ -217,12 +224,13 @@ const { runs, emptied } = await withBundledPage(SPECS, async (page) => {
   for (const kind of KINDS) out[kind] = await page.evaluate(VOTE, { markup: board(kind), shares: SHARES });
   for (const kind of LAID) out[kind] = await page.evaluate(VOTE, { markup: rows(kind), shares: SHARES, from: 'left' });
   out.mirrored = await page.evaluate(VOTE, { markup: rows('mirrored'), shares: SHARES, from: 'right' });
+  out.sheared = await page.evaluate(VOTE, { markup: rows('sheared'), shares: SHARES, from: 'right', lean: SHEAR * THICK });
   const back = {};
   for (const [kind, axis] of Object.entries(STROKES)) back[kind] = await page.evaluate(EMPTIED, { markup: board(kind), axis });
   return { runs: out, emptied: back };
 });
 
-measured([...KINDS, ...LAID, 'mirrored'].reduce((n, kind) => n + (runs[kind].rows?.length ?? 0), 0) + Object.keys(emptied).length, 'upright vote board columns voted');
+measured([...KINDS, ...LAID, 'mirrored', 'sheared'].reduce((n, kind) => n + (runs[kind].rows?.length ?? 0), 0) + Object.keys(emptied).length, 'upright vote board columns voted');
 
 for (const kind of KINDS) {
   test(`every ${kind} column rises to its share of the vote from the bottom it was drawn on`, () => {
@@ -253,6 +261,7 @@ for (const kind of Object.keys(STROKES)) {
 const ACROSS_CASES = [
   ...LAID.map((kind) => [kind, `every ${kind} bar lying across grows to its share from its left end`, 'left']),
   ['mirrored', 'every mirrored bar grows to its share from its own start, on the right', 'right'],
+  ['sheared', 'every mirrored and sheared bar grows to its share from its own start, on the right', 'right'],
 ];
 for (const [kind, title, from] of ACROSS_CASES) {
   test(title, () => {
