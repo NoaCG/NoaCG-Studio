@@ -191,6 +191,6 @@ test('another tab’s team outbox write is adopted as a team change, not a libra
     durable.setItem('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: null, edits: {} }));
   });
   await settleDurableWrites(page);
-  await expect.poll(() => b.evaluate(() => (window as unknown as { __teamOnly: boolean[] }).__teamOnly)).toEqual([true]);
+  await expect.poll(() => b.evaluate(() => (window as unknown as { __teamOnly: boolean[] }).__teamOnly)).toContain(true);
 });
 

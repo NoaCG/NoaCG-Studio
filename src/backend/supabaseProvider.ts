@@ -364,7 +364,8 @@ export class SupabaseProvider implements StorageProvider {
    * local-only purge would just be re-pulled). Uses the server updated_at column for the cutoff.
    */
   /** When this provider last purged: at most hourly, as a pass follows every personal save and a
-   *  purge is a write (#2686). Its 90-day cutoff makes an hour's delay immaterial. */
+   *  purge is a write (#2686). Its 90-day cutoff makes an hour's delay immaterial. Counted from the
+   *  attempt, so a purge the database is too busy to finish is not sent again on every pass. */
   private purgedAt = 0;
 
   async purgeTombstones(beforeIso: string): Promise<number> {
