@@ -1,87 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isBackendConfigured } from '../backend/config';
-import { CLOUD_NO_ANSWER, cloudFailureWords } from '../backend/supabase';
 import { getSyncState, onSyncState, startAutoSync, syncNow, type SyncState } from '../backend/syncController';
 import { flushTeamProduction, refreshTeams } from '../backend/teamProductions';
 import { canAuthorAccount, libraryInUse } from '../model/durableStore';
 import { useAuthUi } from './auth/authUi';
+import { useAuthState } from './auth/useAuthState';
+import { NOT_SYNCED_AFTER_MS, readSync, type TeamSave } from './syncReading';
 import { useAccountAuthoring } from './AccountAuthoringGate';
 import LibMenu from './home/LibMenu';
 
-/** How long a save may stay unconfirmed before the chip turns amber (playout-workflow-
- *  simplification D14): a routine save takes seconds, and saying "not saved" for each was noise. */
-export const NOT_SYNCED_AFTER_MS = 60_000;
-
-/** What the chip says: green confirmed, grey a save in flight (quiet), amber a save that is late or
- *  failed, grey "Local" for a device-only workspace with no account to sync to. */
-type Tone = 'ok' | 'quiet' | 'warn' | 'local';
-type Reading = { tone: Tone; summary: string; detail: string; action: 'sync' | 'sign-in' | 'resume' };
-
-const synced = (detail: string): Reading => ({ tone: 'ok', summary: 'Synced', detail, action: 'sync' });
-const notSynced = (detail: string, action: Reading['action'] = 'sync'): Reading => ({ tone: 'warn', summary: 'Not synced', detail, action });
-/** A save in flight: quiet, until the oldest unconfirmed change (`since`) is a minute old. */
-const inFlight = (detail: string, late: string, since: number | null | undefined, now: number): Reading =>
-  since != null && now - since >= NOT_SYNCED_AFTER_MS ? notSynced(late) : { tone: 'quiet', summary: 'Syncing', detail, action: 'sync' };
-
-const STILL_WAITING = 'Still waiting for the cloud. Changes stay on this device.';
-const OFFLINE = 'Offline. Changes stay on this device until you reconnect.';
 const isOffline = () => typeof navigator !== 'undefined' && !navigator.onLine;
-const failure = (detail: string): string => {
-  const said = cloudFailureWords(detail);
-  return said === CLOUD_NO_ANSWER && isOffline() ? OFFLINE : said;
-};
-
-/** The personal library's reading. Failures and an expired session show at once; a save in flight
- *  is quiet until its oldest unconfirmed change is a minute old. Never Synced before confirmation. */
-function describe(state: SyncState, now: number): Reading {
-  const owner = !!libraryInUse();
-  switch (state.phase) {
-    case 'synced': {
-      const at = state.verifiedAt ? ` at ${new Date(state.verifiedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : '';
-      const conflicts = state.last?.conflicts ? ` ${state.last.conflicts} conflicting edits were kept as copies.` : '';
-      return synced(`Confirmed${at}.${conflicts}`);
-    }
-    case 'syncing':
-      if (isOffline()) return inFlight(OFFLINE, OFFLINE, state.unconfirmedSince, now);
-      return inFlight(state.detail ?? (owner && state.firstPass ? 'Checking the cloud revision.' : 'Changes on this device are being saved.'), STILL_WAITING, state.unconfirmedSince, now);
-    case 'pending': {
-      const detail = isOffline() ? OFFLINE : 'Changes on this device are waiting to be saved.';
-      return inFlight(detail, detail, state.unconfirmedSince, now);
-    }
-    case 'error': {
-      // Every record failing for one reason is that reason, once, not a list of them.
-      const records = state.last?.failures ?? [];
-      if (records.length > 0 && records.every((f) => cloudFailureWords(f.message) === CLOUD_NO_ANSWER)) return notSynced(failure(CLOUD_NO_ANSWER));
-      const listed = records.reduce((line, f) => line.replace(f.message, cloudFailureWords(f.message)), state.detail ?? 'Cloud save failed. Pending changes stay on this device.');
-      return notSynced(failure(listed));
-    }
-    case 'offline':
-      return owner
-        ? notSynced('Sign in to resume. Pending work stays on this device.', 'resume')
-        : { tone: 'local', summary: 'Saved on this device only', detail: 'Sign in to keep your work in the cloud and on your other devices.', action: 'sign-in' };
-  }
-}
-
-/** A team production's own save (backend/teamProductions.ts), in the same words. A session or a
- *  network that is gone holds up this operator's saves and the teammates' alike, so neither reads
- *  as Synced, whatever the last save did. */
-function describeTeam(team: TeamSave, state: SyncState, since: number | null, now: number): Reading {
-  if (state.phase === 'offline') return describe(state, now);
-  if (team.saving === 'failed') return notSynced(failure(team.note ?? 'The save failed.'));
-  if (isOffline()) return inFlight(OFFLINE, OFFLINE, team.saving === 'pending' ? since : state.unconfirmedSince, now);
-  if (team.saving === 'pending') return inFlight(failure(team.note ?? 'Saving to the team.'), STILL_WAITING, since, now);
-  if (team.readError) return notSynced(failure(team.readError));
-  return synced('Saved to the team.');
-}
-
-/** A team production's save state, as the production page holds it. */
-export interface TeamSave {
-  productionId: string;
-  saving?: 'pending' | 'failed';
-  note?: string | null;
-  /** The team's last read failed, so what is on screen may be out of date. */
-  readError?: string | null;
-}
 
 /**
  * The cloud-sync chip in every top bar (Home, the editor, the video shell, a production's header).
@@ -91,10 +19,14 @@ export interface TeamSave {
  * fixed, so a change of word never moves the header. A press opens the details with the one action
  * that helps, which amber never disables. A team production passes `team` and reads its own save
  * the same way (playout-workflow-simplification AC-12). A save failure also raises
- * AccountSaveNotice, so the chip is never the only place a failure shows.
+ * AccountSaveNotice, so the chip is never the only place a failure shows. The details also say
+ * where the work went and whose it is (#2129): the editor and the production header carry no
+ * account control, so this panel is where an operator on another machine checks both. The words
+ * live in syncReading.ts.
  */
 export default function SyncStatus({ team }: { team?: TeamSave } = {}) {
   const [state, setState] = useState(getSyncState);
+  const { user } = useAuthState();
   const authoring = useAccountAuthoring();
   const personalLibrary = !team && !!libraryInUse();
   // The library can reopen before the new pass supersedes the expired session's phase.
@@ -137,7 +69,10 @@ export default function SyncStatus({ team }: { team?: TeamSave } = {}) {
 
   // `now` moves at the minute mark (the effect above), which is the only moment the word can change
   // with no new state behind it.
-  const { tone, summary, detail, action } = team ? describeTeam(team, state, teamSince, now) : describe(displayed, now);
+  const context = { now, offline: isOffline(), library: libraryInUse(), user };
+  const { tone, summary, detail, action, account } = team
+    ? readSync(state, context, { save: team, since: teamSince })
+    : readSync(displayed, context);
   // The chip's one word: the summary, except a device-only workspace, which says Local.
   const word = tone === 'local' ? 'Local' : summary;
   const act = () => {
@@ -169,7 +104,8 @@ export default function SyncStatus({ team }: { team?: TeamSave } = {}) {
         data-tone={tone}
         aria-label={`Sync: ${summary}`}
         aria-expanded={open}
-        title={detail}
+        title={account ? `${detail}
+${account}` : detail}
         onClick={() => setOpen((o) => !o)}
         data-testid="sync-status"
       >
@@ -182,6 +118,7 @@ export default function SyncStatus({ team }: { team?: TeamSave } = {}) {
           {summary}
         </strong>
         <p className="hint" data-testid="sync-detail">{detail}</p>
+        {account && <p className="hint sync-panel-account" data-testid="sync-account">{account}</p>}
         <button className="sync-panel-action" onClick={act} disabled={retryUnavailable || (busy && tone !== 'warn')} data-testid="sync-action">
           {action === 'sync' ? 'Sync now' : 'Sign in'}
         </button>

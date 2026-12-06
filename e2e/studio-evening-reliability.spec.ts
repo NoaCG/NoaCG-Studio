@@ -1,7 +1,7 @@
 // runs on: dev server - swaps src/backend/config.ts to stand in a backend, and reads a source module by its /src URL
 // covers: src/components/home/CueShortcutDialog.tsx, src/components/playoutKeys.ts, src/components/home/ProductionPage.tsx, src/components/home/CueRundown.tsx, src/components/home/ServerDiagnostics.tsx, src/model/cueShortcuts.ts, src/model/teamOutbox.ts, src/model/durableStore.ts, src/store/templateStore.ts, src/assets/svgImport.ts, src/control/productionAdmission.ts, src/output/prepare.ts, src/components/AccountAuthoringGate.tsx
 // covers: src/components/home/CueEditor.tsx
-// covers: src/components/AccountSaveNotice.tsx, src/components/SyncStatus.tsx, src/backend/{auth,accountLibrary,syncController,sync,supabaseProvider,teamProductions}.ts
+// covers: src/components/AccountSaveNotice.tsx, src/components/SyncStatus.tsx, src/components/syncReading.ts, src/backend/{auth,accountLibrary,syncController,sync,supabaseProvider,teamProductions}.ts
 // covers: src/components/home/useDeferredEdits.ts, src/packs/graphicsPack.ts, src/components/wizard/CreationWizard.tsx
 // covers: src/model/shows.ts
 // covers: src/styles/{app-shell,wizard-and-dialogs,template-gallery,mobile,playout-dashboard,inspector}.css
@@ -586,7 +586,7 @@ test('cloud acknowledgement covers the current working revision; failed writes s
   await expect(page.getByTestId('account-save-notice')).toHaveCount(0);
   // The details open on demand, with the one action that helps.
   await page.locator('.sync-status').click();
-  await expect(page.getByTestId('sync-detail')).toContainText('Confirmed at');
+  await expect(page.getByTestId('sync-detail')).toContainText('Saved to the cloud at');
   await expect(page.getByTestId('sync-action')).toHaveText('Sync now');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('sync-panel')).toHaveCount(0);

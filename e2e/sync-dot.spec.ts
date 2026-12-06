@@ -1,7 +1,7 @@
 // runs on: dev server - swaps src/backend/config.ts and useTeamsAvailable.ts over the network
-// covers: src/components/{SyncStatus,AccountSaveNotice}.tsx, src/components/editorFoundation/EditorFoundation.tsx
+// covers: src/components/{SyncStatus,AccountSaveNotice}.tsx, src/components/syncReading.ts, src/components/home/ProductionShell.tsx, src/components/editorFoundation/EditorFoundation.tsx
 // covers: src/backend/{supabase,syncController,teamProductions}.ts
-// covers: src/components/editorFoundation/foundation.css
+// covers: src/components/editorFoundation/foundation.css, src/styles/inspector.css
 // The cloud chip on the production page (#2090): it settles within seconds of the last change, and
 // an amber dot says why and has a retry that works. Never a false Synced, signed out or offline.
 import { test, expect, type Page } from '@playwright/test';
@@ -480,6 +480,22 @@ test('a team read that fails is not Synced, and the retry reads again', async ({
   state.down = false;
   await page.getByTestId('sync-action').click();
   await expect(chip(page)).toHaveText('Synced', { timeout: 15_000 });
+});
+
+test('the details say where the work is saved and whose it is, personal and team (#2129)', async ({ page }) => {
+  const state = await cloud(page);
+  await production(page);
+  await expect(chip(page)).toHaveAttribute('title', /dot@example\.invalid/);
+  await chip(page).click();
+  await expect(page.getByTestId('sync-detail')).toHaveText(/^Saved to the cloud at /);
+  await expect(page.getByTestId('sync-account')).toHaveText(user.email);
+  await page.screenshot({ path: 'test-results/sync-account-personal.png' });
+  await page.keyboard.press('Escape');
+  await teamProduction(page, state);
+  await chip(page).click();
+  await expect(page.getByTestId('sync-detail')).toHaveText('Saved to Dot team.');
+  await expect(page.getByTestId('sync-account')).toHaveText(user.email);
+  await page.screenshot({ path: 'test-results/sync-account-team.png' });
 });
 
 test('the graphic editor separates a local save from a delayed cloud confirmation', async ({ page }) => {
