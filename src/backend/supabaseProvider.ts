@@ -20,7 +20,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NOT_ANSWERED, getSupabase, isNotAnswered } from './supabase';
-import { bodyUpdatedAt, isSingleton, markPutDenied, toStoredRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
+import { bodyUpdatedAt, isSingleton, markPutDenied, markPutStale, toStoredRecord, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { diff, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
 import { externalizeAssets, rehydrateAssets, dataUrlToBlob, blobToDataUrl, classifyAssetRefusal } from './assets';
@@ -57,7 +57,10 @@ export interface SupabaseProviderOptions {
   onlyInto?: () => string | null;
 }
 
-const recordBases = new Map<string, { rev: number; map: UnitMap }>();
+/** A production record's base for a patch: the revision, its unit map, and the version (`updatedAt`)
+ *  that revision holds, so a sync push patches only onto the version its pass read (#2925). */
+type RecordBase = { rev: number; map: UnitMap; at: string };
+const recordBases = new Map<string, RecordBase>();
 
 /** The incremental listing's full re-read and its overlap (see `list`). */
 const LISTING_FULL_EVERY_MS = 10 * 60_000;
@@ -75,13 +78,13 @@ export async function prefetchRecordBase(id: string): Promise<void> {
   if (base && !recordBases.has(id)) recordBases.set(id, base);
 }
 
-/** A production record's stored map and revision, when the map describes that revision. */
-async function readRecordBase(sb: SupabaseClient, id: string): Promise<{ rev: number; map: UnitMap } | null> {
-  const { data, error } = await sb.from(TABLE).select('rev, body_units').eq('id', id).eq('kind', 'show').maybeSingle();
+/** A production record's stored map, revision and version, when the map describes that revision. */
+async function readRecordBase(sb: SupabaseClient, id: string): Promise<RecordBase | null> {
+  const { data, error } = await sb.from(TABLE).select('rev, body_units, body_updated_at').eq('id', id).eq('kind', 'show').maybeSingle();
   if (error || !data) return null;
-  const row = data as { rev?: unknown; body_units?: { rev?: unknown } | null };
+  const row = data as { rev?: unknown; body_units?: { rev?: unknown } | null; body_updated_at?: unknown };
   const map = storedMap(row.body_units);
-  return map && typeof row.rev === 'number' && row.body_units?.rev === row.rev ? { rev: row.rev, map } : null;
+  return map && typeof row.rev === 'number' && row.body_units?.rev === row.rev ? { rev: row.rev, map, at: bodyUpdatedAt({ updatedAt: row.body_updated_at }) } : null;
 }
 
 export class SupabaseProvider implements StorageProvider {
@@ -221,8 +224,13 @@ export class SupabaseProvider implements StorageProvider {
    *  provider of this page, so a base read when the production opened serves its first save. */
   private bases = recordBases;
 
-  async put(record: StoredRecord): Promise<void> {
+  /** `over` (StorageProvider): a sync push names the version its pass read, and the write lands only
+   *  while the row holds that version or this record's own (#2925). A body without a string
+   *  `updatedAt` is listed as one fixed version whatever it holds (`bodyUpdatedAt`), so no condition
+   *  could name it: that write stays unconditional, as every write was before. */
+  async put(record: StoredRecord, over?: string): Promise<void> {
     const sb = await this.client();
+    const expected = over === undefined || over === bodyUpdatedAt(null) ? null : [over, record.updatedAt];
     const uid = await this.uid(sb);
     if (this.options.onlyInto && this.options.onlyInto() !== uid) {
       throw new Error(`Cloud put(${record.kind}) refused: the signed-in account is not the one whose library is open.`);
@@ -236,7 +244,8 @@ export class SupabaseProvider implements StorageProvider {
       const base = this.bases.get(record.id) ?? (await readRecordBase(sb, record.id));
       const built = await diff(base?.map ?? null, record.body as Record<string, unknown>, unitPace);
       map = built.map;
-      if (base) {
+      // A base of another version is a save made elsewhere: a patch onto it would replace that save.
+      if (base && (!expected || expected.includes(base.at))) {
         if (await this.patch(sb, uid, record, base.rev, built.ops, built.map)) return;
         this.bases.delete(record.id);
       }
@@ -261,7 +270,13 @@ export class SupabaseProvider implements StorageProvider {
     // With parts on (0107, 0117 and 0119 are there), the answer confirms the stored version by its
     // `updatedAt` copy and says the revision stored, never sending the body back (G4 R6). Off, it is
     // read back as before this phase.
-    const write = (columns: string) => sb.from(TABLE).upsert(row, { onConflict: 'id' }).select(columns).single();
+    // A push that names the version it read updates only that row while it holds that version, and
+    // leaves the key columns out of the write, so the row lock stays the weaker one.
+    const write = (columns: string) => {
+      if (!expected) return sb.from(TABLE).upsert(row, { onConflict: 'id' }).select(columns).single();
+      const { id: _id, user_id: _owner, ...changes } = row;
+      return sb.from(TABLE).update(changes).eq('id', rowId).in('body->>updatedAt', expected).select(columns).maybeSingle();
+    };
     const { data: answered, error } = await write(inParts ? 'body_updated_at, rev' : 'body');
     const confirmed = !answered ? null : inParts ? (answered as { body_updated_at?: unknown; rev?: unknown }) : { body_updated_at: toStoredRecord(record.kind, record.id, (answered as { body?: unknown }).body).updatedAt };
     if (error) {
@@ -271,6 +286,11 @@ export class SupabaseProvider implements StorageProvider {
       if (error.code === '42501' || /row-level security/i.test(error.message)) markPutDenied(err);
       throw err;
     }
+    if (expected && !answered) {
+      // The listing this pass read may have missed that save (a delta listing, `list`): the next reads in full.
+      this.known = null;
+      throw markPutStale(new Error(`Cloud put(${record.kind}) not made: it was saved elsewhere meanwhile. Both versions are kept on the next pass.`));
+    }
     const stored = confirmed as { body_updated_at?: unknown; rev?: unknown } | null;
     if (!stored || (inParts ? bodyUpdatedAt({ updatedAt: stored.body_updated_at }) : stored.body_updated_at) !== record.updatedAt) {
       throw new Error(`Cloud put(${record.kind}) did not confirm this revision. It remains pending on this device.`);
@@ -278,7 +298,7 @@ export class SupabaseProvider implements StorageProvider {
     // The map of what was just stored, for this page's next patch and for other pages (a few kB,
     // sent only after a whole write).
     if (inParts && map && typeof stored.rev === 'number') {
-      this.bases.set(record.id, { rev: stored.rev, map });
+      this.bases.set(record.id, { rev: stored.rev, map, at: record.updatedAt });
       noteWritten(record.id, stored.rev, record.updatedAt);
       void Promise.resolve(sb.rpc('documents_show_units_set', { p_id: record.id, p_rev: stored.rev, p_units: { m: map } })).catch(() => {});
     }
@@ -310,7 +330,7 @@ export class SupabaseProvider implements StorageProvider {
     if (bodyUpdatedAt({ updatedAt: answer.updated_at }) !== record.updatedAt) {
       throw new Error(`Cloud put(${record.kind}) did not confirm this revision. It remains pending on this device.`);
     }
-    this.bases.set(record.id, { rev: answer.rev, map });
+    this.bases.set(record.id, { rev: answer.rev, map, at: record.updatedAt });
     noteWritten(record.id, answer.rev, record.updatedAt);
     // The server keeps the map from the patch when it held one for the base; otherwise it is sent
     // once, so another page can patch too.

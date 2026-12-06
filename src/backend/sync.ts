@@ -41,7 +41,13 @@
 //     Another tab's pass may write the meta after this one, map and all: an older map only makes a
 //     later edit a false conflict, never an overwrite. The map holds what the cloud's LISTING
 //     showed, so a save a cached listing has not shown yet (supabaseProvider.ts) is seen when it is.
-//     STILL OPEN: a push replaces a save made elsewhere after the listing showed it (#2925).
+// A PUSH NAMES THE VERSION IT REPLACES (#2925). A save elsewhere between the listing and a push of
+// the same record would be replaced by it, and the map would then name this device's version. So
+// each push gives the cloud version the pass read (`over`), and lands only while the cloud still
+// holds it (or this record's own version, from another tab or an answer lost). Refused, nothing is
+// written, the record is carried as a push that failed, and the next pass, which reads the save,
+// resolves the two by the rules above. The result counts such pushes (`stale`), and the controller
+// runs that pass at once rather than at the next edit.
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
 //
@@ -66,7 +72,7 @@
 // removes it locally).
 
 import { hasStorageSentinel } from './assets';
-import { isPutDenied, isSingleton, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
+import { isPutDenied, isPutStale, isSingleton, type StorageProvider, type StoredRecord, type SyncKind } from './storage';
 import { uuid } from '../model/id';
 import { accountKey } from '../model/accountScope';
 import { needsSettle, settleGraphics } from '../model/copySettle';
@@ -137,6 +143,9 @@ export interface SyncResult {
   unanswered?: boolean;
   /** Productions both sides changed, merged rather than copied (see the header). */
   merged?: SyncMerge[];
+  /** Of the failures, pushes the cloud refused because it held a save made elsewhere since the
+   *  listing (header): the next pass resolves them, so it is owed now. */
+  stale?: number;
 }
 
 /** A production merged by a pass: what of this device's edit gave way to the cloud's version. */
@@ -325,6 +334,7 @@ export async function runSync(
   const pendingConflict = new Set<string>();
   const pendingPull = new Set<string>();
   let pushed = 0;
+  let stale = 0;
   let pulled = 0;
   let conflicts = 0;
 
@@ -555,7 +565,7 @@ export async function runSync(
           l = settled;
         }
       }
-      await askCloud(() => remote.put(l));
+      await askCloud(() => remote.put(l, leftInCloud.get(recordKey(l))));
       leftInCloud.set(recordKey(l), l.updatedAt);
       landed(l);
       pushed += 1;
@@ -564,6 +574,7 @@ export async function runSync(
       pendingPush.add(recordKey(l));
       // A put that failed may still have landed (its answer lost), so either version can be there.
       pendingLocal[recordKey(l)] = [leftInCloud.get(recordKey(l)) ?? '', l.updatedAt];
+      if (isPutStale(e)) stale += 1;
       fail(
         'push',
         l,
@@ -625,7 +636,7 @@ export async function runSync(
     bases: kept,
     cloud: Object.fromEntries(leftInCloud),
   });
-  return { pushed, pulled, conflicts, failures, unanswered: silent !== null, ...(merged.length ? { merged } : {}) };
+  return { pushed, pulled, conflicts, failures, unanswered: silent !== null, ...(merged.length ? { merged } : {}), ...(stale ? { stale } : {}) };
 }
 
 /** This device's production merged onto the cloud's from the kept base (header), or null when there
