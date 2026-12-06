@@ -1250,6 +1250,29 @@ test('#2885: a later move replaces the earlier one, and a save confirmed after t
   stop();
 });
 
+test('#2885: a move seen after a newer save was handed goes with the older save when the newer one lands', async () => {
+  for (const receipt of [true, false]) {
+    const h = harness(tracking());
+    h.retainOk = new Promise(() => {});
+    const stop = h.draft.listen(h.adapters);
+    const saved = committedSave(h, 'One', 'Two');
+    await settle();
+    void h.draft.flush();
+    h.draft.edit(OPENER, { label: 'Three' });
+    // The move of the first save's text is written before the newer save, which lands over it.
+    const moved = { ...saved, values: { ...saved.values, f0: 'Moved' } };
+    h.draft.rebased(saved, moved);
+    for (const hide of h.listeners.hide) hide(true);
+    assert.deepEqual(h.owed.bases, [fieldsOf(OPENER), fieldsOf(moved)]);
+    for (const shown of h.listeners.shown) shown();
+    // Confirmed by its receipt, or by its answer alone.
+    h.writes.at(-1).answer(true, receipt ? { ...moved, label: 'Two' } : undefined);
+    await settle();
+    assert.deepEqual(h.owed.bases, [fieldsOf(OPENER)], 'the record no longer lists the move the newer save landed over');
+    stop();
+  }
+});
+
 test('#2885: a move of a committed save that held the first text again moves both', async () => {
   const h = harness(tracking());
   const stop = h.draft.listen(h.adapters);

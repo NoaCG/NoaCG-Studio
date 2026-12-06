@@ -320,11 +320,9 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     const at = startedFrom?.texts.indexOf(entry) ?? -1;
     if (!startedFrom || at < 0) return;
     startedFrom.texts = startedFrom.texts.slice(at);
-    if (actual) {
-      entry.text = textOf(actual);
-      // A tracked typing's moves older than this save went with the texts before it.
-      refreshOwn(actual.id);
-    }
+    if (actual) entry.text = textOf(actual);
+    // A tracked typing's moves older than this save went with the texts before it.
+    if (actual || startedFrom.stream) refreshOwn(startedFrom.cueId);
   };
   let timer: unknown = null;
   const replaceDraft = (draft: DraftPart | null) => session.apply((parts) => ({ ...parts, draft }));
@@ -574,14 +572,16 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
         const { original } = startedFrom;
         const fromOriginal = holds(from, original);
         const fromMove = startedFrom.texts.find(entry => entry.moved && holds(from, entry.text));
-        const fromSaved = startedFrom.texts.some(entry => !entry.moved && entry.text !== original && holds(from, entry.text));
-        if (!fromOriginal && !fromMove && !fromSaved) return;
+        // Listed right after the newest save it moved, so a save handed later and confirmed drops it.
+        let fromSaved = -1;
+        startedFrom.texts.forEach((entry, at) => { if (!entry.moved && entry.text !== original && holds(from, entry.text)) fromSaved = at; });
+        if (!fromOriginal && !fromMove && fromSaved < 0) return;
         if (fromOriginal) {
           for (const entry of startedFrom.texts) if (entry.text === original) entry.text = moved;
           startedFrom.original = moved;
         }
         if (fromMove) fromMove.text = moved;
-        else if (fromSaved) startedFrom.texts.push({ text: moved, moved: true });
+        else if (fromSaved >= 0) startedFrom.texts.splice(fromSaved + 1, 0, { text: moved, moved: true });
       } else if (startedFrom.texts.some(entry => holds(from, entry.text))) startedFrom.texts.push({ text: moved });
       else return;
       // A record this page already wrote (a hide before the move) is moved with it.
