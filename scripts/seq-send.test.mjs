@@ -53,8 +53,13 @@ test('answers are read defensively: only the two refusals and ok are answers at 
     epoch: 'E',
     graphics: { A: { rev: 2 } },
     skipped: [],
+    allOutOnce: false,
   });
   assert.equal(readSendAnswer({ ok: true, duplicate: true, epoch: 'E', head: {} }).duplicate, true);
+  // #2656: the server's word that it answers a covered copy of an All out as a duplicate.
+  assert.equal(readSendAnswer({ ok: true, epoch: 'E', head: {}, all_out_once: true }).allOutOnce, true);
+  assert.equal(readSendAnswer({ ok: false, refused: 'superseded', epoch: 'E', graphics: {}, all_out_once: true }).allOutOnce, true);
+  assert.equal(readSendAnswer({ ok: true, epoch: 'E', head: {}, all_out_once: 'yes' }).allOutOnce, false);
   assert.equal(readSendAnswer({ ok: false, refused: 'stale', epoch: 'E', graphics: {} }).refused, 'stale');
   assert.deepEqual(readSendAnswer({ ok: true, epoch: 'E', head: {}, skipped: ['X', 3] }).skipped, ['X']);
   const epochRefusal = readSendAnswer({ ok: false, refused: 'stale', why: 'epoch', epoch: 'E', graphics: {}, stale: ['A'] });
@@ -280,7 +285,9 @@ test('R1: which presses are sent until they land', () => {
   assert.equal(seq.heldPress(take, 'E1', false), true, 'a Take');
   assert.equal(seq.heldPress(out, 'E1', false), true, 'an Out');
   assert.equal(seq.heldPress([{ graphic: 'S', msg: { t: 'next' } }], 'E1', false), true, 'a Next');
-  assert.equal(seq.heldPress(out, 'E1', true), false, 'All out is never held');
+  assert.equal(seq.heldPress(out, 'E1', true), false, 'All out, before the server said all_out_once: the 4 s window');
+  assert.equal(seq.heldPress(out, 'E1', true, true), true, 'All out, on a server that answers a covered copy as a duplicate (#2656)');
+  assert.equal(seq.heldPress(out, null, true, true), false, 'All out with no epoch: the 4 s window');
   assert.equal(seq.heldPress(take, null, false), false, 'no epoch yet: the 4 s window');
   assert.equal(seq.heldPress([{ graphic: 'S', msg: { t: 'cue', cue: 'c1' } }], 'E1', false), false, 'a cue moves no revision');
   assert.equal(seq.heldPress([...take, { graphic: 'T', msg: { t: 'cue', cue: null } }], 'E1', false), false, 'every graphic needs a revision command');

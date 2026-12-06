@@ -291,8 +291,9 @@ export interface GraphicVerbIo {
    *  press is ever stopped before it leaves. */
   stopGeneration?: () => number;
   /** Ends every press this page is still sending or has not sent yet (hostedControl.ts
-   *  `stopSending`): All out calls it the moment it is pressed (#2655 R7a). */
-  stopSending?: () => void;
+   *  `stopSending`): All out calls it the moment it is pressed (#2655 R7a), keeping an earlier All
+   *  out going (#2656). */
+  stopSending?: (opts?: { keepAllOuts?: boolean }) => void;
   /** The id a marker press of this sender is sent with (commandRoads.ts `mintOid`; a test names it
    *  after the press's number). */
   mintOid?: (n: number) => string;
@@ -594,7 +595,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   // ── The one sender. ONE place a verb's commands go somewhere: the wire when published, the local
   // PROGRAM monitor always, so the two can never drift into two behaviours. ──
   /** `moved`: the figures a live event moves on its graphic, which its payload may not carry. */
-  const sendWith = async (p: VerbSender, batches: ControlSendItem[][], label: string, allOut = false, moved?: Record<string, string>): Promise<Sent> => {
+  /** `stillSending`: called when a batch of the send is still going as the old 4 s window ends. */
+  const sendWith = async (p: VerbSender, batches: ControlSendItem[][], label: string, allOut = false, moved?: Record<string, string>, stillSending?: () => void): Promise<Sent> => {
     // This send's place among this page's presses: its debt and its landing are judged by it.
     const order = (sendOrder += 1);
     p.sent?.([...new Set(batches.flat().map((item) => item.graphic))]);
@@ -692,6 +694,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         allOut,
         ...(p.madeIn !== undefined ? { madeIn: p.madeIn } : {}),
         ...(p.stop ? { stop: p.stop } : {}),
+        ...(stillSending ? { stillSending } : {}),
       });
       markers.answer(pressed, (m) => reachedOutput(sent, m.graphic));
       settle((graphic) => reachedOutput(sent, graphic));
@@ -1105,7 +1108,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (!session.alive()) return;
     // Nothing pressed before the panic is sent after it, and a press made while All out cuts the
     // server's layers below is a press made after it (#2655 R7a): the line is drawn here, first.
-    io.stopSending?.();
+    // An earlier All out still being sent goes on (#2656).
+    io.stopSending?.({ keepAllOuts: true });
     const s = sender();
     const p = page();
     // A folder's Take still being sent sends nothing more, and what of it lands after is cut too:
@@ -1124,10 +1128,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       lastCutNote = cut.note;
       if (!cut.ok) cutFailures.push(cut.note);
     }
+    // What the offline clear took off CasparCG while the send was still going (below): said with
+    // every later report, so the operator never loses the step it asks of them.
+    let unloaded = '';
     // The On Out messages go alongside the clears; their failures are only waited for to be said.
     const report = async (graphicFailure?: string) => {
       const oscFailures = (await oscOuts) ?? [];
-      const note = [...cutFailures, ...oscFailures, graphicFailure].filter(Boolean).join(' ') || lastCutNote;
+      const said = [...cutFailures, ...oscFailures, graphicFailure].filter(Boolean).join(' ');
+      const note = (said && unloaded ? `${said.replace(/\.?$/, '.')} ${unloaded}` : said || unloaded) || lastCutNote;
       if (note) (server?.report ?? s.note)(note);
     };
     await p.outUnnamed();
@@ -1144,8 +1152,24 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     p.clearing(true);
     // Each Out is a press on its layer: no correction follows it out or overtakes it.
     const settleOuts = pressOuts(p.selectionAired, cleared);
+    // SENT UNTIL IT LANDS (#2656), but neither the offline clear nor the panic button waits for
+    // that. Still being sent as the old 4 s window ends, it takes this production's renderer off
+    // CasparCG through the Bridge (offline-clear O1), said only when something came off, and All out
+    // can be pressed again; the send goes on, "still sending" beside Stop sending.
+    const slow = 'All out did not reach the cloud in time.';
+    let bridged: Promise<void> | undefined;
+    const stillSending = () => {
+      if (bridged) return;
+      p.clearing(false);
+      bridged = p.clearThroughBridge(slow).then((said) => {
+        if (said === slow) return;
+        unloaded = said;
+        return report();
+      });
+    };
     try {
-      const sent = await behind(cleared, sendWith(s, clearAllCueBatches(cleared), 'All out', true));
+      const sent = await behind(cleared, sendWith(s, clearAllCueBatches(cleared), 'All out', true, undefined, stillSending));
+      await bridged;
       settleOuts(sent);
       if (!sent.ok) {
         await report(await p.clearThroughBridge(sent.note));
@@ -1158,7 +1182,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const still = s.published ? await io.headsStillOn(s.published, off, ALL_OUT_CONFIRM_MS) : [];
       await report(still.length > 0 ? await p.clearThroughBridge(`All out did not clear ${io.nameList(still)}`) : undefined);
     } finally {
-      p.clearing(false);
+      // Released already at 4 s: a later All out may be clearing now.
+      if (!bridged) p.clearing(false);
     }
   };
 

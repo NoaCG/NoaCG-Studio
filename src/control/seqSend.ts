@@ -76,6 +76,8 @@ export interface SenderBody {
   epoch: string | null;
   base: Record<string, number>;
   all_out?: true;
+  /** An All out this page sends until it lands (#2656): the server refuses it across a republish. */
+  held?: true;
 }
 
 export function senderBody(session: SeqSession, id: string, press: number, graphics: readonly string[], allOut: boolean): SenderBody {
@@ -92,15 +94,19 @@ const REPLACING = new Set(['play', 'stop']);
 type PressItem = { graphic: string; msg: { t: string } };
 
 /**
- * WHETHER A PRESS IS SENT UNTIL IT LANDS (#2655 R1): on this road, not All out, with an epoch,
- * and every graphic it touches carrying a revision command. Only then can no copy of it ever
- * insert its rows twice (fix-2655.md, R4's proof): a later copy finds every graphic either as this
- * press left it (a duplicate), or moved on past the base it carries (stale), or pressed again by
- * this page (skipped). All out is never refused as stale, a cue moves no revision, and a press
- * with no epoch is not refused across a republish, so none of those is held.
+ * WHETHER A PRESS IS SENT UNTIL IT LANDS (#2655 R1): on this road, with an epoch, and every
+ * graphic it touches carrying a revision command. Only then can no copy of it ever insert its rows
+ * twice (fix-2655.md, R4's proof): a later copy finds every graphic either as this press left it
+ * (a duplicate), or moved on past the base it carries (stale), or pressed again by this page
+ * (skipped). A cue moves no revision, and a press with no epoch is not refused across a republish,
+ * so neither is held.
+ *
+ * All out is never refused as stale, so it is held only on a server that answers a copy of it as a
+ * duplicate once its page's panic mark covers it (`allOutOnce`, migration 0130, #2656); until a
+ * page has heard that, All out keeps the 4 s window.
  */
-export function heldPress(items: readonly PressItem[], epoch: string | null, allOut: boolean): boolean {
-  if (allOut || !epoch || items.length === 0) return false;
+export function heldPress(items: readonly PressItem[], epoch: string | null, allOut: boolean, allOutOnce = false): boolean {
+  if ((allOut && !allOutOnce) || !epoch || items.length === 0) return false;
   const revised = new Set(items.filter((item) => REVISION.has(item.msg.t) && !('src' in item.msg)).map((item) => item.graphic));
   return items.every((item) => revised.has(item.graphic));
 }
@@ -111,7 +117,7 @@ export function replacesGraphic(items: readonly PressItem[], graphic: string): b
 }
 
 /** What `control_send_seq` answered. */
-export type SendAnswer =
+export type SendAnswer = (
   | { ok: true; duplicate: boolean; epoch: string | null; graphics: Record<string, HeadSummary>; skipped: string[] }
   | {
       ok: false;
@@ -122,7 +128,12 @@ export type SendAnswer =
       stale: string[];
       /** The production was published again since this page learned its epoch. */
       epochChanged: boolean;
-    };
+    }
+) & {
+  /** The server answers a copy of an All out as a duplicate once its page's panic mark covers it
+   *  (migration 0130), so All out may be sent until it lands (`heldPress`). */
+  allOutOnce: boolean;
+};
 
 /** Read an answer, or null when it is not one (never trusted blindly: it came over the wire). */
 export function readSendAnswer(raw: unknown): SendAnswer | null {
@@ -137,13 +148,15 @@ export function readSendAnswer(raw: unknown): SendAnswer | null {
     skipped?: unknown;
     stale?: unknown;
     head?: { graphics?: unknown } | null;
+    all_out_once?: unknown;
   };
   const epoch = typeof a.epoch === 'string' ? a.epoch : null;
+  const allOutOnce = a.all_out_once === true;
   const summaries = (value: unknown) =>
     value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, HeadSummary>) : {};
   const names = (value: unknown) => (Array.isArray(value) ? value.filter((g): g is string => typeof g === 'string') : []);
   if (a.ok === true) {
-    return { ok: true, duplicate: a.duplicate === true, epoch, graphics: summaries(a.head?.graphics), skipped: names(a.skipped) };
+    return { ok: true, duplicate: a.duplicate === true, epoch, graphics: summaries(a.head?.graphics), skipped: names(a.skipped), allOutOnce };
   }
   if (a.ok === false && (a.refused === 'stale' || a.refused === 'superseded')) {
     return {
@@ -153,6 +166,7 @@ export function readSendAnswer(raw: unknown): SendAnswer | null {
       graphics: summaries(a.graphics),
       stale: names(a.stale),
       epochChanged: a.why === 'epoch',
+      allOutOnce,
     };
   }
   return null;

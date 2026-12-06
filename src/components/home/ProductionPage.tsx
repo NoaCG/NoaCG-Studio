@@ -537,6 +537,8 @@ const oscSentStore = (showId: string): NonNullable<FolderPlayoutIo['oscSent']> =
     },
   };
 };
+/** The operator's Stop sending: every press of this page still out, an All out included (#2656). */
+const stopEverySend = () => stopSending();
 /** The verbs' browser half (control/graphicVerbs.ts): the wire's doors, the press rules of
  *  control/controlModel.ts (which Node cannot load), the clock and the bound presses' timer. */
 const GRAPHIC_VERB_IO: GraphicVerbIo = {
@@ -4698,7 +4700,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         selected={selectedFolder ? folderName(selectedFolder) : (selectedCue?.label ?? null)}
         note={note}
         stillSending={stillSending}
-        onStopSending={stopSending}
+        onStopSending={stopEverySend}
         now={now}
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
@@ -4998,7 +5000,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           onReady={programReady}
           onOverflow={notePreviewOverflow}
           air={programAir({ published: !!hostedSlug, sending: sendingNow, owed: sendOwed, unsent: pressesUnsent, stillSending, loggedAt, lost: !!hostedSlug && (offline || resolveWaiting), ran: ranLast })}
-          onStopSending={stopSending}
+          onStopSending={stopEverySend}
           serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
           programChip={
             chipGraphic ? (
