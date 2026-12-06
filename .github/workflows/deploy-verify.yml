@@ -11,12 +11,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 2
+          fetch-depth: 8
           persist-credentials: false
       - name: Confirm evidence-only changes
         run: |
           expected="$(printf '%s\n' .github/workflows/deploy-verify.yml e2e/hosted-editor-125-probe.config.ts e2e/hosted-editor-125-probe.spec.ts)"
-          test "$(git diff --name-only HEAD^ HEAD)" = "$expected"
+          test "$(git diff --name-only 73e11069aa3c5c0f521a15d1d897dd71c64ef047 HEAD)" = "$expected"
           git log -2 --format='%H %s'
       - uses: actions/setup-node@v5
         with:

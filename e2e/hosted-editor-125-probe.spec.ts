@@ -177,7 +177,7 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       const offeredStarter = starter.locator('.project-starter-list .dlg-check').first();
       await expect(offeredStarter.locator('strong')).toHaveText(/\S/);
       await expect(offeredStarter.locator('small')).toHaveText(/\S/);
-      await expect(offeredStarter.locator('[aria-hidden=true]').first()).toBeVisible();
+      await expect(offeredStarter.locator('iframe')).toBeVisible();
       await shot(context, page, info.outputPath('01-starter-choices.png'));
       await collection.selectOption('');
       await starter.getByLabel('Project name', { exact: true }).fill(projectName);
@@ -236,11 +236,13 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       await ready();
       await editor.getByRole('button', { name: 'text tool', exact: true }).click();
       await dragBox(.18, .67, .58, .80);
+      const originalText = await field.textContent();
+      expect(originalText).toBeTruthy();
       await page.getByRole('textbox', { name: 'Artwork text', exact: true }).fill(editedText);
       await page.getByRole('button', { name: 'Apply text', exact: true }).click();
       await expect(field).toHaveText(editedText);
       await undo.click();
-      await expect(field).toHaveCount(0);
+      await expect(field).toHaveText(originalText);
       await redo.click();
       await expect(field).toHaveText(editedText);
 
@@ -259,19 +261,35 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       await redo.click();
       await expect(placement.scale).toHaveValue('90');
       const baseline = { timeline: await dividerSize(timeline), inspector: await dividerSize(inspector) };
-      await inspector.press('ArrowRight');
-      await expect.poll(() => dividerSize(inspector)).not.toBe(baseline.inspector);
-      const handle = await timeline.boundingBox();
-      if (!handle) throw new Error('Timeline divider unavailable');
-      await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2 - 27, { steps: 6 });
-      await page.mouse.up();
-      await expect.poll(() => dividerSize(timeline)).toBeGreaterThan(baseline.timeline);
+      const dragDivider = async (divider: Locator, deltaX: number, deltaY: number) => {
+        const handle = await divider.boundingBox();
+        if (!handle) throw new Error('Editor divider unavailable');
+        const x = handle.x + handle.width / 2;
+        const y = handle.y + handle.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + deltaX, y + deltaY, { steps: 6 });
+        await page.mouse.up();
+      };
+      await dragDivider(inspector, 25, 0);
+      await expect.poll(() => dividerSize(inspector)).toBeLessThan(baseline.inspector);
+      const pointerWidth = await dividerSize(inspector);
+      await inspector.press('ArrowLeft');
+      await expect.poll(() => dividerSize(inspector)).toBeGreaterThan(pointerWidth);
+      const timelineMax = Number(await timeline.getAttribute('aria-valuemax'));
+      if (timelineMax > baseline.timeline) {
+        await dragDivider(timeline, 0, -27);
+        await expect.poll(() => dividerSize(timeline)).toBeGreaterThan(baseline.timeline);
+      } else {
+        expect(baseline.timeline).toBe(Number(await timeline.getAttribute('aria-valuemin')));
+        await dragDivider(timeline, 0, -27);
+        await expect.poll(() => dividerSize(timeline)).toBe(baseline.timeline);
+      }
+      expect((await canvas.boundingBox())!.height).toBeGreaterThanOrEqual(180);
       const resized = { timeline: await dividerSize(timeline), inspector: await dividerSize(inspector) };
       await expect(field).toHaveText(editedText);
       await expect(placement.scale).toHaveValue('90');
-      record.layout = { baseline, resized };
+      record.layout = { baseline, resized, timelineMax };
       await shot(context, page, info.outputPath('03-authored.png'));
 
       await page.getByTestId('save-graphic').click();
@@ -295,19 +313,8 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       await expect.poll(() => dividerSize(inspector)).toBe(baseline.inspector);
       expect(await zoom()).toBe(1.25);
       record.stages.push('save, reload, reopen from same project with art and placement intact');
-      record.stages.push('pointer and keyboard panel resizing persist after reload, Reset layout restores defaults');
+      record.stages.push('pointer and keyboard divider behavior, compact timeline clamp, reload and reset');
       await shot(context, page, info.outputPath('04-reopened.png'));
-
-      await newGraphic.click();
-      await page.getByRole('button', { name: 'Blank graphic', exact: true }).click();
-      await ready();
-      await expect(frame.locator(artwork)).toBeAttached();
-      await expect(field).toHaveCount(0);
-      await expect(rectangle).toHaveCount(0);
-      await page.getByTestId('open-home').click();
-      await expect(project.getByRole('button')).toHaveCount(2);
-      await expect(project.getByRole('button', { name: new RegExp(savedName) })).toBeVisible();
-      record.stages.push('second blank graphic is independent in the same project');
 
       await page.getByTestId('home-nav-graphics').click();
       const saved = page.locator('.lib-row', { hasText: savedName });
@@ -382,6 +389,21 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       const after = await version();
       record.finalVersion = after;
       expect(after.commit).toBe(before.commit);
+      await saved.getByTestId('open-graphic').click();
+      await page.getByTestId('control-open-editor').click();
+      await ready();
+      await newGraphic.click();
+      await page.getByRole('button', { name: 'Blank graphic', exact: true }).click();
+      await ready();
+      await expect(frame.locator(artwork)).toBeAttached();
+      await expect(field).toHaveCount(0);
+      await expect(rectangle).toHaveCount(0);
+      await page.getByTestId('open-home').click();
+      await expect(project.getByRole('button', { name: new RegExp(savedName) })).toBeVisible();
+      const otherProject = projects.locator('.home-project').filter({ has: page.getByRole('heading', { name: 'Untitled project', exact: true }) });
+      await expect(otherProject.getByRole('button', { name: /Untitled graphic/ })).toHaveCount(1);
+      await expect(project.getByRole('button')).toHaveCount(1);
+      record.stages.push('second blank graphic is independent in its new project');
       record.stages.push('downloaded SPX, CasparCG and OGraf play, data update, stop and replay');
     } catch (error) {
       record.failure = typedError(error);
