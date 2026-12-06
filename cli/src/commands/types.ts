@@ -87,13 +87,16 @@ export function typesTable(types: BridgeTypeSummary[], columns?: number): string
  *  neutral scaffold, then each list on its own indented line, elided to whole items. */
 function typesStacked(rows: string[][], width: number): string {
   const [head, ...body] = rows;
-  return body.map((row) => [
-    ...(`${row[0]}  ${head[4]} ${row[4]}`.length <= width ? [`${row[0]}  ${head[4]} ${row[4]}`] : [row[0], `  ${head[4]} ${row[4]}`]),
-    ...[1, 2, 3].map((i) => {
-      const prefix = `  ${head[i]} `;
-      return prefix + elideItems(row[i], Math.max(0, width - prefix.length));
-    }),
-  ].join('\n')).join('\n');
+  return body.map((row) => {
+    const neutral = `${head[4]} ${row[4]}`;
+    return [
+      ...(`${row[0]}  ${neutral}`.length <= width ? [`${row[0]}  ${neutral}`] : [row[0], `  ${neutral}`]),
+      ...[1, 2, 3].map((i) => {
+        const prefix = `  ${head[i]} `;
+        return prefix + elideItems(row[i], Math.max(0, width - prefix.length));
+      }),
+    ].join('\n');
+  }).join('\n');
 }
 
 export async function runTypes(args: ParsedArgs, out: Out): Promise<number> {

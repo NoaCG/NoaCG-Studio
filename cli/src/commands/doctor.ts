@@ -117,14 +117,15 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
     }
   }
   if (report.browser && report.bridge) return EXIT_OK;
+  const named = browserExecutable();
   // The last line names the failure and the one fix, so a setup prompt can say "if doctor exits
   // non-zero, report its last line and stop" instead of asking an agent to read a NONE out of
   // a report that otherwise looks fine.
   out.say(
     report.browser
       ? `NOT READY: no NoaCG bridge at ${report.url}. Check the address (NOACG_URL) and that the deployment is up, then run doctor again.`
-      : browserExecutable()
-        ? `NOT READY: NOACG_BROWSER (${browserExecutable()}) does not start a browser. Point it at a Chromium executable, or unset it to use Google Chrome or Microsoft Edge, then run doctor again.`
+      : named
+        ? `NOT READY: NOACG_BROWSER (${named}) does not start a browser. Point it at a Chromium executable, or unset it to use Google Chrome or Microsoft Edge, then run doctor again.`
         : 'NOT READY: no browser to drive. Install Google Chrome or Microsoft Edge, or set NOACG_BROWSER to a Chromium executable, then run doctor again.',
   );
   return EXIT_USAGE;
