@@ -48,6 +48,7 @@ jobs:
           curl -fLSs --retry 2 'https://codeload.github.com/TuomoKu/SPX-GC/tar.gz/220dbfa5837948daea7367fd213035bb2ef97e17' | tar -xz --strip-components=1 -C "$RUNNER_TEMP/r15-spx"
           cd "$RUNNER_TEMP/r15-spx"
           npm ci --omit=dev
+          node -e 'require("./utils/spx_getconf.js").readConfig().then(() => { const fs = require("node:fs"); const c = global.config; c.general.username = ""; c.general.password = ""; c.general.launchBrowser = false; c.general.hostname = "127.0.0.1"; fs.writeFileSync("config.json", JSON.stringify(c)); });'
       - name: Exercise SPX controller and web renderer off-air
         if: matrix.host == 'spx'
         run: |
@@ -73,6 +74,8 @@ jobs:
           export QT_QPA_PLATFORM=xcb
           cfg="$XDG_CONFIG_HOME/obs-studio/plugin_config/obs-websocket"
           mkdir -p "$cfg"
+          printf '%s\n' '[General]' 'BrowserHWAccel=false' > "$XDG_CONFIG_HOME/obs-studio/global.ini"
+          printf '%s\n' '[General]' 'BrowserHWAccel=false' > "$XDG_CONFIG_HOME/obs-studio/user.ini"
           jq -n --arg password "$OBS_PASSWORD" '{server_enabled:true, server_port:4455, auth_required:true, server_password:$password, alerts_enabled:false, first_load:false}' > "$cfg/config.json"
           chmod 600 "$cfg/config.json"
           xvfb-run -a -s '-screen 0 1920x1080x24 +extension GLX' obs --disable-shutdown-check --no-missing-files-check --verbose > "$HOST_OUT/obs-host.log" 2>&1 &
@@ -84,3 +87,25 @@ jobs:
         with:
           name: r15-receiver-${{ matrix.host }}
           path: host-output/
+  toolkit-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: d3c6a9e715f73ef9640f315d1ce46738e3463ff3
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$R15_PIN"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - name: Generate the clean toolkit distribution and retain notices
+        run: |
+          npm run toolkit:dist -- "$GITHUB_WORKSPACE/r15-toolkit"
+          npm run check:toolkit
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r15-toolkit-audit
+          path: r15-toolkit/
+

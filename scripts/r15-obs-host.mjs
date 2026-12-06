@@ -116,6 +116,7 @@ try {
     return d.responseData ?? {};
   };
   receipt.host = await request('GetVersion');
+  await request('SetVideoSettings', { fpsNumerator: 25, fpsDenominator: 1, baseWidth: 1920, baseHeight: 1080, outputWidth: 1920, outputHeight: 1080 });
   const sceneName = 'R1.5 off-air browser output';
   await request('CreateScene', { sceneName });
   await request('SetCurrentProgramScene', { sceneName });
