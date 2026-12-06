@@ -18,9 +18,9 @@ usernames, no internal names, nothing about how the program is built.
 ## Unreleased
 
 The first Load to vMix could show a moment of black over Program while vMix started the new
-Browser input. Load now waits until that Browser has opened the NoaCG output before putting it on
-the overlay. If vMix has not opened it in time, nothing goes on air and Load asks you to remove the
-new Browser in vMix and load again.
+Browser input. Load now waits until that Browser has started opening the NoaCG output, and gives
+the page a second to draw, before putting it on the overlay. If vMix has not started opening it in
+time, nothing goes on air and Load asks you to remove the new Browser in vMix and load again.
 
 ## 0.14.0 - 2026-12-04
 

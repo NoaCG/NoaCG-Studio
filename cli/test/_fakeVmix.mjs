@@ -46,7 +46,7 @@ export async function startFakeVmix(options = {}) {
     if (options.navigate === false) return;
     const url = new URL(address);
     const open = () => {
-      if (typeof options.navigate === 'function') return void options.navigate(url);
+      if (typeof options.navigate === 'function') return void Promise.resolve(options.navigate(url)).catch(() => {});
       if (url.port === '8899') return;
       const req = request({ host: '127.0.0.1', port: url.port || 80, path: url.pathname + url.search, agent: false, headers: { host: url.host } }, res => res.resume());
       req.on('error', () => {});
