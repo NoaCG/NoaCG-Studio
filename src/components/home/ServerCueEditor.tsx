@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   loadShows,
   MAX_PLAYOUT_LAYER,
@@ -669,7 +669,10 @@ function ClipPart({
   const [problem, setProblem] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   // The record moved under the boxes (another tab, an undo, the timeline): show what it holds now.
-  useEffect(() => {
+  // A LAYOUT effect, so the boxes change in the same task as the record. A passive effect's update
+  // renders a task later, and a box edited in that gap (select all, then type) had the late value
+  // written under the selection, so the typing was appended to it ("0:29.960:29.96").
+  useLayoutEffect(() => {
     setStart(trimIn === undefined ? '' : trimClock(trimIn));
     setEnd(trimOut === undefined ? '' : trimClock(trimOut));
     edited.current = { start: false, end: false };

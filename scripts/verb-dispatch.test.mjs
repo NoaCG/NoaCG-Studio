@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 const { decideVerb } = await import('../src/control/verbDispatch.ts');
 const { panelSnapshot, verbView } = await import('../src/control/verbView.ts');
 const { NO_OWNERSHIP } = await import('../src/control/serverState.ts');
+const { judgePress } = await import('../src/control/panelFeedback.ts');
 
 const cue = (id, extra = {}) => ({ id, sourceId: `g-${id}`, label: id.toUpperCase(), values: {}, ...extra });
 const c1 = cue('c1');
@@ -279,4 +280,25 @@ test('a server cue whose Take is still out is not taken again by any route, and 
   assert.equal(view({ ...server, selectedTaking: true }).take.disabled, true);
   assert.equal(view(server).take.disabled, false);
   assert.equal(view({ ...server, selectedPlayoutLive: true, selectedTaking: true }).take.disabled, false, 'its TAKE OFF still goes');
+});
+
+test("a panel's Play now on a cue on air whose Take is still out is refused, as the dispatcher drops it; its Take key still takes it off (#2835)", () => {
+  // v1 is on air and being re-taken: the page's panel snapshot, and a press judged against it.
+  const taking = (id) => id === 'v1';
+  const v = view({}, { taking, onAirNow: (c) => c.id === 'v1' });
+  const panelRows = cues.map((c) => ({ id: c.id, label: c.label, kind: 'cue', source: null }));
+  const facts = { title: '', cursorRow: null, cues, live: new Set(['v1']), refused: new Set(), taking: new Set(['v1']), folderRows: [], clip: null, configured: true, rowCount: 3, rows: panelRows };
+  const snap = panelSnapshot(v, facts);
+  const RUNS = new Set(['take-cue', 'trigger-cue']);
+  const pressOf = (verb) => ({ verb, target: 'v1', seen: 1, pressId: 'p:1', claim: 1, panel: { id: 'k', label: 'Desk' } });
+  // Play now sends nothing, so the panel is told so rather than answered ran.
+  assert.deepEqual(decideVerb('trigger-cue', press({ cue: 'v1' }), v), { do: 'none' });
+  assert.equal(judgePress(pressOf('trigger-cue'), snap, snap, RUNS)?.outcome, 'not-allowed');
+  // The per-cue Take key takes it off, and its press runs.
+  assert.deepEqual(decideVerb('take-cue', press({ cue: 'v1' }), v), { do: 'take-off', cue: v1 });
+  assert.equal(judgePress(pressOf('take-cue'), snap, snap, RUNS), null);
+  // Once the Take is answered, Play now on it runs again.
+  const settled = panelSnapshot(view(), { ...facts, taking: new Set() });
+  assert.equal(judgePress(pressOf('trigger-cue'), settled, settled, RUNS), null);
+  assert.equal(decideVerb('trigger-cue', press({ cue: 'v1' }), view()).do, 'trigger');
 });

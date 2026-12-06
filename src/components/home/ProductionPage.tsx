@@ -537,6 +537,8 @@ const oscSentStore = (showId: string): NonNullable<FolderPlayoutIo['oscSent']> =
     },
   };
 };
+/** The operator's Stop sending: every press of this page still out, an All out included (#2656). */
+const stopEverySend = () => stopSending();
 /** The verbs' browser half (control/graphicVerbs.ts): the wire's doors, the press rules of
  *  control/controlModel.ts (which Node cannot load), the clock and the bound presses' timer. */
 const GRAPHIC_VERB_IO: GraphicVerbIo = {
@@ -1883,7 +1885,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     return typedWrites.current.then(() => native);
   }, [flushCueDraft]);
   const drawnDraft = useDrawnDraft(cueDraft.part, session.geometry as StorePart<unknown>);
-  const history = useRundownHistory(show ?? null, setShows, setRundownNote, (a, b) => historySafety.current(a, b), cancelDraft);
+  const history = useRundownHistory(show ?? null, setShows, setRundownNote, (a, b) => historySafety.current(a, b), cancelDraft, cueDraft.rebased);
   historyRef.current = history;
   useEffect(() => cueDraft.listen(DRAFT_ADAPTERS), [cueDraft]);
   // An edit recorded when a page of this production last went (control/cueDraft.ts `recover`),
@@ -3897,6 +3899,10 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       await flushDraft(); await history.closeGroup();
     },
     boundFields,
+    voteFigures: (graphic) => {
+      const map = pollFieldMap(latestShow.current?.graphics.find((g) => g.name === graphic)?.template.fields ?? []);
+      return map ? [map.options, map.count, map.status].filter((f): f is string => !!f) : [];
+    },
     selectionFor: (cue, graphic) => selectionTake(cue, graphic, selectionFacts()),
     // After the wait: a typed form's edit it landed is in the record, newer than this render's cue.
     typedFor: (cue, graphic) => {
@@ -4698,7 +4704,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         selected={selectedFolder ? folderName(selectedFolder) : (selectedCue?.label ?? null)}
         note={note}
         stillSending={stillSending}
-        onStopSending={stopSending}
+        onStopSending={stopEverySend}
         now={now}
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
@@ -4998,7 +5004,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           onReady={programReady}
           onOverflow={notePreviewOverflow}
           air={programAir({ published: !!hostedSlug, sending: sendingNow, owed: sendOwed, unsent: pressesUnsent, stillSending, loggedAt, lost: !!hostedSlug && (offline || resolveWaiting), ran: ranLast })}
-          onStopSending={stopSending}
+          onStopSending={stopEverySend}
           serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
           programChip={
             chipGraphic ? (

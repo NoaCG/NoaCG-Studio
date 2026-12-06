@@ -171,6 +171,11 @@ export interface CueDraft {
   /** Listen to the browser's moments while the page shows this draft; the stop answered also saves
    *  at once what is owed. */
   listen: (adapters: CueDraftAdapters) => () => void;
+  /** A write that was not this typing's own (a recovery, another write of the page) moved its cue
+   *  from `from` to `to`, and the typing carries on over `to` (the history moved it, #2839): an edit
+   *  recorded from here on may be applied over `to` on the next visit (#2885). A typing on another
+   *  cue, or one the cue's old text does not hold, is left alone. */
+  rebased: (from: CueRecord, to: CueRecord) => void;
 }
 
 /** A cue's text from the draft when the draft is this cue's, else from the record. */
@@ -550,6 +555,20 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
         return;
       }
       void io.writeCue(e.cueId, e.fields, cue).then(saved => { if (saved) clear(); });
+    },
+    rebased: (from, to) => {
+      if (startedFrom?.cueId !== to.id) return;
+      const moved = textOf(to);
+      // A tracked typing is recovered over its first text alone (model/shows.ts
+      // `recoverPersonalCueDraft`), so that text moves; any other lists the new text with the rest.
+      if (startedFrom.stream) {
+        if (!holds(from, startedFrom.original)) return;
+        for (const entry of startedFrom.texts) if (entry.text === startedFrom.original) entry.text = moved;
+        startedFrom.original = moved;
+      } else if (startedFrom.texts.some(entry => holds(from, entry.text))) startedFrom.texts.push({ text: moved });
+      else return;
+      // A record this page already wrote (a hide before the move) is moved with it.
+      refreshOwn(to.id);
     },
     listen: (adapters) => {
       // Hidden, going or pausing: what is owed is saved; when the page may go it is also recorded

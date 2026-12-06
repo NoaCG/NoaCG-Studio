@@ -59,7 +59,7 @@ const sel = (extra = {}) => ({
  * One session, one verbs module, a scripted page and wire. `wire` answers each send with a held
  * promise; `flushes` holds each save wait. `log` records every call in order.
  */
-function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, ioWith = {} } = {}) {
+function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, ioWith = {} } = {}) {
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
@@ -127,6 +127,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
       return h.promise;
     },
     boundFields: (graphic) => bound[graphic] ?? {},
+    voteFigures: (graphic) => voteFigures[graphic] ?? [],
     // A cue's live candidate as control/selectionAir.ts would answer it (E7.1): none by default.
     selectionFor: (cue) => selections[cue.id] ?? { status: 'none' },
     // What a typed cue sends (model/ografTyped.ts `typedForSend`, E1.2a): a page that sends none
@@ -752,6 +753,54 @@ test('All out answered with a graphic pressed again keeps that graphic up; a fai
   assert.equal(r2.log.filter(([k]) => k === 'headsStillOn').length, 0);
 });
 
+// #2656: All out is sent until it lands, but the offline clear (offline-clear O1) and the panic
+// button do not wait for that: past the old 4 s window it clears through the Bridge once, All out
+// can be pressed again, and the sentence the unload asks the operator to act on stays said.
+test('an All out still being sent past the old window clears through the Bridge once, frees the button and keeps its sentence (#2656)', async () => {
+  const stops = [];
+  const r = rig({ liveCue: { Strap: 'c1' }, ioWith: { stopSending: (opts) => stops.push(opts) } });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  const a = r.verbs.allOut();
+  await settle();
+  assert.deepEqual(stops, [{ keepAllOuts: true }], 'an earlier All out still being sent goes on');
+  // Each batch still out says so; the first says it for the press.
+  r.sends[0].stillSending();
+  r.sends[0].stillSending();
+  await settle();
+  assert.deepEqual(r.log.filter(([k]) => k === 'clearing'), [['clearing', true], ['clearing', false]], 'All out can be pressed again');
+  assert.deepEqual(r.notes, ['bridge: All out did not reach the cloud in time.']);
+  // It lands later: the heads are asked as always, and the unload's sentence is not lost.
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await a;
+  assert.equal(r.log.filter(([k]) => k === 'headsStillOn').length, 1);
+  assert.equal(r.log.filter(([k]) => k === 'clearing').length, 2, 'a later All out clearing now is left alone');
+  assert.deepEqual(r.notes.at(-1), 'bridge: All out did not reach the cloud in time.');
+
+  // Stopped after the unload: the stop is said, and so is what the unload asks for.
+  const r2 = rig({ liveCue: { Strap: 'c1' } });
+  r2.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  const b = r2.verbs.allOut();
+  await settle();
+  r2.sends[0].stillSending();
+  await settle();
+  r2.sends[0].answer.reject(new Error('sending stopped'));
+  await b;
+  assert.deepEqual(r2.notes.at(-1), 'bridge: All out failed: sending stopped. bridge: All out did not reach the cloud in time.');
+
+  // Nothing of this production on CasparCG: nothing is said until the send ends.
+  const r3 = rig({ liveCue: { Strap: 'c1' } });
+  r3.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  r3.page.clearThroughBridge = async (note) => note;
+  const c = r3.verbs.allOut();
+  await settle();
+  r3.sends[0].stillSending();
+  await settle();
+  assert.deepEqual(r3.notes, []);
+  r3.sends[0].answer.resolve({ ...noneLeft });
+  await c;
+  assert.deepEqual(r3.notes, []);
+});
+
 test('guarded All out keeps a failed player cut through a second success and a graphic failure', async () => {
   const r = rig({ liveCue: { Strap: 'c1' } });
   r.page.livePlayoutLayers = [{ cue: serverCue('audio') }, { cue: serverCue('clips') }];
@@ -1263,6 +1312,51 @@ test('an event with no payload sends the bare event, and nothing on a layer that
   await going;
   await r.verbs.event(sel({ selectedGraphic: 'Score', selectedLayerLive: false }), { event: 'go' });
   assert.equal(r.sends.length, 1);
+});
+
+test("a vote board press sends the on-air cue's figures as an update ahead of its event, Continue too; a bound figure stays the tree's (#2725)", async () => {
+  const airCue = graphicCue('v1', 'Score', { f0: 'Encore?', f1: 'Yes | 4\nNo | 2', f2: '6 votes · voting closed', f3: 'closed' });
+  const r = rig({ voteFigures: { Score: ['f1', 'f2', 'f3'] }, bound: { Score: { f3: 'vote/status' } } });
+  const view = sel({ selectedCue: airCue, selectedGraphic: 'Score', selectedLayerLive: true, airCue });
+  const closing = r.verbs.event(view, { event: 'close' });
+  await settle();
+  assert.deepEqual(sentAs(r.sends[0].batches), [
+    [
+      { graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 4\nNo | 2', f2: '6 votes · voting closed' } } },
+      { graphic: 'Score', msg: { t: 'event', event: 'close' } },
+    ],
+  ]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await closing;
+  const going = r.verbs.next(view);
+  await settle();
+  assert.deepEqual(r.sends[1].batches[0].map((i) => i.msg.t), ['update', 'next']);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await going;
+  // A board that is no vote sends the bare event, as before.
+  const plain = rig();
+  const pressing = plain.verbs.event(view, { event: 'close' });
+  await settle();
+  assert.deepEqual(plain.sends[0].batches, [[{ graphic: 'Score', msg: { t: 'event', event: 'close' } }]]);
+  plain.sends[0].answer.resolve({ ...noneLeft });
+  await pressing;
+});
+
+test("Continue on a vote board waits for a Take still out on its layer, and sends no figures once another cue took it (#2725 review)", async () => {
+  const a = graphicCue('a1', 'Score', { f1: 'Yes | 4\nNo | 2', f2: '6 votes · voting closed' });
+  const b = graphicCue('b1', 'Score', { f1: 'Red | 0\nBlue | 0', f2: '0 votes · voting open' });
+  const r = rig({ liveCue: { Score: 'a1' }, voteFigures: { Score: ['f1', 'f2'] } });
+  const taking = r.verbs.take(b);
+  await settle();
+  const going = r.verbs.next(sel({ selectedCue: a, selectedGraphic: 'Score', selectedLayerLive: true, airCue: a }));
+  await settle();
+  assert.equal(r.sends.length, 1, 'Continue waits for the Take before it');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await taking;
+  await going;
+  await settle();
+  assert.equal(r.sends.length, 1, "nothing of A's vote goes onto B");
+  assert.ok(r.notes.some((n) => n.includes('changed')));
 });
 
 test('a bound event moves the tree once it went or its outcome is unknown, and not when refused, failed with an answer, skipped or superseded (fix-2617 R8a)', async () => {

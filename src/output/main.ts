@@ -1180,13 +1180,16 @@ async function boot(): Promise<void> {
       commanded.add(row.graphic);
     }
     const speaking = speakingClocks.get(row.graphic);
+    // ONE "now" for the row: a row with no server time gives its clock stamps and its event the
+    // same instant, which is how the debate engine tells a penalty the wire has docked (#2914).
+    const rowNow = Date.now();
     // A graphic carries one kind of clock or the other, never both: the match clock is read from
     // `.<prefix>-clock` and the speaking pair from `data-speaking`, and no design draws both.
     const effect = clock
-      ? clockRowEffect(row, clock, mergedData.get(row.graphic)?.[clock.field], Date.now())
+      ? clockRowEffect(row, clock, mergedData.get(row.graphic)?.[clock.field], rowNow)
       : null;
     const pairEffect = speaking
-      ? speakingClockRowEffect(row, speaking, mergedData.get(row.graphic), Date.now())
+      ? speakingClockRowEffect(row, speaking, mergedData.get(row.graphic), rowNow)
       : null;
     if (clock && effect?.when === 'before') applyClock(row.graphic, { [clock.field]: effect.value });
     if (pairEffect?.when === 'before') applyClock(row.graphic, pairEffect.values);
@@ -1202,7 +1205,7 @@ async function boot(): Promise<void> {
       // A Take that replaces a graphic with a newer body waiting airs that body (G1): the swap
       // hands it the values held above, and this play is its entrance.
       if (msg.t === 'play') swapper.beforePlay(row.graphic);
-      stage.apply(row.graphic, msg.t === 'event' ? { ...msg, at: rowInstant(row.created_at, Date.now()) } : msg, at);
+      stage.apply(row.graphic, msg.t === 'event' ? { ...msg, at: rowInstant(row.created_at, rowNow) } : msg, at);
       if (msg.t === 'play') countPlay();
     }
     // Cleared: a newer body waiting for it takes over once the exit has finished.

@@ -18,7 +18,7 @@ function harness() {
   let shows = [{ id: 'p', version: 2, name: 'Show', graphics: [{ id: 'g', name: 'G', template: {} }],
     cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
   const recovery = deferred();
-  const holds = [], observers = new Set(), notes = [], cancelled = [];
+  const holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [];
   /** What the held recovery writes once released, as `recoverPersonalCueDraft` answers it. */
   let recover = () => ({ settled: true });
   const put = next => {
@@ -54,7 +54,8 @@ function harness() {
     module, exports: module.exports, require: name => stubs[name], structuredClone, Promise, JSON, Set, Map, Error,
     window: { addEventListener() {}, removeEventListener() {} },
   });
-  const hook = module.exports.useRundownHistory(shows[0], () => {}, message => notes.push(message), () => null, () => cancelled.push(true));
+  const hook = module.exports.useRundownHistory(shows[0], () => {}, message => notes.push(message), () => null, () => cancelled.push(true),
+    (from, to) => rebases.push([from.id, from.values.name, to.values.name]));
   const cue = id => shows[0].cues.find(c => c.id === id);
   /** The checked writer `updateShowCueChecked` stands for: refuses a cue whose text moved. */
   const setName = (id, name) => expected => {
@@ -70,7 +71,9 @@ function harness() {
     after();
     return { settled: true, change };
   }; };
-  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, holds, notes, cancelled, recovery, elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
+  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, holds, notes, cancelled, rebases, recovery,
+    remove: id => () => { put([{ ...shows[0], cues: shows[0].cues.filter(c => c.id !== id) }]); return { shows, error: null }; },
+    elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
 }
 
 test('a group opened behind a queued draft write snapshots after it, so the new typing survives (#2394)', async () => {
@@ -130,6 +133,7 @@ test('typing started on a cue while its recovery is queued is saved over the rec
   assert.equal(h.cue('a').values.name, 'typed', 'the typing is stored over the recovered text');
   assert.equal(h.cancelled.length, 0, 'the typing was never discarded');
   assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED), 'the history was not cleared');
+  assert.deepEqual(h.rebases, [['a', 'one', 'owed']], 'the cue draft is told its base moved (#2885)');
   // Undo takes the typing back to the recovered text, then the recovery back.
   assert.equal(await h.hook.restore('undo'), true);
   assert.equal(h.cue('a').values.name, 'owed');
@@ -178,6 +182,7 @@ test('typing on another cue while a recovery lands is untouched and the history 
   assert.equal(h.cue('b').values.name, 'typed');
   assert.equal(h.cancelled.length, 0);
   assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED));
+  assert.deepEqual(h.rebases, [], 'a typing on another cue keeps its base');
   assert.equal(await h.hook.restore('undo'), true);
   assert.equal(h.cue('b').values.name, 'one');
   assert.equal(await h.hook.restore('undo'), true);
@@ -197,6 +202,7 @@ test('typing whose base is not the text the recovery replaced is not moved onto 
   assert.equal(h.cue('a').values.name, 'owed', 'a typing from another text never overwrites the recovery');
   assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the drop is reported');
   assert.equal(h.cancelled.length, 1, 'the typing is discarded');
+  assert.deepEqual(h.rebases, [], 'nor is its base moved');
   assert.equal(await h.hook.restore('undo'), false, 'nothing is left to undo');
 });
 
@@ -235,4 +241,38 @@ test('a change made elsewhere folded into the recovery is reported, never record
   assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the change is reported and the history cleared');
   assert.equal(h.cue('a').values.name, 'typed', 'the typing is kept through the clear');
   assert.equal(h.cancelled.length, 0);
+});
+
+test('an untracked recovery written under typing on its cue moves the typing and tells the cue draft (#2885)', async () => {
+  const h = harness();
+  h.hook.beginGroup('a:name', h.cue('a'));
+  // The page's recovery of an owed edit with no stream goes through the history as a save of its own.
+  const recovered = h.hook.writeDraft('a', h.setName('a', 'owed'), structuredClone(h.cue('a')));
+  const typed = h.hook.writeDraft('a', h.setName('a', 'typed'));
+  assert.deepEqual(await Promise.all([recovered, typed]), [true, true]);
+  await h.hook.settle();
+  assert.equal(h.cue('a').values.name, 'typed');
+  assert.deepEqual(h.rebases, [['a', 'one', 'owed']], 'only the recovery moved the base, not the typing\'s own save');
+});
+
+test('a typing\'s own saves never tell the cue draft its base moved (#2885)', async () => {
+  const h = harness();
+  h.hook.beginGroup('a:name', h.cue('a'));
+  assert.equal(await h.hook.writeDraft('a', h.setName('a', 'two')), true);
+  assert.equal(await h.hook.writeDraft('a', h.setName('a', 'three')), true);
+  await h.hook.settle();
+  assert.deepEqual(h.rebases, []);
+});
+
+test('a typing whose cue this page deleted goes with it, and its late save changes nothing', async () => {
+  const h = harness();
+  h.hook.beginGroup('a:name', h.cue('a'));
+  await h.hook.closeGroup();
+  assert.equal(await h.hook.write(h.remove('a'), 'Delete cue'), true);
+  assert.equal(await h.hook.writeDraft('a', h.setName('a', 'typed')), false);
+  await h.hook.settle();
+  assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED), 'the history was not cleared');
+  assert.deepEqual(h.rebases, []);
+  assert.equal(await h.hook.restore('undo'), true, 'the delete is still a step');
+  assert.equal(h.cue('a').values.name, 'one');
 });

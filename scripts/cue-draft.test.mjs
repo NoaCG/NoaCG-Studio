@@ -1128,3 +1128,65 @@ test('#2589 D9: an overtaken save that the later save fails to carry answers tha
   assert.equal(await first, false);
   stop();
 });
+
+// #2885: a write that was not the typing's own (a recovery) moved its cue under it, and the history
+// moved the typing with it (#2839). A reload before the typing's own save lands must still find a
+// base the store holds.
+const RECOVERED = { ...OPENER, values: { ...OPENER.values, f0: 'Recovered' } };
+const tracking = () => ({ start: () => STREAM, account: () => null, recover: async () => false, forget: () => {} });
+
+test('#2885: a tracked typing whose cue a recovery moved records the recovered text as its base', () => {
+  const h = harness(tracking());
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { label: 'Typed' });
+  h.draft.rebased(OPENER, RECOVERED);
+  for (const hide of h.listeners.hide) hide(true);
+  assert.deepEqual(h.owed.bases, [{ label: 'Opener', note: null, values: { f0: 'Recovered', f1: 'Host' } }],
+    'the next visit recovers over the text the store holds');
+  assert.equal(h.owed.fields.label, 'Typed');
+  stop();
+});
+
+test('#2885: an untracked typing lists the recovered text under its edit, and the next visit writes over it', () => {
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { label: 'Typed' });
+  h.draft.rebased(OPENER, RECOVERED);
+  for (const hide of h.listeners.hide) hide(true);
+  assert.deepEqual(h.owed.bases.map(base => base.values.f0), ['Anna Riva', 'Recovered']);
+  stop();
+  // The tab died before the save landed: the store holds the recovered text.
+  const next = harness();
+  next.owed = structuredClone(h.owed);
+  next.records.set('c1', RECOVERED);
+  next.draft.recover();
+  assert.deepEqual(next.writes.map(w => [w.cueId, w.fields.label]), [['c1', 'Typed']], 'the typing is not lost');
+});
+
+test('#2885: a record this page wrote on a hide before the move is moved with it', () => {
+  for (const store of [undefined, tracking()]) {
+    const h = harness(store);
+    h.retainOk = new Promise(() => {});
+    const stop = h.draft.listen(h.adapters);
+    h.draft.edit(OPENER, { label: 'Typed' });
+    for (const hide of h.listeners.hide) hide(true);
+    for (const shown of h.listeners.shown) shown();
+    h.draft.rebased(OPENER, RECOVERED);
+    assert.equal(h.owed.bases.at(-1).values.f0, 'Recovered');
+    stop();
+  }
+});
+
+test('#2885: a move of another cue, or from a text the typing did not start from, changes no base', () => {
+  for (const [from, to] of [[CLOSER, { ...CLOSER, label: 'Moved' }], [{ ...OPENER, label: 'Elsewhere' }, RECOVERED]]) {
+    for (const store of [undefined, tracking()]) {
+      const h = harness(store);
+      const stop = h.draft.listen(h.adapters);
+      h.draft.edit(OPENER, { label: 'Typed' });
+      h.draft.rebased(from, to);
+      for (const hide of h.listeners.hide) hide(true);
+      assert.deepEqual(h.owed.bases.map(base => base.values.f0), ['Anna Riva']);
+      stop();
+    }
+  }
+});

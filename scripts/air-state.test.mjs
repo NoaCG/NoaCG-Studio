@@ -635,6 +635,17 @@ test('#2161: on the monitor a penalty keeps what the cue sent, so the next resen
   assert.equal(speakingClockAt(m.update(2)[0].msg.data.fa, T + 2 * MINUTE), '02:50');
 });
 
+test('#2914: on the monitor a penalty event carries the instant its docked stamp is written at', () => {
+  // The engine skips a dock the wire has already made only when the two instants are the same one.
+  const m = debateMonitor();
+  m.update(0);
+  m.event('switch', 0);
+  const [event, stamp] = m.event('penalty', 1);
+  assert.equal(event.msg.t, 'event');
+  assert.equal(event.msg.at, T + MINUTE);
+  assert.equal(clockOriginOf(stamp.msg.data.fa), event.msg.at);
+});
+
 test('#2161: on the monitor Reset is to the allowance on screen, and the cue\'s older time does not undo it', () => {
   const m = debateMonitor();
   m.update(0);

@@ -34,7 +34,7 @@ export function ProductionLinksDialog({
       <div className="dlg-pair">
         <code className="prod-url">{url ?? 'Available after publishing'}</code>
         <button onClick={() => url && onCopy(kind, url)} disabled={!url} data-testid={`copy-${kind === 'join' ? 'join' : kind}-url`}>
-          {copied === kind ? '✓ Copied' : 'Copy'}
+          {copied === kind ? 'Link copied' : 'Copy'}
         </button>
         {/* Everything audience lives in Interaction (interaction spec AC-1): the row points there
             rather than explaining, since Links holds one row per link and no explanations. */}

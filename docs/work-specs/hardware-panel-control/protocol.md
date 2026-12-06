@@ -191,6 +191,8 @@ Then, in this order, on each `press`:
 
 5. Not allowed now, by the page's own enabled state (`allowed` in the state, `blocked` for
    `take-cue` and `trigger-cue`): `not-allowed`, with the page's own sentence when it has one.
+   `trigger-cue` is also refused on a cue on air whose server Take is still out (a Re-take on its
+   way), which `blocked` leaves out because that cue's `take-cue` takes it off (issue #2835).
 6. Run `onVerb(verb, {repeat: false, cue: target})`: `ran`. `trigger-cue` plays or restarts that
    cue and leaves the selection and PREVIEW where they are. "Ran" means dispatched; what aired
    shows in the next `state`. A Take the dispatcher sends carries the page's own Step 2 sender
@@ -327,7 +329,7 @@ refresh.
 | `space` | what `take` does now: `take`, `take-off`, `preview`, or `from-the-top` for a One-by-one folder's step back to its first cue, which airs nothing; null with nothing selected. A reader that does not know a value treats it as null |
 | `live` | the cue ids on air now, graphics and server cues |
 | `allowed` | each panel verb's enabled state as the page draws it; `select-cue`, `take-cue` and `trigger-cue` are per row |
-| `blocked` | row ids whose `take-cue` or `trigger-cue` would be refused now |
+| `blocked` | row ids whose `take-cue` or `trigger-cue` would be refused now; a `trigger-cue` on a cue on air whose server Take is still out is refused too, though its row is not listed (step 5) |
 | `clip` | null, or the clip the clock follows: `phase` is `counting`, `holding`, `paused` or `looping`; `start` and `end` in the page's clock (ms) or null when unknown; `remaining` in seconds at `at` |
 | `bridge` | `ok`, `down`, or `off` when this page has no Bridge configured |
 | `step` | null, or for a held One-by-one folder `{"next": {"cue": "cue_8f2a", "label": "Score"}, "started": true, "up": true}`: `next` the cue a press of `take` airs next (null at the folder's end), `started` when the page's TAKE reads NEXT (something of the folder taken or up), `up` when part of the folder is on air or its Take is being sent. A `take` press is `stale` when `next` changed since its key was drawn. Added in issue #2156; absent from an older page, and an older module ignores it |

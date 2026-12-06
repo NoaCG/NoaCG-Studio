@@ -230,6 +230,9 @@ test('the snapshot names the row the verbs act on, what SPACE does, which own-Ta
   // A cue whose server Take is still out (issue #2811): its own key is refused, so the panel is told
   // the press did nothing; once it is on air its key takes it off again.
   assert.deepEqual(panelSnapshot(live, facts({ live: new Set(['c1']), taking: new Set(['c1', 'c2']) })).blocked, ['c2']);
+  // Its Play now plays nothing meanwhile, on air or not (#2835).
+  assert.deepEqual(panelSnapshot(live, facts({ live: new Set(['c1']), taking: new Set(['c1', 'c2']) })).playBlocked, ['c2', 'c1']);
+  assert.deepEqual(snap.playBlocked, snap.blocked);
   assert.equal(snap.bridge, 'ok');
   assert.equal(panelSnapshot(verbView(inputs({ bridgeDown: true })), facts()).bridge, 'down');
   assert.equal(panelSnapshot(verbView(inputs({ bridgeDown: true })), facts({ configured: false })).bridge, 'off');

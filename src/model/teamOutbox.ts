@@ -53,3 +53,10 @@ export function acknowledgeTeamEdit(owner: string, id: string, local: Show): voi
   delete box.edits[id];
   durable.setItem(KEY, JSON.stringify(box));
 }
+/** The production itself was deleted by this account: its held edit goes with it. */
+export function forgetTeamEdit(owner: string, id: string): void {
+  const box = read(owner);
+  if (!(id in box.edits)) return;
+  delete box.edits[id];
+  durable.setItem(KEY, JSON.stringify(box));
+}

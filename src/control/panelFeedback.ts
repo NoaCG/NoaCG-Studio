@@ -66,6 +66,10 @@ export interface PanelSnapshot {
   live: string[];
   allowed: Record<SharedPanelVerb, boolean>;
   blocked: string[];
+  /** Row ids whose `trigger-cue` would be refused now, when that is not `blocked`: a cue on air whose
+   *  server Take is still out takes off with `take-cue` but plays nothing from Play now (issue #2835).
+   *  Page-side only, never on the wire; absent, `blocked` answers for both. */
+  playBlocked?: string[];
   clip: PanelClip | null;
   bridge: 'ok' | 'down' | 'off';
   rows: PanelRow[];
@@ -149,7 +153,8 @@ const END_JITTER_MS = 250;
 /** Whether a panel would see a difference: everything but the clock's own drift. */
 export function snapshotChanged(prev: PanelSnapshot | null, next: PanelSnapshot): boolean {
   if (!prev) return true;
-  const strip = (s: PanelSnapshot) => JSON.stringify({ ...s, rows: undefined, clip: s.clip ? { ...s.clip, end: null, remaining: null } : null });
+  // `playBlocked` is not on the wire: a change of it alone shows the panel nothing.
+  const strip = (s: PanelSnapshot) => JSON.stringify({ ...s, rows: undefined, playBlocked: undefined, clip: s.clip ? { ...s.clip, end: null, remaining: null } : null });
   if (strip(prev) !== strip(next)) return true;
   const a = prev.clip;
   const b = next.clip;
@@ -535,7 +540,13 @@ export function judgePress(
       return { outcome: 'stale', note: 'the clip changed since' };
     }
   }
-  if (verb === 'take-cue' || verb === 'trigger-cue' ? now.blocked.includes(target) : verb !== 'select-cue' && !now.allowed[verb]) {
+  const refused =
+    verb === 'take-cue'
+      ? now.blocked.includes(target)
+      : verb === 'trigger-cue'
+        ? (now.playBlocked ?? now.blocked).includes(target)
+        : verb !== 'select-cue' && !now.allowed[verb];
+  if (refused) {
     return { outcome: 'not-allowed', note: `${verbWords(verb)} is not allowed right now` };
   }
   return null;

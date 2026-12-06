@@ -1740,7 +1740,7 @@ test('a debate’s two clocks survive a renderer reboot: the stamp says which on
     ['take', null],                          // an update never moves a clock
     ['switch (A opens)', 'before'],          // the stamp must be in the document before the call
     ['update (round label)', null],
-    ['penalty (A)', 'after'],                // the engine docks it too; writing first docks twice
+    ['penalty (A)', 'after'],                // the engine skips a side already stamped at this instant
     ['switch (to B)', 'before'],
     ['switch (back to A)', 'before'],
     ['stop (off air)', 'after'],

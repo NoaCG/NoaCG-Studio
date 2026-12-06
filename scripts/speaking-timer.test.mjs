@@ -29,8 +29,8 @@ const { compileBinding } = await load('src/templates/importedDesign/behaviour.ts
 const { parseBehaviourData } = await load('src/blocks/behaviourData.ts');
 
 /** The Debate Floor engine's bytes (sha256 of `debateFloorRuntimeJs()`): TL6's at d69fa42, plus the
- *  guard against an overtaken call (#2731). */
-const BUILT_IN_ENGINE = '010ed9026ea37ec48954578eec4642711758c5b401874b2d036ba4ac77ef8ed6';
+ *  guard against an overtaken call (#2731) and against docking a penalty the wire has docked (#2914). */
+const BUILT_IN_ENGINE = '24c7ac6e0517e93e7e1aba967e7a7a9af9fb903261a141fc6a1e5283dc7c85bd';
 
 const artwork = [
   { field: 'f0', ftype: 'textfield', title: 'Debater A', value: 'Maya' },
@@ -39,7 +39,7 @@ const artwork = [
 ];
 const binding = { recipe: 'speaking', rows: ['A', 'B'], fields: { time: { A: 1, B: 2 } }, layers: { 'time.speaking': { A: 'c0', B: 'c1' }, penalty: 'c2' } };
 
-test('the built-in Debate Floor engine is the one it always was', () => {
+test('the built-in Debate Floor engine is the one pinned above', () => {
   assert.equal(createHash('sha256').update(debateFloorRuntimeJs()).digest('hex'), BUILT_IN_ENGINE);
 });
 
@@ -125,4 +125,62 @@ test('a Switch\'s call that lands after the next Switch\'s stamp leaves the floo
   ctx.noacgEventAt = now.ms;
   ctx.runSpeakerA();
   assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:15', 1]);
+});
+
+/** A has banked 04:00 and B took the floor 40 s ago from 05:00, as /output's wire leaves them. */
+function bSpeaking(now) {
+  const engine = runEngine(now);
+  const { ctx } = engine;
+  ctx.speakingClockUpdate('ca', '04:00@/05:00/05:00');
+  ctx.noacgEventAt = now.ms - 40_000;
+  ctx.speakingClockUpdate('cb', `05:00@${now.ms - 40_000}/05:00/05:00`);
+  ctx.runSpeakerB();
+  assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:20', 1]);
+  return engine;
+}
+
+test('a penalty whose docked stamp reaches the board before the machine\'s call docks once (#2914)', () => {
+  // /output's order: the event, then the wire's docked stamp, then applyPenalty a frame later.
+  const now = { ms: 1_800_000_000_000 };
+  const engine = bSpeaking(now);
+  const { ctx } = engine;
+  ctx.noacgEventAt = now.ms;
+  ctx.speakingClockUpdate('cb', `04:10@${now.ms}/05:00/05:00`);
+  ctx.applyPenalty();
+  assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:10', 1]);
+  assert.equal(ctx.debateDocked, 'b', 'the docked side still wears the penalty');
+  now.ms += 5_000;
+  ctx.debateTick();
+  assert.equal(engine.b(), '04:05', 'and keeps running');
+});
+
+test('a penalty the wire has not stamped is docked by the engine, once (#2914)', () => {
+  // The editor's simulator, or a stamp still on its way: only the machine's call docks.
+  const now = { ms: 1_800_000_000_000 };
+  const engine = bSpeaking(now);
+  const { ctx } = engine;
+  ctx.noacgEventAt = now.ms;
+  ctx.applyPenalty();
+  assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:10', 1]);
+  // A stamp arriving after the call carries the same docked time, and changes nothing.
+  ctx.speakingClockUpdate('cb', `04:10@${now.ms}/05:00/05:00`);
+  assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:10', 1]);
+});
+
+test('a penalty and a Switch in one poll dock only the speaker the penalty was for, once (#2914)', () => {
+  // Penalty at t, Switch at t + 2 s, both before the next frame: the wire docks B at t and hands A
+  // the floor at t + 2 s, and only then do applyPenalty and runSpeakerA run.
+  const now = { ms: 1_800_000_000_000 };
+  const engine = bSpeaking(now);
+  const { ctx } = engine;
+  ctx.noacgEventAt = now.ms;
+  ctx.speakingClockUpdate('cb', `04:10@${now.ms}/05:00/05:00`);
+  now.ms += 2_000;
+  ctx.speakingClockUpdate('cb', '04:08@/05:00/05:00');
+  ctx.speakingClockUpdate('ca', `04:00@${now.ms}/05:00/05:00`);
+  ctx.noacgEventAt = now.ms;
+  ctx.applyPenalty();
+  ctx.runSpeakerA();
+  assert.deepEqual([engine.a(), engine.b(), engine.running()], ['04:00', '04:08', 1]);
+  assert.equal(ctx.debateDocked, 'b', 'the docked speaker wears the penalty, not the one now speaking');
 });
