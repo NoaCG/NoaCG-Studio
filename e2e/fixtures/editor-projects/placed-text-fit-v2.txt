@@ -1,0 +1,63 @@
+// Fit every "shrink" line to the room its design gives it. Called after each update()
+// (see update() above) and once when the DOM is ready, so the sample text fits too.
+//
+// How it works: the line's WRAPPER carries the max-width — the slot. The line itself is an
+// inline-block that keeps its natural width, so comparing the two says whether the value
+// overflows. If it does, the font-size comes down by the same ratio (a couple of passes,
+// because type does not scale perfectly linearly) but never below FIT_MIN_RATIO of the
+// design size — past that the line would be unreadable on air, which is worse than tight.
+var FIT_MIN_RATIO = 0.55;        // never shrink below 55% of the size the design asks for
+
+function fitPlacedText() {
+  var lines = document.querySelectorAll('[data-fit="shrink"]');
+  for (var i = 0; i < lines.length; i++) fitOnePlacedLine(lines[i]);
+}
+
+function fitOnePlacedLine(el) {
+  var slot = el.parentNode;
+  if (!slot || !slot.getBoundingClientRect) return;
+  el.style.fontSize = '';                       // refit from the authored design size
+  var room = slot.getBoundingClientRect().width;
+  var design = parseFloat(window.getComputedStyle(el).fontSize);
+  if (!room || !design) return;
+  var floor = design * FIT_MIN_RATIO;
+  for (var pass = 0; pass < 3; pass++) {
+    var natural = el.getBoundingClientRect().width;
+    if (natural <= room) return;
+    var current = parseFloat(window.getComputedStyle(el).fontSize);
+    var next = Math.max(floor, current * (room / natural));
+    el.style.fontSize = next + 'px';
+    if (next === floor) return;                 // unreadable type is not a fit
+  }
+  if (el.getBoundingClientRect().width <= room) return;
+
+  // Hinting can make glyph widths change in steps instead of proportionally (#775).
+  // Bracket the actual width: lower fits, upper overflows. Twelve measurements bound
+  // the remaining size interval to 1/4096, without a pixel margin or unbounded loop.
+  var upper = parseFloat(window.getComputedStyle(el).fontSize);
+  var lower = floor;
+  el.style.fontSize = lower + 'px';
+  if (el.getBoundingClientRect().width > room) return; // the floor itself cannot fit
+  for (var settle = 0; settle < 12; settle++) {
+    var middle = (lower + upper) / 2;
+    el.style.fontSize = middle + 'px';
+    if (el.getBoundingClientRect().width <= room) lower = middle;
+    else upper = middle;
+  }
+  el.style.fontSize = lower + 'px';              // a size actually measured to fit
+}
+
+// The static sample text needs fitting too, before any update() arrives. This file loads in
+// <head>, so the lines do not exist yet - wait for the DOM.
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', fitPlacedText);
+} else {
+  fitPlacedText();                              // DOM already parsed (e.g. an inline preview build)
+}
+
+// …and again once the webfonts are in. The design's face loads with font-display: swap, so
+// the first pass would otherwise measure the FALLBACK font - usually narrower than the real
+// one, which leaves the fitted line overflowing its slot the moment the face swaps in.
+if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
+  document.fonts.ready.then(fitPlacedText);
+}

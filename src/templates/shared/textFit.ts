@@ -130,18 +130,39 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
   document.fonts.ready.then(fitPlacedText);
 }`;
 
-/** Current emitted fitter; the surrounding readiness/update hooks are unchanged. */
-export const TEXT_FIT_RUNTIME_JS = TEXT_FIT_RUNTIME_V1.replace(FIT_ONE_PLACED_LINE_V1, () => FIT_ONE_PLACED_LINE);
+/** The bisecting fitter with the original readiness hooks (emitted 2026-11-13 to now). */
+const TEXT_FIT_RUNTIME_V2 = TEXT_FIT_RUNTIME_V1.replace(FIT_ONE_PLACED_LINE_V1, () => FIT_ONE_PLACED_LINE);
+
+const LATE_FACE_REFIT = `
+
+// …and whenever a face finishes loading after that. A face is fetched only once some text
+// needs it, so a name written by update() into a line that was empty or hidden at load
+// starts its face AFTER ready has resolved. That fit measured the fallback font, and the
+// line ran past its slot once the wider real face arrived (#775).
+if (document.fonts && document.fonts.addEventListener) {
+  document.fonts.addEventListener('loadingdone', fitPlacedText);
+}`;
+
+/** Current emitted runtime: V2 plus a refit for every face that lands later. */
+export const TEXT_FIT_RUNTIME_JS = TEXT_FIT_RUNTIME_V2 + LATE_FACE_REFIT;
+
+/** Every complete block this product has emitted before, oldest first. */
+const KNOWN_OLD_RUNTIMES = [TEXT_FIT_RUNTIME_V1, TEXT_FIT_RUNTIME_V2];
 
 /** Prepare only a known emitted raster fit for OUTPUT. No source/store write belongs here.
  * A changed, partial, duplicated or SVG runtime remains its author's code. LF and CRLF
- * blocks are recognized independently so bytes outside the replaced block stay untouched. */
+ * blocks are recognized independently so bytes outside the replaced block stay untouched.
+ * V2 is a prefix of the current runtime, so the current one is recognized first. */
 export function preparePlacedTextOutput(js: string): string {
   if (js.includes(SVG_TEXT_FIT_MARKER) || js.split(TEXT_FIT_MARKER).length !== 2) return js;
-  const old = js.includes(TEXT_FIT_RUNTIME_V1) ? TEXT_FIT_RUNTIME_V1 : TEXT_FIT_RUNTIME_V1.replace(/\n/g, '\r\n');
-  if (!js.includes(old)) return js;
-  const live = old === TEXT_FIT_RUNTIME_V1 ? TEXT_FIT_RUNTIME_JS : TEXT_FIT_RUNTIME_JS.replace(/\n/g, '\r\n');
-  return js.replace(old, () => live);
+  for (const newline of ['\n', '\r\n']) {
+    if (js.includes(TEXT_FIT_RUNTIME_JS.replace(/\n/g, newline))) return js;
+    for (const known of KNOWN_OLD_RUNTIMES) {
+      const old = known.replace(/\n/g, newline);
+      if (js.includes(old)) return js.replace(old, () => TEXT_FIT_RUNTIME_JS.replace(/\n/g, newline));
+    }
+  }
+  return js;
 }
 
 /**

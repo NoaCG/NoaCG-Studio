@@ -8,11 +8,14 @@ import { parse } from 'acorn';
 import { TEXT_FIT_RUNTIME_JS, preparePlacedTextOutput } from '../src/templates/shared/textFit.ts';
 
 const old = readFileSync(new URL('../e2e/fixtures/editor-projects/placed-text-fit-v1.txt', import.meta.url), 'utf8');
+// The bisecting fitter as emitted from 2026-11-13, before the late-face refit (#775).
+const v2 = readFileSync(new URL('../e2e/fixtures/editor-projects/placed-text-fit-v2.txt', import.meta.url), 'utf8');
 
 test('only one complete known old emitted block is prepared, with surrounding bytes intact', () => {
   assert.equal(createHash('sha256').update(old).digest('hex'), 'e98eadc644f079d5287996ffacf8fff8cca8a871ce0ecb1488623d1d19314592');
-  for (const newline of ['\n', '\r\n']) {
-    const saved = old.replace(/\n/g, newline), live = TEXT_FIT_RUNTIME_JS.replace(/\n/g, newline);
+  assert.equal(createHash('sha256').update(v2).digest('hex'), 'd2a302a04eac45c7f5d26241550919c74841f6f372a491f2e47ce106b7b08e57');
+  for (const known of [old, v2]) for (const newline of ['\n', '\r\n']) {
+    const saved = known.replace(/\n/g, newline), live = TEXT_FIT_RUNTIME_JS.replace(/\n/g, newline);
     const before = '// Author $& and mixed line endings\r\nvar privateData = "keep";\n';
     const after = '\r\n// source/animation/field sentinels $` $\'\n';
     assert.equal(preparePlacedTextOutput(before + saved + after), before + live + after);
@@ -20,9 +23,18 @@ test('only one complete known old emitted block is prepared, with surrounding by
   }
 });
 
+test('the current runtime refits when a face lands after ready (#775)', () => {
+  const heard = [];
+  const context = { document: { readyState: 'loading', addEventListener() {}, querySelectorAll: () => [],
+    fonts: { ready: { then() {} }, addEventListener: (type, fn) => heard.push([type, fn]) } } };
+  runInNewContext(TEXT_FIT_RUNTIME_JS, context);
+  assert.deepEqual(heard.map(([type]) => type), ['loadingdone']);
+  assert.equal(heard[0][1], context.fitPlacedText);
+});
+
 test('custom, partial, duplicate, newer, unknown and SVG runtimes stay byte-identical', () => {
   for (const js of [old.replace('var FIT_MIN_RATIO = 0.55;', 'var FIT_MIN_RATIO = 0.6;'), old.slice(30), old + '\n' + old,
-    old + '\n' + TEXT_FIT_RUNTIME_JS, TEXT_FIT_RUNTIME_JS, 'function fitPlacedText() { /* mine */ }',
+    old + '\n' + TEXT_FIT_RUNTIME_JS, v2.replace('settle < 12', 'settle < 20'), v2 + '\n' + v2, TEXT_FIT_RUNTIME_JS, 'function fitPlacedText() { /* mine */ }',
     'function fitSvgText() {}\n' + old, 'function update(data) { return data; }\r\n']) assert.equal(preparePlacedTextOutput(js), js);
 });
 

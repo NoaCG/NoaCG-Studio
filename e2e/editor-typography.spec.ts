@@ -404,9 +404,8 @@ test('typed type survives save and reopen, and the simulator fits the long value
   await select(page, t.point);
   await setText(page, LONG);
   await choose(page, 'Weight', '700');
-  // Three quarters of the bold value's own width, which the fit can reach on any platform (within
-  // a tenth on Linux, as in the long-text test).
-  const room = Math.round((await rect(page, t.point)).width * .75), fitted = room * 1.1;
+  // Three quarters of the bold value's own width, which the fit reaches on every platform (#775).
+  const room = Math.round((await rect(page, t.point)).width * .75), fitted = room;
   await choose(page, 'Alignment', 'center');
   await choose(page, 'Long text', 'shrink');
   await number(page, 'Width', room);
@@ -496,4 +495,54 @@ test('bundled raster fonts fit the measured slot with bounded deterministic work
     else { expect(row.width, JSON.stringify(row)).toBeLessThanOrEqual(row.room); expect(row.glyphWidth).toBeLessThanOrEqual(row.room); }
   }
   expect(result.again).toEqual(result.after);
+});
+
+// #775 on a playout host: a line that is empty or hidden at load does not fetch its face, so
+// document.fonts.ready resolves first and update() fits the name in the fallback. Here the
+// fallback is condensed (Oswald, already loaded), so the stale fit visibly runs past the slot.
+test('a face that loads after the page settled still leaves each shrunk name inside its slot', async ({ page }) => {
+  await page.goto('/app');
+  const runtime = await page.evaluate(async () => (await __noacgImport('/src/templates/shared/textFit.ts')).TEXT_FIT_RUNTIME_JS);
+  const result = await page.evaluate(async ({ runtime, names }) => {
+    const late = ['LateSaira', 'LateInter'];
+    document.body.innerHTML = `<style>
+      @font-face{font-family:Narrow;src:url(/fonts/oswald.woff2);font-weight:100 900}
+      @font-face{font-family:LateSaira;src:url(/fonts/saira.woff2);font-weight:100 900}
+      @font-face{font-family:LateInter;src:url(/fonts/inter.woff2);font-weight:100 900}
+      .slot{width:500px;font-size:48px;white-space:nowrap}.line{display:inline-block;white-space:nowrap}</style>
+      <i style="font-family:Narrow">loaded first</i><div id="stage" style="display:none"></div>`;
+    const stage = document.getElementById('stage')!;
+    for (const family of late) for (const name of names) {
+      const slot = document.createElement('div'), line = document.createElement('span');
+      slot.className = 'slot'; line.className = 'line'; line.dataset.fit = 'shrink';
+      line.style.fontFamily = `${family}, Narrow`; line.textContent = name; slot.append(line); stage.append(slot);
+    }
+    const script = document.createElement('script'); script.textContent = runtime; document.body.append(script);
+    await document.fonts.ready;
+    const fallbackReady = document.fonts.check('48px Narrow');
+    const faces = () => [...document.fonts].filter(face => late.includes(face.family));
+    const pendingBefore = faces().map(face => face.status);
+    // What update() does on air for a line that was hidden at load: show the names, fit.
+    stage.style.display = '';
+    (window as unknown as { fitPlacedText(): void }).fitPlacedText();
+    // Listeners run in the order they were added, so the runtime's own refit has run when this hears it.
+    while (faces().some(face => face.status !== 'loaded')) {
+      await new Promise(done => document.fonts.addEventListener('loadingdone', done, { once: true }));
+    }
+    return { fallbackReady, pendingBefore, rows: [...stage.querySelectorAll<HTMLElement>('.line')].map(line => {
+      const range = document.createRange(); range.selectNodeContents(line);
+      return { family: line.style.fontFamily, text: line.textContent, room: line.parentElement!.getBoundingClientRect().width,
+        width: line.getBoundingClientRect().width, glyphs: range.getBoundingClientRect().width, size: parseFloat(getComputedStyle(line).fontSize) };
+    }) };
+  }, { runtime, names: ['Maximilian Oberhausen', 'Team Vitality Academy'] });
+  expect(result.fallbackReady).toBe(true);
+  expect(result.pendingBefore).toEqual(['unloaded', 'unloaded']);
+  expect(result.rows).toHaveLength(4);
+  for (const row of result.rows) {
+    const said = JSON.stringify(row);
+    expect(row.width, said).toBeLessThanOrEqual(row.room);
+    expect(row.glyphs, said).toBeLessThanOrEqual(row.room);
+    expect(row.size, said).toBeGreaterThanOrEqual(48 * .55 - .0001);
+    expect(row.size, said).toBeLessThan(48);
+  }
 });
