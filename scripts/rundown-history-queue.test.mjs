@@ -71,7 +71,9 @@ function harness() {
     after();
     return { settled: true, change };
   }; };
-  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, holds, notes, cancelled, rebases, recovery, elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
+  return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, holds, notes, cancelled, rebases, recovery,
+    remove: id => () => { put([{ ...shows[0], cues: shows[0].cues.filter(c => c.id !== id) }]); return { shows, error: null }; },
+    elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
 }
 
 test('a group opened behind a queued draft write snapshots after it, so the new typing survives (#2394)', async () => {
@@ -260,4 +262,17 @@ test('a typing\'s own saves never tell the cue draft its base moved (#2885)', as
   assert.equal(await h.hook.writeDraft('a', h.setName('a', 'three')), true);
   await h.hook.settle();
   assert.deepEqual(h.rebases, []);
+});
+
+test('a typing whose cue this page deleted goes with it, and its late save changes nothing', async () => {
+  const h = harness();
+  h.hook.beginGroup('a:name', h.cue('a'));
+  await h.hook.closeGroup();
+  assert.equal(await h.hook.write(h.remove('a'), 'Delete cue'), true);
+  assert.equal(await h.hook.writeDraft('a', h.setName('a', 'typed')), false);
+  await h.hook.settle();
+  assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED), 'the history was not cleared');
+  assert.deepEqual(h.rebases, []);
+  assert.equal(await h.hook.restore('undo'), true, 'the delete is still a step');
+  assert.equal(h.cue('a').values.name, 'one');
 });

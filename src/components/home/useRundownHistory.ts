@@ -103,7 +103,8 @@ export function useRundownHistory(
    *  write's own: its owed edit must be recorded over the text the store now holds (#2885). */
   const moveTyping = (active: Typing, from: RundownSlice, to: RundownSlice, own: boolean) => {
     const was = from.cues?.find(cue => cue.id === active.cueId), now = to.cues?.find(cue => cue.id === active.cueId);
-    if (!now) return;
+    // A typing goes with its cue.
+    if (!now) { active.text = null; return; }
     const text = cueFieldsKey(now);
     if (active.text === text) return;
     active.text = text;

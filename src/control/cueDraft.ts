@@ -566,6 +566,9 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
         for (const entry of startedFrom.texts) if (entry.text === startedFrom.original) entry.text = moved;
         startedFrom.original = moved;
       } else if (startedFrom.texts.some(entry => holds(from, entry.text))) startedFrom.texts.push({ text: moved });
+      else return;
+      // A record this page already wrote (a hide before the move) is moved with it.
+      refreshOwn(to.id);
     },
     listen: (adapters) => {
       // Hidden, going or pausing: what is owed is saved; when the page may go it is also recorded

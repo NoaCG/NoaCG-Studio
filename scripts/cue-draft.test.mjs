@@ -1163,6 +1163,20 @@ test('#2885: an untracked typing lists the recovered text under its edit, and th
   assert.deepEqual(next.writes.map(w => [w.cueId, w.fields.label]), [['c1', 'Typed']], 'the typing is not lost');
 });
 
+test('#2885: a record this page wrote on a hide before the move is moved with it', () => {
+  for (const store of [undefined, tracking()]) {
+    const h = harness(store);
+    h.retainOk = new Promise(() => {});
+    const stop = h.draft.listen(h.adapters);
+    h.draft.edit(OPENER, { label: 'Typed' });
+    for (const hide of h.listeners.hide) hide(true);
+    for (const shown of h.listeners.shown) shown();
+    h.draft.rebased(OPENER, RECOVERED);
+    assert.equal(h.owed.bases.at(-1).values.f0, 'Recovered');
+    stop();
+  }
+});
+
 test('#2885: a move of another cue, or from a text the typing did not start from, changes no base', () => {
   for (const [from, to] of [[CLOSER, { ...CLOSER, label: 'Moved' }], [{ ...OPENER, label: 'Elsewhere' }, RECOVERED]]) {
     for (const store of [undefined, tracking()]) {
