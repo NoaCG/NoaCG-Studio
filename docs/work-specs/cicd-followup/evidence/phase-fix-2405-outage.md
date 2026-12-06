@@ -73,11 +73,19 @@ Rate from CI history since the first report: configured-suite on `main` ran 577 
 r = 5/577 = 0.00867. Failures during quarantine windows were not recorded, so this is a lower
 bound and N is on the safe side.
 
-N must satisfy 1 - (1 - r)^N >= 0.95, so N >= ln(0.05) / ln(1 - r) = -2.9957 / -0.008705 = 344.1,
+N must satisfy 1 - (1 - r)^N >= 0.95, so N >= ln(0.05) / ln(1 - r) = -2.9957 / -0.008703 = 344.2,
 N >= 345. **N = 375**: five dispatches of 75, one after another (the workflow keeps one pending run
 per branch), giving 1 - 0.99133^375 = 0.962. Zero failures across all 375 is the pass.
 
-Results: (filled in after the runs)
+Results (endurance.yml, `trial:operator-outage-old-link`, 75 runs each, retries off, one worker):
+
+| Trial | Run | Head | Result |
+| --- | --- | --- | --- |
+| 1 | 47570031228 | 6432abde | success, 75 of 75 passed |
+| 2 to 5 | (running) | | |
+
+Trials 2 to 5 run on the head after the merge of `main` (the spec and the trial script are the
+same; only `main`'s other changes come in).
 
 ## Release
 
