@@ -52,6 +52,10 @@ function stagedCue(text: string, receipt: DurableWriteReceipt, show: Show, cueId
   } : undefined };
 }
 
+/** Every productions write already handed to the store has committed or failed: the mirror then
+ *  holds what the store does, unless a write after them changed it. */
+const stagedWritesSettled = () => Promise.all(unsettledWrites('spx-gfx-shows').map(write => write.settled));
+
 /** One authoring queue and one history per mounted production/account. Persistence stays in
  * the model/backend; this hook records only exact acknowledged results and never dispatches air. */
 export function useRundownHistory(
@@ -241,7 +245,7 @@ export function useRundownHistory(
       // A later local transaction can temporarily hide this commit in the mirror. Wait for
       // those already staged writes before judging the visible history or discarding typing.
       if (cueTextKey(fresh() ?? {}, draft.cueId) !== draft.text) {
-        await Promise.all(unsettledWrites('spx-gfx-shows').map(write => write.settled));
+        await stagedWritesSettled();
       }
     }
     if (draft && draft.staged === staged) draft.staged = undefined;
@@ -361,7 +365,7 @@ export function useRundownHistory(
       // while the recovery was committing, which its transaction then refuses (#2885). Judge once the
       // writes already staged have settled, as `perform` does after its own commit.
       if (result.change && cueTextKey(fresh() ?? {}, edit.cueId) !== cueTextKey(result.change.after, edit.cueId)) {
-        await Promise.all(unsettledWrites('spx-gfx-shows').map(write => write.settled));
+        await stagedWritesSettled();
         if (!owns()) return result.settled;
         callbacks.current.update(loadShows());
       }
