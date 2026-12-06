@@ -29,6 +29,10 @@ else is a name. Four rules, no fifth:
 - Anything else is a name: it joins the open role, or is a plain `entry` when there is none. A
   list pasted with NO marks at all is therefore a clean column of names - the deliberate floor.
 
+A comma separates a role's names (`Camera: Kim Park, Jo Berg`), except in a design whose lines
+are ITEMS: `oneItemPerLine` (cr05's schedule) reads through `parseCreditItems`, so
+`13:00 | Lunch, foyer` stays one slot. The comma rule (2026-11-10) split that sample until then.
+
 **The parser emits GROUPS.** `{ type: 'group', role, names[] }`, plus `heading` and `entry`. A
 design defining **`renderCreditGroup(group)`** is handed the role and all its names at once - the
 only way one role lays out above (cr01) or beside (cr02) several names. A design without one is

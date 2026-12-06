@@ -37,7 +37,7 @@ The complete set:
 |---|---|
 | `Director:` | a role; every line under it is one of its names |
 | `Director: Alex Rivera` | the same, written inline for a role with one person |
-| `Camera: Kim Park, Jo Berg` | a role and several people on one line: a comma separates a role's names |
+| `Camera: Kim Park, Jo Berg` | a role and several people on one line: a comma separates a role's names (not on Schedule Hold, where the text after a time is one item, commas included) |
 | `Director` `<TAB>` `Alex Rivera` | the same - this is what a paste from a Google Doc table or a spreadsheet column looks like |
 | `Director \| Alex Rivera` | the same, using the original separator; older lists keep working |
 | `Alex Rivera` | a name: it joins the role above it, or stands on its own if there is none |
