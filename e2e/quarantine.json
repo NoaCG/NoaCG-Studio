@@ -11,11 +11,6 @@
       "since": "2026-12-06",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47670223059"
-    },
-    "e2e/editor-groups.spec.ts": {
-      "since": "2026-12-06",
-      "count": 4,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47638099849"
     }
   },
   "released": {
@@ -137,6 +132,10 @@
     },
     "e2e/editor-foundation.spec.ts": {
       "count": 5,
+      "last": "2026-12-06"
+    },
+    "e2e/editor-groups.spec.ts": {
+      "count": 4,
       "last": "2026-12-06"
     },
     "e2e/editor-images.spec.ts": {
