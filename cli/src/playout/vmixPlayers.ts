@@ -35,7 +35,7 @@ interface Mixer extends PlayerMixer {
 type PlayerSend = (name: string, value?: string | number) => Promise<AdapterResult<null>>;
 type ListRead = () => Promise<VmixVideoList | undefined>;
 type PlaybackState = 'Paused' | 'Running' | 'Completed';
-type Occurrence = { key: string; list: VmixVideoList; presentation?: PlayerPresentation; owner?: PlayerMemory; id?: string };
+type Occurrence = { key: string; list: VmixVideoList; presentation?: PlayerPresentation; owner?: PlayerMemory; id?: string; lastMeasuredPositionMs?: number };
 type MediaOccurrence = Occurrence & { root: string };
 type OwnSeek = { positionMs?: number };
 interface OccurrenceGuard {
@@ -200,10 +200,10 @@ function sameSelection(a: VmixSelection, b: VmixSelection): boolean {
   return a.selected === b.selected && sameItems(a.items, b.items);
 }
 
-const rewound = (take: TakeIdentity, position: number, loop: boolean) =>
+const rewound = (take: Occurrence, position: number, loop: boolean) =>
   !loop && take.lastMeasuredPositionMs !== undefined && position + 750 < take.lastMeasuredPositionMs;
 
-function rememberPosition(take: TakeIdentity, position: number, loop: boolean): void {
+function rememberPosition(take: Occurrence, position: number, loop: boolean): void {
   take.lastMeasuredPositionMs = loop ? position : Math.max(take.lastMeasuredPositionMs ?? 0, position);
 }
 
@@ -323,8 +323,9 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
   async function observe(
     port: number, player: VmixPlayer, mixer: Mixer, key: string,
     accept: (list: VmixVideoList) => boolean,
-    { checkFiles = true, stillOwned, transition }: {
+    { checkFiles = true, stillOwned, transition, witness }: {
       checkFiles?: boolean; stillOwned?: (xml: VmixXml) => boolean; transition?: PlayerTransition;
+      witness?: (list: VmixVideoList) => boolean;
     } = {},
   ): Promise<VmixVideoList | Failure | undefined> {
     while (Date.now() < mixer.until) {
@@ -334,6 +335,7 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       if (stillOwned && !stillOwned(current.value)) return;
       if (!list && current.value.lists.has(key)) return;
       if (list) {
+        if (witness && !witness(list)) return;
         if (checkFiles) {
           try {
             const problem = await playbackProblem(port, player, key, list, mixer.until);
@@ -386,7 +388,7 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     return true;
   }
 
-  function confirmContinuity(occurrence: Occurrence, position: number, guard: OccurrenceGuard): boolean {
+  function confirmContinuity(occurrence: Occurrence, position: number, guard: OccurrenceGuard, duration = occurrence.list.durationMs): boolean {
     const { owner } = occurrence;
     const take = owner?.take;
     if (owner && (!take || take.id !== occurrence.id || !sameSelection(take.list, occurrence.list) ||
@@ -394,13 +396,16 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     if (guard.seek) {
       return confirmSeekPosition(guard.seek, position);
     }
-    if (!owner || !take) return true;
-    if (rewound(take, position, occurrence.list.loop)) {
-      retireTake(owner, take);
-      return false;
+    // A selected successor can have a measured clock before it is published as the live Take.
+    const tracked = take ?? (occurrence.id === undefined ? undefined : occurrence);
+    if (tracked && duration > 0) {
+      if (rewound(tracked, position, occurrence.list.loop)) {
+        if (owner && take) retireTake(owner, take);
+        return false;
+      }
+      rememberPosition(tracked, position, occurrence.list.loop);
     }
-    if (occurrence.list.durationMs > 0) rememberPosition(take, position, take.list.loop);
-    if (forgetMovedStop(take, position, guard.states)) {
+    if (owner && take && forgetMovedStop(take, position, guard.states)) {
       disarmWork(owner);
       return false;
     }
@@ -761,7 +766,8 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
         if (Date.now() >= limit || !list || !sameSelection(take.list, list) || list.loop !== take.list.loop ||
             list.durationMs !== take.list.durationMs || !states.some(state => state === list.state) ||
             (guard.muted !== undefined && list.muted !== guard.muted) ||
-            (guard.fader !== undefined && !volumeAt(list.volume, guard.fader))) return 'invalid';
+            (guard.fader !== undefined && !volumeAt(list.volume, guard.fader)) ||
+            !confirmContinuity(take, list.positionMs, guard)) return 'invalid';
         checkFullAt = Date.now() + VMIX_CLOCK_POLL_MS;
       }
       await poll(VMIX_FRAME_MS);
@@ -1324,13 +1330,17 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const file = await withinVmixDeadline(mixer.until, () => media.file(port, action.item.name));
     if (!sameVmixPath(initialPath, file)) return refused('The vMix media path changed during Take. Check the folder and try again.');
     const coverMute = () => presentation.cover?.originalMute === undefined ? undefined : true;
+    const generation = saved.generation;
+    const stillCurrent = (take: TakeIdentity) => saved.generation === generation && (!take.owner || saved.take === take);
     // Keep the file checks upstream of this native-only witness. It also accepts legacy 0/0.
-    const readStage = async (expected: VmixVideoList, { muted = coverMute(), fader, states }: OccurrenceGuard = {}) => {
+    const readStage = async (expected: VmixVideoList, { muted = coverMute(), fader, states, take }: OccurrenceGuard & { take?: TakeIdentity } = {}) => {
       const raw = await mixer.read();
       const list = raw.ok && playbackList(raw.value, key);
       if (!list || !sameSelection(expected, list) || list.loop !== expected.loop || (timed && list.durationMs !== expected.durationMs) ||
           !readyForPlayback(player, list, muted) || (states && !states.some(state => state === list.state)) ||
           (fader !== undefined && !volumeAt(list.volume, fader))) return;
+      if (take && (!stillCurrent(take) || (timed && !hasTiming(list, take.file)) ||
+          !confirmContinuity(take, list.positionMs, { states }, list.durationMs))) return;
       return list;
     };
     const before = await readStage(observed, { muted: observed.muted });
@@ -1413,17 +1423,26 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const selection = await send('SelectIndex', String(index));
     if (!selection.ok) return selection;
     const selectedAt = Date.now();
+    const instance = (mixer.session ? mixer.session + '.' : '') + randomUUID();
+    const successor: Occurrence = { key, list: configured, id: instance, presentation };
     const selectedList = await observe(port, player, mixer, key,
       list => selected(list) && (!trimmed || list.state !== 'Running') && (!timed || hasTiming(list, file)),
-      { transition: handoff(configured, { successor: selected, after: 'selection' }) });
+      {
+        transition: handoff(configured, { successor: selected, after: 'selection' }),
+        witness(list) {
+          if (!selected(list)) return true;
+          successor.list = list;
+          return confirmContinuity(successor, list.positionMs, {});
+        },
+      });
     if (selectedList && 'error' in selectedList) return selectedList;
     if (!selectedList || !audibleWhenReady(selectedList)) return uncertain('selecting the requested file');
     const trim = playback?.trim && trimSegment(playback.trim, selectedList.durationMs);
     if (trimmed && !trim) return refused('The requested trim does not fit the measured vMix file length.');
-    const instance = (mixer.session ? mixer.session + '.' : '') + randomUUID();
     const started: TakeIdentity = {
       id: instance, cueId: action.cueId, sourceName: action.item.name, file, key, root, list: selectedList,
       trim, end, fadeOut, fader, presentation, presented: !hidden, armed: false,
+      lastMeasuredPositionMs: successor.lastMeasuredPositionMs,
       timedConnectionId: timed ? mixer.connectionId : undefined,
     };
     if (timed || hidden) {
@@ -1432,19 +1451,22 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       if (!isPosition(position)) return uncertain('confirming the selected file before setting its level');
     }
     if (!hidden) {
-      if (!await readStage(selectedList)) return uncertain('confirming the selected file before setting its fader');
+      if (!await readStage(selectedList, { take: started })) return uncertain('confirming the selected file before setting its fader');
       const volume = await send('SetVolume', fader);
       if (!volume.ok) return volume;
     }
-    const levelStage = hidden ? coveredStage : { fader: v6Take ? fader : undefined };
+    const levelStage = { ...(hidden ? coveredStage : { fader: v6Take ? fader : undefined }), take: started };
     if (!await readStage(selectedList, levelStage)) return uncertain('confirming the selected file before setting its gain');
     const gain = await send('SetGain', db);
     if (!gain.ok) return gain;
     let playing: VmixVideoList | Failure | undefined;
+    const playedStates = ['Running', 'Completed'] as const;
     if (trim) {
       const running = await startCovered(mixer, started, send, true);
       if ('error' in running) return running;
       playing = running.list;
+      // The confirmed own seek and in-range Play start a new measured checkpoint.
+      if (running.seek) started.lastMeasuredPositionMs = playing.positionMs;
     } else {
       const ready = hidden
         ? presentation.alpha === 0 && isPosition(await samplePosition(mixer, started, {
@@ -1456,7 +1478,13 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       if (!play.ok) return play;
       playing = await observe(port, player, mixer, key,
         list => selected(list) && list.state === 'Running' && (!timed || hasTiming(list, file)),
-        { transition: handoff(selectedList, { successor: selected, allowUnknownTiming: !timed }) });
+        {
+          transition: handoff(selectedList, { successor: selected, allowUnknownTiming: !timed }),
+          witness: list => !selected(list) || confirmContinuity(started, list.positionMs, {}, list.durationMs),
+        });
+      if (playing && !('error' in playing)) {
+        playing = await readStage(playing, { ...levelStage, states: playedStates });
+      }
     }
     if (playing && 'error' in playing) return playing;
     if (!playing || !audibleWhenReady(playing)) return uncertain('playing the file');
@@ -1472,7 +1500,7 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     } });
     let removedAt: number | undefined;
     for (let remove = 1; remove < index; remove += 1) {
-      if (!await readStage(started.list, { ...coveredStage, states: ['Running', 'Completed'] })) {
+      if (!await readStage(started.list, { ...coveredStage, states: playedStates, take: started })) {
         return partial(uncertain('confirming the selected file before removing earlier items'));
       }
       const result = await send('ListRemove', '1');
@@ -1488,17 +1516,19 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
         (list.state === 'Running' || (list.state === 'Completed' && list.durationMs > 0 && list.positionMs >= list.durationMs)),
         { transition: prefixTransition });
       if (after && 'error' in after) return partial(after);
-      if (!after) return uncertain('removing earlier items after the requested file was seen playing');
+      if (!after || !stillCurrent(started)) return partial(uncertain('confirming the selected file after removing earlier items'));
       // Prefix removal can be observed even if the same selected input lost audio readiness.
       if (presentation.cover) started.list = after;
       else rememberSelection(started, after);
       if (!audibleWhenReady(after)) return uncertain('removing earlier items after the requested file was seen playing');
     }
     if ((timed || hidden) && (removedAt !== undefined || !trim)) {
-      const position = await confirmSelectionPublication(mixer, started, ['Running', 'Completed'], removedAt ?? selectedAt);
+      const position = await confirmSelectionPublication(mixer, started, playedStates, removedAt ?? selectedAt);
       if (!isPosition(position) || trim && !withinSegment(position, trim)) {
         return partial(uncertain('confirming the timed file after removing its earlier items'));
       }
+    } else if (removedAt !== undefined && !await readStage(started.list, { states: playedStates, take: started })) {
+      return partial(uncertain('confirming the selected file after removing earlier items'));
     }
     if (hidden && fadeIn === undefined) {
       const phase: PresentationPhase = { states: ['Running'], segment: trim };
@@ -1525,6 +1555,7 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       if ('error' in faded) return faded;
       started.presented = true;
     }
+    if (!stillCurrent(started)) return partial(uncertain('confirming the Take is still current'));
     started.armed = timed && hasTiming(started.list, file);
     if (presentation.fade || trim || end === 'clear') attachWork(port, player, saved, started, mixer, root);
     return { ...unchanged('vMix confirmed the selected file playing.'), generation: saved.generation, instance };

@@ -4660,6 +4660,146 @@ test('AC-12: covered untrimmed Take proves the selected occurrence and cover aft
   }
 });
 
+test('AC-12: selected Take keeps its position witness through media verification', async t => {
+  for (const [mode, position, loop] of [
+    ['nonloop rewind', 100, false], ['within tolerance', 1250, false],
+    ['progression', 2200, false], ['native Loop wrap', 100, true], ['Bridge seek', 2000, false],
+    ['rewind after Play', 100, false],
+  ]) {
+    await t.test(mode, async t => {
+      let selected = false;
+      let played = false;
+      let checkedAt;
+      const afterPlay = mode === 'rewind after Play';
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: false }],
+        afterFunction(name) {
+          if (name === 'SelectIndex') {
+            selected = true;
+            fixture.row().position = afterPlay ? 100 : 2000;
+          }
+          if (afterPlay && name === 'Play') {
+            played = true;
+            fixture.row().position = 2000;
+          }
+          return false;
+        },
+      });
+      const relativeFile = fixture.media.relativeFile;
+      fixture.media.relativeFile = async (...args) => {
+        const verified = await relativeFile(...args);
+        if (selected && (!afterPlay || played) && checkedAt === undefined) {
+          checkedAt = fixture.fake.functions.length;
+          fixture.row().position = position;
+        }
+        return verified;
+      };
+      const trim = mode === 'Bridge seek' ? { in: 0.5, out: 2 } : undefined;
+      const take = await fixture.take('clip B.mp4', { playback: { fadeIn: 1, end: loop ? 'loop' : 'hold', trim } });
+      assert.notEqual(checkedAt, undefined);
+      const row = fixture.row();
+      if (mode === 'nonloop rewind' || afterPlay) {
+        assert.deepEqual(fixture.fake.functions.slice(checkedAt), []);
+        assert.equal(take.ok, false);
+        assert.equal(take.instance, undefined);
+        await fixture.advance(600);
+        assert.equal((await fixture.read())?.instance, undefined);
+        assert.equal(fixture.fake.functions.length, checkedAt);
+        assert.equal(fixture.callbacks.size, 0);
+        assert.equal(row.alpha, 0);
+        assert.equal(row.muted, true);
+        assert.equal(row.fader, 0);
+      } else {
+        assert.equal(take.ok, true, JSON.stringify(take));
+        assert.ok(take.instance);
+        assert.equal((await fixture.read()).instance, take.instance);
+        assert.equal(row.position, trim ? 500 : position);
+        assert.ok(fixture.callbacks.size > 0);
+      }
+    });
+  }
+});
+
+test('AC-12: prefix rereads must preserve continuity before each removal', async t => {
+  for (const mode of ['first rewind', 'later rewind', 'ambiguous', 'progression']) {
+    await t.test(mode, async t => {
+      let replacing = false;
+      let played = false;
+      let removed = 0;
+      let readsAfterRemoval = 0;
+      let witnessedAt;
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: false }],
+        afterFunction(name) {
+          if (replacing && name === 'Play') played = true;
+          if (replacing && name === 'ListRemove') removed++;
+          return false;
+        },
+        hook(line) {
+          if (!played || line !== 'XML' || witnessedAt !== undefined) return false;
+          if (mode === 'later rewind' && (removed !== 1 || ++readsAfterRemoval !== 2)) return false;
+          witnessedAt = fixture.fake.functions.length;
+          const row = fixture.row();
+          if (mode === 'ambiguous') Object.assign(row, { position: 0, duration: 0 });
+          else row.position = mode === 'progression' ? 1600 : 200;
+          return false;
+        },
+      });
+      assert.equal((await fixture.take('clip A.mp4')).ok, true);
+      if (mode === 'later rewind') fixture.row().list.push(join(fixture.root, 'clip A.mp4'));
+      replacing = true;
+      const take = await fixture.take('clip B.mp4', { playback: { trim: { in: 1.5, out: 2 } } });
+      assert.notEqual(witnessedAt, undefined);
+      assert.equal(take.ok, mode === 'progression', JSON.stringify(take));
+      if (mode !== 'progression') {
+        assert.deepEqual(fixture.fake.functions.slice(witnessedAt), []);
+        assert.equal(take.instance, undefined);
+        assert.equal(fixture.row().list.length, 2);
+        assert.equal(fixture.row().alpha, 0);
+        assert.equal(fixture.row().muted, true);
+        assert.equal((await fixture.read())?.instance, undefined);
+        assert.equal(fixture.callbacks.size, 0);
+      } else {
+        assert.equal(fixture.row().list.length, 1);
+        assert.equal((await fixture.read()).instance, take.instance);
+      }
+    });
+  }
+});
+
+test('AC-12: the last prefix file check cannot publish a retired visible Take', async t => {
+  let replacing = false;
+  let removed = false;
+  let checkedAt;
+  const fixture = await timedFixture(t, {
+    inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: false }],
+    afterFunction(name) {
+      if (replacing && name === 'Play') fixture.row().position = 2000;
+      if (replacing && name === 'ListRemove') removed = true;
+      return false;
+    },
+  });
+  const relativeFile = fixture.media.relativeFile;
+  fixture.media.relativeFile = async (...args) => {
+    const verified = await relativeFile(...args);
+    if (removed && checkedAt === undefined) {
+      checkedAt = fixture.fake.functions.length;
+      fixture.row().position = 100;
+    }
+    return verified;
+  };
+  const predecessor = await fixture.take('clip A.mp4');
+  assert.equal(predecessor.ok, true);
+  replacing = true;
+  const take = await fixture.take('clip B.mp4', { playback: { gain: 0.25 } });
+  assert.notEqual(checkedAt, undefined);
+  assert.equal(take.ok, false);
+  assert.equal(take.instance, undefined);
+  assert.equal((await fixture.read()).instance, undefined);
+  assert.equal(fixture.fake.functions.length, checkedAt);
+  assert.equal(fixture.callbacks.size, 0);
+});
+
 test('AC-12: covered gain-only Take waits for its post-removal occurrence before reveal', async t => {
   for (const measured of [true, false]) {
     await t.test(measured ? 'measured' : '0/0 presentation', async t => {

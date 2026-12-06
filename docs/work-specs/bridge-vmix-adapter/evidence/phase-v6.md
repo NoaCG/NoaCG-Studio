@@ -435,3 +435,45 @@ cases pass. The Linux CLI build, 159 focused fake TCP cases, 87 Studio playout
 Node cases and 415 changed-path tests passed. This uses the one authorized
 replacement Take repair after the guarded Out, stopped-frame and pre-trim
 repairs and the three prior timed-presentation attempts.
+
+## Carry playback continuity through replacement stages
+
+The independent full-diff review of `84c335e07cc1eabd77a5e535e907ddfe2ca592e0`
+returned grade B. The two replacement repairs passed. A provisional covered
+selection read at 2,000 ms then rewound to 100 ms during media verification.
+It still acquired gain and Play, opened cover, returned an instance and armed
+work. A second trace rewound from 1,500 to 200 ms during a prefix reread. The
+read retired the instance, but the stage still sent ListRemove. Both cases
+reproduced on the pinned source with the maintained fake mixer.
+
+The first positively observed successor after an acknowledged SelectIndex
+carries its own measured position into media verification. The position is
+provisional until verified playback permits publication. Subsequent exact full
+and compact observations apply the same nonloop rewind limit and keep the
+highest measured position, including the full fallback for a delayed compact
+view and the first Running sample before another file check. A confirmed
+rewind stops later level, Play, presentation, cleanup and timer actions. A
+0/0 reading contributes no measured point. A new accepted SelectIndex starts
+its own checkpoint. After an intentional seek, verified in-range Running
+rebases that checkpoint. Native Loop keeps its existing wrap rule.
+
+Each prefix read must still recognize the same instance and playback generation
+after reconciling its own observations. Measured paths need current timing and
+routing proof. Only an acknowledged prefix change can carry the occurrence
+to the next list. Retirement or the loss of needed proof stops cleanup and
+success publication. The last prefix also needs fresh proof after its file
+check before a visible Take can report success. A visible partial Take can
+retain its verified passive state while that state remains supported by the
+observations.
+
+Independent Rules review `/root/v6_rewinds_once_rules` agreed with corrections
+that made the post-Play and final-prefix checks explicit. The maintained fake
+TCP cases failed on the pinned source. The repaired build sent no dependent
+write after the two reported rewinds or after the later-prefix rewind. The
+post-Play and last-prefix file checks also refused stale publication. Normal
+progression, the rewind tolerance, the confirmed Bridge seek, native Loop and
+the gain-only 0/0 path passed. The Linux CLI build, 171 focused fake TCP cases,
+87 Studio playout Node cases and 415 changed-path tests passed. A focused
+16-case boundary run also covered the added post-Play fault. This uses the one
+authorized rewind repair after the replacement Take, guarded Out,
+stopped-frame and pre-trim repairs and three prior timed-presentation attempts.
