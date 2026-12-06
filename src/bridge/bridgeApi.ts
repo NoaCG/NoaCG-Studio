@@ -213,7 +213,7 @@ export type ScaffoldRequest =
 
 /** The SVG mapping as data (components/wizard/import/svgDefault.ts `SvgMapping`), named through a
  *  type query because the bridge reaches that door only by a dynamic import. */
-export type SvgMapping = ReturnType<typeof import('../components/wizard/import/svgDefault').svgDefaultImport>['mapping'];
+export type SvgMapping = Awaited<ReturnType<typeof import('../components/wizard/import/svgDefault').svgDefaultImport>>['mapping'];
 
 export interface ScaffoldResult {
   template: SpxTemplate;
@@ -249,9 +249,7 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     const options = styleOptions(req.style);
     const imported = importSvgMarkup(req.svg);
     const pictures = await shrinkSvgPictures(imported.markup);
-    // The step measures once the artwork's fonts have landed; the bridge has only what the page loaded.
-    await document.fonts?.ready;
-    const { design: designSvg, mapping } = svgDefaultImport(
+    const { design: designSvg, mapping } = await svgDefaultImport(
       { ...imported, markup: pictures.markup },
       options.resolution ?? { width: 1920, height: 1080 },
       { fill: req.fill },
@@ -262,17 +260,19 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
       'Imported as the studio imports a dropped SVG by default: the layer names decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
       mapping.behaviour
         ? `Your layer names made this a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.`
-        : 'Plain artwork: its text layers are operator fields.',
+        : mapping.proposed
+          ? `Your layer names point at a "${mapping.proposed.behaviour}" graphic, but it still needs ${mapping.proposed.needs.join(', ')}. Until those layers are named it is plain artwork whose text layers are operator fields.`
+          : 'Plain artwork: its text layers are operator fields.',
       `Operator fields: ${template.fields.map((f) => f.title).join(', ') || 'none'}.`,
       ...(mapping.filled !== undefined
         ? [mapping.filled > 0 ? `Filled ${mapping.filled} empty ${mapping.filled === 1 ? 'box' : 'boxes'} from where each layer sits; check each reason below.` : 'Nothing filled: no unused layer sits where an empty box needs it.']
         : []),
-      ...(empty.length > 0
+      ...(empty.length > 0 && mapping.behaviour
         ? [
             `${empty.length} ${empty.length === 1 ? 'box has' : 'boxes have'} no layer: the graphic works, with NoaCG's own look for an undrawn moment. ` +
               (mapping.spare > 0 && mapping.filled === undefined
-                ? `The file has ${mapping.spare} unused ${mapping.spare === 1 ? 'layer' : 'layers'} that could fill them: rename them as below and scaffold again, or scaffold again with --fill and check what it chose.`
-                : 'To use your own drawing for one, name a layer as below and scaffold again.'),
+                ? `The file has ${mapping.spare} unused ${mapping.spare === 1 ? 'layer' : 'layers'} that could fill them: rename them as below and scaffold again into a new folder, or scaffold again with --fill and check what it chose.`
+                : 'To use your own drawing for one, name a layer as below and scaffold again into a new folder.'),
           ]
         : []),
       ...(pictures.note ? [`${describePictureShrink(pictures.note)}.`] : []),

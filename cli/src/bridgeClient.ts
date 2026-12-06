@@ -119,6 +119,7 @@ export type ScaffoldRequest =
 /** The SVG import's mapping step as data (src/components/wizard/import/svgDefault.ts). */
 export interface SvgMapping {
   behaviour: string | null;
+  proposed?: { behaviour: string; needs: string[] };
   boxes: Array<{ role: string; row?: string; layer: string | null; nameIt?: string; filledBecause?: string }>;
   empty: number;
   spare: number;

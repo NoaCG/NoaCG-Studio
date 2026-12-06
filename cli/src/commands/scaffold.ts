@@ -143,7 +143,7 @@ export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
     for (const n of notes) out.say(`- ${n}`);
     if (mapping?.boxes.length) {
       out.say('');
-      out.say(`Mapping (${mapping.behaviour}):`);
+      out.say(`Mapping (${mapping.behaviour ?? `${mapping.proposed?.behaviour}, not yet complete`}):`);
       for (const line of mappingLines(mapping)) out.say(`  ${line}`);
     }
     out.say('');
@@ -153,7 +153,7 @@ export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
     // ON AN SVG THE ARTWORK IS THE GRAPHIC (#768): the road is the names, never a redraw.
     out.say(
       'svg' in req
-        ? 'Next: `noacg validate ' + outDir + ' --screenshots ./shots` and look at the frames. To change what maps, rename layers in the SVG and scaffold again; never redraw the artwork.'
+        ? 'Next: `noacg validate ' + outDir + ' --screenshots ./shots` and look at the frames. To change what maps, rename layers in a copy of the SVG and scaffold again into a new folder; never redraw the artwork.'
         : 'Next: design it (edit the sources), then `noacg validate ' + outDir + ' --screenshots ./shots`.',
     );
     return EXIT_OK;

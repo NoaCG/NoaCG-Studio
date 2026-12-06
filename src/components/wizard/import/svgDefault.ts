@@ -15,7 +15,7 @@ import { svgMarkupWithAreas } from '../../../assets/svgAreas';
 import type { DesignSvg } from '../../../model/wizard';
 import { rolesOf } from '../../../templates/behaviours/recipe';
 export { graphicNameFromFile } from './draft';
-import { svgBehaviourTextLayers, svgDesignOptions, svgDraftFromImport, svgFillInventory } from './draft';
+import { behaviourBindingGaps, svgBehaviourTextLayers, svgDesignOptions, svgDraftFromImport, svgFillInventory } from './draft';
 import { artworkInk, fillGap, namesThatFill, pickersOf, proposeFill, recipeIdOf, withFill, type FillLayer, type FillPick } from './fieldAutoMap';
 import { measureBoxes, measureLayers } from './stageMeasure';
 
@@ -46,8 +46,11 @@ export interface SvgMappingBox {
 }
 
 export interface SvgMapping {
-  /** The behaviour the names proposed (`quiz`, `vote`, `score`), or null for plain artwork. */
+  /** The behaviour the built graphic runs (`quiz`, `vote`, `score`), or null for plain artwork. */
   behaviour: string | null;
+  /** Names that proposed a behaviour the graphic could not take yet: what it still needs (the
+   *  step's "Still to say"). The graphic is built as plain artwork until those are named. */
+  proposed?: { behaviour: string; needs: string[] };
   boxes: SvgMappingBox[];
   /** Before any fill: the empty boxes, and the unused layers that could fill them (`fillGap`). */
   empty: number;
@@ -83,11 +86,11 @@ function measuringStage(doc: Document, markup: string, width: number): HTMLEleme
  * Measuring needs a laid-out document (the bridge page has one); without one the mapping is the
  * names' alone and `fill` can only use them.
  */
-export function svgDefaultImport(
+export async function svgDefaultImport(
   result: SvgImportResult,
   resolution: { width: number; height: number },
   opts: { fill?: boolean; doc?: Document } = {},
-): { design: DesignSvg | undefined; mapping: SvgMapping } {
+): Promise<{ design: DesignSvg | undefined; mapping: SvgMapping }> {
   const patch = svgDraftFromImport(result, { resolution, previous: { name: '', designSvg: null } });
   const draft = { ...patch, designKeepBakedText: false };
   let behaviour = draft.svgBehaviour;
@@ -103,6 +106,9 @@ export function svgDefaultImport(
   let picks: FillPick[] = [];
   let gap: { empty: number; spare: number };
   try {
+    // A face the artwork's own stylesheet declares starts loading once the stage is in the page;
+    // the step measures again when a font lands, so this measures once they have.
+    if (stage) await doc?.fonts?.ready;
     // The plate rule's ink is read off every layer the step measures (MapSvgFieldsStep `layerBoxes`).
     const everyId = [...new Set([...svg.groups, ...svg.shapes, ...svg.candidates, ...svg.images, ...svg.outlines].map((c) => c.id))];
     const ink = stage ? artworkInk([...measureBoxes(stage, everyId).values()]) : null;
@@ -120,7 +126,8 @@ export function svgDefaultImport(
   } finally {
     stage?.parentElement?.remove();
   }
-  const labelOf = new Map([...inv.text, ...inv.drawn].map((l) => [l.id, l.label]));
+  // Every layer by its name in the file, not only the fill's pools: a box may hold any of them.
+  const labelOf = new Map([...svg.candidates, ...svg.groups, ...svg.shapes, ...svg.images, ...svg.outlines].map((l) => [l.id, l.label]));
   const boxes: SvgMappingBox[] = pickersOf(behaviour, inv.text)
     .filter((p) => recipeId !== 'credits' || p.role !== 'box')
     .filter((p) => !roles.find((r) => r.id === p.role)?.countdown)
@@ -136,8 +143,19 @@ export function svgDefaultImport(
         ...(pick ? { filledBecause: pick.reason } : {}),
       };
     });
+  const built = { ...draft, svgBehaviour: behaviour };
+  const design = svgDesignOptions(built);
+  // A behaviour with a gap is dropped at build (`svgBehaviourOption`), so the graphic is plain
+  // artwork; say what it still needs rather than describe a quiz that is not there.
+  const needs = behaviourBindingGaps(built);
   return {
-    design: svgDesignOptions({ ...draft, svgBehaviour: behaviour }),
-    mapping: { behaviour: recipeId, boxes, ...gap, ...(opts.fill ? { filled: picks.length } : {}) },
+    design,
+    mapping: {
+      behaviour: needs.length > 0 ? null : recipeId,
+      ...(needs.length > 0 ? { proposed: { behaviour: recipeId, needs } } : {}),
+      boxes,
+      ...gap,
+      ...(opts.fill ? { filled: picks.length } : {}),
+    },
   };
 }

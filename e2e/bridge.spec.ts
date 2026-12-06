@@ -6,7 +6,7 @@
 // the OGraf manifest -> operator-surface adapter (control). The CLI under cli/ has its own
 // package tests (CI) and `npm run bench:cli`; a change there runs no e2e spec.
 // covers: {bridge.html,src/bridge/**}
-// covers: src/components/wizard/import/svgDefault.ts
+// covers: src/components/wizard/import/{svgDefault.ts,fieldAutoMap.ts,stageMeasure.ts,draft.ts}
 //
 // The host document moved out of src/bridge/ (both entries load it) and took its specs along.
 // covers: src/control/ografHost.ts
@@ -148,6 +148,8 @@ test('an SVG scaffold says its mapping, and --fill fills what the names left emp
     const plain = await b.scaffold({ svg: markup, fileName: 'river-quiz.svg' });
     const filled = await b.scaffold({ svg: markup, fileName: 'river-quiz.svg', fill: true });
     const v = await b.validate(filled.template, { bench: false });
+    // One answer is not a quiz, and the mapping must not claim one the graphic does not run.
+    const lone = await b.scaffold({ svg: markup.replace(/<text id="Answer_x20_[B-D]"[^\n]*\n/g, '') });
     const roles = (html: string) => [...html.matchAll(/data-noacg-role="([^"]+)"/g)].map((m) => m[1]).sort();
     return {
       name: plain.template.name,
@@ -157,6 +159,7 @@ test('an SVG scaffold says its mapping, and --fill fills what the names left emp
       filledRoles: roles(filled.template.html),
       ok: v.ok,
       errors: v.merged.errors.map((e) => e.rule),
+      lone: { mapping: lone.mapping, notes: lone.notes, machine: /"machine"\s*:/.test(lone.template.js) },
     };
   }, svg);
 
@@ -180,6 +183,11 @@ test('an SVG scaffold says its mapping, and --fill fills what the names left emp
   expect(box(result.filled, 'Locked in')?.layer).toBeNull();
   expect(result.filledRoles).toEqual(['answer.correct/B', 'answer.selected/A', 'answer.wrong/A']);
   expect(result.ok, result.errors.join(', ')).toBe(true);
+
+  expect(result.lone.mapping?.behaviour).toBeNull();
+  expect(result.lone.machine).toBe(false);
+  expect(result.lone.notes.join(' ')).toContain('Plain artwork');
+  expect(result.lone.notes.join(' ')).not.toContain('the graphic works');
 });
 
 test('a dual package round-trips through the bridge and reports a stale generated half', async ({ page }) => {
