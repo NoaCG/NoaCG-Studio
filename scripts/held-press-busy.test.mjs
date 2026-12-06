@@ -113,8 +113,17 @@ test('any answer that wrote nothing counts as such proof: a serialization retry,
   refused(await take([retry, busy, stale]));
 });
 
+test('a gateway\'s 429 is proof too: it never passed the request on', async () => {
+  refused(await take([{ data: null, error: { message: 'Too Many Requests', code: '' }, status: 429 }, stale]));
+});
+
 test('a held Take refused after an attempt nobody answered still reads as "may have reached air"', async () => {
   const failed = await take([busy, nobody, stale]);
+  assert.equal(failed.maybeLanded, true, `an earlier copy may have landed (${failed.message})`);
+});
+
+test('a gateway\'s 408 proves nothing: a proxy may send it after passing the request on', async () => {
+  const failed = await take([{ data: null, error: { message: 'Request Timeout', code: '' }, status: 408 }, stale]);
   assert.equal(failed.maybeLanded, true, `an earlier copy may have landed (${failed.message})`);
 });
 

@@ -132,9 +132,11 @@ export function isHeadBusy(e: unknown): boolean {
   return (e as { headBusy?: unknown } | null)?.headBusy === true;
 }
 
-/** An Error for a send refused before it wrote anything that passes a moment later (a gateway's 408
- *  or 429, the burst cap, a retry code, the head busy): unanswered, so sent again, but no copy of it
- *  can have landed. An All out's next copy is not marked `held` after one (#2656). */
+/** An Error for a send refused before it wrote anything that passes a moment later (a gateway's 429,
+ *  the burst cap, a retry code, the head busy): unanswered, so sent again, but no copy of it can
+ *  have landed. An All out's next copy is not marked `held` after one (#2656), and a held press's
+ *  later refusal reads plainly after only such attempts (#2655 R6a, #2673): flag nothing here that
+ *  may have reached the database. */
 export function wroteNothingError(): Error {
   return Object.assign(unansweredError(), { wroteNothing: true });
 }

@@ -2323,7 +2323,7 @@ async function sendSeqVerb(
   const { held, stop } = lane;
   let settled: { outcome: 'landed' | 'superseded'; skipped: string[] } = { outcome: 'landed', skipped: [] };
   // The attempts answered with an error that wrote nothing (`isWroteNothing`: a busy head, a
-  // gateway's 408 or 429, a held resend code). Any other attempt that ended without landing, cut at
+  // gateway's 429, a held resend code). Any other attempt that ended without landing, cut at
   // its deadline among them, may have written a copy that landed or may still land (R6a, #2673).
   const rolledBack = new Set<number>();
   const mayHaveLanded = (before: number) => Array.from({ length: before }, (_, i) => i).some((i) => !rolledBack.has(i));
@@ -2382,7 +2382,9 @@ async function sendSeqVerb(
  * every attempt's cut so the answer arrives) wrote nothing and the send is idempotent, so it
  * counts as unanswered and is sent again (review latency:F9 and latency:L2), soon for a held press
  * (`headBusyError`, #2671 R2a). Each failure known to have written nothing says so (`wroteNothingError`):
- * an All out's next copy is not marked `held` after one (#2656).
+ * an All out's next copy is not marked `held` after one (#2656), and a held press's later refusal
+ * is read plainly after only such failures (R6a, #2673). A gateway's 408 is sent again but proves
+ * nothing: a proxy may send it after passing the request on.
  */
 async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody, signal: AbortSignal, held = false): Promise<SendAnswer | null> {
   const sb = await getSupabase();
@@ -2391,11 +2393,12 @@ async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody,
     .rpc('control_send_seq', { p_slug: slug, p_items: items, p_sender: sender })
     .abortSignal(signal);
   if (error) {
-    // Errors that wrote nothing and pass a moment later go again (#2655 R2): a gateway's 408 or
-    // 429 on any press, and for a press sent until it lands the burst cap and the retry codes too.
+    // Errors that pass a moment later go again (#2655 R2): a gateway's 408 or 429 on any press,
+    // and for a press sent until it lands the burst cap and the retry codes too. All but the 408
+    // wrote nothing.
     if (status === 408 || status === 429 || (held && HELD_RESEND_CODES.has(error.code ?? ''))) {
       console.warn(`[control] control_send_seq: ${status} ${error.code ?? ''} ${error.message.slice(0, 160)}`);
-      throw wroteNothingError();
+      throw status === 408 ? unansweredError() : wroteNothingError();
     }
     if (error.code === '55P03') {
       console.warn(`[control] control_send_seq: ${status} 55P03 ${error.message.slice(0, 160)}`);
