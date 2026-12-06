@@ -29,6 +29,40 @@ async function productionFor(page: Page, name: string): Promise<string> {
   return openProductionWithCurrent(page, name);
 }
 
+/**
+ * Land the Data tab's edits AND wait until the Playout tab has picked them up, before the Playout
+ * tab ACTS on them: loads a row, picks a side, or takes a cue whose field was just bound (#2923).
+ * The Data workspace is its own browser tab, and each tab reads from its own copy of the saved
+ * documents (the tables and the bindings are on the production record): a write in one reaches
+ * the other a moment later, when the other re-reads it (src/model/durableStore.ts, "CROSS-TAB
+ * INVALIDATION"; closing that window is #796). `settleDurableWrites(data)` covers only the first
+ * half. A row loaded before the second half is copied as it was, and a load is a one-time copy, so
+ * the cue keeps the old cell: on a busy runner the quiz row loaded 90 ms after its last cell was
+ * typed, with the correct answer empty. A person switching tabs never acts that fast;
+ * e2e/cross-tab.spec.ts waits the same way. Where the Playout tab only ASSERTS next, the assertion
+ * waits by itself and `settleDurableWrites` is enough.
+ *
+ * The adoption schedules the page's re-render, and the row a load copies comes from that render.
+ * Each poll reads the Playout tab FIRST and yields a task before answering, then reads the Data tab,
+ * so a render scheduled by the adoption has that task and the Data tab's round trip to run before
+ * the next action reaches the page.
+ */
+async function settleIntoPlayout(data: Page, page: Page): Promise<void> {
+  await settleDurableWrites(data);
+  const shows = (tab: Page) =>
+    tab.evaluate(async () => {
+      const { durable } = await __noacgImport('/src/model/durableStore.ts');
+      const value = durable.getItem('spx-gfx-shows');
+      await new Promise((r) => setTimeout(r));
+      return value;
+    });
+  await expect
+    .poll(async () => (await shows(page)) === (await shows(data)), {
+      message: 'the Playout tab never picked up the Data tab’s edits',
+    })
+    .toBe(true);
+}
+
 test('a quiz bank authored on the Data tab loads into the cue, airs only on Take, and survives a reload', async ({ page }) => {
   await bootstrapGraphic(page, { name: 'Arena Quiz' });
   await productionFor(page, 'Quiz Night');
@@ -54,7 +88,7 @@ test('a quiz bank authored on the Data tab loads into the cue, airs only on Take
   await expect(dataset).toContainText('2 rows');
 
   // ── Back on Playout, the cue offers the rows — labelled by their question. ──
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
   const load = page.getByTestId('cue-load-row');
   await expect(load).toBeVisible();
   await expect(load.locator('option')).toHaveCount(3); // the placeholder + two rows
@@ -136,7 +170,7 @@ test('a table whose columns match nothing offers no load control, and columns ca
   await data.getByTestId('add-column').click();
   await dataset.locator('tbody tr td input').nth(3).fill('Chief Correspondent');
 
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
   const load = page.getByTestId('cue-load-row');
   await expect(load).toBeVisible();
   await load.selectOption({ label: 'Data table: Alexandra Riva' });
@@ -177,7 +211,7 @@ test('a teams table loads one team into the side the operator picked, and leaves
   await data.getByTestId('add-row').click();
   await fill(1, ['Marske Town', '1', '#0000ff', '']);
 
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
   const side = page.getByTestId('cue-load-side');
   await expect(side).toBeVisible();          // a sided board, so the picker is offered
 
@@ -217,7 +251,7 @@ test('a graphic with no sides never grows a side picker, and the quiz binding is
   const cells = ['Which planet is red?', 'Venus', 'Mars', 'Pluto', 'Titan', 'B'];
   for (let i = 0; i < cells.length; i++) await row.locator('td input').nth(i).fill(cells[i]);
 
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
   await page.getByTestId('cue-load-row').selectOption({ index: 1 });
   await expect(page.getByTestId('cue-field-f0')).toHaveValue('Which planet is red?');
   await expect(page.getByTestId('cue-field-f2')).toHaveValue('Mars');
@@ -299,7 +333,7 @@ test('a quiz bank imported from CSV loads into a cue and airs — the Phase 2 wa
   );
 
   // ── Load a row into the cue and air it. ──
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
   await page.getByTestId('cue-load-next').click();
   await expect(page.getByTestId('cue-field-f0')).toHaveValue('Which of these, exactly, is a planet?');
   const program = page.frameLocator('[data-testid="program-stage"] iframe');
@@ -320,7 +354,7 @@ test('a guest row loads into a lower third and airs on Take; editing or deleting
     buffer: Buffer.from('Name,Title\nAino Virtanen,Head coach\nLeo Berg,"Referee, FIFA"\n'),
   });
   await expect(data.getByTestId('import-note')).toContainText('Imported 2 rows');
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
 
   await page.getByTestId('cue-load-row').selectOption({ label: 'Guests: Leo Berg' });
   await expect(page.getByTestId('cue-field-f0')).toHaveValue('Leo Berg');
@@ -896,7 +930,7 @@ test('a ± press on a bound field moves the shared value, and every graphic boun
   await data.getByTestId('bind-Club Scorebug-f1').fill('match.home.score');
   await expect(data.getByTestId('bind-value-House Score-f1')).toHaveText('0');
   await expect(data.getByTestId('bind-value-Club Scorebug-f1')).toHaveText('0');
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
 
   // ── Both on air, each on its own layer ──
   await page.getByTestId('verb-take').click();
@@ -949,7 +983,7 @@ test('a quiz revealed beside a running clock: bound values update both, the cloc
   await data.getByTestId('bind-Arena Quiz-f0').fill('quiz.question');
   await data.getByTestId('bind-Club Scorebug-f1').fill('match.home.score');
   await expect(data.getByTestId('bind-value-Club Scorebug-f1')).toHaveText('0');
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
 
   const quiz = page.frameLocator('[data-testid="program-stage"] iframe[data-layer="20"]');
   const bug = page.frameLocator('[data-testid="program-stage"] iframe[data-layer="21"]');
@@ -1010,7 +1044,7 @@ test('an adjust on a bound field patches the tree, and the event still fires', a
   await addValue(data, 'match.home.score', '2');
   await data.getByTestId('bind-House Score-f1').fill('match.home.score');
   await data.getByTestId('bind-Club Scorebug-f1').fill('match.home.score');
-  await settleDurableWrites(data);
+  await settleIntoPlayout(data, page);
 
   await page.getByTestId('verb-take').click();
   await cues.nth(1).locator('.pd-cue-label').click();
