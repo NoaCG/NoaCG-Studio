@@ -5,6 +5,7 @@ import { foldersContiguous, throughRefusal } from './showFolders.ts';
 import { selectionFrozen, selectionKeep, selectionReadOnly } from './productionData.ts';
 import { typedFrozen, typedKeep, typedValuesOf } from './ografTyped.ts';
 import { scrubHiddenWords } from './wordCues.ts';
+import { controlFrozen, controlKeep, isControlCue, isServerCue } from './controlCue.ts';
 
 /** Only prepared rundown data. Air, publication, datasets and production metadata stay outside. */
 export interface RundownSlice {
@@ -34,6 +35,32 @@ function ordered(value: unknown): unknown {
 }
 export const sliceKey = (slice: RundownSlice): string => JSON.stringify(ordered(slice));
 export const sameRundown = (a: RundownSlice, b: RundownSlice): boolean => sliceKey(a) === sliceKey(b);
+
+/** A cue's TEXT as the cue draft writes it (control/cueDraft.ts `fieldsOf`): label, note and values,
+ *  as one comparable key (#2572). */
+export const cueFieldsKey = (cue: { label: string; note?: string | null; values?: Record<string, string> }): string =>
+  JSON.stringify(ordered({ label: cue.label, note: cue.note || null, values: cue.values ?? {} }));
+
+export const cueTextKey = (rundown: Pick<Show, 'cues'>, cueId: string): string | null => {
+  const cue = rundown.cues?.find((c) => c.id === cueId);
+  return cue ? cueFieldsKey(cue) : null;
+};
+/** Whether a change made elsewhere left the text of the cue being typed as `expected` held it, the
+ *  cue still there (#2572, D1). A move, a folder change or any other cue is elsewhere; its label,
+ *  note, any of its values or its removal is not (D3). */
+/** Whether a queued save of the typed cue may write nothing (#2589, D9): `later` saves of the same
+ *  typing were handed over after the one at `position`, and they follow it in the queue with nothing
+ *  else between them (the latest at `latestAt`), so the newest carries the text and no operation
+ *  queued meanwhile, a group close, a move or an Undo, needed this one written first. Positions
+ *  count every operation the history queued, in order. */
+export function draftSaveOvertaken(position: number, later: number, latestAt: number | undefined): boolean {
+  return later > 0 && latestAt === position + later;
+}
+
+export const typedCueUnchanged = (cueId: string, now: RundownSlice, expected: RundownSlice): boolean => {
+  const was = cueTextKey(expected, cueId);
+  return was !== null && cueTextKey(now, cueId) === was;
+};
 
 export interface RundownLiveState { cues: ReadonlySet<string>; sources: ReadonlySet<string>; folders: ReadonlySet<string>; unidentifiedServer: boolean }
 /** An inverse changes preparation only. Refuse data that current air or a running folder uses. */
@@ -71,7 +98,8 @@ export function rundownRefusal(slice: RundownSlice): string | null {
   const graphics = new Set(slice.graphics.map(g => g.id)), items = new Set(slice.playoutItems.map(i => i.id));
   const folders = new Map(slice.folders.map(f => [f.id, f]));
   for (const cue of slice.cues) {
-    if (!(cue.source === 'playout' ? items : graphics).has(cue.sourceId)) return 'The saved rundown references a missing source.';
+    // A control cue references no graphic and no server item (./controlCue.ts).
+    if (!isControlCue(cue) && !(isServerCue(cue) ? items : graphics).has(cue.sourceId)) return 'The saved rundown references a missing source.';
     if (cue.folderId && !folders.has(cue.folderId)) return 'The saved rundown references a missing folder.';
     if (cue.folderId && folders.get(cue.folderId)?.mode === 'through') {
       const refused = throughRefusal(cue, slice.playoutItems);
@@ -117,7 +145,7 @@ export function replaceRundown(show: Show, expected: RundownSlice, replacement: 
     if (now && typedValuesOf(now.typed) && typedValuesOf(cue.typed) && JSON.stringify(now.typed) !== to) typedMoved.set(cue.id, to);
   }
   const restored = new Set(copy.cues.map((c) => c.id));
-  const frozen = selectionFrozen(selectionKeep(show), next, restored, moved.size ? { cues: moved } : undefined) ?? typedFrozen(typedKeep(show), next, restored, typedMoved);
+  const frozen = selectionFrozen(selectionKeep(show), next, restored, moved.size ? { cues: moved } : undefined) ?? typedFrozen(typedKeep(show), next, restored, typedMoved) ?? controlFrozen(controlKeep(show), next, restored);
   return frozen ? { show: null, refused: frozen } : { show: next, refused: null };
 }
 

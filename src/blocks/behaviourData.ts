@@ -48,6 +48,10 @@ export interface BehaviourCondition {
   facts?: string[];
 }
 
+/** The values of a look rule's `enter`. */
+export const LOOK_ENTERS = ['pop', 'pulse', 'flash', 'draw'] as const;
+export type LookEnter = (typeof LOOK_ENTERS)[number];
+
 /** Show a drawn look while its condition holds. Several rules may name the SAME look; it shows
  *  when any of them holds (that is how "the figures show with the result, or live when the
  *  production asked" is two rules rather than an OR the grammar does not have). */
@@ -60,9 +64,17 @@ export interface LookRule {
    *  row, never a comparison; `rows` and `row` are not used together. ADDITIVE OPTIONAL. */
   row?: string;
   when?: BehaviourCondition;
-  /** A small platform pop when the look is (re)painted on by a state entry - a flash, a
-   *  winner mark. Never on a data repaint: a bar that overshoots reads as the wrong figure. */
-  enter?: 'pop';
+  /** How the look arrives. `pop`: a small platform pop when the look is (re)painted on by a state
+   *  entry - a flash, a winner mark; never on a data repaint, where a bar that overshoots reads as
+   *  the wrong figure. `pulse`: a slow, steady pulse for as long as this rule holds, on any repaint
+   *  (a clock tick lights a countdown's last stretch with neither a state nor a write). `flash`:
+   *  one bounded flash when the look appears, then it rests. Both are GSAP, so an OGraf seek
+   *  lands on the same frame, and reduced motion shows the look without either. `draw`: the
+   *  look's strokes draw themselves in along their own direction when it appears on a press, and
+   *  draw back out when it goes (a route's travelled track); any other look appearing in the same
+   *  row waits for the draw to land. ADDITIVE: `pulse`, `flash` and `draw` are words a runtime
+   *  must read (behaviourReads.ts). */
+  enter?: LookEnter;
   /** The platform treatment painted when the look's layer is absent for that row - the moment
    *  ladder's rung 1 (docs/SVG_STATES_FROM_ARTWORK.md): `row-highlight`, `row-mark:correct`,
    *  `row-mark:wrong`, `badge:<word>`. Absent = nothing shows when undrawn. */
@@ -78,6 +90,8 @@ export interface GaugeRule {
   rows?: string;
   /** `field:derivation` - a value the field's kind derives (`f7:share`, `f1:fraction`). */
   from: string;
+  /** Accepted by the shape gate for old tables, read by no runtime: the export gate warns that it is
+   *  ignored (templates/importedDesign/behaviourReads.ts). */
   axis?: 'x' | 'y';
 }
 
@@ -87,6 +101,25 @@ export interface WriteRule {
   rows?: string;
   /** `field:derivation` (`f7:label`, `f7:percent`, `f6:text`). */
   from: string;
+  /** `field:derivation` giving a 0..1 weight: the readout is drawn at its drawn size times
+   *  0.5 + 0.5 x weight, then no wider than its drawn sample (the word cloud's words,
+   *  svg-template-library TL6). ADDITIVE OPTIONAL: a word a runtime must read. */
+  size?: string;
+}
+
+/**
+ * A text layer that TRAVELS (a ticker crawl, an end-credits crawl, svg-template-library TL6): the
+ * runtime writes what `from` derives into the `crawl` layer, repeated
+ * enough times to fill the window, copies before its start included, and moves it right to left
+ * at a constant speed inside its window, looping without a seam. `speed` derives the operator's
+ * percentage of the built-in marquee's pace; `window` names a drawn layer the text is clipped to.
+ * ADDITIVE OPTIONAL: every key is a word a runtime must read (behaviourReads.ts).
+ */
+export interface CrawlRule {
+  crawl: string;
+  from: string;
+  speed?: string;
+  window?: string;
 }
 
 /**
@@ -106,7 +139,7 @@ export interface PlaceRule {
   anchor: string;
 }
 
-export type PaintRule = LookRule | GaugeRule | WriteRule | PlaceRule;
+export type PaintRule = LookRule | GaugeRule | WriteRule | PlaceRule | CrawlRule;
 
 /** What KIND a field is, to the runtime - the thing that owns every comparison. `kind` names one
  *  of the runtime's field kinds; the other keys are that kind's parameters (`rows` for a row
@@ -217,7 +250,7 @@ function isRule(v: unknown): v is PaintRule {
     if (!ROLE_RE.test(v.look)) return false;
     if (v.row !== undefined && (typeof v.row !== 'string' || v.rows !== undefined)) return false;
     if (v.when !== undefined && !isCondition(v.when)) return false;
-    if (v.enter !== undefined && v.enter !== 'pop') return false;
+    if (v.enter !== undefined && !(LOOK_ENTERS as readonly unknown[]).includes(v.enter)) return false;
     if (v.default !== undefined && typeof v.default !== 'string') return false;
     if (v.anchor !== undefined && typeof v.anchor !== 'string') return false;
     return true;
@@ -227,10 +260,16 @@ function isRule(v: unknown): v is PaintRule {
     if (typeof v.anchor !== 'string' || !ROLE_RE.test(v.anchor)) return false;
     return typeof v.from === 'string' && TOKEN_RE.test(v.from);
   }
+  if (typeof v.crawl === 'string') {
+    if (!ROLE_RE.test(v.crawl) || typeof v.from !== 'string' || !TOKEN_RE.test(v.from)) return false;
+    if (v.speed !== undefined && (typeof v.speed !== 'string' || !TOKEN_RE.test(v.speed))) return false;
+    return v.window === undefined || (typeof v.window === 'string' && ROLE_RE.test(v.window));
+  }
   const target = typeof v.gauge === 'string' ? v.gauge : typeof v.write === 'string' ? v.write : null;
   if (target === null || !ROLE_RE.test(target)) return false;
   if (typeof v.from !== 'string' || !TOKEN_RE.test(v.from)) return false;
   if (v.axis !== undefined && v.axis !== 'x' && v.axis !== 'y') return false;
+  if (v.size !== undefined && (typeof v.size !== 'string' || !TOKEN_RE.test(v.size))) return false;
   return true;
 }
 
@@ -302,6 +341,8 @@ export function behaviourFieldsNamed(data: BehaviourData): { ids: string[]; unre
     else fromToken(rule.from);
     // A place rule's anchor is a bare field role - a head without a fact.
     if ('place' in rule) fromToken(`${rule.anchor}:anchor`);
+    if ('crawl' in rule && rule.speed) fromToken(rule.speed);
+    if ('write' in rule && rule.size) fromToken(rule.size);
   }
   for (const value of Object.values(data.fields ?? {})) {
     if (typeof value === 'string') ids.add(value);

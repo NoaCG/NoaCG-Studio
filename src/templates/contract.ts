@@ -165,6 +165,9 @@ export interface WizardOptions {
   importedImages?: AssetFile[];
   /** Relative path of the imported image to place in the variant's logo slot. */
   logoAssetPath?: string;
+  /** The CLOSING mark of a design that opens and closes on two different pictures
+   *  (`TemplateVariant.openingLogo`): `logoAssetPath` opens it, this closes it. */
+  endLogoAssetPath?: string;
   /** Whether an 'optional'-logo design should include its logo slot (field + <img>).
    *  Unset falls back to "an image was provided"; 'built-in' designs always have one. */
   logoEnabled?: boolean;
@@ -212,6 +215,7 @@ export interface ResolvedOptions {
   animation: AnimationChoice;
   importedImages: AssetFile[];
   logoAssetPath: string | null;
+  endLogoAssetPath: string | null;
   logoEnabled: boolean;
   logoInkKnocked: boolean;
   /** The design's own placement for the shared mark slot, or null to keep the category answer.
@@ -390,6 +394,12 @@ export interface TemplateVariant {
    */
   defaultLogo?: boolean;
   /**
+   * The design opens on one mark and closes on ANOTHER (a show's logo first, the production
+   * company's last), so the wizard asks for two pictures: `logoAssetPath` opens the design and
+   * `endLogoAssetPath` closes it. Both ride on the one `logo` capability. cr14 Team Roll.
+   */
+  openingLogo?: boolean;
+  /**
    * WHAT that image slot is for, when the design's slot is not a brand mark.
    *
    * `logo` answers "does this design take an image field"; it does not answer "what kind of
@@ -536,6 +546,7 @@ export function resolveOptions(variant: TemplateVariant, options: WizardOptions 
     },
     importedImages: options.importedImages ?? [],
     logoAssetPath: options.logoAssetPath ?? null,
+    endLogoAssetPath: options.endLogoAssetPath ?? null,
     logoEnabled:
       variant.logo === 'built-in' ||
       (variant.logo === 'optional' &&

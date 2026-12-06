@@ -5,9 +5,11 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as history from '../src/model/rundownHistory.ts';
+import * as teamMerge from '../src/model/teamShowMerge.ts';
 import { rolldown } from 'rolldown';
 import * as pacing from '../src/backend/pacing.ts';
 import * as copySettle from '../src/model/copySettle.ts';
+import * as unitPatch from '../src/backend/unitPatch.ts';
 
 const bundle = await rolldown({ input: 'src/backend/assets.ts', platform: 'neutral', logLevel: 'silent' });
 const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
@@ -22,45 +24,53 @@ const deferred = () => {
 };
 
 /** Execute the real save controller with a delayed disk and RPC, without an account/server. */
-function harness(pending = true, graphics = [], storage = undefined, settle = { settleGraphics: (graphics) => ({ graphics, changed: false }) }, retainFails = { left: 0 }) {
+/** `env` (#2715): `start` runs the controller's own start, with `globals` (the browser's timers and
+ *  events), `teams` and `from` (the reads a start makes) standing in for the page. */
+function harness(pending = true, graphics = [], storage = undefined, settle = { settleGraphics: (graphics) => ({ graphics, changed: false }) }, retainFails = { left: 0 }, cues = undefined, extra = {}, env = {}) {
   const disk = deferred();
   const request = deferred();
   const requests = [];
+  const names = [];
   const answers = [];
-  let local = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics };
-  let retained = local;
+  let local = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics, ...(cues ? { cues } : {}), ...extra };
+  let retained = { local };
   const stubs = {
-    './supabase': { getSupabase: async () => ({ storage, rpc: async (_name, args) => { requests.push(args); return answers.length ? answers.shift() : request.promise; } }) },
-    './teams': {},
+    './supabase': { getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_designs_state') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
+    './teams': env.teams ?? {},
     './assets': assets,
     './pacing': pacing,
     // Saves in parts (live-publishing G4) are off here: the whole save these tests pin.
     './partialWrites': { partialWritesOn: async () => false, unitPace: async () => {}, noteWritten: () => {} },
-    './unitPatch': {},
-    '../model/shows': {},
-    '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: doc => { local = doc; } },
+    './unitPatch': unitPatch,
+    // Team designs (live-publishing G5) are not installed here: records are whole, as these tests pin.
+    './teamDesigns': { forgetDesigns: () => {}, savesSplit: () => false, splitRecord: async () => null, resolveRecord: async (_id, doc) => doc },
+    '../model/shows': { separateMergedScenes: show => show },
+    '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: doc => { local = doc; }, clearTeamShows: () => {}, applyServerTeamShows: () => {}, setTeamShowsStatus: () => {}, onTeamShowEdit: () => () => {} },
     '../model/rundownHistory': history,
-    '../model/teamShowMerge': {},
+    '../model/teamShowMerge': teamMerge,
     // The send-time settle (live-publishing W2) is copy-settle.test.mjs's; nothing here differs in design.
     '../model/copySettle': settle,
     '../model/durableStore': { canAuthorAccount: () => true, libraryInUse: () => 'owner', commitDurableWrites: () => disk.promise },
     '../model/teamOutbox': {
       retainTeamEdit: (_owner, _id, edit) => {
         if (retainFails.left > 0) { retainFails.left -= 1; throw new Error('Browser storage is full.'); }
-        retained = edit.local;
+        retained = edit;
       },
-      acknowledgeTeamEdit: (_owner, _id, sent) => { if (JSON.stringify(retained) === JSON.stringify(sent)) retained = null; },
+      pendingTeamEdits: () => retained ? { show: retained } : {},
+      acknowledgeTeamEdit: (_owner, _id, sent) => { if (JSON.stringify(retained?.local) === JSON.stringify(sent)) retained = null; },
+      forgetTeamEdit: () => { retained = null; },
     },
   };
   // Only seed the controller's existing revision and announce real edits. No save implementation
   // is duplicated here: flushTeamProduction/pushSave are the production module's own functions.
   const setup = `
     export function seedForTest(doc: Show, pending: boolean) {
-      running = { userId: 'owner', stop: () => {} };
+      running ??= { userId: 'owner', stop: () => {} };
       server.set(doc.id, { token: 'base', doc, teamId: 'team', updatedBy: 'owner' });
       if (pending) { dirty.add(doc.id); setSaving(doc.id, 'pending'); }
     }
-    export function editForTest(id: string) { scheduleSave(id); }
+    export function editForTest(id: string, draft?: TeamCueDraftText, previous?: Show) { scheduleSave(id, draft, previous); }
+    export function pushForTest(id: string) { return pushSave(id); }
     export function seedBaseForTest(doc: Show) { server.set(doc.id, { token: 'base', doc, teamId: 'team', updatedBy: 'owner' }); }
     export function pacingForTest() { return { readFailures, readsResumeAt, saveFailures, savesResumeAt }; }
     export function noteReadForTest(failed: boolean) { noteRead(failed); }
@@ -71,13 +81,26 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   vm.runInNewContext(compiled, { exports, require: name => {
     assert.ok(name in stubs, `unexpected dependency: ${name}`);
     return stubs[name];
-  }, setTimeout: () => 1, clearTimeout: () => {} });
+  }, setTimeout: () => 1, clearTimeout: () => {}, ...env.globals });
+  if (env.start) exports.startTeamSync('owner');
   exports.seedForTest(local, pending);
   return {
-    controller: exports, disk, request, requests, answers,
+    controller: exports, disk, request, requests, names, answers,
     local: () => local,
     edit(name) { local = { ...local, name }; exports.editForTest(local.id); },
-    retained: () => retained,
+    connectWords(recipe) {
+      const previous = local;
+      local = { ...local, collections: [recipe] };
+      exports.editForTest(local.id, undefined, previous);
+    },
+    typeCue(cueId, label, values) {
+      const previous = local;
+      local = { ...local, cues: local.cues.map(cue => cue.id === cueId ? { ...cue, label, values: values ?? cue.values } : cue) };
+      exports.editForTest(local.id, {
+        cueId, before: history.cueTextKey(previous, cueId), after: history.cueTextKey(local, cueId),
+      }, previous);
+    },
+    retained: () => retained?.local ?? null,
   };
 }
 
@@ -93,6 +116,139 @@ test('team flush includes an edit made while its browser-storage commit was pend
   assert.equal(await saving, null);
   assert.equal(h.retained(), null);
   assert.equal(h.controller.getTeamState().saving.show, undefined);
+});
+
+test('two CAS refusals retire the observed prefix of a still-checked cue draft', async () => {
+  const cue = { id: 'cue', sourceId: 'g', label: 'A', values: {} };
+  const h = harness(false, [], undefined, undefined, undefined, [cue]);
+  const base = h.local();
+  h.typeCue(cue.id, 'B');
+  h.disk.resolve(null);
+  const pushed = h.controller.pushForTest(base.id);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests[0]?.p_doc.cues[0]?.label, 'B');
+  h.typeCue(cue.id, 'C');
+  const advanced = { ...base, cues: [{ ...cue, label: 'B', accentColor: '#9900CC' }] };
+  const remote = { ...base, cues: [{ ...cue, accentColor: '#6600CC' }] };
+  h.answers.push(
+    { data: { saved: false, updated_at: 'second-head', doc: remote }, error: null },
+    { data: { saved: true, updated_at: 'accepted' }, error: null },
+  );
+  h.request.resolve({ data: { saved: false, updated_at: 'first-head', doc: advanced }, error: null });
+  await pushed;
+  assert.deepEqual(h.requests.map(request => request.p_doc.cues[0]?.label), ['B', 'C', 'A']);
+  assert.equal(h.requests[2].p_doc.cues[0].accentColor, '#6600CC');
+});
+
+for (const scenario of ['two refusals', 'typing during the first save', 'only the hidden word', 'competing text', 'connected after first merge']) {
+  test('a team draft follows the stored words after hidden-word cleanup: ' + scenario, async () => {
+    const words = f2 => ({ f0: 'YOUR WORDS', f1: 'One word?', f2 });
+    const connected = scenario === 'connected after first merge';
+    const recipe = { id: 'r-words', v: 1, fields: {} };
+    const cue = {
+      id: 'c-word', sourceId: 'g-cloud', label: 'Words: One word?', values: words('keep | 1'),
+      ...(connected ? { selection: { v: 1, recipe: recipe.id, key: ['words'] } } : {}),
+    };
+    const fields = ['Label', 'Question', 'Words'].map((title, index) => ({ field: 'f' + index, title, ftype: 'textfield' }));
+    const graphic = { id: 'g-cloud', name: 'House Word Cloud', type: 'x', savedAt: '', template: { name: 'House Word Cloud', fields } };
+    const question = { id: 'q-word', type: 'word', text: 'One word?' };
+    const h = harness(false, [graphic], undefined, undefined, undefined, [cue], {
+      questions: [question], resultCues: { 'q-word': cue.id }, ...(connected ? { collections: [recipe] } : {}),
+    });
+    const base = h.local(), receipt = h.controller.beginTeamRundownEdit(base.id);
+    const onlyHidden = scenario === 'only the hidden word';
+    const initial = onlyHidden ? 'keep | 1\napple | 1' : 'keep | 1\napple | 1\nnew | 1';
+    h.typeCue(cue.id, cue.label, words(initial));
+    const submitted = history.cueTextKey(h.local(), cue.id);
+    h.controller.bindTeamCueDraft(receipt, cue.id, submitted);
+    h.disk.resolve(null);
+    const pushed = h.controller.pushForTest(base.id);
+    await new Promise(resolve => setImmediate(resolve));
+    if (scenario === 'typing during the first save') h.typeCue(cue.id, cue.label, words(initial + '\nnewer | 1'));
+    if (connected) h.connectWords({ ...recipe, fields: { f2: { from: 'words' } } });
+    const first = {
+      ...base,
+      questions: [{ ...question, hidden: ['apple'] }],
+      cues: scenario === 'competing text' ? [{ ...cue, values: words('changed elsewhere | 3') }] : [cue],
+    };
+    const second = { ...first, cues: [{ ...first.cues[0], accentColor: '#6600CC' }] };
+    h.answers.push(
+      { data: { saved: false, updated_at: '2026-11-15T12:02:00.000Z', doc: second }, error: null },
+      { data: { saved: true, updated_at: '2026-11-15T12:03:00.000Z' }, error: null },
+    );
+    h.request.resolve({ data: { saved: false, updated_at: '2026-11-15T12:01:00.000Z', doc: first }, error: null });
+    await pushed;
+    let expected = 'keep | 1\nnew | 1';
+    if (scenario === 'typing during the first save') expected += '\nnewer | 1';
+    if (onlyHidden || connected) expected = 'keep | 1';
+    if (scenario === 'competing text') expected = 'changed elsewhere | 3';
+    assert.deepEqual(h.requests.map(request => request.p_doc.cues[0].values.f2), [initial, expected, expected]);
+    assert.equal(h.requests.at(-1).p_doc.cues[0].accentColor, '#6600CC');
+    const confirmed = h.controller.confirmedTeamCueText(receipt, cue.id, submitted);
+    const accepted = history.cueTextKey(h.requests.at(-1).p_doc, cue.id);
+    assert.equal(confirmed, scenario === 'two refusals' || onlyHidden ? accepted : null);
+    assert.equal(h.controller.confirmedTeamCueText({ ...receipt, draftLineage: Symbol() }, cue.id, submitted), null);
+  });
+}
+
+test('an unrelated follow-up acknowledgement preserves the exact normalized team receipt', async () => {
+  const words = f2 => ({ f0: 'YOUR WORDS', f1: 'One word?', f2 });
+  const cue = { id: 'c-word', sourceId: 'g-cloud', label: 'Words', values: words('keep | 1') };
+  const other = { id: 'c-other', sourceId: 'g-cloud', label: 'Other', values: words('other | 1') };
+  const fields = ['Label', 'Question', 'Words'].map((title, index) => ({ field: 'f' + index, title, ftype: 'textfield' }));
+  const graphic = { id: 'g-cloud', name: 'House Word Cloud', type: 'x', savedAt: '', template: { name: 'House Word Cloud', fields } };
+  const question = { id: 'q-word', type: 'word', text: 'One word?' };
+  const h = harness(false, [graphic], undefined, undefined, undefined, [cue, other], {
+    questions: [question], resultCues: { 'q-word': cue.id },
+  });
+  const base = h.local(), receipt = h.controller.beginTeamRundownEdit(base.id);
+  h.typeCue(cue.id, cue.label, words('keep | 1\napple | 1\nnew | 1'));
+  const submitted = history.cueTextKey(h.local(), cue.id);
+  h.controller.bindTeamCueDraft(receipt, cue.id, submitted);
+  const saved = h.controller.commitTeamRundownEdit(receipt, history.rundownSlice(h.local()));
+  h.disk.resolve(null);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.length, 1);
+  const retryResponse = deferred();
+  h.answers.push(retryResponse.promise);
+  const them = { ...base, questions: [{ ...question, hidden: ['apple'] }] };
+  h.request.resolve({ data: { saved: false, updated_at: '2026-11-15T12:01:00Z', doc: them }, error: null });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.requests[1].p_doc.cues[0].values.f2, 'keep | 1\nnew | 1');
+  const accepted = history.cueTextKey(h.requests[1].p_doc, cue.id);
+  h.edit('Unrelated production edit');
+  retryResponse.resolve({ data: { saved: true, updated_at: '2026-11-15T12:02:00Z' }, error: null });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.controller.confirmedTeamCueText(receipt, cue.id, submitted), accepted, 'owned retry initially acknowledged');
+  h.answers.push({ data: { saved: true, updated_at: '2026-11-15T12:03:00Z' }, error: null });
+  await h.controller.pushForTest(base.id);
+  assert.equal(await saved, history.RUNDOWN_CHANGED);
+  assert.equal(h.requests.length, 3);
+  assert.equal(h.requests[2].p_doc.name, 'Unrelated production edit');
+  assert.equal(history.cueTextKey(h.requests[2].p_doc, cue.id), accepted, 'follow-up kept normalized cue bytes');
+  assert.equal(h.controller.confirmedTeamCueText(receipt, cue.id, submitted), accepted, 'original flush should still have its exact normalization receipt');
+  assert.equal(h.controller.confirmedTeamCueText({ ...receipt, draftLineage: Symbol() }, cue.id, submitted), null);
+
+  // An observed conflicting cue revokes the acknowledgement even if the next revision has
+  // the exact old text again. This proof never gets into a write or authorizes a retry.
+  const confirmed = h.requests[2].p_doc;
+  const foreignCue = { ...confirmed.cues[0], label: 'Edited elsewhere' };
+  h.edit('Second unrelated production edit');
+  h.answers.push(
+    { data: { saved: false, updated_at: '2026-11-15T12:04:00Z', doc: { ...confirmed, cues: [foreignCue, other] } }, error: null },
+    { data: { saved: true, updated_at: '2026-11-15T12:05:00Z' }, error: null },
+  );
+  await h.controller.pushForTest(base.id);
+  assert.equal(h.controller.confirmedTeamCueText(receipt, cue.id, submitted), null);
+  h.edit('Third unrelated production edit');
+  h.answers.push(
+    { data: { saved: false, updated_at: '2026-11-15T12:06:00Z', doc: confirmed }, error: null },
+    { data: { saved: true, updated_at: '2026-11-15T12:07:00Z' }, error: null },
+  );
+  await h.controller.pushForTest(base.id);
+  assert.equal(history.cueTextKey(h.requests.at(-1).p_doc, cue.id), accepted);
+  assert.equal(h.controller.confirmedTeamCueText(receipt, cue.id, submitted), null);
 });
 
 test('per-edit receipt requires an advanced revision and the exact intended rundown', async () => {
@@ -325,9 +481,10 @@ function refreshHarness() {
         ? { in: (_col, ids) => { fetched.push(ids); const d = deferred(); docs.push(d); return d.promise; } }
         : { order: () => { if (!reads.headsHeld) return Promise.resolve({ data: heads, error: null }); const d = deferred(); headReads.push(d); return d.promise; } },
       insert: (row) => ({ select: () => ({ single: async () => ({ data: { id: row.id, team_id: row.team_id, updated_at: 'moved', updated_by: 'owner' }, error: null }) }) }),
-      delete: () => ({ eq: (_col, id) => ({ select: async () => ({ data: [{ id }], error: null }) }) }),
+      delete: () => ({ eq: (_col, id) => ({ select: async () => { heads = heads.filter(h => h.id !== id); return { data: [{ id }], error: null }; } }) }),
     }),
-    rpc: async () => answers.shift(),
+    // A database before team designs (live-publishing G5): the state call answers that it is absent.
+    rpc: async (name) => (name === 'team_designs_state' ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } : answers.shift()),
   };
   const teams = () => reads.held ? new Promise(() => {}) : Promise.resolve({ teams: [], members: [], error: null });
   const stubs = {
@@ -337,6 +494,8 @@ function refreshHarness() {
     './pacing': pacing,
     './partialWrites': { partialWritesOn: async () => false, unitPace: async () => {}, noteWritten: () => {} },
     './unitPatch': {},
+    // Team designs (live-publishing G5) are not installed here: records are whole, as these tests pin.
+    './teamDesigns': { forgetDesigns: () => {}, savesSplit: () => false, splitRecord: async () => null, resolveRecord: async (_id, doc) => doc },
     '../model/shows': { deleteShow: () => {} },
     '../model/teamShows': {
       loadTeamShows: () => [...shows.values()],
@@ -351,10 +510,10 @@ function refreshHarness() {
       setTeamShowsStatus: () => {},
     },
     '../model/rundownHistory': history,
-    '../model/teamShowMerge': {},
+    '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (graphics) => ({ graphics, changed: false }) },
     '../model/durableStore': { canAuthorAccount: () => true, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
-    '../model/teamOutbox': { retainTeamEdit: () => {}, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox },
+    '../model/teamOutbox': { retainTeamEdit: () => {}, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox, forgetTeamEdit: (_owner, id) => { delete outbox[id]; } },
   };
   const setup = `
     export function seedForTest(doc: Show) {
@@ -498,4 +657,309 @@ test('an edit the pass restores from the outbox shows the head the server just l
   assert.equal(h.name('show'), 'Mine');
   assert.equal(h.controller.knownForTest('show').token, 'base', 'the restored edit keeps its base, so its save merges');
   assert.equal(h.controller.getTeamState().heads.show.updatedAt, 't2');
+});
+
+test('a production this tab deletes while the heads are read is not brought back by its outbox edit (#2568)', async () => {
+  const h = refreshHarness();
+  const first = { id: 'show', teamId: 'team', version: 2, name: 'First', graphics: [] };
+  // A tab's first pass: the edit is in the outbox, neither dirty nor on its way.
+  h.outbox.show = { token: 'base', base: first, local: { ...first, name: 'Mine' }, teamId: 'team', updatedBy: 'owner' };
+  h.reads.headsHeld = true;
+  const pass = h.controller.refreshForTest();
+  while (h.headReads.length === 0) await h.settle();
+  const listed = h.heads(); // the list as the server answered before the delete
+  h.reads.held = true;
+  h.reads.headsHeld = false;
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  assert.deepEqual(Object.keys(h.outbox), [], 'its held edit went with it');
+  // Another window of this account still held the edit and writes it back.
+  h.outbox.show = { token: 'base', base: first, local: { ...first, name: 'Mine' }, teamId: 'team', updatedBy: 'owner' };
+  h.headReads[0].resolve({ data: listed, error: null });
+  // The old list makes `show` look unread; the read answers with the row as it was then.
+  let done = false;
+  void pass.then(() => { done = true; });
+  while (!done && h.docs.length === 0) await h.settle();
+  h.docs[0]?.resolve({ data: [{ ...listed[0], doc: { id: 'show', version: 2, name: 'First', graphics: [] } }], error: null });
+  await pass;
+  assert.equal(h.name('show'), undefined, 'the deleted production stays off the page');
+  assert.equal(h.controller.knownForTest('show'), undefined);
+  assert.equal(h.controller.getTeamState().heads.show, undefined);
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'and no save is owed for it');
+  assert.deepEqual(h.fetched.at(-1), ['show'], 'the row the old list named was read and not taken');
+  h.reads.held = false;
+  await h.controller.refreshForTest();
+  assert.equal(h.name('show'), undefined, 'a later pass does not restore it either');
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+  assert.equal(h.controller.getTeamState().notes.show, undefined);
+});
+
+test('a save asked for while the delete is out does not go (#2568)', async () => {
+  const h = refreshHarness();
+  h.edit('show', 'Mine');
+  const unsent = { data: { saved: true, updated_at: 't3', updated_by: 'owner' }, error: null };
+  h.answers.push(unsent);
+  const deleting = h.controller.deleteTeamProduction({ id: 'show' });
+  const flushing = h.controller.flushTeamProduction('show');
+  assert.equal((await deleting).error, null);
+  await flushing;
+  assert.deepEqual(h.answers, [unsent], 'no save was sent');
+  assert.equal(h.name('show'), undefined);
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+});
+
+test('a production deleted with an unsaved edit leaves no save owed (#2568)', async () => {
+  const h = refreshHarness();
+  h.edit('show', 'Mine');
+  assert.equal(h.controller.getTeamState().saving.show, 'pending');
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  await h.controller.refreshForTest();
+  assert.equal(h.name('show'), undefined);
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+  assert.equal(h.controller.getTeamState().notes.show, undefined);
+});
+
+test('a production is not deleted while its save is on the way (#2568)', async () => {
+  const h = harness(false);
+  h.edit('Mine');
+  const saving = h.controller.pushForTest('show');
+  h.disk.resolve(null);
+  while (h.requests.length === 0) await new Promise(resolve => setImmediate(resolve));
+  assert.match((await h.controller.deleteTeamProduction({ id: 'show' })).error, /finish saving/);
+  assert.equal(h.local().name, 'Mine', 'the production stays as it was');
+  h.request.resolve({ data: { saved: true, updated_at: 't2', updated_by: 'owner' }, error: null });
+  await saving;
+});
+
+// #2615 (evidence/fix-2615.md): a refusal from the v2 functions carries the token alone; the page
+// reads what changed since the version it last read, applies it to the stored form it kept, merges
+// as before and saves again.
+const plain = (value) => JSON.parse(JSON.stringify(value));
+/** The record as the server stores it: without the tab's `teamId`. */
+const storedOf = (show) => { const copy = { ...show }; delete copy.teamId; return copy; };
+const refusal = (at) => ({ data: { saved: false, updated_at: at, updated_by: 'mate', rev: 9 }, error: null });
+const changes = (at, ops) => ({ data: { updated_at: at, updated_by: 'mate', rev: 9, ops }, error: null });
+const everyMember = (doc) => Object.entries(doc).map(([m, v]) => ({ m, set: v, u: `h-${m}` }));
+
+test('a refusal without the document reads what changed, merges and saves; the next read sends the kept map (#2615)', async () => {
+  const cue = { id: 'cue', sourceId: 'g', label: 'A', values: {} };
+  const h = harness(false, [], undefined, undefined, undefined, [cue]);
+  const stored = storedOf(h.local());
+  h.typeCue(cue.id, 'B');
+  h.disk.resolve(null);
+  const theirs = { ...stored, name: 'Theirs' };
+  h.answers.push(refusal('t1'), changes('t1', everyMember(theirs)), { data: { saved: true, updated_at: 't2', updated_by: 'owner' }, error: null });
+  await h.controller.pushForTest('show');
+  assert.deepEqual(h.names, ['team_production_save_v2', 'team_production_changes', 'team_production_save_v2']);
+  assert.deepEqual(plain(h.requests[1].p_map), { f: 's1', m: {} }, 'the first read of a session sends an empty map');
+  assert.equal(h.requests[2].p_expected, 't1', 'the token read is the token saved against');
+  assert.equal(h.requests[2].p_doc.name, 'Theirs', "the teammate's change is kept");
+  assert.equal(h.requests[2].p_doc.cues[0].label, 'B', 'and this tab\'s edit is on it');
+
+  // A second refusal: only the changed cue comes back, applied to the kept form.
+  h.typeCue(cue.id, 'C');
+  const changed = { ...cue, label: 'B', accentColor: '#123456' };
+  h.answers.push(refusal('t3'), changes('t3', [{ m: 'cues', by: 'id', put: [{ v: changed, d: 'h-cue2' }], del: [], order: ['cue'], len: 1 }]),
+    { data: { saved: true, updated_at: 't4', updated_by: 'owner' }, error: null });
+  await h.controller.pushForTest('show');
+  assert.deepEqual(h.names.slice(3), ['team_production_save_v2', 'team_production_changes', 'team_production_save_v2']);
+  assert.deepEqual(Object.keys(h.requests[4].p_map.m).sort(), Object.keys(theirs).sort(), 'the read sends the map of the version it kept');
+  assert.equal(h.requests[4].p_map.m.name, 'h-name');
+  const sent = h.requests[5].p_doc;
+  assert.equal(sent.cues[0].accentColor, '#123456', "the teammate's change to the cue arrives");
+  assert.equal(sent.cues[0].label, 'C', "and this tab's newest text is on it");
+  assert.equal(sent.name, 'Theirs', 'members the read left out come from the kept form');
+  assert.equal(h.retained(), null);
+});
+
+test('a kept form that will not take the answer is read again whole (#2615)', async () => {
+  const cue = { id: 'cue', sourceId: 'g', label: 'A', values: {} };
+  const h = harness(false, [], undefined, undefined, undefined, [cue]);
+  const stored = storedOf(h.local());
+  h.typeCue(cue.id, 'B');
+  h.disk.resolve(null);
+  h.answers.push(refusal('t1'), changes('t1', everyMember(stored)), { data: { saved: true, updated_at: 't2' }, error: null });
+  await h.controller.pushForTest('show');
+  h.typeCue(cue.id, 'C');
+  const theirs = { ...stored, name: 'Theirs', cues: [{ ...cue, label: 'B' }] };
+  h.answers.push(refusal('t3'),
+    // A keyed answer for a member the kept form holds as plain: applyPatch refuses it.
+    changes('t3', [{ m: 'name', by: 'id', put: [], del: [], order: [], len: 0 }]),
+    changes('t3', everyMember(theirs)),
+    { data: { saved: true, updated_at: 't4' }, error: null });
+  await h.controller.pushForTest('show');
+  assert.deepEqual(h.names.slice(3), ['team_production_save_v2', 'team_production_changes', 'team_production_changes', 'team_production_save_v2']);
+  assert.notDeepEqual(plain(h.requests[4].p_map.m), {});
+  assert.deepEqual(plain(h.requests[5].p_map), { f: 's1', m: {} });
+  assert.equal(h.requests[6].p_doc.name, 'Theirs');
+  assert.equal(h.requests[6].p_doc.cues[0].label, 'C');
+});
+
+test('a read that fails fails the save attempt and keeps the edit on screen and owed (#2615)', async () => {
+  const h = harness(false);
+  h.edit('Mine');
+  h.disk.resolve(null);
+  h.answers.push(refusal('t1'), { data: null, error: { message: 'canceling statement due to statement timeout' } });
+  await h.controller.pushForTest('show');
+  assert.deepEqual(h.names, ['team_production_save_v2', 'team_production_changes']);
+  assert.equal(h.local().name, 'Mine');
+  assert.equal(h.retained().name, 'Mine', 'the edit stays in the outbox');
+  assert.equal(h.controller.getTeamState().saving.show, 'failed');
+  assert.match(h.controller.getTeamState().notes.show, /statement timeout/);
+  assert.equal(h.controller.teamEditOwed('show'), true);
+});
+
+test('an older database: the old functions for the rest of the session, their refusal document used (#2615)', async () => {
+  const h = harness(false);
+  h.edit('Mine');
+  h.disk.resolve(null);
+  const stored = storedOf(h.local());
+  h.answers.push({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } },
+    { data: { saved: false, updated_at: 't1', updated_by: 'mate', doc: { ...stored, name: 'First edit', graphics: [], extra: 'theirs' } }, error: null },
+    { data: { saved: true, updated_at: 't2' }, error: null });
+  await h.controller.pushForTest('show');
+  assert.deepEqual(h.names, ['team_production_save_v2', 'team_production_save', 'team_production_save']);
+  assert.equal(h.requests[2].p_doc.extra, 'theirs');
+  assert.equal(h.requests[2].p_doc.name, 'Mine');
+  h.edit('Again');
+  h.answers.push({ data: { saved: true, updated_at: 't3' }, error: null });
+  await h.controller.pushForTest('show');
+  assert.deepEqual(h.names.slice(3), ['team_production_save'], 'no second try of the v2 function');
+});
+
+test('undo reads a refusal the same way, and a failed read leaves the rundown as it was (#2615)', async () => {
+  const h = harness(false), expected = history.rundownSlice(h.local());
+  const stored = storedOf(h.local());
+  h.answers.push(refusal('t1'), { data: null, error: { message: 'read failed' } });
+  const result = await h.controller.restoreTeamRundown('show', expected, expected, () => true);
+  assert.deepEqual(plain(result), { status: 'failed', error: 'read failed' });
+  assert.equal(history.sameRundown(history.rundownSlice(h.local()), expected), true);
+  h.answers.push(refusal('t1'), changes('t1', everyMember({ ...stored, name: 'Theirs' })), { data: { saved: true, updated_at: 't2' }, error: null });
+  assert.equal((await h.controller.restoreTeamRundown('show', expected, expected, () => true)).status, 'saved');
+  assert.equal(h.local().name, 'Theirs');
+  assert.deepEqual(h.names.slice(2), ['team_production_save_v2', 'team_production_changes', 'team_production_save_v2']);
+});
+
+test('a database with the v2 saves but no read: the old saves for the rest of the session (#2615)', async () => {
+  const h = harness(false);
+  h.edit('Mine');
+  h.disk.resolve(null);
+  h.answers.push(refusal('t1'), { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
+  await h.controller.pushForTest('show');
+  assert.equal(h.controller.getTeamState().saving.show, 'failed');
+  assert.equal(h.retained().name, 'Mine');
+  h.answers.push({ data: { saved: true, updated_at: 't2' }, error: null });
+  await h.controller.pushForTest('show');
+  assert.deepEqual(h.names, ['team_production_save_v2', 'team_production_changes', 'team_production_save']);
+});
+
+test('a read answered after the session ended is dropped, and the next session reads whole (#2615)', async () => {
+  const h = harness(false);
+  h.edit('Mine');
+  h.disk.resolve(null);
+  const stored = storedOf(h.local());
+  h.answers.push(refusal('t1'));
+  const pushed = h.controller.pushForTest('show');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(h.names, ['team_production_save_v2', 'team_production_changes'], 'the read is out');
+  h.controller.stopTeamSync();
+  h.request.resolve(changes('t1', everyMember(stored)));
+  await pushed;
+  // A new session: its first read must not find a kept form the old session's answer left.
+  h.controller.seedForTest(h.local(), true);
+  h.answers.push(refusal('t2'), changes('t2', everyMember(stored)), { data: { saved: true, updated_at: 't3' }, error: null });
+  await h.controller.pushForTest('show');
+  assert.deepEqual(plain(h.requests[3].p_map), { f: 's1', m: {} });
+});
+
+// #2715, as the trace of a failing five-person check shows it (endurance run 47580928578, run 15):
+// the editor whose browser went offline typed four texts there, and each save failed at the fetch,
+// doubling the production's wait (#2618). Back online, its save carried the token from before and
+// was refused four times running while two teammates kept saving; that counted as one more failure,
+// so the next try waited 22 to 38 s and the check's deadline passed with the text typed before the
+// connection went still in the record. Online, the waits the offline failures built are forgotten.
+async function offlineThenOnline({ online = true } = {}) {
+  const timers = [];
+  const listeners = {};
+  const globals = {
+    setTimeout: (run, ms) => timers.push({ run, ms, live: true }),
+    clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
+    setInterval: () => 0,
+    clearInterval: () => {},
+    window: { addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener: () => {} },
+    document: { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} },
+  };
+  // Every read answers: being back online is not what the save waits for.
+  const teams = { listMyTeams: async () => ({ teams: [], error: null }), listMyTeamMembers: async () => ({ members: [], error: null }) };
+  const heads = [{ id: 'show', team_id: 'team', updated_at: 'base', updated_by: 'owner' }];
+  const from = () => ({ select: () => ({ order: async () => ({ data: heads, error: null }) }) });
+  const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { start: true, globals, teams, from });
+  const stored = storedOf(h.local());
+  h.edit('Typed offline');
+  h.disk.resolve(null);
+  // Each typed text flushes its save at once (useRundownHistory's commit), so the saves are pushed
+  // here directly; the retry timers between them are not run.
+  for (let i = 0; i < 4; i++) {
+    h.answers.push({ data: null, error: { message: 'TypeError: Failed to fetch' } });
+    await h.controller.pushForTest('show');
+  }
+  const waiting = () => timers.filter(t => t.live);
+  assert.equal(h.controller.getTeamState().saving.show, 'failed');
+  assert.ok(Math.min(...waiting().map(t => t.ms)) >= 12_000, 'offline, the retry waits out the backoff');
+  if (online) {
+    listeners.online();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return { h, stored, waiting, listeners };
+}
+
+test('back online, a team save that failed offline is set to go on its debounce, not after its backoff (#2715)', async () => {
+  const { h, waiting } = await offlineThenOnline();
+  const next = waiting();
+  assert.equal(next.length, 1, 'one save is set to go');
+  assert.ok(next[0].ms <= 600, `back online, the save goes within its debounce, not in ${next[0].ms} ms`);
+  h.answers.push({ data: { saved: true, updated_at: 'back' }, error: null });
+  next[0].live = false;
+  next[0].run();
+  for (let i = 0; i < 5 && h.controller.getTeamState().saving.show; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.at(-1).p_doc.name, 'Typed offline');
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'the typed text is saved');
+});
+
+test('back online, a team save refused four times by busy teammates tries again within its first backoff (#2715)', async () => {
+  const { h, stored, waiting } = await offlineThenOnline();
+  for (let i = 1; i <= 4; i++) h.answers.push(refusal(`t${i}`), changes(`t${i}`, everyMember(stored)));
+  await h.controller.pushForTest('show');
+  assert.equal(h.controller.getTeamState().notes.show, 'Teammates keep saving this production - your edit is on screen but not saved yet.');
+  const retry = waiting();
+  assert.equal(retry.length, 1, 'one retry is set');
+  assert.ok(retry[0].ms <= 2_500, `the retry waits its first backoff, not ${retry[0].ms} ms`);
+  h.answers.push({ data: { saved: true, updated_at: 't5' }, error: null });
+  retry[0].live = false;
+  retry[0].run();
+  // The retry goes through the debounce, as every save does.
+  const debounced = waiting();
+  assert.equal(debounced.length, 1);
+  debounced[0].live = false;
+  debounced[0].run();
+  for (let i = 0; i < 5 && h.controller.getTeamState().saving.show; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.at(-1).p_doc.name, 'Typed offline');
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'the typed text is saved');
+});
+
+test('back online, a team save already on its way is not sent twice and its failure waits only its first backoff (#2715)', async () => {
+  const { h, waiting, listeners } = await offlineThenOnline({ online: false });
+  // The connection is back and a save is out before the browser says so; the server has not answered.
+  const out = h.controller.pushForTest('show');
+  for (let i = 0; i < 10 && h.requests.length < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.requests.length, 5, 'the save is out');
+  const before = waiting();
+  listeners.online();
+  for (let i = 0; i < 5; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(waiting(), before, 'no second save is set while one is out');
+  assert.equal(h.requests.length, 5, 'no second save is sent');
+  h.request.resolve({ data: null, error: { message: 'TypeError: Failed to fetch' } });
+  await out;
+  const retry = waiting();
+  assert.equal(retry.length, 1, 'one retry is set');
+  assert.ok(retry[0].ms <= 2_500, `the failure counts from the online, not after four more: ${retry[0].ms} ms`);
 });

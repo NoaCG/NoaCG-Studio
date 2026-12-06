@@ -41,9 +41,12 @@ export interface DataPart {
   dataKey: string | null | undefined;
   /** Whether a published production's tree has been read from the server yet. */
   treeRead: boolean;
+  /** Bound presses queued on this page and not yet answered as landed or refused
+   *  (./productionDataSession.ts `pressBound`, #2617). Never in `liveData`. */
+  unsent: number;
 }
 
-export const NO_DATA: DataPart = { liveData: {}, dataKey: undefined, treeRead: false };
+export const NO_DATA: DataPart = { liveData: {}, dataKey: undefined, treeRead: false, unsent: 0 };
 
 /** What NoaCG Bridge last said for this production (./bridgeWatch.ts asks it). */
 export interface BridgePart {
@@ -52,8 +55,9 @@ export interface BridgePart {
   status: PlayoutResult | null;
   /** What the NoaCG output's slot on the server holds, undefined until read. */
   outputSlot: SlotReading | undefined;
-  /** The rundown's server files checked, under the key they were checked for; null while checking. */
-  serverFiles: { key: string; check: StatusCheck | null } | null;
+  /** The rundown's server files checked, under the key they were checked for; null while checking.
+   *  `missing`: the ids of the rundown's server items whose files the check did not find. */
+  serverFiles: { key: string; check: StatusCheck | null; missing?: readonly string[] } | null;
   /** This session saw this production on its CasparCG slot: losing it after that is red, while a
    *  slot that was never loaded today is only a Load waiting to be pressed. Unload clears it. */
   slotSeenOurs: boolean;

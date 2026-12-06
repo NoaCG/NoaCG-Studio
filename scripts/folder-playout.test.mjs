@@ -257,7 +257,7 @@ test('the run sends each server cue alone, then the graphics; a refusal stops no
     { verb: 'take', item: { kind: 'media', name: 'BED' }, slot: slot(2, 5), cueId: 'bed' },
   ]);
   assert.deepEqual(results.map((r) => [r.cueId, r.ok, r.sent]), [['vt', true, true], ['bed', false, true], ['strap', true, true]]);
-  assert.equal(togetherNote('Opening', results), 'Take: Opening, 2 of 3 on air. Take of BED did not reach the playout server: refused (server).');
+  assert.equal(togetherNote('Opening', results), 'Take: Opening, 2 of 3 on air. Take of BED failed: refused (server).');
   assert.equal(togetherNote('Opening', results.map((r) => ({ ...r, ok: true, note: '✓ fine' }))), '✓ Take: Opening, 3 of 3 on air');
   // E3.2a: a member only its output confirms (an imported OGraf package) is sent, never on air.
   const foreign = results.map((r, i) => ({ ...r, ok: true, note: '✓ fine', ...(i === 0 ? { unconfirmed: true } : {}) }));
@@ -446,10 +446,10 @@ test('the TAKE button says what a step does and names the cues in its tooltip', 
 test('a folder lists every child\'s own outcome, and All together names the cues that share one place (data-sources C6, AC-16)', async () => {
   const { folderChildren } = await import('../src/control/folderAir.ts');
   const members = [
-    { id: 'a', label: 'Score', source: 'graphic', sourceId: 'g1', values: {} },
+    { id: 'a', label: 'Score', sourceId: 'g1', values: {} },
     { id: 'b', label: 'Clip', source: 'playout', sourceId: 'p1', values: {} },
-    { id: 'c', label: 'Lower third', source: 'graphic', sourceId: 'g2', values: {} },
-    { id: 'd', label: 'Credits', source: 'graphic', sourceId: 'g3', values: {} },
+    { id: 'c', label: 'Lower third', sourceId: 'g2', values: {} },
+    { id: 'd', label: 'Credits', sourceId: 'g3', values: {} },
     { id: 'e', label: 'Clip 2', source: 'playout', sourceId: 'p2', values: {} },
   ];
   const address = { a: 'L20', b: '1-10', c: 'L30', d: 'L20', e: '1-10' };
@@ -488,13 +488,14 @@ const settle = async () => {
 /** A folder rig: `held` calls wait for `answer(i, result)`; otherwise each answers at once with
  *  `auto(call)`. The server's ownership and the page's liveCue move as the page's own verbs move
  *  them: a server take puts its cue up on its item, an Out takes it off. */
-function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => ({ 'g-strap': 'Hairline', 'g-bug': 'Bug', 'g-g1': 'One', 'g-g2': 'Two' })[c.sourceId] ?? null } = {}) {
+function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => ({ 'g-strap': 'Hairline', 'g-bug': 'Bug', 'g-g1': 'One', 'g-g2': 'Two' })[c.sourceId] ?? null, io = {} } = {}) {
   const session = createPlayoutSession('prod-1');
   const log = [];
   const saves = [];
   const calls = [];
   const notes = [];
   let held = false;
+  const oscFails = new Set();
   let liveCue = {};
   let ownership = NO_OWNERSHIP;
   let clock = 5000;
@@ -520,7 +521,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
     folderName: (f) => f.name,
     takeBlocker: () => null,
     stepBlocker: () => null,
-    together: rundown({ items, graphicOf: (c) => (graphicOf(c) ? { name: graphicOf(c), layer: { 'g-strap': 20, 'g-bug': 22 }[c.sourceId] ?? 30 } : null) }),
+    together: rundown({ items, graphicOf: (c) => (graphicOf(c) ? { name: graphicOf(c), layer: { 'g-strap': 20, 'g-bug': 22 }[c.sourceId] ?? 30 } : null), controlBlockerOf: () => null }),
     ownership: () => ownership,
     liveCueOf: () => liveCue,
     setLiveCue: (fold) => {
@@ -530,7 +531,7 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
     serverVerb: (c, verb, label, options = {}) => {
       const item = itemOf(c);
       if (!item) return Promise.resolve(null);
-      return call('server', `${verb} ${c.id} "${label}"${options.cut ? ' cut' : ''}${options.takenAt !== undefined ? ` at ${options.takenAt}` : ''}`, () => {
+      return call('server', `${verb} ${c.id} "${label}"${options.cut ? ' cut' : ''}${options.takenAt !== undefined ? ` at ${options.takenAt}` : ''}${options.at ? ` to ${options.at.channel}-${options.at.layer}` : ''}`, () => {
         const onAir = { ...ownership.onAir };
         if (verb === 'take') onAir[item.id] = { cueId: c.id, slot: slot(item.channel, item.layer) };
         if (verb === 'out') delete onAir[item.id];
@@ -543,11 +544,19 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
         liveCue = { ...liveCue, [graphicOf(c)]: c.id };
         return { ok: true, note: `✓ ${label}: ${c.label}` };
       }),
+    // An OSC cue's Take message and its On Out message, each answering as told (`oscFails`).
+    controlTake: (c) => call('osc', `take ${c.id}`, () => (oscFails.has(`take ${c.id}`) ? { ok: false, note: `${c.label} was not sent: refused` } : oscFails.has(`unsure ${c.id}`) ? { ok: false, note: `${c.label}: Send uncertain.`, uncertain: true } : { ok: true, note: `✓ ${c.label}: OSC sent` })),
+    controlOut: (c) => call('osc', `out ${c.id}`, () => (oscFails.has(`out ${c.id}`) ? { ok: false, note: `${c.label}, On Out was not sent: refused` } : { ok: true, note: `✓ ${c.label}: On Out OSC sent` })),
     takeCue: async (c) => {
+      if (c.source === 'control') {
+        const t = await page.controlTake(c);
+        if (t.ok) fp.noteStep(c);
+        return;
+      }
       if (c.source === 'playout') {
         const o = await page.serverVerb(c, 'take', 'Take');
         if (o?.ok) fp.noteStep(c);
-        return;
+        return o?.uncertain ? 'uncertain' : undefined;
       }
       const t = await page.takeGraphic(c, 'Take');
       if (t?.ok) fp.noteStep(c);
@@ -561,8 +570,9 @@ function folderRig({ folders, cues, items = rundown().items, graphicOf = (c) => 
     },
     note: (text) => notes.push(text),
   };
-  const fp = createFolderPlayout(session, { now: () => clock }, () => page);
+  const fp = createFolderPlayout(session, { now: () => clock, ...io }, () => page);
   return {
+    oscFails,
     session, fp, page, log, calls, notes, saves,
     hold: () => (held = true),
     /** Answer the oldest call still waiting of this kind (or the call at `i`). */
@@ -598,14 +608,14 @@ test('All together (W1): the run registered at the press with no save wait, each
   await settle();
   assert.equal(r.log.at(-1), 'server take bed "Take of BED" at 5000', 'the second server cue goes only after the first answered');
   // The bed is refused; the graphics then go together and answer in reverse.
-  r.answer('take bed', { ok: false, note: 'Take of BED did not reach the playout server: refused (server)', accepted: [] });
+  r.answer('take bed', { ok: false, note: 'Take of BED failed: refused (server)', accepted: [] });
   await settle();
   assert.deepEqual(r.log.slice(-2), ['graphic strap "Take of STRAP"', 'graphic bug "Take of BUG"']);
   r.answer('bug', { ok: false, note: 'BUG was refused' });
   r.answer('strap');
   await done;
-  assert.deepEqual(r.folders().takeMisses, { other: 'kept', bed: 'Take of BED did not reach the playout server: refused (server)', bug: 'BUG was refused' });
-  assert.deepEqual(r.notes, ['Take: Opening, 2 of 4 on air. Take of BED did not reach the playout server: refused (server). BUG was refused.']);
+  assert.deepEqual(r.folders().takeMisses, { other: 'kept', bed: 'Take of BED failed: refused (server)', bug: 'BUG was refused' });
+  assert.deepEqual(r.notes, ['Take: Opening, 2 of 4 on air. Take of BED failed: refused (server). BUG was refused.']);
   assert.equal(r.fp.running('A'), false);
   assert.equal(r.folders().sending.size, 0);
   assert.deepEqual(r.saves, [r.log.length], 'one save, once every send of the run was made');
@@ -735,6 +745,58 @@ test('Play through: one server Take of its first cue says its note; Out while it
   await d2;
   assert.equal(refused.log.at(-1), 'answer server take vt "Take of Clips"');
   assert.deepEqual(refused.notes, []);
+});
+
+test('Out while a server Take the server did not answer in time is on its way: its Out goes where the Take went, in every mode (#2811)', async () => {
+  // CasparCG answers PLAY once the file is open, so a Take not answered in time may still air.
+  // Nothing marks it ON AIR, yet the Out pressed meanwhile is owed: the server runs it after the
+  // Take, so the clip leaves once it is up.
+  const late = (to) => ({ ok: false, note: 'Take was sent but not confirmed', accepted: [], uncertain: true, sentTo: to });
+  // Play through: the Take went to the folder's slot, not the first clip's own.
+  const t = folderRig({ folders: [THROUGH], cues: throughCues });
+  t.hold();
+  const tDone = t.fp.take(THROUGH);
+  await settle();
+  void t.fp.out(THROUGH);
+  t.answer('take vt', late(slot(3, 40)));
+  await settle();
+  assert.equal(t.log.at(-1), 'server out vt "Out" to 3-40');
+  t.answer('out vt');
+  await tDone;
+  // All together, with All out: cut, to where it went.
+  const a = folderRig({ folders: [TOGETHER], cues: togetherCues });
+  a.hold();
+  const aDone = a.fp.take(TOGETHER);
+  await settle();
+  a.fp.stopAll('all-out');
+  a.answer('take vt', late(slot(2, 10)));
+  await settle();
+  assert.equal(a.log.at(-1), 'server out vt "All out" cut to 2-10');
+  a.answer('out vt');
+  await aDone;
+  // One by one.
+  const m = folderRig({ folders: [MANUAL], cues: manualCues });
+  m.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { M: 'g2' } } }));
+  m.hold();
+  const mDone = m.fp.step(MANUAL);
+  await settle();
+  void m.fp.out(MANUAL);
+  m.answer('take vt', late(slot(2, 10)));
+  await settle();
+  assert.equal(m.log.at(-1), 'server out vt "Out"');
+  m.answer('out vt');
+  await mDone;
+  assert.deepEqual(m.folders().folderSteps, { M: null });
+  // A Take the server refused is not on air and owes nothing.
+  const r = folderRig({ folders: [MANUAL], cues: manualCues });
+  r.session.apply((p) => ({ ...p, folders: { ...p.folders, folderSteps: { M: 'g2' } } }));
+  r.hold();
+  const rDone = r.fp.step(MANUAL);
+  await settle();
+  void r.fp.out(MANUAL);
+  r.answer('take vt', { ok: false, note: 'refused', accepted: [] });
+  await rDone;
+  assert.ok(!r.log.some((l) => l.startsWith('server out')), r.log.join('\n'));
 });
 
 test('Out takes every server cue of the folder off, one after another, then its graphics in one send, and moves liveCue only after the answer', async () => {
@@ -993,4 +1055,169 @@ test('All out keeps an OBS scene\'s step, starts every other folder again, and s
   assert.ok(!t.log.some((line) => line.startsWith('server take bed')), 'nothing more is sent');
   r.fp.stopAll('all-out');
   assert.deepEqual(r.folders().folderSteps, { M: null, S: null }, 'with the switch off, as before');
+});
+
+// ── On Out: an OSC cue's second message, sent when its folder goes out ─────────────────────────
+
+const osc = (id, folderId, out = { address: '/back', args: [] }) => ({
+  id, source: 'control', sourceId: '', label: id.toUpperCase(), values: {}, folderId,
+  control: { v: 1, kind: 'osc', destinationId: 'd', address: '/go', args: [], ...(out ? { out } : {}) },
+});
+const oscLog = (r) => r.log.filter((l) => l.startsWith('osc '));
+
+test('On Out: an All-together folder\'s Out sends the On Out of each OSC cue its Take sent, once', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: [graphic('strap', 'A'), osc('lights', 'A'), osc('plain', 'A', null)] });
+  await r.fp.take(TOGETHER);
+  assert.deepEqual(oscLog(r), ['osc take lights', 'osc take plain']);
+  await r.fp.out(TOGETHER);
+  assert.deepEqual(oscLog(r).slice(2), ['osc out lights'], 'only the cue with an On Out message');
+  assert.equal(r.notes.at(-1), '✓ Out: Opening');
+  await r.fp.out(TOGETHER);
+  assert.equal(oscLog(r).length, 3, 'a second Out owes nothing');
+});
+
+test('On Out: a cue whose Take was refused is owed nothing, one that may have left is; a failed On Out is named on the Out note', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: [osc('a', 'A'), osc('b', 'A'), osc('c', 'A')] });
+  r.oscFails.add('take a');
+  r.oscFails.add('out b');
+  r.oscFails.add('unsure c');
+  await r.fp.take(TOGETHER);
+  await r.fp.out(TOGETHER);
+  assert.deepEqual(oscLog(r), ['osc take a', 'osc take b', 'osc take c', 'osc out b', 'osc out c']);
+  assert.equal(r.notes.at(-1), 'Out: Opening did not take all of it off. B, On Out was not sent: refused');
+});
+
+test('On Out: Out while an OSC Take is on its way sends its On Out as soon as the Take lands', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: [osc('lights', 'A')] });
+  r.hold();
+  const done = r.fp.take(TOGETHER);
+  await settle();
+  const out = r.fp.out(TOGETHER);
+  await settle();
+  assert.deepEqual(oscLog(r), ['osc take lights'], 'nothing owed yet, so Out sends nothing');
+  r.answer('take lights');
+  await settle();
+  assert.equal(oscLog(r).at(-1), 'osc out lights');
+  r.answer('out lights');
+  await done;
+  await out;
+});
+
+test('On Out: All out sends what every folder owes and answers the failures; the session\'s end sends nothing', async () => {
+  const B = { id: 'B', name: 'Close', mode: 'together' };
+  const r = folderRig({ folders: [TOGETHER, B], cues: [osc('a', 'A'), osc('b', 'B')] });
+  r.oscFails.add('out b');
+  await r.fp.take(TOGETHER);
+  await r.fp.take(B);
+  assert.deepEqual(await r.fp.stopAll('all-out'), ['B, On Out was not sent: refused']);
+  assert.deepEqual(oscLog(r).slice(2), ['osc out a', 'osc out b']);
+
+  const ended = folderRig({ folders: [TOGETHER], cues: [osc('a', 'A')] });
+  await ended.fp.take(TOGETHER);
+  ended.session.dispose();
+  assert.deepEqual(oscLog(ended), ['osc take a']);
+});
+
+test('On Out: a One-by-one folder sends it on its last press or Out, not when it steps on', async () => {
+  const M = { id: 'M', name: 'Steps', mode: 'manual' };
+  const r = folderRig({ folders: [M], cues: [osc('lights', 'M'), graphic('g1', 'M')] });
+  await r.fp.step(M);
+  await r.fp.step(M);
+  assert.deepEqual(oscLog(r), ['osc take lights'], 'stepping on to the graphic sends no On Out');
+  await r.fp.step(M);
+  assert.deepEqual(oscLog(r), ['osc take lights', 'osc out lights'], 'the press that goes back to the top does');
+  assert.equal(r.notes.at(-1), '✓ Steps: back to its first cue');
+});
+
+test('On Out: what a folder owes is kept for the tab, so an Out after a reload still sends it', async () => {
+  let kept = {};
+  const io = { oscSent: { load: () => kept, save: (sent) => (kept = sent) } };
+  const before = folderRig({ folders: [TOGETHER], cues: [osc('lights', 'A')], io });
+  await before.fp.take(TOGETHER);
+  assert.deepEqual(kept, { A: ['lights'] });
+  const after = folderRig({ folders: [TOGETHER], cues: [osc('lights', 'A')], io });
+  await after.fp.out(TOGETHER);
+  assert.deepEqual(oscLog(after), ['osc out lights']);
+  assert.deepEqual(kept, {});
+});
+
+test('On Out: Out while a One-by-one OSC Take is on its way sends its On Out as soon as it lands; a Take that may have left owes one', async () => {
+  const M = { id: 'M', name: 'Steps', mode: 'manual' };
+  const r = folderRig({ folders: [M], cues: [osc('lights', 'M'), graphic('g1', 'M')] });
+  r.hold();
+  const stepping = r.fp.step(M);
+  await settle();
+  const out = r.fp.out(M);
+  await settle();
+  r.answer('take lights');
+  await settle();
+  assert.equal(oscLog(r).at(-1), 'osc out lights');
+  r.answer('out lights');
+  await stepping;
+  await out;
+  assert.equal(r.folders().folderSteps.M, null, 'the folder stays at the top');
+
+  const unsure = folderRig({ folders: [M], cues: [osc('lights', 'M')] });
+  unsure.fp.oweOut(unsure.page.cues[0]);
+  await unsure.fp.out(M);
+  assert.deepEqual(oscLog(unsure), ['osc out lights']);
+});
+
+test('On Out: an OSC cue taken on its own owes its On Out to itself, sent by Out on it or by All out, once (owner request 2026-11-23)', async () => {
+  let kept = {};
+  const io = { oscSent: { load: () => kept, save: (sent) => (kept = sent) } };
+  const r = folderRig({ folders: [TOGETHER], cues: [osc('lights', undefined), osc('plain', undefined, null), osc('member', 'A')], io });
+  const [lights, plain, member] = r.page.cues;
+  r.fp.oweOut(lights);
+  r.fp.oweOut(plain);
+  r.fp.oweOut(member);
+  assert.deepEqual([...r.fp.owedOuts.get()].sort(), [['lights', true], ['member', true]], 'a cue with no On Out message owes nothing');
+  assert.deepEqual(kept, { 'cue:lights': ['lights'], 'cue:member': ['member'] }, 'kept for the tab under the cue, not its All-together folder');
+  assert.equal(await r.fp.outCue(lights), '✓ LIGHTS: On Out OSC sent');
+  assert.deepEqual(oscLog(r), ['osc out lights']);
+  assert.equal(await r.fp.outCue(lights), null, 'a second Out owes nothing');
+  await r.fp.out(TOGETHER);
+  assert.deepEqual(oscLog(r), ['osc out lights'], 'its folder\'s Out does not send what the cue owes itself');
+  assert.deepEqual(await r.fp.stopAll('all-out'), []);
+  assert.deepEqual(oscLog(r), ['osc out lights', 'osc out member'], 'All out does');
+  assert.equal(r.fp.owedOuts.get().size, 0);
+  assert.deepEqual(kept, {});
+});
+
+test('On Out: a One-by-one member taken on its own still owes its folder', async () => {
+  const M = { id: 'M', name: 'Steps', mode: 'manual' };
+  const r = folderRig({ folders: [M], cues: [osc('lights', 'M')] });
+  r.fp.oweOut(r.page.cues[0]);
+  assert.equal(await r.fp.outCue(r.page.cues[0]), null);
+  await r.fp.out(M);
+  assert.deepEqual(oscLog(r), ['osc out lights']);
+});
+
+test('On Out: a cue owes it once, to its folder rather than itself', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: [osc('lights', 'A')] });
+  const [lights] = r.page.cues;
+  r.fp.oweOut(lights);
+  assert.equal(r.fp.owedOuts.get().get('lights'), true);
+  await r.fp.take(TOGETHER);
+  assert.equal(r.fp.owedOuts.get().get('lights'), false, 'the folder\'s Take takes the debt over');
+  r.fp.oweOut(lights);
+  assert.equal(r.fp.owedOuts.get().get('lights'), false, 'taken alone again, it still owes its folder');
+  assert.equal(await r.fp.outCue(lights), null);
+  await r.fp.out(TOGETHER);
+  assert.deepEqual(oscLog(r).filter((l) => l.startsWith('osc out')), ['osc out lights'], 'sent once');
+  assert.equal(r.fp.owedOuts.get().size, 0);
+});
+
+test('On Out: a lone OSC Take still on its way when All out comes sends its On Out as it lands', async () => {
+  const r = folderRig({ folders: [TOGETHER], cues: [osc('lights', undefined)] });
+  const [lights] = r.page.cues;
+  const since = r.fp.allOuts();
+  assert.deepEqual(await r.fp.stopAll('all-out'), [], 'All out finds nothing owed yet');
+  r.fp.oweOut(lights, since);
+  await settle();
+  assert.deepEqual(oscLog(r), ['osc out lights'], 'the lights come back');
+  assert.equal(r.fp.owedOuts.get().size, 0, 'and nothing is left owed');
+  // A Take that started after the All out owes as usual.
+  r.fp.oweOut(lights, r.fp.allOuts());
+  assert.equal(r.fp.owedOuts.get().get('lights'), true);
 });

@@ -4,6 +4,7 @@ import { startNewGraphic } from '../NewGraphicButton';
 import {
   addPlayoutItems,
   addShowCue,
+  addOscCue,
   graphicLayer,
   type PlayoutItem,
   type Show,
@@ -39,7 +40,7 @@ import { serverCueOffRefusal } from '../../control/takeBlockers';
 import { serverCueLive, THROUGH_END, type ThroughRole } from '../../control/serverPlayout';
 import type { ServerOwnership, ServerTiming, StorePart } from '../../control/serverPlayoutStore';
 import { namesItem } from '../../control/serverState';
-import { asFolderMember, effectiveEnd, segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
+import { asFolderMember, effectiveEnd, segmentSeconds, timingMarks, type ClipEnd } from '../../control/cuePlayback';
 import type { FolderAir } from '../../control/folderAir';
 import { MAX_PICTURES } from '../../templates/picture';
 import LibMenu from './LibMenu';
@@ -56,6 +57,9 @@ import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { commitDurableWrites } from '../../model/durableStore';
+import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
+import { oscRowSummary } from '../../control/oscSend';
+import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
 
 /** "A, B and C" — a warning an operator reads under pressure has to be a sentence. */
 export function nameList(names: string[]): string {
@@ -142,6 +146,8 @@ export default function CueRundown({
   playoutSettings,
   liveCue,
   loadingGraphics,
+  offOutputs,
+  offlineItems,
   started,
   casparOn,
   vmixOn,
@@ -159,6 +165,8 @@ export default function CueRundown({
   cutIds,
   folderAir,
   takeMisses,
+  oscMarks,
+  oscOwed,
   cueArms,
   toggleHold,
   manualLane,
@@ -214,6 +222,12 @@ export default function CueRundown({
   /** Graphics an output is still loading for a Take (live-publishing O7): the cue on air wears a
    *  Loading mark until every output has run it. */
   loadingGraphics?: ReadonlySet<string>;
+  /** Graphics the published payload does not carry (live-production-reliability P2, AC-4): their
+   *  cues are marked, with what they wait for in the tooltip. Null: none, or not known. */
+  offOutputs?: { graphics: ReadonlySet<string>; why: string } | null;
+  /** Server items whose files the Bridge's last check did not find (control/bridgeWatch.ts
+   *  `offlineServerItems`): their rows say MEDIA OFFLINE, loud, before anything is taken. */
+  offlineItems?: readonly string[];
   /** The production is started, so a graphic's Take reaches air. Not started, a graphic that is up
    *  plays on this page only and its row says UP, never ON AIR (the program monitor's rule). */
   started: boolean;
@@ -248,6 +262,9 @@ export default function CueRundown({
   folderAir: Readonly<Record<string, FolderAir>>;
   /** Why each cue of the last folder Take did not go on air, by cue id. */
   takeMisses: Readonly<Record<string, string>>;
+  /** Each OSC cue's last send, and the OSC cues whose On Out is owed (control/oscMarks.ts). */
+  oscMarks: Readonly<Record<string, OscMark>>;
+  oscOwed: ReadonlyMap<string, boolean>;
   /** Each graphic layer's timed-cue countdown (control/cueAuto.ts), or null where timed cues do not
    *  run (a published production, until the wire lands), and then no row wears timing words. */
   cueArms: CueArms | null;
@@ -528,6 +545,12 @@ export default function CueRundown({
     ] : vmixMediaReady ? [
       { id: 'add-from-vmix', label: 'From vMix…', help: undefined, disabled: false, footer: true, run: () => openMedia() },
     ] : []),
+    { id: 'add-osc', label: 'OSC cue', help: 'Sends one message to a lighting desk or show controller on Take.', disabled: false, footer: false, run: () => {
+      const result = addOscCue(show.id, show.oscDestinations?.[0]?.id ?? '', selectedCue?.id);
+      setShows(result.shows);
+      setRundownNote(result.error);
+      if (result.cueId) selectCue(result.cueId);
+    } },
     { id: 'add-folder', label: 'Folder from selected cues', help: undefined, disabled: !folderCueIds.length, footer: false, run: () => void newFolder(folderCueIds) },
   ];
   /** Some cue of the selection is in a folder: its menu offers to take them out. */
@@ -716,14 +739,18 @@ export default function CueRundown({
           // everything that says where it plays names the folder's.
           const through = playoutItem?.kind === 'media' ? throughRoleOf(cue) : null;
           const address = through ? folderSlotOf(through.folder) : playoutItem ? slotAddress(itemSlot(playoutSettings, playoutItem)) : '';
-          const kind = poolEntry
+          const oscCue = isControlCue(cue);
+          const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
+          const kind = oscCue
+            ? { glyph: '⇢', tone: 'control', name: 'OSC cue' }
+            : poolEntry
             ? poolEntry.type === 'picture' ? { glyph: '▧', tone: 'image', name: 'NoaCG image' } : { glyph: 'T', tone: 'graphic', name: 'Graphic' }
             : playoutItem?.kind === 'media'
               ? playoutItem.mediaKind === 'audio' ? { glyph: '♪', tone: 'audio', name: 'Audio' }
                 : playoutItem.mediaKind === 'still' ? { glyph: '▧', tone: 'image', name: 'Server image' }
                 : playoutItem.mediaKind === 'movie' ? { glyph: '▶', tone: 'clip', name: 'Video' }
                 : { glyph: '?', tone: 'server', name: 'Server media (unspecified)' }
-              : playoutItem ? { glyph: 'T', tone: 'server', name: 'Server template' }
+              : playoutItem ? { glyph: 'T', tone: 'graphic', name: 'Server template' }
                 : { glyph: '?', tone: 'missing', name: 'Missing graphic' };
           // THE BADGE NAMES THE LAYER (D10): the output word went; with CasparCG on, the slot the
           // graphics ride on there comes first, since that is where they air.
@@ -736,7 +763,9 @@ export default function CueRundown({
           // no words (a logo, a picture) falls back to its name, as the old second line did.
           const shown = { ...view.values, ...candidateValues?.(cue) };
           const typedWords = poolEntry ? typedSummaryOf?.(cue) : null;
-          const summary = poolEntry
+          const summary = oscCue
+            ? oscRowSummary(cue, show.oscDestinations)
+            : poolEntry
             ? typedWords != null
               ? typedWords || cueGraphic || ''
               : (wordFields.get(poolEntry.id) ?? [])
@@ -747,6 +776,8 @@ export default function CueRundown({
             : (playoutItem?.name ?? 'missing graphic');
           // What the cue plays of its file: a trimmed clip reads its own length.
           const length = playoutItem?.kind === 'media' ? lengthText(segmentSeconds(cue, playoutItem)) : '';
+          // Its fades and trim, beside the ending: set in the cue's settings, read here at a glance.
+          const timing = playoutItem?.kind === 'media' ? timingMarks(cue, playoutItem) : null;
           // WHAT HAPPENS AT ITS END, after the name (plan §6.2): loops, plays the next, clears. Hold
           // is the default and wears nothing. Read by the loop rule of the record (control/cuePlayback.ts);
           // in a Play-through folder, by the folder.
@@ -766,6 +797,7 @@ export default function CueRundown({
             ? !!next && serverOwnership.sequences[address]?.next[0]?.cueId === cue.id
             : !!next && !!playoutItem && namesItem(playoutItem.name, next.file);
           const replaced = replacedCues.get(cue.id);
+          const offline = !!playoutItem && !poolEntry && !!offlineItems?.includes(playoutItem.id);
           const miss = !cueIsLive ? takeMisses[cue.id] : undefined;
           // A TIMED CUE (docs/RUNDOWN_AUTOMATION_PLAN.md §2.1), only where timed cues run: its length and
           // end, or its own lane's countdown while it is the cue that armed it.
@@ -783,7 +815,7 @@ export default function CueRundown({
           return (
             <div
               key={cue.id}
-              className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? ' up-here' : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}`}
+              className={`pd-cue${isSelected ? ' selected' : ''}${cueAirs ? ' on-air' : cueIsLive ? ' up-here' : isPreviewed ? ' on-pvw' : ''}${inFolder ? ' in-folder' : ''}${range.has(cue.id) ? ' in-range' : ''}${cutIds.has(cue.id) ? ' cut' : ''}${offline ? ' media-offline' : ''}`}
               data-testid={rowTestId(row)}
               data-row={row.id}
               style={{ '--pd-cue-accent': accentPreview?.cueId === cue.id ? accentPreview.color : accentColor(cue.accentColor) ?? routeTone } as CSSProperties}
@@ -802,6 +834,8 @@ export default function CueRundown({
             >
               {/* A folder's cues hang from a line under its header (plan §20.3). */}
               {inFolder && <span className="pd-fold-guide" aria-hidden="true" />}
+              {/* An OSC cue's send just landed: the row flashes once, since nothing goes on air. */}
+              {oscFlashTone && <span key={oscMarks[cue.id]!.seq} className={`pd-osc-flash pd-osc-flash--${oscFlashTone}`} aria-hidden="true" data-testid="cue-osc-flash" />}
               <span className="pd-grip" aria-hidden="true">⣿</span>
               <span className="pd-cue-no">{cueAirs ? '●' : cueIsLive ? '○' : row.no}</span>
               <span
@@ -839,6 +873,16 @@ export default function CueRundown({
                     {endMark.glyph}
                   </span>
                 )}
+                {timing?.fade && (
+                  <span className={`pd-cue-mark pd-cue-mark--timing pd-cue-mark--${kind.tone}`} role="img" aria-label={timing.fade.says} title={timing.fade.says} data-testid="cue-fade-mark">
+                    {timing.fade.glyph}
+                  </span>
+                )}
+                {timing?.trim && (
+                  <span className={`pd-cue-mark pd-cue-mark--timing pd-cue-mark--${kind.tone}`} role="img" aria-label={timing.trim.says} title={timing.trim.says} data-testid="cue-trim-mark">
+                    {'\u2702\uFE0E'}
+                  </span>
+                )}
                 {/* The OPERATOR NOTE ("after the intro") is a mark with the note in its tooltip
                     and its accessible name, so it is announced with the row. */}
                 {view.note && (
@@ -860,6 +904,14 @@ export default function CueRundown({
                     ⚠
                   </span>
                 )}
+                {/* NOT ON OUTPUTS (live-production-reliability P2, AC-4): inside the row's button,
+                    as NEXT ON SERVER is, so a press on it selects the cue like the rest of the
+                    row (beside the button it took the press and selected nothing). */}
+                {started && !!cueGraphic && offOutputs?.graphics.has(cueGraphic) && (
+                  <span className="pd-tag unsent pd-cue-off" title={`Not on the outputs yet. ${offOutputs.why}`} data-testid="cue-off-outputs">
+                    NOT ON OUTPUTS
+                  </span>
+                )}
                 {/* NEXT ON SERVER, after the name (plan §6.2): this clip waits behind whatever
                     plays on its slot, and plays by itself at the end when the server says AUTO. */}
                 {nextHere && (
@@ -869,6 +921,19 @@ export default function CueRundown({
                     data-testid="cue-next-on-server"
                   >
                     NEXT ON SERVER
+                  </span>
+                )}
+                {/* MEDIA OFFLINE (GOALS outcome 5): the file this cue plays is not on the server.
+                    Red and striped so it never reads as ON AIR's solid red; inside the name's
+                    button, as NEXT ON SERVER is, so it gives way before the name and a press on
+                    it still selects the row. */}
+                {offline && (
+                  <span
+                    className="pd-tag offline"
+                    title={`Media offline: ${playoutItem!.name} is not ${vmixItem ? 'in the vMix media folder' : 'on the CasparCG server'}. Put the file there, then Check readiness again.`}
+                    data-testid="cue-media-offline"
+                  >
+                    <span aria-hidden="true">⚠ </span>MEDIA OFFLINE
                   </span>
                 )}
                 {summary && summary !== view.label && <span className="pd-cue-sum">{summary}</span>}
@@ -913,6 +978,11 @@ export default function CueRundown({
                   LOADING
                 </span>
               )}
+              {oscCue && oscTags(oscMarks[cue.id], oscOwed.has(cue.id)).map((t) => (
+                <span key={t.testid} className={`pd-tag osc-${t.tone}`} title={t.title} data-testid={t.testid}>
+                  {t.text}
+                </span>
+              ))}
               {cueAirs ? (
                 <span className="pd-tag air">ON AIR</span>
               ) : cueIsLive ? (
@@ -1017,7 +1087,7 @@ export default function CueRundown({
                   <CueAccentControl show={show} cue={cue} setShows={setShows} fallback={routeTone} onPreview={color => onAccentPreview(cue.id, color)} />
                   {(() => {
                     // The row pins its GRAPHIC, never the cue: a quiz with twenty questions has one Reveal.
-                    const graphic = cue.source === 'playout' ? null : cueGraphicName(cue);
+                    const graphic = isGraphicCue(cue) ? cueGraphicName(cue) : null;
                     if (!graphic) return null;
                     const isPinned = pinnedGraphics.includes(graphic);
                     return (

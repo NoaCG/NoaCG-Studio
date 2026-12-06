@@ -122,6 +122,27 @@ export const es03: TemplateVariant = defineEsportsVariant(
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2);
 }
 
+/* A side's colour, when set, is a soft lip along the foot of its glass chip. */
+.${P}-side-a .${P}-chip {
+  box-shadow: inset 0 calc(-4px * var(--scale)) 0 var(--side-a, transparent),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+.${P}-side-b .${P}-chip {
+  box-shadow: inset 0 calc(-4px * var(--scale)) 0 var(--side-b, transparent),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+/* The faction line under the name, in the glass label voice, dimmed. */
+.${P}-faction {
+  font-family: var(--font-label);
+  font-size: calc(20px * var(--scale) * var(--type-scale));
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
 .${P}-figure {
   font-size: calc(43px * var(--scale) * var(--type-scale));
   font-weight: var(--display-weight);
@@ -140,13 +161,15 @@ export const es03: TemplateVariant = defineEsportsVariant(
   background: transparent;
 }
 
-/* The series pips — a won map takes the accent. */
+/* The series pips — a won map takes the accent, or the side's own colour. */
 .${P}-pip {
   height: calc(6px * var(--scale));  /* a finer mark than the sport strip's */
 }
-.${P}-pip-a,
+.${P}-pip-a {
+  background: var(--side-a, var(--accent));  /* a side's colour when set, else the accent */
+}
 .${P}-pip-b {
-  background: var(--accent);
+  background: var(--side-b, var(--accent));
 }
 
 .${P}-series-label {
@@ -169,13 +192,13 @@ export const es03: TemplateVariant = defineEsportsVariant(
   color: var(--accent);            /* on glass the decided score takes the accent */
 }
 .${P}-final .${P}-status {
-  color: var(--panel-bg);
+  color: var(--accent-ink);        /* the family's opaque ink: the glass panel colour is translucent and vanished on the light chip (#2280) */
   background: var(--text-color);
   box-shadow: none;
 }
 
 .${P}-paused .${P}-status {
-  color: var(--panel-bg);
+  color: var(--accent-ink);        /* the same opaque ink on the dim chip (#2280) */
   background: var(--text-dim);
 }
 .${P}-paused .${P}-body {

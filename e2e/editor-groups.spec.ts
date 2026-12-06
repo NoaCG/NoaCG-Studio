@@ -102,9 +102,22 @@ test('noncontiguous selection refuses with source and history unchanged', async 
 });
 
 
+// A scrub never marks the canvas pending (it sends one request on the next frame), so `ready`
+// alone can pass while the frame and the selection overlay show different times. Wait for the
+// preview's own receipt (the frame answered the pose for the session's current view) and for the
+// canvas to have drawn that answer: the overlay renders from the same reply as data-pose-time.
+async function posed(page: Page) {
+  await expect.poll(() => evaluateInPage(page, async () => {
+    const controller = (await __noacgImport('/src/components/editorFoundation/Canvas.tsx')).foundationDiagnostics();
+    const session = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession();
+    const drawn = Number(document.querySelector('[data-testid="foundation-canvas"]')?.getAttribute('data-pose-time'));
+    const receipt = controller?.receipt(session.version(), session.port.view()).state;
+    return receipt === 'ready' && Math.abs(drawn - session.port.view().time) < 1e-6 ? 'ready' : `${receipt}, drawn ${drawn}, view ${session.port.view().time}`;
+  })).toBe('ready');
+}
 async function seek(page: Page, time: number) {
   const ruler = page.getByTestId('foundation-ruler'), extent = Number(await ruler.getAttribute('data-extent'));
-  const r = (await ruler.boundingBox())!; await page.mouse.click(r.x + time / extent * r.width, r.y + 10); await ready(page);
+  const r = (await ruler.boundingBox())!; await page.mouse.click(r.x + time / extent * r.width, r.y + 10); await ready(page); await posed(page);
 }
 async function key(page: Page, selector: string, property: 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY', time: number, value: number) {
   await evaluateInPage(page, async ({selector,property,time,value}) => {
@@ -466,13 +479,7 @@ test('SVG group anchor keys keep their stored frame while a member moves', async
   });
   await ready(page);
   const members = ['#pivot-a', '#pivot-b'];
-  const painted = async () => {
-    await expect.poll(() => evaluateInPage(page, async () => {
-      const controller = (await __noacgImport('/src/components/editorFoundation/Canvas.tsx')).foundationDiagnostics();
-      const session = (await __noacgImport('/src/components/editorFoundation/documentAdapter.ts')).activeEditorSession();
-      return controller?.receipt(session.version(), session.port.view()).state;
-    })).toBe('ready');
-  };
+  const painted = () => posed(page);
   const scrub = async (time: number) => { await seek(page, time); await painted(); };
   await painted();
   const beforeGroup = await rects(page, members), id = await group(page, members);

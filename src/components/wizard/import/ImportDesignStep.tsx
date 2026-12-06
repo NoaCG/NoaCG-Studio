@@ -4,12 +4,13 @@ import type { ProjectFormatSelection } from '../../../model/projectFormat';
 import type { DesignArt } from '../../../model/wizard';
 import { fileToDataUrl, uniqueAssetPath } from '../../../assets/assetUtils';
 import { probeAsset } from '../../../assets/assetInfo';
-import { importSvgMarkup, isSvgFile, type SvgImportResult } from '../../../assets/svgImport';
+import { isSvgFile, type SvgImportResult } from '../../../assets/svgImport';
+import { importSvgWithSmallerPictures } from '../../../assets/svgPictureShrink';
 import { isTemplateFile, type ImportedTemplateResult } from '../../../model/importTemplate';
 import { declaredFieldLabels, readForeignPackage } from '../../../model/foreignPackage';
 import ProjectFormatPicker from '../../ProjectFormatPicker';
 import SectionHead from '../SectionHead';
-import { SVG_EXAMPLES_URL } from '../../../downloads/links';
+import { SVG_TEMPLATES_URL } from '../../../downloads/links';
 
 interface Props {
   art: DesignArt | null;
@@ -203,7 +204,12 @@ export default function ImportDesignStep({
     };
   };
 
+  // A drop that resolves after a newer one is dropped: making an SVG's pictures smaller takes a
+  // moment, and the older file must never land over the newer one.
+  const dropSeq = useRef(0);
   const take = async (files: FileList | File[]) => {
+    const drop = ++dropSeq.current;
+    const superseded = () => drop !== dropSeq.current;
     setError(null);
     setMultiDropNotice(null);
     // A finished template first: it is decided by the FILE, so dropping one here never has to
@@ -222,10 +228,12 @@ export default function ImportDesignStep({
     const svgFile = dropped.find(isSvgFile);
     if (svgFile) {
       try {
-        onSvg({ ...importSvgMarkup(await svgFile.text()), fileName: svgFile.name });
+        const imported = await importSvgWithSmallerPictures(await svgFile.text());
+        if (superseded()) return;
+        onSvg({ ...imported, fileName: svgFile.name });
         setMultiDropNotice(multiDropMessage(dropped, svgFile, 'svg'));
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e));
+        if (!superseded()) setError(e instanceof Error ? e.message : String(e));
       }
       return;
     }
@@ -240,6 +248,7 @@ export default function ImportDesignStep({
     try {
       const dataUrl = await fileToDataUrl(file);
       const size = await measure(dataUrl);
+      if (superseded()) return;
       // A vector file with no intrinsic size measures 0 × 0, and every downstream number
       // (the design's size, the placement defaults, the erase rect) is derived from it —
       // so say what is wrong instead of creating a zero-sized design.
@@ -294,13 +303,13 @@ export default function ImportDesignStep({
             <span style={{ whiteSpace: 'normal' }}>
               Name your layers, save the SVG, drop it here, then choose what it does.{' '}
               <a
-                href={SVG_EXAMPLES_URL}
+                href={SVG_TEMPLATES_URL}
                 target="_blank"
                 rel="noreferrer"
                 style={{ color: 'inherit' }}
                 data-testid="import-design-examples"
               >
-                Example files
+                SVG templates
               </a>
             </span>
           }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   loadShows,
   MAX_PLAYOUT_LAYER,
@@ -9,7 +9,6 @@ import {
   setPlayoutItemFields,
   setPlayoutItemLayer,
   setPlayoutItemMediaKind,
-  type ClipFade,
   type CuePlayback,
   type PlayoutItem,
   type PlayoutMediaKind,
@@ -18,28 +17,37 @@ import {
 } from '../../model/shows';
 import {
   asFolderMember,
-  clockOf,
   dbText,
   effectiveEnd,
   FADE_SECONDS,
+  MAX_FADE_S,
+  clearFade,
+  fadeProblem,
+  fadeSeconds,
+  fadeToSave,
   fileSeconds,
   MAX_LEVEL_DB,
   MIN_LEVEL_DB,
   NEEDS,
   offerBlocked,
   parseClock,
+  trimClock,
   trimProblem,
   type ClipEnd,
   type PlaybackAbility,
 } from '../../control/cuePlayback';
 import { channelLabel, channelOf, itemSlot, slotAddress, type PlayoutResult, type PlayoutSettings } from '../../control/playoutLink';
 import { nextClipWords, type PlayNext } from '../../control/serverPlayout';
-import { vmixPlayerReadContract } from '../../control/playoutProtocol';
+import { MAX_VMIX_LEVEL_DB, vmixPlayerReadContract } from '../../control/playoutProtocol';
 import { FieldRow } from '../fields/FieldControl';
 import AccountAuthoringGate, { useAccountAuthoring } from '../AccountAuthoringGate';
 import { THROUGH_END, type ThroughRole } from '../../control/serverPlayout';
 import { useModalGate } from '../spaceKey';
 import { useDeferredEdits } from './useDeferredEdits';
+import { isServerCue } from '../../model/controlCue.ts';
+import ClipTimeline, { MIN_PART_S } from './ClipTimeline';
+import NormalizeRow from './NormalizeRow';
+import type { TrimCandidate } from '../../control/trimEffects';
 
 /** A clip in a Play-through folder: the folder's name, the slot it plays on, and the clip's place. */
 export interface ThroughPlace {
@@ -55,8 +63,8 @@ export interface ThroughPlace {
  * unsent line would be, because "connected" or "not answering" is the fact an operator needs
  * before pressing Take on something nothing here shows.
  *
- * A CLIP OR AN AUDIO FILE gets its settings (docs/CLIP_PLAYBACK_PLAN.md §6.5): At the end, Fade and
- * Level always visible, channel and layer beside the note, and the trim under Advanced. Each belongs to THIS cue,
+ * A CLIP OR AN AUDIO FILE gets its settings (docs/CLIP_PLAYBACK_PLAN.md §6.5): the part it plays
+ * (Start at, End at), At the end, Fade and Level always visible, channel and layer beside the note. Each belongs to THIS cue,
  * except the channel and layer, which belong to the file every cue of it shares. A control is
  * offered only when the Bridge and its server can both honour it (§6.9); going back to a default
  * always is, so a cue nobody here can play is never stuck that way.
@@ -83,6 +91,8 @@ export default function ServerCueEditor({
   onTransport,
   liveEnding,
   setShows,
+  trimBreaks,
+  loudnessTarget,
 }: {
   showId: string;
   item: PlayoutItem;
@@ -110,8 +120,12 @@ export default function ServerCueEditor({
   /** Pause and Resume, as NAMED verbs through the page's one dispatcher (`onVerb`), so a key or a
    *  hardware panel reaches them the same way this button does. */
   onTransport: (verb: 'pause' | 'resume') => void;
-  liveEnding?: { end: ClipEnd; change: (cue: ShowCue) => void };
+  liveEnding?: { end?: ClipEnd; change: (cue: ShowCue) => void };
   setShows: (shows: Show[]) => void;
+  /** What keeping this trim would stop from being taken (control/trimEffects.ts), or null. */
+  trimBreaks?: (trim: TrimCandidate) => string | null;
+  /** The production's loudness target for Normalize, in LUFS; absent is the default. */
+  loudnessTarget?: number;
 }) {
   /** The channel it is set to play on, for the pick. */
   const channel = channelOf(playoutSettings, item);
@@ -126,7 +140,7 @@ export default function ServerCueEditor({
     const editedCue = shows.find(show => show.id === showId)?.cues?.find(current => current.id === cue.id);
     if (editedCue) liveEnding.change(editedCue);
   };
-  const references = () => loadShows().find(s => s.id === showId)?.cues?.filter(c => c.source === 'playout' && c.sourceId === item.id) ?? [];
+  const references = () => loadShows().find(s => s.id === showId)?.cues?.filter(c => isServerCue(c) && c.sourceId === item.id) ?? [];
   const [routeChange, setRouteChange] = useState<{ field: 'channel' | 'layer'; value: number; cues: ShowCue[] } | null>(null);
   const applyRoute = (field: 'channel' | 'layer', value: number) => setShows(field === 'channel' ? setPlayoutItemChannel(showId, item.id, value) : setPlayoutItemLayer(showId, item.id, value));
   const changeRoute = (field: 'channel' | 'layer', value: number) => {
@@ -256,6 +270,20 @@ export default function ServerCueEditor({
           set={(patch) => setShows(setCuePlayback(showId, cue.id, patch))}
           setEnding={changeEnding}
           liveEnd={canChangeEnding ? liveEnding?.end : undefined}
+          normalize={!vmix && item.mediaKind !== 'still' ? { settings: playoutSettings, target: loudnessTarget } : null}
+          part={
+            <ClipPart
+              // Its own boxes, problem and timeline per cue: the editor stays mounted between cues.
+              key={cue.id}
+              item={item}
+              cue={cue}
+              ability={ability}
+              settings={vmix ? null : playoutSettings}
+              trimBreaks={trimBreaks}
+              setTrim={(trim) => setShows(setCuePlayback(showId, cue.id, trim))}
+              setKind={vmix ? undefined : (kind) => setShows(setPlayoutItemMediaKind(showId, item.id, kind))}
+            />
+          }
         />
         </AccountAuthoringGate>
       )}
@@ -322,13 +350,6 @@ export default function ServerCueEditor({
             {live && <span className="muted pd-clip-hint">Applies at the next Take</span>}
           </div>
         )}
-        <ClipAdvanced
-          item={item}
-          cue={cue}
-          ability={ability}
-          setTrim={(trim) => setShows(setCuePlayback(showId, cue.id, trim))}
-          setKind={vmix ? undefined : (kind) => setShows(setPlayoutItemMediaKind(showId, item.id, kind))}
-        />
         </AccountAuthoringGate>
       )}
     </div>
@@ -348,7 +369,7 @@ function SharedRouteConfirm({ change, onCancel, onConfirm }: { change: { field: 
 
 const END_WORDS: Record<ClipEnd, string> = { hold: 'Hold last frame', clear: 'Clear', loop: 'Loop', next: 'Play next' };
 
-const FADE_WORDS: { value: ClipFade | undefined; word: string }[] = [
+const FADE_WORDS: { value: 'short' | 'long' | undefined; word: string }[] = [
   { value: undefined, word: 'Cut' },
   { value: 'short', word: 'Short' },
   { value: 'long', word: 'Long' },
@@ -356,7 +377,7 @@ const FADE_WORDS: { value: ClipFade | undefined; word: string }[] = [
 
 
 /**
- * At the end, Fade and Level (plan §6.5): what the operator changes most, always in view. Each
+ * Play from/to, At the end, Fade and Level (plan §6.5): what the operator changes most, always in view. Each
  * applies at the next Take, which the controls say while the cue is on air, as Loop always did.
  */
 function ClipSettings({
@@ -369,6 +390,8 @@ function ClipSettings({
   set,
   setEnding,
   liveEnd,
+  normalize,
+  part,
 }: {
   item: PlayoutItem;
   cue: ShowCue;
@@ -379,6 +402,10 @@ function ClipSettings({
   set: (patch: { [K in keyof CuePlayback]?: CuePlayback[K] | null }) => void;
   setEnding: (end: ClipEnd) => void;
   liveEnd?: ClipEnd;
+  /** Where Normalize reads the file and the target it sets; null where it is not offered. */
+  normalize: { settings: PlayoutSettings; target?: number } | null;
+  /** The part of the file it plays (ClipPart), first: what plays, then how it ends. */
+  part: ReactNode;
 }) {
   // The last clip of a Play-through folder keeps its own ending, but Play next never leaves the
   // folder, so a stored Play next reads as Hold there; the record is not rewritten.
@@ -389,6 +416,7 @@ function ClipSettings({
   const still = item.mediaKind === 'still';
   const p = cue.playback ?? {};
   const levelDb = p.levelDb ?? 0;
+  const maxLevelDb = item.adapter === 'vmix' ? MAX_VMIX_LEVEL_DB : MAX_LEVEL_DB;
   // The slider moves a draft while it is dragged and writes once when it is let go: one save per
   // change, not one per pixel.
   const [dragDb, setDragDb] = useState<number | null>(null);
@@ -407,7 +435,8 @@ function ClipSettings({
   };
   const fadeOff = offerBlocked(ability, NEEDS.fade);
   const levelOff = offerBlocked(ability, NEEDS.level);
-  const fadeOutWords = p.fadeOut ? `, fading out over its last ${FADE_SECONDS[p.fadeOut]} s` : '';
+  const fadeOutS = clearFade(cue, item);
+  const fadeOutWords = fadeOutS !== undefined ? `, fading out over its last ${fadeOutS} s` : '';
   const hint =
     end === 'hold'
       ? 'Holds its last frame until Out'
@@ -422,6 +451,7 @@ function ClipSettings({
   const storedNext = lastInFolder && cue.playback?.end === 'next' ? ' · Play next does not leave the folder' : '';
   return (
     <div className="pd-clip-settings" data-testid="clip-settings">
+      {part}
       <div className="pd-clip-row">
         <span className="pd-clip-label" id={`clip-end-${cue.id}`}>
           At the end
@@ -474,7 +504,7 @@ function ClipSettings({
             </span>
             <span className="ctl-segmented" role="radiogroup" aria-labelledby={`clip-${which}-${cue.id}`}>
               {FADE_WORDS.map((f) => {
-                const on = p[which] === f.value;
+                const on = fadeSeconds(p[which]) === (f.value ? FADE_SECONDS[f.value] : undefined);
                 // Cut is always there: it is how a fade this Bridge cannot play is taken off.
                 const off = f.value && !on ? fadeOff : null;
                 return (
@@ -494,9 +524,10 @@ function ClipSettings({
                 );
               })}
             </span>
+            <FadeBox which={which} cue={cue} item={item} blocked={fadeOff} set={set} />
           </span>
         ))}
-        {live && (p.fadeIn || p.fadeOut) && <span className="muted pd-clip-hint">the fade in applies at the next Take</span>}
+        {live && fadeSeconds(p.fadeIn) !== undefined && <span className="muted pd-clip-hint">the fade in applies at the next Take</span>}
       </div>
       <div className="pd-clip-row">
         <label className="pd-clip-label" htmlFor={`clip-level-${cue.id}`}>
@@ -507,15 +538,24 @@ function ClipSettings({
           className="pd-clip-level"
           type="range"
           min={MIN_LEVEL_DB}
-          max={MAX_LEVEL_DB}
-          step={1}
-          value={shownDb}
+          max={maxLevelDb}
+          step={0.1}
+          value={Math.min(maxLevelDb, shownDb)}
           disabled={!!levelOff && levelDb === 0}
           title={levelOff ?? undefined}
           aria-valuetext={dbText(shownDb)}
           onChange={(e) => {
             const db = Number(e.target.value);
             // Without the capability the slider only goes back toward 0 dB, never further from it.
+            if (levelOff && Math.abs(db) > Math.abs(levelDb)) return;
+            setDragDb(db);
+          }}
+          onKeyDown={(e) => {
+            // The arrows move a whole dB, as they always did; a drag or Normalize sets tenths.
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+            e.preventDefault();
+            const up = e.key === 'ArrowRight' || e.key === 'ArrowUp';
+            const db = Math.max(MIN_LEVEL_DB, Math.min(maxLevelDb, Math.round(shownDb) + (up ? 1 : -1)));
             if (levelOff && Math.abs(db) > Math.abs(levelDb)) return;
             setDragDb(db);
           }}
@@ -532,7 +572,78 @@ function ClipSettings({
         </button>
         {live && levelDb !== 0 && <span className="muted pd-clip-hint">applies at the next Take</span>}
       </div>
+      {normalize && !levelOff && <NormalizeRow settings={normalize.settings} item={item} cue={cue} target={normalize.target} set={set} />}
     </div>
+  );
+}
+
+/**
+ * A fade's length in seconds, typed: what Short and Long are, and any other length up to MAX_FADE_S.
+ * Empty or 0 is a cut. One write per edit (useDeferredEdits), when the box is left or Enter is
+ * pressed. A refused length leaves the saved one in the box and says why. Blocked, it only takes a
+ * fade off.
+ */
+function FadeBox({
+  which,
+  cue,
+  item,
+  blocked,
+  set,
+}: {
+  which: 'fadeIn' | 'fadeOut';
+  cue: ShowCue;
+  item: PlayoutItem;
+  blocked: string | null;
+  set: (patch: { [K in keyof CuePlayback]?: CuePlayback[K] | null }) => void;
+}) {
+  const saved = fadeSeconds(cue.playback?.[which]);
+  const [problem, setProblem] = useState<string | null>(null);
+  const edits = useDeferredEdits(
+    (_key, text) => {
+      const t = text.trim().replace(',', '.');
+      const seconds = t === '' ? 0 : Number(t);
+      if (!Number.isFinite(seconds) || seconds < 0) return setProblem('The fade is a number of seconds.');
+      if (seconds > MAX_FADE_S) return setProblem(`The longest fade is ${MAX_FADE_S} s.`);
+      const next = fadeToSave(seconds);
+      const nextS = fadeSeconds(next ?? undefined);
+      if (nextS === saved) return setProblem(null);
+      if (nextS !== undefined && blocked) return setProblem(blocked);
+      const why = nextS !== undefined ? fadeProblem(nextS, which, cue, item) : null;
+      if (why) return setProblem(why);
+      setProblem(null);
+      set({ [which]: next });
+    },
+    { settle: false },
+  );
+  const id = which === 'fadeIn' ? 'fade-in' : 'fade-out';
+  return (
+    <>
+      <span className="pd-clip-fade-s">
+        <input
+          type="text"
+          inputMode="decimal"
+          value={edits.text(id, saved === undefined ? '' : String(saved))}
+          data-dirty={edits.dirty(id) || undefined}
+          placeholder="0"
+          aria-label={`Fade ${which === 'fadeIn' ? 'in' : 'out'} in seconds`}
+          aria-invalid={problem ? true : undefined}
+          disabled={!!blocked && saved === undefined}
+          title={blocked && saved === undefined ? blocked : `Up to ${MAX_FADE_S} s`}
+          onChange={(e) => edits.type(id, e.target.value)}
+          onBlur={edits.flush}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') edits.flush();
+          }}
+          data-testid={`clip-${id}-seconds`}
+        />
+        s
+      </span>
+      {problem && (
+        <span className="pd-clip-hint pd-clip-problem" role="alert" data-testid={`clip-${id}-problem`}>
+          {problem}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -544,135 +655,177 @@ const KIND_WORDS: { value: PlayoutMediaKind; word: string }[] = [
 ];
 
 /**
- * ADVANCED for a clip (plan §6.5): the start and end in the file, and - on an item saved before the
- * server's kind was kept - the kind. Closed by default, with a one-line summary of what is inside
- * (`whole clip`). Its channel and layer sit beside the note, always visible.
+ * THE PART OF THE FILE a clip plays, its Start at and End at, in the cue's main settings beside its
+ * ending and fades (they sat under Advanced, where an operator could not find them on a live show),
+ * and - on an item saved before the server's kind was kept - the kind. A still has no part to play.
  */
-function ClipAdvanced({
+function ClipPart({
   item,
   cue,
   ability,
+  settings,
+  trimBreaks,
   setTrim,
   setKind,
 }: {
   item: PlayoutItem;
   cue: ShowCue;
   ability: PlaybackAbility | null;
+  /** The playout settings the timeline reads the file through; null where there is no timeline (vMix). */
+  settings: PlayoutSettings | null;
+  trimBreaks?: (trim: TrimCandidate) => string | null;
   setTrim: (trim: { trimIn: number | null; trimOut: number | null }) => void;
   setKind?: (kind: PlayoutMediaKind) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [timeline, setTimeline] = useState(false);
   const trimIn = cue.playback?.trimIn;
   const trimOut = cue.playback?.trimOut;
-  const [start, setStart] = useState(trimIn === undefined ? '' : clockOf(trimIn));
-  const [end, setEnd] = useState(trimOut === undefined ? '' : clockOf(trimOut));
+  const [start, setStart] = useState(trimIn === undefined ? '' : trimClock(trimIn));
+  const [end, setEnd] = useState(trimOut === undefined ? '' : trimClock(trimOut));
+  // Which box was typed in since it last showed the record: a box nobody edited is never read back,
+  // so its shown value (to the hundredth) can never round away what the timeline set.
+  const edited = useRef({ start: false, end: false });
   const [problem, setProblem] = useState<string | null>(null);
-  // The record moved under the boxes (another tab, an undo): show what it holds now.
-  useEffect(() => {
-    setStart(trimIn === undefined ? '' : clockOf(trimIn));
-    setEnd(trimOut === undefined ? '' : clockOf(trimOut));
+  const [warning, setWarning] = useState<string | null>(null);
+  // The record moved under the boxes (another tab, an undo, the timeline): show what it holds now.
+  // A LAYOUT effect, so the boxes change in the same task as the record. A passive effect's update
+  // renders a task later, and a box edited in that gap (select all, then type) had the late value
+  // written under the selection, so the typing was appended to it ("0:29.960:29.96").
+  useLayoutEffect(() => {
+    setStart(trimIn === undefined ? '' : trimClock(trimIn));
+    setEnd(trimOut === undefined ? '' : trimClock(trimOut));
+    edited.current = { start: false, end: false };
     setProblem(null);
   }, [trimIn, trimOut]);
   const whole = fileSeconds(item);
   const trimmed = trimIn !== undefined || trimOut !== undefined;
   const trimOff = trimmed ? null : offerBlocked(ability, NEEDS.trim);
-  const summary = `${trimmed ? `${clockOf(trimIn ?? 0)}–${trimOut !== undefined ? clockOf(trimOut) : 'end'}` : 'whole clip'}${item.mediaKind ? '' : ' · kind not known'}`;
-  /** Read both boxes, check them against each other and the file, and keep them only when they hold. */
+  /**
+   * THE ONE COMMIT PATH for the boxes, the timeline and Whole clip: check the part against itself and
+   * the file, keep it only when it holds, and say what it would stop from being taken.
+   */
+  const keep = (a: number | null, b: number | null) => {
+    const why = trimProblem({ trimIn: a ?? undefined, trimOut: b ?? undefined }, item) ?? (a !== null && b !== null && b - a < MIN_PART_S - 1e-9 ? `The part is at least ${MIN_PART_S} s.` : null);
+    setProblem(why);
+    if (why) return;
+    // A start at the very beginning, or an end at the very end, is no trim at all.
+    const nextIn = a === 0 ? null : a;
+    const nextOut = b !== null && whole !== undefined && Math.abs(b - whole) < 0.001 ? null : b;
+    setWarning(trimBreaks?.({ trimIn: nextIn ?? undefined, trimOut: nextOut ?? undefined }) ?? null);
+    if ((nextIn ?? undefined) === trimIn && (nextOut ?? undefined) === trimOut) return;
+    setTrim({ trimIn: nextIn, trimOut: nextOut });
+  };
+  /** Read the boxes typed in, keep the record's value for the other, and commit. */
   const commit = () => {
     const readBox = (text: string): number | null | 'bad' => (text.trim() === '' ? null : (parseClock(text) ?? 'bad'));
-    const a = readBox(start);
-    const b = readBox(end);
+    const a = edited.current.start ? readBox(start) : (trimIn ?? null);
+    const b = edited.current.end ? readBox(end) : (trimOut ?? null);
     if (a === 'bad' || b === 'bad') {
       setProblem('Write a time as 0:05, 1:05.5 or 65.5.');
       return;
     }
-    const why = trimProblem({ trimIn: a ?? undefined, trimOut: b ?? undefined }, item);
-    setProblem(why);
-    if (why) return;
-    if ((a ?? undefined) === trimIn && (b ?? undefined) === trimOut) return;
-    // A start at the very beginning is no trim at all.
-    setTrim({ trimIn: a === 0 ? null : a, trimOut: b !== null && whole !== undefined && Math.abs(b - whole) < 0.001 ? null : b });
+    if (!edited.current.start && !edited.current.end) return;
+    keep(a, b);
   };
+  const still = item.mediaKind === 'still';
   return (
-    <div className="pd-advanced" data-testid="clip-advanced">
-      <button
-        type="button"
-        className="pd-advanced-toggle"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        data-testid="clip-advanced-toggle"
-      >
-        <span className="pd-advanced-caret" aria-hidden="true">{open ? '▾' : '▸'}</span>
-        Advanced
-        <span className="pd-advanced-sum" data-testid="clip-advanced-summary">
-          {summary}
-        </span>
-      </button>
-      {open && (
-        <div className="pd-advanced-body">
-          <div className="pd-clip-trim" title={trimOff ?? undefined}>
-            <label className="pd-field">
-              <span>Start at</span>
-              <input
-                value={start}
-                placeholder="0:00"
-                disabled={!!trimOff}
-                onChange={(e) => setStart(e.target.value)}
-                onBlur={commit}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commit();
-                }}
-                data-testid="clip-trim-in"
-              />
-            </label>
-            <label className="pd-field">
-              <span>End at</span>
-              <input
-                value={end}
-                placeholder={whole !== undefined ? clockOf(whole) : 'the end'}
-                disabled={!!trimOff}
-                onChange={(e) => setEnd(e.target.value)}
-                onBlur={commit}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') commit();
-                }}
-                data-testid="clip-trim-out"
-              />
-            </label>
-            {trimmed && (
-              <button
-                type="button"
-                onClick={() => {
-                  setProblem(null);
-                  setTrim({ trimIn: null, trimOut: null });
-                }}
-                data-testid="clip-trim-clear"
-              >
-                Whole clip
-              </button>
-            )}
-          </div>
-          {(problem || trimOff) && (
-            <p className={problem ? 'status-bad pd-clip-trim-note' : 'muted pd-clip-trim-note'} data-testid="clip-trim-problem">
-              {problem ?? trimOff}
-            </p>
+    <>
+      {!still && (
+        <div className="pd-clip-row pd-clip-part" title={trimOff ?? undefined} data-testid="clip-part">
+          <span className="pd-clip-label">Play</span>
+          <label className="pd-clip-at">
+            <span>from</span>
+            <input
+              value={start}
+              placeholder="0:00"
+              data-suggest="0:00"
+              aria-label="Start at"
+              disabled={!!trimOff}
+              onChange={(e) => {
+                edited.current.start = true;
+                setStart(e.target.value);
+              }}
+              onBlur={commit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commit();
+              }}
+              data-testid="clip-trim-in"
+            />
+          </label>
+          <label className="pd-clip-at">
+            <span>to</span>
+            <input
+              value={end}
+              placeholder={whole !== undefined ? trimClock(whole) : 'the end'}
+              data-suggest={whole !== undefined ? trimClock(whole) : undefined}
+              aria-label="End at"
+              disabled={!!trimOff}
+              onChange={(e) => {
+                edited.current.end = true;
+                setEnd(e.target.value);
+              }}
+              onBlur={commit}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commit();
+              }}
+              data-testid="clip-trim-out"
+            />
+          </label>
+          {trimmed && (
+            <button type="button" onClick={() => keep(null, null)} data-testid="clip-trim-clear">
+              Whole clip
+            </button>
           )}
-          {setKind && !item.mediaKind && (
-            <label className="pd-field pd-clip-kind">
-              <span>Kind</span>
-              <select value="" onChange={(e) => e.target.value && setKind(e.target.value as PlayoutMediaKind)} data-testid="clip-kind">
-                <option value="">Not known: plays as a movie</option>
-                {KIND_WORDS.map((k) => (
-                  <option key={k.value} value={k.value}>
-                    {k.word}
-                  </option>
-                ))}
-              </select>
-            </label>
+          {settings && (
+            <button type="button" aria-expanded={timeline} onClick={() => setTimeline((t) => !t)} data-testid="clip-timeline-toggle">
+              Timeline
+            </button>
+          )}
+          {trimOff && !problem && (
+            <span className="muted pd-clip-hint" data-testid="clip-trim-problem">
+              {trimOff}
+            </span>
           )}
         </div>
       )}
-    </div>
+      {timeline && settings && !still && (
+        <ClipTimeline
+          settings={settings}
+          name={item.name}
+          seconds={whole}
+          fps={item.fps}
+          trimIn={trimIn}
+          trimOut={trimOut}
+          disabled={trimOff}
+          onCommit={(a, b) => keep(a, b)}
+        />
+      )}
+      {warning && !problem && (
+        <p className="status-warn pd-clip-trim-note" data-testid="clip-trim-warning">
+          {warning}
+        </p>
+      )}
+      {!still && problem && (
+        <p className="status-bad pd-clip-trim-note" data-testid="clip-trim-problem">
+          {problem}
+        </p>
+      )}
+      {setKind && !item.mediaKind && (
+        <div className="pd-clip-row">
+          <label className="pd-clip-label" htmlFor={`clip-kind-${cue.id}`}>
+            Kind
+          </label>
+          <select id={`clip-kind-${cue.id}`} className="pd-clip-kind" value="" onChange={(e) => e.target.value && setKind(e.target.value as PlayoutMediaKind)} data-testid="clip-kind">
+            <option value="">Not known: plays as a movie</option>
+            {KIND_WORDS.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.word}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+    </>
   );
 }
 

@@ -90,6 +90,24 @@ test('a Take pressed a moment after the page opens still airs - and stays aired'
   await expect(page.getByTestId('cue-pick-select-B')).toBeEnabled();
 });
 
+test('a double-click on Take airs the cue once and leaves it up; a click a moment later takes it off', async ({ page }) => {
+  // On air 2026-11-30: the button is the toggle, so the second click of a fast double-click landed
+  // on TAKE OFF ~60 ms after the Take and the graphic flashed up for 0.13 s (control/takeBounce.ts).
+  await bootstrapGraphic(page, { name: 'Arena Quiz' });
+  await productionFor(page, 'Quiz Night');
+  await expect(page.getByTestId('machine-state-chip')).toHaveText('not on air');
+
+  await page.getByTestId('verb-take').dblclick();
+  await expect(page.getByTestId('machine-state-chip')).toHaveText('Question');
+  // Past the next state poll: a stop that went out would have taken it off by now.
+  await page.waitForTimeout(1_500);
+  await expect(page.getByTestId('machine-state-chip')).toHaveText('Question');
+
+  // A deliberate stop, outside the double-click window, still goes.
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('machine-state-chip')).toHaveText('not on air');
+});
+
 // ── WHAT IS KNOWN OF A COMMAND (data-sources C6, AC-16) ───────────────────────────────────────
 // Selection, PREVIEW, staged edits, a pending command and the last confirmed output answer
 // different questions. PROGRAM's chip says only what this page observes: before Publish, that the
@@ -203,7 +221,7 @@ test('published, a Take is pending until the command log answers, then logged, n
 // row id, where a send that commits late can air over a later Take. It used to go there for good
 // on any refused resolve, silently. Now a refusal is asked again, and a page that does end up
 // there (a server with no sequence road) says so under the on-air chip.
-async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown) => { status: number; body: unknown } | { delay: number } | null): Promise<{ sendsSeq: () => number; sendsById: () => number; numbered: { t: string; press: number }[] }> {
+async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown, body: unknown) => { status: number; body: unknown } | { delay: number } | null): Promise<{ sendsSeq: () => number; sendsById: () => number; numbered: { t: string; press: number }[] }> {
   const backend = await standInBackend(page);
   let fixture: unknown = null;
   let seq = 0;
@@ -214,7 +232,7 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown)
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS', 'content-type': 'application/json' };
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const rpc = new URL(req.url()).pathname.split('/').pop() ?? '';
-    const special = answer(rpc, fixture);
+    const special = answer(rpc, fixture, rpc === 'control_send_seq' ? req.postDataJSON() : null);
     if (special && 'delay' in special) await new Promise((r) => setTimeout(r, special.delay));
     else if (special) return route.fulfill({ status: special.status, headers, body: JSON.stringify(special.body) });
     if (rpc === 'control_show_resolve') return route.fulfill({ status: 200, headers, body: JSON.stringify(fixture) });
@@ -238,6 +256,110 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown)
   await expect(page.getByTestId('verb-target')).toHaveText('To: 0 outputs');
   return { sendsSeq: () => seq, sendsById: () => byId, numbered };
 }
+
+// #2655 R3, R6: a Take nobody answers is sent until it lands, says "still sending" with Stop
+// sending past the old 4 s window, and ends with its production: leaving the page sends nothing
+// more, so it can never air after the operator moved on.
+// Since #2671 its copies go one at a time, each cut at 8 s (fix-2655.md R2a): copies at 0 and 8.4 s
+// in place of four in the first 8 s.
+test('a Take nobody answers says "still sending", and leaving the production stops it (#2655)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const sends: number[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/rpc/control_send_seq')) sends.push(Date.now());
+  });
+  await publishedPage(page, (rpc, fixture) =>
+    rpc === 'control_show_resolve'
+      ? { status: 200, body: { ...(fixture as object), epoch: '00000000-0000-4000-8000-00000000e9c4' } }
+      : rpc === 'control_send_seq'
+        ? { delay: 120_000 }
+        : null,
+  );
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  const air = page.getByTestId('program-air');
+  await expect(air).toHaveText(/still sending/, { timeout: 10_000 });
+  await expect(page.getByTestId('stop-sending')).toBeVisible();
+  await expect(page.getByTestId('production-note')).toHaveCount(0);
+  await expect.poll(() => sends.length, { message: 'sent again past the old window', timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  // One copy at a time (#2671 R2a): the second copy leaves only once the first was cut at 8 s.
+  expect(sends[1] - sends[0], 'no second copy while the first is out').toBeGreaterThanOrEqual(8_000);
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible();
+  const left = sends.length;
+  await page.waitForTimeout(10_000);
+  expect(sends.length, 'nothing is sent after the production closed').toBe(left);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+// #2656: on a server that applies an All out once (its answers say all_out_once), an All out nobody
+// answers is sent until it lands, past the old 4 s window: every copy after the first is marked
+// `held`, "still sending" with Stop sending appears, and All out can be pressed again. Stop sending
+// ends it with words, and no copy leaves after.
+test('an All out nobody answers is sent until it lands, frees All out, and Stop sending ends it (#2656)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const allOuts: { at: number; held: boolean }[] = [];
+  page.on('request', (r) => {
+    if (!r.url().includes('/rpc/control_send_seq') || r.method() !== 'POST') return;
+    const sender = (r.postDataJSON() as { p_sender: { all_out?: true; held?: true } }).p_sender;
+    if (sender.all_out) allOuts.push({ at: Date.now(), held: sender.held === true });
+  });
+  const epoch = '00000000-0000-4000-8000-00000000a656';
+  await publishedPage(page, (rpc, fixture, body) =>
+    rpc === 'control_show_resolve'
+      ? { status: 200, body: { ...(fixture as object), epoch } }
+      : rpc === 'control_send_seq'
+        ? (body as { p_sender: { all_out?: true } }).p_sender.all_out
+          ? { delay: 120_000 }
+          : { status: 200, body: { ok: true, epoch, head: { graphics: {} }, skipped: [], all_out_once: true } }
+        : null,
+  );
+  await page.getByTestId('cue-list').locator('.pd-cue').first().locator('.pd-cue-label').click();
+  await page.getByTestId('verb-take').click();
+  const air = page.getByTestId('program-air');
+  await expect(air).toHaveAttribute('data-state', 'logged');
+  const allOut = page.getByTestId('verb-out-all');
+  await allOut.click();
+  await expect(allOut).toHaveText('Clearing…');
+  await expect(air).toHaveText(/still sending/, { timeout: 10_000 });
+  await expect(page.getByTestId('stop-sending')).toBeVisible();
+  await expect(allOut, 'the panic control is free again').toHaveText('■ All out');
+  await expect(allOut).toBeEnabled();
+  await expect.poll(() => allOuts.length, { message: 'sent again past the old window', timeout: 15_000 }).toBeGreaterThanOrEqual(2);
+  expect(allOuts.map((a) => a.held).slice(0, 2), 'the first copy goes unmarked, every later one `held`').toEqual([false, true]);
+  await page.getByTestId('stop-sending').click();
+  await expect(page.getByTestId('production-note')).toContainText('sending stopped');
+  await expect(page.getByTestId('stop-sending')).toHaveCount(0);
+  const left = allOuts.length;
+  await page.waitForTimeout(10_000);
+  expect(allOuts.length, 'nothing is sent after Stop sending').toBe(left);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+// #2655 R7a on the row-id road (a server with no numbered road): All out is never stopped, so a
+// second All out, Stop sending or the production closing cannot cut one already on its way.
+test('an All out on the row-id road is not cut by a stop while it is on its way (#2655)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const { sendsById } = await publishedPage(page, (rpc) =>
+    rpc === 'control_show_resolve'
+      ? { status: 404, body: { code: 'PGRST202', message: 'Could not find the function', details: null, hint: null } }
+      : rpc === 'control_send_many'
+        ? { delay: 600 }
+        : null,
+  );
+  const showId = page.url().split('/production/')[1];
+  const result = await page.evaluate(async (showId) => {
+    const { sendControlVerbs, sendsInOrder, stopSending } = await __noacgImport('/src/control/hostedControl.ts');
+    const allOut = sendControlVerbs({ slug: 'status-slug', showId, batches: [[{ graphic: 'Guest Strap', msg: { t: 'stop' } }]], allOut: true });
+    await new Promise((r) => setTimeout(r, 150));
+    stopSending();
+    const outcome = await allOut.then(() => 'landed', (e: Error) => e.message);
+    return { outcome, numbered: sendsInOrder('status-slug') };
+  }, showId);
+  expect(result.numbered, 'this server has no numbered road').toBe(false);
+  expect(result.outcome, 'the All out was not cut').toBe('landed');
+  expect(sendsById()).toBeGreaterThan(0);
+});
 
 test('a refused resolve is asked again, so the page keeps its order: no mark, and a Take goes numbered (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
@@ -279,9 +401,10 @@ test('a press made while the resolve is on its way waits for it and goes numbere
   expect(sendsById()).toBe(0);
 });
 
-// Driven through the page's own send module, so the numbers are the page's: the Out leaves 50 ms
+// Driven through the page's own send module, so the numbers are the page's: the Update leaves 50 ms
 // after the Take, both while the resolve is held. Fault-injected: with one wait per press and the
-// Out's waking first, the Out took the lower number and the Take then stood over it.
+// second press waking first, it took the lower number and the Take then stood over it. (An Update,
+// not an Out, since #2655 R7: an Out replaces the graphic and ends a Take it was pressed after.)
 test('two presses made while the resolve is on its way keep their order (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
   const { numbered } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? { delay: 3_000 } : null));
@@ -290,19 +413,19 @@ test('two presses made while the resolve is on its way keep their order (#1697)'
   const showId = page.url().split('/production/')[1];
   await page.evaluate(async (showId) => {
     const { sendControlVerb } = await __noacgImport('/src/control/hostedControl.ts');
-    const press = (t: 'play' | 'stop') => sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t } }] });
-    const take = press('play');
+    const take = sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t: 'play' } }] });
     await new Promise((r) => setTimeout(r, 50));
-    await Promise.all([take, press('stop')]);
+    await Promise.all([take, sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t: 'update', data: {} } }] })]);
   }, showId);
   const take = numbered.find((n) => n.t === 'play');
-  const out = numbered.find((n) => n.t === 'stop');
-  expect(take && out, 'both went numbered').toBeTruthy();
-  expect(take!.press, 'the Take is numbered before the Out it was pressed before').toBeLessThan(out!.press);
+  const update = numbered.find((n) => n.t === 'update');
+  expect(take && update, 'both went numbered').toBeTruthy();
+  expect(take!.press, 'the Take is numbered before the Update it was pressed before').toBeLessThan(update!.press);
 });
 
 // All out, a verb of several batches, numbers them all at its press. Pressed the moment the resolve
-// lands, while an older Take still waits for it, it must still come after that Take.
+// lands, while an older Take still waits for it, it must still come after that Take. Since #2655
+// R7a it ends that Take first: the Take is never sent, so it can never air after the All out.
 test('All out pressed as the resolve lands is numbered after an older waiting Take (#1697)', async ({ page }) => {
   test.setTimeout(90_000);
   const { numbered } = await publishedPage(page, (rpc) => (rpc === 'control_show_resolve' ? { delay: 3_000 } : null));
@@ -314,12 +437,14 @@ test('All out pressed as the resolve lands is numbered after an older waiting Ta
     const take = sendControlVerb({ slug: 'status-slug', showId, items: [{ graphic: 'Guest Strap', msg: { t: 'play' } }] });
     while (!sendsInOrder('status-slug')) await new Promise((r) => setTimeout(r, 2));
     const allOut = sendControlVerbs({ slug: 'status-slug', showId, batches: [[{ graphic: 'Guest Strap', msg: { t: 'stop' } }]], allOut: true });
-    await Promise.all([take, allOut]);
+    await Promise.all([take.catch(() => null), allOut]);
   }, showId);
   const take = numbered.find((n) => n.t === 'play');
   const out = numbered.find((n) => n.t === 'stop');
-  expect(take && out, 'both went numbered').toBeTruthy();
-  expect(take!.press, 'the Take is numbered before the All out pressed after it').toBeLessThan(out!.press);
+  expect(out, 'the All out went numbered').toBeTruthy();
+  // Ended before it left, it is never sent; if it had already left as the All out was pressed, it
+  // still carries the lower number, so the server refuses it after the panic.
+  if (take) expect(take.press, 'the Take is numbered before the All out pressed after it').toBeLessThan(out!.press);
 });
 
 test('a press on a production the resolve called missing asks again, and goes numbered once it exists (#1697)', async ({ page }) => {

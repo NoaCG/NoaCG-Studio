@@ -30,20 +30,32 @@ import {
   removeTeamShow,
   setTeamShowsStatus,
 } from '../model/teamShows';
-import { mergeTeamShow } from '../model/teamShowMerge';
+import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
 import { canAuthorAccount, commitDurableWrites, libraryInUse } from '../model/durableStore';
-import { acknowledgeTeamEdit, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
-import { replaceRundown, rundownSlice, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
+import { acknowledgeTeamEdit, forgetTeamEdit, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
+import { cueTextKey, replaceRundown, rundownSlice, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
 import { backoffDelay } from './pacing';
-import { diff, storedMap, type PatchOp, type UnitMap } from './unitPatch';
+import { applyPatch, applyToMap, diff, PatchRefused, storedMap, type PatchOp, type UnitMap } from './unitPatch';
 import { noteWritten, partialWritesOn, unitPace } from './partialWrites';
+import { forgetDesigns, resolveRecord, savesSplit, splitRecord, type DesignServer } from './teamDesigns';
 
-export interface TeamRundownReceipt { owner: object | null; token: string | null; id: string }
+export interface TeamRundownReceipt {
+  owner: object | null;
+  token: string | null;
+  id: string;
+  draftLineage?: symbol;
+}
 export function beginTeamRundownEdit(id: string): TeamRundownReceipt {
   return { owner: running, token: server.get(id)?.token ?? null, id };
 }
+/** Capture the lineage synchronously with the draft's checked outbox write. */
+export function bindTeamCueDraft(receipt: TeamRundownReceipt, cueId: string, text: string): void {
+  if (receipt.owner !== running) return;
+  receipt.draftLineage = localCueDrafts.get(receipt.id)?.find(draft => draft.cueId === cueId && draft.after === text)?.lineage;
+}
+
 /** A clean global saving flag alone cannot acknowledge a specific edit. */
 export async function commitTeamRundownEdit(receipt: TeamRundownReceipt, intended: RundownSlice): Promise<string | null> {
   const error = await flushTeamProduction(receipt.id);
@@ -52,6 +64,15 @@ export async function commitTeamRundownEdit(receipt: TeamRundownReceipt, intende
   if (receipt.owner !== running || !receipt.token || !known || known.token === receipt.token) return 'This rundown save has not been confirmed.';
   if (!local || !sameRundown(rundownSlice(known.doc), intended) || !sameRundown(rundownSlice(local), intended)) return RUNDOWN_CHANGED;
   return null;
+}
+
+export function confirmedTeamCueText(receipt: TeamRundownReceipt, cueId: string, text: string): string | null {
+  const known = server.get(receipt.id);
+  if (!known || !receipt.token || receipt.owner !== running || known.token === receipt.token) return null;
+  const actual = cueTextKey(known.doc, cueId);
+  return actual === text || known.normalizedCueDrafts?.some(draft =>
+    draft.cueId === cueId && draft.lineage === receipt.draftLineage
+    && draft[submittedText] === text && draft.after === actual) ? actual : null;
 }
 
 export interface TeamRestoreResult { status: 'saved' | 'refused' | 'failed'; error: string | null }
@@ -83,7 +104,7 @@ export async function restoreTeamRundown(
         // Keep the old base/token if newer work is waiting. Its ordinary save must encounter
         // this accepted inverse as a CAS conflict and merge that newer work onto it.
         if (dirty.has(id) || !current || !sameRundown(rundownSlice(current), expected)) return refused(RUNDOWN_CHANGED);
-        server.set(id, { ...known, token: answer.updatedAt, doc: teamDoc(next.show), updatedBy: answer.updatedBy });
+        server.set(id, { token: answer.updatedAt, doc: teamDoc(next.show), updatedBy: answer.updatedBy, teamId: known.teamId });
         setState({ heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } } });
         applyServerTeamShow(next.show);
         return { status: 'saved', error: null };
@@ -92,7 +113,7 @@ export async function restoreTeamRundown(
       if (dirty.has(id) || !current || !sameRundown(rundownSlice(current), expected)) return refused(RUNDOWN_CHANGED);
       if (!answer.doc || answer.doc.version !== 2 || !Array.isArray(answer.doc.graphics)) return { status: 'failed', error: 'The team revision could not be read safely.' };
       const fresh = teamDoc(teamRecord(answer.doc, { id, team_id: known.teamId, updated_at: answer.updatedAt, updated_by: answer.updatedBy }));
-      server.set(id, { ...known, token: answer.updatedAt, doc: fresh, updatedBy: answer.updatedBy });
+      server.set(id, { token: answer.updatedAt, doc: fresh, updatedBy: answer.updatedBy, teamId: known.teamId });
       applyServerTeamShow({ ...fresh, teamId: known.teamId });
       setState({ heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } } });
       if (!sameRundown(rundownSlice(fresh), expected)) return refused(RUNDOWN_CHANGED);
@@ -131,6 +152,8 @@ interface HeadRow {
 
 interface DocRow extends HeadRow {
   doc: Show;
+  /** The record form (G5): null whole, 1 split. Read only once the server has it. */
+  doc_form?: number | null;
 }
 
 const toHead = (row: HeadRow): TeamProductionHead => ({
@@ -226,6 +249,78 @@ async function withAssets(sb: Backend, doc: Show, teamId: string): Promise<Show>
   }) as Show;
 }
 
+// ── The designs (live-publishing G5) ────────────────────────────────────────────────────────────
+//
+// A team record may name its graphics' designs (`designRef`) instead of carrying them, each design
+// stored once per production (migration 0126). This tab always holds whole records: every record it
+// receives is made whole before anything sees it (`resolveRecord`), and a save splits the record
+// (`splitRecord`) only while the server has the designs and its `team_designs` switch is on.
+
+const DESIGNS_READ_EVERY_MS = 30_000;
+/** null until the first answer; false while the server has no `team_designs_state` (before 0126).
+ *  Asked again every 30 s whatever it answered, so a page opened before the migration is applied
+ *  starts saving split once it is (G5 section 7). */
+let designsInstalled: boolean | null = null;
+let designsOn = false;
+let designsAt = 0;
+let designsAsking: Promise<string | null> | null = null;
+
+/** Read `team_designs_state()` when it is due. Answers an error message only while installation is
+ *  still unknown: a team fetch then fails like a read error and is retried with the read backoff
+ *  (G5 section 3). Later failures keep the last answer. */
+async function designsReady(sb: Backend, now = Date.now()): Promise<string | null> {
+  if (designsInstalled !== null && now - designsAt < DESIGNS_READ_EVERY_MS) return null;
+  designsAsking ??= (async () => {
+    try {
+      const { data, error } = await sb.rpc('team_designs_state');
+      if (error) {
+        if (error.code === 'PGRST202') {
+          designsInstalled = false;
+          designsAt = Date.now();
+          return null;
+        }
+        return designsInstalled === null ? error.message : null;
+      }
+      const state = (data ?? {}) as { installed?: unknown; on?: unknown };
+      designsInstalled = state.installed === true;
+      designsOn = state.on === true;
+      designsAt = Date.now();
+      return null;
+    } catch (failed) {
+      return designsInstalled === null ? (failed instanceof Error ? failed.message : String(failed)) : null;
+    } finally {
+      designsAsking = null;
+    }
+  })();
+  return designsAsking;
+}
+
+/** Saves are split while the server has the designs, the switch is on, and this page can name its
+ *  images by content (Web Crypto; G5 R10). */
+function splittingSaves(): boolean {
+  return savesSplit({ installed: designsInstalled, on: designsOn, webCrypto: !!(globalThis as { crypto?: { subtle?: unknown } }).crypto?.subtle });
+}
+
+function designServer(sb: Backend): DesignServer {
+  return {
+    async put(id, bodies) {
+      const { data, error } = await sb.rpc('team_designs_put', { p_id: id, p_bodies: bodies });
+      if (error) throw new Error(error.message);
+      return (data ?? []) as string[];
+    },
+    async read(id, names) {
+      const { data, error } = await sb.rpc('team_designs_read', { p_id: id, p_names: names });
+      if (error) throw new Error(error.message);
+      return (data ?? []) as { name: string; body: Record<string, unknown> }[];
+    },
+  };
+}
+
+/** A record as the server answered it, whole and with its files back. */
+async function receivedRecord(sb: Backend, id: string, doc: Show, form: number | null | undefined, teamId: string): Promise<Show> {
+  return await withAssets(sb, await resolveRecord(id, doc, designsInstalled ? (form ?? null) : undefined, designServer(sb)), teamId);
+}
+
 // ── The verbs ───────────────────────────────────────────────────────────────────────────────────
 
 /** Every team production this account can see - RLS (`team_productions_member_select`) is the
@@ -244,13 +339,15 @@ export async function listTeamProductionHeads(): Promise<{ heads: TeamProduction
 async function fetchTeamProductionDocs(ids: string[]): Promise<{ rows: DocRow[]; error: string | null }> {
   const sb = await getSupabase();
   if (!sb || ids.length === 0) return { rows: [], error: null };
+  const unknown = await designsReady(sb);
+  if (unknown) return { rows: [], error: unknown };
   const { data, error } = await sb
     .from('team_productions')
-    .select('id, team_id, updated_at, updated_by, doc')
+    .select(designsInstalled ? 'id, team_id, updated_at, updated_by, doc, doc_form' : 'id, team_id, updated_at, updated_by, doc')
     .in('id', ids);
   if (error) return { rows: [], error: error.message };
   try {
-    const rows = await Promise.all(((data ?? []) as DocRow[]).map(async (row) => ({ ...row, doc: await withAssets(sb, row.doc, row.team_id) })));
+    const rows = await Promise.all(((data ?? []) as unknown as DocRow[]).map(async (row) => ({ ...row, doc: await receivedRecord(sb, row.id, row.doc, row.doc_form, row.team_id) })));
     return { rows, error: null };
   } catch (failed) {
     return { rows: [], error: failed instanceof Error ? failed.message : String(failed) };
@@ -296,9 +393,16 @@ async function saveTeamProduction(
 ): Promise<{ answer: SaveAnswer | null; error: string | null }> {
   const sb = await getSupabase();
   if (!sb) return { answer: null, error: 'No backend configured.' };
+  const unknown = await designsReady(sb);
+  if (unknown) return { answer: null, error: unknown };
   // ONLY WHAT CHANGED (live-publishing G4 section 2): with a base for this token, the units that
   // changed go up as a patch, under the same compare-and-swap; otherwise the whole document, below.
   const inParts = await partialWritesOn();
+  // THE DESIGNS ONCE (G5 section 3): a split record, when the server takes one; else whole, below.
+  if (splittingSaves()) {
+    const split = await saveSplit(sb, id, expected, doc, teamId, inParts);
+    if (split) return split;
+  }
   let map: UnitMap | null = null;
   if (inParts) {
     const held = teamBases.get(id);
@@ -315,9 +419,9 @@ async function saveTeamProduction(
           sent.push({ ...op, put });
         } else sent.push(op);
       }
-      const { data, error } = await sb.rpc('team_production_patch', { p_id: id, p_expected: expected, p_ops: sent });
+      const { data, error } = await saveRpc(sb, 'team_production_patch', { p_id: id, p_expected: expected, p_ops: sent });
       if (error) return { answer: null, error: error.message };
-      const a = data as { saved?: boolean; replaced?: boolean; updated_at?: string; updated_by?: string | null; doc?: Show; rev?: unknown; units?: unknown } | null;
+      const a = data as { saved?: boolean; replaced?: boolean; updated_at?: string; updated_by?: string | null; doc?: Show; doc_form?: number | null; rev?: unknown; units?: unknown } | null;
       if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.' };
       teamBases.delete(id);
       if (a.saved) {
@@ -328,27 +432,155 @@ async function saveTeamProduction(
         }
         return { answer: { saved: true, updatedAt: a.updated_at, updatedBy: a.updated_by ?? null }, error: null };
       }
-      // Another save came first: today's conflict answer, merged as before.
-      if (!a.replaced) return { answer: { saved: false, updatedAt: a.updated_at, updatedBy: a.updated_by ?? null, doc: await withAssets(sb, a.doc as Show, teamId) }, error: null };
+      // Another save came first: its document, from the answer or read (#2615), merged as before.
+      if (!a.replaced) return refusedAnswer(sb, id, teamId, a as RefusalRow);
       // The stored document could not take the patch: the whole document, below.
     }
   }
   const p_doc = await withoutAssets(sb, doc, teamId, inParts);
-  const { data, error } = await sb.rpc('team_production_save', { p_id: id, p_expected: expected, p_doc });
+  const { data, error } = await saveRpc(sb, 'team_production_save', { p_id: id, p_expected: expected, p_doc });
   if (error) return { answer: null, error: error.message };
-  const a = data as { saved?: boolean; updated_at?: string; updated_by?: string | null; doc?: Show; rev?: unknown } | null;
+  const a = data as { saved?: boolean; updated_at?: string; updated_by?: string | null; doc?: Show; doc_form?: number | null; rev?: unknown } | null;
   if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.' };
   if (inParts && map && a.saved && typeof a.rev === 'number') {
     teamBases.set(id, { token: a.updated_at, rev: a.rev, map });
     noteWritten(id, a.rev, a.updated_at);
     void Promise.resolve(sb.rpc('team_production_units_set', { p_id: id, p_rev: a.rev, p_units: { m: map } })).catch(() => {});
   }
-  return {
-    answer: a.saved
-      ? { saved: true, updatedAt: a.updated_at, updatedBy: a.updated_by ?? null }
-      : { saved: false, updatedAt: a.updated_at, updatedBy: a.updated_by ?? null, doc: await withAssets(sb, a.doc as Show, teamId) },
-    error: null,
-  };
+  if (a.saved) return { answer: { saved: true, updatedAt: a.updated_at, updatedBy: a.updated_by ?? null }, error: null };
+  return refusedAnswer(sb, id, teamId, a as RefusalRow);
+}
+
+// ── A refusal without the document (#2615, evidence/fix-2615.md) ───────────────────────────────
+//
+// The v2 save functions answer a lost compare-and-swap with the token alone. The page then reads
+// the stored version as the units that differ from the last version it read that way, applied to
+// the stored form it kept of that version. Those maps hash the stored JSON text (`f: "s1"`), so they
+// never mix with G4's maps in `teamBases` or `doc_units`.
+
+/** False once this instance answered that it has no v2 save functions: the old ones, for the rest
+ *  of the page's session (R2). */
+let leanSaves = true;
+
+/** Per production: the stored form (file references, not data) of the last version read with
+ *  `team_production_changes`, its token and its map (R4). Memory only. */
+const teamReads = new Map<string, { token: string; doc: Record<string, unknown>; map: UnitMap }>();
+
+type RefusalRow = { updated_at: string; updated_by?: string | null; doc?: Show; doc_form?: number | null };
+
+async function saveRpc(sb: Backend, name: 'team_production_save' | 'team_production_patch', args: Record<string, unknown>) {
+  if (leanSaves) {
+    const answer = await sb.rpc(`${name}_v2`, args);
+    if (answer.error?.code !== 'PGRST202') return answer;
+    leanSaves = false;
+  }
+  return sb.rpc(name, args);
+}
+
+/** A refusal as the save pump takes it: the teammate's document with its files, and its token. An
+ *  older function's refusal carries the document (R2); a v2 refusal is read (R3 to R6). */
+async function refusedAnswer(sb: Backend, id: string, teamId: string, a: RefusalRow): Promise<{ answer: SaveAnswer | null; error: string | null }> {
+  // Either way the record is made whole before the merge sees it (G5 section 3).
+  if ('doc' in a) return { answer: { saved: false, updatedAt: a.updated_at, updatedBy: a.updated_by ?? null, doc: await receivedRecord(sb, id, a.doc as Show, a.doc_form, teamId) }, error: null };
+  const read = await readTeamChanges(sb, id);
+  if ('error' in read) return { answer: null, error: read.error };
+  return { answer: { saved: false, updatedAt: read.token, updatedBy: read.updatedBy, doc: await receivedRecord(sb, id, read.doc as unknown as Show, read.form, teamId) }, error: null };
+}
+
+/** One stored version of a team record, read as what changed since the version this page last read
+ *  (R3, R4): once with the kept map, and once more with an empty map when the kept form will not take
+ *  the answer. An answer whose kept form was replaced, or whose session ended, while it was out is
+ *  dropped. */
+async function readTeamChanges(sb: Backend, id: string): Promise<{ token: string; updatedBy: string | null; doc: Record<string, unknown>; form?: number | null } | { error: string }> {
+  const owner = running;
+  // Twice at most: a kept form that will not take the answer is deleted, so the second read is whole.
+  for (let pass = 0; pass < 2; pass++) {
+    const kept = teamReads.get(id);
+    const { data, error } = await sb.rpc('team_production_changes', { p_id: id, p_map: { f: 's1', m: kept?.map ?? {} } });
+    if (error) {
+      // An instance with the v2 saves but no read (a revert half done): the old saves from here on,
+      // whose refusals carry the document, so the attempt's retry merges as before.
+      if (error.code === 'PGRST202') leanSaves = false;
+      return { error: error.message };
+    }
+    if (running !== owner || teamReads.get(id) !== kept) return { error: 'The team production changed while it was read.' };
+    const a = data as { updated_at?: unknown; updated_by?: string | null; ops?: unknown; doc_form?: number | null } | null;
+    if (!a || typeof a.updated_at !== 'string' || !Array.isArray(a.ops)) return { error: 'The team production could not be read.' };
+    const ops = a.ops as PatchOp[];
+    try {
+      const doc = applyPatch(kept?.doc ?? {}, ops);
+      teamReads.set(id, { token: a.updated_at, doc, map: applyToMap(kept?.map ?? {}, ops, doc) });
+      // The record's form (G5), when the server says it: a form this build does not know is never held.
+      return { token: a.updated_at, updatedBy: a.updated_by ?? null, doc, ...('doc_form' in a ? { form: a.doc_form ?? null } : {}) };
+    } catch (failed) {
+      if (!(failed instanceof PatchRefused)) throw failed;
+      teamReads.delete(id);
+    }
+  }
+  return { error: 'The team production could not be read.' };
+}
+
+type SaveResult = { answer: SaveAnswer | null; error: string | null };
+type StoreAnswer = { saved?: boolean; off?: boolean; missing?: unknown; replaced?: boolean; updated_at?: string; updated_by?: string | null; doc?: Show; doc_form?: number | null; rev?: unknown; units?: unknown } | null;
+
+/** A save of the split record (G5 section 3): designs this page has no name for are put first, then
+ *  the record goes up as a patch on a split base, else through `team_production_store`. Answers null
+ *  when the record must go whole instead: the switch went off, it cannot be split, or the server
+ *  still misses a design after one put again. */
+async function saveSplit(sb: Backend, id: string, expected: string, doc: Show, teamId: string, inParts: boolean): Promise<SaveResult | null> {
+  const server = designServer(sb);
+  // Designs always name their images by content (G5 Terms), whatever `partial_writes` says.
+  const stored = (await withoutAssets(sb, doc, teamId, true)) as Record<string, unknown>;
+  // A refusal carries the token only (#2615): the record is read and made whole (refusedAnswer).
+  const refused = (a: NonNullable<StoreAnswer>): Promise<SaveResult> => refusedAnswer(sb, id, teamId, a as RefusalRow);
+  for (let round = 0; round < 2; round++) {
+    const split = await splitRecord(id, stored, server);
+    if (!split) return null;
+    let map: UnitMap | null = null;
+    if (inParts) {
+      const held = teamBases.get(id);
+      const base = held && Date.parse(held.token) === Date.parse(expected) ? held : await readTeamBase(sb, id, expected);
+      const built = await diff(base?.map ?? null, split, unitPace);
+      map = built.map;
+      if (base) {
+        const { data, error } = await saveRpc(sb, 'team_production_patch', { p_id: id, p_expected: expected, p_ops: built.ops });
+        if (error) return { answer: null, error: error.message };
+        const a = data as StoreAnswer;
+        if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.' };
+        teamBases.delete(id);
+        if (a.saved) return { answer: settled(sb, id, a, map), error: null };
+        if (!a.replaced) return await refused(a);
+        // A record of the other form, or one the patch cannot take: stored below.
+      }
+    }
+    const { data, error } = await sb.rpc('team_production_store', { p_id: id, p_expected: expected, p_doc: split });
+    if (error) return { answer: null, error: error.message };
+    const a = data as StoreAnswer;
+    if (a?.off === true) {
+      designsOn = false;
+      return null;
+    }
+    if (a && Array.isArray(a.missing)) {
+      forgetDesigns(id, a.missing.filter((n): n is string => typeof n === 'string'));
+      continue;
+    }
+    if (!a || typeof a.updated_at !== 'string') return { answer: null, error: 'The save was not answered.' };
+    if (a.saved) return { answer: settled(sb, id, a, inParts ? map : null), error: null };
+    return await refused(a);
+  }
+  return null;
+}
+
+/** A landed split save: its map kept for the next patch (G4), and its revision noted. */
+function settled(sb: Backend, id: string, a: NonNullable<StoreAnswer>, map: UnitMap | null): SaveAnswer {
+  if (typeof a.rev === 'number') {
+    noteWritten(id, a.rev, a.updated_at!);
+    if (map) {
+      teamBases.set(id, { token: a.updated_at!, rev: a.rev, map });
+      if (a.units !== true) void Promise.resolve(sb.rpc('team_production_units_set', { p_id: id, p_rev: a.rev, p_units: { m: map } })).catch(() => {});
+    }
+  }
+  return { saved: true, updatedAt: a.updated_at!, updatedBy: a.updated_by ?? null };
 }
 
 // ── The controller ──────────────────────────────────────────────────────────────────────────────
@@ -407,6 +639,9 @@ let readFailures = 0;
 let readsResumeAt = 0;
 let saveFailures = 0;
 let savesResumeAt = 0;
+/** Each production's own failed saves in a row and when it may go again (#2618). A landed save of
+ *  another production resets the tab's count above, never this one. */
+const saveRetries = new Map<string, { failures: number; resumeAt: number }>();
 
 function noteRead(failed: boolean): void {
   readFailures = failed ? readFailures + 1 : 0;
@@ -418,15 +653,41 @@ function noteSave(failed: boolean): void {
   savesResumeAt = failed ? Date.now() + backoffDelay(saveFailures, SAVE_BACKOFF_MS, MAX_SAVE_BACKOFF_MS) : 0;
 }
 
+/** The earliest this production's next save may go: after its own wait and the tab's. */
+function saveResumesAt(id: string): number {
+  return Math.max(savesResumeAt, saveRetries.get(id)?.resumeAt ?? 0);
+}
+
 /** What the server last said about each production: its token and document - the BASE a local
  *  edit started from, which the merge needs. */
-const server = new Map<string, { token: string; doc: Show; updatedBy: string | null; teamId: string }>();
+type ServerProduction = { token: string; doc: Show; updatedBy: string | null; teamId: string; normalizedCueDrafts?: LocalCueDraft[] };
+const server = new Map<string, ServerProduction>();
+
+/** An acknowledgement follows the exact text through unrelated revisions. It is never merge input. */
+function rememberTeamHead(id: string, head: ServerProduction, accepted: readonly LocalCueDraft[] = []): void {
+  const prior = server.get(id);
+  const acknowledgements = new Map<string, LocalCueDraft>();
+  const carried = prior?.teamId === head.teamId ? prior.normalizedCueDrafts ?? [] : [];
+  for (const draft of [...carried, ...accepted]) {
+    if (draft[submittedText] !== undefined && cueTextKey(head.doc, draft.cueId) === draft.after) {
+      acknowledgements.set(draft.cueId, draft);
+    }
+  }
+  server.set(id, { ...head, normalizedCueDrafts: [...acknowledgements.values()] });
+}
 const dirty = new Set<string>();
+const sendingShows = new Map<string, Show>();
+const submittedText = Symbol();
+type LocalCueDraft = TeamCueDraftText & { lineage: symbol; [submittedText]?: string };
+const localCueDrafts = new Map<string, LocalCueDraft[]>();
 const inflight = new Set<string>();
 /** The line a failed save left in `notes`, to take back when a later save lands. */
 const failureNotes = new Map<string, string>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 let running: { userId: string; stop: () => void } | null = null;
+/** Productions this tab is deleting or has deleted (#2568). Ids are never reused, so no read, save
+ *  or outbox edit brings one back; a refused delete takes its id out again. */
+const deletedHere = new Set<string>();
 let refreshing: Promise<void> | null = null;
 let refreshAgain = false;
 let askedAgain = false;
@@ -453,7 +714,12 @@ export function startTeamSync(userId: string): void {
     if (document.visibilityState === 'visible' && Date.now() >= readsResumeAt) void refreshTeams(false);
   };
   // Back online is worth asking at once: the wait after a failed read is for a server in trouble.
-  const onOnline = () => void refreshTeams();
+  // So is a save that failed offline (#2715): each failure doubled its wait, so the text typed
+  // offline would otherwise sit unsaved for up to 38 s after the connection came back.
+  const onOnline = () => {
+    resumeSaves();
+    void refreshTeams();
+  };
   const tick = setInterval(onVisible, POLL_MS);
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('focus', onVisible);
@@ -479,13 +745,19 @@ export function stopTeamSync(): void {
   for (const timer of timers.values()) clearTimeout(timer);
   timers.clear();
   server.clear();
+  forgetDesigns();
   dirty.clear();
   inflight.clear();
+  sendingShows.clear();
+  localCueDrafts.clear();
   failureNotes.clear();
   knownAssets.clear();
   refusedAssets.clear();
+  teamReads.clear();
+  deletedHere.clear();
   noteRead(false);
   noteSave(false);
+  saveRetries.clear();
   if (!preserve) clearTeamShows();
   state = preserve ? { ...state, loadError: 'Session unavailable. Account editing is paused; pending work is preserved.' } : EMPTY;
   for (const listener of listeners) listener();
@@ -587,7 +859,8 @@ async function refreshOnce(): Promise<void> {
   // retained for recovery, never uploaded into a different team.
   try {
     for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId))) {
-      if (dirty.has(id) || inflight.has(id)) continue;
+      // #2568: an edit of a production this tab deleted can never save, wherever the outbox got it.
+      if (dirty.has(id) || inflight.has(id) || deletedHere.has(id)) continue;
       if (!heads.some(h => h.id === id && h.teamId === edit.teamId)) {
         setSaving(id, 'failed');
         setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });
@@ -595,6 +868,13 @@ async function refreshOnce(): Promise<void> {
       }
       server.set(id, { token: edit.token, doc: edit.base, teamId: edit.teamId, updatedBy: edit.updatedBy });
       before.set(id, server.get(id)!); // the pass's own restore is not a change made meanwhile
+      const lineages = new Map<string, symbol>();
+      const drafts = (edit.cueDrafts ?? []).map(proof => {
+        const lineage = lineages.get(proof.cueId) ?? Symbol();
+        lineages.set(proof.cueId, lineage);
+        return { ...proof, lineage };
+      });
+      rememberCueDrafts(id, edit.local, drafts);
       applyServerTeamShow(edit.local);
       dirty.add(id);
       setSaving(id, 'pending');
@@ -625,8 +905,8 @@ async function refreshOnce(): Promise<void> {
   const changed = new Set([...before.keys(), ...server.keys()].filter((id) => server.get(id) !== before.get(id)));
   for (const id of [...dirty, ...inflight, ...changed]) keep.add(id);
   for (const row of docs.rows) {
-    if (keep.has(row.id)) continue;
-    server.set(row.id, {
+    if (keep.has(row.id) || deletedHere.has(row.id)) continue;
+    rememberTeamHead(row.id, {
       token: row.updated_at,
       doc: teamDoc(teamRecord(row.doc, row)),
       updatedBy: row.updated_by,
@@ -634,7 +914,7 @@ async function refreshOnce(): Promise<void> {
     });
   }
   const listed = new Set(heads.map((h) => h.id));
-  for (const id of [...server.keys()]) if (!listed.has(id) && !changed.has(id)) server.delete(id);
+  for (const id of [...server.keys()]) if (!listed.has(id) && !changed.has(id)) { server.delete(id); teamReads.delete(id); }
 
   // A record with an edit on its way up stays as this tab has it; its save reconciles it.
   const records: Show[] = [];
@@ -656,7 +936,8 @@ async function refreshOnce(): Promise<void> {
     members: membersAnswer.members,
     heads: shown,
   });
-  // A save that failed on a dropped connection is retried on the next good read.
+  // A save stopped before it was sent goes on the next good read; a sent save that failed has its
+  // own retry timer (scheduleRetry), which this skips.
   for (const id of dirty) if (!timers.has(id) && !inflight.has(id)) scheduleSave(id);
 }
 
@@ -667,14 +948,46 @@ function setSaving(id: string, value: 'pending' | 'failed' | null): void {
   setState({ saving });
 }
 
-function scheduleSave(id: string): void {
+/** Keep only proofs for the local snapshot this controller actually adopted. */
+function rememberCueDrafts(id: string, local: Show, drafts: LocalCueDraft[]): LocalCueDraft[] {
+  const applicable = drafts.filter(proof => cueTextKey(local, proof.cueId) === proof.after);
+  if (applicable.length) localCueDrafts.set(id, applicable);
+  else localCueDrafts.delete(id);
+  return applicable;
+}
+
+/** A returned server document consumes already observed text on either CAS outcome. */
+function remainingCueDrafts(drafts: LocalCueDraft[], before: Show, observed: Show): LocalCueDraft[] {
+  return drafts.filter(proof => {
+    const text = cueTextKey(observed, proof.cueId);
+    return text !== null && proof.after !== text && (proof.before === text || text === cueTextKey(before, proof.cueId));
+  });
+}
+
+function scheduleSave(id: string, draft?: TeamCueDraftText, previous?: Show | null): void {
   dirty.add(id);
   setSaving(id, 'pending');
   const known = server.get(id);
   const local = loadTeamShows().find(s => s.id === id);
   try {
     if (!running || !known || !local) throw new Error('No verified team revision is available. The edit has not been saved to cloud.');
-    retainTeamEdit(running.userId, id, { token: known.token, base: known.doc, local, teamId: known.teamId, updatedBy: known.updatedBy });
+    const earlier = (localCueDrafts.get(id) ?? []).filter(proof =>
+      previous === undefined || cueTextKey(previous ?? {}, proof.cueId) === proof.after);
+    const proofs = earlier.filter(proof => cueTextKey(local, proof.cueId) === proof.after);
+    if (draft && draft.before !== draft.after && cueTextKey(local, draft.cueId) === draft.after
+      && cueTextKey(previous ?? {}, draft.cueId) === draft.before) {
+      const cloudText = cueTextKey(known.doc, draft.cueId);
+      const sentText = cueTextKey(sendingShows.get(id) ?? {}, draft.cueId);
+      // Keep contiguous checked transitions from the start, the sent snapshot, and this edit.
+      const chain = earlier.filter(prior => prior.cueId === draft.cueId && prior.after === draft.before);
+      const lineage = chain[0]?.lineage ?? Symbol();
+      const anchors = new Set(chain.filter((prior, index) =>
+        index === 0 || prior.before === cloudText || prior.before === sentText).map(prior => prior.before));
+      anchors.add(draft.before);
+      for (const before of anchors) if (before !== draft.after) proofs.push({ ...draft, before, lineage });
+    }
+    const cueDrafts = rememberCueDrafts(id, local, proofs);
+    retainTeamEdit(running.userId, id, { token: known.token, base: known.doc, local, teamId: known.teamId, updatedBy: known.updatedBy, cueDrafts });
   } catch (error) {
     setSaving(id, 'failed');
     noteFailure(id, error instanceof Error ? error.message : String(error));
@@ -687,8 +1000,32 @@ function scheduleSave(id: string): void {
     setTimeout(() => {
       timers.delete(id);
       void pushSave(id);
-    }, Math.max(SAVE_DEBOUNCE_MS, savesResumeAt - Date.now())),
+    }, Math.max(SAVE_DEBOUNCE_MS, saveResumesAt(id) - Date.now())),
   );
+}
+
+/** A failed save goes again by itself after its wait, as a good read would start it (#2618). It
+ *  replaces any timer an edit set while the save was out, so that edit cannot jump the wait. */
+function scheduleRetry(id: string): void {
+  const failures = (saveRetries.get(id)?.failures ?? 0) + 1;
+  saveRetries.set(id, { failures, resumeAt: Date.now() + backoffDelay(failures, SAVE_BACKOFF_MS, MAX_SAVE_BACKOFF_MS) });
+  const existing = timers.get(id);
+  if (existing) clearTimeout(existing);
+  timers.set(
+    id,
+    setTimeout(() => {
+      timers.delete(id);
+      if (dirty.has(id) && !inflight.has(id)) scheduleSave(id);
+    }, Math.max(0, saveResumesAt(id) - Date.now())),
+  );
+}
+
+/** The browser is back online: the waits failed saves built up are forgotten, and every edit still
+ *  owed goes on its debounce. A save out now answers for itself. */
+function resumeSaves(): void {
+  noteSave(false);
+  saveRetries.clear();
+  for (const id of dirty) if (!inflight.has(id)) scheduleSave(id);
 }
 
 /**
@@ -701,7 +1038,7 @@ async function pushSave(id: string): Promise<void> {
   if (!owner || !canAuthorAccount() || owner.userId !== libraryInUse()) return;
   if (inflight.has(id)) return; // The in-flight save re-schedules itself when it sees `dirty`.
   const storageError = await commitDurableWrites();
-  if (running !== owner || inflight.has(id)) return;
+  if (running !== owner || inflight.has(id) || deletedHere.has(id)) return;
   if (storageError) { setSaving(id, 'failed'); noteFailure(id, storageError); return; }
   // The operator may edit while IndexedDB is committing. Capture the document after that
   // wait so clearing dirty cannot mistake the older snapshot for the confirmed revision.
@@ -723,14 +1060,18 @@ async function pushSave(id: string): Promise<void> {
   let doc = teamDoc(sent);
   let failure: string | null = null;
   try {
+    let cueDrafts = rememberCueDrafts(id, doc, localCueDrafts.get(id) ?? []);
+    let normalizedNoops: LocalCueDraft[] = [];
     const settled = settleGraphics(sent.graphics, base.graphics, new Date().toISOString());
     if (settled.changed) {
       sent = { ...sent, graphics: settled.graphics };
       applyServerTeamShow(sent);
-      retainTeamEdit(owner.userId, id, { token, base, local: sent, updatedBy: known.updatedBy, teamId: known.teamId });
       doc = teamDoc(sent);
+      cueDrafts = rememberCueDrafts(id, doc, cueDrafts);
+      retainTeamEdit(owner.userId, id, { token, base, local: sent, updatedBy: known.updatedBy, teamId: known.teamId, cueDrafts });
     }
     for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
+      sendingShows.set(id, doc);
       const { answer, error } = await saveTeamProduction(id, token, doc, known.teamId);
       if (running !== owner || owner.userId !== libraryInUse()) return;
       if (!answer) {
@@ -740,7 +1081,19 @@ async function pushSave(id: string): Promise<void> {
       }
       if (answer.saved) {
         acknowledgeTeamEdit(owner.userId, id, sent);
-        server.set(id, { token: answer.updatedAt, doc, updatedBy: answer.updatedBy, teamId: known.teamId });
+        rememberTeamHead(id, { token: answer.updatedAt, doc, updatedBy: answer.updatedBy, teamId: known.teamId },
+          [...cueDrafts, ...normalizedNoops]);
+        const current = loadTeamShows().find(show => show.id === id);
+        const newer = pendingTeamEdits(owner.userId)[id];
+        const proofs = remainingCueDrafts(localCueDrafts.get(id) ?? [], base, doc);
+        if (dirty.has(id) && current) {
+          const cueDrafts = rememberCueDrafts(id, current, proofs);
+          if (newer?.token === token && JSON.stringify(current) === JSON.stringify(newer.local)) {
+            retainTeamEdit(owner.userId, id, {
+              ...newer, token: answer.updatedAt, base: doc, updatedBy: answer.updatedBy, cueDrafts,
+            });
+          }
+        } else localCueDrafts.delete(id);
         setState({
           heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } },
         });
@@ -748,21 +1101,41 @@ async function pushSave(id: string): Promise<void> {
       }
       // Refused: a teammate saved first. Their document is the new base.
       const theirs = teamDoc(teamRecord(answer.doc, { id, team_id: known.teamId, updated_at: answer.updatedAt, updated_by: answer.updatedBy }));
-      server.set(id, { token: answer.updatedAt, doc: theirs, updatedBy: answer.updatedBy, teamId: known.teamId });
-      const merged = mergeTeamShow(base, doc, theirs, new Date().toISOString());
+      rememberTeamHead(id, { token: answer.updatedAt, doc: theirs, updatedBy: answer.updatedBy, teamId: known.teamId });
+      const now = loadTeamShows().find((s) => s.id === id);
+      const latestDrafts = (localCueDrafts.get(id) ?? []).filter(proof =>
+        cueTextKey(now ?? {}, proof.cueId) === proof.after);
+      // An ordinary text change can revoke a sent draft even if the text later matches again.
+      const continuing = cueDrafts.filter(sentDraft => latestDrafts.some(draft => draft.lineage === sentDraft.lineage));
+      const merged = mergeTeamShow(base, doc, theirs, new Date().toISOString(), continuing);
       // The operator may have typed on while the save was out; that edit is merged on top rather
       // than overwritten by the result.
-      const now = loadTeamShows().find((s) => s.id === id);
       let next = merged.doc;
+      let applied = merged.appliedDrafts ?? [];
       // What either merge had to give up, and whether either put a folder back together, is said once.
       let lost = merged.lost;
       let gathered = merged.gathered;
       if (now && JSON.stringify(teamDoc(now)) !== JSON.stringify(teamDoc(sent))) {
-        const again = mergeTeamShow(teamDoc(sent), teamDoc(now), merged.doc, new Date().toISOString());
+        const current = teamDoc(now);
+        // The retry can continue checked text that this merge applied over the server's baseline.
+        const newerDrafts = latestDrafts.flatMap(proof => {
+          const remoteText = cueTextKey(theirs, proof.cueId);
+          const first = applied.find(draft => draft.cueId === proof.cueId);
+          const predecessor = first && continuing.some(sentDraft => sentDraft.lineage === proof.lineage
+            && sentDraft.before === remoteText && sentDraft.after === first.input);
+          if (first && predecessor && (proof.before === first.input || proof.before === remoteText)) {
+            return [{ ...proof, before: first.after }];
+          }
+          return remoteText === proof.before ? [proof] : [];
+        });
+        const again = mergeTeamShow(doc, current, merged.doc, new Date().toISOString(), newerDrafts, applied);
         next = again.doc;
+        applied = again.appliedDrafts ?? [];
         lost = [...new Set([...lost, ...again.lost])];
         gathered ||= again.gathered;
       }
+      const guarded = guardMergedCueDrafts(next, theirs, [...continuing, ...latestDrafts, ...applied]);
+      if (guarded.length) lost = [...new Set([...lost, ...guarded])];
       if (lost.length > 0 || gathered) {
         const who = teamMemberName(known.teamId, answer.updatedBy);
         const at = new Date(answer.updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -777,10 +1150,30 @@ async function pushSave(id: string): Promise<void> {
       next = separateMergedScenes(next, theirs);
       applyServerTeamShow({ ...next, teamId: known.teamId });
       sent = { ...next, teamId: known.teamId };
+      const pending = remainingCueDrafts(latestDrafts, base, theirs);
+      normalizedNoops = normalizedNoops.filter(result =>
+        cueTextKey(now ?? {}, result.cueId) === result.after && cueTextKey(theirs, result.cueId) === result.after
+        && cueTextKey(next, result.cueId) === result.after);
+      for (const result of applied) {
+        const proof = [...latestDrafts, ...continuing].find(draft => draft.cueId === result.cueId && draft.after === result.input);
+        const before = cueTextKey(theirs, result.cueId);
+        if (!proof || before === null || cueTextKey(next, result.cueId) !== result.after) continue;
+        const nextProof = { ...proof, before, after: result.after, [submittedText]: proof[submittedText] ?? result.input };
+        if (before === result.after) {
+          normalizedNoops.push(nextProof);
+        } else {
+          // Replace an identical pending endpoint so its normalization receipt is retained too.
+          const duplicate = pending.findIndex(draft => draft.cueId === result.cueId && draft.lineage === proof.lineage
+            && draft.before === before && draft.after === result.after);
+          if (duplicate >= 0) pending[duplicate] = nextProof;
+          else pending.push(nextProof);
+        }
+      }
       base = theirs;
       token = answer.updatedAt;
       doc = teamDoc(next);
-      retainTeamEdit(owner.userId, id, { token, base, local: sent, updatedBy: answer.updatedBy, teamId: known.teamId });
+      cueDrafts = rememberCueDrafts(id, doc, pending);
+      retainTeamEdit(owner.userId, id, { token, base, local: sent, updatedBy: answer.updatedBy, teamId: known.teamId, cueDrafts });
       if (attempt === MAX_SAVE_ATTEMPTS - 1) {
         failure = 'Teammates keep saving this production - your edit is on screen but not saved yet.';
         dirty.add(id);
@@ -791,13 +1184,19 @@ async function pushSave(id: string): Promise<void> {
     failure = error instanceof Error ? error.message : String(error);
     dirty.add(id);
   } finally {
-    if (running === owner) inflight.delete(id);
+    if (running === owner) {
+      sendingShows.delete(id);
+      inflight.delete(id);
+    }
   }
   if (running !== owner) return;
   noteSave(failure !== null);
   setSaving(id, failure ? 'failed' : dirty.has(id) ? 'pending' : null);
-  if (failure) noteFailure(id, failure);
-  else {
+  if (failure) {
+    noteFailure(id, failure);
+    if (dirty.has(id)) scheduleRetry(id);
+  } else {
+    saveRetries.delete(id);
     // A failure's line goes with the failure, or it reads as a problem after the retry has saved.
     if (state.notes[id] === failureNotes.get(id)) dismissTeamNote(id);
     failureNotes.delete(id);
@@ -870,17 +1269,51 @@ export async function moveProductionToTeam(show: Show, teamId: string): Promise<
  * orphan 0061 had to sweep up for personal productions.
  */
 export async function deleteTeamProduction(show: Show): Promise<{ error: string | null }> {
+  const owner = running;
   const sb = await getSupabase();
   if (!sb) return { error: 'No backend configured.' };
+  // A save on its way could answer after the row is gone and leave an edit that can never save.
+  // None starts while the delete is out (pushSave).
+  if (inflight.has(show.id)) return { error: 'Wait for this team production to finish saving.' };
+  deletedHere.add(show.id);
+  const refused = (error: string) => {
+    if (running !== owner) return { error };
+    deletedHere.delete(show.id);
+    if (dirty.has(show.id) && !timers.has(show.id)) scheduleSave(show.id);
+    return { error };
+  };
   if (show.hostedSlug) {
     const { error } = await sb.from('control_shows').delete().eq('id', show.id);
-    if (error) return { error: error.message };
+    if (error) return refused(error.message);
   }
   const { data, error } = await sb.from('team_productions').delete().eq('id', show.id).select('id');
-  if (error) return { error: error.message };
-  if (!Array.isArray(data) || data.length === 0) return { error: 'Only the team owner can delete a team production.' };
+  if (error) return refused(error.message);
+  if (!Array.isArray(data) || data.length === 0) return refused('Only the team owner can delete a team production.');
+  if (running !== owner) return { error: null };
   server.delete(show.id);
+  teamReads.delete(show.id);
   removeTeamShow(show.id);
+  if (owner) forgetHeldEdit(owner, show.id);
   void refreshTeams();
   return { error: null };
+}
+
+/** The team owner deleted it: an edit this tab still held for it can never save, and the outbox
+ *  must not bring the production back (#2568). Recovery is for productions others take away. */
+function forgetHeldEdit(owner: NonNullable<typeof running>, id: string): void {
+  dirty.delete(id);
+  const timer = timers.get(id);
+  if (timer) { clearTimeout(timer); timers.delete(id); }
+  localCueDrafts.delete(id);
+  saveRetries.delete(id);
+  failureNotes.delete(id);
+  const saving = { ...state.saving }, notes = { ...state.notes };
+  delete saving[id];
+  delete notes[id];
+  setState({ saving, notes });
+  try {
+    forgetTeamEdit(owner.userId, id);
+  } catch {
+    // Unreadable: it stays for recovery, and `deletedHere` keeps it from being restored.
+  }
 }

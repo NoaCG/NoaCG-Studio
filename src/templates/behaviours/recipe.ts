@@ -38,7 +38,7 @@ export interface RecipeRole {
   /** Layer roles: which paint mechanisms the recipe applies to it. A role painted as a `look`
    *  starts hidden and is shown by its rules; a `gauge` or `write` layer stays as drawn; a
    *  `place` layer travels with its row when the rows trade places. */
-  paint?: ('look' | 'gauge' | 'write' | 'place')[];
+  paint?: ('look' | 'gauge' | 'write' | 'place' | 'crawl')[];
   /** One per row of the recipe's row set. */
   perRow?: boolean;
   /** A binding without it is not usable, and the mapping step says so. */
@@ -59,6 +59,13 @@ export interface RecipeRole {
   /** Evidence of THIS behaviour rather than any: a bar for the vote, a numeric team figure for
    *  the score board. The offer preselects a recipe only on distinctive evidence. */
   distinctive?: boolean;
+  /** A per-row LOOK that also covers every artwork field (a text or a picture) named with its
+   *  row's key, `Story 2` and `Sponsor 2` with `Slide 2`: those fields stay operator fields in
+   *  the Text layer and show only while their row's look does (the rotation's slides). */
+  rowFields?: boolean;
+  /** An attribute stamped on the bound FIELD's element, for a reader outside the table (the
+   *  speaking timer's `data-speaking`); `{row}` stands for the row key in lower case. */
+  attr?: { name: string; value: string };
 }
 
 /** One recipe's entry in words.json. */
@@ -71,12 +78,14 @@ interface WordsEntry {
     id: string;
     label: string;
     kind: 'field' | 'layer';
-    paint?: ('look' | 'gauge' | 'write' | 'place')[];
+    paint?: ('look' | 'gauge' | 'write' | 'place' | 'crawl')[];
     perRow?: boolean;
     required?: boolean;
     numeric?: boolean;
     countdown?: boolean;
     distinctive?: boolean;
+    rowFields?: boolean;
+    attr?: { name: string; value: string };
     pool?: 'text' | 'drawn';
     words: string;
     weak?: string;
@@ -108,6 +117,8 @@ export function rolesOf(recipeId: string): RecipeRole[] {
     ...(r.numeric ? { numeric: true } : {}),
     ...(r.countdown ? { countdown: true } : {}),
     ...(r.distinctive ? { distinctive: true } : {}),
+    ...(r.rowFields ? { rowFields: true } : {}),
+    ...(r.attr ? { attr: r.attr } : {}),
     ...(r.pool ? { pool: r.pool } : {}),
     words: new RegExp(r.words, 'i'),
     ...(r.weak ? { weak: new RegExp(r.weak, 'i') } : {}),
@@ -138,6 +149,9 @@ export interface RecipeField {
    *  asked of the row the look belongs to; `key` stays unique across the recipe (`revealed-1`),
    *  and is what a control's `set` names. */
   row?: { role: string; key: string };
+  /** Attributes on the field's hidden holder, for a reader outside the table (the speaking
+   *  timer's `data-speaking`, which the control wire reads). */
+  attrs?: Record<string, string>;
 }
 
 /** One extra step on the DEFAULT PATH (a quiz's Reveal, a vote's Result): a lifecycle beat that
@@ -154,6 +168,8 @@ export interface RecipePath {
   entranceCalls?: string[];
   /** Steps spliced in front of the exit, in order. */
   steps?: RecipePathStep[];
+  /** Calls the exit runs at time 0 (the speaking timer's engine stops its clocks off air). */
+  exitCalls?: string[];
 }
 
 /** What a recipe's declaration functions are handed. */
@@ -180,6 +196,12 @@ export interface RecipeContext {
   label(role: string, key?: string): string;
   /** Whether a layer role is bound at all (per row when `key` is given). */
   bound(role: string, key?: string): boolean;
+  /** The text a bound TEXT layer draws in the artwork (per row when `key` is given), or '' -
+   *  what a recipe-owned field may start from, so a take with nothing typed shows the drawing. */
+  drawn(role: string, key?: string): string;
+  /** The value a bound artwork FIELD starts with (per row when `key` is given), or '' - what a
+   *  recipe-owned field may follow (the speaking timer's allowance, from its drawn clock). */
+  value(role: string, key?: string): string;
   /** The recipe's options as chosen, with the declaration's defaults filled in. */
   options: Record<string, string | number | boolean>;
   /** Credits only: the styled binding where the design builds it (`styledCredits`), so a still

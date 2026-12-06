@@ -11,7 +11,7 @@ import { catchUpRecord, confirmedRevision, storedRevision } from '../../backend/
 import { onSyncState } from '../../backend/syncController';
 import { subscribeTeamState, getTeamState } from '../../backend/teamProductions';
 import { addGraphicToShow, loadShows, removeShowGraphic, updateShowCue, type Show } from '../../model/shows';
-import { createAutoPublisher, CHECK_EVERY_MS, type AutoPublishView } from '../../control/autoPublish';
+import { createAutoPublisher, syncSaveWatch, teamSaveWatch, CHECK_EVERY_MS, type AutoPublishView } from '../../control/autoPublish';
 import { prefetchPublication, publishRevision, publishStepMs } from '../../control/publishRevision';
 import { loadGraphics } from '../../model/library';
 import type { CuePublished } from '../../control/hostedControl';
@@ -22,13 +22,21 @@ import { prefetchRecordBase } from '../../backend/supabaseProvider';
 import { prefetchTeamBase } from '../../backend/teamProductions';
 import { prefetchPublishedBase, prefetchPublishedBoxes } from '../../control/publishParts';
 import { sendsIdle } from '../../control/sendsInFlight';
+import { isGraphicCue } from '../../model/controlCue.ts';
 
 /** Whether the server has the guard installed and the switch on; null while unknown. */
 async function readSwitch(): Promise<boolean> {
+  return (await readSwitchKnown()) === true;
+}
+
+/** The same answer, or null when it could not be read: a failed read is not "off". A server without
+ *  the function (no guard installed) is off. */
+async function readSwitchKnown(): Promise<boolean | null> {
   const sb = await getSupabase();
   if (!sb) return false;
   const { data, error } = await sb.rpc('auto_publish_state');
-  if (error || !data) return false;
+  if (error) return error.code === 'PGRST202' ? false : null;
+  if (!data) return false;
   const state = data as { installed?: unknown; on?: unknown };
   return state.installed === true && state.on === true;
 }
@@ -74,6 +82,11 @@ function tally(name: string): void {
   t[name] = (t[name] ?? 0) + 1;
 }
 
+/** This production's team save is pending. */
+const teamPending = (showId: string): boolean => getTeamState().saving[showId] === 'pending';
+/** This production's record identity as this tab holds it. */
+const updatedAtOf = (showId: string): string | null => loadShows().find((s) => s.id === showId)?.updatedAt ?? null;
+
 /** G3 section 9: what a page that may not publish says while a save waits for one that can. */
 export const ELSEWHERE_LINE = 'Open it on a device that can publish';
 
@@ -87,6 +100,10 @@ export interface AutoPublished {
 export interface AutoPublishState {
   /** The publisher runs for this production: no Publish changes. */
   active: boolean;
+  /** The server's automatic updates switch is on (with its guard), whether or not the publisher
+   *  runs here yet (a revision not known keeps Publish changes, G3 section 8); null until it has
+   *  been read for this page (signed out, still signing in, or the read failed). */
+  switchOn: boolean | null;
   view: AutoPublishView | null;
 }
 
@@ -103,6 +120,8 @@ export function useAutoPublish(o: {
   onPublished: (published: AutoPublished) => void;
 }): AutoPublishState {
   const [switchOn, setSwitchOn] = useState(false);
+  /** The switch has been read for this production and account. */
+  const [switchRead, setSwitchRead] = useState(false);
   const [view, setView] = useState<AutoPublishView | null>(null);
   // A save's unit digests wait for this page's sends, as the publish's own steps do (G4 R18).
   useEffect(() => {
@@ -137,26 +156,59 @@ export function useAutoPublish(o: {
   // G3 section 8: automatic mode also needs the record's revision known. A record not saved since
   // 0117 has none, and until its next save the page keeps Publish changes. Once known, it stays.
   const [revKnown, setRevKnown] = useState(false);
+  /** The record identity the server last confirmed: read with the revision, then moved by every
+   *  pass that ends synced. A save of this production still on its way when the publisher starts
+   *  differs from it (syncSaveWatch). */
+  const confirmedIdentity = useRef<string | null>(null);
   useEffect(() => {
     setRevKnown(false);
+    confirmedIdentity.current = null;
+    setSwitchRead(false);
     if (!enabled || !showId) {
       setSwitchOn(false);
       return;
     }
     let alive = true;
     let known = false;
-    const ask = () => {
-      void readSwitch().then((on) => { if (alive) setSwitchOn(on); }, () => {});
-      if (!known) {
-        void storedRevision({ id: showId, teamId: teamId ?? undefined }).then((r) => {
-          if (alive && r) { known = true; setRevKnown(true); }
-        }, () => {});
-      }
+    const readRevision = () => {
+      if (known) return;
+      void storedRevision({ id: showId, teamId: teamId ?? undefined }).then((r) => {
+        if (!alive || !r || known) return;
+        known = true;
+        // A pass that ended synced meanwhile holds a newer identity than this read.
+        confirmedIdentity.current ??= r.identity;
+        setRevKnown(true);
+      }, () => {});
     };
+    const ask = () => {
+      void readSwitchKnown().then((on) => {
+        if (!alive || on === null) return;
+        setSwitchOn(on);
+        setSwitchRead(true);
+      }, () => {});
+      readRevision();
+    };
+    // "Until its next save": a record this page has not yet stored (its first push still waits) or
+    // stored before 0117 gets its revision from this page's own save, so the wait ends when that
+    // save is confirmed, not at the next periodic read (sections 3 and 8). Read again only while
+    // unknown, and only when a save ends (a pass ends, or the team save stops pending); the state
+    // replayed at subscription is not one. A pass that ends synced also moves the confirmed identity.
+    let replayed = false;
+    const teamSaves = teamId ? teamSaveWatch(teamPending(showId)) : null;
+    const offSaves = teamSaves
+      ? subscribeTeamState(() => {
+          if (teamSaves.next(teamPending(showId), false)) readRevision();
+        })
+      : onSyncState((state) => {
+          if (state.phase === 'synced') confirmedIdentity.current = updatedAtOf(showId);
+          if (replayed && (state.phase === 'synced' || state.phase === 'error')) readRevision();
+        });
+    replayed = true;
     ask();
     const timer = setInterval(ask, CHECK_EVERY_MS);
     return () => {
       alive = false;
+      offSaves();
       clearInterval(timer);
     };
   }, [enabled, showId, teamId]);
@@ -190,7 +242,7 @@ export function useAutoPublish(o: {
       w.__noacgEdits = (w.__noacgEdits ?? 0) + 1;
       if (mode === 'labels') {
         // Every edit changes what the outputs show: a graphic cue's label, each time a new one.
-        const cue = [...(show.cues ?? [])].reverse().find((c) => c.source !== 'playout');
+        const cue = [...(show.cues ?? [])].reverse().find(isGraphicCue);
         if (cue) updateShowCue(showId, cue.id, { label: `Edited ${tick}` });
         return;
       }
@@ -302,28 +354,22 @@ export function useAutoPublish(o: {
       })();
     }
     // A save of this page confirmed: a personal one when a sync pass ends synced, a team one when its
-    // save is no longer pending.
-    let wasSaving = false;
-    /** This production's own `updatedAt` at its last confirmed save: a sync pass that confirms only
-     *  other records is not a save of this one. */
-    let savedAt = current()?.updatedAt ?? null;
+    // pending save clears. A save already on its way when the publisher starts counts too.
     const offSync = teamId
-      ? subscribeTeamState(() => {
-          const saving = getTeamState().saving[showId] === 'pending';
-          if (wasSaving && !saving && !catchingUp) publisher.saved();
-          wasSaving = saving;
-        })
-      : onSyncState((s) => {
-          if (s.phase === 'syncing' || s.phase === 'pending') wasSaving = !catchingUp;
-          else if (s.phase === 'synced' && wasSaving) {
-            wasSaving = false;
-            const now = current()?.updatedAt ?? null;
-            if (now === savedAt) return;
-            savedAt = now;
+      ? (() => {
+          const saves = teamSaveWatch(teamPending(showId));
+          return subscribeTeamState(() => {
+            if (saves.next(teamPending(showId), catchingUp)) publisher.saved();
+          });
+        })()
+      : (() => {
+          const saves = syncSaveWatch(confirmedIdentity.current);
+          return onSyncState((s) => {
+            if (!saves.next(s.phase, () => updatedAtOf(showId), catchingUp)) return;
             if (MEASURE_HOOKS && editLoopMeasured()) tally('saved');
             publisher.saved();
-          }
-        });
+          });
+        })();
     return () => {
       looping = false;
       offSync();
@@ -351,7 +397,8 @@ export function useAutoPublish(o: {
     };
   }, [watchesOnly, showId, teamId]);
 
-  if (watchesOnly && elsewhere) return { active: false, view: { tone: 'red', line: ELSEWHERE_LINE, running: false, published: null } };
-  return { active, view: active ? view : null };
+  const known = enabled && switchRead ? switchOn : null;
+  if (watchesOnly && elsewhere) return { active: false, switchOn: known, view: { tone: 'red', line: ELSEWHERE_LINE, running: false, published: null } };
+  return { active, switchOn: known, view: active ? view : null };
 }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { createShowNamedChecked, deleteShow, duplicateShowChecked, type Show } from '../../../model/shows';
+import { createShowNamedChecked, deleteShow, duplicateShowChecked, renameShowChecked, type Show } from '../../../model/shows';
 import { destinationUrl } from '../../../model/outputSetup';
 import { commitDurableWrites } from '../../../model/durableStore';
 import { outputPageUrl, unpublishControlShow } from '../../../control/hostedControl';
@@ -20,6 +20,7 @@ import { copyLink } from '../copyLink';
 import ProductionExportDialog from '../ProductionExportDialog';
 import GraphicThumb from '../GraphicThumb';
 import RowMenu from '../RowMenu';
+import { useDeferredEdits } from '../useDeferredEdits';
 import { useTeamsUi } from '../../teams/teamsUi';
 import { useTeamsAvailable } from '../../teams/useTeamsAvailable';
 import { useTeamState } from '../../teams/useTeamState';
@@ -29,7 +30,7 @@ import JoinTeamCard from '../../teams/JoinTeamCard';
 import { deleteTeamProduction, teamMemberName, type TeamProductionHead } from '../../../backend/teamProductions';
 import type { Team, TeamMember } from '../../../backend/teams';
 import { editedWhen, teamMeta } from '../../teams/teamLabels';
-import { IconDownload, IconLink, IconTrash, IconTv, IconUpload, IconUsers } from '../../icons';
+import { IconCopy, IconDownload, IconLink, IconPencil, IconTrash, IconTv, IconUpload, IconUsers } from '../../icons';
 
 /**
  * THE PRODUCTION'S SIZE, AND THE DOOR INTO IT (https://github.com/NoaCG/NoaCG-Studio/blob/01f6cfd26c21be5205177e7f2b540c7fb06f9bb4/docs/backlog/browse-a-productions-graphics.md).
@@ -175,6 +176,10 @@ export default function ProductionsSection({
   // fail after the confirm - the reason lands on the card that asked.
   const [teamDeleteError, setTeamDeleteError] = useState<{ id: string; message: string } | null>(null);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
+  // The card whose name is being edited. Its text is one edit, saved when the box is left, on
+  // Enter, or when Home goes away (../useDeferredEdits); Escape puts the stored name back first.
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [renameError, setRenameError] = useState<{ id: string; message: string } | null>(null);
   const [newName, setNewName] = useState('');
   const [exportShow, setExportShow] = useState<Show | null>(null);
   // The pack door's state: which file is installing, and the outcome line.
@@ -421,6 +426,23 @@ export default function ProductionsSection({
     await importPackText(file.name, await file.text());
   };
 
+  const nameEdits = useDeferredEdits((id, text, closing) => {
+    const next = text.trim();
+    const stored = productions.find((p) => p.id === id);
+    if (!stored || !next || next === stored.name) return;
+    const result = renameShowChecked(id, next);
+    if (closing) return;
+    void (async () => {
+      const failure = result.error ?? await commitDurableWrites();
+      if (failure) setRenameError({ id, message: failure });
+      onChanged();
+    })();
+  }, { settle: false, teamKey: (id) => !!productions.find((p) => p.id === id)?.teamId });
+  const closeRename = () => {
+    nameEdits.flush();
+    setRenaming(null);
+  };
+
   /**
    * One production's card. A TEAM production (`teamId`) is the same card with three differences:
    * it wears the team's chip and "edited by", its overflow menu opens the team rather than the
@@ -441,14 +463,29 @@ export default function ProductionsSection({
       <div className="prod-card-head">
         {/* The NAME is the card's own door — reaching for "Open dashboard" for every
             open was an acceptance-round papercut. */}
-        <button
-          className="lib-name-link"
-          onClick={() => onOpen(r)}
-          title={`Open "${r.name}"`}
-          data-testid="open-production-name"
-        >
-          <strong>{r.name}</strong>
-        </button>
+        {renaming === r.id ? (
+          <input
+            autoFocus
+            value={nameEdits.text(r.id, r.name)}
+            onChange={(e) => nameEdits.type(r.id, e.target.value)}
+            onBlur={closeRename}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') closeRename();
+              if (e.key === 'Escape') { nameEdits.type(r.id, r.name); closeRename(); }
+            }}
+            aria-label="Production name"
+            data-testid="rename-production-input"
+          />
+        ) : (
+          <button
+            className="lib-name-link"
+            onClick={() => onOpen(r)}
+            title={`Open "${r.name}"`}
+            data-testid="open-production-name"
+          >
+            <strong>{r.name}</strong>
+          </button>
+        )}
         <span className={`prod-badge${r.hostedSlug ? ' live' : ''}`}>
           {r.hostedSlug ? '● Live' : 'Idle'}
         </span>
@@ -502,7 +539,8 @@ export default function ProductionsSection({
           <RowMenu
             label={`More actions for ${r.name}`}
             items={[
-              { label: 'Duplicate production', testid: 'duplicate-production', onClick: () => { void (async () => {
+              { label: 'Rename', icon: <IconPencil />, testid: 'rename-production', onClick: () => { setRenameError(null); setRenaming(r.id); } },
+              { label: 'Duplicate production', icon: <IconCopy />, testid: 'duplicate-production', onClick: () => { void (async () => {
                 const result = duplicateShowChecked(r.id);
                 const failure = result.error ?? await commitDurableWrites();
                 if (failure || !result.show) { setDuplicateError(failure ?? 'Duplication failed.'); return; }
@@ -539,6 +577,7 @@ export default function ProductionsSection({
         </p>
       )}
       {teamDeleteError?.id === r.id && <p className="status-bad">{teamDeleteError.message}</p>}
+      {renameError?.id === r.id && <p className="status-bad" role="alert">{renameError.message}</p>}
 
       <ProductionStats show={r} onBrowse={onBrowseGraphics} />
 
@@ -571,7 +610,7 @@ export default function ProductionsSection({
             title="Copy the browser-output URL (the one your playout client loads)"
             data-testid="copy-production-output"
           >
-            {copiedLink === r.id ? '✓ Copied' : <><IconLink /> Output URL</>}
+            {copiedLink === r.id ? 'Link copied' : <><IconLink /> Output URL</>}
           </button>
         )}
         <button

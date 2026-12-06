@@ -44,12 +44,20 @@ import {
   type VmixPlayerReadContract,
   type AdapterId,
   type AgentError,
+  type AudioJobReply,
+  type MediaCopyReply,
+  type MediaCopyRequest,
+  type AudioJobRequest,
+  type AudioMeasure,
+  type AudioWaveform,
   type BridgeFeature,
   type BridgePayloadField,
+  type MediaFolderCheck,
   type ItemKind,
   type CasparSlot,
   type CasparTarget,
   type ListItem,
+  type OscRequestWire,
   type PlayoutAction,
   type RememberedServer,
   type ServerChannel,
@@ -412,6 +420,9 @@ export interface PlayoutResult {
   warning?: string;
   /** A dispatched vMix player action may have changed the player's selection. */
   playerUncertain?: true;
+  /** The action was sent and no answer came back, so it may still happen: look at the output
+   *  before sending it again (`AgentError` code `uncertain`). */
+  uncertain?: true;
 }
 
 /** Whether the page may ask this Bridge what the server holds: the Bridge reads state, and the
@@ -452,6 +463,20 @@ interface BridgeReply {
   loadProblem?: string;
   mediaFolder?: string;
   cancelled?: true;
+  /** `/osc`: where the datagram went, and whether this answer repeats an earlier send. */
+  sent?: { to: string; bytes: number };
+  repeat?: true;
+  check?: MediaFolderCheck;
+  id?: string;
+  state?: AudioJobReply['state'];
+  progress?: number;
+  fileKey?: string;
+  measure?: AudioMeasure;
+  waveform?: AudioWaveform;
+  /** A copy's problem codes include every audio job's, and more (`MediaCopyProblem`). */
+  problem?: { code: string; detail: string };
+  copied?: string;
+  listed?: boolean;
 }
 
 // A field added to a Bridge route must be classified here. Unknown additions stay compatible.
@@ -459,8 +484,10 @@ const bridgePayloadFields = {
   adapters: true, agent: true, cancelled: true, capabilities: true, channel: true, channels: true, code: true,
   command: true, expiresIn: true, features: true, generation: true, instance: true, items: true,
   lines: true, link: true, linked: true, loadProblem: true, mediaFolder: true, observedAt: true, overlays: true, players: true,
-  png: true, raw: true, renderers: true, servers: true, session: true, slots: true, status: true,
+  png: true, raw: true, renderers: true, repeat: true, sent: true, servers: true, session: true, slots: true, status: true,
   token: true, version: true, vmix: true, warning: true,
+  check: true, id: true, state: true, progress: true, fileKey: true, measure: true, waveform: true, problem: true,
+  copied: true, listed: true,
 } satisfies Record<BridgePayloadField, true>;
 const knownPayloadFields = Object.keys(bridgePayloadFields) as BridgePayloadField[];
 
@@ -710,10 +737,10 @@ function readReply(settings: PlayoutSettings, call: Call, at = `${settings.host}
   // move differs. A status line (`raw`) means the server answered and refused (wrong layer,
   // missing file), while none means nothing on that address answered at all. The Bridge wrote
   // the sentence for each, with the address in it.
-  return { result: { state: 'server', detail: error.detail, raw: error.raw }, body };
+  return { result: { state: 'server', detail: error.detail, raw: error.raw, ...(error.code === 'uncertain' ? { uncertain: true as const } : {}) }, body };
 }
 
-type PlayoutRoute = '/status' | '/connect' | '/list' | '/thumbnail' | '/act';
+type PlayoutRoute = '/status' | '/connect' | '/list' | '/thumbnail' | '/act' | '/media-folder' | '/audio/start' | '/audio/job' | '/audio/cancel' | '/media/copy' | '/media/copy-job';
 type RequestFields = Record<string, unknown>;
 type VerifyBeforeAct = () => boolean | Promise<boolean>;
 
@@ -769,6 +796,14 @@ async function throughBridge(
     hop === 'list' ? LIST_TIMEOUT_MS : ACT_TIMEOUT_MS,
     settings.agentToken,
   );
+  // The Bridge had the action and did not answer within the page's wait: it is still working on
+  // it, so it may happen yet. Said so, as the Bridge says it of a server that did not answer.
+  if (path === '/act' && 'timedOut' in call) {
+    // Unless it no longer answers at all, which is said as before.
+    const now = known ? await probeBridge(settings.agentUrl) : null;
+    if (now?.unreachable) return { result: now.unreachable };
+    return { result: { state: 'server', detail: 'NoaCG Bridge did not answer in time. It may still happen: check the output before you send it again.', uncertain: true } };
+  }
   if (known && !('http' in call)) {
     // Not reached: say why in the words the health request has, as when it went first.
     const now = await probeBridge(settings.agentUrl);
@@ -999,7 +1034,9 @@ export async function pairingLinkForAnotherBrowser(settings: PlayoutSettings): P
   const asked = await askBridge(settings, 'pair-link', '/pair-link');
   if ('missing' in asked) return { unavailable: 'This NoaCG Bridge cannot make another link. Start it again and copy the link it opens into the other browser.' };
   if ('failed' in asked) return { unavailable: asked.failed.detail };
-  const port = Number(URL.canParse(settings.agentUrl) ? new URL(settings.agentUrl).port : '');
+  // try/catch, not URL.canParse (Chrome 120): CasparCG 2.3's Chromium 71 loads this module (#2603).
+  let port: number;
+  try { port = Number(new URL(settings.agentUrl).port); } catch { port = 0; }
   if (typeof asked.body.code !== 'string' || !port) return { unavailable: `NoaCG Bridge on ${settings.agentUrl} made no link.` };
   return bridgePairLink(window.location.origin, port, asked.body.code);
 }
@@ -1021,6 +1058,88 @@ export async function libraryThumbnail(settings: PlayoutSettings, name: string):
   return result.state === 'ok' && body?.png ? `data:image/png;base64,${body.png}` : null;
 }
 
+/**
+ * THE SERVER'S SHARED MEDIA FOLDER (docs/AUDIO_TIMELINE_LOUDNESS_PLAN.md §3.2): kept by NoaCG Bridge
+ * per server, so every browser paired with it reads the same folder. With `folder`, keep that one
+ * first (null forgets it); either way the reply says whether this computer can read the server's
+ * files there. A Bridge without the `media-folder` feature says so.
+ */
+export async function serverMediaFolder(settings: PlayoutSettings, folder?: string | null): Promise<{ result: PlayoutResult; check?: MediaFolderCheck }> {
+  const lacks = await bridgeLacks(settings, 'media-folder', 'This NoaCG Bridge cannot read the server\'s files yet. Download the current NoaCG Bridge.');
+  if (lacks) return { result: lacks };
+  const { result, body } = await through(settings, '/media-folder', folder === undefined ? {} : { folder }, 'list');
+  if (result.state !== 'ok') return { result };
+  if (!body?.check) return { result: { state: 'bridge', detail: 'NoaCG Bridge gave no media folder check.' } };
+  return { result, check: body.check };
+}
+
+/** Why a paired Bridge cannot answer a route of `feature`, asked before the route is: an older
+ *  Bridge would refuse it in words about the request rather than about itself. Null when it can,
+ *  or when it is not reachable (the route then says why, as every other does). */
+async function bridgeLacks(settings: PlayoutSettings, feature: BridgeFeature, detail: string): Promise<PlayoutResult | null> {
+  if (!playoutConfigured(settings)) return null;
+  const { unreachable, features } = await probeBridge(settings.agentUrl);
+  return unreachable || features.includes(feature) ? null : { state: 'bridge', detail };
+}
+
+/** An audio job as it stands, or why it could not be asked. */
+export type AudioJobAnswer = { result: PlayoutResult; job?: AudioJobReply };
+
+const audioJobOf = (reply: PlayoutReply): AudioJobAnswer => {
+  const b = reply.body;
+  if (reply.result.state !== 'ok') return { result: reply.result };
+  if (!b || typeof b.id !== 'string' || typeof b.state !== 'string') return { result: { state: 'bridge', detail: 'NoaCG Bridge gave an audio job no id.' } };
+  return {
+    result: reply.result,
+    job: { ok: true, id: b.id, state: b.state, progress: typeof b.progress === 'number' ? b.progress : 0, ...(b.fileKey ? { fileKey: b.fileKey } : {}), ...(b.measure ? { measure: b.measure } : {}), ...(b.waveform ? { waveform: b.waveform } : {}), ...(b.problem ? { problem: b.problem as AudioJobReply['problem'] } : {}) },
+  };
+};
+
+/** Start a waveform or loudness job on a server file (`audio` feature). */
+export async function startAudioJob(settings: PlayoutSettings, job: AudioJobRequest): Promise<AudioJobAnswer> {
+  const lacks = await bridgeLacks(settings, 'audio', 'This NoaCG Bridge carries no audio reader. Download the current NoaCG Bridge for Windows.');
+  if (lacks) return { result: lacks };
+  return audioJobOf(await through(settings, '/audio/start', { job }, 'list'));
+}
+
+/** How a job stands, or its result once done. */
+export async function readAudioJob(settings: PlayoutSettings, id: string): Promise<AudioJobAnswer> {
+  return audioJobOf(await through(settings, '/audio/job', { id }, 'list'));
+}
+
+export async function cancelAudioJob(settings: PlayoutSettings, id: string): Promise<AudioJobAnswer> {
+  return audioJobOf(await through(settings, '/audio/cancel', { id }, 'list'));
+}
+
+/** Whether the paired Bridge can copy a server file to a safe name (`media-copy`). */
+export async function mediaCopyAvailable(settings: PlayoutSettings): Promise<boolean> {
+  if (!playoutConfigured(settings)) return false;
+  const { unreachable, features } = await probeBridge(settings.agentUrl);
+  return !unreachable && features.includes('media-copy');
+}
+
+/** A copy as it stands, or why it could not be asked. */
+export type MediaCopyAnswer = { result: PlayoutResult; copy?: MediaCopyReply };
+
+const mediaCopyOf = (reply: PlayoutReply): MediaCopyAnswer => {
+  const b = reply.body;
+  if (reply.result.state !== 'ok') return { result: reply.result };
+  if (!b || typeof b.id !== 'string' || (b.state !== 'running' && b.state !== 'done' && b.state !== 'failed')) return { result: { state: 'bridge', detail: 'NoaCG Bridge gave a copy no id.' } };
+  return {
+    result: reply.result,
+    copy: { ok: true, id: b.id, state: b.state, progress: typeof b.progress === 'number' ? b.progress : 0, ...(typeof b.copied === 'string' ? { copied: b.copied } : {}), ...(typeof b.listed === 'boolean' ? { listed: b.listed } : {}), ...(b.problem ? { problem: b.problem as MediaCopyReply['problem'] } : {}) },
+  };
+};
+
+/** Copy server file `name` to `to` beside it, through the linked media folder (issue #2798). */
+export async function startMediaCopy(settings: PlayoutSettings, copy: MediaCopyRequest): Promise<MediaCopyAnswer> {
+  return mediaCopyOf(await through(settings, '/media/copy', { copy }, 'list'));
+}
+
+export async function readMediaCopy(settings: PlayoutSettings, id: string): Promise<MediaCopyAnswer> {
+  return mediaCopyOf(await through(settings, '/media/copy-job', { id }, 'list'));
+}
+
 /** One verb on the server. The action carries no page state, so it is exactly what a log row
  *  would carry later. An accepted one carries the slot's generation, and a take its instance. */
 export function act(settings: PlayoutSettings, action: PlayoutAction): Promise<PlayoutResult>;
@@ -1028,6 +1147,61 @@ export function act(settings: PlayoutSettings, action: PlayoutAction, canSend: (
 export async function act(settings: PlayoutSettings, action: PlayoutAction, canSend?: () => boolean, verify?: VerifyBeforeAct): Promise<PlayoutResult | null> {
   if (!canSend) return (await through(settings, '/act', { action })).result;
   return (await through(settings, '/act', () => canSend() ? { action } : null, 'act', verify))?.result ?? null;
+}
+
+/** How long the page waits for `/osc`. The Bridge itself sends within 500 ms or refuses unsent;
+ *  past this the page cannot know, and says so rather than guess. */
+export const OSC_TIMEOUT_MS = 2000;
+
+/** What one OSC send came to (docs/work-specs/osc-control-cues/spec.md D7, D9). `sent` means the
+ *  datagram left the Bridge's computer, never that a device acted on it; `uncertain` that the page
+ *  stopped waiting after the request may have reached the Bridge. Nothing here ever resends. */
+export type OscSendResult =
+  | { state: 'sent'; to: string; repeat: boolean }
+  | { state: 'refused' | 'uncertain' | 'no-bridge'; detail: string };
+
+/** Whether the paired Bridge can send OSC now, for the OSC cue editor's status line. An unpaired
+ *  browser asks nothing of any local address (docs/work-specs/osc-control-cues/spec.md D5). */
+export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<{ ready: boolean; detail: string }> {
+  if (!bridgePaired(settings)) return { ready: false, detail: 'Connect NoaCG Bridge in Playout settings to send OSC cues.' };
+  const probed = await probeBridge(settings.agentUrl);
+  if (probed.unreachable) return { ready: false, detail: probed.unreachable.detail };
+  if (!probed.features.includes('osc')) return { ready: false, detail: 'This NoaCG Bridge is too old to send OSC cues. Download the current NoaCG Bridge.' };
+  return { ready: true, detail: 'NoaCG Bridge ready' };
+}
+
+/**
+ * ONE OSC MESSAGE THROUGH THE PAIRED BRIDGE. Needs a paired browser and nothing else: no playout
+ * server, no CasparCG, no vMix, so a browser-only production can fire a lighting desk. The Bridge
+ * must say it understands `osc` on `/health`; an older one is named as too old, and nothing is sent.
+ */
+export async function sendOsc(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: OscRequestWire): Promise<OscSendResult> {
+  if (!bridgePaired(settings)) return { state: 'no-bridge', detail: 'Connect NoaCG Bridge in Playout settings to send OSC cues.' };
+  const answered = noteSendStarted();
+  try {
+    const known = currentBridges.get(settings.agentUrl);
+    const probed = known ? { unreachable: null, features: known } : await probeBridge(settings.agentUrl);
+    if (probed.unreachable) return { state: 'no-bridge', detail: probed.unreachable.detail };
+    if (!probed.features.includes('osc')) return { state: 'no-bridge', detail: 'This NoaCG Bridge is too old to send OSC cues. Download the current NoaCG Bridge.' };
+    const call = await callBridge(settings.agentUrl, '/osc', { ...request }, OSC_TIMEOUT_MS, settings.agentToken);
+    // Once the request has left, only an answer the Bridge actually gave can say "not sent": a lost
+    // connection, a timeout or an unreadable reply may follow a datagram that already went out.
+    const uncertain = { state: 'uncertain', detail: 'Send uncertain. Check the desk.' } as const;
+    if ('timedOut' in call || 'networkError' in call) {
+      // The next send asks /health again first, so a Bridge that went away is named then.
+      currentBridges.delete(settings.agentUrl);
+      return uncertain;
+    }
+    if (call.http === 401) return { state: 'no-bridge', detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const body = call.body;
+    if (call.bodyKind !== 'object') return uncertain;
+    if (body.ok === true && body.sent && typeof body.sent.to === 'string') return { state: 'sent', to: body.sent.to, repeat: body.repeat === true };
+    const detail = body.error?.detail;
+    if (body.ok === false && typeof detail === 'string' && detail) return { state: 'refused', detail };
+    return uncertain;
+  } finally {
+    answered();
+  }
 }
 
 /** Only an accepted All out can finish a native cut after the production closes. In that case

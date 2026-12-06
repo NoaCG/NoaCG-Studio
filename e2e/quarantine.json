@@ -2,43 +2,27 @@
   "$comment": "Specs that failed and then passed on the same commit (scripts/e2e-quarantine.mjs). They run on every push to main (quarantine.yml; configured-suite.yml for e2e/configured/) and leave after RELEASE_AFTER consecutive passes. Entries are written by ci.yml and configured-suite.yml through the merge queue; edit by hand only to release early.",
   "version": 1,
   "specs": {
-    "e2e/configured/command-sequence.spec.ts": {
-      "since": "2026-11-13",
-      "count": 3,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43487230143"
-    },
-    "e2e/configured/operator-outage-not-unpublished.spec.ts": {
-      "since": "2026-11-13",
-      "count": 3,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43449608414/job/131968256880"
-    },
     "e2e/configured/publish-guard.spec.ts": {
       "since": "2026-11-14",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43583442187"
     },
-    "e2e/editor-images.spec.ts": {
-      "since": "2026-11-14",
-      "count": 3,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43631303258"
-    },
-    "e2e/editor-projects.spec.ts": {
-      "since": "2026-11-13",
-      "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43473841954"
-    },
-    "e2e/import-prepare.spec.ts": {
-      "since": "2026-11-14",
-      "count": 1,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43581128114"
-    },
     "e2e/import-svg-credits.spec.ts": {
-      "since": "2026-11-14",
-      "count": 2,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43645353967/job/132601857345"
+      "since": "2026-12-06",
+      "count": 5,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47605016193"
+    },
+    "e2e/production-data.spec.ts": {
+      "since": "2026-12-06",
+      "count": 4,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47620352587"
     }
   },
   "released": {
+    "e2e/comments.spec.ts": {
+      "count": 1,
+      "last": "2026-11-22"
+    },
     "e2e/community-pack-lock.spec.ts": {
       "count": 1,
       "last": "2026-11-06"
@@ -54,6 +38,10 @@
     "e2e/configured/audience-live.spec.ts": {
       "count": 1,
       "last": "2026-10-22"
+    },
+    "e2e/configured/command-sequence.spec.ts": {
+      "count": 3,
+      "last": "2026-11-22"
     },
     "e2e/configured/community-pack-review.spec.ts": {
       "count": 1,
@@ -83,6 +71,10 @@
       "count": 16,
       "last": "2026-11-03"
     },
+    "e2e/configured/operator-outage-not-unpublished.spec.ts": {
+      "count": 7,
+      "last": "2026-12-06"
+    },
     "e2e/configured/per-graphic-replacement.spec.ts": {
       "count": 1,
       "last": "2026-11-13"
@@ -96,8 +88,8 @@
       "last": "2026-10-22"
     },
     "e2e/configured/production-data-key-tick.spec.ts": {
-      "count": 3,
-      "last": "2026-11-12"
+      "count": 4,
+      "last": "2026-12-06"
     },
     "e2e/configured/production-data-key.spec.ts": {
       "count": 5,
@@ -118,6 +110,10 @@
     "e2e/configured/take-behind-out.spec.ts": {
       "count": 1,
       "last": "2026-10-22"
+    },
+    "e2e/configured/teams.spec.ts": {
+      "count": 3,
+      "last": "2026-12-06"
     },
     "e2e/cross-tab.spec.ts": {
       "count": 1,
@@ -140,20 +136,32 @@
       "last": "2026-11-04"
     },
     "e2e/editor-foundation.spec.ts": {
-      "count": 3,
-      "last": "2026-10-14"
+      "count": 5,
+      "last": "2026-12-06"
     },
     "e2e/editor-groups.spec.ts": {
-      "count": 2,
-      "last": "2026-10-17"
+      "count": 3,
+      "last": "2026-12-06"
+    },
+    "e2e/editor-images.spec.ts": {
+      "count": 3,
+      "last": "2026-11-20"
     },
     "e2e/editor-keys.spec.ts": {
       "count": 3,
       "last": "2026-10-19"
     },
+    "e2e/editor-out-step.spec.ts": {
+      "count": 1,
+      "last": "2026-11-21"
+    },
     "e2e/editor-pen.spec.ts": {
       "count": 1,
       "last": "2026-10-10"
+    },
+    "e2e/editor-projects.spec.ts": {
+      "count": 4,
+      "last": "2026-12-04"
     },
     "e2e/editor-transform-qualification.spec.ts": {
       "count": 1,
@@ -166,6 +174,10 @@
     "e2e/format.spec.ts": {
       "count": 1,
       "last": "2026-11-06"
+    },
+    "e2e/import-prepare.spec.ts": {
+      "count": 1,
+      "last": "2026-11-19"
     },
     "e2e/import-svg-behaviour.spec.ts": {
       "count": 1,
@@ -180,28 +192,32 @@
       "last": "2026-11-02"
     },
     "e2e/imported-credits-live-data.spec.ts": {
-      "count": 1,
-      "last": "2026-11-05"
+      "count": 2,
+      "last": "2026-12-03"
     },
     "e2e/layout.spec.ts": {
       "count": 1,
       "last": "2026-10-03"
     },
     "e2e/output-debate-clock.spec.ts": {
-      "count": 3,
-      "last": "2026-11-14"
+      "count": 5,
+      "last": "2026-12-03"
     },
     "e2e/pack-import.spec.ts": {
       "count": 1,
       "last": "2026-11-13"
     },
     "e2e/playout-cues.spec.ts": {
-      "count": 1,
-      "last": "2026-10-08"
+      "count": 4,
+      "last": "2026-12-06"
     },
     "e2e/playout-feedback-health.spec.ts": {
       "count": 1,
       "last": "2026-10-04"
+    },
+    "e2e/playout-rundown-feedback.spec.ts": {
+      "count": 1,
+      "last": "2026-12-04"
     },
     "e2e/production-audience.spec.ts": {
       "count": 1,
@@ -211,10 +227,6 @@
       "count": 3,
       "last": "2026-11-02"
     },
-    "e2e/production-data.spec.ts": {
-      "count": 2,
-      "last": "2026-11-04"
-    },
     "e2e/publish-output-setup.spec.ts": {
       "count": 3,
       "last": "2026-11-13"
@@ -222,6 +234,10 @@
     "e2e/rundown-history.spec.ts": {
       "count": 3,
       "last": "2026-10-30"
+    },
+    "e2e/sync-dot.spec.ts": {
+      "count": 1,
+      "last": "2026-11-26"
     },
     "e2e/ticker-linked-update.spec.ts": {
       "count": 1,

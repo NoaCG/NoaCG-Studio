@@ -13,7 +13,8 @@ import {
 import { commitStagedSelection } from '../../ai/preferences';
 import { formatTemplate } from '../../format/formatCode';
 import { SVG_CANDIDATE_ATTR } from '../../assets/svgImport';
-import WizardPreview, { type PreviewBoxOverlay, type PreviewGrowCap } from './WizardPreview';
+import { useSvgMapPreview } from './svgMapPreview';
+import WizardPreview, { type PreviewGrowCap } from './WizardPreview';
 import BrandLogo from '../BrandLogo';
 import { BetaFeedbackButton } from '../feedback/BetaFeedback';
 import AuthStatus from '../auth/AuthStatus';
@@ -56,6 +57,7 @@ import { useDocKindStore } from '../../store/docKindStore';
 import { useModalGate } from '../spaceKey';
 import { useIsMobile } from '../useIsMobile';
 import { useRouter, type Route } from '../../app/router';
+import { useBlankGraphic } from '../editorFoundation/startBlankGraphic';
 import { openNewEditor } from '../editorFoundation/openNewEditor';
 import NewGraphicButton from '../NewGraphicButton';
 import { walkLibrary } from './shell/walkLibrary';
@@ -127,15 +129,7 @@ const STUDIO_DOOR_IO = {
   raiseStorageAlert, publishGate, loadShows, createShowNamedChecked, commitDurableWrites, addGraphicToShow,
   setShowLook, captureLookFromTemplate, saveTemplateSetToProduction, trackEvent,
 };
-
-
-/**
- * The choose-first creation wizard (replaces the old template gallery). Six steps —
- * Entry → Browse → Fields → Style → Animation → Finish — with a persistent live preview
- * from step 2 on. Creating writes the complete, teachable template code; Finish decides
- * where that lands: the editor (and the live panels) take over, or the graphic is saved
- * and goes straight to its export packages with the editor never opening.
- */
+/** Entry offers direct blank authoring or the existing guided creation walks. */
 export default function CreationWizard() {
   const open = useTemplateStore((s) => s.galleryOpen);
   // Mounted for the session, rendering null when closed — so the gate keys on `open`, not on
@@ -165,6 +159,7 @@ export default function CreationWizard() {
   const [walk, dispatch] = useReducer(reduce, undefined, emptyWalk);
   const { draft, mode, step, browseFilters, aiResult, aiThread, importedFile, importedFileError } = walk;
   const { contextProductionId, brandChoices, brandId, buildMode } = walk;
+  const blank = useBlankGraphic(open, walk, closeGallery);
   const kit = activeKit(walk);
   const brand = brandOf(walk);
   useDraftHoldsReload(walk);
@@ -193,14 +188,8 @@ export default function CreationWizard() {
   // Prepare step's content-width slider (Import graphic, stretch mode): preview-only demo
   // text pushed into the live preview — never part of the draft or the created template.
   const [stretchDemo, setStretchDemo] = useState<string | null>(null);
-  // SVG mapping step: which layer the checklist is pointing at. It lives here rather than in
-  // the step because the highlight is drawn on the PREVIEW — the step's one canvas, and the
-  // only one carrying the fit runtime (docs/SVG_IMPORT_PLAN.md §6a step 1).
-  const [svgHoverId, setSvgHoverId] = useState<string | null>(null);
-  // And the BOX that layer lives in, with the room round it and the alignment the file drew -
-  // what the preview's box overlay draws (docs/TEXT_BOX_BINDING.md). Held beside the hover for
-  // the same reason and measured by the step, which is the one holding the artwork.
-  const [svgBoxOverlay, setSvgBoxOverlay] = useState<PreviewBoxOverlay | null>(null);
+  // SVG mapping step: the hovered layer, the lit lines and the box overlay (svgMapPreview.ts).
+  const { hoverId: svgHoverId, setHoverId: setSvgHoverId, marks: svgMarks, setMarks: setSvgMarks, boxOverlay: svgBoxOverlay, setBoxOverlay: setSvgBoxOverlay } = useSvgMapPreview();
   // HOW FAR EACH GROWING BOX MAY REACH - one draggable line per box (docs/TEXT_BOX_BINDING.md,
   // rung 4). Measured and worded by the step, drawn on the preview, and moved back through the
   // handler beside it, which is held in a REF for the reason the draw handler is: its closure
@@ -493,6 +482,7 @@ export default function CreationWizard() {
    * is the same door on every topbar in the product.
    */
   const leaveStep = () => {
+    if (!blank.canLeave()) return;
     if (step === 0) closeGallery();
     else rewind();
   };
@@ -847,8 +837,10 @@ export default function CreationWizard() {
             <button
               className="shell-door wz-home"
               data-testid="wz-home"
+              disabled={blank.pending}
               title="Home: your graphics, productions, control panels and videos"
               onClick={() => {
+                if (!blank.canLeave()) return;
                 leaveGallery();
                 useRouter.getState().navigate({ view: 'home', section: null });
               }}
@@ -908,6 +900,7 @@ export default function CreationWizard() {
           <button
             className="gallery-close"
             onClick={leaveStep}
+            disabled={blank.pending}
             title={step > 0 ? 'Back to the start (discards this draft)' : 'Cancel (keep current project)'}
           >
             ✕
@@ -979,6 +972,7 @@ export default function CreationWizard() {
             {needsCatalog && !catalog ? <CatalogLoading /> : <>
             {stepId === 'start' && (
               <EntryStep
+                onBlankGraphic={blank.start} pendingBlank={blank.pending} canLeave={blank.canLeave}
                 onTemplates={() => dispatch({ type: 'walk', mode: 'template', step: 1 })}
                 onImportGraphic={() => {
                   // Entering the flow again starts it: a template file left over from a
@@ -1186,6 +1180,7 @@ export default function CreationWizard() {
                 draft={draft}
                 onDraft={patch}
                 onHover={setSvgHoverId}
+                onMarks={setSvgMarks}
                 onBoxOverlay={setSvgBoxOverlay}
                 onGrowCaps={setSvgGrowCaps}
                 onArmCap={armSvgCap}
@@ -1354,6 +1349,7 @@ export default function CreationWizard() {
                   ? {
                       highlightSelector: svgHoverId ? `[${SVG_CANDIDATE_ATTR}="${svgHoverId}"]` : null,
                       boxOverlay: svgBoxOverlay,
+                      marks: svgMarks,
                       // The growth limits, and the artwork they are fractions OF. The rule's own
                       // cap is measured against the artwork's frame (`svgGrowCap`), so the line
                       // has to be drawn against exactly that element and no other.

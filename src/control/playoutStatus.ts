@@ -16,7 +16,10 @@
 //                 with CasparCG switched on), another production on the slot, a graphic that
 //                 cannot play.
 //
-// Unpublished changes are not a state: they are the header's "Publish changes" action. It is a
+// Unpublished changes are not a state: they are the header's "Publish changes" action. The one
+// exception is a graphic the outputs do not have at all (studio session, 2026-11-23: a Join card and
+// a results card added to a published rundown read green "Ready" and did not play until the next
+// publish). That is amber and named, because its Take cannot work. It is a
 // status and never permission: nothing here blocks or delays a verb. Pure and DOM-free, so
 // scripts/playout-status.test.mjs runs it in Node; the words are its contract.
 
@@ -91,6 +94,43 @@ export interface StatusFacts {
   autoPublish?: { tone: 'amber' | 'red'; line: string | null } | null;
   /** Expected outputs opened before automatic updates (no `au` in their entry, G3 section 7). */
   oldOutputs?: readonly string[] | null;
+  /** Graphics in this production that the published payload does not carry, so the outputs
+   *  cannot play them until the next publish. Null or empty: none, or not known. */
+  unpublished?: readonly string[] | null;
+  /** This page adds those graphics to the outputs by itself (control/additivePublish.ts), with the
+   *  reason it will not when it will not. Null: it does not here (no permission, or not known). */
+  addsNew?: { refusal: string | null } | null;
+}
+
+/** The check for graphics the outputs do not have yet, or null when there are none. */
+export function unpublishedCheck(names: readonly string[] | null | undefined, adds?: { refusal: string | null } | null): StatusCheck | null {
+  if (!names?.length) return null;
+  const one = names.length === 1;
+  const list = one ? names[0] : names.slice(0, 3).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
+  if (adds && !adds.refusal) {
+    return {
+      key: 'publish',
+      tone: 'warn',
+      label: `Adding ${list} to the outputs. Nothing else changes there.`,
+      short: one ? `Adding ${names[0]}` : `Adding ${names.length} graphics`,
+    };
+  }
+  if (adds?.refusal) {
+    return {
+      key: 'publish',
+      tone: 'warn',
+      label: `${list} ${one ? 'is' : 'are'} not on the outputs yet: ${adds.refusal}.`,
+      short: one ? `Publish to play ${names[0]}` : `${names.length} graphics not published`,
+      advice: 'Publish changes. What is on air stays on air.',
+    };
+  }
+  return {
+    key: 'publish',
+    tone: 'warn',
+    label: `${list} ${one ? 'is' : 'are'} not on the outputs yet, so a Take will not play ${one ? 'it' : 'them'}.`,
+    short: one ? `Publish to play ${names[0]}` : `${names.length} graphics not published`,
+    advice: 'Publish changes. What is on air stays on air.',
+  };
 }
 
 const RANK: Record<StatusTone, number> = { bad: 3, warn: 2, ok: 1, idle: 0 };
@@ -186,6 +226,8 @@ export function describePlayoutStatus(f: StatusFacts): PlayoutStatus {
       ? { key: 'publish', tone: 'bad', label: f.autoPublish.line ?? 'The newest save is not on the outputs yet.', short: 'Saved, not on the outputs' }
       : { key: 'publish', tone: 'warn', label: f.autoPublish.line ?? 'Publishing your changes', short: 'Updating outputs' });
   }
+  const notOut = f.started && !f.publishing && !f.autoPublish ? unpublishedCheck(f.unpublished, f.addsNew) : null;
+  if (notOut) checks.push(notOut);
   if (f.started) {
     for (const name of f.oldOutputs ?? []) {
       checks.push({
@@ -248,14 +290,37 @@ export interface AirFacts {
   lost: boolean;
   /** Every expected output has confirmed running the last command this page sent (G2 section 6). */
   ran?: boolean;
+  /** Bound presses this page has queued and the server has not yet answered (#2617). */
+  unsent?: number;
+  /** A press sent until it lands has been out longer than the old 4 s window (#2655 R6). */
+  stillSending?: boolean;
 }
 
 /** A time of day to the second, in this computer's locale. */
 export const hms = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /** PROGRAM's status tag: its state, its words and its tooltip. Empty words show nothing. */
-export function programAir(f: AirFacts): { state: AirState; text: string; title: string } {
+export function programAir(f: AirFacts): { state: AirState; text: string; title: string; stoppable?: true } {
   if (!f.published) return { state: 'local', text: 'this page only', title: 'Not published: a Take plays on this monitor and nowhere else.' };
+  // First of all: a Take on a slow server, still being sent, never given up on in silence, never
+  // "sent", with the one control that ends it (#2655 R6). A bound press unsent at the same moment
+  // is shown once this ends.
+  if (f.stillSending) {
+    return {
+      state: 'pending',
+      text: 'still sending',
+      title: 'The server is slow. It is sent again until it lands, or until you stop it.',
+      stoppable: true,
+    };
+  }
+  // Ahead of everything else published: presses this page holds that have not landed (#2617).
+  if (f.unsent && f.unsent > 0) {
+    return {
+      state: 'pending',
+      text: f.unsent === 1 ? '1 press unsent' : `${f.unsent} presses unsent`,
+      title: 'Presses on shared values that have not reached the server yet. They are sent again until they land. Closing this page drops them.',
+    };
+  }
   if (f.lost) {
     return {
       state: 'stale',

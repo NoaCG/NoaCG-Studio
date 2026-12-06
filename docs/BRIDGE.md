@@ -113,7 +113,7 @@ Two consequences the UI is built around:
 Since Chrome 147 the same permission also gates a WebSocket from a public page to loopback, so a
 push channel later costs no second prompt. Safari blocks `https` -> `http://localhost` outright
 with no permission to grant. Not measured here (no Safari on this machine) and stated as a limit,
-not a claim: the Settings panel and the Downloads page name Safari as not supported for this one
+not a claim: the Settings panel and the Tools page name Safari as not supported for this one
 feature and say so rather than looking broken.
 
 ### 1b-ff. Firefox has the same gate, and on a machine that forgets, it asks again
@@ -151,7 +151,7 @@ the fetch is already one address (`127.0.0.1:<port>`) from one tab. What the cod
   uses.
 - Safari is now named by its user agent. A browser that simply has no such permission (Firefox
   before 153) is told the true hop: the Bridge is not running.
-- The pairing page and Playout settings link the Downloads page's browser notes when the prompt
+- The pairing page and Playout settings link the Tools page's browser notes when the prompt
   repeats.
 
 **The durable fix is a browser policy, on the machine.** Policy survives "delete everything on
@@ -192,7 +192,7 @@ that needs no browser at all (`noacg caspar play`, §4).
 ## 2. What it does, from the operator's side
 
 1. Once, ever, on the machine you operate from: download **NoaCG Bridge** (the studio's
-   Settings -> Playout links the Downloads page, which offers the newest GitHub Release) and double-click it. It opens a
+   Settings -> Playout links the Tools page, which offers the newest GitHub Release) and double-click it. It opens a
    page in your browser; one click pairs the browser with the Bridge. The link carries a one-time
    code that lives two minutes; the token never travels in a URL. On the hosted studio that click
    is also where Chrome asks whether the site may reach your local network, and the page says so
@@ -284,18 +284,19 @@ cue that this running Bridge started for it. If the player switches to someone e
 the previous cue says **replaced on the server** and its transport controls stop applying.
 After restarting Bridge, check any still-playing input in vMix before taking the cue again.
 
-Bridge 0.13.0 adds **At the end**, **Fade**, **Level** and trim for vMix clips. Trim is
-under **Advanced** and the clock counts the trimmed part. **Out** uses the cue's fade and
+Bridge 0.15.0 adds **At the end**, **Fade**, **Level** and trim for vMix clips. Set the trim
+in **Start** and **End** and the clock counts the trimmed part. Choose Hold, Loop or Clear
+while a clip is playing to change the ending of that playback. **Out** uses the cue's fade and
 **All out** cuts. A trimmed Take can pass through black while vMix settles at the in point.
 If vMix cannot settle at the chosen point, Bridge keeps the replacement black and silent
 and reports the failure. Check trims on your media before the show.
 
 Bridge runs the clip's boundaries and fades on the owned Video List while it is running.
-vMix accepts whole fader points and whole positive dB, so Bridge rounds the converted cue level
-to the nearest value the mixer can apply.
+vMix clip levels go up to +6 dB. vMix accepts whole fader points and whole positive dB,
+so Bridge rounds the converted cue level to the nearest value the mixer can apply.
 A restarted Bridge will not resume the prior timed work. Picture fades update at 25 steps per
 second because the TCP state omits the mixer's configured rate. Program and Preview stay with
-the vMix operator.
+the vMix operator. Verification on a licensed vMix host is pending.
 
 ## 3. The Bridge (`noacg bridge`, `cli/src/playout/`)
 
@@ -468,6 +469,7 @@ Routes, all JSON:
 | `POST /state` | yes | `{ target, channel }` -> what each layer of the channel holds, one `SlotState` per layer (`INFO <channel>`); not logged, since it runs twice a second |
 | `POST /act` | yes | `{ target, action }` -> one action, one or more commands; the reply carries the slot's `generation`, the Bridge's `session`, for a take or a sequence its `instance`, and a `warning` when a later command of the action was refused after the first went through |
 | `POST /amcp` | yes | one raw line, the terminal's route |
+| `POST /osc` | yes | Unreleased: `{ sendId, host, port, address, args }` -> `{ sent: { to, bytes } }`, one OSC message as one UDP datagram; no target, no adapter. A repeated `sendId` answers the first outcome with `repeat: true` and sends nothing. Destinations: loopback, private, link-local and 100.64/10 IPv4 unicast; public only with `--allow-public-osc`; broadcast, multicast and `0.0.0.0` never (`docs/work-specs/osc-control-cues/spec.md` D6, D7) |
 
 **Two lists, two questions** (0.4.2, `CLIP_PLAYBACK_PLAN.md` §6.9). `features` on `/health` is what
 this Bridge build understands; it names no server, so it says nothing about one. `capabilities` on
@@ -626,6 +628,16 @@ every line and its order):
 - **Preloading is not worth building yet:** a direct Take reaches its first frame about 115 ms after
   `202 PLAY OK` on 2.5.0 (95 ms on 2.3) with no black between clips, and a preloaded one about 55 ms,
   but a preload would take the layer's one background, which a sequence needs.
+- **`202 PLAY OK` comes only after the file is open.** `PLAY c-l <file>` runs `LOADBG`, which
+  builds the producer, and the ffmpeg producer opens and probes the file in its constructor
+  (2.4 source: `AMCPCommandsImpl.cpp` `play_command`, `av_producer.cpp` `Impl`). The first frame
+  follows once the first frames are decoded. So a very large clip (uncompressed, or ProRes 4444
+  with alpha) is slower both to answer and to show, and the server runs one command queue per
+  channel, so other commands on that channel wait for the open. An action line that was written
+  and not answered within the 4 s wait is reported `uncertain`, never `unreachable`: the server
+  may still run it, and nothing more is sent behind it (a Take's ending is said as not set). A
+  preload would move the open before the press, but it also holds the channel's queue while
+  nobody pressed anything; it waits for a measurement on a real heavy file (issue #2810).
 - **2.3 names no producer inside a transition**, so a MIX and a fade to empty are read off what the
   transition carries (a colour, a clip's segment, a path). Its AUTO cut dropped about 40 ms of sound
   and held the outgoing clip's last frame one extra frame; 2.5.0's was clean.
@@ -815,7 +827,7 @@ What CasparCG 2.3-2.5 does natively for a clip on a layer:
 | Clear the layer when the clip ends | `LOADBG c-l EMPTY AUTO` | **2026-09-28**: At the end, Clear |
 | Level | `AF "volume=<gain>"` on the clip (`MIXER c-l VOLUME` is a layer gain that outlives the clip, and is not used) | **2026-09-28**: Level in dB, applied at the next Take |
 | Loop switched on or off while playing | `CALL c-l LOOP 1` / `LOOP 0` | **2026-10-02**: the Bridge's `ending` verb changes a playing clip's ending without playing it again (feature `ending`, not yet released); the page does not send it yet ([backlog](https://github.com/NoaCG/NoaCG-Studio/issues/763)) |
-| Start part-way / trim | `SEEK <frame>`, `IN`/`OUT`, `LENGTH` | **2026-09-28**: Start at and End at under Advanced, as `IN`/`OUT` |
+| Start part-way / trim | `SEEK <frame>`, `IN`/`OUT`, `LENGTH` | **2026-09-28**: Start at and End at as `IN`/`OUT`, in the cue's main settings since 2026-12-03 |
 
 **Built 2026-09-28** (phase 3 of [`CLIP_PLAYBACK_PLAN.md`](CLIP_PLAYBACK_PLAN.md), NoaCG Bridge
 0.5.0): every row above but the live loop switch. Each setting belongs to the cue, not the shared
@@ -860,13 +872,13 @@ Bridge is for the operator connecting NoaCG Playout to CasparCG or vMix. To the 
 them they are two tools with nothing in common, and the release path keeps them apart: the CLI is published to npm by `release-cli.yml` on a `cli-v*`
 tag, and the Bridge is published to the repository's GitHub Releases page by
 `release-bridge.yml` on a `bridge-v*` tag. Both are described, side by side, on the public
-Downloads page (`/downloads`, `downloads.html`), which the landing page, the docs and the
+Tools page (`/tools`, `tools.html`), which the landing page, the docs and the
 studio's Playout settings all link.
 
 **Two version lines (owner, 2026-10-24).** The Bridge's code is `noacg bridge` in the CLI
 package, but the two have separate version numbers: the CLI's is `cli/package.json` `version`,
 the Bridge's is `bridgeVersion` in the same file, and it moves only when the Bridge changes. This
-replaces the shared number of 2026-09-23, under which the Downloads page offered Bridge 0.9.0
+replaces the shared number of 2026-09-23, under which the Tools page offered Bridge 0.9.0
 beside a CLI at 0.12.3 and nobody could tell whether the gap mattered. The Bridge window, `/health`,
 the exe's file name and its Release all carry `bridgeVersion`; the studio never compares it (it
 reads the protocol version and the feature list, below). "Latest" is resolved per product,
@@ -874,16 +886,16 @@ never shared:
 
 - the Bridge: every Bridge release is created with `--latest`, so
   `https://github.com/NoaCG/NoaCG-Studio/releases/latest` is always the newest Bridge, even with
-  the older `cli-v*` Releases from before the split still on the page; the Downloads page asks
+  the older `cli-v*` Releases from before the split still on the page; the Tools page asks
   GitHub for the newest `bridge-v*` release BY TAG and links its asset. The file name carries the
   version (`NoaCG-Bridge-0.6.1.exe`, with `.sha256` beside it), so there is no fixed direct link;
   0.4.0 to 0.6.0 were published as plain `NoaCG-Bridge.exe` and the page still accepts that.
   The Companion module also has Releases on that page (`companion-v*`,
   `.github/workflows/release-companion.yml`), created with `--latest=false` so they never take
   `releases/latest`, and its card resolves its own tag the same way;
-- the CLI: npm's `latest` for `@noacg/cli`, which the Downloads page reads from the registry.
+- the CLI: npm's `latest` for `@noacg/cli`, which the Tools page reads from the registry.
 
-Each card on the Downloads page shows the version of the file it links to. The Bridge card
+Each card on the Tools page shows the version of the file it links to. The Bridge card
 offers the download and nothing else (2026-10-24): it used to add `npx -y @noacg/cli bridge`, but
 that runs the Bridge code inside the newest CLI, which can be newer than the newest Bridge
 release, so one card offered two Bridges. `noacg bridge` still works for a developer who has the
@@ -912,6 +924,47 @@ Bridge".
 
 ---
 
+
+### The audio reader inside the exe
+
+The exe also carries an audio-only LGPL ffmpeg and ffprobe for Windows
+(`docs/AUDIO_TIMELINE_LOUDNESS_PLAN.md` §3.3). `cli/ffmpeg/build.sh` builds them from a pinned
+FFmpeg commit with only LGPL parts, cross-compiled with mingw-w64 on Ubuntu in the release
+workflow; `build-bridge-exe.mjs` adds them as single-executable assets with a manifest of their
+checksums, and its proof measures a -23 dBFS tone from a fresh cache folder and refuses anything
+but -23.0 LUFS. At run time (`cli/src/playout/audio/tools.ts`) they are written once to
+`%LOCALAPPDATA%\NoaCG\Bridge\ffmpeg\<version>-<checksum>\` and re-checked before every start; a
+changed file is rewritten from the exe. Each Release carries the licence text, `BUILD.txt` (the
+commit and configure line), the recipe and the exact source archive. Outside the exe,
+`NOACG_FFMPEG_DIR` names a folder with the same two programs; CI builds the Linux variant from the
+same recipe for the CLI tests. `--measure <file> [--in s] [--out s]` prints the reading Normalize
+uses, for checking a recording in the studio.
+
+
+### The server's media folder and the audio jobs
+
+`/media-folder` keeps, per remembered CasparCG server, the folder this computer reads the server's
+files from (a share such as `\\PLAYOUT\media`), beside its studio setup in `caspar-servers.json`,
+and answers a check of it: `linked`, `not-linked`, `access-denied`, `offline` or `not-this-server`
+(`cli/src/playout/audio/mediaFiles.ts`). A server name becomes a file by a strict rule: each
+subfolder by name ignoring case, then the files whose name without extension equals the leaf, and
+exactly one with the size the server lists; nothing is searched by bare name, and a path that
+leaves the folder is refused. `/audio/start` queues a `waveform` or `measure` job on a listed file,
+`/audio/job` reads it (progress 0 to 1, then the result and the file's `bytes:changed` key), and
+`/audio/cancel` stops it (`cli/src/playout/audio/jobs.ts`). Jobs run one at a time, the same
+request is the same job, and a file whose size or modified time moved during the read gives no
+result. `/health` lists `media-folder` and `gain-20` always and `audio` only with the reader.
+`gain-20` raises a take's `playback.gain` ceiling from 2 (+6 dB) to 10 (+20 dB).
+
+`/media/copy` copies a listed file to a CasparCG-safe name beside it, for the playout picker's
+"Copy as" button (issue #2798, `cli/src/playout/mediaCopy.ts`), and `/media/copy-job` reads the
+copy: progress 0 to 1, then the new name as the server lists it once it does. It is a copy, never
+a rename or a delete, because other cues still name the old file. It is refused when any file
+beside it already has the new name (any extension, any letter case, as CasparCG lists them), when
+the folder is not linked, when the folder leads out of the share, and for a name that is not one
+plain ASCII file name or that Windows reserves. The bytes go to a `.noacg-part` file first and take
+the new name only when complete, so the server never lists half a file. `/health` lists
+`media-copy` when the Bridge has its CasparCG adapter.
 ## 7. Diagnosing it - the hops, never one generic red
 
 The panel never says "failed". It says which hop failed, because the hops have nothing to do

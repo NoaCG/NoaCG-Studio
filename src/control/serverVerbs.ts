@@ -11,7 +11,7 @@
 
 import type { PlayoutItem, ShowCue } from '../model/shows';
 import type { PlayoutResult, PlayoutSettings } from './playoutLink';
-import type { PlayoutAction } from './playoutProtocol';
+import type { PlayoutAction, Slot } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TakeContext } from './takeBlockers';
 import { folderRun, runServerVerb, sequenceAction, sequenceMembers, type SequenceMember, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
@@ -40,7 +40,9 @@ export interface ServerVerbIntent {
   item: PlayoutItem;
   verb: ServerVerb;
   label: string;
-  options?: { cut?: boolean; takenAt?: number; direct?: boolean };
+  /** `at`: where an Out goes when the page knows nothing of the cue up anywhere: a Take that may
+   *  still air, sent to that slot (issue #2811). */
+  options?: { cut?: boolean; takenAt?: number; direct?: boolean; at?: Slot };
   /** A Take's refusal (./takeBlockers.ts), asked at the press: null when it may go. Read for a
    *  Take only, since no other verb is refused. Required, so no caller can leave it unasked. */
   blocked: string | null;
@@ -150,7 +152,7 @@ export function runVmixAndRecord(
       }
       const action = accepted[0];
       if (action && ((verb === 'ending' && (!owns() || action.instance !== expected?.instance)) ||
-          !action.session || action.generation === undefined || !accept(action.session, action.generation))) {
+          !action.session || action.generation === undefined || !accept(action.session, action.generation, verb === 'ending'))) {
         return 'vMix player state changed before the action reply.';
       }
     });
@@ -209,7 +211,7 @@ async function runVerb(
       : null;
   const members = run?.ok ? (run.run.members.length > 1 ? run.run.members : undefined) : chain?.ok && chain.members.length > 1 ? chain.members : undefined;
   const loop = !!run?.ok && run.run.loop;
-  const slotNow = through ? intent.rundown.slots.folderSlot(settings, through) : intent.rundown.slots.itemSlot(settings, item);
+  const slotNow = verb !== 'take' && options.at ? options.at : through ? intent.rundown.slots.folderSlot(settings, through) : intent.rundown.slots.itemSlot(settings, item);
   if (through) {
     // The folder was moved to another slot while it played: its run there goes first, whichever of
     // its clips is up, so a move is a move and never a second run.

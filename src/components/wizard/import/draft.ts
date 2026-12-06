@@ -22,6 +22,7 @@ import type {
 import { FONTS, fontNameKey, type CustomFont } from '../../../model/fonts';
 import type { DraftPatch, WizardDraft } from '../draft/core';
 import type { EraseRect, RegionInk } from '../../../assets/eraseRegion';
+import type { SvgArea } from '../../../assets/svgAreas';
 import { looksNumeric, SVG_CANDIDATE_ATTR, type SvgImportResult } from '../../../assets/svgImport';
 import { bestProposal, extraPrefixOf, proposeExtras, type ProposedBinding } from '../../../templates/behaviours/naming';
 import { recipeById } from '../../../templates/behaviours/registry';
@@ -48,6 +49,8 @@ import { freeName } from '../../../model/poolIdentity';
 import type { LibraryIo, MadeGraphic, WalkMemory } from '../shell/walkState';
 import { PREFIX } from '../../../templates/importedDesign/shared';
 import { artOf, carryKeys, carryTitles, matchReimport, parseHtml, renameFields, runsOldCountdown, sourceKey, type ReimportItem } from '../../../templates/importedDesign/reimport';
+import { withLayoutLines } from '../../../templates/importedDesign/svg';
+import { readLayoutLines } from '../../../templates/importedDesign/svgLayout';
 
 /**
  * THE IMPORT-GRAPHIC ROAD'S SLICE OF THE WIZARD DRAFT.
@@ -109,6 +112,9 @@ export interface SvgImportDraft {
    *  size (plan §3)? Off is the graphic that declares a STAGE, which is every board and
    *  every scorebug; on is the lower third whose banner is as wide as the name on it. */
   svgStretch: SvgStretchDraft;
+  /** TEXT BOXES THE AUTHOR DREW on the preview with "Set text box", in fractions of the artwork
+   *  (assets/svgAreas.ts). Only the ones a row or a growth rule still names reach the graphic. */
+  svgAreas?: SvgArea[];
   /** Per referenced font family: how it resolves. Bundled faces auto-match by name at drop;
    *  the mapping step offers the Google fetch or an upload for the rest. An entry with
    *  neither source is UNRESOLVED — created anyway, with a warning. */
@@ -246,6 +252,12 @@ export interface SvgFieldDraft {
    * drawing has one. Absent = false: the block snaps onto its anchor, the owner's default.
    */
   keepNudge?: boolean;
+  /** STAYS ON ONE LINE - the too-long answer of a row with no box of its own, where nothing can
+   *  grow. Absent = wraps into the room the drawing has, which is every row's start. */
+  oneLine?: boolean;
+  /** THE BOX THE AUTHOR SET for this line with "Set text box": a shape's or a drawn area's
+   *  candidate id. Absent = the box the geometry finds, as before. */
+  box?: string;
 }
 
 /**
@@ -293,6 +305,25 @@ export interface SvgRecipeDraft {
    *  seconds each card holds (`advance`); absent, a card changes on the operator's Next card. */
   creditsCards?: true;
   creditsAdvance?: number;
+  /** Credits only, as fixed artwork: the author's Rolls answer - everything in the file (true) or
+   *  the credits text (false). Absent, the drawing decides (`creditsRollsAll`). */
+  creditsWhole?: boolean;
+  /** Credits only: the Fields step found something other than the Credits text drawn outside the
+   *  artboard, which only a whole roll can show (`CreditsListPreview`). */
+  creditsOutside?: true;
+}
+
+/** Whether fixed-artwork credits roll everything in the file: the author's answer, or else the
+ *  drawing's evidence that more than the text belongs to the roll - a picture layer that is a
+ *  field, or something drawn outside the artboard (Rules R8,
+ *  docs/work-specs/svg-template-library/evidence/full-roll.md). */
+/** Whether a picture layer of the drawing is an operator field: half of R8's evidence. */
+export function hasPictureField(draft: Pick<SvgImportDraft, 'svgImages'>): boolean {
+  return draft.svgImages.some((f) => f.on);
+}
+
+export function creditsRollsAll(behaviour: Pick<SvgRecipeDraft, 'creditsWhole' | 'creditsOutside'>, pictures: boolean): boolean {
+  return behaviour.creditsWhole ?? (pictures || !!behaviour.creditsOutside);
 }
 
 export interface SvgRecipeRow {
@@ -315,7 +346,7 @@ export interface SvgQuizDraft {
   answers: string[];
   /** Per answer row (parallel to `answers`), the DRAWN states as group candidate ids. Empty
    *  means the designer drew nothing for that moment, which is a valid board. */
-  rows: { selected: string; correct: string; wrong: string }[];
+  rows: { selected: string; correct: string; wrong: string; row?: string }[];
   /** The board-level "locked in" drawing, as a group candidate id. */
   locked: string;
 }
@@ -341,6 +372,8 @@ export interface SvgPollDraft {
   total: string;
   /** Group candidate id of the VOTE NOW badge — a drawn state, shown while voting is open. */
   badge: string;
+  /** A POLL RESULT (TL5): the figures show from the take. Absent or false: a live vote. */
+  figures?: boolean;
 }
 
 /** One option row of a poll board, as the step holds it. Every member may be empty: a board with
@@ -354,6 +387,9 @@ export interface SvgPollRowDraft {
   value: string;
   /** Group candidate id of the winner mark for this row. */
   winner: string;
+  /** Text candidate id of the row's own vote count, beside its share (TL5). Absent on a draft
+   *  saved before it existed, which reads as not drawn. */
+  count?: string;
 }
 
 /** An empty option row — one place, so the step's "add a row" and the proposal agree. */
@@ -536,7 +572,7 @@ export function pollDrivenLayers(behaviour: SvgBehaviourDraft | null): Set<strin
   }
   if (behaviour?.kind !== 'poll') return new Set();
   return new Set(
-    [behaviour.question, behaviour.total, ...behaviour.rows.flatMap((r) => [r.label, r.value])].filter(Boolean),
+    [behaviour.question, behaviour.total, ...behaviour.rows.flatMap((r) => [r.label, r.value, r.count ?? ''])].filter(Boolean),
   );
 }
 
@@ -665,6 +701,12 @@ export interface SvgStretchDraft {
    * limit in has said nothing about how wide the box may get.
    */
   caps?: Record<string, { x?: number; y?: number }>;
+  /**
+   * WHERE A WIDENING BOX CUTS THE ARTWORK, per box, as a fraction of the artwork's width
+   * (`DesignSvgGrowth.cut`): for artwork that cannot move as separate layers, such as a ticket
+   * whose paper and stub are one picture. Absent = what travels is the follower list, as before.
+   */
+  cuts?: Record<string, number>;
 }
 
 /** Does this marker still name something in the file? A follower the reader declared and then
@@ -672,9 +714,14 @@ export interface SvgStretchDraft {
 function svgCandidateExists(draft: SvgImportDraft, candidateId: string): boolean {
   const s = draft.designSvg;
   if (!s) return false;
-  return [...s.candidates, ...s.images, ...s.outlines, ...s.groups, ...s.shapes].some(
+  return [...s.candidates, ...s.images, ...s.outlines, ...s.groups, ...s.shapes, ...(draft.svgAreas ?? [])].some(
     (c) => c.id === candidateId,
   );
+}
+
+/** Can this id be a text BOX - a drawn shape, or an area the author drew? */
+export function svgBoxExists(draft: SvgImportDraft, boxId: string): boolean {
+  return !!draft.designSvg?.shapes.some((s) => s.id === boxId) || !!draft.svgAreas?.some((a) => a.id === boxId);
 }
 
 /** Is this text layer taken off the artwork? Off, answered 'remove', and not written by a
@@ -720,7 +767,8 @@ function hiddenSvgLayers(draft: SvgImportDraft, written: Set<string>): DesignSvg
  * scorebug, and every import from before any of this existed.
  */
 function svgGrowthOptions(draft: SvgImportDraft): DesignSvgGrowth[] | undefined {
-  const shapes = draft.designSvg?.shapes ?? [];
+  // A drawn area grows like any drawn plate, after the file's own shapes.
+  const shapes: { id: string }[] = [...(draft.designSvg?.shapes ?? []), ...(draft.svgAreas ?? [])];
   if (shapes.length === 0) return undefined;
   const graphicWide = draft.svgStretch.on ? draft.svgStretch.shapeId : null;
   // WHICH WAY EACH PLATE GROWS, one entry per plate. The graphic-wide answer writes first and a
@@ -768,11 +816,13 @@ function svgGrowthOptions(draft: SvgImportDraft): DesignSvgGrowth[] | undefined 
       // still the design's own margin mirrored emits no `cap` at all, and the runtime derives
       // the same number it always derived.
       const cap = draft.svgStretch.caps?.[shape.id]?.[axis];
+      // A CUT replaces the follower list on the sideways row: everything right of it travels.
+      const cut = axis === 'x' ? draft.svgStretch.cuts?.[shape.id] : undefined;
       rows.push({
         candidateId: shape.id,
         axis,
         ...(cap != null ? { cap } : {}),
-        ...(carries ? followers : {}),
+        ...(cut != null ? { cut } : carries ? followers : {}),
       });
     }
   }
@@ -931,6 +981,32 @@ function withEraseSeedFields(template: SpxTemplate, draft: SvgImportDraft): SpxT
 /** What a seeded field is called. The first two get the words a lower third actually uses —
  *  the overwhelmingly common shape is a name over a title — and anything past that is
  *  numbered. Every one is renamed in a click from the Inspector's Style tab. */
+/** A text with no usable layer name is named after its OWN WORDS when they are short and read as
+ *  a name ("Namn", "Title"), never as "Text 1": the reader recognises the field at once. A figure,
+ *  a clock or a sentence keeps the numbered fallback, which is the honest name for a value. Only
+ *  the row's title changes; the matcher still reads the layer name (`naming.ts`), so what the
+ *  words say never proposes a graphic type on its own. */
+export function titleOfCandidate(c: { id: string; label: string; sample: string; numeric: boolean; clock: boolean }): string {
+  const fallback = /^t(\d+)$/.exec(c.id);
+  if (!fallback || c.label !== `Text ${Number(fallback[1]) + 1}`) return c.label;
+  const words = c.sample.trim();
+  if (c.numeric || c.clock || !words || words.length > 24 || /\n/.test(words) || !/\p{L}/u.test(words)) return c.label;
+  return words;
+}
+
+/** Every candidate's seeded title, UNIQUE: a title taken from a text's words that another row
+ *  would also carry keeps the numbered fallback, because two operator inputs with one label is a
+ *  control page nobody can read. */
+export function seededTitles(candidates: readonly Parameters<typeof titleOfCandidate>[0][]): Map<string, string> {
+  const words = new Map(candidates.map((c) => [c.id, titleOfCandidate(c)]));
+  const count = new Map<string, number>();
+  for (const t of words.values()) count.set(t, (count.get(t) ?? 0) + 1);
+  return new Map(candidates.map((c) => {
+    const t = words.get(c.id)!;
+    return [c.id, t !== c.label && (count.get(t) ?? 0) > 1 ? c.label : t];
+  }));
+}
+
 function seedTitle(index: number): string {
   return index === 0 ? 'Name' : index === 1 ? 'Title' : `Text ${index + 1}`;
 }
@@ -1047,7 +1123,7 @@ function pollBindingGaps(poll: SvgPollDraft): string[] {
     poll.question,
     poll.total,
     poll.badge,
-    ...poll.rows.flatMap((r) => [r.label, r.bar, r.value, r.winner]),
+    ...poll.rows.flatMap((r) => [r.label, r.bar, r.value, r.winner, r.count]),
   ].filter(Boolean);
   if (new Set(picked).size !== picked.length) gaps.push('one layer is picked for two things');
   return gaps;
@@ -1206,7 +1282,15 @@ function svgExtrasOptions(draft: SvgImportDraft): DesignSvgExtra[] | undefined {
     list.push({ label: e.name.trim(), layer: e.candidateId });
     groups.set(e.group.trim(), list);
   }
-  for (const [name, options] of groups) if (options.length >= 2) out.push({ kind: 'choice', name: unique(name), options });
+  // The option drawn VISIBLE is where the choice starts (an alert level's resting level), so it is
+  // never empty on air. Only when exactly one is: all hidden is the empty start every choice had,
+  // and two or more shown is artwork left open for editing, which says nothing.
+  const shown = (id: string) => draft.designSvg?.groups.find((g) => g.id === id)?.hidden === false;
+  for (const [name, options] of groups) {
+    if (options.length < 2) continue;
+    const visible = options.filter((o) => shown(o.layer));
+    out.push({ kind: 'choice', name: unique(name), options, ...(visible.length === 1 ? { initial: visible[0].layer } : {}) });
+  }
   if (clock) out.push(clock);
   return out.length > 0 ? out : undefined;
 }
@@ -1400,9 +1484,13 @@ function svgBehaviourOption(draft: SvgImportDraft): DesignSvgBehaviour | null {
         bar: r.bar || undefined,
         value: r.value || undefined,
         winner: r.winner || undefined,
+        // Additive: a row with no count drawn writes no key, so a board without one builds the
+        // bytes it built before the count existed.
+        ...(r.count ? { count: r.count } : {}),
       })),
       total: behaviour.total || undefined,
       badge: behaviour.badge || undefined,
+      ...(behaviour.figures ? { options: { figures: true } } : {}),
     };
   }
   if (behaviour.kind === 'timer') {
@@ -1442,6 +1530,9 @@ function svgBehaviourOption(draft: SvgImportDraft): DesignSvgBehaviour | null {
       ...perRow((row) => Object.fromEntries(Object.entries(picked(row.fields)).map(([role, id]) => [role, indexOf(id)]))),
     };
     const styled = styledCreditsOf(behaviour);
+    // Fixed-artwork credits only: the whole file rolls as one picture (Rules R8). Additive, so an
+    // answer of the credits text saves the binding it always did.
+    const wholeArtwork = creditsRollsAll(behaviour, hasPictureField(draft)) ? { wholeArtwork: true as const } : {};
     return {
       kind: 'recipe',
       recipe: behaviour.recipe,
@@ -1457,9 +1548,9 @@ function svgBehaviourOption(draft: SvgImportDraft): DesignSvgBehaviour | null {
       ...(styled && !behaviour.creditsArtwork
         ? { credits: styled, ...(Object.keys(behaviour.options).length > 0 ? { options: behaviour.options } : {}) }
         : styled
-        ? { options: { ...behaviour.options, artwork: true }, artworkLayers: styled.anchors.map((a) => a.candidateId).filter((id) => id !== behaviour.fields?.credits) }
+        ? { options: { ...behaviour.options, artwork: true }, artworkLayers: styled.anchors.map((a) => a.candidateId).filter((id) => id !== behaviour.fields?.credits), ...wholeArtwork }
         : behaviour.recipe === 'credits'
-        ? { options: { ...behaviour.options, artwork: true } }
+        ? { options: { ...behaviour.options, artwork: true }, ...wholeArtwork }
         : Object.keys(behaviour.options).length > 0 ? { options: behaviour.options } : {}),
     };
   }
@@ -1484,6 +1575,8 @@ function svgBehaviourOption(draft: SvgImportDraft): DesignSvgBehaviour | null {
       selected: r.selected || undefined,
       correct: r.correct || undefined,
       wrong: r.wrong || undefined,
+      // Only where a Row is drawn, so a board without one saves exactly what it did.
+      ...(r.row ? { row: r.row } : {}),
     })),
     locked: behaviour.locked || undefined,
     ...(behaviour.options && Object.keys(behaviour.options).length > 0 ? { options: behaviour.options } : {}),
@@ -1538,11 +1631,15 @@ export function proposeSvgBehaviour(svg: SvgImportResult): SvgBehaviourDraft | n
       kind: 'quiz',
       question: one(best.fields, 'question'),
       answers: keys.map((key) => per(best.fields, 'answer', key)),
-      rows: keys.map((key) => ({
-        selected: per(best.layers, 'answer.selected', key),
-        correct: per(best.layers, 'answer.correct', key),
-        wrong: per(best.layers, 'answer.wrong', key),
-      })),
+      rows: keys.map((key) => {
+        const row = per(best.layers, 'answer.row', key);
+        return {
+          selected: per(best.layers, 'answer.selected', key),
+          correct: per(best.layers, 'answer.correct', key),
+          wrong: per(best.layers, 'answer.wrong', key),
+          ...(row ? { row } : {}),
+        };
+      }),
       locked: one(best.layers, 'locked'),
     };
   }
@@ -1594,6 +1691,8 @@ export function proposeSvgBehaviour(svg: SvgImportResult): SvgBehaviourDraft | n
       bar: per(best.layers, 'bar', key),
       value: per(best.layers, 'percent', key),
       winner: per(best.layers, 'winner', key),
+      // Only where a count is drawn, so a board without one proposes exactly what it did.
+      ...(per(best.layers, 'count', key) ? { count: per(best.layers, 'count', key) } : {}),
     })),
     total: one(best.layers, 'total'),
     badge: one(best.layers, 'badge'),
@@ -1739,6 +1838,7 @@ function svgDropAnswers(result: SvgImportResult): Pick<SvgImportDraft, 'svgField
   const proposed = proposeSvgBehaviour({ ...result, candidates: result.candidates.filter(c => !c.outsideCanvas) });
   const written = pollDrivenLayers(proposed);
   const furniture = (c: { id: string; drawing: boolean }) => c.drawing && !written.has(c.id);
+  const titles = seededTitles(result.candidates);
   return {
     // EVERY detected text starts ON (plan §2, zero clicks). The `f:` prefix
     // says "this is definitely a field" and names it — it never says "and
@@ -1759,7 +1859,7 @@ function svgDropAnswers(result: SvgImportResult): Pick<SvgImportDraft, 'svgField
         candidateId: c.id,
         on: !furniture(c) && !c.outsideCanvas,
         ...(c.outsideCanvas ? { whenOff: 'keep' as const } : {}),
-        title: c.label,
+        title: titles.get(c.id) ?? c.label,
         sample: c.sample,
         numeric: c.numeric,
         clock: c.clock,
@@ -1826,6 +1926,8 @@ export function svgDraftFromImport(
     // proposeBannerGrowth). The measurement needs layout, which a drop handler
     // does not have, so the decision lives there rather than here.
     svgStretch: { on: false, shapeId: result.shapes[0]?.id ?? null },
+    // Boxes drawn on the previous file belong to it.
+    svgAreas: undefined,
     // Bundled faces auto-match by family name; the mapping step offers the
     // Google fetch or an upload for the rest (plan §4).
     svgFonts: result.fonts.map((f) => ({
@@ -1935,6 +2037,8 @@ export function svgDesignOptions(draft: SvgImportDraft): DesignSvg | undefined {
         // build the bytes it built before the alignment grid existed.
         ...(f.align ? { align: f.align } : {}),
         ...(f.keepNudge ? { nudge: true } : {}),
+        ...(f.oneLine ? { oneLine: true } : {}),
+        ...(f.box && svgBoxExists(draft, f.box) ? { box: f.box } : {}),
       })),
     images: draft.svgImages
       .filter((f) => f.on)
@@ -1953,6 +2057,7 @@ export function svgDesignOptions(draft: SvgImportDraft): DesignSvg | undefined {
     // A growth rule travels only when it is both ON and pointed at a shape that still exists:
     // a half-answered picker must never become a graphic that resizes at random.
     growth: svgGrowthOptions(draft),
+    areas: svgAreasOptions(draft),
     fonts: draft.svgFonts.map((f) => ({
       family: f.family,
       fontId: f.fontId ?? undefined,
@@ -1960,6 +2065,15 @@ export function svgDesignOptions(draft: SvgImportDraft): DesignSvg | undefined {
       customFont: f.customFont ?? undefined,
     })),
   };
+}
+
+/** The drawn areas something still names - a ticked row's box or a growth rule - and no others,
+ *  so an area the reader drew and then left emits nothing. Absent where there are none. */
+function svgAreasOptions(draft: SvgImportDraft): SvgArea[] | undefined {
+  const named = new Set<string>(draft.svgFields.filter((f) => f.on && f.box).map((f) => f.box!));
+  for (const rule of svgGrowthOptions(draft) ?? []) named.add(rule.candidateId);
+  const areas = (draft.svgAreas ?? []).filter((a) => named.has(a.id));
+  return areas.length ? areas : undefined;
 }
 
 /**
@@ -2323,6 +2437,16 @@ export function svgReimported(prior: { template: SpxTemplate; baseline?: SpxTemp
     template = { ...template, js: spliceAnimData(template.js, keys.data) ?? template.js };
   } else if (priorData && firstData && canonical(priorData) !== canonical(firstData)) {
     unresolved.push({ kind: 'key', label: 'animation' });
+  }
+  // WHAT THE READER SET ON EACH LINE comes across with it (review of 2026-11-20): a matched
+  // field keeps its wrap, its alignment and its nudge, as it keeps its title, unless the new walk
+  // said something of its own. A table the build cannot take is named rather than lost.
+  const said = readLayoutLines(prior.template.js).filter((l) => match.matched.has(l.el));
+  if (said.length) {
+    const titleOf = (el: string) => template.fields.find((f) => f.field === el)?.title || el;
+    const js = withLayoutLines(template.js, said, titleOf);
+    if (js) template = { ...template, js };
+    else unresolved.push(...said.map((l) => ({ kind: 'key' as const, label: titleOf(l.el) })));
   }
   template = carryTitles(template, prior.template, prior.baseline, match.matched);
   // A key is named by what the reader knows it as: the field's title, else the designer's

@@ -38,12 +38,12 @@ import { isForeignGraphic, verifyForeignPackage } from '../model/foreignPackage'
 import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, logTopic, oidOf, readCommandFrame, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
-import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isRefusal, rpcFailure, seqRoadVerdict, sendWithResend, unansweredError, type SeqRoadAsker } from './failedSends';
+import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { noteSend, withSender } from './livePath';
-import { counted } from './sendsInFlight';
+import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, SCENE_ID, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
-import { forgetOwnPublish, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
+import { forgetOwnPublish, forgetPublication, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
 import { graphicDigest, olderDesigns, readPayloadVersion, stampPayload, type PayloadVersion } from './payloadVersion';
 import { createSeqFollower, seqJoinRetryDelay, type HeadSummary, type SeqFrame, type SeqHead, type SeqTail } from './seqFollow';
 import { uuid } from '../model/id';
@@ -51,10 +51,14 @@ import {
   createGraphicFifo,
   createPressBook,
   createSeqSession,
+  heldPress,
+  isStale,
   learnHead,
+  replacesGraphic,
   readSendAnswer,
   senderBody,
   settleAnswer,
+  standingOver,
   type SendAnswer,
   type SenderBody,
   type SeqSession,
@@ -67,6 +71,7 @@ import { preparedCue, type JsonObject } from '../model/productionData';
 import { typedPublishedFields } from '../model/ografTyped';
 import { nextGraphicCue, readAuto, takesNext, type ArmOp, type MarkerAuto, type WireArm } from './cueAuto';
 import { readLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
+import { isServerCue } from '../model/controlCue.ts';
 
 // The live map's folds live in ./liveCue.ts, which Node can import; re-exported for every caller.
 export { leftAlone, readLiveCue, withLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
@@ -87,7 +92,15 @@ export interface PanelEntry {
 export interface PanelGraphicSpec {
   name: string;
   fields: SpxField[];
-  js: string;
+  /**
+   * The graphic's script, carried only by rows an older build published. It was there for the
+   * hosted control page's event buttons; that page is retired (docs/work-specs/retire-hosted-control)
+   * and nothing reads it now. A publish no longer writes it: it repeated every graphic's script
+   * beside the payload's own copy (an OGraf graphic's travels in its package assets), nearly
+   * doubling the publish write (issue #2667: 9.7 MB of request for a 60-graphic production, most of
+   * it parsed inside the one statement the 8 s limit cuts).
+   */
+  js?: string;
   images: { value: string; label: string }[];
   /**
    * The graphic's saved entries, published READ-ONLY (docs/SAVED_CONTENT_MODEL.md §4): the
@@ -237,7 +250,7 @@ export interface OutputPayload {
  *  applied, kept here because the report's RPC stores `state` as sent, so no migration. A graphic
  *  airing typed data adds `typed`, `steps` and `on`, its typed baseline (E1.2b, ./outputRecovery.ts
  *  `reportedTyped`). */
-export type ReportState = { groups?: Record<string, string>; awards?: Record<string, string>; appearance?: AppliedAppearance; typed?: unknown; steps?: number; on?: boolean } | null;
+export type ReportState = { groups?: Record<string, string>; awards?: Record<string, string>; showing?: string[]; appearance?: AppliedAppearance; typed?: unknown; steps?: number; on?: boolean } | null;
 
 export type LiveReportMap = Record<
   string,
@@ -354,7 +367,8 @@ export interface ControlEventRow {
     | { t: 'ping'; id: string; at: number };
 }
 
-/** The stored operator spec for a show — one entry per graphic, no template payload. The
+/** The stored operator spec for a show — one entry per graphic, no template payload and no
+ *  script (the payload carries both; an OGraf graphic's in its package). The
  *  entries come from the library via the shared resolver (model/library.ts), by `graphicId`
  *  with a unique-name fallback, so hosted publish and show export agree on the lookup.
  *
@@ -366,13 +380,12 @@ export function buildPanelSpec(show: Show, library: GraphicDoc[] = loadGraphics(
   const publishedEntries = new Map(published.map((g) => [g.name, g.entries] as const));
   return show.graphics.map((g) => {
     // The LIVE template (templateForSavedGraphic), not the snapshot embedded when the graphic
-    // was added — publishing a show that carried the stale fields/js would drive the hosted
-    // operator page against a design the graphic no longer has.
+    // was added — publishing a show that carried stale fields would describe a design the graphic
+    // no longer has. Its script is not repeated here: the payload carries it (issue #2667).
     const template = templateForSavedGraphic(g, library);
     return {
       name: g.name,
       fields: typedPublishedFields(template.fields, template.ograf),
-      js: template.js,
       images: template.assets
         .filter((a) => isImageAsset(a.path))
         .map((a) => ({ value: a.path, label: a.path })),
@@ -388,7 +401,7 @@ export function buildPanelSpec(show: Show, library: GraphicDoc[] = loadGraphics(
 }
 
 /** The stored panel's saved entries of the graphics whose records this library lacks (issue #779),
- *  and only theirs (live-publishing G4: the whole panel carries every graphic's script). An instance
+ *  and only theirs (live-publishing G4: a panel published before #2667 carries every graphic's script). An instance
  *  without migration 0120 reads the whole panel, as before. */
 export async function publishedPanelEntries(sb: NonNullable<Awaited<ReturnType<typeof getSupabase>>>, showId: string, names: string[]): Promise<PanelGraphicSpec[]> {
   const { data, error } = await sb.rpc('control_panel_entries', { p_show: showId, p_names: names });
@@ -457,7 +470,7 @@ async function serializeAssets(template: SpxTemplate): Promise<OutputGraphicSpec
 }
 
 /** One graphic as the output renders it: the payload's entry, and what its version digest covers. */
-async function graphicSpec(g: Show['graphics'][number], template: SpxTemplate): Promise<OutputGraphicSpec> {
+export async function graphicSpec(g: Show['graphics'][number], template: SpxTemplate): Promise<OutputGraphicSpec> {
   if (isForeignGraphic(template)) return foreignSpec(g, template);
   return {
     key: g.name,
@@ -490,35 +503,12 @@ async function foreignSpec(g: Show['graphics'][number], template: SpxTemplate): 
   };
 }
 
-/** The PINNED renderable payload written at publish (docs/CLOUD_PLAYOUT.md §2): the pool
- *  graphics' live library templates snapshotted, plus the cue rundown re-keyed by the wire
- *  graphic name. Async because Blob assets serialize to data URLs. */
-export async function buildOutputPayload(
-  show: Show,
-  library: GraphicDoc[] = loadGraphics(),
-  /** Each cue's appearance as the production page resolved it and the records behind it (playout
-   *  adjustments): what the hosted page's Take and Update carry and its Adjust block edits.
-   *  Absent, no cue carries either. */
-  publishedOf?: CuePublished,
-): Promise<OutputPayload> {
+/** The graphic cues as a publish writes them, in rundown order, re-keyed by graphic name. A cue
+ *  showing a live candidate is left out: the hosted page and an exported controller would take it
+ *  with its prepared values, and the output receives resolved values only (E7.1). */
+export function outputCuesOf(show: Show, publishedOf?: CuePublished): OutputCue[] {
   const byId = new Map(show.graphics.map((g) => [g.id, g] as const));
-  const graphics: OutputGraphicSpec[] = await Promise.all(show.graphics.map((g) => graphicSpec(g, templateForSavedGraphic(g, library))));
-  // The production look's imported face rides once, with the first graphic, on or off: a look sent
-  // and then turned off stays on air until the next Take, and a reload restores it (productionLook.ts).
-  const lookFace = lookImportedFace(show);
-  if (lookFace) graphics.splice(0, graphics.length, ...withLookFaceIn(graphics, lookFace.asset));
-  // The stage: big enough for every graphic (they render 1:1 inside it, the page scales it).
-  const resolution = graphics.reduce<Resolution>(
-    (r, g) => ({
-      width: Math.max(r.width, g.resolution.width),
-      height: Math.max(r.height, g.resolution.height),
-      label: r.label,
-    }),
-    DEFAULT_GRAPHICS_RESOLUTION,
-  );
-  // A cue showing a live candidate is left out: the hosted page and an exported controller would
-  // take it with its prepared values, and the output receives resolved values only (E7.1).
-  const cues: OutputCue[] = (show.cues ?? [])
+  return (show.cues ?? [])
     .filter((c) => byId.has(c.sourceId) && preparedCue(c))
     .map((c) => {
       const auto = readAuto(c);
@@ -540,10 +530,38 @@ export async function buildOutputPayload(
         })()),
       };
     });
+}
+
+/** The PINNED renderable payload written at publish (docs/CLOUD_PLAYOUT.md §2): the pool
+ *  graphics' live library templates snapshotted, plus the cue rundown re-keyed by the wire
+ *  graphic name. Async because Blob assets serialize to data URLs. */
+export async function buildOutputPayload(
+  show: Show,
+  library: GraphicDoc[] = loadGraphics(),
+  /** Each cue's appearance as the production page resolved it and the records behind it (playout
+   *  adjustments): what the hosted page's Take and Update carry and its Adjust block edits.
+   *  Absent, no cue carries either. */
+  publishedOf?: CuePublished,
+): Promise<OutputPayload> {
+  const graphics: OutputGraphicSpec[] = await Promise.all(show.graphics.map((g) => graphicSpec(g, templateForSavedGraphic(g, library))));
+  // The production look's imported face rides once, with the first graphic, on or off: a look sent
+  // and then turned off stays on air until the next Take, and a reload restores it (productionLook.ts).
+  const lookFace = lookImportedFace(show);
+  if (lookFace) graphics.splice(0, graphics.length, ...withLookFaceIn(graphics, lookFace.asset));
+  // The stage: big enough for every graphic (they render 1:1 inside it, the page scales it).
+  const resolution = graphics.reduce<Resolution>(
+    (r, g) => ({
+      width: Math.max(r.width, g.resolution.width),
+      height: Math.max(r.height, g.resolution.height),
+      label: r.label,
+    }),
+    DEFAULT_GRAPHICS_RESOLUTION,
+  );
+  const cues = outputCuesOf(show, publishedOf);
   const itemById = new Map((show.playoutItems ?? []).map((i) => [i.id, i] as const));
   const playout = loadPlayoutSettings();
   const playoutCues: OutputPlayoutCue[] = (show.cues ?? [])
-    .filter((c) => c.source === 'playout' && itemById.has(c.sourceId))
+    .filter((c) => isServerCue(c) && itemById.has(c.sourceId))
     .map((c) => {
       const item = itemById.get(c.sourceId)!;
       const channel = channelOf(playout, item);
@@ -670,11 +688,7 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     ? { ver: own.ver, scenes: own.scenes, panel: own.panel }
     : inParts
       ? await smallPublishedRead(sb, show, library)
-      : await (async () => {
-          const previous = await sb.from('control_shows').select('ver:output->ver, scenes:output->scenes, panel').eq('id', show.id).maybeSingle();
-          if (previous.error) throw new Error(previous.error.message);
-          return previous.data as { ver?: unknown; scenes?: unknown; panel?: unknown } | null;
-        })();
+      : await readPublishedWhole(sb, show.id);
   const held = readPayloadVersion(prev?.ver);
   const heldPanel = readPanel(prev?.panel);
   const scenes = { before: readScenes(prev?.scenes) ?? [], after: built.scenes ?? [] };
@@ -694,7 +708,7 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     const updatable = show.graphics.some((g) => older.includes(g.name) && newerLibraryDesign(g, library));
     throw new PublishBehind(`${older.join(', ')} on air ${one ? 'is' : 'are'} newer than this production's copy.${updatable ? ' Update it from the library first.' : ''}`);
   }
-  const expected: ExpectedVersion = { exists: !!prev, n: held?.n ?? null };
+  const expected: ExpectedVersion = { exists: !!prev, n: held?.n ?? null, at: held?.at };
   const output: OutputPayload = { ...built, ver: version };
   // The upsert names only the columns it owns, which is what keeps `audience_state` (0035) —
   // open/mode/prompt/round/rev, all of it live operator state — from being reset by a
@@ -1124,10 +1138,43 @@ export class PublishBehind extends Error {}
 const RACED = 'Another page published at the same moment. Publish again.';
 
 /** The published version a write may land on: no row yet, or the row as read, by its stamp's
- *  number (null: published before stamps). */
+ *  number (null: published before stamps) and its time ('' or absent: the number only). An
+ *  unpublish restarts the number, so the time tells a new publication from the one read (#2557). */
 interface ExpectedVersion {
   exists: boolean;
   n: number | null;
+  at?: string;
+}
+
+/**
+ * Where the press reads the stored stamp and matches it (#2616): `published_ver`, the copy of
+ * `output->'ver'` the publication guard keeps on every write naming `output` (0118), so neither
+ * the read nor the write's filter decompresses the multi-megabyte payload to learn one number.
+ * Read and filter always use the same column, so a row on which the two disagree still publishes.
+ * An instance behind 0118 answers 42703 naming the column; this page then uses the payload's own
+ * stamp, as before, from then on.
+ */
+let stampColumn: 'published_ver' | 'output->ver' = 'published_ver';
+
+function behindPublicationGuard(error: { code?: string; message?: string } | null): boolean {
+  return !!error && error.code === '42703' && /published_ver/.test(error.message ?? '');
+}
+
+/** The stored stamp, OBS scenes and panel a whole publish starts from. Null: no row. The stamp
+ *  comes from `published_ver`; the scenes are still read from the payload, which opens it (#2616
+ *  leaves that read as it was: it is its own statement, not the write). */
+export async function readPublishedWhole(
+  sb: NonNullable<Awaited<ReturnType<typeof getSupabase>>>,
+  id: string,
+): Promise<{ ver?: unknown; scenes?: unknown; panel?: unknown } | null> {
+  const read = () => sb.from('control_shows').select(`ver:${stampColumn}, scenes:output->scenes, panel`).eq('id', id).maybeSingle();
+  let previous = await read();
+  if (stampColumn === 'published_ver' && behindPublicationGuard(previous.error)) {
+    stampColumn = 'output->ver';
+    previous = await read();
+  }
+  if (previous.error) throw new Error(previous.error.message);
+  return previous.data as { ver?: unknown; scenes?: unknown; panel?: unknown } | null;
 }
 
 /**
@@ -1135,17 +1182,26 @@ interface ExpectedVersion {
  * insert it where it does not. Answers the error that describes the failure, `'moved'` when the
  * row is no longer the version read (another publish landed first), or null. The columns are
  * exactly the ones given; `id` is the address and is never in the update's SET, so the row lock is
- * NO KEY UPDATE. The condition is a filter on the stamp inside the payload, so no migration.
+ * NO KEY UPDATE. The condition is a filter on the stored stamp (`stampColumn`).
  */
-async function writeControlShow(
+export async function writeControlShow(
   sb: NonNullable<Awaited<ReturnType<typeof getSupabase>>>,
   row: { id: string } & Record<string, unknown>,
   expected: ExpectedVersion,
 ): Promise<{ message: string; code?: string } | 'moved' | null> {
   const { id, ...columns } = row;
   if (expected.exists) {
-    const update = sb.from('control_shows').update(columns).eq('id', id);
-    const landed = await (expected.n === null ? update.is('output->ver', null) : update.eq('output->ver->>n', String(expected.n))).select('id');
+    const write = () => {
+      const update = sb.from('control_shows').update(columns).eq('id', id);
+      if (expected.n === null) return update.is(stampColumn, null).select('id');
+      const byNumber = update.eq(`${stampColumn}->>n`, String(expected.n));
+      return (expected.at ? byNumber.eq(`${stampColumn}->>at`, expected.at) : byNumber).select('id');
+    };
+    let landed = await write();
+    if (stampColumn === 'published_ver' && behindPublicationGuard(landed.error)) {
+      stampColumn = 'output->ver';
+      landed = await write();
+    }
     if (landed.error) return landed.error;
     return (landed.data ?? []).length > 0 ? null : 'moved';
   }
@@ -1244,6 +1300,9 @@ export async function unpublishControlShow(id: string): Promise<void> {
   const sb = await getSupabase();
   if (!sb) return;
   await sb.from('control_shows').delete().eq('id', id);
+  // A publish after this one starts again from the row as it is then, never from this page's own
+  // last stamp, which named the publication just removed (#2557).
+  forgetPublication(id);
 }
 
 // ── The operator side (capability-addressed; works signed-out) ───────────────
@@ -1372,8 +1431,13 @@ export async function controlShowBySlug(slug: string): Promise<RpcAnswer<Resolve
   const next = await askSeqRoad(sb, 'control_show_resolve', { p_slug: slug }, { sends: true });
   if (next) {
     if (!next.ok) return next;
-    if (next.value) unknownSlugs.delete(slug);
-    else unknownSlugs.add(slug);
+    if (next.value) {
+      unknownSlugs.delete(slug);
+      // Migration 0131: the resolve says it too, so an All out that is this page's first press is
+      // sent until it lands (#2905). It only raises the flag: a resolve without it (0131 held for a
+      // quiet window) must not undo what a send answer taught; the send answers lower it.
+      if (next.value.all_out_once === true) allOutOnce = true;
+    } else unknownSlugs.add(slug);
     return { ok: true, value: next.value ? readResolvedShow(next.value, seqPlanFor(slug, next.value)) : null };
   }
   seqSessions.delete(slug);
@@ -1710,6 +1774,95 @@ const newestSend = new Map<string, object>();
  *  ATTEMPT_TIMEOUT_MS). Bounded like any applied set (commandRoads.ts REMEMBERED). */
 const heard = createAppliedOnce();
 
+/** A press sent until it lands, by its commands' ids: the row of any of them heard back ends it as
+ *  landed at once (#2655 R3), rather than at its next attempt. */
+const awaitingRow = new Map<string, () => void>();
+function hear(msg: unknown): void {
+  heard.claim(msg);
+  const oid = oidOf(msg);
+  if (oid) awaitingRow.get(oid)?.();
+}
+
+/**
+ * STOP SENDING (#2655 R6, R7a). Every press of this page takes the generation current when it was
+ * made (`sendStopGeneration`, read at the press by graphicVerbs.ts) and the signal of that
+ * generation. `stopSending` ends them all: an attempt in flight is abandoned, a wait in a lane or
+ * for the road ends, and a press made before it that has not left yet never leaves. The
+ * operator's Stop sending calls it, and so does All out before it leaves, so nothing pressed
+ * before the panic is sent after it.
+ *
+ * AN ALL OUT SENT UNTIL IT LANDS has a stop of its own (#2656). The operator's Stop sending ends it
+ * too; All out's own call (`keepAllOuts`) keeps an earlier All out going: once the later one lands,
+ * the server answers the earlier one's copies as superseded (migration 0130). An All out sent once
+ * keeps today's window and no stop ends it.
+ */
+let stopGeneration = 0;
+let stopControl = new AbortController();
+let allOutStop = new AbortController();
+export const sendStopGeneration = (): number => stopGeneration;
+export function stopSending(opts?: { keepAllOuts?: boolean }): void {
+  stopGeneration += 1;
+  const ended = stopControl;
+  stopControl = new AbortController();
+  ended.abort(stoppedError());
+  if (opts?.keepAllOuts === true) return;
+  const endedAllOuts = allOutStop;
+  allOutStop = new AbortController();
+  endedAllOuts.abort(stoppedError());
+}
+
+/** Whether the last `control_send_seq` answer (migration 0130) or `control_show_resolve` answer
+ *  (0131) said that this server answers a copy of an All out as a duplicate once its page's panic
+ *  mark covers it. Until one has, All out keeps the 4 s window (seqSend.ts `heldPress`). One server
+ *  answers every production of this page. */
+let allOutOnce = false;
+
+/**
+ * THE PRESSES SENT UNTIL THEY LAND THAT HAVE BEEN OUT LONGER THAN THE OLD WINDOW (#2655 R6): while
+ * any is, PROGRAM reads "still sending" beside Stop sending. A React page subscribes.
+ */
+const stillSending = new Set<object>();
+const stillSendingListeners = new Set<() => void>();
+const stillSendingChanged = () => {
+  for (const listener of stillSendingListeners) listener();
+};
+export const stillSendingCount = (): number => stillSending.size;
+export function subscribeStillSending(listener: () => void): () => void {
+  stillSendingListeners.add(listener);
+  return () => stillSendingListeners.delete(listener);
+}
+
+/** Per production slug and graphic, the presses of this page on the numbered road still out (sent
+ *  or waiting in their lane), each with what ends it: a later press that REPLACES the graphic ends
+ *  every earlier one there (#2655 R7, newest wins). Ending one stops further attempts and ends a
+ *  wait in its lane; an attempt already on its way gets its answer, as before. All out is never
+ *  in here: no later press ends the panic control. */
+const laneEnders = new Map<string, Set<() => void>>();
+
+/** A press ended before it left (stopped, or replaced by a later press while it waited in its lane):
+ *  nothing of it can land, so it is not owed. */
+const notSentError = (message = stoppedError().message) => Object.assign(new Error(message), { stopped: true, aired: false, sent: [] });
+
+/** A signal that aborts when any of these does, with that one's reason, and the call that stops
+ *  listening (the page's stop signal lives for a whole show, so a press must not stay on it). */
+function eitherSignal(...signals: AbortSignal[]): { signal: AbortSignal; done: () => void } {
+  const both = new AbortController();
+  const off: (() => void)[] = [];
+  for (const signal of signals) {
+    if (signal.aborted) {
+      both.abort(signal.reason);
+      return { signal: both.signal, done: () => {} };
+    }
+  }
+  for (const signal of signals) {
+    const abort = () => both.abort(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    off.push(() => signal.removeEventListener('abort', abort));
+  }
+  return { signal: both.signal, done: () => off.forEach((f) => f()) };
+}
+
+
 /** One item as `control_send_many` receives it: the command, plus the transport-only mark that
  *  says the database may put this one on the fast road (migration 0056 reads `fast` and inserts
  *  `graphic` and `msg`, so the mark never reaches the log or a receiver). */
@@ -1755,14 +1908,35 @@ async function sendControlVerbOnce(opts: {
   /** When the press was made, if before this call (`sendControlVerbs` may have waited for the road):
    *  its resend window and its stamp run from the press. Absent, now. */
   pressedAt?: number;
+  /** The stop generation the press was made in (`sendStopGeneration`, read at the press). A press
+   *  made before the operator's Stop sending or an All out is never sent (#2655 R7a). Absent, now. */
+  madeIn?: number;
+  /** A stop of the caller's own, beside the page's (`stopSending`): the playout session's, which
+   *  ends with its production (#2655 R3). Inside, the two combined. */
+  stop?: AbortSignal;
+  /** All out's stop, read at the press (`stopSending` says what ends it). Absent, now. */
+  allOutStop?: AbortSignal;
+  /** The caller's own stop alone (`stop` above, before it was combined with the page's): an All
+   *  out sent until it lands sends no further copy once it ends (#2656). */
+  ownStop?: AbortSignal;
+  /** Called if this batch, sent until it lands, is still being sent as the old 4 s window ends. */
+  stillSending?: () => void;
 }): Promise<VerbSent> {
   const now = opts.pressedAt ?? Date.now();
   const { showId } = opts;
+  // Made before a Stop sending or an All out: it never leaves (#2655 R7a). All out itself is the
+  // press that stopped the others.
+  if (!opts.allOut && opts.madeIn !== undefined && opts.madeIn !== stopGeneration) {
+    throw notSentError();
+  }
+  const stop = opts.stop ?? stopControl.signal;
+  const ownAllOutStop = opts.allOutStop ?? allOutStop.signal;
   // A press made before this production's resolve has decided the road waits for it, within its own
   // resend window: sent by row id instead, it would have no per-graphic order (#1697). One made
   // while others still wait joins them, so it cannot be numbered ahead of them.
   const missing =
     (!roadKnown(opts.slug) || roadWaits.has(opts.slug)) && (await roadDecided(opts.slug, now + RESEND_WINDOW_MS - MIN_ATTEMPT_MS));
+  if (stop.aborted && !opts.allOut) throw notSentError();
   // A follower that is catching up takes NOTHING fast, its own presses included (see `recovering`
   // above): the walk is fetching rows older than this press and a frame applied now would land
   // ahead of them.
@@ -1780,6 +1954,15 @@ async function sendControlVerbOnce(opts: {
   // the send: the server has no sequence road, or no such production.
   const waitRanOut = !session && !missing && !givenUp() && !!(await getSupabase().catch(() => null));
   const sender = session ? (opts.sender ?? pressSender(opts.slug, session, opts.items, !!opts.allOut)) : null;
+  // SENT UNTIL IT LANDS (#2655 R1) when no copy of it can ever air twice (seqSend.ts `heldPress`):
+  // an All out too, on a server that said it answers a covered copy of one as a duplicate (#2656).
+  const held = !!sender && heldPress(opts.items, sender.epoch ?? null, !!opts.allOut, allOutOnce);
+  // ALL OUT ANSWERS ONLY TO ITS OWN STOP (#2655 R7a): neither a later All out nor its production
+  // closing cuts it. One sent until it lands is ended by the operator's Stop sending (#2656), here
+  // before this monitor moves, and its copies stop once its production closes (`ownStop`); one
+  // sent once keeps today's window and is never stopped.
+  const heldAllOut = held && !!opts.allOut;
+  if (heldAllOut && ownAllOutStop.aborted) throw notSentError();
   // A batch numbered at an earlier press leaves this page's monitor alone on every graphic the page
   // has pressed again since: that later press is what stands, on air and here (the server leaves
   // it too, per graphic). Applied, the older batch put the graphic back on the monitor while air
@@ -1788,7 +1971,7 @@ async function sendControlVerbOnce(opts: {
   const overtaken = (graphic: string) => pressedBefore.has(graphic);
   const wire: WireItem[] = [];
   const fast: ControlSendItem[] = [];
-  const held: string[] = [];
+  const heldBack: string[] = [];
   for (const item of opts.items) {
     // Who pressed, and when, ride beside the id (livePath.ts `withSender`), so an output can time
     // the command from the press to its screen.
@@ -1810,7 +1993,7 @@ async function sendControlVerbOnce(opts: {
     // fan-out's 650 ms slow mode, and a renderer would apply the two in the wrong order. A row
     // stamped by its own instant holds it back the same way.
     if ((isEvent || stampedByRow) && !rides) {
-      held.push(key);
+      heldBack.push(key);
       slowUntil.set(key, sentAt + SLOW_AFTER_EVENT_MS);
     }
     if (rides && !overtaken(item.graphic) && !waitRanOut) fast.push(stamped);
@@ -1825,9 +2008,62 @@ async function sendControlVerbOnce(opts: {
   for (const key of keys) newestSend.set(key, send);
   const resend = { deadline: now + RESEND_WINDOW_MS, stillNewest: () => keys.every((key) => newestSend.get(key) === send) };
   const sent: VerbSent = { skipped: [], superseded: [], pressedAgain: [] };
+  // ON THE NUMBERED ROAD a later press that REPLACES one of this press's graphics ends it, and a
+  // later press that only modifies one waits for it (#2655 R7). Ended here, before this press
+  // takes its own place in the lanes. A press that replaces some graphics and only modifies others
+  // ends nothing: it waits as a modifying press does.
+  const graphicOf = (key: string) => key.slice(opts.slug.length + 1);
+  const replacing = !!sender && keys.every((key) => replacesGraphic(opts.items, graphicOf(key)));
+  const replaced = new Set(replacing ? keys : []);
+  // `landedRow`: its own row was heard (R3); `laneEnd`: a later replacing press ended it while it
+  // still waited in its lane. `superseded`: no further attempt once that happened.
+  const landedRow = new AbortController();
+  const laneEnd = new AbortController();
+  let superseded = false;
+  const end = () => {
+    superseded = true;
+    laneEnd.abort(notSentError('a later press replaced it'));
+  };
+  if (sender && !opts.allOut) {
+    for (const key of replaced) for (const earlier of laneEnders.get(key) ?? []) earlier();
+    for (const key of keys) laneEnders.set(key, (laneEnders.get(key) ?? new Set()).add(end));
+  }
+  const laneStop = eitherSignal(stop, landedRow.signal, laneEnd.signal);
+  const slow = {};
+  // Its own row heard back lands it (R3): the press stops being sent at once.
+  const oids = held ? wire.map((item) => oidOf(item.msg)).filter((oid): oid is string => !!oid) : [];
+  for (const oid of oids) awaitingRow.set(oid, () => landedRow.abort(unansweredError()));
+  const slowTimer = held
+    ? setTimeout(() => {
+        stillSending.add(slow);
+        stillSendingChanged();
+        opts.stillSending?.();
+      }, Math.max(0, now + RESEND_WINDOW_MS - Date.now()))
+    : null;
+  // AN ALL OUT SENT UNTIL IT LANDS ENDS WITH ITS PRODUCTION (#2656), but not before the old window:
+  // closed sooner, it is sent as every All out was, so the panic control pressed before the close
+  // still takes off what it named.
+  const closed = new AbortController();
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  const ownStop = heldAllOut ? opts.ownStop : undefined;
+  const onClose = () => {
+    closeTimer = setTimeout(() => closed.abort(ownStop?.reason), Math.max(0, now + RESEND_WINDOW_MS - Date.now()));
+  };
+  if (ownStop?.aborted) onClose();
+  else ownStop?.addEventListener('abort', onClose, { once: true });
   try {
     if (session && sender) {
-      const settled = await sendSeqVerb(opts.slug, wire, session, sender, resend, !!opts.allOut);
+      const settled = await sendSeqVerb(opts.slug, wire, session, sender, { ...resend, stillNewest: () => !superseded }, !!opts.allOut, {
+        held,
+        replaces: (key) => replaced.has(key),
+        laneStop: opts.allOut ? landedRow.signal : laneStop.signal,
+        stop: heldAllOut ? ownAllOutStop : opts.allOut ? new AbortController().signal : stop,
+        // Ended by a later replacing press: no further attempt, and a wait between two ends now.
+        // An attempt already on its way still gets its answer (up to 8 s); if the later press lands
+        // first, the record finds this one already paid (failedSends.ts `wouldOwe`). An All out
+        // sent until it lands ends so with its production (`closed`, #2656).
+        settled: eitherSignal(landedRow.signal, laneEnd.signal, ...(ownStop ? [closed.signal] : [])).signal,
+      });
       sent.skipped = settled.skipped;
       if (settled.superseded) sent.superseded = Object.keys(sender.base);
       // Read at the answer: a press made while this one was on its way stands over it.
@@ -1838,7 +2074,8 @@ async function sendControlVerbOnce(opts: {
       // at its own deadline, so a request still held on this side is cancelled rather than left to
       // commit after a later press.
       if (waitRanOut) throw unansweredError();
-      await sendWithResend((signal) => sendHostedControlBatch(opts.slug, wire, signal), resend);
+      // All out is never stopped, on this road as on the numbered one (#2655 R7a).
+      await sendWithResend((signal) => sendHostedControlBatch(opts.slug, wire, signal), { ...resend, ...(opts.allOut ? {} : { stop }) });
     }
     noteSend(true);
   } catch (e) {
@@ -1856,9 +2093,10 @@ async function sendControlVerbOnce(opts: {
     // because "Take failed" is a lie to an operator looking at the graphic on their own monitor.
     // The items go with it as they were sent, minted ids and all, so the page can recognise the
     // row if this send commits after all.
-    const failed = e as Error & { aired?: boolean; sent?: ControlSendItem[] };
+    const failed = e as Error & { aired?: boolean; sent?: ControlSendItem[]; stopped?: boolean };
     failed.aired = fast.length > 0;
-    failed.sent = wire.map(({ graphic, msg }) => ({ graphic, msg }));
+    // A press ended before it left keeps its empty `sent`: none of it can land, so none is owed.
+    if (!(failed.stopped && Array.isArray(failed.sent))) failed.sent = wire.map(({ graphic, msg }) => ({ graphic, msg }));
     throw failed;
   } finally {
     // THE HOLD-BACK RUNS FROM WHEN THE ROW EXISTS, not from when the press left. The 1200 ms is
@@ -1869,8 +2107,19 @@ async function sendControlVerbOnce(opts: {
     // that is the late commit only a server-side revision check closes: on protocol 2 the server
     // refuses it as superseded by this page's later press (migration 0071).
     const landed = Date.now() + SLOW_AFTER_EVENT_MS;
-    for (const key of held) slowUntil.set(key, landed);
+    for (const key of heldBack) slowUntil.set(key, landed);
     for (const key of keys) if (newestSend.get(key) === send) newestSend.delete(key);
+    for (const key of keys) {
+      const enders = laneEnders.get(key);
+      enders?.delete(end);
+      if (enders?.size === 0) laneEnders.delete(key);
+    }
+    laneStop.done();
+    if (slowTimer) clearTimeout(slowTimer);
+    clearTimeout(closeTimer);
+    ownStop?.removeEventListener('abort', onClose);
+    for (const oid of oids) awaitingRow.delete(oid);
+    if (stillSending.delete(slow)) stillSendingChanged();
   }
   return sent;
 }
@@ -1913,21 +2162,57 @@ function pressSender(slug: string, session: SeqSession, items: readonly ControlS
 /** One press's send, counted while it is on the wire, whichever road it takes and including the
  *  wait for the road: an automatic publish never runs a step beside it (sendsInFlight.ts, G3 R10). */
 export function sendControlVerb(opts: Parameters<typeof sendControlVerbOnce>[0]): ReturnType<typeof sendControlVerbOnce> {
-  return counted(() => sendControlVerbOnce(opts));
+  return countedFirst(() => withOwnStop(opts.stop, (stop) => sendControlVerbOnce({ ...opts, stop, ...(opts.stop ? { ownStop: opts.stop } : {}) })));
 }
 
 /** Several batches of one press, counted the same way. */
 export function sendControlVerbs(opts: Parameters<typeof sendControlVerbsOnce>[0]): Promise<VerbSent> {
-  return counted(() => sendControlVerbsOnce(opts));
+  return countedFirst(() => withOwnStop(opts.stop, (stop) => sendControlVerbsOnce({ ...opts, stop, ...(opts.stop ? { ownStop: opts.stop } : {}) })));
+}
+
+/** The page's stop of this generation, and the caller's own when it has one, as one signal that
+ *  stops listening once the press ends. */
+async function withOwnStop<R>(own: AbortSignal | undefined, send: (stop: AbortSignal) => Promise<R>): Promise<R> {
+  const both = own ? eitherSignal(own, stopControl.signal) : { signal: stopControl.signal, done: () => {} };
+  try {
+    return await send(both.signal);
+  } finally {
+    both.done();
+  }
+}
+
+/** Counted as a send in flight for its first RESEND_WINDOW_MS only (#2655 R9a): a press sent until
+ *  it lands, or one waiting behind it, must not hold automatic publishing and saving for as long
+ *  as a slow spell lasts. It stays "still sending" on the page meanwhile. */
+async function countedFirst<R>(send: () => Promise<R>): Promise<R> {
+  const answered = noteSendStarted();
+  const timer = setTimeout(answered, RESEND_WINDOW_MS);
+  try {
+    return await send();
+  } finally {
+    clearTimeout(timer);
+    answered();
+  }
 }
 
 async function sendControlVerbsOnce(
   opts: Omit<Parameters<typeof sendControlVerbOnce>[0], 'items' | 'sender' | 'pressedAt'> & { batches: ControlSendItem[][] },
 ): Promise<VerbSent> {
   const { batches, ...one } = opts;
+  // ALL OUT ENDS EVERY EARLIER PRESS of this page (#2655 R7a): its verb calls `stopSending` the
+  // moment it is pressed (graphicVerbs.ts), so a press made while it cuts the server's layers is a
+  // press made after it. A caller that sends an All out with no press of its own ends them here.
+  if (one.allOut && one.madeIn === undefined) stopSending({ keepAllOuts: true });
   // Every batch is numbered here, so the wait for the road comes first, as for one batch. The first
   // batch's resend window still runs from the press; a later one's from when it leaves, as before.
   const pressedAt = Date.now();
+  if (!one.allOut && one.madeIn !== undefined && one.madeIn !== stopGeneration) {
+    throw Object.assign(notSentError(), { landed: 0, skipped: [] });
+  }
+  const stop = one.stop ?? stopControl.signal;
+  // Read at the press, so the operator's Stop sending ends every batch of this All out still to
+  // leave that is sent until it lands, a wait between its waves included (#2656).
+  const pressStop = one.allOut ? (one.allOutStop ?? allOutStop.signal) : undefined;
   if (!roadKnown(one.slug) || roadWaits.has(one.slug)) await roadDecided(one.slug, pressedAt + RESEND_WINDOW_MS - MIN_ATTEMPT_MS);
   const session = seqSessions.get(one.slug);
   const senders = batches.map((batch) => (session ? pressSender(one.slug, session, batch, !!one.allOut) : null));
@@ -1945,14 +2230,19 @@ async function sendControlVerbsOnce(
       let items = batch;
       if (waves[index] > 0) {
         if (waves[index] !== waves[index - 1]) {
-          await new Promise((resolve) => setTimeout(resolve, Math.max(0, waveLanded + BURST_WINDOW_MS - Date.now())));
+          // A wave sent until it lands is not sent once stopped, so its wait ends with the stop; one
+          // sent once is never stopped and keeps its pace under the burst cap.
+          const sender = senders[index];
+          const heldWave = !!sender && heldPress(batch, sender.epoch ?? null, true, allOutOnce);
+          const paced = new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, waveLanded + BURST_WINDOW_MS - Date.now())));
+          await abortable(paced, heldWave ? pressStop : undefined);
         }
         const base = senders[index]?.base;
         if (session && base) items = batch.filter((item) => (session.revs.get(item.graphic) ?? 0) <= (base[item.graphic] ?? 0));
         sent.skipped.push(...new Set(batch.filter((item) => !items.includes(item)).map((item) => item.graphic)));
       }
       const each = items.length
-        ? await sendControlVerb({ ...one, items, sender: senders[index], ...(index === 0 ? { pressedAt } : {}) })
+        ? await sendControlVerbOnce({ ...one, stop, ...(pressStop ? { allOutStop: pressStop } : {}), items, sender: senders[index], ...(index === 0 ? { pressedAt } : {}) })
         : { skipped: [], superseded: [], pressedAgain: [] };
       waveLanded = Date.now();
       sent.skipped.push(...each.skipped);
@@ -2007,12 +2297,17 @@ let lastPress = 0;
  * HOW LONG A STALLED SEND HOLDS THE NEXT ONE OF ITS GRAPHIC: one attempt's deadline
  * (failedSends.ts ATTEMPT_TIMEOUT_MS), after which that attempt is abandoned and counts as
  * unanswered anyway. Past it, the next press leaves; if the abandoned one lands after all, the
- * server refuses it as superseded.
+ * server refuses it as superseded. A held earlier press is cut only at 8 s (#2671): a later press
+ * that replaces its graphic ends it when that press is made (fix-2655.md R7: no further copy, the
+ * attempt in flight runs to its answer, which the server gives as skipped) and leaves the lane
+ * after at most these 1.5 s.
  */
 const seqQueue = createGraphicFifo(ATTEMPT_TIMEOUT_MS);
 
-/** One verb on protocol 2: queued behind the same graphic's send in flight (All out is not), sent
- *  and resent like any verb, and its answer settled - a stale refusal throws the plain sentence. */
+/** One verb on protocol 2: queued in its graphics' lanes (All out is not), sent and resent like
+ *  any verb, and its answer settled - a stale refusal throws the plain sentence. A HELD press
+ *  (#2655 R1) is sent until it lands; a refusal or an answered error after one of its attempts
+ *  went unanswered is read as R6a says. The lanes are keyed by production slug and graphic. */
 async function sendSeqVerb(
   slug: string,
   wire: WireItem[],
@@ -2020,42 +2315,98 @@ async function sendSeqVerb(
   sender: SenderBody,
   resend: { deadline: number; stillNewest: () => boolean },
   allOut: boolean,
+  lane: { held: boolean; replaces: (key: string) => boolean; laneStop: AbortSignal; stop: AbortSignal; settled: AbortSignal },
 ): Promise<{ skipped: string[]; superseded: boolean }> {
   const graphics = Object.keys(sender.base);
+  const keys = graphics.map((graphic) => `${slug}:${graphic}`);
+  const { held, stop } = lane;
   let settled: { outcome: 'landed' | 'superseded'; skipped: string[] } = { outcome: 'landed', skipped: [] };
-  const send = () =>
-    // A press that waited in the queue past its own resend window has no fair attempt left: it
-    // is unanswered, never a 0 ms attempt that may still reach the server (review ordering:F5).
-    resend.deadline - Date.now() < MIN_ATTEMPT_MS
-      ? Promise.reject(unansweredError())
-      : sendWithResend(async (signal) => {
-          settled = settleAnswer(session, await sendSeqBatch(slug, wire, sender, signal), graphics, sender.id);
-        }, resend);
-  await (allOut ? send() : seqQueue.run(graphics, send));
+  // An attempt went unanswered in a way that may have written it (not one refused before it wrote).
+  let mayHaveLanded = false;
+  const send = ({ waitedBehindHeld }: { waitedBehindHeld: boolean }) => {
+    // A press that waited behind a held one gets its window from when it leaves (R7b); any other
+    // that waited past its own window has no fair attempt left: it is unanswered, never a 0 ms
+    // attempt that may still reach the server (review ordering:F5).
+    const deadline = waitedBehindHeld ? Math.max(resend.deadline, Date.now() + RESEND_WINDOW_MS) : resend.deadline;
+    if (!held && deadline - Date.now() < MIN_ATTEMPT_MS) return Promise.reject(unansweredError());
+    return sendWithResend(
+      async (signal, attempt) => {
+        // Earlier attempts went unanswered: a copy of them may have landed (R6a).
+        const uncertain = held && attempt > 0;
+        // AN ALL OUT'S COPY SAYS SO (#2656) once an earlier one may have landed: the server then
+        // refuses it on a head published since the press, which cannot know whether that copy
+        // landed on the one before. Until then it goes as it always did, applied whatever the epoch.
+        const copy = allOut && held && mayHaveLanded ? { ...sender, held: true as const } : sender;
+        try {
+          // An All out is refused only as superseded (a later All out of this page stands over it)
+          // or across a republish: each says what it says, whatever went unanswered before.
+          const answer = await sendSeqBatch(slug, wire, copy, signal, held);
+          settled = settleAnswer(session, answer, graphics, sender.id, uncertain && !allOut ? { press: sender.press } : undefined);
+          // A late copy of an All out that landed earlier leaves alone what was pressed over it since.
+          if (allOut) settled = { ...settled, skipped: [...new Set([...settled.skipped, ...standingOver(answer, graphics, sender)])] };
+        } catch (e) {
+          if (isUncertain(e) && !isWroteNothing(e)) mayHaveLanded = true;
+          if (uncertain && !(allOut && isStale(e)) && !isUncertain(e)) throw maybeLandedError((e as Error).message);
+          throw e;
+        }
+      },
+      // Newest wins by ending the earlier press (`laneEnders`): a later press that only modifies the
+      // graphic never ends this one (R7).
+      { deadline, stillNewest: resend.stillNewest, held, stop, settled: lane.settled, pressedAt: resend.deadline - RESEND_WINDOW_MS },
+    );
+  };
+  // Ended while it still waited in its lanes (Stop sending, All out, a replacing press, its own
+  // production closing): it never left, so it is not owed (#2655 R6).
+  let left = false;
+  const leave = (laneState: { waitedBehindHeld: boolean }) => {
+    left = true;
+    return send(laneState);
+  };
+  try {
+    await (allOut ? leave({ waitedBehindHeld: false }) : seqQueue.run(keys, leave, { held, replaces: lane.replaces, stop: lane.laneStop }));
+  } catch (e) {
+    if (!left) throw notSentError((e as Error).message);
+    throw e;
+  }
   return { skipped: settled.skipped, superseded: settled.outcome === 'superseded' };
 }
 
 /**
  * `control_send_seq`: the batch `control_send_many` takes, plus who pressed it and what they had
  * seen (migration 0071). A lock timeout (55P03: the head held past the RPC's own 1 s, which is below
- * this page's 1.5 s attempt so the answer arrives) wrote nothing and the send is idempotent, so it
- * counts as unanswered and is sent again (review latency:F9 and latency:L2).
+ * every attempt's cut so the answer arrives) wrote nothing and the send is idempotent, so it
+ * counts as unanswered and is sent again (review latency:F9 and latency:L2), soon for a held press
+ * (`headBusyError`, #2671 R2a). Each failure known to have written nothing says so (`wroteNothingError`):
+ * an All out's next copy is not marked `held` after one (#2656).
  */
-async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody, signal: AbortSignal): Promise<SendAnswer | null> {
+async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody, signal: AbortSignal, held = false): Promise<SendAnswer | null> {
   const sb = await getSupabase();
-  if (!sb) throw unansweredError();
+  if (!sb) throw wroteNothingError();
   const { data, error, status } = await sb
     .rpc('control_send_seq', { p_slug: slug, p_items: items, p_sender: sender })
     .abortSignal(signal);
   if (error) {
+    // Errors that wrote nothing and pass a moment later go again (#2655 R2): a gateway's 408 or
+    // 429 on any press, and for a press sent until it lands the burst cap and the retry codes too.
+    if (status === 408 || status === 429 || (held && HELD_RESEND_CODES.has(error.code ?? ''))) {
+      console.warn(`[control] control_send_seq: ${status} ${error.code ?? ''} ${error.message.slice(0, 160)}`);
+      throw wroteNothingError();
+    }
     if (error.code === '55P03') {
       console.warn(`[control] control_send_seq: ${status} 55P03 ${error.message.slice(0, 160)}`);
-      throw unansweredError();
+      throw headBusyError();
     }
     throw rpcFailure('control_send_seq', error, status);
   }
-  return readSendAnswer(data);
+  const answer = readSendAnswer(data);
+  // Every answer says it, so a server that stops saying it (0130 reverted) is believed at once.
+  if (answer) allOutOnce = answer.allOutOnce;
+  return answer;
 }
+
+/** The answered errors a held press is sent again after (#2655 R2): the burst cap, a serialization or
+ *  deadlock retry, too many connections. Each wrote nothing, as #2630's `RESEND_CODES` says. */
+const HELD_RESEND_CODES = new Set(['23514', '40001', '40P01', '53300']);
 
 /** What `control_ping_seq` answered: the server's clock at the commit, or why there was no ping.
  *  `passing`: a refusal that may not hold a second later (the head lock, the burst cap, a timeout,
@@ -2243,7 +2594,7 @@ export async function followControlLog(opts: {
         if (bracket) opts.onReplay?.(true);
         try {
           rows.forEach((row) => {
-            heard.claim(row.msg);
+            hear(row.msg);
             opts.onRow(row);
           });
         } finally {
@@ -2279,7 +2630,7 @@ export async function followControlLog(opts: {
     from: opts.from,
     tail: opts.tail,
     onRow: (row) => {
-      heard.claim(row.msg);
+      hear(row.msg);
       opts.onRow(row);
     },
     onReplay: opts.onReplay,
@@ -2308,7 +2659,7 @@ export async function followControlLog(opts: {
     }
     report();
   }, onCommand && ((items) => {
-    for (const item of items) heard.claim(item.msg);
+    for (const item of items) hear(item.msg);
     if (!follower.walking) onCommand(items);
   }), opts.onCommandStatus);
   return () => {

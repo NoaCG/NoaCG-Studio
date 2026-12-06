@@ -1,4 +1,4 @@
-// guards: src/control/connectorReview.ts, src/control/sourceMapping.ts, src/model/productionData.ts
+// guards: src/control/connectorReview.ts, src/control/sourceMapping.ts, src/model/productionData.ts, src/model/shows.ts
 //
 // THE CONNECT REVIEW FOR A CONNECTOR (docs/work-specs/playout-api-mapping/spec.md, E5.2; AC-1,
 // AC-3, AC-4), in Node against the real modules:
@@ -7,6 +7,9 @@
 //   - the one write: the recipe for every leaf still bound, stamped with the source's own config
 //     revision, rebuilt from known keys only (a token cannot reach a show or an export), let
 //     through only when readSourceRecipe reads it, and fenced on the configuration the review read;
+//   - a stored recipe this build cannot read refuses the save, so no other graphic's output is
+//     dropped, and model/shows.ts `connectConnectorSource` writes only a recipe for this source and
+//     config revision, of this version (issue #1691);
 //   - a changed schema marks the mapping for repair and keeps its binding;
 //   - the sample read: through the agent when one holds the source, the hosted fetcher otherwise,
 //     never applied, and the data key never sent to the hosted fetcher.
@@ -14,7 +17,13 @@
 // and database is e2e/configured/external-data-connector.spec.ts.
 
 import assert from 'node:assert/strict';
-import { describe, test } from 'node:test';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, describe, test } from 'node:test';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { rolldown } from 'rolldown';
+import { rawSuffix } from './rolldown-raw.mjs';
 import './lib/tsResolve.mjs';
 
 const review = await import('../src/control/connectorReview.ts');
@@ -285,6 +294,101 @@ describe('a reconnect keeps what the source already reads', () => {
     const rows = review.proposeConnector(all, review.jsonOffers('e1', SAMPLE), bindings[GRAPHIC], { f0: 'lines' }, () => false, () => true);
     const p = review.connectorPlan({ graphic: GRAPHIC, bindings, source: { id: 'e1', label: 'Results', config: s2 }, rows, choices: {}, collections: [collection], adapters: { f0: 'lines' }, columns: {} });
     assert.deepEqual(p.source.config.mapping.outputs.scorers, two);
+  });
+});
+
+describe('a stored recipe this build cannot read is refused, never replaced (#1691)', () => {
+  // Scorebug reads a list and a formatted score; Ticker reads the away team through its own output.
+  const away = { from: 'match.away.name', fallback: '?' };
+  const score = { from: 'match.home.score', format: { kind: 'number', locale: 'fi-FI', decimals: 1 } };
+  const recipe = { v: 1, sourceId: 'e1', configRevision: 3, outputs: { 'match.home.score': score, away } };
+  const config = (mapping) => ({ v: 1, configRevision: 3, endpoint: 'https://results.example/live', mapping });
+  const bindings = { [GRAPHIC]: { f1: 'external.e1.match.home.score' }, Ticker: { f0: 'external.e1.away' } };
+  const save = (mapping) => {
+    const rows = review.proposeConnector([{ key: 'f1', label: 'Home score' }], review.jsonOffers('e1', SAMPLE), bindings[GRAPHIC], {}, () => false, () => true);
+    return review.connectorPlan({ graphic: GRAPHIC, bindings, source: { id: 'e1', label: 'Results', config: config(mapping) }, rows, choices: {}, collections: [], adapters: {}, columns: {} });
+  };
+
+  test('a readable recipe: the other graphic\'s output and this one\'s format are written back', () => {
+    assert.deepEqual(save(recipe).source.config.mapping.outputs, recipe.outputs);
+  });
+
+  for (const [name, mapping, reason] of [
+    ['a stale config revision', { ...recipe, configRevision: 2 }, /config revision 2, not 3/],
+    ['another source', { ...recipe, sourceId: 'e2' }, /another source/],
+    ['an unknown key', { ...recipe, token: 'x' }, /outputs only/],
+    ['no outputs', { ...recipe, outputs: {} }, /1 to 32 outputs/],
+    ['a bad output', { ...recipe, outputs: { ...recipe.outputs, away: { from: 'match.away.name', format: { kind: 'number' } } } }, /output away/],
+    ['a later version', { v: 2, steps: ['a later shape'] }, /version 2, a later one/],
+  ]) {
+    test(`${name}: the save is refused, naming why`, () => {
+      const p = save(mapping);
+      assert.equal(p.source, undefined, 'nothing to write: Ticker would lose its output');
+      assert.match(p.error, /saved mapping cannot be read here .*It is kept as it is/);
+      assert.match(p.error, reason);
+    });
+  }
+});
+
+describe('the write door checks the recipe it writes (#1691)', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const dir = mkdtempSync(path.join(tmpdir(), 'connector-review-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+
+  test('a recipe for another source or config revision, malformed or of a later version is refused whole; a valid one is written', async () => {
+    const bundle = await rolldown({ input: path.join(root, 'src/model/shows.ts'), platform: 'node', plugins: [rawSuffix], logLevel: 'silent' });
+    const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
+    await bundle.close();
+    const file = path.join(dir, 'shows.mjs');
+    writeFileSync(file, output[0].code);
+    const kept = new Map();
+    const previous = globalThis.localStorage;
+    globalThis.localStorage = {
+      getItem: (k) => kept.get(k) ?? null,
+      setItem: (k, v) => kept.set(k, String(v)),
+      removeItem: (k) => kept.delete(k),
+      key: (i) => [...kept.keys()][i] ?? null,
+      get length() {
+        return kept.size;
+      },
+    };
+    try {
+      const shows = await import(pathToFileURL(file).href);
+      // A source no field follows is pruned, so each write binds the graphic's one field to it.
+      const template = { name: 'Strap', type: 'lowerThird', resolution: { width: 1920, height: 1080, label: '1080p' }, fps: 50, html: '<div></div>', css: '', js: '', fields: [{ field: 'f0', ftype: 'textfield', title: 'Score', value: '' }], settings: {}, assets: [], layers: [] };
+      const show = shows.createShowNamed('Results night');
+      shows.addGraphicToShow(show.id, template);
+      const entries = (sourceId, leaf) => [{ graphic: 'Strap', fieldId: 'f0', path: `external.${sourceId}.${leaf}` }];
+      const sources = () => shows.loadShows().find((s) => s.id === show.id).sources ?? [];
+      const recipe = { v: 1, sourceId: 'e1', configRevision: 1, outputs: { 'match.home.score': { from: 'match.home.score' } } };
+      const source = (over = {}) => ({ id: 'e1', kind: 'external', label: 'Results', config: { v: 1, configRevision: 1, endpoint: 'https://results.example/live', ...over } });
+      for (const [config, reason] of [
+        [{ mapping: { ...recipe, configRevision: 2 } }, /config revision 2, not 1/],
+        [{ mapping: { ...recipe, sourceId: 'e2' } }, /another source/],
+        [{ mapping: { ...recipe, token: 'secret' } }, /outputs only/],
+        [{ mapping: { ...recipe, outputs: {} } }, /1 to 32 outputs/],
+        [{ mapping: { v: 2, steps: [] } }, /later version/],
+        [{ v: 2 }, /later version/],
+        [{ configRevision: undefined, mapping: { ...recipe, configRevision: undefined } }, /no configuration this build reads/],
+        [{ configRevision: 1.5 }, /no configuration this build reads/],
+      ]) {
+        assert.match(shows.connectConnectorSource(show.id, source(config), entries('e1', 'match.home.score'), null).error, reason);
+        assert.deepEqual(sources(), [], 'nothing written');
+      }
+      assert.match(shows.connectConnectorSource(show.id, { id: 'e1', kind: 'external', label: 'Results' }, entries('e1', 'match.home.score'), null).error, /no configuration/);
+      assert.deepEqual(sources(), [], 'nothing written');
+      assert.equal(shows.connectConnectorSource(show.id, source({ mapping: recipe }), entries('e1', 'match.home.score'), null).error, null);
+      assert.deepEqual(sources()[0].config.mapping, recipe);
+      // The election replay registration the rehearsal runbook and the e2e write through this door.
+      const replay = JSON.parse(readFileSync(path.join(root, 'docs/work-specs/playout-election-package/replay-source.json'), 'utf8'));
+      const other = shows.createShowNamed('Election night');
+      shows.addGraphicToShow(other.id, template);
+      assert.equal(shows.connectConnectorSource(other.id, replay, entries('election', 'summary.updated'), null).error, null);
+      assert.equal(shows.loadShows().find((s) => s.id === other.id).sources[0].id, 'election');
+      assert.equal(mapping.readSourceRecipe(replay.config.mapping, replay.id, replay.config.configRevision).status, 'ok');
+    } finally {
+      globalThis.localStorage = previous;
+    }
   });
 });
 

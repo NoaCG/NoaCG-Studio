@@ -37,6 +37,7 @@ import { mainRef } from './main-ref.mjs';
 import { closedIssues, isGeneratedBody, pullRequestBody, pullRequestTitle, riskFromBody } from './pr-description.mjs';
 import { reviveReviewed } from './cloud-queue.mjs';
 import { spawnRunner } from './queue-pr.mjs';
+import { addLandLabel, createPullRequest, editPullRequestBody, enableAutoMerge, findOpenPullRequest } from './session-pr.mjs';
 import { dispatchRecovery } from './verification-dispatch.mjs';
 import { RECLAIM_AFTER_MS, describeReclaim, planReclaim } from './ram-reclaim.mjs';
 import { recoveryCheckpointBranch } from './recovery-branch.mjs';
@@ -540,6 +541,17 @@ function queueOnGitHub(branch, tip, description, { why = '', risk = '' } = {}) {
     }
     return result.stdout.trim();
   };
+  // The pull request steps go over REST (scripts/session-pr.mjs), so they also work in a cloud
+  // session that refuses GraphQL. A failure stops the queueing, as `ghRun` does.
+  const gh = spawnRunner('gh');
+  const step = (what, fn) => {
+    try {
+      return fn();
+    } catch (error) {
+      console.error(`add-merge: ${what} failed: ${String(error?.message ?? error).trim()}`);
+      process.exit(1);
+    }
+  };
   // The lander pushes its merge of main onto the branch. A session whose local branch lacks that
   // commit cannot push over it, and the refusal git gives ("non-fast-forward") reads like a
   // network fault - so say what it is and what to do.
@@ -564,7 +576,7 @@ function queueOnGitHub(branch, tip, description, { why = '', risk = '' } = {}) {
   }
   let pr;
   try {
-    pr = JSON.parse(ghRun(['pr', 'list', '--head', branch, '--base', 'main', '--state', 'open', '--json', 'number,url,body', '--limit', '1']))[0] ?? null;
+    pr = findOpenPullRequest(branch, gh);
   } catch {
     pr = null;
   }
@@ -590,12 +602,11 @@ function queueOnGitHub(branch, tip, description, { why = '', risk = '' } = {}) {
   const body = pullRequestBody({ subjects, message, tested: description, why, risk: risk || riskFromBody(pr?.body), paths, closes });
   const prExisted = Boolean(pr);
   if (!pr) {
-    const url = ghRun(['pr', 'create', '--base', 'main', '--head', branch, '--title', pullRequestTitle(subjects, branch), '--body', body]);
-    pr = { number: Number(url.split('/').pop()), url };
+    pr = step('opening the pull request', () => createPullRequest({ branch, title: pullRequestTitle(subjects, branch), body }, gh));
   } else if (isGeneratedBody(pr.body)) {
     // Queueing again after a refusal: the commit list has moved, so the description has to move
     // with it. A description somebody typed themselves is left exactly as it is.
-    ghRun(['pr', 'edit', String(pr.number), '--body', body]);
+    step('updating the description', () => editPullRequestBody(pr.number, body, gh));
   }
   ghRun(['api', `repos/{owner}/{repo}/statuses/${tip}`, '-f', 'state=success', '-f', 'context=noacg/reviewed', '-f', `description=${description.slice(0, 140)}`]);
   // A pull request stamped long after its run - a bot's proposal reviewed hours later, or a branch
@@ -620,9 +631,11 @@ function queueOnGitHub(branch, tip, description, { why = '', risk = '' } = {}) {
   // The label marks a queued pull request for the ledger sync and the listing; auto-merge is what
   // hands it to GitHub's merge queue the moment its required checks (`CI gate`, `Reviewed`) pass.
   ghRun(['label', 'create', 'land', '--force', '--color', 'F5A623', '--description', 'Queued for the landing queue']);
-  ghRun(['pr', 'edit', String(pr.number), '--add-label', 'land']);
-  // No strategy flag: the merge queue owns the strategy, and `gh` refuses one when a queue is on.
-  ghRun(['pr', 'merge', String(pr.number), '--auto']);
+  step('adding the land label', () => addLandLabel(pr.number, gh));
+  // Only for the stamped commit: `--match-head-commit` locally, a head read before and after on
+  // the cloud session's REST route.
+  const merge = step('turning auto-merge on', () => enableAutoMerge({ number: pr.number, sha: tip }, gh));
+  if (merge.route === 'rest') console.log('gh refused GraphQL here; auto-merge was turned on over REST.');
   return pr;
 }
 

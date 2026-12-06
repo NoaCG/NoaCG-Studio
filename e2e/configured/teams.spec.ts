@@ -23,12 +23,19 @@
 // covers: src/control/graphicVerbs.ts, src/control/verbDispatch.ts, src/control/verbView.ts
 // covers: src/control/cueDraft.ts
 // covers: src/backend/teamProductions.ts, src/backend/assets.ts, src/backend/pacing.ts
+// covers: src/backend/savedRevision.ts, src/control/autoPublish.ts, src/components/home/useAutoPublish.ts
+// covers: src/control/publishParts.ts, src/control/publishRevision.ts, src/control/messageStaging.ts
+// covers: src/backend/teamDesigns.ts
+// A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
+// covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
 
 import { publishProduction } from '../_publish';
+import { closeScene, isLocalStack, lastTexts, openProduction, openScene, pageCues, run, serverState, setSwitch, type Scene } from './_five';
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import {
   dismissWizard,
   E2E_EMAIL,
+  E2E_PASSWORD,
   E2E_TEAMMATE_EMAIL,
   E2E_TEAMMATE_PASSWORD,
   haveCreds,
@@ -43,6 +50,9 @@ import {
 import { settleDurableWrites } from '../_durable';
 import { FAKE_JOIN_ROUTE, TEAM } from '../_teams';
 import { installDoor } from '../_door';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { ANON_KEY } from './_panel';
+import { applyPatch, applyToMap, canonicalJson, diff, unitMap, type PatchOp, type UnitMap } from '../../src/backend/unitPatch';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -806,9 +816,24 @@ test.describe('teams: the share door', () => {
         // B REPUBLISHES - the payload is pinned at publish, and A's publish predates B's and C's
         // graphics - and the output address is the one A's publish minted.
         await expect(ben.getByTestId('production-status')).toHaveAttribute('data-started', 'true');
+        // Since live-production-reliability P2 B's page adds the graphics A's publish lacks by itself;
+        // Publish changes is pressed for whatever else is left (the panel offers it only then).
         await ben.getByTestId('production-status').click();
-        await ben.getByTestId('panel-publish-changes').click();
-        await expect(ben.getByTestId('panel-publish-changes')).toHaveCount(0, { timeout: 30_000 });
+        const panelPublish = ben.getByTestId('panel-publish-changes');
+        const storedNames = () =>
+          ben.evaluate(async (id) => {
+            const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+            const { data } = await (await getSupabase())!.from('control_shows').select('published_ver').eq('id', id).maybeSingle();
+            return Object.keys((data as { published_ver?: { g?: Record<string, string> } } | null)?.published_ver?.g ?? {});
+          }, showId);
+        const allNamed = async () => {
+          const names = await storedNames();
+          return [gfx.anna, gfx.ben, gfx.cleo].every((n) => names.includes(n));
+        };
+        await expect.poll(async () => (await panelPublish.count()) > 0 || (await allNamed()), { timeout: 60_000 }).toBe(true);
+        if (await panelPublish.count()) await panelPublish.click();
+        await expect(panelPublish).toHaveCount(0, { timeout: 30_000 });
+        await expect.poll(allNamed, { timeout: 30_000, message: 'every member graphic is published' }).toBe(true);
         await ben.getByTestId('production-status').click();
         await expect(ben.getByTestId('production-status-panel')).toBeHidden();
         const benHeld = (await heldRundown(ben, showId))!;
@@ -922,5 +947,519 @@ test.describe('teams: the share door', () => {
         for (const context of contexts) await context.close();
       }
     });
+  });
+});
+
+// FIVE PEOPLE AT ONCE (docs/work-specs/live-publishing/spec.md, AC-6). Five signed-in accounts in
+// browser contexts of their own work one team production with automatic updates and partial writes
+// on: one takes and outs, one pastes messages and prepares cues from them, one presses the score's
+// Goal, and two type into their own cues at the same instant each tick. One editor's page reloads
+// part way through; the other loses its connection and gets it back. Afterwards: no command lost
+// (every Take ran on the output, the score moved once per Goal, every message became a cue), no
+// different cue overwritten (each editor's last text is in the team's record, in the publication
+// and on every page; the reloaded editor finds its text, the reconnected editor's offline text
+// arrives), and no conflicted copy anywhere.
+// This is the 30 s run the suite can afford; the ten-minute run, press to ran against a single page
+// and the 10 and 15 page runs use the same scene (e2e/configured/_five.ts) from
+// e2e/configured/measure/five.measure.ts, with their numbers in
+// docs/work-specs/live-publishing/evidence/phase-8.md.
+test.describe('five accounts at once', () => {
+  test.skip(!haveCreds || !SERVICE_ROLE_KEY || !isLocalStack(), 'five people: needs the local stack, its accounts and its service key (it mints accounts and writes the switches)');
+
+  let scene: Scene | null = null;
+  test.afterEach(async ({ page }, testInfo) => {
+    // On a failure, keep what each person's own page shows before the scene goes: a lost text is
+    // diagnosed from the typist's page (its record, its open cue editor), never from the record alone.
+    if (scene && testInfo.status !== testInfo.expectedStatus) {
+      for (const [i, p] of scene.people.entries()) {
+        const cues = await pageCues(p.page, scene.showId).catch((e) => String(e));
+        const editing = await p.page.getByTestId('cue-editor').locator('input[type="text"]').first().inputValue({ timeout: 2_000 }).catch(() => null);
+        // Why an edit stayed on the page: its save still owed, failed (and the line it said), or
+        // never attempted because the page could not author. Bounded like the read above, so a stuck
+        // page cannot keep the scene from closing.
+        const saving = await Promise.race([
+          p.page.evaluate(async (id) => {
+            const { getTeamState, teamEditOwed } = await __noacgImport('/src/backend/teamProductions.ts');
+            const { canAuthorAccount } = await __noacgImport('/src/model/durableStore.ts');
+            const s = getTeamState();
+            return { owed: teamEditOwed(id), saving: s.saving[id] ?? null, note: s.notes[id] ?? null, loadError: s.loadError, canAuthor: canAuthorAccount(), online: navigator.onLine };
+          }, scene.showId),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('no answer in 2 s')), 2_000)),
+        ]).catch((e) => String(e));
+        await testInfo.attach(`person-${i}-${p.role}.json`, { body: JSON.stringify({ email: p.email, cue: p.cue, editing, cues, saving }, null, 2), contentType: 'application/json' });
+        await testInfo.attach(`person-${i}-${p.role}.png`, { body: await p.page.screenshot().catch(() => Buffer.from('')), contentType: 'image/png' });
+      }
+    }
+    await closeScene(scene, page);
+    scene = null;
+  });
+
+  test('five people on one production: no command lost, no different cue overwritten', async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    scene = await openScene(browser, page, 5);
+    const before = await serverState(scene);
+    // Six Takes, each pressed while everyone works, however long the runner takes to drive the
+    // pages: a run that fits only five in 30 s goes on until the sixth has run (#2889).
+    const report = await run(scene, { ms: 30_000, takes: 6, tickMs: 3_000, messageEveryMs: 9_000, reloadAt: 0.3, offlineAt: 0.5, offlineMs: 8_000 });
+    expect(report.errors, 'every role ran to the end').toEqual([]);
+    expect(report.reloads, 'one page reloaded').toBe(1);
+    expect(report.offline, 'one page lost its connection and got it back').not.toBeNull();
+
+    // No command lost.
+    expect(report.takes.length).toBeGreaterThan(5);
+    expect(report.takes.filter((t) => t.ranAt === null).map((t) => t.label), 'every Take ran on the output').toEqual([]);
+    // The bound a 30 s window of as many Takes as fit used to imply, stated on its own so it does not
+    // depend on how fast the runner drives the pages (every Take ran in 53 to 522 ms over 40 runs, #2889).
+    expect(report.takes.filter((t) => t.ranAt !== null && t.ranAt - t.pressAt > 2_000).map((t) => `${t.label}: ${Math.round(t.ranAt! - t.pressAt)} ms`), 'every Take ran within 2 s of its press').toEqual([]);
+    expect(report.goals).toBeGreaterThan(3);
+    expect(report.messages.filter((m) => !m.prepared), 'every message became a cue').toEqual([]);
+
+    // Everything settles: the record, the publication and every page.
+    const last = lastTexts(report);
+    const s = scene;
+    await expect
+      .poll(async () => (await serverState(s)).score, { timeout: 20_000, message: 'the score moved once per Goal' })
+      .toBe(report.goals);
+    await expect
+      .poll(
+        async () => {
+          const state = await serverState(s);
+          return Object.fromEntries(Object.keys(last).map((cue) => [cue, { record: state.cues[cue], published: state.published.includes(last[cue]) }]));
+        },
+        { timeout: 30_000, message: "each editor's last text is in the team's record and in the publication" },
+      )
+      .toEqual(Object.fromEntries(Object.entries(last).map(([cue, text]) => [cue, { record: text, published: true }])));
+    await Promise.all(
+      s.people.map((p) =>
+        expect
+          .poll(async () => pickCues(await pageCues(p.page, s.showId), Object.keys(last)), {
+            timeout: 30_000,
+            message: `${p.email}'s page holds each editor's last text`,
+          })
+          .toEqual(last),
+      ),
+    );
+    const state = await serverState(s);
+    for (const label of [...s.takes, s.score]) expect(state.cues[label], `${label}, which nobody writes, keeps its text`).toBe(before.cues[label]);
+    for (const m of report.messages) expect(state.labels, `a cue from "${m.body}"`).toContain(m.body);
+    expect(state.conflicted, 'no conflicted copy anywhere').toEqual([]);
+    test.info().annotations.push({ type: 'press to ran (ms)', description: JSON.stringify(report.takes.map((t) => Math.round(t.ranAt! - t.pressAt))) });
+  });
+
+  function pickCues(cues: Record<string, string>, labels: string[]): Record<string, string> {
+    return Object.fromEntries(labels.map((l) => [l, cues[l]]));
+  }
+});
+
+// THE TEAM RECORD WITHOUT ITS DESIGNS (live-publishing G5, issue #2614), with the `team_designs`
+// switch on: a team record names each design once (`designRef`) and every page reads it whole; a
+// cue edit puts no design, even after a reload; a design change puts one. A page opened before the
+// update is played here by a browser context whose REST requests lose the designs mark, which is
+// exactly what the database sees of an older page: it is never handed a split record and cannot
+// write the production's record or publication, while its Takes still land.
+test.describe('team designs: one copy of each design per production', () => {
+  test.skip(!haveCreds || !haveTeammateCreds || !SERVICE_ROLE_KEY || !isLocalStack(), 'the switch is a service-role write: local stack, its accounts and its key only');
+  test.setTimeout(240_000);
+  test.afterEach(async () => {
+    await setSwitch('team_designs', false).catch(() => undefined);
+  });
+
+  const MARK = 'x-noacg-team-designs';
+  const REFUSED = 'Reload this page to edit';
+  // A small PNG, so the image round trip through Storage is part of what a reload re-reads.
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+  /** The team's rows, removed with the local stack's service role (the team owner's own delete runs
+   *  from a page that a failed step may have left mid-navigation). Teams this walk left behind are
+   *  swept first: one split record locks the older page's account out of every team it is in. */
+  async function dropDesignTeams(id?: string): Promise<void> {
+    const filter = id ? `id=eq.${id}` : `name=like.${encodeURIComponent('E2E team *designs')}`;
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/teams?${filter}`, { method: 'DELETE', headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` } });
+    expect(r.ok, `the walk's teams were removed: ${r.status} ${await r.text()}`).toBe(true);
+  }
+
+  /** A context whose REST requests never carry the designs mark: an older page, to the database. */
+  async function asOlderPage(context: BrowserContext): Promise<void> {
+    await context.route('**/rest/v1/**', (route) => {
+      const headers = { ...route.request().headers() };
+      delete headers[MARK];
+      return route.continue({ headers });
+    });
+  }
+
+  /** Cue edits and design changes go up now, not after the debounce. */
+  async function editCue(page: Page, showId: string, graphic: string, text: string): Promise<void> {
+    const error = await page.evaluate(async ({ id, graphic, text }) => {
+      const m = await __noacgImport('/src/model/shows.ts');
+      const { flushTeamProduction } = await __noacgImport('/src/backend/teamProductions.ts');
+      const show = m.loadShows().find((s: { id: string }) => s.id === id)!;
+      const g = show.graphics.find((x: { name: string }) => x.name === graphic)!;
+      const cue = show.cues!.find((c: { sourceId: string }) => c.sourceId === g.id)!;
+      m.updateShowCue(id, cue.id, { values: { ...cue.values, f0: text } });
+      return await flushTeamProduction(id);
+    }, { id: showId, graphic, text });
+    expect(error, `the edit to ${graphic} was saved`).toBeNull();
+  }
+
+  /** The stored row as a new page's session reads it: its form and each graphic's stored members. */
+  async function storedRow(page: Page, showId: string): Promise<{ form: number | null; graphics: Array<{ name: string; designRef?: string; template?: unknown }>; cues: Array<{ values?: Record<string, string> }> }> {
+    return page.evaluate(async (id) => {
+      const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+      const sb = (await getSupabase())!;
+      const { data, error } = await sb.from('team_productions').select('doc, doc_form').eq('id', id).single();
+      if (error) throw new Error(error.message);
+      const row = data as { doc: { graphics: Array<Record<string, unknown>>; cues: Array<{ values?: Record<string, string> }> }; doc_form: number | null };
+      return { form: row.doc_form, graphics: row.doc.graphics.map((g) => ({ name: String(g.name), designRef: g.designRef as string | undefined, template: g.template })), cues: row.doc.cues };
+    }, showId);
+  }
+
+  /** The designs this page holds, by graphic name, as canonical JSON. */
+  async function heldDesigns(page: Page, showId: string): Promise<Record<string, string>> {
+    return page.evaluate(async (id) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { canonicalJson } = await __noacgImport('/src/backend/unitPatch.ts');
+      const show = loadShows().find((s: { id: string }) => s.id === id)!;
+      return Object.fromEntries(show.graphics.map((g: { name: string; template: unknown }) => [g.name, canonicalJson(g.template)]));
+    }, showId);
+  }
+
+  /** One REST call as this page makes it (an older page's context strips the mark on the way). */
+  async function rest(page: Page, path: string, init: { method?: string; body?: unknown } = {}): Promise<{ status: number; text: string }> {
+    return page.evaluate(async ({ path, init }) => {
+      const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+      const { loadBackendConfig } = await __noacgImport('/src/backend/config.ts');
+      const sb = (await getSupabase())!;
+      const { data } = await sb.auth.getSession();
+      const { url, anonKey } = loadBackendConfig();
+      const r = await fetch(`${url}/rest/v1/${path}`, {
+        method: init.method ?? 'GET',
+        headers: { apikey: anonKey, authorization: `Bearer ${data.session!.access_token}`, 'content-type': 'application/json', 'x-noacg-production-copies': '1', 'x-noacg-team-designs': '1', prefer: 'return=representation' },
+        body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      });
+      return { status: r.status, text: await r.text() };
+    }, { path, init });
+  }
+
+  test('a cue edit stores no design; every page reads the record whole; an older page only plays out', async ({ browser }) => {
+    const contexts: BrowserContext[] = [];
+    const open = async (older = false) => {
+      const context = await browser.newContext();
+      contexts.push(context);
+      await installDoor(context);
+      if (older) await asOlderPage(context);
+      return context.newPage();
+    };
+    let teamId: string | null = null;
+    let ownTeamId: string | null = null;
+    const owner = await open();
+    try {
+      await setSwitch('team_designs', false);
+      await dropDesignTeams();
+      await signIn(owner);
+      await dismissWizard(owner).catch(() => undefined);
+      await owner.goto('/app#/home');
+      await expect(owner.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
+      // A production of two graphics, one with an image, moved into a new team and published.
+      const made = await owner.evaluate(async ({ name, png }) => {
+        const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+        const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
+        const { formatTemplate } = await __noacgImport('/src/format/formatCode.ts');
+        const m = await __noacgImport('/src/model/shows.ts');
+        const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+        const pick = Object.values(CATALOG).flat().find((v) => v.name === 'Hairline')!;
+        const draft = mergeDraft(initialDraft(), { variantId: pick.id, lines: pick.suggestedLines.map((l) => ({ ...l })), zone: null, logoEnabled: null, animation: { presetId: null, outPresetId: null }, paletteId: null, customPalette: null, fontId: null });
+        const base = await formatTemplate(buildDraftTemplate(pick, draft));
+        const { show, error } = m.createShowNamedChecked(name);
+        if (error) throw new Error(error);
+        for (const [n, assets] of [['Designs A', [{ path: 'logo.png', data: png }]], ['Designs B', []]] as const) {
+          const added = m.addGraphicToShow(show.id, { ...base, name: n, assets: [...(base.assets ?? []), ...assets] }, {});
+          if (added.error) throw new Error(added.error);
+        }
+        const failure = await commitDurableWrites();
+        if (failure) throw new Error(failure);
+        return { id: show.id };
+      }, { name: `Team designs ${Date.now()}`, png: PNG });
+      const team = await owner.evaluate(async ({ id, teamName }) => {
+        const { createTeam } = await __noacgImport('/src/backend/teams.ts');
+        const { moveProductionToTeam } = await __noacgImport('/src/backend/teamProductions.ts');
+        const { loadShows } = await __noacgImport('/src/model/shows.ts');
+        const { team, error } = await createTeam(teamName, 'Designs owner');
+        if (!team) throw new Error(`team: ${error}`);
+        const moved = await moveProductionToTeam(loadShows().find((s: { id: string }) => s.id === id)!, team.id);
+        if (moved.error) throw new Error(`move: ${moved.error}`);
+        return { id: team.id as string, code: team.joinCode as string };
+      }, { id: made.id, teamName: `${TEAM_NAME()} designs` });
+      teamId = team.id;
+      await owner.goto(`/app#/production/${made.id}`);
+      await expect(owner.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+      await publishProduction(owner);
+      expect((await storedRow(owner, made.id)).form, 'with the switch off the record stays whole').toBeNull();
+
+      // The older page opens the production while its record is still whole.
+      const older = await open(true);
+      await signInAs(older, E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD);
+      await dismissWizard(older).catch(() => undefined);
+      const joined = await older.evaluate(async ({ code }) => {
+        const { joinTeamByCode } = await __noacgImport('/src/backend/teams.ts');
+        const { refreshTeams } = await __noacgImport('/src/backend/teamProductions.ts');
+        const { error } = await joinTeamByCode(code, 'Older page');
+        await refreshTeams();
+        return error;
+      }, { code: team.code });
+      expect(joined).toBeNull();
+      await openProduction(older, made.id);
+
+      // The switch goes on; the owner's page reads it on its next load and splits its next save.
+      await setSwitch('team_designs', true);
+      await owner.reload();
+      await openProduction(owner, made.id);
+      const state = await owner.evaluate(async () => {
+        const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+        return (await (await getSupabase())!.rpc('team_designs_state')).data as { mark: boolean; on: boolean };
+      });
+      expect(state, 'a marked browser request reaches the database').toEqual({ installed: true, mark: true, on: true });
+      const puts: string[] = [];
+      owner.on('request', (r) => { if (r.url().endsWith('/rest/v1/rpc/team_designs_put')) puts.push(r.url()); });
+      await editCue(owner, made.id, 'Designs A', 'Split first');
+      let stored = await storedRow(owner, made.id);
+      expect(stored.form, 'the record is split (R5)').toBe(1);
+      expect(stored.graphics.every((g) => typeof g.designRef === 'string' && g.template === undefined), 'every graphic names its design and carries none (R16)').toBe(true);
+      expect(puts.length, 'the conversion put the designs').toBeGreaterThan(0);
+      const designs = await heldDesigns(owner, made.id);
+      expect(designs['Designs A']).toContain(PNG);
+
+      // Another new page reads the record whole: the same designs, image included, and the edit (R1).
+      const second = await open();
+      await signIn(second);
+      await openProduction(second, made.id);
+      expect(await heldDesigns(second, made.id)).toEqual(designs);
+
+      // After a reload a cue edit puts no design (R8), and the record stays split.
+      await owner.reload();
+      await openProduction(owner, made.id);
+      puts.length = 0;
+      await editCue(owner, made.id, 'Designs B', 'After reload');
+      expect(puts, 'a cue edit after a reload puts no design').toEqual([]);
+
+      // A design change puts that one design, and keeps the record split; the next cue edit puts none.
+      const changed = await owner.evaluate(async ({ id }) => {
+        const m = await __noacgImport('/src/model/shows.ts');
+        const { flushTeamProduction } = await __noacgImport('/src/backend/teamProductions.ts');
+        const g = m.loadShows().find((s: { id: string }) => s.id === id)!.graphics.find((x: { name: string }) => x.name === 'Designs B')!;
+        const { error } = m.setGraphicCopyScript(id, g.id, g.template.js, `${g.template.js}\n// changed`);
+        return error ?? (await flushTeamProduction(id));
+      }, { id: made.id });
+      expect(changed).toBeNull();
+      expect(puts.length, 'one design put for one design change').toBe(1);
+      const before = stored;
+      stored = await storedRow(owner, made.id);
+      expect(stored.form).toBe(1);
+      expect(stored.graphics.every((g) => typeof g.designRef === 'string' && g.template === undefined)).toBe(true);
+      expect(stored.graphics.find((g) => g.name === 'Designs B')!.designRef).not.toBe(before.graphics.find((g) => g.name === 'Designs B')!.designRef);
+      expect(stored.graphics.find((g) => g.name === 'Designs A')!.designRef).toBe(before.graphics.find((g) => g.name === 'Designs A')!.designRef);
+      puts.length = 0;
+      await editCue(owner, made.id, 'Designs A', 'After the change');
+      expect(puts).toEqual([]);
+      await expect.poll(async () => (await heldDesigns(second, made.id))['Designs B'], { timeout: 40_000, message: 'the other new page takes the new design on its next read' }).toBe((await heldDesigns(owner, made.id))['Designs B']);
+
+      // Two new pages save at once: one is refused (the token only, #2615), reads the split record
+      // through team_production_changes, makes it whole and merges; both edits stand, the record stays
+      // split, and both pages still hold every design (R1, R9).
+      await Promise.all([
+        editCue(owner, made.id, 'Designs A', 'Both at once A'),
+        editCue(second, made.id, 'Designs B', 'Both at once B'),
+      ]);
+      await expect.poll(async () => (await storedRow(owner, made.id)).cues.map((c) => c.values?.f0), { timeout: 40_000, message: 'both edits stand' })
+        .toEqual(expect.arrayContaining(['Both at once A', 'Both at once B']));
+      expect((await storedRow(owner, made.id)).form).toBe(1);
+      for (const p of [owner, second]) {
+        await expect.poll(async () => heldDesigns(p, made.id), { timeout: 40_000, message: 'each page holds every design whole' }).toEqual(await heldDesigns(owner, made.id));
+        expect(Object.values(await heldDesigns(p, made.id)).every((d) => d.length > 1000)).toBe(true);
+      }
+
+      // The older page: every read that would include the split row is refused, as a whole (R6).
+      const heads = await rest(older, 'team_productions?select=id,updated_at');
+      expect(heads.status).toBeGreaterThanOrEqual(400);
+      expect(heads.text).toContain(REFUSED);
+      const token = (await rest(owner, `team_productions?select=updated_at&id=eq.${made.id}`)).text;
+      const expected = (JSON.parse(token) as Array<{ updated_at: string }>)[0].updated_at;
+      for (const [fn, body] of [
+        ['team_production_save', { p_id: made.id, p_expected: expected, p_doc: { name: 'whole', graphics: [], cues: [] } }],
+        ['team_production_patch', { p_id: made.id, p_expected: expected, p_ops: [{ m: 'name', set: 'x', u: 'u' }] }],
+        // #2615's saves and its read of what changed (0124).
+        ['team_production_save_v2', { p_id: made.id, p_expected: expected, p_doc: { name: 'whole', graphics: [], cues: [] } }],
+        ['team_production_patch_v2', { p_id: made.id, p_expected: expected, p_ops: [{ m: 'name', set: 'x', u: 'u' }] }],
+        ['team_production_changes', { p_id: made.id, p_map: null }],
+      ] as const) {
+        const answer = await rest(older, `rpc/${fn}`, { method: 'POST', body });
+        expect(answer.text, `${fn} from an older page`).toContain(REFUSED);
+      }
+      // Nor can it write the publication (R7).
+      const publish = await rest(older, `control_shows?id=eq.${made.id}`, { method: 'PATCH', body: { title: 'From an older page' } });
+      expect(publish.text, 'a publish from an older page').toContain(REFUSED);
+      // Nor delete the production or its publication, even signed in as the team's owner (the only
+      // account allowed to delete): refused before anything is removed.
+      const olderOwner = await open(true);
+      await signIn(olderOwner);
+      const deleteRecord = await rest(olderOwner, `team_productions?id=eq.${made.id}&select=id`, { method: 'DELETE' });
+      expect(deleteRecord.text, 'an older page deleting the split production').toContain(REFUSED);
+      const deletePublication = await rest(olderOwner, `control_shows?id=eq.${made.id}&select=id`, { method: 'DELETE' });
+      expect(deletePublication.text, 'an older page deleting the publication').toContain(REFUSED);
+      expect((await storedRow(owner, made.id)).form, 'the record is still there, split').toBe(1);
+      // A team of the older page's own, with only a whole production: its heads poll (one query
+      // across all its teams) still fails while the split sibling exists; by-id reads of the whole
+      // production are recorded as the planner answers them (G5 section 8).
+      const own = await older.evaluate(async ({ teamName }) => {
+        const m = await __noacgImport('/src/model/shows.ts');
+        const { createTeam } = await __noacgImport('/src/backend/teams.ts');
+        const { moveProductionToTeam } = await __noacgImport('/src/backend/teamProductions.ts');
+        const { show } = m.createShowNamedChecked(`Older page's own ${Date.now()}`);
+        const { team, error } = await createTeam(teamName, 'Older page');
+        if (!team) throw new Error(`team: ${error}`);
+        const moved = await moveProductionToTeam(m.loadShows().find((s: { id: string }) => s.id === show.id)!, team.id);
+        return { id: show.id as string, teamId: team.id as string, error: moved.error };
+      }, { teamName: `${TEAM_NAME()} older designs` });
+      ownTeamId = own.teamId;
+      expect(own.error, 'the older page made a whole team production of its own').toBeNull();
+      const polled = await rest(older, 'team_productions?select=id,updated_at');
+      expect(polled.text, "the older page's heads poll, with a whole production of another team in it").toContain(REFUSED);
+      const byId = await rest(older, `team_productions?select=id&id=eq.${own.id}`);
+      test.info().annotations.push({ type: 'older page by-id read of a whole production beside a split one', description: `${byId.status} ${byId.text.slice(0, 120)}` });
+      expect(byId.status === 200 || byId.text.includes(REFUSED), `either read as today or refused with the words: ${byId.status} ${byId.text}`).toBe(true);
+      // Its Takes still land (R14): a command row appears for the press.
+      const commands = async () => JSON.parse((await rest(owner, `control_events?select=id&show_id=eq.${made.id}`)).text).length as number;
+      const sent = await commands();
+      await selectCueFor(older, 'Designs A');
+      await older.getByTestId('verb-take').click();
+      await expect.poll(commands, { timeout: 20_000, message: "the older page's Take reached the output's command log" }).toBeGreaterThan(sent);
+      // The record kept every new page's edit.
+      expect((await storedRow(owner, made.id)).cues.map((c) => c.values?.f0)).toEqual(expect.arrayContaining(['Both at once A', 'Both at once B']));
+    } finally {
+      await setSwitch('team_designs', false).catch(() => undefined);
+      for (const c of contexts) await c.close().catch(() => undefined);
+      if (teamId) await dropDesignTeams(teamId);
+      if (ownTeamId) await dropDesignTeams(ownTeamId);
+    }
+  });
+});
+
+// A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, docs/work-specs/live-publishing/evidence/fix-2615.md).
+// The real functions of 0124 on the stack, two accounts writing random edits over compare-and-swap,
+// and a reader holding older versions. The oracle is G4's own `diff` (src/backend/unitPatch.ts), not
+// a copy of the read: each answer, applied to the kept version, is the stored record, and names
+// exactly the members and elements `diff` finds changed between the two versions.
+test.describe('a refused team save reads only what changed', () => {
+  test.skip(!haveCreds || !haveTeammateCreds, 'needs the configured account and its teammate');
+
+  test('random edits by two writers: every read rebuilds the record and names only what changed', async () => {
+    test.setTimeout(60_000);
+    const client = async (email: string, password: string): Promise<{ sb: SupabaseClient; userId: string }> => {
+      // The build mark this build's pages send (src/backend/supabase.ts), so 0115's guard admits the writes.
+      const sb = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false }, global: { headers: { 'x-noacg-production-copies': '1' } } });
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      return { sb, userId: data.user.id };
+    };
+    const [{ sb: anna, userId: annaId }, { sb: ben }] = await Promise.all([client(E2E_EMAIL, E2E_PASSWORD), client(E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD)]);
+    const { data: made, error: teamError } = await anna.from('teams').insert({ name: `E2E team 2615 ${Date.now()}` }).select('id, join_code').single();
+    expect(teamError).toBeNull();
+    const team = made as { id: string; join_code: string };
+    const id = crypto.randomUUID();
+    try {
+      expect((await anna.rpc('team_join', { p_code: team.join_code, p_display_name: 'Anna' })).error).toBeNull();
+      expect((await ben.rpc('team_join', { p_code: team.join_code, p_display_name: 'Ben' })).error).toBeNull();
+      // A seeded generator (mulberry32), so a failure names a run that can be repeated.
+      let seed = 2615;
+      const rand = (n: number) => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return (((t ^ (t >>> 14)) >>> 0) % n);
+      };
+      type Doc = Record<string, unknown>;
+      const cue = (i: number) => ({ id: `c${i}`, label: `cue ${i}`, values: { n: i } });
+      let doc: Doc = {
+        name: 'Seed', n: 0, tags: ['a', 'b'],
+        cues: [0, 1, 2, 3].map(cue),
+        graphics: [{ id: 'g0', name: 'Strap', template: { html: '<p>0</p>' } }, { id: 'g1', name: 'Score', template: { html: '<p>1</p>' } }],
+        bindings: [{ key: 'k0', v: 0 }],
+        shifty: [{ id: 's0', name: 'x' }],
+        empty: [],
+      };
+      const { data: row, error: insertError } = await anna.from('team_productions').insert({ id, team_id: team.id, doc, updated_by: annaId }).select('updated_at').single();
+      expect(insertError).toBeNull();
+      let token = (row as { updated_at: string }).updated_at;
+      let next = 4;
+      // Every kind of edit in turn, its details random.
+      const edit = (d: Doc, kind: number): Doc => {
+        const out: Doc = { ...d };
+        const cues = [...((out.cues as Doc[]) ?? [])];
+        switch (kind % 11) {
+          case 0: if (cues.length) { const i = rand(cues.length); cues[i] = { ...cues[i], label: `typed ${rand(1000)}` }; } break;
+          case 1: cues.splice(rand(cues.length + 1), 0, cue(next++)); break;
+          case 2: if (cues.length > 1) cues.splice(rand(cues.length), 1); break;
+          case 3: if (cues.length > 1) { const [m] = cues.splice(rand(cues.length), 1); cues.splice(rand(cues.length + 1), 0, m); } break;
+          case 4: { const which = rand(2); out.graphics = (out.graphics as Doc[]).map((g, i) => (i === which ? { ...g, template: { html: `<p>${rand(1000)}</p>` } } : g)); break; }
+          case 5: out.n = rand(1000); break;
+          case 6: if ('tags' in out) delete out.tags; else out.tags = ['c']; break;
+          case 7: out.shifty = rand(2) ? [{ id: 's0', name: 'x' }] : [{ id: 's0', name: 'y' }, { id: 's0', name: 'z' }]; break;
+          case 8: out.empty = rand(2) ? [] : [{ key: 'e0' }]; break;
+          case 9: cues[cues.length - 1] = { ...cues[cues.length - 1], label: `last ${rand(1000)}` }; break;
+          default: out.bindings = [{ key: `k${rand(3)}`, v: rand(5) }]; break;
+        }
+        out.cues = cues;
+        return out;
+      };
+      const stored = async (): Promise<{ doc: Doc; at: string }> => {
+        const { data, error } = await anna.from('team_productions').select('doc, updated_at').eq('id', id).single();
+        expect(error).toBeNull();
+        return { doc: (data as { doc: Doc }).doc, at: (data as { updated_at: string }).updated_at };
+      };
+      // The reader keeps versions read through the real function, and checks each next read against G4's diff.
+      let kept: { doc: Doc; map: UnitMap } = { doc: {}, map: {} };
+      let refused = 0, reads = 0;
+      const read = async () => {
+        const before = kept;
+        const { data, error } = await ben.rpc('team_production_changes', { p_id: id, p_map: { f: 's1', m: before.map } });
+        expect(error).toBeNull();
+        const answer = data as { updated_at: string; ops: PatchOp[] };
+        const now = await stored();
+        expect(answer.updated_at, 'the stored record did not move during the read').toBe(now.at);
+        const rebuilt = applyPatch(before.doc, answer.ops);
+        expect(canonicalJson(rebuilt), 'the answer on the kept version is the stored record').toBe(canonicalJson(now.doc));
+        const named = (ops: PatchOp[]) => ops.map((op) => ('put' in op
+          ? `${op.m}:${op.put.map((p) => (p.v as Doc)[op.by]).join(',')}:-${op.del.join(',')}`
+          : 'drop' in op ? `${op.m}:drop` : `${op.m}:set`)).sort();
+        const expected = (await diff(Object.keys(before.doc).length ? await unitMap(before.doc) : null, now.doc)).ops;
+        expect(named(answer.ops), 'the answer names exactly what changed').toEqual(named(expected));
+        kept = { doc: rebuilt, map: applyToMap(before.map, answer.ops, rebuilt) };
+        reads++;
+      };
+      await read();
+      for (let step = 0; step < 66; step++) {
+        const writer = step % 3 === 0 ? ben : anna;
+        // Sometimes a writer saves on a stale token: the refusal must carry no document.
+        const stale = rand(4) === 0;
+        doc = edit(doc, step);
+        const { data, error } = await writer.rpc('team_production_save_v2', { p_id: id, p_expected: stale ? '2000-01-01T00:00:00Z' : token, p_doc: doc });
+        expect(error).toBeNull();
+        const answer = data as { saved: boolean; updated_at: string; rev: number; doc?: unknown };
+        if (answer.saved) token = answer.updated_at;
+        else {
+          refused++;
+          expect(answer.doc, 'a refusal carries no document').toBeUndefined();
+          expect(JSON.stringify(answer).length).toBeLessThan(1024);
+          expect(answer.updated_at).toBe(token);
+          doc = (await stored()).doc;
+        }
+        if (rand(2) === 0) await read();
+      }
+      await read();
+      expect(refused).toBeGreaterThan(3);
+      expect(reads).toBeGreaterThan(8);
+    } finally {
+      await anna.from('team_productions').delete().eq('id', id);
+      await anna.from('teams').delete().eq('id', team.id);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_PLAYOUT_CHANNEL, MIN_PLAYOUT_CHANNEL } from '../model/shows';
+import MediaFolderSetting from './MediaFolderSetting';
 import {
   channelLabel,
   bridgePaired,
@@ -300,6 +301,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
               value={settings.agentUrl}
               onChange={(e) => set({ agentUrl: e.target.value })}
               placeholder="http://127.0.0.1:8899"
+              data-suggest="http://127.0.0.1:8899"
               spellCheck={false}
               data-testid="bridge-url"
             />
@@ -343,6 +345,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
               value={settings.host}
               onChange={(e) => set({ host: e.target.value })}
               placeholder="127.0.0.1"
+              data-suggest="127.0.0.1"
               spellCheck={false}
               data-testid="caspar-host"
             />
@@ -513,6 +516,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
             ))}
           </select>
         </div>
+        {paired && configured && <MediaFolderSetting settings={settings} />}
       </div>
       {/* WHERE THE SETUP ABOVE IS KEPT (D17): in NoaCG Bridge for this server, so every browser and
           account paired with it opens with it, or in this browser only, and why. */}
@@ -567,7 +571,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
       )}
       <p className="hint">
         <a
-          href="/downloads#browsers"
+          href="/tools#browsers"
           target="_blank"
           rel="noopener"
           title="noacg caspar status in a terminal makes the same call without a browser. Chrome, Edge and Firefox work; Safari refuses a secure page reaching a local address."

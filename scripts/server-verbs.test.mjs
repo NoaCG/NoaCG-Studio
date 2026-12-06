@@ -99,6 +99,14 @@ test('the refusal holds up only a Take: Out goes whatever it says', async () => 
   assert.deepEqual(h.sent.map((s) => s.action.verb), ['out']);
 });
 
+test('an Out owed to a Take that may still air goes where that Take went; a Take never moves by it (#2811)', async () => {
+  const r = rundownOf([cue('a', 'a')], [vt('a')]);
+  const h = harness();
+  assert.equal((await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'out', { label: 'Out', options: { at: slot(3, 40) } }))).ok, true);
+  assert.equal((await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'take', { options: { at: slot(3, 40) } }))).ok, true);
+  assert.deepEqual(h.sent.map((s) => `${s.action.verb} ${s.action.slot.channel}-${s.action.slot.layer}`), ['out 3-40', 'take 2-10']);
+});
+
 test('the order (W1): settings read at the press, the action built and sent, folded, the server woken, then the save', async () => {
   const r = rundownOf([cue('s', 's')], [strap]);
   const h = harness();
@@ -148,7 +156,7 @@ test('a refused action folds nothing and wakes nothing; its sentence is the Brid
   const r = rundownOf([cue('a', 'a')], [vt('a')]);
   const h = harness({ states: ['server'] });
   const outcome = await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[0], 'take'));
-  assert.deepEqual(outcome, { ok: false, note: 'Take did not reach the playout server: refused (server)', accepted: [] });
+  assert.deepEqual(outcome, { ok: false, note: 'Take failed: refused (server)', accepted: [] });
   assert.equal(h.log.includes('fold'), false);
   assert.equal(h.log.includes('wake'), false);
   assert.deepEqual(h.store.ownership.get().onAir, {});
@@ -207,7 +215,7 @@ test('the move-off refused: the run does not go, and the sentence is the Out\'s'
   const r = folderRundown();
   const h = harness({ states: ['server'], onAir: { a: { cueId: 'a', slot: slot(3, 10) } } });
   const outcome = await runAndRecord(h.recorded, h.io, intentOf(r, r.cues[1], 'take', { label: 'Take of Opening' }));
-  assert.deepEqual(outcome, { ok: false, note: 'Take of Opening did not reach the playout server: refused (server)', accepted: [] });
+  assert.deepEqual(outcome, { ok: false, note: 'Take of Opening failed: refused (server)', accepted: [] });
   assert.equal(h.sent.length, 1);
   assert.equal(h.log.includes('wake'), false);
 });
@@ -323,6 +331,26 @@ test('vMix live Ending keeps the selected instance and clock anchor through Hold
     assert.deepEqual(r.h.store.timing.get()[address], { ...timing, loop: end === 'loop' });
   }
   assert.deepEqual(r.sent.map(([, verb]) => verb), ['take', 'ending', 'ending', 'ending']);
+});
+
+test('a live vMix ending reply needs the held Bridge session and an advancing generation', async (t) => {
+  for (const [session, generation] of [['mix', 1], ['new-session', 2]]) {
+    await t.test(`${session} generation ${generation}`, async () => {
+      const rig = vmixRig();
+      await rig.press(rig.a, 'take');
+      const before = rig.h.store.ownership.get();
+      const time = rig.h.store.timing.get();
+      const { instance } = before.onAir[rig.clips.id];
+      rig.h.io.act = async () => ({ state: 'ok', detail: 'accepted', session, generation, instance });
+
+      const edited = { ...rig.a, playback: { end: 'loop' } };
+      const result = await rig.press(edited, 'ending');
+      assert.equal(result.ok, false);
+      assert.match(result.note, /player state changed before the action reply/);
+      assert.equal(rig.h.store.ownership.get(), before);
+      assert.equal(rig.h.store.timing.get(), time);
+    });
+  }
 });
 
 test('vMix serializes explicitly selected live endings for the same instance and revokes them on replacement', async () => {

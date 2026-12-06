@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import test, { mock } from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { createChatIntake } = await import('../src/audience/chatIntake.ts');
+const { CHAT_ADD_RETRY_MS, CHAT_READ_LIMIT_MS, CHAT_SEND_LIMIT_MS, createChatIntake } = await import('../src/audience/chatIntake.ts');
 const { CHAT_VOTE_ALLOWANCE_MS, voteOption, inVoteWindow, latestPerVoter } = await import('../src/audience/chatVotes.ts');
 const { createLocalAudience } = await import('../src/audience/localAudience.ts');
 const { openRoundOf } = await import('../src/audience/audienceTypes.ts');
@@ -463,4 +463,158 @@ test('a retried send never overwrites a newer vote said in the same second (C4)'
   await drain();
   assert.deepEqual(await chat(q), [0, 1], 'the retried A does not replace B');
   assert.equal(intake.sources()[0].votes, 1);
+});
+
+test('with changes off, a chat voter counts once, by the first vote said: in one batch, across batches, and after a line outside the window (0127)', async (t) => {
+  clock(t, yt.goLiveAt);
+  const { backend, wire, chat } = room(t);
+  const q = await backend.goLive({ ...VOTE, allowChange: false });
+  const intake = wire(createChatIntake());
+  t.after(() => intake.stopAll());
+  const source = intake.addTest('T');
+  mock.timers.setTime(at(yt.goLiveAt, 5));
+  // One batch: A then B from one voter counts A.
+  source.push('Viewer', 'A', 'f1', { at: at(yt.goLiveAt, 1), voter: 'yt:UCfirst' });
+  source.push('Viewer', 'B', 'f2', { at: at(yt.goLiveAt, 2), voter: 'yt:UCfirst' });
+  await drain();
+  assert.deepEqual(await chat(q), [1, 0, 0]);
+  // A later batch changes nothing.
+  source.push('Viewer', 'C', 'f3', { at: at(yt.goLiveAt, 3), voter: 'yt:UCfirst' });
+  await drain();
+  assert.deepEqual(await chat(q), [1, 0, 0]);
+  assert.equal(intake.sources()[0].votes, 1);
+
+  // The provider's own door: a line said before the window does not take the voter's one vote.
+  const counted = await backend.chatVotes(q.id, [
+    { voter: 'tw:early', option: 0, at: new Date(at(yt.goLiveAt, -10)).toISOString() },
+    { voter: 'tw:early', option: 1, at: new Date(at(yt.goLiveAt, 2)).toISOString() },
+  ]);
+  assert.equal(counted.counted, 1);
+  assert.deepEqual(await chat(q), [1, 1, 0]);
+});
+
+// ── One stalled or failed call never holds what comes after it (issue #2342) ───────────────────
+// setTimeout is mocked with the clock here, so a limit or a retry passes only when the test says.
+
+const timedClock = (t, ms) => {
+  mock.timers.enable({ apis: ['Date', 'setTimeout'], now: ms });
+  t.after(() => mock.timers.reset());
+};
+const later = async (ms) => {
+  mock.timers.tick(ms);
+  await drain();
+};
+const POLL = (openedAt) => ({ id: 'r1', kind: 'poll', options: ['A', 'B'], openedAt: new Date(openedAt).toISOString(), closedAt: null });
+
+test('a vote send that never answers fails after its limit and is retried, and the next vote still goes out', async (t) => {
+  timedClock(t, tw.goLiveAt);
+  const sent = [];
+  let calls = 0;
+  const intake = createChatIntake();
+  intake.setVotes({
+    live: async () => POLL(tw.goLiveAt),
+    send: (roundId, votes) => {
+      calls += 1;
+      if (calls === 1) return new Promise(() => {}); // never answers
+      sent.push(votes.map((v) => v.voter));
+      return Promise.resolve({ counted: votes.length });
+    },
+  });
+  const source = intake.addTest('T');
+  source.push('One', 'a', 's1', { at: at(tw.goLiveAt, 0), voter: 'tw:1' });
+  await drain();
+  source.push('Two', 'b', 's2', { at: at(tw.goLiveAt, 0), voter: 'tw:2' });
+  await drain();
+  await later(CHAT_SEND_LIMIT_MS);
+  assert.deepEqual(sent, [['tw:2']], 'the next vote went out once the first call ran out of time');
+  await later(CHAT_ADD_RETRY_MS);
+  assert.deepEqual(sent, [['tw:2'], ['tw:1']], 'the timed-out vote was tried again');
+  assert.equal(intake.sources()[0].votes, 2);
+});
+
+test('a vote send that throws does not stop the votes after it', async (t) => {
+  timedClock(t, tw.goLiveAt);
+  const sent = [];
+  let calls = 0;
+  const intake = createChatIntake();
+  intake.setVotes({
+    live: async () => POLL(tw.goLiveAt),
+    send: (roundId, votes) => {
+      calls += 1;
+      if (calls === 1) throw new Error('broken before it was sent');
+      sent.push(votes.map((v) => v.voter));
+      return Promise.resolve({ counted: votes.length });
+    },
+  });
+  const source = intake.addTest('T');
+  source.push('One', 'a', 't1', { at: at(tw.goLiveAt, 0), voter: 'tw:1' });
+  await drain();
+  source.push('Two', 'b', 't2', { at: at(tw.goLiveAt, 0), voter: 'tw:2' });
+  await drain();
+  assert.deepEqual(sent, [['tw:2']]);
+  await later(CHAT_ADD_RETRY_MS);
+  assert.deepEqual(sent, [['tw:2'], ['tw:1']]);
+  assert.equal(intake.sources()[0].votes, 2);
+});
+
+test('a reading of what is live that never answers does not hold later chat lines', async (t) => {
+  timedClock(t, tw.goLiveAt);
+  let reads = 0;
+  const added = [];
+  const intake = createChatIntake();
+  intake.setAdd(async (items) => (added.push(...items.map((i) => i.body)), items));
+  intake.setVotes({
+    live: () => (++reads === 1 ? new Promise(() => {}) : Promise.resolve(null)),
+    send: async (roundId, votes) => ({ counted: votes.length }),
+  });
+  const source = intake.addTest('T');
+  source.push('Viewer', 'Hello', 'u1');
+  await drain();
+  source.push('Viewer', 'Still here', 'u2');
+  await drain();
+  await later(CHAT_READ_LIMIT_MS);
+  await later(CHAT_ADD_RETRY_MS);
+  assert.deepEqual(added, ['Hello', 'Still here']);
+  source.push('Viewer', 'And later', 'u3');
+  await drain();
+  assert.deepEqual(added, ['Hello', 'Still here', 'And later']);
+});
+
+test('votes from two sources in one batch go as one call per source, so a drop lands on its own source', async (t) => {
+  timedClock(t, tw.goLiveAt);
+  const calls = [];
+  const intake = createChatIntake();
+  intake.setVotes({
+    live: async () => POLL(tw.goLiveAt),
+    // The server counts the YouTube vote and not the Twitch one (an older vote it already holds).
+    send: async (roundId, votes) => (calls.push(votes.map((v) => v.voter)), { counted: votes.filter((v) => v.voter.startsWith('yt:')).length }),
+  });
+  const twitch = intake.addTest('Twitch');
+  const youtube = intake.addTest('YouTube');
+  twitch.push('Tee', 'a', 'm1', { at: at(tw.goLiveAt, 0), voter: 'tw:1' });
+  youtube.push('Why', 'b', 'm2', { at: at(tw.goLiveAt, 0), voter: 'yt:UC1' });
+  await drain();
+  assert.deepEqual(calls, [['tw:1'], ['yt:UC1']]);
+  const [tState, yState] = [twitch.source.id, youtube.source.id].map((id) => intake.sources().find((s) => s.id === id));
+  assert.deepEqual([tState.votes, tState.dropped], [0, 1], 'Twitch: the vote the server did not count');
+  assert.deepEqual([yState.votes, yState.dropped], [1, 0], 'YouTube: its vote counted');
+});
+
+test('a change listener that throws neither stops the votes nor counts one twice', async (t) => {
+  timedClock(t, tw.goLiveAt);
+  t.mock.method(console, 'error', () => {});
+  const sent = [];
+  const intake = createChatIntake();
+  intake.onChange(() => {
+    throw new Error('a broken panel');
+  });
+  intake.setVotes({ live: async () => POLL(tw.goLiveAt), send: async (roundId, votes) => (sent.push(votes.length), { counted: votes.length }) });
+  const source = intake.addTest('T');
+  source.push('One', 'a', 'v1', { at: at(tw.goLiveAt, 0), voter: 'tw:1' });
+  await drain();
+  source.push('Two', 'b', 'v2', { at: at(tw.goLiveAt, 0), voter: 'tw:2' });
+  await drain();
+  await later(CHAT_ADD_RETRY_MS);
+  assert.deepEqual(sent, [1, 1], 'each vote sent once, none retried');
+  assert.equal(intake.sources()[0].votes, 2);
 });

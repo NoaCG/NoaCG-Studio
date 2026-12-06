@@ -97,6 +97,15 @@ measured defect; §3 holds the evidence:
   drives the panel's growth, because widening gives it nothing. **Only what is drawn INSIDE the
   box bounds anything** - a plate standing beside another plate is not that line's furniture
   (`svgInsidePanel`, owner walk 2026-09-02).
+- **A line ON its bar has that bar; a line on nothing has what is drawn, cut to the frame.**
+  The panel search (`svgFitPanel`) asks a shape that holds the line outright, then one it SITS ON
+  (half its height covered, starting within half its height of the left edge: the step's
+  `lineSitsIn`), and a frame-sized shape last. A line with no panel takes the picture or shape
+  under it, else what is drawn past it, else the frame; stops at what is beside it, sharing the
+  gap with a line growing towards it; and every room is cut to the frame, nested viewports and
+  clips. `svgFitContainer` stays word for word as `assets/svgFitUpgrade.ts` pins it.
+- **`wrap: false` keeps a line on ONE line** (`NOACG_LAYOUT.lines`, the step's "stays on one
+  line"): it fills sideways, then shrinks; an operator's own breaks are still kept.
 - **EVERY LINE HAS AN ALIGNMENT, and it is read off where the designer drew it** (`svgAlignOf`,
   owner walk 2026-09-02; design `docs/TEXT_BOX_BINDING.md`). Nothing is asked and nothing is
   stored: on each axis the drawn insets are compared and the line is CENTRED when its centre sits
@@ -184,6 +193,13 @@ no rule exists. §6c carries the mechanism; these are the tripwires.
   default, and where Illustrator puts it since it writes the position in the transform. The value is
   read back through `svgFitValue`, because `textContent` joins tspans with nothing between.
 
+**A box the author SET beats every search** (`lines[].box`, `svgSaidBox`): the fit measures the
+line there first, and a rule on that box counts only the lines set in it. A DRAWN box is an
+unpainted rect marked `data-noacg-area`; every search for what is drawn round a line skips it
+(`SVG_DRAWN_RECT`), and `svgFitContainer` stays word for word, so its answer is dropped in
+`svgFitPanel` instead. **A `cut` row splits rather than moves** (svgGrowth.js "THE CUT LINE"): built
+once, reused through `__noacgCut`, taken off at rest, never cutting text.
+
 A graphic with an EMPTY table never moves, and a lower third's default row is measured at design
 time by the wizard, never at play time (`src/components/wizard/AGENTS.md`).
 
@@ -209,6 +225,11 @@ adds no emitted JS**: a behaviour that needs a line is a missing FIELD KIND in t
   THREE drivers: a state entry (`noacgRepaint` on every recipe state), a data write
   (`noacgRepaintData`) and the clock's tick (`clockPainted`).
 - The validator pairs the table with its runtime and checks every state and field a rule names.
+- **A table may ask only for words its own runtime reads** (`behaviourReads.ts`): the runtime emits
+  `NOACG_BEHAVIOUR_READS`, a saved one without it reads the frozen pre-TL2 list, and a NEW kind,
+  fact, derivation, rule key or value goes into `READS_ADDED` in the commit that teaches the runtime
+  to read it (`scripts/behaviour-reads.test.mjs` fails otherwise). A runtime fix that adds no word
+  changes nothing there.
 - **A graphic composes ONE full recipe at most with any number of INSTANCED ones** (`switch`,
   `choice` - `DesignSvg.extras`), each namespaced by its name (`ctx.ns` / `ctx.nsId`); the parts
   merge into one table, one runtime and one machine (`composeParts`).
@@ -225,7 +246,9 @@ adds no emitted JS**: a behaviour that needs a line is a missing FIELD KIND in t
   **A styled ROLL is one text** (owner ruling): at the take, everything else drawn in the
   list's column inside the window moves into the rolled group (`creditsRiders`), so a title never
   sits still while rows pass over it; backgrounds, what stands beside the column and an operator's
-  field (the entrance poses it line by line, which would move the measure) stay put.
+  field (the entrance poses it line by line, which would move the measure) stay put. What is drawn
+  wholly below the drawn list rides from anywhere, keeping its drawn gap under the LAST ROW BUILT,
+  set again at every take (`creditsDrawnEnd`).
   **The list's first line is the show title** (owner ruling): a text drawn above the roles in
   a third look is the binding's `title`, never a field, and a first line that is not a role is
   painted as its copy where it was drawn (`creditsTitleOf`, `creditsTitle`).

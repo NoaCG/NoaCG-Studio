@@ -148,7 +148,8 @@ learn about, and there is no channel that would ever tell it. So:
 
 The imported poll already dropped the catalog board's 20-second auto-close, on the grounds that a
 timer nobody drew closing a real audience vote is a hazard rather than a safety net. This design
-promotes that from a UX judgement to a **wire requirement**: the arrow had to go anyway.
+promotes that from a UX judgement to a **wire requirement**: the arrow had to go anyway. It went
+from the catalog boards too (#2333), so no vote board closes itself.
 
 ### 4c. Legality - only APPROXIMATED, and it has no faithful expression
 

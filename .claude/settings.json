@@ -1,4 +1,6 @@
 {
+  "model": "opus",
+  "effortLevel": "medium",
   "permissions": {
     "allow": [
       "Bash(npm run build)",
@@ -117,6 +119,10 @@
       "Bash(gh pr merge * --auto --merge --match-head-commit *)",
       "PowerShell(gh pr merge * --auto --match-head-commit *)",
       "PowerShell(gh pr merge * --auto --merge --match-head-commit *)",
+      "Bash(gh api repos/NoaCG/NoaCG-Studio/issues -f title=*)",
+      "PowerShell(gh api repos/NoaCG/NoaCG-Studio/issues -f title=*)",
+      "Bash(gh api -X POST repos/NoaCG/NoaCG-Studio/actions/workflows/*/dispatches *)",
+      "PowerShell(gh api -X POST repos/NoaCG/NoaCG-Studio/actions/workflows/*/dispatches *)",
       "mcp__ccd_pr__set_auto_merge",
       "Bash(node scripts/jobs.mjs requeue)",
       "Bash(node scripts/jobs.mjs requeue *)",

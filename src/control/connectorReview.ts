@@ -214,7 +214,8 @@ export type ConnectorPlan =
  * value its own path, a list its columns and record key); another graphic's keep their output as
  * stored. A reused source keeps its config revision, so the recipe is stamped with it; a new one
  * starts at 1. The configuration is rebuilt from known keys only and the recipe let through only
- * when `readSourceRecipe` reads it.
+ * when `readSourceRecipe` reads it. A stored recipe it cannot read (made for another source or
+ * config revision, malformed, or of a later version) refuses the save rather than being replaced.
  */
 export function connectorPlan(o: {
   graphic: string;
@@ -246,6 +247,12 @@ export function connectorPlan(o: {
 
   // What the source already holds, for the leaves another graphic still reads.
   const before = stored ? readSourceRecipe(stored.mapping, id, configRevision) : null;
+  // A stored recipe this build cannot read is refused, never replaced: its outputs (another
+  // graphic's reading of a leaf, a format) cannot be carried over, so a new recipe would drop them.
+  if (before?.status === 'invalid' || before?.status === 'read-only') {
+    const why = before.status === 'invalid' ? before.error : `it is version ${before.version}, a later one`;
+    return { error: `This connector's saved mapping cannot be read here (${why}). It is kept as it is: saving would drop how its fields read it.` };
+  }
   const outputs: Record<string, RecipeValue | RecipeList> = {};
   const lists: Record<string, SourceListAdapter> = {};
   if (before?.status === 'ok') for (const [leaf, out] of Object.entries(before.recipe.outputs)) if (bound.has(leaf)) outputs[leaf] = out;

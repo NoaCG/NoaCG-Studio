@@ -12,12 +12,26 @@ Companion 4.3 or later (the steps below use Companion 5.1's words). If **NoaCG: 
 
 1. Publish the production in NoaCG once. On the production page open **Setup**, then **Stream Deck panel…**. Press **Pair a panel**. A code like `ABCD-EFGH` appears. It works once, for five minutes.
 2. In Companion, open **Connections**, type `NoaCG` in the search box on the right, press **Add** beside **NoaCG: NoaCG Studio**, then **Add** again. Type the code into **Pairing code**, give the panel a name in **Panel name**, and press **Save**. The code field clears and the panel appears in the page's list.
-3. Keep the production page open. It answers the panel by itself; the header shows **Panel ✓**.
+3. Keep the production page open. It answers the panel by itself; the header shows **Companion connected** in green.
 4. Open **Buttons**, then the **Presets** tab, press **NoaCG**, open a section and drag keys onto your buttons: **Show control** (Take, Out, Next and the rest), **Server clip** (the clip clock), **Cues** (Select, Take and Play now keys for each cue of your rundown, and a Select key for each folder), and **Pinned graphics** (the live controls of each graphic you pinned on the production page; until you pin one, it holds only a line saying to).
 
 The usual way to run a show: a **Select a cue** key picks the cue, and the **Take** key from **Show control** airs it. The **Pinned graphics** keys go straight to air. So do **Take a cue now** and **Play now, keep selection**, for a cue you want on air without moving the selection.
 
 To stop a panel, press **Revoke** beside it in the page's panel list. To pair again, clear **Panel key** and type a new code.
+
+### Pair again, or update the module?
+
+The production page's header says whether Companion is connected. The module reports to NoaCG every 15 seconds, so the page turns green only while it hears from Companion.
+
+| The header says                 | What to do                                                                                                                                                      |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Companion connected             | Nothing: the keys work.                                                                                                                                         |
+| Companion connecting            | Wait. The module connects by itself, also after a network drop or a NoaCG update; its keys work once this turns green.                                          |
+| Companion not seen since a time | Check that Companion is running and online. The module retries by itself, also when Companion started before the network was up.                                |
+| Panel key refused, pair again   | The panel was revoked on the page. Press **Pair again** in the page's panel dialog, clear **Panel key** in Companion and type the new code. No download needed. |
+| Companion needs an update       | Download the new module file from [noacg.studio/downloads](https://noacg.studio/downloads#companion) and import it. Your pairing and keys stay.                 |
+
+Only "Companion needs an update" needs a new module download. Pairing again never does: the module holds no key of NoaCG's own, and finds NoaCG again by itself when NoaCG changes its access key. In Companion the same is said on the connection: "Panel key revoked. Pair again." for a refused key, "Update the NoaCG module" for an update.
 
 ### Which page answers
 
@@ -28,28 +42,29 @@ To stop a panel, press **Revoke** beside it in the page's panel list. To pair ag
 
 ### What the keys show
 
-| Look                                | Meaning                                                    |
-| ----------------------------------- | ---------------------------------------------------------- |
-| Red                                 | the cue is on air                                          |
-| Green                               | the cue is selected: what Take, Next and Out act on        |
-| Grey text                           | the page would not run this action now                     |
-| Amber flash                         | the press was refused or not answered                      |
-| Clip clock amber, then blinking red | 10 seconds left, then 5                                    |
-| "No operator page"                  | no page answers the panel; presses are refused, not queued |
+| Look                                | Meaning                                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Red                                 | the cue is on air                                                                               |
+| Green                               | the cue is selected: what Take, Next and Out act on                                             |
+| Grey text                           | the page would not run this action now; a red or green key goes darker, so its words still read |
+| Amber flash                         | the press was refused or not answered                                                           |
+| Clip clock amber, then blinking red | 10 seconds left, then 5                                                                         |
+| "No operator page"                  | no page answers the panel; presses are refused, not queued                                      |
 
 The **Take** key from **Show control** says what its next press does for the selected cue, without you doing anything:
 
-| Reads, for the selected cue | When                                                                                         | The next press                           |
-| --------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| TAKE and its name           | it is off air, even if another cue is on air; or a One-by-one folder has another cue to take | takes it, or that next cue               |
-| OUT and its name, on red    | it is on air                                                                                 | takes it off                             |
-| Grey words                  | the page would not run the press now; with nothing selected, TAKE and no name                | does nothing                             |
-| PREVIEW and its name        | the page puts a cue on PREVIEW before taking it                                              | puts it on PREVIEW                       |
-| FROM THE TOP                | a One-by-one folder has reached its end, no graphic up                                       | goes back to its first cue; nothing airs |
+| Reads, for the selected cue  | When                                                                                                                  | The next press                                         |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| TAKE and its name            | it is off air, even if another cue is on air; or a One-by-one folder not started yet                                  | takes it, or the folder's first cue                    |
+| NEXT and the next cue's name | a One-by-one folder is part way through; in red words while part of it is on air                                      | takes that cue, and the folder's graphic before it off |
+| OUT and its name, on red     | it is on air                                                                                                          | takes it off                                           |
+| Grey words                   | the page would not run the press now, on a darker red when its cue is on air; with nothing selected, TAKE and no name | does nothing                                           |
+| PREVIEW and its name         | the page puts a cue on PREVIEW before taking it                                                                       | puts it on PREVIEW                                     |
+| FROM THE TOP                 | a One-by-one folder has reached its end, no graphic up                                                                | goes back to its first cue; nothing airs               |
 
 A Take key from an older module can keep the words it was dragged with: it reads TAKE OFF instead of OUT, and never PREVIEW. To change it, drag the preset onto it again.
 
-On a One-by-one folder, the Take key's OUT takes off its graphics and its clips play on. The **Out** key takes off its clips too.
+On a One-by-one folder, the Take key's OUT takes off its graphics and its clips play on. If the folder's next cue changed after the key was drawn (another operator stepped it), the press is refused rather than taking a cue the key did not name. The **Out** key takes off its clips too.
 
 A graphic's key also shows what its last press came to:
 
@@ -88,7 +103,7 @@ A graphic's key also shows what its last press came to:
 
 ### Variables
 
-`production`, `selected`, `on_air`, `clip_name`, `clip_left`, `clip_left_s`, `clip_phase`, `answering`, `connection`, `last_press`, `graphic_actions` (why graphic keys cannot be pressed, empty when they can), and `row_1`, `row_2` and so on for the rundown.
+`production`, `selected`, `take_next` (a held One-by-one folder's next cue), `on_air`, `clip_name`, `clip_left`, `clip_left_s`, `clip_phase`, `answering`, `connection`, `last_press`, `graphic_actions` (why graphic keys cannot be pressed, empty when they can), and `row_1`, `row_2` and so on for the rundown.
 
 ### Good to know
 

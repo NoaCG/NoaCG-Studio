@@ -1,4 +1,4 @@
-// guards: src/control/cueDraft.ts
+// guards: src/control/cueDraft.ts, src/model/cueDraftCommit.ts
 //
 // The cue being typed (production-page refactor spec §2 and D12, phase 13b): an edit echoes in the
 // session's `draft` part at once and is saved once, with the latest text, on a 300 ms idle or when
@@ -11,18 +11,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPlayoutSession } from '../src/control/playoutSession.ts';
 import { FLUSH_DELAY_MS, PRESS_HOLD_MAX_MS, createCueDraft, editGroup, unsentFields, unsentNow, viewOf } from '../src/control/cueDraft.ts';
+import { recoveredCueFields as recoveredWith } from '../src/model/cueDraftCommit.ts';
 
 const OPENER = { id: 'c1', label: 'Opener', note: null, values: { f0: 'Anna Riva', f1: 'Host' } };
 const CLOSER = { id: 'c2', label: 'Closer', note: 'last', values: { f0: 'Ben Lund', f1: 'Guest' } };
 
 /** A draft over fakes. `writes` holds every save sent through the history, each answerable with
  *  `answer(true | false)`; `retained` the synchronous saves; `timers` the live timers. */
-function harness() {
+function harness(commitStore) {
   const session = createPlayoutSession('prod-1');
   const records = new Map([OPENER, CLOSER].map((c) => [c.id, c]));
   const writes = [];
   const retained = [];
   const groups = [];
+  const freshCues = [];
   const timers = new Map();
   const listeners = { hide: new Set(), shown: new Set(), flush: new Set(), press: new Set() };
   let nextTimer = 1;
@@ -32,6 +34,7 @@ function harness() {
     writes,
     retained,
     groups,
+    freshCues,
     timers,
     listeners,
     canWrite: true,
@@ -48,14 +51,24 @@ function harness() {
   };
   h.draft = createCueDraft(session, {
     canWrite: () => h.canWrite,
-    editing: (group) => groups.push(group),
-    writeCue: (cueId, fields) =>
-      new Promise((resolve) => writes.push({ cueId, fields: structuredClone(fields), answer: resolve })),
+    editing: (group, freshCue) => {
+      groups.push(group);
+      freshCues.push(freshCue);
+    },
+    writeCue: (cueId, fields, _recoveredFrom, confirm, commit, laterSaves) =>
+      new Promise(resolve => writes.push(Object.defineProperty({
+        cueId, fields: structuredClone(fields), ...(commit && { commit }),
+        answer: (saved, record) => {
+          if (record) confirm?.(record);
+          resolve(saved);
+        },
+      }, 'laterSaves', { value: laterSaves }))),
     retainCue: (cueId, fields) => {
       retained.push({ cueId, fields: structuredClone(fields) });
       return h.retainOk;
     },
     record: (cueId) => records.get(cueId),
+    commit: commitStore && { unused: stream => h.owed?.commit?.stream !== stream, ...commitStore },
     owed: {
       keep: (edit) => {
         h.owed = structuredClone(edit);
@@ -134,6 +147,25 @@ test('ten keystrokes then a flush save once, with the latest text, through the h
   h.writes[0].answer(true);
   assert.equal(await flushed, true);
   assert.equal(h.writes.length, 1, 'written once');
+});
+
+test('only a fresh draft reports the cue it started from, even in the same edit group', async () => {
+  const h = harness();
+  h.draft.edit(OPENER, { values: { f0: 'Typed' } });
+  const refused = h.draft.flush();
+  h.draft.edit(OPENER, { label: 'Typed label' });
+  h.writes[0].answer(false);
+  assert.equal(await refused, false);
+  h.draft.edit(OPENER, { values: { f0: 'Edited' } });
+  const accepted = h.draft.flush();
+  h.writes[1].answer(true);
+  assert.equal(await accepted, true);
+
+  const liveCue = { ...OPENER, label: 'Typed label', values: { ...OPENER.values, f0: 'Live action' } };
+  h.records.set(OPENER.id, liveCue);
+  h.draft.edit(liveCue, { values: { f0: 'Fresh edit' } });
+  assert.equal(h.groups.at(-1), h.groups.at(-2));
+  assert.deepEqual(h.freshCues, [OPENER, null, null, liveCue]);
 });
 
 test('the idle save comes 300 ms after the LAST keystroke, once', () => {
@@ -418,6 +450,107 @@ test('P3: a page that recorded nothing leaves a record alone when it drops a dra
   h.draft.edit(OPENER, { values: { f0: 'x' } });
   h.draft.cancel();
   assert.notEqual(h.owed, null);
+});
+
+test('a normalized acknowledgement updates the recovery baseline for newer typing', async () => {
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.retainOk = false;
+  h.draft.edit(OPENER, { values: { f0: 'Before cleanup' } });
+  const saving = h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: 'Newer typing' } });
+  for (const run of h.listeners.hide) run(true);
+  const actual = { ...OPENER, values: { ...OPENER.values, f0: 'After cleanup' } };
+  // The newer mirror can make this save's visible verdict false despite the acknowledged put.
+  h.writes[0].answer(false, actual);
+  assert.equal(await saving, false);
+  assert.deepEqual(h.owed?.bases, [{ label: OPENER.label, note: OPENER.note ?? null, values: actual.values }]);
+  assert.equal(h.owed?.fields.values.f0, 'Newer typing');
+  stop();
+});
+
+const STREAM = '00000000-0000-4000-8000-000000000001';
+const tracked = { stream: STREAM, revision: 2 };
+
+test('tracked recovery delegates to storage even when the rendered cue is stale', async () => {
+  const requests = [], released = [];
+  const h = harness({
+    start: () => STREAM, account: () => null,
+    recover: async (edit, valid) => { requests.push({ edit, valid: valid() }); return true; },
+    forget: (id, canRelease) => { if (canRelease()) released.push(id); },
+  });
+  const before = { label: 'Earlier durable cue', note: null, values: {} };
+  h.owed = { cueId: 'c1', bases: [before], fields: { ...before, label: 'Later draft' }, commit: tracked, retired: true };
+  const expected = structuredClone(h.owed);
+  h.draft.recover();
+  await settle();
+  assert.deepEqual(requests, [{ edit: expected, valid: true }]);
+  assert.equal(h.writes.length, 0);
+  assert.equal(h.owed, null);
+  assert.deepEqual(released, [tracked]);
+});
+
+for (const interruption of ['type and cancel', 'hide and show', 'replacement', 'account changed']) {
+  test('a delayed tracked recovery loses authority after ' + interruption, async () => {
+    let ready, validAtWrite, account = null;
+    const h = harness({
+      start: () => STREAM, account: () => account, forget: () => assert.fail('unsettled recovery released proof'),
+      recover: (_edit, valid) => new Promise(resolve => { ready = () => { validAtWrite = valid(); resolve(validAtWrite); }; }),
+    });
+    h.owed = { cueId: 'c1', bases: [OPENER], fields: { ...OPENER, label: 'Recover this' }, commit: tracked };
+    const stop = h.draft.listen(h.adapters);
+    h.draft.recover();
+    if (interruption === 'type and cancel') {
+      h.draft.edit(OPENER, { label: 'Started another draft' });
+      h.draft.cancel();
+    } else if (interruption === 'hide and show') {
+      for (const hide of h.listeners.hide) hide(true);
+      for (const shown of h.listeners.shown) shown();
+    } else if (interruption === 'replacement') {
+      h.owed = { ...h.owed, commit: { ...tracked, revision: 3 } };
+    } else account = 'another account';
+    const owed = structuredClone(h.owed);
+    ready();
+    await settle();
+    assert.equal(validAtWrite, false);
+    assert.deepEqual(h.owed, owed);
+    stop();
+  });
+}
+
+test('a trackable save on temporary hide keeps the receipt until the draft stream is disposed', async () => {
+  const released = [];
+  const h = harness({
+    start: () => STREAM, account: () => null, recover: async () => false,
+    forget: (id, canRelease) => { if (canRelease()) released.push(id); },
+  });
+  let accepted;
+  h.retainOk = new Promise(resolve => { accepted = resolve; });
+  h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { label: 'Retained' });
+  for (const hide of h.listeners.hide) hide(true);
+  assert.equal(h.owed.commit.revision, 1);
+  assert.equal(h.owed.retired, undefined);
+  h.session.dispose();
+  assert.equal(h.owed.retired, true);
+  assert.deepEqual(released, []);
+  accepted(true);
+  await settle();
+  assert.equal(h.owed, null);
+  assert.deepEqual(released, [{ stream: STREAM, revision: 1 }]);
+});
+
+test('retries of a personal edit reuse their revision and persist only the original uncommitted baseline', async () => {
+  const h = harness({ start: () => STREAM, account: () => null, recover: async () => false, forget: () => {} });
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { label: 'First edit' });
+  const saving = h.draft.flush();
+  for (const hide of h.listeners.hide) hide(true);
+  assert.deepEqual(h.owed.commit, h.writes[0].commit);
+  assert.deepEqual(h.owed.bases.map(base => base.label), ['Opener']);
+  h.writes[0].answer(false);
+  assert.equal(await saving, false);
+  stop();
 });
 
 test('P1: a save handed to the history is listed under the edit before the store confirms it', () => {
@@ -880,4 +1013,276 @@ test('the editor moving to another cue starts the save of the draft it left, onc
   assert.equal(h.session.draft.get().values.f0, 'Typed on air', 'a failed save keeps the draft');
   for (const run of h.listeners.hide) run(true);
   assert.deepEqual(h.retained.map((r) => r.fields.values.f0), ['Typed on air'], 'and the page going saves it');
+});
+
+/** The history's queue as it treats draft saves: one at a time, in order, and a save followed only
+ *  by later saves of the same typing writes nothing when its turn comes (`writeDraft` with
+ *  `draftSaveOvertaken`, #2589); nothing else is queued between them here. */
+async function drainLikeTheHistory(h, written) {
+  for (let i = 0; i < h.writes.length; i++) {
+    const w = h.writes[i];
+    if (w.laterSaves?.() > 0) { w.answer(false); continue; }
+    written.push(w.fields.values.f0 ?? w.fields.label);
+    w.answer(true);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+}
+
+test('#2589 D9: texts typed while a slow save is out are written once, as the newest text', async () => {
+  // Seven people saving one team production: each save waits through refusals and merges and can
+  // take longer than the typing gap. Each typed text queued its own save behind it, and the record
+  // walked through every old text long after the typing stopped.
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  for (let i = 1; i <= 6; i++) {
+    h.draft.edit(OPENER, { values: { f0: `#${i}` } });
+    h.tick(); // the idle save falls due while the saves before it are still queued
+  }
+  assert.deepEqual(h.writes.map(w => w.fields.values.f0), ['#1', '#2', '#3', '#4', '#5', '#6'], 'every save is handed over at once');
+  assert.deepEqual(h.writes.map(w => w.laterSaves?.()), [5, 4, 3, 2, 1, 0]);
+  const written = [];
+  // #1 is already out: it was handed over first and the history started it then.
+  written.push('#1'); h.writes[0].answer(true); await new Promise(resolve => setImmediate(resolve));
+  await drainLikeTheHistory({ writes: h.writes.slice(1) }, written);
+  assert.deepEqual(written, ['#1', '#6'], 'the newest text goes next, alone');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.session.draft.get(), null, 'nothing is owed');
+  stop();
+});
+
+test('#2589 D9: another cue selected right after typing still writes the typed text (Codex P1)', async () => {
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: '#1' } });
+  void h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: '#2' } });
+  // selectCue: the save, then the draft cleared, in one call.
+  void h.draft.flush();
+  h.draft.cancel();
+  // Typing in the next cue never overtakes the last cue's save.
+  h.draft.edit(CLOSER, { label: 'Closer edited' });
+  void h.draft.flush();
+  assert.deepEqual(h.writes.map(w => [w.cueId, w.cueId === 'c1' ? w.fields.values.f0 : w.fields.label, w.laterSaves?.()]),
+    [['c1', '#1', 1], ['c1', '#2', 0], ['c2', 'Closer edited', 0]]);
+  stop();
+});
+
+test('#2589 D9: a save of the same text handed over again after a refusal still goes once', async () => {
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: '#1' } });
+  void h.draft.flush();
+  h.writes[0].answer(false);
+  await new Promise(resolve => setImmediate(resolve));
+  void h.draft.flush();
+  assert.deepEqual(h.writes.map(w => [w.fields.values.f0, w.laterSaves?.()]), [['#1', 1], ['#1', 0]]);
+  stop();
+});
+
+test('#2589 D9: a draft dropped a task after its save, or left for another cue on air, keeps its typed text (final /so)', async () => {
+  // dropDraft: flush, then cancel after a task, before a slow save before it answers.
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: '#1' } });
+  void h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: '#2' } });
+  void h.draft.flush();
+  await new Promise(resolve => setImmediate(resolve));
+  h.draft.cancel();
+  // The editor follows air to the other cue and typing starts there while #1 is still out.
+  h.draft.edit(OPENER, { values: { f0: '#3' } });
+  h.draft.showing('c2', () => void h.draft.flush());
+  h.draft.edit(CLOSER, { label: 'On air next' });
+  assert.deepEqual(h.writes.map(w => [w.cueId, w.cueId === 'c1' ? w.fields.values.f0 : w.fields.label]),
+    [['c1', '#1'], ['c1', '#2'], ['c1', '#3']], 'each text is handed over before its draft goes');
+  assert.deepEqual(h.writes.map(w => w.laterSaves?.()), [1, 0, 0], 'only a later save of the same typing counts');
+  stop();
+});
+
+test('#2589 D9: whoever waits on an overtaken save is answered by the save that carries its text (final /so)', async () => {
+  // A move or an Undo pressed just after typing awaits the save; typing on overtook it in the queue.
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: '#1' } });
+  void h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: '#2' } });
+  const awaited = h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: '#3' } });
+  const newest = h.draft.flush();
+  h.writes[0].answer(true);
+  h.writes[1].answer(false); // overtaken: the history wrote nothing for it
+  h.writes[2].answer(true);
+  assert.equal(await awaited, true, 'its text went with #3');
+  assert.equal(await newest, true);
+  stop();
+});
+
+test('#2589 D9: an overtaken save that the later save fails to carry answers that failure', async () => {
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: '#1' } });
+  const first = h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: '#2' } });
+  void h.draft.flush();
+  h.writes[0].answer(false);
+  h.writes[1].answer(false);
+  assert.equal(await first, false);
+  stop();
+});
+
+// #2885: a write that was not the typing's own (a recovery) moved its cue under it, and the history
+// moved the typing with it (#2839). A reload before the typing's own save lands must still find a
+// base the store holds.
+const RECOVERED = { ...OPENER, values: { ...OPENER.values, f0: 'Recovered' } };
+const tracking = () => ({ start: () => STREAM, account: () => null, recover: async () => false, forget: () => {} });
+
+test('#2885: a tracked typing whose cue a recovery moved records the recovered text as its base', () => {
+  const h = harness(tracking());
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { label: 'Typed' });
+  h.draft.rebased(OPENER, RECOVERED);
+  for (const hide of h.listeners.hide) hide(true);
+  assert.deepEqual(h.owed.bases, [{ label: 'Opener', note: null, values: { f0: 'Recovered', f1: 'Host' } }],
+    'the next visit recovers over the text the store holds');
+  assert.equal(h.owed.fields.label, 'Typed');
+  stop();
+});
+
+test('#2885: an untracked typing lists the recovered text under its edit, and the next visit writes over it', () => {
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { label: 'Typed' });
+  h.draft.rebased(OPENER, RECOVERED);
+  for (const hide of h.listeners.hide) hide(true);
+  assert.deepEqual(h.owed.bases.map(base => base.values.f0), ['Anna Riva', 'Recovered']);
+  stop();
+  // The tab died before the save landed: the store holds the recovered text.
+  const next = harness();
+  next.owed = structuredClone(h.owed);
+  next.records.set('c1', RECOVERED);
+  next.draft.recover();
+  assert.deepEqual(next.writes.map(w => [w.cueId, w.fields.label]), [['c1', 'Typed']], 'the typing is not lost');
+});
+
+test('#2885: a record this page wrote on a hide before the move is moved with it', () => {
+  for (const store of [undefined, tracking()]) {
+    const h = harness(store);
+    h.retainOk = new Promise(() => {});
+    const stop = h.draft.listen(h.adapters);
+    h.draft.edit(OPENER, { label: 'Typed' });
+    for (const hide of h.listeners.hide) hide(true);
+    for (const shown of h.listeners.shown) shown();
+    h.draft.rebased(OPENER, RECOVERED);
+    assert.equal(h.owed.bases.at(-1).values.f0, 'Recovered');
+    stop();
+  }
+});
+
+test('#2885: a move of another cue, or from a text the typing did not start from, changes no base', () => {
+  for (const [from, to] of [[CLOSER, { ...CLOSER, label: 'Moved' }], [{ ...OPENER, label: 'Elsewhere' }, RECOVERED]]) {
+    for (const store of [undefined, tracking()]) {
+      const h = harness(store);
+      const stop = h.draft.listen(h.adapters);
+      h.draft.edit(OPENER, { label: 'Typed' });
+      h.draft.rebased(from, to);
+      for (const hide of h.listeners.hide) hide(true);
+      assert.deepEqual(h.owed.bases.map(base => base.values.f0), ['Anna Riva']);
+      stop();
+    }
+  }
+});
+
+// #2885: a tracked typing whose own save already committed is recovered over that save's text. A
+// write that was not its own moved the cue from there while typing went on, and the tab died
+// before the next save landed: the next visit must find the moved text listed under the edit.
+const fieldsOf = cue => ({ label: cue.label, note: cue.note ?? null, values: { ...cue.values } });
+/** A cue's text as model/shows.ts compares it (rundownHistory `cueFieldsKey`). */
+const cueFieldsKey = text => JSON.stringify([text.label, text.note || null, Object.entries(text.values).sort()]);
+const recoveredCueFields = (edit, prior, actual) => recoveredWith(edit, prior, actual, cueFieldsKey);
+const committedSave = (h, label, typedOn) => {
+  h.draft.edit(OPENER, { label: 'x' });
+  h.draft.edit(OPENER, { label });
+  void h.draft.flush();
+  h.draft.edit(OPENER, { label: typedOn });
+  const saved = { ...OPENER, label };
+  h.writes.at(-1).answer(true, saved);
+  return saved;
+};
+
+test('#2885: a move of a committed save\'s text is listed after the first base, and the next visit writes over it', async () => {
+  const h = harness(tracking());
+  const stop = h.draft.listen(h.adapters);
+  const saved = committedSave(h, 'One', 'Two');
+  await settle();
+  const moved = { ...saved, values: { ...saved.values, f0: 'Moved' } };
+  h.draft.rebased(saved, moved);
+  for (const hide of h.listeners.hide) hide(true);
+  assert.deepEqual(h.owed.bases, [fieldsOf(OPENER), fieldsOf(moved)]);
+  assert.equal(h.owed.fields.label, 'Two');
+  // The tab died before the hide's save landed: the store holds the moved text, the receipt the save.
+  const prior = { cueId: 'c1', revision: h.writes[0].commit.revision, text: fieldsOf(saved), submitted: fieldsOf(saved) };
+  assert.deepEqual(recoveredCueFields(h.owed, prior, cueFieldsKey(moved)), h.owed.fields, 'the typing is not lost');
+  assert.deepEqual(recoveredCueFields(h.owed, prior, cueFieldsKey(saved)), h.owed.fields, 'over the save\'s own text as before');
+  assert.equal(recoveredCueFields(h.owed, prior, cueFieldsKey({ ...moved, label: 'Elsewhere' })), null, 'never over an unlisted text');
+  assert.equal(recoveredCueFields(h.owed, undefined, cueFieldsKey(moved)), null, 'with no committed save, over the first text alone');
+  assert.deepEqual(recoveredCueFields(h.owed, undefined, cueFieldsKey(OPENER)), h.owed.fields);
+  stop();
+});
+
+test('#2885: a later move replaces the earlier one, and a save confirmed after the move drops it from the record', async () => {
+  const h = harness(tracking());
+  h.retainOk = new Promise(() => {});
+  const stop = h.draft.listen(h.adapters);
+  const saved = committedSave(h, 'One', 'Two');
+  await settle();
+  const moved = { ...saved, values: { ...saved.values, f0: 'Moved' } }, again = { ...moved, note: 'again' };
+  h.draft.rebased(saved, moved);
+  h.draft.rebased(moved, again);
+  for (const hide of h.listeners.hide) hide(true);
+  assert.deepEqual(h.owed.bases, [fieldsOf(OPENER), fieldsOf(again)]);
+  for (const shown of h.listeners.shown) shown();
+  h.draft.edit(OPENER, { label: 'Three' });
+  void h.draft.flush();
+  h.draft.edit(OPENER, { label: 'Four' });
+  h.writes.at(-1).answer(true, { ...again, label: 'Three' });
+  await settle();
+  assert.deepEqual(h.owed.bases, [fieldsOf(OPENER)], 'the moved text is no longer a base once a later save landed');
+  stop();
+});
+
+test('#2885: a move seen after a newer save was handed goes with the older save when the newer one lands', async () => {
+  for (const receipt of [true, false]) {
+    const h = harness(tracking());
+    h.retainOk = new Promise(() => {});
+    const stop = h.draft.listen(h.adapters);
+    const saved = committedSave(h, 'One', 'Two');
+    await settle();
+    void h.draft.flush();
+    h.draft.edit(OPENER, { label: 'Three' });
+    // The move of the first save's text is written before the newer save, which lands over it.
+    const moved = { ...saved, values: { ...saved.values, f0: 'Moved' } };
+    h.draft.rebased(saved, moved);
+    for (const hide of h.listeners.hide) hide(true);
+    assert.deepEqual(h.owed.bases, [fieldsOf(OPENER), fieldsOf(moved)]);
+    for (const shown of h.listeners.shown) shown();
+    // Confirmed by its receipt, or by its answer alone.
+    h.writes.at(-1).answer(true, receipt ? { ...moved, label: 'Two' } : undefined);
+    await settle();
+    assert.deepEqual(h.owed.bases, [fieldsOf(OPENER)], 'the record no longer lists the move the newer save landed over');
+    stop();
+  }
+});
+
+test('#2885: a move of a committed save that held the first text again moves both', async () => {
+  const h = harness(tracking());
+  const stop = h.draft.listen(h.adapters);
+  const saved = committedSave(h, 'Opener', 'Two');
+  await settle();
+  const moved = { ...saved, values: { ...saved.values, f0: 'Moved' } };
+  h.draft.rebased(saved, moved);
+  for (const hide of h.listeners.hide) hide(true);
+  assert.deepEqual(h.owed.bases, [fieldsOf(moved), fieldsOf(moved)]);
+  const prior = { cueId: 'c1', revision: 1, text: fieldsOf(saved), submitted: fieldsOf(saved) };
+  assert.deepEqual(recoveredCueFields(h.owed, prior, cueFieldsKey(moved)), h.owed.fields);
+  stop();
 });

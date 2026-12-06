@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ActResult, AdapterResult } from './adapters/casparcg.js';
-import type { AgentError, MediaPlayback, PlayoutAction, SlotState, VmixInput, VmixPlayer } from './protocol.js';
+import { MAX_VMIX_LEVEL_DB, type AgentError, type MediaPlayback, type PlayoutAction, type SlotState, type VmixInput, type VmixPlayer } from './protocol.js';
 import { sameVmixPath, VMIX_PLAYERS, VMIX_PLAYER_TITLE, vmixMediaKind, vmixMediaName, VmixDeadline, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia } from './vmixMedia.js';
 import { vmixInputXPath, vmixOccurrenceXPath, type VmixVideoList, type VmixXml } from './vmixTcp.js';
 import { VMIX_CLOCK_POLL_MS, VMIX_FRAME_MS, VMIX_RAMP_REPLACEMENT_MS, VMIX_SEEK_SETTLE_MS, VMIX_VOLUME_TOLERANCE, fadeFrame, faderVolume, gainSettings, trimSegment, vmixClipClock, volumeAt, type AlphaFade, type ClipSegment, type VmixClipClock } from './vmixClipTimer.js';
@@ -135,6 +135,7 @@ export function unsupportedPlayerAction(action: PlayoutAction, player: VmixPlaye
     if (action.imageFit !== undefined) return 'image fit';
     if (action.data && Object.keys(action.data).length) return 'template data';
     const { playback } = action;
+    if (playback?.gain !== undefined && playback.gain > 10 ** (MAX_VMIX_LEVEL_DB / 20)) return `a clip level above +${MAX_VMIX_LEVEL_DB} dB`;
     if (playback?.fadeOut !== undefined && playback.end !== 'clear') return 'a fade out without Clear';
     if (action.loop && playback?.end && playback.end !== 'loop') return 'conflicting endings';
   }
@@ -361,6 +362,10 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     stopWork(saved);
   }
 
+  function disarmOccurrence({ owner, id }: Occurrence): void {
+    if (owner && id !== undefined && owner.take?.id === id) disarmWork(owner);
+  }
+
   function retireTake(saved: PlayerMemory, take: TakeIdentity) {
     if (saved.take !== take) return;
     const { presentation } = take;
@@ -474,12 +479,14 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     if (Date.now() >= until) return 'invalid';
     const raw = await mixer.readText(occurrencePath(occurrence, guard) + '/@position', until);
     if (Date.now() >= until) return 'invalid';
+    if (typeof raw !== 'string') observeUnmuted(occurrence.presentation, guard.muted);
     const position = parsePosition(raw, occurrence.list.durationMs);
-    if (!isPosition(position)) return position;
-    observeUnmuted(occurrence.presentation, guard.muted);
-    if ((guard.segment && !withinSegment(position, guard.segment)) ||
-        (guard.position !== undefined && position !== guard.position) || !confirmContinuity(occurrence, position, guard)) return 'invalid';
-    return position;
+    if (position === 'missing') return position;
+    if (isPosition(position) && confirmContinuity(occurrence, position, guard) &&
+        (!guard.segment || withinSegment(position, guard.segment)) &&
+        (guard.position === undefined || position === guard.position)) return position;
+    disarmOccurrence(occurrence);
+    return 'invalid';
   }
 
   async function observePosition(mixer: PlayerMixer, occurrence: Occurrence, guard: OccurrenceGuard): Promise<PositionObservation> {
@@ -759,14 +766,16 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     if (!allowUnknownDuration && !hasTiming(take.list, take.file)) return async () => undefined;
     const guard = { ...guardFor(take), ...phase };
     const path = occurrencePath(take, guard);
+    const undecided = (): undefined => { disarmOccurrence(take); };
     return async () => {
       const measured = textValue(await mixer.readText(path + '/@volume'));
-      if (measured === undefined || !/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(measured)) return;
+      if (measured !== undefined) observeUnmuted(take.presentation, guard.muted);
+      if (measured === undefined || !/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(measured)) return undecided();
       const volume = Number(measured);
-      if (volume > 100) return;
+      if (volume > 100) return undecided();
       let state = textValue(await mixer.readText(path + '/@state'));
       if ((state !== 'Paused' && state !== 'Running' && state !== 'Completed') ||
-          (guard.states && !guard.states.includes(state))) return;
+          (guard.states && !guard.states.includes(state))) return undecided();
       // The last scalar binds the position to the still-current state and exact occurrence.
       let positionMs = await samplePosition(mixer, take, { ...guard, states: [state] });
       if (positionMs === 'missing' && state === 'Running' && (!guard.states || guard.states.includes('Completed'))) {
@@ -774,7 +783,7 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
         state = 'Completed';
         positionMs = await samplePosition(mixer, take, { ...guard, states: ['Completed'] });
       }
-      if (!isPosition(positionMs)) return;
+      if (!isPosition(positionMs)) return undecided();
       return { ...take.list, state, positionMs, volume, ...(guard.muted === undefined ? {} : { muted: guard.muted }) };
     };
   }
@@ -848,7 +857,7 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
           !aliasesPeer(candidate, player, take.key) && sameVmixPath(candidate.root ?? root, work.root);
         if (!current() || !sameVmixPath(root, work.root) || !hasScope(setup) || (alternate && !hasScope(alternate)) ||
             await playbackProblem(port, player, take.key, take.list, mixer.until)) return disarm();
-        const next = await tick(mixer, saved, take, work);
+        const next = await tick(mixer, saved, take, work, current);
         if (!current()) return;
         if (next === undefined) return disarm();
         if (next !== null) queueWork(port, player, saved, take, work, next);
@@ -856,10 +865,13 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     });
   }
 
-  async function tick(mixer: PlayerMixer, saved: PlayerMemory, take: TakeIdentity, work: ClipWork): Promise<number | null | undefined> {
+  async function tick(mixer: PlayerMixer, saved: PlayerMemory, take: TakeIdentity, work: ClipWork, current: () => boolean): Promise<number | null | undefined> {
     const { presentation } = take;
     const read = reader(mixer, take);
-    const send = keyed(mixer, take.key);
+    const write = keyed(mixer, take.key);
+    const send: PlayerSend = async (name, value) => current()
+      ? write(name, value)
+      : refused('The vMix playback changed before the timed action.');
     let row = await read();
     if (!row || (presentation.cover && work.boundaryAt === undefined) || (take.trim && row.positionMs < take.trim.inMs)) return;
     if (!presentation.cover) rememberSelection(take, row);
@@ -1527,6 +1539,8 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
         transferred = phase;
       }
       if (!phase || !isPosition(await samplePosition(mixer, active, { ...guardFor(active), ...phase }))) {
+        // A missed transfer predicate leaves an accepted Out under its own guarded checks.
+        if (!saved.work?.out) disarmOccurrence(active);
         return refused('Bridge could not confirm the current playback phase of the vMix cue whose fade would change.');
       }
       current = owned;
@@ -1554,6 +1568,7 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       if ('error' in owned) return owned;
       const phase = presentationPhase(take, owned.list);
       if (!phase || !isPosition(await samplePosition(mixer, take, { ...guardFor(take), ...phase }))) {
+        if (!saved.work?.out) disarmOccurrence(take);
         return refused('vMix did not confirm the current playback phase for a faded Out.');
       }
       if (!fits()) return tooLong();
@@ -1725,6 +1740,12 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
 
   return {
     act, states, witnessSnapshot,
+    unreadableSnapshot(port: number) {
+      for (const player of VMIX_PLAYERS) {
+        const saved = memories.get(port + '/' + player);
+        if (saved) disarmWork(saved);
+      }
+    },
     folderChanged(port: number, root: string) {
       for (const player of VMIX_PLAYERS) {
         const saved = memories.get(port + '/' + player);

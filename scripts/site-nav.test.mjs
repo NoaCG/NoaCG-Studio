@@ -1,5 +1,5 @@
 // The site's top bar and footer are one of each, the same on every public page: no page writes its own.
-// guards: index.html, ograf.html, privacy.html, terms.html, docs.html, downloads.html, whats-new.html, roadmap.html, src/site-chrome.css, src/brandCore.css
+// guards: app.html, index.html, ograf.html, privacy.html, terms.html, docs.html, tools.html, casparcg.html, compare.html, compare/spx-graphics.html, compare/ograf-studio.html, compare/loopic.html, compare/singular-live.html, compare/h2r-graphics.html, templates.html, svg-templates.html, whats-new.html, roadmap.html, src/site-chrome.css, src/brandCore.css, vercel.json
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import {
   pagePath,
   renderSiteChrome,
   renderSiteFooter,
+  renderSiteHeader,
   renderSiteNav,
   SITE_FOOTER,
   SITE_FOOTER_MARKER,
@@ -68,7 +69,7 @@ test('the rendered page carries one bar and one footer, and no marker survives',
 });
 
 test('the top bar shows the same links on every page, and marks only the page you are on', () => {
-  const expected = [...SITE_NAV.map((l) => l.label), 'Start creating'];
+  const expected = SITE_NAV.map((l) => l.label);
   for (const [file, here] of Object.entries(PAGES)) {
     const nav = renderSiteNav(`/${file}`);
     assert.deepEqual(linksOf(nav), expected, file);
@@ -90,12 +91,28 @@ test('the footer shows the same links on every page, and marks only the page you
   assert.match(renderSiteFooter('/'), /target="_blank" rel="noopener noreferrer">Source<\/a>/);
 });
 
-test('section links are anchors on the landing and point back to it from every other page', () => {
-  assert.match(renderSiteNav('/'), /<a class="gh" href="#start">Create<\/a>/);
-  assert.match(renderSiteNav('/whats-new'), /<a class="gh" href="\/#start">Create<\/a>/);
+// The owner's three (2026-12-03): What's new, Docs and Tools, Tools drawn as the outlined one, and
+// none of the landing's section links. Start creating follows the nav, outside it, so a phone can
+// drop the nav to its own row and keep the button beside the logo.
+test("the bar is What's new, Docs and Tools, then Start creating", () => {
+  assert.deepEqual(SITE_NAV.map((l) => [l.label, l.href]), [["What's new", '/whats-new'], ['Docs', '/docs'], ['Tools', '/tools']]);
+  assert.match(renderSiteNav('/'), /<a class="prominent" href="\/tools">Tools<\/a>/);
   assert.match(renderSiteNav('/docs.html'), /<a href="\/docs" aria-current="page">Docs<\/a>/);
+  assert.ok(!renderSiteNav('/').includes('href="#'), 'no section links in the bar');
+  assert.match(renderSiteHeader('/'), /<\/nav>\s*<a class="btn btn-amber" href="\/app#\/new">Start creating<\/a>\s*<\/header>/);
   assert.equal(pagePath('/index.html'), '/');
   assert.equal(pagePath('/whats-new/?x=1'), '/whats-new');
+});
+
+// The page was /downloads until 2026-12-03, and that address is in READMEs, release notes, the
+// Companion module's help and people's bookmarks: it and its .html form go to /tools.
+test('the old Downloads address redirects to the Tools page', () => {
+  const { redirects } = JSON.parse(read('vercel.json'));
+  for (const source of ['/downloads', '/downloads.html']) {
+    const rule = redirects.find((r) => r.source === source);
+    assert.ok(rule, `vercel.json: no redirect from ${source}`);
+    assert.equal(rule.destination, '/tools', source);
+  }
 });
 
 // ONE SOURCE FOR THE BRAND'S VALUES. The chrome imports src/brandCore.css, which the app's
@@ -128,4 +145,51 @@ test('the chrome restates no brand value, and no page redeclares one', () => {
       }
     }
   }
+});
+
+// SEARCH AND SHARE TAGS (docs/work-specs/seo/spec.md, step 1). Every public page and the editor
+// tell a search engine what they are and where they live, and a shared link shows a card. Each
+// page writes its own words; this pins that none is missing, that no two pages share a title or a
+// description (a search engine then picks one and hides the other), and that the canonical address
+// is the page's own clean URL, which the sitemap lists.
+test('every public page has its own title, description, canonical address and share card', () => {
+  const ORIGIN = 'https://noacg.studio';
+  const pages = { ...PAGES, 'app.html': '/app' };
+  const seen = { title: new Map(), description: new Map() };
+  for (const [file, p] of Object.entries(pages)) {
+    const head = read(file).split('</head>')[0];
+    const tag = (re) => head.match(re)?.[1]?.replace(/\s+/g, ' ').trim();
+    const meta = (attr, name) => tag(new RegExp(`<meta\\s+${attr}="${name}"\\s+content="([^"]*)"`));
+    const title = tag(/<title>([^<]+)<\/title>/);
+    const description = meta('name', 'description') ?? tag(/name="description"\s+content="([^"]*)"/);
+    const url = `${ORIGIN}${p}`;
+    assert.ok(title, `${file}: needs a <title>`);
+    assert.ok(description && description.length >= 50, `${file}: needs a description of at least 50 characters`);
+    for (const [kind, value] of [['title', title], ['description', description]]) {
+      assert.ok(!seen[kind].has(value), `${file}: same ${kind} as ${seen[kind].get(value)}`);
+      seen[kind].set(value, file);
+    }
+    assert.equal(tag(/<link rel="canonical" href="([^"]+)"/), url, `${file}: canonical`);
+    assert.equal(meta('property', 'og:url'), url, `${file}: og:url`);
+    for (const name of ['og:title', 'og:description', 'og:type', 'og:site_name']) {
+      assert.ok(meta('property', name), `${file}: needs ${name}`);
+    }
+    assert.match(meta('property', 'og:image') ?? '', /^https:\/\/noacg\.studio\/.+\.png$/, `${file}: og:image is an absolute PNG`);
+    assert.equal(meta('name', 'twitter:card'), 'summary_large_image', `${file}: twitter:card`);
+    assert.doesNotMatch(head, /name="robots"[^>]*noindex/, `${file}: must not be noindex`);
+    assert.doesNotMatch(`${title} ${description}`, /—/, `${file}: no em dash in public text`);
+  }
+});
+
+test('the landing describes NoaCG Studio in structured data that parses', () => {
+  const blocks = [...read('index.html').matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+  assert.equal(blocks.length, 1);
+  const graph = JSON.parse(blocks[0][1])['@graph'];
+  const types = graph.map((node) => node['@type']);
+  assert.deepEqual(types, ['Organization', 'WebSite', 'SoftwareApplication']);
+  const app = graph[2];
+  assert.equal(app.offers.price, '0');
+  assert.equal(app.operatingSystem, 'Web browser');
+  // No rating or review: there are none to report, and invented ones break search guidelines.
+  assert.ok(!('aggregateRating' in app) && !('review' in app));
 });

@@ -27,6 +27,8 @@ import { settleDurableWrites } from './_durable';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
 import { outputEmbedFileName, outputEmbedHtml } from '../src/export/outputEmbed';
 import { installDoor } from './_door';
+import { fakeBridge, seedSettings } from './_fakeBridge';
+import { parkFocusOffControls } from './_keys';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -198,6 +200,81 @@ test('the rundown is the only list: the last cue takes its graphic with it', asy
 
   await expect(rows).toHaveCount(0);
   await expect.poll(poolCount).toBe(0);
+});
+
+test('a cue deleted while it is up goes off air before its row goes (#1630)', async ({ page }) => {
+  // The output follows the command log, not the payload: a graphic deleted while up would keep
+  // rendering with nothing left on the page to take it off. Each removal takes its cue off first
+  // (useRundownAuthoring.ts removeCue, removeCues), so PROGRAM clears and an Out is sent while
+  // the row is still in the rundown.
+  const bridge = await fakeBridge(page);
+  await seedSettings(page);
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible();
+  const showId = await page.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const show = m.createShowNamedChecked('Delete On Air').show;
+    m.addGraphicToShow(show.id, { ...variantsFor('lower-third')[0].create({}), name: 'Guests' });
+    m.updateShowCue(show.id, m.loadShows().find((s) => s.id === show.id)!.cues![0].id, { label: 'Alpha' });
+    m.addPlayoutItem(show.id, { adapter: 'casparcg', kind: 'media', name: 'GAMMA', mediaKind: 'movie', channel: 2, layer: 10, frames: 250, fps: 25 });
+    return show.id;
+  });
+  await settleDurableWrites(page);
+  await page.goto(`/app#/production/${showId}`);
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  const row = (name: string) => page.getByTestId('cue-list').locator('.pd-cue').filter({ has: page.locator('.pd-cue-label strong', { hasText: new RegExp(`^${name}$`) }) });
+  const chip = page.getByTestId('live-cue-chip');
+
+  // THE GRAPHIC CUE, by its menu: its last cue, so the graphic goes too. Every render is sampled, so
+  // the order is read off the page itself: a frame with the monitor clear and the row still there.
+  await row('Alpha').getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await expect(row('Alpha')).toHaveClass(/up-here|on-air/);
+  await expect(chip).toContainText('Alpha');
+  await page.evaluate(() => {
+    const w = window as unknown as { offBeforeGone: boolean };
+    w.offBeforeGone = false;
+    const sample = () => {
+      const alpha = [...document.querySelectorAll('.pd-cue-label strong')].some((s) => s.textContent === 'Alpha');
+      const clear = document.querySelector('[data-testid="live-cue-chip"]')?.textContent?.includes('nothing on air');
+      if (alpha && clear) w.offBeforeGone = true;
+    };
+    new MutationObserver(sample).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await row('Alpha').getByTestId('cue-menu').click();
+  await expect(page.getByTestId('delete-cue')).toHaveText('Remove cue and graphic');
+  await page.getByTestId('delete-cue').click();
+  await expect(row('Alpha')).toHaveCount(0);
+  await expect(chip).toContainText('nothing on air');
+  await expect(page.getByTestId('program-stage').locator('iframe')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { offBeforeGone: boolean }).offBeforeGone), 'PROGRAM cleared while the row was still there').toBe(true);
+  const log = page.getByTestId('action-log');
+  await log.locator('summary').click();
+  await expect(log.getByTestId('action-log-row').first()).toContainText('Out');
+
+  // THE SERVER CUE, by the Delete key: its Out is held at the Bridge, and the row waits for it.
+  await row('GAMMA').getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => bridge.actions.map((a) => a.verb)).toEqual(['take']);
+  await expect(row('GAMMA')).toHaveClass(/up-here|on-air/);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  bridge.gate = (a) => (a.verb === 'out' ? held : undefined);
+  try {
+    await parkFocusOffControls(page);
+    await page.keyboard.press('Delete');
+    await expect.poll(() => bridge.actions.map((a) => a.verb)).toEqual(['take', 'out']);
+    expect(bridge.actions[1]).toMatchObject({ verb: 'out', slot: { channel: 2, layer: 10 }, item: { kind: 'media', name: 'GAMMA' } });
+    await page.waitForTimeout(300);
+    await expect(row('GAMMA'), 'the row waits for its Out').toHaveCount(1);
+  } finally {
+    release();
+  }
+  await expect(row('GAMMA')).toHaveCount(0);
+  await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
+  await expect(chip).toContainText('nothing on air');
+  expect(bridge.actions.map((a) => a.verb)).toEqual(['take', 'out']);
 });
 
 test('the LAST cue\'s ⋯ menu opens upward, inside the rundown that would otherwise clip it', async ({ page }) => {
@@ -713,6 +790,60 @@ test('every graphic gets its own playout layer, typed, and it is what the output
     ['Bug', 20],
     ['Anchor L3', 21],
   ]);
+});
+
+test('a cue\'s layer is its own: two cues of one lower third can air together', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await openWorkingGraphicInEditor(page);
+  await page.getByTestId('save-graphic').click();
+  await page.getByTestId('save-name').fill('Strap');
+  await page.getByTestId('save-confirm').click();
+  await expect(page.getByTestId('save-dialog')).toBeHidden();
+  await page.getByTestId('open-home').click();
+  await page.getByTestId('home-nav-productions').click();
+  await page.getByTestId('new-production-name').fill('Panel Show');
+  await page.getByTestId('new-production').click();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'Strap' });
+  await page.getByTestId('add-graphic').click();
+  const rows = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(rows).toHaveCount(1);
+  await page.getByTestId('cue-label').fill('Anna');
+
+  // A second cue of the SAME graphic shares its layer until told otherwise.
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('add-cue').click();
+  await expect(rows).toHaveCount(2);
+  await page.getByTestId('cue-label').fill('Ben');
+  const rowLayers = page.getByTestId('cue-list').locator('[data-testid="cue-layer"]');
+  await expect(rowLayers.nth(0)).toHaveText('G20');
+  await expect(rowLayers.nth(1)).toHaveText('G20');
+
+  // Changing Ben's layer moves Ben only: Anna stays on 20.
+  await page.getByTestId('cue-advanced-toggle').click();
+  await page.getByTestId('graphic-layer').fill('25');
+  await expect(rowLayers.nth(1)).toHaveText('G25');
+  await expect(rowLayers.nth(0)).toHaveText('G20');
+  await expect(page.getByTestId('layer-clash')).toHaveCount(0);
+
+  // Ben now plays his own copy, so the output carries two graphics on two layers: both can be up.
+  const pool = await page.evaluate(async () => {
+    const { loadShows, graphicLayer } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows()[0];
+    const nameOf = (id: string) => show.graphics.find((g: { id: string }) => g.id === id)?.name;
+    return {
+      graphics: show.graphics.map((g: { name: string; layer?: number }) => [g.name, graphicLayer(g)]),
+      cues: (show.cues ?? []).map((c: { label: string; sourceId: string }) => [c.label, nameOf(c.sourceId)]),
+    };
+  });
+  expect(pool.graphics).toEqual([['Strap', 20], ['Strap 2', 25]]);
+  expect(pool.cues).toEqual([['Anna', 'Strap'], ['Ben', 'Strap 2']]);
+
+  // Ben is the only cue of his copy now, so typing again moves the copy, no further copies.
+  await page.getByTestId('graphic-layer').fill('26');
+  await expect(rowLayers.nth(1)).toHaveText('G26');
+  await expect(rowLayers.nth(0)).toHaveText('G20');
+  expect(await page.evaluate(async () => (await __noacgImport('/src/model/shows.ts')).loadShows()[0].graphics.length)).toBe(2);
 });
 
 test('the program monitor is the real renderer, and every verb reaches it without a wire', async ({ page }) => {
@@ -1609,7 +1740,7 @@ test('a debate’s two clocks survive a renderer reboot: the stamp says which on
     ['take', null],                          // an update never moves a clock
     ['switch (A opens)', 'before'],          // the stamp must be in the document before the call
     ['update (round label)', null],
-    ['penalty (A)', 'after'],                // the engine docks it too; writing first docks twice
+    ['penalty (A)', 'after'],                // the engine skips a side already stamped at this instant
     ['switch (to B)', 'before'],
     ['switch (back to A)', 'before'],
     ['stop (off air)', 'after'],

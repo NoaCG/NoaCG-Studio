@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<!--
+  NOACG AND SINGULAR.LIVE (/compare/singular-live, docs/work-specs/seo/spec.md AC-6). What
+  Singular does well, what NoaCG does, and how to use them together. Every claim about Singular
+  links Singular's own page (singular.live home, features, pricing, integrations and control
+  applications), read on 2026-12-04. developer.singular.live did not answer from the session that
+  wrote this, so nothing here rests on it. NoaCG has no Singular export; the together section says
+  only what both pages support. Prices are left out on purpose: they change, and the pricing page
+  is linked. The voice is the docs page's (src/docs/AGENTS.md): plain information, no em dashes,
+  no superlatives, and nothing said against Singular.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Singular.live and NoaCG: how they compare and work together - NoaCG Studio</title>
+  <meta
+    name="description"
+    content="Singular.live is a cloud platform for live graphics. NoaCG Studio makes graphics in the browser, plays them, and exports them to playout systems. What each does, and how to use them in the same production."
+  />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://noacg.studio/compare/singular-live" />
+  <meta property="og:title" content="Singular.live and NoaCG Studio" />
+  <meta property="og:description" content="What Singular.live does well, what NoaCG does, and how both sit in one production as browser layers." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://noacg.studio/compare/singular-live" />
+  <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/site-chrome.css" />
+  <link rel="stylesheet" href="/src/docs/docs.css" />
+</head>
+<body>
+  <div class="wrap">
+    <!--site:header-->
+
+    <div class="doc-hero">
+      <h1>Singular.live and NoaCG Studio</h1>
+      <p class="lede">
+        Singular.live is a cloud platform for designing, controlling and delivering live graphics.
+        NoaCG Studio makes broadcast graphics in the browser, plays them, and exports them to
+        playout systems. Both deliver graphics as web pages that production software layers over
+        video, so the two can share one production.
+      </p>
+    </div>
+
+    <main class="doc-body">
+      <section id="other">
+        <h2>What Singular.live does well</h2>
+        <ul>
+          <li><strong>Nothing to install.</strong> Singular runs in the browser on cloud services, with no downloads, hardware or virtual machines, and updates itself (<a href="https://www.singular.live/" rel="noopener">Singular</a>, <a href="https://www.singular.live/features" rel="noopener">Features</a>).</li>
+          <li><strong>Design and control.</strong> Composer builds custom graphics or adapts templates from a library, and control apps such as Studio and uno run them, each uno with its own API for tools like the Elgato Stream Deck (<a href="https://www.singular.live/features" rel="noopener">Features</a>, <a href="https://www.singular.live/control-applications" rel="noopener">Control applications</a>).</li>
+          <li><strong>Data.</strong> The Singular API, Data Streams for fast-changing data, Google Sheets and more feed graphics (<a href="https://www.singular.live/features" rel="noopener">Features</a>).</li>
+          <li><strong>Wide reach.</strong> Outputs are HTML layers for OBS, vMix, TriCaster, Wirecast, AWS Elemental MediaLive and many other systems, with NDI through Singular Recast and SDI as well (<a href="https://www.singular.live/integrations" rel="noopener">Integrations</a>, <a href="https://www.singular.live/features" rel="noopener">Features</a>).</li>
+          <li><strong>Teams.</strong> Work is shared and operated from anywhere, and operators can use a control app through a link without an account (<a href="https://www.singular.live/features" rel="noopener">Features</a>, <a href="https://www.singular.live/pricing" rel="noopener">Pricing</a>).</li>
+          <li><strong>Plans.</strong> A free plan with one watermarked output, monthly and yearly paid plans, and short event licences (<a href="https://www.singular.live/pricing" rel="noopener">Pricing</a>).</li>
+        </ul>
+      </section>
+
+      <section id="noacg">
+        <h2>What NoaCG does</h2>
+        <ul>
+          <li><strong>Makes the graphic.</strong> Start from a template, from your own SVG drawn
+            in Illustrator or Inkscape, or with your AI coding agent and the NoaCG CLI. Type the
+            text, choose the look and the motion, and add the fields an operator fills in.</li>
+          <li><strong>Plays it.</strong> A production holds graphics, a rundown of cues and one
+            output URL that OBS, vMix or CasparCG loads. NoaCG Playout runs the show from the
+            browser.</li>
+          <li><strong>Exports it.</strong> Every graphic exports to OGraf, CasparCG, SPX, an OBS
+            or vMix overlay, LiveOS and H2R Graphics.</li>
+        </ul>
+        <p>
+          NoaCG runs at noacg.studio with nothing to install, and its graphics can also leave it as files for systems that run offline. NoaCG is free and open source (AGPL-3.0), and making and exporting graphics
+          needs no account.
+        </p>
+      </section>
+
+      <section id="together">
+        <h2>Use them together</h2>
+        <ul class="doc-rows">
+          <li><strong>One production</strong><span>Singular's output and NoaCG's output URL are both web pages. Add each as its own browser source in OBS or vMix, and run each from its own controls.</span></li>
+          <li><strong>Files for local playout</strong><span>Where a graphic has to play from a server with no internet, such as CasparCG or SPX, export it from NoaCG as a self-contained package.</span></li>
+        </ul>
+        <p>
+          The <a href="/docs#export">export guide</a> lists every target and what each package
+          holds.
+        </p>
+      </section>
+
+      <section id="sources">
+        <h2>Sources</h2>
+        <p>The statements about Singular.live come from these pages, read on 4 December 2026:</p>
+        <ul>
+          <li><a href="https://www.singular.live/" rel="noopener">Singular home page</a></li>
+          <li><a href="https://www.singular.live/features" rel="noopener">Features</a></li>
+          <li><a href="https://www.singular.live/pricing" rel="noopener">Pricing</a></li>
+          <li><a href="https://www.singular.live/integrations" rel="noopener">Integrations</a></li>
+          <li><a href="https://www.singular.live/control-applications" rel="noopener">Control applications</a></li>
+        </ul>
+        <p><a href="/compare">Other comparisons</a></p>
+      </section>
+    </main>
+
+    <!--site:footer-->
+  </div>
+
+  <script type="module" src="/src/docs/docs.ts"></script>
+</body>
+</html>

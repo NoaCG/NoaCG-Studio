@@ -11,6 +11,7 @@ import type { ClipClock } from './serverState';
 import type { SpaceAction } from './spaceMode';
 import type { ShowCue } from '../model/shows';
 import { folderName, type RundownRow } from '../model/rundownRows.ts';
+import { isGraphicCue, isServerCue } from '../model/controlCue.ts';
 
 export const PANEL_PROTOCOL = 1;
 
@@ -65,9 +66,24 @@ export interface PanelSnapshot {
   live: string[];
   allowed: Record<SharedPanelVerb, boolean>;
   blocked: string[];
+  /** Row ids whose `trigger-cue` would be refused now, when that is not `blocked`: a cue on air whose
+   *  server Take is still out takes off with `take-cue` but plays nothing from Play now (issue #2835).
+   *  Page-side only, never on the wire; absent, `blocked` answers for both. */
+  playBlocked?: string[];
   clip: PanelClip | null;
   bridge: 'ok' | 'down' | 'off';
   rows: PanelRow[];
+  /** A held One-by-one folder's step (protocol §8), null otherwise. */
+  step?: PanelStep | null;
+}
+
+export interface PanelStep {
+  /** The cue a press takes next; null at the folder's end. */
+  next: { cue: string; label: string } | null;
+  /** Something of the folder has been taken, so the page's Take reads NEXT. */
+  started: boolean;
+  /** Part of the folder is on air, or its Take is being sent. */
+  up: boolean;
 }
 
 /**
@@ -80,7 +96,9 @@ export function rundownPanelRows(rows: readonly RundownRow[]): PanelRow[] {
     id: cue.id,
     label: cue.label,
     kind: 'cue',
-    source: cue.source === 'playout' ? 'server' : 'graphic',
+    // An OSC cue is neither: it goes out as a plain cue row, which every Companion module version
+    // reads (an unknown source reads as none), so no panel shows it as a graphic or a file.
+    source: isServerCue(cue) ? 'server' : isGraphicCue(cue) ? 'graphic' : null,
     ...(folder ? { folder } : {}),
   });
   const out: PanelRow[] = [];
@@ -135,7 +153,8 @@ const END_JITTER_MS = 250;
 /** Whether a panel would see a difference: everything but the clock's own drift. */
 export function snapshotChanged(prev: PanelSnapshot | null, next: PanelSnapshot): boolean {
   if (!prev) return true;
-  const strip = (s: PanelSnapshot) => JSON.stringify({ ...s, rows: undefined, clip: s.clip ? { ...s.clip, end: null, remaining: null } : null });
+  // `playBlocked` is not on the wire: a change of it alone shows the panel nothing.
+  const strip = (s: PanelSnapshot) => JSON.stringify({ ...s, rows: undefined, playBlocked: undefined, clip: s.clip ? { ...s.clip, end: null, remaining: null } : null });
   if (strip(prev) !== strip(next)) return true;
   const a = prev.clip;
   const b = next.clip;
@@ -182,6 +201,7 @@ export function wireState(s: PanelSnapshot, m: PanelMeta) {
     clip: s.clip,
     warn: PANEL_WARN,
     bridge: s.bridge,
+    step: s.step ?? null,
   };
 }
 
@@ -500,7 +520,8 @@ export function judgePress(
   if (SELECTED_ROW_VERBS.includes(verb) && target !== (now.selected ?? '')) {
     return { outcome: 'stale', note: 'the selection moved' };
   }
-  if (verb === 'take' && (!then || then.space !== now.space)) {
+  // A held One-by-one folder's key names the cue it takes: another one next is another press.
+  if (verb === 'take' && (!then || then.space !== now.space || then.step?.next?.cue !== now.step?.next?.cue)) {
     return then ? TAKE_CHANGED : { outcome: 'stale', note: 'the key was drawn too long ago' };
   }
   if ((verb === 'select-cue' || verb === 'take-cue' || verb === 'trigger-cue') && !isRow(target)) {
@@ -519,7 +540,13 @@ export function judgePress(
       return { outcome: 'stale', note: 'the clip changed since' };
     }
   }
-  if (verb === 'take-cue' || verb === 'trigger-cue' ? now.blocked.includes(target) : verb !== 'select-cue' && !now.allowed[verb]) {
+  const refused =
+    verb === 'take-cue'
+      ? now.blocked.includes(target)
+      : verb === 'trigger-cue'
+        ? (now.playBlocked ?? now.blocked).includes(target)
+        : verb !== 'select-cue' && !now.allowed[verb];
+  if (refused) {
     return { outcome: 'not-allowed', note: `${verbWords(verb)} is not allowed right now` };
   }
   return null;

@@ -7,8 +7,9 @@
 // so in its Presence entry, until a publish names it; OBS's own events are reported. The ordinary
 // link of the same production builds every graphic. A publish request comes in through the page's
 // own door (`__noacgLive.prepare`) and commands through `__noacgLive.command`, as the fast road
-// would bring them, because the offline suite has no topic.
-// covers: src/output/sceneScope.ts, src/output/main.ts, src/model/obsScenes.ts
+// would bring them, because the offline suite has no topic. Links that load hidden, all at once, as
+// OBS loads scenes nobody shows, have their graphics back before they are shown (#2559).
+// covers: src/output/sceneScope.ts, src/output/main.ts, src/output/stage.ts, src/output/catchUp.ts, src/model/obsScenes.ts
 
 import { test, expect, type Page, type Route } from '@playwright/test';
 
@@ -294,6 +295,117 @@ test('a scene link opened before its production is published draws after Publish
   await command(later, 'A2', { t: 'play' });
   await expect.poll(() => stateOf(later, 'A2')).toBe('in');
   await later.close();
+});
+
+/**
+ * WHAT A HIDDEN OBS BROWSER SOURCE IS, as far as a page can tell (#2559): installed in every frame of
+ * the page, the graphics' documents too, before their scripts run. The document says hidden, no
+ * animation frame runs, and no timer fires sooner than a second. `__obsShow()` is OBS showing the
+ * source: the frames that waited run and `visibilitychange` fires.
+ */
+const HIDDEN_SOURCE = `(() => {
+  let hidden = true;
+  const raf = window.requestAnimationFrame.bind(window);
+  const waiting = [];
+  window.requestAnimationFrame = (cb) => {
+    if (!hidden) return raf(cb);
+    waiting.push(cb);
+    return 1e6 + waiting.length;
+  };
+  const caf = window.cancelAnimationFrame.bind(window);
+  window.cancelAnimationFrame = (id) => {
+    if (id > 1e6) waiting[id - 1e6 - 1] = null;
+    else caf(id);
+  };
+  Object.defineProperty(Document.prototype, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+  Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => hidden });
+  const st = window.setTimeout.bind(window);
+  window.setTimeout = (fn, ms, ...rest) => st(fn, hidden ? Math.max(1000, Number(ms) || 0) : ms, ...rest);
+  const si = window.setInterval.bind(window);
+  window.setInterval = (fn, ms, ...rest) => si(fn, hidden ? Math.max(1000, Number(ms) || 0) : ms, ...rest);
+  window.__obsShow = () => {
+    hidden = false;
+    waiting.splice(0).forEach((cb) => cb && raf(cb));
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+})();`;
+
+test('twelve scene links that load hidden, all at once, draw their graphics as soon as each is shown (#2559)', async ({ browser }) => {
+  // OBS loads a browser source whose scene nobody shows as a hidden page, and loads them all
+  // together when it starts or when the sources are refreshed. A hidden page paints nothing, so OBS
+  // shows a never-shown source blank until its scene is shown (measured on OBS 33.0.1, 2026-12-05,
+  // with a static page too). What the page owes is the rest: its graphics on air put back while
+  // hidden, so the first frame after the show has them. The Hairline design, a GSAP entrance under
+  // the house machine, taken before any link loads.
+  test.setTimeout(90_000);
+  const n = 12;
+  const keys = Array.from({ length: n }, (_, i) => `H${i + 1}`);
+  const maker = await browser.newPage();
+  await maker.goto('/output');
+  const graphics = await maker.evaluate(async (keys) => {
+    const { lt01 } = (await (window as unknown as { __noacgImport: (p: string) => Promise<unknown> }).__noacgImport('/src/templates/lowerThirds/lt01.ts')) as {
+      lt01: { create: () => { html: string; css: string; js: string; resolution: unknown; fps: number } };
+    };
+    return keys.map((key) => {
+      const d = lt01.create();
+      return { key, html: d.html, css: d.css, js: d.js, assets: [], resolution: d.resolution, fps: d.fps, layer: 20 };
+    });
+  }, keys);
+  await maker.close();
+  const base = production(1, undefined);
+  const published = {
+    ...base,
+    output: {
+      ...base.output,
+      graphics,
+      cues: keys.map((k) => ({ id: k.toLowerCase(), graphic: k, label: k, values: {} })),
+      ver: { n: 1, at: '2026-12-05T00:00:00.000Z', h: 'one', g: Object.fromEntries(keys.map((k) => [k, `d-${k}`])) },
+      scenes: keys.map((k, i) => ({ id: `sh${i + 1}`, name: `Scene ${i + 1}`, graphics: [k] })),
+    },
+  };
+  const tail = keys.map((k, i) => ({ id: i + 1, graphic: k, msg: { t: 'play' }, created_at: '2026-12-05T00:00:00.000Z' }));
+  const context = await browser.newContext({ viewport: { width: 480, height: 270 } });
+  const links = await Promise.all(
+    keys.map(async () => {
+      const page = await context.newPage();
+      await page.addInitScript(HIDDEN_SOURCE);
+      await standInBackend(page, () => published, tail);
+      return page;
+    }),
+  );
+  await Promise.all(links.map((page, i) => page.goto(`/output?production=scene-probe&scene=sh${i + 1}`)));
+  await Promise.all(links.map((page) => expect.poll(async () => (await readyOf(page))?.n, { timeout: 40_000 }).toBe(1)));
+
+  const lit = async (page: Page) => {
+    const shot = await page.screenshot({ omitBackground: true, animations: 'allow' });
+    return page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(bitmap, 0, 0);
+      const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      let covered = 0;
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 0) covered += 1;
+      return covered;
+    }, shot.toString('base64'));
+  };
+  // Still hidden, every link holds its graphic settled on air: this harness's browser paints a page
+  // that says hidden, so a screenshot reads what the first frame after OBS's show will draw.
+  const blank = async () => {
+    const out: number[] = [];
+    for (const [i, page] of links.entries()) if ((await lit(page)) === 0) out.push(i + 1);
+    return out;
+  };
+  // Within the boot's own catch-up cap, which a hidden page's slowed timers stretch: a Take that waits
+  // for an animation frame never gets one here.
+  await expect.poll(blank, { message: 'scenes with nothing to draw while hidden', timeout: 30_000 }).toEqual([]);
+  // Shown in turn, none of them starts over: the frames that waited run, and the graphic stays.
+  for (const page of links) {
+    for (const frame of page.frames()) await frame.evaluate(() => (window as unknown as { __obsShow?: () => void }).__obsShow?.()).catch(() => {});
+  }
+  expect(await blank(), 'scenes blank once shown').toEqual([]);
+  await context.close();
 });
 
 test('a scene link reports every OBS scene it went on program in, a shared source in each (obs-scenes OS3 M5)', async ({ page }) => {

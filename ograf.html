@@ -2,17 +2,20 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- FREE OGRAF STARTERS (docs/GOALS.md "the SVG road", a broadcaster's ask): broadcasters adopting
+    <!-- THE OGRAF PAGE. It answers "what is OGraf" first (docs/work-specs/seo/spec.md step 7):
+         what the EBU standard is, which tools play it, and how NoaCG exports it. Each claim is
+         docs/OGRAF.md's, measured there; change a fact there and here together.
+         FREE OGRAF STARTERS (docs/GOALS.md "the SVG road", a broadcaster's ask): broadcasters adopting
          the EBU's OGraf standard want editable BASE packages, not from-scratch authoring. This
          page hands out curated NoaCG exports as exactly that. The card copy below is STATIC and
          crawlable; src/ograf/main.ts enhances each [data-starter] card with a live preview and
          a download built by the REAL exporter at click time - the packages can never drift from
          the product, because they are the product. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Free OGraf starter templates - NoaCG Studio</title>
+    <title>What is OGraf? EBU OGraf templates and free starters - NoaCG Studio</title>
     <meta
       name="description"
-      content="Six free, open OGraf v1 starter graphics: lower third, corner bug, ticker, scoreboard, stat card, holding screen. Schema-validated packages with readable, commented code and a modification guide. Download and make them yours."
+      content="OGraf is the EBU's open standard for HTML broadcast graphics. What an OGraf graphic is, which tools play it, how NoaCG Studio exports one, and six free OGraf starter templates with readable code to download and change."
     />
     <link rel="canonical" href="https://noacg.studio/ograf" />
     <meta name="color-scheme" content="dark" />
@@ -20,9 +23,13 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
-    <meta property="og:title" content="Free OGraf starter templates" />
-    <meta property="og:description" content="OGraf v1 starter graphics with readable code and a modification guide. Free, open source, no account, made with NoaCG Studio." />
+    <meta property="og:title" content="What is OGraf? EBU OGraf templates and free starters" />
+    <meta property="og:description" content="OGraf is the EBU's open standard for HTML broadcast graphics. How NoaCG Studio exports it, and free OGraf v1 starters to download and change." />
     <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://noacg.studio/ograf" />
+    <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+    <meta property="og:site_name" content="NoaCG Studio" />
+    <meta name="twitter:card" content="summary_large_image" />
     <!-- The site's top bar and footer (scripts/site-nav.mjs) and their look, before this page's own. -->
     <link rel="stylesheet" href="/src/site-chrome.css" />
     <style>
@@ -70,7 +77,9 @@
       button.dl:disabled { opacity: .55; cursor: default; }
       .starter .row a { font-size: 13px; }
       .note { font-size: 12px; color: var(--dim); min-height: 16px; }
+      .hero h2 { font-size: 22px; margin: 34px 0 6px; }
       section.about { border-top: 1px solid var(--line); margin-top: 44px; padding: 30px 0 10px; }
+      section.about + section.about { margin-top: 10px; }
       section.about h2 { font-size: 20px; }
       section.about .cols { display: grid; gap: 26px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
       section.about p, section.about li { color: var(--dim); font-size: 14px; }
@@ -82,10 +91,20 @@
       <!--site:header-->
 
       <section class="hero">
-        <h1>Free <em>OGraf</em> starter templates</h1>
+        <h1>What is <em>OGraf</em>?</h1>
         <p>
-          Broadcast graphics in the EBU's open OGraf format, ready for any OGraf renderer and
-          made to be <strong>changed</strong>: commented code, a list of fields, and a guide to
+          <a href="https://ograf.ebu.io/" rel="noreferrer">OGraf</a> is the EBU's open standard
+          for broadcast graphics made with web technology: HTML, CSS and JavaScript. A graphic
+          made to the standard plays in any OGraf renderer, whichever tool made it and whichever
+          system plays it out.
+        </p>
+        <p>
+          NoaCG Studio exports every graphic it makes as an OGraf v1 package. Below are six free
+          starters to download, and under them how the format works and which tools play it.
+        </p>
+        <h2>Free OGraf starter templates</h2>
+        <p>
+          Made to be <strong>changed</strong>: commented code, a list of fields, and a guide to
           where the data, the look and the motion live.
         </p>
         <ul class="badges">
@@ -187,10 +206,26 @@
         </article>
       </div>
 
-      <section class="about">
+      <section class="about" id="what">
         <div class="cols">
           <div>
-            <h2>What's in a package</h2>
+            <h2>What an OGraf graphic is</h2>
+            <p>
+              A folder with two required parts: a manifest whose name ends in
+              <code>.ograf.json</code>, and the JavaScript file it names, which exports a web
+              component. Fonts, images and other files sit beside them.
+            </p>
+            <p>
+              The manifest says what the graphic is called, which data fields it takes, how many
+              steps it has and which custom actions it offers, such as a goal button on a
+              scoreboard. The renderer loads the graphic with its data, then plays it, updates
+              it, steps it and stops it. The
+              <a href="https://ograf.ebu.io/v1/specification/docs/Specification.html" rel="noreferrer">specification</a>
+              is public.
+            </p>
+          </div>
+          <div>
+            <h2>What's in a NoaCG package</h2>
             <ul>
               <li><code>&lt;name&gt;.ograf.json</code>: the OGraf v1 manifest (the entry point)</li>
               <li><code>graphic.mjs</code>: the Graphic Web Component, commented for reading</li>
@@ -199,17 +234,55 @@
               <li><code>lib/gsap.min.js</code> + <code>fonts/*.woff2</code>: self-contained, no network</li>
             </ul>
           </div>
+        </div>
+      </section>
+
+      <section class="about" id="players">
+        <div class="cols">
           <div>
-            <h2>What is OGraf?</h2>
+            <h2>Which tools play OGraf</h2>
+            <p>NoaCG packages have been played in these:</p>
+            <ul>
+              <li>SuperFly.tv's <a href="https://github.com/SuperFlyTV/ograf-server" rel="noreferrer">OGraf server</a>,
+                the open source reference server. A package is uploaded as a zip and driven
+                through its control API.</li>
+              <li>SPX Graphics 1.4.1, which plays OGraf packages in its rundown with its own controls.</li>
+            </ul>
             <p>
-              <a href="https://ograf.ebu.io/" rel="noreferrer">OGraf</a> is the EBU's open
-              standard for HTML broadcast graphics, one format any OGraf renderer can load. Try a
-              package in the community
-              <a href="https://ograf-devtool.superfly.tv" rel="noreferrer">OGraf DevTool</a>.
+              The LiveOS (NetOn.Live) graphics engine also takes OGraf; NoaCG's LiveOS export is
+              the same package with its install steps. The community
+              <a href="https://ograf-devtool.superfly.tv" rel="noreferrer">OGraf DevTool</a>
+              shows a package in a browser.
             </p>
             <p>
-              <a href="/app">Open the studio</a> to change one, or read
-              <a href="/#ograf">where NoaCG is taking the standard</a>.
+              A package loads over <code>http</code> or <code>https</code>, not from a file on
+              disk, because browsers refuse JavaScript modules over <code>file://</code>. Each
+              renderer decides how a graphic is installed, so read its own documentation.
+            </p>
+          </div>
+          <div>
+            <h2>How NoaCG exports OGraf</h2>
+            <ul>
+              <li><strong>One graphic:</strong> finish it in the <a href="/app">studio</a>, press
+                <strong>Export</strong>, choose <strong>OGraf (EBU) export</strong> and
+                <strong>Validate &amp; download</strong>. A graphic that fails the check does
+                not download.</li>
+              <li><strong>A whole production:</strong> the same export on a production gives one
+                folder per graphic.</li>
+              <li><strong>A starter:</strong> the buttons above, with no account.</li>
+              <li><strong>Your AI coding agent:</strong> the NoaCG CLI on the
+                <a href="/tools">Tools page</a> writes a folder that is an OGraf graphic.</li>
+            </ul>
+            <p>
+              The renderer then drives the graphic. Data keys are <code>f0</code>,
+              <code>f1</code> and so on; FIELDS.md says which is which. NoaCG imports its own
+              OGraf packages back for editing. Playing OGraf packages from other tools in a
+              NoaCG rundown is not built yet.
+            </p>
+            <p>
+              Playing on CasparCG instead? NoaCG exports a CasparCG template too:
+              <a href="/casparcg">CasparCG HTML templates</a>.
+              The <a href="/docs">docs</a> cover every export target.
             </p>
           </div>
         </div>

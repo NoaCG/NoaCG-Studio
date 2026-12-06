@@ -13,7 +13,7 @@ import { BEHAVIOUR_ROLE_ATTR, roleToken } from './behaviourData';
 
 /** The refusal every key on a sequence the editor cannot prove free has always carried. */
 export const SEQUENCE_REFUSAL = 'This sequence has calls, measured motion, loops or state-machine ownership. Canvas edits base placement; its animation is preserved.';
-export const CREDITS_REFUSAL = 'The credits roll measures this artwork and moves it on air. It takes no keys; its roll is preserved.';
+export const CREDITS_REFUSAL = 'End credits measure this artwork and move it on air. They take no keys; their roll is preserved.';
 export const LOOK_REFUSAL = 'This graphic shows and hides this layer on air. It takes no keys; its look is preserved.';
 export const GEOMETRY_REFUSAL = 'This graphic measures and moves this layer on air. It takes Opacity keys only; its placement is preserved.';
 
@@ -104,7 +104,8 @@ function roleLayers(table: BehaviourData, role: string, key: string | null): str
  * Containment (K5) is wider than a gauge needs (it is measured in its own frame, `getBBox`) and
  * exactly what rows and slot anchors need (measured through every transform above them); one
  * rule is kept for all three.
- * A readout (`write`) claims nothing a key writes: the runtime sets only its text and ink.
+ * A readout (`write`) claims nothing a key writes: the runtime sets only its text and ink, unless
+ * it is sized (`size`), when its geometry is claimed.
  */
 export function recipeClaims(table: BehaviourData, drawn: (token: string) => boolean): RecipeClaim[] {
   const claims: RecipeClaim[] = [];
@@ -127,6 +128,13 @@ export function recipeClaims(table: BehaviourData, drawn: (token: string) => boo
       for (const key of keysOf(table, rule)) {
         for (const selector of [...roleLayers(table, rule.place, key), ...roleLayers(table, rule.anchor, key)]) claims.push({ selector, kind: 'geometry' });
       }
+    } else if ('write' in rule && rule.size) {
+      // A sized readout (a word cloud's words): the runtime sets its font size as well as its text.
+      for (const key of keysOf(table, rule)) claims.push({ selector: stamped(roleToken(rule.write, key)), kind: 'geometry' });
+    } else if ('crawl' in rule) {
+      // A crawl moves its layer and clips it to the window measured at rest.
+      claims.push({ selector: stamped(roleToken(rule.crawl, null)), kind: 'geometry' });
+      if (rule.window) claims.push({ selector: stamped(roleToken(rule.window, null)), kind: 'geometry' });
     }
   }
   return claims;

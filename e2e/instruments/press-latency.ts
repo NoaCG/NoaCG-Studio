@@ -27,8 +27,9 @@ test.skip(!haveCreds || !SUPABASE_URL || !ANON_KEY, 'E2E_EMAIL / E2E_PASSWORD an
 // numbers are printed and attached (`press-latency.json`). `graphicPlay` ends when the graphic's
 // play listeners return, so work a graphic starts later is not in it, and `graphicFrame` is the
 // first frame of an entrance, not the finished picture. A failed first attempt prints its readings
-// before the config's one retry prints again: read the last block per graphic. With 8 presses a p90 is the slowest
-// one, so it reports the median (the lower one, for an even count) and the slowest.
+// before the config's one retry prints again: read the last block per graphic. It reports the median
+// (the lower one, for an even count), the p95 and the slowest. A p95 means something only from about
+// 20 presses, so it takes 24 by default (PRESS_LATENCY_ROUNDS sets another count for a run by hand).
 
 /** In every document of a page: the top one stamps every Realtime frame and the command fetch and,
  *  on the renderer, every play it hands to a graphic; a graphic's own frame stamps the play
@@ -104,13 +105,14 @@ async function hopsOf(p: Page): Promise<Hop[]> {
 
 function stats(xs: number[]) {
   const s = [...xs].sort((a, b) => a - b);
-  return { n: s.length, p50: s[Math.floor((s.length - 1) / 2)], max: s[s.length - 1], all: xs };
+  const p95 = s[Math.max(0, Math.ceil(0.95 * s.length) - 1)];
+  return { n: s.length, p50: s[Math.floor((s.length - 1) / 2)], p95, max: s[s.length - 1], all: xs };
 }
 
 for (const graphic of ['Hairline', 'League Table', 'Arena Quiz']) {
   test(`a panel Take reaches the real output renderer, timed hop by hop: ${graphic}`, async ({ page, browser }) => {
-    test.setTimeout(300_000);
-    const ROUNDS = 8;
+    const ROUNDS = Number(process.env.PRESS_LATENCY_ROUNDS ?? 24);
+    test.setTimeout(150_000 + ROUNDS * 20_000);
     const name = `Panel Latency ${graphic} ${Date.now()}`;
     await page.addInitScript(stampWire);
     await publishTwoCues(page, name, graphic === 'Hairline' ? undefined : graphic);
@@ -249,7 +251,7 @@ for (const graphic of ['Hairline', 'League Table', 'Arena Quiz']) {
       }
       const report = Object.fromEntries(Object.entries(hops).map(([k, v]) => [k, stats(v)]));
       console.log(`#2089 press latency, ${graphic}:`);
-      for (const [k, s] of Object.entries(report)) console.log(`  ${k.padEnd(14)} n ${s.n}  median ${s.p50} ms  slowest ${s.max} ms`);
+      for (const [k, s] of Object.entries(report)) console.log(`  ${k.padEnd(14)} n ${s.n}  median ${s.p50} ms  p95 ${s.p95} ms  slowest ${s.max} ms`);
       await test.info().attach('press-latency.json', { body: JSON.stringify({ graphic, report }, null, 2), contentType: 'application/json' });
       // Most rounds must have every stamp, or the instrument measured nothing.
       expect(hops.pressToFrame.length).toBeGreaterThanOrEqual(ROUNDS - 2);

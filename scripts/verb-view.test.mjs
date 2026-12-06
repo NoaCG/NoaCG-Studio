@@ -134,7 +134,7 @@ test('a held folder: TAKE takes it, or takes all of it off, whatever the SPACE m
 
 test("a One-by-one folder's TAKE names its step, and Out goes once it was started even with nothing up", () => {
   const first = verbView(held(folder({ step: { kind: 'take', cueId: 'c1', off: [] } })));
-  assert.deepEqual(first.take, { space: 'take', disabled: false, title: 'Take C1', step: { text: '⟳ TAKE', title: 'Take C1', tone: 'take' } });
+  assert.deepEqual(first.take, { space: 'take', disabled: false, title: 'Take C1', step: { text: '⟳ TAKE', title: 'Take C1', tone: 'take', next: { cue: 'c1', label: 'C1' } } });
   const next = verbView(held(folder({ stepped: true, step: { kind: 'take', cueId: 'c2', off: ['c1'] } })));
   assert.equal(next.take.step.text, '⟳ NEXT');
   // Up but never stepped here (another surface took it): the press still moves it on.
@@ -177,6 +177,7 @@ const facts = (extra = {}) => ({
   cues: [{ id: 'c1' }, { id: 'c2' }, { id: 'v1' }],
   live: new Set(),
   refused: new Set(),
+  taking: new Set(),
   folderRows: [],
   clip: null,
   configured: true,
@@ -226,16 +227,39 @@ test('the snapshot names the row the verbs act on, what SPACE does, which own-Ta
   assert.deepEqual(snap.live, ['c1']);
   // A folder's own key is always refused; a cue on air never is (taking it off always goes).
   assert.deepEqual(snap.blocked, ['folder-row-F', 'v1']);
+  // A cue whose server Take is still out (issue #2811): its own key is refused, so the panel is told
+  // the press did nothing; once it is on air its key takes it off again.
+  assert.deepEqual(panelSnapshot(live, facts({ live: new Set(['c1']), taking: new Set(['c1', 'c2']) })).blocked, ['c2']);
+  // Its Play now plays nothing meanwhile, on air or not (#2835).
+  assert.deepEqual(panelSnapshot(live, facts({ live: new Set(['c1']), taking: new Set(['c1', 'c2']) })).playBlocked, ['c2', 'c1']);
+  assert.deepEqual(snap.playBlocked, snap.blocked);
   assert.equal(snap.bridge, 'ok');
   assert.equal(panelSnapshot(verbView(inputs({ bridgeDown: true })), facts()).bridge, 'down');
   assert.equal(panelSnapshot(verbView(inputs({ bridgeDown: true })), facts({ configured: false })).bridge, 'off');
   // A held folder: its header row, and its SPACE.
   const f = panelSnapshot(verbView(held(folder({ up: true }))), facts());
   assert.deepEqual([f.selected, f.space], ['folder-row-F', 'take-off']);
+  // Only a held One-by-one folder has a step.
+  assert.equal(f.step, null);
+  assert.equal(snap.step, null);
   // Nothing selected: no row and no SPACE.
   const empty = panelSnapshot(verbView(inputs({ selectedCue: null, selectedGraphic: null })), facts({ rowCount: 0 }));
   assert.deepEqual([empty.selected, empty.space, empty.allowed['select-prev'], empty.allowed['select-next']], [null, null, false, false]);
   // The clip key goes only with a clip to pause.
   assert.equal(panelSnapshot(live, facts()).allowed['pause-toggle'], false);
   assert.equal(panelSnapshot(live, facts({ clip: { cue: 'v1' } })).allowed['pause-toggle'], true);
+});
+
+test('a held One-by-one folder part way through: the panel is told the cue a press takes next and that part of it is up (#2156)', () => {
+  const step = (f) => panelSnapshot(verbView(held(folder(f))), facts()).step;
+  // Started and the first cue up: NEXT takes C2.
+  assert.deepEqual(step({ stepped: true, up: true, step: { kind: 'take', cueId: 'c2', off: ['c1'] } }), { next: { cue: 'c2', label: 'C2' }, started: true, up: true });
+  // Not started yet: its first cue, nothing up.
+  assert.deepEqual(step({ step: { kind: 'take', cueId: 'c1', off: [] } }), { next: { cue: 'c1', label: 'C1' }, started: false, up: false });
+  // Up without a take in this page (read off the air) counts as started, as the page's NEXT does.
+  assert.deepEqual(step({ up: true, step: { kind: 'take', cueId: 'c2', off: [] } }), { next: { cue: 'c2', label: 'C2' }, started: true, up: true });
+  // Stepped, its graphic taken off by hand: still NEXT, nothing up.
+  assert.deepEqual(step({ stepped: true, step: { kind: 'take', cueId: 'c3', off: [] } }), { next: { cue: 'c3', label: 'C3' }, started: true, up: false });
+  // At its end: no next cue.
+  assert.deepEqual(step({ stepped: true, up: true, step: { kind: 'top', off: ['c2'] } }), { next: null, started: true, up: true });
 });

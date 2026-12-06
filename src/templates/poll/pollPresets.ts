@@ -6,13 +6,12 @@
 // growing — belong to the state timelines the type authors, because they happen when the
 // operator says so, not when the graphic comes up.
 //
-// THE ENTRANCE CARRIES NO MEASURED MOTION, and that is a hard constraint rather than a taste
-// call. The live-vote type arms its voting window as a `timer` transition out of the entrance
-// state, and a timer arms when its state's timeline ENDS — so a builder on this step (whose
-// return value the validator cannot see inside, and which may legitimately be endless) makes
-// the window unarmable. `validateMachine` reports exactly that, which is how this was caught.
-// So the option rows arrive as their CONTAINER, in ordinary finite keyframes; the per-row
-// stagger lives in the result step, where the bars grow and there is no timer to strand.
+// THE ENTRANCE CARRIES NO MEASURED MOTION. That was a hard constraint while the live vote armed
+// a voting window as a `timer` out of the entrance state: a timer arms when its state's timeline
+// ENDS — so a builder on this step (which may legitimately be endless) made the window unarmable.
+// The window is gone (issue #2333: only the operator closes a vote), and the entrance stays
+// finite anyway: the option rows arrive as their CONTAINER, in ordinary keyframes, and the per-row
+// stagger lives in the result step, where the bars grow.
 //
 // The poll structure contract (see shared.ts):
 //   .poll (root, opacity:0) → .poll-box → .poll-mask > #f0 (question) · .poll-cue (the badge)
@@ -39,7 +38,7 @@ export const POLL_PRESETS: AnimPreset[] = [
     emit: (cfg) => `${MARK_OPEN}
 // Preset: Poll open — panel in, question mask-up, VOTE NOW badge, options cascade.
 // The RESULT is not here: closing the vote, showing the figures and growing the bars are the
-// board's own states, fired when the operator (or the voting timer) says so.
+// board's own states, fired when the operator says so.
 ${knobs(cfg)}
 
 // buildInTimeline(): the board arrives with voting open — no figures, no bars.
@@ -57,7 +56,7 @@ function buildInTimeline() {
     { scale: 1, opacity: 1, duration: 0.4 / animSpeed, ease: 'back.out(2)' }, '-=0.3');
   // The options arrive as one block. Deliberately NOT a per-row stagger: the rows are rendered
   // from the operator's lines, so staggering them needs a measured builder — and a builder on
-  // this step would leave the voting window's timer unable to arm (see the header).
+  // this step might never end (see the header).
   tl.fromTo('#poll-rows',
     { y: 14, opacity: 0 },
     { y: 0, opacity: 1, duration: 0.45 / animSpeed, ease: easeIn }, '-=0.35');

@@ -130,7 +130,7 @@ test('svg import: the export rules lead the drop step, above the zone', async ({
 
 // THE WORKFLOW IN ONE VISIBLE LINE (owner, 2026-09-27: the SVG road should be obvious - name the
 // layers, import the SVG, say how it behaves). Before a drop, the step's summary line walks that
-// road in order and links the layered example package on /downloads. It is the one line the
+// road in order and links the layered example package on /tools. It is the one line the
 // section head allows (GOALS goal 4), so it must fit whole, never ellipsized, at 1366x768 and at
 // 1280, the two laptop widths the wizard is walked at.
 test('svg import: the design step says the workflow in one line and links the example files', async ({ page }) => {
@@ -144,9 +144,10 @@ test('svg import: the design step says the workflow in one line and links the ex
   await expect(line).toContainText('Name your layers');
   await expect(line).toContainText('SVG');
   await expect(line).toContainText('choose what it does');
-  const examples = line.locator('a[href^="/downloads"]');
+  const examples = line.locator('a[href^="/svg-templates"]');
   await expect(examples).toBeVisible();
-  await expect(examples).toHaveAttribute('href', '/downloads#svg-examples');
+  await expect(examples).toHaveAttribute('href', '/svg-templates');
+  await expect(examples).toHaveText('SVG templates');
 
   for (const size of [{ width: 1366, height: 768 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(size);
@@ -680,6 +681,94 @@ test('svg import: the export door ships the bound SVG unchanged through the gate
   expect(spxFiles.bound).toBe(true);
 });
 
+// Issue #2732: an Illustrator export embeds its placed pictures as base64 PNGs, and the owner's
+// ticket was 3.5 MB of mostly two of them. A large picture is re-encoded as WebP with alpha, a
+// small one is left as drawn, the drop says what it saved in one line, and the artwork still
+// looks the same.
+test('svg import: a large embedded picture is saved smaller and looks the same', async ({ page }) => {
+  await page.goto('/app');
+  // Generated, not a fixture: a 1000x600 RGBA picture with real transparency and grain (so PNG
+  // cannot compress it away), and a 40x40 icon.
+  const svg = await page.evaluate(() => {
+    const png = (w: number, h: number, grain: number) => {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d')!;
+      const g = ctx.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w / 2);
+      g.addColorStop(0, 'rgba(230,60,40,1)');
+      g.addColorStop(0.6, 'rgba(40,90,220,0.7)');
+      g.addColorStop(1, 'rgba(40,90,220,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+      const px = ctx.getImageData(0, 0, w, h);
+      let seed = 7;
+      for (let i = 0; i < px.data.length; i += 4) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        const n = ((seed >> 16) % (2 * grain + 1)) - grain;
+        for (let k = 0; k < 3; k++) px.data[i + k] = Math.max(0, Math.min(255, px.data[i + k] + n));
+      }
+      ctx.putImageData(px, 0, 0);
+      return c.toDataURL('image/png');
+    };
+    return `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1920 1080">`
+      + `<image width="1000" height="600" x="100" y="100" xlink:href="${png(1000, 600, 6)}"/>`
+      + `<image width="40" height="40" x="1200" y="100" xlink:href="${png(40, 40, 0)}"/>`
+      + `<text x="200" y="900" font-size="60">Ticket</text></svg>`;
+  });
+  const bigPng = /xlink:href="(data:image\/png;base64,[^"]+)"/.exec(svg)![1];
+  const smallPng = /xlink:href="(data:image\/png;base64,[^"]+)"/g.exec(svg.slice(svg.indexOf(bigPng) + bigPng.length))![1];
+  expect(bigPng.length, 'the generated picture is large enough to be re-encoded').toBeGreaterThan(400_000);
+
+  await dropSvgMarkup(page, svg, 'ticket.svg');
+  await expect(page.getByTestId('import-svg-card')).toContainText(/Picture made smaller: \d+(\.\d)? (MB|KB) → \d+ KB/);
+  await finishIntoNewEditor(page);
+
+  const saved = await page.evaluate(async ({ original, bigPng }) => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const html: string = useTemplateStore.getState().template.html;
+    const webps = html.match(/data:image\/webp;base64,[^"]+/g) ?? [];
+    // The artwork as drawn, against the artwork as saved: the same SVG with the saved picture.
+    const render = async (markup: string) => {
+      const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = 1920; c.height = 1080;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, 1920, 1080);
+      URL.revokeObjectURL(url);
+      return ctx.getImageData(100, 100, 1000, 600).data;
+    };
+    const before = await render(original);
+    const after = await render(original.replace(bigPng, webps[0] ?? bigPng));
+    let diff = 0;
+    for (let i = 0; i < before.length; i++) diff += Math.abs(before[i] - after[i]);
+    // Every export target carries the picture through as written (all of them play in Chromium,
+    // which draws WebP inside an SVG <image>), and the gate passes it.
+    const { EXPORT_TARGETS } = await __noacgImport('/src/export/registry.ts');
+    const { validateTemplate } = await __noacgImport('/src/validation/validateTemplate.ts');
+    const template = useTemplateStore.getState().template;
+    const targets: Record<string, boolean> = {};
+    for (const target of EXPORT_TARGETS) {
+      const zip = await target.build(template, { sampleData: {} });
+      const texts = await Promise.all(Object.values(zip.files).filter((f) => !f.dir && /\.(html|m?js|json)$/.test(f.name)).map((f) => f.async('string')));
+      targets[target.id] = texts.some((t) => t.includes(webps[0]));
+    }
+    const gate = validateTemplate(template);
+    return { htmlLength: html.length, webps: webps.length, meanDiff: diff / before.length, html, targets, gateErrors: gate.errors ?? [] };
+  }, { original: svg, bigPng });
+  expect(Object.keys(saved.targets).length).toBeGreaterThan(0);
+  expect(saved.targets, 'each export package carries the WebP picture').toEqual(Object.fromEntries(Object.keys(saved.targets).map((k) => [k, true])));
+  expect(saved.gateErrors).toEqual([]);
+  expect(saved.webps, 'the large picture is saved as WebP').toBe(1);
+  expect(saved.html.includes(smallPng), 'the small picture is left exactly as drawn').toBe(true);
+  expect(saved.html.includes(bigPng)).toBe(false);
+  expect(saved.htmlLength, `saved html ${saved.htmlLength} chars against a ${svg.length}-char SVG`).toBeLessThan(svg.length / 3);
+  // The grain is the worst case for a lossy codec (measured 2.5 here); a real picture is closer.
+  expect(saved.meanDiff, 'mean difference per channel, 0-255').toBeLessThan(4);
+});
+
 test('svg import: outlined text — a glyph-shaped group becomes a placed live field over its own box', async ({ page }) => {
   // A file whose type was converted to outlines: a backplate group, one group of six glyph
   // shapes on a shared baseline (one with a descender) named "Name", and a two-path mark.
@@ -889,7 +978,9 @@ test('svg import: the text-fit budget is the DRAWN text, whenever the first valu
       svgFitRoom: Record<string, { width: number }>;
       svgFitSizes: Record<string, number>;
     };
-    w.update(JSON.stringify({ f0: 'An extremely long presenter name' }));
+    // One run with no break in it, wider than the whole 800-unit artwork: wrapping cannot help, so
+    // only shrinking answers it, wherever the room is measured.
+    w.update(JSON.stringify({ f0: 'Anextremelylongpresenternamewithnowheretobreakitatall' }));
     w.refitSvgText(); // what document.fonts.ready fires once the real face has loaded
     const node = el as unknown as SVGTextContentElement;
     return {
@@ -904,10 +995,12 @@ test('svg import: the text-fit budget is the DRAWN text, whenever the first valu
 
   // The drawn text is still Ada's — three characters, nothing like the value now on screen — so
   // the long value is fitted against the design rather than against itself. With no shape drawn
-  // behind this line there is no room to fill, so the drawn width IS the budget, and a value far
-  // past it shrinks until the readability floor stops it.
+  // behind this line, its room is the graphic's own length (owner, 2026-11-20) - far more than
+  // Ada's width, never the operator's value - and a value past even that shrinks until the
+  // readability floor stops it.
   expect(fitted.drawn).toBe('Ada');
-  expect(fitted.budget).toBeCloseTo(fitted.room, 1);
+  expect(fitted.room, `room ${fitted.room} against the drawn budget ${fitted.budget}`).toBeGreaterThan(fitted.budget * 4);
+  expect(fitted.room).toBeLessThanOrEqual(800);
   expect(fitted.size).toBeLessThan(fitted.drawnSize);
   // Bounded by the HARD floor (30%), not the reporting one (55%): a placed line has no height to
   // wrap into, so size is the only rung it has, and since 2026-09-05 it spends it rather than
@@ -2676,8 +2769,8 @@ test('svg import: the step says what a control does, in a few lines', async ({ p
   await page.getByTestId('map-svg-why-behaviour').click();
   const behaviour = page.getByTestId('map-svg-why-behaviour-body');
   await expect(behaviour.locator('p')).toHaveCount(2);
-  // The list below already spells each behaviour out, one line each, so the ⓘ must not read it
-  // back. Naming one of them here is how that regression shows up.
+  // The ⓘ explains the type that is chosen and no other: the dropdown holds names only, and a
+  // paragraph walking the whole list again is how that regression shows up.
   await expect(behaviour).not.toContainText('live vote');
 
   await page.getByTestId('map-svg-why-fields').click();
@@ -3052,6 +3145,81 @@ test('svg import: grouping never moves a row out of the order the file draws it 
   await expect(heads.first()).toContainText('no box of their own');
 });
 
+// EVERY TEXT CHOOSES WHAT HAPPENS WHEN IT GETS LONGER (owner, 2026-11-20; review of the same
+// day). The choice is the FIELD's, on its own row, and it is offered only where the two answers
+// paint different things: a lone question on a tall picture board has room for a second line, so
+// it may wrap or stay on one line, and "one line" reaches the graphic as `wrap: false`. A name
+// with its title drawn right under it, on a bar that stays as drawn, has one answer, so its row
+// asks nothing. And a CENTRED name on its bar is a lower third too: the bar grows by default.
+test('svg import: a field with room to wrap chooses wrap or one line, and a centred lower third grows', async ({ page }) => {
+  const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const toFields = async () => {
+    await expect(page.getByTestId('import-svg-card')).toBeVisible();
+    await page.locator('.wz-next').click();
+    await expect(page.getByTestId('map-svg-fields')).toBeVisible();
+  };
+  await dropSvgMarkup(
+    page,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <image x="100" y="600" width="1000" height="400" href="${pixel}"/>
+      <text id="Question" x="130" y="660" font-size="40" fill="#fff">Who won the match?</text>
+    </svg>`,
+    'picture-board.svg',
+  );
+  await toFields();
+  const choice = page.locator('[data-testid^="map-svg-wrap-"]');
+  await expect(choice).toHaveCount(1);
+  await expect(choice).toHaveValue('wrap');
+  await choice.selectOption('one');
+  await expect(choice).toHaveValue('one');
+  await finishIntoNewEditor(page);
+  const table = await page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    return /var NOACG_LAYOUT = \{[\s\S]*?\n\};/.exec(useTemplateStore.getState().template.js)?.[0] ?? '';
+  });
+  expect(table).toContain("{ el: 'f0', wrap: false }");
+
+  await dropSvgMarkup(
+    page,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <rect id="Bar" x="100" y="840" width="1000" height="130" fill="#123"/>
+      <text id="Name" x="130" y="900" font-size="48" fill="#fff">Anna Virtanen</text>
+      <text id="Title" x="130" y="950" font-size="30" fill="#ccc">Reporter</text>
+    </svg>`,
+    'name-over-title.svg',
+  );
+  await toFields();
+  // The bar may get taller, so the name has somewhere to wrap: it asks.
+  await expect(page.locator('[data-testid^="map-svg-wrap-"]')).not.toHaveCount(0);
+  await boxGrow(page, 0).selectOption('shrink');
+  // Held to its drawn size, the bar leaves the name no second line: nothing to ask.
+  await expect(page.locator('[data-testid^="map-svg-wrap-"]')).toHaveCount(0);
+
+  // A headline on nothing but a full-frame background wraps into it on air, so it is asked too.
+  await dropSvgMarkup(
+    page,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <rect width="1920" height="1080" fill="#111"/>
+      <text id="Headline" x="100" y="200" font-size="60" fill="#fff">Season finale</text>
+    </svg>`,
+    'backplate-headline.svg',
+  );
+  await toFields();
+  await expect(page.locator('[data-testid^="map-svg-wrap-"]')).toHaveCount(1);
+
+  await dropSvgMarkup(
+    page,
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+      <rect id="Bar" x="100" y="840" width="1000" height="130" fill="#123"/>
+      <text id="Name" x="600" y="900" text-anchor="middle" font-size="48" fill="#fff">Anna Virtanen</text>
+      <text id="Title" x="600" y="950" text-anchor="middle" font-size="30" fill="#ccc">Reporter</text>
+    </svg>`,
+    'centred-lower-third.svg',
+  );
+  await toFields();
+  await expect(page.getByTestId('map-svg-stretch')).toContainText('Bar gets wider, then taller');
+});
+
 // ── THE THREE MOMENTS THE GUIDE HAD TO EXPLAIN ──
 //
 // Walking this road cold to write the `#first-graphic` guide on /docs turned up exactly three
@@ -3292,4 +3460,74 @@ test('wizard exits: "Open as code" on the AI card goes to Finish in the default 
   await expect(page.getByTestId('wz-finish-production-go')).toBeVisible();
   await expect(page.getByTestId('wz-finish-name')).toHaveAttribute('placeholder', 'Plain Bug');
   await expectNoOldEditorDoor(page);
+});
+
+// SET TEXT BOX ON THE OWNER'S TICKET (2026-11-23). The paper and the 2026 stub are ONE picture and
+// "Namn" is the only live text, so nothing around the name is a box and nothing can travel as a
+// layer. The reader draws the name's area, says it gets wider, and the cut line it gets splits
+// the picture: the stub slides out with the name at its drawn size, and a value no width holds is
+// reported too long - the flag every control surface shows before Take.
+const GOLD_TICKET = fileURLToPath(new URL('fixtures/gold-ticket.svg', import.meta.url));
+
+test('svg import: a text box drawn on the ticket widens it at the drawn size, cuts the picture, and flags what still cannot fit', async ({ page }) => {
+  await page.goto('/app');
+  await dropSvg2(page, GOLD_TICKET);
+  const row = 't0';
+  // Named after its words, and offered as the lower third it is.
+  await expect(page.getByTestId(`map-svg-title-${row}`)).toHaveValue('Namn');
+  await expect(page.getByTestId('map-svg-behaviour-kind').locator('option:checked')).toHaveText('Lower third');
+  await expect(page.getByTestId(`map-svg-box-grow-${row}`)).toHaveCount(0);
+
+  await page.getByTestId(`map-svg-set-box-${row}`).click();
+  await drawField(page, [540 / 1920, 300 / 1080], [1170 / 1920, 770 / 1080]);
+  await expect(page.getByTestId(`map-svg-box-head-${row}`)).toContainText('Text box');
+  await page.getByTestId(`map-svg-box-done-${row}`).click();
+  await page.getByTestId(`map-svg-box-grow-${row}`).selectOption('grow-x');
+  await expect(page.getByTestId(`map-svg-box-cut-${row}`), 'a drawn box that widens is cut through its middle').toBeChecked();
+  await expect(page.locator('[data-testid^="wz-preview-cap-cut:"]')).toHaveCount(1);
+
+  const frame = page.frameLocator('.wz-side iframe');
+  const name = frame.locator('#f0');
+  const sizeOf = () => name.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  const overflow = () => name.evaluate(() => (window as unknown as { noacgTextOverflow(): string[] }).noacgTextOverflow());
+  const drawn = await sizeOf();
+  await page.getByTestId(`map-svg-sample-${row}`).fill('Anna-Karin Lindqvist');
+  await expect(name).toHaveText('Anna-Karin Lindqvist');
+  // The stub's half slid right by what the name needed, and the name kept the size it was drawn.
+  await expect
+    .poll(() => frame.locator('[data-noacg-cut="right"]').first().getAttribute('transform'))
+    .toMatch(/^translate\((?!0\.000)\d+\.\d+ 0\)$/);
+  expect(await sizeOf()).toBe(drawn);
+  expect(await overflow()).toEqual([]);
+
+  // A word no width the frame allows can hold, and no wrap can break: too long, and said so.
+  await page.getByTestId(`map-svg-sample-${row}`).fill('Konstantinopoulou'.repeat(6));
+  await expect.poll(overflow).toEqual(['f0']);
+});
+
+// SET TEXT BOX BY POINTING: while a row's box is being set, the draw surface
+// covers the preview, so a CLICK has to reach the layer under it. A click on a plate makes it the
+// row's box, and a click on another text puts that text in the same box.
+const PICK_BOX_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+  <rect id="Plate" x="960" y="160" width="800" height="300" fill="#1d4ed8"/>
+  <text id="Headline" x="160" y="700" font-size="64" fill="#ffffff">Headline</text>
+  <text id="Kicker" x="160" y="860" font-size="48" fill="#ffffff">Kicker</text>
+</svg>`;
+
+test('svg import: Set text box answers a click: a plate becomes the box, another text joins it', async ({ page }) => {
+  await dropSvgMarkup(page, PICK_BOX_SVG, 'pick-box.svg');
+  await page.locator('.wz-next').click();
+  // Neither text sits on the plate, so there is no box to head the list with.
+  await expect(page.getByTestId('map-svg-box-head-t0')).toHaveCount(0);
+  await page.getByTestId('map-svg-set-box-t0').click();
+  const surface = page.getByTestId('wz-preview-draw');
+  const b = (await surface.boundingBox())!;
+  const click = (fx: number, fy: number) => page.mouse.click(b.x + b.width * fx, b.y + b.height * fy);
+  // The plate's middle: (1360, 310) of 1920x1080.
+  await click(1360 / 1920, 310 / 1080);
+  await expect(page.getByTestId('map-svg-box-head-t0'), 'the clicked plate is the headline box').toBeVisible();
+  await expect(page.getByTestId('map-svg-box-head-t0')).not.toContainText('On the artwork');
+  // The kicker's words: (220, 845).
+  await click(220 / 1920, 845 / 1080);
+  await expect(page.getByTestId('map-svg-box-t0').getByTestId('map-svg-row-t1'), 'the clicked text joins the same box').toBeVisible();
 });

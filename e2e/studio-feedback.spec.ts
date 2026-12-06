@@ -1,5 +1,5 @@
 // runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
-// covers: src/components/{AccountSaveNotice,SyncStatus,PlayoutSettingsDialog}.tsx
+// covers: src/components/{AccountSaveNotice,SyncStatus,PlayoutSettingsDialog}.tsx, src/components/syncReading.ts
 // covers: src/components/playoutKeys.ts, src/components/home/{ProductionPage,CueRundown,RundownColors,PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu}.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/model/{shows,outputSetup}.ts
@@ -44,6 +44,8 @@ test('routine anonymous work uses persistent header state without a global notic
   await expect(page.locator('.sync-status')).toHaveAttribute('data-tone', 'local');
   await page.locator('.sync-status').click();
   await expect(page.getByTestId('sync-action')).toHaveText('Sign in');
+  // Device-only work belongs to no account, so the details name none (#2129).
+  await expect(page.getByTestId('sync-account')).toHaveCount(0);
   await expect(page.getByTestId('account-save-notice')).toHaveCount(0);
   await page.screenshot({ path: 'test-results/studio-feedback-quiet-saving.png' });
 });

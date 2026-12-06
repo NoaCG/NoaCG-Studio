@@ -312,3 +312,288 @@ test('Rule Q4: a plan that selects a quarantined spec states each gap on the run
   const q = readFileSync(new URL('../.github/workflows/quarantine.yml', import.meta.url), 'utf8');
   assert.match(q, /node scripts\/e2e-quarantine\.mjs incidents --issue --run "\$RUN_URL"/);
 });
+
+// ---- Obsolete bot PRs (issue #2784, evidence/phase-fix-2784.md Rules R1 to R14) ----
+import { OBSOLETE_MARKER, closeObsolete, obsoleteVerdict, specState, storeChange } from './e2e-quarantine.mjs';
+
+const REPO = 'NoaCG/NoaCG-Studio';
+const BOT_EMAIL = '41898282+github-actions[bot]@users.noreply.github.com';
+const sha = (n) => String(n).padStart(40, '0').replace(/^0/, 'a');
+const st = (specs = {}, released = {}) => ({ ...emptyStore(), specs, released });
+const q = (count) => ({ since: '2026-11-21', count, run: 'https://github.com/NoaCG/NoaCG-Studio/actions/runs/1' });
+const r = (count) => ({ count, last: '2026-11-22' });
+const SPEC = 'e2e/import-svg-credits.spec.ts';
+
+/**
+ * THE REFERENCE MODEL (Rule R3, independent of the step arithmetic): main's store history, one
+ * bot step at a time. A PR cut at point i makes one step; main at j >= i holds it exactly when the
+ * spec's state the PR writes (kind and count) appears in main's history after i. Counts are never
+ * compared here.
+ */
+const stateKey = (store, spec) => (store.specs[spec] ? `q${store.specs[spec].count}` : store.released[spec] ? `r${store.released[spec].count}` : '-');
+function modelHolds(history, i, j, pr) {
+  return pr.targets.every((t) => history.slice(i + 1, j + 1).some((s) => stateKey(s, t.spec) === `${t.kind[0]}${t.count}`));
+}
+
+test('Rule R3 against the reference model: main holds a bot step exactly when its history has been through it', () => {
+  let seed = 7;
+  const rand = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
+  const specs = ['e2e/a.spec.ts', 'e2e/b.spec.ts'];
+  const step = (store, spec) => (store.specs[spec] ? release(store, spec, { date: '2026-11-22' }).store : enter(store, [spec], { date: '2026-11-21', run: 'x' }).store);
+  let compared = 0, held = 0;
+  for (let round = 0; round < 300; round += 1) {
+    const history = [st()];
+    for (let k = 0; k < 8; k += 1) history.push(step(history.at(-1), specs[rand(2)]));
+    const i = rand(history.length), j = i + rand(history.length - i);
+    const prStore = step(history[i], specs[rand(2)]);
+    const change = storeChange(history[i], prStore);
+    assert.ok(change.targets, 'a bot step is a readable change');
+    const v = obsoleteVerdict({ number: 1, change, main: { sha: sha(1), store: history[j] } });
+    assert.equal(v.obsolete, modelHolds(history, i, j, change), `round ${round}: ${JSON.stringify(change.targets)} at ${i}->${j}`);
+    compared += 1; held += v.obsolete ? 1 : 0;
+  }
+  assert.ok(held > 30 && held < compared - 30, `both outcomes exercised (${held} of ${compared})`);
+});
+
+test('Rule R2: only the steps the bot writes are a readable change; anything else keeps the PR open', () => {
+  assert.deepEqual(storeChange(st({}, { [SPEC]: r(2) }), st({ [SPEC]: q(3) })).targets, [{ spec: SPEC, kind: 'quarantined', count: 3 }]);
+  assert.deepEqual(storeChange(st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) })).targets, [{ spec: SPEC, kind: 'released', count: 3 }]);
+  assert.ok(storeChange(st(), st({ [SPEC]: q(1) })).targets, 'a first entry');
+  for (const [base, head, what] of [
+    [st({}, { [SPEC]: r(2) }), st({ [SPEC]: q(5) }), 'a count jump'],
+    [st({ [SPEC]: q(3) }), st(), 'a deleted entry'],
+    [st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(2) }), 'a release that lowers the count'],
+    [st(), st({ [SPEC]: { ...q(1), count: 0 } }), 'a count that is not positive'],
+    [st(), st({ [SPEC]: q(1) }, { [SPEC]: r(1) }), 'a spec in both maps'],
+    [st(), { ...st({ [SPEC]: q(1) }), notes: 'edited' }, 'a change outside the spec entries'],
+    [st(), { ...st({ [SPEC]: q(1) }), version: 2 }, 'another store version'],
+    [st({ [SPEC]: q(3) }), st({ [SPEC]: q(3) }), 'no change'],
+  ]) assert.ok(storeChange(base, head).unreadable, what);
+  assert.ok(storeChange({ ...st(), $comment: 'older wording' }, st({ [SPEC]: q(1) })).targets, 'serializeStore rewrites $comment on every bot write');
+  assert.equal(specState(st({ [SPEC]: q(1) }, { [SPEC]: r(1) }), SPEC), 'unreadable');
+  assert.equal(specState(st(), SPEC), null);
+});
+
+test('Rule R4: one target is superseded by a newer bot PR with the same target; several targets only by main', () => {
+  const main = { sha: sha(1), store: st({ [SPEC]: q(3) }) };
+  const one = storeChange(main.store, st({}, { [SPEC]: r(3) }));
+  assert.equal(obsoleteVerdict({ number: 10, change: one, main, newer: [{ number: 12, login: 'noacg-automation-ci-prs[bot]', change: one }] }).by, 12);
+  assert.equal(obsoleteVerdict({ number: 12, change: one, main, newer: [{ number: 10, change: one }] }).obsolete, false, 'an older PR supersedes nothing');
+  const other = storeChange(st({ 'e2e/x.spec.ts': q(1) }), st({}, { 'e2e/x.spec.ts': r(1) }));
+  assert.equal(obsoleteVerdict({ number: 10, change: one, main, newer: [{ number: 12, change: other }] }).obsolete, false, 'another spec');
+  const app = 'noacg-automation-ci-prs[bot]', wf = 'github-actions[bot]';
+  assert.equal(obsoleteVerdict({ number: 10, login: app, change: one, main, newer: [{ number: 12, login: wf, change: one }] }).obsolete, false, 'a workflow-token PR never supersedes an App PR');
+  assert.equal(obsoleteVerdict({ number: 10, login: wf, change: one, main, newer: [{ number: 12, login: app, change: one }] }).by, 12, 'an App PR supersedes a workflow-token PR');
+  const two = storeChange(st({ [SPEC]: q(3), 'e2e/x.spec.ts': q(1) }), st({}, { [SPEC]: r(3), 'e2e/x.spec.ts': r(1) }));
+  assert.equal(obsoleteVerdict({ number: 10, change: two, main, newer: [{ number: 12, login: 'noacg-automation-ci-prs[bot]', change: two }] }).obsolete, false, 'two targets are never closed as superseded');
+});
+
+/** A fake GitHub for closeObsolete: main's heads in order of reading, stores by sha, PRs, comments, events. */
+function fakeGitHub({ mainHeads, stores, prs, comments = {}, events = {}, racing = {}, failOn = () => false }) {
+  const writes = [];
+  let mainReads = 0, nextId = 1000;
+  const api = (p, { method = 'GET', fields = {} } = {}) => {
+    if (failOn(p, method)) throw new Error(`gh api ${p} failed`);
+    const path = p.replace(`repos/${REPO}/`, '');
+    if (method !== 'GET') {
+      writes.push({ method, path, fields });
+      if (method === 'POST') {
+        const c = { id: nextId++, body: fields.body, created_at: '2026-12-05T21:00:00Z' };
+        (comments[path.split('/')[1]] ??= []).push(c, ...(racing[path.split('/')[1]] ?? []));
+        return c;
+      }
+      if (method === 'DELETE') for (const list of Object.values(comments)) { const i = list.findIndex((c) => `issues/comments/${c.id}` === path); if (i >= 0) list.splice(i, 1); }
+      if (method === 'PATCH') prs.find((x) => `pulls/${x.number}` === path).state = 'closed';
+      return {};
+    }
+    if (path === 'commits/main') return { sha: mainHeads[Math.min(mainReads++, mainHeads.length - 1)] };
+    let m;
+    if ((m = path.match(/^contents\/e2e\/quarantine\.json\?ref=(\w+)$/))) {
+      if (!stores[m[1]]) throw new Error('404');
+      return { encoding: 'base64', content: Buffer.from(JSON.stringify(stores[m[1]])).toString('base64') };
+    }
+    if (path.startsWith('pulls?state=open')) {
+      const page = Number(path.match(/[?&]page=(\d+)/)[1]);
+      return prs.filter((x) => x.state === 'open').map((x) => x.pr()).slice((page - 1) * 100, page * 100);
+    }
+    if ((m = path.match(/^pulls\/(\d+)$/))) return prs.find((x) => x.number === Number(m[1])).pr();
+    if ((m = path.match(/^pulls\/(\d+)\/commits/))) return prs.find((x) => x.number === Number(m[1])).commits;
+    if ((m = path.match(/^pulls\/(\d+)\/files/))) return prs.find((x) => x.number === Number(m[1])).files;
+    if ((m = path.match(/^issues\/(\d+)\/comments/))) return comments[m[1]] ?? [];
+    if ((m = path.match(/^issues\/(\d+)\/events/))) return events[m[1]] ?? [];
+    throw new Error(`unexpected ${path}`);
+  };
+  return { api, writes, comments };
+}
+
+/** A bot PR: number, its parent store and head store go into `stores` under their shas. */
+function botPr(number, stores, base, head, { login = 'noacg-automation-ci-prs[bot]', branch = `quarantine/release-2026-11-20-${number}`, email = BOT_EMAIL, files = ['e2e/quarantine.json'], commits } = {}) {
+  const parent = sha(number * 100), headSha = sha(number * 100 + 1);
+  stores[parent] = base;
+  stores[headSha] = head;
+  const x = {
+    number, state: 'open', headSha,
+    pr: () => ({ number, state: x.state, base: { ref: 'main' }, head: { ref: branch, sha: x.headSha, repo: { full_name: REPO } }, user: { login } }),
+    commits: commits ?? [{ sha: headSha, parents: [{ sha: parent }], commit: { author: { email }, committer: { email } } }],
+    files: files.map((filename) => ({ filename })),
+  };
+  return x;
+}
+
+const quiet = () => {};
+
+test('a bot PR whose outcome main already holds is closed, with a comment naming main\'s commit and a marker', () => {
+  const stores = { [sha(1)]: st({}, { [SPEC]: r(3) }) };
+  // #2643: enter at count 3, while main entered it at 3 elsewhere and then released it.
+  const pr = botPr(2643, stores, st({}, { [SPEC]: r(2) }), st({ [SPEC]: q(3) }), { branch: 'quarantine/enter-2026-11-21-c3509784' });
+  const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [pr] });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, [2643]);
+  assert.deepEqual(gh.writes.map((w) => `${w.method} ${w.path}`), ['POST issues/2643/comments', 'PATCH pulls/2643']);
+  const body = gh.writes[0].fields.body;
+  assert.match(body, new RegExp(`main already has it released at count 3 at \\[${sha(1).slice(0, 8)}\\]\\(https://github.com/${REPO}/commit/${sha(1)}\\)`));
+  assert.ok(body.includes(OBSOLETE_MARKER));
+});
+
+test('a superseded bot PR is closed naming the newer PR, and the newer one stays open', () => {
+  const stores = { [sha(1)]: st({ [SPEC]: q(3) }) };
+  const old = botPr(2633, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }), { login: 'github-actions[bot]' });
+  const newer = botPr(2640, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [newer, old] });
+  const result = closeObsolete({ repo: REPO, api: gh.api, log: quiet });
+  assert.deepEqual(result.closed, [2633]);
+  assert.match(gh.writes[0].fields.body, /superseded by #2640/);
+  assert.equal(newer.state, 'open');
+});
+
+test('a bot PR that is still needed stays open, and so do negative replays of the cases', () => {
+  const stores = { [sha(1)]: st({}, { [SPEC]: r(2) }), [sha(2)]: st({ [SPEC]: q(3) }) };
+  // #2643 against main before its competing entry landed, and a release while main still quarantines it.
+  const enterPr = botPr(2643, stores, st({}, { [SPEC]: r(2) }), st({ [SPEC]: q(3) }));
+  let gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [enterPr] });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, []);
+  const releasePr = botPr(2633, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  gh = fakeGitHub({ mainHeads: [sha(2)], stores, prs: [releasePr] });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, []);
+  assert.deepEqual(gh.writes, []);
+});
+
+test('mixed, unrelated or human changes stay open, whatever main holds', () => {
+  const X = 'e2e/x.spec.ts';
+  const stores = { [sha(1)]: st({}, { [SPEC]: r(3) }) };
+  const base = st({ [SPEC]: q(3), [X]: q(1) });
+  const cases = [
+    botPr(1, stores, base, st({ [X]: q(1) }, { [SPEC]: r(3) }), {}), // control: only SPEC changes, main holds it
+    botPr(2, stores, base, st({}, { [SPEC]: r(3), [X]: r(1) })), // two specs, main holds one
+    botPr(3, stores, base, st({ [X]: q(1) }, { [SPEC]: r(3) }), { files: ['e2e/quarantine.json', 'src/app.ts'] }),
+    botPr(4, stores, base, st({ [X]: q(1) }, { [SPEC]: r(3) }), { login: 'miwco' }),
+    botPr(5, stores, base, st({ [X]: q(1) }, { [SPEC]: r(3) }), { login: 'dependabot[bot]' }),
+    botPr(6, stores, base, st({ [X]: q(1) }, { [SPEC]: r(3) }), { email: 'someone@example.com' }),
+    botPr(7, stores, base, st({ [X]: q(1) }, { [SPEC]: r(3) }), { branch: 'claude/release-it' }),
+    botPr(8, stores, base, { ...st({ [X]: q(1) }, { [SPEC]: r(3) }), notes: 'hand edit' }),
+  ];
+  cases.push(botPr(9, stores, base, st({ [X]: q(1) }, { [SPEC]: r(3) })));
+  cases[8].commits = [...cases[8].commits, cases[8].commits[0]]; // a second commit on the branch
+  const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: cases });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, [1]);
+});
+
+test('running twice is harmless: no second comment, a failed close is finished, a reopened PR is left alone', () => {
+  const stores = { [sha(1)]: st({}, { [SPEC]: r(3) }) };
+  const mk = () => botPr(2753, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  const pr = mk();
+  const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [pr] });
+  closeObsolete({ repo: REPO, api: gh.api, log: quiet });
+  closeObsolete({ repo: REPO, api: gh.api, log: quiet });
+  assert.equal(gh.writes.length, 2, 'the second run finds nothing open');
+  // The comment landed and the close did not: the next run closes without a second comment.
+  const half = mk();
+  const marked = () => ({ 2753: [{ id: 5, body: `x\n${OBSOLETE_MARKER}`, created_at: '2026-12-05T10:00:00Z' }] });
+  const gh2 = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [half], comments: marked(), events: { 2753: [{ event: 'reopened', created_at: '2026-12-01T10:00:00Z' }] } });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh2.api, log: quiet }).closed, [2753]);
+  assert.deepEqual(gh2.writes.map((w) => w.method), ['PATCH']);
+  // A person reopened it after the bot's close: it stays open for good.
+  const back = mk();
+  const gh3 = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [back], comments: marked(), events: { 2753: [{ event: 'closed', created_at: '2026-12-05T10:00:01Z' }, { event: 'reopened', created_at: '2026-12-05T11:00:00Z' }] } });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh3.api, log: quiet }).closed, []);
+  assert.deepEqual(gh3.writes, []);
+  // Two overlapping sweeps both post: the later comment is withdrawn and one stays.
+  const raced = mk();
+  const gh4 = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [raced], racing: { 2753: [{ id: 1, body: OBSOLETE_MARKER, created_at: '2026-12-05T20:59:59Z' }] } });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh4.api, log: quiet }).closed, [2753]);
+  assert.deepEqual(gh4.writes.map((w) => w.method), ['POST', 'DELETE', 'PATCH']);
+  assert.deepEqual(gh4.comments[2753].map((c) => c.id), [1]);
+});
+
+test('Rule R6: state that changes between the decision and the close is read again and decided again', () => {
+  // Main moves (a revert) to a store that no longer holds the release: decided again, left open.
+  const stores = { [sha(1)]: st({}, { [SPEC]: r(3) }), [sha(2)]: st({ [SPEC]: q(3) }) };
+  let pr = botPr(2830, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  let gh = fakeGitHub({ mainHeads: [sha(1), sha(2)], stores, prs: [pr] });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, []);
+  assert.deepEqual(gh.writes, []);
+  // The PR's head moves to a commit a person made: it is no longer the bot's, so it stays open.
+  pr = botPr(2797, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  const realPr = pr.pr;
+  let reads = 0;
+  pr.pr = () => { const v = realPr(); if (++reads > 1) { v.head.sha = sha(9); pr.commits = [{ sha: sha(9), parents: [{ sha: sha(279700) }], commit: { author: { email: 'someone@example.com' }, committer: { email: 'someone@example.com' } } }]; } return v; };
+  gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [pr] });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, []);
+  // The superseding PR is closed by a person meanwhile: the older one no longer counts as superseded.
+  const stores3 = { [sha(1)]: st({ [SPEC]: q(3) }) };
+  const old = botPr(10, stores3, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  const newer = botPr(11, stores3, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  const newerPr = newer.pr;
+  let newerReads = 0;
+  newer.pr = () => { const v = newerPr(); if (++newerReads > 1) v.state = 'closed'; return v; };
+  gh = fakeGitHub({ mainHeads: [sha(1)], stores: stores3, prs: [old, newer] });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, []);
+  // #10, #11, #12 make one release; #12 and #11 are both closed by a person meanwhile: #10 stays open.
+  const stores4 = { [sha(1)]: st({ [SPEC]: q(3) }) };
+  const chain = [10, 11, 12].map((n) => botPr(n, stores4, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) })));
+  for (const x of chain.slice(1)) { const real = x.pr; let n = 0; x.pr = () => { const v = real(); if (++n > 1) v.state = 'closed'; return v; }; }
+  gh = fakeGitHub({ mainHeads: [sha(1)], stores: stores4, prs: chain });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed.includes(10), false);
+});
+
+test('Rule R9: unreadable main or PR list closes nothing; one unreadable PR stays open and supersedes nothing', () => {
+  const stores = { [sha(1)]: st({}, { [SPEC]: r(3) }) };
+  const pr = botPr(2633, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  for (const fail of [(p) => p.endsWith('/commits/main'), (p) => p.includes(`ref=${sha(1)}`), (p) => p.includes('pulls?state=open')]) {
+    const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [pr], failOn: fail });
+    assert.throws(() => closeObsolete({ repo: REPO, api: gh.api, log: quiet }));
+    assert.deepEqual(gh.writes, []);
+  }
+  // One PR's head store cannot be read: it stays open, and it does not supersede the older one.
+  const stores2 = { [sha(1)]: st({ [SPEC]: q(3) }) };
+  const old = botPr(10, stores2, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  const broken = botPr(11, stores2, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  delete stores2[broken.headSha];
+  let gh = fakeGitHub({ mainHeads: [sha(1)], stores: stores2, prs: [old, broken] });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, []);
+  // A comment that fails leaves the PR open.
+  gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [botPr(2633, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }))], failOn: (p, m) => m === 'POST' });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, []);
+  assert.deepEqual(gh.writes, []);
+});
+
+test('Rule R12: one pass stays within 100 API calls, and what the budget cuts off stays open', () => {
+  const stores = { [sha(1)]: st({}, { [SPEC]: r(3) }) };
+  const prs = Array.from({ length: 20 }, (_, k) => botPr(100 + k, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) })));
+  let calls = 0;
+  const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs });
+  const counted = (p, o) => { calls += 1; return gh.api(p, o); };
+  const result = closeObsolete({ repo: REPO, api: counted, log: quiet });
+  assert.ok(calls <= 100, `${calls} calls`);
+  assert.ok(result.closed.length > 0 && result.closed.length < 12);
+  const posts = gh.writes.filter((w) => w.method === 'POST').length, patches = gh.writes.filter((w) => w.method === 'PATCH').length;
+  assert.equal(patches, result.closed.length);
+  assert.ok(posts - patches <= 1, 'at most the last comment is left without its close, which the next run finishes');
+});
+
+test('the open PR list is read past its first page of 100', () => {
+  const stores = { [sha(1)]: st({}, { [SPEC]: r(3) }) };
+  const people = Array.from({ length: 150 }, (_, k) => botPr(3000 + k, stores, st(), st(), { login: 'miwco', branch: `claude/x-${k}` }));
+  const bot = botPr(2633, stores, st({ [SPEC]: q(3) }), st({}, { [SPEC]: r(3) }));
+  const gh = fakeGitHub({ mainHeads: [sha(1)], stores, prs: [...people, bot] });
+  assert.deepEqual(closeObsolete({ repo: REPO, api: gh.api, log: quiet }).closed, [2633]);
+});

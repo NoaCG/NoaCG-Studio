@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<!--
+  NOACG AND LOOPIC (/compare/loopic, docs/work-specs/seo/spec.md AC-6). What Loopic does well,
+  what NoaCG does, and how to use them together. Every claim about Loopic links Loopic's own page
+  (loopic.io, loopic.io/ograf, loopic.io/pricing), read on 2026-12-04. docs.loopic.io did not
+  answer from the session that wrote this, so nothing here rests on it. Prices are left out on
+  purpose: they change, and the pricing page is linked. NoaCG Playout's server-template picker is
+  casparcg.html #client. The voice is the docs page's (src/docs/AGENTS.md): plain information, no
+  em dashes, no superlatives, and nothing said against Loopic.
+-->
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Loopic and NoaCG: how they compare and work together - NoaCG Studio</title>
+  <meta
+    name="description"
+    content="Loopic is a browser-based editor for HTML graphic templates. NoaCG Studio makes graphics in the browser, plays them, and exports them to the same systems. What each does, and how to use them together."
+  />
+  <meta name="theme-color" content="#0a0c10" />
+  <link rel="canonical" href="https://noacg.studio/compare/loopic" />
+  <meta property="og:title" content="Loopic and NoaCG Studio" />
+  <meta property="og:description" content="What Loopic does well, what NoaCG does, and how graphics from both share one playout system." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://noacg.studio/compare/loopic" />
+  <meta property="og:image" content="https://noacg.studio/landing/shot-title.png" />
+  <meta property="og:site_name" content="NoaCG Studio" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+  <link rel="preload" href="/fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/src/site-chrome.css" />
+  <link rel="stylesheet" href="/src/docs/docs.css" />
+</head>
+<body>
+  <div class="wrap">
+    <!--site:header-->
+
+    <div class="doc-hero">
+      <h1>Loopic and NoaCG Studio</h1>
+      <p class="lede">
+        Loopic is a browser-based editor for HTML graphic templates. NoaCG Studio makes broadcast
+        graphics in the browser, plays them, and exports them. Both export to CasparCG, SPX,
+        LiveOS, H2R Graphics and OGraf, so their templates can run in the same playout system.
+      </p>
+    </div>
+
+    <main class="doc-body">
+      <section id="other">
+        <h2>What Loopic does well</h2>
+        <ul>
+          <li><strong>Motion design in the browser.</strong> An editor for animated HTML5 graphic templates that runs in the browser, and can bring in Lottie animations and assets from other tools (<a href="https://loopic.io/" rel="noopener">Loopic</a>).</li>
+          <li><strong>Many playout systems.</strong> Templates export for CasparCG, SPX Graphics, LiveOS and H2R Graphics and, Loopic says, need no changes to the exported code (<a href="https://loopic.io/" rel="noopener">Loopic</a>).</li>
+          <li><strong>OGraf.</strong> Loopic has been part of the EBU OGraf working group since it started, and exports OGraf graphics after you define their fields in its no-code Template Definition Builder (<a href="https://loopic.io/ograf" rel="noopener">Loopic and OGraf</a>).</li>
+          <li><strong>A free plan, and paid plans per user.</strong> The free plan is meant for simple templates and trying the app; paid plans lift its limits, and schools can use Loopic at no cost (<a href="https://loopic.io/pricing" rel="noopener">Pricing</a>).</li>
+        </ul>
+      </section>
+
+      <section id="noacg">
+        <h2>What NoaCG does</h2>
+        <ul>
+          <li><strong>Makes the graphic.</strong> Start from a template, from your own SVG drawn
+            in Illustrator or Inkscape, or with your AI coding agent and the NoaCG CLI. Type the
+            text, choose the look and the motion, and add the fields an operator fills in.</li>
+          <li><strong>Plays it.</strong> A production holds graphics, a rundown of cues and one
+            output URL that OBS, vMix or CasparCG loads. NoaCG Playout runs the show from the
+            browser.</li>
+          <li><strong>Exports it.</strong> Every graphic exports to OGraf, CasparCG, SPX, an OBS
+            or vMix overlay, LiveOS and H2R Graphics.</li>
+        </ul>
+        <p>
+          NoaCG runs at noacg.studio with nothing to install. NoaCG is free and open source (AGPL-3.0), and making and exporting graphics
+          needs no account.
+        </p>
+      </section>
+
+      <section id="together">
+        <h2>Use them together</h2>
+        <ul class="doc-rows">
+          <li><strong>One playout system</strong><span>Both export to CasparCG, SPX, LiveOS, H2R Graphics and OGraf, so one show can play templates from each in the same system.</span></li>
+          <li><strong>NoaCG Playout on CasparCG</strong><span>With NoaCG Bridge, a NoaCG rundown cues the HTML templates already in the CasparCG server's folders, wherever they were made, beside NoaCG's own graphics. A template NoaCG did not export needs its field ids typed once. See <a href="/casparcg#client">CasparCG</a>.</span></li>
+          <li><strong>Pick per graphic</strong><span>Make a graphic where it is quickest to make, and export it for the system that will play it.</span></li>
+        </ul>
+        <p>
+          The <a href="/docs#export">export guide</a> lists every target and what each package
+          holds.
+        </p>
+      </section>
+
+      <section id="sources">
+        <h2>Sources</h2>
+        <p>The statements about Loopic come from these pages, read on 4 December 2026:</p>
+        <ul>
+          <li><a href="https://loopic.io/" rel="noopener">Loopic home page</a></li>
+          <li><a href="https://loopic.io/ograf" rel="noopener">Loopic and OGraf</a></li>
+          <li><a href="https://loopic.io/pricing" rel="noopener">Loopic pricing</a></li>
+        </ul>
+        <p><a href="/compare">Other comparisons</a></p>
+      </section>
+    </main>
+
+    <!--site:footer-->
+  </div>
+
+  <script type="module" src="/src/docs/docs.ts"></script>
+</body>
+</html>

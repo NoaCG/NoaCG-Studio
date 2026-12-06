@@ -118,11 +118,28 @@
           "Låst"
         ],
         "what": "once the answer is locked (one, whole board)"
+      },
+      {
+        "id": "answer.row",
+        "label": "Row",
+        "kind": "layer",
+        "paint": [
+          "look"
+        ],
+        "perRow": true,
+        "pool": "drawn",
+        "words": "^(?:answer row|vastausrivi|svarsrad|antwortzeile)$",
+        "teach": "Answer row A",
+        "also": [
+          "Vastausrivi A",
+          "Svarsrad A"
+        ],
+        "what": "the row's plate and letter, shown while that answer has text, so one board plays two, three or four answers"
       }
     ]
   },
   "score": {
-    "name": "The score tracker",
+    "name": "The scoreboard",
     "verbs": "a point, a flash, full time",
     "buttons": "a +1 and a −1 under each team's own name, plus New game, Clear flash when you draw a flash and Full time when you draw a Full time layer",
     "rows": {
@@ -509,6 +526,24 @@
         "what": "written from the round"
       },
       {
+        "id": "count",
+        "label": "Count",
+        "kind": "layer",
+        "paint": [
+          "write",
+          "look"
+        ],
+        "perRow": true,
+        "pool": "text",
+        "words": "^(?:count|määrä|ääniä|antal|anzahl|cantidad)$",
+        "teach": "Count 1",
+        "also": [
+          "Määrä 1",
+          "Antal 1"
+        ],
+        "what": "the row's own votes, shown with the result"
+      },
+      {
         "id": "badge",
         "label": "Vote badge",
         "kind": "layer",
@@ -527,9 +562,16 @@
     ]
   },
   "meter": {
-    "name": "The meter",
+    "name": "The goal meter",
     "verbs": "a bar fills toward a target",
-    "buttons": "the Current and Target figures, each with + and −",
+    "buttons": "the Current and Target figures, each with + and −, plus the Milestones box (one line per tier, `Warm-up | 5000`) when you draw tiers",
+    "rows": {
+      "role": "tier",
+      "keys": "numbers",
+      "min": 0,
+      "max": 8,
+      "teach": "Up to eight tiers, in order, or none for a plain meter."
+    },
     "roles": [
       {
         "id": "bar",
@@ -563,13 +605,100 @@
           "Osuus"
         ],
         "what": "written as the current figure's share of the target"
+      },
+      {
+        "id": "tier",
+        "label": "Tier",
+        "kind": "layer",
+        "paint": [
+          "write",
+          "look"
+        ],
+        "perRow": true,
+        "required": true,
+        "pool": "text",
+        "words": "^(?:tier|stage|taso|etappi|stufe|etapa)$",
+        "teach": "Tier 1",
+        "also": [
+          "Stage 1",
+          "Taso 1"
+        ],
+        "what": "the tier's name, written from its line in the Milestones box; hidden while the box has no line for it"
+      },
+      {
+        "id": "tier.figure",
+        "label": "Threshold",
+        "kind": "layer",
+        "paint": [
+          "write",
+          "look"
+        ],
+        "perRow": true,
+        "pool": "text",
+        "words": "^(?:threshold|kynnys|schwelle|umbral|tr[oö]skel)$",
+        "teach": "Threshold 1",
+        "also": [
+          "Kynnys 1"
+        ],
+        "what": "the tier's figure as typed after the bar sign in its line"
+      },
+      {
+        "id": "tier.reached",
+        "label": "Reached",
+        "kind": "layer",
+        "paint": [
+          "look"
+        ],
+        "perRow": true,
+        "distinctive": true,
+        "pool": "drawn",
+        "words": "reached|passed|unlocked|saavutettu|erreicht|alcanzad[oa]|uppn[aå]dd",
+        "teach": "Reached 1",
+        "also": [
+          "Passed 1",
+          "Saavutettu 1"
+        ],
+        "what": "shown once Current is at or past the tier's figure"
+      },
+      {
+        "id": "tier.bar",
+        "label": "Segment",
+        "kind": "layer",
+        "paint": [
+          "gauge"
+        ],
+        "perRow": true,
+        "pool": "drawn",
+        "words": "^(?:segment|leg|v[aä]li|abschnitt|tramo)$",
+        "teach": "Segment 1",
+        "also": [
+          "Leg 1",
+          "Väli 1"
+        ],
+        "what": "draw it at its FULL length, from the tier before to this one; it fills as Current climbs between them"
+      },
+      {
+        "id": "tier.row",
+        "label": "Milestone",
+        "kind": "layer",
+        "paint": [
+          "look"
+        ],
+        "perRow": true,
+        "pool": "drawn",
+        "words": "^(?:milestone|virstanpylv[aä]s|meilenstein|hito)$",
+        "teach": "Milestone 1",
+        "also": [
+          "Virstanpylväs 1"
+        ],
+        "what": "the tier's own drawing (its node, its plate), hidden while the box has no line for it"
       }
     ]
   },
   "alert": {
-    "name": "The alert",
+    "name": "The pop-up alert",
     "verbs": "it plays, holds, and takes itself off",
-    "buttons": "nothing extra: it clears itself after eight seconds, and Next clears it sooner",
+    "buttons": "nothing extra: it clears itself after eight seconds, and Next clears it sooner; tick Hold on air at import for a Hold on air button that keeps it up until Take it off",
     "roles": []
   },
   "survey": {
@@ -682,7 +811,7 @@
     ]
   },
   "list": {
-    "name": "The stepped list",
+    "name": "The top list",
     "verbs": "one entry per Next press",
     "buttons": "nothing extra: Next reveals the next entry, and the Entries box holds the list, one line per number",
     "rows": {
@@ -773,6 +902,70 @@
       }
     ]
   },
+  "route": {
+    "name": "The route",
+    "verbs": "stops on a track, Next and Back",
+    "buttons": "Next stop and Previous stop, a box for each stop's name, and the At stop figure (how many stops are behind the route) with + and −",
+    "rows": {
+      "role": "stop",
+      "keys": "numbers",
+      "min": 2,
+      "max": 12,
+      "teach": "Two to twelve stops, in the order the route reaches them. The route starts before stop 1: draw the start as plain artwork, and name a text layer `Start` if it needs its own box."
+    },
+    "roles": [
+      {
+        "id": "stop",
+        "label": "Stop",
+        "kind": "field",
+        "perRow": true,
+        "required": true,
+        "distinctive": true,
+        "pool": "text",
+        "words": "^(?:stop|station|pys[aä]kki|h[aå]llplats|halt|parada)$",
+        "teach": "Stop 1",
+        "also": ["Station 1", "Pysäkki 1", "Hållplats 1"],
+        "what": "the stop's name, a field the operator types"
+      },
+      {
+        "id": "stop.track",
+        "label": "Track",
+        "kind": "layer",
+        "paint": ["look"],
+        "perRow": true,
+        "distinctive": true,
+        "pool": "drawn",
+        "words": "^(?:track|travelled|traveled|sp[aå]r|kuljettu)$",
+        "teach": "Track 1",
+        "also": ["Travelled 1", "Spår 1"],
+        "what": "the travelled track from the stop before to this one, drawn as a stroke in the direction of travel - it draws itself in when the route gets here"
+      },
+      {
+        "id": "stop.reached",
+        "label": "Reached",
+        "kind": "layer",
+        "paint": ["look"],
+        "perRow": true,
+        "pool": "drawn",
+        "words": "reached|arrived|visited|saavutettu|uppn[aå]dd",
+        "teach": "Reached 1",
+        "also": ["Arrived 1", "Visited 1"],
+        "what": "shown once the route is at this stop or past it - it arrives when the track lands"
+      },
+      {
+        "id": "stop.here",
+        "label": "Here",
+        "kind": "layer",
+        "paint": ["look"],
+        "perRow": true,
+        "pool": "drawn",
+        "words": "\\bhere\\b|t[aä]ss[aä]|\\bh[aä]r\\b",
+        "teach": "Here 1",
+        "also": ["Tässä 1", "Här 1"],
+        "what": "shown only on the stop the route is at"
+      }
+    ]
+  },
   "puzzle": {
     "name": "The puzzle board",
     "verbs": "letters appear as they are called",
@@ -834,7 +1027,7 @@
     ]
   },
   "reveal": {
-    "name": "The reveal",
+    "name": "The hidden answer",
     "verbs": "typed text, sealed until one press",
     "buttons": "Reveal, plus The reveal box for the text",
     "roles": [
@@ -941,7 +1134,7 @@
     ]
   },
   "credits": {
-    "name": "The credits roll",
+    "name": "The end credits",
     "verbs": "the credits play in the look you drew, as a roll, a still page or cards",
     "buttons": "one list of roles and names to paste or edit, plus Scroll speed (%) on a roll, or Card time (s) and Next card on cards. Credits kept as fixed artwork get Scroll speed (%) alone",
     "roles": [
@@ -975,6 +1168,206 @@
           "Lopputekstit laatikko"
         ],
         "what": "a window used only by credits saved by an earlier version; new imports use the whole frame and need no box"
+      }
+    ]
+  },
+  "rotation": {
+    "name": "The slideshow",
+    "verbs": "slides that take turns on their own",
+    "buttons": "Hold, Resume and Next slide",
+    "rows": {
+      "role": "slide",
+      "keys": "numbers",
+      "min": 2,
+      "max": 8,
+      "teach": "Two to eight slides, drawn visible and stacked in one place. A set of texts or pictures named for every slide (Story 1, Story 2) shows each with its slide."
+    },
+    "roles": [
+      {
+        "id": "slide",
+        "label": "Slide",
+        "kind": "layer",
+        "paint": [
+          "look"
+        ],
+        "perRow": true,
+        "required": true,
+        "distinctive": true,
+        "rowFields": true,
+        "pool": "drawn",
+        "words": "^(?:slide|folie|diapositiva)$",
+        "teach": "Slide 1",
+        "also": [
+          "Folie 1",
+          "Diapositiva 1"
+        ],
+        "what": "one turn of the rotation, shown while it is that slide's turn, with every text and picture named with its number (Story 1, Sponsor 1)"
+      }
+    ]
+  },
+  "crawl": {
+    "name": "The crawl",
+    "verbs": "one line that travels across its window",
+    "buttons": "nothing extra: the Items box (one item per line) and Scroll speed (%), a percentage of the built-in pace",
+    "roles": [
+      {
+        "id": "crawl",
+        "label": "Crawl",
+        "kind": "layer",
+        "paint": [
+          "crawl"
+        ],
+        "required": true,
+        "distinctive": true,
+        "pool": "text",
+        "words": "^(?:crawl|crawler|marquee)$",
+        "teach": "Crawl",
+        "also": [
+          "Marquee"
+        ],
+        "what": "the text that travels: drawn where the run starts, in the type it travels in"
+      },
+      {
+        "id": "crawl.window",
+        "label": "Crawl window",
+        "kind": "layer",
+        "pool": "drawn",
+        "words": "^(?:crawl window|crawl box)$",
+        "teach": "Crawl box",
+        "also": [
+          "Crawl window"
+        ],
+        "what": "where the text shows (optional): without one, the plate the text sits on"
+      }
+    ]
+  },
+  "wordcloud": {
+    "name": "The word cloud",
+    "verbs": "the words a Word question gathered, sized by how many sent each",
+    "buttons": "nothing extra: Interaction stages the Words box (one word and its count per line) and the Question",
+    "rows": {
+      "role": "word",
+      "keys": "numbers",
+      "min": 1,
+      "max": 30,
+      "teach": "One to thirty slots, the most-sent word's first, each drawn at the largest size its word should have with a sample as wide as the slot. Name the question Question."
+    },
+    "roles": [
+      {
+        "id": "word",
+        "label": "Word",
+        "kind": "layer",
+        "paint": [
+          "look",
+          "write"
+        ],
+        "perRow": true,
+        "required": true,
+        "distinctive": true,
+        "pool": "text",
+        "words": "^(?:word|sana|wort|palabra)$",
+        "teach": "Word 1",
+        "also": [
+          "Sana 1",
+          "Wort 1"
+        ],
+        "what": "one slot: written with the word staged for it, sized by its count, hidden when no word is staged for it"
+      }
+    ]
+  },
+  "speaking": {
+    "name": "The speaking timer",
+    "verbs": "two speakers, a clock each, and the floor passing between them",
+    "buttons": "Switch speaker, Penalty and Reset clocks, plus Speaking time each (when you drew none) and Penalty (seconds)",
+    "rows": {
+      "role": "time",
+      "keys": "letters",
+      "min": 2,
+      "max": 2,
+      "teach": "Two sides, A and B. Switch speaker opens with A."
+    },
+    "roles": [
+      {
+        "id": "time",
+        "label": "Time",
+        "kind": "field",
+        "perRow": true,
+        "required": true,
+        "pool": "text",
+        "attr": {
+          "name": "data-speaking",
+          "value": "{row}"
+        },
+        "words": "^(?:time|clock time|aika|zeit|tiempo)$",
+        "teach": "Time A",
+        "also": [
+          "Aika A"
+        ],
+        "what": "the side's clock: the time it has left, which the chair can type to correct"
+      },
+      {
+        "id": "allowance",
+        "label": "Speaking time",
+        "kind": "field",
+        "pool": "text",
+        "attr": {
+          "name": "data-speaking",
+          "value": "allowance"
+        },
+        "words": "^(?:speaking time|allowance|time each|puheaika|redezeit)$",
+        "teach": "Speaking time",
+        "also": [
+          "Allowance"
+        ],
+        "what": "what both clocks reset to (optional): without it, the operator gets Speaking time each"
+      },
+      {
+        "id": "time.speaking",
+        "label": "Speaking",
+        "kind": "layer",
+        "paint": [
+          "look"
+        ],
+        "perRow": true,
+        "distinctive": true,
+        "pool": "drawn",
+        "words": "^(?:speaking|on the floor|puhuu|spricht)$",
+        "teach": "Speaking A",
+        "also": [
+          "On the floor A"
+        ],
+        "what": "shown while that side holds the floor"
+      },
+      {
+        "id": "time.out",
+        "label": "Out of time",
+        "kind": "layer",
+        "paint": [
+          "look"
+        ],
+        "perRow": true,
+        "pool": "drawn",
+        "words": "^(?:out of time|overtime|yliaika)$",
+        "teach": "Out of time A",
+        "also": [
+          "Overtime A"
+        ],
+        "what": "shown while that side's clock has run out"
+      },
+      {
+        "id": "penalty",
+        "label": "Penalty",
+        "kind": "layer",
+        "paint": [
+          "look"
+        ],
+        "pool": "drawn",
+        "words": "^(?:penalty|docked|rangaistus|strafe)$",
+        "teach": "Penalty",
+        "also": [
+          "Docked"
+        ],
+        "what": "shown for a moment when a penalty is docked"
       }
     ]
   }

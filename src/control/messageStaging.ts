@@ -4,13 +4,15 @@
 //
 // What it guarantees, by construction:
 //  - A message goes only where it fits. A graphic is a destination when it has a body field
-//    (titled Message, Question, Comment, Body, Text or Request), is not a vote board, and neither
+//    (titled Message, Question, Comment, Body, Text or Request), is not a vote board or a quiz
+//    board (a Correct or Selected answer field), and neither
 //    its body nor its name field is bound to live data. Nothing is chosen by elimination: with no
 //    remembered choice the caller asks the operator, and with no compatible graphic it offers the
 //    Q&A cards. The old fallback - the production's first graphic and its first text field - put
 //    a viewer's question into a scoreboard (#1313).
 //  - A prepared cue owns its values. Only the broadcast name and body are copied, by field title;
-//    the candidate's Source and Reference never reach a field. The cue records `stagedFrom`, which
+//    the candidate's Source and Reference never reach a field, and the card's own default Answer
+//    and Source do not stay on it either (`companionResets`, #2334). The cue records `stagedFrom`, which
 //    is what makes `setFieldBinding` refuse a later binding on those fields (model/shows.ts).
 //  - One press, one cue. A second prepare of the same candidate while the first is saving does
 //    nothing, a used candidate is refused unless "Prepare again" is asked for, and a refused save
@@ -71,6 +73,34 @@ export function messageFields(fields: readonly Field[]): { body: string; name: s
   return { body, name: firstTitled(fields, NAME_TITLES) };
 }
 
+/** Titles only a quiz board carries: positive evidence that its Question is a quiz question. */
+export const QUIZ_EVIDENCE_TITLES = ['correct answer', 'selected answer'] as const;
+
+/** A graphic with a Correct answer or Selected answer field: its Question is the quiz's. */
+export function isQuizBoard(fields: readonly Field[]): boolean {
+  return fields.some((f) => (QUIZ_EVIDENCE_TITLES as readonly string[]).includes((f.title ?? '').trim().toLowerCase()));
+}
+
+/**
+ * Where a message would land on this POOL graphic, under the one rule Prepare and the cue editor's
+ * Fill share: `messageFields`, minus quiz boards (an imported quiz's Question made it a message
+ * destination by accident). The production's remembered message graphic keeps working whatever it
+ * is, because that was the operator's own choice before this rule existed.
+ */
+export function destinationFields(
+  show: Pick<Show, 'messageTarget'>,
+  graphic: { id: string; template: { fields?: readonly Field[] } },
+): { body: string; name: string | null } | null {
+  const fields = graphic.template.fields ?? [];
+  if (isQuizBoard(fields) && graphic.id !== show.messageTarget) return null;
+  return messageFields(fields);
+}
+
+/** Whether a graphic's fields take messages: a design the Message picker may offer. */
+export function takesMessages(fields: readonly Field[]): boolean {
+  return !isQuizBoard(fields) && messageFields(fields) !== null;
+}
+
 export interface MessageDestination {
   graphicId: string;
   name: string;
@@ -80,10 +110,10 @@ export interface MessageDestination {
 
 /** The pool graphics a message may go to, in pool order. A graphic whose body or name field is
  *  bound is left out: that binding is a live route into what the operator approved. */
-export function messageDestinations(show: Pick<Show, 'graphics' | 'bindings'>): MessageDestination[] {
+export function messageDestinations(show: Pick<Show, 'graphics' | 'bindings' | 'messageTarget'>): MessageDestination[] {
   const out: MessageDestination[] = [];
   for (const g of show.graphics) {
-    const at = messageFields(g.template.fields ?? []);
+    const at = destinationFields(show, g);
     if (!at) continue;
     const bound = show.bindings?.[g.name] ?? {};
     if (bound[at.body] || (at.name && bound[at.name])) continue;
@@ -100,10 +130,10 @@ export function rememberedDestination(show: Pick<Show, 'graphics' | 'bindings' |
 
 /** A graphic that would hold a message but cannot take one now, and why - so the cue editor can
  *  say it rather than hide the door. */
-export function destinationRefusal(show: Pick<Show, 'graphics' | 'bindings'>, graphicId: string): string | null {
+export function destinationRefusal(show: Pick<Show, 'graphics' | 'bindings' | 'messageTarget'>, graphicId: string): string | null {
   const g = show.graphics.find((x) => x.id === graphicId);
   if (!g) return 'This graphic was removed.';
-  const at = messageFields(g.template.fields ?? []);
+  const at = destinationFields(show, g);
   if (!at) return `“${g.name}” has no message field.`;
   if (!messageDestinations(show).some((d) => d.graphicId === graphicId)) {
     return `“${g.name}” follows live data on its message or name, so a prepared message could change on air. Add a separate card for messages.`;
@@ -125,6 +155,34 @@ export function messageValues(dest: Pick<MessageDestination, 'body' | 'nameField
   const values: Record<string, string> = { [dest.body]: air.body };
   if (dest.nameField) values[dest.nameField] = air.author;
   return values;
+}
+
+/** Fields that belong to one message, not to the card: a Q&A card's Answer and any Source. A
+ *  prepared message never inherits the card's own default for them (#2334): the catalog sample
+ *  answer would air under a viewer's question. The Label is the card's and keeps its default. */
+export const COMPANION_TITLES = ['answer', 'source'] as const;
+
+/** The companion fields a prepare empties on the cue it writes: each one still holding the card's
+ *  default (or nothing yet, which renders the default), and not the message's own field. A value
+ *  the operator typed into this cue stays, and a field fed by live data or a collection is left to
+ *  its source. */
+export function companionResets(
+  show: Pick<Show, 'graphics' | 'bindings' | 'cues'>,
+  dest: Pick<MessageDestination, 'graphicId' | 'body' | 'nameField'>,
+  cueId?: string,
+): Record<string, string> {
+  const g = show.graphics.find((x) => x.id === dest.graphicId);
+  const cue = cueId ? show.cues?.find((c) => c.id === cueId) : undefined;
+  if (!g || cue?.selection !== undefined) return {};
+  const bound = show.bindings?.[g.name] ?? {};
+  const out: Record<string, string> = {};
+  for (const f of g.template.fields ?? []) {
+    if (f.field === dest.body || f.field === dest.nameField || bound[f.field]) continue;
+    if (!(COMPANION_TITLES as readonly string[]).includes((f.title ?? '').trim().toLowerCase())) continue;
+    const now = cue?.values[f.field];
+    if (now === undefined || now === (f.value ?? '')) out[f.field] = '';
+  }
+  return out;
 }
 
 /** A rundown label for a prepared message: its first forty characters. */
@@ -189,8 +247,10 @@ export async function stageMessage(
   pending.add(candidate.id);
   try {
     const at = d.now();
-    const values = messageValues(dest, candidate.air);
-    const stagedFrom: MessageReceipt = { candidateId: candidate.id, fields: Object.keys(values), at };
+    const message = messageValues(dest, candidate.air);
+    // The receipt names the message's own fields only: those are what a later binding may not take.
+    const stagedFrom: MessageReceipt = { candidateId: candidate.id, fields: Object.keys(message), at };
+    const values = { ...companionResets(show, dest, target.cueId), ...message };
     const label = messageLabel(candidate.air.body);
     const made = target.cueId
       ? { ...d.updateCue(show.id, target.cueId, { values, stagedFrom, ...(target.relabel ? { label } : {}) }), cueId: target.cueId }

@@ -41,8 +41,8 @@ export interface ServerPlayoutStore {
   apply: (fold: (parts: ServerParts) => ServerParts) => void;
   bindVmix: (binding: string | null) => void;
   vmixBinding: () => { key: string } | null;
-  /** Admission is checked when the reply is ready to fold, using the turn that sent the action. */
-  runVmix: <T>(player: VmixPlayer, work: (accept: (session: string, generation: number) => boolean, sessionUnchanged: () => boolean) => Promise<T>) => Promise<T>;
+  /** Admission checks the turn that sent the action. A live ending must advance the held session's generation. */
+  runVmix: <T>(player: VmixPlayer, work: (accept: (session: string, generation: number, liveEnding?: boolean) => boolean, sessionUnchanged: () => boolean) => Promise<T>) => Promise<T>;
   /** Capture before a read. Admission checks both command fences and the shared Bridge session. */
   observeVmix: () => (session: string, observedAt: number, rows: readonly SlotState[]) => SlotState[];
 }
@@ -97,8 +97,12 @@ export function createServerPlayoutStore(): ServerPlayoutStore {
       playerEpoch[player] += 1;
       const turn = (turns.get(player) ?? Promise.resolve()).then(() => {
         const before = bridgeSession;
-        return work((session, generation) => admitSession(session, before)
-          && generation >= Math.max(generationOf(player), observed.get(player)?.generation ?? 0), () => bridgeSession === before);
+        return work((session, generation, liveEnding) => {
+          if (liveEnding && (session !== before || bridgeSession !== before)) return false;
+          if (!admitSession(session, before)) return false;
+          const previous = Math.max(generationOf(player), observed.get(player)?.generation ?? 0);
+          return liveEnding ? generation > previous : generation >= previous;
+        }, () => bridgeSession === before);
       });
       const done = turn.then(() => undefined, () => undefined);
       turns.set(player, done);

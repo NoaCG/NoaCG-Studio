@@ -59,7 +59,7 @@ const sel = (extra = {}) => ({
  * One session, one verbs module, a scripted page and wire. `wire` answers each send with a held
  * promise; `flushes` holds each save wait. `log` records every call in order.
  */
-function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, ioWith = {} } = {}) {
+function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = false, liveCue = {}, aired = {}, bound = {}, tree = {}, selections = {}, typedSends = null, typedActions = null, typedAiring = null, candidates = {}, airedCandidates = {}, airedFields = {}, saved = {}, voteFigures = {}, ioWith = {} } = {}) {
   const session = createPlayoutSession('p1');
   const log = [];
   const sends = [];
@@ -70,6 +70,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
   const debtCalls = [];
   let sending = 0;
   let owedCount = 0;
+  let replacedSince = false;
   const inFlight = [];
   const timers = [];
   const debts = {
@@ -77,8 +78,14 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
       debtCalls.push(['landed', items.length]);
       return (shown) => shown;
     },
-    failed: (items, note) => debtCalls.push(['failed', items.map((i) => `${i.graphic}:${i.msg.t}`), note]),
+    failed: (items, note) => {
+      debtCalls.push(['failed', items.map((i) => `${i.graphic}:${i.msg.t}`), note]);
+      // As the real record does: a failure carrying items is owed (failedSends.ts createSendDebts).
+      if (items.length > 0) owedCount = Math.max(owedCount, 1);
+    },
     owed: () => owedCount,
+    // Nothing in these walks lands a later press before an earlier one fails, unless a test says so.
+    replacedSince: () => replacedSince,
   };
   const sender = {
     published,
@@ -120,6 +127,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
       return h.promise;
     },
     boundFields: (graphic) => bound[graphic] ?? {},
+    voteFigures: (graphic) => voteFigures[graphic] ?? [],
     // A cue's live candidate as control/selectionAir.ts would answer it (E7.1): none by default.
     selectionFor: (cue) => selections[cue.id] ?? { status: 'none' },
     // What a typed cue sends (model/ografTyped.ts `typedForSend`, E1.2a): a page that sends none
@@ -140,6 +148,10 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     patchBound: async (writes) => {
       log.push(['patch', writes.map((w) => `${w.path}=${w.text}`).join(',')]);
     },
+    pressBound: async (presses) => {
+      log.push(['press', presses.map((q) => ('by' in q ? `${q.path}+${q.by}` : `${q.path}=${q.text}`)).join(',')]);
+      return true;
+    },
     writeCue: (cueId, values) => log.push(['writeCue', cueId, JSON.stringify(values)]),
     savedValues: (cueId) => saved[cueId],
     writeLive: (cueId, values) => log.push(['writeLive', cueId, JSON.stringify(values)]),
@@ -149,7 +161,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     },
     clearMisses: (ids) => log.push(['clearMisses', ids.join(',')]),
     noteStep: (cue) => log.push(['noteStep', cue.id]),
-    stopFolders: () => log.push(['stopFolders']),
+    stopFolders: () => { log.push(['stopFolders']); },
     outUnnamed: async () => log.push(['outUnnamed']),
     clearThroughBridge: async (note) => `bridge: ${note}`,
     clearing: (on) => log.push(['clearing', on]),
@@ -218,7 +230,7 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     return press(view, ...rest);
   };
   const verbs = { ...created, event: seeded(created.event), bump: seeded(created.bump), snap: seeded(created.snap) };
-  return { setOwed: (n) => (owedCount = n), timers, inFlight, state, session, verbs, log, sends, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
+  return { setOwed: (n) => (owedCount = n), setReplacedSince: (v) => (replacedSince = v), timers, inFlight, state, session, verbs, log, sends, flushes, draft, saved, resolved, notes, debtCalls, sender, page, heads, liveCue: () => session.air.get().liveCue, moves: () => session.air.get().moves };
 }
 
 // ── The sender ──────────────────────────────────────────────────────────────────────────────────
@@ -509,6 +521,26 @@ test('two Takes on one layer answered out of order: the later press stands', asy
   assert.deepEqual(r.liveCue(), { Strap: 'c2' });
 });
 
+test('a Take of a graphic the outputs do not have yet says so on the page, once; one they have says nothing (live-production-reliability P2, AC-4)', async () => {
+  const r = rig();
+  r.sender.offOutputs = (graphic) => (graphic === 'Score' ? 'It is being added to the outputs now.' : null);
+  const taking = r.verbs.take(graphicCue('j1', 'Score'));
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await taking;
+  assert.deepEqual(r.notes, ['J1 is not on the outputs yet. It is being added to the outputs now.']);
+  const other = r.verbs.take(graphicCue('s1', 'Strap'));
+  await settle();
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await other;
+  assert.equal(r.notes.length, 1);
+  // Unpublished, PROGRAM is the only air: nothing to say.
+  const local = rig({ published: null });
+  local.sender.offOutputs = () => 'Publish changes to play it.';
+  await local.verbs.take(graphicCue('j1', 'Score'));
+  assert.deepEqual(local.notes, []);
+});
+
 test('a failed Take marks nothing, forgets no misses, notes no step and says why once', async () => {
   const r = rig();
   const taking = r.verbs.take(graphicCue('c1', 'Strap'));
@@ -586,6 +618,11 @@ test("a server cue's Take goes to the server verb, and forgets its misses and no
   await r2.verbs.take(serverCue('v1'));
   assert.deepEqual(r2.log, []);
   assert.equal(r2.sends.length, 0);
+  // Sent and not answered in time: not taken, but said as may still air, for a folder's Out (#2811).
+  const r3 = rig();
+  r3.page.playoutVerb = async () => 'uncertain';
+  assert.equal(await r3.verbs.take(serverCue('v1')), 'uncertain');
+  assert.deepEqual(r3.log, []);
 });
 
 // ── Out, and taking a removed graphic off (§4.2 row 4) ─────────────────────────────────────────
@@ -716,6 +753,54 @@ test('All out answered with a graphic pressed again keeps that graphic up; a fai
   assert.equal(r2.log.filter(([k]) => k === 'headsStillOn').length, 0);
 });
 
+// #2656: All out is sent until it lands, but the offline clear (offline-clear O1) and the panic
+// button do not wait for that: past the old 4 s window it clears through the Bridge once, All out
+// can be pressed again, and the sentence the unload asks the operator to act on stays said.
+test('an All out still being sent past the old window clears through the Bridge once, frees the button and keeps its sentence (#2656)', async () => {
+  const stops = [];
+  const r = rig({ liveCue: { Strap: 'c1' }, ioWith: { stopSending: (opts) => stops.push(opts) } });
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  const a = r.verbs.allOut();
+  await settle();
+  assert.deepEqual(stops, [{ keepAllOuts: true }], 'an earlier All out still being sent goes on');
+  // Each batch still out says so; the first says it for the press.
+  r.sends[0].stillSending();
+  r.sends[0].stillSending();
+  await settle();
+  assert.deepEqual(r.log.filter(([k]) => k === 'clearing'), [['clearing', true], ['clearing', false]], 'All out can be pressed again');
+  assert.deepEqual(r.notes, ['bridge: All out did not reach the cloud in time.']);
+  // It lands later: the heads are asked as always, and the unload's sentence is not lost.
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await a;
+  assert.equal(r.log.filter(([k]) => k === 'headsStillOn').length, 1);
+  assert.equal(r.log.filter(([k]) => k === 'clearing').length, 2, 'a later All out clearing now is left alone');
+  assert.deepEqual(r.notes.at(-1), 'bridge: All out did not reach the cloud in time.');
+
+  // Stopped after the unload: the stop is said, and so is what the unload asks for.
+  const r2 = rig({ liveCue: { Strap: 'c1' } });
+  r2.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  const b = r2.verbs.allOut();
+  await settle();
+  r2.sends[0].stillSending();
+  await settle();
+  r2.sends[0].answer.reject(new Error('sending stopped'));
+  await b;
+  assert.deepEqual(r2.notes.at(-1), 'bridge: All out failed: sending stopped. bridge: All out did not reach the cloud in time.');
+
+  // Nothing of this production on CasparCG: nothing is said until the send ends.
+  const r3 = rig({ liveCue: { Strap: 'c1' } });
+  r3.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: { Strap: 'c1' } } }));
+  r3.page.clearThroughBridge = async (note) => note;
+  const c = r3.verbs.allOut();
+  await settle();
+  r3.sends[0].stillSending();
+  await settle();
+  assert.deepEqual(r3.notes, []);
+  r3.sends[0].answer.resolve({ ...noneLeft });
+  await c;
+  assert.deepEqual(r3.notes, []);
+});
+
 test('guarded All out keeps a failed player cut through a second success and a graphic failure', async () => {
   const r = rig({ liveCue: { Strap: 'c1' } });
   r.page.livePlayoutLayers = [{ cue: serverCue('audio') }, { cue: serverCue('clips') }];
@@ -748,6 +833,71 @@ test('All out with nothing to clear sends nothing; unpublished it asks no heads 
   await r2.verbs.allOut();
   assert.equal(r2.log.filter(([k]) => k === 'headsSay' || k === 'headsStillOn').length, 0);
   assert.deepEqual(r2.liveCue(), {});
+});
+
+test('All out clears the graphics without waiting for the On Out messages, then says their failures', async () => {
+  const r = rig({ liveCue: {} });
+  r.heads.say = new Map([['Clock', false]]);
+  let failOsc;
+  r.page.stopFolders = () => new Promise((resolve) => (failOsc = resolve));
+  const a = r.verbs.allOut();
+  await settle();
+  assert.equal(r.sends.length, 1, 'the clear is sent while the On Out messages are still on their way');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await settle();
+  failOsc(['Lights, On Out was not sent: refused']);
+  await a;
+  assert.ok(r.notes.some((n) => n.includes('Lights, On Out was not sent: refused')));
+});
+
+test('an OSC cue\'s Take that left or may have left owes its On Out; only a sent one moves the step', async () => {
+  const r = rig();
+  const lights = { id: 'l1', label: 'Lights', source: 'control', sourceId: '', values: {}, control: { v: 1, kind: 'osc', destinationId: 'd', address: '/go', args: [] } };
+  const marks = () => r.log.filter(([k]) => k === 'noteStep' || k === 'oweOut');
+  r.page.controlSend = async () => 'uncertain';
+  r.page.oweOut = (cue) => r.log.push(['oweOut', cue.id]);
+  await r.verbs.take(lights);
+  assert.deepEqual(marks(), [['oweOut', 'l1']]);
+  r.page.controlSend = async () => true;
+  await r.verbs.take(lights);
+  assert.deepEqual(marks(), [['oweOut', 'l1'], ['noteStep', 'l1'], ['oweOut', 'l1']]);
+  r.page.controlSend = async () => false;
+  await r.verbs.take(lights);
+  assert.equal(marks().length, 3, 'a refused Take owes nothing');
+});
+
+test('an OSC cue\'s Take reads the All out count before it sends, so a late answer can tell', async () => {
+  const r = rig();
+  const lights = { id: 'l1', label: 'Lights', source: 'control', sourceId: '', values: {}, control: { v: 1, kind: 'osc', destinationId: 'd', address: '/go', args: [] } };
+  let outs = 3;
+  const owed = [];
+  r.page.allOuts = () => outs;
+  r.page.oweOut = (cue, since) => owed.push([cue.id, since]);
+  r.page.controlSend = async () => {
+    outs += 1; // All out pressed while the send was on its way
+    return true;
+  };
+  await r.verbs.take(lights);
+  assert.deepEqual(owed, [['l1', 3]]);
+});
+
+test('Out on a selected OSC cue sends the On Out it owes, and touches no layer (owner request 2026-11-23)', async () => {
+  const r = rig();
+  const lights = { id: 'l1', label: 'Lights', source: 'control', sourceId: '', values: {}, control: { v: 1, kind: 'osc', destinationId: 'd', address: '/go', args: [] } };
+  const outs = [];
+  r.page.outControl = async (cue) => void outs.push(cue.id);
+  const before = r.sends.length;
+  await r.verbs.out({ selectedCue: lights, selectedGraphic: null, selectedLayerLive: false, selectedPlayoutLive: false, editingCue: lights, editingIsLive: false, airCue: null });
+  assert.deepEqual(outs, ['l1']);
+  assert.equal(r.sends.length, before, 'nothing goes to the outputs');
+});
+
+test('All out names an On Out message that did not go (osc-control-cues follow-up)', async () => {
+  const r = rig({ liveCue: {} });
+  r.heads.say = new Map([['Strap', false], ['Score', false], ['Clock', false]]);
+  r.page.stopFolders = () => Promise.resolve(['Lights, On Out was not sent: refused']);
+  await r.verbs.allOut();
+  assert.equal(r.notes.at(-1), 'Lights, On Out was not sent: refused');
 });
 
 test('a published All out that knows of nothing clears every graphic the heads have no word on', async () => {
@@ -1056,12 +1206,12 @@ test('an unbound bump with nothing aired counts from the cue as stored, never a 
   await two;
 });
 
-test('a bound bump moves the tree at once, counted from the tree at the press, saves after it, and writes nothing into the cue (W1)', async () => {
+test('a bound bump is queued at once as +1 on its path, whatever the tree reads, saves after it, and writes nothing into the cue (W1, #2617)', async () => {
   const tree = { Score: { home: '2' } };
   const r = rig({ flushHeld: true, bound: { Score: { home: 'match.home' } }, tree });
   const bumping = r.verbs.bump(sel({ editingCue: graphicCue('s1', 'Score'), selectedGraphic: 'Score', editingIsLive: true }), 'home', 1);
-  await bumping;
-  assert.deepEqual(r.log, [['patch', 'match.home=3'], ['flush']]);
+  assert.deepEqual(await bumping, { outcome: 'accepted' });
+  assert.deepEqual(r.log, [['press', 'match.home+1'], ['flush']]);
   assert.equal(r.sends.length, 0);
 });
 
@@ -1069,63 +1219,42 @@ test('a bound bump refused while the tree is unread moves nothing', async () => 
   const r = rig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '2' } } });
   r.page.boundReady = () => false;
   await r.verbs.bump(sel({ editingCue: graphicCue('s1', 'Score'), selectedGraphic: 'Score', editingIsLive: true }), 'home', 1);
-  assert.equal(r.log.filter(([k]) => k === 'patch').length, 0);
+  assert.equal(r.log.filter(([k]) => k === 'patch' || k === 'press').length, 0);
 });
 
-test('a second bound press on a graphic waits for the first, then counts from the tree the first left (S1)', async () => {
-  const tree = { Score: { home: '2' } };
-  const r = rig({ bound: { Score: { home: 'match.home' } }, tree });
-  const writes = [];
-  r.page.patchBound = (w) => {
+test('a second bound press on a graphic is queued as soon as the first is, never waiting for it to land, and both count (S1, #2617)', async () => {
+  const r = rig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '2' } } });
+  const landings = [];
+  r.page.pressBound = (presses) => {
+    r.log.push(['press', presses.map((q) => `${q.path}+${q.by}`).join(',')]);
     const h = held();
-    writes.push({ w, h });
+    landings.push(h);
     return h.promise;
   };
   const view = sel({ editingCue: graphicCue('s1', 'Score'), selectedGraphic: 'Score', editingIsLive: true });
   const first = r.verbs.bump(view, 'home', 1);
   const second = r.verbs.bump(view, 'home', 1);
   await settle();
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].w[0].text, '3');
-  // Its fallback is a send's window and two attempts: 4 s + 2 x 1.5 s.
-  assert.deepEqual(r.log.filter(([k]) => k === 'timer'), [['timer', 7000]]);
-  tree.Score.home = '3';
-  writes[0].h.resolve();
-  await first;
-  await settle();
-  assert.equal(writes.length, 2);
-  assert.equal(writes[1].w[0].text, '4');
-  writes[1].h.resolve();
-  await second;
+  // Both queued while neither has landed: the second waited only for the first's turn.
+  assert.deepEqual(r.log.filter(([k]) => k === 'press'), [['press', 'match.home+1'], ['press', 'match.home+1']]);
+  landings[1].resolve(true);
+  landings[0].resolve(true);
+  assert.deepEqual(await first, { outcome: 'accepted' });
+  assert.deepEqual(await second, { outcome: 'accepted' });
 });
 
-test('a bound press whose predecessor never answers goes once the fallback passes, and a failed one still frees the next', async () => {
+test('a bound press whose landing never answers does not hold the next, and one refused or dropped answers failed (#2617)', async () => {
   const r = rig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '2' } } });
   let calls = 0;
-  r.page.patchBound = () => {
+  r.page.pressBound = () => {
     calls += 1;
-    return calls === 1 ? new Promise(() => {}) : Promise.resolve();
+    return calls === 1 ? new Promise(() => {}) : Promise.resolve(false);
   };
   const view = sel({ editingCue: graphicCue('s1', 'Score'), selectedGraphic: 'Score', editingIsLive: true });
   void r.verbs.bump(view, 'home', 1);
   const second = r.verbs.bump(view, 'home', 1);
-  await settle();
-  assert.equal(calls, 1);
-  r.timers[0]();
-  await second;
+  assert.deepEqual(await second, { outcome: 'failed', note: 'The shared value did not move' });
   assert.equal(calls, 2);
-
-  const r2 = rig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '2' } } });
-  let n = 0;
-  r2.page.patchBound = async () => {
-    n += 1;
-    if (n === 1) throw new Error('refused');
-  };
-  await assert.rejects(r2.verbs.bump(view, 'home', 1));
-  await r2.verbs.bump(view, 'home', 1);
-  assert.equal(n, 2);
-  // The failed press had settled, so the next one did not wait for anything.
-  assert.equal(r2.log.filter(([k]) => k === 'timer').length, 0);
 });
 
 test('a bump on a cue not on air does nothing', async () => {
@@ -1170,7 +1299,8 @@ test('an event goes at once with the ON-AIR cue as typed, moves an adjusted figu
   assert.deepEqual(r.log.filter(([k]) => k === 'writeLive'), [], 'the figure waits for the press\'s own save');
   r.flushes[0].resolve();
   await settle();
-  assert.deepEqual(r.log.filter(([k]) => k === 'writeLive' || k === 'patch'), [['patch', ''], ['writeLive', 'a1', '{"home":"5"}']]);
+  // Nothing bound moved, so nothing is written to the tree (#2617: no empty write either).
+  assert.deepEqual(r.log.filter(([k]) => k === 'writeLive' || k === 'patch' || k === 'press'), [['writeLive', 'a1', '{"home":"5"}']]);
 });
 
 test('an event with no payload sends the bare event, and nothing on a layer that is not up', async () => {
@@ -1184,23 +1314,73 @@ test('an event with no payload sends the bare event, and nothing on a layer that
   assert.equal(r.sends.length, 1);
 });
 
-test('a bound event moves the tree only once it went, and not when the server skipped or superseded it', async () => {
-  for (const [answer, patched] of [
-    [{ ...noneLeft }, true],
-    [{ ...noneLeft, pressedAgain: ['Score'] }, true],
-    [{ ...noneLeft, skipped: ['Score'] }, false],
-    [{ ...noneLeft, superseded: ['Score'] }, false],
-    [null, false],
+test("a vote board press sends the on-air cue's figures as an update ahead of its event, Continue too; a bound figure stays the tree's (#2725)", async () => {
+  const airCue = graphicCue('v1', 'Score', { f0: 'Encore?', f1: 'Yes | 4\nNo | 2', f2: '6 votes · voting closed', f3: 'closed' });
+  const r = rig({ voteFigures: { Score: ['f1', 'f2', 'f3'] }, bound: { Score: { f3: 'vote/status' } } });
+  const view = sel({ selectedCue: airCue, selectedGraphic: 'Score', selectedLayerLive: true, airCue });
+  const closing = r.verbs.event(view, { event: 'close' });
+  await settle();
+  assert.deepEqual(sentAs(r.sends[0].batches), [
+    [
+      { graphic: 'Score', msg: { t: 'update', data: { f1: 'Yes | 4\nNo | 2', f2: '6 votes · voting closed' } } },
+      { graphic: 'Score', msg: { t: 'event', event: 'close' } },
+    ],
+  ]);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await closing;
+  const going = r.verbs.next(view);
+  await settle();
+  assert.deepEqual(r.sends[1].batches[0].map((i) => i.msg.t), ['update', 'next']);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await going;
+  // A board that is no vote sends the bare event, as before.
+  const plain = rig();
+  const pressing = plain.verbs.event(view, { event: 'close' });
+  await settle();
+  assert.deepEqual(plain.sends[0].batches, [[{ graphic: 'Score', msg: { t: 'event', event: 'close' } }]]);
+  plain.sends[0].answer.resolve({ ...noneLeft });
+  await pressing;
+});
+
+test("Continue on a vote board waits for a Take still out on its layer, and sends no figures once another cue took it (#2725 review)", async () => {
+  const a = graphicCue('a1', 'Score', { f1: 'Yes | 4\nNo | 2', f2: '6 votes · voting closed' });
+  const b = graphicCue('b1', 'Score', { f1: 'Red | 0\nBlue | 0', f2: '0 votes · voting open' });
+  const r = rig({ liveCue: { Score: 'a1' }, voteFigures: { Score: ['f1', 'f2'] } });
+  const taking = r.verbs.take(b);
+  await settle();
+  const going = r.verbs.next(sel({ selectedCue: a, selectedGraphic: 'Score', selectedLayerLive: true, airCue: a }));
+  await settle();
+  assert.equal(r.sends.length, 1, 'Continue waits for the Take before it');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await taking;
+  await going;
+  await settle();
+  assert.equal(r.sends.length, 1, "nothing of A's vote goes onto B");
+  assert.ok(r.notes.some((n) => n.includes('changed')));
+});
+
+test('a bound event moves the tree once it went or its outcome is unknown, and not when refused, failed with an answer, skipped or superseded (fix-2617 R8a)', async () => {
+  const unanswered = () => Object.assign(new Error('the server did not answer'), { unanswered: true });
+  for (const [answer, pressed, outcome] of [
+    [{ ...noneLeft }, true, 'accepted'],
+    [{ ...noneLeft, pressedAgain: ['Score'] }, true, 'accepted'],
+    [{ ...noneLeft, skipped: ['Score'] }, false, 'refused'],
+    [{ ...noneLeft, superseded: ['Score'] }, false, 'refused'],
+    // Failed with an answer: nothing moves.
+    [new Error('down'), false, 'failed'],
+    // Unknown: no answer, so the event may still commit; its +1 is queued all the same.
+    [unanswered(), true, 'unknown'],
   ]) {
     const r = rig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '2' } } });
     const pressing = r.verbs.event(sel({ selectedGraphic: 'Score', selectedLayerLive: true }), goal);
     await settle();
     // Not before the answer.
-    assert.equal(r.log.filter(([k]) => k === 'patch').length, 0);
-    if (answer) r.sends[0].answer.resolve(answer);
-    else r.sends[0].answer.reject(new Error('down'));
-    await pressing;
-    assert.deepEqual(r.log.filter(([k]) => k === 'patch'), patched ? [['patch', 'match.home=3']] : [], JSON.stringify(answer));
+    assert.equal(r.log.filter(([k]) => k === 'patch' || k === 'press').length, 0);
+    if (answer instanceof Error) r.sends[0].answer.reject(answer);
+    else r.sends[0].answer.resolve(answer);
+    assert.equal((await pressing).outcome, outcome, JSON.stringify(answer));
+    assert.deepEqual(r.log.filter(([k]) => k === 'press'), pressed ? [['press', 'match.home+1']] : [], JSON.stringify(answer));
+    assert.equal(r.log.filter(([k]) => k === 'patch').length, 0, 'an adjust is never an absolute write');
     // A bound field is not a cue value: nothing is written into the cue.
     assert.equal(r.log.filter(([k]) => k === 'writeLive').length, 0);
   }
@@ -1225,7 +1405,7 @@ test('every live press on a graphic waits for the one before it on that graphic,
   r.sends[2].answer.resolve({ ...noneLeft });
   await second;
   await settle();
-  assert.deepEqual(r.log.filter(([k]) => k === 'patch'), [['patch', 'match.home=3'], ['patch', 'match.home=4']]);
+  assert.deepEqual(r.log.filter(([k]) => k === 'press'), [['press', 'match.home+1'], ['press', 'match.home+1']]);
   assert.equal(r.sends[3].batches[0][0].msg.event, 'reveal');
   r.sends[3].answer.resolve({ ...noneLeft });
   r.sends[1].answer.resolve({ ...noneLeft });
@@ -1430,63 +1610,53 @@ test('the gaps the assessment found: what each press keeps, counts and says', as
     r.sends[0].answer.resolve({ ...noneLeft });
     await taking;
   });
-  await t.test('three bound presses each count from the tree the one before left', async () => {
-    const tree = { Score: { home: '2' } };
-    const r = rig({ bound: { Score: { home: 'match.home' } }, tree });
-    const writes = [];
-    r.page.patchBound = (w) => {
-      tree.Score.home = w[0].text;
+  await t.test('three bound presses are each sent as +1, all queued before any lands (#2617)', async () => {
+    const r = rig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '2' } } });
+    const landings = [];
+    r.page.pressBound = (presses) => {
+      r.log.push(['press', presses.map((q) => `${q.path}+${q.by}`).join(',')]);
       const h = held();
-      writes.push(h);
+      landings.push(h);
       return h.promise;
     };
     const v = sel({ editingCue: graphicCue('s1', 'Score'), selectedGraphic: 'Score', editingIsLive: true });
     const presses = [r.verbs.bump(v, 'home', 1), r.verbs.bump(v, 'home', 1), r.verbs.bump(v, 'home', 1)];
-    for (let i = 0; i < 3; i += 1) {
-      await settle();
-      assert.equal(writes.length, i + 1);
-      writes[i].resolve();
-    }
-    await Promise.all(presses);
-    assert.equal(tree.Score.home, '5');
+    await settle();
+    assert.equal(landings.length, 3);
+    assert.deepEqual(r.log.filter(([k]) => k === 'press').map(([, w]) => w), ['match.home+1', 'match.home+1', 'match.home+1']);
+    for (const h of landings) h.resolve(true);
+    assert.deepEqual(await Promise.all(presses), [{ outcome: 'accepted' }, { outcome: 'accepted' }, { outcome: 'accepted' }]);
   });
-  await t.test('a press made after the first settled still waits for the second, still pending', async () => {
-    const tree = { Score: { home: '2' } };
-    const r = rig({ bound: { Score: { home: 'match.home' } }, tree });
-    const writes = [];
-    r.page.patchBound = (w) => {
-      tree.Score.home = w[0].text;
+  await t.test('a press made while earlier ones are still landing is queued at once', async () => {
+    const r = rig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '2' } } });
+    const landings = [];
+    r.page.pressBound = () => {
       const h = held();
-      writes.push(h);
+      landings.push(h);
       return h.promise;
     };
     const v = sel({ editingCue: graphicCue('s1', 'Score'), selectedGraphic: 'Score', editingIsLive: true });
     const first = r.verbs.bump(v, 'home', 1);
     const second = r.verbs.bump(v, 'home', 1);
     await settle();
-    writes[0].resolve();
+    landings[0].resolve(true);
     await first;
-    await settle();
-    // The second is writing; a third pressed now waits for it.
-    assert.equal(writes.length, 2);
     const third = r.verbs.bump(v, 'home', 1);
     await settle();
-    assert.equal(writes.length, 2);
-    writes[1].resolve();
+    // The second has not landed; the third is queued all the same.
+    assert.equal(landings.length, 3);
+    landings[1].resolve(true);
+    landings[2].resolve(true);
     await second;
-    await settle();
-    assert.equal(writes.length, 3);
-    writes[2].resolve();
     await third;
-    assert.equal(tree.Score.home, '5');
   });
-  await t.test('a bound key an event moves counts from the tree, not from what air shows', async () => {
+  await t.test('a bound key an event moves is sent as +1, whatever air or the tree shows', async () => {
     const r = rig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '7' } }, aired: { Score: { home: '1' } } });
     const pressing = r.verbs.event(sel({ selectedGraphic: 'Score', selectedLayerLive: true }), goal);
     await settle();
     r.sends[0].answer.resolve({ ...noneLeft });
     await pressing;
-    assert.deepEqual(r.log.filter(([k]) => k === 'patch'), [['patch', 'match.home=8']]);
+    assert.deepEqual(r.log.filter(([k]) => k === 'press'), [['press', 'match.home+1']]);
   });
   await t.test('an event that moves no bound field never waits on the tree being read', async () => {
     const r = rig();
@@ -3533,7 +3703,7 @@ test('a live press that sends nothing answers refused with the reason: off air, 
 test('a bound press whose shared value did not move answers failed, not accepted (E6.1)', async () => {
   for (const press of ['event', 'bump']) {
     const r = rig({ bound: { Score: { home: 'match.home' } }, tree: { Score: { home: '2' } } });
-    r.page.patchBound = async () => false;
+    r.page.pressBound = async () => false;
     const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true, editingCue: graphicCue('s1', 'Score'), editingIsLive: true, airCue: graphicCue('s1', 'Score') });
     const pressing = press === 'bump' ? r.verbs.bump(view, 'home', 1) : r.verbs.event(view, goal);
     await settle();
@@ -3708,6 +3878,10 @@ function treeOn(r, local, bindings) {
   r.page.boundFields = (graphic) => bindings[graphic] ?? {};
   r.page.boundNow = (graphic) => ({ ...(resolved()[graphic] ?? {}) });
   r.page.resolvedOf = (graphic) => resolved()[graphic] ?? {};
+  r.page.pressBound = async (presses) => {
+    r.log.push(['press', presses.map((q) => ('by' in q ? `${q.path}+${q.by}` : `${q.path}=${q.text}`)).join(',')]);
+    return data.pressBound(presses);
+  };
   const dispatch = () => data.dispatch(resolved(), r.session.data.get().liveData, r.verbs.run);
   return { data, dispatch };
 }
@@ -3765,7 +3939,8 @@ test('a pinned graphic bound to a source: the source moves air with an update al
   assert.equal(r.moves(), 0, 'data arrival never moves the marker');
   // The pinned block's +1 while another cue of the banner is edited: the tree, from 5.
   await r.verbs.bump(liveSelection('Score', [staged, banner], r.liveCue()), 'home', 1);
-  assert.deepEqual(r.log.filter(([k]) => k === 'patch' || k === 'writeCue' || k === 'writeLive'), [['patch', 'match.home=6']]);
+  assert.deepEqual(r.log.filter(([k]) => k === 'patch' || k === 'press' || k === 'writeCue' || k === 'writeLive'), [['press', 'match.home+1']]);
+  assert.equal(r.session.data.get().liveData.match.home, 6, 'counted from the source\'s figure');
   assert.equal(r.sends.length, 2, 'nothing sent from the cue');
 });
 
@@ -3857,4 +4032,50 @@ test('a production look sent over a pinned press waits behind it, goes to that g
   await next;
   landedHere(r, r.sends[3]);
   assert.deepEqual(r.session.air.get().looks, { Strap: look, Score: look });
+});
+
+test('an event moving two fields bound to one path queues each field\'s own delta, and a declared set as its text (review of #2617)', async () => {
+  const r = rig({ bound: { Score: { home: 'match.home', bonus: 'match.home', reset: 'match.away' } }, tree: { Score: { home: '2', bonus: '2', reset: '1' } } });
+  const pressing = r.verbs.event(sel({ selectedGraphic: 'Score', selectedLayerLive: true }), { event: 'big', adjust: { home: 1, bonus: 3 }, set: { reset: '0' } });
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.deepEqual(await pressing, { outcome: 'accepted' });
+  assert.deepEqual(r.log.filter(([k]) => k === 'press'), [['press', 'match.home+1,match.home+3,match.away=0']]);
+});
+
+// #2655: a press stopped before it ever left owes nothing, so PROGRAM is not left "not confirmed"
+// by something no row can ever settle.
+test('a press stopped before it left owes nothing and leaves nothing unconfirmed', async () => {
+  const r = rig();
+  const take = r.verbs.send([[{ graphic: 'A', msg: { t: 'play' } }]], 'Take');
+  r.sends[0].answer.reject(Object.assign(new Error('sending stopped'), { stopped: true, items: [] }));
+  assert.deepEqual(await take, { ok: false, note: 'Take failed: sending stopped' });
+  assert.deepEqual(r.debtCalls.at(-1), ['failed', [], 'Take failed: sending stopped']);
+  assert.deepEqual(r.log.at(-1), ['owed', false]);
+});
+
+test('a press stopped before it left that already moved this monitor is owed, with no ids a row could match', async () => {
+  const r = rig();
+  const take = r.verbs.send([[{ graphic: 'A', msg: { t: 'play' } }]], 'Take');
+  r.sends[0].answer.reject(Object.assign(new Error('sending stopped'), { stopped: true, items: [], aired: true }));
+  assert.match((await take).note, /^Take is on this monitor only/);
+  assert.deepEqual(r.debtCalls.at(-1), ['failed', ['A:play'], (await take).note]);
+  assert.deepEqual(r.log.at(-1), ['owed', true]);
+});
+
+// #2655 R7: an Out of this page landed while the Take before it was still ending. The Take's
+// failure is already paid, so it ends quietly: no "Send it again" for what was just taken off.
+test('a press a later landed press already replaced ends with no notice and owes nothing', async () => {
+  const r = rig();
+  r.setReplacedSince(true);
+  const sent = r.verbs.send([[{ graphic: 'A', msg: { t: 'play' } }]], 'Take');
+  r.sends.at(-1).answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true, aired: true }));
+  assert.deepEqual(await sent, { ok: false, note: 'A later press replaced it.', replaced: true });
+  assert.ok(!r.debtCalls.some((c) => c[0] === 'failed'), 'nothing booked');
+  // Through a verb that writes the note line: nothing is written.
+  const notes = r.notes.length;
+  const ran = r.verbs.run([[{ graphic: 'A', msg: { t: 'play' } }]], 'Take');
+  r.sends.at(-1).answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true, aired: true }));
+  assert.equal(await ran, null);
+  assert.equal(r.notes.length, notes, 'the note line is left as it was');
 });
