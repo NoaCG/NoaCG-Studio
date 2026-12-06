@@ -229,7 +229,7 @@
     {
       "id": "fix-q1206b",
       "nonce": "fix-q1206b-f-9d27",
-      "state": "queued",
+      "state": "landed",
       "session": "session_017SdbwMzRRZ1GYr4zNxiiNj",
       "branch": "claude/plan-cicd-followup-fix-q1206b",
       "specs": [
@@ -252,7 +252,11 @@
       "notReproduced": [
         "editor-steps #2992",
         "key-tick #2405"
-      ]
+      ],
+      "merges": {
+        "2994": "8ca5ecf1",
+        "2995": "d3c6a9e7"
+      }
     }
   ],
   "triggers": {
@@ -568,6 +572,10 @@
     {
       "at": "2026-12-06T17:17:23.974Z",
       "event": "fix-q1206b receipt: #2994 editor-groups and #2995 sync-dot stamped and queued; editor-steps and key-tick not reproduced, left to release passes"
+    },
+    {
+      "at": "2026-12-06T18:05:02.970Z",
+      "event": "#2994 landed 8ca5ecf1 (main green); #2995 landed d3c6a9e7 after coordinator conflict merge and re-stamp; worker archived"
     }
   ],
   "decisions": [
