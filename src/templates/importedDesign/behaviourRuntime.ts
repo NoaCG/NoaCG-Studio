@@ -1046,12 +1046,14 @@ function noacgGaugeDrawn(el) {
   };
   var width = read('width', box ? box.width : 0);
   var height = read('height', box ? box.height : 0);
-  if (!(width > 0)) return null;
-  el.noacgGaugeDrawn = {
+  if (!(width > 0) && !(height > 0)) return null;
+  var drawn = {
     x: read('x', box ? box.x : 0), y: read('y', box ? box.y : 0), width: width, height: height,
     upright: height > width,
   };
-  return el.noacgGaugeDrawn;
+  // A stroked line has no thickness in its box, so it is used but read again next time.
+  if (width > 0 && height > 0) el.noacgGaugeDrawn = drawn;
+  return drawn;
 }
 
 // noacgGaugeFull(drawn, token): the drawn length, which is what 100% means: the width of a bar,
@@ -1109,7 +1111,8 @@ function noacgGaugeFill(el, shape, share) {
 function noacgGauge(el, token, share, motion) {
   var drawn = noacgGaugeDrawn(el);
   var full = noacgGaugeFull(drawn, token);
-  if (!(full > 0) || typeof gsap === 'undefined') return;
+  // Not measurable yet (unlaid-out): painted on a later repaint, never along a guessed axis.
+  if (!drawn || !(full > 0) || typeof gsap === 'undefined') return;
   if (share < 0) share = 0;
   if (share > 1) share = 1;
   var shape = noacgGaugeShape(el, drawn);

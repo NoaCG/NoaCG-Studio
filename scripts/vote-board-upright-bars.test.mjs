@@ -123,7 +123,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   return out;
 });
 
-measured(OPTIONS * KINDS.length, 'upright vote board columns voted');
+measured(KINDS.reduce((n, kind) => n + (runs[kind].rows?.length ?? 0), 0), 'upright vote board columns voted');
 
 for (const kind of KINDS) {
   test(`every ${kind} column rises to its share of the vote from the bottom it was drawn on`, () => {
