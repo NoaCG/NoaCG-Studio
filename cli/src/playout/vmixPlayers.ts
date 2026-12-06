@@ -684,8 +684,7 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const { trim } = take;
     const movedFrom = phase.position === undefined ? undefined : { state: phase.states[0], position: phase.position };
     if (!movedFrom && (!trim || (!opened.audio && !opened.alpha))) return;
-    // A held endpoint can legitimately be at or beyond trim out. Only a different stopped
-    // phase, or an out-of-range running reveal, can authorize compensation on the exact input.
+    // A held endpoint can legitimately be at or beyond trim out. Exclude that exact phase.
     const witness = { states: ['Running', 'Paused', 'Completed'] as const, movedFrom };
     const position = await readPosition(mixer, take, witness);
     if (!isPosition(position)) return;
@@ -693,14 +692,21 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const cover = take.presentation.cover;
     let closedAudio = false;
     try {
-      if (!trim || withinSegment(position, trim)) return;
+      if (!trim) return;
+      const inTrim = withinSegment(position, trim);
+      const pausedAtMovedFrame = inTrim && movedFrom?.state === 'Paused'
+        ? { states: ['Paused'] as const, movedFrom, segment: trim, position }
+        : undefined;
+      if (inTrim && !pausedAtMovedFrame) return;
       if (opened.alpha) {
+        if (pausedAtMovedFrame && await readPosition(mixer, take, pausedAtMovedFrame) !== position) return;
         if (!(await send('SetAlpha', 0)).ok) return;
         take.presentation.alpha = 0;
       }
       if (opened.audio && cover && mixer.connectionId !== undefined) {
-        const unmuted = await readPosition(mixer, take, { ...witness, muted: false });
-        if (isPosition(unmuted) && !withinSegment(unmuted, trim)) closedAudio = (await send('AudioOff')).ok;
+        const unmuted = await readPosition(mixer, take, { ...(pausedAtMovedFrame ?? witness), muted: false });
+        const canRemute = pausedAtMovedFrame ? unmuted === position : isPosition(unmuted) && !withinSegment(unmuted, trim);
+        if (canRemute) closedAudio = (await send('AudioOff')).ok;
       }
     } finally {
       // Record a conclusive native rewind after reversing the writes it made unsafe.

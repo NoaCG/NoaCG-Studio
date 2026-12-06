@@ -327,3 +327,38 @@ An unreadable exact mute still refuses the reveal. The Linux CLI build,
 64 focused fake TCP cases, 87 Studio playout Node cases and 415 changed-path
 gate tests passed. This uses the one authorized pre-trim repair beyond the
 three prior timed-presentation attempts.
+
+## Restore cover after a frozen frame moves
+
+The independent full-diff review of `4dc4e692dfca58a61781a44fbf8b7e730ce7ed98`
+returned grade B. The pre-trim entrance guard passed. In a separate stopped
+Out takeover, moving the same paused occurrence from 1,600 to 1,550 ms
+after Bridge revealed it left the picture and unmuted audio exposed even
+though the restore returned uncertainty. Moving it after AudioOn alone
+left audio open under black.
+
+The owner authorized one focused stopped-frame repair. Fresh exact proof
+that the same occurrence is still paused at a different in-trim frame
+authorizes reversing this restore's acknowledged writes in the same mixer
+turn. A positive alpha write permits reblacking. An acknowledged Bridge
+unmute permits remuting only when a new exact sample proves the same paused
+occurrence is still at the witnessed frame with an unmuted route. Each
+correction needs its own fresh proof. A return to the original frame, a
+state change, a foreign selection or an unreadable sample grants no in-trim
+follow-up. The Bridge preserves an operator's mute decision and stops after
+the first refused or uncertain corrective write. This exception leaves the
+normal frozen endpoint and out-of-trim rules in force. It grants no fader,
+transport or timer action. The existing identity rules and uncertain restore
+result still apply.
+
+Fresh Rules reassessment `/root/v6_stopped_once_rules` agreed on the starting
+commit. The maintained fake TCP cases reproduced the missing corrections
+before the repair. With the new proof, Pause and Ending both restore cover
+after a frozen Out moves, using only the acknowledged alpha and audio writes.
+The tests also cover an operator-muted Clip, a missing or foreign witness,
+drift before the first or second correction, and first-write refusal or
+uncertainty. The unaffected frozen endpoint and pre-trim entrance cases
+passed. The Linux CLI build, 83 focused fake TCP cases, 87 Studio playout Node
+cases and 415 changed-path gate tests passed. This uses the one authorized
+stopped-frame repair after the pre-trim repair and the three prior
+timed-presentation attempts.

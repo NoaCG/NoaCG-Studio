@@ -4230,6 +4230,112 @@ test('AC-12: stopped Out restoration only reveals the admitted trim frame', asyn
   }
 });
 
+test('AC-12: a different paused frame inside trim recloses only acknowledged restore writes', async t => {
+  const traces = [
+    { event: 'move after AudioOn', at: 'AudioOn', writes: ['AudioOff'] },
+    { event: 'move after AudioOn', verb: 'ending', at: 'AudioOn', writes: ['AudioOff'] },
+    { event: 'move after alpha', writes: ['SetAlpha', 'AudioOff'] },
+    { event: 'move after alpha', verb: 'ending', writes: ['SetAlpha', 'AudioOff'] },
+    { event: 'operator muted', operatorMuted: true, writes: ['SetAlpha'] },
+    { event: 'foreign reveal witness', writes: [], alpha: 255, muted: false },
+    { event: 'unreadable reveal witness', writes: [], alpha: 255, muted: false },
+    { event: 'in-trim Running witness', writes: [], alpha: 255, muted: false },
+    { event: 'original frame before black', writes: [], alpha: 255, muted: false },
+    { event: 'original frame after black', writes: ['SetAlpha'], muted: false },
+    { event: 'another paused frame after black', writes: ['SetAlpha'], muted: false },
+    { event: 'state change after black', writes: ['SetAlpha'], muted: false },
+    { event: 'operator mute after black', writes: ['SetAlpha'] },
+    { event: 'foreign selection after black', writes: ['SetAlpha'], muted: false },
+    { event: 'unreadable position after black', writes: ['SetAlpha'], muted: false },
+    { event: 'black refused', writes: ['SetAlpha'], alpha: 255, muted: false },
+    { event: 'black uncertain', writes: ['SetAlpha'], muted: false },
+    { event: 'alpha reveal uncertain', writes: [], alpha: 255, muted: false },
+  ];
+  for (const { event, verb = 'pause', at = 'SetAlpha', operatorMuted = false, writes, alpha = 0, muted = true } of traces) {
+    await t.test(`${verb}, ${event}`, async t => {
+      let restoring = false;
+      let revealedAt;
+      let frozen;
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: operatorMuted }],
+        hook(line, socket) {
+          if (revealedAt === undefined || !line.endsWith('/@position') || !line.includes("[not(@state='Paused'")) return false;
+          const afterBlack = fixture.fake.functions.length > revealedAt;
+          if (event === 'original frame before black' && line.includes('[@position=1550]')) {
+            fixture.row().position = frozen;
+          }
+          if (event !== (afterBlack ? 'unreadable position after black' : 'unreadable reveal witness')) return false;
+          socket.write('XMLTEXT OK malformed\r\n');
+          return true;
+        },
+        afterFunction(name, params, socket) {
+          const row = fixture.row();
+          if (name === 'SetVolumeFade' && params.Value === '0,100') row.volumeRamp.duration = 300;
+          if (!restoring) return false;
+          if (name === 'SetVolumeFade' && params.Value === '100,40') void fixture.advance(90);
+          if (revealedAt === undefined && name === at && (name !== 'SetAlpha' || params.Value === '255')) {
+            revealedAt = fixture.fake.functions.length;
+            row.position = 1550;
+            if (event === 'foreign reveal witness') row.list = [join(fixture.root, 'clip A.mp4')];
+            if (event === 'in-trim Running witness') row.state = 'Running';
+            if (event !== 'alpha reveal uncertain') return false;
+            socket.destroy();
+            return true;
+          }
+          if (revealedAt === undefined || name !== 'SetAlpha' || params.Value !== '0') return false;
+          if (event === 'original frame after black') row.position = frozen;
+          if (event === 'another paused frame after black') row.position = 1570;
+          if (event === 'state change after black') row.state = 'Running';
+          if (event === 'operator mute after black') row.muted = true;
+          if (event === 'foreign selection after black') row.list = [join(fixture.root, 'clip A.mp4')];
+          if (event === 'black refused') {
+            row.alpha = 255;
+            socket.write('FUNCTION ER Refused black\r\n');
+            return true;
+          }
+          if (event !== 'black uncertain') return false;
+          socket.destroy();
+          return true;
+        },
+      });
+      const take = await fixture.take('clip B.mp4', { playback: { trim: { in: 1.5, out: 1.6 } } });
+      assert.equal(take.ok, true, JSON.stringify(take));
+      const out = fixture.expected(take.instance, 'out', { fadeOut: 0.1 });
+      await fixture.joinTurn();
+      await fixture.advance(104);
+      const row = fixture.row();
+      frozen = row.position;
+      assert.equal(row.state, 'Paused');
+      assert.ok(frozen >= 1600);
+      assert.equal(row.alpha, 0);
+      restoring = true;
+      const restore = await fixture.expected(take.instance, verb, verb === 'ending' ? { playback: { end: 'hold' } } : {});
+      assert.equal(restore.ok, false);
+      assert.equal(restore.error.code, 'uncertain');
+      assert.notEqual(revealedAt, undefined);
+      const corrections = fixture.fake.functions.slice(revealedAt);
+      assert.deepEqual(corrections.map(write => write.name), writes);
+      for (const { name, params } of corrections) {
+        assert.equal(params.Input, row.key);
+        if (name === 'SetAlpha') assert.equal(params.Value, '0');
+      }
+      assert.equal(row.alpha, alpha);
+      assert.equal(row.muted, muted);
+      assert.equal(row.fader, 100);
+      assert.equal((await out).ok, false);
+      await fixture.advance(600);
+      assert.equal(fixture.fake.functions.length, revealedAt + writes.length);
+      assert.equal(row.list.length, 1);
+      if (event === 'move after alpha') {
+        assert.equal((await fixture.read()).instance, take.instance);
+        row.position = frozen;
+        assert.equal((await fixture.expected(take.instance, 'pause')).ok, false);
+        assert.equal(fixture.fake.functions.length, revealedAt + writes.length);
+      }
+    });
+  }
+});
+
 test('AC-12: a rewind during the first entrance audio or picture exposure recloses that write', async t => {
   for (const step of ['SetVolumeFade', 'SetAlpha']) {
     await t.test(step, async t => {
