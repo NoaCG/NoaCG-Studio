@@ -134,7 +134,11 @@
       "session": "session_017SdbwRJm5CGgJS95ns3jx5",
       "nonce": "fix-2535-f-7c4d",
       "launchedAt": "2026-12-05T20:53:07Z",
-      "state": "building"
+      "state": "queued",
+      "pr": 2880,
+      "head": "c8745ae38e896a2ce294ed23b8006ac697fedbdc",
+      "stamped": "run 47602911557",
+      "note": "auto-publish product fix; AC-5 mechanism not established; leftover branch claude/plan-cicd-followup-fix-2535-merge-hold (proxy refuses delete)"
     },
     {
       "issue": 2405,
