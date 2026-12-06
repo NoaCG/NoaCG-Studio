@@ -711,7 +711,12 @@ export function startTeamSync(userId: string): void {
     if (document.visibilityState === 'visible' && Date.now() >= readsResumeAt) void refreshTeams(false);
   };
   // Back online is worth asking at once: the wait after a failed read is for a server in trouble.
-  const onOnline = () => void refreshTeams();
+  // So is a save that failed offline (#2715): each failure doubled its wait, so the text typed
+  // offline would otherwise sit unsaved for up to 38 s after the connection came back.
+  const onOnline = () => {
+    resumeSaves();
+    void refreshTeams();
+  };
   const tick = setInterval(onVisible, POLL_MS);
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('focus', onVisible);
@@ -1008,6 +1013,14 @@ function scheduleRetry(id: string): void {
       if (dirty.has(id) && !inflight.has(id)) scheduleSave(id);
     }, Math.max(0, saveResumesAt(id) - Date.now())),
   );
+}
+
+/** The browser is back online: the waits failed saves built up are forgotten, and every edit still
+ *  owed goes on its debounce. A save out now answers for itself. */
+function resumeSaves(): void {
+  noteSave(false);
+  saveRetries.clear();
+  for (const id of dirty) if (!inflight.has(id)) scheduleSave(id);
 }
 
 /**
