@@ -179,9 +179,12 @@ function withParsedFields(template: SpxTemplate): SpxTemplate {
 }
 
 /** Would minting `draft` give `record`'s template? A mint prepares the Out step and writes the
- *  name it was given; nothing else of the source changes. */
+ *  name it was given; nothing else of the source changes. A record minted before a runtime
+ *  upgrade (a debate engine, #2182) holds the older runtime, so it also matches when preparing it
+ *  gives what the draft prepares to now. */
 function sameSource(draft: SpxTemplate, record: SpxTemplate): boolean {
-  return JSON.stringify({ ...draft, name: record.name, js: prepareOutRuntime(draft.js) }) === JSON.stringify(record);
+  const minted = JSON.stringify({ ...draft, name: record.name, js: prepareOutRuntime(draft.js) });
+  return minted === JSON.stringify(record) || minted === JSON.stringify({ ...record, js: prepareOutRuntime(record.js) });
 }
 
 // Restore the last autosaved working project (Era 5.2b) so a reload doesn't lose it; fall back to

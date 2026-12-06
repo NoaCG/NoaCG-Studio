@@ -4,8 +4,10 @@
 // in output-typed-recovery.spec.ts, and it serves the rows a production page writes. Every Take and
 // ✎ Update resends the cue's whole value set, and the cue keeps its plain allowance for both clocks.
 // Each row's time is set back from now, so a minute of debate takes no minute of test.
-// covers: src/output/main.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts
+// covers: src/output/main.ts, src/control/matchClockWire.ts, src/templates/scoreboards/debateFloor.ts, src/templates/scoreboards/debateEngineUpgrade.ts
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { test, expect, type Page, type Route } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { installDoor } from './_door';
@@ -41,8 +43,13 @@ interface Debate {
   onAirWith: (report: Report) => void;
 }
 
-/** The real dc01 and its field defaults, and the stand-in backend following one growing log. */
-async function openDebate(page: Page): Promise<Debate> {
+/** A released older engine, as a board saved on it carries it (scripts/fixtures/debate-engine/). */
+const olderEngine = (name: string): string =>
+  readFileSync(fileURLToPath(new URL(`../scripts/fixtures/debate-engine/${name}.js`, import.meta.url)), 'utf8').replace(/\r\n/g, '\n');
+
+/** The real dc01 and its field defaults, and the stand-in backend following one growing log. With
+ *  `savedOn`, the board is one saved on that older engine, as its library record still holds it. */
+async function openDebate(page: Page, savedOn?: string): Promise<Debate> {
   await page.goto('/app#/home');
   const { spec, cue } = await page.evaluate(async () => {
     const { variantById } = await __noacgImport('/src/templates/catalog.ts');
@@ -51,6 +58,14 @@ async function openDebate(page: Page): Promise<Debate> {
     const { html, css, js, resolution, fps } = template;
     return { spec: { html, css, js, resolution, fps }, cue: seedValues(template.fields) as Record<string, string> };
   }) as { spec: Spec; cue: Record<string, string> };
+  if (savedOn) {
+    const start = spec.js.indexOf("// ---- The debate floor's two clocks");
+    const tail = '} else {\n  paintIdleDebateClocks();\n}\n';
+    const end = spec.js.indexOf(tail, start) + tail.length;
+    expect(start, 'dc01 carries the engine header').toBeGreaterThanOrEqual(0);
+    expect(end, 'and its closing lines after it').toBeGreaterThan(start + tail.length);
+    spec.js = spec.js.slice(0, start) + olderEngine(savedOn) + spec.js.slice(end);
+  }
 
   // There is no socket to join here, so rows arrive on the follow's poll floor (CONTROL_POLL_MS, 30 s).
   // The same poll, run more often in the shell's own document: never in a graphic's.
@@ -586,6 +601,34 @@ test('a penalty docks the running clock and keeps it running, and the next Updat
   expect(b).toBeLessThanOrEqual(before - 10);
   await expect.poll(() => read(clockB(page)), { timeout: 5_000 }).toBeLessThan(b);
   await expect(clockA(page)).toHaveText('04:00');
+});
+
+// A BOARD SAVED ON AN OLDER ENGINE runs the current one on air (#2182): its library record still
+// holds the engine it was made with, and /output composes it through prepareOutRuntime.
+test('a board saved before #2175: a Take on air in A\'s turn, and the next Switch hands over to B on the wire and on the screen', async ({ page }) => {
+  const debate = await openDebate(page, 'before-2175');
+  await takeTheBoard(page, debate);
+  debate.write({ t: 'event', event: 'switch' }, 60_000);
+  await expect.poll(() => read(clockA(page)), { timeout: 20_000 }).toBeLessThanOrEqual(240);
+
+  await takeOnAir(page, debate, '2');
+  debate.write({ t: 'event', event: 'switch' });
+  await floorPassed(page, clockA(page), clockB(page), 300);
+  await reportNames(debate, 'f6', 'speakerB');
+});
+
+test('a board saved before #2914: a penalty docks the running clock once', async ({ page }) => {
+  const debate = await openDebate(page, 'before-2914');
+  await takeTheBoard(page, debate);
+  await aThenB(page, debate);
+  const before = await read(clockB(page));
+  const wroteAt = Date.now();
+
+  debate.write({ t: 'event', event: 'penalty' });
+  await expect.poll(() => read(clockB(page)), { timeout: 20_000 }).toBeLessThanOrEqual(before - 10);
+  const docked = await read(clockB(page));
+  const elapsed = Math.ceil((Date.now() - wroteAt) / 1000);
+  expect(docked, `before ${before}, after ${docked}, ${elapsed} s later`).toBeGreaterThanOrEqual(before - 10 - elapsed - 1);
 });
 
 test('Reset returns both clocks to the allowance on screen, and the cue\'s older time does not undo it', async ({ page }) => {
