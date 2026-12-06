@@ -482,20 +482,20 @@ test('a team read that fails is not Synced, and the retry reads again', async ({
   await expect(chip(page)).toHaveText('Synced', { timeout: 15_000 });
 });
 
-test('the details say where the work is saved and whose it is, personal and team (#2129)', async ({ page }) => {
+test('the details say where the work is saved and whose it is, personal and team (#2129)', async ({ page }, testInfo) => {
   const state = await cloud(page);
   await production(page);
   await expect(chip(page)).toHaveAttribute('title', /dot@example\.invalid/);
   await chip(page).click();
   await expect(page.getByTestId('sync-detail')).toHaveText(/^Saved to the cloud at /);
   await expect(page.getByTestId('sync-account')).toHaveText(user.email);
-  await page.screenshot({ path: 'test-results/sync-account-personal.png' });
+  await testInfo.attach('sync-account-personal', { body: await page.screenshot(), contentType: 'image/png' });
   await page.keyboard.press('Escape');
   await teamProduction(page, state);
   await chip(page).click();
   await expect(page.getByTestId('sync-detail')).toHaveText('Saved to Dot team.');
   await expect(page.getByTestId('sync-account')).toHaveText(user.email);
-  await page.screenshot({ path: 'test-results/sync-account-team.png' });
+  await testInfo.attach('sync-account-team', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
 test('the graphic editor separates a local save from a delayed cloud confirmation', async ({ page }) => {
