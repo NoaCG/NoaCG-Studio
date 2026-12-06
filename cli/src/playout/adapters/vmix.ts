@@ -22,6 +22,10 @@ const VMIX_TIMEOUT_MS = 7_000;
 const ADDED_WAIT_MS = 3_000;
 const ADDED_POLL_MS = 150;
 const ADDED_FINISH_MS = 600;
+/** A new Browser paints opaque black until its page draws (#2292). Show it only this long after
+ *  it opened the output through the Bridge: time for the document, whose background is
+ *  transparent, to arrive and paint. A margin, not a measurement of the page's first frame. */
+const OPENED_SETTLE_MS = 1_000;
 
 /** vMix's word for a Web Browser input in its XML. */
 const VMIX_BROWSER_TYPE = 'Browser';
@@ -155,6 +159,8 @@ export function createVmixAdapter(options: {
   // A Browser can navigate while AddInput is still being confirmed. Only committed aliases
   // survive a Bridge restart.
   const adding = new Map<string, string>();
+  /** Each Browser being added, by alias: told the time it first opened the output. */
+  const opening = new Map<string, (at: number) => void>();
   /** Keep each vMix request's TCP turn through the final read and any channel command. */
   const turns = new Map<number, Promise<unknown>>();
   const exclusive = <T>(port: number, run: () => Promise<T>): Promise<T> => {
@@ -336,7 +342,9 @@ export function createVmixAdapter(options: {
       const request = vmixRedirectRequest(host, path, port);
       if (!request) return;
       const digest = adding.get(request.alias) ?? await outputs.redirect(request.alias);
-      if (digest === request.digest) return request.output;
+      if (digest !== request.digest) return;
+      opening.get(request.alias)?.(Date.now());
+      return request.output;
     },
 
     async act(target, action, context) {
@@ -516,51 +524,72 @@ export function createVmixAdapter(options: {
     );
     const browser = newVmixBrowser(address, bridgePort);
     const { alias, digest } = browser.binding;
-    adding.set(alias, digest);
-    let found;
+    let openedAt: number | undefined;
+    const opened = new Promise<void>(resolve => opening.set(alias, at => {
+      openedAt ??= at;
+      resolve();
+    }));
     try {
-      const added = await fn(conn, 'AddInput', { Value: 'Browser|' + browser.address }, until);
-      if (!added.ok) return added;
-      const known = new Set([...addingTo.inputs.map(input => input.key), ...Object.values(kept.keys).map(key => key.toLowerCase())]);
-      found = await observeAdded(conn, until, scope, known, 'Browser ' + alias);
-      if (!found) {
-        return uncertain('vMix accepted adding a Browser, but the Bridge could not identify one new output input. Nothing was put on air. Look at vMix.');
-      }
-      if (inputByKey(found.xml, keptKey)) return oldInputReturned();
+      adding.set(alias, digest);
+      let found;
       try {
-        await outputs.save(port, {
-          keys: { ...kept.keys, [id]: found.input.key },
-          bridgePorts: { ...kept.bridgePorts, [id]: bridgePort },
-        }, browser.binding);
-      } catch {
-        return withAddedBrowser(uncertain('The Bridge could not keep the new input key. Check vMix before trying Load again.'));
+        const added = await fn(conn, 'AddInput', { Value: 'Browser|' + browser.address }, until);
+        if (!added.ok) return added;
+        const known = new Set([...addingTo.inputs.map(input => input.key), ...Object.values(kept.keys).map(key => key.toLowerCase())]);
+        found = await observeAdded(conn, until, scope, known, 'Browser ' + alias);
+        if (!found) {
+          return uncertain('vMix accepted adding a Browser, but the Bridge could not identify one new output input. Nothing was put on air. Look at vMix.');
+        }
+        if (inputByKey(found.xml, keptKey)) return oldInputReturned();
+        try {
+          await outputs.save(port, {
+            keys: { ...kept.keys, [id]: found.input.key },
+            bridgePorts: { ...kept.bridgePorts, [id]: bridgePort },
+          }, browser.binding);
+        } catch {
+          return withAddedBrowser(uncertain('The Bridge could not keep the new input key. Check vMix before trying Load again.'));
+        }
+      } finally {
+        adding.delete(alias);
       }
-    } finally {
-      adding.delete(alias);
-    }
 
-    const { input: output, xml: namingState } = found;
-    const title = availableName(namingState, name, output.key);
-    if (output.title !== title) {
-      const renamed = await fn(conn, 'SetInputName', { Input: output.key, Value: title }, until, true);
-      if (!renamed.ok) return withAddedBrowser(renamed);
+      const { input: output, xml: namingState } = found;
+      const title = availableName(namingState, name, output.key);
+      if (output.title !== title) {
+        const renamed = await fn(conn, 'SetInputName', { Input: output.key, Value: title }, until, true);
+        if (!renamed.ok) return withAddedBrowser(renamed);
+      }
+      // Wait for this Browser to open the output, sending nothing, then for its first frame.
+      const showBy = until - ADDED_FINISH_MS - OPENED_SETTLE_MS;
+      if (openedAt === undefined && Date.now() < showBy) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([opened, new Promise(resolve => { timer = setTimeout(resolve, showBy - Date.now()); })]);
+        clearTimeout(timer);
+      }
+      if (openedAt === undefined || openedAt > showBy) {
+        return withAddedBrowser(refused('vMix had not started loading the NoaCG output in that Browser in time. Remove the Browser in vMix, then Load again.'));
+      }
+      const settled = openedAt + OPENED_SETTLE_MS - Date.now();
+      if (settled > 0) await new Promise(resolve => setTimeout(resolve, settled));
+      const fresh = await read(conn, until, scope);
+      if (!fresh.ok) return withAddedBrowser(fresh);
+      if (inputByKey(fresh.value, keptKey)) return oldInputReturned();
+      if (channelKey(fresh.value, overlay) !== original) return withAddedBrowser(changed());
+      const confirmed = ownBrowser(fresh.value, output.key);
+      if (confirmed?.title !== title) {
+        return withAddedBrowser(uncertain('vMix did not confirm the name of the output Browser input. Check vMix before trying Load again.'));
+      }
+      const moved = otherOverlay(fresh.value, confirmed, overlay);
+      if (moved !== undefined) return withAddedBrowser(refused(`Unload the Browser from vMix overlay ${moved} before loading on overlay ${overlay}.`));
+      const shown = await fn(conn, 'OverlayInput' + overlay + 'In', { Input: output.key }, until, true);
+      if (!shown.ok) return withAddedBrowser(shown, shown.error.code === 'uncertain');
+      const after = await read(conn, until, scope);
+      if (!after.ok || channelKey(after.value, overlay) !== output.key || !ownBrowser(after.value, output.key)) {
+        return withAddedBrowser(uncertain('vMix accepted putting the output on overlay ' + overlay + ', but the Bridge could not confirm it. Look at vMix.'), true);
+      }
+      return { ok: true, value: {}, raw: shown.raw + '; overlay ' + overlay + ' holds the output' };
+    } finally {
+      opening.delete(alias);
     }
-    const fresh = await read(conn, until, scope);
-    if (!fresh.ok) return withAddedBrowser(fresh);
-    if (inputByKey(fresh.value, keptKey)) return oldInputReturned();
-    if (channelKey(fresh.value, overlay) !== original) return withAddedBrowser(changed());
-    const confirmed = ownBrowser(fresh.value, output.key);
-    if (confirmed?.title !== title) {
-      return withAddedBrowser(uncertain('vMix did not confirm the name of the output Browser input. Check vMix before trying Load again.'));
-    }
-    const moved = otherOverlay(fresh.value, confirmed, overlay);
-    if (moved !== undefined) return withAddedBrowser(refused(`Unload the Browser from vMix overlay ${moved} before loading on overlay ${overlay}.`));
-    const shown = await fn(conn, 'OverlayInput' + overlay + 'In', { Input: output.key }, until, true);
-    if (!shown.ok) return withAddedBrowser(shown, shown.error.code === 'uncertain');
-    const after = await read(conn, until, scope);
-    if (!after.ok || channelKey(after.value, overlay) !== output.key || !ownBrowser(after.value, output.key)) {
-      return withAddedBrowser(uncertain('vMix accepted putting the output on overlay ' + overlay + ', but the Bridge could not confirm it. Look at vMix.'), true);
-    }
-    return { ok: true, value: {}, raw: shown.raw + '; overlay ' + overlay + ' holds the output' };
   }
 }

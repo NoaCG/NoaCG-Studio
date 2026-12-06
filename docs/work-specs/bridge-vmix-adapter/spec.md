@@ -264,6 +264,11 @@ as a digest and owns the input only after an acknowledged AddInput and exact mar
 readback. Start Bridge on its original local port before opening a saved vMix preset. If Bridge
 starts late, reload that Browser input in vMix. Starting Bridge sends no mixer commands.
 
+A new Browser paints opaque black until its page draws (#2292). Load puts it on the overlay only
+after that Browser has opened the output through its Bridge address, plus a one-second margin for
+the transparent page to paint. A Browser that has not opened it before the deadline stays off air,
+kept and named, and Load says to remove it in vMix before loading again.
+
 ### One Bridge for every playout system
 
 Owner, 2026-10-14: separate downloads per system if one exe grows large, else one. Measured: the
