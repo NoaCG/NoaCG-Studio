@@ -505,7 +505,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
       const extras = others.flatMap((f, i) => {
         const id = `f${base + i}`;
         if (f.kind === 'hidden') {
-          holders.push(`    <!-- ${f.label} (${id}) — input only: SPX writes it here, the runtime reads it. -->\n` +
+          holders.push(`    <!-- ${f.label} (${id}): input only. SPX writes it here and the runtime reads it. -->\n` +
             `    <div id="${id}" class="${DATA_SOURCE_CLASS}">${escapeText(f.value ?? '')}</div>`);
           return [];
         }
