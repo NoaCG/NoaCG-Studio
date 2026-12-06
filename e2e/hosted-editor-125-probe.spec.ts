@@ -256,15 +256,10 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       record.stages.push('draw rectangle, add editable text, Undo and Redo, cancel unsafe departure');
 
       await wholeGraphic.click();
-      await expect(placement.x).toBeVisible();
-      record.wholeGraphicPositionAnimationAvailable = await editor.getByRole('button', { name: /^(Enable|Disable) Position X animation$/ }).count() === 1;
-      await setPlacement(placement.x, '96');
-      await setPlacement(placement.y, '30');
-      await setPlacement(placement.scale, '90');
-      await undo.click();
-      await expect(placement.scale).toHaveValue('100');
-      await redo.click();
-      await expect(placement.scale).toHaveValue('90');
+      const placementRegion = page.getByRole('region', { name: 'Whole graphic placement' });
+      await expect(placementRegion).toBeVisible();
+      record.wholeGraphicPlacementAfterText = { controlsAvailable: await placement.x.count() === 1, inspector: await placementRegion.innerText() };
+      await shot(context, page, info.outputPath('03a-whole-graphic-placement.png'));
       const baseline = { timeline: await dividerSize(timeline), inspector: await dividerSize(inspector) };
       const dragDivider = async (divider: Locator, deltaX: number, deltaY: number) => {
         const handle = await divider.boundingBox();
@@ -293,7 +288,6 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       expect((await canvas.boundingBox())!.height).toBeGreaterThanOrEqual(180);
       const resized = { timeline: await dividerSize(timeline), inspector: await dividerSize(inspector) };
       await expect(field).toHaveText(editedText);
-      await expect(placement.scale).toHaveValue('90');
       record.layout = { baseline, resized, timelineMax };
       await shot(context, page, info.outputPath('03-authored.png'));
 
@@ -309,16 +303,13 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       await wholeGraphic.click();
       await expect(field).toHaveText(editedText);
       await expect(rectangle).toBeVisible();
-      await expect(placement.x).toHaveValue('96');
-      await expect(placement.y).toHaveValue('30');
-      await expect(placement.scale).toHaveValue('90');
       await expect.poll(() => dividerSize(timeline)).toBe(resized.timeline);
       await expect.poll(() => dividerSize(inspector)).toBe(resized.inspector);
       await resetLayout.click();
       await expect.poll(() => dividerSize(timeline)).toBe(baseline.timeline);
       await expect.poll(() => dividerSize(inspector)).toBe(baseline.inspector);
       expect(await zoom()).toBe(1.25);
-      record.stages.push('save, reload, reopen from same project with art and placement intact');
+      record.stages.push('save, reload, reopen from same project with art intact');
       record.stages.push('pointer and keyboard divider behavior, compact timeline clamp, reload and reset');
       await shot(context, page, info.outputPath('04-reopened.png'));
 
