@@ -351,8 +351,14 @@ export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
     };
   });
   if (minTakes === 0) holdTakes();
-  const live = () => Date.now() < end || !takesHeld;
-  const over = takesIn.then(() => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, end - Date.now()))));
+  // `ended` as well as the clock: a timer may fire a millisecond before `Date.now()` reaches `end`.
+  let ended = false;
+  const live = () => !ended && (Date.now() < end || !takesHeld);
+  const over = takesIn
+    .then(() => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, end - Date.now()))))
+    .then(() => {
+      ended = true;
+    });
   const rest = async (page: Page, at: number) => {
     const nap = sleepUntil(page, at);
     nap.catch(() => undefined);
