@@ -54,7 +54,7 @@ waits 300 ms of real time before it is counted, as a slow route delivery would.
 | --- | --- | --- |
 | old (origin/main) | that save counted 300 ms late | **fail** at the count, `Expected: 9, Received: 8`, the CI signature (j-0006) |
 | new | that save counted 300 ms late | **pass** (j-0007) |
-| new | none | whole file: see below (j-0008) |
+| new | none | whole file 19 of 19 (j-0008) |
 
 ## Stability under CI conditions
 
