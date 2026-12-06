@@ -5,10 +5,13 @@
 -- Every publish rewrites the whole `output`, and that WAL is what a Take waits behind. Step 3 stops
 -- writing it; first every reader of the whole payload must stop depending on it. Each reader here
 -- now answers from `published_head` and the parts it names (0120) while the head is the
--- publication's, and from `output` otherwise. "The head is the publication's" is 0120's own test:
+-- publication's and `partial_writes` is on, and from `output` otherwise. "The head is the publication's" is 0120's own test:
 -- its `ver` is the row's `published_ver` (0118, and since 0132 also set by a head-only write).
 --
---   control_head_current          new: that test, in one place.
+--   control_head_current          new: that test, in one place, with two more conditions: every
+--                                 part the head names is stored (else every reader answers `output`,
+--                                 so they never disagree on what is published) and the
+--                                 partial_writes switch is on (0120's kill switch for the head).
 --   control_published_graphics    new: the inline `graphics` a head names, as control_compose_graphics
 --                                 (0120) builds them for the publish, without its caller check
 --                                 (only the definer readers below call it); null when a reference
@@ -38,13 +41,19 @@
 set lock_timeout = '2s';
 set statement_timeout = '30s';
 
--- Whether a head is the publication (0120): its stamp is the row's.
-create or replace function public.control_head_current(p_head jsonb, p_ver jsonb)
+-- Whether the readers answer from this row's head: the head is the publication (0120: its stamp
+-- is the row's), every part it names is stored, and the partial_writes switch is on (as
+-- control_output_head, 0120, so turning it off stops every reader serving a head at once).
+create or replace function public.control_head_current(p_show uuid, p_head jsonb, p_ver jsonb)
 returns boolean
-language sql immutable set search_path = '' as $$
-  select coalesce(p_head->'ver' is not null and p_head->'ver' = p_ver, false);
+language sql security definer set search_path = '' stable as $$
+  select coalesce(p_head->'ver' is not null and p_head->'ver' = p_ver, false)
+     and public.partial_writes_on()
+     and not exists (
+       select 1 from jsonb_array_elements(case when jsonb_typeof(p_head->'graphics') = 'array' then p_head->'graphics' else '[]'::jsonb end) r
+        where not exists (select 1 from public.control_parts p where p.show_id = p_show and p.digest = r->>'p'));
 $$;
-revoke all on function public.control_head_current(jsonb, jsonb) from public, anon, authenticated;
+revoke all on function public.control_head_current(uuid, jsonb, jsonb) from public, anon, authenticated;
 
 -- The inline graphics a head's references name, in order; null when one names no stored part.
 create or replace function public.control_published_graphics(p_show uuid, p_refs jsonb)
@@ -73,7 +82,7 @@ language plpgsql security definer set search_path = '' stable as $$
 declare
   v_graphics jsonb;
 begin
-  if not public.control_head_current(p_head, p_ver) then return null; end if;
+  if not public.control_head_current(p_show, p_head, p_ver) then return null; end if;
   v_graphics := public.control_published_graphics(p_show, p_head->'graphics');
   if v_graphics is null then return null; end if;
   return (p_head - 'graphics') || jsonb_build_object('graphics', v_graphics);
@@ -161,7 +170,7 @@ returns uuid language sql stable security definer set search_path = '' as $$
    where s.output_slug = p_output_slug and p_output_slug is not null
      and not public.feature_denied_for(s.owner_id, 'control.hosted')
      and p_revision ~ '^[0-9a-f]{64}$'
-     and case when public.control_head_current(s.published_head, s.published_ver)
+     and case when public.control_head_current(s.id, s.published_head, s.published_ver)
               then s.published_head->'ver'->>'h' = p_version
                    and exists (
                      select 1 from jsonb_array_elements(case when jsonb_typeof(s.published_head->'graphics') = 'array' then s.published_head->'graphics' else '[]'::jsonb end) r
@@ -187,7 +196,7 @@ begin
    where s.id = p_show and s.output_slug = p_output_slug and p_output_slug is not null
      and not public.feature_denied_for(s.owner_id, 'control.hosted');
   if v_s.id is null then return null; end if;
-  if public.control_head_current(v_s.published_head, v_s.published_ver) then
+  if public.control_head_current(v_s.id, v_s.published_head, v_s.published_ver) then
     select case when jsonb_typeof(a->'h') = 'string'
                   then (select x.data from public.control_assets x where x.hash = a->>'h')
                   else a->>'data' end
@@ -216,11 +225,11 @@ end $$;
 create or replace function public.control_output_audio_manifest(p_output_slug text,p_version text)
 returns jsonb language sql stable security definer set search_path = '' as $$
   select jsonb_build_object('owner', coalesce(s.audio_owner_id, s.owner_id),
-                            'assets', case when public.control_head_current(s.published_head, s.published_ver)
+                            'assets', case when public.control_head_current(s.id, s.published_head, s.published_ver)
                                            then s.published_head->'soundAssets' else s.output->'soundAssets' end)
   from public.control_shows s
   where s.output_slug = p_output_slug
-    and case when public.control_head_current(s.published_head, s.published_ver)
+    and case when public.control_head_current(s.id, s.published_head, s.published_ver)
              then s.published_head->'ver'->>'h' else s.output->'ver'->>'h' end = p_version;
 $$;
 
@@ -229,7 +238,7 @@ create or replace function public.control_data_resolve(p_key text)
 returns table (id uuid, panel jsonb, cues jsonb)
 language sql security definer set search_path = '' stable as $$
   select s.id, s.panel,
-         coalesce(case when public.control_head_current(s.published_head, s.published_ver)
+         coalesce(case when public.control_head_current(s.id, s.published_head, s.published_ver)
                        then s.published_head->'cues' else s.output->'cues' end, '[]'::jsonb)
   from public.control_shows s
   where s.data_key = p_key and p_key is not null;
@@ -238,8 +247,10 @@ $$;
 -- Self-check: CALL every reader (supabase/AGENTS.md). Always: grants unchanged, no client can call a
 -- helper. Where an account may use hosted control, on a throwaway row undone by a sentinel the block
 -- catches: a row whose `output` is stale while its head is current answers the head's content from
--- every reader; a whole publish after it (naming `output`) answers `output` again; a real publish in
--- parts composes back to exactly the `output` it wrote; a head naming a missing part answers `output`.
+-- every reader, and `output` once partial_writes is off; a whole publish after it (naming `output`)
+-- answers `output` again; a real publish in
+-- parts composes back to exactly the `output` it wrote; a head naming a missing part sends every
+-- reader to `output`.
 do $$
 declare
   v_owner uuid;
@@ -254,6 +265,7 @@ declare
   v_hash  text;
   v_head  jsonb;
   v_out   jsonb;
+  v_stale jsonb;
   v_got   jsonb;
   v_txt   text;
   v_id    uuid;
@@ -266,7 +278,7 @@ begin
   end loop;
   foreach v_name in array array['control_output_ograf_show(text, text, text)', 'control_output_ograf_file(uuid, text, text, text)',
                                 'control_output_audio_manifest(text, text)', 'control_data_resolve(text)',
-                                'control_head_current(jsonb, jsonb)', 'control_published_graphics(uuid, jsonb)', 'control_published_output(uuid, jsonb, jsonb)'] loop
+                                'control_head_current(uuid, jsonb, jsonb)', 'control_published_graphics(uuid, jsonb)', 'control_published_output(uuid, jsonb, jsonb)'] loop
     if has_function_privilege('anon', 'public.' || v_name, 'EXECUTE') or has_function_privilege('authenticated', 'public.' || v_name, 'EXECUTE') then
       raise exception '0133: a client can call %', v_name;
     end if;
@@ -287,6 +299,8 @@ begin
     -- No revision in either stamp, and the switch off, so the 0118 guard takes both writes.
     insert into public.system_settings (key, value) values ('auto_publish', '{"on": false}')
     on conflict (key) do update set value = excluded.value;
+    insert into public.system_settings (key, value) values ('partial_writes', '{"on": true}')
+    on conflict (key) do update set value = excluded.value;
     -- Stale: what was published before (old cues, old package, no sounds).
     v_out := jsonb_build_object('v', 1, 'cues', '[{"id":"old"}]'::jsonb,
                'graphics', jsonb_build_array(jsonb_build_object('key', 'G', 'ograf', jsonb_build_object('revision', v_old),
@@ -295,6 +309,7 @@ begin
     insert into public.control_shows (id, owner_id, title, output, output_slug)
     values (v_show, v_owner, '0133 self-check', v_out, v_oslug)
     returning slug, data_key into v_slug, v_key;
+    v_stale := v_out;
 
     -- Current: a head naming one stored part whose image is stored once, written alone.
     insert into public.control_assets (hash, data, bytes) values (repeat('e', 64), v_img, octet_length(v_img))
@@ -306,7 +321,7 @@ begin
     v_head := jsonb_build_object('v', 2, 'cues', '[{"id":"new"}]'::jsonb, 'soundAssets', '[{"hash":"s1"}]'::jsonb,
                 'graphics', '[{"key":"G","p":"d-new","g":"gG"}]'::jsonb, 'ver', '{"n":2,"h":"new"}'::jsonb);
     update public.control_shows set published_head = v_head where id = v_show;
-    if not public.control_head_current((select s.published_head from public.control_shows s where s.id = v_show),
+    if not public.control_head_current(v_show, (select s.published_head from public.control_shows s where s.id = v_show),
                                        (select s.published_ver from public.control_shows s where s.id = v_show))
        or (select s.output->'ver'->>'h' from public.control_shows s where s.id = v_show) <> 'old' then
       raise exception '0133: the throwaway row is not stale with a current head';
@@ -338,6 +353,16 @@ begin
     if v_txt is distinct from v_img or public.control_output_ograf_file(v_show, v_oslug, v_rev, 'b.png') is not null then
       raise exception '0133: control_output_ograf_file answered %', v_txt;
     end if;
+
+    -- The partial_writes switch off: no reader serves the head (0120's kill switch).
+    update public.system_settings set value = '{"on": false}' where key = 'partial_writes';
+    if public.control_output_resolve(v_oslug)->'output' is distinct from v_stale
+       or (select d.cues from public.control_data_resolve(v_key) d) is distinct from '[{"id":"old"}]'::jsonb
+       or public.control_output_audio_manifest(v_oslug, 'old') is null
+       or public.control_output_ograf_show(v_oslug, 'old', v_old) is distinct from v_show then
+      raise exception '0133: with partial_writes off a reader still answered the head';
+    end if;
+    update public.system_settings set value = '{"on": true}' where key = 'partial_writes';
 
     -- A whole publish (it names output) moves the stamp off the head: every reader answers output.
     v_out := jsonb_build_object('v', 1, 'cues', '[{"id":"whole"}]'::jsonb,
@@ -393,8 +418,13 @@ begin
     -- A head naming a part that is not stored composes nothing: the readers answer output.
     update public.control_shows set published_head = jsonb_build_object('v', 2, 'graphics', '[{"key":"G","p":"d-gone"}]'::jsonb, 'ver', '{"n":4,"h":"gone"}'::jsonb)
      where id = v_show;
-    if public.control_output_resolve(v_oslug)->'output' is distinct from v_out then
-      raise exception '0133: a head naming a missing part did not fall back to output';
+    if public.control_output_resolve(v_oslug)->'output' is distinct from v_out
+       or (select b.output from public.control_show_by_slug(v_slug) b) is distinct from v_out
+       or (select d.cues from public.control_data_resolve(v_key) d) is distinct from '[{"id":"whole"}]'::jsonb
+       or public.control_output_audio_manifest(v_oslug, 'whole') is null
+       or public.control_output_ograf_show(v_oslug, 'whole', v_old) is distinct from v_show
+       or public.control_output_ograf_file(v_show, v_oslug, v_old, 'a.png') is distinct from 'data:image/png;base64,QUFBQQ==' then
+      raise exception '0133: a head naming a missing part did not send every reader to output';
     end if;
 
     raise exception 'self-check-done';
