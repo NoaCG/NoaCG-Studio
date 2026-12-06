@@ -54,7 +54,7 @@ the operator's data, stamps `data-target="0"`, and counts 0 -> 0 for as long as 
 rule rather than a comment. Measured 2026-09-04 by reversing `play()`'s two lines: ig22, ig23,
 ig30 and ig31 - the four designs sharing `goalRuntimeJs` - all aired a zero. Every rebuild now
 also runs at load and `update()` stamps `data-target`, so that zero no longer reaches the
-attribute, but the reversal still breaks the take (measured 2026-12-06): the rebuild writes ig05,
+attribute, but the reversal still breaks the take: the rebuild writes ig05,
 ig07, ig22, ig23, ig30 and ig31's figures back over their opening zero, and ig34's rebuild
 replaces the rows its entrance holds, so its caps count on nodes nobody sees. The readouts' own
 landings never show either, so the gate reads the entrance's opening zeroes off its timeline
