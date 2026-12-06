@@ -214,6 +214,40 @@ here or on CI). This PR fixes the publisher defect it found and does not claim A
 whether AC-5 still fails in its own condition with these fixes in; any failure there is reported
 as AC-5 unresolved, not retried away.
 
+### Stability results (recorded after the runs)
+
+**(1) met.** Trial [47578101755](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47578101755)
+at 6e25f921 (the reviewed code; later commits change only this file and the merge of `main`):
+**77 of 77 passed** in 53.4 min (pre-fix 1.1 h). Line 797 took about 31 s a run (53 s pre-fix).
+
+**(2) met.** 13 configured-suite dispatches at fd463b20 (the same code as 6e25f921), one after
+another, 4 shards, the workflow's own worker count. publish-guard passed on the first attempt in
+all 13, 0 failures and 0 retries:
+
+| # | Run | Run result | publish-guard first attempt |
+|---|---|---|---|
+| 1 | [47578492688](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47578492688) | success | 0 failures |
+| 2 | [47580280813](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47580280813) | success | 0 failures |
+| 3 | [47582073802](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47582073802) | success | 0 failures |
+| 4 | [47582088800](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47582088800) | failure (1) | 0 failures |
+| 5 | [47585301387](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47585301387) | success | 0 failures |
+| 6 | [47587066135](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47587066135) | success | 0 failures |
+| 7 | [47588704389](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47588704389) | success | 0 failures |
+| 8 | [47590341131](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47590341131) | success | 0 failures |
+| 9 | [47591970023](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47591970023) | success | 0 failures |
+| 10 | [47593646211](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47593646211) | success | 0 failures |
+| 11 | [47595207623](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47595207623) | success | 0 failures |
+| 12 | [47596753555](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47596753555) | success | 0 failures |
+| 13 | [47598436929](https://github.com/NoaCG/NoaCG-Studio/actions/runs/47598436929) | success | 0 failures |
+
+(1) Run 4 failed on another spec only: `operator-outage-not-unpublished.spec.ts`, quarantined
+since 2026-12-04 under #2371, failed and then passed; it is not in this PR's selection.
+
+Reading: at the pre-fix rate (0.214), 13 clean runs had a 4.4% chance. So AC-5 most likely no
+longer fails in its own condition with this fix in. Its mechanism is still not shown (see below),
+so this PR does not claim AC-5 fixed. The quarantine releases the spec only after its 20 passes
+on `main`.
+
 ## AC-5 (the CI flake): what was tried, and what remains
 
 - Alone: 2 of 2 locally (j-0002); in the whole file: 1 of 1 locally (j-0003; the later j-0010 was
@@ -225,8 +259,8 @@ as AC-5 unresolved, not retried away.
   first resolve answers a published payload; nothing else is awaited, and its self-reload for a new
   build waits 5 minutes. So 60 s at 0 means the first resolve did not answer a stamped published
   payload in that minute, or the page was not answering evaluate, in the shard's conditions only.
-- Not established. The spec stays quarantined; the stability brief's condition (2) says whether
-  it still fails with these fixes, and a failure there is reported as AC-5 unresolved.
+- Not established. The spec stays quarantined. Condition (2) then ran 13 of 13 clean in AC-5's
+  own condition (results above), so the failure most likely went with this fix, unproven.
 
 Nits from the final review, left with reasons: the spec's comment at line 834 still says the
 revision becomes known at the next 30 s read (now also on this page's own save); editing the
