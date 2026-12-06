@@ -32,11 +32,16 @@
 //     reads this device's side as changed, and the cloud's only if it differs from the version
 //     the pass left. Dating the bookmark from the pass's start instead would make every version
 //     pulled during the pass read as changed, and the next edit of it a false conflict.
-//     STILL OPEN, as before #2153: a save on another device after this pass read the cloud, dated
-//     before the bookmark, is invisible here when this device did not touch that record during the
-//     pass. A later local edit of it reads as changed and the cloud does not, so the edit
-//     overwrites that save with no copy. Closing it needs the cloud version the pass left for
-//     every record, not only the ones carried in pendingLocal.
+//   - cloud: EVERY record's cloud version the pass left (#2240). The cloud's side has changed when
+//     it no longer holds that version, whatever its date: a save elsewhere after the pass listed
+//     the cloud is dated before the bookmark even when this device never touched the record, and a
+//     device whose clock runs behind dates its saves before the bookmark and before the version
+//     here. Read by the bookmark, either would be pushed over by the next edit here. Only a record
+//     the map does not name (a first pass, or a meta saved without it) falls back to the bookmark.
+//     Another tab's pass may write the meta after this one, map and all: an older map only makes a
+//     later edit a false conflict, never an overwrite. The map holds what the cloud's LISTING
+//     showed, so a save a cached listing has not shown yet (supabaseProvider.ts) is seen when it is.
+//     STILL OPEN: a push replaces a save made elsewhere after the listing showed it (#2925).
 // Conflict copies are applied BEFORE the pulls that overwrite their originals, so a crash or
 // failure mid-pass can never lose the only copy of a user's work.
 //
@@ -108,6 +113,8 @@ export interface SyncPending {
    *  cloud `updatedAt`s that pass may have left ('' for none): this side changed, and the cloud
    *  changed only if it now holds none of them. */
   local?: Map<string, string[]>;
+  /** Record key -> the cloud `updatedAt` the last pass left: the cloud changed if it holds another. */
+  cloud?: Map<string, string>;
 }
 
 /** One record the pass could not apply. Surfaced in SyncStatus; retried next pass. */
@@ -207,7 +214,14 @@ export function reconcile(
     const cloudBaseline = pending?.local?.get(key);
     const localChanged = l.updatedAt > since || pending?.push?.has(key) === true || cloudBaseline !== undefined;
     const owedPull = pending?.pull?.has(key) === true;
-    const remoteChanged = (cloudBaseline === undefined ? r.updatedAt > since : !cloudBaseline.includes(r.updatedAt)) || owedPull;
+    // Every other record is read against the cloud version the last pass left (`cloud`, header).
+    const cloudLeft = pending?.cloud?.get(key);
+    const remoteChanged =
+      (cloudBaseline !== undefined
+        ? !cloudBaseline.includes(r.updatedAt)
+        : cloudLeft !== undefined
+          ? r.updatedAt !== cloudLeft
+          : r.updatedAt > since) || owedPull;
     // An owed "(conflicted copy)" forces the conflict branch again until the copy materializes.
     const owedCopy = pending?.conflict?.has(key) === true;
     // Nothing happened here since the pull that failed, so the cloud's version is simply still
@@ -298,6 +312,7 @@ export async function runSync(
     conflict: new Set(meta.pendingConflict),
     pull: new Set(meta.pendingPull),
     local: new Map(Object.entries(meta.pendingLocal)),
+    cloud: new Map(Object.entries(meta.cloud)),
   }, tombstoneCutoff());
   onPlan?.(plan);
   // Before anything is applied: a summary is never written, and a fetch that fails must fail
@@ -608,6 +623,7 @@ export async function runSync(
     pendingLocal,
     pullsOwed: arriving && failures.some((f) => f.op === 'pull'),
     bases: kept,
+    cloud: Object.fromEntries(leftInCloud),
   });
   return { pushed, pulled, conflicts, failures, unanswered: silent !== null, ...(merged.length ? { merged } : {}) };
 }
@@ -684,7 +700,12 @@ interface SyncMeta {
   /** Record key -> the version of its kept merge base (header): a base whose own version differs is
    *  not used. */
   bases: Record<string, string>;
+  /** Record key -> the cloud `updatedAt` the last pass left (SyncPending.cloud). */
+  cloud: Record<string, string>;
 }
+
+const stringMap = (v: unknown): Record<string, string> =>
+  Object.fromEntries(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, s]) => typeof s === 'string'));
 
 function loadSyncMeta(): SyncMeta {
   try {
@@ -702,12 +723,11 @@ function loadSyncMeta(): SyncMeta {
           .filter(([, versions]) => versions.length > 0),
       ),
       pullsOwed: m.pullsOwed === true,
-      bases: Object.fromEntries(
-        Object.entries(m.bases && typeof m.bases === 'object' ? m.bases : {}).filter(([, v]) => typeof v === 'string'),
-      ) as Record<string, string>,
+      bases: stringMap(m.bases),
+      cloud: stringMap(m.cloud),
     };
   } catch {
-    return { lastSyncedAt: EPOCH, pendingPush: [], pendingConflict: [], pendingPull: [], pendingLocal: {}, pullsOwed: false, bases: {} };
+    return { lastSyncedAt: EPOCH, pendingPush: [], pendingConflict: [], pendingPull: [], pendingLocal: {}, pullsOwed: false, bases: {}, cloud: {} };
   }
 }
 
@@ -715,7 +735,13 @@ function saveSyncMeta(meta: SyncMeta): void {
   try {
     localStorage.setItem(accountKey(SYNC_META_KEY), JSON.stringify(meta));
   } catch {
-    // Non-fatal — worst case the next sync re-checks records it already synced.
+    // Non-fatal — worst case the next sync re-checks records it already synced. A full store keeps
+    // the bookmark and the debts before the per-record cloud versions, which fall back to it.
+    try {
+      localStorage.setItem(accountKey(SYNC_META_KEY), JSON.stringify({ ...meta, cloud: {} }));
+    } catch {
+      // As above.
+    }
   }
 }
 
