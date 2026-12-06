@@ -70,7 +70,11 @@ test.describe('All out applied once (configured)', () => {
     const head = async () => ((await admin.from('control_heads').select('graphics').eq('show_id', id).single()).data?.graphics ?? {}) as Head;
     const rowsOf = async (graphic: string, after: number) =>
       ((await admin.from('control_events').select('seq, msg').eq('show_id', id).eq('graphic', graphic).gt('seq', after)).data ?? []) as { seq: number }[];
-    const resolve = async () => (await operator.rpc('control_show_resolve', { p_slug: slug })).data as { all_out_once?: boolean } | null;
+    const resolve = async () => {
+      const { data, error } = await operator.rpc('control_show_resolve', { p_slug: slug });
+      expect(error, `control_show_resolve answered ${JSON.stringify(error)}`).toBeNull();
+      return data as { all_out_once?: boolean } | null;
+    };
     const remove = () => admin.from('control_shows').delete().eq('id', id);
     return { id, output, send, head, rowsOf, resolve, remove };
   }

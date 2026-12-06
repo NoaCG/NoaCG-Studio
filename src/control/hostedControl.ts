@@ -1434,8 +1434,9 @@ export async function controlShowBySlug(slug: string): Promise<RpcAnswer<Resolve
     if (next.value) {
       unknownSlugs.delete(slug);
       // Migration 0131: the resolve says it too, so an All out that is this page's first press is
-      // sent until it lands (#2905). Believed both ways, as a send answer is.
-      allOutOnce = next.value.all_out_once === true;
+      // sent until it lands (#2905). It only raises the flag: a resolve without it (0131 held for a
+      // quiet window) must not undo what a send answer taught; the send answers lower it.
+      if (next.value.all_out_once === true) allOutOnce = true;
     } else unknownSlugs.add(slug);
     return { ok: true, value: next.value ? readResolvedShow(next.value, seqPlanFor(slug, next.value)) : null };
   }

@@ -143,10 +143,13 @@ test('a first-press All out the resolve made held ends at Stop sending; a send a
   const m = await load();
   const copies = backend({ allOutOnce: false, resolveSays: true, allOut: () => nobody });
   assert.equal((await m.controlShowBySlug(SLUG)).ok, true);
+  const t0 = Date.now();
   const outcome = m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => 'landed', (e) => e.message);
-  // Past the copy that leaves at about 7.4 s (0.4, 1 and 2 s apart, then 4 s).
-  await new Promise((resolve) => setTimeout(resolve, 8_000));
-  assert.ok(copies.at(-1).at - copies[0].at > 4_000, 'still sent after the old window');
+  // Until the copy due at about 7.4 s (0.4, 1 and 2 s apart, then 4 s) has left.
+  while (copies.length === 0 || copies.at(-1).at - copies[0].at <= 4_000) {
+    assert.ok(Date.now() - t0 < 15_000, 'still sent after the old window');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   assert.ok(copies.slice(1).every((c) => c.sender.held === true), 'every later copy says held');
   m.stopSending();
   assert.equal(await outcome, 'sending stopped');
@@ -157,6 +160,19 @@ test('a first-press All out the resolve made held ends at Stop sending; a send a
   await assert.rejects(m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }));
   assert.ok(Date.now() - started < 5_000, 'given up at the old window');
   assert.ok(copies.slice(before).every((c) => c.sender.held === undefined), 'no copy says held');
+});
+
+test('a resolve that does not say all_out_once (0131 not yet applied) leaves what a send answer taught', async () => {
+  const m = await load();
+  const copies = backend({ allOutOnce: true, allOut: () => nobody });
+  await pageThatTook(m);
+  // A reconnect resolves again.
+  assert.equal((await m.controlShowBySlug(SLUG)).ok, true);
+  const outcome = m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true }).then(() => 'landed', (e) => e.message);
+  while (copies.length < 2) await new Promise((resolve) => setTimeout(resolve, 20));
+  m.stopSending();
+  assert.equal(await outcome, 'sending stopped');
+  assert.equal(copies[1].sender.held, true, 'still sent until it lands');
 });
 
 test('Stop sending ends an All out still being sent; a later All out does not, and nothing leaves after the stop', async () => {

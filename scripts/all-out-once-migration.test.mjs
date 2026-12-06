@@ -15,9 +15,12 @@ const read = (file) => readFileSync(new URL(`../supabase/migrations/${file}`, im
 const sql = read('0130_all_out_once.sql');
 const before = read('0125_relative_presses.sql');
 
+/** Where a statement (not a comment) defines `name`, or -1. */
+const defines = (source, name) => source.search(new RegExp(`^create or replace function public\\.${name}\\(`, 'm'));
+
 /** One function's whole definition, from its `create or replace` to the end of its `$$` block. */
 function definition(source, name) {
-  const start = source.indexOf(`create or replace function public.${name}(`);
+  const start = defines(source, name);
   assert.ok(start >= 0, `${name} is defined`);
   const open = source.indexOf('$$', start);
   const close = source.indexOf('$$', open + 2);
@@ -95,7 +98,7 @@ test('the newest control_show_resolve says all_out_once only while the newest co
   // A resolve that says it on a server whose sends no longer apply an All out once would let a page
   // mark an All out copy held: 0130 and 0131 are reverted together.
   const files = readdirSync(new URL('../supabase/migrations/', import.meta.url)).filter((f) => f.endsWith('.sql')).sort();
-  const newest = (name) => definition(read(files.filter((f) => read(f).includes(`create or replace function public.${name}(`)).at(-1)), name);
+  const newest = (name) => definition(read(files.filter((f) => defines(read(f), name) >= 0).at(-1)), name);
   const says = (def) => def.includes("'all_out_once', true");
   assert.equal(says(newest('control_show_resolve')), says(newest('control_send_seq')));
 });
