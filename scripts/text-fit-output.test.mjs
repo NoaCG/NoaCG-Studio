@@ -26,8 +26,11 @@ test('only one complete known old emitted block is prepared, with surrounding by
 test('the current runtime refits when a face lands after ready (#775)', () => {
   const heard = [];
   const context = { document: { readyState: 'loading', addEventListener() {}, querySelectorAll: () => [],
-    fonts: { ready: { then() {} }, addEventListener: (type, fn) => heard.push([type, fn]) } } };
+    fonts: { ready: { then: settled => readies.push(settled) }, addEventListener: (type, fn) => heard.push([type, fn]) } } };
+  const readies = [];
   runInNewContext(TEXT_FIT_RUNTIME_JS, context);
+  assert.deepEqual(heard, [], 'faces that load with the page are the ready pass\'s');
+  for (const settled of readies) settled();
   assert.deepEqual(heard.map(([type]) => type), ['loadingdone']);
   const order = [];
   context.stretchDesignWidth = () => order.push('stretch');

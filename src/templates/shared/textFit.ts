@@ -96,8 +96,8 @@ function placedBoxWidth(node) {
   var style = window.getComputedStyle(node);
   var width = parseFloat(style.width);
   if (style.boxSizing === 'border-box') return width;
-  return width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
-    + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+  return width + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
+    + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
 }
 
 function fitOnePlacedLine(el) {
@@ -175,40 +175,51 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
   document.fonts.ready.then(fitPlacedText);
 }`;
 
-/** The bisecting fitter with the original readiness hooks (emitted 2026-11-13 to now). */
-const TEXT_FIT_RUNTIME_V2 = TEXT_FIT_RUNTIME_V1.replace(FIT_ONE_PLACED_LINE_V1, () => FIT_ONE_PLACED_LINE_V2);
+/** Every runtime version is V1's block with its own fitter. */
+const runtimeWith = (fitter: string) => TEXT_FIT_RUNTIME_V1.replace(FIT_ONE_PLACED_LINE_V1, () => fitter);
+
+/** The bisecting fitter with the original readiness hooks (emitted 2026-11-13 to 2026-12). */
+const TEXT_FIT_RUNTIME_V2 = runtimeWith(FIT_ONE_PLACED_LINE_V2);
+
+/** How the late-face block opens, so an author's edit of it is never taken for an old runtime. */
+const LATE_FACE_OPENER = '// …and whenever a face finishes loading after that.';
 
 const LATE_FACE_REFIT = `
 
-// …and whenever a face finishes loading after that. A face is fetched only once some text
+${LATE_FACE_OPENER} A face is fetched only once some text
 // needs it, so a name written by update() into a line that was empty or hidden at load
 // starts its face AFTER ready has resolved. That fit measured the fallback font, and the
-// line ran past its slot once the wider real face arrived (#775). A stretching design
-// widens first, as update() does.
-if (document.fonts && document.fonts.addEventListener) {
-  document.fonts.addEventListener('loadingdone', function () {
-    if (typeof stretchDesignWidth === 'function') stretchDesignWidth();
-    fitPlacedText();
+// line ran past its slot once the wider real face arrived (#775). Listening from ready on
+// leaves the faces that load with the page to the pass above. A stretching design widens
+// first, as update() does.
+if (document.fonts && document.fonts.ready && document.fonts.ready.then && document.fonts.addEventListener) {
+  document.fonts.ready.then(function () {
+    document.fonts.addEventListener('loadingdone', function () {
+      if (typeof stretchDesignWidth === 'function') stretchDesignWidth();
+      fitPlacedText();
+    });
   });
 }`;
 
 /** Current emitted runtime: a layout-space fitter plus a refit for every face that lands later. */
-export const TEXT_FIT_RUNTIME_JS = TEXT_FIT_RUNTIME_V1.replace(FIT_ONE_PLACED_LINE_V1, () => FIT_ONE_PLACED_LINE) + LATE_FACE_REFIT;
+export const TEXT_FIT_RUNTIME_JS = runtimeWith(FIT_ONE_PLACED_LINE) + LATE_FACE_REFIT;
 
-/** Every complete block this product has emitted before, oldest first. */
-const KNOWN_OLD_RUNTIMES = [TEXT_FIT_RUNTIME_V1, TEXT_FIT_RUNTIME_V2];
+/** [saved, prepared] for every complete block emitted before, in both line endings. */
+const UPGRADES = ['\n', '\r\n'].flatMap(newline => [TEXT_FIT_RUNTIME_V1, TEXT_FIT_RUNTIME_V2]
+  .map(known => [known.replace(/\n/g, newline), TEXT_FIT_RUNTIME_JS.replace(/\n/g, newline)] as const));
 
 /** Prepare only a known emitted raster fit for OUTPUT. No source/store write belongs here.
  * A changed, partial, duplicated or SVG runtime remains its author's code. LF and CRLF
  * blocks are recognized independently so bytes outside the replaced block stay untouched.
- * No old block listened for late faces, so a source that does is current or its author's. */
+ * V2 is a prefix of the current block: one followed by the late-face block is current,
+ * whatever its author changed inside it. */
 export function preparePlacedTextOutput(js: string): string {
-  if (js.includes(SVG_TEXT_FIT_MARKER) || js.split(TEXT_FIT_MARKER).length !== 2 || js.includes('loadingdone')) return js;
-  for (const newline of ['\n', '\r\n']) {
-    for (const known of KNOWN_OLD_RUNTIMES) {
-      const old = known.replace(/\n/g, newline);
-      if (js.includes(old)) return js.replace(old, () => TEXT_FIT_RUNTIME_JS.replace(/\n/g, newline));
-    }
+  if (js.includes(SVG_TEXT_FIT_MARKER) || js.indexOf(TEXT_FIT_MARKER) !== js.lastIndexOf(TEXT_FIT_MARKER)) return js;
+  for (const [saved, prepared] of UPGRADES) {
+    const at = js.indexOf(saved);
+    if (at < 0) continue;
+    if (js.slice(at + saved.length).trimStart().startsWith(LATE_FACE_OPENER)) return js;
+    return js.slice(0, at) + prepared + js.slice(at + saved.length);
   }
   return js;
 }

@@ -405,11 +405,11 @@ test('typed type survives save and reopen, and the simulator fits the long value
   await setText(page, LONG);
   await choose(page, 'Weight', '700');
   // Three quarters of the bold value's own width, which the fit reaches on every platform (#775).
-  const room = Math.round((await rect(page, t.point)).width * .75), fitted = room;
+  const room = Math.round((await rect(page, t.point)).width * .75);
   await choose(page, 'Alignment', 'center');
   await choose(page, 'Long text', 'shrink');
   await number(page, 'Width', room);
-  await expect.poll(async () => (await rect(page, t.point)).width).toBeLessThanOrEqual(fitted);
+  await expect.poll(async () => (await rect(page, t.point)).width).toBeLessThanOrEqual(room);
   const edited = await source(page), size = await computed(page, t.point, 'font-size');
   await page.getByTestId('save-graphic').click();
   await page.getByTestId('save-name').fill('Typography');
@@ -433,7 +433,7 @@ test('typed type survives save and reopen, and the simulator fits the long value
   await output.close();
   // The output fits the value as the fit promises: inside the slot or at its floor, smaller than the
   // design size, never below the floor. (The size follows the glyph widths that page measures.)
-  expect(simulated.width <= fitted || near(parseFloat(simulated.size), 48 * .55, .05), `${simulated.width} at ${simulated.size}`).toBe(true);
+  expect(simulated.width <= room || near(parseFloat(simulated.size), 48 * .55, .05), `${simulated.width} at ${simulated.size}`).toBe(true);
   expect(simulated.weight).toBe('700');
   expect(parseFloat(simulated.size)).toBeLessThan(48);
   expect(parseFloat(simulated.size)).toBeGreaterThanOrEqual(48 * .55 - .01);
@@ -478,10 +478,20 @@ test('bundled raster fonts fit the measured slot with bounded deterministic work
         fontReady: document.fonts.check(`${getComputedStyle(line.el).fontWeight} 48px ${getComputedStyle(line.el).fontFamily}`),
         floor: 48 * .55, impossible: line.impossible, reads };
     });
+    // A geometry read is a screen box (older fitters) or a layout width (the current one).
     for (const line of lines) for (const element of [line.slot, line.el]) {
       const rect = element.getBoundingClientRect.bind(element);
       element.getBoundingClientRect = () => { line.reads++; return rect(); };
     }
+    const styleOf = window.getComputedStyle.bind(window);
+    window.getComputedStyle = (element, pseudo) => {
+      const style = styleOf(element, pseudo), line = lines.find(l => l.el === element || l.slot === element);
+      return line ? new Proxy(style, { get(target, key) {
+        if (key === 'width') line.reads++;
+        const value = Reflect.get(target, key, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      } }) : style;
+    };
     inject(old); const before = measure(); inject(runtime); const after = measure(), again = measure();
     return { before, after, again, userAgent: navigator.userAgent };
   }, { runtime, old, text: LONG });
