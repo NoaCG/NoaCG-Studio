@@ -15,6 +15,13 @@ Write a section the way you would tell an operator what they get by downloading 
 wrong or missing, what it does now, and anything they have to do. No pull request lists, no
 usernames, no internal names, nothing about how the program is built.
 
+## Unreleased
+
+The first Load to vMix could show a moment of black over Program while vMix started the new
+Browser input. Load now waits until that Browser has opened the NoaCG output before putting it on
+the overlay. If vMix has not opened it in time, nothing goes on air and Load asks you to remove the
+new Browser in vMix and load again.
+
 ## 0.14.0 - 2026-12-04
 
 When CasparCG takes longer than four seconds to answer a Take, which can happen while it opens a

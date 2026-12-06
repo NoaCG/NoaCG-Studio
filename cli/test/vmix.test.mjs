@@ -62,6 +62,8 @@ const act = (post, action, port) => post('/act', { target: { adapter: 'vmix', ..
 const aliasDestination = input => new URL(input.url).searchParams.get('output');
 const addedUrl = line => new URL(new URLSearchParams(line.slice('FUNCTION AddInput '.length)).get('Value').slice('Browser|'.length));
 const directTestContext = { vmixBridgePort: 8899 };
+/** With no Bridge server, a fake vMix Browser opens its address through the adapter itself. */
+const opensThrough = adapter => url => adapter().outputRedirect(url.host, url.pathname + url.search, Number(url.port));
 
 function aliasRequest(base, alias, { path = alias.pathname + alias.search, method = 'GET', host = alias.host, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
@@ -473,9 +475,10 @@ test('AC-4: Put on air adds the output as a Web Browser input, names it and puts
 });
 
 test('AC-4: Put on air waits for an input vMix adds a moment after its OK', async () => {
-  const fake = await startFakeVmix({ addDelayMs: 400 });
+  const fake = await startFakeVmix({ addDelayMs: 400, navigate: opensThrough(() => vmix) });
+  const vmix = createVmixAdapter({ port: fake.port });
   try {
-    const r = await createVmixAdapter({ port: fake.port }).act({ adapter: 'vmix' }, { verb: 'take', item, slot: slot(2) }, directTestContext);
+    const r = await vmix.act({ adapter: 'vmix' }, { verb: 'take', item, slot: slot(2) }, directTestContext);
     assert.equal(r.ok, true, JSON.stringify(r));
     assert.equal(fake.onChannel(2).title, 'NoaCG Evening News');
   } finally {
@@ -506,6 +509,52 @@ test('AC-4: two productions put on air at once each get their own input, even wh
       assert.deepEqual([a.ok, b.ok], [true, true], JSON.stringify([a, b]));
       assert.deepEqual([fake.onChannel(1).title, aliasDestination(fake.onChannel(1))], ['NoaCG Evening News', OUTPUT]);
       assert.deepEqual([fake.onChannel(2).title, aliasDestination(fake.onChannel(2))], ['NoaCG Evening News (2)', other.name]);
+    });
+  } finally {
+    await fake.stop();
+  }
+});
+
+test('#2292: a new Browser goes on the overlay only a settle time after it opened the output', async () => {
+  let openedAt;
+  let shownAt;
+  const fake = await startFakeVmix({
+    navigateDelayMs: 3_500,
+    navigate: url => {
+      openedAt = Date.now();
+      return vmix.outputRedirect(url.host, url.pathname + url.search, Number(url.port));
+    },
+    hook(line) {
+      if (line.startsWith('FUNCTION OverlayInput8In ')) shownAt = Date.now();
+      return false;
+    },
+  });
+  const vmix = createVmixAdapter({ port: fake.port });
+  try {
+    const r = await vmix.act({ adapter: 'vmix' }, { verb: 'take', item, slot: slot(8) }, directTestContext);
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.ok(openedAt !== undefined && shownAt !== undefined);
+    assert.ok(shownAt - openedAt >= 995, `shown ${shownAt - openedAt} ms after the Browser opened the output`);
+    assert.equal(fake.onChannel(8).title, 'NoaCG Evening News');
+  } finally {
+    vmix.close();
+    await fake.stop();
+  }
+});
+
+test('#2292: a new Browser that never opens the output is not put on the overlay', async () => {
+  const fake = await startFakeVmix({ navigate: false });
+  try {
+    await withBridge(createVmixAdapter({ port: fake.port }), async (post) => {
+      const r = await act(post, { verb: 'take', item, slot: slot(8) });
+      assert.equal(r.ok, false);
+      assert.equal(r.error.code, 'refused');
+      assert.equal(r.error.browserAdded, true);
+      assert.match(r.error.detail, /did not put it on overlay 8\. vMix had not started loading the NoaCG output/);
+      assert.equal(fake.onChannel(8), undefined);
+      assert.deepEqual(fake.functions.map(fn => fn.name), ['AddInput', 'SetInputName']);
+      const again = await act(post, { verb: 'take', item, slot: slot(8) });
+      assert.match(again.error.detail, /cannot verify the current vMix Browser page/, 'the added Browser stays recorded');
     });
   } finally {
     await fake.stop();
@@ -1267,6 +1316,7 @@ for (const verb of ['out', 'take']) {
         if (reads === finalRead + 1) fake.overlays.set(8, foreign.key);
         return false;
       },
+      navigate: opensThrough(() => adapter),
     });
     const foreign = fake.add('Image', 'Operator sponsor');
     const adapter = createVmixAdapter({ port: fake.port });
@@ -1395,10 +1445,10 @@ test('AC-4: failed storage cannot acquire or rename an output', async () => {
 });
 
 test("AC-4: Take off and Clear act only when the channel holds the output, with the channel's own Out or Off", async () => {
-  const fake = await startFakeVmix({ outDelayMs: 200 });
+  const fake = await startFakeVmix({ outDelayMs: 200, navigate: opensThrough(() => vmix) });
   const other = fake.add('Image', 'Sponsor bug');
+  const vmix = createVmixAdapter({ port: fake.port });
   try {
-    const vmix = createVmixAdapter({ port: fake.port });
     const t = { adapter: 'vmix' };
     // Nothing on the channel: already off, nothing sent.
     let r = await vmix.act(t, { verb: 'out', item, slot: slot(8) });
@@ -1644,9 +1694,10 @@ test('a function vMix never answers is uncertain after the reply wait, and a ref
       }
       return false;
     },
+    navigate: opensThrough(() => vmix),
   });
+  const vmix = createVmixAdapter({ port: fake.port, replyMs: 300 });
   try {
-    const vmix = createVmixAdapter({ port: fake.port, replyMs: 300 });
     const r = await vmix.act({ adapter: 'vmix' }, { verb: 'take', item, slot: slot(8) }, directTestContext);
     assert.equal(r.error.code, 'uncertain');
     const other = { ...item, name: item.name.replace('abc123', 'other-production') };

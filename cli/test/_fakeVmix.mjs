@@ -7,10 +7,16 @@
 // It records every line it is sent and every function, decoded, so a test can say exactly what
 // reached vMix. `hook(line, socket)` may answer a line itself (return true): a dropped connection,
 // a refusal or silence.
+//
+// A Browser it adds opens its address the way vMix's browser engine does: one GET to 127.0.0.1 on
+// the address's port, with the address's Host, never following the redirect. `navigate: false`
+// leaves it unopened, a function opens it instead, and `navigateDelayMs` opens it late. Port 8899,
+// the Bridge's default, is never opened over HTTP: that may be a real Bridge on this computer.
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { request } from 'node:http';
 import { createServer } from 'node:net';
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -27,6 +33,28 @@ export async function startFakeVmix(options = {}) {
   const sockets = new Set();
   let connections = 0;
   let subscribers = new Set();
+  const timers = new Set();
+  const later = (ms, run) => {
+    const timer = setTimeout(() => {
+      timers.delete(timer);
+      run();
+    }, ms);
+    timers.add(timer);
+  };
+
+  function navigate(address) {
+    if (options.navigate === false) return;
+    const url = new URL(address);
+    const open = () => {
+      if (typeof options.navigate === 'function') return void options.navigate(url);
+      if (url.port === '8899') return;
+      const req = request({ host: '127.0.0.1', port: url.port || 80, path: url.pathname + url.search, agent: false, headers: { host: url.host } }, res => res.resume());
+      req.on('error', () => {});
+      req.end();
+    };
+    if (options.navigateDelayMs) later(options.navigateDelayMs, open);
+    else open();
+  }
 
   const numberOf = (key) => inputs.findIndex((i) => i.key === key) + 1;
   const xml = () =>
@@ -57,8 +85,9 @@ export async function startFakeVmix(options = {}) {
         if (options.replaceStartupBlanks && type === 'VideoList' && inputs.length === 2 && inputs.every(old => old.type === 'Blank')) {
           inputs.splice(0, 2, input, makeInput({ type: 'Blank', title: 'Blank' }));
         } else inputs.push(input);
+        if (type === 'Browser') navigate(rest);
       };
-      if (options.addDelayMs) setTimeout(add, options.addDelayMs);
+      if (options.addDelayMs) later(options.addDelayMs, add);
       else add();
     } else if (inputs.find(i => i.key === key)?.list && name !== 'SetInputName' && name !== 'RemoveInput') {
       const input = inputs.find(i => i.key === key);
@@ -201,6 +230,7 @@ export async function startFakeVmix(options = {}) {
     },
     /** vMix closing: every connection ends and nothing listens. */
     async stop() {
+      for (const timer of timers) clearTimeout(timer);
       for (const s of sockets) s.destroy();
       await new Promise((resolve) => server.close(resolve));
     },
