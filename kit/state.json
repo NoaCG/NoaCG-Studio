@@ -206,7 +206,7 @@
     {
       "id": "fix-ea",
       "nonce": "fix-ea-f-4b19",
-      "state": "building",
+      "state": "queued",
       "session": "session_017SdbwQnWQRwBdxBiHuTQxt",
       "branch": "claude/plan-cicd-followup-fix-editor-arrangement",
       "specs": [
@@ -214,8 +214,14 @@
         "editor-projects"
       ],
       "issues": [
+        2953,
         2939
-      ]
+      ],
+      "prs": [
+        2955,
+        2956
+      ],
+      "stamped": true
     }
   ],
   "triggers": {
@@ -507,6 +513,10 @@
     {
       "at": "2026-12-06T09:04:56.186Z",
       "event": "main 646af8e2: editor-arrangement fail-then-pass (context destroyed), bot quarantining via #2950; production-data re-entered 07:25 before #2932 landed; launched fix-ea"
+    },
+    {
+      "at": "2026-12-06T11:59:46.019Z",
+      "event": "fix-ea receipt: #2955 and #2956 stamped and queued"
     }
   ],
   "decisions": [
@@ -655,6 +665,10 @@
     {
       "at": "2026-12-06T08:28:55.793Z",
       "decision": "Land #2928 (editor-foundation) as hardening without a reproduced race: documented remedy, not a timing change, Refs #2927 kept open. Operational, delegated."
+    },
+    {
+      "at": "2026-12-06T11:59:46.013Z",
+      "decision": "Land #2955 (editor-arrangement) as hardening without a forced reproduction, same basis as #2928; close #2939 after #2956 lands (reproduced and proven)."
     }
   ],
   "ownerAlarmSession": "session_017SdbwQfGaKDTYKsFgzGxY6",
