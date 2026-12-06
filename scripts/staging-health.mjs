@@ -1,7 +1,7 @@
-#!/usr/bin/env node
 // IS STAGING HEALTHY ENOUGH TO SOAK? (issue #2684, fix plan step 4)
 //
-//   node scripts/staging-health.mjs            # reads VITE_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
+// A module, not a command: the phase 9 instruments pass staging's URL and key in. It reads no
+// credential from the environment, so no shell can point it at production.
 //
 // Two phase 9 soaks knocked hosted staging over on 2026-11-22, and afterwards nobody could tell
 // whether the soak did it or staging was already sick: both runs were the last of a heavy evening,
@@ -68,16 +68,4 @@ export async function requireHealthyStaging(opts) {
   const refusal = verdict(result.median, result.samples.length, opts.limitMs);
   if (refusal) throw new Error(refusal);
   return result;
-}
-
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const url = process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  requireHealthyStaging({ url, key }).then(
-    (r) => console.log(`Staging is healthy: median ${r.median} ms over ${r.samples.length} small requests.`),
-    (e) => {
-      console.error(e instanceof Error ? e.message : String(e));
-      process.exit(1);
-    },
-  );
 }

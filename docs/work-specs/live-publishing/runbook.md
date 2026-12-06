@@ -62,5 +62,3 @@ over (#2684).
   `hosted-latency.yml` from it with `spec` set to the instrument, for example
   `e2e/instruments/p9r-3p-prod.ts` (3 people, switches as production has them). Results are the
   `P9RESULT` lines in shard 1's log and the `hosted-results-1` artifact.
-- **Checking staging by hand**, before an evening: `node scripts/staging-health.mjs` with
-  `VITE_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` set to staging's values, never production's.
