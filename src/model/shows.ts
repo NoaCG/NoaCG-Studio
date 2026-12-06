@@ -2759,9 +2759,12 @@ export function connectShowSource(
  * mapping, in one write. Called by control/connectorReview.ts `connectConnector` only, which builds
  * the configuration and lets through only a recipe `readSourceRecipe` reads (no other key can sit
  * in a show or an export). REVISION-FENCED: `fence` is the reused source's configuration as the
- * review read it (JSON), and a source whose configuration moved since, or one held read-only (a
- * later version), refuses the whole write, as does a source of a later version or a recipe made for
- * another source or config revision. A refused field is reported, never bound.
+ * review read it (JSON). The whole write is refused when the stored source's configuration moved
+ * since or it is held read-only (a later version), and when the incoming configuration is of a
+ * later version, has no whole config revision, or carries a recipe whose envelope is not this
+ * version's, for this source and revision (productionData `recipeEnvelopeError`; each output's
+ * grammar is checked by connectorReview's `readSourceRecipe` before it calls here). A refused field
+ * is reported, never bound.
  */
 export function connectConnectorSource(
   showId: string,
@@ -2778,7 +2781,8 @@ export function connectConnectorSource(
     // This build writes only a registration and recipe of its own versions, made for this source
     // and its config revision (the outputs' own grammar is connectorReview's `readSourceRecipe`).
     if (externalReadOnly(source)) return 'This build cannot save a connector of a later version.';
-    const { mapping, configRevision } = source.config as { mapping?: unknown; configRevision?: number };
+    const { v, configRevision, mapping } = (source.config ?? {}) as { v?: unknown; configRevision?: unknown; mapping?: unknown };
+    if (v !== 1 || typeof configRevision !== 'number' || !Number.isInteger(configRevision) || configRevision < 1) return 'This connector has no configuration this build reads.';
     const problem = mapping === undefined || mapping === null ? null : recipeEnvelopeError(mapping, source.id, configRevision);
     if (problem) return `This mapping cannot be saved: ${problem}.`;
     const before = JSON.stringify([show.bindings, show.sources]);

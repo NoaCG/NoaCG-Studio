@@ -596,8 +596,8 @@ export function recipeEnvelopeError(raw: unknown, sourceId: string, configRevisi
   const r = raw as Record<string, unknown>;
   if (r.v !== RECIPE_VERSION) return 'the mapping has no version';
   if (!Object.keys(r).every((k) => ['v', 'sourceId', 'configRevision', 'outputs'].includes(k))) return 'the mapping has v, sourceId, configRevision and outputs only';
-  if (r.sourceId !== sourceId) return 'the mapping was made for another source: connect it to this one again';
-  if (r.configRevision !== configRevision) return `the mapping was made for config revision ${String(r.configRevision)}, not ${String(configRevision)}: review it again`;
+  if (r.sourceId !== sourceId) return 'the mapping was made for another source';
+  if (r.configRevision !== configRevision) return `the mapping was made for config revision ${String(r.configRevision)}, not ${String(configRevision)}`;
   const outputs = r.outputs;
   if (typeof outputs !== 'object' || outputs === null || Array.isArray(outputs)) return 'the mapping has no outputs';
   const count = Object.keys(outputs).length;

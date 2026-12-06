@@ -324,7 +324,7 @@ describe('a stored recipe this build cannot read is refused, never replaced (#16
     test(`${name}: the save is refused, naming why`, () => {
       const p = save(mapping);
       assert.equal(p.source, undefined, 'nothing to write: Ticker would lose its output');
-      assert.match(p.error, /saved mapping cannot be read here/);
+      assert.match(p.error, /saved mapping cannot be read here .*It is kept as it is/);
       assert.match(p.error, reason);
     });
   }
@@ -369,10 +369,14 @@ describe('the write door checks the recipe it writes (#1691)', () => {
         [{ mapping: { ...recipe, outputs: {} } }, /1 to 32 outputs/],
         [{ mapping: { v: 2, steps: [] } }, /later version/],
         [{ v: 2 }, /later version/],
+        [{ configRevision: undefined, mapping: { ...recipe, configRevision: undefined } }, /no configuration this build reads/],
+        [{ configRevision: 1.5 }, /no configuration this build reads/],
       ]) {
         assert.match(shows.connectConnectorSource(show.id, source(config), entries('e1', 'match.home.score'), null).error, reason);
         assert.deepEqual(sources(), [], 'nothing written');
       }
+      assert.match(shows.connectConnectorSource(show.id, { id: 'e1', kind: 'external', label: 'Results' }, entries('e1', 'match.home.score'), null).error, /no configuration/);
+      assert.deepEqual(sources(), [], 'nothing written');
       assert.equal(shows.connectConnectorSource(show.id, source({ mapping: recipe }), entries('e1', 'match.home.score'), null).error, null);
       assert.deepEqual(sources()[0].config.mapping, recipe);
       // The election replay registration the rehearsal runbook and the e2e write through this door.

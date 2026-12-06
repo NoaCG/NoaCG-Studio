@@ -251,7 +251,7 @@ export function connectorPlan(o: {
   // graphic's reading of a leaf, a format) cannot be carried over, so a new recipe would drop them.
   if (before?.status === 'invalid' || before?.status === 'read-only') {
     const why = before.status === 'invalid' ? before.error : `it is version ${before.version}, a later one`;
-    return { error: `This connector's saved mapping cannot be read here (${why}), so saving would drop how its fields read it.` };
+    return { error: `This connector's saved mapping cannot be read here (${why}). It is kept as it is: saving would drop how its fields read it.` };
   }
   const outputs: Record<string, RecipeValue | RecipeList> = {};
   const lists: Record<string, SourceListAdapter> = {};
