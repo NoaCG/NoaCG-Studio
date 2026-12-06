@@ -202,6 +202,20 @@
       "issue": 2923,
       "stamped": true,
       "merge": "646af8e2"
+    },
+    {
+      "id": "fix-ea",
+      "nonce": "fix-ea-f-4b19",
+      "state": "building",
+      "session": "session_017SdbwQnWQRwBdxBiHuTQxt",
+      "branch": "claude/plan-cicd-followup-fix-editor-arrangement",
+      "specs": [
+        "editor-arrangement",
+        "editor-projects"
+      ],
+      "issues": [
+        2939
+      ]
     }
   ],
   "triggers": {
@@ -489,6 +503,10 @@
     {
       "at": "2026-12-06T08:40:34.721Z",
       "event": "landed #2932 646af8e2, #2924 76356f4d, #2928 ce397c44, #2931 1abdaf79; workers archived"
+    },
+    {
+      "at": "2026-12-06T09:04:56.186Z",
+      "event": "main 646af8e2: editor-arrangement fail-then-pass (context destroyed), bot quarantining via #2950; production-data re-entered 07:25 before #2932 landed; launched fix-ea"
     }
   ],
   "decisions": [
