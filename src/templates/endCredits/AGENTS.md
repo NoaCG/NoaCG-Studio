@@ -31,7 +31,8 @@ else is a name. Four rules, no fifth:
 
 A comma separates a role's names (`Camera: Kim Park, Jo Berg`), except in a design whose lines
 are ITEMS: `oneItemPerLine` (cr05's schedule) reads through `parseCreditItems`, so
-`13:00 | Lunch, foyer` stays one slot.
+`13:00 | Lunch, foyer` stays one slot, `13:00 Lunch` reads its time whole and
+`13:00 | Lunch | foyer` keeps its second pipe. Credit lists never read a time that way.
 
 **The parser emits GROUPS.** `{ type: 'group', role, names[] }`, plus `heading` and `entry`. A
 design defining **`renderCreditGroup(group)`** is handed the role and all its names at once - the
