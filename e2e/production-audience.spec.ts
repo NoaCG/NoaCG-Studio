@@ -28,7 +28,7 @@ import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { openWorkspace } from './_workspace';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
-import { addQuestion, fillOptions, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
+import { addQuestion, addResults, fillOptions, goLive, moreWaysIn, questionRow, simulateArrivals, stopLive } from './_interaction';
 import { qrReader } from './_qr';
 import { installDoor } from './_door';
 import { readFileSync } from 'node:fs';
@@ -2031,6 +2031,52 @@ test('saved Vote results and Message templates are offered in their pickers and 
   await page.getByTestId('verb-take').click();
   await expect(program('Message').locator('text', { hasText: 'Is there an encore tonight?' })).toBeVisible();
   await expect(program('Message').locator('text', { hasText: 'Sam' })).toBeVisible();
+});
+
+// #2725: Stop rewrites the result cue to its final counts but airs nothing (R5). The board presses
+// the operator makes next are what air them: each carries the cue's options, count line and
+// status, so a closed vote never reads "voting open" beside its result and its winner.
+test('after Stop, Close voting, Show result and Call the winner air the final count line (#2725)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await dropSvg(page, fileURLToPath(new URL('../docs/tutorials/template-library/SVG/vote-results.svg', import.meta.url)));
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('poll');
+  await intoProduction(page, 'Vote results', 'Encore night');
+  await settleDurableWrites(page);
+  const audience = await openWorkspace(page, 'audience');
+  const role = (name: string) => page.frameLocator('[data-testid="program-stage"] iframe[title="Vote results"]').locator(`[data-noacg-role~="${name}"]`);
+  const cueValues = () => page.locator('[data-testid^="cue-field-"]').evaluateAll((els) => els.map((el) => (el as HTMLInputElement).value));
+
+  await addQuestion(audience, 'choice', 'Encore?', ['Yes', 'No']);
+  await goLive(audience, 'Encore?');
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('2', { timeout: 10_000 });
+  await addResults(audience, 'Vote results');
+  await settleDurableWrites(audience);
+  await page.locator('.pd-cue', { hasText: 'Vote — Encore?' }).first().click();
+  await page.getByTestId('verb-take').click();
+  await expect(role('total')).toHaveText('3 votes · voting open');
+  await expect(role('badge')).toHaveClass(/imported-design-on/);
+
+  // More votes, then Stop: the cue holds the final counts, and air is untouched.
+  await audience.getByTestId('audience-simulate-votes').click();
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('4', { timeout: 10_000 });
+  await stopLive(audience, 'Encore?');
+  await expect(audience.getByTestId('audience-note')).toContainText('The result cue on “Vote results” now carries the final counts');
+  await settleDurableWrites(audience);
+  await expect.poll(cueValues, { timeout: 10_000 }).toContain('6 votes · voting closed');
+  await expect(role('total')).toHaveText('3 votes · voting open');
+
+  await page.getByTestId('cue-action-close').click();
+  await expect(role('badge')).not.toHaveClass(/imported-design-on/);
+  await expect(role('total')).toHaveText('6 votes · voting closed');
+  await page.getByTestId('cue-action-result').click();
+  await expect(role('percent/1')).toHaveText('66.7%');
+  await expect(role('total')).toHaveText('6 votes · voting closed');
+  await page.getByTestId('cue-action-call').click();
+  await expect(role('winner/1')).toHaveClass(/imported-design-on/);
+  await expect(role('winner/2')).not.toHaveClass(/imported-design-on/);
+  await expect(role('total')).toHaveText('6 votes · voting closed');
 });
 
 test('a saved Word cloud template is offered in the Word cloud picker, and staging fills one cue whose words it draws (svg-template-library AC-4)', async ({ page }) => {
