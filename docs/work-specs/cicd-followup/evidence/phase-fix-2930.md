@@ -58,20 +58,30 @@ reply.
 
 ## Stability under CI conditions
 
-One recorded failure with this signature. Upper bound on readings: one per push to `main` from
-2026-11-20 to 2026-12-06, 188 CI push runs. p >= 1/188 = 0.00532. (The test first reached `main`
-on 2026-11-26, so this window over-counts readings: p is understated and n oversized, which is the
-conservative direction. The quarantine entry's count of 3 counts entries over the spec's life; the
-earlier ones were released on 2026-10-17.)
+One recorded failure with this signature. Window (the same rule for #2922, #2927 and #2930): the CI
+readings of the failing test as it stands, from its file's last change before the quarantine entry
+to the entry, one reading per push to `main` (CI, or the quarantine run while quarantined). The
+spec last changed in 99e1d75 (merged 2026-11-13); the test itself is older (a16d0da, #709). CI push
+runs on `main` from 2026-11-14T00:00Z to the entry run's start, 2026-12-06T03:11:52Z: 225
+(`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`, `total_count`). p = 1/225 =
+0.00444. The quarantine entry's count of 3 counts entries over the spec's life; the earlier ones
+were released on 2026-10-17.
 
-n >= ln(0.05) / ln(1 - 0.00532) = 2.996 / 0.005334 = 562. One endurance job holds at most 400
-offline repeats, so **the count is 600, as two runs of 300**, written here before either runs:
-`npm run trial:editor-groups-seek-posed -- --minutes 70` through `endurance.yml` twice on this
-branch's head (CI's one worker, retries off). Passing means 600 of 600.
+n >= ln(0.05) / ln(1 - 0.00444) = 2.996 / 0.004454 = 673. One endurance job holds at most 400
+offline repeats.
 
-Result: **600 of 600 passed**, zero failures: endurance run 47615262240 (job 145973845226) and
-run 47615365150 (job 145984803081, 39.6 min), both on 3c68157, each "Trial verdict: 300 of 300
-runs passed (300 asked for) - PASS".
+First count, written before its runs: 600, as two runs of 300. It rested on a window starting
+2026-11-20 with no stated reason, and a correction added the false claim that the test first
+reached `main` on 2026-11-26 (the delta second opinion on 3ad08db found both). With the window
+above, 600 is short of 673.
+
+**Count now: 900**, the 600 already run plus one more run of 300, written here before that run:
+`npm run trial:editor-groups-seek-posed -- --minutes 70` through `endurance.yml` on this branch's
+head (CI's one worker, retries off). Passing means 900 of 900.
+
+Results so far: **600 of 600 passed**: endurance run 47615262240 (job 145973845226) and run
+47615365150 (job 145984803081, 39.6 min), both on 3c68157, each "Trial verdict: 300 of 300 runs
+passed (300 asked for) - PASS". The third run: pending.
 
 ## Not checked
 
