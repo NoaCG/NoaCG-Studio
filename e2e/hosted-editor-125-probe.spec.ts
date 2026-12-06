@@ -312,6 +312,7 @@ for (const [width, height] of [[1366, 768], [1920, 1080]]) {
       record.stages.push('save, reload, reopen from same project with art intact');
       record.stages.push('pointer and keyboard divider behavior, compact timeline clamp, reload and reset');
       await shot(context, page, info.outputPath('04-reopened.png'));
+      await page.getByTestId('open-home').click();
 
       await page.getByTestId('home-nav-graphics').click();
       const saved = page.locator('.lib-row', { hasText: savedName });
