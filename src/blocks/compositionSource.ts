@@ -4,8 +4,9 @@ import { ANIMATION_MARK_OPEN, ANIMATION_MARK_CLOSE } from '../templates/lowerThi
 import { canWriteAnchorData } from '../templates/shared/animRuntime';
 import { losslessAnimData } from './animData';
 import { allTimelines } from './animMachine';
-import { appendJs, inspectCss } from './edit';
-import { preparePlacedTextOutput, TEXT_FIT_RUNTIME_HEADER, TEXT_FIT_RUNTIME_JS } from '../templates/shared/textFit';
+import { inspectCss } from './edit';
+import { appendPlacedTextFitRuntime } from './designLayout';
+import { preparePlacedTextOutput } from '../templates/shared/textFit';
 
 export function refuseComposition(reason: string): never {
   throw new Error(reason + ' Whole-graphic placement is unavailable; source is preserved.');
@@ -27,7 +28,7 @@ export function compositionSource(template: SpxTemplate, css: string) {
   // Drawing ordinary text appends this fitter to the generated source. Compare the
   // entire scaffold after normalizing the exact older fitter that output also recognizes.
   const knownPlayback = withoutTitle(template.js) === withoutTitle(generated)
-    || withoutTitle(preparePlacedTextOutput(template.js)) === withoutTitle(appendJs(generated, TEXT_FIT_RUNTIME_HEADER, TEXT_FIT_RUNTIME_JS));
+    || withoutTitle(preparePlacedTextOutput(template.js)) === withoutTitle(appendPlacedTextFitRuntime(generated));
   if (!/^\/\/ [^\r\u2028\u2029]*$/.test(title) || !knownPlayback) refuseComposition('This source has custom playback helpers.');
   if (data!.machine?.groups.some(group => group.transitions.some(edge => edge.style && edge.style !== 'cut')) || allTimelines(data!).some(step => step.calls?.length || step.dynamics?.length)) refuseComposition('This source uses measured or custom choreography.');
   const doc = new DOMParser().parseFromString(template.html, 'text/html');
