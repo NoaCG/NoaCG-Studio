@@ -52,10 +52,13 @@ the operator's data, stamps `data-target="0"`, and counts 0 -> 0 for as long as 
 
 **A wrong number is the failure mode with nothing on screen to say so**, which is why this is a
 rule rather than a comment. Measured 2026-09-04 by reversing `play()`'s two lines: ig22, ig23,
-ig30 and ig31 - the four designs sharing `goalRuntimeJs` - all aired a zero, and every gate then
-in the tree stayed green, because each read its expected figure from the same attribute the fault
-corrupts. The gate now reads it from the value the test typed instead
-(`e2e/counting-settle.spec.ts`) and asserts that a take never rewrites a readout's own figure.
+ig30 and ig31 - the four designs sharing `goalRuntimeJs` - all aired a zero. Every rebuild now
+also runs at load and `update()` stamps `data-target`, so that zero no longer reaches the
+attribute, but the reversal still breaks the take (measured 2026-12-06): the rebuild writes ig05,
+ig07, ig22, ig23, ig30 and ig31's figures back over their opening zero, and ig34's rebuild
+replaces the rows its entrance holds, so its caps count on nodes nobody sees. The readouts' own
+landings never show either, so the gate reads the entrance's opening zeroes off its timeline
+when `play()` returns (`e2e/counting-settle.spec.ts`, the played sweep).
 
 ## infographics/ - the measured data graphics
 
