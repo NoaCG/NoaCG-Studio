@@ -42,10 +42,13 @@ function. Local run of the whole file on the fix: 12 of 12 passed (job j-0010).
 
 The note's remedy, "move a site that fails this way to `evaluateInPage`": `e2e/_evaluate.ts`
 sends the evaluate over its own CDP session and holds the promise in the page until the reply.
-This file's `seed` already uses it. The fix moves every other evaluate in the file that changes
-the store or the editor session, the same class: lines 170, 207, 219, 295, 315, 342, 356, 373,
-385 and 390. Reads (`getState().template`, metrics) and the diagnostics `seek` stay as they
-were. No assertion, timeout or retry changes. Arguments and results already travel as plain
+This file's `seed` already uses it. The fix moves every other evaluate in the file whose
+function changes the store or the editor session, or ends by queueing page work: lines 170, 207,
+219, 295, 315, 342, 356, 373, 385 and 390, plus the `seek` helper (line 60) and `resetMetrics`
+(line 274), which both end in a `postMessage` to the preview frame (PreviewController.ts). The
+`/so` on ba1dd59 found those two missing; they are added in the next commit. Plain reads
+(`getState().template`, `metrics`) stay as they were. The F4 latency figures are stamped inside
+the page (`PreviewController.seek`), so the extra CDP session per seek does not enter them. No assertion, timeout or retry changes. Arguments and results already travel as plain
 data, which `evaluateInPage` needs.
 
 ## Regression proof
@@ -63,7 +66,9 @@ One recorded failure with this signature for this spec. Upper bound on readings:
 n >= ln(0.05) / ln(1 - 0.00532) = 2.996 / 0.005334 = 562. One endurance job holds at most 400
 offline repeats, so **the count is 600, as two runs of 300**, written here before either runs:
 `npm run trial:editor-foundation-held-evaluate -- --minutes 70` through `endurance.yml` twice on
-this branch's head (CI's one worker, retries off). Passing means 600 of 600.
+this branch's head (CI's one worker, retries off). Passing means 600 of 600. Both runs were
+dispatched on ba1dd59; the commit after it changes only `seek` and `resetMetrics`, which the
+trial's test does not call, so the trial still measures the code that lands.
 
 Result: pending.
 

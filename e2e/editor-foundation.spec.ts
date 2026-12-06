@@ -57,7 +57,7 @@ async function frame(page: Page) {
 }
 async function seek(page: Page, time: number) {
   const before = await page.getByTestId('foundation-canvas').getAttribute('data-request');
-  await page.evaluate(async time => {
+  await evaluateInPage(page, async time => {
     const { foundationDiagnostics } = await __noacgImport('/src/components/editorFoundation/Canvas.tsx');
     foundationDiagnostics()!.seek(time);
   }, time);
@@ -271,7 +271,7 @@ test('F4 records input-to-presented-pose latency and responsive geometry', async
   const results: unknown[] = [];
   for (const viewport of [{ width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
     await page.setViewportSize(viewport);
-    await page.evaluate(async () => (await __noacgImport('/src/components/editorFoundation/Canvas.tsx')).foundationDiagnostics()!.resetMetrics());
+    await evaluateInPage(page, async () => (await __noacgImport('/src/components/editorFoundation/Canvas.tsx')).foundationDiagnostics()!.resetMetrics());
     for (let i = 0; i < 30; i++) {
       await page.locator('.ef-track[data-selector="#f' + (i % 5) + '"] .ef-layer').click();
       await seek(page, i % 2 ? .8 : 1.6);
