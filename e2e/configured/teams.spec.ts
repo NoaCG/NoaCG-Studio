@@ -998,7 +998,9 @@ test.describe('five accounts at once', () => {
     test.setTimeout(120_000);
     scene = await openScene(browser, page, 5);
     const before = await serverState(scene);
-    const report = await run(scene, { ms: 30_000, tickMs: 3_000, messageEveryMs: 9_000, reloadAt: 0.3, offlineAt: 0.5, offlineMs: 8_000 });
+    // Six Takes, each pressed while everyone works, however long the runner takes to drive the
+    // pages: a run that fits only five in 30 s goes on until the sixth has run (#2889).
+    const report = await run(scene, { ms: 30_000, takes: 6, tickMs: 3_000, messageEveryMs: 9_000, reloadAt: 0.3, offlineAt: 0.5, offlineMs: 8_000 });
     expect(report.errors, 'every role ran to the end').toEqual([]);
     expect(report.reloads, 'one page reloaded').toBe(1);
     expect(report.offline, 'one page lost its connection and got it back').not.toBeNull();

@@ -320,6 +320,10 @@ export interface RunOptions {
   offlineMs?: number;
   /** false: only the taker runs (the single-page comparison). */
   everyone?: boolean;
+  /** At least this many Takes. The taker goes on past `ms` until it has them, and every other role
+   *  goes on with it, so each Take is still pressed while everyone works. How many Takes a run gets
+   *  then no longer depends on how fast the runner drives the pages (#2889). */
+  takes?: number;
 }
 
 const sleepUntil = async (page: Page, at: number) => {
@@ -335,7 +339,25 @@ export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
   const end = start + opts.ms;
   const everyone = opts.everyone ?? true;
   const report: RunReport = { ms: opts.ms, pages: everyone ? scene.people.length : 1, takes: [], goals: 0, messages: [], edits: [], reloads: 0, offline: null, errors: [] };
-  const live = () => Date.now() < end;
+  // The run is over once `ms` is up and the taker has its Takes or has stopped. A role resting until
+  // its next slot wakes when the run is over, so the wait for the Takes adds no idle slot after it.
+  const minTakes = opts.takes ?? 0;
+  let takesHeld = false;
+  let holdTakes!: () => void;
+  const takesIn = new Promise<void>((resolve) => {
+    holdTakes = () => {
+      takesHeld = true;
+      resolve();
+    };
+  });
+  if (minTakes === 0) holdTakes();
+  const live = () => Date.now() < end || !takesHeld;
+  const over = takesIn.then(() => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, end - Date.now()))));
+  const rest = async (page: Page, at: number) => {
+    const nap = sleepUntil(page, at);
+    nap.catch(() => undefined);
+    await Promise.race([nap, over]);
+  };
   const by = (role: Person['role']) => scene.people.filter((p) => p.role === role);
   const taker = by('taker')[0];
   const fail = (who: string) => (e: unknown) => { report.errors.push(`${who}: ${String(e).split('\n')[0].slice(0, 300)}`); };
@@ -361,6 +383,7 @@ export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
         else await page.waitForTimeout(20);
       }
       report.takes.push({ pressAt, ranAt, label });
+      if (report.takes.length >= minTakes) holdTakes();
       await page.waitForTimeout(250);
       await page.getByTestId('verb-out').click();
       await page.waitForTimeout(400);
@@ -374,7 +397,7 @@ export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
     const goal = page.getByTestId('cue-action-goalA');
     await expect(goal).toBeEnabled({ timeout: 20_000 });
     for (let k = 1; live(); k++) {
-      await sleepUntil(page, start + k * tick * 0.75);
+      await rest(page, start + k * tick * 0.75);
       if (!live()) break;
       await goal.click();
       report.goals += 1;
@@ -385,7 +408,7 @@ export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
     const ws = await openWorkspace(p.page, 'audience');
     try {
       for (let k = 1; live(); k++) {
-        await sleepUntil(ws, start + k * (opts.messageEveryMs ?? 15_000));
+        await rest(ws, start + k * (opts.messageEveryMs ?? 15_000));
         if (!live()) break;
         const body = `Five message ${k} ${start}`;
         const entry: RunReport['messages'][number] = { body, prepared: false };
@@ -423,7 +446,7 @@ export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
     let back: Promise<void> | null = null;
     let isBack = false;
     for (let k = 1; live(); k++) {
-      await sleepUntil(page, start + k * tick);
+      await rest(page, start + k * tick);
       if (!live()) break;
       // The editor that lost its connection stops once it is back, so its last text is one typed
       // offline: what reaches the record then is what the reconnect carried.
@@ -457,7 +480,8 @@ export async function run(scene: Scene, opts: RunOptions): Promise<RunReport> {
     if (back) await back;
   };
 
-  const loops: Promise<void>[] = [takerLoop().catch(fail('taker'))];
+  // A taker that stopped early (its failure is in the report) does not keep the others going.
+  const loops: Promise<void>[] = [takerLoop().catch(fail('taker')).finally(holdTakes)];
   if (everyone) {
     loops.push(quickLoop(by('quick')[0]).catch(fail('quick')));
     loops.push(messagesLoop(by('messages')[0]).catch(fail('messages')));
