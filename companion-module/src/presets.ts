@@ -13,6 +13,7 @@ import {
 	GREEN,
 	GREY,
 	GREYED,
+	ON_AIR_WORDS,
 	RED,
 	WHITE,
 	dimmed,
@@ -194,6 +195,11 @@ export function buildPresets(
 		`TAKE\\n${v('selected')}`,
 		'take',
 		[
+			// A held One-by-one folder part way (#2156): the cue Take airs next, in on-air red words while
+			// part of the folder is up (words, since a red key means a press takes it off). First, so the
+			// red OUT at the folder's end draws over them.
+			{ feedbackId: 'folder_step', options: { is: 'next' }, style: { text: `NEXT\\n${v('take_next')}` } },
+			{ feedbackId: 'folder_step', options: { is: 'up' }, style: { color: ON_AIR_WORDS } },
 			{
 				feedbackId: 'take_does',
 				options: { does: 'take-off' },

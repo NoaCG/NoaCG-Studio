@@ -122,6 +122,7 @@ test('presets: the transport, the clock, a Select key per row, a Take and a Play
 		'on_air',
 		'selected',
 		'take_does',
+		'folder_step',
 		'allowed',
 		'clip_warning',
 		'clip_final',

@@ -8,6 +8,7 @@ export type VariablesSchema = Record<string, string | number>
 const FIXED: Record<string, string> = {
 	production: 'Production title',
 	selected: 'Selected cue',
+	take_next: "A held One-by-one folder's next cue (what Take airs next)",
 	on_air: 'Cues on air',
 	clip_name: 'Clip on air',
 	clip_left: 'Clip time left (m:ss; +m:ss past the end while holding)',
@@ -35,6 +36,7 @@ export function variableValues(panel: PanelClient, now: number): VariablesSchema
 	const values: VariablesSchema = {
 		production: panel.title,
 		selected: rowLabel(rows, state?.selected ?? null),
+		take_next: state?.step?.next?.label ?? '',
 		on_air: (state?.live ?? []).map((id) => rowLabel(rows, id) || id).join(', '),
 		clip_name: clock.label,
 		clip_left: clock.text,

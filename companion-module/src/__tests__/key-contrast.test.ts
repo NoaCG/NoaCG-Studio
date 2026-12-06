@@ -6,7 +6,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { CompanionPresetFeedback, CompanionSimplePresetDefinition } from '@companion-module/base'
-import { DARK_AMBER, DIM, GREEN, RED, UpdateFeedbacks, type FeedbacksSchema } from '../feedbacks.js'
+import { DARK_AMBER, DIM, GREEN, ON_AIR_WORDS, RED, UpdateFeedbacks, type FeedbacksSchema } from '../feedbacks.js'
 import { PanelClient } from '../panel.js'
 import { buildPresets } from '../presets.js'
 import { readActions, type PanelActions, type PanelState } from '../protocol.js'
@@ -34,6 +34,14 @@ const contrast = (a: number, b: number): number => {
 /** The feedbacks that grey a key: its page would not run it. */
 const greys = (f: Feedback) => (f.feedbackId === 'allowed' || f.feedbackId === 'action_allowed') && !!f.isInverted
 
+/** A held One-by-one folder: none, part way with part of it up or not, and at its end with part up (#2156). */
+const FOLDER_STEPS: PanelState['step'][] = [
+	null,
+	{ next: { cue: 'cue_b', label: 'Ben' }, started: true, up: true },
+	{ next: { cue: 'cue_b', label: 'Ben' }, started: true, up: false },
+	{ next: null, started: true, up: true },
+]
+
 /** The pages a deck can face: every Take word, a cue on air or not, selected or not, everything allowed
  *  or nothing (the Bridge down), and a pick on the graphic with its option on air, pressable or not. */
 function* situations(): Generator<{ name: string; state: PanelState; pickAllowed: boolean; pickLive: boolean }> {
@@ -41,28 +49,30 @@ function* situations(): Generator<{ name: string; state: PanelState; pickAllowed
 		for (const space of ['take', 'take-off', 'preview', 'from-the-top', null] as const)
 			for (const live of [[], ['cue_a'], ['cue_vt']])
 				for (const refusing of [false, true])
-					for (const [pickAllowed, pickLive] of [
-						[true, true],
-						[false, true],
-						[false, false],
-					])
-						yield {
-							name: JSON.stringify({ selected, space, live, refusing, pickAllowed, pickLive }),
-							state: state({
-								selected,
-								space,
-								live,
-								allowed: Object.fromEntries(
-									['take', 'out', 'next', 'update', 'retake', 'all-out', 'select-next', 'select-prev'].map((v) => [
-										v,
-										!refusing,
-									]),
-								),
-								blocked: refusing ? ['cue_a', 'cue_b', 'cue_vt'] : [],
-							}),
-							pickAllowed,
-							pickLive,
-						}
+					for (const step of FOLDER_STEPS)
+						for (const [pickAllowed, pickLive] of [
+							[true, true],
+							[false, true],
+							[false, false],
+						])
+							yield {
+								name: JSON.stringify({ selected, space, live, refusing, step, pickAllowed, pickLive }),
+								state: state({
+									selected,
+									space,
+									live,
+									allowed: Object.fromEntries(
+										['take', 'out', 'next', 'update', 'retake', 'all-out', 'select-next', 'select-prev'].map((v) => [
+											v,
+											!refusing,
+										]),
+									),
+									blocked: refusing ? ['cue_a', 'cue_b', 'cue_vt'] : [],
+									step,
+								}),
+								pickAllowed,
+								pickLive,
+							}
 }
 
 async function deck() {
@@ -132,5 +142,23 @@ test('every greyed key reads at 4.5:1 or better on whatever colour it is lit at 
 		[GREEN, DARK_AMBER, RED].sort((a, b) => a - b),
 		'the states light a greyed key red, green and dark amber',
 	)
+	assert.deepEqual([...failures], [])
+})
+
+test('the Take key reads at 4.5:1 or better in every state, a One-by-one folder part way included (#2156)', async () => {
+	const take = buildPresets('noacg', rows().rows).presets['take'] as CompanionSimplePresetDefinition<never>
+	const { show, holds } = await deck()
+	const failures = new Set<string>()
+	const words = new Set<number>()
+	for (const s of situations()) {
+		show(s.state, s.pickAllowed, s.pickLive)
+		const drawn: Style = { ...(take.style as Style) }
+		for (const f of (take.feedbacks as Feedback[]).filter(holds)) Object.assign(drawn, f.style)
+		if (drawn.bgcolor === DIM) continue
+		words.add(drawn.color ?? 0xffffff)
+		const ratio = contrast(drawn.color ?? 0xffffff, drawn.bgcolor ?? 0)
+		if (ratio < READABLE) failures.add(`${s.name} → ${ratio.toFixed(2)}:1`)
+	}
+	assert.ok(words.has(ON_AIR_WORDS), 'a state draws the on-air words')
 	assert.deepEqual([...failures], [])
 })

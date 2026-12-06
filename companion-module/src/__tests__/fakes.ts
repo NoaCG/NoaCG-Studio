@@ -156,6 +156,7 @@ export function state(over: Partial<PanelState> = {}): PanelState {
 		clip: null,
 		warn: [10, 5],
 		bridge: 'off',
+		step: null,
 		...over,
 	}
 }
