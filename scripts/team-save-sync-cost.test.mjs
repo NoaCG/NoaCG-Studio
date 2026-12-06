@@ -189,8 +189,10 @@ test('one save that changes a team and a personal production still costs one pas
   teamShows.applyServerTeamShows([teamShow('Team')]);
   const team = shows.loadShows().find((s) => s.id === 'team-show');
   const mine = shows.loadShows().find((s) => s.id === personal.id);
-  assert.equal(shows.upsertShows([{ ...team, name: 'Team, renamed' }, { ...mine, name: 'Personal, renamed' }]), null);
+  const updatedAt = '2026-12-06T12:30:00.000Z';
+  assert.equal(shows.upsertShows([{ ...team, name: 'Team, renamed', updatedAt }, { ...mine, name: 'Personal, renamed', updatedAt }]), null);
   assert.equal(teamShows.loadTeamShows()[0].name, 'Team, renamed', 'the team half is made');
+  assert.equal(shows.loadAllShows().find((s) => s.id === personal.id)?.name, 'Personal, renamed', 'and the personal half is stored');
   assert.equal(p.api.getSyncState().phase, 'pending', 'the personal half waits for its pass');
   await p.settle();
   assert.deepEqual(p.requests, { get: 6, delete: 0 }, 'one pass pushes the personal half');
