@@ -17,7 +17,8 @@
 //
 // And the other way round (issue #2974): a bar drawn TALL and turned a quarter to lie flat, as a
 // rect or a rounded path, or turned by the group around it, grows along its own length from the
-// end that is on the LEFT on screen, never from the right.
+// end that is on the LEFT on screen, never from the right. A bar drawn across and MIRRORED keeps
+// growing from its own start, which is now on the right: a reflection is the designer's choice.
 //
 // All on the real import, the real proposal and the real composer, in Chromium, on a clock this
 // file drives (scripts/driven-clock.mjs).
@@ -94,7 +95,8 @@ const LEFT = 360;
 
 /** A full-frame vote board with one bar per option lying across, each DRAWN STANDING (THICK wide,
  *  ACROSS tall) about its track's centre and turned a quarter left to lie on the track, so its own
- *  top is at the track's left end. `laidGroup` turns a group around an upright rect instead. */
+ *  top is at the track's left end. `laidGroup` turns a group around an upright rect instead, and
+ *  `mirrored` is a bar drawn across and reflected, so its own start is at the track's right end. */
 function rows(kind) {
   const lines = Array.from({ length: OPTIONS }, (_, i) => {
     const n = i + 1;
@@ -107,6 +109,8 @@ function rows(kind) {
     const y0 = cy - ACROSS / 2;
     const bar = kind === 'laidRounded'
       ? `<path ${name} d="${pill(x0, y0, THICK, ACROSS)}" ${turn}/>`
+      : kind === 'mirrored'
+        ? `<rect ${name} x="${LEFT}" y="${y}" width="${ACROSS}" height="${THICK}" transform="matrix(-1 0 0 1 ${2 * cx} 0)"/>`
       : kind === 'laidGroup'
         ? `<g ${turn}><rect ${name} x="${x0}" y="${y0}" width="${THICK}" height="${ACROSS}"/></g>`
         : `<rect ${name} x="${x0}" y="${y0}" width="${THICK}" height="${ACROSS}" ${turn}/>`;
@@ -124,7 +128,7 @@ function rows(kind) {
 
 /** Runs in the browser: build the board as the wizard would, take it, land a vote, and measure
  *  every column on screen against how it was drawn. */
-const VOTE = async ({ markup, shares, across }) => {
+const VOTE = async ({ markup, shares, from }) => {
   const svg = window.NOACG_SVG.importSvgMarkup(markup);
   const draft = window.__importDraft(svg);
   const template = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: window.NOACG_DRAFT.svgDesignOptions(draft) });
@@ -137,9 +141,9 @@ const VOTE = async ({ markup, shares, across }) => {
   const measure = (el) => {
     const r = el.getBoundingClientRect();
     const m = el.getScreenCTM();
-    return across
-      // A bar lying across: its length is its width on screen, it starts at its left edge.
-      ? { width: r.height, height: r.width, bottom: r.left, scaleY: Math.round(Math.hypot(m.c, m.d) * 1000) / 1000 }
+    return from
+      // A bar lying across: its length is its width on screen, it starts at its `from` edge.
+      ? { width: r.height, height: r.width, bottom: r[from], scaleY: Math.round(Math.hypot(m.c, m.d) * 1000) / 1000 }
       : { width: r.width, height: r.height, bottom: r.bottom, scaleY: Math.round(Math.hypot(m.c, m.d) * 1000) / 1000 };
   };
   const drawn = bars.map(measure);
@@ -202,13 +206,14 @@ const { runs, emptied } = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   const out = {};
   for (const kind of KINDS) out[kind] = await page.evaluate(VOTE, { markup: board(kind), shares: SHARES });
-  for (const kind of LAID) out[kind] = await page.evaluate(VOTE, { markup: rows(kind), shares: SHARES, across: true });
+  for (const kind of LAID) out[kind] = await page.evaluate(VOTE, { markup: rows(kind), shares: SHARES, from: 'left' });
+  out.mirrored = await page.evaluate(VOTE, { markup: rows('mirrored'), shares: SHARES, from: 'right' });
   const back = {};
   for (const [kind, axis] of Object.entries(STROKES)) back[kind] = await page.evaluate(EMPTIED, { markup: board(kind), axis });
   return { runs: out, emptied: back };
 });
 
-measured([...KINDS, ...LAID].reduce((n, kind) => n + (runs[kind].rows?.length ?? 0), 0) + Object.keys(emptied).length, 'upright vote board columns voted');
+measured([...KINDS, ...LAID, 'mirrored'].reduce((n, kind) => n + (runs[kind].rows?.length ?? 0), 0) + Object.keys(emptied).length, 'upright vote board columns voted');
 
 for (const kind of KINDS) {
   test(`every ${kind} column rises to its share of the vote from the bottom it was drawn on`, () => {
@@ -236,15 +241,19 @@ for (const kind of Object.keys(STROKES)) {
   });
 }
 
-for (const kind of LAID) {
-  test(`every ${kind} bar, drawn standing and turned to lie flat, grows to its share from its left end`, () => {
+const ACROSS_CASES = [
+  ...LAID.map((kind) => [kind, `every ${kind} bar, drawn standing and turned to lie flat, grows to its share from its left end`, 'left']),
+  ['mirrored', 'every mirrored bar grows to its share from its own start, on the right', 'right'],
+];
+for (const [kind, title, from] of ACROSS_CASES) {
+  test(title, () => {
     const run = runs[kind];
     assert.equal(run.error, undefined);
     assert.equal(run.bars, OPTIONS);
     const off = run.rows.map((r, i) => {
       const said = [];
       if (Math.abs(r.got - r.want) > 3) said.push(`${r.got}px for ${r.want}px`);
-      if (!r.bottom) said.push('its left end moved');
+      if (!r.bottom) said.push(`its ${from} end moved`);
       if (!r.width) said.push('its thickness changed');
       return said.length ? `Bar ${i + 1}: ${said.join(', ')}` : null;
     }).filter(Boolean);

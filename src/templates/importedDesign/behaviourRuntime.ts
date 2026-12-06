@@ -1059,23 +1059,26 @@ function noacgGaugeDrawn(el) {
 // length (its right, or its bottom) rather than the near one. A gauge grows from its START AS
 // SEEN ON SCREEN: the left end of a bar that shows across, the bottom of one that shows upright
 // (a layer turned exactly 45 degrees counts as across). So its own length is carried through
-// every transform above it (getCTM): a bar drawn tall and turned a quarter to lie flat grows from
-// the end now on the left, a bar drawn across and turned upright from the end now at the bottom.
-// A matrix that flattens the length (a group at scale 0 mid-entrance) says nothing: the layer's
-// own transform answers for now, and the screen is read again on the next paint.
+// every transform above it (getScreenCTM): a bar drawn tall and turned a quarter to lie flat grows
+// from the end now on the left, a bar drawn across and turned upright from the end now at the
+// bottom. A REFLECTION is the designer's choice and is kept: a mirrored bar grows from the other
+// end, the way its own drawing does (and a group flipping in on its entrance changes nothing).
+// A matrix that flattens the layer (a group at scale 0 mid-entrance) says nothing: the layer's own
+// transform answers for now, else the last answer stands, and the screen is read again next paint.
 function noacgGaugeEnd(el, drawn) {
   if (drawn.seen) return drawn;
+  var flat = function (mx) { return !mx || Math.abs(mx.a * mx.d - mx.b * mx.c) < 1e-9; };
   var m = null;
-  try { m = el.getCTM(); } catch (e) { m = null; }
-  var along = function (mx) { return drawn.upright ? { x: mx.c, y: mx.d } : { x: mx.a, y: mx.b }; };
-  var v = m ? along(m) : null;
-  if (v && Math.abs(v.x) + Math.abs(v.y) > 1e-6) drawn.seen = true;
+  try { m = el.getScreenCTM(); } catch (e) { m = null; }
+  if (!flat(m)) drawn.seen = true;
   else {
-    var own = null;
-    try { own = el.transform && el.transform.baseVal.consolidate(); } catch (e) { own = null; }
-    v = own ? along(own.matrix) : { x: drawn.upright ? 0 : 1, y: drawn.upright ? 1 : 0 };
+    try { m = el.transform && el.transform.baseVal.consolidate(); } catch (e) { m = null; }
+    m = m ? m.matrix : null;
+    if (flat(m)) return drawn;
   }
-  drawn.far = Math.abs(v.x) >= Math.abs(v.y) ? v.x < 0 : v.y > 0;
+  var v = drawn.upright ? { x: m.c, y: m.d } : { x: m.a, y: m.b };
+  var far = Math.abs(v.x) >= Math.abs(v.y) ? v.x < 0 : v.y > 0;
+  drawn.far = m.a * m.d - m.b * m.c < 0 ? !far : far;
   return drawn;
 }
 
@@ -1159,8 +1162,12 @@ function noacgGauge(el, token, share, motion) {
   if (el.hasAttribute(size)) {
     to = { attr: {} };
     to.attr[size] = full * share;
-    // From the far end, the near edge moves with the size, so the far one stays where it was drawn.
-    if (drawn.far) to.attr[drawn.upright ? 'y' : 'x'] = (drawn.upright ? drawn.y + drawn.height : drawn.x + drawn.width) - full * share;
+    // Its start is written every time: from the far end the near edge moves with the size, so the
+    // far one stays where it was drawn; from the near end it is the drawn one, even after a paint
+    // that read the other end (noacgGaugeEnd).
+    var near = drawn.upright ? drawn.y : drawn.x;
+    var span = drawn.upright ? drawn.height : drawn.width;
+    to.attr[drawn.upright ? 'y' : 'x'] = drawn.far ? near + span - full * share : near;
   } else to = noacgGaugeScale(drawn, share);
   if (!motion) return gsap.set(el, to);
   to.duration = motion.duration; to.ease = motion.ease; to.delay = motion.delay || 0;
