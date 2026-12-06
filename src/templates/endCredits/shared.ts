@@ -229,6 +229,11 @@ function creditsCapsRole(line) {
   return line.length <= ROLE_LABEL_MAX && line !== line.toLowerCase() && line === line.toUpperCase();
 }
 
+// A schedule's leading time - "13:00", "9:30", "13.00" - ended by a space, a separator or the
+// line. In item mode (parseCreditItems) it is the role whole, so "13:00 Lunch" reads as a slot
+// rather than splitting at the time's own colon. Credit lists never ask it.
+var CREDITS_ITEM_TIME = /^\\d{1,2}[:.]\\d{2}(?=[\\s|]|$)/;
+
 function parseCredits(text, escape) {
   return readCredits(text, escape, false);
 }
@@ -245,7 +250,10 @@ function readCredits(text, escape, oneItemPerLine) {
   var esc = typeof escape === 'function' ? escape : escapeHtml;
   var sections = [];
   // Capitals mark a role only where nothing else in the list does (see the note above).
-  var capsRoles = !text.split('\\n').some(function (raw) { return creditsMarkedRole(raw.trim()); });
+  var capsRoles = !text.split('\\n').some(function (raw) {
+    var line = raw.trim();
+    return creditsMarkedRole(line) || (oneItemPerLine && CREDITS_ITEM_TIME.test(line));
+  });
   var current = [];        // the entries of the section being read
   var group = null;        // the open { type:'group', role, names } that a bare name joins
 
@@ -265,6 +273,11 @@ function readCredits(text, escape, oneItemPerLine) {
       if (name.trim()) group.names.push(esc(name.trim()));
     });
   }
+  // itemText(parts): an item's text from the parts a separator cut it into. Every separator
+  // after the first stays in the item, a pasted tab reading as a pipe: "Lunch | foyer".
+  function itemText(parts) {
+    return parts.map(function (part) { return part.trim(); }).filter(Boolean).join(' | ');
+  }
 
   text.split('\\n').forEach(function (raw) {
     var line = raw.trim();
@@ -277,12 +290,20 @@ function readCredits(text, escape, oneItemPerLine) {
       return;
     }
 
+    // A schedule's time, with or without a separator after it: "13:00 Lunch", "13:00 | Lunch".
+    var time = oneItemPerLine ? line.match(CREDITS_ITEM_TIME) : null;
+    if (time) {
+      openGroup(time[0]);
+      addNames(itemText(line.slice(time[0].length).split(/\\t|\\|/)));
+      return;
+    }
+
     // "Role | Name" or "Role<TAB>Name" — an explicit separator, so no length guard applies:
     // the operator has said outright which half is which.
     var split = line.split(/\\t|\\|/);
     if (split.length >= 2) {
       openGroup(split[0]);
-      addNames(split.slice(1).join(' '));
+      addNames(oneItemPerLine ? itemText(split.slice(1)) : split.slice(1).join(' '));
       return;
     }
 

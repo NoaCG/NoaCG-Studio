@@ -40,6 +40,7 @@ The complete set:
 | `Camera: Kim Park, Jo Berg` | a role and several people on one line: a comma separates a role's names (not on Schedule Hold, where the text after a time is one item, commas included) |
 | `Director` `<TAB>` `Alex Rivera` | the same - this is what a paste from a Google Doc table or a spreadsheet column looks like |
 | `Director \| Alex Rivera` | the same, using the original separator; older lists keep working |
+| `13:00 Lunch` | on Schedule Hold, a leading time (`13:00`, `9:30`, `13.00`) is the time whole, with or without a separator after it; a further pipe or tab inside the item stays in it as a pipe |
 | `Alex Rivera` | a name: it joins the role above it, or stands on its own if there is none |
 | `# PRODUCTION` | a department heading, above a run of roles |
 | `KAMERAOPERATÖRER` | a role, **in a list that marks no role any other way** (no colon, semicolon, tab or pipe anywhere); every line under it is one of its names |
@@ -170,7 +171,8 @@ optional Credits box. The catalog credits described above also keep their editab
 ## For maintainers
 
 - A design whose lines are items rather than names sets `oneItemPerLine` (`CreditsDesign`); its
-  runtime reads through `parseCreditItems`, the same parser with no comma split. cr05 does.
+  runtime reads through `parseCreditItems`, the same parser with no comma split, a leading time
+  (`CREDITS_ITEM_TIME`) read whole and a later separator kept in the item. cr05 does.
 - The parser is `parseCredits` in `src/templates/endCredits/shared.ts` (`CREDITS_PARSER_JS`),
   emitted into the catalog rolls and legacy editable imported-SVG rolls
   (`src/templates/importedDesign/creditsRoll.ts`, declared by `src/templates/behaviours/credits.ts`)
