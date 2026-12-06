@@ -86,6 +86,18 @@ export interface PanelState {
 	clip: ClipState | null
 	warn: [number, number]
 	bridge: 'ok' | 'down' | 'off'
+	/** A held One-by-one folder's step; null otherwise, and from a page that predates it. */
+	step: FolderStep | null
+}
+
+/** A held One-by-one folder's step (protocol §8, issue #2156). */
+export interface FolderStep {
+	/** The cue a press of Take airs next; null at the folder's end. */
+	next: { cue: string; label: string } | null
+	/** The page's Take reads NEXT: something of the folder has been taken or is up. */
+	started: boolean
+	/** Part of the folder is on air. */
+	up: boolean
 }
 
 export interface PanelRow {
@@ -235,6 +247,19 @@ export function readState(p: unknown): PanelState | null {
 		clip,
 		warn: warn as [number, number],
 		bridge: p.bridge === 'ok' || p.bridge === 'down' ? p.bridge : 'off',
+		step: isObject(p.step) ? readStep(p.step) : null,
+	}
+}
+
+function readStep(s: Record<string, unknown>): FolderStep {
+	const n = s.next
+	return {
+		next:
+			isObject(n) && typeof n.cue === 'string'
+				? { cue: n.cue, label: typeof n.label === 'string' ? n.label : '' }
+				: null,
+		started: s.started === true,
+		up: s.up === true,
 	}
 }
 

@@ -8,6 +8,7 @@ export type FeedbacksSchema = {
 	on_air: { type: 'boolean'; options: { row: string } }
 	selected: { type: 'boolean'; options: { row: string } }
 	take_does: { type: 'boolean'; options: { does: string } }
+	folder_step: { type: 'boolean'; options: { is: string } }
 	allowed: { type: 'boolean'; options: { verb: string; row: string } }
 	clip_warning: { type: 'boolean'; options: Record<string, never> }
 	clip_final: { type: 'boolean'; options: { blink: boolean } }
@@ -40,6 +41,8 @@ export const DIM = 0x333333
 export const GREY = 0x808080
 export const WHITE = 0xffffff
 export const BLACK = 0x000000
+/** The on-air red as words on black (6.9:1): part of a held folder is up, though Take does not take it off. */
+export const ON_AIR_WORDS = 0xff5a5a
 /**
  * A lit key its page would not run now (issue #2157): its colour at 40%, under GREYED words. Grey words
  * on the full colour read at 1.5:1 on red and 1.1:1 on green; these read at 4.5:1 or better.
@@ -116,6 +119,30 @@ export function UpdateFeedbacks(self: ModuleInstance): void {
 			// depends on the SPACE mode and on a held folder's step, which only the page knows, and a press
 			// is refused as stale when it changes.
 			callback: (fb) => self.panel.state?.space === fb.options.does,
+		},
+		folder_step: {
+			type: 'boolean',
+			name: 'One-by-one folder: where Take is',
+			description:
+				'A held One-by-one folder on the answering page: Take moves it on to its next cue, or part of it is on air.',
+			defaultStyle: { color: ON_AIR_WORDS },
+			options: [
+				{
+					id: 'is',
+					type: 'dropdown',
+					label: 'When',
+					choices: [
+						{ id: 'next', label: 'Take moves it on to its next cue' },
+						{ id: 'up', label: 'Part of it is on air' },
+					],
+					default: 'up',
+				},
+			],
+			callback: (fb) => {
+				const step = self.panel.state?.step
+				if (!step) return false
+				return fb.options.is === 'next' ? step.started && step.next !== null : step.up
+			},
 		},
 		allowed: {
 			type: 'boolean',

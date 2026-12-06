@@ -11,6 +11,7 @@ Write a section the way you would tell an operator what they get by importing ag
 What to do: import the new file, then drag the presets onto your keys again to get the new look. Keys you leave as they are keep working.
 
 - A key the page would not run now no longer shows grey words on the full on-air red or selected green, which were hard to read (grey OUT on red when Take is refused with the Bridge down, for example). Such a key now goes a darker red, green or amber, with light grey words.
+- With a One-by-one folder part way through, the Take key reads NEXT and the name of the cue a press puts on air, in red words while part of the folder is on air. It used to read TAKE and the folder's name, whatever was up. A press is refused if the next cue changed after the key was drawn. Needs NoaCG Studio from this release on; with an older page the key reads as before.
 
 ## 0.4.1 - 2026-11-24
 

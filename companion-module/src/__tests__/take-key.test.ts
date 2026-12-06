@@ -8,6 +8,7 @@ import {
 	DARK_AMBER,
 	GREY,
 	GREYED,
+	ON_AIR_WORDS,
 	RED,
 	UpdateFeedbacks,
 	WHITE,
@@ -175,4 +176,75 @@ test('a key already on a deck keeps its own words but follows the same state, a 
 	assert.equal(draw(style, feedbacks).text, 'TAKE\\nAnna')
 	show(state({ ver: 7, selected: 'fold_1', space: 'take-off', live: ['cue_a'], allowed: allowsTake }), withFolder)
 	assert.deepEqual(draw(style, feedbacks), { text: 'TAKE OFF\\nPart two', color: WHITE, bgcolor: RED })
+})
+
+test('a One-by-one folder part way: NEXT and the cue a press airs, in on-air red words while part of it is up (#2156)', async () => {
+	const { relay, self, show, draw } = await paired()
+	const p = takePreset()
+	const step = (next: string | null, started: boolean, up: boolean) =>
+		next ? { next: { cue: next, label: next === 'cue_b' ? 'Ben' : 'Cara' }, started, up } : { next: null, started, up }
+	// Anna, its first cue, is up: a press takes Ben and takes Anna off.
+	show(
+		state({ selected: 'fold_1', space: 'take', live: ['cue_a'], allowed: allowsTake, step: step('cue_b', true, true) }),
+		withFolder,
+	)
+	assert.deepEqual(draw(p.style, p.feedbacks), { text: 'NEXT\\nBen', color: ON_AIR_WORDS, bgcolor: BLACK })
+	// And the press names the folder, whose key the page judges against the cue it showed next.
+	await self.actions.take.callback({ options: {} })
+	assert.deepEqual([relay.presses().at(-1)!.verb, relay.presses().at(-1)!.target], ['take', 'fold_1'])
+	// Anna taken off by hand: still NEXT, white, as nothing of it is up.
+	show(
+		state({
+			ver: 6,
+			selected: 'fold_1',
+			space: 'take',
+			live: [],
+			allowed: allowsTake,
+			step: step('cue_b', true, false),
+		}),
+		withFolder,
+	)
+	assert.deepEqual(draw(p.style, p.feedbacks), { text: 'NEXT\\nBen', color: WHITE, bgcolor: BLACK })
+	// Not started: the folder's own Take, as before.
+	show(
+		state({
+			ver: 7,
+			selected: 'fold_1',
+			space: 'take',
+			live: [],
+			allowed: allowsTake,
+			step: step('cue_a', false, false),
+		}),
+		withFolder,
+	)
+	assert.deepEqual(draw(p.style, p.feedbacks), { text: 'TAKE\\nPart two', color: WHITE, bgcolor: BLACK })
+	// At its end with a graphic up: the red OUT, in white words.
+	show(
+		state({
+			ver: 8,
+			selected: 'fold_1',
+			space: 'take-off',
+			live: ['cue_b'],
+			allowed: allowsTake,
+			step: step(null, true, true),
+		}),
+		withFolder,
+	)
+	assert.deepEqual(draw(p.style, p.feedbacks), { text: 'OUT\\nPart two', color: WHITE, bgcolor: RED })
+	// The next cue refused (its server down): grey words, still naming it.
+	show(
+		state({
+			ver: 9,
+			selected: 'fold_1',
+			space: 'take',
+			live: ['cue_a'],
+			allowed: { take: false },
+			step: step('cue_c', true, true),
+		}),
+		withFolder,
+	)
+	assert.deepEqual(draw(p.style, p.feedbacks), { text: 'NEXT\\nCara', color: GREY, bgcolor: BLACK })
+	// A page from before the step: the key it always drew.
+	show(state({ ver: 10, selected: 'fold_1', space: 'take', live: ['cue_a'], allowed: allowsTake }), withFolder)
+	assert.deepEqual(draw(p.style, p.feedbacks), { text: 'TAKE\\nPart two', color: WHITE, bgcolor: BLACK })
 })
