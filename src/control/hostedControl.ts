@@ -38,7 +38,7 @@ import { isForeignGraphic, verifyForeignPackage } from '../model/foreignPackage'
 import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, logTopic, oidOf, readCommandFrame, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
-import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, headBusyError, isRefusal, isUnanswered, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, type SeqRoadAsker } from './failedSends';
+import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, headBusyError, isRefusal, isUnanswered, isUncertain, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, type SeqRoadAsker } from './failedSends';
 import { noteSend, withSender } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, SCENE_ID, type ObsScene } from '../model/obsScenes';
@@ -58,6 +58,7 @@ import {
   readSendAnswer,
   senderBody,
   settleAnswer,
+  standingOver,
   type SendAnswer,
   type SenderBody,
   type SeqSession,
@@ -2034,6 +2035,17 @@ async function sendControlVerbOnce(opts: {
         opts.stillSending?.();
       }, Math.max(0, now + RESEND_WINDOW_MS - Date.now()))
     : null;
+  // AN ALL OUT SENT UNTIL IT LANDS ENDS WITH ITS PRODUCTION (#2656), but not before the old window:
+  // closed sooner, it is sent as every All out was, so the panic control pressed before the close
+  // still takes off what it named.
+  const closed = new AbortController();
+  let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  const ownStop = heldAllOut ? opts.ownStop : undefined;
+  const onClose = () => {
+    closeTimer = setTimeout(() => closed.abort(ownStop?.reason), Math.max(0, now + RESEND_WINDOW_MS - Date.now()));
+  };
+  if (ownStop?.aborted) onClose();
+  else ownStop?.addEventListener('abort', onClose, { once: true });
   try {
     if (session && sender) {
       const settled = await sendSeqVerb(opts.slug, wire, session, sender, { ...resend, stillNewest: () => !superseded }, !!opts.allOut, {
@@ -2044,8 +2056,8 @@ async function sendControlVerbOnce(opts: {
         // Ended by a later replacing press: no further attempt, and a wait between two ends now.
         // An attempt already on its way still gets its answer (up to 8 s); if the later press lands
         // first, the record finds this one already paid (failedSends.ts `wouldOwe`). An All out
-        // sent until it lands ends so with its production (#2656).
-        settled: eitherSignal(landedRow.signal, laneEnd.signal, ...(heldAllOut && opts.ownStop ? [opts.ownStop] : [])).signal,
+        // sent until it lands ends so with its production (`closed`, #2656).
+        settled: eitherSignal(landedRow.signal, laneEnd.signal, closed.signal).signal,
       });
       sent.skipped = settled.skipped;
       if (settled.superseded) sent.superseded = Object.keys(sender.base);
@@ -2099,6 +2111,8 @@ async function sendControlVerbOnce(opts: {
     }
     laneStop.done();
     if (slowTimer) clearTimeout(slowTimer);
+    clearTimeout(closeTimer);
+    ownStop?.removeEventListener('abort', onClose);
     for (const oid of oids) awaitingRow.delete(oid);
     if (stillSending.delete(slow)) stillSendingChanged();
   }
@@ -2215,10 +2229,14 @@ async function sendControlVerbsOnce(
           // sent once is never stopped and keeps its pace under the burst cap.
           const sender = senders[index];
           const heldWave = !!sender && heldPress(batch, sender.epoch ?? null, true, allOutOnce);
+          const stopped = heldWave ? pressStop : undefined;
+          let ended = () => {};
           await new Promise<void>((resolve) => {
             const timer = setTimeout(resolve, Math.max(0, waveLanded + BURST_WINDOW_MS - Date.now()));
-            if (heldWave) pressStop?.addEventListener('abort', () => (clearTimeout(timer), resolve()), { once: true });
+            ended = () => (clearTimeout(timer), resolve());
+            stopped?.addEventListener('abort', ended, { once: true });
           });
+          stopped?.removeEventListener('abort', ended);
         }
         const base = senders[index]?.base;
         if (session && base) items = batch.filter((item) => (session.revs.get(item.graphic) ?? 0) <= (base[item.graphic] ?? 0));
@@ -2304,6 +2322,8 @@ async function sendSeqVerb(
   const keys = graphics.map((graphic) => `${slug}:${graphic}`);
   const { held, stop } = lane;
   let settled: { outcome: 'landed' | 'superseded'; skipped: string[] } = { outcome: 'landed', skipped: [] };
+  // An attempt went unanswered in a way that may have written it (not one refused before it wrote).
+  let mayHaveLanded = false;
   const send = ({ waitedBehindHeld }: { waitedBehindHeld: boolean }) => {
     // A press that waited behind a held one gets its window from when it leaves (R7b); any other
     // that waited past its own window has no fair attempt left: it is unanswered, never a 0 ms
@@ -2314,15 +2334,19 @@ async function sendSeqVerb(
       async (signal, attempt) => {
         // Earlier attempts went unanswered: a copy of them may have landed (R6a).
         const uncertain = held && attempt > 0;
-        // AN ALL OUT'S COPY SAYS SO (#2656): the server then refuses it on a head published since
-        // the press, which cannot know whether an earlier copy landed on the one before. The first
-        // copy goes as it always did, applied whatever the epoch.
-        const copy = allOut && held && attempt > 0 ? { ...sender, held: true as const } : sender;
+        // AN ALL OUT'S COPY SAYS SO (#2656) once an earlier one may have landed: the server then
+        // refuses it on a head published since the press, which cannot know whether that copy
+        // landed on the one before. Until then it goes as it always did, applied whatever the epoch.
+        const copy = allOut && held && mayHaveLanded ? { ...sender, held: true as const } : sender;
         try {
           // An All out is refused only as superseded (a later All out of this page stands over it)
           // or across a republish: each says what it says, whatever went unanswered before.
-          settled = settleAnswer(session, await sendSeqBatch(slug, wire, copy, signal, held), graphics, sender.id, uncertain && !allOut ? { press: sender.press } : undefined);
+          const answer = await sendSeqBatch(slug, wire, copy, signal, held);
+          settled = settleAnswer(session, answer, graphics, sender.id, uncertain && !allOut ? { press: sender.press } : undefined);
+          // A late copy of an All out that landed earlier leaves alone what was pressed over it since.
+          if (allOut) settled = { ...settled, skipped: [...new Set([...settled.skipped, ...standingOver(answer, graphics, sender)])] };
         } catch (e) {
+          if (isUncertain(e) && (e as { wroteNothing?: unknown }).wroteNothing !== true) mayHaveLanded = true;
           if (uncertain && !(allOut && isStale(e)) && !isUnanswered(e) && (e as { unread?: unknown }).unread !== true) throw maybeLandedError((e as Error).message);
           throw e;
         }
@@ -2353,11 +2377,12 @@ async function sendSeqVerb(
  * seen (migration 0071). A lock timeout (55P03: the head held past the RPC's own 1 s, which is below
  * every attempt's cut so the answer arrives) wrote nothing and the send is idempotent, so it
  * counts as unanswered and is sent again (review latency:F9 and latency:L2), soon for a held press
- * (`headBusyError`, #2671 R2a).
+ * (`headBusyError`, #2671 R2a). Each failure known to have written nothing says so (`wroteNothing`):
+ * an All out's next copy is not marked `held` after one (#2656).
  */
 async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody, signal: AbortSignal, held = false): Promise<SendAnswer | null> {
   const sb = await getSupabase();
-  if (!sb) throw unansweredError();
+  if (!sb) throw Object.assign(unansweredError(), { wroteNothing: true });
   const { data, error, status } = await sb
     .rpc('control_send_seq', { p_slug: slug, p_items: items, p_sender: sender })
     .abortSignal(signal);
@@ -2366,11 +2391,11 @@ async function sendSeqBatch(slug: string, items: WireItem[], sender: SenderBody,
     // 429 on any press, and for a press sent until it lands the burst cap and the retry codes too.
     if (status === 408 || status === 429 || (held && HELD_RESEND_CODES.has(error.code ?? ''))) {
       console.warn(`[control] control_send_seq: ${status} ${error.code ?? ''} ${error.message.slice(0, 160)}`);
-      throw unansweredError();
+      throw Object.assign(unansweredError(), { wroteNothing: true });
     }
     if (error.code === '55P03') {
       console.warn(`[control] control_send_seq: ${status} 55P03 ${error.message.slice(0, 160)}`);
-      throw headBusyError();
+      throw Object.assign(headBusyError(), { wroteNothing: true });
     }
     throw rpcFailure('control_send_seq', error, status);
   }

@@ -133,6 +133,48 @@ test('Stop sending ends an All out still being sent; a later All out does not, a
   assert.equal(copies.length, beforeStop, 'no copy left after Stop sending');
 });
 
+test('a late copy answered as a duplicate leaves alone every graphic another screen took since the All out landed', async () => {
+  const m = await load();
+  // The first copy lands but its answer is lost (a 503 here); another screen then takes G, and
+  // the next copy is answered as a duplicate with the head as it is now.
+  const copies = backend({
+    allOutOnce: true,
+    allOut: (n) =>
+      n === 1
+        ? nobody
+        : { data: { ok: true, duplicate: true, epoch: EPOCH, head: { graphics: { G: { rev: 5, on: true, by: 'another-screen', press: 9 } } }, all_out_once: true }, error: null, status: 200 },
+  });
+  await pageThatTook(m);
+  const sent = await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true });
+  assert.equal(copies.length, 2);
+  // Left alone: the page neither waits for G to go off nor clears it through the Bridge.
+  assert.deepEqual(sent.skipped, ['G']);
+});
+
+test('a copy after an attempt refused before it wrote anything is not marked held, so a republish meanwhile cannot refuse it', async () => {
+  const m = await load();
+  const busy = { data: null, error: { message: 'burst cap', code: '23514' }, status: 400 };
+  const copies = backend({ allOutOnce: true, allOut: (n) => (n === 1 ? busy : n === 2 ? nobody : landed(true)) });
+  await pageThatTook(m);
+  await m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true });
+  assert.deepEqual(copies.map((c) => c.sender.held === true), [false, false, true], 'held only after an attempt that may have landed');
+});
+
+test('closing its production ends an All out sent until it lands, but only once the old 4 s window is over', async () => {
+  const m = await load();
+  const copies = backend({ allOutOnce: true, allOut: () => nobody });
+  await pageThatTook(m);
+  const production = new AbortController();
+  const started = Date.now();
+  const outcome = m.sendControlVerbs({ slug: SLUG, showId: null, batches: allOutItems, allOut: true, stop: production.signal }).then(() => 'landed', () => 'ended');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  production.abort();
+  assert.equal(await outcome, 'ended');
+  const after = copies.filter((c) => c.at - started > 300);
+  assert.ok(after.length >= 2, `still sent after the close, within the old window (${after.length} copies)`);
+  assert.ok(copies.every((c) => c.at - started < 4_500), 'none after the old window');
+});
+
 /** An All out of 21 graphics: two rows each, so the 21st leaves in a second wave a burst window
  *  after the first landed (allOut.ts). */
 const wideAllOut = Array.from({ length: 21 }, (_, i) => [{ graphic: `W${i}`, msg: { t: 'stop', sound: false } }, { graphic: `W${i}`, msg: { t: 'cue', cue: null } }]);

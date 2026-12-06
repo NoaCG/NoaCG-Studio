@@ -18,6 +18,7 @@ const {
   readSendAnswer,
   senderBody,
   settleAnswer,
+  standingOver,
   staleNotice,
   staleSentence,
 } = await import('../src/control/seqSend.ts');
@@ -94,6 +95,15 @@ test('an All out hands back what it left alone, so a page does not mark those gr
   const s = createSeqSession('E1', {});
   const answer = readSendAnswer({ ok: true, epoch: 'E1', head: { graphics: {} }, skipped: ['X'] });
   assert.deepEqual(settleAnswer(s, answer, ['X', 'Y'], 'me').skipped, ['X']);
+});
+
+test('a duplicate leaves alone what was pressed over the press since it landed; any other answer leaves nothing (#2656)', () => {
+  const me = { id: 'me', press: 7 };
+  const head = { A: { rev: 3, on: false, by: 'me', press: 7 }, B: { rev: 4, on: true, by: 'them', press: 2 }, C: { rev: 5, on: true, by: 'me', press: 9 } };
+  const duplicate = readSendAnswer({ ok: true, duplicate: true, epoch: 'E1', head: { graphics: head } });
+  assert.deepEqual(standingOver(duplicate, ['A', 'B', 'C', 'D'], me), ['B', 'C', 'D']);
+  assert.deepEqual(standingOver(readSendAnswer({ ok: true, epoch: 'E1', head: { graphics: head } }), ['A', 'B'], me), []);
+  assert.deepEqual(standingOver(null, ['A'], me), []);
 });
 
 test('superseded says nothing: the page\'s own later press is what stands on air', () => {

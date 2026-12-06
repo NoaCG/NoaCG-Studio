@@ -244,6 +244,20 @@ export function settleAnswer(
 }
 
 /**
+ * WHAT A DUPLICATE LEAVES ALONE (#2656): the graphics whose head, as the answer carries it, is no
+ * longer this press's own write. The press landed earlier and another press stands over them since,
+ * another screen's Take perhaps: the page neither waits for them to go off nor clears them any other
+ * way. Nothing for any other answer.
+ */
+export function standingOver(answer: SendAnswer | null, graphics: readonly string[], sender: { id: string; press: number }): string[] {
+  if (!answer?.ok || !answer.duplicate) return [];
+  return graphics.filter((g) => {
+    const head = answer.graphics[g];
+    return !head || head.by !== sender.id || head.press !== sender.press;
+  });
+}
+
+/**
  * WHICH GRAPHICS THIS PAGE HAS PRESSED AGAIN SINCE A PRESS, per production slug: its newest press
  * number per graphic, taken when each press is numbered.
  *
