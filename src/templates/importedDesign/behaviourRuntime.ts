@@ -1047,13 +1047,13 @@ function noacgGaugeDrawn(el) {
   var width = read('width', box ? box.width : 0);
   var height = read('height', box ? box.height : 0);
   if (!(width > 0) && !(height > 0)) return null;
-  var drawn = {
+  // A stroked straight path has no thickness in its box, and that is still a real measurement:
+  // kept like any other, since a share of zero collapses it to a point that measures nothing.
+  el.noacgGaugeDrawn = {
     x: read('x', box ? box.x : 0), y: read('y', box ? box.y : 0), width: width, height: height,
     upright: height > width,
   };
-  // A stroked line has no thickness in its box, so it is used but read again next time.
-  if (width > 0 && height > 0) el.noacgGaugeDrawn = drawn;
-  return drawn;
+  return el.noacgGaugeDrawn;
 }
 
 // noacgGaugeFull(drawn, token): the drawn length, which is what 100% means: the width of a bar,

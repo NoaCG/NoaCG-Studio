@@ -56,6 +56,12 @@ function board(kind) {
     const name = `id="Bar_x20_${n}" data-name="Bar ${n}" fill="#F6A623"`;
     const bar = kind === 'rounded'
       ? `<path ${name} d="${pill(x, TOP, WIDE, TALL)}"/>`
+      // Stroked straight paths: their box has no thickness, only a length. The reader offers no
+      // shape without an area, so a stroke becomes a bar the way a designer names one: its layer.
+      : kind === 'strokeUp'
+        ? `<g id="Bar_x20_${n}" data-name="Bar ${n}"><path d="M${x + WIDE / 2},${TOP + TALL}V${TOP}" stroke="#F6A623" stroke-width="${WIDE}"/></g>`
+      : kind === 'strokeAcross'
+        ? `<g id="Bar_x20_${n}" data-name="Bar ${n}"><path d="M${x},${TOP + TALL - 20}H${x + 200}" stroke="#F6A623" stroke-width="40"/></g>`
       : kind === 'turned'
         // Drawn TALL wide and WIDE high about the column's centre, then turned a quarter left, so
         // its own left end sits on the column's bottom edge.
@@ -115,15 +121,45 @@ const VOTE = async ({ markup, shares }) => {
   };
 };
 
+/** Runs in the browser: land a round where the first bar has no votes, then one where it has
+ *  them all, and give its drawn length along `axis` (in px) after each. */
+const EMPTIED = async ({ markup, axis }) => {
+  const svg = window.NOACG_SVG.importSvgMarkup(markup);
+  const draft = window.__importDraft(svg);
+  const template = window.NOACG_IMPORTED.IMPORTED_SVG.create({ designSvg: window.NOACG_DRAFT.svgDesignOptions(draft) });
+  const options = template.fields.find((f) => f.title === 'Options');
+  if (!options) return { error: `no Options field (behaviour ${JSON.stringify(draft.svgBehaviour?.kind)})` };
+  const w = await window.__mountDesign(template);
+  const bar = w.document.querySelector('[data-name="Bar 1"], #Bar_x20_1');
+  if (!bar) return { error: 'no Bar 1' };
+  const length = () => Math.round(bar.getBoundingClientRect()[axis]);
+  const round = (shares) => JSON.stringify({ [options.field]: shares.map((s, i) => `Option ${i + 1} | ${s}`).join('\n') });
+  const drawn = length();
+  w.update(round([0, 25, 25, 25, 25]));
+  w.play();
+  w.__advance(4000);
+  w.update(round([0, 25, 25, 25, 25]));
+  w.__advance(4000);
+  const emptied = length();
+  w.update(round([100, 0, 0, 0, 0]));
+  w.__advance(4000);
+  const full = length();
+  document.getElementById('fx')?.remove();
+  return { drawn, emptied, full };
+};
+
 const KINDS = ['square', 'rounded', 'turned'];
-const runs = await withBundledPage(SPECS, async (page) => {
+const STROKES = { strokeUp: 'height', strokeAcross: 'width' };
+const { runs, emptied } = await withBundledPage(SPECS, async (page) => {
   await installDrivenPage(page);
   const out = {};
   for (const kind of KINDS) out[kind] = await page.evaluate(VOTE, { markup: board(kind), shares: SHARES });
-  return out;
+  const back = {};
+  for (const [kind, axis] of Object.entries(STROKES)) back[kind] = await page.evaluate(EMPTIED, { markup: board(kind), axis });
+  return { runs: out, emptied: back };
 });
 
-measured(KINDS.reduce((n, kind) => n + (runs[kind].rows?.length ?? 0), 0), 'upright vote board columns voted');
+measured(KINDS.reduce((n, kind) => n + (runs[kind].rows?.length ?? 0), 0) + Object.keys(emptied).length, 'upright vote board columns voted');
 
 for (const kind of KINDS) {
   test(`every ${kind} column rises to its share of the vote from the bottom it was drawn on`, () => {
@@ -138,6 +174,16 @@ for (const kind of KINDS) {
       return said.length ? `Bar ${i + 1}: ${said.join(', ')}` : null;
     }).filter(Boolean);
     assert.deepEqual(off, []);
+  });
+}
+
+for (const kind of Object.keys(STROKES)) {
+  test(`a ${kind} bar emptied by a round comes back to full length on the next`, () => {
+    const run = emptied[kind];
+    assert.equal(run.error, undefined);
+    assert.ok(run.drawn > 100, `drawn ${run.drawn}px`);
+    assert.ok(run.emptied <= 1, `emptied to ${run.emptied}px`);
+    assert.ok(Math.abs(run.full - run.drawn) <= 3, `back to ${run.full}px of ${run.drawn}px`);
   });
 }
 
