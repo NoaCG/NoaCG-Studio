@@ -149,7 +149,12 @@
       "session": "session_017SdbwQeGZ4xd3rQvcNMHWi",
       "nonce": "fix-2405-f-bb23",
       "launchedAt": "2026-12-05T20:53:10Z",
-      "state": "building"
+      "state": "queued",
+      "prs": [
+        2872,
+        2894
+      ],
+      "stamped": true
     }
   ],
   "triggers": {
@@ -413,6 +418,10 @@
     {
       "at": "2026-12-06T03:39:00.081Z",
       "event": "fix-2535 landed #2880 at 15bc6fac; publish-guard stays quarantined until 20 passes on main"
+    },
+    {
+      "at": "2026-12-06T05:32:12.313Z",
+      "event": "fix-2405 receipt: #2872 (operator-outage, test sync) and #2894 (key-tick, product) stamped and queued"
     }
   ],
   "decisions": [
@@ -553,6 +562,10 @@
       "at": "2026-12-05T20:50Z",
       "by": "owner (coordinator session)",
       "what": "start the flake fixes: publish-guard (#2535) and operator-outage + key-tick (#2405, #1874); import-svg-credits and production-data after; Codex prompt not run in parallel"
+    },
+    {
+      "at": "2026-12-06T05:32:12.299Z",
+      "decision": "Accept #2894 key-tick without the ~18 h bounded stability run; deterministic injection proof and new spec step stand in. Operational, delegated."
     }
   ],
   "ownerAlarmSession": "session_017SdbwQfGaKDTYKsFgzGxY6",
