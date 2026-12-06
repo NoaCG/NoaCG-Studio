@@ -17,7 +17,7 @@
 // fences it on the configuration this review read. scripts/connector-review.test.mjs drives it.
 
 import type { BracketAdapter } from './bracketAdapter.js';
-import { mappingEntries, proposeMapping, sourcePaths, sourcePrefix, withBindings, type BindingEntry, type MappingRow, type OfferedValue, type ProductionBindings, type RecipeList, type RecipeValue, type SourceRecipe } from '../model/productionData.ts';
+import { mappingEntries, proposeMapping, RECIPE_VERSION, sourcePaths, sourcePrefix, withBindings, type BindingEntry, type MappingRow, type OfferedValue, type ProductionBindings, type RecipeList, type RecipeValue, type SourceRecipe } from '../model/productionData.ts';
 import { isObject, readExternalRegistration, SEGMENT, type SourceListAdapter } from './externalSource.ts';
 import { MAX_SEGMENTS, readSourceRecipe, scalarText } from './sourceMapping.ts';
 /** How much of a sample is offered, so a hostile one costs a bounded walk. */
@@ -44,6 +44,9 @@ export interface JsonOffers {
   scalars: OfferedValue[];
   collections: JsonCollection[];
 }
+
+/** A leaf is a key of its own: `constructor` names a leaf, never what every object inherits. */
+const hasOwn = (o: object, key: string) => Object.prototype.hasOwnProperty.call(o, key);
 
 const words = (keys: string[]) => keys.join(' ').replace(/[_-]+/g, ' ').trim();
 
@@ -206,7 +209,37 @@ export type ConnectorPlan =
       /** The bindings as the write would leave them, for the preview. */
       bindings: ProductionBindings;
     }
-  | { error: string };
+  | {
+      error: string;
+      /** Set when an explicit replace (`replace: true`) may write over the unreadable stored
+       *  recipe: the graphics whose reading of the source it would change, by name. */
+      replaces?: string[];
+    };
+
+/**
+ * What of a stored recipe this build can still use: every output when it reads, else, when it was
+ * made for this source and config revision, each output that reads on its own. `lost` names the
+ * leaves whose output cannot be read, none for a recipe made for another source or revision (it
+ * applies nowhere), or is null when its outputs cannot be told apart (a later version, no outputs).
+ */
+export function usableOutputs(raw: unknown, sourceId: string, configRevision: number | undefined): { outputs: Record<string, RecipeValue | RecipeList>; lost: string[] | null } {
+  const read = readSourceRecipe(raw, sourceId, configRevision);
+  if (read.status === 'none') return { outputs: {}, lost: [] };
+  if (read.status === 'ok') return { outputs: { ...read.recipe.outputs }, lost: [] };
+  const r = isObject(raw) ? raw : {};
+  if (read.status === 'read-only' || r.v !== RECIPE_VERSION) return { outputs: {}, lost: null };
+  // Made for another source or config revision, it applies nowhere: nothing it holds is lost.
+  if (r.sourceId !== sourceId || r.configRevision !== configRevision) return { outputs: {}, lost: [] };
+  if (!isObject(r.outputs)) return { outputs: {}, lost: null };
+  const outputs: Record<string, RecipeValue | RecipeList> = {};
+  const lost: string[] = [];
+  for (const [leaf, output] of Object.entries(r.outputs)) {
+    const one = readSourceRecipe({ v: RECIPE_VERSION, sourceId, configRevision, outputs: { [leaf]: output } }, sourceId, configRevision);
+    if (one.status === 'ok') outputs[leaf] = one.recipe.outputs[leaf];
+    else lost.push(leaf);
+  }
+  return { outputs, lost };
+}
 
 /**
  * The one write a confirmation makes: the reviewed mapping's bindings and the recipe for every
@@ -215,7 +248,10 @@ export type ConnectorPlan =
  * stored. A reused source keeps its config revision, so the recipe is stamped with it; a new one
  * starts at 1. The configuration is rebuilt from known keys only and the recipe let through only
  * when `readSourceRecipe` reads it. A stored recipe it cannot read (made for another source or
- * config revision, malformed, or of a later version) refuses the save rather than being replaced.
+ * config revision, malformed) refuses the save, naming the graphics whose reading it would change,
+ * and is written over only on an explicit `replace`: then each output that still reads on its own
+ * is kept, the rest dropped, and a list another graphic reads starts again from its record key and
+ * default columns. A recipe of a later version is always refused (it is read-only here).
  */
 export function connectorPlan(o: {
   graphic: string;
@@ -233,6 +269,8 @@ export function connectorPlan(o: {
   /** The adapter a NoaCG read goes through (obs-scenes OS5b, B2): a setting, null for none, or
    *  absent to keep what the source holds. Kept only beside `read`; never moves the revision. */
   adapter?: BracketAdapter | null;
+  /** The operator's explicit replace of a stored recipe this build cannot read. */
+  replace?: boolean;
 }): ConnectorPlan {
   const { id } = o.source;
   // A reused source is read the way the route reads it; a new one starts at config revision 1.
@@ -247,15 +285,15 @@ export function connectorPlan(o: {
 
   // What the source already holds, for the leaves another graphic still reads.
   const before = stored ? readSourceRecipe(stored.mapping, id, configRevision) : null;
-  // A stored recipe this build cannot read is refused, never replaced: its outputs (another
-  // graphic's reading of a leaf, a format) cannot be carried over, so a new recipe would drop them.
-  if (before?.status === 'invalid' || before?.status === 'read-only') {
-    const why = before.status === 'invalid' ? before.error : `it is version ${before.version}, a later one`;
-    return { error: `This connector's saved mapping cannot be read here (${why}). It is kept as it is: saving would drop how its fields read it.` };
-  }
+  const refusal = (why: string) => `This connector's saved mapping cannot be read here (${why}). It is kept as it is: saving would drop how its fields read it.`;
+  // A later version is read-only here: never replaced.
+  if (before?.status === 'read-only') return { error: refusal(`it is version ${before.version}, a later one`) };
+  // An unreadable one is replaced only explicitly: its unreadable outputs (another graphic's
+  // reading of a leaf, a format) cannot be carried over, so a new recipe drops them.
+  const usable = stored ? usableOutputs(stored.mapping, id, configRevision) : { outputs: {}, lost: [] as string[] };
   const outputs: Record<string, RecipeValue | RecipeList> = {};
   const lists: Record<string, SourceListAdapter> = {};
-  if (before?.status === 'ok') for (const [leaf, out] of Object.entries(before.recipe.outputs)) if (bound.has(leaf)) outputs[leaf] = out;
+  for (const [leaf, out] of Object.entries(usable.outputs)) if (bound.has(leaf)) outputs[leaf] = out;
   for (const [leaf, adapter] of Object.entries(stored?.lists ?? {})) if (bound.has(leaf)) lists[leaf] = adapter;
 
   const byPath = new Map(o.collections.map((c) => [c.path, c]));
@@ -274,13 +312,33 @@ export function connectorPlan(o: {
     const leaf = path.slice(prefix.length);
     const adapter = o.adapters[fieldId];
     const collection = byPath.get(path);
-    const stored = before?.status === 'ok' ? before.recipe.outputs[leaf] : undefined;
+    const stored = hasOwn(usable.outputs, leaf) ? usable.outputs[leaf] : undefined;
     if (adapter && collection) {
       outputs[leaf] = listOutput(collection, adapter, o.columns[fieldId], stored);
       lists[leaf] = adapter;
     } else if (!adapter && !stored && !shaped) {
       outputs[leaf] = { from: leaf };
       delete lists[leaf];
+    }
+  }
+
+  if (before?.status === 'invalid') {
+    const losing = (leaf: string) => usable.lost === null || usable.lost.includes(leaf);
+    if (!o.replace) {
+      // Who reads a leaf whose output goes: another graphic, or a field of this one the review
+      // does not show (the review's own rows are remade as it shows them).
+      const replaces = sourcePaths(after, id)
+        .filter((p) => losing(p.path.slice(prefix.length)) && !(p.graphic === o.graphic && reviewed.has(p.fieldId)))
+        .map((p) => p.graphic);
+      return { error: refusal(before.error), replaces: [...new Set(replaces)].sort() };
+    }
+    // A list left with no output would be read whole, every key of every record: it starts again
+    // from its record key and default columns, so the sample must carry it.
+    for (const leaf of bound) {
+      if (hasOwn(outputs, leaf) || !hasOwn(lists, leaf)) continue;
+      const collection = byPath.get(`${prefix}${leaf}`);
+      if (!collection) return { error: `This mapping cannot be replaced: the sample has no ${leaf} list.` };
+      outputs[leaf] = listOutput(collection, lists[leaf], undefined, undefined);
     }
   }
 
@@ -318,7 +376,7 @@ export function needsRepair(
   const offered = new Set([...offers.scalars.map((s) => s.path), ...offers.collections.map((c) => c.path)]);
   const input = (path: string) => {
     const leaf = path.slice(prefix.length);
-    return Object.prototype.hasOwnProperty.call(outputs, leaf) ? `${prefix}${outputs[leaf].from}` : path;
+    return hasOwn(outputs, leaf) ? `${prefix}${outputs[leaf].from}` : path;
   };
   return new Set(Object.entries(current).filter(([, path]) => path.startsWith(prefix) && !offered.has(input(path))).map(([fieldId]) => fieldId));
 }

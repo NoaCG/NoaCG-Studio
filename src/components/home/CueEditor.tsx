@@ -3,7 +3,7 @@ import { saveAs } from 'file-saver';
 import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
-import { chosenPath, externalReadOnly, mappingEntries, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type ResolvedValues } from '../../model/productionData';
+import { chosenPath, externalReadOnly, mappingEntries, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
 import { nextRow, type CueDataRow } from '../../control/cueData';
 import { groupHeading, type CueFieldGroup } from '../../control/cueFieldGroups';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
@@ -38,7 +38,7 @@ import { FEED_ROUTE_TIMEOUT_MS, normalizeFeedAddress, readFeedRoute } from '../.
 import { fileRead, type FileFormat, type FileHandleLike } from '../../control/fileSource';
 import { canPickFiles, pickFile, saveFileHandle, loadFileHandle, allowFile } from '../../control/fileHandles';
 import { apiOffers, isApiPath } from '../../control/anotherSystem';
-import { columnsFor, connectorPlan, jsonOffers, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource } from '../../control/connectorReview';
+import { columnsFor, connectorPlan, jsonOffers, usableOutputs, LIST_CELLS, needsRepair, proposeConnector, readConnectorSample, type ConnectorSource } from '../../control/connectorReview';
 import { collectionReads, JSON_DEFAULT_EVERY_MS, jsonEveryMs } from '../../control/jsonSource';
 import { bracketReviewSample, bracketRowKeys, bracketRowPaths, bracketSectionKeys, bracketSectionPaths, FIELDS_FOR, PLAYER_FIELD_KEYS, readSourceAdapter, type BracketAdapter, type BracketFieldKey, type PlayerFieldKey } from '../../control/bracketAdapter';
 import { projectSource, type CollectionEntity } from '../../control/sourceMapping';
@@ -321,7 +321,8 @@ function CueConnectReview({
       ? proposeMapping(fields, offered, bound, refuses, holds)
       : [];
   // A bound leaf needs repair when the input the saved recipe reads for it is gone from the sample.
-  const savedOutputs = reuse?.kind === 'external' ? (reuse.config.mapping?.outputs ?? {}) : {};
+  // Only outputs this build reads: a malformed one stored past the review is not read here.
+  const savedOutputs = reuse?.kind === 'external' ? usableOutputs(reuse.config.mapping, reuse.id, reuse.config.configRevision).outputs : {};
   // A bracket's paths are made by its adapter, not found in the answer: none is "gone" from it.
   const repairs = offers && !bracket ? needsRepair(bound, id, offers, savedOutputs) : new Set<string>();
   /** What a row may pick: a list field the sample's lists, any other its values. */
@@ -348,8 +349,8 @@ function CueConnectReview({
   // leave them, every field on the path, one form for all of them (sheetSource `pathValue`).
   const proposed = { ...(show.bindings ?? {}), [poolGraphic.name]: { ...bound, ...Object.fromEntries(entries.map((e) => [e.fieldId, e.path ?? ''])) } };
   const drawn = (g: string) => (g === poolGraphic.name ? descriptors : fieldsOf(g));
-  const plan = json
-    ? connectorPlan({
+  const planInput: Parameters<typeof connectorPlan>[0] | null = json
+    ? {
         graphic: poolGraphic.name,
         bindings: show.bindings,
         source: reusedConnector ? { ...reusedConnector, label: label.trim() || reusedConnector.label } : { id, label: label.trim() || poolGraphic.name, endpoint: json.json },
@@ -361,13 +362,21 @@ function CueConnectReview({
         // Not offered: whatever the source holds stays (R13).
         ...(noacgEvery === undefined ? {} : { read: noacgEvery === null ? null : { everyMs: jsonEveryMs(noacgEvery) } }),
         ...(bracketSetting?.for === id ? { adapter: bracketSetting.adapter } : {}),
-      })
+      }
     : null;
+  const plan = planInput ? connectorPlan(planInput) : null;
+  /** The graphics an explicit replace of the unreadable saved mapping the save refused changes. */
+  const replaces = plan && 'error' in plan && saveError === plan.error ? plan.replaces : undefined;
   const projection =
     plan && !('error' in plan)
       ? projectSource({ sourceId: id, payload: reviewed!.sample, bindings: plan.bindings, fieldsOf: drawn, lists: plan.source.config.lists, mapping: plan.source.config.mapping, configRevision: plan.source.config.configRevision })
       : null;
   const leafOf = (path: string) => path.slice(`external.${id}.`.length);
+  /** A leaf's own output: `constructor` is a leaf, never what every object inherits. */
+  const outputAt = (outputs: Record<string, RecipeValue | RecipeList>, path: string) => {
+    const leaf = leafOf(path);
+    return Object.prototype.hasOwnProperty.call(outputs, leaf) ? outputs[leaf] : undefined;
+  };
   /** A field already showing this source's value whose output the review changes: the database
    *  writes it again only when the provider's answer changes (docs/DATA_API.md), so it says so. */
   const storedOutputs = savedOutputs;
@@ -377,7 +386,7 @@ function CueConnectReview({
     path !== null &&
     path === bound[fieldId] &&
     (values[fieldId] ?? '') !== '' &&
-    JSON.stringify(storedOutputs[leafOf(path)]) !== JSON.stringify(plannedOutputs[leafOf(path)]);
+    JSON.stringify(outputAt(storedOutputs, path)) !== JSON.stringify(outputAt(plannedOutputs, path));
   const writes = (path: string): string | null =>
     projection ? (projection.writes[path] ?? null) : pathValue(connectedFields(proposed, path, drawn), sample.get(path) ?? '');
   /** Whether the read says anything for a path: a connector's whole sample, else its offered values. */
@@ -496,11 +505,7 @@ function CueConnectReview({
   const confirm = async () => {
     if (!read || 'error' in read || saving) return;
     if ('api' in read) return finish(connectApiFields(show.id, entries), null);
-    if ('json' in read) {
-      if (!plan || 'error' in plan) return setSaveError(plan?.error ?? 'Nothing to connect.');
-      if (bracketProblem) return setSaveError(`The bracket cannot be read: ${bracketProblem}.`);
-      return finish(connectConnectorSource(show.id, plan.source, plan.entries, plan.fence), null);
-    }
+    if ('json' in read) return connectJson(plan);
     if (id === '') return;
     // A new file's handle is kept in this browser first, so the reader finds it at its first read.
     if (!reuse && 'file' in read) await saveFileHandle(id, read.file.handle);
@@ -519,6 +524,12 @@ function CueConnectReview({
     let result = connectShowSource(show.id, source, entries);
     if (!result.error && reuse && label.trim() && label.trim() !== reuse.label) result = { ...result, shows: renameShowSource(show.id, reuse.id, label) };
     await finish(result, source.id);
+  };
+  /** A connector's one write. Replace the saved mapping passes the replacing plan (#2916). */
+  const connectJson = (made: ReturnType<typeof connectorPlan> | null) => {
+    if (!made || 'error' in made) return setSaveError(made?.error ?? 'Nothing to connect.');
+    if (bracketProblem) return setSaveError(`The bracket cannot be read: ${bracketProblem}.`);
+    return finish(connectConnectorSource(show.id, made.source, made.entries, made.fence), null);
   };
   /** The one write's outcome: the review closes only once storage has agreed to it. */
   const finish = async (result: { shows: Show[]; error: string | null; refused: { fieldId: string }[] }, sourceToRead: string | null) => {
@@ -859,7 +870,7 @@ function CueConnectReview({
                       <ConnectorColumns
                         fieldId={row.fieldId}
                         collection={list}
-                        picked={columnsFor(list, adapters[row.fieldId], columns[row.fieldId], path === null ? undefined : storedOutputs[leafOf(path)])}
+                        picked={columnsFor(list, adapters[row.fieldId], columns[row.fieldId], path === null ? undefined : outputAt(storedOutputs, path))}
                         onPick={(next) => setColumns((c) => ({ ...c, [row.fieldId]: next }))}
                       />
                     </td>
@@ -873,12 +884,19 @@ function CueConnectReview({
             {matched} connected · {attention} need{attention === 1 ? 's' : ''} attention · Used by {usedBy} cue{usedBy === 1 ? '' : 's'}
             {removed.length > 0 && <span className="status-warn" data-testid="cue-connect-removed"> · {removed.join(', ')} no longer in this production</span>}
           </p>
+          {/* Above the buttons: they do not wrap, so a refusal beside them would be squeezed. */}
+          {saveError && (
+            <p className="status-warn" data-testid="cue-connect-save-error">
+              {saveError}
+              {replaces && replaces.length > 0 && <> Replacing it changes how {replaces.length === 1 ? `${replaces[0]} reads` : `${replaces.slice(0, -1).join(', ')} and ${replaces[replaces.length - 1]} read`} this connector.</>}
+            </p>
+          )}
+          {replaces && planInput && (
+            <button type="button" disabled={saving} onClick={() => void connectJson(connectorPlan({ ...planInput, replace: true }))} data-testid="cue-connect-replace">
+              Replace the saved mapping
+            </button>
+          )}
           <div className="row">
-            {saveError && (
-              <p className="status-warn" data-testid="cue-connect-save-error">
-                {saveError}
-              </p>
-            )}
             <button type="button" className="primary" disabled={(noTab && !firstTab) || saving} onClick={() => void confirm()} data-testid="cue-connect-confirm">
               {api ? 'Connect to another system' : 'Connect'}
             </button>
