@@ -357,6 +357,14 @@ export function useRundownHistory(
       if (!owns()) return result.settled;
       callbacks.current.update(loadShows());
       if (!result.settled && valid() && result.error) callbacks.current.note(result.error);
+      // A later write of this page can hide the recovered text in the mirror: a hide-time save made
+      // while the recovery was committing, which its transaction then refuses (#2885). Judge once the
+      // writes already staged have settled, as `perform` does after its own commit.
+      if (result.change && cueTextKey(fresh() ?? {}, edit.cueId) !== cueTextKey(result.change.after, edit.cueId)) {
+        await Promise.all(unsettledWrites('spx-gfx-shows').map(write => write.settled));
+        if (!owns()) return result.settled;
+        callbacks.current.update(loadShows());
+      }
       // A recovery that landed is a step even once no longer owed: typing that starts while it is
       // out stops it being owed, and its write was judged inside the transaction (#2839).
       const current = result.change && fresh();
