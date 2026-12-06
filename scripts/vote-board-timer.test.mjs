@@ -50,6 +50,18 @@ test('a saved imported vote board walks the arc with no window', () => {
   assert.ok(main(board).transitions.some((t) => t.to === 'closed' && t.trigger === 'operator' && t.event === 'close'));
 });
 
+test('an off-shape animation block passes through untouched, never a crash', () => {
+  const at = board.indexOf('var NOACG_ANIM = ') + 'var NOACG_ANIM = '.length;
+  const end = board.indexOf('\n};', at) + 2;
+  for (const literal of [
+    '{"version":2,"machine":{"groups":{}}}',
+    '{"version":2,"machine":{"groups":[{"id":"main","states":{},"transitions":[{"to":"closed","trigger":"operator","event":"close"}]}]}}',
+  ]) {
+    const js = board.slice(0, at) + literal + board.slice(end);
+    assert.equal(prepareOutRuntime(js), js, literal);
+  }
+});
+
 test('a board saved with the old 20-second window loses it; a window drawn by hand stays', () => {
   const saved = withWindow(20);
   assert.equal(main(saved).transitions.filter((t) => t.trigger === 'timer').length, 1);

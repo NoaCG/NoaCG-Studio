@@ -1,4 +1,4 @@
-import { locateAnimData, losslessAnimData, serializeAnimData, type AnimData } from './animData';
+import { locateAnimData, losslessAnimData, parseAnimData, serializeAnimData, type AnimData } from './animData';
 import { STOP_AGAIN_GUARD_JS, writeOutData } from '../templates/shared/animRuntime';
 import { upgradeSvgFitRuntime } from '../assets/svgFitUpgrade';
 
@@ -47,20 +47,29 @@ function dropVotingWindow(js: string): string {
   } catch {
     return js;
   }
+  // Off-shape data degrades rather than crashes (blocks/AGENTS.md): only a block the reader accepts
+  // is walked, and every list is checked before it is read.
+  if (!parseAnimData(js) || !Array.isArray(stored.machine?.groups)) return js;
   let dropped = false;
-  for (const group of stored.machine?.groups ?? []) {
+  for (const group of stored.machine.groups) {
+    if (!Array.isArray(group?.states) || !Array.isArray(group.transitions)) continue;
     const voteArc =
-      group.states?.some((s) => s.id === 'called') &&
-      group.transitions?.some((t) => t.to === 'closed' && t.trigger === 'operator' && t.event === 'close');
+      group.states.some((s) => s?.id === 'called') &&
+      group.transitions.some((t) => t?.to === 'closed' && t.trigger === 'operator' && t.event === 'close');
     if (!voteArc) continue;
-    const kept = group.transitions.filter((t) => !(t.to === 'closed' && t.trigger === 'timer' && t.after === 20));
+    const kept = group.transitions.filter((t) => !(t?.to === 'closed' && t.trigger === 'timer' && t.after === 20));
     if (kept.length === group.transitions.length) continue;
     group.transitions = kept;
     dropped = true;
   }
   if (!dropped) return js;
-  const literal = serializeAnimData(stored);
-  if (!sameContent(JSON.parse(literal), stored)) return js;
+  let literal: string;
+  try {
+    literal = serializeAnimData(stored);
+    if (!sameContent(JSON.parse(literal), stored)) return js;
+  } catch {
+    return js;
+  }
   return js.slice(0, at.start) + literal + js.slice(at.end);
 }
 
