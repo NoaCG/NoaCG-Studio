@@ -72,21 +72,25 @@ passes (the PR says `Refs`, not `Fixes`).
 
 ## Stability under CI conditions
 
-One recorded failure with this signature for this spec. Window (the same rule for #2922, #2927 and
-#2930): the CI readings of the failing test as it stands, from its last change before the
-quarantine entry to the entry, one reading per push to `main`. The failing test last changed in
-99e1d75 (merged 2026-11-13); the later c80c1463 (2026-12-04) changed only the `seek` helper, which
-this test does not call. CI push runs on `main` from 2026-11-14T00:00Z to the entry run's start,
-2026-12-06T00:17:02Z: 213 (`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`,
-`total_count`). p = 1/213 = 0.00469. (The quarantine entry's count of 5 is the number of times the
-spec has entered quarantine over its history, from several causes, for example #2717.)
+One recorded failure with this signature for this spec, on `main`. Window (one rule for #2922, #2927 and #2930): the CI readings of the failing test from the last
+change on `main` to that test or to a helper it calls, up to its quarantine entry; one reading per
+push to `main` (the CI run, or the quarantine run while the spec was quarantined), and only
+failures on `main` count.
 
-n >= ln(0.05) / ln(1 - 0.00469) = 2.996 / 0.004706 = 637. One endurance job holds at most 400
+The failing test last changed in 99e1d75 (on `main` 2026-11-13T22:58:20Z); the later c80c1463
+(2026-12-04) changed only the `seek` helper, which this test does not call. The other quarantine
+entry in the window (2026-11-23) failed at lines 88 and 99, the #2717 cause, not this test. CI
+push runs on `main` from 2026-11-13T22:58:20Z to the entry run's start, 2026-12-06T00:17:02Z: 214
+(`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`, `total_count`). p = 1/214 =
+0.00467. (The quarantine entry's count of 5 is the number of times the spec has entered quarantine
+over its history, from several causes, for example #2717.)
+
+n >= ln(0.05) / ln(1 - 0.00467) = 2.996 / 0.004684 = 640. One endurance job holds at most 400
 offline repeats.
 
 First count, written before its runs: 600, as two runs of 300, from a window starting 2026-11-20
 with no stated reason (the second opinion on #2931 found the same start date unexplained). With
-the window above, 600 is short of 637.
+the window above, 600 is short of 640.
 
 **Count now: 900**, the 600 already run plus one more run of 300, written here before that run:
 `npm run trial:editor-foundation-held-evaluate -- --minutes 70` through `endurance.yml` on this
