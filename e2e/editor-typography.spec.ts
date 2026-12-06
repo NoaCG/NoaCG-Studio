@@ -526,10 +526,19 @@ test('a face that loads after the page settled still leaves each shrunk name ins
     stage.style.display = '';
     (window as unknown as { fitPlacedText(): void }).fitPlacedText();
     // Listeners run in the order they were added, so the runtime's own refit has run when this hears it.
-    while (faces().some(face => face.status !== 'loaded')) {
-      await new Promise(done => document.fonts.addEventListener('loadingdone', done, { once: true }));
+    while (faces().some(face => face.status === 'unloaded' || face.status === 'loading')) {
+      await new Promise(done => { for (const type of ['loadingdone', 'loadingerror']) document.fonts.addEventListener(type, done, { once: true }); });
     }
-    return { fallbackReady, pendingBefore, rows: [...stage.querySelectorAll<HTMLElement>('.line')].map(line => {
+    const lines = [...stage.querySelectorAll<HTMLElement>('.line')];
+    const sizes = () => lines.map(line => getComputedStyle(line).fontSize);
+    // A face can land mid-entrance. A Pop on one placed line scales it and not its slot; the
+    // fit it takes then must be the one it takes at rest.
+    const atRest = sizes();
+    for (const line of lines) line.style.transform = 'scale(0.5)';
+    (window as unknown as { fitPlacedText(): void }).fitPlacedText();
+    const midEntrance = sizes();
+    for (const line of lines) line.style.transform = '';
+    return { fallbackReady, pendingBefore, faces: faces().map(face => face.status), atRest, midEntrance, rows: lines.map(line => {
       const range = document.createRange(); range.selectNodeContents(line);
       return { family: line.style.fontFamily, text: line.textContent, room: line.parentElement!.getBoundingClientRect().width,
         width: line.getBoundingClientRect().width, glyphs: range.getBoundingClientRect().width, size: parseFloat(getComputedStyle(line).fontSize) };
@@ -537,6 +546,8 @@ test('a face that loads after the page settled still leaves each shrunk name ins
   }, { runtime, names: ['Maximilian Oberhausen', 'Team Vitality Academy'] });
   expect(result.fallbackReady).toBe(true);
   expect(result.pendingBefore).toEqual(['unloaded', 'unloaded']);
+  expect(result.faces).toEqual(['loaded', 'loaded']);
+  expect(result.midEntrance).toEqual(result.atRest);
   expect(result.rows).toHaveLength(4);
   for (const row of result.rows) {
     const said = JSON.stringify(row);

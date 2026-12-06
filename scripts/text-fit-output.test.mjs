@@ -29,12 +29,17 @@ test('the current runtime refits when a face lands after ready (#775)', () => {
     fonts: { ready: { then() {} }, addEventListener: (type, fn) => heard.push([type, fn]) } } };
   runInNewContext(TEXT_FIT_RUNTIME_JS, context);
   assert.deepEqual(heard.map(([type]) => type), ['loadingdone']);
-  assert.equal(heard[0][1], context.fitPlacedText);
+  const order = [];
+  context.stretchDesignWidth = () => order.push('stretch');
+  context.fitPlacedText = () => order.push('fit');
+  heard[0][1]();
+  assert.deepEqual(order, ['stretch', 'fit'], 'a late face refits as update() does: widen, then shrink');
 });
 
 test('custom, partial, duplicate, newer, unknown and SVG runtimes stay byte-identical', () => {
   for (const js of [old.replace('var FIT_MIN_RATIO = 0.55;', 'var FIT_MIN_RATIO = 0.6;'), old.slice(30), old + '\n' + old,
-    old + '\n' + TEXT_FIT_RUNTIME_JS, v2.replace('settle < 12', 'settle < 20'), v2 + '\n' + v2, TEXT_FIT_RUNTIME_JS, 'function fitPlacedText() { /* mine */ }',
+    old + '\n' + TEXT_FIT_RUNTIME_JS, v2.replace('settle < 12', 'settle < 20'), v2 + '\n' + v2,
+    v2 + TEXT_FIT_RUNTIME_JS.slice(TEXT_FIT_RUNTIME_JS.indexOf('\n\n// …and whenever')).replace('fitPlacedText();\n  });', 'myRefit();\n  });'), TEXT_FIT_RUNTIME_JS, 'function fitPlacedText() { /* mine */ }',
     'function fitSvgText() {}\n' + old, 'function update(data) { return data; }\r\n']) assert.equal(preparePlacedTextOutput(js), js);
 });
 
@@ -43,10 +48,13 @@ test('custom, partial, duplicate, newer, unknown and SVG runtimes stay byte-iden
 function model(runtime, { room = 1043, width = size => Math.round(size) * 22.25, design = 48 } = {}) {
   let reads = 0;
   const size = () => parseFloat(el.style.fontSize) || design;
-  const el = { style: { fontSize: '' }, parentNode: { getBoundingClientRect: () => { reads++; return { width: room }; } },
-    getBoundingClientRect: () => { reads++; return { width: width(size()) }; } };
+  // Old runtimes read screen boxes, the current one layout widths; both count as geometry reads.
+  const slot = { nodeType: 1, getBoundingClientRect: () => { reads++; return { width: room }; } };
+  const el = { style: { fontSize: '' }, parentNode: slot, getBoundingClientRect: () => { reads++; return { width: width(size()) }; } };
+  const style = node => ({ fontSize: String(size()), boxSizing: 'content-box', paddingLeft: '0px', paddingRight: '0px',
+    borderLeftWidth: '0px', borderRightWidth: '0px', get width() { reads++; return (node === slot ? room : width(size())) + 'px'; } });
   const context = { document: { readyState: 'loading', addEventListener() {}, querySelectorAll: () => [el] },
-    window: { getComputedStyle: () => ({ fontSize: String(size()) }) } };
+    window: { getComputedStyle: style } };
   runInNewContext(runtime, context);
   const fit = () => { reads = 0; context.fitPlacedText(); return { size: size(), width: width(size()), reads }; };
   return { fit, room, design };
