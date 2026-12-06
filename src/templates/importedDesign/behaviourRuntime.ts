@@ -1061,8 +1061,9 @@ function noacgGaugeDrawn(el) {
 // (a layer turned exactly 45 degrees counts as across). So its own length is carried through
 // every transform above it (getScreenCTM): a bar drawn tall and turned a quarter to lie flat grows
 // from the end now on the left, a bar drawn across and turned upright from the end now at the
-// bottom. A REFLECTION is the designer's choice and is kept: a mirrored bar grows from the other
-// end, the way its own drawing does (and a group flipping in on its entrance changes nothing).
+// bottom. A MIRROR ALONG ITS LENGTH is the designer's choice and is kept: a bar mirrored left to
+// right grows from its own start, now on the right (and a group flipping in on its entrance
+// changes nothing). A mirror across its length (a bar flipped top to bottom) changes no end.
 // A matrix that flattens the layer (a group at scale 0 mid-entrance) says nothing: the layer's own
 // transform answers for now, else the last answer stands, and the screen is read again next paint.
 function noacgGaugeEnd(el, drawn) {
@@ -1078,7 +1079,10 @@ function noacgGaugeEnd(el, drawn) {
   }
   var v = drawn.upright ? { x: m.c, y: m.d } : { x: m.a, y: m.b };
   var far = Math.abs(v.x) >= Math.abs(v.y) ? v.x < 0 : v.y > 0;
-  drawn.far = m.a * m.d - m.b * m.c < 0 ? !far : far;
+  // A mirror ALONG its length still has its thickness facing the way it was drawn (down for a bar,
+  // right for a column); one across its length does not, and is only the screen rule's business.
+  var along = drawn.upright ? m.a > 0 && Math.abs(m.a) >= Math.abs(m.b) : m.d > 0 && Math.abs(m.d) > Math.abs(m.c);
+  drawn.far = m.a * m.d - m.b * m.c < 0 && along ? !far : far;
   return drawn;
 }
 
