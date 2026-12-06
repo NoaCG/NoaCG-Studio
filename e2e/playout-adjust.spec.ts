@@ -304,14 +304,14 @@ async function styledStage(page: Page, imported = false, design = 'lt01') {
 }
 
 /** Send a fold's resolved style to the stage as Take sends it. */
-async function sendStyle(page: Page, record: unknown, imported: { family: string; assetPath: string }[] = []) {
+async function sendStyle(page: Page, record: unknown, imported: { family: string; assetPath: string }[] = [], name = NAME) {
   await page.evaluate(async ({ record, imported, name }) => {
     const A = await __noacgImport('/src/control/cueAdjust.ts');
     const St = await __noacgImport('/src/control/cueStyle.ts');
     const style = St.resolveStyle(A.effectiveAdjust(record, undefined), imported);
     const stage = (window as unknown as { __stage: { apply: (g: string, m: unknown) => void } }).__stage;
     stage.apply('L3', { t: 'update', data: { f0: name }, appearance: A.appearanceOf(null, style) });
-  }, { record, imported, name: NAME });
+  }, { record, imported, name });
 }
 
 /** The fonts Chromium drew the name line with, by the frame's own DOM. */
@@ -401,6 +401,55 @@ test('the latest request wins: a slow face that loads after a newer choice does 
   await page.waitForTimeout(2_500);
   expect(await doc.locator('html').evaluate((h) => h.style.getPropertyValue('--font-heading'))).toContain('Inter');
   expect(await page.evaluate(() => (window as unknown as { __restyled: number[] }).__restyled), 'only the newer style refitted').toEqual([2]);
+});
+
+test('the hold belongs to the newest style: an older style\'s timer never lets the newer one\'s Update through early', async ({ page }) => {
+  // Issue #1755. Archivo never arrives in time, so the older style is let go by its own 400 ms
+  // timer, while the newer one (Inter, 1 s late) is waiting behind it. The Update that rides the
+  // newer style must stay held until Inter is in or the newer style's OWN 400 ms has passed.
+  await page.route('**/fonts/archivo*.woff2', async (route) => {
+    await new Promise((r) => setTimeout(r, 5_000));
+    await route.continue();
+  });
+  await page.route('**/fonts/inter*.woff2', async (route) => {
+    await new Promise((r) => setTimeout(r, 1_000));
+    await route.continue();
+  });
+  const doc = await styledStage(page);
+  await doc.locator('html').evaluate(() => {
+    type Seen = { f0: string; at: number; interIn: boolean };
+    const w = window as unknown as { update: (d: string) => void; __updates: Seen[]; __newerAt: number | null };
+    const own = w.update;
+    w.__updates = [];
+    w.__newerAt = null;
+    const inter = () => [...document.fonts].filter((f) => f.family.includes('Inter'));
+    w.update = (d: string) => {
+      const faces = inter();
+      w.__updates.push({ f0: JSON.parse(d).f0, at: performance.now(), interIn: faces.length > 0 && faces.every((f) => f.status === 'loaded') });
+      own(d);
+    };
+    // When the newer style starts: the moment the document is given Inter.
+    new MutationObserver(() => {
+      if (w.__newerAt == null && document.documentElement.style.getPropertyValue('--font-heading').includes('Inter')) w.__newerAt = performance.now();
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+  });
+  await sendStyle(page, { v: 1, font: { fontId: 'archivo' } }, [], 'Older');
+  await page.waitForTimeout(150);
+  await sendStyle(page, { v: 1, font: { fontId: 'inter' } }, [], 'Newer');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __restyled: number[] }).__restyled), { timeout: 10_000 }).toEqual([2]);
+  const { updates, newerAt } = await doc.locator('html').evaluate(() => {
+    const w = window as unknown as { __updates: { f0: string; at: number; interIn: boolean }[]; __newerAt: number | null };
+    return { updates: w.__updates, newerAt: w.__newerAt };
+  });
+  expect(newerAt, 'the newer style reached the document').not.toBeNull();
+  const newer = updates.find((u) => u.f0 === 'Newer');
+  expect(newer, `the newer Update ran: ${JSON.stringify(updates)}`).toBeTruthy();
+  // Held for its own face or its own 400 ms (a timer is never early; 20 ms for the observer's lag).
+  const held = newer!.at - newerAt!;
+  expect(newer!.interIn || held >= 380, `the newer Update ran ${Math.round(held)} ms into its own hold, before its face`).toBe(true);
+  // Its face came after that hold, so the newest style refits once it is in, with the newer values.
+  expect(updates.at(-1)).toMatchObject({ f0: 'Newer', interIn: true });
+  expect(await doc.locator('html').evaluate((h) => h.style.getPropertyValue('--font-heading'))).toContain('Inter');
 });
 
 test('a refit a colour change overtook is still done: the face it waited for is the one now loading', async ({ page }) => {
