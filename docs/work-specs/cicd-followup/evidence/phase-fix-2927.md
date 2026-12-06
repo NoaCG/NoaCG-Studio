@@ -72,21 +72,30 @@ passes (the PR says `Refs`, not `Fixes`).
 
 ## Stability under CI conditions
 
-One recorded failure with this signature for this spec. (The quarantine entry's count of 5 is
-the number of times the spec has entered quarantine over its history, from several causes, for
-example #2717; more failures would only raise p and make the count below more conservative.) Upper bound on readings: one per push to
-`main` from 2026-11-20 to 2026-12-06, 188 CI push runs. p >= 1/188 = 0.00532.
+One recorded failure with this signature for this spec. Window (the same rule for #2922, #2927 and
+#2930): the CI readings of the failing test as it stands, from its last change before the
+quarantine entry to the entry, one reading per push to `main`. The failing test last changed in
+99e1d75 (merged 2026-11-13); the later c80c1463 (2026-12-04) changed only the `seek` helper, which
+this test does not call. CI push runs on `main` from 2026-11-14T00:00Z to the entry run's start,
+2026-12-06T00:17:02Z: 213 (`actions/workflows/ci.yml/runs?branch=main&event=push&created=...`,
+`total_count`). p = 1/213 = 0.00469. (The quarantine entry's count of 5 is the number of times the
+spec has entered quarantine over its history, from several causes, for example #2717.)
 
-n >= ln(0.05) / ln(1 - 0.00532) = 2.996 / 0.005334 = 562. One endurance job holds at most 400
-offline repeats, so **the count is 600, as two runs of 300**, written here before either runs:
-`npm run trial:editor-foundation-held-evaluate -- --minutes 70` through `endurance.yml` twice on
-this branch's head (CI's one worker, retries off). Passing means 600 of 600. Both runs were
-dispatched on ba1dd59; the commit after it changes only `seek` and `resetMetrics`, which the
-trial's test does not call, so the trial still measures the code that lands.
+n >= ln(0.05) / ln(1 - 0.00469) = 2.996 / 0.004706 = 637. One endurance job holds at most 400
+offline repeats.
 
-Result: **600 of 600 passed**, zero failures: endurance run 47614751598 (job 145972234328,
-36.2 min) and run 47615363405 (job 145981732563, 25.5 min), both on ba1dd59, each "Trial
-verdict: 300 of 300 runs passed (300 asked for) - PASS".
+First count, written before its runs: 600, as two runs of 300, from a window starting 2026-11-20
+with no stated reason (the second opinion on #2931 found the same start date unexplained). With
+the window above, 600 is short of 637.
+
+**Count now: 900**, the 600 already run plus one more run of 300, written here before that run:
+`npm run trial:editor-foundation-held-evaluate -- --minutes 70` through `endurance.yml` on this
+branch's head (CI's one worker, retries off). Passing means 900 of 900. The trial's test does not
+call `seek` or `resetMetrics`, so runs on ba1dd59 and later heads measure the same code.
+
+Results so far: **600 of 600 passed**: endurance run 47614751598 (job 145972234328, 36.2 min) and
+run 47615363405 (job 145981732563, 25.5 min), both on ba1dd59, each "Trial verdict: 300 of 300
+runs passed (300 asked for) - PASS". The third run: pending.
 
 ## Not checked
 
