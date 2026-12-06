@@ -100,7 +100,9 @@ call `seek` or `resetMetrics`, so runs on ba1dd59 and later heads measure the sa
 
 Results so far: **600 of 600 passed**: endurance run 47614751598 (job 145972234328, 36.2 min) and
 run 47615363405 (job 145981732563, 25.5 min), both on ba1dd59, each "Trial verdict: 300 of 300
-runs passed (300 asked for) - PASS". The third run: pending.
+runs passed (300 asked for) - PASS". The third run: **300 of 300 passed**, endurance run
+47622496947 (job 145996489555, 35.5 min) on b142197, the same verdict. **Total: 900 of 900
+passed**, zero failures.
 
 ## Not checked
 
