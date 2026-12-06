@@ -106,11 +106,13 @@ const PROPOSE = ({ markup }) => {
 /** Runs in the browser: the labels the reader gives the text layers. */
 const TEXT_LABELS = ({ markup }) => window.NOACG_SVG.importSvgMarkup(markup).candidates.map((c) => c.label);
 
-/** A Figma quiz row: the answer group holds a plate its designer named and a text Figma named
- *  after its copy. The copy carries no row key, so the row's name is still the text's. */
-const FIGMA_QUIZ_ROWS = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400">`
-  + ['A', 'B'].map((k, i) => `<g id="Answer ${k}"><rect id="Plate" x="0" y="${i * 120}" width="700" height="100" fill="#161B24"/>`
-    + `<text id="${['Amsterdam', 'Helsinki'][i]}" x="20" y="${i * 120 + 60}" font-size="30" fill="#fff">${['Amsterdam', 'Helsinki'][i]}</text></g>`).join('')
+/** Quiz rows whose group name must win: each answer group holds a plate its designer named and a
+ *  text named after copy that is NOT that row of that thing - Figma's copy name, copy with a lone
+ *  letter in it, placeholder copy naming another role, and a bare letter tile. */
+const QUIZ_COPY = ['Amsterdam', 'Is it a bird?', 'Option C', 'D'];
+const FIGMA_QUIZ_ROWS = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">`
+  + ['A', 'B', 'C', 'D'].map((k, i) => `<g id="Answer ${k}"><rect id="Plate" x="0" y="${i * 120}" width="700" height="100" fill="#161B24"/>`
+    + `<text id="${QUIZ_COPY[i]}" x="20" y="${i * 120 + 60}" font-size="30" fill="#fff">${QUIZ_COPY[i]}</text></g>`).join('')
   + `</svg>`;
 
 /** Runs in the browser: build the board as the wizard would, take it, land a vote, and measure
@@ -171,7 +173,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   };
 });
 
-measured(OPTIONS * 2 + 4 * 2, 'vote board bars proposed, square, rounded, row groups and flat groups');
+measured(OPTIONS * 2 + 4 * 2 + runs.figmaQuiz.length, 'vote board bars proposed (square, rounded, row groups, flat groups) and quiz row names');
 
 const wanted = Array.from({ length: OPTIONS }, (_, i) => `${i + 1}: Bar ${i + 1}`);
 
@@ -198,8 +200,8 @@ for (const kind of ['rowGroups', 'flatGroups']) {
   });
 }
 
-test('a Figma text named after its copy still takes its row group\'s name', () => {
-  assert.deepEqual(runs.figmaQuiz, ['Answer A', 'Answer B']);
+test('a text named after copy that is not its row still takes its row group\'s name', () => {
+  assert.deepEqual(runs.figmaQuiz, ['Answer A', 'Answer B', 'Answer C', 'Answer D']);
 });
 
 for (const kind of ['square', 'rounded']) {

@@ -322,11 +322,15 @@ function holdsSeveralTextLayers(node: Element, peers?: readonly Element[]): bool
 export const TOKEN_GAP = /[\s_-]+/;
 export const KEY_TOKEN = /^(?:[A-Za-z]|\d+)$/;
 
-/** A name's row key, upper-cased, when exactly one of its tokens is one: `Option 1` and
- *  `Options 1` are both row 1, `Amsterdam` and `Team 1 Score 2` have none. */
-function rowKeyOf(name: string): string | null {
-  const keys = name.trim().split(TOKEN_GAP).filter((t) => KEY_TOKEN.test(t));
-  return keys.length === 1 ? keys[0].toUpperCase() : null;
+/** A name as a ROW: its key, upper-cased, when exactly one token is one, and the rest (the head)
+ *  lower-cased with a plural `s` dropped, so `Option 1` and `Options 1` are the same row of the
+ *  same thing. Null for `Amsterdam`, for a bare `1`, and for `Team 1 Score 2`. */
+function rowOf(name: string): string | null {
+  const tokens = name.trim().split(TOKEN_GAP).filter(Boolean);
+  const keys = tokens.filter((t) => KEY_TOKEN.test(t));
+  if (keys.length !== 1 || tokens.length === 1) return null;
+  const head = tokens.filter((t) => t !== keys[0]).join(' ').toLowerCase().replace(/s$/, '');
+  return `${keys[0].toUpperCase()}|${head}`;
 }
 
 /** Does this group hold nothing drawn, only text? */
@@ -348,9 +352,11 @@ function holdsOnlyText(g: Element): boolean {
  *  A ROW GROUP is not the name of its text either (#2345). A vote board drawn with each row in
  *  its own group, `<g id="Options 1">` holding `<text id="Option 1">Option 1</text>` and the
  *  `Bar 1` rect, names ROW 1, and the text is that row's option: climbing turned it into
- *  "Options 1", which no role reads, and the board was proposed as nothing. The evidence is the
- *  row key both names carry, on a wrapper that also holds a drawing; Figma's copy names
- *  ("Amsterdam") carry no key, so the quiz rows they sit in still climb to "Answer A". */
+ *  "Options 1", which no role reads, and the board was proposed as nothing. The evidence is that
+ *  both names read as the SAME ROW of the same thing (`rowOf`), on a wrapper that also holds a
+ *  drawing. Anything less climbs as before: Figma's copy names ("Amsterdam", "Is it a bird?")
+ *  are not that row, so a quiz row still takes "Answer A", and placeholder copy naming another
+ *  role ("Option 1" inside "Answer 1") never overrides the row's own name. */
 function candidateName(
   el: Element,
   root: Element,
@@ -366,8 +372,8 @@ function candidateName(
     if (name && node !== el && extraPrefixOf(name)) break;
     if (name) {
       if (!namesItsOwnCopy(node, name)) {
-        const key = ownWords ? rowKeyOf(ownWords) : null;
-        const rowGroup = key !== null && key === rowKeyOf(name) && !holdsOnlyText(node);
+        const row = rowOf(ownWords);
+        const rowGroup = row !== null && row === rowOf(name) && !holdsOnlyText(node);
         if (ownWords && (rowGroup || holdsSeveralTextLayers(node, peers))) return { name: ownWords, fromGroup: false, source: ownNode };
         return { name, fromGroup: ownWords !== '', source: node };
       }
