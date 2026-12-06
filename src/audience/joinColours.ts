@@ -6,6 +6,7 @@
 // they do not:
 //   * body text 4.5:1 against what it sits on (the page, or a card over the page);
 //   * button edges and focus lines 3:1;
+//   * the card's outer border 3:1 against the page, so a card reads as a card on any look;
 //   * text on the accent (the Send button) 4.5:1.
 // Muted text (labels, notes) is a blend toward the background that still passes, never opacity,
 // so a colour that only just passes cannot fall below the line by being dimmed.
@@ -91,6 +92,18 @@ function muted(colour: Rgb, background: Rgb, t: number, ratio: number): Rgb {
   return colour;
 }
 
+/** The card's outer border: the option edge where it also stands out from the page, else the panel
+ *  lifted toward white until it does. A light panel already does, so its border is its own fill
+ *  and the card's edge is the panel meeting the page. */
+function outline(edge: Rgb, panel: Rgb, page: Rgb): Rgb {
+  if (contrast(edge, page) >= AA_EDGE) return edge;
+  for (let k = 0; k < 1; k += 0.05) {
+    const candidate = mix(WHITE, panel, k);
+    if (contrast(candidate, page) >= AA_EDGE) return candidate;
+  }
+  return WHITE;
+}
+
 export const css = ([r, g, b]: Rgb): string => `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
 
 /** The defaults: the studio's control-room colours, used for any slot the look leaves out. */
@@ -108,6 +121,8 @@ export interface JoinColours {
   cardMuted: Rgb;
   /** Field and option borders on a card. */
   cardEdge: Rgb;
+  /** The card's own border, against the page around it. */
+  cardOutline: Rgb;
   accent: Rgb;
   /** Text on an accent fill (Send, a picked option's key). */
   onAccent: Rgb;
@@ -127,13 +142,15 @@ export function joinColours(look: { accent?: unknown; text?: unknown; panel?: un
 
   const text = readable(wantedText, [page], AA_TEXT);
   const cardText = readable(wantedText, [panel], AA_TEXT);
+  const cardEdge = muted(cardText, panel, 0.4, AA_EDGE);
   return {
     text,
     textMuted: muted(text, page, 0.6, AA_TEXT),
     panel,
     cardText,
     cardMuted: muted(cardText, panel, 0.6, AA_TEXT),
-    cardEdge: muted(cardText, panel, 0.4, AA_EDGE),
+    cardEdge,
+    cardOutline: outline(cardEdge, panel, page),
     accent,
     onAccent: readable(null, [accent], AA_TEXT),
     accentLine: readable(accent, [panel], AA_EDGE),

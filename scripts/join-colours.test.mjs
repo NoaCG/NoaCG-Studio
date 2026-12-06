@@ -45,6 +45,7 @@ function pairs(look) {
     ['card text', c.cardText, c.panel, 4.5],
     ['card muted text (.nj-label, .nj-mine li)', c.cardMuted, c.panel, 4.5],
     ['option and field edge', c.cardEdge, c.panel, 3],
+    ['card outer border on page (.nj-card)', c.cardOutline, PAGE, 3],
     ['text on accent (Send)', c.onAccent, c.accent, 4.5],
     ['accent line on card', c.accentLine, c.panel, 3],
     ['accent text on page', c.accentText, PAGE, 4.5],
@@ -92,6 +93,14 @@ test('100,000 random looks meet AA on every covered pair, as rendered', () => {
     if (f.length) bad.push({ look, f });
   }
   assert.equal(bad.length, 0, `${bad.length} looks below AA, first: ${JSON.stringify(bad.slice(0, 3))}`);
+});
+
+test('a light panel keeps a card edge the page can see (#2331)', () => {
+  // The look the check named (worst 1.48:1 before), a white card, and a mid grey with alpha.
+  for (const panel of ['#818181', '#ffffff', 'rgba(120,120,120,.9)', '#000000']) {
+    const look = { accent: '#ffb84d', text: '#222222', panel };
+    assert.deepEqual(failures(look), [], JSON.stringify(look));
+  }
 });
 
 test('a look with no colours, or colours that do not parse, gets the defaults and still meets AA', () => {
