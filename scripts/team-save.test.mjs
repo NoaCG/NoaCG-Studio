@@ -58,6 +58,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
       },
       pendingTeamEdits: () => retained ? { show: retained } : {},
       acknowledgeTeamEdit: (_owner, _id, sent) => { if (JSON.stringify(retained?.local) === JSON.stringify(sent)) retained = null; },
+      forgetTeamEdit: () => { retained = null; },
     },
   };
   // Only seed the controller's existing revision and announce real edits. No save implementation
@@ -480,7 +481,7 @@ function refreshHarness() {
         ? { in: (_col, ids) => { fetched.push(ids); const d = deferred(); docs.push(d); return d.promise; } }
         : { order: () => { if (!reads.headsHeld) return Promise.resolve({ data: heads, error: null }); const d = deferred(); headReads.push(d); return d.promise; } },
       insert: (row) => ({ select: () => ({ single: async () => ({ data: { id: row.id, team_id: row.team_id, updated_at: 'moved', updated_by: 'owner' }, error: null }) }) }),
-      delete: () => ({ eq: (_col, id) => ({ select: async () => ({ data: [{ id }], error: null }) }) }),
+      delete: () => ({ eq: (_col, id) => ({ select: async () => { heads = heads.filter(h => h.id !== id); return { data: [{ id }], error: null }; } }) }),
     }),
     // A database before team designs (live-publishing G5): the state call answers that it is absent.
     rpc: async (name) => (name === 'team_designs_state' ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } } : answers.shift()),
@@ -512,7 +513,7 @@ function refreshHarness() {
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (graphics) => ({ graphics, changed: false }) },
     '../model/durableStore': { canAuthorAccount: () => true, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
-    '../model/teamOutbox': { retainTeamEdit: () => {}, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox },
+    '../model/teamOutbox': { retainTeamEdit: () => {}, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox, forgetTeamEdit: (_owner, id) => { delete outbox[id]; } },
   };
   const setup = `
     export function seedForTest(doc: Show) {
@@ -656,6 +657,77 @@ test('an edit the pass restores from the outbox shows the head the server just l
   assert.equal(h.name('show'), 'Mine');
   assert.equal(h.controller.knownForTest('show').token, 'base', 'the restored edit keeps its base, so its save merges');
   assert.equal(h.controller.getTeamState().heads.show.updatedAt, 't2');
+});
+
+test('a production this tab deletes while the heads are read is not brought back by its outbox edit (#2568)', async () => {
+  const h = refreshHarness();
+  const first = { id: 'show', teamId: 'team', version: 2, name: 'First', graphics: [] };
+  // A tab's first pass: the edit is in the outbox, neither dirty nor on its way.
+  h.outbox.show = { token: 'base', base: first, local: { ...first, name: 'Mine' }, teamId: 'team', updatedBy: 'owner' };
+  h.reads.headsHeld = true;
+  const pass = h.controller.refreshForTest();
+  while (h.headReads.length === 0) await h.settle();
+  const listed = h.heads(); // the list as the server answered before the delete
+  h.reads.held = true;
+  h.reads.headsHeld = false;
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  assert.deepEqual(Object.keys(h.outbox), [], 'its held edit went with it');
+  // Another window of this account still held the edit and writes it back.
+  h.outbox.show = { token: 'base', base: first, local: { ...first, name: 'Mine' }, teamId: 'team', updatedBy: 'owner' };
+  h.headReads[0].resolve({ data: listed, error: null });
+  // The old list makes `show` look unread; the read answers with the row as it was then.
+  let done = false;
+  void pass.then(() => { done = true; });
+  while (!done && h.docs.length === 0) await h.settle();
+  h.docs[0]?.resolve({ data: [{ ...listed[0], doc: { id: 'show', version: 2, name: 'First', graphics: [] } }], error: null });
+  await pass;
+  assert.equal(h.name('show'), undefined, 'the deleted production stays off the page');
+  assert.equal(h.controller.knownForTest('show'), undefined);
+  assert.equal(h.controller.getTeamState().heads.show, undefined);
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'and no save is owed for it');
+  assert.deepEqual(h.fetched.at(-1), ['show'], 'the row the old list named was read and not taken');
+  h.reads.held = false;
+  await h.controller.refreshForTest();
+  assert.equal(h.name('show'), undefined, 'a later pass does not restore it either');
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+  assert.equal(h.controller.getTeamState().notes.show, undefined);
+});
+
+test('a save asked for while the delete is out does not go (#2568)', async () => {
+  const h = refreshHarness();
+  h.edit('show', 'Mine');
+  const unsent = { data: { saved: true, updated_at: 't3', updated_by: 'owner' }, error: null };
+  h.answers.push(unsent);
+  const deleting = h.controller.deleteTeamProduction({ id: 'show' });
+  const flushing = h.controller.flushTeamProduction('show');
+  assert.equal((await deleting).error, null);
+  await flushing;
+  assert.deepEqual(h.answers, [unsent], 'no save was sent');
+  assert.equal(h.name('show'), undefined);
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+});
+
+test('a production deleted with an unsaved edit leaves no save owed (#2568)', async () => {
+  const h = refreshHarness();
+  h.edit('show', 'Mine');
+  assert.equal(h.controller.getTeamState().saving.show, 'pending');
+  assert.equal((await h.controller.deleteTeamProduction({ id: 'show' })).error, null);
+  await h.controller.refreshForTest();
+  assert.equal(h.name('show'), undefined);
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+  assert.equal(h.controller.getTeamState().notes.show, undefined);
+});
+
+test('a production is not deleted while its save is on the way (#2568)', async () => {
+  const h = harness(false);
+  h.edit('Mine');
+  const saving = h.controller.pushForTest('show');
+  h.disk.resolve(null);
+  while (h.requests.length === 0) await new Promise(resolve => setImmediate(resolve));
+  assert.match((await h.controller.deleteTeamProduction({ id: 'show' })).error, /finish saving/);
+  assert.equal(h.local().name, 'Mine', 'the production stays as it was');
+  h.request.resolve({ data: { saved: true, updated_at: 't2', updated_by: 'owner' }, error: null });
+  await saving;
 });
 
 // #2615 (evidence/fix-2615.md): a refusal from the v2 functions carries the token alone; the page
