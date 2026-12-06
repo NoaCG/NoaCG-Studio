@@ -362,3 +362,36 @@ passed. The Linux CLI build, 83 focused fake TCP cases, 87 Studio playout Node
 cases and 415 changed-path gate tests passed. This uses the one authorized
 stopped-frame repair after the pre-trim repair and the three prior
 timed-presentation attempts.
+
+## Recheck the selected clip before a guarded cut
+
+The independent full-diff review of `cd1b7aae5363023b4bac952667944fb91bfbf6f8`
+returned grade B. The stopped-frame and pre-trim repairs passed. On that exact
+starting commit, the fake mixer switched to a replacement clip on the same
+input during the optional mute read after Pause. The mute query found no match,
+but the saved playback instance still matched. Guarded Out sent `ListRemoveAll`,
+reported success, and removed the replacement.
+
+For an instance-guarded cut, the final native read after Pause and all optional
+work must positively confirm the same resolved stopped player and the exact
+occurrence bound to the expected instance. A missing, invalid or foreign reading
+grants no removal. The existing continuity and V5 timing rules still apply.
+A definite takeover retires the old instance. An unreadable observation
+disarms timed work and preserves passive identity where continuity allows it.
+A positive same-clip result permits the cut when an optional mute read misses.
+Only verified mute ownership authorizes restoring audio on an independently
+confirmed empty input. A refused or uncertain destructive write ends the action
+without another write. The final read bounds the observation to the cut in the
+same mixer turn. The native API still allows an operator change between them.
+
+Fresh Rules reassessment `/root/v6_guarded_once_rules` agreed on the starting
+commit. The maintained fake TCP regression reproduced the removal on that
+source. After moving the ownership read, a replacement during or after the
+mute probe, a missing or invalid final reading, and a clip running again all
+block removal. The same stopped clip still cuts after a mute miss. Confirmed
+mute restoration follows a separate empty input read. The refusal, unknown
+removal, V5 untimed, stopped-frame and pre-trim cases also passed. The Linux
+CLI build, 104 focused fake TCP cases, 87 Studio playout Node cases and 415
+changed-path gate tests passed. This uses the one authorized guarded Out repair
+after the pre-trim and stopped-frame repairs and the three prior
+timed-presentation attempts.

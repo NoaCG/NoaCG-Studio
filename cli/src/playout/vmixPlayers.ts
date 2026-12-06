@@ -1709,15 +1709,6 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
       if (!result.ok) return result;
       raw = result.raw;
       if (empty) {
-        if (expectedInstance !== undefined) {
-          let confirmed = false;
-          try {
-            confirmed = !('error' in await rereadOwned());
-          } catch {
-            // Pause may already have succeeded. Leave the list alone without a fresh observation.
-          }
-          if (!confirmed) return uncertain('pausing the player before clearing it');
-        }
         if (presentation?.cover?.mute) {
           const root = setup.root ?? await withinVmixDeadline(mixer.until, () => media.folder(port));
           const source = { ...(take?.key === key ? take : undefined), key, root, list: expectedList };
@@ -1726,8 +1717,18 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
             emptyMuteSource = source;
           }
         }
-        if (expectedInstance !== undefined && (saved.take !== take || take?.id !== expectedInstance)) {
-          return uncertain('checking the paused player before clearing it');
+        if (expectedInstance !== undefined) {
+          // The optional mute probe proves routing only. Recheck the selected clip after it.
+          try {
+            const confirmed = await rereadOwned();
+            if ('error' in confirmed || confirmed.input.key !== key || confirmed.list.state === 'Running' ||
+                !sameSelection(confirmed.list, expectedList) || saved.take !== take || take?.id !== expectedInstance) {
+              return uncertain('checking the paused player before clearing it');
+            }
+            if (confirmed.list.muted !== true || !presentation?.cover?.mute) emptyMuteSource = undefined;
+          } catch {
+            return uncertain('checking the paused player before clearing it');
+          }
         }
         const removed = await mixer.send('ListRemoveAll', { Input: key });
         if (!removed.ok) return removed;

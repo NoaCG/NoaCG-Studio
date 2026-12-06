@@ -5711,6 +5711,120 @@ test('AC-12: the optional muted cut sample cannot clear an instance it has just 
   assert.equal(fixture.row().muted, true);
 });
 
+test('AC-12: guarded Out needs the exact stopped clip after its optional mute read', async t => {
+  const traces = [
+    { event: 'foreign clip during mute read', writes: ['Pause'], remaining: 1, muted: true, foreign: true },
+    { event: 'foreign clip at final read', writes: ['Pause'], remaining: 1, muted: true, foreign: true },
+    { event: 'final read missing', writes: ['Pause'], remaining: 1, muted: true },
+    { event: 'final read malformed', writes: ['Pause'], remaining: 1, muted: true },
+    { event: 'clip running again at final read', writes: ['Pause'], remaining: 1, muted: true },
+    { event: 'stale instance', writes: [], remaining: 1, muted: true },
+    { event: 'exact muted clip', writes: ['Pause', 'ListRemoveAll', 'AudioOn'], ok: true },
+    { event: 'mute read missing', writes: ['Pause', 'ListRemoveAll'], ok: true, muted: true },
+    { event: 'operator unmute at final read', writes: ['Pause', 'ListRemoveAll'], ok: true },
+    { event: 'empty state unconfirmed', writes: ['Pause', 'ListRemoveAll'], remaining: 1, muted: true },
+    { event: 'removal refused', writes: ['Pause', 'ListRemoveAll'], remaining: 1, muted: true },
+    { event: 'removal uncertain', writes: ['Pause', 'ListRemoveAll'], muted: true },
+  ];
+  for (const { event, writes, ok = false, remaining = 0, muted = false, foreign = false } of traces) {
+    await t.test(event, async t => {
+      let resuming = false;
+      let cutting = false;
+      let sawMuteRead = false;
+      let intervened = false;
+      let removalLine;
+      let pausedRow;
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title: 'NoaCG Clips', muted: false }],
+        hook(line, socket) {
+          if (!cutting || !pausedRow) return false;
+          if (line.endsWith('/@position') && line.includes("'true']") && !sawMuteRead) {
+            sawMuteRead = true;
+            if (event === 'foreign clip during mute read') {
+              fixture.row().list = [join(fixture.root, 'clip A.mp4')];
+              intervened = true;
+            }
+            if (event === 'mute read missing') {
+              socket.write('XMLTEXT ER XML Entry Not Found\r\n');
+              intervened = true;
+              return true;
+            }
+          }
+          if (line !== 'XML' || !sawMuteRead || intervened) return false;
+          const row = fixture.row();
+          if (event === 'foreign clip at final read') row.list = [join(fixture.root, 'clip A.mp4')];
+          else if (event === 'operator unmute at final read') row.muted = false;
+          else if (event === 'clip running again at final read') row.state = 'Running';
+          else if (event === 'final read missing') {
+            intervened = true;
+            socket.destroy();
+            return true;
+          } else if (event === 'final read malformed') {
+            intervened = true;
+            const body = '<invalid/>\r\n';
+            socket.write(`XML ${Buffer.byteLength(body)}\r\n${body}`);
+            return true;
+          } else return false;
+          intervened = true;
+          return false;
+        },
+        afterFunction(name, params, socket) {
+          const row = fixture.row();
+          if (resuming && name === 'Play') row.fader = 0;
+          if (resuming && name === 'SetVolume' && params.Value === '100') {
+            row.fader = 0;
+            socket.write('FUNCTION ER Fader restore refused\r\n');
+            return true;
+          }
+          if (!cutting) return false;
+          if (name === 'Pause') pausedRow = { ...row };
+          if (name !== 'ListRemoveAll') return false;
+          removalLine = fixture.fake.lines.length;
+          if (event === 'removal uncertain') {
+            socket.destroy();
+            return true;
+          }
+          if (event === 'removal refused' || event === 'empty state unconfirmed') Object.assign(row, pausedRow);
+          if (event !== 'removal refused') return false;
+          socket.write('FUNCTION ER Removal refused\r\n');
+          return true;
+        },
+      }, undefined, { timeoutMs: 1800 });
+      const take = await fixture.take('clip B.mp4', { playback: { trim: { in: 0.5, out: 2.5 } } });
+      assert.equal(take.ok, true);
+      assert.equal((await fixture.expected(take.instance, 'pause')).ok, true);
+      resuming = true;
+      assert.equal((await fixture.expected(take.instance, 'resume')).ok, false);
+      resuming = false;
+      assert.equal(fixture.row().muted, true);
+      const before = fixture.fake.functions.length;
+      cutting = true;
+      const cut = await fixture.expected(event === 'stale instance' ? take.instance + '.old' : take.instance, 'out');
+      assert.equal(cut.ok, ok, JSON.stringify(cut));
+      assert.equal(sawMuteRead, event !== 'stale instance');
+      const sent = fixture.fake.functions.slice(before);
+      assert.deepEqual(sent.map(fn => fn.name), writes);
+      assert.ok(sent.every(fn => fn.params.Input === fixture.row().key));
+      assert.equal(fixture.row().list.length, remaining);
+      assert.equal(fixture.row().muted, muted);
+      if (foreign) {
+        assert.deepEqual(fixture.row().list, [join(fixture.root, 'clip A.mp4')]);
+        assert.equal((await fixture.read()).instance, undefined);
+      }
+      if (event === 'exact muted clip') {
+        const afterRemoval = fixture.fake.lines.slice(removalLine);
+        assert.equal(afterRemoval[0], 'XML');
+        assert.ok(afterRemoval.some(line => line.startsWith('XMLTEXT ') && line.includes('[count(list/*)=0]')));
+      }
+      if (event === 'removal refused' || event === 'removal uncertain') {
+        assert.deepEqual(fixture.fake.lines.slice(removalLine), []);
+      }
+      await fixture.advance(600);
+      assert.equal(fixture.fake.functions.length, before + writes.length);
+    });
+  }
+});
+
 test('AC-12: an exact compact rewind grants no faded Out ramp or covered Resume command', async t => {
   for (const mode of ['faded Out', 'guarded Resume', 'legacy Resume']) {
     await t.test(mode, async t => {
