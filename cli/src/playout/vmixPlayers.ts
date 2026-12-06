@@ -1080,6 +1080,8 @@ export function createVmixPlayers(media: VmixMedia, timerTurn: TimerTurn, clock:
     const opened = { audio: false, alpha: false };
     const currentMute = await readMute(mixer, presentation, take, phase);
     if (currentMute === undefined || (original && !currentMute)) return;
+    // A trimmed entrance must start from the confirmed mute before it raises the fader.
+    if (fadeIn !== undefined && take.trim && !currentMute) return;
     if (!original && currentMute) {
       if (!ownsMute(mixer, presentation, take) || !isPosition(await samplePosition(mixer, take, { ...phase, muted: true })) ||
           !await openMute(presentation, send)) return;

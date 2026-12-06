@@ -296,3 +296,34 @@ Picture correction preserves the operator's audio route. Audio correction
 requires a freshly confirmed unmuted route. Ambiguous or foreign observations
 grant no corrective write. The cue editor and Bridge guide explain the
 seven-second verification window for manual Out and the Cut choice.
+
+## First audible entrance on a trimmed Take
+
+The independent full-diff review of `7005b830a623a48bbf818690f2b123b8988fd4bd`
+returned grade B after three timed-presentation repair attempts. The owner
+authorized one focused repair for the first audible entrance. On that exact
+starting commit, the fake mixer lifted Bridge's temporary mute after the
+last full read and before the exact compact mute read at hard zero. Bridge
+sent the entrance ramp and returned uncertainty after a rewind. At 320 ms
+the fader read 12 on an unmuted route with a 1,500 ms trim start. The
+reproduction expected no ramp and exited 1.
+
+When a trimmed Take needs its first audible ramp on an originally unmuted
+route, the exact mute read at hard zero must still show the temporary cover
+that Bridge can prove it owns. If that read shows an open route before
+Bridge opens it, refuse the entrance and leave the observed routing and
+zero fader alone. No ramp, positive alpha, instance or timer follows. An
+originally operator-muted Clip keeps that mute and may run its normal
+covered entrance. The existing frozen-stop and refused-write Rules still
+govern later presentation corrections.
+
+The fresh Rules reassessment `/root/v6_pretrim_once_rules` agreed on the
+starting commit. The maintained fake TCP regression reproduced an unwanted
+ramp on both Clips and Audio before the repair. With the new guard, both
+players refuse the reveal after the mute is lifted and keep the exact row
+at zero alpha and fader without any further native write. The ordinary
+owned mute and initially operator-muted Clip cases still execute one ramp.
+An unreadable exact mute still refuses the reveal. The Linux CLI build,
+64 focused fake TCP cases, 87 Studio playout Node cases and 415 changed-path
+gate tests passed. This uses the one authorized pre-trim repair beyond the
+three prior timed-presentation attempts.

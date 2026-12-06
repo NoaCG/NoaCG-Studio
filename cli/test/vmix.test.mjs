@@ -4255,6 +4255,66 @@ test('AC-12: a rewind during the first entrance audio or picture exposure reclos
   }
 });
 
+test('AC-12: a trimmed entrance keeps hard zero if the temporary mute is lifted before reveal', async t => {
+  for (const [label, player, routing] of [
+    ['Clip cover lifted', 'clips', 'lifted'],
+    ['Audio cover lifted', 'audio', 'lifted'],
+    ['Bridge cover retained', 'clips', 'covered'],
+    ['operator mute retained', 'clips', 'muted'],
+    ['exact mute unreadable', 'clips', 'unreadable'],
+  ]) {
+    await t.test(label, async t => {
+      const title = player === 'clips' ? 'NoaCG Clips' : 'NoaCG Audio';
+      const file = player === 'clips' ? 'clip B.mp4' : 'sting.wav';
+      let beforeReveal;
+      const row = () => fixture.fake.inputs.find(input => input.title === title);
+      const fixture = await timedFixture(t, {
+        inputs: [{ type: 'VideoList', title, muted: routing === 'muted' }],
+        hook(line, socket) {
+          if (beforeReveal !== undefined || !line.endsWith('/@muted') || !line.includes("[@state='Running']") ||
+              !line.includes('[@position >= 1500 and @position < 2000]') || !line.includes('number(@volume)=0')) return false;
+          assert.equal(row().fader, 0);
+          assert.equal(row().muted, true);
+          beforeReveal = fixture.fake.functions.length;
+          if (routing === 'lifted') row().muted = false;
+          if (routing !== 'unreadable') return false;
+          socket.write('XMLTEXT OK ambiguous\r\n');
+          return true;
+        },
+        afterFunction(name) {
+          if (routing === 'lifted' && beforeReveal !== undefined && name === 'SetVolumeFade') row().position = 200;
+          return false;
+        },
+      });
+      const take = await fixture.take(file, { playback: { trim: { in: 1.5, out: 2 }, fadeIn: 1 } });
+      const accepted = routing === 'covered' || routing === 'muted';
+      assert.equal(take.ok, accepted, JSON.stringify(take));
+      assert.notEqual(beforeReveal, undefined, 'the exact hard-zero mute read ran');
+      await fixture.advance(120);
+      const writes = fixture.fake.functions.slice(beforeReveal);
+      if (accepted) {
+        assert.ok(take.instance);
+        assert.equal(writes.filter(write => write.name === 'SetVolumeFade').length, 1);
+        assert.deepEqual(writes.filter(write => /^AudioO/.test(write.name)).map(write => write.name),
+          routing === 'covered' ? ['AudioOn'] : []);
+        assert.equal(row().muted, routing === 'muted');
+        assert.ok(row().fader > 0);
+        assert.ok(row().alpha > 0);
+        return;
+      }
+      assert.deepEqual(writes.map(write => write.name), []);
+      assert.equal(take.instance, undefined);
+      assert.equal(row().muted, routing !== 'lifted');
+      assert.equal(row().alpha, 0);
+      assert.equal(row().fader, 0);
+      assert.equal(fixture.callbacks.size, 0);
+      const observed = await fixture.adapter.overlays(fixture.target);
+      assert.equal(observed.ok, true);
+      assert.equal(observed.value.players.find(input => input.player === player)?.instance, undefined);
+    });
+  }
+});
+
 test('AC-12: fade-in needs hard zero on the exact still-muted occurrence before opening audio', async t => {
   let played = false;
   const fixture = await timedFixture(t, {
