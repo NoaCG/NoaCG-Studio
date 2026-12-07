@@ -64,7 +64,8 @@ import { mintOid, oidOf } from './commandRoads.ts';
 import { clearAllCueBatches, clearCueItems, takeCueItems } from './cueItems.ts';
 import { withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
-import { ATTEMPT_TIMEOUT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain } from './failedSends.ts';
+import { bootRead } from './sessionWire.ts';
+import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain } from './failedSends.ts';
 import { leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
@@ -732,16 +733,41 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  whole Take to say. Null when its graphic is gone. */
   const takeGraphicWith = (s: VerbSender, p: GraphicPage, cue: ShowCue, label: string, direct = false): Promise<GraphicTake | null> => {
     const graphic = p.graphicOf(cue);
-    return graphic ? behind([graphic], takeOn(s, p, cue, graphic, label, direct)) : Promise.resolve(null);
+    return graphic ? behind([graphic], takeOn(s, p, cue, graphic, label, direct, io.now())) : Promise.resolve(null);
   };
-  const takeOn = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean): Promise<GraphicTake> => {
+  const takeOn = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number): Promise<GraphicTake> => {
     try {
-      return await takeSent(s, p, cue, graphic, label, direct);
+      return await takeSent(s, p, cue, graphic, label, direct, pressedAt);
     } finally {
       void saveAfter(p);
     }
   };
-  const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean): Promise<GraphicTake> => {
+  /**
+   * WHAT A RELOADED PAGE'S RESOLVE SAID IS ON AIR, for a Take that shares its layer (#2223,
+   * ./sessionWire.ts `bootRead`): {} once the boot is over or ended without an answer. While the
+   * resolve is still out the Take waits for it, within its press's own window, the bound a press
+   * waiting for the first resolve's road has (#1697); past it, the Take is not sent, since its Outs
+   * are not known. False then.
+   */
+  const bootAir = (pressedAt: number): LiveCueMap | Promise<LiveCueMap | false> => {
+    const read = bootRead(session);
+    if (!read) return {};
+    if (!(read instanceof Promise)) return read ?? {};
+    return new Promise((resolve) => {
+      const timer = io.setTimeout(() => resolve(false), Math.max(0, pressedAt + RESEND_WINDOW_MS - MIN_ATTEMPT_MS - io.now()));
+      void read.then((live) => {
+        io.clearTimeout(timer);
+        resolve(live ?? {});
+      });
+    });
+  };
+  const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number): Promise<GraphicTake> => {
+    // What else may be up on its layer, and what the server says is, while this page boots. A Take
+    // with no layer peers never waits.
+    const layer = (p.layerPeers?.(graphic) ?? []).filter((g) => g !== graphic);
+    const boot = layer.length > 0 ? bootAir(pressedAt) : {};
+    const heard = boot instanceof Promise ? await boot : boot;
+    if (heard === false) return { ok: false, note: `${cue.label}: this page is still reading what is on air, so the Take was not sent. Take it again.` };
     await typedFirst(p, cue);
     // From memory (W1): the page answers at once, with a place hint when its box is not of these
     // values. A page without `takeAppearanceOf` answers through `appearanceOf`.
@@ -763,8 +789,10 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Captured at the press, so a correction for the cue this replaces cannot follow it on air.
     // What else is up on its layer goes off with it, by its own Out, as on a playout server: the
     // log, every output and this page's marker all see it. In the Take's own batch when they fit in
-    // one command call, else in batches of their own sent first.
-    const peers = (p.layerPeers?.(graphic) ?? []).filter((g) => g !== graphic && session.air.get().liveCue[g]);
+    // one command call, else in batches of their own sent first. While a reloaded page reads the
+    // rows after the reports, its marker is not seeded yet: what the server's marker holds counts
+    // too (#2223).
+    const peers = layer.filter((g) => session.air.get().liveCue[g] || heard[g]);
     // A Take that takes another graphic off its layer carries no place hint: an output would clear
     // that graphic at once and hold this one for its measurement, leaving the layer blank meanwhile.
     // It airs at the place sent, as on an older output.

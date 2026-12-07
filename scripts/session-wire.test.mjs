@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { claimAndApply, moveLiveCue } from '../src/control/airState.ts';
 import { withLiveCue } from '../src/control/liveCue.ts';
 import { NO_AIR, createPlayoutSession } from '../src/control/playoutSession.ts';
-import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_SPAN, SEEN_EVERY_MS, startSessionWire } from '../src/control/sessionWire.ts';
+import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_SPAN, SEEN_EVERY_MS, bootRead, startSessionWire } from '../src/control/sessionWire.ts';
 import { createSeqFollower } from '../src/control/seqFollow.ts';
 import { answersPing } from '../src/control/prepareLive.ts';
 import { REORDER_WINDOW_MS } from '../src/control/logFollow.ts';
@@ -221,6 +221,36 @@ test('an off-air clock is rebuilt from its report and the rows after it, read af
   assert.equal(await run(null), '0:20@out/0:20/0:20', 'the report, then its Out and the off-air edit after it');
   assert.equal(await run('bug'), undefined, 'a command applied to it meanwhile is newer than those rows');
   assert.equal(await run('lt'), '0:20@out/0:20/0:20', 'a command on the graphic on air leaves it rebuilt (#2148)');
+});
+
+test('THE BOOT A TAKE READS (#2223): awaited until the resolve answers, its answer while the rows are read, over at the seed', async () => {
+  const wire = scriptedWire();
+  const page = fakePage();
+  const { session, stop } = start(wire, page);
+  const waiting = bootRead(session);
+  assert.ok(waiting instanceof Promise, 'the resolve is out: a Take on a shared layer waits for it');
+  await flush();
+  wire.resolves[0].resolve({ ok: true, value: RESOLVED });
+  await flush();
+  assert.deepEqual(await waiting, { lt: 'c1' });
+  assert.deepEqual(bootRead(session), { lt: 'c1' }, 'while the rows are read, the answer is in hand');
+  assert.deepEqual(session.air.get().liveCue, {}, 'the marker is not seeded yet');
+  wire.replays[0].resolve([]);
+  await flush();
+  assert.equal(bootRead(session), null, 'seeded: the marker decides');
+  stop();
+  // A boot that never answers ends with its stop, and a null answer ends it too.
+  for (const end of ['stop', 'null']) {
+    const w = scriptedWire();
+    const { session: s, stop: halt } = start(w, fakePage());
+    const pending = bootRead(s);
+    await flush();
+    if (end === 'stop') halt();
+    else w.resolves[0].resolve({ ok: true, value: null });
+    assert.equal(await pending, null, `ended by ${end}`);
+    assert.equal(bootRead(s), null);
+    halt();
+  }
 });
 
 test('a resolve that fails is asked again, and the header says so until it answers', async () => {
