@@ -64,7 +64,8 @@ import { mintOid, oidOf } from './commandRoads.ts';
 import { clearAllCueBatches, clearCueItems, takeCueItems } from './cueItems.ts';
 import { withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
-import { ATTEMPT_TIMEOUT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain } from './failedSends.ts';
+import { bootRead } from './sessionWire.ts';
+import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain } from './failedSends.ts';
 import { leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
@@ -468,6 +469,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Per graphic, how many sends that set its look or take it off have left this page
    *  (`placeTaken`'s `latest`): a hinted Take's measurement stands only while none followed it. */
   const looksSent = new Map<string, number>();
+  /** Per graphic, how many sends that take it off have left this page: a Take held for a reloaded
+   *  page's resolve is not sent over an Out pressed after it (`takeSent`). */
+  const outsSent = new Map<string, number>();
   const writeAfter = (saved: Promise<unknown> | undefined, write: () => void) =>
     void (saved ?? Promise.resolve()).then(() => {
       if (session.alive()) write();
@@ -533,7 +537,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   // PROGRAM monitor always, so the two can never drift into two behaviours. ──
   /** `moved`: the figures a live event moves on its graphic, which its payload may not carry. */
   /** `stillSending`: called when a batch of the send is still going as the old 4 s window ends. */
-  const sendWith = async (p: VerbSender, batches: ControlSendItem[][], label: string, allOut = false, moved?: Record<string, string>, stillSending?: () => void): Promise<Sent> => {
+  /** `pressedAt`: when the press was made, for a verb that waited before sending (`takeSent`). */
+  const sendWith = async (
+    p: VerbSender,
+    batches: ControlSendItem[][],
+    label: string,
+    allOut = false,
+    moved?: Record<string, string>,
+    stillSending?: () => void,
+    pressedAt?: number,
+  ): Promise<Sent> => {
     // This send's place among this page's presses: its debt and its landing are judged by it.
     const order = (sendOrder += 1);
     p.sent?.([...new Set(batches.flat().map((item) => item.graphic))]);
@@ -545,6 +558,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Counted as the send leaves, so a send pressed later always counts after this one.
     const looked = new Set(batches.flat().filter((item) => item.msg.t === 'stop' || (item.msg.t === 'update' && item.msg.appearance !== undefined)).map((item) => item.graphic));
     for (const graphic of looked) looksSent.set(graphic, (looksSent.get(graphic) ?? 0) + 1);
+    for (const graphic of new Set(batches.flat().filter((item) => item.msg.t === 'stop').map((item) => item.graphic))) outsSent.set(graphic, (outsSent.get(graphic) ?? 0) + 1);
     // Nothing more goes for a closed production (§4.1 R3), except All out's clear: the panic control
     // pressed before the end still takes off what it named, since a clear can air nothing stale.
     if (!allOut && !session.alive()) return { ok: false, note: ENDED_NOTE };
@@ -625,6 +639,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
         ...(p.madeIn !== undefined ? { madeIn: p.madeIn } : {}),
         ...(p.stop ? { stop: p.stop } : {}),
         ...(stillSending ? { stillSending } : {}),
+        ...(pressedAt !== undefined ? { pressedAt } : {}),
       });
       markers.answer(pressed, (m) => reachedOutput(sent, m.graphic));
       settle((graphic) => reachedOutput(sent, graphic));
@@ -732,16 +747,38 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    *  whole Take to say. Null when its graphic is gone. */
   const takeGraphicWith = (s: VerbSender, p: GraphicPage, cue: ShowCue, label: string, direct = false): Promise<GraphicTake | null> => {
     const graphic = p.graphicOf(cue);
-    return graphic ? behind([graphic], takeOn(s, p, cue, graphic, label, direct)) : Promise.resolve(null);
+    return graphic ? behind([graphic], takeOn(s, p, cue, graphic, label, direct, io.now())) : Promise.resolve(null);
   };
-  const takeOn = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean): Promise<GraphicTake> => {
+  const takeOn = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number): Promise<GraphicTake> => {
     try {
-      return await takeSent(s, p, cue, graphic, label, direct);
+      return await takeSent(s, p, cue, graphic, label, direct, pressedAt);
     } finally {
       void saveAfter(p);
     }
   };
-  const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean): Promise<GraphicTake> => {
+  /**
+   * WHAT A RELOADED PAGE'S RESOLVE SAID IS ON AIR, for a Take that shares its layer (#2223,
+   * ./sessionWire.ts `bootRead`): {} once the boot is over or ended without an answer. While the
+   * resolve is still out the Take waits for it, within its press's own window, the bound a press
+   * waiting for the first resolve's road has (#1697); past it, the Take is not sent, since its Outs
+   * are not known. False then.
+   */
+  /** This page's Takes still out that waited for a reloaded page's resolve, by graphic: a Take on
+   *  their layer released with them, or after them, takes them off too. */
+  const takesOut = new Map<string, number>();
+  const bootAir = (pressedAt: number): LiveCueMap | Promise<LiveCueMap | false> => {
+    const read = bootRead(session);
+    if (!read) return {};
+    if (!(read instanceof Promise)) return read ?? {};
+    return new Promise((resolve) => {
+      const timer = io.setTimeout(() => resolve(false), Math.max(0, pressedAt + RESEND_WINDOW_MS - MIN_ATTEMPT_MS - io.now()));
+      void read.then((live) => {
+        io.clearTimeout(timer);
+        resolve(live ?? {});
+      });
+    });
+  };
+  const takeSent = async (s: VerbSender, p: GraphicPage, cue: ShowCue, graphic: string, label: string, direct: boolean, pressedAt: number): Promise<GraphicTake> => {
     await typedFirst(p, cue);
     // From memory (W1): the page answers at once, with a place hint when its box is not of these
     // values. A page without `takeAppearanceOf` answers through `appearanceOf`.
@@ -763,15 +800,37 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Captured at the press, so a correction for the cue this replaces cannot follow it on air.
     // What else is up on its layer goes off with it, by its own Out, as on a playout server: the
     // log, every output and this page's marker all see it. In the Take's own batch when they fit in
-    // one command call, else in batches of their own sent first.
-    const peers = (p.layerPeers?.(graphic) ?? []).filter((g) => g !== graphic && session.air.get().liveCue[g]);
+    // one command call, else in batches of their own sent first. While a reloaded page reads the
+    // rows after the reports, its marker is not seeded yet: what the server's marker holds counts
+    // too (#2223).
+    // A Take with no layer peers never waits. One that waited is sent with its press's time, so its
+    // window still runs from the press; Takes released together by the answer go in press order, each
+    // taking off those before it (`takesOut`).
+    const layer = (p.layerPeers?.(graphic) ?? []).filter((g) => g !== graphic);
+    const boot = layer.length > 0 ? bootAir(pressedAt) : {};
+    const waited = boot instanceof Promise;
+    const outs = outsSent.get(graphic);
+    if (waited) s.sending(1);
+    const heard = waited ? await boot.finally(() => s.sending(-1)) : boot;
+    if (heard === false) return { ok: false, note: `${cue.label}: this page is still reading what is on air, so the Take was not sent. Take it again.` };
+    // An Out of it pressed while it waited has gone: the Take, pressed before it, must not follow.
+    if (outsSent.get(graphic) !== outs) return { ok: false, note: REPLACED_NOTE, replaced: true };
+    const peers = layer.filter((g) => session.air.get().liveCue[g] || heard[g] || takesOut.has(g));
     // A Take that takes another graphic off its layer carries no place hint: an output would clear
     // that graphic at once and hold this one for its measurement, leaving the layer blank meanwhile.
     // It airs at the place sent, as on an older output.
     if (peers.length > 0) place = undefined;
     const captured = [{ g: graphic, c: p.selectionAired(graphic, cue.id, selection, true) }, ...peers.map((g) => ({ g, c: p.selectionAired(g, '', { status: 'none' }, true) }))];
     const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
-    const sending = sendWith(s, withPeersOff(peers, take), label);
+    const sending = sendWith(s, withPeersOff(peers, take), label, false, undefined, undefined, waited ? pressedAt : undefined);
+    if (waited) {
+      takesOut.set(graphic, (takesOut.get(graphic) ?? 0) + 1);
+      void sending.finally(() => {
+        const left = (takesOut.get(graphic) ?? 1) - 1;
+        if (left > 0) takesOut.set(graphic, left);
+        else takesOut.delete(graphic);
+      });
+    }
     const mark = looksSent.get(graphic);
     const sent = await sending;
     if (!sent.ok) {

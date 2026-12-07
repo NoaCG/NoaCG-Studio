@@ -42,6 +42,7 @@ import type {
   untilAnswered,
 } from './hostedControl';
 import type { PlayoutSession } from './playoutSession';
+import type { LiveCueMap } from './liveCue';
 import { airAtRequest, forgetBootReplay, logged, offAirClockGraphics, seedFromResolve, seedOffAirClocks, withReports, type AirAtRequest, type AppendLog, type ClockSpecs } from './airState.ts';
 import { writeArms } from './cueArmEngine.ts';
 import { handoverPingId } from './prepareLive.ts';
@@ -57,6 +58,52 @@ export const HANDOVER_CONFIRM_MS = 3_000;
 export const HANDOVER_RETRIES = 2;
 /** How often the output's last heartbeat is asked, and the header clock moved. */
 export const SEEN_EVERY_MS = 30_000;
+
+/**
+ * WHAT A RELOADED PAGE KNOWS IS ON AIR WHILE IT BOOTS (#2223). A Take sends the Out of whatever
+ * else is up on its layer (./graphicVerbs.ts `takeSent`), found from this page's ON AIR marker. The
+ * marker is seeded only once the rows after the reports are read, so until then a Take would send
+ * no Out and leave two graphics on one layer. The resolve's own answer already names what the
+ * server's marker holds, so a Take reads that while the rows are read, and waits for it only while
+ * the resolve has not answered (`bootRead`). The timed cues' arm wire starts after the seed, so
+ * their Takes (./cueArmEngine.ts) never meet this window.
+ */
+interface BootRead {
+  /** What the resolve said is on air, once it answered; null once the boot ended without one. */
+  heard: LiveCueMap | null | undefined;
+  answered: Promise<LiveCueMap | null>;
+}
+const bootReads = new WeakMap<PlayoutSession, BootRead>();
+
+/** While this session's wire boots: what its resolve said is on air, or the wait for that answer
+ *  (null when the boot ends without one). Null when no wire is booting. */
+export function bootRead(session: PlayoutSession): LiveCueMap | Promise<LiveCueMap | null> | null {
+  const read = bootReads.get(session);
+  if (!read) return null;
+  return read.heard === undefined ? read.answered : read.heard;
+}
+
+/** A wire's boot, from its start: `answer` when the resolve answered, `end` once the seed is in
+ *  (or the boot stopped). A later start's boot replaces an earlier one's. */
+export function beginBootRead(session: PlayoutSession): { answer: (live: LiveCueMap) => void; end: () => void } {
+  let settle!: (live: LiveCueMap | null) => void;
+  const read: BootRead = { heard: undefined, answered: new Promise((resolve) => (settle = resolve)) };
+  bootReads.set(session, read);
+  return {
+    answer: (live) => {
+      if (read.heard !== undefined) return;
+      read.heard = live;
+      settle(live);
+    },
+    end: () => {
+      if (read.heard === undefined) {
+        read.heard = null;
+        settle(null);
+      }
+      if (bootReads.get(session) === read) bootReads.delete(session);
+    },
+  };
+}
 
 /** The browser-only calls (./hostedControl.ts, ./cueArmRpc.ts) and the timer. */
 export interface SessionWireIo {
@@ -132,6 +179,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   let arm: CueArmWire | null = null;
   const live = () => !stopped && session.alive();
   const tail = (after: number) => io.hostedControlTail(slug, after);
+  // The boot a Take on a shared layer reads (`bootRead`): from here until the seed is in.
+  const boot = beginBootRead(session);
 
   const run = async () => {
     // Before the await: the previous answer must not decide this one's road while it is in flight.
@@ -151,6 +200,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     page().resolveWaiting(false);
     const resolved = answer.ok ? answer.value : null;
     if (!resolved) return;
+    boot.answer(resolved.liveCue);
     page().resolved(resolved);
     // The reports must be in hand before the seed commits and the boot recovery fires.
     session.apply((parts) => ({ ...parts, air: withReports(parts.air, resolved.live) }));
@@ -159,6 +209,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     if (!live()) return;
     const p = page();
     session.apply((parts) => ({ ...parts, air: seedFromResolve(parts.air, resolved, sinceReports, at, p.cues(), p.clocks()) }));
+    boot.end();
     // …then, read apart so the seed above never waits for it, each off-air clock's report and the
     // rows after it: the monitor keeps a clock through an Out, as every output does (#1906).
     const offAir = offAirClockGraphics(resolved, p.clocks());
@@ -321,6 +372,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    boot.end();
     unregister();
     page().resolveWaiting(false);
     unsubscribe?.();
@@ -333,6 +385,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   };
   unregister = session.onDispose(stop);
   // A session that had already ended stopped it just now: nothing is asked.
-  if (!stopped) void run();
+  // The boot ends with the run at the latest: a resolve that never answered, a read that threw.
+  if (!stopped) void run().finally(boot.end);
+  else boot.end();
   return stop;
 }

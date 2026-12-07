@@ -2200,16 +2200,21 @@ async function countedFirst<R>(send: () => Promise<R>): Promise<R> {
 }
 
 async function sendControlVerbsOnce(
-  opts: Omit<Parameters<typeof sendControlVerbOnce>[0], 'items' | 'sender' | 'pressedAt'> & { batches: ControlSendItem[][] },
+  opts: Omit<Parameters<typeof sendControlVerbOnce>[0], 'items' | 'sender' | 'pressedAt'> & {
+    batches: ControlSendItem[][];
+    /** When the press was made, if its verb waited before sending (graphicVerbs.ts, a Take while a
+     *  reloaded page boots, #2223): the first batch's window runs from it. Absent, now. */
+    pressedAt?: number;
+  },
 ): Promise<VerbSent> {
-  const { batches, ...one } = opts;
+  const { batches, pressedAt: pressed, ...one } = opts;
   // ALL OUT ENDS EVERY EARLIER PRESS of this page (#2655 R7a): its verb calls `stopSending` the
   // moment it is pressed (graphicVerbs.ts), so a press made while it cuts the server's layers is a
   // press made after it. A caller that sends an All out with no press of its own ends them here.
   if (one.allOut && one.madeIn === undefined) stopSending({ keepAllOuts: true });
   // Every batch is numbered here, so the wait for the road comes first, as for one batch. The first
   // batch's resend window still runs from the press; a later one's from when it leaves, as before.
-  const pressedAt = Date.now();
+  const pressedAt = pressed ?? Date.now();
   if (!one.allOut && one.madeIn !== undefined && one.madeIn !== stopGeneration) {
     throw Object.assign(notSentError(), { landed: 0, skipped: [] });
   }

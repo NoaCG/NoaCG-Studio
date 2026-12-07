@@ -15,6 +15,8 @@ const { createGraphicVerbs } = await import('../src/control/graphicVerbs.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { withLiveCue } = await import('../src/control/liveCue.ts');
 const { OGRAF_STANDARD } = await import('../src/model/ografTyped.ts');
+const { beginBootRead } = await import('../src/control/sessionWire.ts');
+const { MIN_ATTEMPT_MS, RESEND_WINDOW_MS } = await import('../src/control/failedSends.ts');
 
 /** A promise the test settles. */
 function held() {
@@ -373,6 +375,116 @@ test('a Take on an imported OGraf package\'s layer takes off what else is up the
   const again = r.verbs.take(graphicCue('s2', 'Strap'));
   await settle();
   assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:update+Strap:play+Strap:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await again;
+});
+
+// #2223: a reloaded page's marker is seeded only once the rows after the reports are read. A Take on
+// a shared layer meanwhile takes off what the server's resolve said is up there.
+test('a Take on a shared layer while a reloaded page boots takes off what the resolve said is up there, and waits only for that answer (#2223)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Strap' }, { name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : graphic === 'Bug' ? ['Board'] : []);
+  const sends = () => r.log.filter((e) => e[0] === 'send');
+  const boot = beginBootRead(r.session);
+  // The resolve is still out: a Take with no layer peers goes at once…
+  const strap = r.verbs.take(graphicCue('s1', 'Strap'));
+  await settle();
+  assert.deepEqual(sends().at(-1), ['send', 'Strap:update+Strap:play+Strap:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await strap;
+  // …and one that shares a layer waits for the answer, within its press's window (#1697's bound).
+  const count = sends().length;
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.equal(sends().length, count, 'nothing goes before the resolve answers');
+  assert.deepEqual(r.log.filter((e) => e[0] === 'timer').at(-1), ['timer', RESEND_WINDOW_MS - MIN_ATTEMPT_MS]);
+  // The answer: Bug is up on the server, though this page's marker does not hold it yet.
+  boot.answer({ Bug: 'b1' });
+  await settle();
+  assert.deepEqual(sends().at(-1), ['send', 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue'], 'Bug goes off with the Take');
+  assert.equal(r.sends.at(-1).pressedAt, 1234, 'its window still runs from the press');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await board;
+  assert.equal(r.liveCue().Board, 'k1');
+  // While the rows are read, the answer is in hand: the next Take on the layer does not wait.
+  const timers = r.log.filter((e) => e[0] === 'timer').length;
+  const bug = r.verbs.take(graphicCue('b2', 'Bug'));
+  await settle();
+  assert.deepEqual(sends().at(-1), ['send', 'Board:stop+Board:cue+Bug:update+Bug:play+Bug:cue']);
+  assert.equal(r.log.filter((e) => e[0] === 'timer').length, timers, 'no wait once the resolve answered');
+  assert.equal(r.sends.at(-1).pressedAt, undefined, 'a Take that did not wait is timed as before');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await bug;
+  // Seeded: the marker alone decides again.
+  boot.end();
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: {} } }));
+  const after = r.verbs.take(graphicCue('k2', 'Board'));
+  await settle();
+  assert.deepEqual(sends().at(-1), ['send', 'Board:update+Board:play+Board:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await after;
+});
+
+test('two Takes on a shared layer held for a reloaded page\'s resolve go in press order, the later taking the earlier off (#2223)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const inFlight = r.inFlight.length;
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.deepEqual(r.inFlight.slice(inFlight), [1], 'the page shows the held Take as sending');
+  const bug = r.verbs.take(graphicCue('b1', 'Bug'));
+  await settle();
+  assert.equal(r.sends.length, 0);
+  boot.answer({});
+  await settle();
+  const sent = r.log.filter((e) => e[0] === 'send').map((e) => e[1]);
+  assert.deepEqual(sent, ['Board:update+Board:play+Board:cue', 'Board:stop+Board:cue+Bug:update+Bug:play+Bug:cue'], 'Bug, pressed last, takes Board off');
+  for (const one of r.sends) one.answer.resolve({ ...noneLeft });
+  await Promise.all([board, bug]);
+  assert.equal(r.liveCue().Board, undefined);
+  assert.equal(r.liveCue().Bug, 'b1');
+  boot.end();
+});
+
+test('a Take held for a reloaded page\'s resolve is not sent over an Out of it pressed meanwhile (#2223)', async () => {
+  const r = rig({ liveCue: { Board: 'k0' } });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  const out = r.verbs.takeOff('Board');
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').map((e) => e[1]), ['Board:stop+Board:cue'], 'the Out goes at once');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await out;
+  boot.answer({ Board: 'k0' });
+  await board;
+  assert.equal(r.sends.length, 1, 'the earlier Take does not follow the Out');
+  assert.equal(r.liveCue().Board, undefined, 'the Out stands');
+  boot.end();
+});
+
+test('a Take on a shared layer whose wait for a reloaded page\'s resolve runs out is not sent (#2223)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  r.timers.at(-1)();
+  await board;
+  assert.equal(r.sends.length, 0, 'a Take whose Outs are not known never leaves');
+  assert.equal(r.liveCue().Board, undefined, 'nor is it marked on air');
+  assert.equal(r.notes.at(-1), 'K1: this page is still reading what is on air, so the Take was not sent. Take it again.');
+  // A boot that ends without an answer (the wire stopped) leaves the marker to decide, at once.
+  boot.end();
+  const again = r.verbs.take(graphicCue('k2', 'Board'));
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Board:update+Board:play+Board:cue']);
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   await again;
 });
