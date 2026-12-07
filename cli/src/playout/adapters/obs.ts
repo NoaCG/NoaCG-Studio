@@ -9,71 +9,38 @@
 // What it never sends: anything that changes the program or preview scene, a transition, a scene
 // collection, profile, output or obs-websocket settings request, a remove, or obs-browser's
 // `refreshnocache`. The operator cuts scenes, and Put on air never reloads a page already on its URL.
-//
-// Not wired into the Bridge's HTTP server yet: the OBS target and slot join the protocol (and its
-// mirror in the page) in the next slice, which is why the types live here for now.
 
 import { openSync, readSync, closeSync } from 'node:fs';
-import type { ItemRef, ListItem, PlayoutAction, Slot } from '../protocol.js';
-import { ObsConnection, ObsFailure, type ObsError, type ObsReply } from '../obsSocket.js';
+import type { AgentError, ItemRef, ListItem, ObsInfo, ObsSlot, ObsSlotState, ObsTarget, PlayoutAction, Slot } from '../protocol.js';
+import { ObsConnection, ObsFailure, type ObsReply } from '../obsSocket.js';
 import { obsConfigDirs, readObsSettings, type ObsSettingsRead } from '../obsSettings.js';
-
-/** OBS on this computer. `port` overrides the one in OBS's settings. */
-export interface ObsTarget {
-  adapter: 'obs';
-  port?: number;
-}
-
-/** A browser source (an OBS input) by name, in a scene by name. */
-export interface ObsSlot {
-  adapter: 'obs';
-  scene: string;
-  source: string;
-}
+import { isLoopbackHost } from '../loopback.js';
+import type { ActResult, AdapterResult, PlayoutAdapter } from './casparcg.js';
 
 /** The protocol's actions with an OBS slot in place of the others. */
 export type ObsAction = PlayoutAction extends infer A ? (A extends { slot: Slot } ? Omit<A, 'slot'> & { slot: ObsSlot } : never) : never;
 
-export interface ObsInfo {
-  canvas: { width: number; height: number };
-  programScene: string;
-  previewScene?: string;
-  scenes: string[];
-}
-
-export interface ObsSlotState {
-  source: string;
-  shown: boolean;
-  producer: 'html' | 'empty';
-  /** The source's `url`, or its `local_file` when `is_local_file` is set. */
-  page: string;
-}
-
-/** `/state` for one scene. The generation, instance and cue per slot come from the Bridge's slot
- *  memory (slots.ts) when the adapter is wired into the server; they are not the adapter's. */
-export interface ObsStateReply {
-  ok: true;
+/** One scene as OBS shows it, before the Bridge adds the generation, instance and cue per slot from
+ *  its own memory (slots.ts). `link` changes when the Bridge opened a new session with OBS. */
+export interface ObsSceneReading {
   scene: string;
-  /** Changes when the Bridge opened a new session with OBS: a reading from another session is not
-   *  comparable with this one. */
-  session: number;
-  observedAt: number;
+  link: number;
   onProgram: boolean;
   onPreview: boolean;
-  slots: ObsSlotState[];
+  slots: ObsSourceReading[];
 }
 
-export type ObsResult<T> = { ok: true; value: T; raw: string } | { ok: false; error: ObsError };
+/** One browser source as OBS shows it. */
+export type ObsSourceReading = Pick<ObsSlotState, 'source' | 'shown' | 'producer' | 'page'>;
 
-export interface ObsAdapter {
+export interface ObsAdapter extends PlayoutAdapter<ObsTarget> {
   readonly id: 'obs';
   capabilities(): { lists: ['template']; thumbnails: false; verbs: ['take', 'update', 'next', 'out', 'clear']; target: ['state'] };
-  status(target: ObsTarget): Promise<ObsResult<{ version: string; obs: ObsInfo }>>;
+  status(target: ObsTarget): Promise<AdapterResult<{ version: string; obs: ObsInfo }>>;
   /** The page's Connect / Try again: clears a 4011 latch and reconnects, then reports status. */
-  connect(target: ObsTarget): Promise<ObsResult<{ version: string; obs: ObsInfo }>>;
-  list(target: ObsTarget, kind: string): Promise<ObsResult<ListItem[]>>;
-  act(target: ObsTarget, action: ObsAction): Promise<ObsResult<Record<string, never>>>;
-  state(target: ObsTarget, scene: string): Promise<ObsResult<ObsStateReply>>;
+  connect(target: ObsTarget): Promise<AdapterResult<{ version: string; obs: ObsInfo }>>;
+  act(target: ObsTarget, action: PlayoutAction): Promise<ActResult>;
+  scene(target: ObsTarget, scene: string): Promise<AdapterResult<ObsSceneReading>>;
   close(): void;
 }
 
@@ -106,8 +73,6 @@ export function graphicMarker(html: string | null): string | null {
   return m ? (m[1] ?? m[2]).replace(/&(amp|quot|#39|lt|gt);/g, (e) => ENTITIES[e]) : null;
 }
 
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
-
 /** At most 64 KB of a local file OBS names, or of a page on this computer; nothing else is read. */
 export const readPageHead: PageReader = async (where, isLocalFile, timeoutMs) => {
   try {
@@ -122,7 +87,7 @@ export const readPageHead: PageReader = async (where, isLocalFile, timeoutMs) =>
       }
     }
     const u = new URL(where);
-    if (!(u.protocol === 'http:' || u.protocol === 'https:') || !LOOPBACK.has(u.hostname)) return null;
+    if (!(u.protocol === 'http:' || u.protocol === 'https:') || !isLoopbackHost(u.hostname)) return null;
     const r = await fetch(u, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' });
     if (!r.ok || !r.body) return null;
     // Stop at 64 KB or at </head>: a self-contained export is megabytes of inlined fonts after it.
@@ -145,7 +110,7 @@ export const readPageHead: PageReader = async (where, isLocalFile, timeoutMs) =>
 type ObsSlotAction = Extract<ObsAction, { verb: 'take' | 'update' | 'next' | 'out' | 'clear' }>;
 const isSlotVerb = (a: ObsAction): a is ObsSlotAction => a.verb === 'take' || a.verb === 'update' || a.verb === 'next' || a.verb === 'out' || a.verb === 'clear';
 
-const fail = (error: ObsError): { ok: false; error: ObsError } => ({ ok: false, error });
+const fail = (error: AgentError): { ok: false; error: AgentError } => ({ ok: false, error });
 const unsupported = (verb: string) => fail({ hop: 'agent', code: 'unsupported', detail: `OBS does not take ${verb}.` });
 
 /** A verb's run: one budget for all its requests, and whether anything that changes OBS was sent. */
@@ -216,7 +181,7 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
     return c;
   };
 
-  async function guard<T>(work: () => Promise<ObsResult<T>>): Promise<ObsResult<T>> {
+  async function guard<T>(work: () => Promise<AdapterResult<T>>): Promise<AdapterResult<T>> {
     try {
       return await work();
     } catch (e) {
@@ -378,8 +343,10 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
       });
     },
 
-    act: (target, action) => {
-      // Refused before anything is sent.
+    act: (target, played) => {
+      // Refused before anything is sent: an action for another kind of slot, and the verbs OBS does not take.
+      if (played.slot?.adapter !== 'obs') return Promise.resolve(fail({ hop: 'agent', code: 'usage', detail: 'An OBS target takes an OBS slot.' }));
+      const action = played as ObsAction;
       if (!isSlotVerb(action)) return Promise.resolve(unsupported(action.verb));
       if (action.verb === 'take') {
         const item: ItemRef | undefined = action.item;
@@ -400,22 +367,29 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
       });
     },
 
-    state: (target, scene) =>
+    thumbnail: () => Promise.resolve(unsupported('thumbnails')),
+
+    scene: (target, scene) =>
       guard(async () => {
         const connection = connectionFor(target);
         const run = new Run(connection, now, t.verbMs);
         const list = await requireScene(run, scene);
         const items = asArray((await run.must('GetSceneItemList', { sceneName: scene }, false, `OBS has no scene "${scene}".`)).sceneItems);
-        const slots: ObsSlotState[] = [];
-        for (const item of items.filter((i) => i.inputKind === 'browser_source')) {
-          const source = asString(item.sourceName);
-          const settings = asRecord((await run.must('GetInputSettings', { inputName: source }, false, `OBS has no source "${source}".`)).inputSettings);
+        // Polled twice a second: every source's settings asked at once, answered by request id.
+        const sources = items.filter((i) => i.inputKind === 'browser_source');
+        const reads = await Promise.all(sources.map((item) => run.send('GetInputSettings', { inputName: asString(item.sourceName) })));
+        const slots: ObsSourceReading[] = [];
+        sources.forEach((item, i) => {
+          const read = reads[i];
+          // A source removed between the two reads is gone from the scene, not a failed reading.
+          if (!read.ok && read.code === 600) return;
+          if (!read.ok) throw new ObsFailure({ hop: 'target', code: 'refused', detail: 'OBS refused GetInputSettings.', raw: rawOf(read) });
           const shown = item.sceneItemEnabled === true;
-          slots.push({ source, shown, producer: shown ? 'html' : 'empty', page: pageOfSettings(settings).page });
-        }
+          slots.push({ source: asString(item.sourceName), shown, producer: shown ? 'html' : 'empty', page: pageOfSettings(asRecord(read.data.inputSettings)).page });
+        });
         return {
           ok: true,
-          value: { ok: true, scene, session: connection.opened, observedAt: now(), onProgram: list.currentProgramSceneName === scene, onPreview: list.currentPreviewSceneName === scene, slots },
+          value: { scene, link: connection.opened, onProgram: list.currentProgramSceneName === scene, onPreview: list.currentPreviewSceneName === scene, slots },
           raw: `${slots.length} browser sources`,
         };
       }),

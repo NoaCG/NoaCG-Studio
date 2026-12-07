@@ -486,6 +486,7 @@ const bridgePayloadFields = {
   token: true, version: true, vmix: true, warning: true,
   check: true, id: true, state: true, progress: true, fileKey: true, measure: true, waveform: true, problem: true,
   copied: true, listed: true,
+  obs: true, scene: true, onProgram: true, onPreview: true,
 } satisfies Record<BridgePayloadField, true>;
 const knownPayloadFields = Object.keys(bridgePayloadFields) as BridgePayloadField[];
 
