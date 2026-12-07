@@ -238,6 +238,7 @@ export function httpControlProblem(control: Pick<HttpControlV1, 'method' | 'url'
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'The URL starts with http:// or https://.';
   if (parsed.username || parsed.password) return 'The URL may not hold a user name or password.';
   if (!parsed.hostname) return 'The URL names no device.';
+  if (parsed.hostname.startsWith('[')) return 'The URL names an IPv6 address. NoaCG Bridge sends HTTP cues over IPv4: use the device’s IPv4 address or name.';
   const body = httpBody(control);
   if (body !== undefined && new TextEncoder().encode(body).length > HTTP_MAX_BODY_BYTES) return `The body is longer than ${HTTP_MAX_BODY_BYTES} bytes.`;
   return null;

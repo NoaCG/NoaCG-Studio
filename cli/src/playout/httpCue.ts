@@ -29,6 +29,10 @@ export const HTTP_MAX_BODY_BYTES = 8192;
 /** How long a send may take from receipt to the device's answer. */
 export const HTTP_ANSWER_MS = 3000;
 const HTTP_SEND_ID_MAX = 2048;
+/** How long finding the device's address may take, from receipt. */
+export const HTTP_LOOKUP_MS = 1500;
+/** Cloud metadata services (AWS, Azure, GCP, Alibaba, ECS tasks): never a studio device. */
+const CLOUD_METADATA = new Set(['169.254.169.254', '169.254.169.123', '169.254.170.2', '100.100.100.200']);
 
 export class HttpCueError extends Error {
   /** `answered`: the device's own status line, when it received the request and answered other
@@ -59,6 +63,7 @@ export function httpRequestProblem(method: string, url: string, body?: string): 
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'The URL starts with http:// or https://.';
   if (parsed.username || parsed.password) return 'The URL may not hold a user name or password.';
   if (!parsed.hostname) return 'The URL names no device.';
+  if (parsed.hostname.startsWith('[')) return `${parsed.hostname} is an IPv6 address. This NoaCG Bridge sends HTTP cues over IPv4.`;
   if (body !== undefined) {
     if (method === 'GET') return 'A GET request has no body.';
     const bytes = Buffer.byteLength(body, 'utf8');
@@ -144,15 +149,17 @@ function realSend(request: HttpCueRequest, url: URL, ip: string, ms: number): Pr
       agent: false,
       ...(https && isIP(url.hostname) === 0 ? { servername: url.hostname } : {}),
     }, (res: IncomingMessage) => {
-      res.resume();
+      // The status line is the whole answer: the body is never read, and a device that keeps
+      // streaming one (an event stream, a long poll) cannot hold a socket open in the Bridge.
       settle(() => resolve({ status: res.statusCode ?? 0, statusText: res.statusMessage ?? '' }));
+      res.destroy();
     });
     req.on('socket', (socket) => socket.once(https ? 'secureConnect' : 'connect', () => (connected = true)));
     req.on('error', (e: NodeJS.ErrnoException) =>
       settle(() => {
         if (connected) reject(new HttpCueError(`The connection to ${to} broke before it answered (${e.code ?? e.message}). The device may have acted. Check it.`, 'uncertain'));
         else if (e.code === 'ECONNREFUSED') reject(new HttpCueError(`Nothing is listening at ${to}. Check the device and the port.`, 'unreachable'));
-        else if (/CERT|SSL|TLS/i.test(`${e.code ?? ''} ${e.message}`)) reject(new HttpCueError(`A secure connection to ${url.host} could not be made (${e.code ?? e.message}). A device with its own certificate needs http:// or a certificate this computer trusts. Nothing was sent.`, 'refused'));
+        else if (/^ERR_(TLS|SSL)_|CERT|^EPROTO$/.test(e.code ?? '')) reject(new HttpCueError(`A secure connection to ${url.host} could not be made (${e.code ?? e.message}). A device with its own certificate needs http:// or a certificate this computer trusts. Nothing was sent.`, 'refused'));
         else reject(new HttpCueError(`${to} could not be reached (${e.code ?? e.message}).`, 'unreachable'));
       }),
     );
@@ -209,19 +216,21 @@ export class HttpCueSender {
       const url = new URL(request.url);
       const host = url.hostname;
       const left = () => OSC_DEADLINE_MS - (this.io.now() - startedAt);
+      // A device name (often `.local`, by mDNS) may take longer to find than OSC's half second.
+      const lookupLeft = () => HTTP_LOOKUP_MS - (this.io.now() - startedAt);
       if (left() < 0) throw new HttpCueError('The request took too long to arrive, so nothing was sent.', 'unreachable');
       let ip: string;
       try {
-        ip = await deadline(this.io.resolve(host), left());
+        ip = await deadline(this.io.resolve(host), lookupLeft());
       } catch (e) {
         throw e instanceof HttpCueError ? e : new HttpCueError(`${host} could not be found on the network.`, 'unreachable');
       }
       if (isIP(ip) !== 4) throw new HttpCueError(`${host} has no IPv4 address. This NoaCG Bridge sends HTTP cues over IPv4.`, 'refused');
-      // A cloud machine's metadata service sits on a link-local address and hands out its keys
-      // to any HTTP request; no studio device lives there.
-      const refused = ip === '169.254.169.254' ? `${ip} is a cloud metadata service, not a studio device.` : destinationRefusal(ip, this.allowPublic, 'HTTP');
+      // A cloud machine's metadata service hands out its keys to any HTTP request; no studio
+      // device lives on those addresses.
+      const refused = CLOUD_METADATA.has(ip) ? `${ip} is a cloud metadata service, not a studio device.` : destinationRefusal(ip, this.allowPublic, 'HTTP');
       if (refused) throw new HttpCueError(refused, 'refused');
-      if (left() < 0) throw new HttpCueError(`Finding ${host} took too long, so nothing was sent.`, 'unreachable');
+      if (lookupLeft() < 0) throw new HttpCueError(`Finding ${host} took too long, so nothing was sent.`, 'unreachable');
       const to = `${ip}:${url.port || (url.protocol === 'https:' ? 443 : 80)}`;
       const answer = await this.io.send(request, url, ip, HTTP_ANSWER_MS - (this.io.now() - startedAt));
       const line = `${answer.status}${answer.statusText ? ` ${answer.statusText}` : ''}`;

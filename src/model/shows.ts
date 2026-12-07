@@ -1471,14 +1471,15 @@ export function setCueControl<C extends ControlRecord>(
   /** The new message, or a change to the message as stored when this write runs: an edit then
    *  touches only its own field and never puts back what another edit since has changed. */
   change: C | ((current: C) => C),
+  /** The kind the editor edits: a change made for one kind never lands on a cue of the other. */
+  kind?: C['kind'],
 ): { shows: Show[]; error: string | null } {
   let control: ControlRecord;
   if (typeof change === 'function') {
     const current = readControl(loadShows().find((s) => s.id === showId)?.cues?.find((c) => c.id === cueId)?.control);
     if (!current) return { shows: loadShows(), error: 'This cue is no longer in the production.' };
+    if (kind && current.kind !== kind) return { shows: loadShows(), error: 'This cue changed kind, so the edit was not saved.' };
     control = change(current as C);
-    // An editor changes its own kind of cue only: an OSC edit never lands on an HTTP cue.
-    if (control.kind !== current.kind) return { shows: loadShows(), error: 'This cue changed kind, so the edit was not saved.' };
   } else control = change;
   const read = readControl(control);
   if (!read) return { shows: loadShows(), error: 'This cue’s message could not be read.' };

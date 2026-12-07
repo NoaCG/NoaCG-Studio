@@ -63,7 +63,7 @@ export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, 
   /** One edit as a change to the message as stored when its write runs, never this render's copy:
    *  two edits queued back to back (a destination, then an address) both land. */
   const writeControl = (change: (current: OscControlV1) => OscControlV1) =>
-    void writeRundown(() => setCueControl(show.id, cue.id, change), 'Edit OSC cue', 'The OSC cue was not saved');
+    void writeRundown(() => setCueControl(show.id, cue.id, change, 'osc'), 'Edit OSC cue', 'The OSC cue was not saved');
 
   const edits = useDeferredEdits((key, text) => {
     if (key === 'label') {

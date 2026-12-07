@@ -46,7 +46,7 @@ export default function HttpCueEditor({ show, cue, cueNo, takeBlocked, rehearsin
   }, [cue.id, agentUrl, agentToken]);
 
   const writeControl = (change: (current: HttpControlV1) => HttpControlV1) =>
-    void writeRundown(() => setCueControl(show.id, cue.id, change), 'Edit HTTP cue', 'The HTTP cue was not saved');
+    void writeRundown(() => setCueControl(show.id, cue.id, change, 'http'), 'Edit HTTP cue', 'The HTTP cue was not saved');
 
   const edits = useDeferredEdits((key, text) => {
     if (key === 'label') {

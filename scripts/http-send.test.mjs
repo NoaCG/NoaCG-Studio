@@ -32,6 +32,7 @@ test('the cue names its own problem before a Take', () => {
   assert.match(httpBlocker(http('L', { control: control({ url: '192.168.1.50/go' }) }), true), /http:\/\//);
   assert.match(httpBlocker(http('L', { control: control({ url: 'ftp://192.168.1.50/' }) }), true), /http:\/\//);
   assert.match(httpBlocker(http('L', { control: control({ url: 'http://me:pw@192.168.1.50/' }) }), true), /user name or password/);
+  assert.match(httpBlocker(http('L', { control: control({ url: 'http://[fe80::1]:8080/go' }) }), true), /IPv6/);
   assert.match(httpBlocker(http('L', { control: control({ body: 'x'.repeat(8193) }) }), true), /longer than 8192 bytes/);
   assert.equal(httpControlProblem(control({ method: 'GET', body: 'x'.repeat(9000) })), null, 'a GET sends no body, so its size does not matter');
   assert.match(httpBlocker(http('L'), false), /Connect NoaCG Bridge in Playout settings to send HTTP cues/);

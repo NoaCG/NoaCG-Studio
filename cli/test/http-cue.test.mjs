@@ -101,8 +101,10 @@ test('refused before anything is sent: bad URLs, bodies, public, broadcast and m
       assert.match(internet.body.error.detail, /on the internet\. This NoaCG Bridge sends HTTP/);
       const bcast = await post(base, { sendId: 'x2', method: 'GET', url: 'http://192.168.1.255/' });
       assert.match(bcast.body.error.detail, /broadcast/);
-      const metadata = await post(base, { sendId: 'x3', method: 'GET', url: 'http://169.254.169.254/latest/meta-data/' });
-      assert.match(metadata.body.error.detail, /metadata/);
+      for (const [i, ip] of ['169.254.169.254', '169.254.170.2', '100.100.100.200'].entries()) {
+        const metadata = await post(base, { sendId: `x3-${i}`, method: 'GET', url: `http://${ip}/latest/meta-data/` });
+        assert.match(metadata.body.error.detail, /metadata/, ip);
+      }
       const v6 = await post(base, { sendId: 'x4', method: 'GET', url: `http://[::1]:${device.port}/` });
       assert.match(v6.body.error.detail, /IPv6/);
       assert.equal(device.got.length, 0, 'nothing reached the device');
