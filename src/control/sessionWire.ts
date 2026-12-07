@@ -413,7 +413,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     let joined = false;
     let busy = false;
     const handOver = () => {
-      if (handedOver || !resolved.seq || !joined || busy || !live()) return;
+      // `walked`: the join's read reached the end of the log, not merely ended (#1698).
+      if (handedOver || !resolved.seq || !joined || !walked || busy || !live()) return;
       handedOver = true;
       ping(HANDOVER_RETRIES);
     };
@@ -451,6 +452,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       onLevel: () => {
         walked = true;
         if (live()) caughtUp();
+        handOver();
       },
       onCommandStatus: (s) => {
         if (live()) page().commandStatus(s);

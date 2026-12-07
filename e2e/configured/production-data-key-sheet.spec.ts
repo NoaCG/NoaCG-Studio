@@ -35,7 +35,7 @@ const LINK = 'https://docs.google.com/spreadsheets/d/1NoaCGStubSheet0000000000/e
 async function updates(page: Page, slug: string) {
   return page.evaluate(async (slug) => {
     const { hostedControlTail } = await __noacgImport('/src/control/hostedControl.ts');
-    const rows = await hostedControlTail(slug, 0);
+    const rows = (await hostedControlTail(slug, 0)) ?? [];
     return rows
       .filter((row) => (row.msg as { t?: string }).t === 'update')
       .map((row) => ({ id: row.id, graphic: row.graphic, data: (row.msg as { data?: Record<string, string> }).data ?? {} }));
