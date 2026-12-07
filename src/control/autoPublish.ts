@@ -19,6 +19,11 @@
 //                                or a revision waiting 20 s.
 //
 // A publish never writes the production record, so publishing never causes a save.
+//
+// ONLY IN PARTS (#2670, fix plan step 4). The publisher runs only while the `partial_writes` switch
+// is on too (automaticUpdatesOn): a publish in parts writes a few KB of log, a whole one rewrites
+// every image of the production, and a Take's commit waits behind that log. Migration 0135 makes
+// `auto_publish_state` answer the same; this page asks both, so it holds before 0135 is applied.
 
 import type { ConfirmedRevision } from '../backend/savedRevision';
 import type { ObsScene } from '../model/obsScenes';
@@ -38,6 +43,14 @@ export type PublishOutcome =
   | { kind: 'refused'; refusal: 'gate' | 'denied' | 'guard'; reason: string }
   /** The production is no longer published: the publisher stops. */
   | { kind: 'gone' };
+
+/** Whether automatic updates run: the server's `auto_publish_state` answer (the publication guard
+ *  installed and the switch on) and `partial_writes` on (backend/partialWrites.ts), so that every
+ *  automatic publish goes in parts. Off, the page keeps Publish changes. */
+export function automaticUpdatesOn(state: unknown, partsOn: boolean): boolean {
+  const s = (state ?? {}) as { installed?: unknown; on?: unknown };
+  return s.installed === true && s.on === true && partsOn;
+}
 
 /** Whether this tab's record is a stored revision (backend/savedRevision.ts). */
 export type Confirmed = ConfirmedRevision;
