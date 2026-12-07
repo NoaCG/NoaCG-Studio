@@ -38,6 +38,9 @@ import {
   plan,
   liveHold,
   livePathHeader,
+  livePathKind,
+  liveKindNeeds,
+  checkoutStateBefore,
   livePathNames,
   livePathProblem,
   liveFunctionLockFloor,
@@ -799,7 +802,7 @@ test('any other failure is not explained away: a bad token, bad SQL or our own b
 // ── The live-path lock gate (L3, AC-3's static half), from 0136 on ──────────────────────────────
 
 const GATED = FIRST_LIVE_SAFE_MIGRATION;
-const LIVE_HEADER = '-- live-path: a trigger on control_shows\n';
+const LIVE_HEADER = '-- live-path change: a trigger on control_shows\n';
 /** The ways the gate refuses a fixture, by line: the reasons only, so a test names what it expects. */
 const gate = (sql, version = GATED, options = { lockFloorMs: 250 }) =>
   classifyMigration(version, 'fixture', LIVE_HEADER + sql, options).findings
@@ -1011,4 +1014,131 @@ test('a statement timeout on a tail statement of a gated file is a lock wait; an
   assert.equal(lockTimeoutFailure(output), null);
   assert.equal(lockTimeoutFailure(output, new Map([['0136', ['create policy p on public.control_shows for select using (true)']]])), null);
   assert.equal(lockTimeoutFailure(output.replace('statement timeout', 'user request'), gated), null);
+});
+
+// ── The live-path kinds (L2, AC-2), from 0136 on ─────────────────────────────────────────────────
+
+const SINCE = '; unused since 3c5a9e1';
+/** Settings the lock gate passes for a file with no tail, so only the kind decides `blocked`. */
+const KIND_HEAD = "set lock_timeout = '50ms';\nset statement_timeout = '1s';\n";
+/** What the kind check says about a fixture at 0136, its earlier state replayed from 0001-0135. */
+const kinds = (header, sql, version = GATED) =>
+  classifyMigration(version, 'fixture', `${header}\n${KIND_HEAD}${sql}`).findings
+    .filter((f) => f.reasons[0].id === 'live-path-kind')
+    .map((f) => f.reasons[0].why.split('. supabase/AGENTS.md')[0]);
+/** Each kind's header, so a fixture can be tried under all three. */
+const as = { add: '-- live-path add: x', change: '-- live-path change: x', cleanup: `-- live-path cleanup: x${SINCE}` };
+
+test('the kind header: add, change or cleanup, a cleanup naming its commit', () => {
+  assert.deepEqual(livePathKind('-- 0136: x\n-- live-path add: a new function\nselect 1;'), { kind: 'add', what: 'a new function', since: null });
+  assert.equal(livePathKind(`-- live-path cleanup: drops control_x${SINCE}\n`).since, '3c5a9e1');
+  assert.equal(livePathKind('-- live-path cleanup: drops control_x\n').since, null);
+  assert.deepEqual(livePathKind('-- live-path: x\n'), { kind: null, word: null, what: 'x' });
+  assert.equal(livePathKind('-- live-path chnage: x\n').kind, null);
+  // A batch line (L3's backfill route) is not the kind line; the description still reads.
+  assert.equal(livePathKind('-- live-path batch: control_fill\n-- live-path add: x\n').kind, 'add');
+  assert.equal(livePathHeader('-- live-path change: a trigger\n'), 'a trigger');
+});
+
+test('from 0136 a live-path file without a valid kind is refused; 0135 and older are grandfathered', () => {
+  const fn = 'create function public.control_brand_new() returns int language sql as $$ select 1 $$;';
+  assert.ok(kinds('-- live-path: a new function', fn).some((w) => /declares no kind/.test(w)));
+  assert.ok(kinds('-- live-path chnage: a new function', fn).some((w) => /`live-path chnage:` is not a kind/.test(w)));
+  assert.deepEqual(kinds('-- live-path: a new function', fn, '0135'), []);
+  // db:push refuses the same file: the finding blocks the plan.
+  assert.equal(classifyMigration(GATED, 'x', `-- live-path: a new function\n${KIND_HEAD}${fn}`).blocked, true);
+  assert.equal(classifyMigration(GATED, 'x', `${as.add}\n${KIND_HEAD}${fn}`).blocked, false);
+});
+
+test('add: a new function name and a cascading foreign key pass; a key with no action is a change', () => {
+  assert.deepEqual(kinds(as.add, 'create function public.control_brand_new() returns int language sql as $$ select 1 $$;'), []);
+  const table = (action) => `create table public.control_new_notes (id uuid primary key, show_id uuid not null references public.control_shows on delete ${action});`;
+  assert.deepEqual(kinds(as.add, table('cascade')), []);
+  assert.deepEqual(kinds(as.add, table('set null')), []);
+  assert.ok(kinds(as.add, table('no action')).some((w) => /foreign key to control_shows without .on delete cascade.* that is a \*change\*, not a \*add\*/.test(w)));
+  assert.deepEqual(kinds(as.change, table('no action')), []);
+  // A key to another column than the primary key is a change too.
+  assert.ok(kinds(as.add, 'create table public.control_new_notes (slug text references public.control_shows (slug) on delete cascade);').some((w) => /other than its primary key/.test(w)));
+  // A new Realtime topic is an add; a prefix that overlaps an existing topic is not (0070's shape).
+  const topic = (prefix) => `drop policy if exists "x_topic_readable" on realtime.messages;\ncreate policy "x_topic_readable" on realtime.messages for select to authenticated using (realtime.topic() ~ '^${prefix}[0-9a-f]{32}$');`;
+  assert.deepEqual(kinds(as.add, topic('pqr-')), []);
+  assert.ok(kinds(as.add, topic('li')).some((w) => /existing Realtime topic \(li…\).*\*cleanup\*/.test(w)));
+  // A topic the check cannot read admits what it cannot say.
+  assert.ok(kinds(as.add, `create policy "y" on realtime.messages for select to authenticated using (realtime.topic() like 'pqr-%');`).some((w) => /\*cleanup\*/.test(w)));
+  // An add-only file may claim a stronger kind; it only waits for more proof than it needs.
+  assert.deepEqual(kinds(as.change, 'create function public.control_brand_new() returns int language sql as $$ select 1 $$;'), []);
+});
+
+test('change: a replaced, re-created or overloaded live function is refused as an add', () => {
+  const replace = "create or replace function public.control_send_many(p_slug text, p_commands jsonb) returns jsonb language sql as $$ select '{}'::jsonb $$;";
+  assert.ok(kinds(as.add, replace).some((w) => /replaces the existing control_send_many\(text,jsonb\): that is a \*change\*/.test(w)));
+  assert.deepEqual(kinds(as.change, replace), []);
+  // 0134's shape: replaced, then its grants revoked and given back as they were.
+  assert.deepEqual(kinds(as.change, `${replace}\nrevoke all on function public.control_send_many(text, jsonb) from public;\ngrant execute on function public.control_send_many(text, jsonb) to public;`), []);
+  const recreate = 'drop function public.control_show_by_slug(text);\ncreate function public.control_show_by_slug(p_slug text) returns setof public.control_shows language sql as $$ select * from public.control_shows where false $$;';
+  assert.ok(kinds(as.add, recreate).some((w) => /replaces the existing control_show_by_slug\(text\).*\*change\*/.test(w)));
+  assert.deepEqual(kinds(as.change, recreate), []);
+  const overload = 'create function public.control_output_seen(p_slug text, p_at timestamptz) returns void language sql as $$ select $$;';
+  assert.ok(kinds(as.add, overload).some((w) => /control_output_seen\(text,timestamp with time zone\) beside the existing control_output_seen.*PGRST203.*\*change\*/.test(w)));
+  // A new trigger or a new permissive policy on an existing live table is a change.
+  assert.ok(kinds(as.add, 'create trigger control_x before update on public.control_shows for each row execute function public.set_updated_at();').some((w) => /a new trigger control_x on control_shows.*\*change\*/.test(w)));
+  assert.ok(kinds(as.add, 'create policy control_x_read on public.control_shows for select to authenticated using (true);').some((w) => /a new policy control_x_read.*\*change\*/.test(w)));
+  assert.ok(kinds(as.add, 'alter table public.control_shows add column x text not null;').some((w) => /not null. column without a default.*\*change\*/.test(w)));
+  assert.deepEqual(kinds(as.add, 'alter table public.control_shows add column x text;'), []);
+});
+
+test('cleanup: a drop, a revoke or a changed Realtime policy needs the cleanup kind', () => {
+  const drop = 'drop function public.control_output_seen(text);';
+  const revoke = 'revoke execute on function public.control_send_many(text, jsonb) from anon;';
+  for (const sql of [drop, revoke]) {
+    for (const kind of ['add', 'change']) assert.ok(kinds(as[kind], sql).some((w) => /\*cleanup\*/.test(w)), `${kind}: ${sql}`);
+    assert.deepEqual(kinds(as.cleanup, sql), [], sql);
+  }
+  // A changed policy on an existing topic is a cleanup whatever it says: Realtime keeps the answer.
+  const livePolicy = `drop policy if exists "live_topic_readable" on realtime.messages;\ncreate policy "live_topic_readable" on realtime.messages for select to authenticated using (realtime.topic() ~ '^live-[0-9a-f]{32}$');`;
+  assert.ok(kinds(as.change, livePolicy).some((w) => /a changed policy live_topic_readable on an existing Realtime topic \(live-…\).*that is a \*cleanup\*, not a \*change\*/.test(w)));
+  assert.deepEqual(kinds(as.cleanup, livePolicy), []);
+  // 0066's ALTER POLICY narrowed a read renderers used: a changed policy is a cleanup.
+  assert.ok(kinds(as.change, 'alter policy "control_events_read" on public.control_events to authenticated using (true);').some((w) => /changes the policy control_events_read.*\*cleanup\*/.test(w)));
+  // A cleanup names the commit since which nothing calls what it removes.
+  assert.ok(kinds('-- live-path cleanup: drops control_output_seen', drop).some((w) => /unused since <commit>/.test(w)));
+  // A change and a cleanup need different proofs, so they cannot share a file.
+  const both = `create or replace function public.control_send_many(p_slug text, p_commands jsonb) returns jsonb language sql as $$ select '{}'::jsonb $$;\n${drop}`;
+  assert.ok(kinds(as.cleanup, both).some((w) => /\*change\*, not a \*cleanup\*.*separate files/.test(w)));
+  assert.ok(kinds(as.change, both).some((w) => /\*cleanup\*, not a \*change\*/.test(w)));
+});
+
+test('a rename of a live-path object is refused in every kind', () => {
+  for (const sql of [
+    'alter table public.control_shows rename column title to name;',
+    'alter function public.control_output_seen(text) rename to control_output_seen_v1;',
+    'alter policy "control_events_read" on public.control_events rename to control_events_select;',
+  ]) {
+    for (const kind of ['add', 'change', 'cleanup']) assert.ok(kinds(as[kind], sql).some((w) => /refused in every kind/.test(w)), `${kind}: ${sql}`);
+  }
+});
+
+test('the kinds read the shipped history the way the research does', async () => {
+  const needed = async (prefix) => {
+    const file = files.find((f) => f.startsWith(prefix));
+    const statements = splitStatements(await readFile(new URL(file, dir), 'utf8')).map((s) => ({ ...s, ...normalize(s.raw) }));
+    const needs = liveKindNeeds(statements, checkoutStateBefore(prefix));
+    return ['cleanup', 'change', 'add'].find((k) => needs.some((n) => n.kind === k));
+  };
+  // 0066 narrowed the log read renderers used (§5.3); 0070 opened a new topic; 0069 and 0075 add
+  // tables keyed to control_shows by a cascading key; 0130 and 0134 replace live functions and give
+  // their grants back as they were.
+  assert.equal(await needed('0066'), 'cleanup');
+  for (const v of ['0069', '0070', '0072', '0075']) assert.equal(await needed(v), 'add', v);
+  for (const v of ['0056', '0071', '0130', '0132', '0133', '0134']) assert.equal(await needed(v), 'change', v);
+  // Every policy on realtime.messages names its topic in a form the overlap rule reads.
+  for (const [key, p] of checkoutStateBefore(GATED).policies) if (key.startsWith('realtime.messages ')) assert.ok(p.topics?.length, key);
+});
+
+test('every shipped live-path migration from 0136 declares a kind that fits it', async () => {
+  for (const file of files.filter((f) => f >= GATED)) {
+    const sql = await readFile(new URL(file, dir), 'utf8');
+    const refused = classifyMigration(file.slice(0, 4), file, sql).findings.filter((f) => f.reasons[0].id === 'live-path-kind');
+    assert.deepEqual(refused.map((f) => `${file}:${f.line} ${f.reasons[0].why}`), []);
+  }
 });

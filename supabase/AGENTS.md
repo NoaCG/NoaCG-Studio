@@ -236,6 +236,41 @@ A concurrent index build splits the file where the CLI commits, so each part has
 `is_team_member`); a lock taken inside a function the file calls. The quiet window still holds
 every live-path file (next section).
 
+## A live-path file declares its kind
+
+From `FIRST_LIVE_SAFE_MIGRATION` on, the header line names one of L2's three kinds
+(`docs/work-specs/live-safe-migrations/spec.md`), and the build and `db:push` refuse a file whose
+kind does not fit what it does (`liveKindNeeds` and `liveKindProblems` in `scripts/db-push.mjs`):
+
+```sql
+-- live-path add: a new table control_cue_notes keyed to control_shows (on delete cascade)
+-- live-path change: control_send_seq's body replaced, signature and grants unchanged
+-- live-path cleanup: drops control_send(text, jsonb); unused since 3c5a9e1
+```
+
+- **add**: only new names no running client can call: a new function name, table, view or column
+  (unless it is `not null` without a default, or carries an inline constraint), a non-unique
+  index, a new permissive policy on a new Realtime topic, and a foreign key to a live table only
+  with `on delete cascade` or `on delete set null` to its primary key.
+- **change**: alters what an existing live object does or answers: a replaced, re-created or
+  overloaded function, a new trigger, constraint, default, unique index, grant or permissive
+  policy on an existing live table, a write to its rows.
+- **cleanup**: removes or narrows: a drop, a revoke, a restrictive policy, any changed policy (the
+  check cannot tell a tighter predicate; widen with a new permissive policy instead), any new or
+  changed policy on an existing Realtime topic, and a form the check does not know. Its header
+  ends with `; unused since <commit>`.
+
+A change and a cleanup need different proofs, so they go in separate files; an add fits either.
+A rename is refused in every kind: add the new name, clean up the old one later. The kind is judged
+per object, before and after the file, replayed from the earlier migrations, so a drop and
+re-create, or a revoke the file grants back as it was (0134's shape), counts as what it nets to.
+
+**What it does not see**: what a replaced function body now answers (that is the old-build leg,
+L4); privileges per overload (they are kept per function name); grants on objects no migration
+created, other than what earlier migrations granted. Today the kind is declared and checked only:
+every live-path file still waits for the quiet window ("Live-path migrations wait for a quiet
+window").
+
 ## A concurrent statement runs on its own
 
 Postgres refuses `create index concurrently` inside a transaction or a pipeline. The CLI runs a

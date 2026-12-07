@@ -664,17 +664,10 @@ export function livePathNames(code) {
   return [...names];
 }
 
-/** The `-- live-path: <what it changes>` line in the file's leading comment, or null. */
+/** What the `-- live-path: <what it changes>` line in the file's leading comment says, or null.
+ *  From FIRST_LIVE_SAFE_MIGRATION on the line also names its kind (livePathKind). */
 export function livePathHeader(text) {
-  // A byte-order mark, spelled as a code point so it cannot turn into an invisible literal.
-  const bom = String.fromCharCode(0xfeff);
-  for (const line of (text.startsWith(bom) ? text.slice(1) : text).split(/\r?\n/)) {
-    if (/^\s*$/.test(line)) continue;
-    if (!/^\s*--/.test(line)) break;
-    const m = /^\s*--\s*live-path:\s*(\S.*?)\s*$/i.exec(line);
-    if (m) return m[1];
-  }
-  return null;
+  return livePathKind(text)?.what ?? null;
 }
 
 /** What the build refuses about a file's live-path declaration, or null. Pure; the test runs it
@@ -1011,6 +1004,435 @@ export function liveLockProblems(statements, { budgetMs = LIVE_TAIL_BUDGET_MS, l
   return { problems, tail: tailStatements };
 }
 
+// ── The live-path kinds (L2, AC-2) ───────────────────────────────────────────────────────────────
+
+/**
+ * FROM FIRST_LIVE_SAFE_MIGRATION ON, A LIVE-PATH FILE SAYS WHICH OF THREE KINDS IT IS
+ * (docs/work-specs/live-safe-migrations/spec.md, L2 and AC-2), and the build checks the claim:
+ *
+ * - *add*: only new names no running client can call. It fits any file.
+ * - *change*: alters what an existing surface object does or answers (a replaced, re-created or
+ *   overloaded function, a new trigger, constraint, default, grant or policy on an existing table).
+ *   Its later proof is the old-build leg (L4).
+ * - *cleanup*: removes, renames or narrows (a drop, a revoke, a restrictive policy, any changed
+ *   policy on an existing Realtime topic). Its later proof is the dependency proof (L5), so its
+ *   header names the commit since which nothing calls what it removes.
+ *
+ * A change and a cleanup need different proofs, so they never share a file. A file may declare a
+ * stronger kind than it needs only along one line: an add-only file may say change or cleanup.
+ * A rename is refused in every kind: add the new name, clean up the old one later.
+ *
+ * The kind is judged per object, on its state before and after the file, so a drop and re-create
+ * or a revoke the file grants back is what it nets to, not what each statement says. The state
+ * before is replayed from the earlier migrations. Today the kind is declared and checked only:
+ * every live-path file still waits for the quiet window (L4 to L6 are later steps).
+ */
+export const LIVE_KINDS = ['add', 'change', 'cleanup'];
+
+/** The kind line in the file's leading comment: `{ kind, what, since }`, `{ kind: null }` for a
+ *  plain `-- live-path:` line or a word that is not a kind, or null with no live-path line. */
+export function livePathKind(text) {
+  const bom = String.fromCharCode(0xfeff);
+  for (const line of (text.startsWith(bom) ? text.slice(1) : text).split(/\r?\n/)) {
+    if (/^\s*$/.test(line)) continue;
+    if (!/^\s*--/.test(line)) break;
+    const m = /^\s*--\s*live-path(?:\s+(\w+))?\s*:\s*(\S.*?)\s*$/i.exec(line);
+    if (!m || m[1]?.toLowerCase() === 'batch') continue;
+    const word = m[1]?.toLowerCase();
+    if (!LIVE_KINDS.includes(word)) return { kind: null, word: word || null, what: m[2] };
+    const since = word === 'cleanup' ? /;\s*unused since\s+([0-9a-f]{7,40})\s*$/i.exec(m[2])?.[1] ?? null : null;
+    return { kind: word, what: m[2], since };
+  }
+  return null;
+}
+
+const isSurfaceFunction = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_FUNCTIONS.includes(name);
+/** Function and table privileges a new object starts with on Supabase: PUBLIC's EXECUTE for a
+ *  function, and the default privileges' grants to the API roles. */
+const API_ROLES = ['anon', 'authenticated', 'service_role'];
+const TABLE_PRIVILEGES = ['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger'];
+const defaultAcl = (type) => new Set(type === 'function'
+  ? ['public', ...API_ROLES].map((r) => `${r}:execute`)
+  : API_ROLES.flatMap((r) => TABLE_PRIVILEGES.map((p) => `${r}:${p}`)));
+
+/** A function's identity arguments, as PostgreSQL compares them: types only, OUT ones left out. */
+const TYPE_ALIASES = { int: 'integer', int4: 'integer', int8: 'bigint', int2: 'smallint', bool: 'boolean', varchar: 'character varying', timestamptz: 'timestamp with time zone', float8: 'double precision' };
+const TYPE_STARTS = new Set(['double', 'character', 'timestamp', 'time', 'bit', 'interval', 'national']);
+export function functionSignature(args) {
+  return splitTopLevel(args)
+    .map((a) => a.trim().replace(/\s+(?:default\b|=).*$/, '').trim())
+    .filter((a) => a && !/^(?:out)\s/.test(a))
+    .map((a) => {
+      let words = a.replace(/^(?:in|inout|variadic)\s+/, '').split(/\s+/);
+      if (words.length > 1 && !TYPE_STARTS.has(words[0])) words = words.slice(1);
+      const type = words.join(' ').replace(/^public\./, '');
+      return TYPE_ALIASES[type] || type;
+    })
+    .join(',');
+}
+const splitTopLevel = (list) => {
+  const parts = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of list) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) { parts.push(current); current = ''; continue; }
+    current += ch;
+  }
+  if (current.trim()) parts.push(current);
+  return parts;
+};
+/** `name(args)` at the start of `text`, as [name, signature or null when no list is given]. */
+function namedFunction(text) {
+  const m = /^([\w.]+)\s*(\()?/.exec(text);
+  if (!m) return null;
+  const name = bareName(m[1]);
+  if (!m[2]) return [name, null];
+  let depth = 0;
+  for (let i = m[0].length - 1; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    if (text[i] === ')' && --depth === 0) return [name, functionSignature(text.slice(m[0].length, i))];
+  }
+  return [name, null];
+}
+
+/** The Realtime topic prefixes a policy on realtime.messages admits, read from its raw text: each
+ *  `realtime.topic() ~ '^<literal>…'`. null when any use of the topic is in another form (a `like`,
+ *  an alternation, a function), or none is made, since then what it admits cannot be read. */
+export function policyTopics(raw) {
+  const uses = [...raw.matchAll(/realtime\s*\.\s*topic\s*\(\s*\)/gi)];
+  if (!uses.length) return null;
+  const prefixes = [];
+  for (const use of uses) {
+    const m = /^\s*~\s*'\^([a-z0-9_-]+)([^']*)'/i.exec(raw.slice(use.index + use[0].length));
+    // The literal ends where the pattern stops being literal; an alternation or a quantifier on its
+    // last character means it is not a plain prefix.
+    if (!m || /^[|?*+{]/.test(m[2]) || /\|/.test(m[2])) return null;
+    prefixes.push(m[1].toLowerCase());
+  }
+  return prefixes;
+}
+
+/** An empty replay state: what exists on the surface, and how. */
+const emptyState = () => ({
+  functions: new Map(), // name -> Set(signature)
+  defined: new Map(), // name(signature) -> line the replay last defined it (file replay only)
+  acl: new Map(), // object -> { known: bool, grants: Set('role:privilege') }
+  tables: new Set(['realtime.messages']),
+  views: new Map(), // name -> code
+  policies: new Map(), // `table policy` -> { code, restrictive, topics }
+  triggers: new Map(), // `table trigger` -> code
+  indexes: new Map(), // name -> { table, unique }
+});
+const cloneState = (s) => ({
+  functions: new Map([...s.functions].map(([k, v]) => [k, new Set(v)])),
+  defined: new Map(),
+  acl: new Map([...s.acl].map(([k, v]) => [k, { known: v.known, grants: new Set(v.grants) }])),
+  tables: new Set(s.tables), views: new Map(s.views), policies: new Map(s.policies),
+  triggers: new Map(s.triggers), indexes: new Map(s.indexes),
+});
+
+/** Apply one statement to the state. Returns true when the state models this statement's whole
+ *  effect, so its kind comes from comparing states; false leaves it to the statement rules. */
+function replay(state, { code, raw, line }) {
+  let m;
+  if ((m = /^create (?:or replace )?(?:function|procedure) (.+)$/.exec(code))) {
+    const [name, sig] = namedFunction(m[1]);
+    const sigs = state.functions.get(name) ?? new Set();
+    const key = sig ?? '';
+    if (!sigs.has(key) && !state.functions.has(name)) state.acl.set(name, { known: true, grants: defaultAcl('function') });
+    sigs.add(key);
+    state.functions.set(name, sigs);
+    state.defined.set(`${name}(${key})`, line);
+    return true;
+  }
+  if ((m = /^drop function (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
+    for (const part of splitTopLevel(m[1])) {
+      const [name, sig] = namedFunction(part.trim()) ?? [];
+      if (!name || !state.functions.has(name)) continue;
+      const sigs = state.functions.get(name);
+      if (sig === null) sigs.clear(); else sigs.delete(sig);
+      if (!sigs.size) { state.functions.delete(name); state.acl.delete(name); }
+    }
+    return !/\bcascade$/.test(code);
+  }
+  if ((m = /^(grant|revoke) (?!.*\bgrant option for\b)(.+?) on (?:(function|procedure|routine|table) )?(?!all )(.+?) (?:to|from) (.+?)(?: with grant option| cascade| restrict| granted by \w+)*$/.exec(code))) {
+    const [, verb, privs, type, objects, roles] = m;
+    if (/\(/.test(privs)) return false; // column privileges are not modelled
+    const fn = type === 'function' || type === 'procedure' || type === 'routine';
+    const names = splitTopLevel(objects).map((o) => (fn ? namedFunction(o.trim())?.[0] : bareName(o))).filter(Boolean);
+    const list = privs.split(',').map((p) => p.trim().replace(/ privileges$/, ''));
+    const expanded = list.includes('all') ? (fn ? ['execute'] : TABLE_PRIVILEGES) : list;
+    for (const name of names) {
+      const acl = state.acl.get(name) ?? { known: false, grants: new Set() };
+      state.acl.set(name, acl);
+      for (const role of roles.split(',').map((r) => r.trim())) {
+        for (const p of expanded) {
+          const grant = `${role}:${p}`;
+          if (verb === 'grant') { acl.grants.add(grant); acl.revoked?.delete(grant); }
+          else { acl.grants.delete(grant); (acl.revoked ??= new Set()).add(grant); }
+        }
+      }
+    }
+    return true;
+  }
+  if ((m = /^create (?:unlogged )?table (if not exists )?([\w.]+)/.exec(code))) {
+    const name = bareName(m[2]);
+    if (!state.tables.has(name)) { state.tables.add(name); state.acl.set(name, { known: true, grants: defaultAcl('table') }); }
+    return false; // a foreign key in it is judged by the statement rules
+  }
+  if ((m = /^drop table (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
+    for (const t of splitObjects(m[1])) {
+      state.tables.delete(t);
+      state.acl.delete(t);
+      for (const key of [...state.policies.keys(), ...state.triggers.keys()]) if (key.startsWith(`${t} `)) { state.policies.delete(key); state.triggers.delete(key); }
+    }
+    return !/\bcascade$/.test(code);
+  }
+  if ((m = /^create (or replace )?(?:materialized )?view (?:if not exists )?([\w.]+)/.exec(code))) {
+    state.views.set(bareName(m[2]), code);
+    return true;
+  }
+  if ((m = /^drop (?:materialized )?view (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
+    for (const v of splitObjects(m[1])) state.views.delete(v);
+    return !/\bcascade$/.test(code);
+  }
+  if ((m = /^create policy (\w+) on ([\w.]+)/.exec(code))) {
+    state.policies.set(`${bareName(m[2])} ${m[1]}`, { code, restrictive: /\bas restrictive\b/.test(code), topics: policyTopics(raw) });
+    return true;
+  }
+  if ((m = /^alter policy (\w+) on ([\w.]+) (?!rename\b)/.exec(code))) {
+    const key = `${bareName(m[2])} ${m[1]}`;
+    const before = state.policies.get(key);
+    state.policies.set(key, { code: `${before?.code ?? ''} ${code}`, restrictive: before?.restrictive ?? false, topics: policyTopics(raw) ?? null });
+    return true;
+  }
+  if ((m = /^drop policy (?:if exists )?(\w+) on ([\w.]+)/.exec(code))) {
+    state.policies.delete(`${bareName(m[2])} ${m[1]}`);
+    return true;
+  }
+  if ((m = /^create (?:or replace )?(?:constraint )?trigger (\w+) .*? on ([\w.]+)/.exec(code))) {
+    state.triggers.set(`${bareName(m[2])} ${m[1]}`, code.replace(/^create (?:or replace )?/, 'create '));
+    return true;
+  }
+  if ((m = /^drop trigger (?:if exists )?(\w+) on ([\w.]+)/.exec(code))) {
+    state.triggers.delete(`${bareName(m[2])} ${m[1]}`);
+    return !/\bcascade$/.test(code);
+  }
+  if ((m = /^create (unique )?index (?:concurrently )?(?:if not exists )?(\w+) on (?:only )?([\w.]+)/.exec(code))) {
+    if (!state.indexes.has(m[2])) state.indexes.set(m[2], { table: bareName(m[3]), unique: Boolean(m[1]) });
+    return true;
+  }
+  if ((m = /^drop index (?:concurrently )?(?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
+    for (const i of splitObjects(m[1])) state.indexes.delete(i);
+    return !/\bcascade$/.test(code);
+  }
+  return false;
+}
+
+/** The surface replayed from earlier files, by version, once per process. */
+const stateBefore = new Map();
+export function checkoutStateBefore(version) {
+  if (!stateBefore.has(version)) {
+    const state = emptyState();
+    for (const m of checkoutMigrations()) {
+      if (m.version >= version) break;
+      for (const s of splitStatements(m.text)) replay(state, { ...s, ...normalize(s.raw) });
+    }
+    state.defined.clear();
+    stateBefore.set(version, state);
+  }
+  return stateBefore.get(version);
+}
+
+const isSurfaceTable = isLiveTable;
+/** A foreign key to an existing surface table is an add only when it cascades or nulls on delete
+ *  and points at the primary key (no column list, or `(id)`): it installs action triggers on that
+ *  table, and with `no action` or `restrict` an old client's delete starts failing. */
+function foreignKeyKinds(code, before) {
+  const out = [];
+  for (const m of code.matchAll(/\breferences ([\w.]+)\s*(\(([^)]*)\))?([^,()]*)/g)) {
+    const t = bareName(m[1]);
+    if (!isSurfaceTable(t) || !before.tables.has(t)) continue;
+    const pk = !m[2] || m[3].trim() === 'id';
+    const action = /\bon delete (cascade|set null)\b/.test(m[4]);
+    if (!pk || !action) out.push({ kind: 'change', why: `a foreign key to ${t} ${!pk ? 'on a column other than its primary key' : 'without `on delete cascade` or `on delete set null`'} changes what an old client's delete or update of ${t} does` });
+  }
+  return out;
+}
+
+/** The kinds one statement needs that the state comparison does not see. */
+function statementKinds(s, before, fresh) {
+  const { code } = s;
+  let m;
+  const out = [];
+  if (/^alter (?:table|function|procedure|view|materialized view|index|policy|trigger|type|sequence|schema)\b.* rename\b/.test(code)) {
+    return [{ kind: 'rename', why: 'renames a live-path object; add the new name, and clean up the old one in a later file' }];
+  }
+  out.push(...foreignKeyKinds(code, before));
+  if (/^create (?:unlogged )?table\b/.test(code) || /^(?:create|drop) (?:or replace )?(?:function|policy|trigger|view|materialized view|index)\b/.test(code)) return out;
+  if (/^(?:grant|revoke)\b/.test(code)) {
+    if (/\(/.test(code.split(' on ')[0])) out.push({ kind: /^revoke\b/.test(code) ? 'cleanup' : 'change', why: 'a column privilege on a live-path table' });
+    else if (/\bgrant option for\b|\bon all\b/.test(code)) out.push({ kind: 'cleanup', why: 'a privilege form the kind check does not read' });
+    return out;
+  }
+  if ((m = /^alter table (?:if exists )?(?:only )?([\w.]+) (.*)$/.exec(code))) {
+    const t = bareName(m[1]);
+    if (!isSurfaceTable(t) || fresh.has(t)) return out;
+    for (const action of splitTopLevel(m[2]).map((a) => a.trim())) {
+      if (/^add (?:column )?(?:if not exists )?(?!constraint\b|check\b|unique\b|primary key\b|foreign key\b|exclude\b)\w+ /.test(action)) {
+        if (/\b(?:references|check|unique|primary key)\b/.test(action)) out.push({ kind: 'change', why: `a new column on ${t} with a constraint changes what old clients' writes may do` });
+        else if (/\bnot null\b/.test(action) && !/\bdefault\b/.test(action)) out.push({ kind: 'change', why: `a \`not null\` column without a default on ${t} fails an old client's insert` });
+        else out.push({ kind: 'add', why: `a new column on ${t}` });
+      } else if (/^add\b|^alter column \w+ (?:set default|set not null|drop not null|type|set data type)\b|^validate constraint\b|^(?:enable|disable) (?:always |replica )?trigger\b|^alter column \w+ (?:set statistics|set storage|set compression)\b/.test(action)) {
+        out.push({ kind: 'change', why: `\`${action.slice(0, 60)}\` changes what ${t} does for an old client` });
+      } else if (/^drop (?:column|constraint)\b|^alter column \w+ drop default\b|^(?:enable|force) row level security\b/.test(action)) {
+        out.push({ kind: 'cleanup', why: `\`${action.slice(0, 60)}\` removes or narrows what ${t} does for an old client` });
+      } else {
+        out.push({ kind: 'cleanup', why: `\`${action.slice(0, 60)}\` on ${t} is a form the kind check does not know, so it needs the strongest proof` });
+      }
+    }
+    return out;
+  }
+  if ((m = /^alter (?:function|procedure) (.+)$/.exec(code))) {
+    const [name] = namedFunction(m[1]) ?? [];
+    if (name && before.functions.has(name)) out.push({ kind: 'change', why: `alters the existing ${name}` });
+    return out;
+  }
+  if ((m = /^(?:insert into|update (?:only )?|delete from (?:only )?)([\w.]+)/.exec(code))) {
+    const t = bareName(m[1]);
+    if (isSurfaceTable(t) && !fresh.has(t)) out.push({ kind: 'change', why: `writes rows of ${t}, which changes what old clients read` });
+    return out;
+  }
+  if (/^alter publication \w+ add\b/.test(code)) return [...out, { kind: 'change', why: 'a new table in the publication sends old clients new events' }];
+  if (/^create (?:type|domain|sequence)\b/.test(code)) return out;
+  if (/^alter (?:type|domain|sequence)\b/.test(code)) return [...out, { kind: 'change', why: 'alters an existing live-path type' }];
+  return [...out, { kind: 'cleanup', why: 'a form the kind check does not know, so it needs the strongest proof' }];
+}
+
+/**
+ * What each live-path statement of a file needs, as `{ line, kind, why }`: 'add', 'change',
+ * 'cleanup' or 'rename' (refused in every kind). Pure given `before`, the replayed state of the
+ * earlier migrations.
+ */
+export function liveKindNeeds(statements, before) {
+  const after = cloneState(before);
+  const fresh = new Set();
+  const needs = [];
+  const touched = new Map(); // object key -> first line
+  const touch = (key, line) => { if (!touched.has(key)) touched.set(key, line); };
+  for (const s of statements) {
+    if (!s.code) continue;
+    const t = /^create (?:unlogged )?table (?:if not exists )?([\w.]+)/.exec(s.code);
+    if (t && !before.tables.has(bareName(t[1]))) fresh.add(bareName(t[1]));
+    const modelled = replay(after, s);
+    const names = livePathNames(s.code);
+    for (const n of names) touch(n, s.line);
+    for (const m of s.code.matchAll(/\bpolicy (?:if exists )?(\w+) on ([\w.]+)/g)) touch(`${bareName(m[2])} ${m[1]}`, s.line);
+    for (const m of s.code.matchAll(/\btrigger (?:if exists )?(\w+) .*?\bon ([\w.]+)/g)) touch(`${bareName(m[2])} ${m[1]}`, s.line);
+    for (const m of s.code.matchAll(/\bindex (?:concurrently )?(?:if (?:not )?exists )?(\w+)/g)) touch(m[1], s.line);
+    if (!names.length) continue;
+    if (!modelled) for (const k of statementKinds(s, before, fresh)) needs.push({ line: s.line, ...k });
+  }
+  const at = (key) => touched.get(key) ?? statements.find((s) => s.code)?.line ?? 1;
+  const need = (key, kind, why) => needs.push({ line: at(key), kind, why });
+
+  // Functions: a removed signature is a cleanup, a replaced or added one beside an old name a change.
+  for (const name of new Set([...before.functions.keys(), ...after.functions.keys()])) {
+    if (!isSurfaceFunction(name)) continue;
+    const was = before.functions.get(name) ?? new Set();
+    const is = after.functions.get(name) ?? new Set();
+    for (const sig of was) if (!is.has(sig)) need(name, 'cleanup', `removes ${name}(${sig}), which old clients may call`);
+    if (!was.size) { if (is.size) need(name, 'add', `a new function ${name}`); continue; }
+    for (const sig of is) {
+      if (!was.has(sig)) need(name, 'change', `${name}(${sig}) beside the existing ${name}: an old client's named-argument call may become ambiguous (PGRST203)`);
+      else if (after.defined.has(`${name}(${sig})`)) need(name, 'change', `replaces the existing ${name}(${sig})`);
+    }
+  }
+  // Privileges on what existed before: fewer is a cleanup, more a change.
+  for (const [name, acl] of after.acl) {
+    if (!(isSurfaceFunction(name) || isSurfaceTable(name))) continue;
+    const was = before.acl.get(name);
+    const existed = before.functions.has(name) || (before.tables.has(name) && !fresh.has(name));
+    if (!existed) continue;
+    const old = was ?? { known: false, grants: new Set() };
+    // Without a known start (a table no migration created), a revoke the file does not grant back
+    // may take away something a client holds.
+    const lost = old.known ? [...old.grants].filter((g) => !acl.grants.has(g)) : [...(acl.revoked ?? [])];
+    const gained = [...acl.grants].filter((g) => !old.grants.has(g));
+    if (lost.length) need(name, 'cleanup', `takes ${lost.join(', ')} away from ${name}`);
+    if (gained.length) need(name, 'change', `grants ${gained.join(', ')} on the existing ${name}`);
+  }
+  // Policies.
+  const oldTopics = [...before.policies].filter(([k]) => k.startsWith('realtime.messages ')).flatMap(([, p]) => p.topics ?? []);
+  for (const key of new Set([...before.policies.keys(), ...after.policies.keys()])) {
+    const [table, name] = key.split(' ');
+    if (!isSurfaceTable(table)) continue;
+    const was = before.policies.get(key);
+    const is = after.policies.get(key);
+    if (was && is && was.code === is.code) continue;
+    if (!was && !is) continue;
+    if (!was && fresh.has(table)) { need(key, 'add', `a policy on the new table ${table}`); continue; }
+    if (table === 'realtime.messages') {
+      const overlap = is?.topics?.find((p) => oldTopics.some((o) => o.startsWith(p) || p.startsWith(o)));
+      if (!was && !is.restrictive && is.topics && !overlap) need(key, 'add', `a policy ${name} on the new topic${is.topics.length > 1 ? 's' : ''} ${is.topics.map((p) => `${p}…`).join(', ')}`);
+      else need(key, 'cleanup', `${!was ? 'a new' : is ? 'a changed' : 'a removed'} policy ${name} on ${is?.topics && !overlap ? 'realtime.messages' : `an existing Realtime topic${overlap ? ` (${overlap}…)` : ''}`}: Realtime keeps a channel's answer until it rejoins, so only the dependency proof protects a show`);
+      continue;
+    }
+    // Permissive policies are OR-ed, so a new one can only widen. A changed one may narrow, and the
+    // check cannot tell a tighter predicate (0066 narrowed control_events_read by ALTER POLICY and
+    // cut off renderers), so it is a cleanup; widen with a new policy instead.
+    if (!is) need(key, 'cleanup', `removes the policy ${name} on ${table}`);
+    else if (is.restrictive) need(key, 'cleanup', `a restrictive policy ${name} on ${table} narrows what old clients may do`);
+    else if (was) need(key, 'cleanup', `changes the policy ${name} on ${table}, which may narrow what old clients may do; add a new permissive policy to widen`);
+    else need(key, 'change', `a new policy ${name} on ${table}`);
+  }
+  // Triggers, views and indexes.
+  for (const key of new Set([...before.triggers.keys(), ...after.triggers.keys()])) {
+    const [table, name] = key.split(' ');
+    const was = before.triggers.get(key);
+    const is = after.triggers.get(key);
+    if (!isSurfaceTable(table) || was === is) continue;
+    if (fresh.has(table)) need(key, 'add', `a trigger on the new table ${table}`);
+    else if (!is) need(key, 'cleanup', `removes the trigger ${name} on ${table}`);
+    else need(key, 'change', `${was ? 'replaces the' : 'a new'} trigger ${name} on ${table}`);
+  }
+  for (const name of new Set([...before.views.keys(), ...after.views.keys()])) {
+    const was = before.views.get(name);
+    const is = after.views.get(name);
+    if (!isSurfaceTable(name) || was === is) continue;
+    need(name, !was ? 'add' : !is ? 'cleanup' : 'change', `${!was ? 'a new' : !is ? 'removes the' : 'replaces the'} view ${name}`);
+  }
+  for (const [name, idx] of before.indexes) {
+    if (isSurfaceTable(idx.table) && !after.indexes.has(name)) need(name, 'cleanup', `removes the index ${name} on ${idx.table}`);
+  }
+  for (const [name, idx] of after.indexes) {
+    if (before.indexes.has(name) || !isSurfaceTable(idx.table) || fresh.has(idx.table)) continue;
+    need(name, idx.unique ? 'change' : 'add', idx.unique ? `a unique index on ${idx.table} fails an old client's duplicate write` : `a new index on ${idx.table}`);
+  }
+  // Tables: a dropped one is a cleanup; a new one is an add.
+  for (const t of before.tables) if (isSurfaceTable(t) && !after.tables.has(t)) need(t, 'cleanup', `removes the table ${t}`);
+  for (const t of fresh) if (isSurfaceTable(t)) need(t, 'add', `a new table ${t}`);
+  return needs.sort((a, b) => a.line - b.line);
+}
+
+/** Why a live-path file's declared kind does not fit what it does, as `{ line, why }`. */
+export function liveKindProblems(text, needs) {
+  const header = livePathKind(text);
+  if (!header || !header.kind) {
+    return [{ line: 1, why: `${header?.word ? `\`live-path ${header.word}:\` is not a kind` : 'a live-path file declares no kind'}: start its header with \`-- live-path add: <what>\`, \`-- live-path change: <what>\` or \`-- live-path cleanup: <what>; unused since <commit>\`${needs.length ? ` (it needs ${strongest(needs)}: ${needs.find((n) => n.kind === strongest(needs))?.why})` : ''}` }];
+  }
+  const problems = [];
+  if (header.kind === 'cleanup' && !header.since) problems.push({ line: 1, why: 'a cleanup names the commit since which nothing calls what it removes: end its header with `; unused since <commit>`' });
+  for (const n of needs) {
+    if (n.kind === 'rename') problems.push({ line: n.line, why: `${n.why}; a rename is refused in every kind` });
+    else if (n.kind !== 'add' && n.kind !== header.kind) problems.push({ line: n.line, why: `${n.why}: that is a *${n.kind}*, not a *${header.kind}*${header.kind !== 'add' ? '; a change and a cleanup need different proofs, so put them in separate files' : ''}` });
+  }
+  return problems;
+}
+const strongest = (needs) => (needs.some((n) => n.kind === 'cleanup') ? 'cleanup' : needs.some((n) => n.kind === 'change') ? 'change' : 'add');
+
 let checkoutTexts = null;
 /** The checkout's migrations with their text, read once per process. */
 const checkoutMigrations = () =>
@@ -1038,11 +1460,12 @@ function checkoutLockFloor() {
 /** Classify a whole migration file. `dangerous` and `unknown` statements are both blockers; they
  *  are reported apart because they mean different things to whoever reads the refusal. The
  *  live-path class is separate and composes with them: it never refuses, it decides WHEN. */
-export function classifyMigration(version, name, text, { lockFloorMs, earlierTables } = {}) {
+export function classifyMigration(version, name, text, { lockFloorMs, earlierTables, earlierState } = {}) {
   const statements = splitStatements(text).map((s) => ({ ...s, ...normalize(s.raw) }));
   const created = createdObjects(statements);
   const livePath = {
     declared: livePathHeader(text),
+    kind: livePathKind(text)?.kind ?? null,
     statements: statements
       .map((s) => ({ line: s.line, excerpt: s.code.slice(0, 140), names: livePathNames(s.code) }))
       .filter((s) => s.names.length),
@@ -1069,6 +1492,18 @@ export function classifyMigration(version, name, text, { lockFloorMs, earlierTab
       findings.push({
         verdict: 'dangerous', line: p.line, index: 0, excerpt: '',
         reasons: [{ id: 'live-path-locks', why: `${p.why}. supabase/AGENTS.md, "A live-path file holds a Take for a fifth of a second at most"` }],
+      });
+    }
+  }
+  // The kind (L2, AC-2), from FIRST_LIVE_SAFE_MIGRATION on: what the header claims must fit what
+  // the file does to the surface.
+  if (gated && livePath.is) {
+    const needs = liveKindNeeds(statements, earlierState ?? checkoutStateBefore(version));
+    livePath.needs = needs;
+    for (const p of liveKindProblems(text, needs)) {
+      findings.push({
+        verdict: 'dangerous', line: p.line, index: 0, excerpt: '',
+        reasons: [{ id: 'live-path-kind', why: `${p.why}. supabase/AGENTS.md, "A live-path file declares its kind"` }],
       });
     }
   }
@@ -1523,7 +1958,7 @@ function describe(migration) {
   const { livePath } = migration;
   if (livePath.is) {
     const touches = [...new Set(livePath.statements.flatMap((s) => s.names))].join(', ') || 'nothing the classifier names';
-    lines.push(`    LIVE-PATH: ${livePath.declared || '(no header)'}  [touches ${touches}]`);
+    lines.push(`    LIVE-PATH${livePath.kind ? ` ${livePath.kind.toUpperCase()}` : ''}: ${livePath.declared || '(no header)'}  [touches ${touches}]`);
   }
   return lines.join('\n');
 }
