@@ -5,7 +5,7 @@
 // as before phase 7. Read at most every 30 s, so turning the switch off reaches every open page
 // within that.
 
-import { getSupabase, hasSession, onSignedOut } from './supabase';
+import { getSupabase, hasSession } from './supabase';
 
 const READ_EVERY_MS = 30_000;
 
@@ -14,10 +14,13 @@ let known: { on: boolean; at: number; failed?: boolean } | null = null;
 let asking: Promise<boolean> | null = null;
 /** The server has no such function (an instance before 0119): never asked again in this page load. */
 let absent = false;
-// A sign-out drops the answer read while signed in, so the page stops reading in parts at once.
-onSignedOut(() => {
-  known = null;
-});
+// A lost session (a sign-out, an expiry) pauses account editing (syncController.ts), and drops the
+// answer read while signed in, so the page stops reading in parts at once.
+if (typeof window !== 'undefined') {
+  window.addEventListener('noacg-account-authoring-pausing', () => {
+    known = null;
+  });
+}
 
 export async function partialWritesOn(now: number = Date.now()): Promise<boolean> {
   if (absent) return false;

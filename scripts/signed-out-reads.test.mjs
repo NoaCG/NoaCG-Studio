@@ -8,12 +8,12 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-function load(file, stubs) {
+function load(file, stubs, window = undefined) {
   const exports = {};
   const compiled = ts.transpileModule(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  vm.runInNewContext(compiled, { exports, require: (name) => stubs[name] ?? {}, console, Date, Map, Promise, JSON, setTimeout, clearTimeout, URL, globalThis: { crypto: { subtle: {} } } });
+  vm.runInNewContext(compiled, { exports, require: (name) => stubs[name] ?? {}, console, Date, Map, Promise, JSON, setTimeout, clearTimeout, URL, window, globalThis: { crypto: { subtle: {} } } });
   return exports;
 }
 
@@ -34,19 +34,19 @@ function client() {
     },
   };
   const { hasSession } = load('backend/supabase.ts', {});
-  const signedOut = [];
   const supabase = {
     getSupabase: async () => sb,
     hasSession,
     getSignedInSupabase: async () => ((await hasSession(sb)) ? sb : null),
-    onSignedOut: (listener) => signedOut.push(listener),
   };
-  /** The client reports it holds no session, as supabase-js does on a sign-out. */
+  const listeners = new EventTarget();
+  const window = { addEventListener: (type, fn) => listeners.addEventListener(type, fn) };
+  /** The session goes, and account editing pauses (syncController.ts, durableStore.ts). */
   const signOut = () => {
     sb.session = null;
-    for (const listener of signedOut) listener();
+    listeners.dispatchEvent(new Event('noacg-account-authoring-pausing'));
   };
-  return { sb, asked, supabase, signOut };
+  return { sb, asked, supabase, signOut, window };
 }
 
 const live = () => ({ user: { id: 'me' } });
@@ -63,8 +63,8 @@ test('signed out, partial writes are off without asking; a sign-in asks at once'
 });
 
 test('a sign-out takes effect at once: nothing kept from the signed-in reads, not even a failed one', async () => {
-  const { sb, asked, supabase, signOut } = client();
-  const pw = load('backend/partialWrites.ts', { './supabase': supabase });
+  const { sb, asked, supabase, signOut, window } = client();
+  const pw = load('backend/partialWrites.ts', { './supabase': supabase }, window);
   sb.session = live();
   assert.equal(await pw.partialWritesOn(), true);
   signOut();

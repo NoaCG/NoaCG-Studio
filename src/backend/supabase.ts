@@ -126,7 +126,7 @@ async function create(): Promise<SupabaseClient | null> {
   if (!isBackendConfigured(cfg)) return null;
   // Code-split: the Supabase library is fetched only here, only in hosted mode.
   const { createClient } = await import('@supabase/supabase-js');
-  const client = createClient(cfg.url, cfg.anonKey, {
+  return createClient(cfg.url, cfg.anonKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
@@ -136,11 +136,6 @@ async function create(): Promise<SupabaseClient | null> {
     // The library's reconnect steps with jitter, so pages dropped together do not retry together.
     realtime: { reconnectAfterMs: (tries: number) => realtimeReconnectAfterMs(tries) },
   });
-  // Synchronous and asks the client nothing, so it is safe inside the library's auth callback.
-  client.auth.onAuthStateChange((_event, session) => {
-    if (!session) for (const listener of signedOutListeners) listener();
-  });
-  return client;
 }
 
 /**
@@ -191,11 +186,4 @@ export async function hasSession(sb: SupabaseClient): Promise<boolean> {
 export async function getSignedInSupabase(): Promise<SupabaseClient | null> {
   const sb = await getSupabase();
   return sb && (await hasSession(sb)) ? sb : null;
-}
-
-const signedOutListeners = new Set<() => void>();
-
-/** Called each time the client reports it holds no session (a sign-out, a refresh that failed). */
-export function onSignedOut(listener: () => void): void {
-  signedOutListeners.add(listener);
 }
