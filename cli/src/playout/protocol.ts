@@ -265,9 +265,10 @@ export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-ob
  *  `/media-folder`: the shared folder each remembered CasparCG server's files are read from.
  *  `audio` is `/audio/start`, `/audio/job` and `/audio/cancel`: the waveform and loudness jobs,
  *  listed only when this Bridge carries its audio reader. `osc` is `/osc`: one OSC message sent as
- *  one UDP datagram (docs/work-specs/osc-control-cues). `media-copy` is `/media/copy` and
+ *  one UDP datagram (docs/work-specs/osc-control-cues). `http` is `/http`: one HTTP request for an
+ *  HTTP cue, under the OSC cue's destination rules (issue #3151). `media-copy` is `/media/copy` and
  *  `/media/copy-job`: a server file copied to a CasparCG-safe name beside it in the linked folder. */
-export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy';
+export type BridgeFeature = 'state' | 'playback' | 'sequence' | 'sequence-loop' | 'servers' | 'studio' | 'pair-link' | 'ending' | 'channels' | 'image-fit' | 'vmix-output-key' | 'vmix-media' | 'vmix-player-out-guard' | 'vmix-player-transport-guard' | 'gain-20' | 'media-folder' | 'audio' | 'osc' | 'media-copy' | 'http';
 
 /** The loudest gain a take's `playback.gain` may carry: +20 dB with the `gain-20` feature, +6 dB
  *  (2) before it. The page asks for `gain-20` before it sends anything above +6 dB. */
@@ -778,6 +779,23 @@ interface OscReply {
   repeat?: true;
 }
 
+/** What `POST /http` takes: one HTTP request for an HTTP cue, under the press's own send id. No
+ *  body on GET. */
+export interface HttpRequestWire {
+  sendId: string;
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  url: string;
+  body?: string;
+}
+
+/** What `POST /http` answers when the device answered 2xx: the numeric address the request went to
+ *  and the status. Any other status is an error with hop `target` and the status line as `raw`. */
+interface HttpReply {
+  ok: true;
+  sent: { to: string; status: number };
+  repeat?: true;
+}
+
 interface BridgeRepliesByRoute {
   '/health': HealthReply;
   '/status': StatusReply;
@@ -794,6 +812,7 @@ interface BridgeRepliesByRoute {
   '/thumbnail': ThumbnailReply;
   '/amcp': TerminalAmcpReply;
   '/osc': OscReply;
+  '/http': HttpReply;
   '/media-folder': MediaFolderReply;
   '/audio/start': AudioJobReply;
   '/audio/job': AudioJobReply;

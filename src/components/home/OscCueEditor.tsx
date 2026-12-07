@@ -44,7 +44,8 @@ interface Props {
 type Draft = { id: string; name: string; host: string; port: string };
 
 export default function OscCueEditor({ show, cue, cueNo, setShows, takeBlocked, rehearsing, playoutSettings, onSendTest, setNote, writeRundown, pendingRef }: Props) {
-  const control = readControl(cue.control);
+  const read = readControl(cue.control);
+  const control = read?.kind === 'osc' ? read : null;
   const destinations = show.oscDestinations ?? [];
   const [destDraft, setDestDraft] = useState<Draft | null>(null);
   const [bridge, setBridge] = useState<{ ready: boolean; detail: string } | null>(null);

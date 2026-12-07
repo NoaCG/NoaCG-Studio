@@ -132,10 +132,10 @@ export function classifyIPv4(ip: string): AddressClass {
 }
 
 /** Why the Bridge will not send to this address, or null. */
-export function destinationRefusal(ip: string, allowPublic: boolean): string | null {
+export function destinationRefusal(ip: string, allowPublic: boolean, what: 'OSC' | 'HTTP' = 'OSC'): string | null {
   const kind = classifyIPv4(ip);
-  if (kind === 'refused') return `${ip} is a broadcast, multicast or unspecified address. OSC cues send to one device.`;
-  if (kind === 'public' && !allowPublic) return `${ip} is on the internet. This NoaCG Bridge sends OSC to this computer, the studio network and VPNs only.`;
+  if (kind === 'refused') return `${ip} is a broadcast, multicast or unspecified address. ${what} cues send to one device.`;
+  if (kind === 'public' && !allowPublic) return `${ip} is on the internet. This NoaCG Bridge sends ${what} to this computer, the studio network and VPNs only.`;
   return null;
 }
 
@@ -206,15 +206,35 @@ export function readOscRequest(body: Record<string, unknown>): OscRequest {
   return { sendId, host, port, address: body.address, args: readOscArgs(body.args) };
 }
 
-export class OscSender {
-  private readonly io: OscIo;
-  private readonly seen = new Map<string, { at: number; outcome: Promise<OscOutcome> }>();
+/** The rate bucket every cue send draws from: OSC and HTTP cues share it, so a broken page that
+ *  floods both kinds gets no more sends than one would. */
+export class SendBucket {
   private tokens = OSC_BURST;
   private filled: number;
 
-  constructor(private readonly allowPublic: boolean, io: Partial<OscIo> = {}) {
+  constructor(private readonly now: () => number) {
+    this.filled = now();
+  }
+
+  /** One send's token, or false when the bucket is empty. */
+  take(): boolean {
+    const now = this.now();
+    this.tokens = Math.min(OSC_BURST, this.tokens + ((now - this.filled) / 1000) * OSC_PER_SECOND);
+    this.filled = now;
+    if (this.tokens < 1) return false;
+    this.tokens -= 1;
+    return true;
+  }
+}
+
+export class OscSender {
+  private readonly io: OscIo;
+  private readonly seen = new Map<string, { at: number; outcome: Promise<OscOutcome> }>();
+  private readonly bucket: SendBucket;
+
+  constructor(private readonly allowPublic: boolean, io: Partial<OscIo> = {}, bucket?: SendBucket) {
     this.io = { ...realIo, ...io };
-    this.filled = this.io.now();
+    this.bucket = bucket ?? new SendBucket(this.io.now);
   }
 
   /** Send one message, or answer the outcome of the first request that carried this send id.
@@ -224,7 +244,7 @@ export class OscSender {
     this.forget(now);
     const earlier = this.seen.get(request.sendId);
     if (earlier) return earlier.outcome.then((o) => ({ ...o, repeat: true as const }));
-    if (!this.take(now)) {
+    if (!this.bucket.take()) {
       // Not remembered: a press refused for the rate may be pressed again.
       return Promise.resolve({ ok: false, error: new OscError('Too many OSC sends at once. Nothing was sent.', 'refused') });
     }
@@ -258,14 +278,6 @@ export class OscSender {
     } catch (e) {
       return { ok: false, error: e instanceof OscError ? e : new OscError(String(e), 'unreachable') };
     }
-  }
-
-  private take(now: number): boolean {
-    this.tokens = Math.min(OSC_BURST, this.tokens + ((now - this.filled) / 1000) * OSC_PER_SECOND);
-    this.filled = now;
-    if (this.tokens < 1) return false;
-    this.tokens -= 1;
-    return true;
   }
 
   private forget(now: number): void {

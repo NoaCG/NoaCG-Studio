@@ -60,7 +60,8 @@ import { isLoopbackHost } from './loopback.js';
 import { SlotMemoryBank } from './slots.js';
 import { PAIRING_TTL_MS, PairingCodes, secretMatches } from './token.js';
 import { noacgUrl } from '../config.js';
-import { OscError, OscSender, readOscRequest } from './osc.js';
+import { HttpCueError, HttpCueSender, readHttpCueRequest } from './httpCue.js';
+import { OscError, OscSender, readOscRequest, SendBucket } from './osc.js';
 import { UsageError } from '../output.js';
 
 /** The Bridge's default port. Deliberately clear of the dev-port block (5174-5298) and of the
@@ -70,7 +71,7 @@ export const DEFAULT_BRIDGE_PORT = 8899;
 export const DEFAULT_AMCP_PORT = 5250;
 
 /** What this build understands beyond the routes every v2 Bridge answers (`/health`). */
-export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc'];
+export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc', 'http'];
 
 function hostHeaderOk(header: string | undefined): boolean {
   if (!header) return false;
@@ -138,11 +139,13 @@ export interface BridgeOptions {
   /** The Bridge's watch on each CasparCG server's connection (./links.ts). A test hands in its own
    *  to set how soon a lost link is tried again. */
   links?: ServerLinks;
-  /** OSC cues may send to public internet addresses (`noacg bridge --allow-public-osc`). Off, they
+  /** OSC and HTTP cues may send to public internet addresses (`noacg bridge --allow-public-osc`). Off, they
    *  reach this computer, the studio network and VPNs only (docs/work-specs/osc-control-cues D6). */
   allowPublicOsc?: boolean;
   /** The OSC sender. A test hands in its own over a fake clock, resolver and socket. */
   osc?: OscSender;
+  /** The HTTP cue sender, under the same destination rule and the same flood limit as OSC. */
+  http?: HttpCueSender;
   /** The audio reader (./audio/tools.ts). A test hands in its own; null means this Bridge has none,
    *  and `audio` is not listed. */
   audio?: () => Promise<AudioTools | null>;
@@ -511,7 +514,9 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
   const memory = options.memory ?? new SlotMemoryBank();
   const servers = options.servers ?? fileServerMemory();
   const pairings = options.pairings ?? new PairingCodes();
-  const osc = options.osc ?? new OscSender(options.allowPublicOsc === true);
+  const cueBucket = new SendBucket(Date.now);
+  const osc = options.osc ?? new OscSender(options.allowPublicOsc === true, {}, cueBucket);
+  const http = options.http ?? new HttpCueSender(options.allowPublicOsc === true, {}, cueBucket);
   /** Remember a server the page connected to, and answer the list. A config folder that cannot be
    *  written costs the memory, never the connection. */
   const rememberServer = async (server: RememberedServer): Promise<RememberedServer[]> => {
@@ -679,6 +684,26 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           send(200, r.ok
             ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
             : { ok: false, v: PLAYOUT_V, error: { hop: r.error.code === 'unreachable' ? 'target' : 'agent', code: r.error.code, detail: r.error.message } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
+          return;
+        }
+
+        // ONE HTTP REQUEST (issue #3151): the OSC cue's rules, a request instead of a datagram. The
+        // log names the method, device and path only: a query string often carries a key.
+        if (url === '/http') {
+          let request;
+          try {
+            request = readHttpCueRequest(body);
+          } catch (e) {
+            if (e instanceof HttpCueError) throw new UsageError(e.message);
+            throw e;
+          }
+          const r = await http.send(request, receivedAt);
+          const where = new URL(request.url);
+          log(`http ${request.method} ${where.host}${where.pathname} -> ${r.ok ? `${r.value.status} from ${r.value.to}` : `${r.error.code}: ${r.error.message}`}${r.repeat ? ' (repeat, not sent again)' : ''}`);
+          if (!r.ok && r.error.code === 'usage') throw new UsageError(r.error.message);
+          send(200, r.ok
+            ? { ok: true, v: PLAYOUT_V, sent: r.value, ...(r.repeat ? { repeat: true } : {}) }
+            : { ok: false, v: PLAYOUT_V, error: { hop: r.error.answered || r.error.code === 'unreachable' ? 'target' : 'agent', code: r.error.code, detail: r.error.message, ...(r.error.answered ? { raw: r.error.answered } : {}) } satisfies AgentError, ...(r.repeat ? { repeat: true } : {}) }, true);
           return;
         }
 

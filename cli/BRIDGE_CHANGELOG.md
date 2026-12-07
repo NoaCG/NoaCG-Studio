@@ -28,6 +28,14 @@ Browser input. Load now waits until that Browser has started opening the NoaCG o
 the page a second to draw, before putting it on the overlay. If vMix has not started opening it in
 time, nothing goes on air and Load asks you to remove the new Browser in vMix and load again.
 
+NoaCG Bridge can now send the HTTP cues of the NoaCG rundown: one web request (GET, POST, PUT,
+PATCH or DELETE, with an optional body) to a media server, show controller or any device with a web
+API. Each Take sends it once and shows the device's answer, for example 200, or the error it gave.
+A repeat of the same press is never sent twice, and nothing is re-sent by itself. HTTP cues follow
+the OSC cue's rules: this computer, your studio network and VPN addresses only, unless the Bridge was
+started with `--allow-public-osc`, which now covers both kinds. Redirects are not followed, and a URL
+may not hold a user name or password.
+
 ## 0.14.0 - 2026-12-04
 
 When CasparCG takes longer than four seconds to answer a Take, which can happen while it opens a
