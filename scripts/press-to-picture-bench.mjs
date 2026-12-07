@@ -48,6 +48,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { localReceiverJs } from '../src/control/localReceiver.ts';
 import { obsEventReceiverJs } from '../src/control/obsEventReceiver.ts';
+import { percentile } from './live-path-stall.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dist = (p) => pathToFileURL(path.join(root, 'cli', 'dist', p)).href;
@@ -64,15 +65,8 @@ function arg(name, fallback) {
   return i >= 0 ? process.argv[i + 1] : fallback;
 }
 
-/** The p-th percentile (nearest rank), or null for none. */
-export function percentile(values, p) {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))];
-}
-
 /** p50, p95 and max per hop over a list of samples, each `{ hop: ms }`. */
-export function summarize(samples) {
+function summarize(samples) {
   const hops = [...new Set(samples.flatMap((s) => Object.keys(s)))];
   return Object.fromEntries(hops.map((h) => {
     const v = samples.map((s) => s[h]).filter((x) => typeof x === 'number');
