@@ -474,7 +474,7 @@ function finishBootRead() {
 // A row that carries a cue's whole value set is built again when it goes, so a send held for the
 // boot read carries what the presses held before it moved.
 function cueRow(cue, stream) {
-  return { graphic: cue.graphic, stream: stream, msg: cueUpdate(cue), cue: cue };
+  return { graphic: cue.graphic, stream: stream, cue: cue };
 }
 // then(ok, stamp): the relay's own answer to the POST, with the press number the send took. It is
 // not cut off by the send's window: a late success still keeps a press's figures in the cue.
@@ -508,7 +508,7 @@ function send(items, at, then) {
   };
   var reply = function (ok) {
     answer(ok);
-    if (ok) carried.forEach(function (c) { keepPressed(c.cue, rule.unreplaced(c.cue.graphic, c.out.figures, noted.stamp), c.out.was); });
+    if (ok) carried.forEach(function (c) { keepPressed(c.cue, c.out.figures, noted.stamp, c.out.was); });
     if (then) then(ok, noted.stamp);
   };
   setTimeout(function () { answer(false); }, SENT_HOLD_MS);
@@ -666,6 +666,7 @@ var drafts = {};   // cueId -> edited values overlay
 var pressesOut = {};
 // cueId -> field -> the figure a live press last wrote into the draft.
 var pressWrote = {};
+function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 function untyped(cue, was, key) {
   var now = (drafts[cue.id] || {})[key];
   return now === was[key] || now === (pressWrote[cue.id] || {})[key];
@@ -676,7 +677,7 @@ function pressedOut(cue) {
   var figures = {};
   var was = {};
   (pressesOut[cue.id] || []).forEach(function (p) {
-    for (var k in p.moved) if (Object.prototype.hasOwnProperty.call(p.moved, k) && untyped(cue, p.was, k)) { figures[k] = p.moved[k]; was[k] = p.was[k]; }
+    for (var k in p.moved) if (has(p.moved, k) && untyped(cue, p.was, k)) { figures[k] = p.moved[k]; was[k] = p.was[k]; }
   });
   return { figures: figures, was: was };
 }
@@ -713,8 +714,10 @@ function cueValues(cue) {
   for (var k in cue.values) out[k] = String(cue.values[k]);
   var d = drafts[cue.id] || {};
   for (var k2 in d) out[k2] = String(d[k2]);
-  var pressed = pressedOut(cue).figures;
-  for (var k3 in pressed) out[k3] = pressed[k3];
+  if (pressesOut[cue.id]) {
+    var pressed = pressedOut(cue).figures;
+    for (var k3 in pressed) out[k3] = pressed[k3];
+  }
   return out;
 }
 // The cue's whole value set, and its place and size when the production holds any: what a Take,
@@ -861,10 +864,9 @@ function pressLive(g, cue, build, offAir) {
   if (!live && !(offAir && !pgmLive[g.name] && mine.length === 0)) { feed('Nothing sent: ' + cue.label + ' is not on air.'); return; }
   var baseOf = live ? function (key) { return airBase(cue, key); } : function (key) { return cueValues(cue)[key]; };
   var press = function () {
-    var still = live ? rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); }) : function () { return true; };
-    if (!still()) return;
+    var still = live ? rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); }) : null;
     var go = function () {
-      if (!still()) return;
+      if (still && !still()) return;
       var made = build(at, baseOf);
       var entry = { moved: made.moved, was: atPress };
       (pressesOut[cue.id] || (pressesOut[cue.id] = [])).push(entry);
@@ -872,21 +874,23 @@ function pressLive(g, cue, build, offAir) {
       send(made.items, at, function (ok, stamp) {
         pressesOut[cue.id] = (pressesOut[cue.id] || []).filter(function (p) { return p !== entry; });
         if (pressesOut[cue.id].length === 0) delete pressesOut[cue.id];
-        if (ok) keepPressed(cue, rule.unreplaced(cue.graphic, made.moved, stamp), atPress);
+        if (ok) keepPressed(cue, made.moved, stamp, atPress);
         else if (editorCueId === cue.id) repaintFields(cue, made.moved);
       });
       feed(made.said);
     };
-    if (bootRead) go(); else heldPresses.push(go);
+    if (bootRead) go(); else if (!still || still()) heldPresses.push(go);
   };
   if (taking) (cueWaiters[g.name] || (cueWaiters[g.name] = [])).push(press); else press();
 }
-// An accepted press's figures into the cue's draft, each unless the field was typed since (it no
-// longer holds what it held at the press, nor what a press last wrote there).
-function keepPressed(cue, figures, was) {
+// An accepted send's pressed figures into the cue's draft: those no send pressed after it replaced,
+// each unless the field was typed since (it no longer holds what it held at the press, nor what a
+// press last wrote there).
+function keepPressed(cue, pressed, stamp, was) {
+  var figures = rule.unreplaced(cue.graphic, pressed, stamp);
   var wrote = pressWrote[cue.id] || (pressWrote[cue.id] = {});
   for (var k in figures) {
-    if (!Object.prototype.hasOwnProperty.call(figures, k) || !untyped(cue, was, k)) continue;
+    if (!has(figures, k) || !untyped(cue, was, k)) continue;
     (drafts[cue.id] || (drafts[cue.id] = {}))[k] = figures[k];
     wrote[k] = figures[k];
   }
@@ -894,7 +898,7 @@ function keepPressed(cue, figures, was) {
 }
 function repaintFields(cue, figures) {
   var values = cueValues(cue);
-  for (var k in figures) if (Object.prototype.hasOwnProperty.call(figures, k) && repaint[k]) repaint[k](values[k]);
+  for (var k in figures) if (has(figures, k) && repaint[k]) repaint[k](values[k]);
 }
 
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
@@ -922,13 +926,13 @@ function fireEvent(g, cue, e, offAir) {
     };
     var adjust = e.adjust || {};
     for (var ak in adjust) {
-      if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
+      if (!has(adjust, ak)) continue;
       var cur = baseOf(ak);
       move(ak, String((parseInt(String(cur == null ? '' : cur), 10) || 0) + adjust[ak]));
     }
     var setTo = e.set || {};
     for (var sk in setTo) {
-      if (!Object.prototype.hasOwnProperty.call(setTo, sk)) continue;
+      if (!has(setTo, sk)) continue;
       move(sk, setTo[sk]);
     }
     // The list's non-empty lines, trimmed - controlModel.ts listLines, restated.
@@ -939,7 +943,7 @@ function fireEvent(g, cue, e, offAir) {
     };
     var addTo = e.add || {};
     for (var lk in addTo) {
-      if (!Object.prototype.hasOwnProperty.call(addTo, lk)) continue;
+      if (!has(addTo, lk)) continue;
       var addSource = values[addTo[lk]];
       var addLine = String(addSource == null ? '' : addSource).trim();
       if (!addLine) continue;
@@ -949,7 +953,7 @@ function fireEvent(g, cue, e, offAir) {
     }
     var removeFrom = e.remove || {};
     for (var rk in removeFrom) {
-      if (!Object.prototype.hasOwnProperty.call(removeFrom, rk)) continue;
+      if (!has(removeFrom, rk)) continue;
       var removeSource = values[removeFrom[rk]];
       var removeLine = String(removeSource == null ? '' : removeSource).trim();
       var kept = listLines(baseOf(rk));

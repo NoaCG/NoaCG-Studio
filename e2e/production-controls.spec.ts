@@ -1288,7 +1288,7 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await ctl.locator('#v-take').click();
   await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
 
-  // ITEM 2: a correction typed and not aired is never the base of a press; air (0) is.
+  // A correction typed and not aired is never the base of a press; air (0) is.
   await f1.fill('20');
   await f3Row.locator('input[type="number"]').fill('9');
   let before = rows.length;
@@ -1301,7 +1301,7 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' } });
   await expect(f3Row.locator('input[type="number"]')).toHaveValue('1');
 
-  // ITEM 3: a press whose send fails writes nothing into the cue: its box keeps the aired figure,
+  // A press whose send fails writes nothing into the cue: its box keeps the aired figure,
   // and ✎ Update sends that, not the figure that never aired.
   await ctl.route(`${origin}/relay/send`, (route) => route.abort(), { times: 1 });
   let failures = 0;
@@ -1328,7 +1328,7 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await expect.poll(() => failures).toBe(2);
   await expect(f1).toHaveValue('2');
 
-  // ITEM 4: presses held during a second controller's boot read each count from the figure the one
+  // Presses held during a second controller's boot read each count from the figure the one
   // before it sends. That page boots at the log's head, its walk of the log held open; it learns the
   // cue on air from its poll once this page takes it again.
   await ctl.locator('#v-out').click();
