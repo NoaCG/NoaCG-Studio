@@ -69,8 +69,11 @@ test('hello speaks bridge v1 and the registry summary reads the types', async ({
     const hello = await b.hello();
     const types = await b.types();
     const scoreboard = types.find((t) => t.id === 'scoreboard');
-    return { hello, count: types.length, scoreboard, neutralCount: types.filter((t) => t.neutral).length };
+    // #769: the quiz show board and the two-player score have neutral scaffolds too.
+    const showTypes = types.filter((t) => t.id === 'quiz-show' || t.id === 'duel-score').map((t) => `${t.id}:${t.neutral}`);
+    return { hello, count: types.length, scoreboard, showTypes, neutralCount: types.filter((t) => t.neutral).length };
   });
+  expect(result.showTypes.sort()).toEqual(['duel-score:true', 'quiz-show:true']);
   expect(result.hello).toMatchObject({ channel: 'noacg-bridge', v: 1 });
   expect(result.count).toBeGreaterThanOrEqual(30);
   expect(result.scoreboard?.neutral).toBe(true);
