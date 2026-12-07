@@ -16,7 +16,7 @@
 // The pick is DATA (one `selected` state plus a row-pick field), which is why a board can have
 // any number of rows without gaining a state - the model's central rule, unchanged.
 
-import { ANSWER_BOARD_CONTROLS, ANSWER_BOARD_MACHINE, ANSWER_PICK_LOCK_OPTIONAL_SECTION, ANSWER_PICK_SECTION } from '../types/answerBoard';
+import { ANSWER_BOARD_CONTROLS, ANSWER_BOARD_MACHINE, ANSWER_BOARD_OPTIONS, ANSWER_PICK_SECTION, JUDGE_FROM_PICK, lockOptionalControls } from '../types/answerBoard';
 import type { BehaviourRecipe, RecipeContext } from './recipe';
 import { rolesOf, rowsOf, withRepaint } from './recipe';
 import type { TypeBranch, TypeMachine } from '../types/graphicType';
@@ -78,7 +78,7 @@ function quizMachine(ctx: RecipeContext): TypeMachine {
     .filter((b) => !dropped.includes(b.id))
     .map((b) => {
       if (b.id === 'selected' && (noLock || ctx.options.lock === false)) {
-        const edges: TypeBranch['edges'] = [...b.edges, { from: 'selected', to: { waypoint: 1 }, trigger: 'operator', event: 'judge' }];
+        const edges: TypeBranch['edges'] = [...b.edges, JUDGE_FROM_PICK];
         // With no lock to press first, Next rejoins the walk from the pick, as it does from
         // `locked` on a board with one: a playout server's Continue must get past a pick.
         if (noLock) edges.push({ from: 'selected', to: { waypoint: 1 }, trigger: 'operator', event: 'next' });
@@ -111,7 +111,7 @@ export const quizRecipe: BehaviourRecipe = {
   rows: rowsOf('quiz'),
   roles: rolesOf('quiz'),
   options: [
-    { key: 'lock', label: 'Require lock before reveal', hint: 'Off, and Reveal correct works straight from a pick.', default: true },
+    ...ANSWER_BOARD_OPTIONS,
     { key: 'autoReveal', label: 'Reveal by itself a few seconds after the lock', hint: 'A five-second timer; Reveal correct still works sooner.', default: false },
   ],
   // The two dropdowns: the answer KEY (set by the producer before air, read by the reveal) and
@@ -148,7 +148,7 @@ export const quizRecipe: BehaviourRecipe = {
           c.section === ANSWER_PICK_SECTION ? { ...c, section: NO_LOCK_PICK_SECTION } : c,
         )
       : ctx.options.lock === false
-      ? ANSWER_BOARD_CONTROLS.map((c) => (c.section === ANSWER_PICK_SECTION ? { ...c, section: ANSWER_PICK_LOCK_OPTIONAL_SECTION } : c))
+      ? lockOptionalControls(ANSWER_BOARD_CONTROLS)
       : ANSWER_BOARD_CONTROLS,
   paint: (ctx) => {
     // ROWS IN USE (svg-template-library TL5, Rules Q1-Q3): where the board draws a Row layer, a

@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/components/wizard/draft/core.ts, src/components/wizard/draft/template.ts, src/components/wizard/draft/format.ts, src/components/wizard/draft.ts
+// guards: src/templates/types/answerBoard.ts, src/components/wizard/draft/core.ts, src/components/wizard/draft/template.ts, src/components/wizard/draft/format.ts, src/components/wizard/draft.ts
 //
 // THE WIZARD'S DRAFT, PINNED BEFORE THE SHELL AROUND IT IS TAKEN APART
 // (docs/work-specs/wizard-structure/spec.md section 5.3). Every walk writes its answers into one
@@ -219,6 +219,11 @@ test('the graphic is named from Finish, else from the design', () => {
   assert.equal(draftName(hairline, mergeDraft(initialDraft(), { name: '   ' })), hairline.name);
 });
 
+test('a type\'s setup options travel only when one was changed', () => {
+  assert.equal(draftToOptions(hairline, initialDraft()).typeOptions, undefined);
+  assert.deepEqual(draftToOptions(hairline, mergeDraft(initialDraft(), { typeOptions: { lock: false } })).typeOptions, { lock: false });
+});
+
 // ── Building the real design (Chromium: create() needs a DOM) ──────────────────────────────
 
 test('buildDraftTemplate: the Finish name, the font stack, declared overrides only, a different exit', async () => {
@@ -325,6 +330,57 @@ test('buildDraftTemplate: a heading weight on a single-weight face is drawn as t
     });
     assert.equal(seen.weight, '900', 'the override is kept: it weights the design\'s other faces too');
     assert.equal(seen.face, '100 900', 'and Bebas Neue declares every weight, so 900 draws the file, never a smear');
+  } finally {
+    await browser.close();
+  }
+});
+
+test('every answer board built with the lock on is exactly the board it was, and off adds only the reveal from the pick', async () => {
+  // #783 step 3: the catalog boards' 'Require lock before reveal' (types/answerBoard.ts).
+  const scripts = await Promise.all([
+    browserScript(src('templates/catalog.ts'), 'NOACG_CATALOG'),
+    browserScript(src('templates/types/registry.ts'), 'NOACG_TYPES'),
+    browserScript(src('blocks/animData.ts'), 'NOACG_ANIMDATA'),
+  ]);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage();
+    for (const content of scripts) await page.addScriptTag({ content });
+    const seen = await page.evaluate(() => {
+      const { variantById } = window.NOACG_CATALOG;
+      const { parseAnimData } = window.NOACG_ANIMDATA;
+      const machineOf = (js) => parseAnimData(js)?.machine;
+      const fromPick = (js) => (machineOf(js)?.groups[0].transitions ?? []).filter((t) => t.from === 'selected').map((t) => t.event).sort().join(',');
+      const pickSection = (js) => machineOf(js)?.controls?.find((c) => c.event === 'select')?.section;
+      const rows = [];
+      for (const type of window.NOACG_TYPES.TYPES) {
+        if (!type.options?.some((o) => o.key === 'lock')) continue;
+        for (const design of type.designs) {
+          const variant = variantById(design.id);
+          const plain = variant.create({});
+          const on = variant.create({ typeOptions: { lock: true } });
+          const off = variant.create({ typeOptions: { lock: false } });
+          rows.push({
+            id: design.id,
+            onIsPlain: on.html === plain.html && on.js === plain.js && on.css === plain.css && JSON.stringify(on.fields) === JSON.stringify(plain.fields),
+            offKeepsFields: off.html === plain.html && JSON.stringify(off.fields) === JSON.stringify(plain.fields),
+            before: fromPick(plain.js),
+            after: fromPick(off.js),
+            sections: [pickSection(plain.js), pickSection(off.js)],
+          });
+        }
+      }
+      return rows;
+    });
+    // The two-, three- and four-answer boards, four designs each; the show boards have no lock.
+    assert.equal(seen.length, 12);
+    for (const row of seen) {
+      assert.ok(row.onIsPlain, `${row.id}: lock on is the plain board`);
+      assert.ok(row.offKeepsFields, `${row.id}: lock off moves no field or markup`);
+      assert.equal(row.before, 'lock,select', row.id);
+      assert.equal(row.after, 'judge,lock,select', `${row.id}: off adds only the reveal from the pick`);
+      assert.deepEqual(row.sections, ['Pick, then lock', 'Pick, lock optional'], row.id);
+    }
   } finally {
     await browser.close();
   }

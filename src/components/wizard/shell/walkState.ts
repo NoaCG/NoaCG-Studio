@@ -228,6 +228,9 @@ export function pickPatch(variant: TemplateVariant, brand: ProjectBrand | null):
     zone: null,
     logoEnabled: null,
     animation: { presetId: null, outPresetId: null, steps: null },
+    // Asked again on every pick, like the logo and the motion: a Lock choice made on one board
+    // must not build another the reader never saw it on.
+    typeOptions: {},
     ...brandOrClearPatch(brand),
   };
 }

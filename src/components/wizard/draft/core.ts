@@ -87,6 +87,12 @@ export interface WizardDraft extends SvgImportDraft {
    * dropped at resolve, so switching designs mid-wizard cannot carry a stale one across.
    */
   styleChoices: Record<string, string>;
+  /**
+   * Answers to the graphic TYPE's setup checkboxes (`GraphicType.options`), by key. Holds only a
+   * choice that differs from its default, so ticking a box off and on again leaves `{}`, and an
+   * untouched draft builds what it always built. Cleared when a design is picked (`pickPatch`).
+   */
+  typeOptions: Record<string, boolean>;
   paletteId: string | null;
   /** User-defined colors (takes precedence over paletteId when set). */
   customPalette: Palette | null;
@@ -188,6 +194,7 @@ export function initialDraft(): WizardDraft {
     extraFields: [],
     content: {},
     styleChoices: {},
+    typeOptions: {},
     paletteId: null,
     customPalette: null,
     cssVarOverrides: {},
@@ -240,6 +247,7 @@ export function draftToOptions(variant: TemplateVariant, draft: WizardDraft): Wi
     extraFields: draft.extraFields.length > 0 ? draft.extraFields : undefined,
     content: Object.keys(draft.content).length > 0 ? draft.content : undefined,
     styleChoices: Object.keys(draft.styleChoices).length > 0 ? draft.styleChoices : undefined,
+    typeOptions: Object.keys(draft.typeOptions).length > 0 ? draft.typeOptions : undefined,
     palette: draft.customPalette ?? (draft.paletteId ? paletteById(draft.paletteId) : undefined),
     fontId: draft.fontId && draft.fontId !== 'custom' ? draft.fontId : undefined,
     customFont: draft.fontId === 'custom' && draft.customFont ? draft.customFont : undefined,

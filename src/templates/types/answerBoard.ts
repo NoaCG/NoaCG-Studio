@@ -23,7 +23,7 @@ import { qz09 } from '../quiz/qz09';
 import { qz10 } from '../quiz/qz10';
 import { qz11 } from '../quiz/qz11';
 import { qz12 } from '../quiz/qz12';
-import type { GraphicType, TypeControlEvent, TypeMachine, TypeStructure } from './graphicType';
+import type { GraphicType, TypeControlEvent, TypeEdge, TypeMachine, TypeOption, TypeStructure } from './graphicType';
 
 /**
  * The selection arc, shared by every answer board.
@@ -153,6 +153,35 @@ export const ANSWER_BOARD_CONTROLS: TypeControlEvent[] = [
   { event: 'audience', label: 'Audience result', section: 'Reveal', order: 5, payload: ['audienceResults'] },
 ];
 
+/** The reveal straight from a pick: the one arrow a board whose lock is optional adds. */
+export const JUDGE_FROM_PICK: TypeEdge = { from: 'selected', to: { waypoint: 1 }, trigger: 'operator', event: 'judge' };
+
+/** A board's buttons when its lock is optional: the same buttons, with the pick heading saying so. */
+export function lockOptionalControls(controls: TypeControlEvent[]): TypeControlEvent[] {
+  return controls.map((c) => (c.section === ANSWER_PICK_SECTION ? { ...c, section: ANSWER_PICK_LOCK_OPTIONAL_SECTION } : c));
+}
+
+/** The answer boards' setup option, worded as the imported quiz words it (behaviours/quiz.ts).
+ *  On by default, so a board built without choosing is the board it always was. */
+export const ANSWER_BOARD_OPTIONS: TypeOption[] = [
+  { key: 'lock', label: 'Require lock before reveal', hint: 'Off, and Reveal correct works straight from a pick.', default: true },
+];
+
+/** Lock off adds the reveal from the pick to the board's own machine. Lock it in, Reveal choice
+ *  and the hidden-pick flow stay, so a show that wants the beat still has it; Next from a pick
+ *  stays a no-op, as it is with the imported quiz's same option. */
+export function answerBoardWithOptions(chosen: Record<string, boolean>, type: GraphicType): Pick<GraphicType, 'machine' | 'controls'> {
+  if (chosen.lock !== false || !type.machine.main) return { machine: type.machine, controls: type.controls };
+  const main = type.machine.main;
+  return {
+    machine: {
+      ...type.machine,
+      main: { ...main, branches: (main.branches ?? []).map((b) => (b.id === 'selected' ? { ...b, edges: [...b.edges, JUDGE_FROM_PICK] } : b)) },
+    },
+    controls: lockOptionalControls(type.controls),
+  };
+}
+
 /** Every answer board promises the same three parts, whatever its row count. */
 export const ANSWER_BOARD_STRUCTURE: TypeStructure = {
   prefix: 'quiz',
@@ -203,6 +232,8 @@ export const twoAnswerBoardType: GraphicType = {
   ],
   machine: ANSWER_BOARD_MACHINE,
   controls: ANSWER_BOARD_CONTROLS,
+  options: ANSWER_BOARD_OPTIONS,
+  withOptions: answerBoardWithOptions,
   capabilities: {
     maxLines: 1,
     logo: 'none',
@@ -268,6 +299,8 @@ export const threeAnswerBoardType: GraphicType = {
   ],
   machine: ANSWER_BOARD_MACHINE,
   controls: ANSWER_BOARD_CONTROLS,
+  options: ANSWER_BOARD_OPTIONS,
+  withOptions: answerBoardWithOptions,
   capabilities: {
     maxLines: 1,
     logo: 'none',

@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { uniqueAssetPath } from '../../../assets/assetUtils';
 import { importImageFile } from '../../../assets/imageImport';
 import { fieldPlanOf, type FieldPlan, type TemplateVariant } from '../../../model/wizard';
-import { setupFields } from '../../../templates/types/graphicType';
+import { offeredTypeOptions, setupFields } from '../../../templates/types/graphicType';
 import { typeById } from '../../../templates/types/registry';
 import { FieldControl } from '../../fields/FieldControl';
 import type { DraftPatch, WizardDraft } from '../draft';
@@ -29,6 +29,12 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
   // type-compiled design has any; everything else renders exactly what it rendered before.
   const type = variant.typeId ? typeById(variant.typeId) : undefined;
   const setup = type ? setupFields(type) : [];
+  const typeOptions = offeredTypeOptions(type);
+  /** Keep only a choice that differs from its default, so off-then-on leaves the draft untouched. */
+  const setTypeOption = (key: string, value: boolean, byDefault: boolean) => {
+    const { [key]: _old, ...rest } = draft.typeOptions;
+    onDraft({ typeOptions: value === byDefault ? rest : { ...rest, [key]: value } });
+  };
 
   const setLine = (i: number, key: 'title' | 'sample', value: string) => {
     onDraft({ lines: lines.map((l, k) => (k === i ? { ...l, [key]: value } : l)) });
@@ -181,7 +187,7 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
         )}
       </div>
 
-      {setup.length > 0 && (
+      {(setup.length > 0 || typeOptions.length > 0) && (
         <div className="panel-section" data-testid="wz-setup">
           <h3>Setup</h3>
           {setup.map((field) => (
@@ -202,6 +208,17 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
                 }
               />
             </div>
+          ))}
+          {typeOptions.map((option) => (
+            <label className="dlg-check" key={option.key} title={option.hint}>
+              <input
+                type="checkbox"
+                data-testid={`wz-setup-option-${option.key}`}
+                checked={draft.typeOptions[option.key] ?? option.default}
+                onChange={(e) => setTypeOption(option.key, e.target.checked, option.default)}
+              />
+              {option.label}
+            </label>
           ))}
         </div>
       )}
