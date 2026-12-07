@@ -398,51 +398,35 @@ export const anthropicAdapter: ProviderAdapter = {
   },
   parseResponse(value, request, route) {
     const data = object(value);
-    if (request.structuredOutput && route.model === 'claude-sonnet-5-5') {
-      const usage = object(data.usage ?? {});
-      const normalized = totalUsage(
-        safeNumber(usage.input_tokens) + safeNumber(usage.cache_creation_input_tokens) + safeNumber(usage.cache_read_input_tokens),
-        usage.output_tokens, undefined, usage.cache_read_input_tokens,
-      );
-      return servedParse(normalized, () => {
-        if (data.stop_reason === 'max_tokens') throw new GatewayError('malformed_response', 'The AI response was cut off. Try a simpler request.', 502, false);
-        const text = array(data.content).map(object).filter(item => item.type === 'text' && typeof item.text === 'string').map(item => item.text as string).join('\n');
-        return { output: parseStructured(text), usage: normalized };
-      });
-    }
-    if (data.stop_reason === 'max_tokens') {
-      throw new GatewayError('malformed_response', 'The AI response was cut off. Try a simpler request.', 502, false);
-    }
-    const content = array(data.content).map(object);
+    // Usage first: a served reply that is then refused still cost its tokens (#2055, #2385).
     const usage = object(data.usage ?? {});
-    let output: unknown;
-    if (request.structuredOutput) {
-      const call = content.find((item) => item.type === 'tool_use');
-      if (!call || call.name !== request.structuredOutput.name || !('input' in call)) {
-        throw new GatewayError('malformed_response', 'The model did not return the expected structured result.', 502, false);
+    const served = totalUsage(
+      safeNumber(usage.input_tokens) + safeNumber(usage.cache_creation_input_tokens) + safeNumber(usage.cache_read_input_tokens),
+      usage.output_tokens, undefined, usage.cache_read_input_tokens,
+    );
+    return servedParse(served, () => {
+      if (data.stop_reason === 'max_tokens') {
+        throw new GatewayError('malformed_response', 'The AI response was cut off. Try a simpler request.', 502, false);
       }
-      output = object(call.input);
-    } else {
-      const text = content
+      const content = array(data.content).map(object);
+      const text = () => content
         .filter((item) => item.type === 'text' && typeof item.text === 'string')
         .map((item) => item.text as string)
         .join('\n');
-      if (!text) throw new GatewayError('malformed_response', 'The AI provider returned an empty response.', 502, false);
-      output = text;
-    }
-    const inputTokens =
-      safeNumber(usage.input_tokens)
-      + safeNumber(usage.cache_creation_input_tokens)
-      + safeNumber(usage.cache_read_input_tokens);
-    return {
-      output,
-      usage: totalUsage(
-        inputTokens,
-        usage.output_tokens,
-        undefined,
-        usage.cache_read_input_tokens,
-      ),
-    };
+      if (request.structuredOutput && route.model === 'claude-sonnet-5-5') {
+        return { output: parseStructured(text()), usage: served };
+      }
+      if (request.structuredOutput) {
+        const call = content.find((item) => item.type === 'tool_use');
+        if (!call || call.name !== request.structuredOutput.name || !('input' in call)) {
+          throw new GatewayError('malformed_response', 'The model did not return the expected structured result.', 502, false);
+        }
+        return { output: object(call.input), usage: served };
+      }
+      const output = text();
+      if (!output) throw new GatewayError('malformed_response', 'The AI provider returned an empty response.', 502, false);
+      return { output, usage: served };
+    });
   },
 };
 

@@ -1560,3 +1560,62 @@ test('native JSON refuses a non-object schema before fetching or silently coerci
     (error: unknown) => error instanceof GatewayError && error.code === 'invalid_request');
   assert.equal(calls, 0);
 });
+
+// #2385: the older Anthropic routes ask for a forced tool call. A served HTTP 200 that misses
+// that tool, or stops at max_tokens, is refused - and still charged, like the native route.
+const legacyTitleBody = () => {
+  const request = body('anthropic', 'claude-sonnet-5');
+  request.request.structuredOutput = { name: 'result', description: 'A title.', schema: {
+    type: 'object', properties: { title: { type: 'string' } }, required: ['title'], additionalProperties: false,
+  } };
+  return request;
+};
+const legacyPrice = () => ({ inputPerMillion: 1000, outputPerMillion: 2000 });
+
+for (const [kind, content, stop] of [
+  ['missing tool', [{ type: 'text', text: '{"title":"Prose"}' }], 'end_turn'],
+  ['wrong tool', [{ type: 'tool_use', name: 'other', input: { title: 'Wrong' } }], 'tool_use'],
+  ['truncated', [{ type: 'tool_use', name: 'result', input: { title: 'Cut' } }], 'max_tokens'],
+] as const) test('older Anthropic tool output refuses and accounts for ' + kind + ' (#2385)', async () => {
+  const request = legacyTitleBody();
+  let calls = 0;
+  const error = await executeGatewayRequest(request, { keyFor, sleep: async () => {}, fetchImpl: async (_url, init) => {
+    calls++;
+    const sent = JSON.parse(String(init?.body));
+    assert.deepEqual(sent.tool_choice, { type: 'tool', name: 'result' });
+    return Response.json({ content, stop_reason: stop, usage: { input_tokens: 17, cache_read_input_tokens: 3, output_tokens: 23 } });
+  } }, { retryLimit: 2, priceFor: legacyPrice }).then(() => assert.fail('should refuse'), (caught: unknown) => caught);
+  assert.ok(error instanceof GatewayError);
+  assert.equal(error.code, 'malformed_response');
+  assert.equal(error.retryable, false, 'retry policy unchanged');
+  assert.equal(calls, 1);
+  assert.equal(error.servedUsage?.inputTokens, 20);
+  assert.equal(error.servedUsage?.cachedInputTokens, 3);
+  assert.equal(error.servedUsage?.outputTokens, 23);
+  assert.equal(error.servedUsage?.totalTokens, 43);
+  const cost = (20 * 1000 + 23 * 2000) / 1e6;
+  near(usageCostUsd(error.servedUsage), cost);
+  const entry = gatewayLedgerEntry({
+    userId: null, ipHash: 'h', body: request, userKeys: {}, errorCode: error.code, servedUsage: error.servedUsage,
+  });
+  assert.equal(entry.outcome, 'malformed_response');
+  assert.equal(entry.inputTokens, 20);
+  assert.equal(entry.outputTokens, 23);
+  near(entry.providerCostUsd, cost, 'the ledger books the served cost, not zero');
+});
+
+test('older Anthropic route sums a retried schema miss and a final truncation (#2385)', async () => {
+  const replies = [
+    { content: [{ type: 'tool_use', name: 'result', input: { title: 42 } }], stop_reason: 'tool_use', usage: { input_tokens: 10, output_tokens: 5 } },
+    { content: [], stop_reason: 'max_tokens', usage: { input_tokens: 11, output_tokens: 7 } },
+  ];
+  const error = await executeGatewayRequest(legacyTitleBody(), {
+    keyFor, sleep: async () => {}, fetchImpl: async () => Response.json(replies.shift()),
+  }, { retryLimit: 2, priceFor: legacyPrice }).then(() => assert.fail('should refuse'), (caught: unknown) => caught);
+  assert.ok(error instanceof GatewayError);
+  assert.equal(error.code, 'malformed_response');
+  assert.equal(replies.length, 0, 'the schema miss retried once, the truncation stopped');
+  assert.equal(error.servedUsage?.inputTokens, 21);
+  assert.equal(error.servedUsage?.outputTokens, 12);
+  near(usageCostUsd(error.servedUsage), (21 * 1000 + 12 * 2000) / 1e6);
+});
