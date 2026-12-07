@@ -1911,8 +1911,10 @@ export async function connectObs(settings: PlayoutSettings, press = false): Prom
  *  studio already chose one. A reply for a pairing that has since changed saves nothing. */
 export function rememberObs(asked: PlayoutSettings, info: ObsInfo): void {
   const now = loadPlayoutSettings();
-  if (vmixPairing(now) !== vmixPairing(asked) || (now.obs && info.scenes.includes(now.obs.scene))) return;
-  // A scene this OBS does not have was chosen for another one (a Bridge paired before): start over.
+  // A saved target is the operator's: a scene OBS no longer lists (renamed, deleted, another scene
+  // collection) is reported where it is shown and never replaced here, so Put on air never goes
+  // to a scene nobody chose.
+  if (vmixPairing(now) !== vmixPairing(asked) || now.obs) return;
   savePlayoutSettings({ obs: { scene: info.programScene } });
 }
 
@@ -1946,6 +1948,17 @@ export async function actObs(settings: PlayoutSettings, slot: ObsSlot, verb: 'ta
   } finally {
     answered();
   }
+}
+
+/** The browser half of control/obsOutput.ts's `io`: this Bridge, this pairing, the page's clock. */
+export function obsOutputIo(settings: PlayoutSettings) {
+  return {
+    read: (scene: string, source: string) => readObsScene(settings, scene, source),
+    act: (slot: ObsSlot, verb: 'take' | 'out', url: string) => actObs(settings, slot, verb, url),
+    now: () => Date.now(),
+    setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
+    clearTimeout: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
