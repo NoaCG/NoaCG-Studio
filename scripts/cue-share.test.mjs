@@ -47,9 +47,7 @@ const row = (by, rev) => ({ t: 'staged', data: { '@by': by, '@rev': rev } });
 
 test('a confirmed save is announced with its cues hash, at most once a second, and only cues the log has not seen', () => {
   const r = rig();
-  r.share.known();
-  r.share.saved();
-  assert.deepEqual(r.staged, [], 'nothing changed since the page opened');
+  // A page that opened holding edits not yet pushed announces them once they confirm.
   r.cues.hash = 'h1';
   r.share.saved();
   assert.deepEqual(r.staged, [{ '@by': 'me', '@rev': 'me:1', '@hash': 'h1' }]);
@@ -66,7 +64,7 @@ test('a confirmed save is announced with its cues hash, at most once a second, a
 
 test('a change this page pulled is not announced again, and a matching announcement pulls nothing', async () => {
   const r = rig();
-  r.share.known();
+  r.cues.hash = 'h0';
   // The phone announces h1; this page pulls it and its sync then confirms: no echo.
   r.share.heard(SHARE_GRAPHIC, { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:1', '@hash': 'h1' } });
   assert.equal(r.pulls.length, 1);
@@ -136,6 +134,29 @@ test('with nothing owed a press goes at once; an owed pull that never answers ho
   r.advance(1);
   await settle();
   assert.equal(done, false, 'it went without the pull, and says so');
+});
+
+test('two pages whose hashes never agree do not answer each other for ever', async () => {
+  const r = rig();
+  r.cues.hash = 'mine';
+  r.share.saved();
+  assert.equal(r.staged.length, 1);
+  // The other page holds the same cues but hashes them as 'theirs'; it pulled and announced.
+  r.share.heard(SHARE_GRAPHIC, { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:1', '@hash': 'theirs' } });
+  r.pulls[0]();
+  await settle();
+  r.advance(ANNOUNCE_GAP_MS);
+  r.share.saved();
+  assert.equal(r.staged.length, 1, 'cues unchanged since this page announced them: nothing new to say');
+  // A real change after that is announced, even back to an earlier value.
+  r.cues.hash = 'changed';
+  r.share.saved();
+  assert.equal(r.staged.length, 2);
+  r.advance(ANNOUNCE_GAP_MS);
+  r.share.heard(SHARE_GRAPHIC, { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:2', '@hash': 'other' } });
+  r.cues.hash = 'mine';
+  r.share.saved();
+  assert.equal(r.staged.length, 3);
 });
 
 test('a pull that never answers is given up, and the next announcement pulls afresh', async () => {

@@ -54,8 +54,6 @@ export interface CueShareIo {
 export interface CueShare {
   /** This page's sync has confirmed: announce its cues if the log has not seen them. */
   saved: () => void;
-  /** What this page holds is what the others hold (the page has just opened): nothing to announce. */
-  known: () => void;
   /** A row from the live log. */
   heard: (graphic: string, msg: { t: string; data?: Record<string, string> }) => void;
   /** Resolves when no pull is owed (true), or after `PRESS_WAIT_MS` (false), whichever comes
@@ -73,17 +71,32 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   let announceTimer: unknown = null;
   /** Each announcing page's newest announcement heard: its own count only grows. */
   const heardRevs = new Map<string, number>();
-  /** The newest cues hash seen on the log, this page's own included. */
+  /** The newest cues hash seen on the log, this page's own included. Null at first: a page that
+   *  opens holding edits not yet pushed announces them once they confirm, and a page that holds
+   *  what the others hold costs them no pull, since the hash matches. */
   let lastLog: string | null = null;
+  /** The last hash this page announced, kept while its cues stay as they were. Two pages whose
+   *  hashes never agree (a value stored differently) would otherwise answer each other's pulls
+   *  with announcements for ever; one that has not changed announces nothing new. */
+  let ownAnnounced: string | null = null;
+  /** This page's cues hash when last looked at, to see that they changed. */
+  let looked: string | null = null;
+  const look = () => {
+    const hash = io.hash();
+    if (hash !== looked) ownAnnounced = null;
+    looked = hash;
+    return hash;
+  };
   /** The owed pull, then the render of what it brought; null when none is owed. */
   let pulling: Promise<void> | null = null;
   let pullAgain = false;
 
   const announce = () => {
     announceTimer = null;
-    const hash = io.hash();
-    if (hash === lastLog) return;
+    const hash = look();
+    if (hash === lastLog || hash === ownAnnounced) return;
     lastLog = hash;
+    ownAnnounced = hash;
     lastAnnounced = now();
     rev += 1;
     const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${rev}`, '@hash': hash });
@@ -131,11 +144,8 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       const hash = msg.data?.['@hash'] ?? null;
       lastLog = hash;
       // Already what this page holds: nothing to pull.
-      if (hash !== null && hash === io.hash()) return;
+      if (hash !== null && hash === look()) return;
       pull();
-    },
-    known: () => {
-      lastLog = io.hash();
     },
     settled: () => {
       if (!pulling) return Promise.resolve(true);

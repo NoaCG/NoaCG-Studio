@@ -2099,8 +2099,6 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const teamShow = show ? !!show.teamId : null;
   useEffect(() => {
     if (teamShow === null) return;
-    // What this page holds as it opens is what the others hold: only what changes after is news.
-    cueShare.known();
     const watch = createSaveWatch(cueShare.saved);
     if (!teamShow) return onSyncState((s) => watch.syncPhase(s.phase));
     return subscribeTeamState(() => watch.teamSaving(getTeamState().saving[id]));
