@@ -394,3 +394,50 @@ test('an exported page whose sound fails still autoplays, joins the relay and bo
   await expect.poll(() => air.evaluate(() => (window as unknown as { noacgStepsPlayed: number }).noacgStepsPlayed), { message: 'a relay command lands', timeout: 10_000 }).toBe(1);
   await air.close();
 });
+
+// #3094: a graphic saved before the current sound runtime still carries the V1 code, which refused
+// every command once a sound failed. Only the production path upgraded it, so a single-graphic
+// export of such a graphic never aired. Every export target now upgrades it in one place.
+test('an old saved graphic whose sound fails still airs from every export target (#3094)', async ({ page, context }) => {
+  await page.goto('/app');
+  const built = await page.evaluate(`(async()=>{ ${HARNESS}
+    const { EXPORT_TARGETS } = await __noacgImport('/src/export/registry.ts');
+    const { SOUND_RUNTIME_JS } = await __noacgImport('/src/assets/graphicSoundRuntime.ts');
+    const { SOUND_RUNTIME_V1_JS } = await __noacgImport('/src/assets/graphicSoundRuntimeV1.ts');
+    const current=tpl(linear());current.assets[0].data='data:audio/wav;base64,AAAA';
+    // An older interpreter around the V1 runtime: not today's exact body, so no export re-emits it.
+    const old={...current,js:current.js.replace(SOUND_RUNTIME_JS,SOUND_RUNTIME_V1_JS+'\\n// saved before the current interpreter')};
+    const texts=async(zip)=>Object.fromEntries(await Promise.all(Object.values(zip.files).filter(f=>!f.dir).map(async f=>[f.name,await f.async('string')])));
+    const raw={};
+    for(const t of [(await __noacgImport('/src/export/targets/spxStarter.ts')).spxTarget,(await __noacgImport('/src/export/targets/htmlOverlay.ts')).htmlOverlayTarget,
+      (await __noacgImport('/src/export/targets/h2r.ts')).h2rTarget,(await __noacgImport('/src/export/targets/casparcg.ts')).casparTarget,
+      (await __noacgImport('/src/export/targets/ograf.ts')).ografTarget,(await __noacgImport('/src/export/targets/liveos.ts')).liveosTarget]) raw[t.id]=t;
+    const v1Left=[],changed=[];
+    for(const target of EXPORT_TARGETS){
+      const files=await texts(await target.build(old));
+      if(Object.values(files).some(s=>s.includes('graphic-sound-v1'))) v1Left.push(target.id);
+      const [a,b]=[await texts(await target.build(current)),await texts(await raw[target.id].build(current))];
+      if(JSON.stringify(a)!==JSON.stringify(b)) changed.push(target.id);
+    }
+    const zip=await EXPORT_TARGETS.find(t=>t.id==='html-overlay').build(old);
+    const html=await zip.file(/\\.html$/).find(f=>!/controlpanel/.test(f.name)).async('string');
+    const { validateOgrafOfflineCompatibility } = await __noacgImport('/src/export/targets/ograf.ts');
+    const silent=validateOgrafOfflineCompatibility({...old,js:old.js.replace(/"enabled":true/g,'"enabled":false')}).errors;
+    return {html,v1Left,changed,silent,wasOld:old.js.includes('graphic-sound-v1')};
+  })()`) as { html: string; v1Left: string[]; changed: string[]; silent: string[]; wasOld: boolean };
+  expect(built.wasOld, 'the fixture carries the V1 runtime').toBe(true);
+
+  const { serve } = relayServe(new Map([['sound-proof.html', built.html]]));
+  const origin = 'http://old-sound-fails.local';
+  const plain = await context.newPage();
+  const errors: string[] = [];
+  plain.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await routeOrigin(plain, origin, serve);
+  await plain.goto(`${origin}/sound-proof.html`, { waitUntil: 'load' });
+  await expect.poll(() => plain.evaluate(() => (window as unknown as { noacgStepsPlayed: number }).noacgStepsPlayed), { message: 'the old graphic autoplays past a failed sound' }).toBe(1);
+  expect(errors.join('\n'), 'the sound did fail').toContain('decode');
+  await plain.close();
+  expect(built.v1Left, 'no target ships the V1 runtime').toEqual([]);
+  expect(built.changed, 'a current graphic exports byte-identical').toEqual([]);
+  expect(built.silent, 'the old runtime does not block a silent post-production OGraf export').toEqual([]);
+});
