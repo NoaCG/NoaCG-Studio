@@ -515,9 +515,14 @@ function fitOneStagedLine(el) {
   // on al09). The panel already lets go at this point (holdOneStageBox writes a floor, not a
   // height), so the line lets go too: the mask grows to the words, and the panel grows only when
   // the mask has no room of its own to give. Only ever past the floor, so every value that fits
-  // keeps exactly the reserve it had.
-  var atFloor = parseFloat(window.getComputedStyle(el).fontSize) <= floor + 0.01;
-  if (atFloor && !multicol && !oneRowFigure && over > 0 && el.scrollHeight / over > 1.005) el.style.height = '';
+  // keeps exactly the reserve it had. A whole row has to be spilling, not a pixel of rounding or a
+  // box's own padding, and a line that governs itself (a drawn tile, \`limitW\`) keeps its tile.
+  if (!limitW && !multicol && !oneRowFigure && over > 0) {
+    var atCs = window.getComputedStyle(el);
+    var atSize = parseFloat(atCs.fontSize);
+    var spill = el.scrollHeight - over;
+    if (atSize <= floor + 0.01 && spill > stageLineHeight(el, atCs, atSize) / 2) el.style.height = '';
+  }
 
   // ONCE IT HAS WRAPPED, CENTRE IT. A label that took two rows inside a tile was drawn as one,
   // and a ragged left edge in a coloured square reads as a mistake rather than a choice; centred,
