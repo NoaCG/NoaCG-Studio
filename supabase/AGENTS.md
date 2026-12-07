@@ -188,11 +188,51 @@ refuses the same file after the landing, overridable with `--allow NNNN` like an
 reviewer sees it, for a real backfill. Keep the short `lock_timeout`; a longer one is a lock queue
 again.
 
-**A lock-timeout failure is not a broken migration.** `db:push` recognises SQLSTATE `55P03`, waits
-and retries twice, and if the table is still held it says `LOCK TIMEOUT`: nothing in that file
+**A lock-timeout failure is not a broken migration.** `db:push` recognises SQLSTATE `55P03` (and,
+in a tail of a gated live-path file, a `57014` statement timeout, which there can only be a lock
+wait), waits and retries twice, and if the table is still held it says `LOCK TIMEOUT`: nothing in that file
 applied, the files before it did (each with its ledger row), and the next landing, or a re-run of
 the post-land job, pushes it again. Post-land still goes red, because the app that landed may need
 the migration.
+
+## A live-path file holds a Take for a fifth of a second at most
+
+From `FIRST_LIVE_SAFE_MIGRATION` on, a live-path file is held to L3 of
+`docs/work-specs/live-safe-migrations/spec.md` by `liveLockProblems` in `scripts/db-push.mjs`,
+which holds the figures. Older files are grandfathered. The live functions give up on their own
+locks quickly (0071), so a migration that made a Take wait as long would fail it.
+
+**The tail** is everything from the first statement that locks an existing live-path table at
+SHARE or stronger (a trigger, a policy, most `alter table`s, a plain index, a form the gate does not
+know) to the commit. A client waits at most for the tail. So write the file in this order: both
+timeouts; functions, new tables, self-checks and `do` blocks, which lock no client's table; both
+timeouts again, the `statement_timeout` above the `lock_timeout` so a lock it cannot get fails as
+`55P03`; the triggers, policies and `alter table`s; last, a shorter `statement_timeout` for the
+CLI's ledger insert, which runs under the last setting. The gate's passing fixture in
+`scripts/db-push.test.mjs` (`GOOD`) is the worked example.
+
+**The build refuses** (`scripts/db-push.test.mjs`; `db:push` refuses the same file):
+
+- a `lock_timeout` above `LIVE_LOCK_TIMEOUT_MS` in force at any statement, except a concurrent
+  index build's own;
+- a tail not preceded immediately by both settings, or whose first statement's `statement_timeout`
+  is not above its `lock_timeout`;
+- tail `statement_timeout`s, the ledger insert's included, that sum above `LIVE_TAIL_BUDGET_MS`, or
+  above the shortest lock timeout a live function sets for itself (read from the migrations) less
+  `LIVE_MARGIN_MS`;
+- a `do` block, `select`, insert, update or delete inside the tail;
+- anywhere in the file, an update, delete, upsert, locking read or live-function call on rows the
+  file did not insert first (in a `do` body too; a throwaway production is 0075's shape);
+- work that grows with a live-path table: a type change, `set not null`, a constraint without
+  `not valid`, a unique or primary key, a generated, identity or serial column, a default that
+  calls a function other than `now()`, a plain `create index` (build it concurrently, 0074), a
+  rewrite, an `insert ... select` from a live-path table. A backfill on one has no route yet.
+
+A concurrent index build splits the file where the CLI commits, so each part has its own tail.
+
+**What it does not see**: other tables a live function reads (`team_members` behind
+`is_team_member`); a lock taken inside a function the file calls. The quiet window still holds
+every live-path file (next section).
 
 ## A concurrent statement runs on its own
 
