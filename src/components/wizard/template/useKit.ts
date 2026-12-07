@@ -15,6 +15,7 @@
  */
 import { useCallback, useState, type Dispatch } from 'react';
 import type { ProjectBrand } from '../../../model/brand';
+import type { SpxTemplate } from '../../../model/types';
 import type { KitItem } from '../../../templates/kit';
 import type { TemplatePack } from '../../../templates/packs';
 import { brandPatch, type DraftPatch } from '../draft';
@@ -223,6 +224,8 @@ export function useKit({ state, dispatch, walk, brand }: KitArgs) {
      */
     save: (saveSet: ReturnType<typeof makeDoors>['saveSet']): SaveSet => async (dest) =>
       kit ? saveSet(committedKit(state, kit).built, kit.pack.name, dest, 'kit') : null,
+    /** The set `save` writes, read the same way, for the question a door asks first (#3137). */
+    members: (): SpxTemplate[] => (kit ? committedKit(state, kit).built : []),
     /** The set doors' busy and error lines, which a Pro package's set save shares. */
     busy,
     error,

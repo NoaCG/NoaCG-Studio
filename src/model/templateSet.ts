@@ -23,6 +23,17 @@ import type { SpxTemplate } from './types';
 export type ProductionDest = { kind: 'existing'; id: string } | { kind: 'new'; name: string };
 
 /**
+ * How each member of a set the wizard saves enters a production's pool, before anything is
+ * written: under the name the set gives it, linked to a library record not made yet. That id does
+ * not exist before the save, and a fresh id places exactly like any id the pool does not hold
+ * (`poolPlacement`), so each member gets one unique to this call. A door asks Update's
+ * dropped-field question with these (control/addAgainDrops.ts, #3137).
+ */
+export function setPoolItems(templates: readonly SpxTemplate[]): Array<{ template: SpxTemplate; graphicId: string }> {
+  return templates.map((template, i) => ({ template, graphicId: `set-member-not-saved-${i}` }));
+}
+
+/**
  * Save every template to the library, then pool all of them into one production.
  * Returns the production; THROWS with a user-readable message when any write fails.
  *
