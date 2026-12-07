@@ -2271,7 +2271,7 @@ test('AC-7: unsupported player actions, ambiguous slots and output-keyed tokens 
     { verb: 'next', slot: player() },
     { verb: 'take', slot: player(), item: { kind: 'template', name: 'x' } },
     { verb: 'take', slot: player(), item: { kind: 'media', name: 'clip A.mp4' }, imageFit: 'fit' },
-    { verb: 'take', slot: player(), item: { kind: 'media', name: 'clip A.mp4' }, playback: { gain: 1e-6 } },
+    { verb: 'take', slot: player(), item: { kind: 'media', name: 'clip A.mp4' }, playback: { gain: 1e-10 } },
     { verb: 'take', slot: player(), item: { kind: 'media', name: '../clip A.mp4' } },
   ]) assert.equal((await adapter.act(target, action)).ok, false);
   assert.equal((await adapter.thumbnail(target, 'clip A.mp4')).ok, false);
@@ -3409,7 +3409,8 @@ test('vMix Clear at the end fades out to the out point, then empties the player'
   assert.deepEqual(f.sent(), [
     'SetVolumeFade 0,1040',
     ...[235, 216, 196, 177, 157, 137, 118, 98, 78, 59, 39, 20, 0].map(alpha => 'SetAlpha ' + alpha),
-    'Pause', 'ListRemoveAll',
+    // A faded player goes back to vMix's unity once it is empty.
+    'Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0',
   ]);
   assert.deepEqual(f.clips().alphas.at(-1), { at: 4_000, alpha: 0 });
   assert.equal(f.clips().list.length, 0);
@@ -3460,6 +3461,9 @@ test('vMix level above 0 dB is the full fader with whole dB of gain', async t =>
   assert.equal((await f.take('clip A.mp4', { playback: { gain: 10 ** (6 / 20) } })).ok, true);
   assert.deepEqual(fromListAdd(f.sent()), ['ListAdd', 'LoopOff', 'SetAlpha 255', 'SelectIndex 1', 'SetVolume 100', 'SetGain 6', 'Play']);
   assert.deepEqual([f.clips().volume, f.clips().gain], [100, 6]);
+  // -46 dB: the nearest fader position, 27, plays -45.5 dB. One fader point is 1.6 dB down there.
+  assert.equal((await f.take('clip A.mp4', { playback: { gain: 10 ** (-46 / 20) } })).ok, true);
+  assert.deepEqual(f.sent().filter(name => /^Set(Volume|Gain) /.test(name)), ['SetVolume 27', 'SetGain 0']);
 });
 
 test('vMix refuses each clip setting it cannot honour by name, before sending anything', async t => {
@@ -3467,7 +3471,7 @@ test('vMix refuses each clip setting it cannot honour by name, before sending an
   const media = { kind: 'media', name: 'clip A.mp4' };
   for (const [playback, named, extra = {}] of [
     [{ gain: 10 ** (30 / 20) }, 'a level of 30.0 dB'],
-    [{ gain: 1e-6 }, 'a level of -120.0 dB'],
+    [{ gain: 1e-10 }, 'a level of -200.0 dB'],
     [{ fadeOut: 1 }, 'a fade out without Clear at the end'],
     [{ trim: { in: 3, out: 2 } }, 'a trim out point at or before its in point'],
     [{ trim: { in: 1, out: 2 }, fadeIn: 2 }, 'a fade in longer than the trimmed clip'],
@@ -3496,13 +3500,13 @@ test('vMix refuses an in point past the file and a refused seek, leaving the fil
   });
   const past = await f.take('clip A.mp4', { playback: { trim: { in: 20 } } });
   assert.equal(past.ok, false);
-  assert.equal(past.error.detail, 'The trim in point is at or past the end of clip A.mp4. The file is selected on NoaCG Clips, paused and hidden.');
+  assert.equal(past.error.detail, 'The trim in point is at or past the end of clip A.mp4. The file is selected on NoaCG Clips. NoaCG Clips is paused and hidden.');
   assert.deepEqual(fromListAdd(f.sent()), ['ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SelectIndex 1']);
   refuseSeek = true;
   const refused = await f.take('clip A.mp4', { playback: { trim: { in: 2 } } });
   assert.equal(refused.ok, false);
   assert.equal(refused.error.code, 'refused');
-  assert.match(refused.error.detail, /^vMix refused SetPosition: FUNCTION ER Seek refused\. The file is selected on NoaCG Clips, paused and hidden\.$/);
+  assert.equal(refused.error.detail, 'vMix refused SetPosition: FUNCTION ER Seek refused. NoaCG Clips is paused and hidden.');
   // The hook answered the seek itself, so the fake recorded only the line.
   assert.deepEqual(f.sent(), ['AutoPlayNextOff', 'ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SelectIndex 2']);
   assert.equal(f.fake.lines.filter(line => line.startsWith('FUNCTION SetPosition ')).length, 1);
@@ -3545,7 +3549,7 @@ test('vMix Out with a fade fades from now and empties the player at its end; Pau
   assert.equal((await f.adapter.act(f.target, { verb: 'pause', slot: f.player() })).ok, true);
   assert.deepEqual(f.sent(), ['Pause']);
   await f.advance(240);
-  assert.deepEqual(f.sent(), ['SetAlpha 170', 'SetAlpha 85', 'SetAlpha 0', 'Pause', 'ListRemoveAll']);
+  assert.deepEqual(f.sent(), ['SetAlpha 170', 'SetAlpha 85', 'SetAlpha 0', 'Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0']);
   assert.equal((await f.state()).producer, 'empty');
 });
 
@@ -3576,5 +3580,5 @@ test('vMix ending: Clear with a fade on a playing clip, and Loop on a trimmed on
   assert.deepEqual(f.sent(), ['LoopOff']);
   await f.advance(2_000);
   // Read at 2810 ms, within a frame of the fade's start: the fade runs the 190 ms left to the out point.
-  assert.deepEqual(f.sent(), ['SetVolumeFade 0,190', 'SetAlpha 148', 'SetAlpha 40', 'SetAlpha 0', 'Pause', 'ListRemoveAll']);
+  assert.deepEqual(f.sent(), ['SetVolumeFade 0,190', 'SetAlpha 148', 'SetAlpha 40', 'SetAlpha 0', 'Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0']);
 });

@@ -39,8 +39,8 @@ may not hold a user name or password.
 The Bridge can now play a vMix clip from an in point to an out point, fade it in and out, end it
 by holding, clearing or looping, and play it at its own level. NoaCG Studio does not offer these
 settings for vMix yet, so nothing changes in your vMix rundown with this version; they arrive with
-a later Studio update after they are checked on a real vMix. A setting vMix cannot play, such as a
-level above +24 dB, is refused by name and nothing is sent.
+a later Studio update after they are checked on a real vMix. A setting vMix cannot play is refused
+with its name, for example an in point past the end of the file.
 
 ## 0.14.0 - 2026-12-04
 

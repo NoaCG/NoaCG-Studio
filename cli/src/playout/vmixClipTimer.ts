@@ -12,8 +12,6 @@ export const VMIX_FADE_STEP_MS = 80;
 export const VMIX_WATCH_MS = 250;
 /** The loudest gain `SetGain` takes, dB (vMix shortcut function reference: "Gain dB 0-24"). */
 const VMIX_MAX_GAIN_DB = 24;
-/** A level vMix's whole fader points and whole dB cannot reach this closely is refused. */
-const LEVEL_TOLERANCE_DB = 0.5;
 
 /** The clock the timed parts run on. Tests drive their own. */
 export interface VmixClock {
@@ -30,7 +28,7 @@ export const vmixClock: VmixClock = {
 };
 
 /** The part of the file that plays, milliseconds: the out point clamped to the file's length, the
- *  shared rule of `playedSeconds`. Undefined when nothing of the file would play. */
+ *  same rule as `playedSeconds` in whole milliseconds. Undefined when nothing of the file would play. */
 export function clipSegment(trim: MediaPlayback['trim'], durationMs: number): { inMs: number; outMs: number } | undefined {
   const inMs = Math.round((trim?.in ?? 0) * 1000);
   const outMs = trim?.out === undefined ? durationMs : Math.min(durationMs, Math.round(trim.out * 1000));
@@ -39,7 +37,9 @@ export function clipSegment(trim: MediaPlayback['trim'], durationMs: number): { 
 
 /** vMix's input volume is a fader position 0-100 whose amplitude is (fader/100)^4 (vMix staff on the
  *  vMix forum, "API SetVolume scale"); `SetVolume` and `SetGain` take whole numbers. A gain at or
- *  below 1 is a fader position at 0 dB gain, above 1 the full fader with whole dB of gain. */
+ *  below 1 is the nearest fader position at 0 dB gain (within 0.5 dB down to about -35 dB, within
+ *  1 dB at -60 dB), above 1 the full fader with the nearest whole dB of gain. Undefined for a gain
+ *  vMix cannot play: above +24 dB, or so quiet that the nearest fader position is silence. */
 export function vmixLevel(gain = 1): { fader: number; gainDb: number } | undefined {
   if (!(gain >= 0) || !Number.isFinite(gain)) return;
   if (gain === 0) return { fader: 0, gainDb: 0 };
@@ -47,8 +47,7 @@ export function vmixLevel(gain = 1): { fader: number; gainDb: number } | undefin
     ? { fader: Math.round(100 * gain ** 0.25), gainDb: 0 }
     : { fader: 100, gainDb: Math.round(20 * Math.log10(gain)) };
   if (level.gainDb > VMIX_MAX_GAIN_DB || level.fader === 0) return;
-  const reached = 20 * Math.log10((level.fader / 100) ** 4) + level.gainDb;
-  return Math.abs(reached - 20 * Math.log10(gain)) <= LEVEL_TOLERANCE_DB ? level : undefined;
+  return level;
 }
 
 /** A fade of the player's alpha on the clock: from, to, when it began and how long it runs. */
