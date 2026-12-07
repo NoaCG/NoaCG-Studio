@@ -379,6 +379,7 @@ function fitOneStagedLine(el) {
     if (!room) {
       room = el.clientHeight - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0);
       if (room > 0) el.setAttribute('data-stage-selfh', room);
+      if (room > 0 && stageCalibrated) el.noacgStageLate = true;
     }
     if (!(room > 0)) room = 0;
     if (limitW > 0) {
@@ -440,6 +441,7 @@ function fitOneStagedLine(el) {
     if (!room) return;                          // not laid out yet; a later pass will catch it
     el.setAttribute('data-stage-room', room);
     if (fill) el.setAttribute('data-stage-fill', fill);
+    if (stageCalibrated) el.noacgStageLate = true;
   }
   // A real HEIGHT, not a max-height. A cap stops the line growing and lets it SHRINK, so a
   // short value still moves the panel - just in the other direction, which is the same defect
@@ -572,8 +574,21 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
   stageCalibrated = true;
 }
 
-// A face that lands after that, because a value needs it, refits every line in it. The reserves
-// stay: they are the design's own rows, taken at ready in the design's own faces. Only the face
-// ratios go, since one keyed on a family whose file had not arrived measured the substitute.
-${lateFaceRefitJs('STAGE_FACE_RATIOS = window.__noacgStageFaceRatios = {}; fitStagedText();')}`;
+// A face that lands after that, because a value needs it, refits every line in it. The design's
+// own reserves stay: they were taken at ready in the design's own faces. What was measured since,
+// against the operator's value, goes: the face ratios (one keyed on a family whose file had not
+// arrived measured the substitute) and the one-row reserve of every line first seen after
+// calibration (a built row, a line empty at load), which was read off such a ratio.
+function stageForgetLateFaces() {
+  STAGE_FACE_RATIOS = window.__noacgStageFaceRatios = {};
+  var lines = stagedLines();
+  for (var i = 0; i < lines.length; i++) {
+    if (!lines[i].noacgStageLate) continue;
+    lines[i].removeAttribute('data-stage-room');
+    lines[i].removeAttribute('data-stage-fill');
+    lines[i].removeAttribute('data-stage-selfh');
+    lines[i].noacgStageLate = false;
+  }
+}
+${lateFaceRefitJs('stageForgetLateFaces(); fitStagedText();')}`;
 }

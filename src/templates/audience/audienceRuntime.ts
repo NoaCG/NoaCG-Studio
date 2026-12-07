@@ -285,11 +285,22 @@ function audienceWordsPaint() {
     var gone = spans.shift();
     host.removeChild(gone.el);
   }
+  for (var d = 0; d < spans.length; d++) spans[d].el.noacgDrawnWidth = spans[d].el.offsetWidth;
+}
+
+// True when a drawn word is no longer the width it was drawn at: its face changed under it.
+function audienceWordsMoved() {
+  var drawn = document.querySelectorAll('.audience-word');
+  for (var i = 0; i < drawn.length; i++) {
+    if (drawn[i].offsetWidth !== drawn[i].noacgDrawnWidth) return true;
+  }
+  return false;
 }
 
 // A face that arrives after the first paint changes every word's width: draw again once it has.
 if (document.fonts && document.fonts.ready) {
   document.fonts.ready.then(function () { audienceWordsPaint(); });
 }
-// …and whenever a face lands after that, because a word needs it.
-${lateFaceRefitJs('audienceWordsPaint();')}`;
+// …and whenever a face lands after that, because a word needs it. A face another graphic on the
+// same page loaded leaves every word its width, and the cloud on air is left alone.
+${lateFaceRefitJs('if (audienceWordsMoved()) audienceWordsPaint();')}`;

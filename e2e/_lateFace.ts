@@ -52,7 +52,10 @@ export async function lateFaceReading(page: Page, id: string, payload: Record<st
       win.update(JSON.stringify(values));
       const face = () => [...doc.fonts].find((f) => f.family === 'LateFace')!;
       const lateStatus = face().status;
-      while (face().status === 'loading' || face().status === 'unloaded') {
+      // Nothing laid out asked for the face: no event will come, so answer now and let the
+      // caller's status assertion say why.
+      if (lateStatus === 'unloaded') { frame.remove(); return { lateStatus, read: [] }; }
+      while (face().status === 'loading') {
         await new Promise((r) => { for (const type of ['loadingdone', 'loadingerror']) doc.fonts.addEventListener(type, r, { once: true }); });
       }
       await doc.fonts.ready;
