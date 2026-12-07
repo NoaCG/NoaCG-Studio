@@ -20,7 +20,7 @@
 //     </div>
 //   </div>
 //
-// LAYOUT SAFETY (the runtime bench doubles every text value and feeds 60-char team names):
+// LAYOUT SAFETY (the runtime bench doubles every text value and feeds long real team names):
 // each side column owns 40% of the frame and its name mask clips at the column edge, so the
 // two sides and the reserved center corridor (the middle 20%, where the VS mark lives) can
 // never collide, however long the operator's team names run. Long names wrap to more rows

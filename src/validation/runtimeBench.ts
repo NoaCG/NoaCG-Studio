@@ -22,6 +22,7 @@ import { markLegibilityFindings, markLegibilityMessage } from './markLegibility'
 import { designRulesWarnings } from './designRulesWarnings';
 import { measureOcclusion, OCCLUSION_ERROR, OCCLUSION_WARN } from './occlusion';
 import { paintsSurface } from './surface';
+import { benchValues } from './stressValues';
 import type { ProjectLegibility } from '../model/designRules';
 
 export interface RuntimeBenchOptions {
@@ -147,35 +148,6 @@ const TITLE_SAFE = 0.035;
 /** Overlap thresholds: intersection as a fraction of the SMALLER element's rect. */
 const OVERLAP_ERROR = 0.25;
 const OVERLAP_WARN = 0.05;
-
-// A long real-world name: the classic lower-third breaker (~60 chars).
-const STRESS_NAME = 'Alexandra Konstantopoulos-Vandermeulen, Senior Correspondent';
-/**
- * The stress value for a NUMBER field: one more digit than the design was authored around,
- * never fewer than three, written as a 1 followed by 8s ("188", "1888888").
- *
- * A number widens by digit COUNT, so the default has to be REPLACED, not doubled — the text
- * branch's `${v} ${v}` turns "0" into "0 0", which is a wider string but not a wider NUMBER,
- * and it is not what breaks a scorebug.
- *
- * The three-digit floor is the scoreboard calibration, kept exactly: a score's default is "0",
- * and three digits is an ordinary basketball score and about as far as any sport's headline
- * figure goes. Four was tried there and rejected — it makes sb10's doubled club name clip,
- * while no match produces a four-digit score, so the gate would have charged every design
- * width for a value that cannot occur.
- *
- * A FIXED three digits is only right for a field whose default carries no magnitude. A
- * fundraiser's total is authored at "124213" and a milestone figure at "18400"; stressing
- * those to "188" would test a value three digits NARROWER than the design already shows, so
- * converting them to number fields would have quietly relaxed the gate instead of tightening
- * it. One extra digit is the honest ceiling for a figure like that — the campaign that passes
- * ten times its sample — and it lands back on "188" for every field whose default is a single
- * digit, which is why the scoreboard measurement above still holds.
- */
-function stressNumber(value: string): string {
-  const digits = (value.match(/\d/g) ?? []).length;
-  return '1'.padEnd(Math.max(3, digits + 1), '8');
-}
 
 interface TemplateGlobals {
   play?: () => void;
@@ -980,40 +952,6 @@ function overflowIssues(
   return { errors, warnings };
 }
 
-/** Build an update() payload from the template's fields. `mode` picks the values. */
-function fieldValues(template: SpxTemplate, mode: 'marker' | 'default' | 'stress'): Record<string, string> {
-  const values: Record<string, string> = {};
-  let firstText = true;
-  for (const f of template.fields) {
-    let v = f.value ?? '';
-    if (mode === 'marker' && (f.ftype === 'textfield' || f.ftype === 'textarea')) {
-      v = `Bench ${f.field} marker`;
-    } else if (mode === 'stress') {
-      if (f.ftype === 'textfield') {
-        // The first text field carries the classic 60-char name; the rest double.
-        v = firstText ? STRESS_NAME : v ? `${v} ${v}` : STRESS_NAME;
-        firstText = false;
-      } else if (f.ftype === 'number') {
-        // A NUMBER field is stressed by digit COUNT, which doubling cannot do — doubling "0"
-        // gives "0 0", and once a score stopped being a textfield the stress pass quietly
-        // stopped widening it at all. That failure is invisible in the worst way: the gate
-        // gets GREENER while covering less, and no other catalog gate fills the hole
-        // (type-floor measures font size, overflow-sweep runs at design defaults, and
-        // numerals.mjs substitutes digits without ever changing how many there are).
-        v = stressNumber(v);
-      } else if (f.ftype === 'textarea') {
-        // Line-based data (credits, tickers, quiz options): double every line's length.
-        v = v
-          .split('\n')
-          .map((line) => (line.trim() ? `${line} ${line}` : line))
-          .join('\n');
-      }
-    }
-    values[f.field] = v;
-  }
-  return values;
-}
-
 /** The house editability contract, checked statically (no iframe needed). */
 function editabilityIssues(template: SpxTemplate): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
@@ -1150,7 +1088,7 @@ export async function benchTemplateRuntime(
       (f) => (f.ftype === 'textfield' || f.ftype === 'textarea') && !numericLike(f.value ?? ''),
     );
     const before = new Map(bindable.map((f) => [f.field, doc.getElementById(f.field)?.textContent ?? null]));
-    call('update', JSON.stringify(fieldValues(template, 'marker')));
+    call('update', JSON.stringify(benchValues(template, 'marker')));
     await wait(30);
     for (const f of bindable) {
       const el = doc.getElementById(f.field);
@@ -1166,7 +1104,7 @@ export async function benchTemplateRuntime(
         );
       }
     }
-    call('update', JSON.stringify(fieldValues(template, 'default')));
+    call('update', JSON.stringify(benchValues(template, 'default')));
     await wait(30);
 
     // ── Identity lines stay on one line ─────────────────────────────────────────────
@@ -1344,7 +1282,7 @@ export async function benchTemplateRuntime(
     if (opts.fieldPaints) {
       phase = 'field paint';
       const unpainted = await unreachableFields(win.document, win as Window & { update?: (d: string) => void }, template, SETTLE_MS);
-      call('update', JSON.stringify(fieldValues(template, 'default')));
+      call('update', JSON.stringify(benchValues(template, 'default')));
       await wait(SETTLE_MS);
       for (const name of unpainted) {
         warnings.push(
@@ -1390,7 +1328,7 @@ export async function benchTemplateRuntime(
        *  past the ceiling; the ones it could not reach are appended as the walk finds them. */
       const unpressed: UnpressedArrow[] = arrows.slice(MAX_BENCH_ARROWS).map((arrow) => ({ arrow }));
       const machineWin = win as unknown as MachineGlobals;
-      const defaults = JSON.stringify(fieldValues(template, 'default'));
+      const defaults = JSON.stringify(benchValues(template, 'default'));
       /** Cleared the first time `update()` throws or turns out not to exist. Either way the
        *  phases above have already said so, and re-driving the data once per arrow would add one
        *  more copy of that same finding per press. */
@@ -1484,7 +1422,7 @@ export async function benchTemplateRuntime(
 
     // ── Stress: double-length text must survive (the #1 rejection reason, mechanical) ──
     phase = 'stress';
-    call('update', JSON.stringify(fieldValues(template, 'stress')));
+    call('update', JSON.stringify(benchValues(template, 'stress')));
     await wait(120);
     for (let i = 0; i < presses; i++) {
       call('next');

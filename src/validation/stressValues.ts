@@ -1,0 +1,136 @@
+/**
+ * The stress values: the one recipe for "what a long value does to this design". The runtime
+ * bench's stress pass (`bench-stress`, runtimeBench.ts) and the stress frame (`noacg screenshot
+ * --state stress`, bridgeApi.ts) both take their data from here, so the frame an agent looks at is
+ * the frame the gate judged (issue #3086: the bench gave a 60-character name to the FIRST text
+ * field whatever its title, the frame only to fields titled as a name, so a scorebug whose first
+ * field was a three-letter tag failed validate while its frame looked clean).
+ *
+ * Pure data, no DOM: `scripts/stress-values.test.mjs` runs it under Node.
+ */
+import type { SpxTemplate } from '../model/types';
+
+/** Every data field at its definition default - the settle recipe the thumbnails use. */
+export function defaultData(template: SpxTemplate): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of template.fields) {
+    if (f.ftype === 'button' || f.ftype === 'instruction' || f.ftype === 'caption' || f.ftype === 'divider' || f.ftype === 'spacer') continue;
+    out[f.field] = String(f.value ?? '');
+  }
+  return out;
+}
+
+/** The longest a doubled line is allowed to be. */
+const STRESS_TEXT_CAP = 96;
+
+/** A doubled value, cut to the cap at a WORD, never inside one. The frame is read by whoever
+ *  judges the design - a person or an agent - and "Olympic Gam" at the end of a question reads
+ *  as the DESIGN truncating text, which sends them looking for a clipping fault that is not
+ *  there. One unbroken word longer than the cap is kept whole: it is the stress. */
+function stressText(value: string): string {
+  const doubled = `${value} ${value}`;
+  if (doubled.length <= STRESS_TEXT_CAP) return doubled;
+  const cut = doubled.lastIndexOf(' ', STRESS_TEXT_CAP);
+  return cut > 0 ? doubled.slice(0, cut) : doubled;
+}
+
+/** Long, real names for a name-shaped field. Doubling a short default stresses nothing: "ALEX
+ *  ALEX" is nine characters, so a design that breaks at thirty passed its own stress frame (issue
+ *  #769). A person's and a team's name, each with a hyphen or an umlaut, as real ones have. The
+ *  person's carries one long unbreakable word ("Konstantopoulos-Vandermeulen"): it is what a
+ *  reveal mask or a capped panel that cannot wrap cuts (#928). */
+const LONG_TEAM = 'Borussia Mönchengladbach';
+const LONG_PERSON = 'Alexandra Konstantopoulos-Vandermeulen';
+const TEAM_TITLE = /\b(team|club|home|away)\b/i;
+const NAME_TITLE = /\b(name|player|guest|speaker|presenter|host|contestant|athlete|driver|reporter|winner)\b/i;
+/** A title that names something ABOUT a team or a person, not its name: a "Team tag" chip holds
+ *  three letters and a "Host role" holds a role, so a long name there would charge the design
+ *  for a value that cannot occur. */
+const NOT_A_NAME = /\b(tag|code|abbr\w*|short|role|colou?r|logo|crest|show|service)\b|[(:|]/i;
+
+/** A text field's stress value: its own words twice, or, for a name-shaped field whose doubled
+ *  default is empty or still shorter than a long real name, that name in the default's case. */
+function stressTextField(title: string, value: string): string {
+  const doubled = value ? stressText(value) : 'Stress value stress value';
+  if (NOT_A_NAME.test(title)) return doubled;
+  const long = TEAM_TITLE.test(title) ? LONG_TEAM : NAME_TITLE.test(title) ? LONG_PERSON : null;
+  // An empty name field gets the name, not the generic placeholder.
+  if (!long || (value && doubled.length >= long.length)) return doubled;
+  return value && value === value.toUpperCase() && value !== value.toLowerCase() ? long.toUpperCase() : long;
+}
+
+/**
+ * The stress value for a NUMBER field: one more digit than the design was authored around,
+ * never fewer than three, written as a 1 followed by 8s ("188", "1888888").
+ *
+ * A number widens by digit COUNT, so the default has to be REPLACED, not doubled - doubling "0"
+ * gives "0 0", which is a wider string but not a wider NUMBER, and it is not what breaks a
+ * scorebug. Once a score stopped being a textfield a doubling stress quietly stopped widening it
+ * at all, and the gate got GREENER while covering less.
+ *
+ * The three-digit floor is the scoreboard calibration, kept exactly: a score's default is "0",
+ * and three digits is an ordinary basketball score and about as far as any sport's headline
+ * figure goes. Four was tried there and rejected - it makes sb10's doubled club name clip,
+ * while no match produces a four-digit score, so the gate would have charged every design
+ * width for a value that cannot occur.
+ *
+ * A FIXED three digits is only right for a field whose default carries no magnitude. A
+ * fundraiser's total is authored at "124213" and a milestone figure at "18400"; stressing
+ * those to "188" would test a value three digits NARROWER than the design already shows. One
+ * extra digit is the honest ceiling for a figure like that - the campaign that passes ten times
+ * its sample - and it lands back on "188" for every field whose default is a single digit.
+ */
+function stressNumber(value: string): string {
+  const digits = (value.match(/\d/g) ?? []).length;
+  return '1'.padEnd(Math.max(3, digits + 1), '8');
+}
+
+/** Line-based data (credits, tickers, quiz options, schedules): every line twice as long, so a
+ *  row that cannot wrap or grow shows it. An empty one gets three lines of its own. Only a line's
+ *  last cell doubles: its "# " heading marker, or what comes before its last "|" or tab (a credit's
+ *  role, a schedule's time, a ticker's kicker), stays once. Doubled whole, that markup showed in
+ *  the frame as text ("WITH THANKS TO # WITH THANKS TO", "Jane Producer | Jane"), which reads as
+ *  the design printing its own markup. */
+function stressLines(value: string): string {
+  if (!value) return 'Stress line one\nStress line two\nStress line three';
+  return value
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => {
+      if (!line.trim()) return line;
+      const lead = /^(?:#\s*|[^]*[|\t]\s*)/.exec(line)?.[0] ?? '';
+      const cell = line.slice(lead.length);
+      return cell.trim() ? `${lead}${cell} ${cell}` : `${line} ${line}`;
+    })
+    .join('\n');
+}
+
+/** The stress data: every text doubled (a name field at least a long real name), every number
+ *  widened, every list at its longest option - what `bench-stress` measures and what the stress
+ *  frame shows. */
+export function stressData(template: SpxTemplate): Record<string, string> {
+  const out = defaultData(template);
+  for (const f of template.fields) {
+    if (!(f.field in out)) continue;
+    const v = out[f.field];
+    if (f.ftype === 'textfield') out[f.field] = stressTextField(f.title, v);
+    else if (f.ftype === 'textarea') out[f.field] = stressLines(v);
+    else if (f.ftype === 'number') out[f.field] = stressNumber(v);
+    // The longest option, and among equals the LAST: a list of same-length options is usually a
+    // count or a letter ("Answers shown" 2|3|4), and its first entry is the emptiest frame the
+    // graphic has - the quiz board was stressed with two of its four answer rows hidden.
+    else if (f.ftype === 'dropdown' && f.items?.length) out[f.field] = f.items.reduce((a, b) => (b.value.length >= a.length ? b.value : a), f.items[0].value);
+  }
+  return out;
+}
+
+/** The bench's update() payload for one of its passes: `marker` (a value the bench can find on
+ *  screen), `default` (the definition's values) or `stress` (exactly the stress frame's data). */
+export function benchValues(template: SpxTemplate, mode: 'marker' | 'default' | 'stress'): Record<string, string> {
+  if (mode === 'stress') return stressData(template);
+  const values: Record<string, string> = {};
+  for (const f of template.fields) {
+    values[f.field] = mode === 'marker' && (f.ftype === 'textfield' || f.ftype === 'textarea') ? `Bench ${f.field} marker` : (f.value ?? '');
+  }
+  return values;
+}

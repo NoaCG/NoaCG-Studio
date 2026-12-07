@@ -266,7 +266,7 @@ test.describe('runtime bench detection fixtures', () => {
     // line's box hangs exactly that far past its mask with no ink in it (lt33).
     const res = await page.evaluate(maskFixture('', 'letter-spacing:12px;margin-right:-12px;', 'ALEXANDRA RIVA'));
     const { warnings } = res as { warnings: { rule: string; message: string }[] };
-    // At its own value; the 60-character stress name is wider than the frame and is cut there.
+    // At its own value; the long stress name is wider than the frame and is cut there.
     expect(warnings.filter((w) => w.message.includes('cut off by its mask') && w.message.includes('default field values'))).toEqual([]);
   });
 
