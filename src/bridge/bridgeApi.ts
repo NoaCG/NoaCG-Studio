@@ -28,6 +28,7 @@ import { buildGraphicPackage } from '../export/noacgPackage';
 import { readOgrafPackage, type OgrafPackageRead, type PackageFiles } from '../export/targets/ografImport';
 import type { FieldDescriptor } from '../model/fieldModel';
 import { newGraphicDoc, type GraphicDocBase, type GraphicOrigin } from '../model/graphicDoc';
+import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
 import { importZipTemplate, type ImportedTemplateResult } from '../model/importTemplate';
 import { replaceDefinitionInHtml } from '../model/spxDefinition';
 import type { SpxTemplate } from '../model/types';
@@ -165,6 +166,40 @@ export const loadTypeRegistry = () => import('../templates/types/registry');
 export async function types(): Promise<BridgeTypeSummary[]> {
   const { TYPES } = await loadTypeRegistry();
   return TYPES.map(summarize);
+}
+
+// ── Fonts ────────────────────────────────────────────────────────────────────
+
+/** One bundled face, as `noacg fonts` lists it. */
+export interface BridgeFontSummary {
+  /** The id `scaffold --font` takes. */
+  id: string;
+  family: string;
+  weights: [number, number];
+  /** Whether its digits hold one width, so live numbers can be set in it (model/fonts.ts). */
+  tabularFigures: boolean;
+  /** The bundled face its live numbers are set in when its own digits cannot hold a width. */
+  numericFallbackId?: string;
+  blurb: string;
+  /** The `font-family` value to paint with. */
+  stack: string;
+  /** The @font-face rules a hand-written template.css needs to ship it: validate does not add
+   *  them, and the export ships the bytes only for a face its CSS references. */
+  css: string;
+}
+
+/** The faces this deployment bundles and ships with every export that references them. */
+export function fonts(): BridgeFontSummary[] {
+  return FONTS.map((f) => ({
+    id: f.id,
+    family: f.family,
+    weights: f.weights,
+    tabularFigures: f.tabularFigures,
+    ...(f.numericFallbackId ? { numericFallbackId: f.numericFallbackId } : {}),
+    blurb: f.blurb,
+    stack: fontStack(f),
+    css: fontFaceCss(f),
+  }));
 }
 
 // ── Scaffold ─────────────────────────────────────────────────────────────────
@@ -693,6 +728,7 @@ export const bridgeApi = {
   BRIDGE_V,
   hello,
   types,
+  fonts,
   scaffold,
   normalize,
   validate,

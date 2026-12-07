@@ -169,6 +169,18 @@ export interface BridgeTypeSummary {
   capabilities: { maxLines: number; logo: string; defaultZone: string; defaultSteps: boolean };
 }
 
+/** One bundled face (src/bridge/bridgeApi.ts BridgeFontSummary). */
+export interface BridgeFontSummary {
+  id: string;
+  family: string;
+  weights: [number, number];
+  tabularFigures: boolean;
+  numericFallbackId?: string;
+  blurb: string;
+  stack: string;
+  css: string;
+}
+
 // ── The client ───────────────────────────────────────────────────────────────
 
 export class BridgeClient {
@@ -232,6 +244,18 @@ export class BridgeClient {
 
   types(): Promise<BridgeTypeSummary[]> {
     return this.call('types');
+  }
+
+  /** The bundled faces. A deployment from before the verb says so plainly. */
+  async fonts(): Promise<BridgeFontSummary[]> {
+    try {
+      return await this.call<BridgeFontSummary[]>('fonts');
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('has no function "fonts"')) {
+        throw new Error(`The NoaCG at ${this.origin} cannot list its fonts yet - point NOACG_URL at a newer deployment.`);
+      }
+      throw e;
+    }
   }
 
   scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {

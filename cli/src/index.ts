@@ -15,6 +15,7 @@ import { cliVersion } from './config.js';
 import { EXIT_OK, EXIT_USAGE, Out, parseArgs, type ParsedArgs } from './output.js';
 import { runDoctor } from './commands/doctor.js';
 import { runTypes } from './commands/types.js';
+import { runFonts } from './commands/fonts.js';
 import { runScaffold } from './commands/scaffold.js';
 import { runValidate } from './commands/validate.js';
 import { runInspect } from './commands/inspect.js';
@@ -41,6 +42,10 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
 
   doctor                         What browser and which NoaCG deployment (NOACG_URL) will be used.
   types                          The graphic types NoaCG knows: fields, events, designs, neutral scaffold.
+  fonts                          The bundled faces: id for --font, weights, whether digits hold one width.
+  fonts add "<family>" <dir>     Download a Google Fonts family into the package's fonts/ with its licence
+                                 text, and add its @font-face rules to template.css. A family whose open
+                                 licence cannot be checked is refused and nothing is written.
   scaffold --type <id> [--design <id>|neutral] [--name N] [--set key=value]... --out <dir>
   scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>
                                  Kinds: text lines number color select toggle image hidden.
@@ -108,6 +113,7 @@ type Command = (args: ParsedArgs, out: Out) => Promise<number>;
 const COMMANDS: Record<string, Command> = {
   doctor: runDoctor,
   types: runTypes,
+  fonts: (args, out) => runFonts(args, out),
   scaffold: runScaffold,
   validate: runValidate,
   inspect: runInspect,

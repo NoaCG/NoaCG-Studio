@@ -31,7 +31,8 @@ the workspace you edit:
   `thumbnails` from the validate screenshot when one was taken.
 - Asset conventions: images at `images/<file>`, fonts at `fonts/<file>`, referenced relatively from
   the html/css (`url("fonts/inter.woff2")`). A font you want is COPIED into `fonts/` and declared
-  with `@font-face` in `template.css`; nothing is linked from the network.
+  with `@font-face` in `template.css`; nothing is linked from the network. `noacg fonts add
+  "<family>" <dir>` does this for a Google font, licence text included.
 
 `noacg scaffold --out <dir>` writes a complete package; `noacg validate <dir>` regenerates the
 generated half after checking the sources; `noacg save <dirs…>` delivers several graphics to the
