@@ -38,7 +38,7 @@
 // operator pages hold open for hours (LIVE_PATH_PREFIX says what that is) applies on its own only
 // when no production is on air (QUIET_WINDOW_SQL says what that is). Otherwise it is HELD, with every
 // later file that touches what it touches (liveHold); the other files apply past it, and the next
-// landing tries again; `--live 0068` applies it at once, after printing who is live. A hold is not a
+// landing, or the retry every 30 minutes (.github/workflows/held-retry.yml), tries again; `--live 0068` applies it at once, after printing who is live. A hold is not a
 // failure (exit 0 with a warning) until it is a day old or an ordinary migration waits with it; then
 // it exits 1, so the post-land run goes red and a person sees it.
 //
@@ -2376,19 +2376,56 @@ function describeWindow(ref, quiet) {
   return `\nQuiet window on ${ref}: ${quiet.shows.length} production(s) on air: ${shown}${more}.`;
 }
 
+/** The title of the one machine-read line db-push leaves in Actions whenever a later run may finish
+ *  the job with nobody acting: files still held, a lock it could not get, or a project that did not
+ *  answer. `scripts/held-retry.mjs` reads it from the last post-land or retry run to decide whether
+ *  the 30-minute retry (L7) has anything to do. A refusal, a drifted ledger or a clean push leave
+ *  no such line: those need a person or nothing. */
+export const RETRY_TITLE = 'Migrations to retry';
+
+/** That line: a notice whose message is one JSON object, `{ ref, why, held, alarm }`. `alarm` is the
+ *  hold's exact alarm (first held file and every reason), or null; the retry compares it whole. */
+export function retryNotice({ ref, why, held = [], alarm = null }) {
+  return `::notice title=${RETRY_TITLE}::${JSON.stringify({ ref, why, held, alarm })}`;
+}
+
+/** The hold's alarm as one string, so a later run can tell the same alarm from a new one. */
+export function alarmKey(held, alarms) {
+  return alarms.length ? `${held[0].file}: ${alarms.join('; ')}` : null;
+}
+
+/** The alarms an earlier run already raised, from HOLD_ALARM_STANDING: a JSON list of
+ *  `{ ref, alarm }` that only the scheduled retry sets. Anything unreadable is no list, so the
+ *  alarm stays loud. */
+export function standingAlarms(text) {
+  try {
+    const list = JSON.parse(text || '[]');
+    return Array.isArray(list) ? list.filter((x) => x && typeof x.ref === 'string' && typeof x.alarm === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Say what is held and how to apply it, and decide the exit code. 0 while the hold is young and
  * holds only live-path files: the class requires the landed app to work without them, so waiting
  * is not a failure. 1 once it is older than HOLD_ALARM_HOURS, or as soon as an ORDINARY migration
  * waits behind it (a later landing's app may need that one, and nothing promised it would not),
  * so a red post-land run reaches a person exactly as a refusal does. A dry run reports and exits 0.
+ *
+ * `standing` lists alarms an earlier run already turned red (the scheduled retry passes them). The
+ * SAME alarm on the same ref is then reported as a warning and exits 0, so a retry every 30 minutes
+ * does not go red 48 times a day for one alarm; a new or changed alarm (another file joins, the hold
+ * crosses a day) is red at once. Landing runs pass none and stay red as before. This is temporary:
+ * L8 of the live-safe-migrations spec retires the red alarm altogether.
  */
-export function reportHold(hold, { quiet, ref, target, dryRun }) {
+export function reportHold(hold, { quiet, ref, target, dryRun, standing = [], since = landedAt(hold.held[0].file) }) {
   const { held, apply, why } = hold;
   const first = held[0];
   const { file } = first;
-  const since = landedAt(file);
   const alarms = holdAlarms(held, since);
+  const alarm = alarmKey(held, alarms);
+  const stillStanding = Boolean(alarm) && standing.some((s) => s.ref === ref && s.alarm === alarm);
   const windowWhy = quiet.ok ? `productions were live on ${ref}` : `the quiet window on ${ref} could not be read`;
   const command = `npm run db:push --${target} --live ${held.filter((m) => m.livePath.is).map((m) => m.version).join(',')}`;
   console.error(`\nHELD: ${file} is a live-path migration (${first.livePath.declared || 'no header'}) and ${windowWhy}.`);
@@ -2396,15 +2433,17 @@ export function reportHold(hold, { quiet, ref, target, dryRun }) {
   const past = apply.filter((m) => m.version > first.version);
   if (past.length) console.error(`  Applied past the hold, touching nothing held: ${past.map((m) => m.file).join(', ')}`);
   console.error(`  In the repository since ${since || 'an unknown time (a shallow checkout, or a file git does not know)'}.`);
-  console.error('  The next landing retries it and applies it if the window is quiet. To apply it now,');
+  console.error('  The next landing, or the retry every 30 minutes, applies it once the window is quiet. To apply it now,');
   console.error(`  at a moment you judge safe: ${command}`);
-  if (alarms.length) console.error(`  NEEDS A PERSON: ${alarms.join('; ')}. Apply it by name when no show is on air.`);
+  if (alarms.length) console.error(`  NEEDS A PERSON: ${alarms.join('; ')}. Apply it by name when no show is on air.${stillStanding ? ' (An earlier run already raised this alarm, so this run does not fail again.)' : ''}`);
   if (process.env.GITHUB_ACTIONS === 'true') {
-    const level = alarms.length ? 'error' : 'warning';
+    const level = alarms.length && !stillStanding ? 'error' : 'warning';
     const behind = held.length > 1 ? ` ${held.length - 1} later file(s) that touch it wait with it.` : '';
-    console.log(`::${level} title=Live-path migration held::${file} waits for a quiet window (${windowWhy}).${behind} ${alarms.length ? `Needs a person: ${alarms.join('; ')}. ` : 'The next landing retries it. '}Apply now: ${command}`);
+    const needs = alarms.length ? `Needs a person: ${alarms.join('; ')}.${stillStanding ? ' Raised by an earlier run and still standing.' : ''} ` : 'The next landing or the 30-minute retry tries again. ';
+    console.log(`::${level} title=Live-path migration held::${file} waits for a quiet window (${windowWhy}).${behind} ${needs}Apply now: ${command}`);
+    if (!dryRun) console.log(retryNotice({ ref, why: 'held', held: held.map((m) => m.version), alarm }));
   }
-  return alarms.length && !dryRun ? 1 : 0;
+  return alarms.length && !stillStanding && !dryRun ? 1 : 0;
 }
 
 async function main(argv) {
@@ -2447,11 +2486,13 @@ async function main(argv) {
     const reason = unreachable(error);
     if (!reason) throw error;
     const retry = named ? `npm run db:push -- --ref ${ref}` : 'npm run db:push';
-    const text = `Nothing was pushed to ${ref}: ${reason} The next landing tries again, or run ${retry} once it answers.`;
+    const text = `Nothing was pushed to ${ref}: ${reason} The next landing or the 30-minute retry tries again, or run ${retry} once it answers.`;
     if (asJson) console.log(JSON.stringify({ status: 'unreachable', ref, reason }));
     // In Actions the annotation is the message: it reaches the run's summary, not just its log.
-    if (!asJson && process.env.GITHUB_ACTIONS === 'true') console.log(`::error title=Migrations not applied::${text}`);
-    else console.error(text);
+    if (!asJson && process.env.GITHUB_ACTIONS === 'true') {
+      console.log(`::error title=Migrations not applied::${text}`);
+      if (!dryRun) console.log(retryNotice({ ref, why: 'unreachable' }));
+    } else console.error(text);
     return 1;
   }
 
@@ -2514,7 +2555,7 @@ async function main(argv) {
     else console.log(`\n  --live ${version}: applying it now, whatever the quiet window says.`);
   }
   decision.livePath = { apply: hold.apply.map((m) => m.version), held: hold.held.map((m) => m.version), why: Object.fromEntries(hold.why), window: quiet };
-  const holdStatus = () => reportHold(hold, { quiet, ref, target, dryRun });
+  const holdStatus = () => reportHold(hold, { quiet, ref, target, dryRun, standing: standingAlarms(process.env.HOLD_ALARM_STANDING) });
   if (hold.held.length) {
     console.log(`\nApplying ${hold.apply.length} migration(s) and holding ${hold.held.length} (live-path, and what touches it; see below).`);
   }
@@ -2531,7 +2572,10 @@ async function main(argv) {
     : ROOT;
   try {
     const status = await push({ ref, token, dryRun, asJson, decision, apply: hold.apply, cwd, production: ref === productionRef(env) });
-    return status !== 0 || !hold.held.length ? status : holdStatus();
+    if (!hold.held.length) return status;
+    // A failed push still reports the hold: the files stay held, and the retry reads that here.
+    const held = holdStatus();
+    return status || held;
   } finally {
     if (cwd !== ROOT) rmSync(cwd, { recursive: true, force: true });
   }
@@ -2593,8 +2637,9 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
         'invalid index the file drops when it runs again), and nothing after it ' +
         'was attempted; the diff above is what did land. Something held the table longer than the ' +
         'migration may wait, which is the guard working, not a broken migration. The next landing ' +
-        'retries, or re-run this job.',
+        'or the 30-minute retry tries again, or re-run this job.',
     );
+    if (process.env.GITHUB_ACTIONS === 'true') console.log(retryNotice({ ref, why: 'lock', held: [/([0-9]+)_/.exec(locked.file)?.[1]].filter(Boolean) }));
     return pushed;
   }
   if (pushed !== 0) {

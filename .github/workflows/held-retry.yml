@@ -1,0 +1,135 @@
+# Retry held migrations every 30 minutes, not only on a landing (L7 of
+# docs/work-specs/live-safe-migrations/spec.md, #3089).
+#
+# A live-path migration that finds a production on air is HELD (scripts/db-push.mjs), and post-land
+# retries it on the next landing, which can be days away. This runs the same push as post-land's
+# `migrate` job on a schedule, so a hold whose show has ended applies within half an hour with no
+# landing.
+#
+# ONLY WHILE SOMETHING WAITS. The `held` job reads the newest post-land or retry run and runs the
+# push only if db-push left a `Migrations to retry` notice there (scripts/held-retry.mjs). With
+# nothing held, a tick is one small job with no token and no `production` deployment record.
+#
+# ITS OWN WORKFLOW, not a schedule on post-land.yml, so a landing's post-land run stays the only
+# Post-landing run for its merge commit (queue-merge reads those by SHA), and the delivery-age and
+# growth jobs do not run on a schedule.
+#
+# THE SAME PUSH. The two steps of `migrate` are post-land's, word for word
+# (scripts/held-retry.test.mjs compares them): the quiet-window check, the hold report and its alarm,
+# staging after production, and the advisors after anything applied. One difference: an alarm the
+# previous run already raised (`standing`) is reported as a warning rather than turning every tick
+# red; a new or changed alarm is red at once, and landings stay red as before.
+name: Held migrations retry
+
+on:
+  schedule:
+    # Twice an hour, off the :00 and :30 rush and off the repo's other crons.
+    - cron: '22,52 * * * *'
+
+concurrency:
+  group: held-retry
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  held:
+    name: Anything held
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the post-land and retry runs and their jobs
+      checks: read # the migrate job's annotations
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+      standing: ${{ steps.decide.outputs.standing }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: scripts
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node scripts/held-retry.mjs
+
+  migrate:
+    name: Apply migrations
+    needs: held
+    if: ${{ needs.held.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    # Shares post-land's group, so this push and a landing's never run at once.
+    concurrency:
+      group: post-land
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: ./.github/actions/node-modules
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.111.0
+      - name: Push what production and staging are missing
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          STAGING_PAUSED: ${{ vars.STAGING_PAUSED }}
+          HOLD_ALARM_STANDING: ${{ needs.held.outputs.standing }}
+        run: |
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            echo "::notice title=Migrations::No SUPABASE_ACCESS_TOKEN in the production environment - migrations stay on the maintainer's machine (supabase/AGENTS.md)."
+            exit 0
+          fi
+          node scripts/migration-drift.mjs || true
+          # Production first, then staging by name - db-push defaults to production, so the
+          # staging push must say which project (scripts/supabase-projects.mjs). Staging is pushed
+          # even when production's push fails or a hold there is overdue, so it does not fall
+          # behind on everything else; the step still fails if either did.
+          status=0
+          node scripts/db-push.mjs || status=$?
+          if [ "${STAGING_PAUSED,,}" = "true" ]; then
+            echo "::notice title=Staging paused::STAGING_PAUSED is true, so staging was not pushed. After resuming it, run npm run db:push -- --ref <staging-ref>."
+          else
+            node scripts/db-push.mjs --ref "$(node -e "import('./scripts/supabase-projects.mjs').then((m) => console.log(m.stagingRef(process.env)))")" || status=$?
+          fi
+          exit "$status"
+      - name: Ask the advisors about what just applied
+        if: ${{ success() || failure() }}
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+        run: |
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            echo "::notice title=Advisors::No SUPABASE_ACCESS_TOKEN in the production environment - the advisors were not asked."
+            exit 0
+          fi
+          status=0
+          node scripts/supabase-advisors.mjs || status=$?
+          case "$status" in
+            0) ;;
+            1)
+              echo "::error title=Advisors::A Supabase advisor finding that is new since supabase/advisor-baseline.json. Read it in the log above, then either fix it or re-record the baseline with the judgement written down (docs/STACK_FRESHNESS.md). If the migration that caused it landed before this one, say so when you re-record."
+              exit 1
+              ;;
+            3)
+              echo "::warning title=Advisors::The advisors could not be asked, so this landing was not checked. See the error above; nothing here needs fixing if the Management API was simply unavailable."
+              ;;
+            *)
+              echo "::error title=Advisors::The advisor check could not run (exit $status) - that is a defect in this repository, not an upstream outage. See the error above."
+              exit 1
+              ;;
+          esac
