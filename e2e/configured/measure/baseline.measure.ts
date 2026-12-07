@@ -909,7 +909,7 @@ test('autopublish', async ({ page, browser }) => {
     /** The output version, the record's saved revision and the published one, on the server. */
     const stateOf = async () => {
       const read = async (path: string) => ((await (await fetch(`${SUPABASE_URL}/rest/v1/${path}`, { headers: { apikey: SERVICE_ROLE_KEY, authorization: `Bearer ${SERVICE_ROLE_KEY}` } })).json()) as Record<string, number | null>[])[0] ?? {};
-      const [row, doc] = await Promise.all([read(`control_shows?id=eq.${fx.showId}&select=n:output->ver->n,published_rev`), read(`documents?id=eq.${fx.showId}&select=rev`)]);
+      const [row, doc] = await Promise.all([read(`control_shows?id=eq.${fx.showId}&select=n:published_ver->n,published_rev`), read(`documents?id=eq.${fx.showId}&select=rev`)]);
       return { n: row.n ?? 0, publishedRev: row.published_rev ?? null, rev: doc.rev ?? null };
     };
     const stateBefore = await stateOf();
@@ -1015,7 +1015,7 @@ test('parts', async ({ page, browser }) => {
     const fx = await buildFixture(page, FIXTURE);
     log('built', fx.graphics, fx.storedOutputBytes);
     const stateOf = async () => {
-      const [row, doc] = await Promise.all([read(`control_shows?id=eq.${fx.showId}&select=n:output->ver->n,published_rev`), read(`documents?id=eq.${fx.showId}&select=rev`)]);
+      const [row, doc] = await Promise.all([read(`control_shows?id=eq.${fx.showId}&select=n:published_ver->n,published_rev`), read(`documents?id=eq.${fx.showId}&select=rev`)]);
       return { n: row.n ?? 0, publishedRev: row.published_rev ?? null, rev: doc.rev ?? 0 };
     };
     await setSwitch('auto_publish', true);
@@ -1080,7 +1080,7 @@ test('parts', async ({ page, browser }) => {
         await settle(page, 4_000, 60_000);
         const before = await stateOf();
         // MEASURE_URLS=1 also says which fields of which published cues the edit changed.
-        const cuesNow = async () => process.env.MEASURE_URLS === '1' ? ((await read(`control_shows?id=eq.${fx.showId}&select=cues:output->cues`)) as unknown as { cues?: Record<string, unknown>[] }).cues ?? [] : [];
+        const cuesNow = async () => process.env.MEASURE_URLS === '1' ? ((await read(`control_shows?id=eq.${fx.showId}&select=cues:published_head->cues`)) as unknown as { cues?: Record<string, unknown>[] }).cues ?? [] : [];
         const cuesBefore = await cuesNow();
         opMeter.reset();
         outMeter.reset();
