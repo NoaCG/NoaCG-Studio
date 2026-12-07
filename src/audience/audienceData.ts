@@ -368,14 +368,6 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
       return result;
     },
 
-    // A phone's vote is not on this client: the join page votes through src/audience/joinClient.ts,
-    // which only it imports. The production page builds this client for its operator calls and its
-    // preview of the join page, so a vote here would be a call the live pages carry
-    // (scripts/live-surface.mjs). This one refuses without a request.
-    async vote(): Promise<SubmitResult> {
-      return { ok: false, error: 'This audience client does not vote.' };
-    },
-
     // ── The operator's half ─────────────────────────────────────────────────────────────────
     async list(): Promise<AudienceSubmission[]> {
       const sb = await client();

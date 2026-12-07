@@ -2,16 +2,13 @@
 //
 // Only the join page (src/join/main.ts) imports this. The production page builds the shared
 // client in audienceData.ts for its operator calls and its preview of the join page, and that
-// client never votes. Keeping the vote here means the live pages carry no `audience_vote` call,
+// client has no vote. Keeping the vote here means the live pages carry no `audience_vote` call,
 // so the live surface (scripts/live-surface.mjs) leaves it out on its own: if a live page ever
 // imported this module, its vote would join the surface and a migration on it would wait for a
 // quiet window.
 
 import { REFUSED, createSupabaseAudience, joinWrite } from './audienceData';
-import type { AudienceBackend, SubmitResult } from './audienceTypes';
-
-/** What a phone needs: read the room, send an answer or word, vote. */
-export type JoinAudience = Pick<AudienceBackend, 'joinView' | 'submit' | 'vote'>;
+import type { JoinAudience, SubmitResult } from './audienceTypes';
 
 export function createJoinAudience(joinSlug: string): JoinAudience {
   // Named methods on a named object (audienceData.ts), so taking them off it keeps their provider.

@@ -14,7 +14,8 @@
 
 import { isBackendConfigured } from '../backend/config';
 import { presenterBySlug } from '../audience/audienceData';
-import { createJoinAudience, type JoinAudience } from '../audience/joinClient';
+import { createJoinAudience } from '../audience/joinClient';
+import type { JoinAudience } from '../audience/audienceTypes';
 import { REHEARSE_PARAM, createLocalAudience, localRoomName } from '../audience/localAudience';
 import { deviceToken } from '../audience/deviceToken';
 import { ensureJoinStyle, mountJoinSurface } from '../audience/joinSurface';

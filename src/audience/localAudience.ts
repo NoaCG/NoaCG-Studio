@@ -36,6 +36,7 @@ import {
   clampProvenance,
   clampSubmission,
   type AudienceBackend,
+  type JoinAudience,
   type AudienceRound,
   type AudienceState,
   type AudienceSubmission,
@@ -389,7 +390,7 @@ function snapshotOf(question: QuestionLive): { kind: AudienceRound['kind']; text
   return { kind: 'poll', text: textNow, options, allowChange: question.allowChange };
 }
 
-export interface LocalAudience extends AudienceBackend {
+export interface LocalAudience extends AudienceBackend, JoinAudience {
   /** Simulate viewers sending something in: answers to the live Open question, one word per
    *  simulated phone to a live Word question, or unfiled. */
   simulate(count?: number): AudienceSubmission[];
