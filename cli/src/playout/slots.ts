@@ -514,7 +514,9 @@ export class SlotMemoryBank {
         out.push({ ...r, generation: 0 });
         return;
       }
-      const stale = m.generation !== then.generation;
+      // From before an action: one moved the generation after the reading began, or one was still
+      // in flight when it began (its reading generation lags), whether or not it has settled since.
+      const stale = m.generation !== then.generation || then.reading !== then.generation;
       const inst = m.instance;
       if (!stale && !m.inFlight && inst) {
         if (!r.shown || (inst.page !== undefined && inst.page !== r.page)) forget(m);

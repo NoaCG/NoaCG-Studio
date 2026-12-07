@@ -644,6 +644,13 @@ test('a state reading that began before a Take or an Out never undoes it', async
   assert.equal(r.generation, 1, 'began before the Out: from before it');
   [r] = memory.annotateObs(target, 'Scene', hidden, memory.obsBefore(target, 'Scene'));
   assert.deepEqual([r.generation, r.instance], [2, undefined]);
+  // A reading that began while a Take was in flight, and came back after it settled.
+  memory.advance(target, at);
+  before = memory.obsBefore(target, 'Scene');
+  const again = memory.acted(target, at, take, done);
+  memory.settled(target, at);
+  [r] = memory.annotateObs(target, 'Scene', hidden, before);
+  assert.deepEqual([r.generation, r.instance], [2, again], 'began mid-Take: from before it, and the Take stays');
 });
 
 test('a source keeps its instance while shown with its page, and loses it hidden by hand or on another page', async () => {
