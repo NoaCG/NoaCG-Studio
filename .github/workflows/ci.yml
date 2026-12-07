@@ -298,6 +298,12 @@ jobs:
       configuredSpecs: ${{ steps.configured.outputs.specs }}
       configuredShardSpecs: ${{ steps.configured.outputs.shardspecs }}
       configuredMatrix: ${{ steps.configured.outputs.matrix }}
+      # AC-4's compatibility legs (scripts/surface-legs.mjs): 'true' or 'false', never empty, and
+      # the branch's surface migrations to hold back from the old schema.
+      surfaceLegs: ${{ steps.surface.outputs.run }}
+      surfaceFiles: ${{ steps.surface.outputs.files }}
+      surfaceEdited: ${{ steps.surface.outputs.edited }}
+      surfaceSeeded: ${{ steps.surface.outputs.legs }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -337,6 +343,25 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 24
+
+      # AC-4 (docs/work-specs/live-safe-migrations/spec.md L4): a branch adding a migration on the
+      # live surface is proven against old and new code before it queues. A pull request and a
+      # dispatch with a base decide from the diff; a merge group and a push to main say 'false'
+      # (the proof is a pull request's, as the configured selection's exemption is). A missing
+      # base fails toward running.
+      - name: Does this change need the surface legs?
+        id: surface
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          DISPATCH_BASE: ${{ inputs.diff_base }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            pull_request) node scripts/surface-legs.mjs decide --base "$PR_BASE" ;;
+            workflow_dispatch) node scripts/surface-legs.mjs decide --base "${DISPATCH_BASE:-}" ;;
+            *) echo "Surface legs: not on a ${EVENT}"; printf 'run=false\nlegs=false\nfiles=\nedited=\n' >> "$GITHUB_OUTPUT" ;;
+          esac
 
       - name: Work out what this change can affect
         id: plan
@@ -1465,6 +1490,60 @@ jobs:
           fi
           exit 1
 
+  # AC-4's CI COMPATIBILITY LEGS (docs/work-specs/live-safe-migrations/spec.md L4; scripts/surface-legs.mjs).
+  # The stack comes up at the OLD schema (the branch's surface migrations held back), then: the
+  # branch head's live calls against it; each held file applied as `db push` applies it, its
+  # catalog diff against its declared kind; production's build and the released Companion module
+  # against the new schema; an anonymous join on every topic prefix before and after. When the
+  # legs' own code changes, their seeded failures run here too. Rare: only a branch with a surface
+  # migration, or one changing the legs, starts this job.
+  surface-legs:
+    name: Surface compatibility legs (local Supabase)
+    needs: plan
+    if: ${{ needs.plan.outputs.surfaceLegs == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      E2E_EMAIL: e2e-legs@noacg.local
+      E2E_PASSWORD: noacg-e2e-local-pw
+      SUPABASE_AUTH_GOOGLE_CLIENT_ID: local-e2e-unused
+      SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Production's build commit and the Companion tags are read from history.
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: ./.github/actions/node-modules
+      - name: Hold the branch's surface migrations back
+        env:
+          FILES: ${{ needs.plan.outputs.surfaceFiles }}
+        run: node scripts/surface-legs.mjs hold-back --files "$FILES" --to "$RUNNER_TEMP/held"
+      - uses: ./.github/actions/configured-stack
+      # Before the legs, on the untouched old schema: every fixture is rolled back or undone.
+      - name: Seeded failures (the legs' own code changed)
+        if: ${{ needs.plan.outputs.surfaceSeeded == 'true' }}
+        run: node --test scripts/surface-legs.seeded.mjs
+      - name: The legs
+        env:
+          EDITED: ${{ needs.plan.outputs.surfaceEdited }}
+        run: node scripts/surface-legs.mjs run --held "$RUNNER_TEMP/held" --edited "$EDITED"
+      - name: Supabase container logs (on failure)
+        if: ${{ failure() }}
+        run: |
+          for c in $(docker ps -a --filter 'name=supabase_' --format '{{.Names}}'); do
+            echo "===== $c ====="
+            docker logs --tail 60 "$c" 2>&1 || true
+          done
+      - name: Take the local stack down and prove it gone
+        if: always()
+        run: '[ ! -f scripts/configured-stack.mjs ] || node scripts/configured-stack.mjs down'
+
   gate:
     name: CI gate
     if: ${{ !cancelled() }}
@@ -1482,7 +1561,7 @@ jobs:
     # every code-testing job passed, and both times the gate went red and filed the rolling
     # red-main issue against a commit nothing was wrong with. A gate whose verdict can be
     # flipped by a job with no opinion about the code is reporting on the wrong thing.
-    needs: [build, plan, e2e, e2e-retry, e2e-catalog, factory, guided-mod, configured, configured-verdict]
+    needs: [build, plan, e2e, e2e-retry, e2e-catalog, factory, guided-mod, surface-legs, configured, configured-verdict]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -1514,6 +1593,8 @@ jobs:
           CONFIGURED_FLAG: ${{ needs.plan.outputs.configured }}
           CONFIGURED_RESULT: ${{ needs.configured.result }}
           CONFIGURED_VERDICT: ${{ needs.configured-verdict.result }}
+          SURFACE_FLAG: ${{ needs.plan.outputs.surfaceLegs }}
+          SURFACE_RESULT: ${{ needs.surface-legs.result }}
           CAPACITY_REASON: ${{ needs.plan.outputs.capacityReason }}
           CAPACITY_OWNER: ${{ needs.plan.outputs.capacityOwner }}
           CAPACITY_REPAY: ${{ needs.plan.outputs.capacityRepay }}
@@ -1630,6 +1711,24 @@ jobs:
               fi ;;
             *)
               echo "::error title=CI gate::The E2E plan gave no configured flag ('${CONFIGURED_FLAG}'), so whether this change owes a configured check is unknown."
+              status=1 ;;
+          esac
+          # AC-4'S SURFACE LEGS, read off the plan's flag the same way: 'true' must pass, 'false' must
+          # be skipped, and an empty flag is a plan that never decided.
+          case "$SURFACE_FLAG" in
+            true)
+              case "$SURFACE_RESULT" in
+                success) ;;
+                cancelled) exhaust "Surface compatibility legs" cancelled ;;
+                *) fail "Surface compatibility legs" "$SURFACE_RESULT" ;;
+              esac ;;
+            false)
+              if [ "$SURFACE_RESULT" != "skipped" ]; then
+                echo "::error title=CI gate::The plan said no surface legs, yet the job ended '${SURFACE_RESULT}'."
+                status=1
+              fi ;;
+            *)
+              echo "::error title=CI gate::The E2E plan gave no surface-legs flag ('${SURFACE_FLAG}'), so whether this change owes the legs is unknown."
               status=1 ;;
           esac
           # Exhausted with nothing failed is still a non-zero exit: no verdict is not a pass.

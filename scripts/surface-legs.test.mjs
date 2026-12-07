@@ -3,7 +3,7 @@
 // seeded failures on a real stack are scripts/surface-legs.seeded.mjs.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -118,12 +118,12 @@ test('the legs refuse any database that is not on this machine', () => {
 
 test('decide: a surface migration runs the legs, an ordinary one does not, and a bad base runs them', () => {
   const root = mkdtempSync(join(tmpdir(), 'legs-decide-'));
-  const g = (...a) => assert.equal(spawnSync('git', a, { cwd: root }).status, 0, a.join(' '));
+  const g = (...a) => assert.equal(spawnSync('git', a, { cwd: root, windowsHide: true }).status, 0, a.join(' '));
   g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
   mkdirSync(join(root, 'supabase/migrations'), { recursive: true });
   writeFileSync(join(root, 'supabase/migrations/0001_a.sql'), 'create table public.a (id int);\n');
   g('add', '.'); g('commit', '-qm', 'base');
-  const sha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  const sha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout.trim();
   writeFileSync(join(root, 'supabase/migrations/0900_ordinary.sql'), 'create table public.community_thing (id int);\n');
   g('add', '.'); g('commit', '-qm', 'ordinary');
   assert.deepEqual({ ...decide(sha, root), why: undefined }, { run: false, legs: false, files: [], edited: [], why: undefined });
@@ -133,4 +133,60 @@ test('decide: a surface migration runs the legs, an ordinary one does not, and a
   assert.equal(decide(sha, root).run, true);
   assert.equal(decide('0'.repeat(40), root).run, true);
   assert.equal(decide('', root).run, true);
+});
+
+// ── ci.yml: the plan's flag, the job and the gate ──────────────────────────────────────────────
+
+const CI_YML = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+function step(name) {
+  const lines = CI_YML.split('\n');
+  const at = lines.findIndex((l) => l.trim() === `- name: ${name}`);
+  assert.ok(at >= 0, `ci.yml has a step named ${name}`);
+  const runAt = lines.findIndex((l, i) => i > at && l.trim() === 'run: |');
+  const indent = lines[runAt].indexOf('run:');
+  const body = [];
+  for (const l of lines.slice(runAt + 1)) {
+    if (l.trim() !== '' && l.length - l.trimStart().length <= indent) break;
+    body.push(l);
+  }
+  const pad = Math.min(...body.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length));
+  return body.map((l) => l.slice(pad)).join('\n');
+}
+function bash(script, env) {
+  const dir = mkdtempSync(join(tmpdir(), 'legs-ci-'));
+  const out = join(dir, 'output');
+  writeFileSync(out, '');
+  const r = spawnSync('bash', ['-c', script], { encoding: 'utf8', windowsHide: true, env: { PATH: process.env.PATH, HOME: dir, GITHUB_OUTPUT: out, ...env } });
+  return { code: r.status, text: r.stdout + r.stderr, output: readFileSync(out, 'utf8') };
+}
+
+test('ci.yml: a merge group and a push say no legs; a pull request decides from its diff', () => {
+  const script = step('Does this change need the surface legs?');
+  for (const EVENT of ['merge_group', 'push']) assert.match(bash(script, { EVENT }).output, /^run=false$/m);
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
+  // A diff with nothing in it: no surface migration, no change to the legs.
+  assert.match(bash(script, { EVENT: 'pull_request', PR_BASE: head }).output, /^run=false$/m);
+  assert.match(bash(script, { EVENT: 'pull_request', PR_BASE: '' }).output, /^run=true$/m);
+});
+
+test('ci.yml: the legs job runs on the flag, reads no hosted secret and takes its stack down', () => {
+  const at = CI_YML.indexOf('\n  surface-legs:\n');
+  const job = CI_YML.slice(at, at + 1 + CI_YML.slice(at + 1).search(/\n {2}[a-z][\w-]*:\n/));
+  assert.match(job, /if: \$\{\{ needs\.plan\.outputs\.surfaceLegs == 'true' \}\}/);
+  assert.match(job, /uses: \.\/\.github\/actions\/configured-stack/);
+  assert.match(job, /node scripts\/surface-legs\.mjs hold-back[\s\S]*configured-stack[\s\S]*node --test scripts\/surface-legs\.seeded\.mjs[\s\S]*node scripts\/surface-legs\.mjs run/);
+  assert.doesNotMatch(job, /secrets\./);
+  assert.match(job, /- name: Take the local stack down and prove it gone\n\s*if: always\(\)/);
+});
+
+test('ci.yml: the gate needs the legs when the plan asked for them, and only a skip when it did not', () => {
+  const gate = step('Require every gate');
+  const green = { BUILD_RESULT: 'success', PLAN_RESULT: 'success', E2E_RESULT: 'skipped', RETRY_RESULT: 'skipped', CATALOG_RESULT: 'skipped', FACTORY_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', CAPACITY_RESULT: '', CAPACITY_REASON: '', EVENT: 'pull_request', CONFIGURED_FLAG: 'false', CONFIGURED_RESULT: 'skipped', CONFIGURED_VERDICT: 'skipped' };
+  const run = (env) => bash(gate, { ...green, ...env }).code;
+  assert.equal(run({ SURFACE_FLAG: 'true', SURFACE_RESULT: 'success' }), 0);
+  assert.equal(run({ SURFACE_FLAG: 'false', SURFACE_RESULT: 'skipped' }), 0);
+  for (const result of ['failure', 'skipped', 'cancelled']) assert.notEqual(run({ SURFACE_FLAG: 'true', SURFACE_RESULT: result }), 0, result);
+  assert.notEqual(run({ SURFACE_FLAG: 'false', SURFACE_RESULT: 'success' }), 0);
+  assert.notEqual(run({ SURFACE_FLAG: '', SURFACE_RESULT: 'skipped' }), 0);
+  assert.match(CI_YML, /needs: \[[^\]]*\bsurface-legs\b[^\]]*\]\n\s*runs-on: ubuntu-latest\n\s*timeout-minutes: 5/);
 });

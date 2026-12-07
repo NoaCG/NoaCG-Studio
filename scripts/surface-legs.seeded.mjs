@@ -5,7 +5,7 @@
 //
 //   node --test scripts/surface-legs.seeded.mjs
 //
-// with VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY and SUPABASE_DB_URL
+// with VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_DB_URL
 // naming the local stack (configured-stack exports them). Every fixture is rolled back or undone.
 import assert from 'node:assert/strict';
 import { copyFileSync, mkdtempSync, readFileSync } from 'node:fs';

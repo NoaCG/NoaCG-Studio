@@ -11,7 +11,7 @@
 //        Moves those files out of supabase/migrations, so the stack comes up at the old schema.
 //   node scripts/surface-legs.mjs run --held <dir> [--build <commit> ...] [--companion <tag>]
 //        The legs, on the stack the environment names (VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY,
-//        SUPABASE_SERVICE_ROLE_KEY, SUPABASE_DB_URL). `--build` defaults to the commit
+//        SUPABASE_DB_URL), all on this machine; no admin key is read. `--build` defaults to the commit
 //        https://noacg.studio/version.json names; `--companion` to the newest `companion-v*` tag.
 //
 // THE LEGS, in this order on one stack:
@@ -51,7 +51,7 @@ const rank = (kind) => KINDS.indexOf(kind);
 
 // ── Deciding ──────────────────────────────────────────────────────────────────────────────────
 
-const git = (args, root = ROOT) => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
+const git = (args, root = ROOT) => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
 
 /**
  * What this branch's legs have to do, from the diff against `base`: `files` are the migrations it
@@ -100,7 +100,7 @@ export function psql(dbUrl, { sql, file, then } = {}) {
   if (file) args.push('--single-transaction', '-f', file);
   if (sql) args.push('-c', sql);
   if (then) args.push('-c', then);
-  const out = spawnSync('psql', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const out = spawnSync('psql', args, { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
   if (out.status !== 0) throw new Error(`psql failed: ${(out.stderr || out.stdout).trim()}`);
   return out.stdout;
 }
@@ -148,7 +148,7 @@ export function snapshot(dbUrl) {
  *  would be, with nothing left behind. */
 export function snapshotWith(dbUrl, file) {
   const args = [assertLocal(dbUrl), '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-c', 'begin', '-f', file, '-c', SNAPSHOT_SQL, '-c', 'rollback'];
-  const out = spawnSync('psql', args, { encoding: 'utf8', maxBuffer: 1 << 28 });
+  const out = spawnSync('psql', args, { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
   if (out.status !== 0) throw new Error(`psql failed: ${(out.stderr || out.stdout).trim()}`);
   return JSON.parse(out.stdout.trim().split('\n').at(-1));
 }
@@ -414,7 +414,7 @@ export function joinProblems(before, after) {
 }
 
 export function stackEnv(env = process.env) {
-  const need = { url: 'VITE_SUPABASE_URL', anon: 'VITE_SUPABASE_ANON_KEY', service: 'SUPABASE_SERVICE_ROLE_KEY', db: 'SUPABASE_DB_URL' };
+  const need = { url: 'VITE_SUPABASE_URL', anon: 'VITE_SUPABASE_ANON_KEY', db: 'SUPABASE_DB_URL' };
   const out = {};
   for (const [k, v] of Object.entries(need)) {
     if (!env[v]) throw new Error(`${v} is not set: the legs need the local stack configured-stack exports`);
@@ -439,8 +439,6 @@ export async function reloadApi(stack) {
   throw new Error('PostgREST did not answer after a schema reload');
 }
 
-const LEGS_EMAIL = 'surface-legs@noacg.local';
-
 /**
  * The released Companion module's protocol, as the module and a page make it: a page starts
  * pairing and claims the production, the module finishes pairing, then hello, press and seen.
@@ -449,22 +447,15 @@ const LEGS_EMAIL = 'surface-legs@noacg.local';
 export async function companionAnswers(stack) {
   const createClient = await supabase();
   const opts = { auth: { persistSession: false, autoRefreshToken: false } };
-  const admin = createClient(stack.url, stack.service, opts);
-  let owner = null;
-  for (let page = 1; !owner && page <= 20; page++) {
-    const { data } = await admin.auth.admin.listUsers({ page, perPage: 200 });
-    owner = data.users.find((u) => u.email === LEGS_EMAIL)?.id ?? null;
-    if (data.users.length < 200) break;
-  }
-  if (!owner) {
-    const { data, error } = await admin.auth.admin.createUser({ email: LEGS_EMAIL, password: randomUUID(), email_confirm: true });
-    if (error) throw new Error(`cannot create the legs' account: ${error.message}`);
-    owner = data.user.id;
-  }
-  const { data: show, error } = await admin.from('control_shows')
-    .insert({ id: randomUUID(), owner_id: owner, title: 'Surface legs', output: { v: 1, graphics: [], cues: [] } })
-    .select('id, slug').single();
-  if (error) throw new Error(`cannot create the legs' production: ${error.message}`);
+  // The owner and the production are written straight into the local database: the legs hold no
+  // admin key, so nothing here could reach a hosted project.
+  const owner = randomUUID();
+  const showId = randomUUID();
+  const slug = psql(stack.db, { sql: `insert into auth.users (id, instance_id, aud, role, email, created_at, updated_at)
+      values ('${owner}', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'surface-legs-${owner}@noacg.local', now(), now());
+    insert into public.control_shows (id, owner_id, title, output) values ('${showId}', '${owner}', 'Surface legs', '{"v":1,"graphics":[],"cues":[]}')
+      returning slug` }).trim();
+  const show = { id: showId, slug };
   const call = async (c, name, args) => {
     const { data, error: e } = await c.rpc(name, args);
     return e ? { error: `${e.code ?? ''} ${e.message}`.trim() } : { data };
@@ -479,7 +470,7 @@ export async function companionAnswers(stack) {
   out.panel_hello = await call(module, 'panel_hello', { p_key: key });
   out.panel_press = await call(module, 'panel_press', { p_key: key, p_press: { verb: 'take', target: 'cue_a', seen: 1, id: 'abcdef:1' } });
   out.panel_seen = await call(module, 'panel_seen', { p_key: key, p_version: '0.0.0', p_status: 'ok' });
-  await admin.from('control_shows').delete().eq('id', show.id);
+  psql(stack.db, { sql: `delete from auth.users where id = '${owner}'` });
   return out;
 }
 
@@ -616,7 +607,7 @@ async function main(argv) {
       return 1;
     }
     const heldDir = arg(argv, '--held');
-    const held = heldDir ? spawnSync('ls', [heldDir], { encoding: 'utf8' }).stdout.split('\n').filter((f) => MIGRATION_FILE.test(f)).sort().map((f) => join(heldDir, f)) : [];
+    const held = heldDir ? spawnSync('ls', [heldDir], { encoding: 'utf8', windowsHide: true }).stdout.split('\n').filter((f) => MIGRATION_FILE.test(f)).sort().map((f) => join(heldDir, f)) : [];
     if (!held.length) {
       console.log('surface legs: no surface migration on this branch, so the legs are skipped.');
       return 0;
@@ -633,7 +624,7 @@ async function main(argv) {
       if (git(['cat-file', '-e', `${c}^{commit}`]).status !== 0) git(['fetch', '--quiet', 'origin', c]);
     }
     const tag = arg(argv, '--companion') ?? companionTag();
-    console.log(`surface legs: ${held.length} held file(s); old builds: ${commits.map((c) => c.slice(0, 9)).join(', ')} (production's; L5's floor read, which would add every build seen in 14 days, is not built yet); Companion ${tag}`);
+    console.log(`surface legs: ${held.length} held file(s); old builds: ${commits.map((c) => c.slice(0, 9)).join(', ')} (${all(argv, '--build').length ? 'as given' : "production's"}; L5's floor read, which would add every build seen in 14 days, is not built yet); Companion ${tag}`);
     const { legs } = await runLegs({
       stack,
       held,
