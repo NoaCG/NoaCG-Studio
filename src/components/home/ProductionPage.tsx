@@ -128,7 +128,7 @@ import { actionArgsOf, nativeOf, readOgrafDeclared, typedReadOnly, typedSendRefu
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
-import { createTypedFollow, holdTabAlone, restoreTab, tabMemory } from '../../control/typedFollow';
+import { createTypedFollow, holdTabAlone, openTabPage, restoreTab, tabMemory } from '../../control/typedFollow';
 import { getPath, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -2609,9 +2609,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       // A reloaded page follows again the typed graphics its tab aired (control/typedFollow.ts, #3085).
       const slug = hostedSlugRef.current;
       if (slug) {
-        void restoreTab(typedFollow, typedMemory, resolved.lastEventId, (graphic, after) => hostedControlTail(slug, after, graphic)).then(() =>
-          setTypedFollowTurn((n) => n + 1),
-        );
+        void restoreTab(typedFollow, typedMemory, resolved.lastEventId, (graphic, after) => hostedControlTail(slug, after, graphic))
+          .catch(() => {})
+          .finally(() => setTypedFollowTurn((n) => n + 1));
       }
       // Seed each graphic's machine state from its last published report — the page may be
       // opening onto a production another operator drove mid-sequence.
@@ -3215,8 +3215,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   // moved bound value sends the envelope the graphic airs again with the new typed values. Published,
   // only from the page whose own command last aired that graphic's typed data.
   const typedFollowMemo = useRef(createTypedSendMemo());
-  // Whether this page alone holds its tab's id while it is open, so that a duplicated tab never
-  // follows what the tab it copied aired.
+  // A duplicated tab never follows what the tab it copied aired: the open page's mark, then the lock.
+  useEffect(() => openTabPage(id), [id]);
   useEffect(() => {
     if (!hostedSlug) return;
     const open = new AbortController();

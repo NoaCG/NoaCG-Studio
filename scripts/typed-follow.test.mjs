@@ -266,3 +266,28 @@ test('reload: a typed command heard live before the boot read lands stands; a lo
   passWith(again.p, again.follow);
   assert.equal(again.p.sent.length, 1);
 });
+
+test('a duplicated tab drops the memory it copied from a page still open; a reload keeps it', async () => {
+  const { tabMemory, openTabPage } = await import('../src/control/typedFollow.ts');
+  const storage = new Map();
+  const listeners = { pagehide: new Set(), pageshow: new Set() };
+  const tab = {
+    storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) },
+    on: (event, listener) => (listeners[event].add(listener), () => listeners[event].delete(listener)),
+  };
+  const fire = (event) => [...listeners[event]].forEach((l) => l());
+  openTabPage('s1', tab);
+  tabMemory('s1', tab).keep('Results', 10);
+  // A reload: the old page goes (pagehide), the new one opens in the same storage.
+  fire('pagehide');
+  openTabPage('s1', tab);
+  assert.deepEqual(tabMemory('s1', tab).kept(), { Results: 10 }, 'a reload keeps it');
+  // A duplicate: a copy of the storage while this page is still open.
+  const copy = { ...tab, storage: (() => { const m = new Map(storage); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; })() };
+  openTabPage('s1', copy);
+  assert.deepEqual(tabMemory('s1', copy).kept(), {}, 'the copy drops what its tab never aired');
+  // Into the back-forward cache and back: still the same open page.
+  fire('pagehide');
+  fire('pageshow');
+  assert.equal(storage.get('noacg-typed-follow:s1:open'), '1');
+});

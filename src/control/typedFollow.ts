@@ -20,10 +20,11 @@
 // A RELOAD KEEPS IT (#3085). The tab keeps, in session storage, the log id of its own last typed
 // command per graphic (`tabMemory`), and the boot reads that graphic's rows from there to the head it
 // resolved (`restoreTab`): the graphic is this page's again unless a newer typed command from
-// elsewhere follows it. A duplicated tab copies that storage, so a page restores only while it holds a
-// Web Lock named for the production and the tab's instance id (`holdTabAlone`): the page it copied
-// keeps the lock, so the copy follows nothing it did not air itself. A reload frees the lock as the
-// old page goes. A page opened in another tab follows nothing until its own next Take or Update, nor
+// elsewhere follows it. A duplicated tab copies that storage, so the copy drops it when it finds the
+// mark an open page keeps there (`openTabPage`), and restores only while it holds a Web Lock named
+// for the production and the tab's instance id (`holdTabAlone`), which the page it copied keeps: it
+// follows nothing it did not air itself. A reload clears the mark and frees the lock as the old page
+// goes. A page opened in another tab follows nothing until its own next Take or Update, nor
 // does any page once the following page is closed (a plan for that is on #3085).
 //
 // A published tree that holds an operator's write the server has not answered yet is not followed
@@ -64,6 +65,12 @@ type Heard = readonly { graphic: string; msg: unknown; id?: number }[];
 export interface TabMemory {
   kept: () => Record<string, number>;
   keep: (graphic: string, id: number) => void;
+}
+
+/** The session storage a page's memory lives in, and the window whose leaving it hears. */
+export interface TabStorage {
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  on: (event: 'pagehide' | 'pageshow', listener: () => void) => () => void;
 }
 
 export interface TypedFollow {
@@ -167,34 +174,72 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
   };
 }
 
-/** The tab's memory for one production, in session storage: it survives a reload of the tab, and a
- *  duplicated tab starts with a copy (which `holdTabAlone` keeps from counting). Storage that throws
- *  keeps nothing. */
-export function tabMemory(showId: string): TabMemory {
-  const key = `noacg-typed-follow:${showId}`;
-  const kept = (): Record<string, number> => {
-    try {
-      const read: unknown = JSON.parse(window.sessionStorage.getItem(key) ?? '{}');
+const memoryKey = (showId: string) => `noacg-typed-follow:${showId}`;
+const tryIt = <T>(run: () => T, fallback: T): T => {
+  try {
+    return run();
+  } catch {
+    return fallback;
+  }
+};
+
+/** The tab's memory for one production, in session storage: it survives a reload of the tab.
+ *  Storage that throws keeps nothing. */
+export function tabMemory(showId: string, tab: TabStorage | null = browserTab()): TabMemory {
+  const key = memoryKey(showId);
+  const kept = (): Record<string, number> =>
+    tryIt(() => {
+      const read: unknown = JSON.parse(tab?.storage.getItem(key) ?? '{}');
       if (!read || typeof read !== 'object') return {};
       return Object.fromEntries(Object.entries(read).filter((e): e is [string, number] => typeof e[1] === 'number'));
-    } catch {
-      return {};
-    }
-  };
+    }, {});
   return {
     kept,
     keep: (graphic, id) => {
       const next = { ...kept() };
       delete next[graphic];
       next[graphic] = id;
-      const entries = Object.entries(next).slice(-32);
-      try {
-        window.sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
-      } catch {
-        // nothing to keep it in: a reload follows nothing, as before #3085
-      }
+      // Nothing to keep it in: a reload follows nothing, as before #3085.
+      tryIt(() => tab?.storage.setItem(key, JSON.stringify(Object.fromEntries(Object.entries(next).slice(-32)))), undefined);
     },
   };
+}
+
+/**
+ * A production page opens in its tab: before the boot restores anything. A duplicated tab starts
+ * with a copy of the tab's memory, and of the mark an open page keeps beside it; a page going takes
+ * its mark with it (a reload too). So a page that finds the mark is a copy of a page still open, and
+ * drops the memory, which its tab never aired. `holdTabAlone` guards it again. Answers the close.
+ */
+export function openTabPage(showId: string, tab: TabStorage | null = browserTab()): () => void {
+  if (!tab) return () => {};
+  const key = memoryKey(showId);
+  const open = `${key}:open`;
+  const mark = () => tryIt(() => tab.storage.setItem(open, '1'), undefined);
+  const unmark = () => tryIt(() => tab.storage.removeItem(open), undefined);
+  if (tryIt(() => tab.storage.getItem(open) === '1', false)) tryIt(() => tab.storage.removeItem(key), undefined);
+  mark();
+  // Into the back-forward cache and out again: the same page, open again.
+  const offs = [tab.on('pagehide', unmark), tab.on('pageshow', mark)];
+  return () => {
+    for (const off of offs) off();
+    unmark();
+  };
+}
+
+function browserTab(): TabStorage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return {
+      storage: window.sessionStorage,
+      on: (event, listener) => {
+        window.addEventListener(event, listener);
+        return () => window.removeEventListener(event, listener);
+      },
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
