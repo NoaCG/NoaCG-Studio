@@ -254,14 +254,16 @@ kind does not fit what it does (`liveKindNeeds` and `liveKindProblems` in `scrip
   with `on delete cascade` or `on delete set null` to its primary key.
 - **change**: alters what an existing live object does or answers: a replaced, re-created or
   overloaded function, a new trigger, constraint, default, unique index, grant or permissive
-  policy on an existing live table, a write to its rows.
+  policy on an existing live table, a write to its rows, an existing live table added to the
+  Realtime publication.
 - **cleanup**: removes or narrows: a drop, a revoke, a restrictive policy, any changed policy (the
   check cannot tell a tighter predicate; widen with a new permissive policy instead), any new or
   changed policy on an existing Realtime topic, and a form the check does not know. Its header
   ends with `; unused since <commit>`.
 
 A change and a cleanup need different proofs, so they go in separate files; an add fits either.
-A rename is refused in every kind: add the new name, clean up the old one later. The kind is judged
+A rename, or a move to another schema, is refused in every kind: add the new name, clean up the
+old one later. The kind is judged
 per object, before and after the file, replayed from the earlier migrations, so a drop and
 re-create, or a revoke the file grants back as it was (0134's shape), counts as what it nets to.
 
@@ -319,7 +321,8 @@ changed signature fails every send from an open page, and 0066 revoked a read re
 
 A `create`, `alter`, `drop`, `grant`, `revoke`, `insert`, `update`, `delete` or `truncate` that
 names one of these makes the migration live-path. That includes a foreign key to `control_shows`,
-which locks it. From `0068` on, such a file says so in its header comment:
+which locks it. From `0068` on, such a file says so in its header comment (from
+`FIRST_LIVE_SAFE_MIGRATION` on, with its kind: "A live-path file declares its kind"):
 
 ```sql
 -- live-path: two policies on realtime.messages for the live- topics

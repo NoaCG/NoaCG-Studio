@@ -39,6 +39,7 @@ import {
   liveHold,
   livePathHeader,
   livePathKind,
+  functionSignature,
   liveKindNeeds,
   checkoutStateBefore,
   livePathNames,
@@ -1030,10 +1031,10 @@ const kinds = (header, sql, version = GATED) =>
 const as = { add: '-- live-path add: x', change: '-- live-path change: x', cleanup: `-- live-path cleanup: x${SINCE}` };
 
 test('the kind header: add, change or cleanup, a cleanup naming its commit', () => {
-  assert.deepEqual(livePathKind('-- 0136: x\n-- live-path add: a new function\nselect 1;'), { kind: 'add', what: 'a new function', since: null });
+  assert.deepEqual(livePathKind('-- 0136: x\n-- live-path add: a new function\nselect 1;'), { kind: 'add', what: 'a new function', since: null, line: 2 });
   assert.equal(livePathKind(`-- live-path cleanup: drops control_x${SINCE}\n`).since, '3c5a9e1');
   assert.equal(livePathKind('-- live-path cleanup: drops control_x\n').since, null);
-  assert.deepEqual(livePathKind('-- live-path: x\n'), { kind: null, word: null, what: 'x' });
+  assert.deepEqual(livePathKind('-- live-path: x\n'), { kind: null, word: null, what: 'x', line: 1 });
   assert.equal(livePathKind('-- live-path chnage: x\n').kind, null);
   // A batch line (L3's backfill route) is not the kind line; the description still reads.
   assert.equal(livePathKind('-- live-path batch: control_fill\n-- live-path add: x\n').kind, 'add');
@@ -1133,6 +1134,33 @@ test('the kinds read the shipped history the way the research does', async () =>
   for (const v of ['0056', '0071', '0130', '0132', '0133', '0134']) assert.equal(await needed(v), 'change', v);
   // Every policy on realtime.messages names its topic in a form the overlap rule reads.
   for (const [key, p] of checkoutStateBefore(GATED).policies) if (key.startsWith('realtime.messages ')) assert.ok(p.topics?.length, key);
+});
+
+test('what the first review of the kinds found slips through stays refused', () => {
+  // A quoted policy name with a space is still a policy.
+  assert.ok(kinds(as.add, 'drop policy "Shows readable" on public.control_shows;\ncreate policy "Shows readable" on public.control_shows for select using (false);').some((w) => /\*change\*|\*cleanup\*/.test(w)));
+  assert.ok(kinds(as.add, `create policy "live topic readable" on realtime.messages for select to authenticated using (realtime.topic() ~ '^live-[0-9a-f]{32}$');`).some((w) => /existing Realtime topic.*\*cleanup\*/.test(w)));
+  // An index made unique under its old name fails an old client's duplicate write.
+  assert.ok(kinds(as.add, 'create index control_shows_x_idx on public.control_shows (owner_id);').length === 0);
+  assert.ok(liveKindNeeds(
+    ['drop index public.control_shows_x_idx', 'create unique index control_shows_x_idx on public.control_shows (owner_id)'].map((code, i) => ({ code, raw: code, line: i + 1 })),
+    (() => { const s = checkoutStateBefore(GATED); s.indexes.set('control_shows_x_idx', { table: 'control_shows', unique: false }); return s; })(),
+  ).some((n) => n.kind === 'change' && /unique/.test(n.why)));
+  // A privilege on a sequence or a type is not lost from sight.
+  assert.ok(kinds(as.add, 'revoke usage, select on sequence public.control_events_id_seq from authenticated;').some((w) => /\*cleanup\*/.test(w)));
+  assert.ok(kinds(as.add, 'grant usage on type public.control_kind to anon;').some((w) => /\*change\*/.test(w)));
+  // Moving a live function to another schema renames it for every caller.
+  assert.ok(kinds(as.change, 'alter function public.control_output_seen(text) set schema private;').some((w) => /refused in every kind/.test(w)));
+  // One type in two spellings is one function; a default with an array is one argument.
+  assert.equal(functionSignature("p_ids int4[], p_at timestamptz, p_keys text[] default array['a','b'], p_n numeric(10,2), out p_x int"), 'integer[],timestamp with time zone,text[],numeric');
+  assert.equal(functionSignature('_text, varchar(20), integer array'), 'text[],character varying,integer[]');
+  // A new table in the publication is an add; an existing one is a change.
+  assert.deepEqual(kinds(as.add, 'create table public.control_brand_new (id uuid primary key);\nalter publication supabase_realtime add table public.control_brand_new;'), []);
+  assert.ok(kinds(as.add, 'alter publication supabase_realtime add table public.control_heads;').some((w) => /\*change\*/.test(w)));
+  // A refusal points at the header line, and the build's own advice names the kinds.
+  assert.equal(classifyMigration(GATED, 'x', `-- 0136: x\n-- notes\n-- live-path chnage: x\n${KIND_HEAD}create function public.control_brand_new() returns int language sql as $$ select 1 $$;`)
+    .findings.find((f) => f.reasons[0].id === 'live-path-kind').line, 3);
+  assert.match(livePathProblem(classifyMigration(GATED, 'x', `${KIND_HEAD}create function public.control_brand_new() returns int language sql as $$ select 1 $$;`)), /live-path add\|change\|cleanup:/);
 });
 
 test('every shipped live-path migration from 0136 declares a kind that fits it', async () => {

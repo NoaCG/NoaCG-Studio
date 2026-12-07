@@ -679,7 +679,7 @@ export function livePathProblem(migration) {
     const first = livePath.statements[0];
     return (
       `changes the live-path contract (${first.names.join(', ')} at line ${first.line}) but does not ` +
-      'say so: add `-- live-path: <what it changes on the live path>` to its header comment ' +
+      `say so: add \`-- live-path${version >= FIRST_LIVE_SAFE_MIGRATION ? ' add|change|cleanup' : ''}: <what it changes on the live path>\` to its header comment ` +
       '(supabase/AGENTS.md, "Live-path migrations wait for a quiet window")'
     );
   }
@@ -1033,15 +1033,16 @@ export const LIVE_KINDS = ['add', 'change', 'cleanup'];
  *  plain `-- live-path:` line or a word that is not a kind, or null with no live-path line. */
 export function livePathKind(text) {
   const bom = String.fromCharCode(0xfeff);
-  for (const line of (text.startsWith(bom) ? text.slice(1) : text).split(/\r?\n/)) {
+  const lines = (text.startsWith(bom) ? text.slice(1) : text).split(/\r?\n/);
+  for (const [i, line] of lines.entries()) {
     if (/^\s*$/.test(line)) continue;
     if (!/^\s*--/.test(line)) break;
     const m = /^\s*--\s*live-path(?:\s+(\w+))?\s*:\s*(\S.*?)\s*$/i.exec(line);
     if (!m || m[1]?.toLowerCase() === 'batch') continue;
     const word = m[1]?.toLowerCase();
-    if (!LIVE_KINDS.includes(word)) return { kind: null, word: word || null, what: m[2] };
+    if (!LIVE_KINDS.includes(word)) return { kind: null, word: word || null, what: m[2], line: i + 1 };
     const since = word === 'cleanup' ? /;\s*unused since\s+([0-9a-f]{7,40})\s*$/i.exec(m[2])?.[1] ?? null : null;
-    return { kind: word, what: m[2], since };
+    return { kind: word, what: m[2], since, line: i + 1 };
   }
   return null;
 }
@@ -1055,28 +1056,44 @@ const defaultAcl = (type) => new Set(type === 'function'
   ? ['public', ...API_ROLES].map((r) => `${r}:execute`)
   : API_ROLES.flatMap((r) => TABLE_PRIVILEGES.map((p) => `${r}:${p}`)));
 
-/** A function's identity arguments, as PostgreSQL compares them: types only, OUT ones left out. */
-const TYPE_ALIASES = { int: 'integer', int4: 'integer', int8: 'bigint', int2: 'smallint', bool: 'boolean', varchar: 'character varying', timestamptz: 'timestamp with time zone', float8: 'double precision' };
+/** A function's identity arguments, as PostgreSQL compares them: types only, OUT ones left out,
+ *  each in one spelling (`int4[]` and `integer[]` are one type; a length or precision is not part
+ *  of a function's identity). */
+const TYPE_ALIASES = {
+  int: 'integer', int4: 'integer', int8: 'bigint', int2: 'smallint', bool: 'boolean', decimal: 'numeric',
+  varchar: 'character varying', char: 'character', float8: 'double precision', float4: 'real',
+  timestamptz: 'timestamp with time zone', timestamp: 'timestamp without time zone',
+  timetz: 'time with time zone', time: 'time without time zone',
+};
 const TYPE_STARTS = new Set(['double', 'character', 'timestamp', 'time', 'bit', 'interval', 'national']);
+const canonicalType = (spelled) => {
+  let type = spelled.replace(/^(?:pg_catalog|public)\./, '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  let dims = '';
+  const array = /^(.*?)((?:\s*\[\s*\d*\s*\])+)$/.exec(type);
+  if (array) { type = array[1].trim(); dims = '[]'.repeat((array[2].match(/\[/g) || []).length); }
+  if (/^_\w+$/.test(type)) { type = type.slice(1); dims += '[]'; }
+  if (/ array$/.test(type)) { type = type.slice(0, -6); dims += '[]'; }
+  return (TYPE_ALIASES[type] || type) + dims;
+};
 export function functionSignature(args) {
   return splitTopLevel(args)
     .map((a) => a.trim().replace(/\s+(?:default\b|=).*$/, '').trim())
-    .filter((a) => a && !/^(?:out)\s/.test(a))
+    .filter((a) => a && !/^out\s/.test(a))
     .map((a) => {
       let words = a.replace(/^(?:in|inout|variadic)\s+/, '').split(/\s+/);
-      if (words.length > 1 && !TYPE_STARTS.has(words[0])) words = words.slice(1);
-      const type = words.join(' ').replace(/^public\./, '');
-      return TYPE_ALIASES[type] || type;
+      if (words.length > 1 && !TYPE_STARTS.has(words[0]) && !/^[[(]|^array$/.test(words[1])) words = words.slice(1);
+      return canonicalType(words.join(' '));
     })
     .join(',');
 }
+/** Split on commas outside parentheses and brackets (`array['a','b']` is one default). */
 const splitTopLevel = (list) => {
   const parts = [];
   let depth = 0;
   let current = '';
   for (const ch of list) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
+    if (ch === '(' || ch === '[') depth++;
+    if (ch === ')' || ch === ']') depth--;
     if (ch === ',' && depth === 0) { parts.push(current); current = ''; continue; }
     current += ch;
   }
@@ -1159,7 +1176,8 @@ function replay(state, { code, raw, line }) {
   }
   if ((m = /^(grant|revoke) (?!.*\bgrant option for\b)(.+?) on (?:(function|procedure|routine|table) )?(?!all )(.+?) (?:to|from) (.+?)(?: with grant option| cascade| restrict| granted by \w+)*$/.exec(code))) {
     const [, verb, privs, type, objects, roles] = m;
-    if (/\(/.test(privs)) return false; // column privileges are not modelled
+    // Column privileges, and those on a sequence, type, schema or the like, are not modelled.
+    if (/\(/.test(privs) || (!type && /^(?:sequence|type|domain|schema|database|language|large object|foreign|tablespace|parameter)\b/.test(objects))) return false;
     const fn = type === 'function' || type === 'procedure' || type === 'routine';
     const names = splitTopLevel(objects).map((o) => (fn ? namedFunction(o.trim())?.[0] : bareName(o))).filter(Boolean);
     const list = privs.split(',').map((p) => p.trim().replace(/ privileges$/, ''));
@@ -1186,42 +1204,44 @@ function replay(state, { code, raw, line }) {
     for (const t of splitObjects(m[1])) {
       state.tables.delete(t);
       state.acl.delete(t);
-      for (const key of [...state.policies.keys(), ...state.triggers.keys()]) if (key.startsWith(`${t} `)) { state.policies.delete(key); state.triggers.delete(key); }
+      for (const key of [...state.policies.keys(), ...state.triggers.keys()]) if (key.startsWith(`${t}|`)) { state.policies.delete(key); state.triggers.delete(key); }
     }
     return !/\bcascade$/.test(code);
   }
   if ((m = /^create (or replace )?(?:materialized )?view (?:if not exists )?([\w.]+)/.exec(code))) {
-    state.views.set(bareName(m[2]), code);
+    const name = bareName(m[2]);
+    if (!state.views.has(name)) state.acl.set(name, { known: true, grants: defaultAcl('table') });
+    state.views.set(name, code);
     return true;
   }
   if ((m = /^drop (?:materialized )?view (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
     for (const v of splitObjects(m[1])) state.views.delete(v);
     return !/\bcascade$/.test(code);
   }
-  if ((m = /^create policy (\w+) on ([\w.]+)/.exec(code))) {
-    state.policies.set(`${bareName(m[2])} ${m[1]}`, { code, restrictive: /\bas restrictive\b/.test(code), topics: policyTopics(raw) });
+  if ((m = /^create policy (.+?) on ([\w.]+)/.exec(code))) {
+    state.policies.set(`${bareName(m[2])}|${m[1]}`, { code, restrictive: /\bas restrictive\b/.test(code), topics: policyTopics(raw) });
     return true;
   }
-  if ((m = /^alter policy (\w+) on ([\w.]+) (?!rename\b)/.exec(code))) {
-    const key = `${bareName(m[2])} ${m[1]}`;
+  if ((m = /^alter policy (.+?) on ([\w.]+) (?!rename\b)/.exec(code))) {
+    const key = `${bareName(m[2])}|${m[1]}`;
     const before = state.policies.get(key);
     state.policies.set(key, { code: `${before?.code ?? ''} ${code}`, restrictive: before?.restrictive ?? false, topics: policyTopics(raw) ?? null });
     return true;
   }
-  if ((m = /^drop policy (?:if exists )?(\w+) on ([\w.]+)/.exec(code))) {
-    state.policies.delete(`${bareName(m[2])} ${m[1]}`);
+  if ((m = /^drop policy (?:if exists )?(.+?) on ([\w.]+)/.exec(code))) {
+    state.policies.delete(`${bareName(m[2])}|${m[1]}`);
     return true;
   }
   if ((m = /^create (?:or replace )?(?:constraint )?trigger (\w+) .*? on ([\w.]+)/.exec(code))) {
-    state.triggers.set(`${bareName(m[2])} ${m[1]}`, code.replace(/^create (?:or replace )?/, 'create '));
+    state.triggers.set(`${bareName(m[2])}|${m[1]}`, code.replace(/^create (?:or replace )?/, 'create '));
     return true;
   }
   if ((m = /^drop trigger (?:if exists )?(\w+) on ([\w.]+)/.exec(code))) {
-    state.triggers.delete(`${bareName(m[2])} ${m[1]}`);
+    state.triggers.delete(`${bareName(m[2])}|${m[1]}`);
     return !/\bcascade$/.test(code);
   }
-  if ((m = /^create (unique )?index (?:concurrently )?(?:if not exists )?(\w+) on (?:only )?([\w.]+)/.exec(code))) {
-    if (!state.indexes.has(m[2])) state.indexes.set(m[2], { table: bareName(m[3]), unique: Boolean(m[1]) });
+  if ((m = /^create (unique )?index (?:concurrently )?(if not exists )?(\w+) on (?:only )?([\w.]+)/.exec(code))) {
+    if (!m[2] || !state.indexes.has(m[3])) state.indexes.set(m[3], { table: bareName(m[4]), unique: Boolean(m[1]) });
     return true;
   }
   if ((m = /^drop index (?:concurrently )?(?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
@@ -1267,15 +1287,17 @@ function statementKinds(s, before, fresh) {
   const { code } = s;
   let m;
   const out = [];
-  if (/^alter (?:table|function|procedure|view|materialized view|index|policy|trigger|type|sequence|schema)\b.* rename\b/.test(code)) {
+  // Moving an object to another schema renames it for every caller.
+  if (/^alter (?:table|function|procedure|view|materialized view|index|policy|trigger|type|sequence|schema)\b.* (?:rename|set schema)\b/.test(code)) {
     return [{ kind: 'rename', why: 'renames a live-path object; add the new name, and clean up the old one in a later file' }];
   }
   out.push(...foreignKeyKinds(code, before));
-  if (/^create (?:unlogged )?table\b/.test(code) || /^(?:create|drop) (?:or replace )?(?:function|policy|trigger|view|materialized view|index)\b/.test(code)) return out;
+  // A new table is judged by the state; only its foreign keys are judged here.
+  if (/^create (?:unlogged )?table\b/.test(code)) return out;
   if (/^(?:grant|revoke)\b/.test(code)) {
-    if (/\(/.test(code.split(' on ')[0])) out.push({ kind: /^revoke\b/.test(code) ? 'cleanup' : 'change', why: 'a column privilege on a live-path table' });
-    else if (/\bgrant option for\b|\bon all\b/.test(code)) out.push({ kind: 'cleanup', why: 'a privilege form the kind check does not read' });
-    return out;
+    return [...out, /^revoke\b/.test(code)
+      ? { kind: 'cleanup', why: 'a revoke on a live-path object in a form the kind check does not model (a column, a sequence, a type)' }
+      : { kind: 'change', why: 'a grant on a live-path object in a form the kind check does not model (a column, a sequence, a type)' }];
   }
   if ((m = /^alter table (?:if exists )?(?:only )?([\w.]+) (.*)$/.exec(code))) {
     const t = bareName(m[1]);
@@ -1305,7 +1327,11 @@ function statementKinds(s, before, fresh) {
     if (isSurfaceTable(t) && !fresh.has(t)) out.push({ kind: 'change', why: `writes rows of ${t}, which changes what old clients read` });
     return out;
   }
-  if (/^alter publication \w+ add\b/.test(code)) return [...out, { kind: 'change', why: 'a new table in the publication sends old clients new events' }];
+  if ((m = /^alter publication \w+ add (?:table )?(.+)$/.exec(code))) {
+    return splitObjects(m[1]).every((x) => fresh.has(x) || !isSurfaceTable(x))
+      ? out
+      : [...out, { kind: 'change', why: 'an existing live-path table in the publication sends old clients new events' }];
+  }
   if (/^create (?:type|domain|sequence)\b/.test(code)) return out;
   if (/^alter (?:type|domain|sequence)\b/.test(code)) return [...out, { kind: 'change', why: 'alters an existing live-path type' }];
   return [...out, { kind: 'cleanup', why: 'a form the kind check does not know, so it needs the strongest proof' }];
@@ -1329,8 +1355,8 @@ export function liveKindNeeds(statements, before) {
     const modelled = replay(after, s);
     const names = livePathNames(s.code);
     for (const n of names) touch(n, s.line);
-    for (const m of s.code.matchAll(/\bpolicy (?:if exists )?(\w+) on ([\w.]+)/g)) touch(`${bareName(m[2])} ${m[1]}`, s.line);
-    for (const m of s.code.matchAll(/\btrigger (?:if exists )?(\w+) .*?\bon ([\w.]+)/g)) touch(`${bareName(m[2])} ${m[1]}`, s.line);
+    for (const m of s.code.matchAll(/^(?:create|alter|drop) policy (?:if exists )?(.+?) on ([\w.]+)/g)) touch(`${bareName(m[2])}|${m[1]}`, s.line);
+    for (const m of s.code.matchAll(/\btrigger (?:if exists )?(\w+) .*?\bon ([\w.]+)/g)) touch(`${bareName(m[2])}|${m[1]}`, s.line);
     for (const m of s.code.matchAll(/\bindex (?:concurrently )?(?:if (?:not )?exists )?(\w+)/g)) touch(m[1], s.line);
     if (!names.length) continue;
     if (!modelled) for (const k of statementKinds(s, before, fresh)) needs.push({ line: s.line, ...k });
@@ -1354,7 +1380,7 @@ export function liveKindNeeds(statements, before) {
   for (const [name, acl] of after.acl) {
     if (!(isSurfaceFunction(name) || isSurfaceTable(name))) continue;
     const was = before.acl.get(name);
-    const existed = before.functions.has(name) || (before.tables.has(name) && !fresh.has(name));
+    const existed = before.functions.has(name) || before.views.has(name) || (before.tables.has(name) && !fresh.has(name));
     if (!existed) continue;
     const old = was ?? { known: false, grants: new Set() };
     // Without a known start (a table no migration created), a revoke the file does not grant back
@@ -1365,9 +1391,9 @@ export function liveKindNeeds(statements, before) {
     if (gained.length) need(name, 'change', `grants ${gained.join(', ')} on the existing ${name}`);
   }
   // Policies.
-  const oldTopics = [...before.policies].filter(([k]) => k.startsWith('realtime.messages ')).flatMap(([, p]) => p.topics ?? []);
+  const oldTopics = [...before.policies].filter(([k]) => k.startsWith('realtime.messages|')).flatMap(([, p]) => p.topics ?? []);
   for (const key of new Set([...before.policies.keys(), ...after.policies.keys()])) {
-    const [table, name] = key.split(' ');
+    const [table, name] = key.split('|');
     if (!isSurfaceTable(table)) continue;
     const was = before.policies.get(key);
     const is = after.policies.get(key);
@@ -1390,7 +1416,7 @@ export function liveKindNeeds(statements, before) {
   }
   // Triggers, views and indexes.
   for (const key of new Set([...before.triggers.keys(), ...after.triggers.keys()])) {
-    const [table, name] = key.split(' ');
+    const [table, name] = key.split('|');
     const was = before.triggers.get(key);
     const is = after.triggers.get(key);
     if (!isSurfaceTable(table) || was === is) continue;
@@ -1408,7 +1434,12 @@ export function liveKindNeeds(statements, before) {
     if (isSurfaceTable(idx.table) && !after.indexes.has(name)) need(name, 'cleanup', `removes the index ${name} on ${idx.table}`);
   }
   for (const [name, idx] of after.indexes) {
-    if (before.indexes.has(name) || !isSurfaceTable(idx.table) || fresh.has(idx.table)) continue;
+    const was = before.indexes.get(name);
+    if (!isSurfaceTable(idx.table) || fresh.has(idx.table)) continue;
+    if (was) {
+      if (idx.unique && !was.unique) need(name, 'change', `makes the index ${name} on ${idx.table} unique, which fails an old client's duplicate write`);
+      continue;
+    }
     need(name, idx.unique ? 'change' : 'add', idx.unique ? `a unique index on ${idx.table} fails an old client's duplicate write` : `a new index on ${idx.table}`);
   }
   // Tables: a dropped one is a cleanup; a new one is an add.
@@ -1421,10 +1452,10 @@ export function liveKindNeeds(statements, before) {
 export function liveKindProblems(text, needs) {
   const header = livePathKind(text);
   if (!header || !header.kind) {
-    return [{ line: 1, why: `${header?.word ? `\`live-path ${header.word}:\` is not a kind` : 'a live-path file declares no kind'}: start its header with \`-- live-path add: <what>\`, \`-- live-path change: <what>\` or \`-- live-path cleanup: <what>; unused since <commit>\`${needs.length ? ` (it needs ${strongest(needs)}: ${needs.find((n) => n.kind === strongest(needs))?.why})` : ''}` }];
+    return [{ line: header?.line ?? 1, why: `${header?.word ? `\`live-path ${header.word}:\` is not a kind` : 'a live-path file declares no kind'}: start its header with \`-- live-path add: <what>\`, \`-- live-path change: <what>\` or \`-- live-path cleanup: <what>; unused since <commit>\`${needs.length ? ` (it needs ${strongest(needs)}: ${needs.find((n) => n.kind === strongest(needs))?.why})` : ''}` }];
   }
   const problems = [];
-  if (header.kind === 'cleanup' && !header.since) problems.push({ line: 1, why: 'a cleanup names the commit since which nothing calls what it removes: end its header with `; unused since <commit>`' });
+  if (header.kind === 'cleanup' && !header.since) problems.push({ line: header.line, why: 'a cleanup names the commit since which nothing calls what it removes: end its header with `; unused since <commit>`' });
   for (const n of needs) {
     if (n.kind === 'rename') problems.push({ line: n.line, why: `${n.why}; a rename is refused in every kind` });
     else if (n.kind !== 'add' && n.kind !== header.kind) problems.push({ line: n.line, why: `${n.why}: that is a *${n.kind}*, not a *${header.kind}*${header.kind !== 'add' ? '; a change and a cleanup need different proofs, so put them in separate files' : ''}` });
