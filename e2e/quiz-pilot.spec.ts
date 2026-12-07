@@ -41,7 +41,9 @@ test('the hidden-pick quiz sequence: seal, reveal choice, verdict, audience resu
   await data.getByTestId('add-row').click();
   await fill(1, ['Which ocean is the largest?', 'Atlantic', 'Indian', 'Pacific', 'Arctic', 'C']);
   // The bank has to be DURABLE before the Playout tab reads it: the workspace tab writes, the
-  // durable store announces, and only then does this tab's mirror hold the rows.
+  // durable store announces, and only then does this tab's mirror hold the rows. A table box saves
+  // when the edit is over (#792), so the operator leaves the last cell first.
+  await data.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await settleDurableWrites(data);
   await data.close();
   await expect(page.getByTestId('production-verbs')).toBeVisible();

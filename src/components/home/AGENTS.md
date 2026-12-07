@@ -224,7 +224,9 @@ Phase 1 is built - manual, local, no API.
   pending confirms can never sit on screen together. The table's button says the word
   ("Delete table?"); the column's and the row's swap ✕ for ✓ and carry the meaning in the amber
   and the tooltip, because both sit in tracks sized by that button and a word would widen the
-  table under them (docs/PLAYOUT_DASHBOARD.md §2d, one surface over).
+  table under them (docs/PLAYOUT_DASHBOARD.md §2d, one surface over). An arm survives focus
+  moving away (#792); Escape or arming another takes it back. Its text boxes are DEFERRED too
+  (`home/useDeferredEdits`): each one rewrites the whole production record.
 - **ProductionPage is split, and its playout behaviour lives in `src/control/`** (the compiled rule
   `components/playout-behaviour-production-page-lands-verb`; the plan and its evidence are
   `docs/work-specs/production-page-refactor/`, which closes [issue #766](https://github.com/NoaCG/NoaCG-Studio/issues/766)).

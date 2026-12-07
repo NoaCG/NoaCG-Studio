@@ -35,13 +35,12 @@ export const TeamProductionEdits = createContext(false);
  * torn down is a fetch the browser is free to cancel. The settle timer is what makes that rare;
  * the unload doors below are the last net, not a guarantee.
  *
- * WHERE ELSE THIS BELONGS. Two surfaces in this directory still write once per keystroke and are
- * the same failure: the dataset cells on the Data workspace (`ProductionDataWorkspace`, which goes
- * through `patchShow` - a whole load-mutate-save of the shows store per character) and the
- * broadcast rows on the Audience workspace (a backend round trip per character). The cue draft in
- * `ProductionPage` is a fourth copy of this idea at 300 ms, without the unload doors or the
- * stale-closure guard. Rewiring any of them changes what reaches air, so each is its own change -
- * but they call this, they do not copy it.
+ * WHERE ELSE THIS BELONGS. One surface in this directory still writes once per keystroke and is
+ * the same failure: the broadcast rows on the Audience workspace (a backend round trip per
+ * character). The cue draft in `ProductionPage` is another copy of this idea at 300 ms, without the
+ * unload doors or the stale-closure guard. Rewiring either changes what reaches air, so each is its
+ * own change - but they call this, they do not copy it. The Data workspace's table boxes are on it
+ * (#792).
  */
 export const EDIT_SETTLE_MS = 500;
 
