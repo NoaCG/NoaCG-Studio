@@ -17,8 +17,9 @@ export const TeamProductionEdits = createContext(false);
  * being typed into. A path box is worse in kind: it persists every PREFIX of the path.
  *
  * So a keystroke stops here. An edit is committed when it is OVER, and it is over on blur, on
- * the window losing focus, on Enter, after {@link EDIT_SETTLE_MS} of quiet, or when the component goes away - the last two are
- * what an operator who types the new score and turns back to the desk relies on.
+ * Enter, after {@link EDIT_SETTLE_MS} of quiet, when the window loses focus, or when the component
+ * goes away - the quiet, the window and the leaving are what an operator who types the new score
+ * and turns back to the desk relies on.
  *
  * THE RULE FOR A BOX BEING TYPED INTO (the revert hazard): while a box holds an uncommitted edit,
  * nothing the store says changes what that box shows. A feed tick, a second operator and a page's
@@ -127,7 +128,7 @@ export function useDeferredEdits(
     // LEAVING WITH A BOX STILL DIRTY commits it, through four doors that answer different
     // departures: the component being replaced (the cleanup), the document being hidden -
     // switching browser tab, or the OS taking the window - the window losing focus while it stays
-    // on screen (a Data window beside the Playout one), and the document being torn down.
+    // on screen (a Data window beside the Playout one; boxes that settle only), and the document being torn down.
     // `visibilitychange` is there because it fires while the page is still alive and able to
     // finish work, which `pagehide` cannot promise.
     const onHidden = () => {
@@ -137,7 +138,8 @@ export function useDeferredEdits(
     const requested = () => flush();
     const leaveCommit = landOnCommit ? onCommit(requested) : undefined;
     document.addEventListener('visibilitychange', onHidden);
-    window.addEventListener('blur', requested);
+    // Only where a pause already lands a half-typed value: a `settle: false` box would act on it.
+    if (settle) window.addEventListener('blur', requested);
     window.addEventListener('pagehide', closing);
     window.addEventListener('noacg-account-authoring-pausing', closing);
     window.addEventListener('noacg-account-authoring-flush', requested);
@@ -150,7 +152,7 @@ export function useDeferredEdits(
       leaveCommit?.();
       closing();
     };
-  }, [flush, landOnCommit]);
+  }, [flush, landOnCommit, settle]);
 
   return {
     text: (key, stored) => (edit && edit.key === key ? edit.text : stored),
