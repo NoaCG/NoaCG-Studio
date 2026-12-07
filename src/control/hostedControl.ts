@@ -197,6 +197,16 @@ export interface OutputCue {
  *  records its Adjust block edits. */
 export type CuePublished = (cue: ShowCue) => { appearance?: AppliedAppearance; adjust?: PublishedAdjust } | undefined;
 
+/** Announce on the live log that this page's saved copy of the production moved, so every other
+ *  production page pulls it now (control/cueShare.ts, #783). Rides the staging buffer under a name
+ *  no graphic has; renderers ignore `staged` rows. */
+export async function announceSaved(slug: string, graphic: string, data: Record<string, string>): Promise<void> {
+  const sb = await getSupabase();
+  if (!sb) return;
+  const { error } = await sb.rpc('control_stage', { p_slug: slug, p_graphic: graphic, p_data: data });
+  if (error) throw new Error(error.message);
+}
+
 /** What the hosted page airs for one cue, scoped to its own staged edits (cueStaging.ts). */
 export { cueStageData, hostedCueValues } from './cueStaging';
 

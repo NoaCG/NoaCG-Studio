@@ -4079,3 +4079,83 @@ test('a press a later landed press already replaced ends with no notice and owes
   assert.equal(await ran, null);
   assert.equal(r.notes.length, notes, 'the note line is left as it was');
 });
+
+test('a key another production page saved is what Reveal sends: the press waits for the pull it announced (#783)', async () => {
+  const { createCueShare } = await import('../src/control/cueShare.ts');
+  const airCue = graphicCue('q1', 'Score', { correctAnswer: 'B', question: 'Red planet?' });
+  const r = rig();
+  // The other page's save is in the server; this page holds the old key until it pulls.
+  const pulled = held();
+  const share = createCueShare('dashboard', {
+    stage: () => null,
+    pull: () => pulled.promise.then(() => { r.draft.q1 = { correctAnswer: 'C' }; }),
+    rendered: () => Promise.resolve(),
+    hash: () => (r.draft.q1 ? 'with-C' : 'with-B'),
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (h) => clearTimeout(h),
+    now: () => Date.now(),
+  });
+  r.page.shared = share.settled;
+  share.heard('@share', { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:1' } });
+  const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue });
+  const pressing = r.verbs.event(view, { event: 'judge', payload: ['correctAnswer'] });
+  await settle();
+  assert.equal(r.sends.length, 0, 'Reveal waits for the pull another page announced');
+  pulled.resolve();
+  await settle();
+  await settle();
+  assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'C' } });
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await pressing;
+  // Its own echo and a replay of a row already heard owe nothing: the next press goes at once.
+  share.heard('@share', { t: 'staged', data: { '@by': 'dashboard', '@rev': 'dashboard:1' } });
+  share.heard('@share', { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:1' } });
+  const again = r.verbs.event(view, { event: 'judge', payload: ['correctAnswer'] });
+  await settle();
+  assert.equal(r.sends.length, 2);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await again;
+  share.dispose();
+});
+
+test('presses wait for another page\'s save in press order, Snap too, and the next press\'s window counts from the end of that wait (#783)', async () => {
+  const airCue = graphicCue('q1', 'Score', { correctAnswer: 'B' });
+  const r = rig();
+  const gate = held();
+  let gates = 0;
+  r.page.shared = () => (gates++, gate.promise);
+  const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue });
+  const reveal = r.verbs.event(view, { event: 'judge', payload: ['correctAnswer'] });
+  const next = r.verbs.event(view, { event: 'continue' });
+  await settle();
+  assert.equal(gates, 2, 'each press asks');
+  assert.equal(r.sends.length, 0, 'neither goes while the pull is owed');
+  // The second press's window for the first has not started: the first has not sent yet.
+  assert.deepEqual(r.log.filter(([k]) => k === 'timer'), []);
+  r.draft.q1 = { correctAnswer: 'C' };
+  gate.resolve(true);
+  await settle();
+  await settle();
+  assert.equal(r.sends.length, 1, 'Reveal first');
+  assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'C' } });
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await reveal;
+  await settle();
+  assert.equal(r.sends.length, 2, 'then the press after it');
+  assert.deepEqual(r.sends[1].batches[0][0].msg, { t: 'event', event: 'continue' });
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await next;
+  assert.deepEqual(r.notes, [], 'a pull that came in time says nothing');
+});
+
+test('a press whose wait for another page\'s save gave up goes with what the page holds, and says so (#783)', async () => {
+  const airCue = graphicCue('q1', 'Score', { correctAnswer: 'B' });
+  const r = rig();
+  r.page.shared = () => Promise.resolve(false);
+  const going = r.verbs.event(sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue }), { event: 'judge', payload: ['correctAnswer'] });
+  await settle();
+  assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'B' } });
+  assert.deepEqual(r.notes, ['Score: a change saved on another page is still loading, so this press used the values on this page.']);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await going;
+});
