@@ -516,10 +516,12 @@ export async function serverState(scene: Scene): Promise<Settled> {
     async ({ id, key }) => {
       const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
       const { fetchProductionData } = await __noacgImport('/src/control/productionDataApi.ts');
+      const { readPublishedOutput } = await __noacgImport('/src/control/publishedRead.ts');
       const sb = (await getSupabase())!;
+      // The publication as readers serve it: a publish in parts writes the head, not `output` (0134).
       const [{ data: row }, { data: pub }, state] = await Promise.all([
         sb.from('team_productions').select('doc').eq('id', id).maybeSingle(),
-        sb.from('control_shows').select('output').eq('id', id).maybeSingle(),
+        readPublishedOutput(sb, id),
         fetchProductionData(key),
       ]);
       const doc = (row as { doc?: { cues?: { label: string; values?: Record<string, string> }[] } } | null)?.doc ?? {};

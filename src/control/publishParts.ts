@@ -5,8 +5,8 @@
 // does not name, only the images no part of this account's productions names, and the rest (the
 // HEAD: cues, settings, each graphic as a reference) and the panel as patches against the stored
 // ones while this page holds their maps for the stored stamp (its `n` and its time `at`). The server
-// (`control_publish_parts`, migrations 0120 and 0129) applies them only to that stamp, and writes
-// `output` whole for every older reader.
+// (`control_publish_parts`, migrations 0120, 0129 and 0134) applies them only to that stamp and
+// writes the head alone; every reader composes the payload from it (0133).
 //
 // Answers what the attempt came to, or `fallback` when this path cannot be used (no function on the
 // server, a timeout, a server error): the caller then publishes whole, as phase 6 does.

@@ -1,0 +1,8 @@
+control_send_seq|297|7.9|2.30
+control_shows|6|187.0|1.10
+control_output_report_seq|158|4.8|0.73
+control_publish_parts|65|7.9|0.50
+team_production_patch_v2|65|4.8|0.30
+team_designs_put|2|134.7|0.26
+team_productions|83|3.2|0.26
+control_heads_announce|55|1.6|0.08

@@ -1,13 +1,14 @@
 // THE PUBLISHED PAYLOAD, READ FROM THE HEAD (#2670, fix plan step 2).
 //
 // A publish in parts writes the head (`published_head`: the payload with each graphic as a
-// reference to a stored part) and, until step 3 of the plan, `output` whole as well. Step 3 stops
-// writing `output`, so with partial writes on a page reads the head while it is the publication's
-// (its `ver` is the row's `published_ver`, 0120) and `output` only otherwise. Reading one key of
-// `output` also makes the server open the whole multi-megabyte payload; the head is a few KB.
-// With partial writes off (or an instance without them, which then has no head), a page reads
-// `output` in one statement, exactly as before: the switch is the head's kill switch, as it is
-// for the outputs (`control_head_current`, migration 0133).
+// reference to a stored part) and, since step 3 of the plan (migration 0134), no longer `output`.
+// So a page reads the head while it is the publication's (its `ver` is the row's `published_ver`,
+// 0120) and `output` only otherwise, whatever the partial_writes switch says: the switch decides
+// how new publishes are written, the stamp which copy is current. Turned off after publishes in
+// parts, the head stays current until the next (whole) publish, and `output` is the older one.
+// With partial writes on, a page reads the head first: reading one key of `output` makes the server
+// open the whole multi-megabyte payload, the head is a few KB. With them off, where heads are rare,
+// one statement reads both, so a press costs no more round trips than before.
 import type { getSupabase } from '../backend/supabase';
 import { partialWritesOn } from '../backend/partialWrites';
 
@@ -34,7 +35,19 @@ export async function readPublishedKeys(
   const extra = options.columns ? `, ${options.columns}` : '';
   const from = (source: string) => keys.map((k) => `${k}:${source}->${k}`).join(', ');
   const whole = async () => (await sb.from('control_shows').select(`ver:${stamp}, ${from('output')}${extra}`).eq('id', id).maybeSingle()) as unknown as PublishedAnswer;
-  if (stamp !== 'published_ver' || !(options.inParts ?? (await partialWritesOn()))) return whole();
+  if (stamp !== 'published_ver') return whole();
+  if (!(options.inParts ?? (await partialWritesOn()))) {
+    const both = (await sb.from('control_shows').select(`ver:published_ver, hver:published_head->ver, ${keys.map((k) => `h_${k}:published_head->${k}`).join(', ')}, ${from('output')}${extra}`).eq('id', id).maybeSingle()) as unknown as PublishedAnswer;
+    // An instance before 0120 has no head: `output`, as before.
+    if (both.error) return both.error.code === '42703' && /published_head/.test(both.error.message) ? whole() : both;
+    if (!both.data) return both;
+    const { hver, ...rest } = both.data;
+    const current = headCurrent(rest.ver, hver);
+    const row: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(rest)) if (!k.startsWith('h_') || !keys.includes(k.slice(2))) row[k] = v;
+    if (current) for (const k of keys) row[k] = rest[`h_${k}`];
+    return { data: row, error: null };
+  }
   const read = (await sb.from('control_shows').select(`ver:published_ver, hver:published_head->ver, ${from('published_head')}${extra}`).eq('id', id).maybeSingle()) as unknown as PublishedAnswer;
   if (read.error || !read.data) return read;
   const { hver, ...row } = read.data;
@@ -44,19 +57,24 @@ export async function readPublishedKeys(
 }
 
 /**
- * The whole published payload as `output`, with the panel: with partial writes on, composed from a
- * current head and its stored parts (`control_compose_graphics`, 0120, the images inline as
- * `output` holds them); else `output` as stored.
+ * The whole published payload as `output`, with the panel: from a current head and its stored parts
+ * (`control_compose_graphics`, 0120, the images inline as `output` holds them), else `output` as
+ * stored. A current head the server cannot compose answers an error, never the older `output`.
+ * With partial writes off the first read also names `output`, so a row without a current head is
+ * one statement, as before.
  */
 export async function readPublishedOutput(sb: Sb, id: string, inParts?: boolean): Promise<PublishedAnswer> {
-  if (inParts ?? (await partialWritesOn())) {
-    const read = (await sb.from('control_shows').select('ver:published_ver, head:published_head, panel').eq('id', id).maybeSingle()) as unknown as PublishedAnswer;
-    if (read.error || !read.data) return read;
+  const on = inParts ?? (await partialWritesOn());
+  const read = (await sb.from('control_shows').select(`ver:published_ver, head:published_head, panel${on ? '' : ', output'}`).eq('id', id).maybeSingle()) as unknown as PublishedAnswer;
+  if (!read.error && read.data) {
     const head = read.data.head as { ver?: unknown; graphics?: unknown } | null;
     if (head && typeof head === 'object' && headCurrent(read.data.ver, head.ver)) {
       const composed = await sb.rpc('control_compose_graphics', { p_show: id, p_refs: Array.isArray(head.graphics) ? head.graphics : [] });
       if (!composed.error && Array.isArray(composed.data)) return { data: { output: { ...head, graphics: composed.data }, panel: read.data.panel }, error: null };
+      // Not `output`: since 0134 it is an older publication while the head is current.
+      return { data: null, error: composed.error ?? { message: 'the published graphics could not be composed' } };
     }
-  }
+    if (!on) return { data: { output: read.data.output, panel: read.data.panel }, error: null };
+  } else if (!read.error) return read;
   return (await sb.from('control_shows').select('output, panel').eq('id', id).maybeSingle()) as unknown as PublishedAnswer;
 }
