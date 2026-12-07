@@ -474,9 +474,10 @@ function finishBootRead() {
 // A row that carries a cue's whole value set is built again when it goes, so a send held for the
 // boot read carries what the presses held before it moved.
 function cueRow(cue, stream) {
-  return { graphic: cue.graphic, stream: stream, msg: cueUpdate(cue), fresh: function () { return cueUpdate(cue); } };
+  return { graphic: cue.graphic, stream: stream, msg: cueUpdate(cue), cue: cue };
 }
-// then(ok, stamp): the relay's answer, once, with the press number the send took.
+// then(ok, stamp): the relay's own answer to the POST, with the press number the send took. It is
+// not cut off by the send's window: a late success still keeps a press's figures in the cue.
 function send(items, at, then) {
   if (!relayOk) return;
   if (at === undefined) at = Date.now();
@@ -484,7 +485,14 @@ function send(items, at, then) {
     heldPresses.push(function () { send(items, at, then); });
     return;
   }
-  items = items.map(function (it) { return it.fresh ? { graphic: it.graphic, stream: it.stream, msg: it.fresh() } : it; });
+  // A program row of a cue's whole value set carries that cue's presses still out: once accepted,
+  // the cue keeps them too, so air and the cue agree whichever answer comes first.
+  var carried = [];
+  items = items.map(function (it) {
+    if (!it.cue) return it;
+    if (it.stream === 'program') carried.push({ cue: it.cue, out: pressedOut(it.cue) });
+    return { graphic: it.graphic, stream: it.stream, msg: cueUpdate(it.cue) };
+  });
   var clocked = withClocks(items, at);
   items = clocked.items;
   var noted = noteSent(items);
@@ -497,11 +505,15 @@ function send(items, at, then) {
     answered = true;
     settleSent(noted, ok);
     if (!ok) clocked.failed();
+  };
+  var reply = function (ok) {
+    answer(ok);
+    if (ok) carried.forEach(function (c) { keepPressed(c.cue, rule.unreplaced(c.cue.graphic, c.out.figures, noted.stamp), c.out.was); });
     if (then) then(ok, noted.stamp);
   };
   setTimeout(function () { answer(false); }, SENT_HOLD_MS);
   fetch('/relay/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items: items }) }).then(function (r) { answer(r.ok); }, function () { answer(false); });
+    body: JSON.stringify({ items: items }) }).then(function (r) { reply(r.ok); }, function () { reply(false); });
 }
 
 ${MATCH_CLOCK_PAGE_JS}
@@ -647,12 +659,27 @@ setInterval(readOverflow, 1000);
 // ── State: selection, drafts, and the per-stream tally (graphic -> cue id). ──
 var selectedId = PAYLOAD.cues.length ? PAYLOAD.cues[0].id : null;
 var drafts = {};   // cueId -> edited values overlay
-// cueId -> the moved figures of this page's live presses still out, oldest first: the cue's values
-// carry them until the answer, so a Take, an Update or a clock verb made meanwhile counts them, and
-// only an accepted press writes them into the draft.
+// cueId -> this page's live presses still out, oldest first, each { moved, was }: its moved figures
+// and what the draft held for them at the press. The cue's values carry them until the answer, so
+// a Take, an Update or a clock verb made meanwhile counts them, and only an accepted press writes
+// them into the draft. A field typed since the press is the operator's, and wins.
 var pressesOut = {};
 // cueId -> field -> the figure a live press last wrote into the draft.
 var pressWrote = {};
+function untyped(cue, was, key) {
+  var now = (drafts[cue.id] || {})[key];
+  return now === was[key] || now === (pressWrote[cue.id] || {})[key];
+}
+// The figures of a cue's presses still out that no typing replaced, newest last, and what the
+// draft held for each at its press.
+function pressedOut(cue) {
+  var figures = {};
+  var was = {};
+  (pressesOut[cue.id] || []).forEach(function (p) {
+    for (var k in p.moved) if (Object.prototype.hasOwnProperty.call(p.moved, k) && untyped(cue, p.was, k)) { figures[k] = p.moved[k]; was[k] = p.was[k]; }
+  });
+  return { figures: figures, was: was };
+}
 var pvwLive = {};  // graphic -> cueId on the preview stream
 var pgmLive = {};  // graphic -> cueId on the program stream
 var started = Date.now();
@@ -686,7 +713,8 @@ function cueValues(cue) {
   for (var k in cue.values) out[k] = String(cue.values[k]);
   var d = drafts[cue.id] || {};
   for (var k2 in d) out[k2] = String(d[k2]);
-  (pressesOut[cue.id] || []).forEach(function (p) { for (var k3 in p) out[k3] = p[k3]; });
+  var pressed = pressedOut(cue).figures;
+  for (var k3 in pressed) out[k3] = pressed[k3];
   return out;
 }
 // The cue's whole value set, and its place and size when the production holds any: what a Take,
@@ -801,7 +829,8 @@ function ownCuesBack(graphic) {
   if ((ownCues[graphic] || []).length > 0) return;
   var waiting = cueWaiters[graphic] || [];
   delete cueWaiters[graphic];
-  waiting.forEach(function (run) { run(); });
+  // After the poll's whole batch is applied, so a waiting press counts from all of it.
+  waiting.forEach(function (run) { setTimeout(run, 0); });
 }
 // A cue's values as prepared, without the editor's unsent typing.
 function preparedValue(cue, key) {
@@ -818,17 +847,18 @@ function airBase(cue, key) {
 // cue on its graphic's layer, asked again after any wait. A press made while this page's own Take
 // of that cue is still out waits for it to come back. build(at, baseOf) works out the send at the
 // press's turn (after the boot read, for one held for it), counting each moved figure from baseOf
-// (airBase), and answers { items, moved, said }. An editor ⚡ on a cue that is not on air
-// (offAir: an imported clock's Reset keeps its drawn time off air, #2117) is no live press: it
-// counts from the cue's own values, with no cue on the layer to hold it to. The moved figures ride on the cue's values while the send is
-// out (pressesOut) and are written into the draft only when the relay takes it: a failed send
-// leaves nothing behind. A field typed since the press keeps what was typed. ──
+// (airBase), and answers { items, moved, said }. An editor ⚡ on a cue while its graphic's layer
+// holds no cue (offAir: an imported clock's Reset keeps its drawn time off air, #2117) is no live
+// press: it counts from the cue's own values. The moved figures ride on the cue's values while the
+// send is out (pressesOut) and are written into the draft only when the relay takes it: a failed
+// send leaves nothing behind. A field typed since the press keeps what was typed. ──
 function pressLive(g, cue, build, offAir) {
   var at = Date.now();
+  var atPress = JSON.parse(JSON.stringify(drafts[cue.id] || {}));
   var mine = ownCues[g.name] || [];
   var taking = mine.length > 0 && mine[mine.length - 1].cue === cue.id;
   var live = pgmLive[g.name] === cue.id || taking;
-  if (!live && !offAir) { feed('Nothing sent: ' + cue.label + ' is not on air.'); return; }
+  if (!live && !(offAir && !pgmLive[g.name] && mine.length === 0)) { feed('Nothing sent: ' + cue.label + ' is not on air.'); return; }
   var baseOf = live ? function (key) { return airBase(cue, key); } : function (key) { return cueValues(cue)[key]; };
   var press = function () {
     var still = live ? rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); }) : function () { return true; };
@@ -836,16 +866,13 @@ function pressLive(g, cue, build, offAir) {
     var go = function () {
       if (!still()) return;
       var made = build(at, baseOf);
-      var was = {};
-      var draft = drafts[cue.id] || {};
-      for (var k in made.moved) if (Object.prototype.hasOwnProperty.call(made.moved, k)) was[k] = draft[k];
-      var out = pressesOut[cue.id] || (pressesOut[cue.id] = []);
-      out.push(made.moved);
+      var entry = { moved: made.moved, was: atPress };
+      (pressesOut[cue.id] || (pressesOut[cue.id] = [])).push(entry);
       if (editorCueId === cue.id) repaintFields(cue, made.moved);
       send(made.items, at, function (ok, stamp) {
-        pressesOut[cue.id] = (pressesOut[cue.id] || []).filter(function (p) { return p !== made.moved; });
+        pressesOut[cue.id] = (pressesOut[cue.id] || []).filter(function (p) { return p !== entry; });
         if (pressesOut[cue.id].length === 0) delete pressesOut[cue.id];
-        if (ok) keepPressed(cue, rule.unreplaced(cue.graphic, made.moved, stamp), was);
+        if (ok) keepPressed(cue, rule.unreplaced(cue.graphic, made.moved, stamp), atPress);
         else if (editorCueId === cue.id) repaintFields(cue, made.moved);
       });
       feed(made.said);
@@ -859,9 +886,7 @@ function pressLive(g, cue, build, offAir) {
 function keepPressed(cue, figures, was) {
   var wrote = pressWrote[cue.id] || (pressWrote[cue.id] = {});
   for (var k in figures) {
-    if (!Object.prototype.hasOwnProperty.call(figures, k)) continue;
-    var now = (drafts[cue.id] || {})[k];
-    if (now !== was[k] && now !== wrote[k]) continue;
+    if (!Object.prototype.hasOwnProperty.call(figures, k) || !untyped(cue, was, k)) continue;
     (drafts[cue.id] || (drafts[cue.id] = {}))[k] = figures[k];
     wrote[k] = figures[k];
   }

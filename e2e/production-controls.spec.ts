@@ -1308,12 +1308,25 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   ctl.on('requestfailed', (r) => void (r.url().endsWith('/relay/send') && failures++));
   await goalA.click();
   await expect.poll(() => failures).toBe(1);
-  await ctl.waitForTimeout(300);
   await expect(f1).toHaveValue('1');
   before = rows.length;
   await ctl.locator('#v-update').click();
   await expect.poll(() => program(before).length).toBe(1);
   expect((program(before)[0].msg as { data: Record<string, string> }).data.f1).toBe('1');
+
+  // A ✎ Update made while a press is still out carries the press's figure, and once the relay takes
+  // it the cue keeps that figure, even when the press itself then fails.
+  const outstanding: Route[] = [];
+  await ctl.route(`${origin}/relay/send`, (route) => void outstanding.push(route), { times: 1 });
+  await goalA.click();
+  await expect.poll(() => outstanding.length).toBe(1);
+  before = rows.length;
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect((program(before)[0].msg as { data: Record<string, string> }).data.f1).toBe('2');
+  await outstanding[0].abort();
+  await expect.poll(() => failures).toBe(2);
+  await expect(f1).toHaveValue('2');
 
   // ITEM 4: presses held during a second controller's boot read each count from the figure the one
   // before it sends. That page boots at the log's head, its walk of the log held open; it learns the
@@ -1322,6 +1335,12 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).not.toHaveClass(/on-air/, { timeout: 10_000 });
   const late = await context.newPage();
   await routeOrigin(late, origin, serve);
+  // The read's own end is the only release: its 5 s fallback is off on this page, so the presses
+  // below are held however long a slow machine takes to reach them.
+  await late.addInitScript(() => {
+    const later = window.setTimeout;
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 5000 ? 0 : later(run, ms, ...rest))) as typeof window.setTimeout;
+  });
   const walks: Route[] = [];
   await late.route(
     (url) => url.pathname === '/relay/log' && url.searchParams.get('after') === '0',
@@ -1336,10 +1355,11 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   const lateGoal = late.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' });
   await lateGoal.click();
   await lateGoal.click();
+  await late.waitForTimeout(500);
   expect(program(before), 'held until the boot read is done').toEqual([]);
   for (const walk of walks) await serve(walk);
   await expect.poll(() => program(before).length).toBe(2);
-  expect(program(before).map((r) => (r.msg as { payload?: Record<string, string> }).payload)).toEqual([{ f1: '2' }, { f1: '3' }]);
+  expect(program(before).map((r) => (r.msg as { payload?: Record<string, string> }).payload)).toEqual([{ f1: '3' }, { f1: '4' }]);
 
   await late.close();
   await ctl.close();
