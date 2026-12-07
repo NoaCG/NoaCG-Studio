@@ -7,6 +7,7 @@
 // package tests (CI) and `npm run bench:cli`; a change there runs no e2e spec.
 // covers: {bridge.html,src/bridge/**}
 // covers: src/components/wizard/import/{svgDefault.ts,fieldAutoMap.ts,stageMeasure.ts,draft.ts}
+// covers: src/styles/bundled-faces.css
 //
 // The host document moved out of src/bridge/ (both entries load it) and took its specs along.
 // covers: src/control/ografHost.ts
@@ -19,6 +20,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
+import { readFileSync } from 'node:fs';
 
 // The /bridge page (docs/AGENT_CLI.md): the platform's own scaffold / validate / bench / package
 // functions on `window.noacgBridge`, for the `noacg` CLI and MCP server to drive. Offline, like
@@ -128,7 +130,8 @@ test('an SVG scaffold says its mapping, and --fill fills what the names left emp
   // pickers, so the mapping step's three answers come back as data - what each box is bound to, the
   // name that would fill an empty one, and with `fill` the step's own Fill them in. The board is
   // the one import-svg-behaviour.spec.ts presses Fill on; the two must agree pick for pick. This
-  // page loads none of the studio's CSS, so it also proves the measurement brings its own stage.
+  // page loads none of the studio's layout CSS (only its faces), so it also proves the measurement
+  // brings its own stage.
   await toBridge(page);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
   <g id="Board"><rect x="0" y="600" width="1920" height="480" fill="#111"/></g>
@@ -188,6 +191,28 @@ test('an SVG scaffold says its mapping, and --fill fills what the names left emp
   expect(result.lone.machine).toBe(false);
   expect(result.lone.notes.join(' ')).toContain('Plain artwork');
   expect(result.lone.notes.join(' ')).not.toContain('the graphic works');
+});
+
+test('an SVG scaffold measures a board set in a bundled face in that face, as the studio does', async ({ page }) => {
+  // #3023: the bridge page declared none of the studio's bundled faces, so text set in Oswald was
+  // measured in a fallback, and --fill picked a drawing the studio's press does not. The board is
+  // the one import-svg-behaviour.spec.ts ("Fill them in measures the board in the bundled face")
+  // presses Fill on, and these are the studio's answers: Layer 7 is right of row A's words in
+  // Oswald, so it is no row's look and fills the lock as the one drawing left.
+  await toBridge(page);
+  const svg = readFileSync(new URL('./fixtures/oswald-quiz-board.svg', import.meta.url), 'utf8');
+  const result = await page.evaluate(async (markup) => {
+    const b = window.noacgBridge;
+    const plain = await b.scaffold({ svg: markup, fileName: 'oswald.svg' });
+    const filled = await b.scaffold({ svg: markup, fileName: 'oswald.svg', fill: true });
+    return { plain: plain.mapping, filled: filled.mapping };
+  }, svg);
+  expect([result.plain?.empty, result.plain?.spare]).toEqual([17, 2]);
+  const box = (role: string, row?: string) => result.filled?.boxes.find((x) => x.role === role && x.row === row);
+  expect(result.filled?.filled).toBe(2);
+  expect(box('correct', 'B')).toMatchObject({ layer: 'Layer 8' });
+  expect(box('Locked in')).toMatchObject({ layer: 'Layer 7' });
+  expect(box('selected', 'A')?.layer).toBeNull();
 });
 
 test('a dual package round-trips through the bridge and reports a stale generated half', async ({ page }) => {

@@ -75,6 +75,21 @@ function measuringStage(doc: Document, markup: string, width: number): HTMLEleme
   return stage;
 }
 
+/** Load every face the stage's text names, for the characters it draws, and wait for the rest. */
+async function stageFontsLoaded(doc: Document, stage: HTMLElement): Promise<void> {
+  const view = doc.defaultView;
+  const asks = new Set<string>();
+  for (const t of stage.querySelectorAll('text, tspan')) {
+    const cs = view?.getComputedStyle(t);
+    if (cs) asks.add(`${cs.fontStyle} ${cs.fontWeight} 16px ${cs.fontFamily}`);
+  }
+  const chars = stage.textContent ?? '';
+  // A family nothing declares resolves to no faces, and a face that fails to load (or a name the
+  // font shorthand refuses) measures in its fallback exactly as the step would: none stops the import.
+  await Promise.all([...asks].map((font) => Promise.resolve().then(() => doc.fonts.load(font, chars || undefined)).catch(() => [])));
+  await doc.fonts.ready;
+}
+
 /**
  * The studio's default for this import, plus the mapping as data. With `fill`, the empty boxes are
  * filled exactly as the step's "Fill them in" press fills them, before the design is built.
@@ -101,9 +116,12 @@ export async function svgDefaultImport(
   let picks: FillPick[] = [];
   let gap: { empty: number; spare: number };
   try {
-    // A face the artwork's own stylesheet declares starts loading once the stage is in the page;
-    // the step measures again when a font lands, so this measures once they have.
-    if (stage) await doc?.fonts?.ready;
+    // The step measures again whenever a face its text names lands, so its final answer is the
+    // one in those faces. Here there is one measurement, so every face the stage's text asks for
+    // is loaded first: a bundled face the page declares (styles/bundled-faces.css, on the bridge
+    // page too) or one the artwork's own stylesheet declares. `fonts.ready` alone can settle
+    // before the first layout has asked for anything (#3023).
+    if (stage && doc?.fonts) await stageFontsLoaded(doc, stage);
     // The plate rule's ink is read off every layer the step measures (MapSvgFieldsStep `layerBoxes`).
     const everyId = [...new Set([...svg.groups, ...svg.shapes, ...svg.candidates, ...svg.images, ...svg.outlines].map((c) => c.id))];
     const ink = stage ? artworkInk([...measureBoxes(stage, everyId).values()]) : null;

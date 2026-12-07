@@ -8,6 +8,9 @@
 
 import { bridgeApi, BRIDGE_V, loadTypeRegistry, type BridgeApi } from './bridgeApi';
 import { installE2eModules } from '../app/e2eModules';
+// The faces the studio lays text out in, so an SVG scaffold measures its layers in the same type
+// as the mapping step and fills the same boxes (#3023, components/wizard/import/svgDefault.ts).
+import '../styles/bundled-faces.css';
 
 // Browser specs reach this page's modules through window.__noacgImport (src/app/e2eModules.ts).
 installE2eModules();
