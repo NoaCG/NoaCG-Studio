@@ -37,7 +37,7 @@ async function forCliReader(text: string): Promise<string> {
         ? part
         : part
             .split('\n')
-            .filter((line) => !/^\s*<!--.*-->\s*$/.test(line))
+            .filter((line) => !(line.trim().startsWith('<!--') && line.trim().endsWith('-->')))
             .join('\n')
             .replace(/`(?:references\/)?([a-z][a-z-]*)\.md`/g, (whole, name: string) => (names.includes(name) ? `\`noacg docs ${name}\`` : whole)),
     )
