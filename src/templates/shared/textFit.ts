@@ -55,7 +55,7 @@ const FIT_ONE_PLACED_LINE_V1 = `function fitOnePlacedLine(el) {
   }
 }`;
 
-const FIT_ONE_PLACED_LINE = `function fitOnePlacedLine(el) {
+const FIT_ONE_PLACED_LINE_V2 = `function fitOnePlacedLine(el) {
   var slot = el.parentNode;
   if (!slot || !slot.getBoundingClientRect) return;
   el.style.fontSize = '';                       // refit from the authored design size
@@ -84,6 +84,51 @@ const FIT_ONE_PLACED_LINE = `function fitOnePlacedLine(el) {
     var middle = (lower + upper) / 2;
     el.style.fontSize = middle + 'px';
     if (el.getBoundingClientRect().width <= room) lower = middle;
+    else upper = middle;
+  }
+  el.style.fontSize = lower + 'px';              // a size actually measured to fit
+}`;
+
+const FIT_ONE_PLACED_LINE = `// A box's width in LAYOUT px, as getBoundingClientRect reads it at rest. An entrance that
+// scales one placed line leaves its slot unscaled, so a fit taken mid-flight from screen boxes
+// would compare a shrunken line with a full-size slot. NaN while nothing is laid out.
+function placedBoxWidth(node) {
+  var style = window.getComputedStyle(node);
+  var width = parseFloat(style.width);
+  if (style.boxSizing === 'border-box') return width;
+  return width + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0)
+    + (parseFloat(style.borderLeftWidth) || 0) + (parseFloat(style.borderRightWidth) || 0);
+}
+
+function fitOnePlacedLine(el) {
+  var slot = el.parentNode;
+  if (!slot || slot.nodeType !== 1) return;
+  el.style.fontSize = '';                       // refit from the authored design size
+  var room = placedBoxWidth(slot);
+  var design = parseFloat(window.getComputedStyle(el).fontSize);
+  if (!room || !design) return;
+  var floor = design * FIT_MIN_RATIO;
+  for (var pass = 0; pass < 3; pass++) {
+    var natural = placedBoxWidth(el);
+    if (natural <= room) return;
+    var current = parseFloat(window.getComputedStyle(el).fontSize);
+    var next = Math.max(floor, current * (room / natural));
+    el.style.fontSize = next + 'px';
+    if (next === floor) return;                 // unreadable type is not a fit
+  }
+  if (placedBoxWidth(el) <= room) return;
+
+  // Hinting can make glyph widths change in steps instead of proportionally (#775).
+  // Bracket the actual width: lower fits, upper overflows. Twelve measurements bound
+  // the remaining size interval to 1/4096, without a pixel margin or unbounded loop.
+  var upper = parseFloat(window.getComputedStyle(el).fontSize);
+  var lower = floor;
+  el.style.fontSize = lower + 'px';
+  if (placedBoxWidth(el) > room) return; // the floor itself cannot fit
+  for (var settle = 0; settle < 12; settle++) {
+    var middle = (lower + upper) / 2;
+    el.style.fontSize = middle + 'px';
+    if (placedBoxWidth(el) <= room) lower = middle;
     else upper = middle;
   }
   el.style.fontSize = lower + 'px';              // a size actually measured to fit
@@ -130,18 +175,53 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
   document.fonts.ready.then(fitPlacedText);
 }`;
 
-/** Current emitted fitter; the surrounding readiness/update hooks are unchanged. */
-export const TEXT_FIT_RUNTIME_JS = TEXT_FIT_RUNTIME_V1.replace(FIT_ONE_PLACED_LINE_V1, () => FIT_ONE_PLACED_LINE);
+/** Every runtime version is V1's block with its own fitter. */
+const runtimeWith = (fitter: string) => TEXT_FIT_RUNTIME_V1.replace(FIT_ONE_PLACED_LINE_V1, () => fitter);
+
+/** The bisecting fitter with the original readiness hooks (emitted 2026-11-13 to 2026-12). */
+const TEXT_FIT_RUNTIME_V2 = runtimeWith(FIT_ONE_PLACED_LINE_V2);
+
+/** How the late-face block opens, so an author's edit of it is never taken for an old runtime. */
+const LATE_FACE_OPENER = '// …and whenever a face finishes loading after that.';
+
+const LATE_FACE_REFIT = `
+
+${LATE_FACE_OPENER} A face is fetched only once some text
+// needs it, so a name written by update() into a line that was empty or hidden at load
+// starts its face AFTER ready has resolved. That fit measured the fallback font, and the
+// line ran past its slot once the wider real face arrived (#775). Listening from ready on
+// leaves the faces that load with the page to the pass above. A stretching design widens
+// first, as update() does.
+if (document.fonts && document.fonts.ready && document.fonts.ready.then && document.fonts.addEventListener) {
+  document.fonts.ready.then(function () {
+    document.fonts.addEventListener('loadingdone', function () {
+      if (typeof stretchDesignWidth === 'function') stretchDesignWidth();
+      fitPlacedText();
+    });
+  });
+}`;
+
+/** Current emitted runtime: a layout-space fitter plus a refit for every face that lands later. */
+export const TEXT_FIT_RUNTIME_JS = runtimeWith(FIT_ONE_PLACED_LINE) + LATE_FACE_REFIT;
+
+/** [saved, prepared] for every complete block emitted before, in both line endings. */
+const UPGRADES = ['\n', '\r\n'].flatMap(newline => [TEXT_FIT_RUNTIME_V1, TEXT_FIT_RUNTIME_V2]
+  .map(known => [known.replace(/\n/g, newline), TEXT_FIT_RUNTIME_JS.replace(/\n/g, newline)] as const));
 
 /** Prepare only a known emitted raster fit for OUTPUT. No source/store write belongs here.
  * A changed, partial, duplicated or SVG runtime remains its author's code. LF and CRLF
- * blocks are recognized independently so bytes outside the replaced block stay untouched. */
+ * blocks are recognized independently so bytes outside the replaced block stay untouched.
+ * V2 is a prefix of the current block: one followed by the late-face block is current,
+ * whatever its author changed inside it. */
 export function preparePlacedTextOutput(js: string): string {
-  if (js.includes(SVG_TEXT_FIT_MARKER) || js.split(TEXT_FIT_MARKER).length !== 2) return js;
-  const old = js.includes(TEXT_FIT_RUNTIME_V1) ? TEXT_FIT_RUNTIME_V1 : TEXT_FIT_RUNTIME_V1.replace(/\n/g, '\r\n');
-  if (!js.includes(old)) return js;
-  const live = old === TEXT_FIT_RUNTIME_V1 ? TEXT_FIT_RUNTIME_JS : TEXT_FIT_RUNTIME_JS.replace(/\n/g, '\r\n');
-  return js.replace(old, () => live);
+  if (js.includes(SVG_TEXT_FIT_MARKER) || js.indexOf(TEXT_FIT_MARKER) !== js.lastIndexOf(TEXT_FIT_MARKER)) return js;
+  for (const [saved, prepared] of UPGRADES) {
+    const at = js.indexOf(saved);
+    if (at < 0) continue;
+    if (js.slice(at + saved.length).trimStart().startsWith(LATE_FACE_OPENER)) return js;
+    return js.slice(0, at) + prepared + js.slice(at + saved.length);
+  }
+  return js;
 }
 
 /**
