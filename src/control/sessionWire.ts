@@ -331,7 +331,11 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       if (!live()) return {};
       // Each row once, by its log id: the door's own memory of command ids is bounded, and a long
       // catch-up read again by the next Take, or replayed by the follow, would outrun it.
-      const once = rows.filter((row) => oidOf(row.msg) !== null && !handed.has(row.id));
+      // A row with no command id is not handed (the follow replays it, and the door could not
+      // drop that copy), and nothing after it is: a later row heard now would land under it (#3140).
+      // Where all the rows leave the marker is told back all the same.
+      const firstBare = rows.findIndex((row) => oidOf(row.msg) === null);
+      const once = (firstBare < 0 ? rows : rows.slice(0, firstBare)).filter((row) => !handed.has(row.id));
       for (const row of once) handed.add(row.id);
       if (once.length > 0) page().hear(once.map((row) => ({ graphic: row.graphic, msg: row.msg, id: row.id })));
       return markerMoves(rows);

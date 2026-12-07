@@ -1733,6 +1733,8 @@ export async function controlOutputSeen(outputSlug: string): Promise<void> {
  * still arrives on the durable road, in log order, which is what the walk is fetching.
  */
 const recovering = new Set<string>();
+/** Graphics held back behind a press a booting page kept off the fast road (#3140). */
+const bootSlow = new Set<string>();
 
 /**
  * HOW LONG A GRAPHIC STAYS ON THE SLOW ROAD AFTER AN EVENT, and why events take it at all.
@@ -2001,7 +2003,11 @@ async function sendControlVerbOnce(opts: {
     // stamped by its own instant holds it back the same way.
     // A press the boot held (#3140) holds its graphic back the same way: should the hold end while it
     // is still on its way, a later press must not move this monitor before its row is heard here.
-    if ((isEvent || stampedByRow || bootHeld) && !rides) {
+    // So does a press that waited behind one: a later press must not ride past its row either.
+    const behindBoot = bootSlow.has(key) && (slowUntil.get(key) ?? 0) > sentAt;
+    if (rides) bootSlow.delete(key);
+    else if (bootHeld || behindBoot) bootSlow.add(key);
+    if ((isEvent || stampedByRow || bootHeld || behindBoot) && !rides) {
       heldBack.push(key);
       slowUntil.set(key, sentAt + SLOW_AFTER_EVENT_MS);
     }

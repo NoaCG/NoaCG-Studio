@@ -596,6 +596,22 @@ test('A BOOT-TIME PRESS STILL ON ITS WAY AS THE BOOT ENDS (#3140): a later press
     assert.equal(monitor.Score, 'SECOND', 'the later press stands here, as on air');
     stop();
   }
+  // An older row with no command id (a feed's, written by the server): the read hands nothing from
+  // it on, and the follow's replay brings both in log order.
+  {
+    const { wire, stop, monitor, press, log, commit } = await booted();
+    commit('Score', { t: 'update', data: { f0: 'FEED' }, src: 'api' });
+    press('Score', { t: 'update', data: { f0: 'MINE' }, oid: 'm1' });
+    wire.replays[0].resolve([]);
+    await flush();
+    await flush();
+    assert.notEqual(monitor.Score, 'MINE', 'not ahead of the feed\'s older row');
+    wire.tails[0].resolve([]);
+    await flush();
+    for (const row of log) wire.follows.at(-1).opts.onRow(row);
+    assert.equal(monitor.Score, 'MINE', 'after it, as on air');
+    stop();
+  }
   // The read after a held press fails: the follow's replay brings the press.
   {
     const { wire, stop, monitor, press, log } = await booted({ hostedControlTail: async () => null });
