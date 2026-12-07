@@ -117,7 +117,10 @@ function creditsRestartLive(build) {
   if (!live || !rebuild) return;
   var parent = live.parent;
   var start = live.startTime();
-  var at = live.totalTime();
+  // The new motion is built at the speed typed now and runs unscaled; the old one ran at the
+  // speed it was built at, scaled by any change since (creditsApplySpeed). Its own time is
+  // converted to the new pace, which is also where the step drives the new one from next tick.
+  var at = live.totalTime() * creditsMotionBuiltAt / creditsMotionSpeed();
   live.kill();
   var next = rebuild();
   if (!next) return;
