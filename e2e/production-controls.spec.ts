@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs';
 import { addCatalogGraphic, bootstrapGraphic, openProductionWithCurrent, openExportWindow, openWorkingGraphicInEditor } from './_create';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { relayServe, routeOrigin } from './_relay';
+import { quietRpcBody } from './_quietLog';
 
 // The production page's GRAPHIC ACTIONS block (docs/PLAYOUT_DASHBOARD.md §8): the machine's
 // ⚡ buttons rendered from the metadata that travels inside the template, greyed by the
@@ -177,7 +178,7 @@ test('published, a Take is pending until the command log answers, then logged, n
       await held;
       return route.fulfill({ status: 200, headers, body: JSON.stringify({ ok: true, epoch: null, head: { graphics: {} }, skipped: [] }) }).catch(() => {});
     }
-    return route.fulfill({ status: 200, headers, body: '[]' });
+    return route.fulfill({ status: 200, headers, body: quietRpcBody(path) });
   });
   await page.goto('/app#/home');
   await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
@@ -243,7 +244,7 @@ async function publishedPage(page: Page, answer: (rpc: string, fixture: unknown,
       return route.fulfill({ status: 200, headers, body: JSON.stringify({ ok: true, epoch: null, head: { graphics: {} }, skipped: [] }) });
     }
     if (rpc === 'control_send_many') byId += 1;
-    return route.fulfill({ status: 200, headers, body: '[]' });
+    return route.fulfill({ status: 200, headers, body: quietRpcBody(`/rpc/${rpc}`) });
   });
   await page.goto('/app#/home');
   await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });

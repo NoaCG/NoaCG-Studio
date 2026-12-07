@@ -76,7 +76,7 @@ function seconds(text: string | null): number {
 async function logRows(page: Page, slug: string) {
   return page.evaluate(async (s) => {
     const { hostedControlTail } = await __noacgImport('/src/control/hostedControl.ts');
-    return (await hostedControlTail(s, 0)).map((r) => ({ graphic: r.graphic, msg: r.msg as { t: string; cue?: string | null; arm?: string } }));
+    return ((await hostedControlTail(s, 0)) ?? []).map((r) => ({ graphic: r.graphic, msg: r.msg as { t: string; cue?: string | null; arm?: string } }));
   }, slug);
 }
 

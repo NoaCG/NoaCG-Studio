@@ -81,6 +81,13 @@ function scriptedWire() {
       tails.push(d);
       return d.promise;
     },
+    // The history read answers through the same list as the tails (it is always `tails[0]`).
+    hostedControlHistory: (slug, lastEventId, rows) => {
+      calls.push(`history ${slug} ${lastEventId} ${rows}`);
+      const d = deferred();
+      tails.push(d);
+      return d.promise;
+    },
     followControlLog: (opts) => {
       calls.push(`follow ${opts.showId} ${opts.from}`);
       const d = deferred();
@@ -184,7 +191,7 @@ test('the lifetime in order: resolve, reports, replay, seed, history, then the f
   const { session, stop } = start(wire, page);
   assert.deepEqual(page.said, ['starting'], 'the previous answer\'s road is forgotten before the first request');
   await boot(wire, RESOLVED, [{ graphic: 'lt', msg: { t: 'update', data: { f1: 'row' } } }]);
-  assert.deepEqual(wire.calls, ['resolve ctl-1', 'replay ctl-1', `tail ctl-1 ${1000 - LOG_HISTORY_SPAN}`, 'follow prod-1 1000']);
+  assert.deepEqual(wire.calls, ['resolve ctl-1', 'replay ctl-1', `history ctl-1 1000 ${LOG_HISTORY_SPAN}`, 'follow prod-1 1000']);
   assert.deepEqual(page.said, ['starting', 'waiting false', 'resolved prod-1', 'recovered lt', 'arms missing']);
   const air = session.air.get();
   assert.deepEqual(air.liveCue, { lt: 'c1' });
@@ -293,14 +300,14 @@ test('THE BOOT\'S CATCH-UP (#3132): a Take on a shared layer reads the rows afte
     assert.deepEqual(wire.calls.filter((c) => c.startsWith('tail')), [], `${road}: nothing is read before the seed`);
     wire.replays[0].resolve([]);
     await flush();
-    const tails = wire.calls.filter((c) => c.startsWith('tail'));
+    const tails = wire.calls.filter((c) => c.startsWith('tail') || c.startsWith('history'));
     const history = wire.tails[0];
     if (road === 'seq') {
-      assert.deepEqual(tails, [`tail ctl-1 ${1000 - LOG_HISTORY_SPAN}`], 'the history only');
+      assert.deepEqual(tails, [`history ctl-1 1000 ${LOG_HISTORY_SPAN}`], 'the history only');
       assert.deepEqual(seqReads, ['7 e1', '7 e1'], 'on the numbered road, the numbered tail after the resolve\'s seq, once per Take');
       for (const read of seqTails) read.resolve({ epoch: 'e1', rows: peer });
     } else {
-      assert.deepEqual(tails, [`tail ctl-1 ${1000 - LOG_HISTORY_SPAN}`, 'tail ctl-1 1000', 'tail ctl-1 1000'], 'on the id road, the rows after the resolve\'s head, once per Take');
+      assert.deepEqual(tails, [`history ctl-1 1000 ${LOG_HISTORY_SPAN}`, 'tail ctl-1 1000', 'tail ctl-1 1000'], 'on the id road, the rows after the resolve\'s head, once per Take');
       for (const read of wire.tails.slice(1)) read.resolve(peer);
     }
     assert.deepEqual(await early, { Bug: 'b1', Feed: 'f1' }, `${road}: a Take pressed before the answer reads the rows too`);
@@ -319,6 +326,7 @@ test('THE BOOT\'S CATCH-UP (#3132): a Take on a shared layer reads the rows afte
     follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
     assert.ok(bootOnAir(session) instanceof Promise, `${road}: joined, but its read is not done`);
     for (const row of peer) follow.opts.onRow(row);
+    follow.opts.onLevel?.();
     follow.opts.onBusy?.(false);
     assert.equal(bootOnAir(session), null, `${road}: caught up, the marker decides`);
     assert.deepEqual(session.air.get().liveCue, { lt: 'c1', Feed: 'f1' }, `${road}: Bug stays off on this page, as on air`);
@@ -376,6 +384,19 @@ test('THE BOOT\'S CATCH-UP (#3132): Takes are released in press order, every pag
     assert.deepEqual(await reading, {}, 'Bug was taken off again after: it is not counted on air');
     stop();
   }
+  // A page that FAILED (#1698): the read ends with the pages before it, whose moves are real, and
+  // does not take the failure for the end of the log.
+  {
+    const { wire, session, stop } = await booted();
+    const reading = bootOnAir(session);
+    await flush();
+    wire.tails[1].resolve([...rowsOf(1001, 499), { id: 1500, graphic: 'Bug', msg: { t: 'cue', cue: 'b1' } }]);
+    await flush();
+    wire.tails[2].resolve(null);
+    assert.deepEqual(await reading, { Bug: 'b1' }, 'the first page\'s move counts; the failed page is not read as "nothing after"');
+    assert.ok(bootOnAir(session) instanceof Promise, 'the catch-up stays open: the next Take reads again');
+    stop();
+  }
   // Republished meanwhile on the numbered road: the rows are another log's.
   {
     const seqReads = [];
@@ -426,8 +447,26 @@ test('THE BOOT\'S CATCH-UP (#3132): Takes are released in press order, every pag
     follow.opts.onBusy(false);
     assert.ok(bootOnAir(session) instanceof Promise, 'not caught up before a read of the follow\'s');
     follow.opts.onBusy(true);
+    follow.opts.onLevel();
     follow.opts.onBusy(false);
     assert.equal(bootOnAir(session), null, 'its poll read is done');
+    stop();
+  }
+  // A read of the follow's that FAILED is not a read (#1698): a walk that started and ended without
+  // reaching the end of the log leaves the catch-up open, and the next one that does reach it ends it.
+  {
+    const { wire, session, stop } = await booted();
+    wire.tails[0].resolve([]);
+    await flush();
+    const follow = wire.follows.at(-1);
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    follow.opts.onBusy(true);
+    follow.opts.onBusy(false);
+    assert.ok(bootOnAir(session) instanceof Promise, 'a failed join read: not caught up, a Take still reads the rows itself');
+    follow.opts.onBusy(true);
+    follow.opts.onLevel();
+    follow.opts.onBusy(false);
+    assert.equal(bootOnAir(session), null, 'a read that reached the end: caught up');
     stop();
   }
 });
@@ -777,6 +816,7 @@ test('THE HAND-OVER (#1797): a value applied while the page reloaded, whose fram
   follow.opts.onStatus({ status: 'CHANNEL_ERROR', everJoined: false });
   assert.deepEqual(wire.pings, [], 'nor on a join that failed');
   follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  follow.opts.onLevel?.();
   await flush();
   assert.equal(wire.pings.length, 1, 'one ping at the first join');
   assert.match(wire.pings[0], /^[a-z0-9]{8,40}$/, 'an id control_ping_seq takes');
@@ -787,7 +827,9 @@ test('THE HAND-OVER (#1797): a value applied while the page reloaded, whose fram
   assert.deepEqual(aired, [4, 5], 'the lost value reached the output, once, before the ping and in order');
   // A rejoin and every poll tick report SUBSCRIBED again: still the one ping.
   follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  follow.opts.onLevel?.();
   follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  follow.opts.onLevel?.();
   await flush();
   assert.equal(wire.pings.length, 1, 'never a ping per status or per poll');
   const confirm = [...wire.timers.values()].find((timer) => timer.once);
@@ -832,6 +874,7 @@ test('THE HAND-OVER SURVIVES A LOST PING (#1797): a ping whose frame never comes
   follow.answer.resolve(() => {});
   await flush();
   follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  follow.opts.onLevel?.();
   await flush();
   t.mock.timers.tick(10_000);
   for (let i = 0; i < 5; i += 1) await flush();
@@ -871,6 +914,7 @@ test('a hand-over ping seen only through a tail read is sent again; the retries 
   wire.follows[0].answer.resolve(() => {});
   await flush();
   wire.follows[0].opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  wire.follows[0].opts.onLevel?.();
   for (let i = 0; i < 6; i += 1) {
     await flush();
     const entry = [...wire.timers].find(([, timer]) => timer.once);
@@ -891,6 +935,7 @@ test('the hand-over is the numbered log\'s only: a production on row ids sends n
   wire.follows[0].answer.resolve(() => {});
   await flush();
   wire.follows[0].opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  wire.follows[0].opts.onLevel?.();
   await flush();
   assert.deepEqual(wire.pings, []);
   stop();
@@ -910,6 +955,7 @@ test('a hand-over ping refused for a moment is asked again a second later, at mo
     wire.follows[0].answer.resolve(() => {});
     await flush();
     wire.follows[0].opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    wire.follows[0].opts.onLevel?.();
     for (let i = 0; i < 12; i += 1) {
       await flush();
       nextOnce(wire)?.run();
@@ -930,6 +976,7 @@ test('a hand-over retry due after the stop asks nothing', async () => {
   wire.follows[0].answer.resolve(() => {});
   await flush();
   wire.follows[0].opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  wire.follows[0].opts.onLevel?.();
   await flush();
   const retry = [...wire.timers.values()].find((timer) => timer.once);
   stop();
@@ -949,6 +996,7 @@ test('a hand-over ping whose call threw is sent again a second later, within the
   wire.follows[0].answer.resolve(() => {});
   await flush();
   wire.follows[0].opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  wire.follows[0].opts.onLevel?.();
   await flush();
   const retry = nextOnce(wire);
   assert.equal(retry?.ms, HANDOVER_RETRY_MS, 'a call that threw is asked again a second later');
@@ -974,6 +1022,7 @@ test('a hand-over ping whose call never answers is sent again once the confirm w
   wire.follows[0].answer.resolve(() => {});
   await flush();
   wire.follows[0].opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  wire.follows[0].opts.onLevel?.();
   await flush();
   const wait = nextOnce(wire);
   assert.equal(wait?.ms, HANDOVER_CONFIRM_MS, 'the wait started at the send');
@@ -992,6 +1041,7 @@ test('a hand-over ping answered first and back live inside the confirm window is
   follow.answer.resolve(() => {});
   await flush();
   follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  follow.opts.onLevel?.();
   await flush();
   const confirm = [...wire.timers.values()].find((timer) => timer.once);
   assert.equal(confirm?.ms, HANDOVER_CONFIRM_MS, 'the answer came first: the page is waiting for the row');
@@ -1030,6 +1080,7 @@ test('THE HAND-OVER WAITS FOR THE JOIN\'S OWN READ (#1797): on a real numbered f
         }
       },
       onBusy: opts.onBusy,
+      onLevel: opts.onLevel,
     });
     wire.joinPage = () => {
       pageFollower.joined();
@@ -1062,4 +1113,25 @@ test('THE HAND-OVER WAITS FOR THE JOIN\'S OWN READ (#1797): on a real numbered f
   assert.equal(wire.pings.length, 1, 'its frame came back live, so no second ping');
   stop();
   output.stop();
+});
+
+test('the hand-over waits for a join read that reached the end of the log, not one that failed (#1698)', async () => {
+  const wire = scriptedWire();
+  const page = fakePage();
+  const { stop } = start(wire, page);
+  await boot(wire, { ...RESOLVED, seq: { epoch: 'e1', from: 7 } });
+  wire.follows[0].answer.resolve(() => {});
+  await flush();
+  const follow = wire.follows[0];
+  follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+  follow.opts.onBusy(true);
+  follow.opts.onBusy(false);
+  await flush();
+  assert.deepEqual(wire.pings, [], 'the join read failed: nothing was read, so no ping yet');
+  follow.opts.onBusy(true);
+  follow.opts.onLevel();
+  follow.opts.onBusy(false);
+  await flush();
+  assert.equal(wire.pings.length, 1, 'a read reached the end: the one ping goes');
+  stop();
 });

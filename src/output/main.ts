@@ -2219,16 +2219,17 @@ async function boot(): Promise<void> {
       // Everything up to here is applied — including the catch-up rows replayed above, which is
       // why this is the applied cursor and not the baseline the catch-up started from.
       from: lastAppliedId,
-      // The retry lives HERE rather than inside followControlLog: the shared follow takes a plain
-      // list, and a failed read that came back empty would end its refill walk early. Five tries,
-      // then the next hole in the live stream starts the walk again.
+      // The retry lives HERE rather than inside followControlLog. Five tries, then the read is
+      // answered as failed (null, never an empty list: #1698), and the next hole in the live
+      // stream, or the poll, starts the walk again.
       tail: async (after) => {
         const tail = await untilAnswered(() => controlOutputTail(outputSlug, after), { limit: 5 });
-        const rows = tail.ok ? tail.value : [];
+        if (!tail.ok) return null;
+        const rows = tail.value;
         const read = { counted: false };
         rows.forEach((row) => fromTail.set(row, read));
         // A read shorter than a page names where the boot's unread history ends (`bootGap`).
-        if (tail.ok) markHeld(gap.tailRead(rows, lastAppliedId));
+        markHeld(gap.tailRead(rows, lastAppliedId));
         return rows;
       },
       onRow: (row) => {
