@@ -27,7 +27,7 @@
 // READS ONLY ACCOUNTS MAY MAKE (#2800): a signed-out production page and its OBS dock take the
 // signed-out answer themselves; only a real project refuses the read, so only it can show none is made.
 // covers: src/backend/partialWrites.ts, src/components/home/useAutoPublish.ts
-// covers: src/control/productionDataApi.ts
+// covers: src/backend/productionCopies.ts, src/control/productionDataApi.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -310,33 +310,37 @@ test.describe('anonymous visitor (open editor)', () => {
     await expect(page.locator('.auth-card').getByTestId('auth-reason')).toContainText('control panel');
   });
 
-  test('signed out, a published production page and its OBS dock ask nothing only accounts may read', async ({ page }) => {
+  test('signed out, a published production page and its OBS dock ask nothing only accounts may read', async ({ page, context }) => {
     // #2800: each of these was refused (permission denied) and logged as a database ERROR on every
     // load of a signed-out page, the OBS dock among them, burying real errors in a show's logs.
-    const accountsOnly = /\/rest\/v1\/(rpc\/(partial_writes_state|auto_publish_state)|documents|control_shows|team_productions|teams|team_members)\b/;
+    const accountsOnly = /\/rest\/v1\/(rpc\/(partial_writes_state|auto_publish_state|production_copies_state|control_compose_graphics)|documents|control_shows|team_productions|teams|team_members)\b/;
     await page.goto('/app');
     await dismissWizard(page);
     await awaitDurableReady(page);
     const id = await page.evaluate(async () => {
-      const { createShowNamed, upsertShow } = await __noacgImport('/src/model/shows.ts');
-      const show = createShowNamed('Published Show');
-      upsertShow({ ...show, hostedSlug: 'signed-out-probe' });
-      return show.id as string;
+      const { createShowNamed, addGraphicToShow, loadShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+      const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+      const id = createShowNamed('Published Show').id as string;
+      const { error } = addGraphicToShow(id, variantsFor('lower-third')[0].create({}));
+      if (error) throw new Error(error);
+      upsertShow({ ...loadShows().find((s: { id: string }) => s.id === id), hostedSlug: 'signed-out-probe' });
+      return id;
     });
     await settleDurableWrites(page);
     for (const [view, shown] of [['production', 'production-page'], ['dock', 'live-dock']] as const) {
+      // A cold load, each: what the page asks as it boots is asked after the listener is on.
+      const cold = await context.newPage();
       const asked: string[] = [];
-      const record = (request: { url: () => string }) => { if (accountsOnly.test(request.url())) asked.push(request.url()); };
-      page.on('request', record);
-      // The page's own reads open to signed-out pages (the panel list) say it has asked what it asks
+      cold.on('request', (request) => { if (accountsOnly.test(request.url())) asked.push(request.url()); });
+      // The page's own read open to signed-out pages (the panel list) says it has asked what it asks
       // at open, so a page that had not loaded yet cannot pass for a quiet one.
-      const opened = page.waitForRequest(/\/rest\/v1\/rpc\/panel_list/);
-      await page.goto(`/app#/${view}/${id}`);
-      await expect(page.getByTestId(shown)).toBeVisible();
+      const opened = cold.waitForRequest(/\/rest\/v1\/rpc\/panel_list/);
+      await cold.goto(`/app#/${view}/${id}`);
+      await expect(cold.getByTestId(shown)).toBeVisible();
       await opened;
-      await page.waitForLoadState('networkidle');
-      page.off('request', record);
+      await cold.waitForLoadState('networkidle');
       expect(asked, `${view}: reads granted to accounts only`).toEqual([]);
+      await cold.close();
     }
   });
 

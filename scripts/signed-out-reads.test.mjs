@@ -1,4 +1,4 @@
-// guards: src/backend/supabase.ts, src/backend/partialWrites.ts, src/control/productionDataApi.ts
+// guards: src/backend/supabase.ts, src/backend/partialWrites.ts, src/backend/productionCopies.ts, src/control/productionDataApi.ts
 // A page without a session never asks for what the server grants to signed-in accounts only: it
 // takes the signed-out answer itself (#2800). The server would refuse it and log an ERROR for each
 // ask, and the OBS dock asks on every load. A sign-in is read at once, nothing kept from before.
@@ -38,7 +38,7 @@ function client() {
   return { sb, asked, supabase };
 }
 
-const live = () => ({ user: { id: 'me' }, expires_at: Math.floor(Date.now() / 1000) + 3600 });
+const live = () => ({ user: { id: 'me' } });
 
 test('signed out, partial writes are off without asking; a sign-in asks at once', async () => {
   const { sb, asked, supabase } = client();
@@ -51,12 +51,32 @@ test('signed out, partial writes are off without asking; a sign-in asks at once'
   assert.deepEqual(asked, ['rpc partial_writes_state']);
 });
 
-test('a session that expired and could not be refreshed asks nothing either', async () => {
+test('a sign-out takes effect at once: nothing kept from the signed-in reads, not even a failed one', async () => {
   const { sb, asked, supabase } = client();
-  sb.session = { user: { id: 'me' }, expires_at: Math.floor(Date.now() / 1000) - 60 };
   const pw = load('backend/partialWrites.ts', { './supabase': supabase });
-  assert.equal(await pw.partialWritesOn(), false);
+  sb.session = live();
+  assert.equal(await pw.partialWritesOn(), true);
+  sb.session = null;
+  assert.equal(await pw.partialWritesOn(), false, 'not the answer read while signed in, inside its 30 s');
+  sb.session = live();
+  sb.rpc = async (name) => {
+    asked.push(`rpc ${name}`);
+    return { data: null, error: { code: '08006', message: 'connection failure' } };
+  };
+  assert.equal(await pw.partialWritesKnown(), null, 'a failed read is unknown');
+  sb.session = null;
+  assert.equal(await pw.partialWritesKnown(), false, 'signed out is "off", whatever the last read was');
+  assert.deepEqual(asked, ['rpc partial_writes_state', 'rpc partial_writes_state']);
+});
+
+test('signed out, the production-copies switch is not asked', async () => {
+  const { sb, asked, supabase } = client();
+  const copies = load('backend/productionCopies.ts', { './supabase': supabase });
+  assert.equal(await copies.readCopiesState(), null);
   assert.deepEqual(asked, []);
+  sb.session = live();
+  await copies.readCopiesState();
+  assert.deepEqual(asked, ['rpc production_copies_state']);
 });
 
 test('signed out, a production has no data key to read; signed in, the owner reads it', async () => {

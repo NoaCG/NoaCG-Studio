@@ -152,24 +152,34 @@ export const SESSION_READ_TIMEOUT_MS = 6000;
 export async function readSessionBounded(
   sb: SupabaseClient,
 ): Promise<Session | null> {
+  const answer = await sessionWithin(sb);
+  return answer === 'unanswered' ? null : answer;
+}
+
+/** The session, null when there is none, or 'unanswered' when the read ran out of time. */
+async function sessionWithin(sb: SupabaseClient): Promise<Session | null | 'unanswered'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
       sb.auth.getSession(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), SESSION_READ_TIMEOUT_MS)),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SESSION_READ_TIMEOUT_MS); }),
     ]);
-    return result ? result.data.session : null;
+    return result ? result.data.session : 'unanswered';
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /**
- * Whether this page has a live session: one is held and has not expired (`getSession` refreshes an
- * expired one first, so one still expired here could not be refreshed). A read granted to signed-in
- * accounts only asks this first, and a page without a session takes the signed-out answer without
- * asking the server: the server would refuse it and log the refusal as an error (#2800).
+ * Whether this page may have a session. A read granted to signed-in accounts only asks this first,
+ * and a page that holds none takes the signed-out answer without asking the server: the server
+ * would refuse it and log the refusal as an error (#2800). The session `getSession` hands back is
+ * trusted as it is (it refreshes an expired one itself, and this machine's clock may be off). A read
+ * that runs out of time is not "signed out": a refresh on a slow network may still land, so the
+ * caller asks the server as it always did.
  */
 export async function hasSession(sb: SupabaseClient): Promise<boolean> {
-  const session = await readSessionBounded(sb);
-  return !!session && (!session.expires_at || session.expires_at * 1000 > Date.now());
+  return (await sessionWithin(sb)) !== null;
 }

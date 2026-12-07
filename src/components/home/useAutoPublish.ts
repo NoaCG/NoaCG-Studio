@@ -34,8 +34,10 @@ async function readSwitch(): Promise<boolean> {
  *  the function (no guard installed) is off, and so is `partial_writes` off (#2670 step 4). */
 async function readSwitchKnown(): Promise<boolean | null> {
   const sb = await getSupabase();
-  // Signed out it is off: the server grants the read to accounts only (#2800).
-  if (!sb || !(await hasSession(sb))) return false;
+  if (!sb) return false;
+  // Signed out it cannot be read (the server grants it to accounts only, #2800): unknown, as a
+  // failed read is, so a page still signing in keeps its state until the next read.
+  if (!(await hasSession(sb))) return null;
   const { data, error } = await sb.rpc('auto_publish_state');
   if (error) return error.code === 'PGRST202' ? false : null;
   return automaticUpdatesOn(data, () => partialWritesKnown());
