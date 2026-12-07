@@ -23,8 +23,9 @@
 // as `supabase db push` applies it (its statements and the ledger insert in one transaction, by
 // psql), with the presses running from 1 s before the apply until 3 s after its commit, which covers
 // PostgREST's reload. A press counts for the apply window when it was in flight at any moment of it.
-// Reported: max and p95 of the press round trip (press to the committed answer) in both windows,
-// the added delay (window max minus baseline max), the apply's own time, presses resent and failed,
+// Reported: max and p95 of the press round trip (press to the committed answer, or to giving up
+// after 10 s) in both windows, the baseline leaving out its first second of new connections; the
+// added delay (window max minus baseline max), the apply's own time, presses resent and failed,
 // and frames: every landed press must have left exactly one row on `seq-` and one on `cmd-` in
 // realtime.messages (a lost frame is the 0071 trigger swallowing a 250 ms lock timeout).
 // With --blocker-ms, each apply starts while another session holds an uncommitted ordinary write to
@@ -40,6 +41,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const LOCAL_ANON =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0';
@@ -48,6 +50,7 @@ const HEARTBEAT_EVERY_MS = 250;
 const PRODUCTIONS = 4;
 const LEAD_MS = 1000;
 const TAIL_MS = 3000;
+const WARMUP_MS = 1000;
 const RESEND_AFTER_MS = 50;
 const RESEND_CODES = new Set(['57014', '55P03', '40001', '40P01', '53300', 'PGRST000', 'PGRST001', 'PGRST002', 'PGRST003']);
 
@@ -74,7 +77,9 @@ export function percentile(values, p) {
 export function windowFigures(presses, from, to) {
   const inWindow = presses.filter((p) => p.at <= to && (p.done ?? Infinity) >= from);
   const landed = inWindow.filter((p) => p.ok);
-  const delays = landed.map((p) => p.done - p.at);
+  // A press that gave up counts its whole wait too: it is at least that late, so a stall long
+  // enough to fail every press can never read as no delay.
+  const delays = inWindow.filter((p) => p.done !== null).map((p) => p.done - p.at);
   return {
     presses: inWindow.length,
     failed: inWindow.length - landed.length,
@@ -84,9 +89,12 @@ export function windowFigures(presses, from, to) {
   };
 }
 
-/** One file's runs folded into the figures the receipt carries. */
+/** One file's runs folded into the figures the receipt carries; a figure no run has is null. */
 export function fileFigures(runs) {
-  const max = (key) => Math.max(...runs.map((r) => r[key] ?? 0));
+  const max = (key) => {
+    const values = runs.map((r) => r[key]).filter((v) => typeof v === 'number' && Number.isFinite(v));
+    return values.length ? Math.max(...values) : null;
+  };
   return {
     runs: runs.length,
     baselineMaxMs: max('baselineMaxMs'),
@@ -96,6 +104,7 @@ export function fileFigures(runs) {
     heartbeatMaxMs: max('heartbeatMaxMs'),
     applyMaxMs: max('applyMs'),
     failed: runs.reduce((n, r) => n + r.failed, 0),
+    heartbeatsFailed: runs.reduce((n, r) => n + (r.heartbeatsFailed ?? 0), 0),
     resent: runs.reduce((n, r) => n + r.resent, 0),
     lostFrames: runs.reduce((n, r) => n + r.lostFrames, 0),
   };
@@ -116,6 +125,9 @@ function args(argv) {
     else out.files.push(a);
   }
   if (!out.files.length) throw new Error('name at least one migration file');
+  for (const [name, value, min] of [['--runs', out.runs, 1], ['--baseline-s', out.baselineS, 1], ['--blocker-ms', out.blockerMs, 0]]) {
+    if (!Number.isInteger(value) || value < min) throw new Error(`${name} takes a whole number from ${min}`);
+  }
   assertLocal(out.db);
   assertLocal(out.api);
   return out;
@@ -145,7 +157,7 @@ async function setup(db) {
     ...shows.map((s) => `insert into public.control_shows (id, owner_id, title) values ('${s.id}', '${owner}', 'stall measurement');`),
     `select string_agg(id::text || ' ' || slug || ' ' || output_slug, E'\\n') from public.control_shows where owner_id = '${owner}';`,
   ].join('\n');
-  const rows = (await psql(db, ['-f', '-'], sql)).split('\n').filter(Boolean);
+  const rows = (await psql(db, ['--single-transaction', '-f', '-'], sql)).split('\n').filter(Boolean);
   const all = rows.map((r) => {
     const [id, slug, outputSlug] = r.split(' ');
     return { id, slug, outputSlug };
@@ -278,6 +290,11 @@ async function frames(db, stack) {
 
 async function applyOnce(db, file) {
   const text = readFileSync(file, 'utf8');
+  // The CLI runs such a statement outside the file's transaction (supabase/AGENTS.md, "A concurrent
+  // statement runs on its own"); one transaction here would fail it and measure other locks.
+  if (/^\s*(?:create\s+(?:unique\s+)?index|reindex)\b[^;]*\bconcurrently\b/im.test(text)) {
+    throw new Error(`${basename(file)} has a concurrent statement, which this harness does not apply the CLI's way`);
+  }
   const name = basename(file, '.sql');
   const version = name.split('_')[0];
   const ledger = `insert into supabase_migrations.schema_migrations (version, name, statements) values ('${version}', '${name.slice(version.length + 1)}', array[]::text[]) on conflict (version) do nothing;`;
@@ -316,35 +333,53 @@ async function measureFile(cfg, stack, file) {
   for (let run = 1; run <= cfg.runs; run++) {
     const before = await frames(cfg.db, stack);
     const loadHandle = load(cfg, stack);
-    await sleep(cfg.baselineS * 1000);
-    const baselineEnd = now();
-    await sleep(LEAD_MS);
-    // A spare production nobody presses on: the blocker's row is no client's row.
-    // The blocker commits `blockerMs` after the file starts, whatever the file is doing.
-    const blocking = cfg.blockerMs ? await blocker(cfg.db, stack.spare) : null;
-    const applying = applyOnce(cfg.db, file);
-    if (blocking) await sleep(cfg.blockerMs).then(() => blocking.release());
-    const { start, end } = await applying;
-    await sleep(TAIL_MS);
-    await loadHandle.stop();
+    const loadStart = now();
+    let blocking = null;
+    let start;
+    let end;
+    try {
+      await sleep(cfg.baselineS * 1000);
+      await sleep(LEAD_MS);
+      // A spare production nobody presses on: the blocker's row is no client's row.
+      // The blocker commits `blockerMs` after the file starts, whatever the file is doing.
+      blocking = cfg.blockerMs ? await blocker(cfg.db, stack.spare) : null;
+      const applying = applyOnce(cfg.db, file).then(
+        (r) => ({ r }),
+        (error) => ({ error }),
+      );
+      if (blocking) await sleep(cfg.blockerMs);
+      await blocking?.release();
+      blocking = null;
+      const applied = await applying;
+      if (applied.error) throw applied.error;
+      ({ start, end } = applied.r);
+      await sleep(TAIL_MS);
+    } finally {
+      await blocking?.release().catch(() => {});
+      await loadHandle.stop();
+    }
+    const baselineEnd = loadStart + cfg.baselineS * 1000;
     const after = await frames(cfg.db, stack);
-    const baseline = windowFigures(loadHandle.presses, -Infinity, baselineEnd);
+    // The first WARMUP_MS pay for new connections, which no apply causes.
+    const baseline = windowFigures(loadHandle.presses, loadStart + WARMUP_MS, baselineEnd);
     // A press in flight from the apply's start to TAIL_MS after its commit: the reload is in there.
     const window = windowFigures(loadHandle.presses.filter((p) => p.at > baselineEnd), start, end + TAIL_MS);
     const beatsWindow = windowFigures(loadHandle.beats.filter((p) => p.at > baselineEnd), start, end + TAIL_MS);
     const landed = after.rows - before.rows;
+    const ms = (v) => (v === null ? null : Math.round(v));
     const result = {
       run,
-      applyMs: Math.round(end - start),
-      baselineMaxMs: Math.round(baseline.maxMs),
-      baselineP95Ms: Math.round(baseline.p95Ms),
+      applyMs: ms(end - start),
+      baselineMaxMs: ms(baseline.maxMs),
+      baselineP95Ms: ms(baseline.p95Ms),
       windowPresses: window.presses,
-      windowMaxMs: Math.round(window.maxMs),
-      windowP95Ms: Math.round(window.p95Ms),
-      addedMs: Math.max(0, Math.round(window.maxMs - baseline.maxMs)),
-      heartbeatMaxMs: Math.round(beatsWindow.maxMs),
-      failed: loadHandle.presses.filter((p) => !p.ok).length + loadHandle.beats.filter((p) => !p.ok).length,
-      resent: loadHandle.presses.filter((p) => p.resent).length,
+      windowMaxMs: ms(window.maxMs),
+      windowP95Ms: ms(window.p95Ms),
+      addedMs: window.maxMs === null || baseline.maxMs === null ? null : Math.max(0, Math.round(window.maxMs - baseline.maxMs)),
+      heartbeatMaxMs: ms(beatsWindow.maxMs),
+      failed: window.failed,
+      heartbeatsFailed: beatsWindow.failed,
+      resent: window.resent,
       lostFrames: Math.max(0, landed - (after.seq - before.seq)) + Math.max(0, landed - (after.cmd - before.cmd)),
       errors: [...new Set(loadHandle.errors)],
       blockerMs: cfg.blockerMs,
@@ -364,16 +399,16 @@ async function main() {
   } finally {
     await teardown(cfg.db, stack.owner);
   }
-  console.log('\nfile | apply max | press baseline max | press max while applying | p95 while applying | added | heartbeat max | failed | resent | lost frames');
+  console.log('\nfile | apply max | press baseline max | press max while applying | p95 while applying | added | heartbeat max | presses failed | heartbeats failed | resent | lost frames');
   for (const r of receipts) {
     console.log(
-      `${r.file} | ${r.applyMaxMs} ms | ${r.baselineMaxMs} ms | ${r.windowMaxMs} ms | ${r.windowP95Ms} ms | ${r.addedMs} ms | ${r.heartbeatMaxMs} ms | ${r.failed} | ${r.resent} | ${r.lostFrames}`,
+      `${r.file} | ${r.applyMaxMs} ms | ${r.baselineMaxMs} ms | ${r.windowMaxMs} ms | ${r.windowP95Ms} ms | ${r.addedMs} ms | ${r.heartbeatMaxMs} ms | ${r.failed} | ${r.heartbeatsFailed} | ${r.resent} | ${r.lostFrames}`,
     );
   }
   if (cfg.json) writeFileSync(cfg.json, `${JSON.stringify(receipts, null, 2)}\n`);
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   main().catch((error) => {
     console.error(error.message);
     process.exit(1);

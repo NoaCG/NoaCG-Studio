@@ -25,10 +25,13 @@ test('a press counts for a window when it was in flight at any moment of it', ()
     { at: 0, done: 5, ok: true }, // before the window
     { at: 90, done: 400, ok: true, resent: true }, // sent before, landed inside: the stall it met
     { at: 150, done: 160, ok: true },
-    { at: 190, done: null, ok: false }, // never landed: failed, not a delay
+    { at: 190, done: null, ok: false }, // still out: failed, with no delay to count yet
     { at: 500, done: 505, ok: true }, // after the window
   ];
   assert.deepEqual(windowFigures(presses, 100, 200), { presses: 3, failed: 1, resent: 1, maxMs: 310, p95Ms: 310 });
+  // A press that gave up is at least as late as its wait, so a stall that fails every press reads
+  // as that stall, never as no delay.
+  assert.deepEqual(windowFigures([{ at: 100, done: 10_100, ok: false }], 0, 200), { presses: 1, failed: 1, resent: 0, maxMs: 10_000, p95Ms: 10_000 });
   assert.deepEqual(windowFigures([], 0, 1), { presses: 0, failed: 0, resent: 0, maxMs: null, p95Ms: null });
 });
 
@@ -43,7 +46,10 @@ test("a file's figures are its worst run, and its counts are summed", () => {
     heartbeatMaxMs: 20,
     applyMaxMs: 60,
     failed: 1,
+    heartbeatsFailed: 0,
     resent: 0,
     lostFrames: 2,
   });
+  // A figure no run has stays null rather than reading as 0 ms.
+  assert.equal(fileFigures([run({ windowMaxMs: null })]).windowMaxMs, null);
 });
