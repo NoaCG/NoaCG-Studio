@@ -1247,6 +1247,157 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await air.close();
 });
 
+test('the EXPORTED controller editor presses through the live-press rule: counted from air, kept only when the relay takes them, held in order (#1727)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const b64 = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const tpl = variantById('sb03')!.create({});
+    const { doc } = createGraphic(tpl, { name: 'House Score' });
+    const show = shows.createShowNamed('Derby Rule');
+    shows.addGraphicToShow(show.id, tpl, { graphicId: doc!.id });
+    const fresh0 = shows.loadShows().find((s) => s.id === show.id)!;
+    shows.updateShowCue(show.id, fresh0.cues![0].id, { label: 'Kick-off' });
+    const fresh = shows.loadShows().find((s) => s.id === show.id)!;
+    return (await buildShowZipFor(fresh, 'html-overlay')).generateAsync({ type: 'base64' });
+  });
+  const zip = await JSZip.loadAsync(b64, { base64: true });
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) {
+    if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  }
+  const { serve, rows } = relayServe(files);
+  const origin = 'http://derby-rule.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+  const program = (from = 0) => rows.slice(from).filter((r) => r.stream === 'program');
+  const goalA = ctl.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' });
+  const f1 = ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]');
+  const f3Row = ctl.locator('.field', { hasText: /^F3 · / });
+
+  // Previewed first, so the second controller below boots at a log head past 0.
+  await ctl.locator('.cue', { hasText: 'Kick-off' }).click();
+  await ctl.locator('#v-preview').click();
+  await expect.poll(() => rows.length).toBeGreaterThan(0);
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
+
+  // A correction typed and not aired is never the base of a press; air (0) is.
+  await f1.fill('20');
+  await f3Row.locator('input[type="number"]').fill('9');
+  let before = rows.length;
+  await goalA.click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' } });
+  await expect(f1).toHaveValue('1');
+  await f3Row.locator('button.step', { hasText: '+' }).click();
+  await expect.poll(() => program(before).length).toBe(2);
+  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' } });
+  await expect(f3Row.locator('input[type="number"]')).toHaveValue('1');
+
+  // A press whose send fails writes nothing into the cue: its box keeps the aired figure,
+  // and ✎ Update sends that, not the figure that never aired.
+  await ctl.route(`${origin}/relay/send`, (route) => route.abort(), { times: 1 });
+  let failures = 0;
+  ctl.on('requestfailed', (r) => void (r.url().endsWith('/relay/send') && failures++));
+  await goalA.click();
+  await expect.poll(() => failures).toBe(1);
+  await expect(f1).toHaveValue('1');
+  before = rows.length;
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect((program(before)[0].msg as { data: Record<string, string> }).data.f1).toBe('1');
+
+  // A ✎ Update made while a press is still out carries the press's figure, and once the relay takes
+  // it the cue keeps that figure, even when the press itself then fails.
+  const outstanding: Route[] = [];
+  await ctl.route(`${origin}/relay/send`, (route) => void outstanding.push(route), { times: 1 });
+  await goalA.click();
+  await expect.poll(() => outstanding.length).toBe(1);
+  before = rows.length;
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect((program(before)[0].msg as { data: Record<string, string> }).data.f1).toBe('2');
+  await outstanding[0].abort();
+  await expect.poll(() => failures).toBe(2);
+  await expect(f1).toHaveValue('2');
+
+  // An older press still out never stands over a newer one the relay took: +1 held (3), +1 taken
+  // (4), and ✎ Update sends 4.
+  const older: Route[] = [];
+  await ctl.route(`${origin}/relay/send`, (route) => void older.push(route), { times: 1 });
+  await goalA.click();
+  await expect.poll(() => older.length).toBe(1);
+  before = rows.length;
+  await goalA.click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' } });
+  await expect(f1).toHaveValue('4');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(2);
+  expect((program(before)[1].msg as { data: Record<string, string> }).data.f1).toBe('4');
+  await older[0].abort();
+  await expect.poll(() => failures).toBe(3);
+  await expect(f1).toHaveValue('4');
+
+  // A press with no answer in its send window (7 s, as the ledger lets it go) leaves the cue's
+  // values with it: ✎ Update then sends what aired (4), not the figure still unanswered.
+  const silent: Route[] = [];
+  await ctl.route(`${origin}/relay/send`, (route) => void silent.push(route), { times: 1 });
+  await goalA.click();
+  await expect.poll(() => silent.length).toBe(1);
+  await expect(f1).toHaveValue('5');
+  await expect(f1).toHaveValue('4', { timeout: 10_000 });
+  before = rows.length;
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect((program(before)[0].msg as { data: Record<string, string> }).data.f1).toBe('4');
+  await silent[0].abort();
+  await expect.poll(() => failures).toBe(4);
+
+  // Presses held during a second controller's boot read each count from the figure the one
+  // before it sends. That page boots at the log's head, its walk of the log held open; it learns the
+  // cue on air from its poll once this page takes it again.
+  await ctl.locator('#v-out').click();
+  await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).not.toHaveClass(/on-air/, { timeout: 10_000 });
+  const late = await context.newPage();
+  await routeOrigin(late, origin, serve);
+  // The read's own end is the only release: its 5 s fallback is off on this page, so the presses
+  // below are held however long a slow machine takes to reach them.
+  await late.addInitScript(() => {
+    const later = window.setTimeout;
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === 5000 ? 0 : later(run, ms, ...rest))) as typeof window.setTimeout;
+  });
+  const walks: Route[] = [];
+  await late.route(
+    (url) => url.pathname === '/relay/log' && url.searchParams.get('after') === '0',
+    (route) => void walks.push(route),
+  );
+  await late.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(late.locator('#mode')).toContainText('SHOW');
+  await expect.poll(() => walks.length).toBeGreaterThan(0);
+  await ctl.locator('#v-take').click();
+  await expect(late.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
+  before = rows.length;
+  const lateGoal = late.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' });
+  await lateGoal.click();
+  await lateGoal.click();
+  await late.waitForTimeout(500);
+  expect(program(before), 'held until the boot read is done').toEqual([]);
+  for (const walk of walks) await serve(walk);
+  await expect.poll(() => program(before).length).toBe(2);
+  expect(program(before).map((r) => (r.msg as { payload?: Record<string, string> }).payload)).toEqual([{ f1: '5' }, { f1: '6' }]);
+
+  await late.close();
+  await ctl.close();
+});
+
 // ── THE MATCH CLOCK ACROSS A RENDERER RELOAD (docs/SPORTS_PACK.md) ────────────────────────────
 // A clock is the one value that keeps moving with nobody commanding it, so a log of what was
 // SENT cannot rebuild it. The hosted /output renderer has attached a time origin since

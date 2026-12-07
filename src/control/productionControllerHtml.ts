@@ -460,7 +460,8 @@ var cursor = 0;
 // A PRESS DURING THE BOOT READ WAITS FOR IT (#2074). Booted at the log's head, the page reads the
 // whole log to learn where each imported clock stands (followClock). A press made before that read
 // is done would work from the design's starting clock, so it is held, in order, with its own
-// instant, and sent as soon as the read is done, or after 5 s if a read hangs.
+// instant, and sent as soon as the read is done, or after 5 s if a read hangs. A live press is held
+// whole and works out its figures at its turn, so each counts from the one before it.
 var bootRead = false;
 var heldPresses = [];
 function finishBootRead() {
@@ -468,21 +469,30 @@ function finishBootRead() {
   bootRead = true;
   var presses = heldPresses;
   heldPresses = [];
-  // Asked newest first, so a refused press gives back the field to what the press before it staged,
-  // and that one, refused too, gives it back in turn; then sent oldest first.
-  var going = presses.slice().reverse().map(function (p) { return !p.still || p.still(); }).reverse();
-  presses.forEach(function (p, i) { if (going[i]) send(p.items, p.at); });
+  presses.forEach(function (go) { go(); });
 }
-// still: a live press's instance check (livePress.ts), asked again once a held press goes.
-function send(items, at, still) {
+// A row that carries a cue's whole value set is built again when it goes, so a send held for the
+// boot read carries what the presses held before it moved.
+function cueRow(cue, stream) {
+  return { graphic: cue.graphic, stream: stream, cue: cue };
+}
+// then(ok, stamp): the relay's own answer to the POST, with the press number the send took. It is
+// not cut off by the send's window: a late success still keeps a press's figures in the cue.
+function send(items, at, then) {
   if (!relayOk) return;
   if (at === undefined) at = Date.now();
   if (!bootRead) {
-    if (still && still.staged) still.staged();
-    heldPresses.push({ items: items, at: at, still: still });
+    heldPresses.push(function () { send(items, at, then); });
     return;
   }
-  if (still && !still()) return;
+  // A program row of a cue's whole value set carries that cue's presses still out: once accepted,
+  // the cue keeps them too, so air and the cue agree whichever answer comes first.
+  var carried = [];
+  items = items.map(function (it) {
+    if (!it.cue) return it;
+    if (it.stream === 'program') carried.push({ cue: it.cue, out: pressedOut(it.cue) });
+    return { graphic: it.graphic, stream: it.stream, msg: cueUpdate(it.cue) };
+  });
   var clocked = withClocks(items, at);
   items = clocked.items;
   var noted = noteSent(items);
@@ -496,9 +506,14 @@ function send(items, at, still) {
     settleSent(noted, ok);
     if (!ok) clocked.failed();
   };
+  var reply = function (ok) {
+    answer(ok);
+    if (ok) carried.forEach(function (c) { keepPressed(c.cue, c.out.figures, noted.stamp, c.out.was); });
+    if (then) then(ok, noted.stamp);
+  };
   setTimeout(function () { answer(false); }, SENT_HOLD_MS);
   fetch('/relay/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items: items }) }).then(function (r) { answer(r.ok); }, function () { answer(false); });
+    body: JSON.stringify({ items: items }) }).then(function (r) { reply(r.ok); }, function () { reply(false); });
 }
 
 ${MATCH_CLOCK_PAGE_JS}
@@ -644,6 +659,29 @@ setInterval(readOverflow, 1000);
 // ── State: selection, drafts, and the per-stream tally (graphic -> cue id). ──
 var selectedId = PAYLOAD.cues.length ? PAYLOAD.cues[0].id : null;
 var drafts = {};   // cueId -> edited values overlay
+// cueId -> this page's live presses still out, oldest first, each { moved, was }: its moved figures
+// and what the draft held for them at the press. The cue's values carry them until the answer, so
+// a Take, an Update or a clock verb made meanwhile counts them, and only an accepted press writes
+// them into the draft. A field typed since the press is the operator's, and wins.
+var pressesOut = {};
+// cueId -> field -> the figure a live press last wrote into the draft.
+var pressWrote = {};
+function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+function untyped(cue, was, key) {
+  var now = (drafts[cue.id] || {})[key];
+  return now === was[key] || now === (pressWrote[cue.id] || {})[key];
+}
+// The figures of a cue's presses still out that no typing and no newer accepted send replaced,
+// newest last, and what the draft held for each at its press.
+function pressedOut(cue) {
+  var figures = {};
+  var was = {};
+  (pressesOut[cue.id] || []).forEach(function (p) {
+    var kept = rule.unreplaced(cue.graphic, p.moved, p.stamp);
+    for (var k in kept) if (has(kept, k) && untyped(cue, p.was, k)) { figures[k] = kept[k]; was[k] = p.was[k]; }
+  });
+  return { figures: figures, was: was };
+}
 var pvwLive = {};  // graphic -> cueId on the preview stream
 var pgmLive = {};  // graphic -> cueId on the program stream
 var started = Date.now();
@@ -677,6 +715,10 @@ function cueValues(cue) {
   for (var k in cue.values) out[k] = String(cue.values[k]);
   var d = drafts[cue.id] || {};
   for (var k2 in d) out[k2] = String(d[k2]);
+  if (pressesOut[cue.id]) {
+    var pressed = pressedOut(cue).figures;
+    for (var k3 in pressed) out[k3] = pressed[k3];
+  }
   return out;
 }
 // The cue's whole value set, and its place and size when the production holds any: what a Take,
@@ -756,7 +798,10 @@ function settleSent(noted, ok) {
   noted.entries.forEach(function (n) { rule.settle(n.graphic, n.entry, ok); });
   if (ok) noted.stops.forEach(function (g) { rule.stopped(g, noted.stamp); });
   noted.cues.forEach(function (c) {
-    var drop = function () { ownCues[c.graphic] = (ownCues[c.graphic] || []).filter(function (r) { return r !== c.row; }); };
+    var drop = function () {
+      ownCues[c.graphic] = (ownCues[c.graphic] || []).filter(function (r) { return r !== c.row; });
+      ownCuesBack(c.graphic);
+    };
     if (ok) setTimeout(drop, SENT_HOLD_MS); else drop();
   });
 }
@@ -780,6 +825,16 @@ function noteCue(row) {
   // Back in send order: the row is the oldest of this page's own still due with that cue.
   for (var i = 0; i < mine.length; i++) if (mine[i].cue === cue) { ownCues[row.graphic] = mine.slice(i + 1); break; }
   rule.heardCue(row.graphic, cue);
+  ownCuesBack(row.graphic);
+}
+// graphic -> presses waiting for this page's own Take there to come back, in press order.
+var cueWaiters = {};
+function ownCuesBack(graphic) {
+  if ((ownCues[graphic] || []).length > 0) return;
+  var waiting = cueWaiters[graphic] || [];
+  delete cueWaiters[graphic];
+  // After the poll's whole batch is applied, so a waiting press counts from all of it.
+  waiting.forEach(function (run) { setTimeout(run, 0); });
 }
 // A cue's values as prepared, without the editor's unsent typing.
 function preparedValue(cue, key) {
@@ -792,122 +847,161 @@ function preparedValue(cue, key) {
 function airBase(cue, key) {
   return rule.base(cue.graphic, key, preparedValue(cue, key));
 }
-// A pinned block's press: the cue on its graphic's layer, held to it after any wait.
-// A press refused after its wait (one held for the boot read) takes back the fields it staged into
-// the cue's draft, so a later Take never airs a figure that never aired. A field typed since keeps
-// what was typed.
-function pressOn(g, cue) {
-  var draftOf = function () { return drafts[cue.id] || {}; };
-  var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
-  var before = JSON.parse(JSON.stringify(draftOf()));
-  var pressed = null;
-  var check = rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); });
-  var still = function () {
-    var ok = check();
-    if (!ok && pressed) {
-      var draft = draftOf();
-      for (var k in pressed) {
-        if (!has(pressed, k) || draft[k] !== pressed[k]) continue;
-        if (has(before, k)) draft[k] = before[k]; else delete draft[k];
-      }
-      if (drafts[cue.id] && Object.keys(drafts[cue.id]).length === 0) delete drafts[cue.id];
-      if (editorCueId === cue.id) paintEditor();
-    }
-    return ok;
+// ── ONE LIVE PRESS (livePress.ts), from a pinned block or the editor: a ⚡ or a ± acts only on the
+// cue on its graphic's layer, asked again after any wait. A press made while this page's own Take
+// of that cue is still out waits for it to come back. build(at, baseOf) works out the send at the
+// press's turn (after the boot read, for one held for it), counting each moved figure from baseOf
+// (airBase), and answers { items, moved, said }. An editor ⚡ on a cue while its graphic's layer
+// holds no cue (offAir: an imported clock's Reset keeps its drawn time off air, #2117) is no live
+// press: it counts from the cue's own values. The moved figures ride on the cue's values while the
+// send is out (pressesOut) and are written into the draft only when the relay takes it: a failed
+// send leaves nothing behind. A field typed since the press keeps what was typed. ──
+function pressLive(g, cue, build, offAir) {
+  var at = Date.now();
+  var atPress = JSON.parse(JSON.stringify(drafts[cue.id] || {}));
+  var mine = ownCues[g.name] || [];
+  var taking = mine.length > 0 && mine[mine.length - 1].cue === cue.id;
+  var live = pgmLive[g.name] === cue.id || taking;
+  if (!live && !(offAir && !pgmLive[g.name] && mine.length === 0)) { feed('Nothing sent: ' + cue.label + ' is not on air.'); return; }
+  var baseOf = live ? function (key) { return airBase(cue, key); } : function (key) { return cueValues(cue)[key]; };
+  var press = function () {
+    var still = live ? rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); }) : null;
+    var go = function () {
+      if (!relayOk || (still && !still())) return;
+      var made = build(at, baseOf);
+      // The press number its send takes, which it takes at once.
+      var entry = { moved: made.moved, was: atPress, stamp: rule.nextStamp() };
+      (pressesOut[cue.id] || (pressesOut[cue.id] = [])).push(entry);
+      if (editorCueId === cue.id) repaintFields(cue, made.moved);
+      // Out of the cue's values once answered, or once its window ends with no answer, as the
+      // ledger lets it go then; a success that comes later still keeps its figures (keepPressed).
+      var settle = function () {
+        var left = (pressesOut[cue.id] || []).filter(function (p) { return p !== entry; });
+        if (left.length) pressesOut[cue.id] = left; else delete pressesOut[cue.id];
+        if (editorCueId === cue.id) repaintFields(cue, made.moved);
+      };
+      setTimeout(settle, SENT_HOLD_MS);
+      send(made.items, at, function (ok, stamp) {
+        if (ok) keepPressed(cue, made.moved, stamp, atPress);
+        settle();
+      });
+      feed(made.said);
+    };
+    if (bootRead) go(); else if (!still || still()) heldPresses.push(go);
   };
-  // Called as the press is held: what it staged is what differs from the draft at the press.
-  still.staged = function () {
-    var draft = draftOf();
-    pressed = {};
-    for (var k in draft) if (has(draft, k) && draft[k] !== before[k]) pressed[k] = draft[k];
-  };
-  return still;
+  if (taking) (cueWaiters[g.name] || (cueWaiters[g.name] = [])).push(press); else press();
+}
+// An accepted send's pressed figures into the cue's draft: those no send pressed after it replaced,
+// each unless the field was typed since (it no longer holds what it held at the press, nor what a
+// press last wrote there).
+function keepPressed(cue, pressed, stamp, was) {
+  var figures = rule.unreplaced(cue.graphic, pressed, stamp);
+  var wrote = pressWrote[cue.id] || (pressWrote[cue.id] = {});
+  for (var k in figures) {
+    if (!has(figures, k) || !untyped(cue, was, k)) continue;
+    (drafts[cue.id] || (drafts[cue.id] = {}))[k] = figures[k];
+    wrote[k] = figures[k];
+  }
+  if (editorCueId === cue.id) repaintFields(cue, figures);
+}
+function repaintFields(cue, figures) {
+  var values = cueValues(cue);
+  for (var k in figures) if (has(figures, k) && repaint[k]) repaint[k](values[k]);
 }
 
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
 // The SAME rule as controlModel.ts eventPayload (this page ships without it): payload fields ride
 // at the cue's current value; adjust fields (a goal's +1) ride moved by their delta, counted from
-// baseOf (anything that does not read as an integer counts from 0); set fields (a score
+// airBase (anything that does not read as an integer counts from 0); set fields (a score
 // board's "New game") ride at the figure the control declares; add fields (a puzzle's "Reveal
 // letter") ride with the source field's value appended as a line unless it is already one, and
 // remove fields with the last such line taken out - an empty source, or a line the list does not
-// hold, leaves the list off the wire. Every road is staged into the draft and repainted into the
-// box in the same breath - the press aired it, so it is what ⟳ TAKE re-sends. ──
-function fireEvent(g, cue, e, baseOf, still) {
-  var shown = editorCueId === cue.id;
-  var payload = null;
-  (e.payload || []).forEach(function (key) {
-    var v = cueValues(cue)[key];
-    if (v !== undefined) { payload = payload || {}; payload[key] = v; }
+// hold, leaves the list off the wire. Every moved field is kept in the cue once the relay takes the
+// press, which is what ⟳ TAKE re-sends (pressLive). offAir: the editor's own, on a cue not on air. ──
+function fireEvent(g, cue, e, offAir) {
+  pressLive(g, cue, function (at, baseOf) {
+    var values = cueValues(cue);
+    var payload = null;
+    var moved = {};
+    (e.payload || []).forEach(function (key) {
+      var v = values[key];
+      if (v !== undefined) { payload = payload || {}; payload[key] = v; }
+    });
+    var move = function (key, value) {
+      payload = payload || {};
+      payload[key] = value;
+      moved[key] = value;
+    };
+    var adjust = e.adjust || {};
+    for (var ak in adjust) {
+      if (!has(adjust, ak)) continue;
+      var cur = baseOf(ak);
+      move(ak, String((parseInt(String(cur == null ? '' : cur), 10) || 0) + adjust[ak]));
+    }
+    var setTo = e.set || {};
+    for (var sk in setTo) {
+      if (!has(setTo, sk)) continue;
+      move(sk, setTo[sk]);
+    }
+    // The list's non-empty lines, trimmed - controlModel.ts listLines, restated.
+    var listLines = function (value) {
+      var out = [];
+      String(value == null ? '' : value).split('\\n').forEach(function (line) { var l = line.trim(); if (l) out.push(l); });
+      return out;
+    };
+    var addTo = e.add || {};
+    for (var lk in addTo) {
+      if (!has(addTo, lk)) continue;
+      var addSource = values[addTo[lk]];
+      var addLine = String(addSource == null ? '' : addSource).trim();
+      if (!addLine) continue;
+      var added = listLines(baseOf(lk));
+      if (added.indexOf(addLine) === -1) added.push(addLine);
+      move(lk, added.join('\\n'));
+    }
+    var removeFrom = e.remove || {};
+    for (var rk in removeFrom) {
+      if (!has(removeFrom, rk)) continue;
+      var removeSource = values[removeFrom[rk]];
+      var removeLine = String(removeSource == null ? '' : removeSource).trim();
+      var kept = listLines(baseOf(rk));
+      var where = removeLine ? kept.lastIndexOf(removeLine) : -1;
+      if (where === -1) continue;
+      kept.splice(where, 1);
+      move(rk, kept.join('\\n'));
+    }
+    var eventRow = { graphic: cue.graphic, stream: 'program', msg: payload ? { t: 'event', event: e.event, payload: payload } : { t: 'event', event: e.event } };
+    // A CLOCK VERB writes the clock's own value around its event row, in one batch so the
+    // relay's order is the order the renderer applies, counted from the cue's values with this
+    // page's presses still out. The value is kept in the cue like a moved field, which is what
+    // puts it on every later ⟳ TAKE and ✎ Update: a stamped value is idempotent, so re-sending it a
+    // minute later still resolves to the right second, where a plain snapshot dragged a running
+    // clock back to it on every score bump.
+    var effect = clockEffectFor(g, cue, e.event, at);
+    var items = [];
+    if (effect) {
+      moved[effect.field] = effect.value;
+      var cd = {};
+      cd[effect.field] = effect.value;
+      var clockRow = { graphic: cue.graphic, stream: 'program', msg: { t: 'update', data: cd } };
+      if (effect.when === 'before') items.push(clockRow);
+      items.push(eventRow);
+      if (effect.when === 'after') items.push(clockRow);
+    } else {
+      items.push(eventRow);
+    }
+    return { items: items, moved: moved, said: '⚡ ' + e.label + ': ' + cue.graphic };
+  }, offAir);
+}
+// A ± press on a number field: that field alone, a partial straight to program, counted from airBase.
+function bumpLive(g, cue, c, dir) {
+  pressLive(g, cue, function (at, baseOf) {
+    var s = c.step != null ? c.step : 1;
+    var next = String((parseFloat(baseOf(c.key)) || 0) + dir * s);
+    var data = {};
+    data[c.key] = next;
+    return { items: [{ graphic: g.name, stream: 'program', msg: { t: 'update', data: data } }], moved: data, said: '± ' + c.label + ': ' + next + ' · ' + g.name };
   });
-  var stage = function (key, value) {
-    payload = payload || {};
-    payload[key] = value;
-    if (!drafts[cue.id]) drafts[cue.id] = {};
-    drafts[cue.id][key] = value;
-    if (shown && repaint[key]) repaint[key](value);
-  };
-  var adjust = e.adjust || {};
-  for (var ak in adjust) {
-    if (!Object.prototype.hasOwnProperty.call(adjust, ak)) continue;
-    var cur = baseOf(ak);
-    stage(ak, String((parseInt(String(cur == null ? '' : cur), 10) || 0) + adjust[ak]));
-  }
-  var setTo = e.set || {};
-  for (var sk in setTo) {
-    if (!Object.prototype.hasOwnProperty.call(setTo, sk)) continue;
-    stage(sk, setTo[sk]);
-  }
-  // The list's non-empty lines, trimmed - controlModel.ts listLines, restated.
-  var listLines = function (value) {
-    var out = [];
-    String(value == null ? '' : value).split('\\n').forEach(function (line) { var l = line.trim(); if (l) out.push(l); });
-    return out;
-  };
-  var addTo = e.add || {};
-  for (var lk in addTo) {
-    if (!Object.prototype.hasOwnProperty.call(addTo, lk)) continue;
-    var addSource = cueValues(cue)[addTo[lk]];
-    var addLine = String(addSource == null ? '' : addSource).trim();
-    if (!addLine) continue;
-    var added = listLines(baseOf(lk));
-    if (added.indexOf(addLine) === -1) added.push(addLine);
-    stage(lk, added.join('\\n'));
-  }
-  var removeFrom = e.remove || {};
-  for (var rk in removeFrom) {
-    if (!Object.prototype.hasOwnProperty.call(removeFrom, rk)) continue;
-    var removeSource = cueValues(cue)[removeFrom[rk]];
-    var removeLine = String(removeSource == null ? '' : removeSource).trim();
-    var kept = listLines(baseOf(rk));
-    var at = removeLine ? kept.lastIndexOf(removeLine) : -1;
-    if (at === -1) continue;
-    kept.splice(at, 1);
-    stage(rk, kept.join('\\n'));
-  }
-  var eventRow = { graphic: cue.graphic, stream: 'program', msg: payload ? { t: 'event', event: e.event, payload: payload } : { t: 'event', event: e.event } };
-  // A CLOCK VERB writes the clock's own value around its event row, in one batch so the
-  // relay's order is the order the renderer applies. The value is also STAGED into the cue's
-  // draft, which is what puts it on every later ⟳ TAKE and ✎ Update: a stamped value is
-  // idempotent, so re-sending it a minute later still resolves to the right second, where a
-  // plain snapshot dragged a running clock back to it on every score bump.
-  var effect = clockEffectFor(g, cue, e.event, Date.now());
-  var items = [];
-  if (effect) {
-    if (!drafts[cue.id]) drafts[cue.id] = {};
-    drafts[cue.id][effect.field] = effect.value;
-    var cd = {};
-    cd[effect.field] = effect.value;
-    var clockRow = { graphic: cue.graphic, stream: 'program', msg: { t: 'update', data: cd } };
-    if (effect.when === 'before') items.push(clockRow);
-    items.push(eventRow);
-    if (effect.when === 'after') items.push(clockRow);
-    if (shown && clockBox) clockBox.value = clockPlain(effect.value);
-  } else {
-    items.push(eventRow);
-  }
-  send(items, undefined, still);
-  feed('⚡ ' + e.label + ': ' + cue.graphic);
 }
 
 // A pick option's press: the event with its field SET to the option (controlModel's pickButton).
@@ -1020,9 +1114,7 @@ function buildStack() {
     events.className = 'events';
     arrangedInto(events, g, function (e) {
       var cue = onAir();
-      if (!cue) return;
-      var still = pressOn(g, cue);
-      if (still()) fireEvent(g, cue, e, function (key) { return airBase(cue, key); }, still);
+      if (cue) fireEvent(g, cue, e);
     });
     if (events.firstChild) block.appendChild(events);
     // The ± LIVE NUMBERS: every number field no ⚡ event carries as payload.
@@ -1045,18 +1137,7 @@ function buildStack() {
         b.textContent = d[1];
         b.onclick = function () {
           var cue = onAir();
-          if (!cue) return;
-          var still = pressOn(g, cue);
-          if (!still()) return;
-          var s = c.step != null ? c.step : 1;
-          var next = String((parseFloat(airBase(cue, c.key)) || 0) + d[0] * s);
-          if (!drafts[cue.id]) drafts[cue.id] = {};
-          drafts[cue.id][c.key] = next;
-          if (editorCueId === cue.id && repaint[c.key]) repaint[c.key](next);
-          var data = {};
-          data[c.key] = next;
-          send([{ graphic: g.name, stream: 'program', msg: { t: 'update', data: data } }], undefined, still);
-          feed('± ' + c.label + ': ' + next + ' · ' + g.name);
+          if (cue) bumpLive(g, cue, c, d[0]);
         };
         pair.appendChild(b);
       });
@@ -1107,7 +1188,7 @@ function takeTo(stream) {
     }
   }
   items.push(
-    { graphic: cue.graphic, stream: stream, msg: cueUpdate(cue) },
+    cueRow(cue, stream),
     { graphic: cue.graphic, stream: stream, msg: { t: 'play' } },
     { graphic: cue.graphic, stream: stream, msg: { t: 'cue', cue: cue.id } },
   );
@@ -1117,7 +1198,7 @@ function takeTo(stream) {
 function updateLive() {
   var cue = cueById(selectedId);
   if (!cue || pgmLive[cue.graphic] !== cue.id) return;
-  send([{ graphic: cue.graphic, stream: 'program', msg: cueUpdate(cue) }]);
+  send([cueRow(cue, 'program')]);
   feed('✎ Update: ' + cue.label);
 }
 function nextLive() {
@@ -1455,21 +1536,8 @@ function paintEditor() {
       // that is on both streams (the usual case after a Take) shows the staged version on PVW
       // and the aired one on PGM — which is what makes the pair worth having.
       if (pvwLive[cue.graphic] === cue.id) {
-        send([{ graphic: cue.graphic, stream: 'preview', msg: cueUpdate(cue) }]);
+        send([cueRow(cue, 'preview')]);
       }
-    };
-    // THE ONE DATA WRITE THAT AIRS IMMEDIATELY (docs/PLAYOUT_DASHBOARD.md §7c): a −/+ press on
-    // a number field of the ON-AIR cue. PARTIAL on purpose — only that key travels, because ✎
-    // Update sends the cue's whole value set and riding it would publish every other staged
-    // edit too: a score bump must never air a half-typed name. The staged value is mirrored in
-    // the same breath, so the visible input and the aired figure cannot drift.
-    var bumpLive = function (val) {
-      if (!drafts[cue.id]) drafts[cue.id] = {};
-      drafts[cue.id][c.key] = val;
-      var data = {};
-      data[c.key] = String(val);
-      send([{ graphic: cue.graphic, stream: 'program', msg: { t: 'update', data: data } }]);
-      feed('± ' + c.label + ': ' + val + ' · ' + cue.graphic);
     };
     var input;
     if (c.kind === 'lines') { input = document.createElement('textarea'); }
@@ -1544,18 +1612,17 @@ function paintEditor() {
         sb.textContent = label;
         sb.title = 'Stages this number: it is set on air by its own ⚡ action';
         sb.onclick = function () {
+          // THE ONE DATA WRITE THAT AIRS IMMEDIATELY (docs/PLAYOUT_DASHBOARD.md §7c): a −/+ press
+          // on a number field of the ON-AIR cue, through the live-press rule (bumpLive). PARTIAL on
+          // purpose — only that key travels, because ✎ Update sends the cue's whole value set and
+          // riding it would publish every other staged edit too: a score bump must never air a
+          // half-typed name. The greying above is the affordance; the rule is the same fact
+          // enforced, so a press that beats the poll cannot air on a cue that is no longer live.
+          if (bumpsAir) { bumpLive(g, cue, c, dir); return; }
           var s = c.step != null ? c.step : 1;
           var next = String((parseFloat(input.value) || 0) + dir * s);
-          // The greying above is the affordance; this is the same fact enforced, so a press
-          // that beats the poll cannot air on a cue that is no longer live.
-          if (bumpsAir) {
-            if (pgmLive[cue.graphic] !== cue.id) return;
-            input.value = next;
-            bumpLive(next);
-          } else {
-            input.value = next;
-            stage(next);
-          }
+          input.value = next;
+          stage(next);
         };
         // The bumping pair's enabled state and words are painted from the tally, every poll.
         if (bumpsAir) stepButtons.push({ el: sb, label: c.label });
@@ -1580,8 +1647,8 @@ function paintEditor() {
     input.value = raw;
     input.oninput = function () { stage(input.value); };
     // A text box, a line list or a dropdown an ⚡ event moves (a set, an add, a remove) is
-    // repainted like a number; the clock box keeps its plain-time reading and its own verbs.
-    if (clockBox !== input) repaint[c.key] = function (value) { input.value = value; };
+    // repainted like a number; the clock box shows the plain time of the value it is given.
+    repaint[c.key] = clockBox === input ? function (value) { input.value = clockPlain(value); } : function (value) { input.value = value; };
     box.appendChild(input);
     fields.appendChild(box);
   });
@@ -1607,9 +1674,7 @@ function paintEditor() {
   events.innerHTML = '';
   // A PINNED graphic's controls are its block in the stack above, so nothing is drawn twice.
   if (PINNED.indexOf(cue.graphic) === -1) {
-    arrangedInto(events, g, function (e) {
-      fireEvent(g, cue, e, function (key) { return cueValues(cue)[key]; });
-    });
+    arrangedInto(events, g, function (e) { fireEvent(g, cue, e, true); });
   }
 }
 
