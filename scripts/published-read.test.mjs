@@ -121,15 +121,17 @@ test('the whole payload is a current head with its parts composed by the server,
   assert.equal(selected(sb.requests[0]), 'ver:published_ver, head:published_head, panel');
   assert.deepEqual(sb.requests[1][0], ['rpc', 'control_compose_graphics', { p_show: 'p', p_refs: head.graphics }]);
 
-  // Stale, or the server could not compose (a part gone, an older server): output as stored.
-  for (const answers of [
-    [{ data: { ver: VER, head: { ...head, ver: { n: 2 } }, panel: [] }, error: null }],
-    [{ data: { ver: VER, head, panel: [] }, error: null }, { data: null, error: null }],
-    [{ data: { ver: VER, head, panel: [] }, error: null }, { data: null, error: { code: 'PGRST202', message: 'no function' } }],
-  ]) {
-    const whole = { output: { v: 1, graphics: [] }, panel: [] };
-    const sb2 = client([...answers, { data: whole, error: null }]);
-    assert.deepEqual((await readPublishedOutput(sb2, 'p', true)).data, whole);
-    assert.equal(selected(sb2.requests.at(-1)), 'output, panel');
+  // Stale: output as stored.
+  const whole = { output: { v: 1, graphics: [] }, panel: [] };
+  const stale = client([{ data: { ver: VER, head: { ...head, ver: { n: 2 } }, panel: [] }, error: null }, { data: whole, error: null }]);
+  assert.deepEqual((await readPublishedOutput(stale, 'p', true)).data, whole);
+  assert.equal(selected(stale.requests.at(-1)), 'output, panel');
+  // Current but not composed (a part gone, the call refused): an error, never the older output (0134).
+  for (const answer of [{ data: null, error: null }, { data: null, error: { code: 'PGRST202', message: 'no function' } }]) {
+    const sb2 = client([{ data: { ver: VER, head, panel: [] }, error: null }, answer, { data: whole, error: null }]);
+    const got = await readPublishedOutput(sb2, 'p', true);
+    assert.equal(got.data, null);
+    assert.ok(got.error);
+    assert.equal(sb2.requests.length, 2);
   }
 });

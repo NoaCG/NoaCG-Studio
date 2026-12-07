@@ -59,7 +59,7 @@ export async function readPublishedKeys(
 /**
  * The whole published payload as `output`, with the panel: from a current head and its stored parts
  * (`control_compose_graphics`, 0120, the images inline as `output` holds them), else `output` as
- * stored. With partial writes off the first read also names `output`, so a row without a current
+ * stored. A current head the server cannot compose answers an error, never the older `output`. With partial writes off the first read also names `output`, so a row without a current
  * head is one statement, as before.
  */
 export async function readPublishedOutput(sb: Sb, id: string, inParts?: boolean): Promise<PublishedAnswer> {
@@ -70,6 +70,8 @@ export async function readPublishedOutput(sb: Sb, id: string, inParts?: boolean)
     if (head && typeof head === 'object' && headCurrent(read.data.ver, head.ver)) {
       const composed = await sb.rpc('control_compose_graphics', { p_show: id, p_refs: Array.isArray(head.graphics) ? head.graphics : [] });
       if (!composed.error && Array.isArray(composed.data)) return { data: { output: { ...head, graphics: composed.data }, panel: read.data.panel }, error: null };
+      // Not `output`: since 0134 it is an older publication while the head is current.
+      return { data: null, error: composed.error ?? { message: 'the published graphics could not be composed' } };
     }
     if (!on) return { data: { output: read.data.output, panel: read.data.panel }, error: null };
   } else if (!read.error) return read;

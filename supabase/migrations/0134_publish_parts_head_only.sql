@@ -40,10 +40,15 @@
 -- publish wrote last) or a part the head names is missing, which the publish refuses to write.
 --
 -- Backwards compatible with every open page and output: no signature, column, grant or policy
--- changes; each function answers as it did. A page built before this reads `output` itself only
--- with partial_writes off, and nothing here changes while the switch stays off. Revert: create control_publish_parts again as 0129 defines
--- it and control_head_current as 0133 defines it, then drop control_parts_stored. A whole publish
--- after the revert brings `output` current again.
+-- changes; each function answers as it did. Nothing changes while partial_writes stays off: no
+-- publish in parts runs. With it on, a page built before #3014 (step 2) still reads keys of
+-- `output` before a publish, so it may build on an older publication; its write is filtered on the
+-- stored stamp and answers `moved` when that stamp moved. Such pages are gone once the step 2 build
+-- has been out for a day. A page built since then and before this reads `output` with the switch
+-- off, which is current until the switch is turned off after publishes in parts.
+-- Revert: create control_publish_parts again as 0129 defines it and control_head_current as 0133
+-- defines it, then drop control_parts_stored. A whole publish after the revert brings `output`
+-- current again.
 
 set lock_timeout = '2s';
 set statement_timeout = '30s';
