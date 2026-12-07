@@ -21,7 +21,8 @@
 //    measured to hosted staging. TCP rather than HTTP, so REST, auth, storage and the Realtime
 //    websocket all pay it with no protocol code. Not toxiproxy: it does the same thing per
 //    connection, but it is a binary or an image to fetch and an API to drive, where this is the
-//    proxy the #2684 diagnoses already used (evidence/phase-9-latency-diagnosis/tools/delayproxy.mjs).
+//    proxy the #2684 diagnoses already used
+//    (docs/work-specs/live-publishing/evidence/phase-9-latency-diagnosis/tools/delayproxy.mjs).
 //    The proxied URL is still 127.0.0.1:<port>, so e2e/_configured-guard.ts admits it as local.
 //    What it does not model: a TLS handshake on a new connection, and a slow or sick server.
 //
@@ -42,7 +43,9 @@ import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { isLocalStackUrl } from './configured-target.mjs';
+import { median } from './staging-health.mjs';
 
 export const DEFAULT_DELAY_MS = 100;
 export const FREE_PLAN_DB_MB = 500;
@@ -141,27 +144,27 @@ function dbContainer(project = process.env.NOACG_STACK_PROJECT) {
 const DB_PASSWORD = 'postgres';
 
 /**
- * Run SQL inside the stack's database container; returns the trimmed output. As `supabase_admin`,
- * the stack's superuser: `postgres` may not alter GoTrue's and storage's reserved roles.
+ * Run SQL inside the stack's database container; resolves to the trimmed output. As
+ * `supabase_admin`, the stack's superuser: `postgres` may not alter GoTrue's and storage's reserved
+ * roles. Asynchronous on purpose: the watcher shares its process with the proxy, and a blocking
+ * `docker exec` every 2 s would hold every proxied chunk for its duration.
  */
 export function psql(sql, container = dbContainer()) {
-  const r = spawnSync('docker', ['exec', '-e', `PGPASSWORD=${DB_PASSWORD}`, '-i', container, 'psql', '-U', 'supabase_admin', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-tAq'], { input: sql, encoding: 'utf8', windowsHide: true });
-  if (r.status !== 0) throw new Error(`psql failed (${r.status}): ${r.stderr.trim()}`);
-  return r.stdout.trim();
+  return new Promise((resolve, reject) => {
+    const child = spawn('docker', ['exec', '-e', `PGPASSWORD=${DB_PASSWORD}`, '-i', container, 'psql', '-U', 'supabase_admin', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-tAq'], { windowsHide: true });
+    let out = '', err = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    child.stderr.on('data', (chunk) => { err += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => (code === 0 ? resolve(out.trim()) : reject(new Error(`psql failed (${code}): ${err.trim()}`))));
+    child.stdin.end(sql);
+  });
 }
 
-export const dbBytes = (container) => Number(psql(`select pg_database_size('postgres');`, container));
+export const dbBytes = async (container) => Number(await psql(`select pg_database_size('postgres');`, container));
 
 /** Over `capBytes`? The rule, apart from the database, so it can be tested. */
 export const overCap = (bytes, capBytes) => bytes > capBytes;
-
-/** One poll: over `capBytes`, set the flag. Returns what it saw and whether it latched. */
-export function enforceCap(capBytes, container = dbContainer()) {
-  const bytes = dbBytes(container);
-  if (!overCap(bytes, capBytes)) return { bytes, latched: false };
-  psql(flagSql(true), container);
-  return { bytes, latched: true };
-}
 
 // ── state ───────────────────────────────────────────────────────────────────────────────────
 
@@ -186,12 +189,6 @@ function exportEnv(pairs) {
   else for (const [k, v] of Object.entries(pairs)) console.log(`export ${k}=${v}`);
 }
 
-export function median(values) {
-  const s = [...values].sort((a, b) => a - b);
-  const m = Math.floor(s.length / 2);
-  return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
-}
-
 // ── commands ────────────────────────────────────────────────────────────────────────────────
 
 function arg(args, name, fallback) {
@@ -207,11 +204,12 @@ function directUrl() {
 }
 
 async function up(args) {
-  if (readState()?.pid && alive(readState().pid)) throw new Error('hosted-like mode is already up for this stack; run `down` first');
+  const previous = readState();
+  if (previous?.pid && alive(previous.pid)) throw new Error('hosted-like mode is already up for this stack; run `down` first');
   const direct = directUrl();
   const delayMs = Number(arg(args, 'delay-ms', DEFAULT_DELAY_MS));
   const capBytes = Number(arg(args, 'cap-mb', FREE_PLAN_DB_MB)) * MB;
-  psql(INSTALL_SQL); // also fails here, not in the background, when the stack is not there
+  await psql(INSTALL_SQL); // also fails here, not in the background, when the stack is not there
   await hookLoaded(direct);
   mkdirSync(stateDir(), { recursive: true });
   rmSync(statePath(), { force: true });
@@ -221,11 +219,12 @@ async function up(args) {
   });
   child.unref();
   const deadline = Date.now() + 15_000;
-  while (!readState()?.port) {
+  let started;
+  while (!(started = readState())?.port) {
     if (Date.now() > deadline || child.exitCode !== null) throw new Error(`the proxy did not start; see ${join(stateDir(), 'serve.log')}`);
-    await new Promise((r) => setTimeout(r, 100));
+    await sleep(100);
   }
-  const { port } = readState();
+  const { port, peakBytes } = started;
   const proxied = `http://127.0.0.1:${port}`;
   // Both URL spellings, not the browser's alone: the api/ handlers the dev server mounts read
   // SUPABASE_URL first. The keys stay as the stack action exported them; the proxy does not change
@@ -235,7 +234,7 @@ async function up(args) {
     SUPABASE_URL: proxied,
     HOSTED_LIKE_DIRECT_URL: direct,
   });
-  console.log(`Hosted-like mode up: ${proxied} -> ${direct}, ${delayMs} ms each way; database cap ${fmtMb(capBytes)} (now ${fmtMb(readState().peakBytes)}).`);
+  console.log(`Hosted-like mode up: ${proxied} -> ${direct}, ${delayMs} ms each way; database cap ${fmtMb(capBytes)} (now ${fmtMb(peakBytes)}).`);
 }
 
 /**
@@ -251,7 +250,7 @@ async function hookLoaded(direct) {
     const body = await r.json().catch(() => null);
     if (body?.code === '25006') return;
     last = `${r.status} ${body?.code ?? ''}`;
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await sleep(200);
   }
   throw new Error(`PostgREST did not load the size cap's pre-request function within 15 s (last answer ${last}), so writes over the cap would not be refused`);
 }
@@ -262,22 +261,22 @@ async function serve(args) {
   const capBytes = Number(arg(args, 'cap-bytes'));
   const container = dbContainer();
   const proxy = await startDelayProxy({ target: { host: target.hostname, port: Number(target.port) }, delayMs });
-  const state = { pid: process.pid, port: proxy.port, target: target.origin, delayMs, capBytes, peakBytes: dbBytes(container), latched: null, pollErrors: 0 };
+  const state = { pid: process.pid, port: proxy.port, delayMs, capBytes, peakBytes: await dbBytes(container), latched: null, pollErrors: 0 };
   writeState(state);
-  const poll = () => {
+  const poll = async () => {
     try {
-      const seen = state.latched ? { bytes: dbBytes(container), latched: false } : enforceCap(capBytes, container);
-      state.peakBytes = Math.max(state.peakBytes, seen.bytes);
+      const bytes = await dbBytes(container);
+      state.peakBytes = Math.max(state.peakBytes, bytes);
       state.lastOkPoll = new Date().toISOString();
-      if (seen.latched) {
-        state.latched = { at: new Date().toISOString(), bytes: seen.bytes };
-        console.log(`::error title=Database over the free plan's size::${fmtMb(seen.bytes)} is over the ${fmtMb(capBytes)} cap. Writes through PostgREST are now refused, as a free project would refuse them.`);
+      if (!state.latched && overCap(bytes, capBytes)) {
+        await psql(flagSql(true), container);
+        state.latched = { at: new Date().toISOString(), bytes };
+        console.log(`::error title=Database over the free plan's size::${fmtMb(bytes)} is over the ${fmtMb(capBytes)} cap. Writes through PostgREST are now refused, as a free project would refuse them.`);
       }
     } catch (e) {
       state.pollErrors += 1;
       console.log(`size poll failed: ${e.message}`);
     }
-    state.lastPoll = new Date().toISOString();
     writeState(state);
     // On after the latch too, so the peak stays true while auth and storage go on writing.
     setTimeout(poll, POLL_MS);
@@ -288,8 +287,8 @@ async function serve(args) {
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
-/** Sign in directly (untimed) and return an access token. */
-async function signIn(direct) {
+/** Sign in directly (untimed) as the test account; returns its request headers. */
+async function signedInHeaders(direct) {
   const r = await fetch(`${direct}/auth/v1/token?grant_type=password`, {
     method: 'POST',
     headers: { apikey: process.env.VITE_SUPABASE_ANON_KEY, 'content-type': 'application/json' },
@@ -297,7 +296,7 @@ async function signIn(direct) {
   });
   const body = await r.json().catch(() => ({}));
   if (!body.access_token) throw new Error(`the test account could not sign in (${r.status}); E2E_EMAIL and E2E_PASSWORD must name an account on this stack`);
-  return body.access_token;
+  return { apikey: process.env.VITE_SUPABASE_ANON_KEY, authorization: `Bearer ${body.access_token}` };
 }
 
 /** Times `tries` reads over one kept-alive connection, after one untimed read that opens it. */
@@ -319,8 +318,7 @@ async function probe() {
   const state = readState();
   if (!state?.port || !alive(state.pid)) throw new Error('hosted-like mode is not up; run `up` first');
   const direct = directUrl();
-  const token = await signIn(direct);
-  const headers = { apikey: process.env.VITE_SUPABASE_ANON_KEY, authorization: `Bearer ${token}` };
+  const headers = await signedInHeaders(direct);
   const near = await timeReads(direct, headers);
   const far = await timeReads(`http://127.0.0.1:${state.port}`, headers);
   summary([
@@ -351,8 +349,7 @@ async function insertDoc(base, headers, name) {
 async function capSelfcheck() {
   const direct = directUrl();
   const container = dbContainer();
-  const token = await signIn(direct);
-  const headers = { apikey: process.env.VITE_SUPABASE_ANON_KEY, authorization: `Bearer ${token}` };
+  const headers = await signedInHeaders(direct);
   const made = [];
   const fail = (why) => { throw new Error(`the size cap does not refuse writes: ${why}`); };
   try {
@@ -360,18 +357,19 @@ async function capSelfcheck() {
     if (before.status !== 201) fail(`a write below the cap was refused (${before.status} ${before.code})`);
     made.push(before.id);
 
-    // A cap just above today's size, then enough rows to pass it, then the watcher's own poll.
-    const startBytes = dbBytes(container);
+    // A cap just above today's size, then enough rows to pass it, then the watcher's own rule.
+    const startBytes = await dbBytes(container);
     const capBytes = startBytes + 4 * MB;
-    psql('drop schema if exists hosted_like_fill cascade; create schema hosted_like_fill; create table hosted_like_fill.rows as select md5(random()::text) || md5(random()::text) || md5(random()::text) as v from generate_series(1, 80000);', container);
-    const seen = enforceCap(capBytes, container);
-    if (!seen.latched) fail(`${fmtMb(seen.bytes)} did not pass a ${fmtMb(capBytes)} cap, so the cap never acted`);
+    await psql('drop schema if exists hosted_like_fill cascade; create schema hosted_like_fill; create table hosted_like_fill.rows as select md5(random()::text) || md5(random()::text) || md5(random()::text) as v from generate_series(1, 80000);', container);
+    const seen = { bytes: await dbBytes(container) };
+    if (!overCap(seen.bytes, capBytes)) fail(`${fmtMb(seen.bytes)} did not pass a ${fmtMb(capBytes)} cap, so the cap never acted`);
+    await psql(flagSql(true), container);
 
     const after = await insertDoc(direct, headers, 'hosted-like cap check: over the cap');
     if (after.id) made.push(after.id);
     if (after.code !== '25006') fail(`over the cap, a write answered ${after.status} ${after.code} instead of 25006 (read-only)`);
 
-    psql(`drop schema hosted_like_fill cascade;\n${flagSql(false)}`, container);
+    await psql(`drop schema hosted_like_fill cascade;\n${flagSql(false)}`, container);
     const again = await insertDoc(direct, headers, 'hosted-like cap check: after');
     if (again.status !== 201) fail(`after the cap was lifted, a write was still refused (${again.status} ${again.code})`);
     made.push(again.id);
@@ -382,12 +380,12 @@ async function capSelfcheck() {
       `Self-check: with the cap set to ${fmtMb(capBytes)} (${fmtMb(startBytes)} + 4 MB), a fill to ${fmtMb(seen.bytes)} latched it and a write through PostgREST as the test account was refused with **${after.status} ${after.code}** (read-only), as a free project over its quota refuses. Lifted again, writes pass. The suite runs under the real cap, set by \`up\`.`,
     ]);
   } finally {
-    psql(`drop schema if exists hosted_like_fill cascade;\n${flagSql(false)}`, container);
+    await psql(`drop schema if exists hosted_like_fill cascade;\n${flagSql(false)}`, container);
     // As the superuser, and checked: a row left behind would sit in the test account's library
     // through the suite.
     const ids = made.filter(Boolean);
     if (ids.length) {
-      const gone = Number(psql(`with d as (delete from public.documents where id in (${ids.map((id) => `'${id}'`).join(', ')}) returning 1) select count(*) from d;`, container));
+      const gone = Number(await psql(`with d as (delete from public.documents where id in (${ids.map((id) => `'${id}'`).join(', ')}) returning 1) select count(*) from d;`, container));
       // Not a throw: that would hide the error the self-check may already be failing with.
       if (gone !== ids.length) {
         console.log(`::error title=Self-check left test documents::${ids.length - gone} of its ${ids.length} test document(s) were not removed.`);
@@ -433,11 +431,11 @@ async function down() {
     process.kill(state.pid, 'SIGTERM');
     // Gone before this returns, so a following `up` or the stack's teardown does not meet it.
     const deadline = Date.now() + 5_000;
-    while (alive(state.pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    while (alive(state.pid) && Date.now() < deadline) await sleep(50);
     if (alive(state.pid)) process.kill(state.pid, 'SIGKILL');
   }
   // The stack may live on after the run (a developer's), so the hook goes too.
-  try { psql(UNINSTALL_SQL); } catch (e) { console.log(`hosted-like down: the pre-request hook was not removed: ${e.message}`); }
+  try { await psql(UNINSTALL_SQL); } catch (e) { console.log(`hosted-like down: the pre-request hook was not removed: ${e.message}`); }
   console.log(state ? `Hosted-like mode down (pid ${state.pid}).` : 'Hosted-like mode was not up.');
 }
 

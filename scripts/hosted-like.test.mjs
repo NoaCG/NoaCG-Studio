@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
-import { INSTALL_SQL, REFUSAL, UNINSTALL_SQL, flagSql, median, overCap, startDelayProxy, timeReads, PROBE_PATH, MB, FREE_PLAN_DB_MB } from './hosted-like.mjs';
+import { INSTALL_SQL, REFUSAL, UNINSTALL_SQL, flagSql, overCap, startDelayProxy, timeReads, PROBE_PATH, MB, FREE_PLAN_DB_MB } from './hosted-like.mjs';
 
 /** A stand-in for PostgREST that answers at once. */
 async function stand(status = 200) {
@@ -79,8 +79,6 @@ test('the cap is the free plan size, and only a database over it latches', () =>
   assert.equal(FREE_PLAN_DB_MB, 500);
   assert.equal(overCap(500 * MB, 500 * MB), false);
   assert.equal(overCap(500 * MB + 1, 500 * MB), true);
-  assert.equal(median([5, 1, 3]), 3);
-  assert.equal(median([4, 1, 3, 2]), 3);
 });
 
 test('the refusal is PostgREST pre-request SQL that raises 25006 on writes only, once flagged', () => {
