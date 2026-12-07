@@ -17,11 +17,12 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import test from 'node:test';
 
-import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
   FIRST_LIVE_PATH_MIGRATION,
+  FIRST_LIVE_SAFE_MIGRATION,
   FIRST_TIMED_MIGRATION,
   HOLD_ALARM_HOURS,
   LIVE_PATH_FUNCTIONS,
@@ -39,7 +40,11 @@ import {
   livePathHeader,
   livePathNames,
   livePathProblem,
+  liveFunctionLockFloor,
+  liveLocks,
+  liveTailBudget,
   lockTimeoutFailure,
+  pushWithLockRetries,
   normalize,
   readQuietWindow,
   QUIET_WINDOW_SQL,
@@ -789,4 +794,221 @@ test('any other failure is not explained away: a bad token, bad SQL or our own b
   assert.equal(unreachable(new ManagementApiError(400, 'syntax error at or near "selec"')), null);
   assert.equal(unreachable(new TypeError('x is undefined')), null);
   assert.equal(unreachable(undefined), null);
+});
+
+// ── The live-path lock gate (L3, AC-3's static half), from 0136 on ──────────────────────────────
+
+const GATED = FIRST_LIVE_SAFE_MIGRATION;
+const LIVE_HEADER = '-- live-path: a trigger on control_shows\n';
+/** The ways the gate refuses a fixture, by line: the reasons only, so a test names what it expects. */
+const gate = (sql, version = GATED, options = { lockFloorMs: 250 }) =>
+  classifyMigration(version, 'fixture', LIVE_HEADER + sql, options).findings
+    .filter((f) => f.reasons[0].id === 'live-path-locks')
+    .map((f) => f.reasons[0].why.split('. supabase/AGENTS.md')[0]);
+
+/** The shape the rule text teaches: functions first, then the settings, a short tail, and a shorter
+ *  statement_timeout for the ledger insert. 80 + 80 + 30 = 190 ms. */
+const GOOD = [
+  "set lock_timeout = '50ms';",
+  "set statement_timeout = '1s';",
+  'create or replace function public.control_stamp_x() returns trigger language plpgsql as $$ begin return new; end $$;',
+  "do $$ begin perform 1; end $$;",
+  "set lock_timeout = '50ms';",
+  "set statement_timeout = '80ms';",
+  'create or replace trigger control_stamp_x before update on public.control_shows for each row execute function public.control_stamp_x();',
+  'create policy control_x_read on public.control_shows for select to authenticated using (true);',
+  "set statement_timeout = '30ms';",
+].join('\n');
+
+test('the gate passes a live-path file that holds a Take for 200 ms at most', () => {
+  assert.deepEqual(gate(GOOD), []);
+});
+
+test('a lock_timeout above 100 ms fails a live-path file from 0136, and is grandfathered before', () => {
+  const slow = GOOD.replaceAll("'50ms'", "'2s'");
+  assert.ok(gate(slow).some((w) => /lock_timeout = 2000 ms, above 100 ms/.test(w)));
+  assert.deepEqual(gate(slow, '0135'), []);
+  // An ordinary file from 0136 keeps today's rule: up to 5 s, no tail budget.
+  const ordinary = classifyMigration(GATED, 'ordinary', "set lock_timeout = '2s';\nset statement_timeout = '30s';\nalter table public.notes add column x int;");
+  assert.equal(ordinary.blocked, false);
+});
+
+test('a tail whose statement_timeouts sum past 200 ms fails, the ledger insert counted', () => {
+  // 80 + 80 + 80 (the ledger insert runs under the last setting) = 240 ms.
+  assert.ok(gate(GOOD.replace("set statement_timeout = '30ms';", '')).some((w) => /sum to 240 ms, above 200 ms/.test(w)));
+  // A reset inside the tail is no bound at all.
+  assert.ok(gate(GOOD.replace("set statement_timeout = '30ms';", 'reset statement_timeout;')).some((w) => /sum to no bound/.test(w)));
+});
+
+test('a live function with a 120 ms lock timeout makes a 200 ms tail fail', () => {
+  const fn = "create or replace function public.control_fast() returns void language plpgsql as $$ begin perform set_config('lock_timeout', '120ms', true); end $$;";
+  const floor = liveFunctionLockFloor([fn]);
+  assert.equal(floor, 120);
+  assert.equal(liveTailBudget(floor), 70);
+  assert.ok(gate(GOOD, GATED, { lockFloorMs: floor }).some((w) => /sum to 190 ms, above 70 ms/.test(w)));
+  // A migration's own top-level setting is not a live function's, and a function's SET clause is.
+  assert.equal(liveFunctionLockFloor(["select set_config('lock_timeout', '60ms', false);"]), Infinity);
+  assert.equal(liveFunctionLockFloor(["create function public.control_g() returns void language sql set lock_timeout = '90ms' as $$ select $$;"]), 90);
+  // Today's migrations: the 250 ms of control_send_seq and the frame trigger (0071).
+  const today = liveFunctionLockFloor(files.map((f) => readFileSync(new URL(f, dir), 'utf8')));
+  assert.equal(today, 250);
+});
+
+test('the tail starts after its own settings, and its first statement times out on the lock', () => {
+  const noSets = GOOD.replace("set lock_timeout = '50ms';\nset statement_timeout = '80ms';", '');
+  assert.ok(gate(noSets).some((w) => /without setting lock_timeout and statement_timeout immediately before it/.test(w)));
+  // A top-level set_config is a setting too.
+  const viaConfig = GOOD.replace("set statement_timeout = '80ms';", "select set_config('statement_timeout', '80ms', false);");
+  assert.deepEqual(gate(viaConfig), []);
+  const cancelled = GOOD.replace("set statement_timeout = '80ms';", "set statement_timeout = '50ms';");
+  assert.ok(gate(cancelled).some((w) => /statement_timeout not above its lock_timeout/.test(w)));
+});
+
+test('a do block, a self-check or a backfill in the tail fails', () => {
+  assert.ok(gate(`${GOOD}\ndo $$ begin perform 1; end $$;`).some((w) => /inside the tail/.test(w)));
+  assert.ok(gate(`${GOOD}\nselect 1 from public.control_shows limit 1;`).some((w) => /inside the tail/.test(w)));
+  assert.ok(gate(`${GOOD}\ninsert into public.control_x_log (id) values (gen_random_uuid());`).some((w) => /inside the tail/.test(w)));
+});
+
+test('before the tail, a file locks only rows it inserted itself', () => {
+  const pre = (sql) => gate(`set lock_timeout = '50ms';\nset statement_timeout = '1s';\n${sql}`);
+  assert.ok(pre('update public.control_shows set name = name;').some((w) => /update control_shows. changes rows clients use/.test(w)));
+  assert.ok(pre('select id from public.control_shows for update;').some((w) => /locking read of control_shows/.test(w)));
+  assert.ok(pre('do $$ begin update public.control_heads set seq = seq; end $$;').some((w) => /rows clients use/.test(w)));
+  assert.ok(pre("do $$ begin perform public.control_send_seq(gen_random_uuid(), '{}'::jsonb); end $$;").some((w) => /call of control_send_seq/.test(w)));
+  // 0075's shape: a throwaway production, then calls and updates on it.
+  assert.deepEqual(pre("do $$ declare v uuid; begin insert into public.control_shows (slug) values ('t') returning id into v; update public.control_shows set name = 'x' where id = v; perform public.control_send_seq(v, '{}'::jsonb); raise exception 'undo'; exception when raise_exception then null; end $$;"), []);
+  // The row rule holds in a file that is not live-path by its verbs.
+  const readOnly = classifyMigration(GATED, 'probe', "set lock_timeout = '2s';\nset statement_timeout = '30s';\nselect 1 from public.control_heads for update;", { lockFloorMs: 250 });
+  assert.equal(readOnly.livePath.is, false);
+  assert.ok(readOnly.findings.some((f) => /locking read of control_heads/.test(f.reasons[0].why)));
+});
+
+test('work that grows with a live-path table is refused wherever it stands', () => {
+  const slow = (stmt) => gate(`set lock_timeout = '50ms';\nset statement_timeout = '80ms';\n${stmt}\nset statement_timeout = '30ms';`);
+  for (const stmt of [
+    'alter table public.control_shows alter column name type text;',
+    'alter table public.control_shows alter column name set not null;',
+    'alter table public.control_shows add constraint control_shows_x check (seq > 0);',
+    'alter table public.control_shows add constraint control_shows_u unique (slug);',
+    'alter table public.control_shows add column x uuid default gen_random_uuid();',
+    'alter table public.control_shows add column n bigint generated always as identity;',
+    'alter table public.control_shows add column s serial;',
+    'alter table public.control_shows set logged;',
+    'create index control_shows_x_idx on public.control_shows (slug);',
+  ]) assert.ok(slow(stmt).some((w) => /holding every Take behind it/.test(w)), stmt);
+  // The fast forms pass: an instant column, a `not valid` constraint, a default of now().
+  for (const stmt of [
+    'alter table public.control_shows add column x text;',
+    'alter table public.control_shows add column at timestamptz default now();',
+    'alter table public.control_shows add constraint control_shows_x check (seq > 0) not valid;',
+  ]) assert.deepEqual(slow(stmt), [], stmt);
+});
+
+test('what the first review found slips through stays refused', () => {
+  const pre = (sql) => gate(`set lock_timeout = '50ms';\nset statement_timeout = '1s';\n${sql}`);
+  // An upsert overwrites a client's row; it does not make the row the file's own.
+  assert.ok(pre("insert into public.control_heads (show_id, seq) values (gen_random_uuid(), 1) on conflict (show_id) do update set seq = excluded.seq;").some((w) => /upsert into control_heads/.test(w)));
+  // Codex: a live function called in FROM is a call, and an insert after the update, or one that
+  // inserts nothing, does not make the rows the file's own.
+  assert.ok(pre("select * from public.control_send_seq(gen_random_uuid(), '{}'::jsonb);").some((w) => /call of control_send_seq/.test(w)));
+  assert.ok(pre("do $$ begin update public.control_heads set seq = seq; insert into public.control_heads (show_id, seq) values (gen_random_uuid(), 1); end $$;").some((w) => /update control_heads. changes rows clients use/.test(w)));
+  assert.ok(pre("do $$ begin insert into public.control_heads (show_id, seq) select gen_random_uuid(), 1 where false; update public.control_heads set seq = seq; end $$;").some((w) => /update control_heads/.test(w)));
+  // A call before the insert is a call on clients' rows; a column-list insert is no call at all.
+  assert.ok(pre("do $$ declare v uuid := gen_random_uuid(); begin perform public.control_send_seq(v, '{}'::jsonb); insert into public.control_shows (id) values (v); end $$;").some((w) => /call of control_send_seq/.test(w)));
+  assert.deepEqual(pre('insert into public.control_shows (id, title) select id, title from public.notes;'), []);
+  // Only a plain insert ... values owns rows: not one whose values hide in a subquery, nor an
+  // insert that may conflict with a client's row.
+  assert.ok(pre("insert into public.control_shows (id) select * from (values ('a')) v where false;\nupdate public.control_shows set title = 'x';").some((w) => /update control_shows/.test(w)));
+  assert.ok(pre("insert into public.control_shows (id) values ('a') on conflict do nothing;\nupdate public.control_shows set title = 'x';").some((w) => /update control_shows/.test(w)));
+  // A merge in a do body writes rows clients use.
+  assert.ok(pre("do $$ begin merge into public.control_shows s using (select 1) x on true when matched then update set name = 'x'; end $$;").some((w) => /merge into control_shows/.test(w)));
+  // A setting with a trailing comment, or one the gate cannot read, is not ignored.
+  assert.ok(gate(GOOD.replace("set statement_timeout = '30ms';", "set statement_timeout = '5min' -- long\n;")).some((w) => /sum to 300160 ms/.test(w)));
+  assert.ok(gate(GOOD.replace("set statement_timeout = '30ms';", "select set_config('statement_timeout', '30ms', false), set_config('lock_timeout', '30ms', false);")).some((w) => /sum to no bound/.test(w)));
+  // An unnamed constraint is validated under the lock as much as a named one.
+  const slow = (stmt) => gate(`set lock_timeout = '50ms';\nset statement_timeout = '80ms';\n${stmt}\nset statement_timeout = '30ms';`);
+  assert.ok(slow('alter table public.control_shows add check (seq > 0);').some((w) => /without .not valid./.test(w)));
+  // `create or replace view` and `create table if not exists` name what exists.
+  assert.ok(slow('create table if not exists public.control_shows (id uuid);\nalter table public.control_shows alter column name type text;').some((w) => /column type change/.test(w)));
+  // A table no earlier migration created is new, `if not exists` or not: its index waits for nobody.
+  assert.deepEqual(slow('create table if not exists public.control_brand_new (id uuid);\ncreate index control_brand_new_idx on public.control_brand_new (id);'), []);
+  assert.ok(pre('create or replace view public.control_v as select 1;').some((w) => /its tail \(from line 4/.test(w)));
+  // A live function's timeout set by `alter function` tightens the floor; a spaced value reads whole.
+  assert.equal(liveFunctionLockFloor(["alter function public.control_send_seq(uuid, jsonb) set lock_timeout = '80ms';"]), 80);
+  assert.equal(liveFunctionLockFloor(["create function public.control_g() returns void language sql set lock_timeout = '1 s' as $$ select $$;"]), 1000);
+  // A file the gate refused and that was applied with --allow has no tail to retry a 57014 on.
+  assert.equal(classifyMigration(GATED, 'refused', LIVE_HEADER + GOOD.replaceAll("'50ms'", "'2s'"), { lockFloorMs: 250 }).liveTail, null);
+  assert.ok(classifyMigration(GATED, 'passed', LIVE_HEADER + GOOD, { lockFloorMs: 250 }).liveTail.length);
+});
+
+test('a statement form the gate does not know counts as ACCESS EXCLUSIVE', () => {
+  assert.deepEqual(liveLocks('security label on table public.control_shows is null'), [{ table: 'control_shows', mode: 'access exclusive' }]);
+  // So it starts a tail, and a tail without its own settings is refused.
+  assert.ok(gate("set lock_timeout = '50ms';\nset statement_timeout = '1s';\ncreate or replace function public.control_f() returns void language sql as $$ select $$;\nsecurity label on table public.control_shows is null;")
+    .some((w) => /starts the tail \(access exclusive on control_shows\)/.test(w)));
+  // And the known forms take the modes PostgreSQL takes.
+  assert.deepEqual(liveLocks('create trigger t before update on public.control_shows for each row execute function public.f()'), [{ table: 'control_shows', mode: 'share row exclusive' }]);
+  assert.deepEqual(liveLocks('create index concurrently i on public.control_events (seq)'), [{ table: 'control_events', mode: 'share update exclusive' }]);
+  assert.deepEqual(liveLocks('create table public.notes (show uuid references public.control_shows (id))'), [{ table: 'control_shows', mode: 'share row exclusive' }]);
+  assert.deepEqual(liveLocks('create or replace function public.control_f() returns void language sql as $body$'), []);
+  assert.deepEqual(liveLocks('alter table public.control_new add column x int', new Set(['control_new'])), []);
+  assert.equal(liveLocks('drop function public.control_f() cascade')[0].mode, 'access exclusive');
+});
+
+test("a concurrent index build splits the tail where the CLI commits, in 0074's shape", () => {
+  const sql = [
+    "set lock_timeout = '50ms';", "set statement_timeout = '80ms';",
+    'drop index if exists public.control_events_x_idx;',
+    "set lock_timeout = '2s';", "set statement_timeout = '5min';",
+    'create index concurrently control_events_x_idx on public.control_events (seq);',
+    "set lock_timeout = '50ms';", "set statement_timeout = '1s';",
+    "do $$ begin if to_regclass('public.control_events_x_idx') is null then raise exception 'missing'; end if; end $$;",
+    "set statement_timeout = '30ms';",
+  ].join('\n');
+  assert.deepEqual(gate(sql), []);
+});
+
+test('every shipped migration from 0136 passes the live-path lock gate', async () => {
+  for (const file of files.filter((f) => f >= GATED)) {
+    const version = file.slice(0, 4);
+    const sql = await readFile(new URL(file, dir), 'utf8');
+    const refused = classifyMigration(version, file, sql).findings.filter((f) => f.reasons[0].id === 'live-path-locks');
+    assert.deepEqual(refused.map((f) => `${file}:${f.line} ${f.reasons[0].why}`), []);
+  }
+});
+
+// ── L3's retry: a lock held by another session ───────────────────────────────────────────────────
+
+const HELD = 'Applying migration 0136_fixture.sql...\nERROR: canceling statement due to lock timeout (SQLSTATE 55P03)';
+
+test('a push behind a held lock is tried three times, at least 10 s apart, then reported', async () => {
+  const slept = [];
+  const sleep = async (ms) => { slept.push(ms); };
+  // The lock is released before the third try: it applies.
+  const answers = [{ status: 1, output: HELD }, { status: 1, output: HELD }, { status: 0, output: 'Finished supabase db push.' }];
+  const released = await pushWithLockRetries(async () => answers.shift(), { sleep });
+  assert.deepEqual({ status: released.status, locked: released.locked, attempts: released.attempts }, { status: 0, locked: null, attempts: 3 });
+  assert.ok(slept.length === 2 && slept.every((ms) => ms >= 10_000));
+  // Held throughout: three tries, then the lock failure ends the run, never a fourth or a raise.
+  let tries = 0;
+  const held = await pushWithLockRetries(async () => { tries++; return { status: 1, output: HELD }; }, { sleep: async () => {} });
+  assert.equal(tries, 3);
+  assert.deepEqual(held.locked, { file: '0136_fixture.sql' });
+  // Any other failure is not retried.
+  tries = 0;
+  await pushWithLockRetries(async () => { tries++; return { status: 1, output: 'ERROR: syntax error (SQLSTATE 42601)' }; }, { sleep: async () => {} });
+  assert.equal(tries, 1);
+});
+
+test('a statement timeout on a tail statement of a gated file is a lock wait; anywhere else it is not', () => {
+  const trigger = 'create or replace trigger control_stamp_x before update on public.control_shows\n  for each row execute function public.control_stamp_x()';
+  const output = 'Applying migration 0136_fixture.sql...\n{"error":{"message":"ERROR: canceling statement due to statement timeout (SQLSTATE 57014)\\nAt statement: 6\\n' +
+    trigger.replace(/\n/g, '\\n') + '"}}';
+  const gated = new Map([['0136', [trigger]]]);
+  assert.deepEqual(lockTimeoutFailure(output, gated), { file: '0136_fixture.sql' });
+  // Not a gated file, not a tail statement, or an operator's cancel: not retried.
+  assert.equal(lockTimeoutFailure(output), null);
+  assert.equal(lockTimeoutFailure(output, new Map([['0136', ['create policy p on public.control_shows for select using (true)']]])), null);
+  assert.equal(lockTimeoutFailure(output.replace('statement timeout', 'user request'), gated), null);
 });

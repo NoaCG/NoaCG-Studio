@@ -696,10 +696,349 @@ export function livePathProblem(migration) {
   return null;
 }
 
+// ── The live-path lock gate (L3, AC-3's static half) ─────────────────────────────────────────────
+
+/**
+ * FROM THIS VERSION ON, A LIVE-PATH FILE HOLDS A TAKE FOR 200 MS AT MOST (docs/work-specs/
+ * live-safe-migrations/spec.md, L3 and AC-3). The live functions give up on their own locks after
+ * 250 ms (`control_send_seq` on `control_events`, the frame trigger on `realtime.messages`, 0071),
+ * so a migration that made one wait that long would fail a Take or drop a frame. Older files are
+ * grandfathered: #3048 measured 0132 to 0135 well inside the bound, and they are applied everywhere.
+ *
+ * The *tail* of a file is everything from the first statement that locks an existing live-path
+ * table at SHARE or stronger (a mode a client's read or write waits for) to its commit; a client
+ * waits at most for the tail. Every lock wait happens inside some statement's
+ * `statement_timeout`, so the tail's bound is the sum of the `statement_timeout`s in force at its
+ * statements, the CLI's ledger insert included.
+ */
+export const FIRST_LIVE_SAFE_MIGRATION = '0136';
+/** The longest `lock_timeout` a live-path file may run a statement under (outside a concurrent
+ *  index build's own statement). */
+export const LIVE_LOCK_TIMEOUT_MS = 100;
+/** The longest a tail may hold, before the live functions' own lock timeouts are counted. */
+export const LIVE_TAIL_BUDGET_MS = 200;
+/** How far below the shortest live-function lock timeout a tail must stay (the commit's own time). */
+export const LIVE_MARGIN_MS = 50;
+
+/**
+ * The shortest `lock_timeout` a function defined in `texts` (the migrations) sets for itself:
+ * `set_config('lock_timeout', …)` in a body or a `set lock_timeout` clause on the function. Read
+ * only from `create function` and `alter function` statements, so a migration's own top-level settings do not count, and
+ * over every definition, current or replaced, so a shorter one tightens the gate by itself and a
+ * replaced one never loosens it. One floor for every table, which is stricter than the spec's
+ * per-table rule. Returns Infinity when no function sets one.
+ */
+export function liveFunctionLockFloor(texts) {
+  let floor = Infinity;
+  for (const text of texts) {
+    for (const { raw } of splitStatements(text)) {
+      if (!/^(?:create (?:or replace )?|alter )(?:function|procedure)\b/.test(normalize(raw).code)) continue;
+      const values = [
+        ...raw.matchAll(/set_config\s*\(\s*'lock_timeout'\s*,\s*'([^']*)'/gi),
+        ...raw.matchAll(/\bset\s+(?:local\s+)?lock_timeout\s*(?:=|to)\s*(?:'([^']*)'|([\w.]+))/gi),
+      ];
+      for (const [, quoted, bare] of values) {
+        const ms = timeoutMs(quoted ?? bare);
+        if (ms) floor = Math.min(floor, ms);
+      }
+    }
+  }
+  return floor;
+}
+
+/** The tail budget for a lock floor: 200 ms, or the floor less the margin when that is tighter. */
+export const liveTailBudget = (floorMs) => Math.min(LIVE_TAIL_BUDGET_MS, floorMs - LIVE_MARGIN_MS);
+
+const MODE_RANK = {
+  'access share': 1, 'row share': 2, 'row exclusive': 3, 'share update exclusive': 4,
+  share: 5, 'share row exclusive': 6, exclusive: 7, 'access exclusive': 8,
+};
+/** SHARE and stronger conflict with a client's ROW EXCLUSIVE write, so they start the tail. */
+const TAIL_RANK = MODE_RANK.share;
+
+/** Any live-path object named in normalized SQL, built from LIVE_PATH_PREFIX and LIVE_PATH_TABLES. */
+const LIVE_OBJECT = `${LIVE_PATH_PREFIX}\\w+|${LIVE_PATH_TABLES.map((t) => t.replace('.', '\\.')).join('|')}`;
+const LIVE_OBJECT_NAMED = new RegExp(`\\b(${LIVE_OBJECT})\\b`);
+
+/** Is this bare (schema-less unless `realtime.`) name a live-path table? */
+const isLiveTable = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_TABLES.includes(name);
+
+/** The timeouts a `set`, `reset` or top-level `select set_config(…)` sets, as [name, ms] pairs, with
+ *  Infinity for no bound (`0`, `default`, a reset, or a form this cannot read, so an unreadable
+ *  setting can only tighten). [] for another `set`; null for any other statement. */
+function timeoutSettings(raw, code) {
+  const text = raw.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').trim().replace(/;$/, '').trim();
+  let m = /^set\s+(?:session\s+|local\s+)?(lock_timeout|statement_timeout)\s*(?:=|to)\s*'?([^';]*?)'?$/i.exec(text);
+  if (m) return [[m[1].toLowerCase(), /^default$/i.test(m[2].trim()) ? Infinity : timeoutMs(m[2]) || Infinity]];
+  m = /^reset\s+(lock_timeout|statement_timeout|all)$/i.exec(text);
+  if (m) return m[1].toLowerCase() === 'all' ? [['lock_timeout', Infinity], ['statement_timeout', Infinity]] : [[m[1].toLowerCase(), Infinity]];
+  m = /^select\s+(?:pg_catalog\.)?set_config\s*\(\s*'(lock_timeout|statement_timeout)'\s*,\s*'([^']*)'\s*,\s*(?:true|false)\s*\)$/i.exec(text);
+  if (m) return [[m[1].toLowerCase(), timeoutMs(m[2]) || Infinity]];
+  const named = ['lock_timeout', 'statement_timeout'].filter((n) => text.toLowerCase().includes(n));
+  if (/^(?:set|reset)\b/.test(code) || (/^select\b/.test(code) && /\bset_config\b/.test(code) && named.length)) {
+    return named.map((n) => [n, Infinity]);
+  }
+  return null;
+}
+
+/**
+ * The existing live-path tables one normalized statement locks, with the mode, or [] for none.
+ * `created` holds what the file itself creates: a table no client has used yet waits for nobody.
+ * A statement that names a live-path object in a form this does not know counts as ACCESS
+ * EXCLUSIVE, so a new form can only hold.
+ */
+export function liveLocks(code, created = new Set()) {
+  const existing = (name) => {
+    const bare = bareName(name);
+    return isLiveTable(bare) && !created.has(bare) ? bare : null;
+  };
+  const on = (name, mode) => { const t = existing(name); return t ? [{ table: t, mode }] : []; };
+  const onAll = (list, mode) => splitObjects(list).flatMap((t) => on(t, mode));
+  const references = (mode) => [...code.matchAll(/\breferences\s+([\w.]+)/g)].flatMap((m) => on(m[1], mode));
+  let m;
+  if (/^(?:set|reset|notify|do|comment on (?:function|procedure|schema|type))\b/.test(code)) return [];
+  if (/^(?:create|alter|drop) (?:or replace )?(?:function|procedure)\b/.test(code)) {
+    // Replacing a function takes no table lock; dropping one with CASCADE drops the triggers and
+    // policies that use it, under ACCESS EXCLUSIVE on their tables.
+    return /^drop\b.*\bcascade\b/.test(code) ? [{ table: '(cascade)', mode: 'access exclusive' }] : [];
+  }
+  if (/^(?:grant|revoke)\b.*\bon (?:all )?(?:functions?|procedures?|routines?|schema|sequences?|types?)\b/.test(code)) return [];
+  if ((m = /^alter table (?:if exists )?(?:only )?([\w.]+) (.*)$/.exec(code))) {
+    const rest = m[2];
+    const mode = /^validate constraint \w+$/.test(rest) || /^set \(/.test(rest)
+      ? 'share update exclusive'
+      : /^(?:enable|disable) trigger\b/.test(rest) ? 'share row exclusive' : 'access exclusive';
+    return [...on(m[1], mode), ...references('share row exclusive')];
+  }
+  if ((m = /^create (?:or replace )?(?:constraint )?trigger \w+ .*? on ([\w.]+)/.exec(code))) return on(m[1], 'share row exclusive');
+  if ((m = /^drop trigger (?:if exists )?\w+ on ([\w.]+)/.exec(code))) return on(m[1], 'access exclusive');
+  if ((m = /^(?:create|alter|drop) policy (?:if exists )?\w+ on ([\w.]+)/.exec(code))) return on(m[1], 'access exclusive');
+  if ((m = /^create (?:unique )?index concurrently (?:if not exists )?(?:\w+ )?on (?:only )?([\w.]+)/.exec(code))) return on(m[1], 'share update exclusive');
+  if ((m = /^create (?:unique )?index (?:if not exists )?(?:\w+ )?on (?:only )?([\w.]+)/.exec(code))) return on(m[1], 'share');
+  // An index is named for itself, not its table: in a live-path file, count it on the live path.
+  if (/^(?:drop index (?!concurrently)|alter index|reindex (?!.*\bconcurrently\b))/.test(code)) return [{ table: '(an index)', mode: 'access exclusive' }];
+  if (/^drop index concurrently\b/.test(code)) return [];
+  if ((m = /^lock (?:table )?(?:only )?(.+?)(?: in ([a-z ]+?) mode)?(?: nowait)?$/.exec(code))) {
+    return onAll(m[1], m[2] || 'access exclusive');
+  }
+  if ((m = /^comment on (?:table|view|column) ([\w.]+)/.exec(code))) {
+    const parts = m[1].split('.');
+    return on(/^comment on column/.test(code) ? parts.slice(0, -1).join('.') : m[1], 'share update exclusive');
+  }
+  if (/^create (?:unlogged |temp |temporary )?table\b/.test(code)) return references('share row exclusive');
+  if ((m = /^(?:create (?:or replace )?|drop |alter )(?:materialized )?view (?:if (?:not )?exists )?([\w.]+)/.exec(code))) return on(m[1], 'access exclusive');
+  if ((m = /^truncate (?:table )?(?:only )?(.+?)(?: restart identity| continue identity)?(?: cascade| restrict)?$/.exec(code))) {
+    return onAll(m[1], 'access exclusive');
+  }
+  if ((m = /^insert into ([\w.]+)/.exec(code)) || (m = /^update (?:only )?([\w.]+)/.exec(code)) || (m = /^delete from (?:only )?([\w.]+)/.exec(code))) {
+    return on(m[1], 'row exclusive');
+  }
+  if (/^(?:select|with)\b/.test(code)) {
+    const mode = /\bfor (?:update|share|no key update|key share)\b/.test(code) ? 'row share' : 'access share';
+    return [...code.matchAll(/\b(?:from|join)\s+([\w.]+)/g)].flatMap((x) => on(x[1], mode));
+  }
+  const named = livePathNames(code)[0] || LIVE_OBJECT_NAMED.exec(code)?.[1];
+  return named ? [{ table: named, mode: 'access exclusive' }] : [];
+}
+
+/** What a statement on an existing live-path table costs in proportion to the table, or null. */
+function slowWork(code, created) {
+  let m = /^alter table (?:if exists )?(?:only )?([\w.]+) (.*)$/.exec(code);
+  const name = m ? bareName(m[1]) : null;
+  if (m && isLiveTable(name) && !created.has(name)) {
+    const rest = m[2];
+    if (/\b(?:set data type|type) \w/.test(rest) && /\balter column\b/.test(rest)) return 'a column type change rewrites the table';
+    if (/\bset not null\b/.test(rest)) return '`set not null` scans the table';
+    if (/\bset (?:logged|unlogged|tablespace|without oids|access method)\b/.test(rest)) return 'it rewrites the table';
+    if (/\badd (?:constraint \w+ )?(?:unique|primary key|exclude)\b/.test(rest) && !/\busing index\b/.test(rest)) return 'a unique, primary key or exclusion constraint builds an index under the lock';
+    if (/\badd (?:constraint \w+ )?(?:check|foreign key)\b/.test(rest) && !/\bnot valid\b/.test(rest)) return 'a constraint added without `not valid` is validated under the lock';
+    if (/\badd (?:column )?(?:if not exists )?\w+ /.test(rest)) {
+      if (/\bgenerated\b|\bserial\b|\bbigserial\b|\bsmallserial\b/.test(rest)) return 'a generated, identity or serial column rewrites or fills the table';
+      if (/\b(?:unique|primary key)\b/.test(rest)) return 'a unique or primary key column builds an index under the lock';
+      if (/\breferences\b/.test(rest) && !/\bnot valid\b/.test(rest)) return 'a foreign key column is validated under the lock';
+      const def = /\bdefault (.*?)(?:\b(?:not null|null|check|references|constraint)\b|,|$)/.exec(rest);
+      if (def && /[a-z_]\w*\s*\(/.test(def[1].replace(/\b(?:now|current_timestamp|transaction_timestamp|statement_timestamp)\s*\(\s*\)/g, ''))) {
+        return 'a default that calls a function may be volatile and fill every row';
+      }
+    }
+  }
+  if ((m = /^create (?:unique )?index (?!concurrently)(?:if not exists )?(?:\w+ )?on (?:only )?([\w.]+)/.exec(code)) && isLiveTable(bareName(m[1])) && !created.has(bareName(m[1]))) {
+    return 'a plain `create index` blocks every write while it builds; use `create index concurrently` (0074)';
+  }
+  if (/^(?:cluster|vacuum full)\b/.test(code) && LIVE_OBJECT_NAMED.test(code)) return 'it rewrites the table';
+  if (/^alter domain\b.*\badd constraint\b/.test(code) && !/\bnot valid\b/.test(code)) return 'a domain constraint is checked against every column that uses it';
+  if (/^insert into\b.*\bselect\b/.test(code) && [...code.matchAll(/\bfrom\s+([\w.]+)/g)].some((x) => isLiveTable(bareName(x[1])))) {
+    return 'an `insert ... select` from a live-path table is a backfill';
+  }
+  return null;
+}
+
+/**
+ * What locks a row a client uses, in one statement or `do` body, or null. A file may lock only the
+ * rows it inserted (L3): the static form of that is "it inserts into the same table first". A call
+ * of a live function works on rows the caller names; it passes only after the same code inserted a
+ * throwaway row into a live-path table, the shape 0075's self-check has.
+ */
+function clientRowLock(code, inserted, runs) {
+  // Rows of a table are the file's own once an earlier statement, or an earlier part of this one,
+  // inserted into it: order counts, so an update before its insert locks clients' rows.
+  const here = plainInserts(code);
+  const owned = (t, at) => inserted.has(t) || here.some((i) => (t ? i.table === t : isLiveTable(i.table)) && i.at < at);
+  /** A live-path table whose rows at `at` may be a client's. */
+  const foreign = (t, at) => isLiveTable(t) && !owned(t, at);
+  for (const m of code.matchAll(/(?:^|[\s(;])(update (?:only )?|delete from (?:only )?|merge into (?:only )?)([\w.]+)/g)) {
+    const t = bareName(m[2]);
+    if (foreign(t, m.index)) return `\`${m[1].trim()} ${t}\` changes rows clients use`;
+  }
+  for (const m of code.matchAll(/\binsert into ([\w.]+)[^;]*?\bon conflict\b[^;]*?\bdo update\b/g)) {
+    const t = bareName(m[1]);
+    if (foreign(t, m.index)) return `an upsert into ${t} changes rows clients use`;
+  }
+  if (/\bfor (?:update|share|no key update|key share)\b/.test(code)) {
+    for (const m of code.matchAll(/\b(?:from|join)\s+([\w.]+)/g)) {
+      const t = bareName(m[1]);
+      if (foreign(t, m.index)) return `a locking read of ${t} locks rows clients use`;
+    }
+  }
+  // Only code that runs now calls anything: a policy or a default names a function for later.
+  // Blanking (not deleting) the table references keeps the offsets the order check reads.
+  const call = runs && LIVE_CALL.exec(code.replace(LIVE_TABLE_REFERENCE, (r) => ' '.repeat(r.length)));
+  if (call && ![...inserted].some(isLiveTable) && !owned(null, call.index)) return `a call of ${call[1]} works on rows clients use`;
+  return null;
+}
+
+/** Where a statement or body inserts new rows, as `{ table, at }`. Only a plain `insert ... values`
+ *  counts: an `insert ... select` may insert none, and with `on conflict` the row may be a client's. */
+const plainInserts = (code) =>
+  [...code.matchAll(/\binsert into ([\w.]+)([^;]*)/g)]
+    .filter((m) => /^\s*(?:as \w+\s*)?(?:\([^)]*\)\s*)?(?:default\s+)?values\b/.test(m[2]) && !/\bon conflict\b/.test(m[2]))
+    .map((m) => ({ table: bareName(m[1]), at: m.index }));
+
+/** A call of a live function, and the table references to take out before looking for one. */
+const LIVE_CALL = new RegExp(`(?<![\\w.])(?:public\\.)?(${LIVE_PATH_PREFIX}\\w+)\\s*\\(`);
+const LIVE_TABLE_REFERENCE = new RegExp(
+  `\\b(?:(?:insert into|update|delete from|into|table)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+` +
+    // After FROM or JOIN a name followed by an argument list is a function called there.
+    `|(?:from|join)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+(?!\\w|\\s*\\())`,
+  'g',
+);
+
+/** Statements that may stand in a tail: catalog changes and settings, nothing that reads or writes
+ *  rows or runs code now. */
+const TAIL_FORBIDDEN = /^(?:do|select|with|insert|update|delete|merge|call|copy|perform|execute|vacuum|analyze|cluster|refresh)\b/;
+
+/**
+ * Why a live-path file from FIRST_LIVE_SAFE_MIGRATION on could delay a Take past L3's bound, as a
+ * list of `{ line, why }` (empty when it is safe), with the tail's statements. Pure. `earlier`
+ * names the tables earlier migrations created, so `create table if not exists` of one is no new table. `budgetMs` is liveTailBudget(the live functions' floor).
+ *
+ * A concurrent index build splits the file where the CLI commits (before and after it): each part
+ * has its own tail and budget, the build's own statement may set longer timeouts, and the last part
+ * carries the ledger insert.
+ */
+export function liveLockProblems(statements, { budgetMs = LIVE_TAIL_BUDGET_MS, livePath = true, earlier = new Set() } = {}) {
+  const problems = [];
+  const tailStatements = [];
+  const say = (s, why) => problems.push({ line: s.line, why });
+  const settings = { lock_timeout: Infinity, statement_timeout: Infinity };
+  const inserted = new Set();
+  // New for the lock gate: a table or view this file creates that no earlier migration did. A
+  // `create or replace view` names one that may exist, so it never counts.
+  const fresh = new Set(statements.flatMap(({ code }) =>
+    [/^create (?:unlogged |temp |temporary )?table (?:if not exists )?([\w.]+)/, /^create (?:materialized )?view (?:if not exists )?([\w.]+)/]
+      .map((re) => re.exec(code || '')?.[1]).filter(Boolean).map(bareName))
+    .filter((t) => !earlier.has(t)));
+  let tail = null; // { sum, start }
+  let leading = new Set(); // timeouts set by the `set`s immediately before this statement
+  let reportedLock = null;
+  const closeTail = (ledger) => {
+    if (!tail) return;
+    const sum = tail.sum + (ledger ? settings.statement_timeout : 0);
+    if (sum > budgetMs) {
+      say(tail.start, `its tail (from line ${tail.start.line}${ledger ? ' to the commit, the ledger insert included' : ' to the concurrent build'}) runs under statement_timeouts that sum to ${sum === Infinity ? 'no bound' : `${sum} ms`}, above ${budgetMs} ms`);
+    }
+    tail = null;
+  };
+
+  for (const s of statements) {
+    const { code } = s;
+    if (!code) continue;
+    const set = timeoutSettings(s.raw, code);
+    if (set) {
+      for (const [name, ms] of set) { settings[name] = ms; leading.add(name); }
+      continue;
+    }
+    const before = leading;
+    leading = new Set();
+
+    // Rows: before or inside the tail, nothing locks a row a client uses (inside a `do` body too).
+    if (!/^create (?:or replace )?(?:function|procedure)\b/.test(code)) {
+      const runs = /^(?:select|with|call|insert|update|delete)\b/.test(code);
+      const row = clientRowLock(code, inserted, runs) || (/^do\b/.test(code) && (s.bodies || []).map((b) => clientRowLock(b, inserted, true)).find(Boolean));
+      if (row) say(s, `${row}; a file may lock only rows it inserted itself`);
+    }
+    for (const { table } of [code, ...(s.bodies || [])].flatMap(plainInserts)) inserted.add(table);
+    if (!livePath) continue;
+
+    const slow = slowWork(code, fresh);
+    if (slow) say(s, `${slow}, holding every Take behind it`);
+
+    const concurrent = CONCURRENTLY_APPLIES.test(code) && !/^refresh\b/.test(code);
+    if (concurrent) { closeTail(false); continue; } // the CLI commits around it; its own timeouts are free
+    // Said once per setting, at the first statement that runs under it.
+    if (settings.lock_timeout > LIVE_LOCK_TIMEOUT_MS && reportedLock !== settings.lock_timeout) {
+      reportedLock = settings.lock_timeout;
+      say(s, `runs under lock_timeout = ${settings.lock_timeout === Infinity ? 'no bound' : `${settings.lock_timeout} ms`}, above ${LIVE_LOCK_TIMEOUT_MS} ms`);
+    }
+
+    const strong = liveLocks(code, fresh).find((l) => MODE_RANK[l.mode] >= TAIL_RANK || !MODE_RANK[l.mode]);
+    if (!tail && strong) {
+      tail = { sum: 0, start: s };
+      if (!before.has('lock_timeout') || !before.has('statement_timeout')) {
+        say(s, `starts the tail (${strong.mode} on ${strong.table}) without setting lock_timeout and statement_timeout immediately before it; a function called earlier may have left its own in force`);
+      }
+      if (!(settings.statement_timeout > settings.lock_timeout)) {
+        say(s, 'starts the tail with a statement_timeout not above its lock_timeout, so a lock it cannot get is cancelled (57014) rather than timed out (55P03)');
+      }
+    }
+    if (tail) {
+      if (TAIL_FORBIDDEN.test(code)) say(s, 'reads, writes or runs code inside the tail; a self-check, a `do` block or a backfill goes before the first statement that locks a live-path table, or in its own file');
+      tail.sum += settings.statement_timeout;
+      tailStatements.push(s.raw);
+    }
+  }
+  if (livePath) closeTail(true);
+  return { problems, tail: tailStatements };
+}
+
+let checkoutTexts = null;
+/** The checkout's migrations with their text, read once per process. */
+const checkoutMigrations = () =>
+  (checkoutTexts ??= localMigrations().map((m) => ({ version: m.version, text: readFileSync(resolve(MIGRATIONS, m.file), 'utf8') })));
+
+let folderTables = null;
+/** The tables and views the checkout's migrations before `version` create. */
+function checkoutTablesBefore(version) {
+  folderTables ??= checkoutMigrations().map((m) => ({
+    version: m.version,
+    tables: [...m.text.toLowerCase()
+      .matchAll(/\bcreate\s+(?:or\s+replace\s+)?(?:unlogged\s+)?(?:materialized\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?([\w.]+)/g)]
+      .map((m) => bareName(m[1])),
+  }));
+  return new Set(folderTables.filter((m) => m.version < version).flatMap((m) => m.tables));
+}
+
+let folderLockFloor = null;
+/** The live functions' lock floor read from this checkout's migrations, once. */
+function checkoutLockFloor() {
+  folderLockFloor ??= liveFunctionLockFloor(checkoutMigrations().map((m) => m.text));
+  return folderLockFloor;
+}
+
 /** Classify a whole migration file. `dangerous` and `unknown` statements are both blockers; they
  *  are reported apart because they mean different things to whoever reads the refusal. The
  *  live-path class is separate and composes with them: it never refuses, it decides WHEN. */
-export function classifyMigration(version, name, text) {
+export function classifyMigration(version, name, text, { lockFloorMs, earlierTables } = {}) {
   const statements = splitStatements(text).map((s) => ({ ...s, ...normalize(s.raw) }));
   const created = createdObjects(statements);
   const livePath = {
@@ -716,6 +1055,23 @@ export function classifyMigration(version, name, text) {
   if (timeouts) {
     findings.push({ verdict: 'dangerous', line: statements[0]?.line ?? 1, index: 1, excerpt: statements[0]?.code.slice(0, 140) ?? '', reasons: [timeouts] });
   }
+  // The live-path lock gate, from FIRST_LIVE_SAFE_MIGRATION on. Its row rule reads every file
+  // there, since a locking read of a live table does not make a file live-path by itself.
+  const gated = /^[0-9]+$/.test(version) && version >= FIRST_LIVE_SAFE_MIGRATION;
+  let tail = [];
+  if (gated) {
+    const budgetMs = liveTailBudget(lockFloorMs ?? checkoutLockFloor());
+    const gate = liveLockProblems(statements, { budgetMs, livePath: livePath.is, earlier: earlierTables ?? checkoutTablesBefore(version) });
+    // A file the gate refused (applied with --allow) may hold slow work in its tail, so its 57014 is
+    // not read as a lock wait.
+    if (!gate.problems.length) tail = gate.tail;
+    for (const p of gate.problems) {
+      findings.push({
+        verdict: 'dangerous', line: p.line, index: 0, excerpt: '',
+        reasons: [{ id: 'live-path-locks', why: `${p.why}. supabase/AGENTS.md, "A live-path file holds a Take for a fifth of a second at most"` }],
+      });
+    }
+  }
   for (const statement of statements) {
     const { verdict, reasons } = classifyStatement(statement.raw, created);
     if (verdict !== 'safe') {
@@ -728,7 +1084,7 @@ export function classifyMigration(version, name, text) {
       });
     }
   }
-  return { version, name, statements: statements.length, findings, blocked: findings.length > 0, livePath };
+  return { version, name, statements: statements.length, findings, blocked: findings.length > 0, livePath, liveTail: gated && livePath.is && tail.length ? tail : null };
 }
 
 /**
@@ -1032,17 +1388,43 @@ function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
  * A file with a concurrent index build is the exception (FIRST_TIMED_MIGRATION): what came before
  * the build stays applied, and the file is written to run again from its top.
  */
-export function lockTimeoutFailure(output) {
+export function lockTimeoutFailure(output, gated = new Map()) {
+  const applying = [...output.matchAll(/Applying migration (\S+?\.sql)/g)];
+  const file = applying.length ? applying[applying.length - 1][1] : null;
   // The server's words only: the CLI also echoes the failing statement, and a migration's own text
   // may mention a lock timeout.
-  if (!/SQLSTATE 55P03|canceling statement due to lock timeout/.test(output)) return null;
-  const applying = [...output.matchAll(/Applying migration (\S+?\.sql)/g)];
-  return { file: applying.length ? applying[applying.length - 1][1] : 'a pending migration' };
+  if (/SQLSTATE 55P03|canceling statement due to lock timeout/.test(output)) return { file: file || 'a pending migration' };
+  // A statement timeout (57014) on a TAIL statement of a file the live-path lock gate passed is a
+  // lock wait too (L3): a tail holds only catalog statements, and its first statement's
+  // statement_timeout is above its lock_timeout, so only a wait can run it out. Anywhere else it
+  // may be slow work, or an operator's cancel, which a retry would only repeat.
+  const tail = gated.get(file && /^([0-9]+)_/.exec(file)?.[1]);
+  if (!tail || !/canceling statement due to statement timeout \(SQLSTATE 57014\)/.test(output)) return null;
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  // The CLI echoes the statement JSON-escaped, after the error.
+  const echoed = flat(output.slice(output.indexOf('SQLSTATE 57014')).replace(/\\[nt]/g, ' '));
+  return tail.some((raw) => echoed.includes(flat(raw.replace(/--[^\n]*/g, ' ')).slice(0, 60))) ? { file } : null;
 }
 
 /** Waits before the second and third attempt after a lock timeout. A reader that holds a table
- *  for a minute is rare; one that holds it for a few seconds is an ordinary busy moment. */
+ *  for a minute is rare; one that holds it for a few seconds is an ordinary busy moment. L3 asks
+ *  for at most three tries a run, at least 10 s apart, so no single request meets two of them. */
 export const LOCK_RETRY_WAITS_MS = [10_000, 30_000];
+
+/**
+ * Push, and push again after a lock wait, at most LOCK_RETRY_WAITS_MS.length more times. `runOnce`
+ * answers `{ status, output }`; `sleep` waits. Both are injected so the test can hold a lock.
+ * Returns the last status and the lock failure that ended it, or null.
+ */
+export async function pushWithLockRetries(runOnce, { waits = LOCK_RETRY_WAITS_MS, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), gated = new Map(), say = () => {} } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const run = await runOnce();
+    const locked = run.status === 0 ? null : lockTimeoutFailure(run.output, gated);
+    if (!locked || attempt >= waits.length) return { status: run.status, locked, attempts: attempt + 1 };
+    say(`\n${locked.file} could not get a lock in time; nothing in it was applied. Trying again in ${waits[attempt] / 1000}s…\n`);
+    await sleep(waits[attempt]);
+  }
+}
 
 const flag = (argv, name) => argv.includes(name);
 /** A flag's value, with a trailing `--allow` (no version after it) reading as absent rather than
@@ -1338,17 +1720,13 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
   // lock after a couple of seconds rather than queueing Takes behind it, so "could not get the
   // lock" is an expected, harmless outcome at a busy moment, and pushing again picks up exactly
   // the files still pending.
-  let pushed;
-  let locked;
-  for (let attempt = 0; ; attempt++) {
-    const run = runSupabase(PUSH_ARGS, token, { capture: true, cwd });
-    pushed = run.status;
-    locked = pushed === 0 ? null : lockTimeoutFailure(run.output);
-    if (!locked || attempt >= LOCK_RETRY_WAITS_MS.length) break;
-    const wait = LOCK_RETRY_WAITS_MS[attempt];
-    console.error(`\n${locked.file} could not get a lock in time; nothing in it was applied. Trying again in ${wait / 1000}s…\n`);
-    await new Promise((done) => setTimeout(done, wait));
-  }
+  const { status: pushed, locked } = await pushWithLockRetries(
+    () => runSupabase(PUSH_ARGS, token, { capture: true, cwd }),
+    {
+      gated: new Map(apply.filter((m) => m.liveTail).map((m) => [m.version, m.liveTail])),
+      say: (text) => console.error(text),
+    },
+  );
 
   console.log('\nSnapshotting after…');
   const after = await snapshot(ref, token);
