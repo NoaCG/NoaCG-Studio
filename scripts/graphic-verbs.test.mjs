@@ -403,6 +403,7 @@ test('a Take on a shared layer while a reloaded page boots takes off what the re
   boot.answer({ Bug: 'b1' });
   await settle();
   assert.deepEqual(sends().at(-1), ['send', 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue'], 'Bug goes off with the Take');
+  assert.equal(r.sends.at(-1).pressedAt, 1234, 'its window still runs from the press');
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   await board;
   assert.equal(r.liveCue().Board, 'k1');
@@ -412,6 +413,7 @@ test('a Take on a shared layer while a reloaded page boots takes off what the re
   await settle();
   assert.deepEqual(sends().at(-1), ['send', 'Board:stop+Board:cue+Bug:update+Bug:play+Bug:cue']);
   assert.equal(r.log.filter((e) => e[0] === 'timer').length, timers, 'no wait once the resolve answered');
+  assert.equal(r.sends.at(-1).pressedAt, undefined, 'a Take that did not wait is timed as before');
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   await bug;
   // Seeded: the marker alone decides again.
@@ -422,6 +424,29 @@ test('a Take on a shared layer while a reloaded page boots takes off what the re
   assert.deepEqual(sends().at(-1), ['send', 'Board:update+Board:play+Board:cue']);
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   await after;
+});
+
+test('two Takes on a shared layer held for a reloaded page\'s resolve go in press order, the later taking the earlier off (#2223)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const inFlight = r.inFlight.length;
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.deepEqual(r.inFlight.slice(inFlight), [1], 'the page shows the held Take as sending');
+  const bug = r.verbs.take(graphicCue('b1', 'Bug'));
+  await settle();
+  assert.equal(r.sends.length, 0);
+  boot.answer({});
+  await settle();
+  const sent = r.log.filter((e) => e[0] === 'send').map((e) => e[1]);
+  assert.deepEqual(sent, ['Board:update+Board:play+Board:cue', 'Board:stop+Board:cue+Bug:update+Bug:play+Bug:cue'], 'Bug, pressed last, takes Board off');
+  for (const one of r.sends) one.answer.resolve({ ...noneLeft });
+  await Promise.all([board, bug]);
+  assert.equal(r.liveCue().Board, undefined);
+  assert.equal(r.liveCue().Bug, 'b1');
+  boot.end();
 });
 
 test('a Take on a shared layer whose wait for a reloaded page\'s resolve runs out is not sent (#2223)', async () => {
