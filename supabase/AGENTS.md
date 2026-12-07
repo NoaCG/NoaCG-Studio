@@ -337,7 +337,9 @@ no command head to tell (`QUIET_WINDOW_SQL` in `scripts/db-push.mjs`). A heartbe
 enough: a CasparCG server left running with the output loaded beats for days after the show, and
 held 0102 and 0104 until they were applied by hand. Quiet, it applies (its `lock_timeout` still protects it). Not quiet, or the window could not be read, it
 HOLDS that file, prints the live production ids and the command to apply it, and exits 0 with a
-warning: the landed app must work without it. The next landing retries.
+warning: the landed app must work without it. The next landing retries, and so does
+`.github/workflows/held-retry.yml` every 30 minutes while anything is held (L7), so a hold whose
+show has ended applies within half an hour with nobody landing.
 It exits 1, so post-land goes red and reaches a person the way a refusal does, when the hold is
 older than a day or when an ordinary migration now waits with it (that one's app may need it).
 
@@ -352,7 +354,9 @@ other later file applies past the hold, and the held file applies later out of n
 A pending file below a version the project already holds is refused (`out-of-order`, `--allow`
 overrides) if it touches one of those later files, so a late-landing branch cannot reorder them.
 The report, `--dry-run` included, lists each file held and why, and the files applied past it.
-Both alarms fire only when post-land runs, which is on a landing; the quiet window cannot see an
+Both alarms fire on the first landing or scheduled retry that finds them. A retry reports an
+alarm an earlier run already raised as a warning instead of failing every 30 minutes; a new or
+changed alarm fails at once (until L8 retires the red alarm). The quiet window cannot see an
 operator page that is open but idle, which is why the change must stay backwards compatible anyway.
 
 **Applying it now**: `npm run db:push -- --live 0068`, at a moment you judge safe. It prints who is
