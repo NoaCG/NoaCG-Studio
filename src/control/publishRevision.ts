@@ -33,7 +33,7 @@ import { sendsIdle } from './sendsInFlight';
 import type { AudienceBrand } from '../audience/audienceBrand';
 import { partialWritesOn } from '../backend/partialWrites';
 import { readPublishedKeys } from './publishedRead';
-import { collectionsRefusal, COLLECTIONS_TOO_LARGE, isCollectionsOver } from './publishedCollections';
+import { COLLECTIONS_TOO_LARGE, fittingCollections, isCollectionsOver } from './publishedCollections';
 import { carriedFrom, forgetOwnPublish, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts, stampKey } from './publishParts';
 
 /** Resolves on a later task: a click queued meanwhile runs first. */
@@ -125,7 +125,8 @@ function classify(e: unknown): PublishOutcome {
     const why = first?.errors[0]?.message.replace(/\.$/, '') ?? 'it does not pass the checks';
     return { kind: 'refused', refusal: 'gate', reason: `${first?.name ?? 'A graphic'} cannot go on air: ${why}. Fix it and the next save publishes.` };
   }
-  // The database's own refusal (0138): what the page says before it writes, never "did not answer".
+  // The database's own refusal (0138), should it ever measure more than the page: said, never "did
+  // not answer".
   if (isCollectionsOver(e)) return { kind: 'refused', refusal: 'gate', reason: COLLECTIONS_TOO_LARGE };
   return classifyFailure(e);
 }
@@ -203,10 +204,6 @@ export async function publishRevision(
   fresh = false,
 ): Promise<PublishOutcome> {
   try {
-    // Collections over the cap (#1737): refused before anything is read or written, as the database
-    // would refuse them.
-    const tooLarge = collectionsRefusal(show.collections);
-    if (tooLarge) return { kind: 'refused', refusal: 'gate', reason: tooLarge };
     const sb = await getSupabase();
     if (!sb) return { kind: 'gone' };
     const library = loadGraphics();
@@ -229,11 +226,13 @@ export async function publishRevision(
     // Connect, Disconnect and Pause write them to the row with no publish (`writePublishedSources`),
     // so the stored `c` cannot speak for them (review on #2469). They ride every publish, full or
     // revision-only, so the row's source configuration is always the revision's.
-    const dataSources = {
+    // Collections over the cap (#1737) are left out: the row keeps its own, and the page says so
+    // on its sources note (writePublishedSources), so a publish is never held back by them.
+    const dataSources = fittingCollections({
       bindings: show.bindings ?? {},
       sources: show.sources ?? [],
       collections: show.collections ?? [],
-    };
+    }).columns;
     const columns = {
       title: show.name,
       ...dataSources,

@@ -12,7 +12,7 @@
 -- SQLSTATE 23514 and the message "collections over 262144 bytes". 256 KiB is one report's payload
 -- (0101): the recipes a report evaluates never cost more than the payload it evaluates. A large real
 -- package (64 recipes of 12 fields with date formats) is about 175 KB, a typical one (10 recipes of
--- 8 fields) about 9 KB. The page refuses the same value before it writes
+-- 8 fields) about 9 KB. The page leaves such a value out of its writes and says so
 -- (src/control/publishedCollections.ts, MAX_COLLECTIONS_BYTES), measured the same way.
 --
 -- A trigger, not a CHECK: a CHECK is evaluated on every update of the row, so a row already over the

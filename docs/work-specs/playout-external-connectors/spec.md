@@ -108,8 +108,9 @@ The owner approved a planned ingress limit for this route, separate from `/patch
 - **Published collections cap 256 KiB** (#1737): the production's collection recipes
   (`control_shows.collections`) are read on every source report, so they are held to one report's
   payload, measured as Postgres prints the jsonb. A large real package (64 recipes of 12 fields) is
-  about 175 KB. The page refuses an oversized value before it writes, and migration 0138 refuses a
-  new or changed one in the database.
+  about 175 KB. The page leaves an oversized value out of every write (the row keeps the one it
+  has, and a publish, Connect or Pause still lands) and says so; migration 0138 refuses a new or
+  changed one in the database.
 
 **Storage, version gate and rollback.** E4.2's one additive migration adds
 `production_source_snapshots` (production, source, config revision, owner epoch, accepted

@@ -6,15 +6,18 @@
 // evaluate. A large real package (64 recipes of 12 fields with date formats) is about 175 KB, a
 // typical one (10 recipes of 8 fields) about 9 KB.
 //
-// The page refuses before it writes; the database refuses the same value (migration 0138, a trigger
-// that measures a new or changed `collections` only, so a row stored before it keeps working). Both measure the value as Postgres prints jsonb,
+// The page refuses before it writes: a value over the cap is left out of the write, so the row keeps
+// the collections it has and everything else (a publish, a Connect, a Pause) still lands; the page
+// says so on its note for the published sources. The database refuses the same value (migration
+// 0138, a trigger that measures a new or changed `collections` only, so a row stored before it
+// keeps working). Both measure the value as Postgres prints jsonb,
 // so a value the page lets through is one the database accepts.
 
 /** The cap, in UTF-8 bytes of the value as Postgres prints jsonb. Migration 0138 holds the same. */
 export const MAX_COLLECTIONS_BYTES = 256 * 1024;
 
 /** What the page says when the collections are over the cap. */
-export const COLLECTIONS_TOO_LARGE = `The collections are over ${MAX_COLLECTIONS_BYTES / 1024} KiB. Remove some and the next save publishes.`;
+export const COLLECTIONS_TOO_LARGE = `The collections are over ${MAX_COLLECTIONS_BYTES / 1024} KiB. Remove some to publish them.`;
 
 /** A number as Postgres prints a jsonb numeric: never in exponent form (1e21 is 22 digits). */
 function numericText(n: number): string {
@@ -49,3 +52,12 @@ export const isCollectionsOver = (e: unknown): boolean => {
   const err = e as { code?: string; message?: string } | null;
   return err?.code === '23514' && String(err.message ?? '').startsWith('collections over');
 };
+
+/** `columns` as a write sends them: without `collections` when they are over the cap (the row keeps
+ *  its own), with the refusal to say. */
+export function fittingCollections<T extends { collections?: unknown }>(columns: T): { columns: T | Omit<T, 'collections'>; refusal: string | null } {
+  const refusal = collectionsRefusal(columns.collections);
+  if (!refusal) return { columns, refusal };
+  const { collections: _over, ...rest } = columns;
+  return { columns: rest, refusal };
+}

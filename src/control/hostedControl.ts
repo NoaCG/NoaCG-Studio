@@ -73,7 +73,7 @@ import { typedPublishedFields } from '../model/ografTyped';
 import { nextGraphicCue, readAuto, takesNext, type ArmOp, type MarkerAuto, type WireArm } from './cueAuto';
 import { readLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
 import { isServerCue } from '../model/controlCue.ts';
-import { collectionsRefusal, COLLECTIONS_TOO_LARGE, isCollectionsOver } from './publishedCollections';
+import { COLLECTIONS_TOO_LARGE, fittingCollections, isCollectionsOver } from './publishedCollections';
 
 // The live map's folds live in ./liveCue.ts, which Node can import; re-exported for every caller.
 export { leftAlone, readLiveCue, withLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
@@ -676,9 +676,6 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
   // `publish`: a stranger's OGraf package would reach the outputs as an empty document until its
   // isolated mount does (E3.2a), so the gate refuses a production holding one.
   assertProductionGate(show.graphics, library, 'publish');
-  // Collections over the cap (#1737) are refused here, before anything is written.
-  const tooLarge = collectionsRefusal(show.collections);
-  if (tooLarge) throw new Error(tooLarge);
   const sb = await getSupabase();
   if (!sb) return null;
   const raw = await buildOutputPayload(show, library, publishedOf);
@@ -747,8 +744,9 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
     // selects it.
     sources: show.sources ?? [],
     // The COLLECTION RECIPES too (migration 0102, E7.2b): a source's agent writes each one's leaf
-    // through the source route only while the row names it. Read by the route alone.
-    collections: show.collections ?? [],
+    // through the source route only while the row names it. Read by the route alone. Over the cap
+    // (#1737) they are left out and the row keeps its own (the sources note says so).
+    ...fittingCollections({ collections: show.collections ?? [] }).columns,
     // The control PROFILE travels at publish for the same reason the bindings do: how this
     // production arranges its controls is AUTHORED state, like the panel and the
     // payload, and the hosted surfaces must not have to guess it (migration 0058,
@@ -805,7 +803,8 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
   // instance has not run the latest migration", and the retry is the cheapest way to hold it: one
   // extra round trip, only on the instances that need it, and only until they are migrated.
   if (error === 'moved') throw new PublishBehind(RACED);
-  // The database refused the collections (0138): said, never retried without them.
+  // The database refused the collections (0138), should it ever measure more than the page: said,
+  // never retried without them.
   if (error && isCollectionsOver(error)) throw new Error(COLLECTIONS_TOO_LARGE);
   if (error) {
     // An instance behind only on 0102 (PGRST204 naming `collections`) keeps its sources and
@@ -964,17 +963,24 @@ export function pruneControlEvents(sb: NonNullable<Awaited<ReturnType<typeof get
  * moves the output with no new publish, the server's operator door accepts its path, and the tick
  * honours a Pause with the page closed. Only these columns: the panel and the payload stay as last
  * published. Throws on a refusal, or when it matched no row, so the page can say the change has not
- * reached the server and try again.
+ * reached the server and try again. Answers what the page says when the collections were left out
+ * for being over the cap (#1737), else null.
  */
-export async function writePublishedSources(showId: string, show: Pick<Show, 'bindings' | 'sources' | 'collections'>): Promise<void> {
-  const tooLarge = collectionsRefusal(show.collections);
-  if (tooLarge) throw new Error(tooLarge);
+export async function writePublishedSources(showId: string, show: Pick<Show, 'bindings' | 'sources' | 'collections'>): Promise<string | null> {
   const sb = await getSupabase();
-  if (!sb) return;
-  const { data, error } = await writeNewestColumns(publishedColumns(show), (columns) => sb.from('control_shows').update(columns).eq('id', showId).select('id'));
+  if (!sb) return null;
+  const write = (columns: Record<string, unknown>) => sb.from('control_shows').update(columns).eq('id', showId).select('id');
+  let refusal = fittingCollections(show).refusal;
+  let { data, error } = await writeNewestColumns(publishedColumns(show), write);
+  // The database measured them over the cap (0138): the rest still goes.
+  if (isCollectionsOver(error)) {
+    refusal = COLLECTIONS_TOO_LARGE;
+    ({ data, error } = await writeNewestColumns(publishedColumns(show).slice(1), write));
+  }
   if (error) throw new Error(error.message);
   // Signed out, or no longer this account's row: the write matches nothing and says nothing.
   if ((data ?? []).length === 0) throw new Error('this account cannot change the published production');
+  return refusal;
 }
 
 /**
@@ -985,8 +991,6 @@ export async function writePublishedSources(showId: string, show: Pick<Show, 'bi
  * caller can try the same again.
  */
 export async function firstPublishedSources(showId: string, show: Pick<Show, 'bindings' | 'sources' | 'collections'>): Promise<boolean> {
-  const tooLarge = collectionsRefusal(show.collections);
-  if (tooLarge) throw new Error(tooLarge);
   const sb = await getSupabase();
   if (!sb) return false;
   const first = (column: string) => (columns: Record<string, unknown>) => sb.from('control_shows').update(columns).eq('id', showId).is(column, null).select('id');
@@ -994,7 +998,7 @@ export async function firstPublishedSources(showId: string, show: Pick<Show, 'bi
   if (missingColumn(error)) return false;
   if (error) throw new Error(error.message);
   const wrote = (data ?? []).length > 0;
-  if (!wrote && (show.collections ?? []).length > 0) {
+  if (!wrote && (show.collections ?? []).length > 0 && !fittingCollections(show).refusal) {
     const late = await first('collections')({ collections: show.collections });
     if (late.error && !missingColumn(late.error)) throw new Error(late.error.message);
   }
@@ -1004,7 +1008,8 @@ export async function firstPublishedSources(showId: string, show: Pick<Show, 'bi
 /** What a published production's sources write sends, newest columns first: an instance that has
  *  not run 0102 has no `collections`, one before 0097 no `sources` either; what it has still goes. */
 const publishedColumns = (show: Pick<Show, 'bindings' | 'sources' | 'collections'>): Record<string, unknown>[] => [
-  { bindings: show.bindings ?? {}, sources: show.sources ?? [], collections: show.collections ?? [] },
+  // Collections over the cap (#1737) are not sent: the first tier is then the second.
+  ...(fittingCollections(show).refusal ? [] : [{ bindings: show.bindings ?? {}, sources: show.sources ?? [], collections: show.collections ?? [] }]),
   { bindings: show.bindings ?? {}, sources: show.sources ?? [] },
   { bindings: show.bindings ?? {} },
 ];
