@@ -18,6 +18,9 @@
 // older than another's never sends its older value back. A page opened or reloaded after the Take
 // follows nothing until its own next Take or Update of that graphic.
 //
+// A published tree that holds an operator's write the server has not answered yet is not followed
+// (`readable`): it is not the production's until it lands.
+//
 // The follow asks again at every pass: a refusal (an output that cannot read typed data yet, a
 // value the schema refuses) is said once per reason and tried again when anything changes.
 //
@@ -55,6 +58,9 @@ export interface TypedFollow {
 export function createTypedFollow(): TypedFollow {
   /** The graphics whose typed data this page's own command last aired (published). */
   const own = new Set<string>();
+  /** The commands already heard, by id: a command arrives on two roads (the broadcast and the
+   *  durable row), and its late copy must not undo a newer hand-over. Bounded, oldest first. */
+  const heardIds = new Set<string>();
   /** Per graphic, the refusal last said, so a refusal is said once. */
   const said = new Map<string, string>();
   /** Per graphic, the values a send of this page carries that air does not show yet (a published
@@ -63,8 +69,13 @@ export function createTypedFollow(): TypedFollow {
   return {
     heard: (items, mine) => {
       for (const { graphic, msg } of items) {
-        const m = msg as { t?: unknown; typed?: unknown } | null;
+        const m = msg as { t?: unknown; typed?: unknown; oid?: unknown } | null;
         if (m?.t !== 'update' || m.typed === undefined) continue;
+        if (typeof m.oid === 'string') {
+          if (heardIds.has(m.oid)) continue;
+          heardIds.add(m.oid);
+          if (heardIds.size > 400) heardIds.delete(heardIds.values().next().value as string);
+        }
         if (mine(msg)) own.add(graphic);
         else own.delete(graphic);
       }

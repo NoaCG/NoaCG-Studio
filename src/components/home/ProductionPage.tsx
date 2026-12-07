@@ -1953,7 +1953,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     [session, backendConfigured],
   );
   useEffect(() => dataSession.published(hostedSlug), [dataSession, hostedSlug]);
-  const { liveData, dataKey, treeRead, unsent: pressesUnsent } = useStorePart(session.data);
+  const { liveData, dataKey, treeRead, unsent: pressesUnsent, optimistic: treeOptimistic } = useStorePart(session.data);
   /** A Take sent until it lands has been out past the old 4 s window (#2655 R6). */
   const stillSending = useSyncExternalStore(subscribeStillSending, stillSendingCount) > 0;
   const { setLiveData, patchBoundValues, pressBound } = dataSession;
@@ -3211,7 +3211,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       {
         typedAired,
         unpublished: !published,
-        readable: !published || treeRead,
+        readable: !published || (treeRead && !treeOptimistic),
         // The values alone (`published: false`): the outputs are asked only when something moved.
         decide: (graphic, aired) =>
           typedFollowMemo.current({ typed: aired }, { declared: declaredOf(graphic), bindings: bindings?.[graphic], tree: liveData, treeRead, published: false, presence: NO_PRESENCE, showId: id }),
@@ -3222,7 +3222,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         refused: (graphic, reason) => setNote(`${graphic}: ${reason}`),
       },
     );
-  }, [typedFollow, typedAired, liveData, treeRead, bindings, declaredOf, hostedSlug, id, runVerb, livePresence]);
+  }, [typedFollow, typedAired, liveData, treeRead, treeOptimistic, bindings, declaredOf, hostedSlug, id, runVerb, livePresence]);
 
   /** LIVE CANDIDATES ON AIR follow their captured selector (control/selectionAir.ts): a newer
    *  revision goes out as one update of every mapped field, anything else holds the picture. An

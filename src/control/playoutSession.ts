@@ -44,6 +44,9 @@ export interface DataPart {
   /** Bound presses queued on this page and not yet answered as landed or refused
    *  (./productionDataSession.ts `pressBound`, #2617). Never in `liveData`. */
   unsent: number;
+  /** A published tree holds an operator's write the server has not answered yet (shown at once,
+   *  and not the production's until it lands): nothing follows it to air on its own (#1760). */
+  optimistic?: boolean;
 }
 
 export const NO_DATA: DataPart = { liveData: {}, dataKey: undefined, treeRead: false, unsent: 0 };

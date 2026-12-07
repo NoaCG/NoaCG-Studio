@@ -151,3 +151,14 @@ test('published: a send that airs only at its echo is not sent again meanwhile; 
   p.pass();
   assert.deepEqual(p.sent.map((s) => s.typed.values.round), [3, 4, 4], 'a send that did not leave goes again');
 });
+
+test('published: a command heard again on its second road does not undo a newer hand-over', () => {
+  const p = page({ published: true });
+  const mineMsg = { t: 'update', data: {}, oid: 'a1', typed: envelope({ title: 'Final', round: 2 }) };
+  p.hear(mineMsg, true);
+  p.hear({ t: 'update', data: {}, oid: 'b1', typed: envelope({ title: 'Final', round: 2 }) }, false);
+  p.hear({ ...mineMsg }, true); // the durable row of this page's own command, after the other's
+  p.state.tree = { match: { round: 5 } };
+  p.pass();
+  assert.deepEqual(p.sent, [], 'the other page follows it now');
+});
