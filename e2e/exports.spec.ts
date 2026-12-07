@@ -1331,7 +1331,7 @@ test('a Google font picked in the studio ships with its copyright line and licen
       expect(note!.indexOf('## Montserrat'), 'FONT_LICENSES.md has no Montserrat section').toBeGreaterThan(0);
       expect(section).toContain(MONTSERRAT_COPYRIGHT);
       expect(section).toContain('SIL OPEN FONT LICENSE Version 1.1');
-      expect(section).toContain('5) The Font Software may be sublicensed');
+      expect(section, 'the whole licence, to its last section').toContain('DISCLAIMER');
       expect(note!.startsWith('# Font licenses'), 'the bundled-font notice still opens the file').toBe(true);
     }
   }
