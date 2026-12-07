@@ -7,10 +7,11 @@
 // untracked, so a worktree linked to staging would make a production check quietly answer about
 // the wrong database - a confident wrong answer, which is worse than no answer.
 //
-// STAGING IS HARD-CODED, because nothing in the app derives it: `noacg-staging` exists only for
-// the `hosted-latency` job, in a separate free organisation, and the client is never built against
-// it. A PROJECT REF IS NOT A SECRET - it is the public hostname every visitor's browser already
-// talks to, and `hosted-latency.yml` names production's ref in its refusal guard for exactly this
+// STAGING IS HARD-CODED, because nothing in the app derives it: `noacg-staging` was made for the
+// `hosted-latency` job (which runs on a local stack in hosted-like mode since 2026-12-07, while
+// staging is paused), in a separate free organisation, and the client is never built against it.
+// A PROJECT REF IS NOT A SECRET - it is the public hostname every visitor's browser already talks
+// to, and scripts/configured-target.mjs names production's ref in its refusal for exactly this
 // reason. `STAGING_SUPABASE_PROJECT_REF` overrides it for anyone who keeps a staging project of
 // their own.
 //
@@ -21,7 +22,7 @@
 // the hosted-only latency regression the job exists to catch. Naming staging here is what lets the
 // same landing keep both projects in step.
 
-/** The staging project the `hosted-latency` workflow runs against. */
+/** The staging project the `hosted-latency` workflow ran against until it was paused. */
 export const DEFAULT_STAGING_REF = 'garafohbzmsybtysxphb';
 
 /**

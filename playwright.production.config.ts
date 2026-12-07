@@ -36,8 +36,8 @@ import { DECLARATION, KEY_VARS, URL_VARS } from './scripts/configured-target.mjs
 // instead of where its file is parsed, after which these two lines go away. That change touches
 // twenty-four specs - twenty-one build an admin client from the pair and three more write with
 // the key over raw REST - which is why it is its own issue and not this one's.
-// THE DECLARATION GOES TOO. Without it, a shell that has declared the staging target - the one
-// `hosted-latency.yml` exports, and anyone reproducing that job - leaves this process saying
+// THE DECLARATION GOES TOO. Without it, a shell that has declared the staging target - a staging
+// run of the configured suite, or anyone reproducing one - leaves this process saying
 // "hosted-staging, and no backend URL", which the rule refuses rather than reading as no backend.
 // The suite then aborts collecting its own anonymous tests over a declaration about a project it
 // never touches.
