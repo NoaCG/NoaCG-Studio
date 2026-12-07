@@ -315,18 +315,19 @@ function saveFile(blob: Blob, name: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** The stores staging writes through, and how a staged candidate is marked used. */
+/** A production a team holds: its writes are merged with the teammate's, never compared. */
 const teamOwned = (showId: string) => teamShowIds().has(showId) || Boolean(loadShows().find((x) => x.id === showId)?.teamId);
 
+/** The stores staging writes through, and how a staged candidate is marked used. */
 function stagingDeps(backend: AudienceBackend, setShows: (shows: Show[]) => void) {
   return {
     addCue: addShowCue,
-    // A team production's write is merged, not compared, so it takes no expected text: there the
-    // check is `stillSample` alone.
+    // A team production's write takes no expected text: the team merge keeps a teammate's edit of
+    // the same cue over this one (model/teamShowMerge.ts `mergeItems`), and a cue-draft proof there
+    // would lay the message over their cue without its receipt.
     updateCue: (showId: string, cueId: string, patch: Parameters<typeof updateShowCueChecked>[2], expected?: string) =>
       updateShowCueChecked(showId, cueId, patch, teamOwned(showId) ? undefined : expected),
-    stillSample: (showId: string, graphicId: string, cueId: string) =>
-      copySeededCue(loadShows().find((x) => x.id === showId) ?? { graphics: [], cues: [] }, graphicId, seedValues) === cueId,
+    storedCue: (showId: string, cueId: string) => loadShows().find((x) => x.id === showId)?.cues?.find((c) => c.id === cueId),
     commit: commitDurableWrites,
     setShows,
     markUsed: (id: string, at: string) => backend.update(id, { status: 'approved', usedAt: at }),

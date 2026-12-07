@@ -211,15 +211,23 @@ export interface StageDeps {
     patch: { values: Record<string, string>; stagedFrom: MessageReceipt; label?: string },
     expected?: string,
   ) => { shows: Show[]; error: string | null };
-  /** Whether `cueId` is still the untouched sample cue a pick of `graphicId` fills, read on the
-   *  production as stored now (control/audiencePickers.ts `copySeededCue`). */
-  stillSample: (showId: string, graphicId: string, cueId: string) => boolean;
+  /** The cue as the production holds it now, not as the press read it. */
+  storedCue: (showId: string, cueId: string) => ShowCue | undefined;
   /** Resolves to a failure message, or null once the write is durable. */
   commit: () => Promise<string | null>;
   /** Mark the candidate used, after the cue has landed. */
   markUsed: (candidateId: string, at: string) => Promise<void>;
   setShows: (shows: Show[]) => void;
   now: () => string;
+}
+
+/** Whether the cue is still exactly the one the press read: every key, not only its text. */
+function sameCue(now: ShowCue | undefined, read: ShowCue): boolean {
+  if (!now) return false;
+  const a = now as unknown as Record<string, unknown>;
+  const b = read as unknown as Record<string, unknown>;
+  const key = (v: unknown) => JSON.stringify(v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((k) => key(a[k]) === key(b[k]));
 }
 
 /** Candidates being prepared right now, across both doors, so a double press makes one cue. */
@@ -275,11 +283,14 @@ export async function stageMessage(
     };
     let made: { shows: Show[]; cueId: string | null; error: string | null };
     let failure: string | null;
-    if (sample && sampleCue && d.stillSample(show.id, dest.graphicId, sample)) {
+    if (sample && sampleCue && sameCue(d.storedCue(show.id, sample), sampleCue)) {
       // Checked again where it is written: refused when its text moved, then it is a new cue.
       made = write(sample, cueFieldsKey(sampleCue));
       failure = made.error === RUNDOWN_CHANGED ? RUNDOWN_CHANGED : await save(made);
-      if (failure === RUNDOWN_CHANGED) failure = await save((made = write(undefined)));
+      // The refusal a commit reports may be another write's: the sample holding this receipt landed.
+      const landed = d.storedCue(show.id, sample)?.stagedFrom;
+      if (failure === RUNDOWN_CHANGED && landed?.candidateId === candidate.id && landed.at === at) failure = null;
+      else if (failure === RUNDOWN_CHANGED) failure = await save((made = write(undefined)));
     } else {
       made = write(sample ? undefined : target.cueId);
       failure = await save(made);

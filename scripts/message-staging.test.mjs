@@ -117,12 +117,7 @@ function harness(s, { refuse = false } = {}) {
     markUsed: async (id) => {
       state.used.push(id);
     },
-    // The untouched sample of its graphic, as stored now (the real one is audiencePickers copySeededCue).
-    stillSample: (showId, graphicId, cueId) => {
-      const cue = state.show.cues.find((c) => c.id === cueId);
-      const g = state.show.graphics.find((x) => x.id === graphicId);
-      return !!cue && cue.label === g.name && g.template.fields.every((x) => (cue.values[x.field] ?? '') === (x.value ?? ''));
-    },
+    storedCue: (showId, cueId) => state.show.cues.find((c) => c.id === cueId),
     setShows: () => {},
     now: () => '2026-10-20T12:00:00.000Z',
   };
@@ -252,10 +247,12 @@ test('a prepare never overwrites a sample cue edited elsewhere after the pick re
 
   // Their edit lands between the re-check and the write: the write's own comparison refuses it.
   const two = harness(base);
-  const stillSample = two.deps.stillSample;
-  two.deps.stillSample = (...args) => {
-    const answer = stillSample(...args);
-    edit(two.state.show.cues[0]);
+  const storedCue = two.deps.storedCue;
+  let read = false;
+  two.deps.storedCue = (...args) => {
+    const answer = structuredClone(storedCue(...args));
+    if (!read) edit(two.state.show.cues[0]);
+    read = true;
     return answer;
   };
   check(two.state, await stageMessage(base, candidate('s2'), target, two.deps));
@@ -271,6 +268,28 @@ test('a prepare never overwrites a sample cue edited elsewhere after the pick re
     return RUNDOWN_CHANGED;
   };
   check(three.state, await stageMessage(base, candidate('s3'), target, three.deps));
+
+  // A colour another tab gave the sample makes it theirs too, though its text is unchanged.
+  const coloured = harness(base);
+  coloured.state.show.cues[0].color = 'red';
+  const kept = await stageMessage(base, candidate('s5'), target, coloured.deps);
+  assert.notEqual(kept.cueId, 'seeded');
+  assert.equal(coloured.state.show.cues[0].label, 'House Q&A');
+  assert.equal(coloured.state.show.cues.length, 2);
+
+  // A refusal the commit reports from ANOTHER write does not make a second cue: this one landed.
+  const other = harness(base);
+  const otherCommit = other.deps.commit;
+  other.deps.commit = async () => (await otherCommit(), RUNDOWN_CHANGED);
+  const once = await stageMessage(base, candidate('s6'), target, other.deps);
+  assert.equal(once.ok, true);
+  assert.equal(once.cueId, 'seeded');
+  assert.equal(other.state.show.cues.length, 1);
+
+  // Another cue added on the graphic leaves the sample untouched: it is still the one filled.
+  const added = harness(base);
+  added.state.show.cues.push({ id: 'later', sourceId: 'g-qa', label: 'Later', values: {} });
+  assert.equal((await stageMessage(base, candidate('s7'), target, added.deps)).cueId, 'seeded');
 
   // Still untouched: the prepare fills and renames the sample, and adds nothing.
   const four = harness(base);
