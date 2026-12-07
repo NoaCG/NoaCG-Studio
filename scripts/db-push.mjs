@@ -1255,7 +1255,7 @@ function replay(state, { code, raw, line }) {
   }
   if ((m = /^create (unique )?index (?:concurrently )?(if not exists )?(\w+) on (?:only )?([\w.]+)/.exec(code))) {
     mark(m[3]);
-    if (!m[2] || !state.indexes.has(m[3])) state.indexes.set(m[3], { table: bareName(m[4]), unique: Boolean(m[1]) });
+    if (!m[2] || !state.indexes.has(m[3])) state.indexes.set(m[3], { table: bareName(m[4]), unique: Boolean(m[1]), def: literalCode(raw).replace(/^.*? on (?:only )?/, '') });
     return true;
   }
   if ((m = /^drop index (?:concurrently )?(?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
@@ -1476,11 +1476,12 @@ export function liveKindNeeds(statements, before) {
   for (const [name, was, is] of changed(before.views, after.views)) {
     if (isLiveTable(name)) need(name, !was ? 'add' : !is ? 'cleanup' : 'change', `${!was ? 'a new' : !is ? 'removes the' : 'replaces the'} view ${name}`);
   }
-  for (const [name, was, is] of changed(before.indexes, after.indexes, (i) => i && `${i.table} ${i.unique}`)) {
+  for (const [name, was, is] of changed(before.indexes, after.indexes, (i) => i && `${i.table} ${i.unique} ${i.def}`)) {
     const { table, unique } = is ?? was;
     if (!isLiveTable(table) || fresh.has(table)) continue;
+    // A unique index restricts writes, so a new one, or one rebuilt on other columns, is a change.
     if (!is) need(name, 'cleanup', `removes the index ${name} on ${table}`);
-    else if (unique && !was?.unique) need(name, 'change', `${was ? `makes the index ${name} unique on` : 'a unique index on'} ${table}, which fails an old client's duplicate write`);
+    else if (unique) need(name, 'change', `${!was ? 'a unique index on' : was.unique ? `rebuilds the unique index ${name} differently on` : `makes the index ${name} unique on`} ${table}, which may fail an old client's write`);
     else if (!was) need(name, 'add', `a new index on ${table}`);
   }
   // Tables: a dropped one is a cleanup; a new one is an add.

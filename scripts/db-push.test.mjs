@@ -1192,6 +1192,15 @@ test('a topic policy whose predicate may admit more than its prefix is never a n
   ]) assert.ok(kinds(as.add, policy(using)).some((w) => /\*cleanup\*/.test(w)), using);
 });
 
+test('a unique index rebuilt on other columns under its name is a change', () => {
+  const before = checkoutStateBefore(GATED);
+  before.indexes.set('control_shows_u_idx', { table: 'control_shows', unique: true, def: 'public.control_shows (id)' });
+  const run = (sql) => liveKindNeeds(sql.map((code, i) => ({ code, raw: code, line: i + 1 })), before);
+  assert.ok(run(['drop index public.control_shows_u_idx', 'create unique index control_shows_u_idx on public.control_shows (owner_id)'])
+    .some((n) => n.kind === 'change' && /rebuilds the unique index/.test(n.why)));
+  assert.deepEqual(run(['drop index public.control_shows_u_idx', 'create unique index control_shows_u_idx on public.control_shows (id)']), []);
+});
+
 test('a row written into an existing live table is a change', () => {
   const insert = "insert into public.control_shows (slug) values ('probe');";
   assert.ok(kinds(as.add, insert).some((w) => /writes rows of control_shows.*\*change\*/.test(w)));
