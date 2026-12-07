@@ -15,8 +15,17 @@
 // Update or a follow, heard back as this page's own), and every graphic on an unpublished
 // production, which only this page drives. Another page's typed command hands the graphic to that
 // page. So a tree move costs one row however many pages are open, and a page whose tree is a moment
-// older than another's never sends its older value back. A page opened or reloaded after the Take
-// follows nothing until its own next Take or Update of that graphic.
+// older than another's never sends its older value back.
+//
+// A RELOAD KEEPS IT (#3085). Every command carries its tab's instance id (control/livePath.ts
+// `snd.i`, kept in session storage), and the boot reads the log's last rows (`restore`): a graphic
+// whose newest typed command came from this tab is this page's again. A duplicated tab copies that
+// id, so the page first proves it is the only one holding it: it holds a Web Lock named for the
+// production and the id while it is open (`holdTabAlone`), and a graphic restored by the id alone
+// follows only once that lock is this page's. The page that duplicated keeps the lock, so the copy
+// follows nothing it did not air itself. A page opened in another tab, or after the Take's row left
+// the boot's read (`LOG_HISTORY_SPAN`), follows nothing until its own next Take or Update; nor does
+// any page once the following page is closed (a plan for that is on #3085).
 //
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
@@ -24,7 +33,7 @@
 // The follow asks again at every pass: a refusal (an output that cannot read typed data yet, a
 // value the schema refuses) is said once per reason and tried again when anything changes.
 //
-// Pure: scripts/typed-follow.test.mjs drives it.
+// The follow is pure: scripts/typed-follow.test.mjs drives it.
 
 import { canonicalJson, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 
@@ -49,9 +58,16 @@ export interface TypedFollowIo {
   refused: (graphic: string, reason: string) => void;
 }
 
+type Heard = readonly { graphic: string; msg: unknown }[];
+
 export interface TypedFollow {
   /** Commands heard back on the log: a typed update says which page aired that graphic's data. */
-  heard: (items: readonly { graphic: string; msg: unknown }[], mine: (msg: unknown) => boolean) => void;
+  heard: (items: Heard, mine: (msg: unknown) => boolean) => void;
+  /** The boot's read of the log, once, before anything is heard: `tab` says a command came from this
+   *  tab before a reload, which counts once `alone` says no other page holds the tab's id. */
+  restore: (items: Heard, mine: (msg: unknown) => boolean, tab: (msg: unknown) => boolean) => void;
+  /** Whether this page alone holds its tab's id (`holdTabAlone`). */
+  alone: (alone: boolean) => void;
   pass: (facts: TypedFollowFacts, io: TypedFollowIo) => void;
 }
 
@@ -66,26 +82,50 @@ export function createTypedFollow(): TypedFollow {
   /** Per graphic, the values a send of this page carries that air does not show yet (a published
    *  send can air here only at its echo): the same values are not sent twice meanwhile. */
   const pending = new Map<string, string>();
+  /** The graphics owned by the tab's id alone, waiting for `alone` to say whether they count. */
+  const unproven = new Set<string>();
+  /** Whether this page alone holds its tab's id; null until the lock answers. */
+  let holdsTab: boolean | null = null;
+  /** A restore after anything was heard would bring back what a newer command handed over. */
+  let started = false;
+  /** Each typed update once, in log order, the newest deciding who aired it. */
+  const decide = (items: Heard, who: (msg: unknown) => 'own' | 'tab' | 'other') => {
+    for (const { graphic, msg } of items) {
+      const m = msg as { t?: unknown; typed?: unknown; oid?: unknown } | null;
+      if (m?.t !== 'update' || m.typed === undefined) continue;
+      if (typeof m.oid === 'string') {
+        if (heardIds.has(m.oid)) continue;
+        heardIds.add(m.oid);
+        if (heardIds.size > 400) heardIds.delete(heardIds.values().next().value as string);
+      }
+      const by = who(msg);
+      unproven.delete(graphic);
+      if (by === 'other' || (by === 'tab' && holdsTab === false)) own.delete(graphic);
+      else own.add(graphic);
+      if (by === 'tab' && holdsTab === null) unproven.add(graphic);
+    }
+  };
   return {
     heard: (items, mine) => {
-      for (const { graphic, msg } of items) {
-        const m = msg as { t?: unknown; typed?: unknown; oid?: unknown } | null;
-        if (m?.t !== 'update' || m.typed === undefined) continue;
-        if (typeof m.oid === 'string') {
-          if (heardIds.has(m.oid)) continue;
-          heardIds.add(m.oid);
-          if (heardIds.size > 400) heardIds.delete(heardIds.values().next().value as string);
-        }
-        if (mine(msg)) own.add(graphic);
-        else own.delete(graphic);
-      }
+      started = true;
+      decide(items, (msg) => (mine(msg) ? 'own' : 'other'));
+    },
+    restore: (items, mine, tab) => {
+      if (started) return;
+      started = true;
+      decide(items, (msg) => (mine(msg) ? 'own' : tab(msg) ? 'tab' : 'other'));
+    },
+    alone: (alone) => {
+      holdsTab = alone;
+      if (!alone) for (const graphic of unproven) own.delete(graphic);
+      unproven.clear();
     },
     pass: (facts, io) => {
       for (const graphic of [...said.keys()]) if (!(graphic in facts.typedAired)) said.delete(graphic);
       for (const graphic of [...pending.keys()]) if (!(graphic in facts.typedAired)) pending.delete(graphic);
       if (!facts.readable) return;
       for (const [graphic, aired] of Object.entries(facts.typedAired)) {
-        if (!facts.unpublished && !own.has(graphic)) continue;
+        if (!facts.unpublished && (!own.has(graphic) || unproven.has(graphic))) continue;
         const send = facts.decide(graphic, aired);
         // Nothing moved: nothing to send, and nothing to refuse.
         const values = send.status === 'ok' ? canonicalJson(send.typed.values) : null;
@@ -110,4 +150,32 @@ export function createTypedFollow(): TypedFollow {
       }
     },
   };
+}
+
+/**
+ * Holds a Web Lock named `name` while `until` is not aborted, and answers whether it got it within
+ * `waitMs`. A reloaded page gets it once the page it replaces has gone (the wait covers the moment
+ * between); a duplicated tab finds it held by the page it copied. No Locks API proves nothing: false.
+ */
+export function holdTabAlone(name: string, until: AbortSignal, waitMs = 2000): Promise<boolean> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks || until.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const wait = new AbortController();
+    const timer = setTimeout(() => wait.abort(), waitMs);
+    until.addEventListener('abort', () => wait.abort(), { once: true });
+    locks
+      .request(name, { signal: wait.signal }, () => {
+        clearTimeout(timer);
+        resolve(true);
+        return new Promise<void>((release) => {
+          if (until.aborted) release();
+          else until.addEventListener('abort', () => release(), { once: true });
+        });
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        resolve(false);
+      });
+  });
 }

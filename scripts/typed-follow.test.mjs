@@ -3,7 +3,8 @@
 // A TYPED OGRAF GRAPHIC ON AIR FOLLOWS ITS BOUND VALUES (#1760), in Node: the follow sends the
 // envelope the graphic aired again, with the tree's new typed values at its bound fields, whenever
 // they differ from what it airs; never text, never the cue's unsent edits. Published, only the page
-// whose own command last aired that graphic's typed data follows it. The browser walks are
+// whose own command last aired that graphic's typed data follows it, and again after it reloads
+// (#3085). The browser walks are
 // e2e/ograf-controls.spec.ts (unpublished) and e2e/configured/ograf-typed-data.spec.ts (a
 // published source on the real log).
 
@@ -52,7 +53,7 @@ function page({ published = false } = {}) {
     if (own) mine.add(msg);
     follow.heard([{ graphic: 'Results', msg }], (m) => mine.has(m));
   };
-  return { state, pass, hear, sent, refused };
+  return { follow, state, pass, hear, sent, refused };
 }
 
 test('a moved bound number airs as a number in the aired envelope, once; air already holding it sends nothing', () => {
@@ -161,4 +162,65 @@ test('published: a command heard again on its second road does not undo a newer 
   p.state.tree = { match: { round: 5 } };
   p.pass();
   assert.deepEqual(p.sent, [], 'the other page follows it now');
+});
+
+// A RELOAD KEEPS THE FOLLOW (#3085). A reloaded page's boot reads the log's last rows (`restore`):
+// a typed command stamped with this tab's instance id (`snd.i`) is this page's again, once the tab's
+// lock (`alone`) proves no duplicated tab holds the same id.
+const typedRow = (oid, i, round) => ({ graphic: 'Results', msg: { t: 'update', data: {}, oid, ...(i ? { snd: { i, b: 'dev', p: 1, at: 1 } } : {}), typed: envelope({ title: 'Final', round }) } });
+const thisTab = (msg) => msg.snd?.i === 'tab1';
+const notHere = () => false;
+
+test('reload: the page whose tab last aired the graphic follows it again once its lock is held, and not before', () => {
+  // Before the fix a reloaded page learned nothing from the log: no `restore`, so nothing followed.
+  const p = page({ published: true });
+  p.follow.restore([typedRow('a1', 'tab1', 2)], notHere, thisTab);
+  p.state.tree = { match: { round: 5 } };
+  p.pass();
+  assert.deepEqual(p.sent, [], 'not before the lock says this page alone holds the id');
+  p.follow.alone(true);
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values), [{ title: 'Final', round: 5 }]);
+});
+
+test('reload: a lock held before the restore counts at once', () => {
+  const p = page({ published: true });
+  p.follow.alone(true);
+  p.follow.restore([typedRow('a1', 'tab1', 2)], notHere, thisTab);
+  p.state.tree = { match: { round: 5 } };
+  p.pass();
+  assert.equal(p.sent.length, 1);
+});
+
+test('reload: a duplicated tab (the lock held elsewhere) follows nothing its original aired', () => {
+  const p = page({ published: true });
+  p.follow.restore([typedRow('a1', 'tab1', 2)], notHere, thisTab);
+  p.follow.alone(false);
+  p.state.tree = { match: { round: 5 } };
+  p.pass();
+  assert.deepEqual(p.sent, []);
+});
+
+test('reload: a newer typed command from another tab or a data road in the log hands the graphic over', () => {
+  for (const later of [typedRow('b1', 'tab2', 3), typedRow('b1', null, 3)]) {
+    const p = page({ published: true });
+    p.follow.alone(true);
+    p.follow.restore([typedRow('a1', 'tab1', 2), later], notHere, thisTab);
+    p.state.tree = { match: { round: 5 } };
+    p.pass();
+    assert.deepEqual(p.sent, [], `${later.msg.snd ? 'another tab' : 'a data road'} aired it last`);
+  }
+});
+
+test('reload: a live command from another page while the lock is unanswered wins; a restore after anything was heard is ignored', () => {
+  const p = page({ published: true });
+  p.follow.restore([typedRow('a1', 'tab1', 2)], notHere, thisTab);
+  p.follow.heard([typedRow('b1', 'tab2', 2)], notHere);
+  p.follow.alone(true);
+  p.state.tree = { match: { round: 5 } };
+  p.pass();
+  assert.deepEqual(p.sent, [], 'the newer command handed it over');
+  p.follow.restore([typedRow('c1', 'tab1', 2)], notHere, thisTab);
+  p.pass();
+  assert.deepEqual(p.sent, [], 'a second restore never brings it back');
 });

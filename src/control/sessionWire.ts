@@ -110,6 +110,9 @@ export interface SessionWirePage {
   epochReset?: () => void;
   /** The tree moved server-side: read it again. */
   refreshData: () => void;
+  /** The boot's read of the log, oldest first, before any command is heard live: a reloaded page
+   *  finds there the typed graphics its tab aired (./typedFollow.ts `restore`, #3085). */
+  history?: (rows: readonly ControlEventRow[]) => void;
   /** A row as the action log names it, or null for a row it does not show. */
   describe: (row: ControlEventRow) => LogEntry | null;
   /** The output's last heartbeat. */
@@ -247,6 +250,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       handedOver = true;
       ping(HANDOVER_RETRIES);
     };
+    page().history?.(history);
     const described = history.map((row) => page().describe(row)).filter((e): e is LogEntry => !!e);
     session.apply((parts) => ({ ...parts, log: logged(parts.log, described, io.appendLog) }));
     const off = await io.followControlLog({
