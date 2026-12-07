@@ -63,7 +63,7 @@ The primary checkout still contains a `ci-morning-report.local.md` claiming an o
 
 ### Scope and sequencing
 
-- I would not spend tonight on the broad AI-harness merger. The owner has settled the destination, but its first engineering step is a measured Lite-versus-Pro comparison and the full merger crosses two pipelines, admin metering, the wizard, the landing page, contracts, and cost controls. It is a candidate, not a seven-hour tail beside the dated 12 September protection.
+- I would not spend tonight on the broad AI-harness merger. The owner has settled the destination, but its first engineering step is a measured Lite-versus-Pro comparison and the full merger crosses two pipelines, admin metering, the wizard, the landing page, contracts, and cost controls. It is a candidate, not a seven-hour tail beside the dated production protection.
 
 - I would not build the Monaco OGraf switch tonight. Its own receipt records the owner's words that it is a vanity item with no hurry and places it under the parked OGraf ladder.
 

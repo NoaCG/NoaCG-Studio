@@ -171,7 +171,7 @@ and "lineups; formations".
 
 ### 3.3 Game show (quiz and game show livestream; the classroom quiz)
 
-The genre with the most named absences, and the one the 2026-09-12 production runs. A game
+The genre with the most named absences, and the one the first live production runs. A game
 show's graphics are its SET: full-frame, saturated, glossy, centred, with states (locked,
 revealed, correct, banked). The catalog has twelve quiz boards that share one silhouette, a
 timer, a verdict and two podium score strips.
@@ -630,8 +630,8 @@ handoff as the next mechanical row.
 
 Twelve items at one a week is a quarter. The owner set his own review point: *"let's see again
 after this wave how I feel about it."* Item 1 and item 2 are the two to show him first, because
-one is the graphic every news and talk desk lacks and the other is the graphic his own
-2026-09-12 production is.
+one is the graphic every news and talk desk lacks and the other is the graphic the first live
+production is.
 
 ## 10. What this survey did not do
 

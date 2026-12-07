@@ -619,7 +619,7 @@ than a goal, and the roadmap holds only what is not done.
 > ## Quality bar (always-on)
 >
 > The full procedure is `docs/VERIFICATION.md`; what this file adds is the one bar nothing there
-> enforces: **the live suite runs against the real project before a class, and again after any
+> enforces: **the live suite runs against the real project before a live production, and again after any
 > change to publish, output or the topbar.** It only ever runs by hand, so nothing reports the rot
 > it finds - the 2026-08-08 run went 7 of 18 before repair.
 

@@ -353,7 +353,7 @@ Both decided by the owner 2026-08-27; recorded here so this document stays the o
   before `save`; **(2)** the agent runs `noacg inspect` and shows the user the derived panel -
   "these are your buttons" - so a human confirms the operator surface; **(3)** the bench walks
   every operator arrow at least once, plus the §7 torture pass as it lands. Lite and Pro inherit
-  the same three conditions when their turn comes (after the 2026-09-12 production; condition 2
+  the same three conditions when their turn comes (after the first live production; condition 2
   needs an in-product surface where the CLI needs a terminal). The skill additionally teaches:
   `machine.controls` metadata, *parameterize with data, not states*, and the default-path
   contract - `update/play/next/stop` alone must still walk the graphic, because that is what a
