@@ -194,10 +194,15 @@ test('the Companion setup guide is readable on a phone and links to the module',
 // Where a link into the page leaves its target once the scroll has stopped: the distance from
 // the target's top to the line its scroll margin asks for. It waits for the scroll to START
 // (every target here is far down) and then to hold still, so a smooth scroll is read at its end.
+// Each pause also waits two rendered frames: a smooth scroll runs on the compositor and scrollY
+// only moves when a frame is drawn, so two reads 250 ms apart with no frame between them can call
+// a scroll still mid-flight. That is the likeliest reading of one 20.75 px miss on main that never
+// reproduced; the message prints the signed offset so a repeat says which side it missed on.
 // A link that never scrolls reads as NaN rather than hanging to the test's timeout.
 async function landedOffset(page: Page, id: string) {
   return page.evaluate(async (id) => {
-    const pause = () => new Promise((resolve) => setTimeout(resolve, 250));
+    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const pause = () => new Promise((resolve) => setTimeout(resolve, 250)).then(frame).then(frame);
     for (let i = 0; window.scrollY === 0; i++) {
       if (i === 40) return NaN;
       await pause();
@@ -225,13 +230,15 @@ for (const size of [{ width: 1366, height: 768 }, { width: 390, height: 844 }]) 
       for (const id of ['tickers', 'example-vote']) {
         await page.goto('about:blank');
         await page.goto(`/docs#${id}`);
-        expect(Math.abs(await landedOffset(page, id)), `/docs#${id}`).toBeLessThan(3);
+        const offset = await landedOffset(page, id);
+        expect(Math.abs(offset), `/docs#${id} landed ${offset} px off`).toBeLessThan(3);
       }
       // The same from the section nav, the in-page route, to a topic below both pictures.
       await page.goto('about:blank');
       await page.goto('/docs');
       await page.locator('.doc-nav a[href="#claude-code"]').click();
-      expect(Math.abs(await landedOffset(page, 'claude-code')), 'nav link to #claude-code').toBeLessThan(3);
+      const offset = await landedOffset(page, 'claude-code');
+      expect(Math.abs(offset), `nav link to #claude-code landed ${offset} px off`).toBeLessThan(3);
     });
   }
 }
