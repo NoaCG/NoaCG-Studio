@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type ComponentProps, type Dispatch, type ReactNode, type SetStateAction } from 'react';
-import { adjustWords, controlName, illegalEventTitle, labelCarriesDelta, showingTitle, type ArrangedControl, type ArrangedControls, type ControlButton } from '../../control/controlModel';
-import { pickButton } from '../../control/liveControls';
+import type { ArrangedControl, ArrangedControls, ControlButton } from '../../control/controlModel';
+import { actionButtons } from '../../control/actionButtons';
 import type { FieldDescriptor } from '../../model/fieldModel';
 import type { ArrangeEntry, ShowProfile } from '../../model/profile';
 import ActionArranger from './ActionArranger';
@@ -64,51 +64,23 @@ function MarkedLabel({ marks, event, label }: { marks: ActionContext['marks']; e
  *  label and one button per option: a press sets the field to that option and fires the event in
  *  one send, and the option the layer was last sent reads active. */
 export function actionButtonFor(ctx: ActionContext) {
-  return ({ button: b, label, named, options }: ArrangedControl, section?: string): ReactNode => {
-    const legal = ctx.legal(b.event);
-    const name = controlName(label, section);
-    // A choice's option on air (#2849): marked the way a pick marks its option, still pressable,
-    // and pressing it again sends nothing. Never off air, where nothing is on air to mark.
-    const showing = ctx.live && legal && !!ctx.showing?.(b.event);
-    // Empty when everything the press moves is a hidden holder, which is the reported-field
-    // pattern: the hint then falls through to the payload. The delta is dropped when the BUTTON
-    // already carries it, so a "+1" press reads "moves Points 3 with it" rather than saying one
-    // twice.
-    const moved = adjustWords(b, ctx.labelOf, { delta: !labelCarriesDelta(b, label) });
-    const title = showing
-      ? showingTitle(name)
-      : !ctx.live
-      ? 'The graphic is not on air. Take the cue first.'
-      : !legal
-        ? illegalEventTitle(label)
-        : moved
-          ? // An adjust press moves a figure WITH the event (a goal's +1), counted from what air
-            // shows; a `set` press puts one back to a declared figure (a reset); an `add` press
-            // puts a line on a list - the hint says which, and to what.
-            `Fires ${name} on the live graphic and moves ${moved} with it.`
-          : b.typed
-            ? // A declared OGraf action: the arguments are the on-air cue's, and whether the Graphic
-              // takes it is its own, never the machine's confirmed legality (E2.2, AC-3).
-              `Fires ${name} on the live graphic with ${ctx.airLabel ? `${ctx.airLabel}’s` : 'its cue’s'} arguments. The graphic decides whether it takes it.`
-          : b.payload?.length
-            ? // The payload in the OPERATOR'S words, not as `f7`: what makes an action
-              // self-explanatory is "it shows the Audience results field, which you type above".
-              `Fires ${name} on the live graphic, carrying this cue's ${b.payload.map((key) => ctx.labelOf(key) ?? key).join(', ')}.`
-            : `Fires ${name} on the live graphic.`;
-    if (options) {
-      const active = ctx.aired?.[options.field];
+  return (control: ArrangedControl, section?: string): ReactNode => {
+    // Title, greying, the mark and each pick option are worked out once, for this page and the
+    // exported controller alike (control/actionButtons.ts).
+    const m = actionButtons.buttonFor(control, section, ctx);
+    if (m.options) {
       return (
-        <span key={b.event} className="pd-pick" role="group" aria-label={label} data-testid={`cue-action-${b.event}`}>
-          <MarkedLabel marks={ctx.marks} event={b.event} label={label} />
-          {options.options.map((o) => (
+        <span key={m.event} className="pd-pick" role="group" aria-label={m.label} data-testid={`cue-action-${m.event}`}>
+          <MarkedLabel marks={ctx.marks} event={m.event} label={m.label} />
+          {m.options.map((o) => (
             <button
               key={o.value}
-              className={`pd-action pd-pick-option${active === o.value ? ' active' : ''}`}
-              aria-pressed={active === o.value}
-              disabled={!ctx.live || !legal}
-              title={!ctx.live || !legal ? title : `Fires ${name} on the live graphic with ${o.label}.`}
-              onClick={() => ctx.fire(pickButton(b, options, o.value))}
-              data-testid={`cue-pick-${b.event}-${o.value}`}
+              className={`pd-action pd-pick-option${o.active ? ' active' : ''}`}
+              aria-pressed={o.active}
+              disabled={o.disabled}
+              title={o.title}
+              onClick={() => ctx.fire(o.button)}
+              data-testid={`cue-pick-${m.event}-${o.value}`}
               data-sends-first
             >
               {o.label}
@@ -119,22 +91,22 @@ export function actionButtonFor(ctx: ActionContext) {
     }
     return (
       <MarkedButton
-        key={b.event}
+        key={m.event}
         marks={ctx.marks}
-        event={b.event}
+        event={m.event}
         // A label that names a player holds a FIXED slot, so a name sent mid-show never moves the
         // buttons under the operator's finger; a long one truncates and the hover has it whole.
-        className={`pd-action${b.destructive ? ' destructive' : ''}${named ? ' named' : ''}${showing ? ' active' : ''}`}
-        aria-pressed={showing || undefined}
-        disabled={!ctx.live || !legal}
-        title={title}
+        className={`pd-action${m.destructive ? ' destructive' : ''}${m.named ? ' named' : ''}${m.showing ? ' active' : ''}`}
+        aria-pressed={m.showing || undefined}
+        disabled={m.disabled}
+        title={m.title}
         onClick={() => {
-          if (!showing) ctx.fire(b);
+          if (!m.showing) ctx.fire(control.button);
         }}
-        data-testid={`cue-action-${b.event}`}
+        data-testid={`cue-action-${m.event}`}
         data-sends-first
       >
-        ⚡ {label}
+        ⚡ {m.label}
       </MarkedButton>
     );
   };

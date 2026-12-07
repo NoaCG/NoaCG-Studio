@@ -35,6 +35,7 @@ import {
 } from './controlModel';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
 import { LIVE_PRESS_PAGE_JS } from './livePress';
+import { ACTION_BUTTONS_PAGE_JS } from './actionButtons';
 import {
   CONTROLLER_SPACE_MODE_KEY,
   PREVIEW_EMPTY_LABEL,
@@ -750,6 +751,7 @@ function feed(text) {
 // from what the log shows air was last sent. A value typed into the editor and not yet aired is
 // never that base. This page's rows carry no id, so its own are known by their figures. ──
 ${LIVE_PRESS_PAGE_JS}
+${ACTION_BUTTONS_PAGE_JS}
 var airedVals = {};  // graphic -> field -> value, from the program rows of the log
 var SENT_HOLD_MS = 7000; // a send's whole window and an attempt's time, as graphicVerbs.ts waits
 // graphic -> this page's own program cue rows (a Take, an Out) not yet back in the log, oldest first.
@@ -1004,32 +1006,49 @@ function bumpLive(g, cue, c, dir) {
   });
 }
 
-// A pick option's press: the event with its field SET to the option (controlModel's pickButton).
-function pickedButton(e, field, value) {
-  var out = {};
-  for (var k in e) if (Object.prototype.hasOwnProperty.call(e, k) && k !== 'payload' && k !== 'set') out[k] = e[k];
-  out.set = {};
-  out.set[field] = value;
-  return out;
+// WHAT A ⚡ CONTROL SAYS AND WHETHER IT PRESSES, worked out by the production page's own module
+// (control/actionButtons.ts, carried above as actionButtons): the hover, the greying, the pick's
+// options and the option that reads active. This page owes it only what it knows. It reads no
+// machine state, so the machine never greys a button here. The cue passed is the editor's cue, whose press
+// also goes with nothing on its layer (#2117); a pinned block passes none and presses the cue on air.
+function buttonContext(g, cue) {
+  var on = pgmLive[g.name] || null;
+  var labels = {};
+  g.controls.forEach(function (c) { labels[c.key] = c.label; });
+  var air = cueById(on);
+  return {
+    live: cue ? on === cue.id : !!on,
+    offAir: !!cue && !on,
+    otherCue: !!cue && !!on && on !== cue.id,
+    legal: function () { return true; },
+    labelOf: function (key) { return has(labels, key) ? labels[key] : undefined; },
+    aired: on ? (airedVals[g.name] || {}) : null,
+    airLabel: air ? air.label : undefined
+  };
 }
+// Every drawn ⚡ control's repaint, by where it is drawn: 'stack' for the pinned blocks, built
+// once, and 'editor' for the editor's, rebuilt with its cue.
+var buttonPaints = { stack: [], editor: [] };
 
 // One graphic's ⚡ controls as the baked arrangement places them: pinned above the fold, the
 // sections, and the hidden ones behind one drawer. A ONE-PRESS PICK is its word and one button
 // per option. By SCAN rather than by a map keyed on the event: an event id is the author's own
 // word, and a graphic with a control called 'constructor' would answer a function from a map.
-function arrangedInto(host, g, press) {
+function arrangedInto(host, g, press, context, paints) {
   var arranged = g && g.arranged ? g.arranged : { pinned: [], sections: [], more: [] };
   var declaredFor = function (event) {
     var found = null;
     (g ? g.events : []).forEach(function (e) { if (e.event === event) found = e; });
     return found;
   };
-  var eventRow = function (actions) {
+  var eventRow = function (actions, section) {
     var row = document.createElement('div');
     row.className = 'events-row';
     actions.forEach(function (a) {
       var e = declaredFor(a.event);
       if (!e) return;
+      var control = { button: e, label: a.label, named: false, options: a.options };
+      var modelNow = function () { return actionButtons.buttonFor(control, section, context()); };
       if (a.options) {
         var group = document.createElement('span');
         group.className = 'pick';
@@ -1039,39 +1058,58 @@ function arrangedInto(host, g, press) {
         word.className = 'pick-label';
         word.textContent = a.label;
         group.appendChild(word);
-        a.options.options.forEach(function (o) {
+        var options = [];
+        a.options.options.forEach(function (o, i) {
           var b = document.createElement('button');
           b.className = 'pick-option';
           b.textContent = o.label;
           b.setAttribute('data-graphic', g.name);
           b.setAttribute('data-field', a.options.field);
           b.setAttribute('data-value', o.value);
-          b.onclick = function () { press(pickedButton(e, a.options.field, o.value)); };
+          b.onclick = function () { press(modelNow().options[i].button); };
           group.appendChild(b);
+          options.push(b);
+        });
+        paints.push(function () {
+          var m = modelNow();
+          options.forEach(function (b, i) {
+            var o = m.options[i];
+            b.className = 'pick-option' + (o.active ? ' active' : '');
+            b.setAttribute('aria-pressed', o.active ? 'true' : 'false');
+            b.disabled = o.disabled;
+            b.title = o.title;
+          });
         });
         row.appendChild(group);
         return;
       }
       var btn = document.createElement('button');
       btn.textContent = '⚡ ' + a.label;
-      btn.onclick = function () { press(e); };
+      btn.onclick = function () { if (!modelNow().showing) press(e); };
+      paints.push(function () {
+        var m = modelNow();
+        btn.disabled = m.disabled;
+        btn.title = m.title;
+      });
       row.appendChild(btn);
     });
     return row;
   };
-  // PINNED, above the fold and above the section headings - the handful this show presses.
+// PINNED, above the fold and above the section headings - the handful this show presses.
   if (arranged.pinned.length > 0) {
     var pinnedRow = eventRow(arranged.pinned);
     pinnedRow.className = 'events-row events-pinned';
     host.appendChild(pinnedRow);
   }
   arranged.sections.forEach(function (section) {
-    if (arranged.sections.length > 1 || section[0] !== 'Actions') {
+    // The heading drawn over a row names its buttons in their hover, as on the production page.
+    var heading = arranged.sections.length > 1 || section[0] !== 'Actions' ? section[0] : undefined;
+    if (heading !== undefined) {
       var head = document.createElement('h4');
-      head.textContent = section[0];
+      head.textContent = heading;
       host.appendChild(head);
     }
-    host.appendChild(eventRow(section[1]));
+    host.appendChild(eventRow(section[1], heading));
   });
   // HIDDEN, behind one disclosure: the production said "not in my way", which is not "gone" -
   // the machine still accepts these, and this page is the fallback a show drops to when the
@@ -1115,7 +1153,7 @@ function buildStack() {
     arrangedInto(events, g, function (e) {
       var cue = onAir();
       if (cue) fireEvent(g, cue, e);
-    });
+    }, function () { return buttonContext(g, null); }, buttonPaints.stack);
     if (events.firstChild) block.appendChild(events);
     // The ± LIVE NUMBERS: every number field no ⚡ event carries as payload.
     var payloadKeys = {};
@@ -1154,18 +1192,11 @@ function paintStack() {
     var cue = cueById(pgmLive[b.g.name]);
     b.el.className = 'live-block' + (sel && sel.graphic === b.g.name ? ' selected' : '');
     b.cueEl.textContent = cue ? cue.label : 'not on air';
-    var buttons = b.el.querySelectorAll('button');
-    for (var i = 0; i < buttons.length; i++) buttons[i].disabled = !cue;
+    var steps = b.el.querySelectorAll('button.step');
+    for (var i = 0; i < steps.length; i++) steps[i].disabled = !cue;
   });
-  // The option each layer was last sent reads active, on every pick group on the page.
-  var picks = document.querySelectorAll('.pick-option');
-  for (var j = 0; j < picks.length; j++) {
-    var p = picks[j];
-    var name = p.getAttribute('data-graphic');
-    var on = !!pgmLive[name] && (airedVals[name] || {})[p.getAttribute('data-field')] === p.getAttribute('data-value');
-    p.className = 'pick-option' + (on ? ' active' : '');
-    p.setAttribute('aria-pressed', on ? 'true' : 'false');
-  }
+  // Every ⚡ control on the page, the stack's and the editor's, from what the layers hold now.
+  buttonPaints.stack.concat(buttonPaints.editor).forEach(function (repaint) { repaint(); });
 }
 
 // ── The verbs: each is ONE batch of protocol rows; the 'cue' meta row is what carries the
@@ -1672,9 +1703,10 @@ function paintEditor() {
   // template literal, and one would end the string mid-page.)
   var events = document.getElementById('editor-events');
   events.innerHTML = '';
+  buttonPaints.editor = [];
   // A PINNED graphic's controls are its block in the stack above, so nothing is drawn twice.
   if (PINNED.indexOf(cue.graphic) === -1) {
-    arrangedInto(events, g, function (e) { fireEvent(g, cue, e, true); });
+    arrangedInto(events, g, function (e) { fireEvent(g, cue, e, true); }, function () { return buttonContext(g, cue); }, buttonPaints.editor);
   }
 }
 

@@ -31,7 +31,7 @@ export interface AdjustingButton {
  * Match final".
  */
 export function controlName(label: string, section?: string): string {
-  const head = section?.trim();
+  const head = section === undefined ? '' : section.trim();
   if (!head) return label;
   const plain = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
   return plain(label).startsWith(plain(head)) ? label : `${head} ${label}`;
@@ -50,7 +50,7 @@ export function controlName(label: string, section?: string): string {
  * by that word, so it keeps its numbers.
  */
 export function labelCarriesDelta(button: AdjustingButton, label: string): boolean {
-  const deltas = Object.values(button.adjust ?? {});
+  const deltas = Object.values(button.adjust || {});
   if (deltas.length === 0) return false;
   const plain = label.replace(/[−–—]/g, '-');
   return deltas.every((delta) => plain.includes(`${delta > 0 ? '+' : ''}${delta}`));

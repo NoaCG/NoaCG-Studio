@@ -43,6 +43,7 @@ import { hasNeutralDesign, neutralDesignFor, neutralSpineFor, type NeutralFieldS
 import { engineHeadline, engineReports, scanEngineSupport, type EngineReport } from '../validation/engineSupport';
 import { readinessRows, unclaimedFindings, type ReadinessRow } from '../validation/readiness';
 import { benchTemplateRuntime, mergeResults } from '../validation/runtimeBench';
+import { defaultData, stressData } from '../validation/stressValues';
 import { typeFloorFor } from '../validation/typeFloor';
 import type { ValidationIssue, ValidationResult } from '../validation/validateTemplate';
 import { hostTagFor, ografHostDocument, type OgrafHostOptions } from '../control/ografHost';
@@ -565,72 +566,6 @@ export function inspect(input: { template?: SpxTemplate; manifest?: unknown }): 
 }
 
 // ── Compose (what the CLI screenshots) ───────────────────────────────────────
-
-/** Every data field at its definition default - the settle recipe the thumbnails use. */
-export function defaultData(template: SpxTemplate): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const f of template.fields) {
-    if (f.ftype === 'button' || f.ftype === 'instruction' || f.ftype === 'caption' || f.ftype === 'divider' || f.ftype === 'spacer') continue;
-    out[f.field] = String(f.value ?? '');
-  }
-  return out;
-}
-
-/** The longest a doubled line is allowed to be in the stress frame. */
-const STRESS_TEXT_CAP = 96;
-
-/** A doubled value, cut to the cap at a WORD, never inside one. The frame is read by whoever
- *  judges the design - a person or an agent - and "Olympic Gam" at the end of a question reads
- *  as the DESIGN truncating text, which sends them looking for a clipping fault that is not
- *  there. One unbroken word longer than the cap is kept whole: it is the stress. */
-function stressText(value: string): string {
-  const doubled = `${value} ${value}`;
-  if (doubled.length <= STRESS_TEXT_CAP) return doubled;
-  const cut = doubled.lastIndexOf(' ', STRESS_TEXT_CAP);
-  return cut > 0 ? doubled.slice(0, cut) : doubled;
-}
-
-/** Long, real names for a name-shaped field. Doubling a short default stresses nothing: "ALEX
- *  ALEX" is nine characters, so a design that breaks at thirty passed its own stress frame (issue
- *  #769). A person's and a team's name, each with a hyphen or an umlaut, as real ones have. */
-const LONG_TEAM = 'Borussia Mönchengladbach';
-const LONG_PERSON = 'Anna-Katharina Oyelaran-Whitfield';
-const TEAM_TITLE = /\b(team|club|home|away)\b/i;
-const NAME_TITLE = /\b(name|player|guest|speaker|presenter|host|contestant|athlete|driver|reporter|winner)\b/i;
-/** A title that names something ABOUT a team or a person, not its name: a "Team tag" chip holds
- *  three letters and a "Host role" holds a role, so a long name there would charge the design
- *  for a value that cannot occur. */
-const NOT_A_NAME = /\b(tag|code|abbr\w*|short|role|colou?r|logo|crest|show|service)\b|[(:|]/i;
-
-/** A text field's stress value: its own words twice, or, for a name-shaped field whose doubled
- *  default is empty or still shorter than a long real name, that name in the default's case. */
-function stressTextField(title: string, value: string): string {
-  const doubled = value ? stressText(value) : 'Stress value stress value';
-  if (NOT_A_NAME.test(title)) return doubled;
-  const long = TEAM_TITLE.test(title) ? LONG_TEAM : NAME_TITLE.test(title) ? LONG_PERSON : null;
-  // An empty name field gets the name, not the generic placeholder.
-  if (!long || (value && doubled.length >= long.length)) return doubled;
-  return value && value === value.toUpperCase() && value !== value.toLowerCase() ? long.toUpperCase() : long;
-}
-
-/** The stress frame: every text doubled (a name field at least a long real name), every number
- *  widened - the bench's own stress recipe in data form, so a screenshot shows what a long name
- *  and a big score do to the design. */
-export function stressData(template: SpxTemplate): Record<string, string> {
-  const out = defaultData(template);
-  for (const f of template.fields) {
-    if (!(f.field in out)) continue;
-    const v = out[f.field];
-    if (f.ftype === 'textfield') out[f.field] = stressTextField(f.title, v);
-    else if (f.ftype === 'textarea') out[f.field] = v ? `${v}\n${v}` : 'Stress line one\nStress line two\nStress line three';
-    else if (f.ftype === 'number') out[f.field] = '888';
-    // The longest option, and among equals the LAST: a list of same-length options is usually a
-    // count or a letter ("Answers shown" 2|3|4), and its first entry is the emptiest frame the
-    // graphic has - the quiz board was stressed with two of its four answer rows hidden.
-    else if (f.ftype === 'dropdown' && f.items?.length) out[f.field] = f.items.reduce((a, b) => (b.value.length >= a.length ? b.value : a), f.items[0].value);
-  }
-  return out;
-}
 
 /**
  * The runnable document for a state: `'off'` (nothing settled - what a keyed graphic shows

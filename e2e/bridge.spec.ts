@@ -432,7 +432,7 @@ test('a short name stresses as a long real name, in its own case (#769)', async 
   });
   // "ALEX" doubled is nine characters, which stressed nothing.
   expect(stress.onair).toBe('ALEX');
-  expect(stress.player).toBe('ANNA-KATHARINA OYELARAN-WHITFIELD');
+  expect(stress.player).toBe('ALEXANDRA KONSTANTOPOULOS-VANDERMEULEN');
   expect(stress.byTitle).toEqual({ 'Team tag': 'Stress value stress value', 'Home team': 'Borussia Mönchengladbach' });
 });
 

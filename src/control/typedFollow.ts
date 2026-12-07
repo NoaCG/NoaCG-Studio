@@ -15,8 +15,17 @@
 // Update or a follow, heard back as this page's own), and every graphic on an unpublished
 // production, which only this page drives. Another page's typed command hands the graphic to that
 // page. So a tree move costs one row however many pages are open, and a page whose tree is a moment
-// older than another's never sends its older value back. A page opened or reloaded after the Take
-// follows nothing until its own next Take or Update of that graphic.
+// older than another's never sends its older value back.
+//
+// A RELOAD KEEPS IT (#3085). The tab keeps, in session storage, the log id of its own last typed
+// command per graphic (`tabMemory`), and the boot reads that graphic's rows from there to the head it
+// resolved (`restoreTab`): the graphic is this page's again unless a newer typed command from
+// elsewhere follows it. A duplicated tab copies that storage, so the copy drops it when it finds the
+// mark an open page keeps there (`openTabPage`), and restores only while it holds a Web Lock named
+// for the production and the tab's instance id (`holdTabAlone`), which the page it copied keeps: it
+// follows nothing it did not air itself. A reload clears the mark and frees the lock as the old page
+// goes. A page opened in another tab follows nothing until its own next Take or Update, nor
+// does any page once the following page is closed (a plan for that is on #3085).
 //
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
@@ -24,9 +33,10 @@
 // The follow asks again at every pass: a refusal (an output that cannot read typed data yet, a
 // value the schema refuses) is said once per reason and tried again when anything changes.
 //
-// Pure: scripts/typed-follow.test.mjs drives it.
+// The follow is pure, and so is the restore given its read: scripts/typed-follow.test.mjs drives them.
 
 import { canonicalJson, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
+import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 
 /** What one pass reads, all of it from the page's newest state. */
 export interface TypedFollowFacts {
@@ -49,13 +59,33 @@ export interface TypedFollowIo {
   refused: (graphic: string, reason: string) => void;
 }
 
+type Heard = readonly { graphic: string; msg: unknown; id?: number }[];
+
+/** Where a tab keeps the log id of its own last typed command per graphic, across a reload. */
+export interface TabMemory {
+  kept: () => Record<string, number>;
+  keep: (graphic: string, id: number) => void;
+}
+
+/** The session storage a page's memory lives in, and the window whose leaving it hears. */
+export interface TabStorage {
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+  on: (event: 'pagehide' | 'pageshow', listener: () => void) => () => void;
+}
+
 export interface TypedFollow {
   /** Commands heard back on the log: a typed update says which page aired that graphic's data. */
-  heard: (items: readonly { graphic: string; msg: unknown }[], mine: (msg: unknown) => boolean) => void;
+  heard: (items: Heard, mine: (msg: unknown) => boolean) => void;
+  /** The boot's read of one graphic's rows from this tab's own last typed command, oldest first:
+   *  that row is this page's again, a newer one from elsewhere hands it over. Anything heard live
+   *  for that graphic is newer and stands. */
+  restore: (graphic: string, rows: Heard) => void;
+  /** Whether this page alone holds its tab's lock (`holdTabAlone`). */
+  alone: (alone: boolean) => void;
   pass: (facts: TypedFollowFacts, io: TypedFollowIo) => void;
 }
 
-export function createTypedFollow(): TypedFollow {
+export function createTypedFollow(memory: TabMemory | null = null): TypedFollow {
   /** The graphics whose typed data this page's own command last aired (published). */
   const own = new Set<string>();
   /** The commands already heard, by id: a command arrives on two roads (the broadcast and the
@@ -66,26 +96,58 @@ export function createTypedFollow(): TypedFollow {
   /** Per graphic, the values a send of this page carries that air does not show yet (a published
    *  send can air here only at its echo): the same values are not sent twice meanwhile. */
   const pending = new Map<string, string>();
+  /** The graphics a typed command was heard for live: a restore never overrides those. */
+  const heardLive = new Set<string>();
+  /** The graphics owned by a restore, waiting for `alone` to say whether they count. */
+  const unproven = new Set<string>();
+  /** Whether this page alone holds its tab's lock; null until the lock answers. */
+  let holdsTab: boolean | null = null;
+  /** Each typed update once, in log order, the newest deciding who aired it. */
+  const decide = (items: Heard, who: (item: Heard[number]) => 'own' | 'tab' | 'other') => {
+    for (const item of items) {
+      const { graphic, msg } = item;
+      const m = msg as { t?: unknown; typed?: unknown; oid?: unknown } | null;
+      if (m?.t !== 'update' || m.typed === undefined) continue;
+      if (typeof m.oid === 'string') {
+        if (heardIds.has(m.oid)) continue;
+        heardIds.add(m.oid);
+        if (heardIds.size > 400) heardIds.delete(heardIds.values().next().value as string);
+      }
+      const by = who(item);
+      unproven.delete(graphic);
+      if (by === 'other' || (by === 'tab' && holdsTab === false)) own.delete(graphic);
+      else own.add(graphic);
+      if (by === 'tab' && holdsTab === null) unproven.add(graphic);
+    }
+  };
   return {
     heard: (items, mine) => {
-      for (const { graphic, msg } of items) {
-        const m = msg as { t?: unknown; typed?: unknown; oid?: unknown } | null;
-        if (m?.t !== 'update' || m.typed === undefined) continue;
-        if (typeof m.oid === 'string') {
-          if (heardIds.has(m.oid)) continue;
-          heardIds.add(m.oid);
-          if (heardIds.size > 400) heardIds.delete(heardIds.values().next().value as string);
-        }
-        if (mine(msg)) own.add(graphic);
-        else own.delete(graphic);
+      // The durable row's id, even when its broadcast copy came first and decided already.
+      for (const { graphic, msg, id } of items) {
+        const m = msg as { t?: unknown; typed?: unknown } | null;
+        if (m?.t === 'update' && m.typed !== undefined && typeof id === 'number' && mine(msg)) memory?.keep(graphic, id);
       }
+      decide(items, ({ graphic, msg }) => {
+        heardLive.add(graphic);
+        return mine(msg) ? 'own' : 'other';
+      });
+    },
+    restore: (graphic, rows) => {
+      if (heardLive.has(graphic)) return;
+      const kept = memory?.kept()[graphic];
+      decide(rows, ({ graphic: g, id }) => (g === graphic && id === kept ? 'tab' : 'other'));
+    },
+    alone: (alone) => {
+      holdsTab = alone;
+      if (!alone) for (const graphic of unproven) own.delete(graphic);
+      unproven.clear();
     },
     pass: (facts, io) => {
       for (const graphic of [...said.keys()]) if (!(graphic in facts.typedAired)) said.delete(graphic);
       for (const graphic of [...pending.keys()]) if (!(graphic in facts.typedAired)) pending.delete(graphic);
       if (!facts.readable) return;
       for (const [graphic, aired] of Object.entries(facts.typedAired)) {
-        if (!facts.unpublished && !own.has(graphic)) continue;
+        if (!facts.unpublished && (!own.has(graphic) || unproven.has(graphic))) continue;
         const send = facts.decide(graphic, aired);
         // Nothing moved: nothing to send, and nothing to refuse.
         const values = send.status === 'ok' ? canonicalJson(send.typed.values) : null;
@@ -110,4 +172,122 @@ export function createTypedFollow(): TypedFollow {
       }
     },
   };
+}
+
+const memoryKey = (showId: string) => `noacg-typed-follow:${showId}`;
+const tryIt = <T>(run: () => T, fallback: T): T => {
+  try {
+    return run();
+  } catch {
+    return fallback;
+  }
+};
+
+/** The tab's memory for one production, in session storage: it survives a reload of the tab.
+ *  Storage that throws keeps nothing. */
+export function tabMemory(showId: string, tab: TabStorage | null = browserTab()): TabMemory {
+  const key = memoryKey(showId);
+  const kept = (): Record<string, number> =>
+    tryIt(() => {
+      const read: unknown = JSON.parse(tab?.storage.getItem(key) ?? '{}');
+      if (!read || typeof read !== 'object') return {};
+      return Object.fromEntries(Object.entries(read).filter((e): e is [string, number] => typeof e[1] === 'number'));
+    }, {});
+  return {
+    kept,
+    keep: (graphic, id) => {
+      const next = { ...kept() };
+      delete next[graphic];
+      next[graphic] = id;
+      // Nothing to keep it in: a reload follows nothing, as before #3085.
+      tryIt(() => tab?.storage.setItem(key, JSON.stringify(Object.fromEntries(Object.entries(next).slice(-32)))), undefined);
+    },
+  };
+}
+
+/**
+ * A production page opens in its tab: before the boot restores anything. A duplicated tab starts
+ * with a copy of the tab's memory, and of the mark an open page keeps beside it; a page going takes
+ * its mark with it (a reload too). So a page that finds the mark is a copy of a page still open, and
+ * drops the memory, which its tab never aired. `holdTabAlone` guards it again. Answers the close.
+ */
+export function openTabPage(showId: string, tab: TabStorage | null = browserTab()): () => void {
+  if (!tab) return () => {};
+  const key = memoryKey(showId);
+  const open = `${key}:open`;
+  const mark = () => tryIt(() => tab.storage.setItem(open, '1'), undefined);
+  const unmark = () => tryIt(() => tab.storage.removeItem(open), undefined);
+  if (tryIt(() => tab.storage.getItem(open) === '1', false)) tryIt(() => tab.storage.removeItem(key), undefined);
+  mark();
+  // Into the back-forward cache and out again: the same page, open again.
+  const offs = [tab.on('pagehide', unmark), tab.on('pageshow', mark)];
+  return () => {
+    for (const off of offs) off();
+    unmark();
+  };
+}
+
+function browserTab(): TabStorage | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return {
+      storage: window.sessionStorage,
+      on: (event, listener) => {
+        window.addEventListener(event, listener);
+        return () => window.removeEventListener(event, listener);
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The boot's restore: each graphic the tab's memory names, read from its kept row to `upTo` (the
+ * head the boot resolved; the live follow starts there). A read that failed, that does not start at
+ * the kept row, or that stopped short of `upTo` restores nothing for that graphic.
+ */
+export async function restoreTab(
+  follow: TypedFollow,
+  memory: TabMemory,
+  upTo: number,
+  read: (graphic: string, after: number) => Promise<readonly { graphic: string; msg: unknown; id: number }[]>,
+): Promise<void> {
+  await Promise.all(
+    Object.entries(memory.kept()).map(async ([graphic, id]) => {
+      if (id > upTo) return;
+      const rows = await read(graphic, id - 1);
+      if (rows[0]?.id !== id) return;
+      if (rows.length >= CONTROL_TAIL_PAGE && rows[rows.length - 1].id < upTo) return;
+      follow.restore(graphic, rows.filter((row) => row.id <= upTo));
+    }),
+  );
+}
+
+/**
+ * Holds a Web Lock named `name` while `until` is not aborted, and answers whether it got it within
+ * `waitMs`. A reloaded page gets it once the page it replaces has gone (the wait covers the moment
+ * between); a duplicated tab finds it held by the page it copied. No Locks API proves nothing: false.
+ */
+export function holdTabAlone(name: string, until: AbortSignal, waitMs = 2000): Promise<boolean> {
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  if (!locks || until.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const wait = new AbortController();
+    const timer = setTimeout(() => wait.abort(), waitMs);
+    until.addEventListener('abort', () => wait.abort(), { once: true });
+    locks
+      .request(name, { signal: wait.signal }, () => {
+        clearTimeout(timer);
+        resolve(true);
+        return new Promise<void>((release) => {
+          if (until.aborted) release();
+          else until.addEventListener('abort', () => release(), { once: true });
+        });
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        resolve(false);
+      });
+  });
 }

@@ -100,8 +100,9 @@ export interface SessionWirePage {
   note: (text: string) => void;
   follow: (status: ControlFollowStatus) => void;
   commandStatus: (status: string) => void;
-  /** Commands from either road (the page claims them once, ./airState.ts `claimAndApply`). */
-  hear: (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => void;
+  /** Commands from either road (the page claims them once, ./airState.ts `claimAndApply`); a
+   *  durable row carries its log id (the typed follow keeps it, ./typedFollow.ts). */
+  hear: (items: { graphic: string; msg: ControlEventRow['msg']; id?: number }[]) => void;
   /** A renderer reported a graphic's machine state. */
   machineState: (graphic: string, state: { groups?: Record<string, string> } | null) => void;
   /** A command row at this position: every expected output owes it (live-publishing G2 section 6). */
@@ -281,7 +282,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         const msg = row.msg;
         if (msg.t === 'ping' && msg.id === awaiting && !replaying) awaiting = null;
         // The same door the broadcast comes through; the second copy is dropped there.
-        page().hear([{ graphic: row.graphic, msg }]);
+        page().hear([{ graphic: row.graphic, msg, id: row.id }]);
         arm?.row(row);
         const t = msg.t;
         // A command PRESSED is owed (E1): a data road's row (`src`, a feed or the data API) is not a
