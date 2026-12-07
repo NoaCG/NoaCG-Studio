@@ -52,6 +52,15 @@ import { liveosTarget } from './targets/liveos';
 
 import { foreignPackageZip } from './targets/ografForeign';
 import { foreignExportRefusal, isForeignGraphic } from '../model/foreignPackage';
+import { upgradeSoundRuntime } from '../assets/productionSounds';
+
+/** A graphic saved before the current sound runtime still carries the V1 one, which refuses every
+ *  command once a sound fails (#3094). Every target ships the current runtime; a template already
+ *  on it passes through untouched. */
+function withCurrentSoundRuntime(template: SpxTemplate): SpxTemplate {
+  const js = upgradeSoundRuntime(template.js);
+  return js === template.js ? template : { ...template, js };
+}
 
 /** A stranger's OGraf package (model/foreignPackage.ts) leaves only as itself: the OGraf target
  *  hands back its own bytes, verified first, and every other target refuses it, since nothing here
@@ -59,7 +68,7 @@ import { foreignExportRefusal, isForeignGraphic } from '../model/foreignPackage'
 const foreignAware = (target: ExportTarget): ExportTarget => ({
   ...target,
   build: (template, ctx) => {
-    if (!isForeignGraphic(template)) return target.build(template, ctx);
+    if (!isForeignGraphic(template)) return target.build(withCurrentSoundRuntime(template), ctx);
     if (target.id === 'ograf') return foreignPackageZip(template);
     return Promise.reject(new Error(foreignExportRefusal(template.name)));
   },

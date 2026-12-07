@@ -19,7 +19,7 @@ import { inlineAssetRefs, isLottieAsset, parseDataUrl } from '../../assets/asset
 import { templateUsesLottie } from '../../assets/lottieSupport';
 import { ANIM_CALL_NAME_RE, animSounds, parseAnimData, TRANSITION_STYLES, type AnimData, type AnimStep } from '../../blocks/animData';
 import { SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { hasProductionSound } from '../../assets/productionSounds';
+import { hasProductionSound, upgradeSoundRuntime } from '../../assets/productionSounds';
 import { eventButtons, kindForField, type ControlButton } from '../../control/controlModel';
 import { stripLiveData } from '../../control/liveData';
 import { stripRealtimeControl } from '../../control/realtimeControl';
@@ -591,7 +591,7 @@ export function validateOgrafOfflineCompatibility(template: SpxTemplate): OgrafO
   if (/(?:^|[;{])\s*animation(?:-name)?\s*:/im.test(template.css)) {
     errors.push('CSS animations are wall-clock driven; move this motion into the NoaCG timeline.');
   }
-  if (/\b(?:fetch|WebSocket|EventSource)\s*\(/.test(stripRealtimeControl(stripLiveData(template.js.replace(SOUND_RUNTIME_JS, ''))))) {
+  if (/\b(?:fetch|WebSocket|EventSource)\s*\(/.test(stripRealtimeControl(stripLiveData(upgradeSoundRuntime(template.js).replace(SOUND_RUNTIME_JS, ''))))) {
     errors.push('Live-only network code remains after removing NoaCG live-control blocks.');
   }
   if (/\belement\.animate\s*\(|\.animate\s*\(\s*\[/.test(template.js)) {
