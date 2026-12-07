@@ -343,7 +343,7 @@ jobs:
           if [ "$SHARDS" != "success" ]; then
             SPECS="$(printf 'The shard jobs ended %s, so the report above is missing their tests.\n\n%s' "$SHARDS" "$SPECS")"
           fi
-          BODY="$(printf 'The hosted-latency suite failed at %s.\n\n%s\n\n%s\n\nThis tier runs the SAME specs as the nightly but with about 200 ms added to every backend request and the free plan's 500 MB database cap, so a failure here that the nightly does not show is the interesting case: it is most likely latency-shaped, or the run outgrew the free plan's database. The run summary records the measured round trip, the peak database size and the slowest specs.\n\nIT DOES NOT TOUCH PRODUCTION OR STAGING. Each shard runs on its own local Supabase stack behind a delaying proxy (scripts/hosted-like.mjs).\n\nRun: %s\n\n<!-- %s -->' \
+          BODY="$(printf 'The hosted-latency suite failed at %s.\n\n%s\n\n%s\n\nThis tier runs the SAME specs as the nightly but with about 200 ms added to every backend request and the 500 MB database cap of the free plan, so a failure here that the nightly does not show is the interesting case: it is most likely latency-shaped, or the run outgrew the database size of the free plan. The run summary records the measured round trip, the peak database size and the slowest specs.\n\nIT DOES NOT TOUCH PRODUCTION OR STAGING. Each shard runs on its own local Supabase stack behind a delaying proxy (scripts/hosted-like.mjs).\n\nRun: %s\n\n<!-- %s -->' \
             "${{ github.sha }}" "${SUMMARY:-the suite never produced a report}" "${SPECS:-}" "$RUN_URL" "$MARKER")"
           EXISTING="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')"
           if [ -z "$EXISTING" ]; then
