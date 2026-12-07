@@ -141,6 +141,10 @@ export const readPageHead: PageReader = async (where, isLocalFile, timeoutMs) =>
   }
 };
 
+/** The verbs OBS takes; pause, resume, sequence and ending are refused. */
+type ObsSlotAction = Extract<ObsAction, { verb: 'take' | 'update' | 'next' | 'out' | 'clear' }>;
+const isSlotVerb = (a: ObsAction): a is ObsSlotAction => a.verb === 'take' || a.verb === 'update' || a.verb === 'next' || a.verb === 'out' || a.verb === 'clear';
+
 const fail = (error: ObsError): { ok: false; error: ObsError } => ({ ok: false, error });
 const unsupported = (verb: string) => fail({ hop: 'agent', code: 'unsupported', detail: `OBS does not take ${verb}.` });
 
@@ -373,9 +377,9 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
 
     act: (target, action) => {
       // Refused before anything is sent.
-      if (action.verb === 'pause' || action.verb === 'resume' || action.verb === 'sequence' || action.verb === 'ending') return Promise.resolve(unsupported(action.verb));
+      if (!isSlotVerb(action)) return Promise.resolve(unsupported(action.verb));
       if (action.verb === 'take') {
-        const item = action.item as ItemRef | undefined;
+        const item: ItemRef | undefined = action.item;
         if (!item || typeof item.name !== 'string' || !item.name) return Promise.resolve(fail({ hop: 'agent', code: 'usage', detail: 'A take names an item.' }));
         if (item.kind !== 'url' && item.kind !== 'template') return Promise.resolve(unsupported(`a ${item.kind} item`));
       }
@@ -388,7 +392,7 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
         const run = new Run(connection, now, t.verbMs);
         let raw: string;
         if (action.verb === 'take') raw = action.item.kind === 'url' ? await takeUrl(run, slot, action.item.name) : await takeTemplate(run, slot, action.item.name, action.data);
-        else raw = await slotVerb(connection, run, action.verb as 'update' | 'next' | 'out' | 'clear', slot, action.verb === 'update' ? action.data : undefined);
+        else raw = await slotVerb(connection, run, action.verb, slot, action.verb === 'update' ? action.data : undefined);
         return { ok: true, value: {}, raw };
       });
     },

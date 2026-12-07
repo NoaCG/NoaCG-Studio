@@ -173,16 +173,12 @@ export class ObsConnection {
     this.drop();
   }
 
-  private drop(): void {
+  private drop(why = 'the connection to OBS was closed'): void {
     const s = this.session;
     this.session = null;
     if (s) {
-      this.failPending(s, 'the connection to OBS was closed');
-      try {
-        s.ws.close(1000);
-      } catch {
-        // already closing
-      }
+      this.failPending(s, why);
+      closeQuietly(s.ws);
     }
   }
 
@@ -237,7 +233,7 @@ export class ObsConnection {
       return settings.enabled ? 'not-running' : 'server-off';
     };
 
-    const result = await new Promise<{ session: Session } | { setup: ObsSetupState } | { unknown: true }>((resolve) => {
+    const result = await new Promise<OpenOutcome>((resolve) => {
       let ws: WebSocket;
       try {
         ws = new WS(`ws://127.0.0.1:${port}`, 'obswebsocket.json');
@@ -246,53 +242,45 @@ export class ObsConnection {
         return;
       }
       let settled = false;
-      let helloSeen = false;
-      const finish = (r: { session: Session } | { setup: ObsSetupState } | { unknown: true }) => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (!('session' in r)) {
-          try {
-            ws.close();
-          } catch {
-            // closing
-          }
-        }
-        resolve(r);
-      };
-      const timer = setTimeout(() => finish({ setup: 'not-obs' }), this.requestTimeoutMs);
-      // A refused port fires `error` and no `close` in Node's WebSocket: the settings explain it.
-      ws.addEventListener('error', () => {
-        if (!helloSeen) finish({ unknown: true });
-      });
-      ws.addEventListener('close', (c) => {
-        const state = CLOSE_STATES[c.code];
-        if (state) finish({ setup: state });
-        else finish(helloSeen ? { setup: 'not-obs' } : { unknown: true });
-      });
-      ws.addEventListener('message', (m) => {
-        if (settled) return;
-        let msg: { op?: number; d?: Record<string, unknown> };
-        try {
-          msg = JSON.parse(String(m.data));
-        } catch {
+      /** Set by Hello; the handshake is past its first step once it is. */
+      let hello: ObsHello | undefined;
+      const onMessage = (m: MessageEvent) => {
+        const msg = parseFrame(m);
+        if (!msg) {
           finish({ setup: 'not-obs' });
-          return;
-        }
-        if (msg.op === 0 && !helloSeen) {
-          helloSeen = true;
-          const d = msg.d ?? {};
+        } else if (msg.op === 0 && !hello) {
+          const d = msg.d;
+          hello = { obsWebSocketVersion: str(d.obsWebSocketVersion), obsStudioVersion: str(d.obsStudioVersion) };
           const identify: Record<string, unknown> = { rpcVersion: 1, eventSubscriptions: EVENT_SUBSCRIPTIONS };
           const auth = d.authentication as { salt?: string; challenge?: string } | undefined;
           if (auth && typeof auth.salt === 'string' && typeof auth.challenge === 'string') {
             identify.authentication = obsAuthentication(settings?.password ?? '', auth.salt, auth.challenge);
           }
           ws.send(JSON.stringify({ op: 1, d: identify }));
-          this.pendingHello = { obsWebSocketVersion: str(d.obsWebSocketVersion), obsStudioVersion: str(d.obsStudioVersion) };
-        } else if (msg.op === 2 && helloSeen) {
-          finish({ session: { ws, port, hello: this.pendingHello ?? {}, pending: new Map() } });
+        } else if (msg.op === 2 && hello) {
+          finish({ session: { ws, port, hello, pending: new Map() } });
         }
+      };
+      const finish = (r: OpenOutcome) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        // The handshake's listener holds the settings (the password): it goes with the handshake.
+        ws.removeEventListener('message', onMessage);
+        if (!('session' in r)) closeQuietly(ws);
+        resolve(r);
+      };
+      const timer = setTimeout(() => finish({ setup: 'not-obs' }), this.requestTimeoutMs);
+      // A refused port fires `error` and no `close` in Node's WebSocket: the settings explain it.
+      ws.addEventListener('error', () => {
+        if (!hello) finish({ unknown: true });
       });
+      ws.addEventListener('close', (c) => {
+        const state = CLOSE_STATES[c.code];
+        if (state) finish({ setup: state });
+        else finish(hello ? { setup: 'not-obs' } : { unknown: true });
+      });
+      ws.addEventListener('message', onMessage);
     });
 
     if ('session' in result) {
@@ -309,19 +297,13 @@ export class ObsConnection {
     throw new ObsFailure(setupError(setup, port));
   }
 
-  private pendingHello: ObsHello | null = null;
-
   private attach(s: Session): void {
     this.session = s;
     this.opened++;
     s.ws.addEventListener('message', (m) => {
-      let msg: { op?: number; d?: Record<string, unknown> };
-      try {
-        msg = JSON.parse(String(m.data));
-      } catch {
-        return;
-      }
-      const d = msg.d ?? {};
+      const msg = parseFrame(m);
+      if (!msg) return;
+      const d = msg.d;
       if (msg.op === 7) {
         const p = s.pending.get(String(d.requestId));
         if (!p) return;
@@ -329,15 +311,9 @@ export class ObsConnection {
         clearTimeout(p.timer);
         const st = (d.requestStatus ?? {}) as { result?: boolean; code?: number; comment?: string };
         p.resolve({ ok: st.result === true, code: typeof st.code === 'number' ? st.code : 0, ...(st.comment ? { comment: st.comment } : {}), data: (d.responseData as Record<string, unknown>) ?? {} });
-      } else if (msg.op === 5 && d.eventType === 'ExitStarted') {
+      } else if (msg.op === 5 && d.eventType === 'ExitStarted' && this.session === s) {
         // OBS is closing: the session ends, and the next request finds it gone.
-        if (this.session === s) this.session = null;
-        this.failPending(s, 'OBS is closing');
-        try {
-          s.ws.close(1000);
-        } catch {
-          // closing
-        }
+        this.drop('OBS is closing');
       }
     });
     s.ws.addEventListener('close', (c) => {
@@ -353,6 +329,26 @@ function lostAnswer(type: string, mutates: boolean, why: string): ObsError {
   return mutates
     ? { hop: 'target', code: 'uncertain', detail: `${type} was sent to OBS and ${why}: it may or may not have happened. Look at OBS before repeating it.` }
     : { hop: 'target', code: 'unreachable', detail: `OBS did not answer ${type}: ${why}.` };
+}
+
+type OpenOutcome = { session: Session } | { setup: ObsSetupState } | { unknown: true };
+
+/** One obs-websocket message, or null for one that is not JSON. */
+function parseFrame(m: MessageEvent): { op?: number; d: Record<string, unknown> } | null {
+  try {
+    const msg = JSON.parse(String(m.data)) as { op?: number; d?: Record<string, unknown> };
+    return { op: msg.op, d: msg.d ?? {} };
+  } catch {
+    return null;
+  }
+}
+
+function closeQuietly(ws: WebSocket): void {
+  try {
+    ws.close(1000);
+  } catch {
+    // already closing
+  }
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
