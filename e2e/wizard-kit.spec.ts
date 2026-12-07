@@ -16,7 +16,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
-import { settleDurableWrites } from './_durable';
+import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { addToProductionFromFinish } from './_create';
 
 // THE KIT PATH - one door, one Style per kit, and editing in any order.
@@ -713,6 +713,7 @@ test('a kit saved into a production that would lose a cue field asks first, and 
   // #3137: the set replaces a copy the production holds by name, so a design that drops a field a
   // cue airs is named first, in Update's words, as every other add-again door does.
   await page.goto('/app');
+  await awaitDurableReady(page);
   const showId = await page.evaluate(async () => {
     const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
     return createShowNamed('Desk').id as string;
