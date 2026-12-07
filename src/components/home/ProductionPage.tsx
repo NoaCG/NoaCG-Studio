@@ -58,6 +58,7 @@ import {
   actVmixMedia,
   bridgePaired,
   sendOsc,
+  sendHttp,
   channelOf,
   vmixPairing,
   vmixMediaFolderRevision,
@@ -331,8 +332,11 @@ import { gatherBridgeFacts } from '../../control/prepareBridge';
 import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
 import { isControlCue, isGraphicCue, isServerCue } from '../../model/controlCue.ts';
-import { oscBlocker, oscNote, oscRequest, sendIds } from '../../control/oscSend';
+import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
+import { httpControlOf, httpTake } from '../../control/httpSend';
+import { controlBlocker } from '../../control/controlSend';
 import OscCueEditor from './OscCueEditor';
+import HttpCueEditor from './HttpCueEditor';
 
 /** The draft's browser moments (control/cueDraft.ts): the page hidden or closing, or the account
  *  pausing, saves at once; the account asking for a save flushes. */
@@ -3548,7 +3552,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     itemOf: playoutItemFor,
     graphicOf: graphicOfCue,
     slots: PLAYOUT_SLOTS,
-    controlBlocker: (cue) => oscBlocker(cue, show?.oscDestinations, bridgePaired(playoutSettings)),
+    controlBlocker: (cue) => controlBlocker(cue, show?.oscDestinations, bridgePaired(playoutSettings)),
     selectionBlocker: (cue) => {
       const take = candidateTake(cue);
       if (take.status === 'refused') return take.reason;
@@ -3803,6 +3807,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     const now = onScreen?.cue ?? stored?.cues?.find((c) => c.id === cue.id) ?? cue;
     if (which === 'take') takenAs.current.set(cue.id, now);
     return oscMarks.send(cue.id, which, async () => {
+      // An HTTP cue (issue #3151): one request through the Bridge (control/httpSend.ts).
+      if (httpControlOf(now)) return httpTake(now, label, which, { sendId: nextSendId, send: (request) => sendHttp(loadPlayoutSettings(), request) });
       const built = oscRequest(now, stored?.oscDestinations ?? show?.oscDestinations, nextSendId(now.id), which);
       if (!built.ok) return { ok: false, note: `${label} was not sent: ${built.reason}` };
       const outcome = await sendOsc(loadPlayoutSettings(), built.request);
@@ -4204,7 +4210,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       items: playoutItems, addressOf: addressOfItem, graphicOf: graphicOfCue, ability: playbackAbility,
       blockerOf: c => cueServerOff(c) ? null : takeBlockerFor(c),
       serverOff: c => serverCueAdapterMismatch(c, takeContext),
-      controlBlockerOf: c => oscBlocker(c, show?.oscDestinations, bridgePaired(playoutSettings)),
+      controlBlockerOf: c => controlBlocker(c, show?.oscDestinations, bridgePaired(playoutSettings)),
     },
     ownership: serverPlayout.ownership.get,
     liveCueOf: () => liveCueRef.current,
@@ -5630,8 +5636,25 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           )}</DraftView>
         )}
 
-        {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). */}
-        {editingCue && isControlCue(editingCue) && (
+        {/* An HTTP cue: one request to a device, never on air (home/HttpCueEditor). */}
+        {editingCue && httpControlOf(editingCue) && (
+          <HttpCueEditor
+            key={editingCue.id}
+            show={show}
+            cue={editingCue}
+            cueNo={editingCueNo}
+            takeBlocked={takeBlockerFor(editingCue)}
+            rehearsing={!hostedSlug}
+            playoutSettings={playoutSettings}
+            onSendTest={(cue) => void controlSend(cue, 'Send test')}
+            writeRundown={writeRundown}
+            pendingRef={oscPending}
+          />
+        )}
+
+        {/* An OSC cue: one message to a device, never on air (home/OscCueEditor). A cue this build
+            cannot read shows there read-only. */}
+        {editingCue && isControlCue(editingCue) && !httpControlOf(editingCue) && (
           <OscCueEditor
             key={editingCue.id}
             show={show}

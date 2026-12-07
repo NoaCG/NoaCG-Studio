@@ -72,7 +72,7 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyOscControl, isControlCue, isGraphicCue, isServerCue, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
 
 /**
  * One prepared, orderable data row of a production — "what airs next", not a graphic.
@@ -1432,15 +1432,13 @@ export function addShowCue(
   return { shows, cueId, error };
 }
 
-/** Append an OSC cue (docs/work-specs/osc-control-cues/spec.md D2): a control cue with no graphic
- *  and no server item, sending to `destinationId` ('' while the production has none). `after` puts
- *  it right after that cue, in that cue's folder, as addShowCue does. */
-export function addOscCue(showId: string, destinationId: string, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+/** Append a control cue holding `control`: no graphic and no server item. `after` puts it right
+ *  after that cue, in that cue's folder, as addShowCue does. */
+function addControlCue(showId: string, label: string, control: ControlRecord, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
   const id = uuid();
-  const control = emptyOscControl(destinationId);
   let cueId: string | null = null;
   const { shows, error } = patchShowChecked(showId, (show) => {
-    const cue: ShowCue = { id, sourceId: '', source: 'control', label: 'OSC cue', values: {}, control: { ...control, args: [] } };
+    const cue: ShowCue = { id, sourceId: '', source: 'control', label, values: {}, control: structuredClone(control) };
     show.cues = after === undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
     cueId = id;
     return true;
@@ -1448,23 +1446,37 @@ export function addOscCue(showId: string, destinationId: string, after?: string)
   return { shows, cueId: error ? null : cueId, error };
 }
 
-/** Replace an OSC cue's message with `control`, as the editor holds it. Refused for a cue this build
- *  cannot read, and for anything that is not an OSC message. */
-export function setCueControl(
+/** Append an OSC cue (docs/work-specs/osc-control-cues/spec.md D2), sending to `destinationId`
+ *  ('' while the production has none). */
+export function addOscCue(showId: string, destinationId: string, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  return addControlCue(showId, 'OSC cue', emptyOscControl(destinationId), after);
+}
+
+/** Append an HTTP cue (issue #3151): one request through NoaCG Bridge. */
+export function addHttpCue(showId: string, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  return addControlCue(showId, 'HTTP cue', emptyHttpControl(), after);
+}
+
+/** Replace a control cue's message (OSC or HTTP) with `control`, as the editor holds it. Refused for
+ *  a cue this build cannot read, and for anything that is not a control record it reads. */
+export function setCueControl<C extends ControlRecord>(
   showId: string,
   cueId: string,
   /** The new message, or a change to the message as stored when this write runs: an edit then
    *  touches only its own field and never puts back what another edit since has changed. */
-  change: ControlRecord | ((current: ControlRecord) => ControlRecord),
+  change: C | ((current: C) => C),
+  /** The kind the editor edits: a change made for one kind never lands on a cue of the other. */
+  kind?: C['kind'],
 ): { shows: Show[]; error: string | null } {
   let control: ControlRecord;
   if (typeof change === 'function') {
     const current = readControl(loadShows().find((s) => s.id === showId)?.cues?.find((c) => c.id === cueId)?.control);
-    if (!current) return { shows: loadShows(), error: 'This OSC cue is no longer in the production.' };
-    control = change(current);
+    if (!current) return { shows: loadShows(), error: 'This cue is no longer in the production.' };
+    if (kind && current.kind !== kind) return { shows: loadShows(), error: 'This cue changed kind, so the edit was not saved.' };
+    control = change(current as C);
   } else control = change;
   const read = readControl(control);
-  if (!read) return { shows: loadShows(), error: 'This OSC message could not be read.' };
+  if (!read) return { shows: loadShows(), error: 'This cue’s message could not be read.' };
   const bytes = JSON.stringify(read);
   return patchShowChecked(showId, (show) => {
     const cue = show.cues?.find((c) => c.id === cueId);

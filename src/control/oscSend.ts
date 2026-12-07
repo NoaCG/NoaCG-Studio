@@ -7,7 +7,7 @@
 // The values sent are the cue's as they stand at the press. Nothing here retries: a press is one
 // send id, and the Bridge answers a repeat of that id without sending again.
 
-import type { OscDestination } from '../model/controlCue.ts';
+import type { OscControlV1, OscDestination } from '../model/controlCue.ts';
 import { controlReadOnly, oscMessageProblem, oscOutMessage, readControl } from '../model/controlCue.ts';
 import type { ShowCue } from '../model/shows';
 import type { OscRequestWire } from './playoutProtocol';
@@ -17,7 +17,7 @@ import type { OscRequestWire } from './playoutProtocol';
 export function oscBlocker(cue: Pick<ShowCue, 'label' | 'source' | 'control'>, destinations: readonly OscDestination[] | undefined, paired: boolean): string | null {
   if (controlReadOnly(cue)) return `${cue.label} was saved by a newer version of NoaCG, so it cannot be sent here.`;
   const control = readControl(cue.control);
-  if (!control) return `${cue.label} has no OSC message.`;
+  if (control?.kind !== 'osc') return `${cue.label} has no OSC message.`;
   const dest = (destinations ?? []).find((d) => d.id === control.destinationId);
   if (!dest) return control.destinationId ? `${cue.label} sends to a device this production no longer has. Choose a destination.` : `${cue.label} has no destination. Choose one.`;
   if (!control.address.trim()) return `${cue.label} has no OSC address.`;
@@ -42,7 +42,7 @@ export function oscRequest(
 ): { ok: true; request: OscRequestWire; destination: OscDestination } | { ok: false; reason: string } {
   const blocked = oscBlocker(cue, destinations, true);
   if (blocked) return { ok: false, reason: blocked };
-  const control = readControl(cue.control)!;
+  const control = readControl(cue.control) as OscControlV1;
   const message = which === 'out' ? oscOutMessage(control) : control;
   if (!message) return { ok: false, reason: `${cue.label} has no On Out message.` };
   const destination = (destinations ?? []).find((d) => d.id === control.destinationId)!;
@@ -89,7 +89,7 @@ export function oscNote(label: string, destination: string, outcome: OscOutcome,
 export function oscRowSummary(cue: Pick<ShowCue, 'source' | 'control'>, destinations: readonly OscDestination[] | undefined): string {
   if (controlReadOnly(cue)) return 'OSC cue from a newer version';
   const control = readControl(cue.control);
-  if (!control) return 'OSC cue';
+  if (control?.kind !== 'osc') return 'OSC cue';
   const dest = (destinations ?? []).find((d) => d.id === control.destinationId);
   const args = control.args.map((a) => (a.type === 's' ? `"${a.value}"` : a.value)).join(' ');
   return [dest ? dest.name : 'no destination', control.address.trim() || 'no address', args].filter(Boolean).join('  ');

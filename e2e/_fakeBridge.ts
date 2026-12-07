@@ -272,6 +272,12 @@ export interface Fake {
   /** Every `/osc` request the page made, in order (docs/work-specs/osc-control-cues). Answered as
    *  sent; a repeated send id answers `repeat` as the real Bridge does. */
   osc: { sendId: string; host: string; port: number; address: string; args: { type: string; value: string }[] }[];
+  /** Every `/http` request the page made, in order (issue #3151): the HTTP cue's method, URL and
+   *  body exactly as the Bridge would send them. A repeated send id answers `repeat`. */
+  http: { sendId: string; method: string; url: string; body?: string }[];
+  /** The device's status for an `/http` request: 200 by default. Any other status is answered as
+   *  the real Bridge answers a device's error: hop `target`, the status line as `raw`. */
+  httpStatus: (request: { method: string; url: string }) => number;
   version: string;
   /** What `/status` lists for the server. */
   capabilities: string[];
@@ -306,6 +312,8 @@ export async function fakeBridge(page: Pick<Page, 'route'>, init: Partial<Omit<F
     list: [],
     features: ['state', 'playback', 'sequence'],
     osc: [],
+    http: [],
+    httpStatus: () => 200,
     version: init.vmix ? '0.11.0' : '0.5.0',
     capabilities: ['state', 'end', 'fade', 'trim', 'level', 'sequence'],
     lengths: {},
@@ -373,6 +381,15 @@ export async function fakeBridge(page: Pick<Page, 'route'>, init: Partial<Omit<F
       const repeat = fake.osc.some((o) => o.sendId === request.sendId);
       fake.osc.push(request);
       return json(route, { ok: true, v: 2, sent: { to: `${request.host}:${request.port}`, bytes: 32 }, ...(repeat ? { repeat: true } : {}) });
+    }
+    if (path === '/http') {
+      const request = body as unknown as Fake['http'][number];
+      const repeat = fake.http.some((o) => o.sendId === request.sendId);
+      fake.http.push(request);
+      const status = fake.httpStatus(request);
+      const to = `${new URL(request.url).hostname}:${new URL(request.url).port || 80}`;
+      if (status >= 200 && status < 300) return json(route, { ok: true, v: 2, sent: { to, status }, ...(repeat ? { repeat: true } : {}) });
+      return json(route, { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: `${to} answered ${status}.`, raw: String(status) }, ...(repeat ? { repeat: true } : {}) });
     }
     if (path === '/status') {
       return json(route, { ok: true, v: 2, version: '2.5.0 69e8ad5 Stable', raw: '201 VERSION OK', capabilities: fake.capabilities });

@@ -88,6 +88,7 @@ Rules every adapter keeps:
 | OBS Studio | `cli/src/playout/adapters/obs.ts` (`createObsAdapter`) | obs-websocket 5, `cli/src/playout/obsSocket.ts` | the optional `connect` and `scene` methods; a browser source per output |
 | OGraf server | `cli/src/playout/adapters/ograf.ts` (`createOgrafAdapter`) | the EBU OGraf HTTP API | the smallest adapter; `loadRequest` and `clearRequest` are plain request builders, easy to test |
 | Lighting desk, show controller (OSC cue out) | not an adapter: `cli/src/playout/osc.ts` and the `/osc` route in `cli/src/playout/server.ts` | one OSC message per UDP datagram | `encodeOscMessage` and `destinationRefusal`. The page side is `src/control/oscSend.ts` and the cue model `src/model/controlCue.ts` (`OscControlV1`) |
+| Media server, show controller, any web API (HTTP cue out) | not an adapter: `cli/src/playout/httpCue.ts` and the `/http` route in `cli/src/playout/server.ts` | one HTTP request per press, to the checked IPv4 address | `httpRequestProblem` and `HttpCueSender` (the OSC destination rule and rate limit). The page side is `src/control/httpSend.ts`, the editor `src/components/home/HttpCueEditor.tsx` and the cue model `src/model/controlCue.ts` (`HttpControlV1`) |
 | Bitfocus Companion, Stream Deck | not an adapter: `companion-module/` | the NoaCG cloud, not the Bridge | `companion-module/src/protocol.ts` (`PANEL_VERBS`). A key press runs through the operator page exactly like a click there |
 
 The adapters are registered in `cli/src/commands/bridge.ts`, in the `adapters: [...]` list passed
@@ -98,7 +99,10 @@ to the Bridge), `obsOutput.ts` and `vmixSetup.ts` (the per-system setup), and `s
 Pick the closest existing adapter and copy its shape. A system that loads a web page into a
 layer or input (most video mixers) is closest to vMix or OBS. A system with its own template
 library and an HTTP API is closest to OGraf. A fire-and-forget cue to a device is closest to OSC,
-which is a cue kind (`CueKind` is `'control'`), not an adapter.
+which is a cue kind (`CueKind` is `'control'`), not an adapter. The HTTP cue is the second control
+cue: a new kind of control cue adds a record type to `ControlRecord`, a Bridge route behind a new
+`BridgeFeature` word, and a branch in `src/control/controlSend.ts` `controlBlocker` and
+`controlRowSummary` and in the page's `controlTake`.
 
 ## 5. Test without the device
 
@@ -113,6 +117,7 @@ fakes that answer the way the real system did on a recorded date:
 | obs-websocket 5 | `cli/test/_fakeObs.mjs` (`startFakeObs`) | `cli/test/obs.test.mjs` |
 | OGraf server | `e2e/fixtures/ograf-server/server.mjs` | `cli/test/ograf.test.mjs`, `e2e/bridge-ograf.spec.ts` |
 | OSC receiver | a UDP socket in the test | `cli/test/osc.test.mjs` |
+| HTTP receiver | a local HTTP server in the test that records each request | `cli/test/http-cue.test.mjs` |
 | The whole Bridge, seen from the page | `e2e/_fakeBridge.ts` (`fakeBridge`) | `e2e/playout-cues.spec.ts`, `e2e/bridge-connect.spec.ts` |
 | A Companion relay | `companion-module/src/__tests__/fakes.ts` | `companion-module/src/__tests__/*.test.ts` |
 
@@ -167,7 +172,7 @@ what done looks like.
 
 - **vMix: finish what can be tested without vMix** (trim, fades, clip endings, level).
   [#3150](https://github.com/NoaCG/NoaCG-Studio/issues/3150)
-- **A generic HTTP and MIDI cue out**, beside the OSC cue that exists.
+- **A MIDI cue out**, beside the OSC and HTTP cues that exist.
   [#3151](https://github.com/NoaCG/NoaCG-Studio/issues/3151)
 - **Blackmagic ATEM**: put the NoaCG output on air through an ATEM.
   [#3152](https://github.com/NoaCG/NoaCG-Studio/issues/3152)

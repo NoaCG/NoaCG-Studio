@@ -132,10 +132,10 @@ export function classifyIPv4(ip: string): AddressClass {
 }
 
 /** Why the Bridge will not send to this address, or null. */
-export function destinationRefusal(ip: string, allowPublic: boolean): string | null {
+export function destinationRefusal(ip: string, allowPublic: boolean, what: 'OSC' | 'HTTP' = 'OSC'): string | null {
   const kind = classifyIPv4(ip);
-  if (kind === 'refused') return `${ip} is a broadcast, multicast or unspecified address. OSC cues send to one device.`;
-  if (kind === 'public' && !allowPublic) return `${ip} is on the internet. This NoaCG Bridge sends OSC to this computer, the studio network and VPNs only.`;
+  if (kind === 'refused') return `${ip} is a broadcast, multicast or unspecified address. ${what} cues send to one device.`;
+  if (kind === 'public' && !allowPublic) return `${ip} is on the internet. This NoaCG Bridge sends ${what} to this computer, the studio network and VPNs only.`;
   return null;
 }
 
@@ -206,32 +206,74 @@ export function readOscRequest(body: Record<string, unknown>): OscRequest {
   return { sendId, host, port, address: body.address, args: readOscArgs(body.args) };
 }
 
-export class OscSender {
-  private readonly io: OscIo;
-  private readonly seen = new Map<string, { at: number; outcome: Promise<OscOutcome> }>();
+/** The rate bucket every cue send draws from: OSC and HTTP cues share it, so a broken page that
+ *  floods both kinds gets no more sends than one would. */
+export class SendBucket {
   private tokens = OSC_BURST;
   private filled: number;
 
-  constructor(private readonly allowPublic: boolean, io: Partial<OscIo> = {}) {
+  constructor(private readonly now: () => number) {
+    this.filled = now();
+  }
+
+  /** One send's token, or false when the bucket is empty. */
+  take(): boolean {
+    const now = this.now();
+    this.tokens = Math.min(OSC_BURST, this.tokens + ((now - this.filled) / 1000) * OSC_PER_SECOND);
+    this.filled = now;
+    if (this.tokens < 1) return false;
+    this.tokens -= 1;
+    return true;
+  }
+}
+
+/** ONE PRESS SENDS ONCE, for every cue kind: a send id is reserved before anything slow, a repeat
+ *  answers the first outcome without sending, and the shared bucket refuses a flood. */
+export class SendGate<O extends object> {
+  private readonly seen = new Map<string, { at: number; outcome: Promise<O> }>();
+
+  constructor(private readonly now: () => number, private readonly bucket: SendBucket) {}
+
+  /** Run `work` for this send id, or answer the first outcome that carried it (`repeat`). A press
+   *  refused for the rate (`flooded`) is not remembered, so it may be pressed again. */
+  send(sendId: string, work: () => Promise<O>, flooded: () => O): Promise<O & { repeat?: true }> {
+    const now = this.now();
+    this.forget(now);
+    const earlier = this.seen.get(sendId);
+    if (earlier) return earlier.outcome.then((o) => ({ ...o, repeat: true as const }));
+    if (!this.bucket.take()) return Promise.resolve(flooded() as O & { repeat?: true });
+    const outcome = work();
+    this.seen.set(sendId, { at: now, outcome });
+    return outcome as Promise<O & { repeat?: true }>;
+  }
+
+  private forget(now: number): void {
+    for (const [id, entry] of this.seen) {
+      if (now - entry.at <= OSC_SEND_ID_TTL_MS && this.seen.size <= OSC_SEND_ID_MAX) break;
+      this.seen.delete(id);
+    }
+  }
+}
+
+export class OscSender {
+  private readonly io: OscIo;
+  private readonly gate: SendGate<OscOutcome>;
+
+  constructor(private readonly allowPublic: boolean, io: Partial<OscIo> = {}, bucket?: SendBucket) {
     this.io = { ...realIo, ...io };
-    this.filled = this.io.now();
+    this.gate = new SendGate(this.io.now, bucket ?? new SendBucket(this.io.now));
   }
 
   /** Send one message, or answer the outcome of the first request that carried this send id.
    *  `repeat` says the answer is that earlier outcome and nothing was sent now. */
   send(request: OscRequest, receivedAt?: number): Promise<OscOutcome & { repeat?: true }> {
     const now = this.io.now();
-    this.forget(now);
-    const earlier = this.seen.get(request.sendId);
-    if (earlier) return earlier.outcome.then((o) => ({ ...o, repeat: true as const }));
-    if (!this.take(now)) {
-      // Not remembered: a press refused for the rate may be pressed again.
-      return Promise.resolve({ ok: false, error: new OscError('Too many OSC sends at once. Nothing was sent.', 'refused') });
-    }
     // The deadline runs from when the request reached the Bridge, not from when its body was read.
-    const outcome = this.run(request, Math.min(now, receivedAt ?? now));
-    this.seen.set(request.sendId, { at: now, outcome });
-    return outcome;
+    return this.gate.send(
+      request.sendId,
+      () => this.run(request, Math.min(now, receivedAt ?? now)),
+      () => ({ ok: false, error: new OscError('Too many OSC sends at once. Nothing was sent.', 'refused') }),
+    );
   }
 
   private async run(request: OscRequest, startedAt: number): Promise<OscOutcome> {
@@ -259,27 +301,18 @@ export class OscSender {
       return { ok: false, error: e instanceof OscError ? e : new OscError(String(e), 'unreachable') };
     }
   }
-
-  private take(now: number): boolean {
-    this.tokens = Math.min(OSC_BURST, this.tokens + ((now - this.filled) / 1000) * OSC_PER_SECOND);
-    this.filled = now;
-    if (this.tokens < 1) return false;
-    this.tokens -= 1;
-    return true;
-  }
-
-  private forget(now: number): void {
-    for (const [id, entry] of this.seen) {
-      if (now - entry.at <= OSC_SEND_ID_TTL_MS && this.seen.size <= OSC_SEND_ID_MAX) break;
-      this.seen.delete(id);
-    }
-  }
 }
 
-function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
-  if (ms <= 0) return Promise.reject(new OscError('The send took too long, so nothing was sent.', 'unreachable'));
+/** `work`, or a rejection once `ms` have passed: `spent` when no time was left, `late` on the timer. */
+export function withDeadline<T>(
+  work: Promise<T>,
+  ms: number,
+  spent: () => Error = () => new OscError('The send took too long, so nothing was sent.', 'unreachable'),
+  late: () => Error = () => new OscError('Finding the destination took too long, so nothing was sent.', 'unreachable'),
+): Promise<T> {
+  if (ms <= 0) return Promise.reject(spent());
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new OscError('Finding the destination took too long, so nothing was sent.', 'unreachable')), ms);
+    const timer = setTimeout(() => reject(late()), ms);
     work.then(
       (v) => {
         clearTimeout(timer);

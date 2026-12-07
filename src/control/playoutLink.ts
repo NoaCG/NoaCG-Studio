@@ -56,6 +56,7 @@ import {
   type CasparTarget,
   type ListItem,
   type OscRequestWire,
+  type HttpRequestWire,
   type PlayoutAction,
   type RememberedServer,
   type ServerChannel,
@@ -483,8 +484,9 @@ interface BridgeReply {
   loadProblem?: string;
   mediaFolder?: string;
   cancelled?: true;
-  /** `/osc`: where the datagram went, and whether this answer repeats an earlier send. */
-  sent?: { to: string; bytes: number };
+  /** `/osc`: where the datagram went (and its size); `/http`: where the request went and the
+   *  device's status. `repeat`: this answer repeats an earlier send. */
+  sent?: { to: string; bytes?: number; status?: number };
   repeat?: true;
   check?: MediaFolderCheck;
   id?: string;
@@ -1183,11 +1185,12 @@ export type OscSendResult =
 
 /** Whether the paired Bridge can send OSC now, for the OSC cue editor's status line. An unpaired
  *  browser asks nothing of any local address (docs/work-specs/osc-control-cues/spec.md D5). */
-export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>): Promise<{ ready: boolean; detail: string }> {
-  if (!bridgePaired(settings)) return { ready: false, detail: 'Connect NoaCG Bridge in Playout settings to send OSC cues.' };
+export async function oscBridgeState(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, kind: 'osc' | 'http' = 'osc'): Promise<{ ready: boolean; detail: string }> {
+  const what = kind === 'osc' ? 'OSC' : 'HTTP';
+  if (!bridgePaired(settings)) return { ready: false, detail: `Connect NoaCG Bridge in Playout settings to send ${what} cues.` };
   const probed = await probeBridge(settings.agentUrl);
   if (probed.unreachable) return { ready: false, detail: probed.unreachable.detail };
-  if (!probed.features.includes('osc')) return { ready: false, detail: 'This NoaCG Bridge is too old to send OSC cues. Download the current NoaCG Bridge.' };
+  if (!probed.features.includes(kind)) return { ready: false, detail: `This NoaCG Bridge is too old to send ${what} cues. Download the current NoaCG Bridge.` };
   return { ready: true, detail: 'NoaCG Bridge ready' };
 }
 
@@ -1219,6 +1222,52 @@ export async function sendOsc(settings: Pick<PlayoutSettings, 'agentUrl' | 'agen
     if (body.ok === true && body.sent && typeof body.sent.to === 'string') return { state: 'sent', to: body.sent.to, repeat: body.repeat === true };
     const detail = body.error?.detail;
     if (body.ok === false && typeof detail === 'string' && detail) return { state: 'refused', detail };
+    return uncertain;
+  } finally {
+    answered();
+  }
+}
+
+/** How long the page waits for `/http`. The Bridge answers within about 3.5 s (its lookup and the
+ *  device's answer); past this the page cannot know, and says so. */
+export const HTTP_CUE_TIMEOUT_MS = 6000;
+
+/** What one HTTP cue send came to (issue #3151). `sent`: the device answered 2xx. `answered`: it
+ *  received the request and answered something else, so it was sent and it failed. `uncertain`:
+ *  the request may have reached the device and no answer came. Nothing here ever resends. */
+export type HttpSendResult =
+  | { state: 'sent'; to: string; status: number; repeat: boolean }
+  | { state: 'answered' | 'refused' | 'uncertain' | 'no-bridge'; detail: string };
+
+/**
+ * ONE HTTP REQUEST THROUGH THE PAIRED BRIDGE, the way `sendOsc` sends one OSC message: the browser
+ * talks only to the paired Bridge on this computer, and the Bridge sends to the device, so no CORS
+ * or mixed-content rule of the device matters and the page reaches no new address.
+ */
+export async function sendHttp(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken'>, request: HttpRequestWire): Promise<HttpSendResult> {
+  if (!bridgePaired(settings)) return { state: 'no-bridge', detail: 'Connect NoaCG Bridge in Playout settings to send HTTP cues.' };
+  const answered = noteSendStarted();
+  try {
+    const known = currentBridges.get(settings.agentUrl);
+    const probed = known ? { unreachable: null, features: known } : await probeBridge(settings.agentUrl);
+    if (probed.unreachable) return { state: 'no-bridge', detail: probed.unreachable.detail };
+    if (!probed.features.includes('http')) return { state: 'no-bridge', detail: 'This NoaCG Bridge is too old to send HTTP cues. Download the current NoaCG Bridge.' };
+    const call = await callBridge(settings.agentUrl, '/http', { ...request }, HTTP_CUE_TIMEOUT_MS, settings.agentToken);
+    const uncertain = { state: 'uncertain', detail: 'Send uncertain. Check the device.' } as const;
+    if ('timedOut' in call || 'networkError' in call) {
+      currentBridges.delete(settings.agentUrl);
+      return uncertain;
+    }
+    if (call.http === 401) return { state: 'no-bridge', detail: 'NoaCG Bridge is running but rejected this token. Pair this browser again.' };
+    const body = call.body;
+    if (call.bodyKind !== 'object') return uncertain;
+    if (body.ok === true && body.sent && typeof body.sent.to === 'string' && typeof body.sent.status === 'number') return { state: 'sent', to: body.sent.to, status: body.sent.status, repeat: body.repeat === true };
+    const error = body.error;
+    const detail = error?.detail;
+    if (body.ok === false && typeof detail === 'string' && detail) {
+      if (error.code === 'uncertain') return { state: 'uncertain', detail };
+      return { state: error.hop === 'target' && error.code === 'refused' && error.raw ? 'answered' : 'refused', detail };
+    }
     return uncertain;
   } finally {
     answered();
