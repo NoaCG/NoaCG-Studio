@@ -63,7 +63,7 @@ export function nameTemplate(template: SpxTemplate, name: string): SpxTemplate {
 function renameCommentHeads(from: string, to: string): (source: string) => string {
   if (!from || from === to) return (source) => source;
   const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const head = new RegExp(`(/\\*[ \\t]*|//[ \\t]*|<!--[ \\t]*)${escaped}(?=[ \\t]*—|[.:])`, 'g');
+  const head = new RegExp(`(/\\*[ \\t]*|//[ \\t]*|<!--[ \\t]*)${escaped}(?=[ \\t]*\\u2014|[.:])`, 'g');
   const safe = to.replace(/\*\//g, '* /').replace(/-->/g, '-- >');
   return (source) => source.replace(head, (_, opener: string) => opener + safe);
 }
