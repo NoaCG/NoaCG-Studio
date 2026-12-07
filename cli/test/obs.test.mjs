@@ -352,6 +352,20 @@ test('update, next and a bare out on a template slot emit; clear stops and hides
   });
 });
 
+test('a source OBS fails to read is a refused Take off, never "already off"', async () => {
+  await withObs(templateObs(true), async (obs, adapter) => {
+    obs.setHook((q) => (q.type === 'GetInputSettings' ? { code: 500, comment: 'boom' } : undefined));
+    for (const verb of ['out', 'clear']) {
+      const r = await adapter.act(target, { verb, slot: slot('NoaCG abc') });
+      assert.equal(r.ok, false, verb);
+      assert.equal(r.error.code, 'refused');
+      assert.equal(r.error.raw, '500 boom');
+    }
+    assert.equal(obs.scenes[0].items[1].enabled, true);
+    assert.equal(obs.requests.filter((q) => MUTATING.has(q.type)).length, 0);
+  });
+});
+
 test('list finds NoaCG graphics by their marker, and the marker is read once per page per session', async () => {
   let reads = 0;
   await withObs({ ...templateObs(true), readPage: async (where) => (where === PAGE && reads++, pages[where] ?? null) }, async (_obs, adapter) => {

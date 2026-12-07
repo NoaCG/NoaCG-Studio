@@ -261,6 +261,9 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
    *  source (or not there). */
   async function pageOf(connection: ObsConnection, run: Run, source: string): Promise<{ page: string; graphic: string | null } | null> {
     const r = await run.send('GetInputSettings', { inputName: source });
+    // Only "no such input" (600, or 602 for a scene's name) means there is nothing to drive. Any
+    // other refusal is a failure: a Take off must never be reported done when OBS did not answer.
+    if (!r.ok && r.code !== 600 && r.code !== 602) throw new ObsFailure({ hop: 'target', code: 'refused', detail: 'OBS refused GetInputSettings.', raw: rawOf(r) });
     if (!r.ok || r.data.inputKind !== 'browser_source') return null;
     const { page, isLocalFile } = pageOfSettings(asRecord(r.data.inputSettings));
     const cached = markers.get(page);
