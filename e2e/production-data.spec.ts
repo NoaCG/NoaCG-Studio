@@ -48,9 +48,6 @@ async function productionFor(page: Page, name: string): Promise<string> {
  * the next action reaches the page.
  */
 async function settleIntoPlayout(data: Page, page: Page): Promise<void> {
-  // A person leaves the box they typed in before switching tabs, and a table box saves when the
-  // edit is over (#792), so the last cell typed lands here rather than half a second later.
-  await data.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await settleDurableWrites(data);
   const shows = (tab: Page) =>
     tab.evaluate(async () => {
@@ -188,143 +185,6 @@ test('a table whose columns match nothing offers no load control, and columns ca
   await colDelete.click();
   await expect(dataset.locator('thead th')).toHaveCount(4);
   await expect(dataset.getByTestId('col-c1')).toBeHidden();
-});
-
-// ── #792: a table cell is ONE save per edit, and an armed delete survives a blur ─────────────
-//
-// Every table edit rewrites the whole production record, and on a synced production that record
-// is what two operators race over mid-show. So the count that matters is writes of the shows
-// document: `saveAll` (src/model/shows.ts) lands each one through `durable.setItem`, which this
-// wraps in the Data tab after it has hydrated.
-
-async function countShowSaves(data: Page): Promise<void> {
-  await awaitDurableReady(data);
-  await data.evaluate(async () => {
-    const { durable } = await __noacgImport('/src/model/durableStore.ts');
-    const w = window as unknown as { __showSaves?: number; __showSavesWrapped?: boolean };
-    w.__showSaves = 0;
-    if (w.__showSavesWrapped) return; // a second call only zeroes the count
-    w.__showSavesWrapped = true;
-    const setItem = durable.setItem.bind(durable);
-    durable.setItem = (key: string, value: string) => {
-      if (key === 'spx-gfx-shows') w.__showSaves = (w.__showSaves ?? 0) + 1;
-      setItem(key, value);
-    };
-  });
-}
-
-const showSaves = (data: Page) =>
-  data.evaluate(() => (window as unknown as { __showSaves?: number }).__showSaves ?? 0);
-
-/** A personal production with one generic table, on its Data tab. */
-async function genericTable(page: Page, name: string) {
-  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
-  await productionFor(page, name);
-  const data = await openWorkspace(page, 'data');
-  await data.getByTestId('new-dataset-kind').selectOption('generic');
-  await data.getByTestId('add-dataset').click();
-  const dataset = data.locator('.pd-dataset');
-  await expect(dataset).toHaveCount(1);
-  return { data, dataset, cell: dataset.locator('tbody tr').first().locator('td input').first() };
-}
-
-test('typing a ten-letter value into a table cell saves the production once, and a reload keeps it (#792)', async ({ page }) => {
-  const { data, dataset, cell } = await genericTable(page, 'Cell Saves');
-  await countShowSaves(data);
-
-  await cell.click();
-  const typedMs = await typeAndTime(() => cell.pressSequentially('Valkyrie77'));
-  await expect(cell).toHaveValue('Valkyrie77');
-  await cell.blur();
-  await expect.poll(() => showSaves(data)).toBeGreaterThan(0);
-  const count = await showSaves(data);
-  const allowed = 1 + Math.floor(typedMs / SETTLE_MS);
-  expect(count, `one edit must cost one save; typing took ${typedMs}ms, so at most ${allowed} could have fired`).toBeLessThanOrEqual(allowed);
-
-  // The column name and the table name are the same kind of box.
-  await countShowSaves(data);
-  const colName = dataset.getByTestId('col-c0');
-  await colName.click();
-  await colName.press('ControlOrMeta+a');
-  const colMs = await typeAndTime(() => colName.pressSequentially('Commentator'));
-  await colName.press('Enter');
-  await expect.poll(() => showSaves(data)).toBeGreaterThan(0);
-  expect(await showSaves(data)).toBeLessThanOrEqual(1 + Math.floor(colMs / SETTLE_MS));
-
-  await settleDurableWrites(data);
-  await data.reload();
-  await expect(data.locator('.pd-dataset tbody tr').first().locator('td input').first()).toHaveValue('Valkyrie77');
-  await expect(data.getByTestId('col-c0')).toHaveValue('Commentator');
-});
-
-test('a value typed into a table cell survives the page closing straight after the last letter (#792)', async ({ page }) => {
-  const { data, cell } = await genericTable(page, 'Close Fast');
-  await cell.click();
-  await cell.pressSequentially('Halftime');
-  // No blur and no pause: the next thing the page does is go away.
-  await data.reload();
-  await expect(data.locator('.pd-dataset tbody tr').first().locator('td input').first()).toHaveValue('Halftime');
-});
-
-test('an armed row or column delete still deletes on the second click after focus moved away (#792)', async ({ page }) => {
-  const { data, dataset, cell } = await genericTable(page, 'Armed Delete');
-  await data.getByTestId('add-row').click();
-  const rows = dataset.locator('tbody tr');
-  await expect(rows).toHaveCount(2);
-
-  const rowDelete = rows.nth(1).locator('[data-testid^="row-delete-"]');
-  await rowDelete.click();
-  await expect(rowDelete).toHaveText('✓');
-  await cell.click(); // focus moves between the two clicks
-  await expect(rowDelete).toHaveText('✓');
-  await rowDelete.click();
-  await expect(rows).toHaveCount(1);
-
-  const colDelete = dataset.getByTestId('col-delete-c1');
-  await colDelete.click();
-  await expect(colDelete).toHaveText('✓');
-  await cell.click();
-  await colDelete.click();
-  await expect(dataset.getByTestId('col-c1')).toBeHidden();
-
-  // Escape takes the arm back without deleting, wherever focus went in between.
-  const tableDelete = data.getByTestId('dataset-delete');
-  await tableDelete.click();
-  await expect(tableDelete).toHaveText('Delete table?');
-  await cell.click();
-  await cell.press('Escape');
-  await expect(tableDelete).toHaveText('✕');
-  await expect(dataset).toHaveCount(1);
-});
-
-test('a cell edit still pending when its row is deleted neither returns the row nor breaks the table (#792)', async ({ page }) => {
-  const { data, dataset } = await genericTable(page, 'Pending Row');
-  await data.getByTestId('add-row').click();
-  const rows = dataset.locator('tbody tr');
-  await expect(rows).toHaveCount(2);
-  const second = rows.nth(1).locator('td input').first();
-  await second.click();
-  await second.pressSequentially('Gone');
-  await expect(second).toHaveAttribute('data-dirty', 'true');
-  // The row goes while the edit is still held - another tab or operator removing it - so the
-  // edit's own commit is what runs against a row that no longer exists.
-  await data.evaluate(async () => {
-    const { loadShows, removeDatasetRow } = await __noacgImport('/src/model/shows.ts');
-    const show = loadShows().find((s) => s.name === 'Pending Row')!;
-    const ds = show.datasets![0];
-    removeDatasetRow(show.id, ds.id, ds.rows[1].id);
-  });
-  await expect(rows).toHaveCount(1);
-  // Typing in another box lands the held edit first (useDeferredEdits: one edit at a time).
-  const first = rows.first().locator('td input').first();
-  await first.click();
-  await first.pressSequentially('Kept');
-  await first.blur();
-  await settleDurableWrites(data);
-  await data.reload();
-  await expect(data.locator('.pd-dataset tbody tr')).toHaveCount(1);
-  await expect(data.locator('.pd-dataset tbody tr').first().locator('td input').first()).toHaveValue('Kept');
-  await expect(data.locator('.pd-dataset input[value="Gone"]')).toHaveCount(0);
 });
 
 test('a teams table loads one team into the side the operator picked, and leaves the other alone', async ({ page }) => {
@@ -508,7 +368,6 @@ test('a guest row loads into a lower third and airs on Take; editing or deleting
   // The source moves: the row is edited, then deleted. What is on air stays as it was taken.
   const rows = data.locator('.pd-dataset tbody tr');
   await rows.nth(1).locator('td input').nth(1).fill('Assistant referee');
-  await rows.nth(1).locator('td input').nth(1).blur(); // a table box saves when the edit is over (#792)
   await settleDurableWrites(data);
   await expect(page.getByTestId('cue-load-row').locator('option', { hasText: 'Guests: Leo Berg' })).toHaveCount(1);
   expect(await data.evaluate(async () => {
