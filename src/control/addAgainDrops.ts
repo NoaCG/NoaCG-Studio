@@ -32,13 +32,11 @@ export function addAgainDrops(
     const place = poolPlacement(pool, { name: item.template.name, type: item.template.type, graphicId: item.graphicId });
     if (place.rename) pool[place.rename.index] = { ...pool[place.rename.index], name: place.rename.name };
     const incoming = { name: place.name, type: item.template.type, graphicId: item.graphicId ?? undefined, sceneCopyOf: undefined };
-    // A new graphic, or one an earlier item of this list put in: nothing a cue holds is dropped.
-    if (place.replace < 0 || place.replace >= show.graphics.length) {
-      if (place.replace < 0) pool.push(incoming); else pool[place.replace] = incoming;
-      continue;
-    }
-    const sentence = dropsSentence(show, show.graphics[place.replace], item.template);
-    if (sentence) said.push(items.length > 1 ? `${show.graphics[place.replace].name}: ${sentence}` : sentence);
+    if (place.replace < 0) { pool.push(incoming); continue; }
+    // The copy the production holds; none when an earlier item of this list put the graphic in.
+    const held = show.graphics[place.replace] as SavedGraphic | undefined;
+    const sentence = held ? dropsSentence(show, held, item.template) : null;
+    if (held && sentence) said.push(items.length > 1 ? `${held.name}: ${sentence}` : sentence);
     pool[place.replace] = incoming;
   }
   return said.length ? said.join(' ') : null;
