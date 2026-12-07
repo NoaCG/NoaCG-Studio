@@ -122,7 +122,8 @@ test('fonts add writes the latin files, the licence beside them, and the licence
   // reaches a save or an export.
   assert.ok(css.includes('SIL OPEN FONT LICENSE Version 1.1'), 'the licence text is in template.css');
   assert.ok(css.includes('Copyright 2019 The Lexend Project Authors'), 'the copyright line is in template.css');
-  assert.ok(!css.includes('fonts.gstatic.com') && !css.includes('googleapis'), 'nothing links to the network');
+  // The licence text names its own web page, so the check is on what the stylesheet LOADS.
+  assert.doesNotMatch(css, /url\(\s*["']?(?:https?:)?\/\//, 'nothing links to the network');
   assert.ok(!css.includes('/vi.woff2') && !css.includes('vietnamese'), 'only latin and latin-ext are kept');
   // css/template.css reaches the package root through ../, as a scaffold's own rules do.
   assert.ok(css.includes('url("../fonts/lexend-latin.woff2") format("woff2")'));
