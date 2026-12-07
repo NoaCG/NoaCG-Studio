@@ -814,6 +814,21 @@ create table public.lines (id uuid primary key, bill uuid references public.bill
   assert.deepEqual(touching(readsBilling, insertNote), ['billing', 'lines']);
 });
 
+test('L7: a column default runs what it names, so a write to the table touches it', async () => {
+  const replace = 'create or replace function public.control_default() returns int language sql as $$ select 2 $$;';
+  const insert = 'insert into public.stamped default values;';
+  const catalog = objectCatalog([
+    L7_BASE,
+    'create function public.control_default() returns int language sql as $$ select 1 $$;\ncreate table public.stamped (n int default public.control_default());',
+    replace, insert,
+  ]);
+  const list = [['0136', true, replace], ['0137', false, insert]]
+    .map(([version, live, text]) => ({ version, livePath: { is: live }, objects: migrationObjects(text, catalog) }));
+  const hold = liveHold(list, { window: await onAir() });
+  assert.deepEqual(versions(hold.held), ['0136', '0137']);
+  assert.deepEqual(hold.why.get('0137').via, ['control_default']);
+});
+
 test('L7: a schema change inside a do block, a rename and an E-string do not slip past the check', () => {
   const catalog = objectCatalog([L7_BASE, 'alter table public.notes rename to memos;']);
   assert.match(migrationObjects('do $$ begin alter table public.control_x add column z int; end $$;', catalog).unreadable, /cannot read/);

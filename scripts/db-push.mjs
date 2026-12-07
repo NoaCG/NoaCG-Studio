@@ -1794,7 +1794,12 @@ export function objectCatalog(texts) {
       const policy = POLICY_DEFINITION.exec(text);
       if (policy) add(reaches, bareName(policy[1]), named);
       const table = /^\s*(?:create|alter)\s+(?:unlogged\s+)?table\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?([\w.]+)/.exec(text);
-      if (table) for (const r of text.matchAll(REFERENCES)) link(bareName(r[1]), bareName(table[1]));
+      if (table) {
+        for (const r of text.matchAll(REFERENCES)) link(bareName(r[1]), bareName(table[1]));
+        // A default, check or generated column runs what it names on every write to the table.
+        const t = bareName(table[1]);
+        add(reaches, t, named.filter((n) => n !== t));
+      }
       const fn = FUNCTION_DEFINITION.exec(text);
       if (!fn) continue;
       const name = bareName(fn[1]);
