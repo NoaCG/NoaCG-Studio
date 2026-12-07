@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createCueShare, createSaveWatch, SHARE_GRAPHIC, ANNOUNCE_GAP_MS, PRESS_WAIT_MS, PULL_GIVE_UP_MS } = await import('../src/control/cueShare.ts');
+const { createCueShare, createSaveWatch, cuesHash, SHARE_GRAPHIC, ANNOUNCE_GAP_MS, PRESS_WAIT_MS, PULL_GIVE_UP_MS } = await import('../src/control/cueShare.ts');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -17,7 +17,9 @@ function rig({ published = true } = {}) {
   const staged = [];
   const pulls = [];
   let renders = 0;
+  const cues = { hash: 'h0' };
   const share = createCueShare('me', {
+    hash: () => cues.hash,
     stage: (data) => (published ? (staged.push(data), Promise.resolve()) : null),
     pull: () => {
       let resolve;
@@ -38,20 +40,48 @@ function rig({ published = true } = {}) {
     now += ms;
     for (const t of timers) if (!t.done && t.at <= now) (t.done = true), t.fn();
   };
-  return { share, staged, pulls, advance, renders: () => renders };
+  return { share, staged, pulls, advance, cues, renders: () => renders };
 }
 
 const row = (by, rev) => ({ t: 'staged', data: { '@by': by, '@rev': rev } });
 
-test('a save of its own is announced under its page, at most once a second, the last one trailing', () => {
+test('a confirmed save is announced with its cues hash, at most once a second, and only cues the log has not seen', () => {
   const r = rig();
+  r.share.known();
   r.share.saved();
-  assert.deepEqual(r.staged, [{ '@by': 'me', '@rev': 'me:1' }]);
+  assert.deepEqual(r.staged, [], 'nothing changed since the page opened');
+  r.cues.hash = 'h1';
+  r.share.saved();
+  assert.deepEqual(r.staged, [{ '@by': 'me', '@rev': 'me:1', '@hash': 'h1' }]);
+  r.cues.hash = 'h2';
   r.share.saved();
   r.share.saved();
   assert.equal(r.staged.length, 1, 'saves inside the gap wait');
   r.advance(ANNOUNCE_GAP_MS);
-  assert.deepEqual(r.staged, [{ '@by': 'me', '@rev': 'me:1' }, { '@by': 'me', '@rev': 'me:2' }], 'and go as one');
+  assert.deepEqual(r.staged[1], { '@by': 'me', '@rev': 'me:2', '@hash': 'h2' }, 'and go as one');
+  r.advance(ANNOUNCE_GAP_MS);
+  r.share.saved();
+  assert.equal(r.staged.length, 2, 'the same cues are not announced twice');
+});
+
+test('a change this page pulled is not announced again, and a matching announcement pulls nothing', async () => {
+  const r = rig();
+  r.share.known();
+  // The phone announces h1; this page pulls it and its sync then confirms: no echo.
+  r.share.heard(SHARE_GRAPHIC, { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:1', '@hash': 'h1' } });
+  assert.equal(r.pulls.length, 1);
+  r.cues.hash = 'h1';
+  r.pulls[0]();
+  await settle();
+  r.share.saved();
+  assert.deepEqual(r.staged, []);
+  // A tablet announces what this page already holds: nothing to pull.
+  r.share.heard(SHARE_GRAPHIC, { t: 'staged', data: { '@by': 'tablet', '@rev': 'tablet:1', '@hash': 'h1' } });
+  assert.equal(r.pulls.length, 1);
+  // A write made here after that is news, even if a pull was out when it was made.
+  r.cues.hash = 'h2';
+  r.share.saved();
+  assert.deepEqual(r.staged, [{ '@by': 'me', '@rev': 'me:1', '@hash': 'h2' }]);
 });
 
 test('an unpublished production announces nothing and does not fail', () => {
@@ -123,52 +153,42 @@ test('a pull that never answers is given up, and the next announcement pulls afr
   assert.equal(r.pulls.length, 2);
 });
 
-test('own saves: a team save that cleared, or any personal write confirmed by a later pass; never a pull-only pass', () => {
-  let landed = 0;
-  let record = 'v1';
-  const w = createSaveWatch(() => landed++, () => record);
-  // A pass that only pulled, the boot pass, and a write to something else announce nothing.
-  w.syncPhase('syncing');
+test('the save watch: a team save that cleared, or the account sync confirming after it was unconfirmed', () => {
+  let confirmed = 0;
+  const w = createSaveWatch(() => confirmed++);
   w.syncPhase('synced');
-  w.wrote();
-  w.syncPhase('pending');
-  w.syncPhase('synced');
-  assert.equal(landed, 0);
-  // A write that is not typing (a Stop's result, an accepted live value, an undo): it counts.
-  record = 'v2';
-  w.wrote();
-  w.syncPhase('synced');
-  assert.equal(landed, 0, 'the pass already ending is not the one that carried it');
+  assert.equal(confirmed, 0, 'already confirmed when watched');
   w.syncPhase('pending');
   w.syncPhase('syncing');
   w.syncPhase('synced');
-  assert.equal(landed, 1);
-  w.syncPhase('syncing');
+  assert.equal(confirmed, 1);
   w.syncPhase('synced');
-  assert.equal(landed, 1, 'once per write');
-  // What this page's own pull brings in is not this page's save.
-  w.pullStarted();
-  record = 'v3-from-the-phone';
-  w.wrote();
-  w.pullEnded();
-  w.syncPhase('pending');
+  w.syncPhase('error');
   w.syncPhase('synced');
-  assert.equal(landed, 1);
-  // Team: pending then cleared; a failed save is not a landing.
+  assert.equal(confirmed, 1, 'an error is not a pending write');
   w.teamSaving('pending');
   w.teamSaving('failed');
   w.teamSaving(undefined);
-  assert.equal(landed, 1);
+  assert.equal(confirmed, 1, 'a failed save is not a landing');
   w.teamSaving('pending');
   w.teamSaving(undefined);
-  assert.equal(landed, 2);
-  w.teamSaving(undefined);
-  assert.equal(landed, 2);
+  assert.equal(confirmed, 2);
+});
+
+test('cuesHash is the same for the same cues whatever order their values were written in', () => {
+  const a = cuesHash([{ id: 'q1', label: 'Q1', values: { correctAnswer: 'B', question: 'Red?' } }]);
+  const b = cuesHash([{ id: 'q1', label: 'Q1', values: { question: 'Red?', correctAnswer: 'B' } }]);
+  const c = cuesHash([{ id: 'q1', label: 'Q1', values: { question: 'Red?', correctAnswer: 'C' } }]);
+  assert.equal(a, b);
+  assert.notEqual(a, c);
+  assert.match(a, /^[0-9a-f]{8}$/);
 });
 
 test('dispose drops an announcement still waiting for its gap', () => {
   const r = rig();
+  r.cues.hash = 'h1';
   r.share.saved();
+  r.cues.hash = 'h2';
   r.share.saved();
   r.share.dispose();
   r.advance(ANNOUNCE_GAP_MS);

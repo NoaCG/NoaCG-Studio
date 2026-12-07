@@ -13,9 +13,12 @@
  * is owed waits for it, so Reveal sends what the other page saved.
  *
  * The announcement rides `control_stage` under a graphic name no graphic has (`SHARE_GRAPHIC`): a
- * `staged` row every page follows and every renderer ignores (outputRecovery.ts, livePath.ts). It is
- * sent only after a save of this page's reached the server, at most once a second, so typing costs
- * no command budget beyond that.
+ * `staged` row every page follows and every renderer ignores (outputRecovery.ts, livePath.ts). It
+ * carries a short hash of the production's cues (`cuesHash`). A page announces after its sync
+ * confirms, and only when its cues differ from the last hash seen on the log; a page that hears a
+ * hash matching what it holds does not pull. So a change a page pulled is never announced again,
+ * whoever wrote it and however it arrived, and a write made during a pull is announced all the
+ * same. At most one announcement a second, so typing costs little of the command budget.
  *
  * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
  */
@@ -40,6 +43,8 @@ export interface CueShareIo {
   pull: () => Promise<unknown>;
   /** Resolves once the page has rendered what the pull brought, so a verb reads it. */
   rendered: () => Promise<void>;
+  /** `cuesHash` of the production's cues as this page holds them now. */
+  hash: () => string;
   setTimeout: (fn: () => void, ms: number) => unknown;
   clearTimeout: (handle: unknown) => void;
   /** The clock; `Date.now` when not given. */
@@ -47,8 +52,10 @@ export interface CueShareIo {
 }
 
 export interface CueShare {
-  /** A save of this page's reached the server: announce it. */
+  /** This page's sync has confirmed: announce its cues if the log has not seen them. */
   saved: () => void;
+  /** What this page holds is what the others hold (the page has just opened): nothing to announce. */
+  known: () => void;
   /** A row from the live log. */
   heard: (graphic: string, msg: { t: string; data?: Record<string, string> }) => void;
   /** Resolves when no pull is owed (true), or after `PRESS_WAIT_MS` (false), whichever comes
@@ -66,15 +73,20 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   let announceTimer: unknown = null;
   /** Each announcing page's newest announcement heard: its own count only grows. */
   const heardRevs = new Map<string, number>();
+  /** The newest cues hash seen on the log, this page's own included. */
+  let lastLog: string | null = null;
   /** The owed pull, then the render of what it brought; null when none is owed. */
   let pulling: Promise<void> | null = null;
   let pullAgain = false;
 
   const announce = () => {
     announceTimer = null;
+    const hash = io.hash();
+    if (hash === lastLog) return;
+    lastLog = hash;
     lastAnnounced = now();
     rev += 1;
-    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${rev}` });
+    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${rev}`, '@hash': hash });
     // An announcement that fails is a pull the other page makes later on its own; nothing to report.
     if (sent) void Promise.resolve(sent).catch(() => {});
   };
@@ -116,7 +128,14 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       const n = Number(at?.slice(at.lastIndexOf(':') + 1));
       if (!by || !Number.isFinite(n) || by === pageId || n <= (heardRevs.get(by) ?? 0)) return;
       heardRevs.set(by, n);
+      const hash = msg.data?.['@hash'] ?? null;
+      lastLog = hash;
+      // Already what this page holds: nothing to pull.
+      if (hash !== null && hash === io.hash()) return;
       pull();
+    },
+    known: () => {
+      lastLog = io.hash();
     },
     settled: () => {
       if (!pulling) return Promise.resolve(true);
@@ -135,60 +154,47 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   };
 }
 
+/** A short, stable hash of a production's cues as a press reads them (id, label, values), the
+ *  same on every page that holds the same cues. 32-bit FNV-1a over their JSON, in hex. */
+export function cuesHash(cues: readonly { id: string; label?: string; values?: Record<string, string> }[]): string {
+  const text = JSON.stringify(
+    cues.map((c) => [c.id, c.label ?? '', Object.entries(c.values ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]),
+  );
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
 /**
- * WHEN THIS PAGE'S OWN SAVE HAS REACHED THE SERVER, from the signals the two sync roads give.
- * A team production: its save state went 'pending' and then cleared (every write to it is a team
- * save). A personal one: this production's record moved in this tab, then the account sync went
- * unconfirmed, then confirmed. Any write counts, not only typing: a Stop's result, an accepted live
- * value, an undo, a rundown edit (#3057 review). What this page's own pull brings in does not, and
- * neither does a pass that only pulled, or one already ending when the write came; a write made
- * during a pass ends that pass 'pending' (backend/syncController.ts), so the pass that carries it is
- * the one announced.
+ * WHEN THIS PAGE'S SYNC HAS CONFIRMED, so what it holds is on the server and may be announced
+ * (`CueShare.saved`, which announces only cues the log has not seen). A team production: its save
+ * state went 'pending' and then cleared. A personal one: the account sync went from unconfirmed to
+ * confirmed. Any write counts, not only typing (a Stop's result, an accepted live value, an undo),
+ * and a write made during a pass ends that pass 'pending' (backend/syncController.ts), so the pass
+ * that carries it is the one that confirms it.
  */
 export interface SaveWatch {
-  /** This tab wrote something (`spx-data-changed`, `spx-account-edit-pending`). */
-  wrote: () => void;
-  /** This page's own pull starts and ends (`CueShareIo.pull`). */
-  pullStarted: () => void;
-  pullEnded: () => void;
   /** The account sync's phase, as it changes. */
   syncPhase: (phase: string) => void;
   /** This team production's save state, as it changes. */
   teamSaving: (state: 'pending' | 'failed' | undefined) => void;
 }
 
-/** `record` reads this production's stored record in a comparable form (a personal production). */
-export function createSaveWatch(landed: () => void, record: () => string = () => ''): SaveWatch {
-  let edit: 'none' | 'made' | 'owed' = 'none';
+export function createSaveWatch(confirmed: () => void): SaveWatch {
+  let unconfirmed = false;
   let saving = false;
-  let base = record();
-  let pulls = 0;
   return {
-    wrote: () => {
-      // A write while this page's own pull is out is what the pull brought; the pull's end takes
-      // the record as its new base.
-      if (pulls > 0) return;
-      const now = record();
-      if (now === base) return;
-      base = now;
-      if (edit === 'none') edit = 'made';
-    },
-    pullStarted: () => {
-      pulls += 1;
-    },
-    pullEnded: () => {
-      pulls = Math.max(0, pulls - 1);
-      if (pulls === 0) base = record();
-    },
     syncPhase: (phase) => {
-      if (edit === 'made' && phase !== 'synced') edit = 'owed';
-      else if (edit === 'owed' && phase === 'synced') {
-        edit = 'none';
-        landed();
-      }
+      if (phase === 'synced') {
+        if (unconfirmed) confirmed();
+        unconfirmed = false;
+      } else if (phase === 'pending' || phase === 'syncing') unconfirmed = true;
     },
     teamSaving: (state) => {
-      if (saving && state === undefined) landed();
+      if (saving && state === undefined) confirmed();
       saving = state === 'pending';
     },
   };

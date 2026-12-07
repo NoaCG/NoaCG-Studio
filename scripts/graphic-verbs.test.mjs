@@ -4090,6 +4090,7 @@ test('a key another production page saved is what Reveal sends: the press waits 
     stage: () => null,
     pull: () => pulled.promise.then(() => { r.draft.q1 = { correctAnswer: 'C' }; }),
     rendered: () => Promise.resolve(),
+    hash: () => (r.draft.q1 ? 'with-C' : 'with-B'),
     setTimeout: (fn, ms) => setTimeout(fn, ms),
     clearTimeout: (h) => clearTimeout(h),
     now: () => Date.now(),
