@@ -15,6 +15,7 @@ import { getCssVariable, setCssVariable } from './cssVars';
 import {
   FONTS,
   customFontFaceCss,
+  fontLicenceForAsset,
   customFontStack,
   fontById,
   fontFaceCss,
@@ -345,6 +346,10 @@ export function captureLookFromTemplate(template: SpxTemplate): ProjectBrand {
         asset,
         ...(numeric ? { tabularFigures: numeric.includes('--font-heading') } : {}),
       };
+      // A Google face's licence rides in its rule; the look keeps it, so applying the look
+      // elsewhere writes the rule with it (issue #3080).
+      const licence = fontLicenceForAsset(css, asset.path);
+      if (licence) customFont.licence = licence;
     }
   }
 

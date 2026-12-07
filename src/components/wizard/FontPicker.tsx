@@ -299,8 +299,9 @@ export default function FontPicker({ value, customFont, onPick, onCustomFont, de
               a step whose column is already full. */}
           {googleIndex && (
             <p className="hint">
-              {googleIndex.length.toLocaleString()} typefaces · downloaded from Google (they see
-              your IP address), then embedded in your graphic. Playout never contacts Google.
+              {googleIndex.length.toLocaleString()} typefaces · downloaded from Google, licence
+              from GitHub (both see your IP address), then embedded in your graphic. Playout never
+              contacts either.
             </p>
           )}
         </div>

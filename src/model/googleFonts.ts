@@ -20,6 +20,7 @@
 
 import { fontAssetPath, registerAndMeasureFont, type CustomFont } from './fonts';
 import { parseGoogleFontCss, pickGoogleFontFile } from './googleFontsCss';
+import { fetchGoogleFontLicence } from './googleFontLicence';
 
 export type GoogleFontCategory = 'sans' | 'serif' | 'display' | 'handwriting' | 'mono';
 
@@ -120,11 +121,21 @@ function fileNameFor(family: string, weight: number): string {
  */
 export async function fetchGoogleFont(family: string, weight?: number): Promise<CustomFont> {
   const w = weight ?? 400;
-  const css = await fetch(cssUrl(family, w)).then((r) => {
-    if (r.status === 400) throw new Error(`Google Fonts has no family called “${family}”.`);
-    if (!r.ok) throw new Error(`Google Fonts answered ${r.status}.`);
-    return r.text();
-  });
+  // The licence is asked for beside the stylesheet, and both must answer: every export
+  // redistributes the file, and OFL 1.1 §2 wants its licence in each copy (issue #3080).
+  const [sheet, licence] = await Promise.allSettled([
+    fetch(cssUrl(family, w)).then((r) => {
+      if (r.status === 400) throw new Error(`Google Fonts has no family called “${family}”.`);
+      if (!r.ok) throw new Error(`Google Fonts answered ${r.status}.`);
+      return r.text();
+    }),
+    fetchGoogleFontLicence(family),
+  ]);
+  // Google's own answer first: a family it does not have has no licence to find either.
+  if (sheet.status === 'rejected') throw sheet.reason;
+  if (licence.status === 'rejected') throw licence.reason;
+  const css = sheet.value;
+  const checked = licence.value;
   const url = pickGoogleFontFile(parseGoogleFontCss(css))?.url;
   if (!url) throw new Error(`No downloadable file was offered for “${family}”.`);
   const blob = await fetch(url).then((r) => {
@@ -141,5 +152,6 @@ export async function fetchGoogleFont(family: string, weight?: number): Promise<
     format: url.endsWith('.woff2') ? 'woff2' : url.endsWith('.woff') ? 'woff' : 'truetype',
     asset: { path: fontAssetPath(fileNameFor(declared, w)), data },
     tabularFigures,
+    licence: checked,
   };
 }
