@@ -284,6 +284,40 @@ cue that this running Bridge started for it. If the player switches to someone e
 the previous cue says **replaced on the server** and its transport controls stop applying.
 After restarting Bridge, check any still-playing input in vMix before taking the cue again.
 
+### OBS on this computer
+
+OBS needs the NoaCG Bridge release after 0.14.0 (its changelog's Unreleased section) on the same
+computer as OBS 28 or later. In OBS, open **Tools > WebSocket Server Settings**, tick **Enable
+WebSocket server** and press OK. Nothing else is typed: the Bridge reads the port and password from
+OBS's own settings at every connect, so a port or password changed in OBS is followed without a
+restart. A portable OBS keeps its settings in its own folder; start the Bridge with
+`noacg bridge --obs-config <the portable OBS's config/obs-studio folder>`.
+
+After you pair, the page connects to OBS by itself and says "Connected to OBS <version> on this
+computer", or one sentence that says what to fix, with **Try again** (the table under "The OBS
+adapter", §3a). In **Settings > Playout** the OBS section shows the connection, **Connect**, the
+**Scene** the production output goes to (it starts as the scene that was on program when OBS first
+answered) and the **Source** name (left empty, it is `NoaCG <output>`, after the production's
+output address).
+
+In the production's Playout panel the OBS row reads that source every three seconds and offers
+**Put on air** and **Take off**:
+
+- **Put on air** makes the browser source if it is missing, at OBS's canvas size, with "Shutdown
+  source when not visible" and "Refresh browser when scene becomes active" off. It changes the
+  source's address only when it shows another page, adds it to the scene if it is not there, and
+  shows it. A source already on the production's address is never reloaded.
+- **Take off** hides the source. Nothing is removed.
+- The row says **On air** only when the source is shown, shows this production's output, and its
+  scene is on program. Otherwise it says **Off**, **Another page**, **Scene not on program** or
+  **Not answering**.
+
+Neither press changes the program or preview scene, a transition or anything else in OBS: you cut
+scenes in OBS. Adding exported graphics from OBS to the rundown (**From OBS…**) is not built yet
+([issue #3064](https://github.com/NoaCG/NoaCG-Studio/issues/3064)). Until then an exported HTML
+overlay inside OBS is driven by its launcher's page, a dock, or Bitfocus Companion with the
+`noacg` payload below (§3a).
+
 ## 3. The Bridge (`noacg bridge`, `cli/src/playout/`)
 
 It lives in the existing `noacg` CLI rather than as a second local process, for the reason
@@ -301,7 +335,7 @@ packaged (§6). In code it is the playout agent (`cli/src/playout/`); to a perso
 | No DNS rebinding | The `Host` header must itself be loopback. A name that resolves to `127.0.0.1` from a page's own domain does not get in. |
 | One-time pairing | `/pair` spends a code the Bridge minted: the one it printed and carried in the link it opened, or one a paired page asked for with `/pair-link` or Enter in its window printed (0.8.0). Two minutes, first use only, origin-checked; at most eight open at once. |
 | No AMCP of unknown shape from the page | The page never composes AMCP text. It sends a target, an item, a slot and a verb (§3a); the adapter writes the one line. `/amcp` takes one raw line for the terminal route and refuses an embedded CR or LF; every quoted argument is escaped the way the server's tokenizer reads it, and a reply is capped at 8 MB. |
-| Nearly stateless | Each request names its target. The Bridge keeps its token, the vMix Browser input keys it made per output address, the servers the page connected to (`%APPDATA%\noacg\caspar-servers.json`, 0.7.0, with the studio's setup for each since 0.8.0; read back to the page, never contacted by the Bridge itself; from 0.8.0 on a field a newer Bridge wrote survives a rewrite, while 0.7.0 rewrites host and port only and so forgets every setup), the open pairing codes in memory, and, per slot and also only in memory, a counter, the id of what it last started there, what it queued behind it, and the sequence it runs there (below). The one thing it ever sends by itself is the next file of a sequence the page started. |
+| Nearly stateless | Each request names its target. The Bridge keeps its token, the vMix Browser input keys it made per output address, the servers the page connected to (`%APPDATA%\noacg\caspar-servers.json`, 0.7.0, with the studio's setup for each since 0.8.0; read back to the page, never contacted by the Bridge itself; from 0.8.0 on a field a newer Bridge wrote survives a rewrite, while 0.7.0 rewrites host and port only and so forgets every setup), the open pairing codes in memory, for OBS one kept obs-websocket session per port and which pages it read as NoaCG graphics in that session (also in memory; OBS's own port and password are read from OBS's settings at every connect and never stored), and, per slot and also only in memory, a counter, the id of what it last started there, what it queued behind it, and the sequence it runs there (below). The one thing it ever sends by itself is the next file of a sequence the page started. |
 
 **What it remembers per slot, and why** (`cli/src/playout/slots.ts`, since 0.4.2; the runner
 since 0.5.0). Reading the server's state honestly, and playing one clip after another with the page
@@ -563,6 +597,117 @@ the second again. vMix output control runs on the same Windows computer as vMix.
 
 If vMix did not confirm the addition, the Bridge leaves the overlay alone. Check vMix for an
 unused Browser input before pressing Load again. A new Load uses a fresh local address.
+
+**The OBS adapter** (`adapters/obs.ts`, `obsSocket.ts`, `obsSettings.ts`; unreleased, see "OBS on
+this computer" in §2) speaks obs-websocket 5 to OBS on 127.0.0.1. The target is
+`{ adapter: 'obs', port? }`. Without `port` it is the port in OBS's own settings, read again at
+every connect, so one OBS stays one target however its port moves; the page sends none. The slot
+is `{ adapter: 'obs', scene, source }`: a browser source by name in a scene by name, each up to
+256 characters and kept exactly as typed. An OBS target takes only an OBS slot.
+
+- `/health` lists `obs` in `adapters`. There is no OBS feature word.
+- `/status` and `/connect` add `obs`: `{ canvas: { width, height }, programScene, previewScene?,
+  scenes }`, with `previewScene` only in Studio Mode. `/connect` is the one request that clears
+  the 4011 latch (below), and it remembers no server.
+- `/state` takes `{ target, scene }` and answers `{ scene, session, link, observedAt, onProgram,
+  onPreview, slots }`, one slot per browser source in the scene: `{ source, shown, producer
+  ('html' or 'empty'), page, generation, instance?, cueId? }`. `page` is the source's `url`, or its
+  file path when **Local file** is ticked. `link` names the Bridge's obs-websocket session and
+  changes whenever that session is opened again, so a reading from another link is not compared
+  with this one.
+- `/list` with `kind: 'template'` lists the browser sources whose page is a NoaCG graphic: `name`
+  is the graphic, `label` the source. Media lists, `/thumbnail`, `pause`, `resume` and `sequence`
+  are refused as `unsupported` before anything is sent.
+
+**A graphic or a page, read from the page itself.** For a source's page (a local file, or an
+http(s) address on this computer, nothing else) the Bridge reads at most the first 64 KB and looks
+for `<meta name="noacg-graphic" content="<graphic name>">`. A page with it is a NoaCG graphic and
+takes the template verbs through the `noacg` event; any other page, the production output among
+them, is a page that only goes on and off. Only the HTML overlay export writes the meta, right after
+`<head>`, because only its files carry the block that answers the event
+(`src/control/obsEventReceiver.ts`). A page that was read is remembered for the session.
+
+| verb | obs-websocket |
+|---|---|
+| status, connect | `GetVersion`, `GetVideoSettings`, `GetSceneList` |
+| take `url` (Put on air) | `GetSceneList` (the scene must exist), `GetVideoSettings`, `GetInputSettings`. No such source: `CreateInput` (`browser_source`, the url, canvas width and height, `shutdown: false`, `restart_when_active: false`, shown) and done. Otherwise `SetInputSettings` only if its url differs or it shows a local file, then `GetSceneItemId` and `CreateSceneItem` or `SetSceneItemEnabled true` |
+| take `template` | `GetSceneList`, `GetSceneItemId`, `GetSceneItemEnabled`, the `noacg` event with `[{ t: 'update', data }, { t: 'play' }]`, then `SetSceneItemEnabled true` if the source was hidden |
+| update / next | `GetSceneList`, `GetInputSettings`, the event with `[{ t: 'update', data }]` / `[{ t: 'next' }]`. Refused on a page that is not a graphic |
+| out | a graphic: the event with `[{ t: 'stop' }]`, which plays its exit and leaves the source shown. A page (Take off): `GetSceneItemId`, `SetSceneItemEnabled false` |
+| clear | a graphic: the stop event, then hidden. A page: hidden |
+| list template | `GetInputList` (browser sources), then `GetInputSettings` for each |
+| state | `GetSceneList`, `GetSceneItemList`, `GetInputSettings` for each browser source |
+
+The `noacg` event is one request, `CallVendorRequest` with `vendorName: 'obs-browser'`,
+`requestType: 'emit_event'` and `requestData: { event_name: 'noacg', event_data: { v: 1, graphic,
+msgs } }`. obs-browser hands it to every browser source page, and each graphic keeps only its own.
+A take sends the event before it shows the source, so a hidden graphic that comes on program is
+already under the operator's command.
+
+What it never sends: a change of the program or preview scene, a transition, a scene collection,
+profile, output or obs-websocket settings request, a remove, or obs-browser's `refreshnocache`.
+
+Each request waits at most 3 s and each verb 7 s in all (`/list` 10 s). A scene or source that is
+not there is `not-found`; a source of another kind, or a name that belongs to a scene, is
+`refused`; OBS switching scene collections (207) is `refused` with "try again". A verb that runs
+out of time after it changed something is `uncertain`.
+
+**The kept session** (`obsSocket.ts`). The Bridge keeps one obs-websocket session per OBS port open,
+because every connection writes two lines in OBS's log, and a connection per request under the
+page's polling would write thousands an hour. The first request that needs it opens it, and the
+next request after it is lost opens it again, at most once a second. It has no timer of its own:
+the Bridge talks to OBS only when the page asks. A reconnect sends the handshake and nothing else,
+and no request is ever sent twice: a request that changes something and gets no answer is
+`uncertain`, a read is `unreachable`. It subscribes only to OBS's General and Config events (OBS
+exiting, a scene collection switch). The password is read from OBS's config at every open and used
+for the handshake only; no reply, error or log line carries it.
+
+**Setup states.** When OBS cannot be reached the error carries `setup` and the sentence the page
+shows (`setupSentence`):
+
+| `setup` | When | What the page says |
+|---|---|---|
+| `not-found` | No OBS settings for this user (or they could not be read) | Is OBS installed here? A portable OBS: start the Bridge with `--obs-config`. |
+| `server-off` | The WebSocket server is off in OBS's settings | In OBS, open Tools > WebSocket Server Settings, tick Enable WebSocket server, press OK. |
+| `not-running` | Nothing answers on the port | Start OBS. (A port given with `--websocket_port` is not in its settings.) |
+| `not-obs` | Something else answers on the port (obs-websocket 4, another program) | Something on port N is not OBS's WebSocket server. |
+| `password` | OBS closed with 4009 | OBS refused the password in its own settings; start it without `--websocket_password`. |
+| `old` | OBS closed with 4010 | OBS 28 or later is needed. |
+| `kicked` | OBS closed with 4011: someone disconnected the Bridge in OBS's session list | Press Connect to reconnect. Nothing reconnects until then, as obs-websocket requires. |
+
+**The `noacg` payload, for Companion.** The same event drives an exported HTML overlay in OBS with
+no Bridge and no NoaCG module. In Bitfocus Companion's **OBS Studio** module, add the action
+**Custom - Send Vendor Request** and fill it in:
+
+- `vendorName`: `obs-browser`
+- `requestType`: `emit_event`
+- `requestData`:
+
+  ```json
+  {"event_name": "noacg", "event_data": {"v": 1, "graphic": "Lower third", "msgs": [{"t": "update", "data": {"f0": "Anna Virtanen", "f1": "Coach"}}, {"t": "play"}]}}
+  ```
+
+`event_data` is the envelope the graphic reads (`src/control/obsEventReceiver.ts`):
+
+- `v` is `1`. Anything else is ignored.
+- `graphic` is the graphic's name exactly as its `.html` file states it in
+  `<meta name="noacg-graphic" content="…">`, near the top. Every browser source hears every event,
+  and each graphic keeps only its own.
+- `stream` is optional: `"program"` (the default) or `"preview"`, matching a source loaded with
+  `?stream=preview`. The Bridge sends none.
+- `msgs` run in order, the same messages the relay and the control panel send: `{"t": "update",
+  "data": {…}}` with the field ids from the package's `FIELDS.md`, `{"t": "play"}`, `{"t":
+  "next"}`, `{"t": "stop"}` (with `"sound": false` its sounds stay quiet while it stops), `{"t":
+  "event", "event": "<name>", "payload": {…}}` for one of the graphic's own control events, and
+  `{"t": "snap", "snap": {…}}`, which sets its state groups at once. One message that fails does
+  not stop the rest.
+
+It works for a **Local file** source too, not only over http. A command that arrives while the
+page is still starting waits until its fonts and sounds are ready, then runs, so the graphic's
+baked values never land over it. Once a command plays or stops the graphic, OBS's cuts no longer
+play its entrance and exit. A source with **Shutdown source when not visible** ticked has
+no page while it is hidden, so an event sent then is lost, and showing it again loads the graphic
+fresh with its baked values. Leave that box off for a graphic you drive this way.
 
 ### 3b. The CasparCG adapter, one line per verb
 
@@ -1089,8 +1234,9 @@ Stated plainly, because this doc's whole purpose is to not overstate.
 - **Milestone 3 - remote operators and more adapters.** `noacg bridge follow --production
   <slug>`: the Bridge follows the durable command log with the output-slug capability and
   executes `{ t: 'playout' }` rows only after its start cursor, so a phone can roll a clip and a
-  recovery never re-rolls one. `adapters/obs.ts` (obs-websocket v5) and `adapters/vmix.ts` (its
-  HTTP API), each with its own item kinds and slot.
+  recovery never re-rolls one. The vMix and OBS adapters are in (§2 and §3a); OBS still needs
+  **From OBS…** in the item picker ([issue #3064](https://github.com/NoaCG/NoaCG-Studio/issues/3064)),
+  a round against a real OBS and a release.
 - **OGraf, the rest of it.** The protocol and `adapters/ograf.ts` landed on 2026-09-26 (§3a),
   proved against a fake server by `e2e/bridge-ograf.spec.ts`. Still to come: a playout target of
   kind OGraf in Settings, a cue's "Plays on" pick of renderer and render target built from the
