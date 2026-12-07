@@ -644,20 +644,25 @@ export const OFL_TEXT = oflLicenseText;
 
 /** License note written into exported packages that bundle a font, as a stand-alone file
  *  (OFL §2's first permitted form). */
-export const FONT_LICENSE_NOTE = `# Font licenses
+export const FONT_LICENSE_NOTE = licenseNoteWith(`Fonts you imported yourself are NOT covered by any of this and are governed by their own
+licences — make sure you have the right to embed and distribute them before sharing a
+package that contains one.`);
+
+/** The notice around its one varying paragraph: what it says about imported fonts. */
+function licenseNoteWith(importedParagraph: string): string {
+  return `# Font licenses
 
 The fonts under fonts/ that came from this builder's bundled set are licensed under the
 SIL Open Font License, Version 1.1. They may be bundled, embedded, redistributed and used
 commercially, but not sold on their own. The complete licence and the copyright notice for
 every bundled font follow.
 
-Fonts you imported yourself are NOT covered by any of this and are governed by their own
-licences — make sure you have the right to embed and distribute them before sharing a
-package that contains one.
+${importedParagraph}
 
 ----------------------------------------------------------------------
 
 ${oflLicenseText}`;
+}
 
 /**
  * The same notice as a comment block, for the surfaces that have nowhere to put a separate
@@ -677,7 +682,7 @@ export function fontLicenseComment(syntax: 'html' | 'css'): string {
 // ── User-imported fonts (embedded in the template + its export) ───────────────
 
 import type { AssetFile } from './types';
-import type { FontLicence } from './googleFontLicence';
+import { firstCopyrightLine, type FontLicence } from './googleFontLicence';
 import { matchesOf } from './regexMatches.js';
 
 export interface CustomFont {
@@ -790,6 +795,11 @@ export function customFontFaceCss(font: CustomFont): string {
 
 const LICENCE_COMMENT_RE = /\/\* ([^\n*]+): font licence \(([^)\n]+)\)\. It travels with these @font-face rules\.\n\n([\s\S]*?)\n\*\//g;
 
+/** A stylesheet with its font licence comments taken out: a face is the same font with or without one. */
+export function withoutFontLicences(css: string): string {
+  return css.replace(new RegExp(`\\n?${LICENCE_COMMENT_RE.source}`, 'g'), '');
+}
+
 /** The licence as the comment written into the face's rule. A comment cannot hold its own end. */
 export function fontLicenceCss(licence: FontLicence): string {
   const body = licence.text.includes(licence.copyright) ? licence.text : `${licence.copyright}\n\n${licence.text}`;
@@ -811,10 +821,14 @@ export function fontLicencesInCss(css: string): Array<{ family: string; name: st
 /** The licence written into the rule that ships `assetPath`, read back as a `FontLicence` - so
  *  a look captured from a graphic keeps it (packets.ts). */
 export function fontLicenceForAsset(css: string, assetPath: string): FontLicence | undefined {
-  const rule = matchesOf(css, /@font-face\s*\{[^}]*\}/g).map((m) => m[0]).find((r) => r.includes(`url("${assetPath}")`) || r.includes(`url(${assetPath})`) || r.includes(`url('${assetPath}')`));
-  const found = rule ? fontLicencesInCss(rule)[0] : undefined;
+  const rule = matchesOf(css, /@font-face\s*\{[^}]*\}/g).map((m) => m[0]).find((r) => matchesOf(r, /url\(\s*["']?([^"')\s]+)["']?\s*\)/g).some((m) => m[1] === assetPath));
+  if (!rule) return undefined;
+  // Inside the rule (the picker), else the stylesheet's licence for the rule's family (the CLI
+  // writes one comment above all of a family's rules).
+  const family = ruleFamily(rule)?.toLowerCase();
+  const found = fontLicencesInCss(rule)[0] ?? fontLicencesInCss(css).find((l) => l.family.toLowerCase() === family);
   if (!found) return undefined;
-  const copyright = found.text.split('\n').map((l) => l.trim()).find((l) => /^copyright/i.test(l)) ?? '';
+  const copyright = firstCopyrightLine(found.text);
   return { family: found.family, name: found.name, copyright, text: found.text };
 }
 
@@ -824,10 +838,12 @@ export function fontLicenseNote(css: string): string {
   const imported = fontLicencesInCss(css);
   if (!imported.length) return FONT_LICENSE_NOTE;
   const sections = imported.map((l) => `## ${l.family} (${l.name})\n\n${l.text}`).join('\n\n----------------------------------------------------------------------\n\n');
-  return `${FONT_LICENSE_NOTE.replace(
-    'Fonts you imported yourself are NOT covered by any of this and are governed by their own',
-    `Imported fonts are NOT covered by the bundled set's licence. The licence of each font that came\nfrom Google Fonts (${imported.map((l) => l.family).join(', ')}) follows it, under "Imported fonts".\nAny other font you imported yourself is governed by its own`,
-  )}\n\n----------------------------------------------------------------------\n\n# Imported fonts\n\n${sections}\n`;
+  const paragraph =
+    `Imported fonts are NOT covered by the bundled set's licence. The licence of each font that came\n` +
+    `from Google Fonts (${imported.map((l) => l.family).join(', ')}) follows it, under "Imported fonts".\n` +
+    'Any other font you imported yourself is governed by its own licence — make sure you have the\n' +
+    'right to embed and distribute it before sharing a package that contains one.';
+  return `${licenseNoteWith(paragraph)}\n\n----------------------------------------------------------------------\n\n# Imported fonts\n\n${sections}\n`;
 }
 
 export function customFontStack(font: CustomFont): string {

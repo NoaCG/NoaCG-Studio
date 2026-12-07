@@ -1269,7 +1269,8 @@ fonts {
   copyright: "${MONTSERRAT_COPYRIGHT}"
 }
 `;
-const OFL_BODY = readFileSync('src/assets/OFL.txt', 'utf8').slice(readFileSync('src/assets/OFL.txt', 'utf8').indexOf('This Font Software is licensed'));
+const BUNDLED_OFL = readFileSync('src/assets/OFL.txt', 'utf8');
+const OFL_BODY = BUNDLED_OFL.slice(BUNDLED_OFL.indexOf('This Font Software is licensed'));
 const MONTSERRAT_OFL = `${MONTSERRAT_COPYRIGHT}\n\n${OFL_BODY}`;
 
 async function stubGoogleMontserrat(page: Page) {

@@ -1,5 +1,5 @@
 // gate: build
-// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts
+// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts, src/ai/spec/specValidate.ts
 //
 // A GOOGLE FONT PICKED IN THE STUDIO CARRIES ITS LICENCE (issue #3080). Every export
 // redistributes an embedded face, and OFL 1.1 §2 wants each copy to contain the copyright notice
@@ -154,4 +154,37 @@ test('a brand whose face differs only by its licence comment reuses the face, no
   const look = { id: 'l', name: 'l', updatedAt: '2026-12-07T00:00:00Z', brand: { styleTag: 'minimal', palette: { id: 'c', name: 'c', styleTags: ['minimal'], accent: '#16bb99', text: '#ffffff', textDim: '#aaaabb', panel: '#112233' }, fontId: null, customFont: { ...font, licence } } };
   const out = B.applyDocumentBrand(template, look);
   assert.ok(!/Montserrat Brand/.test(out.css), 'no alias for the same bytes');
+});
+
+test('a copyright line with an escaped quote is read whole', async () => {
+  const files = {
+    'ofl/montserrat/METADATA.pb': meta('Montserrat', 'OFL').replace(`copyright: "${COPYRIGHT}"`, 'copyright: "Copyright 2016 The \\"Foo\\" Project Authors"'),
+    'ofl/montserrat/OFL.txt': OFL,
+  };
+  assert.equal((await L.fetchGoogleFontLicence('Montserrat', repo(files))).copyright, 'Copyright 2016 The "Foo" Project Authors');
+});
+
+test('a licence longer than a saved look keeps is refused here rather than dropped there', async () => {
+  const files = { 'ofl/montserrat/METADATA.pb': meta('Montserrat', 'OFL'), 'ofl/montserrat/OFL.txt': OFL.padEnd(L.LICENCE_TEXT_MAX + 1, ' x') };
+  assert.equal(await studioAccepts(files), false);
+});
+
+test('a look captured from a graphic whose font came from `noacg fonts add` keeps its licence', () => {
+  const css = `/* Montserrat: font licence (SIL Open Font License 1.1). It travels with these @font-face rules.\n\n${OFL.trim()}\n*/\n\n/* Imported font (Montserrat from Google Fonts) */\n@font-face {\n  font-family: "Montserrat";\n  font-weight: 400;\n  src: url("fonts/montserrat-400.woff2") format("woff2");\n}\n\n:root {\n  --font-heading: "Montserrat", Arial, sans-serif;\n}`;
+  const look = P.captureLookFromTemplate({ css, html: '', js: '', assets: [font.asset], fields: [] });
+  assert.equal(look.customFont.licence?.family, 'Montserrat');
+  assert.equal(look.customFont.licence?.copyright, COPYRIGHT);
+});
+
+test('an AI-generated graphic that declares the picked Google face itself still carries its licence', async () => {
+  const { ensureSpecFonts } = await load('src/ai/spec/specValidate.ts');
+  const { specCustomFonts } = await load('src/model/generationSpec.ts');
+  const customFont = { ...font, licence };
+  // The spec's own shape for a picked font, whatever it is, read back through its accessor.
+  const spec = { fonts: { primary: { customFont } } };
+  assert.equal(specCustomFonts(spec).length, 1, 'the fixture spec names the font');
+  const css = '@font-face { font-family: "Montserrat"; src: url("fonts/montserrat-400.woff2"); }\nh1 { font-family: "Montserrat", sans-serif; }';
+  const out = ensureSpecFonts({ css, html: '', js: '', assets: [], fields: [] }, spec);
+  assert.deepEqual(F.fontLicencesInCss(out.css).map((l) => l.family), ['Montserrat']);
+  assert.equal(ensureSpecFonts(out, spec).css, out.css, 'idempotent');
 });

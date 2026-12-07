@@ -31,6 +31,10 @@ export type LicenceFetch = (url: string) => Promise<{ ok: boolean; text(): Promi
 
 const REPO = 'https://raw.githubusercontent.com/google/fonts/main';
 
+/** The longest licence text and copyright line a saved look keeps (api/_lib/me/packageShape.ts). */
+export const LICENCE_TEXT_MAX = 40_000;
+export const LICENCE_COPYRIGHT_MAX = 2_000;
+
 /** By google/fonts directory: the METADATA.pb value, the licence file's name, its display name. */
 export const GOOGLE_FONT_LICENCES = [
   { dir: 'ofl', metadata: 'OFL', file: 'OFL.txt', name: 'SIL Open Font License 1.1' },
@@ -38,10 +42,16 @@ export const GOOGLE_FONT_LICENCES = [
   { dir: 'ufl', metadata: 'UFL', file: 'UFL.txt', name: 'Ubuntu Font Licence 1.0' },
 ] as const;
 
-/** google/fonts names a family's folder by its lowercase letters and digits. */
+/** google/fonts names a family's folder by its lowercase letters and digits (model/fonts.ts
+ *  `fontNameKey`, restated so this module imports nothing and api/ can read its limits). */
 const repoSlug = (family: string) => family.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 const top = (text: string, key: string) => new RegExp(`^${key}: "([^"]*)"`, 'm').exec(text)?.[1] ?? '';
+
+/** A licence file's own copyright line, for when METADATA.pb names none. */
+export function firstCopyrightLine(text: string): string {
+  return (text.split('\n').map((l) => l.trim()).find((l) => /^copyright/i.test(l)) ?? '').slice(0, LICENCE_COPYRIGHT_MAX);
+}
 
 async function getText(fetchFn: LicenceFetch, url: string): Promise<string | null> {
   try {
@@ -60,16 +70,21 @@ export async function fetchGoogleFontLicence(family: string, fetchFn: LicenceFet
   const slug = repoSlug(family);
   const refused = `The licence of “${family}” could not be checked, so it was not added.`;
   if (!slug) throw new Error(refused);
-  for (const licence of GOOGLE_FONT_LICENCES) {
-    const meta = await getText(fetchFn, `${REPO}/${licence.dir}/${slug}/METADATA.pb`);
+  // A family sits in one directory: ask all three at once.
+  const metas = await Promise.all(GOOGLE_FONT_LICENCES.map((l) => getText(fetchFn, `${REPO}/${l.dir}/${slug}/METADATA.pb`)));
+  for (const [i, licence] of GOOGLE_FONT_LICENCES.entries()) {
+    const meta = metas[i];
     if (meta === null) continue;
     const name = top(meta, 'name');
     if (top(meta, 'license') !== licence.metadata || name.toLowerCase() !== family.trim().toLowerCase()) throw new Error(refused);
     const text = await getText(fetchFn, `${REPO}/${licence.dir}/${slug}/${licence.file}`);
-    // A `}` would end the @font-face rule the licence is written into (model/fonts.ts).
-    if (!text || text.trim().length < 200 || text.includes('}')) throw new Error(refused);
-    const copyright =
-      /^\s+copyright: "([^"]*)"/m.exec(meta)?.[1] || (text.split('\n').map((l) => l.trim()).find((l) => /^copyright/i.test(l)) ?? '');
+    // A `}` would end the @font-face rule the licence is written into (model/fonts.ts); none of
+    // google/fonts' licence files has one. The length cap is the one a saved look keeps
+    // (api/_lib/me/packageShape.ts), so a licence is never accepted here and dropped there.
+    if (!text || text.trim().length < 200 || text.length > LICENCE_TEXT_MAX || text.includes('}')) throw new Error(refused);
+    // A protobuf text string may escape a quote (\"); read past it, then unescape.
+    const quoted = /^\s+copyright: "((?:[^"\\]|\\.)*)"/m.exec(meta)?.[1]?.replace(/\\(.)/g, '$1');
+    const copyright = quoted ? quoted.slice(0, LICENCE_COPYRIGHT_MAX) : firstCopyrightLine(text);
     return { family: name, name: licence.name, copyright, text: text.trim() };
   }
   throw new Error(refused);

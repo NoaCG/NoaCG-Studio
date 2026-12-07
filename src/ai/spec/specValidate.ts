@@ -6,7 +6,7 @@
 // as template assets with a visible @font-face, whether or not the model remembered them.
 
 import type { SpxTemplate } from '../../model/types';
-import { customFontFaceCss } from '../../model/fonts';
+import { customFontFaceCss, fontLicenceCss, fontLicencesInCss } from '../../model/fonts';
 import { validateTemplate, type ValidationIssue, type ValidationResult } from '../../validation/validateTemplate';
 import type { SpxValidator } from '../provider';
 import { specCustomFonts, specIsEmpty, type GenerationSpec } from '../../model/generationSpec';
@@ -59,6 +59,10 @@ export function ensureSpecFonts(template: SpxTemplate, spec: GenerationSpec | nu
   for (const font of fonts) {
     if (!assets.some((a) => a.path === font.asset.path)) assets.push(font.asset);
     if (!css.includes(`font-family: "${font.family}"`)) css = `${customFontFaceCss(font)}\n\n${css}`;
+    // A Google face's licence ships with its bytes even when the model declared the face itself
+    // (issue #3080): the export reads a licence comment wherever it sits.
+    const licence = font.licence;
+    if (licence && !fontLicencesInCss(css).some((l) => l.family === licence.family)) css = `${fontLicenceCss(licence)}\n\n${css}`;
   }
   if (css === template.css && assets.length === template.assets.length) return template;
   return { ...template, css, assets };
