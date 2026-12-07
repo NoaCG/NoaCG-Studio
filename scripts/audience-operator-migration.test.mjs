@@ -53,9 +53,12 @@ test('the list returns the provenance and still never the device', () => {
   assert.match(code, /drop function if exists public\.audience_list\(text\);/);
 });
 
-test('it is additive, not live-path, and push applies it unattended', () => {
+test('it is additive, and its header predates the derived live surface', () => {
   const classified = classifyMigration('0095', 'audience_operator_add', sql);
   assert.equal(classified.blocked, false, JSON.stringify(classified.findings));
-  assert.equal(classified.livePath.is, false);
+  // The production page's audience panel calls audience_list and audience_operator_add, so the
+  // derived live surface (scripts/live-surface.mjs) counts this file; it was applied long before,
+  // and a file before FIRST_LIVE_SAFE_MIGRATION owes a header for the server half only.
+  assert.equal(classified.livePath.is, true);
   assert.equal(livePathProblem(classified), null);
 });

@@ -1,7 +1,7 @@
 import type { AssetFile, SpxTemplate } from './types';
 import { applyLookToTemplate, brandSlotField, type SavedLook } from './packets';
 import { getCssVariable, listCssVariables, setCssVariable } from './cssVars';
-import { customFontFaceCss, ensureFontFace, ensureNumericFontFace, fontById, fontByStack, fontFaceCss, numericFaceFor, numericFontStack } from './fonts';
+import { customFontFaceCss, withoutFontLicences, ensureFontFace, ensureNumericFontFace, fontById, fontByStack, fontFaceCss, numericFaceFor, numericFontStack } from './fonts';
 import { uniqueAssetPath } from '../assets/assetUtils';
 
 type FontPackage = NonNullable<NonNullable<SpxTemplate['brandApplication']>['fonts']>[number];
@@ -30,7 +30,8 @@ function fontPackage(template: SpxTemplate, family: string): FontPackage {
 const assetIdentity = (assets: AssetFile[]) => JSON.stringify(assets.map(({ path, data }) => ({ path, data })).sort((a, b) => a.path.localeCompare(b.path)));
 const fontIdentity = (font: FontPackage) => JSON.stringify(font.css) + assetIdentity(font.assets);
 function matchesFont(font: FontPackage, incoming: IncomingFace) {
-  const bodies = (css: string[]) => [...new Set(css.map(rule => rule.slice(rule.indexOf('@font-face')).replace(/font-family\s*:\s*[^;]+;/, 'font-family: __face__;')))].sort();
+  // The licence comment (model/fonts.ts fontLicenceCss) is not part of the face.
+  const bodies = (css: string[]) => [...new Set(css.map(rule => withoutFontLicences(rule.slice(rule.indexOf('@font-face'))).replace(/font-family\s*:\s*[^;]+;/, 'font-family: __face__;')))].sort();
   return JSON.stringify(bodies(font.css)) === JSON.stringify(bodies(faces(incoming.css).map(face => face.css))) &&
     assetIdentity(font.assets) === assetIdentity(incoming.assets);
 }

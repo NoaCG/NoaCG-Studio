@@ -1251,3 +1251,89 @@ test('every export target carries the fonts its own code references', async ({ p
     expect(faces.filter((f) => !f.endsWith(':loaded')), `${label}: a font did not load from file://`).toEqual([]);
   }
 });
+
+// A Google font picked in the studio is redistributed by every export, so its copyright line and
+// licence travel with it (issue #3080, OFL 1.1 §2). Google and GitHub are stubbed: the suite must
+// not depend on either, and what is under test is our end. The licence fixture is the OFL body
+// under the family's own copyright line, as google/fonts serves `ofl/<slug>/OFL.txt`.
+const MONTSERRAT_COPYRIGHT = 'Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)';
+const MONTSERRAT_METADATA = `name: "Montserrat"
+designer: "Julieta Ulanovsky"
+license: "OFL"
+category: "SANS_SERIF"
+fonts {
+  name: "Montserrat"
+  style: "normal"
+  weight: 400
+  filename: "Montserrat[wght].ttf"
+  copyright: "${MONTSERRAT_COPYRIGHT}"
+}
+`;
+const BUNDLED_OFL = readFileSync('src/assets/OFL.txt', 'utf8');
+const OFL_BODY = BUNDLED_OFL.slice(BUNDLED_OFL.indexOf('This Font Software is licensed'));
+const MONTSERRAT_OFL = `${MONTSERRAT_COPYRIGHT}\n\n${OFL_BODY}`;
+
+async function stubGoogleMontserrat(page: Page) {
+  await page.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/css',
+      body: `/* latin */\n@font-face {\n  font-family: 'Montserrat';\n  font-style: normal;\n  font-weight: 400;\n  src: url(https://fonts.gstatic.com/s/montserrat/v31/latin.woff2) format('woff2');\n  unicode-range: U+0000-00FF;\n}`,
+    }),
+  );
+  // Real bytes, so the face loads from file:// in the single-file check below.
+  await page.route('https://fonts.gstatic.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'font/woff2', body: readFileSync('public/fonts/inter.woff2') }),
+  );
+  await page.route('https://raw.githubusercontent.com/google/fonts/**', (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/ofl/montserrat/METADATA.pb')) return route.fulfill({ status: 200, body: MONTSERRAT_METADATA });
+    if (url.endsWith('/ofl/montserrat/OFL.txt')) return route.fulfill({ status: 200, body: MONTSERRAT_OFL });
+    return route.fulfill({ status: 404, body: '404: Not Found' });
+  });
+}
+
+test('a Google font picked in the studio ships with its copyright line and licence text', async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubGoogleMontserrat(page);
+  await createHairline(page);
+  // The picker's own fetch, then the picker's own embed: the @font-face it writes and the file as
+  // an asset, with the heading pointed at the face.
+  await page.evaluate(async () => {
+    const { fetchGoogleFont } = await __noacgImport('/src/model/googleFonts.ts');
+    const { customFontFaceCss, customFontStack } = await __noacgImport('/src/model/fonts.ts');
+    const { setCssVariable } = await __noacgImport('/src/model/cssVars.ts');
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const font = await fetchGoogleFont('Montserrat', 400);
+    const store = useTemplateStore.getState();
+    const css = setCssVariable(`${customFontFaceCss(font)}\n\n${store.template.css}`, 'font-heading', customFontStack(font));
+    store.applyTemplate({ ...store.template, css, assets: [...store.template.assets, font.asset] });
+    await new Promise((r) => setTimeout(r));
+  });
+
+  for (const label of ['SPX export', 'HTML overlay (OBS / vMix)']) {
+    const zip = await downloadTarget(page, label);
+    const texts = await textEntries(zip);
+    expect(
+      Object.keys(zip.files).some((p) => /montserrat/i.test(p)) || Object.values(texts).some((t) => t.includes('"Montserrat"')),
+      `${label}: the picked font is not in the package at all`,
+    ).toBe(true);
+    // The licence travels in the stylesheet, beside the @font-face it licenses: single-file
+    // targets inline it, folder targets ship it in their CSS.
+    const all = Object.values(texts).join('\n');
+    expect(all, `${label}: no copyright line for the picked font`).toContain(MONTSERRAT_COPYRIGHT);
+    expect(all, `${label}: no licence header for the picked font`).toContain('Montserrat: font licence (SIL Open Font License 1.1)');
+    // A folder package also writes it into fonts/FONT_LICENSES.md, where a person (and the ograf.dev
+    // checker) looks for the licence of the files in fonts/, the bundled faces' text unchanged above it.
+    const note = texts['fonts/FONT_LICENSES.md'] ?? Object.entries(texts).find(([p]) => p.endsWith('fonts/FONT_LICENSES.md'))?.[1];
+    if (label === 'SPX export') {
+      expect(note, 'SPX export: no fonts/FONT_LICENSES.md').toBeTruthy();
+      const section = note!.slice(note!.indexOf('## Montserrat'));
+      expect(note!.indexOf('## Montserrat'), 'FONT_LICENSES.md has no Montserrat section').toBeGreaterThan(0);
+      expect(section).toContain(MONTSERRAT_COPYRIGHT);
+      expect(section).toContain('SIL OPEN FONT LICENSE Version 1.1');
+      expect(section, 'the whole licence, to its last section').toContain('DISCLAIMER');
+      expect(note!.startsWith('# Font licenses'), 'the bundled-font notice still opens the file').toBe(true);
+    }
+  }
+});

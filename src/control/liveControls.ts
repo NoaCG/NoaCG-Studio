@@ -12,6 +12,7 @@ import type { ControlButton } from './controlModel';
 import type { LiveCueMap } from './liveCue';
 import type { VerbSelection } from './graphicVerbs';
 import { isGraphicCue } from '../model/controlCue.ts';
+import { actionButtons } from './actionButtons.ts';
 
 /** Every surface's refusal of a live press that another cue took the layer from, before it sent. */
 export const changedNote = (graphic: string) => `Nothing sent: the cue on ${graphic} changed.`;
@@ -101,10 +102,7 @@ export function pickOptions(button: ControlButton, descriptors: readonly FieldDe
 
 /** A pick option's press: the event with its field SET to the option, the shape a `set` press has,
  *  so it rides one send and is written back only once accepted. */
-export function pickButton(button: ControlButton, group: PickGroup, value: string): ControlButton {
-  const { payload: _payload, ...rest } = button;
-  return { ...rest, set: { [group.field]: value } };
-}
+export const pickButton = (button: ControlButton, group: PickGroup, value: string): ControlButton => actionButtons.pickButton(button, group, value);
 
 /** The ± LIVE NUMBERS of a graphic: operator-visible number fields that no ⚡ event carries as
  *  payload (that field is set by its own action) and that no live candidate supplies. */

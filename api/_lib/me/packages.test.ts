@@ -140,6 +140,20 @@ test('a RECIPE entry and a BRAND are part of the format, narrowed like the rest'
   );
 });
 
+test("a brand's Google font keeps its licence through the save, and a malformed one is dropped (#3080)", () => {
+  const licence = { family: 'Montserrat', name: 'SIL Open Font License 1.1', copyright: 'Copyright 2011 The Montserrat Project Authors', text: 'Copyright 2011 The Montserrat Project Authors\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.' };
+  const customFont = { family: 'Montserrat', format: 'woff2', asset: { path: 'fonts/montserrat-400.woff2', data: 'data:font/woff2;base64,AA' } };
+  const brandWith = (font: Record<string, unknown>) => ({ name: 'B', look: { styleTag: 'minimal', palette: { id: 'custom', name: 'Blue', accent: '#1d4ed8', text: '#fff', textDim: '#ccc', panel: '#012' }, fontId: null, customFont: font } });
+  const shaped = (font: Record<string, unknown>) => {
+    const out = packageSaveShape(pack({ graphics: [entry('A')], cues: [], brand: brandWith(font) }));
+    assert.ok(out.ok, out.ok ? '' : out.reason);
+    return out.pack.brand!.look.customFont as Record<string, unknown>;
+  };
+  assert.deepEqual(shaped({ ...customFont, licence: { ...licence, evil: 1 } }).licence, licence);
+  assert.equal('licence' in shaped({ ...customFont, licence: { ...licence, text: 7 } }), false);
+  assert.equal('licence' in shaped(customFont), false);
+});
+
 test('an anonymous caller is 401, a key without the permission is 403, a revoked key is 401', async () => {
   const store = await seeded();
   const handler = createPackagesHandler({ store, configured: () => true });

@@ -16,6 +16,7 @@
 import { readAdjust, readFont, styleValue, STYLE_VARS, type FontRef } from '../model/adjust.ts';
 import { cssPaintsWith, parseCssColor, relativeLuminance } from '../model/cssVars.ts';
 import type { ProjectBrand } from '../model/brand';
+import { customFontFaceCss } from '../model/fonts.ts';
 import { COLOUR_VARS, SVG_DESIGN_MARKER, faceOf, styleContextFor, styleReach, type ImportedFace, type StyleContext } from './cueStyle.ts';
 import type { AssetFile, SpxTemplate } from '../model/types.ts';
 import { isForeignGraphic } from '../model/foreignPackage.ts';
@@ -155,7 +156,13 @@ export function lookStyleContext(
  *  (`assetDataIn`, `withAppearanceFaces`). */
 export function withLookAssets<T extends { assets: readonly AssetFile[] }>(show: { look?: ProjectBrand; lookApplied?: true } | null | undefined, pool: readonly T[]): (T | { css: string; assets: AssetFile[] })[] {
   const own = lookImportedFace(show);
-  return own && !pool.some((t) => t.assets.some((a) => a.path === own.asset.path)) ? [...pool, { css: '', assets: [own.asset] }] : [...pool];
+  // The look's own face with its licence, when it has one, so a copy of it can carry that too.
+  // An entry for its licence even when a pool graphic already holds the bytes (that copy may predate it).
+  const font = show?.look?.customFont;
+  const css = own && font?.licence ? customFontFaceCss({ ...font, family: own.face.family, asset: own.asset }) : '';
+  if (!own) return [...pool];
+  const held = pool.some((t) => t.assets.some((a) => a.path === own.asset.path));
+  return held ? (css ? [...pool, { css, assets: [] }] : [...pool]) : [...pool, { css, assets: [own.asset] }];
 }
 
 /** Whether the published output still lacks the look's imported face: the graphic Publish carries
