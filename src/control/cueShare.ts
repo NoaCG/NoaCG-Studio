@@ -137,26 +137,48 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
 
 /**
  * WHEN THIS PAGE'S OWN SAVE HAS REACHED THE SERVER, from the signals the two sync roads give.
- * A team production: its save state went 'pending' and then cleared. A personal one: an edit made
- * in this tab, then the account sync unconfirmed, then confirmed. A pass that only pulled, or one
- * that was already ending when the edit came, is not one; an edit made during a pass ends that
- * pass 'pending' (backend/syncController.ts), so the pass that carries it is the one announced.
+ * A team production: its save state went 'pending' and then cleared (every write to it is a team
+ * save). A personal one: this production's record moved in this tab, then the account sync went
+ * unconfirmed, then confirmed. Any write counts, not only typing: a Stop's result, an accepted live
+ * value, an undo, a rundown edit (#3057 review). What this page's own pull brings in does not, and
+ * neither does a pass that only pulled, or one already ending when the write came; a write made
+ * during a pass ends that pass 'pending' (backend/syncController.ts), so the pass that carries it is
+ * the one announced.
  */
 export interface SaveWatch {
-  /** This tab made an account edit (`spx-account-edit-pending`). */
-  edited: () => void;
+  /** This tab wrote something (`spx-data-changed`, `spx-account-edit-pending`). */
+  wrote: () => void;
+  /** This page's own pull starts and ends (`CueShareIo.pull`). */
+  pullStarted: () => void;
+  pullEnded: () => void;
   /** The account sync's phase, as it changes. */
   syncPhase: (phase: string) => void;
   /** This team production's save state, as it changes. */
   teamSaving: (state: 'pending' | 'failed' | undefined) => void;
 }
 
-export function createSaveWatch(landed: () => void): SaveWatch {
+/** `record` reads this production's stored record in a comparable form (a personal production). */
+export function createSaveWatch(landed: () => void, record: () => string = () => ''): SaveWatch {
   let edit: 'none' | 'made' | 'owed' = 'none';
   let saving = false;
+  let base = record();
+  let pulls = 0;
   return {
-    edited: () => {
-      edit = 'made';
+    wrote: () => {
+      // A write while this page's own pull is out is what the pull brought; the pull's end takes
+      // the record as its new base.
+      if (pulls > 0) return;
+      const now = record();
+      if (now === base) return;
+      base = now;
+      if (edit === 'none') edit = 'made';
+    },
+    pullStarted: () => {
+      pulls += 1;
+    },
+    pullEnded: () => {
+      pulls = Math.max(0, pulls - 1);
+      if (pulls === 0) base = record();
     },
     syncPhase: (phase) => {
       if (edit === 'made' && phase !== 'synced') edit = 'owed';

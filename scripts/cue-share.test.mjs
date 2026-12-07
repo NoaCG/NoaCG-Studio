@@ -123,25 +123,38 @@ test('a pull that never answers is given up, and the next announcement pulls afr
   assert.equal(r.pulls.length, 2);
 });
 
-test('own saves: a team save that cleared, or a personal edit confirmed by a later pass; never a pull-only pass', () => {
+test('own saves: a team save that cleared, or any personal write confirmed by a later pass; never a pull-only pass', () => {
   let landed = 0;
-  const w = createSaveWatch(() => landed++);
-  // Personal: a pass that only pulled, then the boot pass, announce nothing.
+  let record = 'v1';
+  const w = createSaveWatch(() => landed++, () => record);
+  // A pass that only pulled, the boot pass, and a write to something else announce nothing.
   w.syncPhase('syncing');
   w.syncPhase('synced');
-  assert.equal(landed, 0);
-  // An edit while the chip still says synced: the pass already ending is not the one that carries it.
-  w.edited();
+  w.wrote();
+  w.syncPhase('pending');
   w.syncPhase('synced');
   assert.equal(landed, 0);
+  // A write that is not typing (a Stop's result, an accepted live value, an undo): it counts.
+  record = 'v2';
+  w.wrote();
+  w.syncPhase('synced');
+  assert.equal(landed, 0, 'the pass already ending is not the one that carried it');
   w.syncPhase('pending');
   w.syncPhase('syncing');
   w.syncPhase('synced');
   assert.equal(landed, 1);
   w.syncPhase('syncing');
   w.syncPhase('synced');
-  assert.equal(landed, 1, 'once per edit');
-  // Team: pending then cleared; a failed save is not a landing, its retry that clears is.
+  assert.equal(landed, 1, 'once per write');
+  // What this page's own pull brings in is not this page's save.
+  w.pullStarted();
+  record = 'v3-from-the-phone';
+  w.wrote();
+  w.pullEnded();
+  w.syncPhase('pending');
+  w.syncPhase('synced');
+  assert.equal(landed, 1);
+  // Team: pending then cleared; a failed save is not a landing.
   w.teamSaving('pending');
   w.teamSaving('failed');
   w.teamSaving(undefined);

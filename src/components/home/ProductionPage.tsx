@@ -255,7 +255,7 @@ import {
   type LiveCueMap,
   announceSaved,
 } from '../../control/hostedControl';
-import { createCueShare, createSaveWatch, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
+import { createCueShare, createSaveWatch, SHARE_GRAPHIC, type CueShare, type SaveWatch } from '../../control/cueShare';
 import { onSyncState, syncNow } from '../../backend/syncController';
 import { getTeamState, refreshTeams, subscribeTeamState } from '../../backend/teamProductions';
 import type { ReplayItem } from '../../control/outputRecovery';
@@ -2068,6 +2068,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   // fixed on a phone is what this page's Reveal sends. ──
   const renderWaiters = useRef<(() => void)[]>([]);
   const teamShowRef = useRef(false);
+  const saveWatchRef = useRef<SaveWatch | null>(null);
   teamShowRef.current = !!show?.teamId;
   useEffect(() => {
     const waiting = renderWaiters.current.splice(0);
@@ -2076,7 +2077,15 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const [cueShare] = useState(() =>
     createCueShare(uuid(), {
       stage: (data) => (hostedSlugRef.current ? announceSaved(hostedSlugRef.current, SHARE_GRAPHIC, data) : null),
-      pull: () => (teamShowRef.current ? refreshTeams() : syncNow()),
+      pull: async () => {
+        const watch = saveWatchRef.current;
+        watch?.pullStarted();
+        try {
+          await (teamShowRef.current ? refreshTeams() : syncNow());
+        } finally {
+          watch?.pullEnded();
+        }
+      },
       // The render of what the pull wrote; a pull that changed nothing renders nothing, so a short
       // wait answers too.
       rendered: () => new Promise<void>((resolve) => {
@@ -2098,15 +2107,20 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const teamShow = show ? !!show.teamId : null;
   useEffect(() => {
     if (teamShow === null) return;
-    const watch = createSaveWatch(cueShare.saved);
     if (!teamShow) {
-      window.addEventListener('spx-account-edit-pending', watch.edited);
+      const watch = createSaveWatch(cueShare.saved, () => JSON.stringify(loadShows().find((x) => x.id === id) ?? null));
+      saveWatchRef.current = watch;
+      window.addEventListener('spx-data-changed', watch.wrote);
+      window.addEventListener('spx-account-edit-pending', watch.wrote);
       const off = onSyncState((s) => watch.syncPhase(s.phase));
       return () => {
-        window.removeEventListener('spx-account-edit-pending', watch.edited);
+        saveWatchRef.current = null;
+        window.removeEventListener('spx-data-changed', watch.wrote);
+        window.removeEventListener('spx-account-edit-pending', watch.wrote);
         off();
       };
     }
+    const watch = createSaveWatch(cueShare.saved);
     return subscribeTeamState(() => watch.teamSaving(getTeamState().saving[id]));
   }, [cueShare, id, teamShow]);
   /** The newest tree and records a selection resolves against; a published tree still unread is
