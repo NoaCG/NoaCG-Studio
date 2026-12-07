@@ -452,6 +452,14 @@ function idbReadRecord(target: IDBDatabase, key: string): Promise<unknown> {
   });
 }
 
+/** True from `pagehide` until the page is shown again (a back-forward cache restore). Registered
+ *  as the module loads, so it is set before any component's own `pagehide` save runs. */
+let pageClosing = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => { pageClosing = true; }, { capture: true });
+  window.addEventListener('pageshow', () => { pageClosing = false; }, { capture: true });
+}
+
 /** One transaction applying a batch of puts/deletes. Rejects with the transaction's error, so
  *  a quota failure keeps its `QuotaExceededError` name for the caller to recognise. */
 function idbWrite(target: IDBDatabase, entries: [string, string | null][], libraryMove?: { from: string | null; to: string | null }): Promise<void> {
@@ -482,12 +490,11 @@ function idbWrite(target: IDBDatabase, entries: [string, string | null][], libra
           }
           cursor.continue();
         };
-      } else if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-        // A HIDDEN page may be closing (the document is hidden before `pagehide` fires): commit
-        // now rather than when the event loop next goes idle, which a closing page never reaches,
-        // and the browser drops a transaction that has not asked to commit - a box's last edit,
-        // saved on `pagehide`, was lost that way (#792). A visible page keeps the auto-commit,
-        // so a write can still be joined by later requests in its transaction.
+      } else if (pageClosing) {
+        // A write made while the page is going away commits NOW rather than when the event loop
+        // next goes idle, which a closing page never reaches: the browser drops a transaction
+        // that has not asked to commit, and a box's last edit, saved on `pagehide`, was lost that
+        // way (#792). Any other write keeps the auto-commit, so later requests can still join it.
         tx.commit?.();
       }
     } catch (e) {
