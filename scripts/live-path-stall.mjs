@@ -107,6 +107,7 @@ export function fileFigures(runs) {
     heartbeatsFailed: runs.reduce((n, r) => n + (r.heartbeatsFailed ?? 0), 0),
     resent: runs.reduce((n, r) => n + r.resent, 0),
     lostFrames: runs.reduce((n, r) => n + r.lostFrames, 0),
+    missingRows: runs.reduce((n, r) => n + (r.missingRows ?? 0), 0),
   };
 }
 
@@ -162,7 +163,7 @@ async function setup(db) {
     const [id, slug, outputSlug] = r.split(' ');
     return { id, slug, outputSlug };
   });
-  return { owner, shows: all.slice(0, PRODUCTIONS), spare: all[PRODUCTIONS].id };
+  return { owner, shows: all.slice(0, PRODUCTIONS), spare: all[PRODUCTIONS].id, sender: randomUUID(), press: Date.now() };
 }
 
 async function teardown(db, owner) {
@@ -177,8 +178,14 @@ async function rpc(api, anon, name, body) {
       body: JSON.stringify(body),
     });
     if (res.ok) {
-      await res.arrayBuffer();
-      return { ok: true };
+      const text = await res.text();
+      let body = null;
+      try {
+        body = text ? JSON.parse(text) : null;
+      } catch {
+        /* a void function answers nothing */
+      }
+      return { ok: true, body };
     }
     let code = '';
     try {
@@ -192,13 +199,26 @@ async function rpc(api, anon, name, body) {
   }
 }
 
+/**
+ * What a 2xx answer of `control_send_seq` means. A refusal (`stale`, `superseded`) also comes back
+ * as 200 with `ok: false`: the press did not land, and counting it as landed would measure a call
+ * that inserts and broadcasts nothing. Only an answer with `seq_from` wrote log rows now; a
+ * duplicate landed earlier and one whose graphics were all skipped writes none.
+ */
+export function takeOutcome(body) {
+  if (!body || typeof body !== 'object' || body.ok !== true) {
+    return { landed: false, wrote: false, why: `refused ${body && typeof body === 'object' ? (body.refused ?? 'without a reason') : 'with no answer'}` };
+  }
+  return { landed: true, wrote: typeof body.seq_from === 'number' };
+}
+
 /** Presses every PRESS_EVERY_MS and heartbeats every HEARTBEAT_EVERY_MS until stop() is called. */
 function load(cfg, stack) {
   const presses = [];
   const beats = [];
   const errors = [];
-  const sender = randomUUID();
-  let press = Date.now();
+  // ONE sender for the whole measurement, its press numbers rising across runs and files: a new
+  // sender on a graphic another sender moved is refused as stale, as a second screen would be.
   let running = true;
   const inflight = new Set();
   const track = (p) => {
@@ -213,14 +233,17 @@ function load(cfg, stack) {
     const body = {
       p_slug: show.slug,
       p_items: [{ graphic: 'G', fast: true, msg: { t: Math.floor(n / PRODUCTIONS) % 2 ? 'stop' : 'play' } }],
-      p_sender: { id: sender, press: ++press },
+      p_sender: { id: stack.sender, press: ++stack.press },
     };
     const attempt = async () => {
       for (;;) {
         const r = await rpc(cfg.api, cfg.anon, 'control_send_seq', body);
         if (r.ok) {
-          record.ok = true;
+          const outcome = takeOutcome(r.body);
+          record.ok = outcome.landed;
+          record.wrote = outcome.wrote;
           record.done = now();
+          if (!outcome.landed) errors.push(outcome.why);
           return;
         }
         if (!r.retry || now() - record.at > 10_000) {
@@ -366,6 +389,7 @@ async function measureFile(cfg, stack, file) {
     const window = windowFigures(loadHandle.presses.filter((p) => p.at > baselineEnd), start, end + TAIL_MS);
     const beatsWindow = windowFigures(loadHandle.beats.filter((p) => p.at > baselineEnd), start, end + TAIL_MS);
     const landed = after.rows - before.rows;
+    const wrote = loadHandle.presses.filter((p) => p.wrote).length;
     const ms = (v) => (v === null ? null : Math.round(v));
     const result = {
       run,
@@ -380,6 +404,8 @@ async function measureFile(cfg, stack, file) {
       failed: window.failed,
       heartbeatsFailed: beatsWindow.failed,
       resent: window.resent,
+      // Every press that wrote must have left its log row, and every row its two frames.
+      missingRows: Math.abs(wrote - landed),
       lostFrames: Math.max(0, landed - (after.seq - before.seq)) + Math.max(0, landed - (after.cmd - before.cmd)),
       errors: [...new Set(loadHandle.errors)],
       blockerMs: cfg.blockerMs,
@@ -399,10 +425,10 @@ async function main() {
   } finally {
     await teardown(cfg.db, stack.owner);
   }
-  console.log('\nfile | apply max | press baseline max | press max while applying | p95 while applying | added | heartbeat max | presses failed | heartbeats failed | resent | lost frames');
+  console.log('\nfile | apply max | press baseline max | press max while applying | p95 while applying | added | heartbeat max | presses failed | heartbeats failed | resent | missing rows | lost frames');
   for (const r of receipts) {
     console.log(
-      `${r.file} | ${r.applyMaxMs} ms | ${r.baselineMaxMs} ms | ${r.windowMaxMs} ms | ${r.windowP95Ms} ms | ${r.addedMs} ms | ${r.heartbeatMaxMs} ms | ${r.failed} | ${r.heartbeatsFailed} | ${r.resent} | ${r.lostFrames}`,
+      `${r.file} | ${r.applyMaxMs} ms | ${r.baselineMaxMs} ms | ${r.windowMaxMs} ms | ${r.windowP95Ms} ms | ${r.addedMs} ms | ${r.heartbeatMaxMs} ms | ${r.failed} | ${r.heartbeatsFailed} | ${r.resent} | ${r.missingRows} | ${r.lostFrames}`,
     );
   }
   if (cfg.json) writeFileSync(cfg.json, `${JSON.stringify(receipts, null, 2)}\n`);

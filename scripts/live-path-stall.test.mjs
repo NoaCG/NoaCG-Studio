@@ -2,7 +2,7 @@
 // folds the presses into them, and its one safety line is that it never reaches a hosted project.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assertLocal, fileFigures, percentile, windowFigures } from './live-path-stall.mjs';
+import { assertLocal, fileFigures, percentile, takeOutcome, windowFigures } from './live-path-stall.mjs';
 
 test('only a URL on this machine is accepted', () => {
   assert.equal(assertLocal('http://127.0.0.1:54321'), 'http://127.0.0.1:54321');
@@ -49,7 +49,17 @@ test("a file's figures are its worst run, and its counts are summed", () => {
     heartbeatsFailed: 0,
     resent: 0,
     lostFrames: 2,
+    missingRows: 0,
   });
   // A figure no run has stays null rather than reading as 0 ms.
   assert.equal(fileFigures([run({ windowMaxMs: null })]).windowMaxMs, null);
+});
+
+test('a refusal answered with 200 is not a landed press', () => {
+  assert.deepEqual(takeOutcome({ ok: true, seq_from: 4, seq_to: 4 }), { landed: true, wrote: true });
+  assert.deepEqual(takeOutcome({ ok: true, duplicate: true }), { landed: true, wrote: false });
+  assert.deepEqual(takeOutcome({ ok: true, skipped: ['G'] }), { landed: true, wrote: false });
+  assert.deepEqual(takeOutcome({ ok: false, refused: 'stale', stale: ['G'] }), { landed: false, wrote: false, why: 'refused stale' });
+  assert.equal(takeOutcome(null).landed, false);
+  assert.equal(takeOutcome('ok').landed, false);
 });
