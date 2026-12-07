@@ -1122,6 +1122,10 @@ function policyTopics(raw) {
   return prefixes;
 }
 
+/** A statement as the state compares it: comments gone, whitespace collapsed, string literals
+ *  kept (a policy that changes only its topic pattern is a changed policy). */
+const literalCode = (raw) => raw.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ').trim().replace(/;$/, '').toLowerCase();
+
 /** An empty replay state: what exists on the surface, and how. */
 const emptyState = () => ({
   functions: new Map(), // name -> Set(signature)
@@ -1211,7 +1215,7 @@ function replay(state, { code, raw, line }) {
     const name = bareName(m[2]);
     mark(name);
     if (!state.views.has(name)) state.acl.set(name, { known: true, grants: defaultAcl('table') });
-    state.views.set(name, code);
+    state.views.set(name, literalCode(raw));
     return true;
   }
   if ((m = /^drop (?:materialized )?view (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
@@ -1220,14 +1224,14 @@ function replay(state, { code, raw, line }) {
   }
   if ((m = /^create policy (.+?) on ([\w.]+)/.exec(code))) {
     mark(`${bareName(m[2])}|${m[1]}`);
-    state.policies.set(`${bareName(m[2])}|${m[1]}`, { code, restrictive: /\bas restrictive\b/.test(code), topics: policyTopics(raw) });
+    state.policies.set(`${bareName(m[2])}|${m[1]}`, { code: literalCode(raw), restrictive: /\bas restrictive\b/.test(code), topics: policyTopics(raw) });
     return true;
   }
   if ((m = /^alter policy (.+?) on ([\w.]+) (?!rename\b)/.exec(code))) {
     const key = `${bareName(m[2])}|${m[1]}`;
     mark(key);
     const before = state.policies.get(key);
-    state.policies.set(key, { code: `${before?.code ?? ''} ${code}`, restrictive: before?.restrictive ?? false, topics: policyTopics(raw) ?? null });
+    state.policies.set(key, { code: `${before?.code ?? ''} ${literalCode(raw)}`, restrictive: before?.restrictive ?? false, topics: policyTopics(raw) ?? null });
     return true;
   }
   if ((m = /^drop policy (?:if exists )?(.+?) on ([\w.]+)/.exec(code))) {
@@ -1237,7 +1241,7 @@ function replay(state, { code, raw, line }) {
   }
   if ((m = /^create (?:or replace )?(?:constraint )?trigger (\w+) .*? on ([\w.]+)/.exec(code))) {
     mark(`${bareName(m[2])}|${m[1]}`);
-    state.triggers.set(`${bareName(m[2])}|${m[1]}`, code.replace(/^create (?:or replace )?/, 'create '));
+    state.triggers.set(`${bareName(m[2])}|${m[1]}`, literalCode(raw).replace(/^create (?:or replace )?/, 'create '));
     return true;
   }
   if ((m = /^drop trigger (?:if exists )?(\w+) on ([\w.]+)/.exec(code))) {
@@ -1285,10 +1289,37 @@ function foreignKeyKinds(code, before) {
     const t = bareName(m[1]);
     if (!isLiveTable(t) || !before.tables.has(t)) continue;
     const pk = !m[2] || m[3].trim() === 'id';
-    const action = /\bon delete (cascade|set null)\b/.test(m[4]);
-    if (!pk || !action) out.push({ kind: 'change', why: `a foreign key to ${t} ${!pk ? 'on a column other than its primary key' : 'without `on delete cascade` or `on delete set null`'} changes what an old client's delete or update of ${t} does` });
+    const action = /\bon delete (cascade|set null)\b/.exec(m[4])?.[1];
+    // `set null` keeps an old client's delete working only when every referencing column can be null.
+    const nulls = action !== 'set null' || referencingColumns(code, m.index).every((c) => c.nullable);
+    if (!pk || !action || !nulls) {
+      out.push({ kind: 'change', why: `a foreign key to ${t} ${!pk ? 'on a column other than its primary key' : !action ? 'without `on delete cascade` or `on delete set null`' : 'with `on delete set null` on a `not null` column'} changes what an old client's delete or update of ${t} does` });
+    }
   }
   return out;
+}
+
+/** The columns of the foreign key whose `references` stands at `at`, each with whether it may be
+ *  null: the column definition it sits in, or the `foreign key (…)` list with each column's own
+ *  definition in the same statement. */
+function referencingColumns(code, at) {
+  let depth = 0;
+  let start = at;
+  while (start > 0) {
+    const ch = code[--start];
+    if (ch === ')') depth++;
+    else if (ch === '(' && depth-- === 0) break;
+    else if (ch === ',' && depth === 0) break;
+  }
+  const item = code.slice(start + 1, at).trim()
+    .replace(/^alter table .*? add (?:column )?(?:if not exists )?/, '').replace(/^constraint \w+ /, '');
+  const strict = (def) => /\b(?:not null|primary key)\b/.test(def);
+  const listed = /^foreign key \(([^)]*)\)/.exec(item);
+  if (!listed) return [{ name: item.split(' ')[0], nullable: !strict(item) }];
+  return listed[1].split(',').map((c) => c.trim()).map((name) => {
+    const def = new RegExp(`(?:^|[(,])\\s*${name}\\s[^,]*`).exec(code)?.[0] ?? '';
+    return { name, nullable: !strict(def) };
+  });
 }
 
 /** The kinds one statement needs that the state comparison does not see. */

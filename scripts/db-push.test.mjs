@@ -1055,7 +1055,7 @@ test('add: a new function name and a cascading foreign key pass; a key with no a
   assert.deepEqual(kinds(as.add, 'create function public.control_brand_new() returns int language sql as $$ select 1 $$;'), []);
   const table = (action) => `create table public.control_new_notes (id uuid primary key, show_id uuid not null references public.control_shows on delete ${action});`;
   assert.deepEqual(kinds(as.add, table('cascade')), []);
-  assert.deepEqual(kinds(as.add, table('set null')), []);
+  assert.deepEqual(kinds(as.add, table('set null').replace(' not null', '')), []);
   assert.ok(kinds(as.add, table('no action')).some((w) => /foreign key to control_shows without .on delete cascade.* that is a \*change\*, not a \*add\*/.test(w)));
   assert.deepEqual(kinds(as.change, table('no action')), []);
   // A key to another column than the primary key is a change too.
@@ -1161,6 +1161,17 @@ test('what the first review of the kinds found slips through stays refused', () 
   assert.equal(classifyMigration(GATED, 'x', `-- 0136: x\n-- notes\n-- live-path chnage: x\n${KIND_HEAD}create function public.control_brand_new() returns int language sql as $$ select 1 $$;`)
     .findings.find((f) => f.reasons[0].id === 'live-path-kind').line, 3);
   assert.match(livePathProblem(classifyMigration(GATED, 'x', `${KIND_HEAD}create function public.control_brand_new() returns int language sql as $$ select 1 $$;`)), /live-path add\|change\|cleanup:/);
+});
+
+test('what Codex found on the kinds stays refused', () => {
+  // `set null` on a `not null` column makes an old client's delete of the show fail.
+  assert.ok(kinds(as.add, 'create table public.control_new_notes (id uuid primary key, show_id uuid not null references public.control_shows on delete set null);').some((w) => /`on delete set null` on a `not null` column.*\*change\*/.test(w)));
+  assert.ok(kinds(as.add, 'create table public.control_new_notes (id uuid primary key, show_id uuid not null, constraint fk foreign key (show_id) references public.control_shows on delete set null);').some((w) => /`not null` column/.test(w)));
+  assert.deepEqual(kinds(as.add, 'create table public.control_new_notes (id uuid primary key, show_id uuid, constraint fk foreign key (show_id) references public.control_shows on delete set null);'), []);
+  assert.deepEqual(kinds(as.add, 'create table public.control_new_notes (id uuid primary key, show_id uuid not null references public.control_shows on delete cascade);'), []);
+  // A policy that changes only its topic pattern is a changed policy on an existing topic.
+  const topic = (prefix) => `drop policy if exists "live_topic_readable" on realtime.messages;\ncreate policy "live_topic_readable" on realtime.messages for select to authenticated using (realtime.topic() ~ '^${prefix}[0-9a-f]{32}$');`;
+  assert.ok(kinds(as.add, topic('other-')).some((w) => /changed policy live_topic_readable.*\*cleanup\*/.test(w)));
 });
 
 test('every shipped live-path migration from 0136 declares a kind that fits it', async () => {
