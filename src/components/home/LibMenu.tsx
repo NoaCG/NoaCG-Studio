@@ -10,11 +10,15 @@ const MARGIN = 8;
  * it. A `.lib-menu` is `position: absolute` inside its host, so a SCROLLING ancestor cuts it off
  * exactly as the fold does: the production dashboard's cue rundown (`.pd-cues`) is one, and the
  * last cue's menu was hidden by the list itself while it still cleared the bottom of the screen.
- * Measuring against the viewport alone answers a question nobody asked there.
+ * Measuring against the viewport alone answers a question nobody asked there. The SIDES are
+ * the same question: the Home content column scrolls, so a card near its left edge hung its
+ * "+ Production" menu past that edge and the column cut off the start of every name (#3138).
  */
-function clipBounds(host: HTMLElement): { top: number; bottom: number } {
+function clipBounds(host: HTMLElement): { top: number; bottom: number; left: number; right: number } {
   let top = MARGIN;
   let bottom = window.innerHeight - MARGIN;
+  let left = MARGIN;
+  let right = document.documentElement.clientWidth - MARGIN;
   for (let el = host.parentElement; el && el !== document.body; el = el.parentElement) {
     const style = getComputedStyle(el);
     // `visible` on BOTH axes is the only value that does not clip — a single non-visible axis
@@ -23,8 +27,10 @@ function clipBounds(host: HTMLElement): { top: number; bottom: number } {
     const rect = el.getBoundingClientRect();
     top = Math.max(top, rect.top);
     bottom = Math.min(bottom, rect.bottom);
+    left = Math.max(left, rect.left);
+    right = Math.min(right, rect.right);
   }
-  return { top, bottom };
+  return { top, bottom, left, right };
 }
 
 /**
@@ -99,12 +105,17 @@ export default function LibMenu({
     const fitsBelow = menuRect.bottom <= bounds.bottom;
     const fitsAbove = hostRect.top - gap - menuRect.height >= bounds.top;
     setUp(!fitsBelow && fitsAbove);
-    // SIDEWAYS it is nudged back inside the screen by exactly its overflow. A menu hung off a
+    // SIDEWAYS it is nudged back inside the same box by exactly its overflow. A menu hung off a
     // control that wrapped to the far side of a phone's top bar (Sync), or off an icon mid-line
     // (an info tip), ran past the edge with nothing to scroll to. The menu is freshly mounted
-    // here, so `menuRect` is its untranslated place.
-    const right = document.documentElement.clientWidth - MARGIN;
-    const shift = menuRect.left < MARGIN ? MARGIN - menuRect.left : menuRect.right > right ? right - menuRect.right : 0;
+    // here, so `menuRect` is its untranslated place. A box narrower than the menu keeps its
+    // LEFT edge: the start of a name is what tells two productions apart.
+    const shift =
+      menuRect.left < bounds.left
+        ? bounds.left - menuRect.left
+        : menuRect.right > bounds.right
+          ? Math.max(bounds.right - menuRect.right, bounds.left - menuRect.left)
+          : 0;
     menu.style.translate = shift ? `${Math.round(shift)}px 0` : '';
   }, [open]);
 
