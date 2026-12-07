@@ -327,23 +327,27 @@ test.describe('anonymous visitor (open editor)', () => {
       return id;
     });
     await settleDurableWrites(page);
-    const panelList = /\/rest\/v1\/rpc\/panel_list/;
+    // A point after everything the page has asked so far: the auth library answers session reads
+    // first come, first served, and every read below asks for the session (twice, once to decide
+    // and once to send), so a read sent after two more session reads leaves after all of them.
+    const settled = (on: Page) => on.evaluate(async () => {
+      const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+      const sb = await getSupabase();
+      await sb.auth.getSession();
+      await sb.rpc('panel_list', { p_slug: 'signed-out-probe' });
+    });
     for (const [view, shown] of [['production', 'production-page'], ['dock', 'live-dock']] as const) {
       // A cold load, each: what the page asks as it boots is asked after the listener is on.
       const cold = await context.newPage();
       await cold.clock.install();
       const asked: string[] = [];
       cold.on('request', (request) => { if (accountsOnly.test(request.url())) asked.push(request.url()); });
-      // The page's panel list (open to signed-out pages) is read in the same moment as everything
-      // it reads at open, and again on its 30 s pass with the publisher's and the output's checks.
-      // Its answers mark both points, so a page that has not asked yet cannot pass for a quiet one.
-      const opened = cold.waitForResponse(panelList);
       await cold.goto(`/app#/${view}/${id}`);
       await expect(cold.getByTestId(shown)).toBeVisible();
-      await opened;
-      const again = cold.waitForResponse(panelList);
+      await settled(cold);
+      // The 30 s pass: the publisher's check and the output's heartbeat read.
       await cold.clock.fastForward(31_000);
-      await again;
+      await settled(cold);
       expect(asked, `${view}: reads granted to accounts only`).toEqual([]);
       await cold.close();
     }
