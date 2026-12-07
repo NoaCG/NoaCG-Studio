@@ -128,7 +128,7 @@ export const flagSql = (on) => `update hosted_like.cap set over_cap = ${on ? 'tr
 /** The stack's database container, found by its project label as configured-stack does. */
 function dbContainer(project = process.env.NOACG_STACK_PROJECT) {
   if (!project) throw new Error('NOACG_STACK_PROJECT is not set: start the stack with scripts/configured-stack.mjs up first');
-  const r = spawnSync('docker', ['ps', '--filter', `label=com.supabase.cli.project=${project}`, '--filter', 'name=supabase_db_', '--format', '{{.Names}}'], { encoding: 'utf8' });
+  const r = spawnSync('docker', ['ps', '--filter', `label=com.supabase.cli.project=${project}`, '--filter', 'name=supabase_db_', '--format', '{{.Names}}'], { encoding: 'utf8', windowsHide: true });
   const names = r.stdout.trim().split('\n').filter(Boolean);
   if (names.length !== 1) throw new Error(`expected one database container for ${project}, found ${names.length}: ${r.stderr.trim()}`);
   return names[0];
@@ -142,7 +142,7 @@ const DB_PASSWORD = 'postgres';
  * the stack's superuser: `postgres` may not alter GoTrue's and storage's reserved roles.
  */
 export function psql(sql, container = dbContainer()) {
-  const r = spawnSync('docker', ['exec', '-e', `PGPASSWORD=${DB_PASSWORD}`, '-i', container, 'psql', '-U', 'supabase_admin', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-tAq'], { input: sql, encoding: 'utf8' });
+  const r = spawnSync('docker', ['exec', '-e', `PGPASSWORD=${DB_PASSWORD}`, '-i', container, 'psql', '-U', 'supabase_admin', '-d', 'postgres', '-v', 'ON_ERROR_STOP=1', '-tAq'], { input: sql, encoding: 'utf8', windowsHide: true });
   if (r.status !== 0) throw new Error(`psql failed (${r.status}): ${r.stderr.trim()}`);
   return r.stdout.trim();
 }
@@ -209,7 +209,7 @@ async function up(args) {
   rmSync(statePath(), { force: true });
   const log = openSync(join(stateDir(), 'serve.log'), 'a');
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', '--target', direct, '--delay-ms', String(delayMs), '--cap-bytes', String(capBytes)], {
-    detached: true, stdio: ['ignore', log, log], env: process.env,
+    detached: true, stdio: ['ignore', log, log], env: process.env, windowsHide: true,
   });
   child.unref();
   const deadline = Date.now() + 15_000;
