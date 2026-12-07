@@ -39,9 +39,10 @@ function page({ published = false } = {}) {
         outputs: () => typedOutputsFor({ published, presence: state.presence, showId: 's1' }),
       },
       {
-        send: (graphic, typed) => {
+        send: async (graphic, typed) => {
           sent.push({ graphic, typed });
-          state.typedAired = { ...state.typedAired, [graphic]: typed };
+          if (state.airsAtSend !== false) state.typedAired = { ...state.typedAired, [graphic]: typed };
+          return state.leaves !== false;
         },
         refused: (graphic, reason) => refused.push(`${graphic}: ${reason}`),
       },
@@ -130,4 +131,23 @@ test('published: outputs that cannot read typed data yet hold the follow, said o
   p.state.tree = {};
   p.pass();
   assert.equal(p.sent.length, 1);
+});
+
+test('published: a send that airs only at its echo is not sent again meanwhile; one that did not leave is tried again', async () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, typed: envelope({ title: 'Final', round: 2 }) }, true);
+  p.state.airsAtSend = false;
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  p.pass();
+  assert.equal(p.sent.length, 1, 'in flight: the same values go once');
+  p.state.typedAired = { Results: p.sent[0].typed };
+  p.pass();
+  assert.equal(p.sent.length, 1);
+  p.state.leaves = false;
+  p.state.tree = { match: { round: 4 } };
+  p.pass();
+  await new Promise((r) => setTimeout(r));
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values.round), [3, 4, 4], 'a send that did not leave goes again');
 });

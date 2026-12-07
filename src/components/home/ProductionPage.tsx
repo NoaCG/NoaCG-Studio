@@ -3218,7 +3218,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         outputs: () => typedOutputsFor({ published, presence: livePresence, showId: id }),
       },
       {
-        send: (graphic, typed) => void runVerb([[{ graphic, msg: { t: 'update', data: {}, typed } }]], 'Data'),
+        send: async (graphic, typed) => (await runVerb([[{ graphic, msg: { t: 'update', data: {}, typed } }]], 'Data')) !== null,
         refused: (graphic, reason) => setNote(`${graphic}: ${reason}`),
       },
     );

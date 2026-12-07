@@ -40,7 +40,8 @@ export interface TypedFollowFacts {
 }
 
 export interface TypedFollowIo {
-  send: (graphic: string, typed: TypedValues) => void;
+  /** Answers whether the send left; one that did not is tried again at the next pass. */
+  send: (graphic: string, typed: TypedValues) => Promise<boolean>;
   /** A follow the send refused (an invalid value, an output that cannot read typed data). */
   refused: (graphic: string, reason: string) => void;
 }
@@ -56,6 +57,9 @@ export function createTypedFollow(): TypedFollow {
   const own = new Set<string>();
   /** Per graphic, the refusal last said, so a refusal is said once. */
   const said = new Map<string, string>();
+  /** Per graphic, the values a send of this page carries that air does not show yet (a published
+   *  send can air here only at its echo): the same values are not sent twice meanwhile. */
+  const pending = new Map<string, string>();
   return {
     heard: (items, mine) => {
       for (const { graphic, msg } of items) {
@@ -67,15 +71,19 @@ export function createTypedFollow(): TypedFollow {
     },
     pass: (facts, io) => {
       for (const graphic of [...said.keys()]) if (!(graphic in facts.typedAired)) said.delete(graphic);
+      for (const graphic of [...pending.keys()]) if (!(graphic in facts.typedAired)) pending.delete(graphic);
       if (!facts.readable) return;
       for (const [graphic, aired] of Object.entries(facts.typedAired)) {
         if (!facts.unpublished && !own.has(graphic)) continue;
         const send = facts.decide(graphic, aired);
         // Nothing moved: nothing to send, and nothing to refuse.
-        if (send.status === 'none' || (send.status === 'ok' && canonicalJson(send.typed.values) === canonicalJson(aired.values))) {
+        const values = send.status === 'ok' ? canonicalJson(send.typed.values) : null;
+        if (send.status === 'none' || values === canonicalJson(aired.values)) {
           said.delete(graphic);
+          pending.delete(graphic);
           continue;
         }
+        if (values !== null && pending.get(graphic) === values) continue;
         const reason = send.status === 'refused' ? send.reason : facts.outputs();
         if (reason !== null) {
           if (said.get(graphic) !== reason) io.refused(graphic, reason);
@@ -83,7 +91,11 @@ export function createTypedFollow(): TypedFollow {
           continue;
         }
         said.delete(graphic);
-        if (send.status === 'ok') io.send(graphic, send.typed);
+        if (send.status !== 'ok' || values === null) continue;
+        pending.set(graphic, values);
+        void io.send(graphic, send.typed).then((left) => {
+          if (!left && pending.get(graphic) === values) pending.delete(graphic);
+        });
       }
     },
   };
