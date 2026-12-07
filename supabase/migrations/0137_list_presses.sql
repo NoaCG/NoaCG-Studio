@@ -303,8 +303,8 @@ begin
   begin
     insert into public.control_shows (id, owner_id, title, output, data, bindings)
       values (v_show, v_owner, '0137 self-check', '{"v":1,"graphics":[{"key":"Board"}],"cues":[]}'::jsonb,
-              '{"called":["B1"],"nums":[7],"score":1,"note":{"a":1}}'::jsonb,
-              '{"Board":{"f1":"called","f2":"nums","f3":"score","f4":"fresh","f5":"note"}}'::jsonb)
+              '{"called":["B1"],"rep":["A","B","A","C"],"nums":[7],"score":1,"note":{"a":1}}'::jsonb,
+              '{"Board":{"f1":"called","f2":"nums","f3":"score","f4":"fresh","f5":"note","f6":"rep"}}'::jsonb)
       returning slug into v_slug;
     set local role anon;
 
@@ -326,13 +326,10 @@ begin
     end if;
     -- A remove takes the LAST equal line only; a line not held leaves the list; an operation wins
     -- over a text riding beside it.
-    execute format('set local role %I', v_role);
-    update public.control_shows set data = jsonb_set(data, '{called}', '["A","B","A","C"]') where id = v_show;
-    set local role anon;
     v_ans := public.control_data_adjust_by_slug(v_slug, jsonb_build_array(
-      jsonb_build_object('id', v_b, 'path', 'called', 'remove', 'A', 'text', 'X'),
-      jsonb_build_object('id', gen_random_uuid(), 'path', 'called', 'remove', 'Z')));
-    if v_ans->'data'->'called' <> '["A","B","C"]'::jsonb or jsonb_array_length(v_ans->'landed') <> 2 then
+      jsonb_build_object('id', v_b, 'path', 'rep', 'remove', 'A', 'text', 'X'),
+      jsonb_build_object('id', gen_random_uuid(), 'path', 'rep', 'remove', 'Z')));
+    if v_ans->'data'->'rep' <> '["A","B","C"]'::jsonb or jsonb_array_length(v_ans->'landed') <> 2 then
       raise exception '0137 self-check failed: a remove of a repeated line (%)', v_ans;
     end if;
     -- A list of numbers keeps numbers; a missing leaf starts a list; a 0125 press is unchanged.
@@ -348,11 +345,12 @@ begin
     v_ans := public.control_data_adjust_by_slug(v_slug, jsonb_build_array(
       jsonb_build_object('id', gen_random_uuid(), 'path', 'note', 'add', 'x'),
       jsonb_build_object('id', gen_random_uuid(), 'path', 'called', 'add', 'D')));
-    if v_ans->'data'->'note' <> '{"a":1}'::jsonb or v_ans->'data'->'called' <> '["A","B","C","D"]'::jsonb
+    if v_ans->'data'->'note' <> '{"a":1}'::jsonb or v_ans->'data'->'called' <> '["B1","D"]'::jsonb
        or jsonb_array_length(v_ans->'refused') <> 1 or v_ans->'refused'->0->>'reason' <> 'not a list: note' then
       raise exception '0137 self-check failed: a leaf that is not a list (%)', v_ans;
     end if;
 
+    execute format('set local role %I', v_role);
     raise exception '0137 self-check passed';
   exception when others then
     execute format('set local role %I', v_role);
