@@ -2872,16 +2872,20 @@ async function openSeqTopic(showId: string, state: SeqTopicState): Promise<void>
   });
 }
 
-/** This page found the server without `control_log_read` (migration 0136, held while a production
- *  is on air): every later read goes straight to `control_tail` rather than 404 twice a poll. */
-let logReadMissing = false;
+/** When this page found the server without `control_log_read` (migration 0136, held while a
+ *  production is on air): reads go straight to `control_tail` for LOG_READ_ASK_AGAIN_MS rather than
+ *  404 twice a poll, then ask again, so a page left open across the apply moves over by itself. */
+let logReadMissingAt: number | null = null;
+const LOG_READ_ASK_AGAIN_MS = 5 * 60_000;
+const logReadMissing = () => logReadMissingAt !== null && Date.now() - logReadMissingAt < LOG_READ_ASK_AGAIN_MS;
 
 /**
  * ONE PRODUCTION'S LOG, READ (#1698): its rows after `after` (or its newest `limit` rows when
  * `after` is null), of one graphic when given, with the production's head. Null is NOT KNOWN: no
  * backend, a failed call, or no production with that slug. A caller must never read null as "nothing
  * happened". A server without 0136 is read through `control_tail` (head unknown, `complete` from
- * the page size); the newest-rows read has no such fallback and answers null there.
+ * the page size), which answers an unknown production as an empty log, as it always has; the
+ * newest-rows read has no such fallback and answers null there.
  */
 export async function readControlLog(
   slug: string,
@@ -2890,17 +2894,21 @@ export async function readControlLog(
   const sb = await getSupabase();
   if (!sb) return null;
   const limit = Math.min(Math.max(opts.limit ?? CONTROL_TAIL_PAGE, 1), CONTROL_TAIL_PAGE);
-  if (!logReadMissing) {
+  if (!logReadMissing()) {
     const { data, error } = await sb.rpc('control_log_read', { p_slug: slug, p_graphic: opts.graphic ?? null, p_after: opts.after, p_limit: limit });
-    if (!error) return controlLogPage<ControlEventRow>(data, limit);
-    if (error.code !== 'PGRST202') return null;
-    logReadMissing = true;
+    if (!error) {
+      logReadMissingAt = null;
+      return controlLogPage<ControlEventRow>(data, limit);
+    }
+    // Only "there is no such function" means an older database (panelRelay.ts reads it the same way).
+    if (error.code !== 'PGRST202' && !/could not find the function/i.test(error.message)) return null;
+    logReadMissingAt = Date.now();
   }
   if (opts.after === null) return null;
   const { data, error } = await sb.rpc('control_tail', { p_slug: slug, p_graphic: opts.graphic ?? null, p_after: opts.after });
   if (error || !Array.isArray(data)) return null;
-  const rows = data as ControlEventRow[];
-  return { rows, head: null, complete: rows.length < CONTROL_TAIL_PAGE };
+  const all = data as ControlEventRow[];
+  return { rows: all.slice(0, limit), head: null, complete: all.length < CONTROL_TAIL_PAGE && all.length <= limit };
 }
 
 /** The command tail after a known id — a reconnecting side fills its gap from here. Null when the
@@ -2912,14 +2920,13 @@ export async function hostedControlTail(slug: string, afterId: number, graphic?:
 /**
  * The action log's history at boot: this production's newest `rows` rows. Before #1698 it read the
  * rows after `lastEventId - 400`, and ids are shared by every production, so on a busy instance
- * other productions' rows filled that window. A server without 0136 still gets that read. Display
- * only (the follow brings everything after the head): [] when it failed.
+ * other productions' rows filled that window. A server without 0136 still gets that read. Rows past
+ * `lastEventId` are left to the follow, which starts there. Display only: [] when it failed.
  */
 export async function hostedControlHistory(slug: string, lastEventId: number, rows: number): Promise<ControlEventRow[]> {
   const page = await readControlLog(slug, { after: null, limit: rows });
-  if (page) return page.rows;
-  if (!logReadMissing) return [];
-  return (await hostedControlTail(slug, Math.max(0, lastEventId - rows))) ?? [];
+  const read = page ? page.rows : logReadMissing() ? ((await hostedControlTail(slug, Math.max(0, lastEventId - rows))) ?? []) : [];
+  return read.filter((row) => row.id <= lastEventId);
 }
 
 /**
