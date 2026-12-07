@@ -486,9 +486,9 @@ export function applyAccepted(
  * AN ENDING CHANGED WHILE THE CLIP PLAYS, ACCEPTED (issue #763, the `ending` verb): the clip goes on
  * where it is, and the page now counts it to its new end. Its `end` is what the clock says, the
  * server's own LOOP follows it, and what plays after it is `then`, or nothing: Hold, Clear and Loop
- * take away what was queued behind it, as the Bridge does. `kept` is false when the Bridge accepted
- * with a warning (the queued file went, the loop line did not): the Bridge then runs no sequence, so
- * none is folded and the next reading says what the server does.
+ * take away what was queued behind it, as the Bridge does. `kept` is false when the clip still loops
+ * as before: accepted with a warning, the queued file went and the line turning the loop off did not.
+ * The Bridge then runs no sequence, so none is folded and the next reading says what the server does.
  */
 export function applyEnding(
   parts: ServerParts,

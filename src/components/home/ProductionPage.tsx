@@ -114,7 +114,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
-import { changeEnding, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
@@ -3669,7 +3669,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    *  to a CasparCG Bridge that can change it, through the page's one `act`. */
   const changeLiveEnding = async (cue: ShowCue, end: ClipEnd) => {
     const item = playoutItemFor(cue);
-    if (!item || item.adapter === 'vmix' || !canSendCaspar()) return;
+    if (!item || !canSendCaspar()) return;
     const outcome = await changeEnding(
       serverPlayout,
       {
@@ -3678,7 +3678,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         now: () => performance.now(),
         wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
       },
-      { cue: { ...cue, playback: { ...(cue.playback ?? {}), end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext },
+      { cue: { ...cue, playback: { ...(cue.playback ?? {}), end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext, ability: playbackAbility },
     );
     if (outcome && pageCanDispatch()) setNote(outcome.note);
   };
@@ -5511,7 +5511,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
             onEdit={editDraft}
             onTransport={onVerb}
             onEnding={
-              editingIsLive && selectedPlayoutItem.adapter !== 'vmix' && playbackAbility?.state === 'ok' && playbackAbility.features?.includes('ending')
+              // A Play-through folder sets its clips' endings, the last one's too: it applies at the next Take.
+              editingIsLive && !throughRoleOf(editingCue) && changesEndingOnAir(playbackAbility, selectedPlayoutItem)
                 ? (end) => void changeLiveEnding(editingCue, end)
                 : undefined
             }

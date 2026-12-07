@@ -302,7 +302,13 @@ export function takeBlocker(
   if (effectiveEnd(cue, item) !== 'next') return null;
   const chain = sequenceMembers(cues, items, cue.id, addressOf, folders);
   if (!chain.ok) return `This cue plays the next clip, but ${chain.reason}. Set another ending to take it.`;
-  for (const m of chain.members.slice(1)) {
+  return followerBlocker(chain.members, ability);
+}
+
+/** Why a file a Play next chain plays after its first could not be played as its cue sets it, or
+ *  null: asked of a Take of the chain and of an ending changed to Play next while the clip plays. */
+export function followerBlocker(members: readonly SequenceMember[], ability: PlaybackAbility | null): string | null {
+  for (const m of members.slice(1)) {
     const blocked = playbackBlocker(playbackNeeds(m.cue, m.item), ability);
     if (blocked) return `${m.cue.label}, which this cue plays next: ${blocked}`;
   }
@@ -336,7 +342,7 @@ export function sequenceAction(members: readonly SequenceMember[], slot: Slot, l
  * Null when there is nothing the Bridge can be told: a still, which never ends, or Play next with no
  * clip after it. Sent only to a Bridge that lists the `ending` feature; without it the change
  * applies at the next Take, as it always did. Never for a clip of a Play-through folder: the folder
- * sets its ending, and its editor offers no At the end to change.
+ * sets its ending (its last clip's own ending too applies at the next Take).
  */
 export function endingAction(
   cue: Pick<ShowCue, 'playback'>,

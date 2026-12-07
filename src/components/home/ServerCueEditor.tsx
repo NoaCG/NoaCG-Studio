@@ -468,7 +468,7 @@ function ClipSettings({
                   title={off ?? undefined}
                   onClick={() => {
                     set({ end: e });
-                    if (e !== end) onEnding?.(e);
+                    onEnding?.(e);
                   }}
                   data-testid={`clip-end-${e}`}
                 >

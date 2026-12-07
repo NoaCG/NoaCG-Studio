@@ -237,6 +237,18 @@ interface Run {
   html?: boolean;
 }
 
+/** A sequence entry as the page sends it, in a `sequence` and in an ending's `then`. */
+type WireEntry = { item: { name: string }; cueId?: string; playback?: { fadeIn?: number; trim?: { in?: number; out?: number } }; media: { seconds: number } };
+
+const entryOf = (e: WireEntry): Entry => ({
+  file: e.item.name,
+  cueId: e.cueId,
+  // The part of the file the entry plays, by the one trim rule the page and the Bridge count with.
+  length: playedSeconds(e.media.seconds, e.playback?.trim?.in, e.playback?.trim?.out) ?? e.media.seconds,
+  fadeIn: e.playback?.fadeIn ?? 0,
+  raw: e,
+});
+
 export type FakeAction = { verb: string; slot: { channel: number; layer: number }; [k: string]: unknown };
 
 export interface Fake {
@@ -424,14 +436,7 @@ export async function fakeBridge(page: Pick<Page, 'route'>, init: Partial<Omit<F
         instance = `${fake.session}.${++count}`;
         const entries: Entry[] =
           a.verb === 'sequence'
-            ? (a.entries as { item: { name: string }; cueId?: string; playback?: { fadeIn?: number; trim?: { in?: number; out?: number } }; media: { seconds: number } }[]).map((e) => ({
-                file: e.item.name,
-                cueId: e.cueId,
-                // The part of the file the entry plays, by the one trim rule the page and the Bridge count with.
-                length: playedSeconds(e.media.seconds, e.playback?.trim?.in, e.playback?.trim?.out) ?? e.media.seconds,
-                fadeIn: e.playback?.fadeIn ?? 0,
-                raw: e,
-              }))
+            ? (a.entries as WireEntry[]).map(entryOf)
             : [{ file: (a.item as { name: string }).name, cueId: a.cueId as string | undefined, length: fake.lengths[(a.item as { name: string }).name] ?? 10, fadeIn: 0, raw: null }];
         fake.runs[addr] = {
           entries,
@@ -449,8 +454,7 @@ export async function fakeBridge(page: Pick<Page, 'route'>, init: Partial<Omit<F
         if (run) {
           const { k, position } = where(run, ((run.pausedAt ?? now()) - run.startedAt) / 1000);
           const on = run.entries[k];
-          const then = (a.then as { item: { name: string }; cueId?: string; playback?: { fadeIn?: number }; media: { seconds: number } }[] | undefined) ?? [];
-          run.entries = [on, ...then.map((e) => ({ file: e.item.name, cueId: e.cueId, length: e.media.seconds, fadeIn: e.playback?.fadeIn ?? 0, raw: e }))];
+          run.entries = [on, ...((a.then as WireEntry[] | undefined) ?? []).map(entryOf)];
           run.startedAt = (run.pausedAt ?? now()) - position * 1000;
           run.serverLoop = (a.playback as { end?: string } | undefined)?.end === 'loop' || undefined;
           delete run.loop;
