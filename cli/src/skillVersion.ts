@@ -217,20 +217,14 @@ export interface FolderSkill {
   path: string;
 }
 
-/** Where each harness reads skill folders, project-relative and personal. */
-const SKILL_FOLDERS: { harness: string; project: string; personal: () => string[] }[] = [
+/** Where each harness reads skill folders: project-relative, and personal under its own home
+ *  (`HARNESSES`, so a relocated config directory is honoured the same way for both reports). */
+const SKILL_FOLDERS: { harness: Harness; project: string; personal: (home: string) => string[] }[] = [
+  { harness: HARNESSES[0], project: path.join('.claude', 'skills'), personal: (home) => [path.join(home, 'skills')] },
   {
-    harness: 'Claude Code',
-    project: path.join('.claude', 'skills'),
-    personal: () => [path.join(process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(homedir(), '.claude'), 'skills')],
-  },
-  {
-    harness: 'Codex',
+    harness: HARNESSES[1],
     project: path.join('.agents', 'skills'),
-    personal: () => [
-      path.join(homedir(), '.agents', 'skills'),
-      path.join(process.env.CODEX_HOME?.trim() || path.join(homedir(), '.codex'), 'skills'),
-    ],
+    personal: (home) => [path.join(homedir(), '.agents', 'skills'), path.join(home, 'skills')],
   },
 ];
 
@@ -285,32 +279,27 @@ export function folderSkills(cwd = process.cwd()): FolderSkill[] {
     }
   };
   // No home directory to speak of (a service account) leaves only the project folders.
-  const personalOf = (f: (typeof SKILL_FOLDERS)[number]): string[] => {
+  const personalDirs = SKILL_FOLDERS.map((f) => {
     try {
-      return f.personal().map((dir) => path.resolve(dir));
+      return f.personal(f.harness.home()).map((dir) => path.resolve(dir));
     } catch {
       return [];
     }
-  };
-  const personal = new Set(SKILL_FOLDERS.flatMap(personalOf));
+  });
+  const personal = new Set(personalDirs.flat());
   // The project folders from here up to the enclosing git repository's root, which is as far up
   // as a harness looks for project skills; outside a repository, only here.
-  const projectDirs: string[] = [];
-  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
-    projectDirs.push(dir);
-    if (existsSync(path.join(dir, '.git'))) break;
-    if (path.dirname(dir) === dir) {
-      projectDirs.splice(1);
-      break;
-    }
-  }
+  const ancestors: string[] = [];
+  for (let dir = path.resolve(cwd); !ancestors.includes(dir); dir = path.dirname(dir)) ancestors.push(dir);
+  const root = ancestors.findIndex((dir) => existsSync(path.join(dir, '.git')));
+  const projectDirs = ancestors.slice(0, root + 1 || 1);
   for (const f of SKILL_FOLDERS) {
     for (const dir of projectDirs) {
       const skillsDir = path.join(dir, f.project);
       // A home directory's `.claude/skills` is the personal folder, reported as that below.
-      if (!personal.has(skillsDir)) look(f.harness, 'project', skillsDir);
+      if (!personal.has(skillsDir)) look(f.harness.name, 'project', skillsDir);
     }
   }
-  for (const f of SKILL_FOLDERS) for (const dir of personalOf(f)) look(f.harness, 'personal', dir);
+  SKILL_FOLDERS.forEach((f, i) => personalDirs[i].forEach((dir) => look(f.harness.name, 'personal', dir)));
   return out;
 }

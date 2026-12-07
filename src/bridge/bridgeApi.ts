@@ -571,7 +571,8 @@ const NOT_A_NAME = /\b(tag|code|abbr\w*|short|role|colou?r|logo|crest|show|servi
  *  default is still shorter than a long real name, that name in the default's case. */
 function stressTextField(title: string, value: string): string {
   const doubled = value ? stressText(value) : 'Stress value stress value';
-  const long = NOT_A_NAME.test(title) ? null : TEAM_TITLE.test(title) ? LONG_TEAM : NAME_TITLE.test(title) ? LONG_PERSON : null;
+  if (NOT_A_NAME.test(title)) return doubled;
+  const long = TEAM_TITLE.test(title) ? LONG_TEAM : NAME_TITLE.test(title) ? LONG_PERSON : null;
   if (!long || doubled.length >= long.length) return doubled;
   return value && value === value.toUpperCase() && value !== value.toLowerCase() ? long.toUpperCase() : long;
 }

@@ -116,8 +116,9 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   // there, and instructing anybody from a fallback constant is the one thing these rows must not
   // do. Silence, exactly as for an unreadable install.
   const latest = report.latest as string | null;
-  for (const copy of copies) out.say(folderSkillLine(copy, cli === UNKNOWN_VERSION ? null : cli));
-  if (cli !== UNKNOWN_VERSION) {
+  const knownCli = cli === UNKNOWN_VERSION ? null : cli;
+  for (const copy of copies) out.say(folderSkillLine(copy, knownCli));
+  if (knownCli) {
     // Silent when they match. Every installed plugin that is behind gets its own two lines,
     // because the command that fixes one harness does nothing for the other.
     for (const plugin of plugins) for (const line of stalePluginLines(plugin, cli, latest) ?? []) out.say(line);
