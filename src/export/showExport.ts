@@ -129,11 +129,11 @@ function pinnedFor(show: Show, names: readonly string[]): { pinned?: string[] } 
 interface AppearanceFaces {
   show: Show;
   appearances?: ExportAppearances;
-  pool: () => readonly { assets: readonly AssetFile[] }[];
+  pool: () => readonly { assets: readonly AssetFile[]; css?: string }[];
 }
 
 function appearanceFaces(show: Show, library: GraphicDoc[], appearances?: ExportAppearances): AppearanceFaces {
-  let pool: readonly { assets: readonly AssetFile[] }[] | null = null;
+  let pool: readonly { assets: readonly AssetFile[]; css?: string }[] | null = null;
   return { show, appearances, pool: () => (pool ??= withLookAssets(show, show.graphics.map((g) => templateForSavedGraphic(g, library)))) };
 }
 

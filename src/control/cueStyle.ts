@@ -19,6 +19,7 @@ import {
   LATIN_EXT_RANGE,
   customFontFaceCss,
   ensureFontFace,
+  fontLicenceForAsset,
   fontById,
   fontByStack,
   fontFormatForExt,
@@ -77,7 +78,7 @@ export function assetDataIn(pool: readonly { assets: readonly { path: string; da
 export function withAppearanceFaces<T extends { css: string; assets: AssetFile[] }>(
   template: T,
   fonts: readonly FontDeclaration[],
-  pool: readonly { assets: readonly AssetFile[] }[],
+  pool: readonly { assets: readonly AssetFile[]; css?: string }[],
 ): T {
   let css = template.css;
   let assets = template.assets;
@@ -88,10 +89,13 @@ export function withAppearanceFaces<T extends { css: string; assets: AssetFile[]
       continue;
     }
     if (css.includes(f.src)) continue;
-    const asset = pool.flatMap((t) => t.assets).find((a) => a.path === f.src);
+    const source = pool.find((t) => t.assets.some((a) => a.path === f.src));
+    const asset = source?.assets.find((a) => a.path === f.src);
     if (!asset) continue;
     const ext = f.src.split('.').pop() ?? 'woff2';
-    css = `${customFontFaceCss({ family: f.family, format: fontFormatForExt(ext), asset })}\n\n${css}`;
+    // A Google face's licence rides in its source rule; the copy here carries it too (#3103).
+    const licence = source?.css ? fontLicenceForAsset(source.css, f.src) : undefined;
+    css = `${customFontFaceCss({ family: f.family, format: fontFormatForExt(ext), asset, ...(licence ? { licence } : {}) })}\n\n${css}`;
     if (!assets.some((a) => a.path === f.src)) assets = [...assets, asset];
   }
   return css === template.css && assets === template.assets ? template : { ...template, css, assets };

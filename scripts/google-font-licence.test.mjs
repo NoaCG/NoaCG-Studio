@@ -1,5 +1,5 @@
 // gate: build
-// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts, src/ai/spec/specValidate.ts
+// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts, src/ai/spec/specValidate.ts, src/control/cueStyle.ts, src/control/productionLook.ts
 //
 // A GOOGLE FONT PICKED IN THE STUDIO CARRIES ITS LICENCE (issue #3080). Every export
 // redistributes an embedded face, and OFL 1.1 §2 wants each copy to contain the copyright notice
@@ -187,4 +187,32 @@ test('an AI-generated graphic that declares the picked Google face itself still 
   const out = ensureSpecFonts({ css, html: '', js: '', assets: [], fields: [] }, spec);
   assert.deepEqual(F.fontLicencesInCss(out.css).map((l) => l.family), ['Montserrat']);
   assert.equal(ensureSpecFonts(out, spec).css, out.css, 'idempotent');
+});
+
+// A production's cue or look can set a graphic in a face another pool graphic carries; the show
+// export then copies that face into the graphic (control/cueStyle.ts withAppearanceFaces). The
+// copy carries the source rule's licence (issue #3103).
+const St = await load('src/control/cueStyle.ts');
+const Look = await load('src/control/productionLook.ts');
+
+test('a face a cue borrows from another pool graphic ships with that graphic\'s licence', () => {
+  const source = { css: F.customFontFaceCss({ ...font, licence }), assets: [font.asset] };
+  const target = { css: ':root { --font-heading: Arial; }', assets: [] };
+  const out = St.withAppearanceFaces(target, [{ family: 'Montserrat', src: font.asset.path, weight: [100, 900] }], [source]);
+  assert.deepEqual(F.fontLicencesInCss(out.css).map((l) => l.family), ['Montserrat']);
+  assert.ok(F.fontLicenseNote(out.css).includes(COPYRIGHT));
+  // A face with no licence anywhere is copied as before.
+  const plain = St.withAppearanceFaces(target, [{ family: 'Montserrat', src: font.asset.path, weight: [100, 900] }], [{ assets: [font.asset] }]);
+  assert.equal(F.fontLicencesInCss(plain.css).length, 0);
+});
+
+test("a production look's own Google face ships with its licence when a cue uses it", () => {
+  const show = { lookApplied: true, look: { styleTag: 'minimal', palette: { id: 'c', name: 'c', styleTags: ['minimal'], accent: '#16bb99', text: '#fff', textDim: '#aab', panel: '#123' }, fontId: null, customFont: { ...font, licence } } };
+  const own = Look.lookImportedFace(show);
+  assert.ok(own, 'the look names an imported face');
+  const pool = Look.withLookAssets(show, []);
+  const out = St.withAppearanceFaces({ css: '', assets: [] }, [{ family: own.face.family, src: own.asset.path, weight: [100, 900] }], pool);
+  assert.deepEqual(F.fontLicencesInCss(out.css).map((l) => l.family), ['Montserrat']);
+  // Without a licence the look adds its bytes alone, as before.
+  assert.equal(Look.withLookAssets({ ...show, look: { ...show.look, customFont: font } }, [])[0].css, '');
 });
