@@ -4,7 +4,9 @@ import CopyPairingLink from './CopyPairingLink';
 import InfoLine from './InfoLine';
 import RecentServers from './RecentServers';
 import {
+  connectObs,
   connectServer,
+  forgetObs,
   isFirefox,
   loadPlayoutSettings,
   localNetworkGateApplies,
@@ -13,10 +15,12 @@ import {
   parseBridgePair,
   PLAYOUT_DEFAULTS,
   rememberedServers,
+  rememberObs,
   serverAddress,
   slotAddress,
   slotOf,
   testVmix,
+  type ObsConnection,
   type PlayoutResult,
 } from '../control/playoutLink';
 import type { RememberedServer } from '../control/playoutProtocol';
@@ -141,6 +145,8 @@ export default function BridgePairPage({ params }: { params: URLSearchParams }) 
  */
 function ConnectStep() {
   const [vmixVersion, setVmixVersion] = useState<string | null>(null);
+  const [obs, setObs] = useState<ObsConnection | null>(null);
+  const [obsBusy, setObsBusy] = useState(false);
   const [servers, setServers] = useState<RememberedServer[] | null>(null);
   const [host, setHost] = useState('');
   const [port, setPort] = useState(PLAYOUT_DEFAULTS.amcpPort);
@@ -174,6 +180,22 @@ function ConnectStep() {
     }
   };
 
+  // OBS on this computer connects by itself too (docs/work-specs/bridge-obs-adapter AC-2): the
+  // Bridge reads its port and password from OBS's own settings, so there is nothing to type.
+  // Try again is `/connect`, which also clears a disconnect made in OBS's session list.
+  const connectToObs = async (press: boolean) => {
+    const asked = loadPlayoutSettings();
+    setObsBusy(true);
+    try {
+      const reply = await connectObs(asked, press);
+      if (reply.info) rememberObs(asked, reply.info);
+      else if (!reply.supported && !reply.result) forgetObs(asked);
+      setObs(reply);
+    } finally {
+      setObsBusy(false);
+    }
+  };
+
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -182,6 +204,7 @@ function ConnectStep() {
       void testVmix(own).then(({ info }) => {
         if (info) setVmixVersion(info.version);
       });
+      void connectToObs(false);
       const list = await rememberedServers(own);
       setServers(list);
       // The last server used: the Bridge's, else this browser's own once somebody has changed it.
@@ -209,7 +232,7 @@ function ConnectStep() {
           </p>
         }
       >
-        {vmixVersion ? 'Connect a CasparCG server' : 'Enter the IP address of your CasparCG server.'}
+        {vmixVersion || obs?.info ? 'Connect a CasparCG server' : 'Enter the IP address of your CasparCG server.'}
       </InfoLine>
       <form
         className="bridge-connect-form"
@@ -271,6 +294,18 @@ function ConnectStep() {
           ✓ Connected to vMix {vmixVersion} on this computer.
         </p>
       )}
+      {obs?.supported && (obs.info ? (
+        <p className="status-ok" data-testid="bridge-obs-connected">
+          ✓ Connected to OBS {obs.result?.version} on this computer.
+        </p>
+      ) : (
+        <p className="status-bad" data-testid="bridge-obs-problem" data-setup={obs.setup}>
+          {obs.result?.detail}{' '}
+          <button type="button" onClick={() => void connectToObs(true)} disabled={obsBusy} data-testid="bridge-obs-retry">
+            {obsBusy ? 'Connecting…' : 'Try again'}
+          </button>
+        </p>
+      ))}
       {failure && (
         <p className="status-bad" data-testid="bridge-connect-error" data-state={failure.state}>
           {failure.detail}
@@ -290,7 +325,7 @@ function ConnectStep() {
         testId="bridge-another"
       />
       <div className="agent-consent-actions">
-        <button className={connected || vmixVersion ? 'primary' : ''} onClick={() => window.location.assign('/app#/home')} data-testid="bridge-pair-open">
+        <button className={connected || vmixVersion || obs?.info ? 'primary' : ''} onClick={() => window.location.assign('/app#/home')} data-testid="bridge-pair-open">
           Open NoaCG
         </button>
       </div>
