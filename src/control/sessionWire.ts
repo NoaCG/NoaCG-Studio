@@ -75,7 +75,8 @@ export const SEEN_EVERY_MS = 30_000;
  * instead: it waits for the seed, then reads the rows after the resolve on the road the follow will
  * replay and hands them to the page's own door (`hear`), so the marker holds another screen's Take
  * before this one goes. The follow's later copy of each row is dropped at that door, as a broadcast's
- * echo is. A row with no command id would apply twice there, so only its marker move is told back.
+ * echo is. A row with no command id would apply twice there, so it is not handed over: where the
+ * rows leave the marker is told back instead.
  * The timed cues' arm wire starts after the seed, so their Takes (./cueArmEngine.ts) wait for none
  * of this.
  */
@@ -88,6 +89,8 @@ interface BootRead {
   seed: Promise<void>;
   /** Reads the rows after the resolve into the page, while the follow has not caught up. */
   catchUp: (() => Promise<LiveCueMap>) | null;
+  /** The last Take's catch-up: each is released after the one pressed before it. */
+  released: Promise<unknown>;
 }
 const bootReads = new WeakMap<PlayoutSession, BootRead>();
 
@@ -110,7 +113,12 @@ export function bootOnAir(session: PlayoutSession): LiveCueMap | Promise<LiveCue
   if (!read) return null;
   const rows = (): LiveCueMap | Promise<LiveCueMap> => {
     if (!read.catchUp) return read.heard ?? {};
-    return read.seed.then(() => read.catchUp?.() ?? {});
+    // Each Take reads for itself (a row can land between two presses), and is released in press
+    // order, so the later of two Takes on a layer takes the earlier off.
+    const mine = read.seed.then(() => read.catchUp?.() ?? {});
+    const released = Promise.all([mine, read.released]).then(([moves]) => moves);
+    read.released = released;
+    return released;
   };
   if (read.heard === undefined) return read.answered.then((live) => (live === null ? null : rows()));
   if (read.heard === null) return null;
@@ -134,6 +142,7 @@ export function beginBootRead(session: PlayoutSession): {
     seeded: false,
     seed: new Promise((resolve) => (seeded = resolve)),
     catchUp: null,
+    released: Promise.resolve(),
   };
   bootReads.set(session, read);
   const over = () => {
@@ -162,10 +171,17 @@ export function beginBootRead(session: PlayoutSession): {
   };
 }
 
-/** The moves of the ON AIR marker in these rows, in order (./airState.ts `claimAndApply`). */
+/** Where these rows leave the ON AIR marker of the graphics they move, in order (./airState.ts
+ *  `claimAndApply`). */
 function markerMoves(rows: readonly ControlEventRow[]): LiveCueMap {
   return rows.reduce<LiveCueMap>((live, row) => (row.msg.t === 'cue' ? withLiveCue(live, row.graphic, row.msg.cue) : live), {});
 }
+
+/** One tail page's ceiling on either road (logFollow.ts CONTROL_TAIL_PAGE, seqFollow.ts
+ *  SEQ_TAIL_PAGE): a full page means there is more. */
+const TAIL_PAGE = 500;
+/** Runaway guard on one catch-up read, as the followers have. */
+const CATCH_UP_PAGES = 40;
 
 /** The browser-only calls (./hostedControl.ts, ./cueArmRpc.ts) and the timer. */
 export interface SessionWireIo {
@@ -266,14 +282,32 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     if (!resolved) return;
     // The rows the follow will replay, read for a Take on a shared layer until it has (#3132).
     const seqPlan = resolved.seq;
-    const after = async (): Promise<ControlEventRow[]> =>
-      seqPlan ? ((await seqPlan.tail(seqPlan.from, seqPlan.epoch))?.rows ?? []) : tail(resolved.lastEventId);
+    const after = async (): Promise<ControlEventRow[]> => {
+      const rows: ControlEventRow[] = [];
+      let from = seqPlan ? seqPlan.from : resolved.lastEventId;
+      for (let pages = 0; pages < CATCH_UP_PAGES; pages += 1) {
+        let got: ControlEventRow[];
+        if (seqPlan) {
+          const answer = await seqPlan.tail(from, seqPlan.epoch);
+          // Republished meanwhile: these rows are another log's, and the follow starts over.
+          if (!answer || answer.reset || answer.epoch !== seqPlan.epoch) return rows;
+          got = answer.rows;
+          if (answer.rows.length > 0) from = answer.rows[answer.rows.length - 1].seq;
+        } else {
+          got = await tail(from);
+          if (got.length > 0) from = got[got.length - 1].id;
+        }
+        rows.push(...got);
+        if (got.length < TAIL_PAGE) break;
+      }
+      return rows;
+    };
     boot.answer(resolved.liveCue, async () => {
       const rows = await after().catch(() => []);
       if (!live()) return {};
       const once = rows.filter((row) => oidOf(row.msg) !== null);
       if (once.length > 0) page().hear(once.map((row) => ({ graphic: row.graphic, msg: row.msg, id: row.id })));
-      return markerMoves(rows.filter((row) => oidOf(row.msg) === null));
+      return markerMoves(rows);
     });
     page().resolved(resolved);
     // The reports must be in hand before the seed commits and the boot recovery fires.
@@ -373,9 +407,11 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       handedOver = true;
       ping(HANDOVER_RETRIES);
     };
-    // Caught up once the follow's join has read the log after the resolve (#3132).
+    // Caught up once a read of the follow's (the join's, or a poll's where the socket never joins)
+    // has brought the log after the resolve in (#3132).
+    let walked = false;
     const caughtUp = () => {
-      if (joined && !busy) boot.caughtUp();
+      if (walked && !busy) boot.caughtUp();
     };
     const described = history.map((row) => page().describe(row)).filter((e): e is LogEntry => !!e);
     session.apply((parts) => ({ ...parts, log: logged(parts.log, described, io.appendLog) }));
@@ -393,11 +429,11 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         if (!live()) return;
         page().follow(s);
         if (s.status === 'SUBSCRIBED') joined = true;
-        caughtUp();
         handOver();
       },
       onBusy: (now) => {
         busy = now;
+        if (now) walked = true;
         if (live()) caughtUp();
         handOver();
       },

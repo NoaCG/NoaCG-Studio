@@ -303,8 +303,8 @@ test('THE BOOT\'S CATCH-UP (#3132): a Take on a shared layer reads the rows afte
       assert.deepEqual(tails, [`tail ctl-1 ${1000 - LOG_HISTORY_SPAN}`, 'tail ctl-1 1000', 'tail ctl-1 1000'], 'on the id road, the rows after the resolve\'s head, once per Take');
       for (const read of wire.tails.slice(1)) read.resolve(peer);
     }
-    assert.deepEqual(await early, { Feed: 'f1' }, `${road}: a Take pressed before the answer reads the rows too`);
-    assert.deepEqual(await reading, { Feed: 'f1' }, `${road}: a row with no command id is told back, never applied twice`);
+    assert.deepEqual(await early, { Bug: 'b1', Feed: 'f1' }, `${road}: a Take pressed before the answer reads the rows too`);
+    assert.deepEqual(await reading, { Bug: 'b1', Feed: 'f1' }, `${road}: where the rows leave the marker is told back; a row with no command id is never applied twice`);
     assert.deepEqual(heard, ['Bug:cue', 'Bug:play', 'Bug:cue', 'Bug:play'], `${road}: the rows with an id went through the page's door`);
     assert.deepEqual(session.air.get().liveCue, { lt: 'c1', Bug: 'b1' }, `${road}: the marker holds the other screen's Take before this page's goes`);
     // This page's Take then takes Bug off (here, as its send would: ./graphicVerbs.ts `withPeersOff`).
@@ -332,6 +332,76 @@ test('THE BOOT\'S CATCH-UP (#3132): a Take on a shared layer reads the rows afte
   await flush();
   halt();
   assert.equal(bootOnAir(s), null, 'stopped');
+});
+
+test('THE BOOT\'S CATCH-UP (#3132): Takes are released in press order, every page is read, a republish reads nothing, and a follow that never joins still catches up', async () => {
+  const rowsOf = (from, n, graphic = 'Feed') => Array.from({ length: n }, (_, i) => ({ id: from + i, graphic, msg: { t: 'update', data: {} } }));
+  const booted = async (resolved = RESOLVED) => {
+    const wire = scriptedWire();
+    const session = createPlayoutSession('prod-1');
+    const { stop } = start(wire, fakePage(), session);
+    await flush();
+    wire.resolves[0].resolve({ ok: true, value: resolved });
+    await flush();
+    wire.replays[0].resolve([]);
+    await flush();
+    return { wire, session, stop };
+  };
+  // Two Takes: the later one's read answers first, yet the earlier is released first.
+  {
+    const { wire, session, stop } = await booted();
+    const order = [];
+    const first = bootOnAir(session).then(() => order.push('first'));
+    const second = bootOnAir(session).then(() => order.push('second'));
+    await flush();
+    const reads = wire.tails.slice(1);
+    assert.equal(reads.length, 2, 'each Take reads for itself');
+    reads[1].resolve([]);
+    await flush();
+    assert.deepEqual(order, [], 'the later Take waits for the earlier');
+    reads[0].resolve([]);
+    await Promise.all([first, second]);
+    assert.deepEqual(order, ['first', 'second']);
+    stop();
+  }
+  // A full page means more: the read goes on from its last row, in order, to the short page.
+  {
+    const { wire, session, stop } = await booted();
+    const reading = bootOnAir(session);
+    await flush();
+    wire.tails[1].resolve([...rowsOf(1001, 499), { id: 1500, graphic: 'Bug', msg: { t: 'cue', cue: 'b1' } }]);
+    await flush();
+    assert.equal(wire.calls.at(-1), 'tail ctl-1 1500', 'the next page from the last row');
+    wire.tails[2].resolve([{ id: 1501, graphic: 'Bug', msg: { t: 'cue', cue: null, oid: 'o9' } }]);
+    assert.deepEqual(await reading, {}, 'Bug was taken off again after: it is not counted on air');
+    stop();
+  }
+  // Republished meanwhile on the numbered road: the rows are another log's.
+  {
+    const seqReads = [];
+    const { session, stop } = await booted({
+      ...RESOLVED,
+      seq: { epoch: 'e1', from: 7, tail: async (after) => (seqReads.push(after), { epoch: 'e2', reset: true, rows: [{ id: 2, seq: 1, graphic: 'Bug', msg: { t: 'cue', cue: 'b1' } }] }) },
+    });
+    assert.deepEqual(await bootOnAir(session), {}, 'nothing from another log');
+    assert.deepEqual(seqReads, [7]);
+    stop();
+  }
+  // The socket never joins: the follow's poll read brings the log in, and that is caught up.
+  {
+    const { wire, session, stop } = await booted();
+    wire.tails[0].resolve([]);
+    await flush();
+    const follow = wire.follows.at(-1);
+    assert.ok(bootOnAir(session) instanceof Promise);
+    follow.opts.onStatus({ status: 'CHANNEL_ERROR', everJoined: false });
+    follow.opts.onBusy(false);
+    assert.ok(bootOnAir(session) instanceof Promise, 'not caught up before a read of the follow\'s');
+    follow.opts.onBusy(true);
+    follow.opts.onBusy(false);
+    assert.equal(bootOnAir(session), null, 'its poll read is done');
+    stop();
+  }
 });
 
 test('a resolve that fails is asked again, and the header says so until it answers', async () => {
