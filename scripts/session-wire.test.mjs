@@ -305,7 +305,7 @@ test('THE BOOT\'S CATCH-UP (#3132): a Take on a shared layer reads the rows afte
     }
     assert.deepEqual(await early, { Bug: 'b1', Feed: 'f1' }, `${road}: a Take pressed before the answer reads the rows too`);
     assert.deepEqual(await reading, { Bug: 'b1', Feed: 'f1' }, `${road}: where the rows leave the marker is told back; a row with no command id is never applied twice`);
-    assert.deepEqual(heard, ['Bug:cue', 'Bug:play', 'Bug:cue', 'Bug:play'], `${road}: the rows with an id went through the page's door`);
+    assert.deepEqual(heard, ['Bug:cue', 'Bug:play'], `${road}: the rows with an id went through the page's door, once for both Takes`);
     assert.deepEqual(session.air.get().liveCue, { lt: 'c1', Bug: 'b1' }, `${road}: the marker holds the other screen's Take before this page's goes`);
     // This page's Take then takes Bug off (here, as its send would: ./graphicVerbs.ts `withPeersOff`).
     session.apply((parts) => ({ ...parts, air: claimAndApply(parts.air, [{ graphic: 'Bug', msg: { t: 'cue', cue: null, oid: 'o2' } }, { graphic: 'Bug', msg: { t: 'stop', oid: 'o2' } }], session.applied, NO_CLOCKS, 0).air }));
@@ -385,6 +385,34 @@ test('THE BOOT\'S CATCH-UP (#3132): Takes are released in press order, every pag
     });
     assert.deepEqual(await bootOnAir(session), {}, 'nothing from another log');
     assert.deepEqual(seqReads, [7]);
+    stop();
+  }
+  // More rows than the door remembers command ids (commandRoads.ts, 400): read again by a second
+  // Take and replayed by the follow, each is still applied once (a `next` twice steps twice).
+  {
+    const wire = scriptedWire();
+    const session = createPlayoutSession('prod-1');
+    let applied = 0;
+    const { stop } = start(wire, fakePage({ hear: (items) => items.forEach((i) => session.applied.claim(i.msg) && (applied += 1)) }), session);
+    await flush();
+    wire.resolves[0].resolve({ ok: true, value: RESOLVED });
+    await flush();
+    wire.replays[0].resolve([]);
+    await flush();
+    const many = Array.from({ length: 401 }, (_, i) => ({ id: 1001 + i, graphic: 'Board', msg: { t: 'next', oid: `n${i}` } }));
+    const firstTake = bootOnAir(session);
+    await flush();
+    wire.tails[1].resolve(many);
+    await firstTake;
+    assert.equal(applied, 401);
+    const secondTake = bootOnAir(session);
+    await flush();
+    wire.tails[2].resolve(many);
+    await secondTake;
+    wire.tails[0].resolve([]);
+    await flush();
+    for (const row of many) wire.follows.at(-1).opts.onRow(row);
+    assert.equal(applied, 401, 'nothing applied twice');
     stop();
   }
   // The socket never joins: the follow's poll read brings the log in, and that is caught up.

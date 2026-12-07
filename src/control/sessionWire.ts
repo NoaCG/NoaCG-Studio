@@ -280,6 +280,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     // The rows the follow will replay, read for a Take on a shared layer until it has (#3132).
     // Only what the read needs: the closure lives on the boot's record until the follow caught up.
     const { seq: seqPlan, lastEventId } = resolved;
+    /** The rows the catch-up handed to the page, until the follow passes them. */
+    const handed = new Set<number>();
     const pageSize = seqPlan ? SEQ_TAIL_PAGE : CONTROL_TAIL_PAGE;
     const after = async (): Promise<ControlEventRow[]> => {
       const rows: ControlEventRow[] = [];
@@ -304,7 +306,10 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     boot.answer(resolved.liveCue, async () => {
       const rows = await after().catch(() => []);
       if (!live()) return {};
-      const once = rows.filter((row) => oidOf(row.msg) !== null);
+      // Each row once, by its log id: the door's own memory of command ids is bounded, and a long
+      // catch-up read again by the next Take, or replayed by the follow, would outrun it.
+      const once = rows.filter((row) => oidOf(row.msg) !== null && !handed.has(row.id));
+      for (const row of once) handed.add(row.id);
       if (once.length > 0) page().hear(once.map((row) => ({ graphic: row.graphic, msg: row.msg, id: row.id })));
       return markerMoves(rows);
     });
@@ -420,6 +425,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       tail,
       seq: resolved.seq,
       onEpochReset: () => {
+        handed.clear();
         arm?.reset();
         if (live()) page().epochReset?.();
       },
@@ -447,8 +453,9 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         if (!live()) return;
         const msg = row.msg;
         if (msg.t === 'ping' && msg.id === awaiting && !replaying) awaiting = null;
-        // The same door the broadcast comes through; the second copy is dropped there.
-        page().hear([{ graphic: row.graphic, msg, id: row.id }]);
+        // The same door the broadcast comes through; the second copy is dropped there. A row the
+        // boot's catch-up already handed over is not handed again.
+        if (!handed.delete(row.id)) page().hear([{ graphic: row.graphic, msg, id: row.id }]);
         arm?.row(row);
         const t = msg.t;
         // A command PRESSED is owed (E1): a data road's row (`src`, a feed or the data API) is not a
