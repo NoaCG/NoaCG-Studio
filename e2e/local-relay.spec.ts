@@ -426,6 +426,66 @@ test('an adjusted production over the relay: the bake, the Take\'s place and siz
   await air.close();
 });
 
+test('a relay refit after a Bridge update sends the Bridge\'s value, not the relay\'s older one (#3054)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  await awaitDurableReady(page);
+  const built = await page.evaluate(async () => {
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { measureExportAppearances } = await __noacgImport('/src/components/home/exportAppearances.ts');
+    const tpl = { ...variantsFor('lower-third')[0].create({}), name: 'Bridged Strap' };
+    const show = shows.createShowNamed('Bridged Relay');
+    const { doc } = createGraphic(tpl, { name: tpl.name });
+    shows.addGraphicToShow(show.id, tpl, { graphicId: doc!.id });
+    const strap = shows.loadShows().find((s) => s.id === show.id)!.graphics[0];
+    shows.setGraphicAdjust(show.id, strap.id, { x: -40 });
+    const fresh = shows.loadShows().find((s) => s.id === show.id)!;
+    const appearances = await measureExportAppearances(fresh, 'html-overlay');
+    const zip = await buildShowZipFor(fresh, 'html-overlay', { appearances });
+    return { b64: await zip.generateAsync({ type: 'base64' }), look: appearances!.graphics[strap.id] };
+  });
+  const zip = await JSZip.loadAsync(built.b64, { base64: true });
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) {
+    if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  }
+  const manifest = JSON.parse(files.get('payload.json')!) as { graphics: { name: string; file: string }[] };
+  const { serve } = relayServe(files);
+  const origin = 'http://relay-bridge-refit.local';
+  const air = await context.newPage();
+  await routeOrigin(air, origin, serve);
+  await air.goto(`${origin}/${manifest.graphics[0].file}?stream=program`, { waitUntil: 'load' });
+  await pageStarted(air);
+  const send = (msg: unknown) =>
+    air.evaluate(async (msg) => { await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ graphic: 'Bridged Strap', stream: 'program', msg }) }); }, msg);
+
+  // The relay takes it; then the Bridge writes a newer value to the same field.
+  await send({ t: 'update', data: { f1: 'From relay' }, appearance: built.look });
+  await send({ t: 'play' });
+  await expect(air.locator('#f1')).toHaveText('From relay', { timeout: 10_000 });
+  await bridge(air, { v: 1, graphic: 'Bridged Strap', msgs: [{ t: 'update', data: { f1: 'From OBS' } }] });
+  await expect(air.locator('#f1')).toHaveText('From OBS');
+
+  // A relay row that changes the face and writes no f1: the refit sends what is on air.
+  await air.evaluate(() => {
+    const w = window as unknown as { update: (d: string) => void; __sent: Record<string, string>[] };
+    const own = w.update;
+    w.__sent = [];
+    w.update = (d: string) => { w.__sent.push(JSON.parse(d)); own(d); };
+  });
+  const sent = () => air.evaluate(() => (window as unknown as { __sent: Record<string, string>[] }).__sent);
+  await send({ t: 'update', data: {}, appearance: { ...built.look, vars: { 'font-heading': '"Bebas Neue", "Arial Narrow", sans-serif' } } });
+  await expect.poll(() => sent().then((s) => s.length), { timeout: 10_000, message: 'the update, then the refit once the face is in' }).toBe(2);
+  const refit = (await sent())[1];
+  expect(refit.f1, 'the refit carries the Bridge\'s value').toBe('From OBS');
+  await expect(air.locator('#f1')).toHaveText('From OBS');
+  await air.close();
+});
+
 // ── BOOT RECOVERY over the relay (docs/CLOUD_PLAYOUT.md's recovery discipline, local half) ──
 // A browser source reloads: OBS restarts, a machine wakes, someone refreshes the wrong window.
 // The graphic used to boot at the log HEAD and come back BLANK - off air, every field at the
@@ -480,7 +540,7 @@ async function cupTiePackage(page: Page, context: BrowserContext, origin: string
   await routeOrigin(ctl, origin, serve);
   await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
   await expect(ctl.locator('#mode')).toContainText('SHOW');
-  return { air, ctl, rows };
+  return { air, ctl, rows, files };
 }
 
 /** What the reloaded source is showing: whether it is on air, and the two live values. */
@@ -740,6 +800,88 @@ test('relay recovery is never watchable, and a graphic that was never on air sta
 
   await ctl.close();
   await air.close();
+});
+
+// ── ONE PICTURE WITH NoaCG BRIDGE (issue #3054) ──────────────────────────────────────────────
+// An OBS browser source on the relay's address carries both drivers: the relay block and the OBS
+// event block the Bridge speaks to. The relay's recovery and its refit used to put the relay's
+// older values back over a Bridge take. Each test below failed on main before the fix.
+
+type BridgeEnvelope = { v: 1; graphic: string; stream?: string; msgs: unknown[] };
+/** What obs-browser does with the Bridge's emit_event: a `noacg` CustomEvent on window. */
+const bridge = (view: Page, detail: BridgeEnvelope) =>
+  view.evaluate((d) => window.dispatchEvent(new CustomEvent('noacg', { detail: d })), detail);
+/** The OBS event block applies once fonts and sounds are ready; wait for that start-up. */
+const pageStarted = (view: Page) =>
+  view.evaluate(async () => {
+    await document.fonts.ready;
+    const prepare = (window as unknown as { noacgSoundPrepare?: () => Promise<unknown> }).noacgSoundPrepare;
+    if (typeof prepare === 'function') await prepare().catch(() => undefined);
+  });
+
+test('a Bridge take that lands while the relay is recovering stays on air after the recovery (#3054)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const origin = 'http://relay-bridge.local';
+  const { air, ctl } = await cupTiePackage(page, context, origin);
+  await ctl.locator('.cue', { hasText: 'Kick-off' }).click();
+  await ctl.locator('#v-take').click();
+  await expect(air.locator('#f5')).toHaveText('10:00', { timeout: 10_000 });
+  await ctl.locator('.field', { hasText: /^F1 · / }).locator('button.step', { hasText: '+' }).click();
+  await expect(air.locator('#f1')).toHaveText('89', { timeout: 10_000 });
+  const graphic = await air.evaluate(() => document.querySelector('meta[name="noacg-graphic"]')?.getAttribute('content') ?? '');
+  expect(graphic).not.toBe('');
+
+  // Park the NEW document's log read: the boundary is its ping, which a fresh document sends first.
+  let pinged = false;
+  const parked: Route[] = [];
+  await air.route(`${origin}/relay/ping`, (route) => { pinged = true; return route.fallback(); });
+  await air.route(`${origin}/relay/log**`, (route) => (pinged ? void parked.push(route) : route.fallback()));
+  await air.waitForTimeout(500);
+  await air.reload({ waitUntil: 'load' });
+  await expect.poll(() => parked.length, { timeout: 10_000, message: 'the recovery is reading the log' }).toBeGreaterThan(0);
+  await pageStarted(air);
+
+  // The Bridge takes the board with a new score while the relay is still reading its log.
+  await bridge(air, { v: 1, graphic, msgs: [{ t: 'update', data: { f1: '50' } }, { t: 'play' }] });
+  await air.unroute(`${origin}/relay/log**`);
+  for (const route of parked.splice(0)) await route.fallback();
+
+  // The recovery runs (hidden), and the picture it comes back with is the Bridge's.
+  await expect.poll(() => airState(air).then((s) => s.opacity), { timeout: 10_000, message: 'the recovery ran' }).toBe('0');
+  await expect.poll(() => airState(air), { timeout: 15_000 }).toMatchObject({ opacity: '1', score: '50' });
+  await air.waitForTimeout(1500);
+  expect((await airState(air)).score, 'the replay did not put the older score back').toBe('50');
+
+  // A relay row after it is newer again, and lands.
+  await ctl.evaluate(async (graphic) => {
+    await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ graphic, stream: 'program', msg: { t: 'update', data: { f1: '51' } } }) });
+  }, graphic);
+  await expect(air.locator('#f1')).toHaveText('51', { timeout: 6000 });
+  await ctl.close();
+  await air.close();
+});
+
+test('a Bridge take on the relay address with no relay answering, or plain static hosting, applies at once (#3054)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const { air, ctl, files } = await cupTiePackage(page, context, 'http://relay-bridge-none.local');
+  const graphic = await air.evaluate(() => document.querySelector('meta[name="noacg-graphic"]')?.getAttribute('content') ?? '');
+  const file = new URL(air.url()).pathname.replace(/^\//, '');
+  await ctl.close();
+  await air.close();
+  for (const [origin, relay] of [['http://static-only.local', 404], ['http://relay-silent.local', 0]] as const) {
+    const view = await context.newPage();
+    await view.route(`${origin}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.startsWith('/relay/')) return relay ? route.fulfill({ status: relay, body: 'nf' }) : route.abort('failed');
+      return route.fulfill({ status: 200, contentType: 'text/html', body: files.get(decodeURIComponent(path.replace(/^\//, '')))! });
+    });
+    await view.goto(`${origin}/${file}?stream=program`, { waitUntil: 'load' });
+    await pageStarted(view);
+    await view.waitForTimeout(300);
+    await bridge(view, { v: 1, graphic, msgs: [{ t: 'update', data: { f1: '42' } }, { t: 'play' }] });
+    await expect(view.locator('#f1'), `${origin}: the Bridge is not held`).toHaveText('42', { timeout: 2000 });
+    await view.close();
+  }
 });
 
 test('a scorebug over the relay: the stepper bumps the score on air, and the clock verbs run it', async ({ page, context }) => {

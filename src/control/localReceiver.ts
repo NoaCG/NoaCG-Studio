@@ -51,8 +51,8 @@ export function applyMessageJs(looks: boolean): string {
 /** The raw JS block — what the single-file composer appends as an extra body script.
  *  `appearance`: the production holds place and size, so the block applies the appearance a
  *  relay row carries and restores it (docs/work-specs/playout-adjustments/spec.md, phase 1b).
- *  Off, the block is the one every package without adjustments has always carried, byte for
- *  byte, and an appearance on a row is ignored (the rollback rule). */
+ *  Off, the block carries none of that code and an appearance on a row is ignored (the rollback
+ *  rule). */
 export function localReceiverJs(graphicName: string, opts: { appearance?: boolean } = {}): string {
   const looks = opts.appearance === true;
   return `${OPEN}
@@ -71,6 +71,41 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
     if (q) STREAM = q;
   } catch (e) { /* very old engine — program feed */ }
   if (STREAM === 'preview') window.noacgSoundMode = 'silent';
+
+  // ── ONE PICTURE WITH THE OBS EVENT BLOCK (issue #3054) ────────────────────────────────────
+  // NoaCG Bridge can drive this same page through the OBS event block further down. While this
+  // block starts and recovers, the Bridge's messages wait here: the recovery's replay puts the
+  // relay's values back, and would put them over a Bridge take that landed meanwhile. They run,
+  // in order, as soon as the replay is in, so they land on the recovered picture. The gate opens
+  // at every way out of the start (no relay here, no answer yet, nothing to recover) and after
+  // GATE_MAX_MS whatever happens, so a slow relay never holds the Bridge for long; a recovery that
+  // finds the Bridge has driven the page by then does not replay over it.
+  var GATE_MAX_MS = 4000;
+  var gate = { open: false, held: [], drove: false, timer: null };
+  function openGate() {
+    clearTimeout(gate.timer);
+    if (gate.open) return;
+    gate.open = true;
+    var held = gate.held;
+    gate.held = [];
+    for (var i = 0; i < held.length; i++) held[i]();
+  }
+  function shutGate() {
+    gate.open = false;
+    clearTimeout(gate.timer);
+    gate.timer = setTimeout(openGate, GATE_MAX_MS);
+  }
+  window.noacgRelay = {
+    // true: held, and fn runs when the gate opens; false: run it now.
+    wait: function (fn) { if (gate.open) return false; gate.held.push(fn); return true; },
+    // A Bridge message about to be applied: what it writes is part of the picture a refit sends.
+    took: function (m) {
+      gate.drove = true;${looks ? `
+      if (m && m.t === 'update') given(m.data);
+      else if (m && m.t === 'event') keepPayloads();` : ''}
+    }
+  };
+  shutGate();
 ${looks ? `
   // PLACE AND SIZE: an update carrying an appearance puts it on this document's root and replaces
   // the one applied (a baked default included); an update without one keeps it. LOOK is the last
@@ -236,7 +271,7 @@ ${applyMessageJs(looks)}
         // whole block exists to prevent. Try the read again; following from the head is the
         // last resort, taken only once retrying is hopeless.
         if (tries < 5) { setTimeout(function () { recoverFrom(base, head, tries + 1); }, backoff(tries)); return; }
-        cursor = head; setInterval(poll, 400); return;
+        cursor = head; openGate(); setInterval(poll, 400); return;
       }
       // THE BASELINE HAS TO DESCRIBE THIS LOG, and row numbers alone do not say that. A relay
       // whose relay-log.jsonl was deleted starts counting from 1 again, and once the new show
@@ -279,6 +314,17 @@ ${applyMessageJs(looks)}
       if (airFrom === 0) {          // never played, or stopped since: blank is the right picture
         cursor = head;
         saveBaseline();
+        openGate();
+        setInterval(poll, 400);
+        return;
+      }
+      if (gate.drove) {
+        // NoaCG Bridge drove this page while the relay was out of reach (no answer yet, or the
+        // gate's ceiling): what it put up is newer than anything read here, so nothing is
+        // replayed over it. Follow live from the last row read.${looks ? `
+        if (typeHere() !== bootType) refit();` : ''}
+        cursor = all.length > 0 ? all[all.length - 1].id : head;
+        saveBaseline();
         setInterval(poll, 400);
         return;
       }
@@ -301,6 +347,9 @@ ${applyMessageJs(looks)}
       // and re-delivering those rows would run the play a second time, on air, as a re-entrance.
       cursor = all.length > 0 ? all[all.length - 1].id : head;
       saveBaseline();
+      // The Bridge's held messages now, before the relay's live rows, so the two keep the order
+      // they arrived in. They run hidden and quiet like the replay, and show at the reveal.
+      openGate();
       setInterval(poll, 400);
       setTimeout(function () {
         root.style.opacity = prior;
@@ -319,12 +368,13 @@ ${applyMessageJs(looks)}
     fetch('/relay/ping')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
-        if (!d || !d.ok) return; // plain static hosting — stay quiet
+        if (!d || !d.ok) { openGate(); return; } // plain static hosting — stay quiet
+        shutGate();
         recover(d.head || 0, 0);
       })
-      .catch(function () { setTimeout(function () { probe(tries + 1); }, backoff(tries)); });
+      .catch(function () { openGate(); setTimeout(function () { probe(tries + 1); }, backoff(tries)); });
   }
-  if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(function () { probe(0); });
+  if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(function () { probe(0); }, openGate);
   else probe(0);
 })();
 ${CLOSE}`;
