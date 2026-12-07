@@ -222,7 +222,8 @@ CLI's ledger insert, which runs under the last setting. The gate's passing fixtu
   `LIVE_MARGIN_MS`;
 - a `do` block, `select`, insert, update or delete inside the tail;
 - anywhere in the file, an update, delete, upsert, locking read or live-function call on rows the
-  file did not insert first (in a `do` body too; a throwaway production is 0075's shape);
+  file did not insert first (in a `do` body too). Order counts and only `insert ... values` counts,
+  so a self-check inserts its throwaway production first and probes after (0075's shape);
 - work that grows with a live-path table: a type change, `set not null`, a constraint without
   `not valid`, a unique or primary key, a generated, identity or serial column, a default that
   calls a function other than `now()`, a plain `create index` (build it concurrently, 0074), a

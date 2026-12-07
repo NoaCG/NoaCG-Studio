@@ -880,35 +880,41 @@ function slowWork(code, created) {
  * throwaway row into a live-path table, the shape 0075's self-check has.
  */
 function clientRowLock(code, inserted, runs) {
-  const own = (t) => inserted.has(t);
+  // Rows of a table are the file's own once an earlier statement, or an earlier part of this one,
+  // inserted into it: order counts, so an update before its insert locks clients' rows.
+  const here = plainInserts(code);
+  const own = (t, at) => inserted.has(t) || here.some((i) => i.table === t && i.at < at);
   for (const m of code.matchAll(/(?:^|[\s(;])(update (?:only )?|delete from (?:only )?|merge into (?:only )?)([\w.]+)/g)) {
     const t = bareName(m[2]);
-    if (isLiveTable(t) && !own(t)) return `\`${m[1].trim()} ${t}\` changes rows clients use`;
+    if (isLiveTable(t) && !own(t, m.index)) return `\`${m[1].trim()} ${t}\` changes rows clients use`;
   }
   for (const m of code.matchAll(/\binsert into ([\w.]+)[^;]*?\bon conflict\b[^;]*?\bdo update\b/g)) {
     const t = bareName(m[1]);
-    if (isLiveTable(t) && !own(t)) return `an upsert into ${t} changes rows clients use`;
+    if (isLiveTable(t) && !own(t, m.index)) return `an upsert into ${t} changes rows clients use`;
   }
   if (/\bfor (?:update|share|no key update|key share)\b/.test(code)) {
     for (const m of code.matchAll(/\b(?:from|join)\s+([\w.]+)/g)) {
       const t = bareName(m[1]);
-      if (isLiveTable(t) && !own(t)) return `a locking read of ${t} locks rows clients use`;
+      if (isLiveTable(t) && !own(t, m.index)) return `a locking read of ${t} locks rows clients use`;
     }
   }
   // Only code that runs now calls anything: a policy or a default names a function for later.
-  const call = runs && LIVE_CALL.exec(code.replace(LIVE_TABLE_REFERENCE, ''));
-  if (call && ![...inserted].some(isLiveTable)) return `a call of ${call[1]} works on rows clients use`;
+  // Blanking (not deleting) the table references keeps the offsets the order check reads.
+  const call = runs && LIVE_CALL.exec(code.replace(LIVE_TABLE_REFERENCE, (r) => ' '.repeat(r.length)));
+  if (call && ![...inserted].some(isLiveTable) && !here.some((i) => isLiveTable(i.table) && i.at < call.index)) return `a call of ${call[1]} works on rows clients use`;
   return null;
 }
 
-/** The tables a statement or body inserts new rows into. An upsert may overwrite a client's row, so
- *  its table does not count. */
+/** Where a statement or body inserts new rows, as `{ table, at }`. Only `insert ... values` counts:
+ *  an upsert may overwrite a client's row, and an `insert ... select` may insert none. */
 const plainInserts = (code) =>
-  [...code.matchAll(/\binsert into ([\w.]+)([^;]*)/g)].filter((m) => !/\bon conflict\b.*\bdo update\b/.test(m[2])).map((m) => bareName(m[1]));
+  [...code.matchAll(/\binsert into ([\w.]+)([^;]*)/g)]
+    .filter((m) => /\bvalues\b/.test(m[2]) && !/\bon conflict\b.*\bdo update\b/.test(m[2]))
+    .map((m) => ({ table: bareName(m[1]), at: m.index }));
 
 /** A call of a live function, and the table references to take out before looking for one. */
 const LIVE_CALL = new RegExp(`(?<![\\w.])(?:public\\.)?(${LIVE_PATH_PREFIX}\\w+)\\s*\\(`);
-const LIVE_TABLE_REFERENCE = new RegExp(`\\b(?:insert into|update|delete from|from|join|into|table)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+`, 'g');
+const LIVE_TABLE_REFERENCE = new RegExp(`\\b(?:insert into|update|delete from|from|join|into|table)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+(?!\\w|\\s*\\()`, 'g');
 
 /** Statements that may stand in a tail: catalog changes and settings, nothing that reads or writes
  *  rows or runs code now. */
@@ -959,12 +965,12 @@ export function liveLockProblems(statements, { budgetMs = LIVE_TAIL_BUDGET_MS, l
     leading = new Set();
 
     // Rows: before or inside the tail, nothing locks a row a client uses (inside a `do` body too).
-    for (const t of [code, ...(s.bodies || [])].flatMap(plainInserts)) inserted.add(t);
     if (!/^create (?:or replace )?(?:function|procedure)\b/.test(code)) {
       const runs = /^(?:select|with|call|insert|update|delete)\b/.test(code);
       const row = clientRowLock(code, inserted, runs) || (/^do\b/.test(code) && (s.bodies || []).map((b) => clientRowLock(b, inserted, true)).find(Boolean));
       if (row) say(s, `${row}; a file may lock only rows it inserted itself`);
     }
+    for (const { table } of [code, ...(s.bodies || [])].flatMap(plainInserts)) inserted.add(table);
     if (!livePath) continue;
 
     const slow = slowWork(code, fresh);

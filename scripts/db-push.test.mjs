@@ -909,6 +909,11 @@ test('what the first review found slips through stays refused', () => {
   const pre = (sql) => gate(`set lock_timeout = '50ms';\nset statement_timeout = '1s';\n${sql}`);
   // An upsert overwrites a client's row; it does not make the row the file's own.
   assert.ok(pre("insert into public.control_heads (show_id, seq) values (gen_random_uuid(), 1) on conflict (show_id) do update set seq = excluded.seq;").some((w) => /upsert into control_heads/.test(w)));
+  // Codex: a live function called in FROM is a call, and an insert after the update, or one that
+  // inserts nothing, does not make the rows the file's own.
+  assert.ok(pre("select * from public.control_send_seq(gen_random_uuid(), '{}'::jsonb);").some((w) => /call of control_send_seq/.test(w)));
+  assert.ok(pre("do $$ begin update public.control_heads set seq = seq; insert into public.control_heads (show_id, seq) values (gen_random_uuid(), 1); end $$;").some((w) => /update control_heads. changes rows clients use/.test(w)));
+  assert.ok(pre("do $$ begin insert into public.control_heads (show_id, seq) select gen_random_uuid(), 1 where false; update public.control_heads set seq = seq; end $$;").some((w) => /update control_heads/.test(w)));
   // A merge in a do body writes rows clients use.
   assert.ok(pre("do $$ begin merge into public.control_shows s using (select 1) x on true when matched then update set name = 'x'; end $$;").some((w) => /merge into control_shows/.test(w)));
   // A setting with a trailing comment, or one the gate cannot read, is not ignored.
