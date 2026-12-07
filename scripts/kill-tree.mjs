@@ -7,25 +7,27 @@
 // reparented to init still holding its port (#3045). Later runs on that port reused it and tested
 // whatever source it had loaded first.
 //
-// So the tree is read BEFORE anything is killed (after, the children have been reparented and the
-// link to the job is gone), and every group led by a process in that tree is killed, then every
-// pid in it. A descendant cannot join a group outside the tree: the job is started with `setsid`
-// (Node's `detached`), and a process can only join a group in its own session.
+// So the job's group is FROZEN first (SIGSTOP, so nothing in it can start a new group while we
+// look), the tree is read (after a kill the children are reparented and the link is gone), and
+// every group seen on a process in the tree is killed, then every pid. Every such group was made
+// by a process of the tree: a group can only be joined inside its session, and the job and each
+// detached descendant start sessions of their own, so no group outside the job is reached.
 import { spawnSync } from 'node:child_process';
 
-/** `ps` rows as `{ pid, ppid, pgid }`, or none when the table cannot be read. */
+/** `ps` rows as `{ pid, ppid, pgid, startedAt }`, or none when the table cannot be read. */
 export function processTable() {
-  const res = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid='], { encoding: 'utf8', windowsHide: true });
+  const res = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,pgid=,etimes='], { encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
   if (res.status !== 0 || !res.stdout) return [];
+  const now = Date.now();
   return res.stdout.split('\n')
     .map((line) => line.trim().split(/\s+/).map(Number))
-    .filter(([pid, ppid, pgid]) => pid > 0 && Number.isInteger(ppid) && pgid > 0)
-    .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }));
+    .filter(([pid, ppid, pgid, etimes]) => pid > 0 && Number.isInteger(ppid) && pgid > 0 && Number.isInteger(etimes))
+    .map(([pid, ppid, pgid, etimes]) => ({ pid, ppid, pgid, startedAt: now - etimes * 1000 }));
 }
 
 /**
- * What to signal to stop `root` and everything below it: the process groups led from inside the
- * tree (the root's own first), then every pid in it, children before parents.
+ * What to signal to stop `root` and everything below it: the process groups seen in the tree
+ * (the root's own first), then every pid in it, children before parents.
  */
 export function killTargets(root, table) {
   const children = new Map();
@@ -44,19 +46,36 @@ export function killTargets(root, table) {
       queue.push(child.pid);
     }
   }
-  const groups = [root, ...new Set(tree.map((p) => p.pgid).filter((g) => g !== root && seen.has(g)))];
+  const groups = [root, ...new Set(tree.map((p) => p.pgid).filter((g) => g !== root))];
   return { groups, pids: [...tree.map((p) => p.pid).reverse(), root] };
 }
 
-/** SIGKILL `pid`'s whole tree. Never throws: a process already gone is the outcome wanted. */
-export function killTree(pid, { platform = process.platform, table = processTable, kill = process.kill.bind(process) } = {}) {
+/** A job's start is recorded just after its shell starts; this covers that gap and `etimes` grain. */
+const START_SLACK_MS = 5_000;
+
+/**
+ * SIGKILL `pid`'s whole tree. Never throws: a process already gone is the outcome wanted.
+ *
+ * `startedAt`, when given, is when the job was recorded as started: a process at `pid` that is
+ * older than that is not the job but a later owner of a reused pid, and is left alone.
+ */
+export function killTree(pid, { startedAt, platform = process.platform, table = processTable, kill = process.kill.bind(process), warn = console.error } = {}) {
   if (platform === 'win32') {
     // `taskkill /T` walks the tree by parent, which is all Windows has.
     spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
     return;
   }
-  const { groups, pids } = killTargets(pid, table());
-  const signal = (target) => { try { kill(target, 'SIGKILL'); } catch { /* already gone */ } };
-  for (const group of groups) signal(-group);
-  for (const each of pids) signal(each);
+  const signal = (target, name) => { try { kill(target, name); } catch { /* already gone */ } };
+  let rows = table();
+  const root = rows.find((r) => r.pid === pid);
+  if (root && startedAt && root.startedAt < startedAt - START_SLACK_MS) {
+    warn(`  pid ${pid} is older than its job - the pid was reused, so it is left alone`);
+    return;
+  }
+  signal(-pid, 'SIGSTOP');
+  if (rows.length) rows = table();
+  else warn(`  could not read the process table - killing only process group ${pid}`);
+  const { groups, pids } = killTargets(pid, rows);
+  for (const group of groups) signal(-group, 'SIGKILL');
+  for (const each of pids) signal(each, 'SIGKILL');
 }

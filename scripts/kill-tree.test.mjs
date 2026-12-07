@@ -17,6 +17,25 @@ test('the groups led inside the tree are killed, the root first, and nothing out
   assert.deepEqual(killTargets(100, table), { groups: [100, 102], pids: [103, 102, 101, 100] });
 });
 
+test('a group whose leader already exited is still killed through a member left in the tree', () => {
+  const table = [{ pid: 100, ppid: 1, pgid: 100 }, { pid: 104, ppid: 100, pgid: 102 }];
+  assert.deepEqual(killTargets(100, table).groups, [100, 102]);
+});
+
+test('a pid older than its job belongs to someone else now and is not touched', () => {
+  const sent = [];
+  const table = () => [{ pid: 9, ppid: 1, pgid: 9, startedAt: 1_000 }];
+  killTree(9, { startedAt: 60_000, platform: 'linux', table, kill: (...a) => sent.push(a), warn: () => {} });
+  assert.deepEqual(sent, []);
+});
+
+test('the job is frozen before its tree is read, then every group and pid is killed', () => {
+  const sent = [];
+  const table = () => [{ pid: 9, ppid: 1, pgid: 9, startedAt: 60_000 }, { pid: 10, ppid: 9, pgid: 10, startedAt: 61_000 }];
+  killTree(9, { startedAt: 60_000, platform: 'linux', table, kill: (...a) => sent.push(a.join(' ')) });
+  assert.deepEqual(sent, ['-9 SIGSTOP', '-9 SIGKILL', '-10 SIGKILL', '10 SIGKILL', '9 SIGKILL']);
+});
+
 test('a pid the table does not know is still signalled on its own and as a group', () => {
   assert.deepEqual(killTargets(7, []), { groups: [7], pids: [7] });
 });
@@ -35,11 +54,15 @@ const JOB = `const c = require('child_process').spawn(process.execPath, ['-e', $
 function startJob() {
   const job = spawn(process.execPath, ['-e', JOB], { detached: true, stdio: ['ignore', 'pipe', 'inherit'], windowsHide: true });
   const port = new Promise((resolve, reject) => {
-    job.stdout.once('data', (chunk) => {
-      const [pid, port] = String(chunk).trim().split(' ').map(Number);
+    let text = '';
+    job.stdout.on('data', (chunk) => {
+      text += chunk;
+      if (!text.includes('\n')) return;
+      const [pid, port] = text.trim().split(' ').map(Number);
       resolve({ pid, port });
     });
     job.once('error', reject);
+    job.once('exit', () => reject(Error('the job ended before its server listened')));
   });
   return { job, port };
 }
@@ -60,7 +83,7 @@ async function freed(port) {
   return false;
 }
 
-test('cancelling a job stops the server it started in its own process group', { skip: process.platform === 'win32' }, async (t) => {
+test('cancelling a job stops the server it started in its own process group', { skip: process.platform === 'win32', timeout: 30_000 }, async (t) => {
   const { job, port } = startJob();
   const { pid: server, port: held } = await port;
   // A failure must not leave the server behind holding this test's output pipe open.
