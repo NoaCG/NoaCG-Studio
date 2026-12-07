@@ -189,7 +189,8 @@ import { publishedAdjustOf } from '../../control/hostedAdjust';
 import { formerReaders as storedFormerReaders, setFormerReaders as setStoredFormerReaders, setOwnReaderHolds } from '../../model/ownReaderHolds';
 import { hasLiveData, ownReaderRemoval, stripLiveData } from '../../control/liveData';
 import { canonical } from '../../model/publishedRecord';
-import { droppedFields, setSceneAirCues, updateCopyFromLibrary } from '../../model/shows';
+import { setSceneAirCues, updateCopyFromLibrary } from '../../model/shows';
+import { dropsSentence } from '../../control/addAgainDrops';
 import { setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds } from '../../model/shows';
 import { cueDraftReceiptUnused, forgetOwedCueEdit, keepOwedCueEdit, readOwedCueEdit } from '../../model/owedCueEdit';
 import ProductionSounds from './ProductionSounds';
@@ -4101,10 +4102,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   // step), the production gate first, and naming a field it drops before it takes the design.
   const newerDesign = poolGraphic ? newerLibraryDesign(poolGraphic, designLibrary) : undefined;
   const designUpdate = show && poolGraphic && newerDesign ? (() => {
-    const dropped = droppedFields(show, poolGraphic, newerDesign.template);
-    const cuesUsing = (show.cues ?? []).filter((c) => isGraphicCue(c) && c.sourceId === poolGraphic.id).length;
     return {
-      dropped: dropped.length ? `Update drops ${dropped.join(', ')} from ${cuesUsing} cue${cuesUsing === 1 ? '' : 's'}.` : null,
+      dropped: dropsSentence(show, poolGraphic, newerDesign.template),
       run: async () => {
         const refused = productionGateFailures([{ ...poolGraphic, template: newerDesign.template }], designLibrary);
         if (refused.length) { setRundownNote(describeProductionGate(refused)); return; }

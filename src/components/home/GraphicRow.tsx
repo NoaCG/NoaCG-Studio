@@ -6,6 +6,7 @@ import { deleteGraphic, duplicateGraphic, updateGraphic, type GraphicDoc } from 
 import { graphicKindLabel } from '../../model/types';
 import { createShowNamedChecked } from '../../model/shows';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
+import { dropsOnAdd } from '../../control/addAgainDrops';
 import { raiseStorageAlert } from '../../store/storageAlert';
 import { commitDurableWrites } from '../../model/durableStore';
 import GraphicThumb from './GraphicThumb';
@@ -354,6 +355,7 @@ export default function GraphicRow({
           newSubmitTestid="add-to-new-production"
           onAdd={(showId, showName) => addTo(showId, showName)}
           onCreate={(name) => addToNewProduction(name)}
+          drops={(showId) => dropsOnAdd(showId, [{ template: g.template, graphicId: g.id }])}
         />
       </div>
       <RowMenu items={menu} />

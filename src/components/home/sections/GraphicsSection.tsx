@@ -8,6 +8,7 @@ import {
 } from '../../../model/library';
 import { createShowNamedChecked, productionsContaining, type Show } from '../../../model/shows';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../../control/productionAdmission';
+import { dropsOnAdd } from '../../../control/addAgainDrops';
 import { raiseStorageAlert } from '../../../store/storageAlert';
 import { loadPrefs, savePrefs } from '../../../model/prefs';
 import { commitDurableWrites } from '../../../model/durableStore';
@@ -399,6 +400,9 @@ export default function GraphicsSection({
     return added;
   };
 
+  /** Adding a set again asks Update's dropped-field question first (control/addAgainDrops.ts). */
+  const dropsOfList = (showId: string, list: GraphicDoc[]) => dropsOnAdd(showId, list.map((g) => ({ template: g.template, graphicId: g.id })));
+
   /** THE pooling verb for both doors that carry a set: the bulk bar's selection and a folder
    *  taken whole. Same partial-failure report either way — the honesty of the report is the
    *  part that must not fork. Answers whether the WHOLE set landed, which is what tells the
@@ -566,6 +570,7 @@ export default function GraphicsSection({
                 onPickerOpenChange={(next) => setFolderProdOpen(next ? f : null)}
                 onAddToProduction={(showId, showName) => addListTo(showId, showName, graphicsIn(f))}
                 onCreateProduction={(name) => createProductionFrom(graphicsIn(f), name)}
+                dropsOnAdd={(showId) => dropsOfList(showId, graphicsIn(f))}
               />
             ))}
             {/* The dashed item. A folder is only a NAME on its graphics (model/library.ts), so
@@ -645,6 +650,7 @@ export default function GraphicsSection({
             newSubmitTestid="folder-new-production"
             onAdd={(showId, showName) => addListTo(showId, showName, listed)}
             onCreate={(name) => createProductionFrom(listed, name)}
+            drops={(showId) => dropsOfList(showId, listed)}
           />
           <RowMenu items={folderMenu(folderFilter)} label={`More actions for ${folderFilter}`} />
         </div>
@@ -731,6 +737,7 @@ export default function GraphicsSection({
             newSubmitTestid="bulk-new-production"
             onAdd={addSelectionTo}
             onCreate={(name) => createProductionFrom(selectedListed, name)}
+            drops={(showId) => dropsOfList(showId, selectedListed)}
           />
 
           <div className="lib-menu-host">

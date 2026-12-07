@@ -597,8 +597,14 @@ test('a removed layer saves the new version beside the earlier one; Replace anyw
   await reimportToFinish(page, v3);
   await page.getByTestId('wz-finish-reimport-replace').check();
   await expect(page.getByTestId('wz-finish-reimport')).toContainText('keeps the earlier one as Guest copy');
-  await pressAdd(page);
+  // The production door's one confirmation names the dropped field (#2412); the add then replaces
+  // the production's copy with no second question.
+  await page.getByTestId('wz-finish-production-go').click();
+  await expect(page.getByTestId('wz-finish-production-confirm')).toContainText('Cue values for role no longer match');
+  await page.getByTestId('wz-finish-production-confirm-go').click();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });
   now = await state(page);
+  expect(now.poolGuest).toEqual(['f0 name']);
   const replaced = now.library.find((g) => g.id === earlier.id)!;
   expect(replaced.fields).toEqual(['f0 name Guest name']);
   // The earlier version stays recoverable as its own graphic, work included.

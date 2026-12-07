@@ -344,3 +344,67 @@ test('a folder pools WHOLE into an existing production, through the bulk verb', 
     .click();
   await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(3);
 });
+
+test('adding again a design that drops a field a cue holds names it first, as Update does (#2412)', async ({ page }) => {
+  await seedLibrary(page, ['Strap']);
+  const row = page.locator('.lib-row', { hasText: 'Strap' });
+  await row.getByTestId('add-to-production').click();
+  await page.getByTestId('add-to-new-production-name').fill('Evening Show');
+  await page.getByTestId('add-to-new-production').click();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+
+  // A cue holds a value for the second field, and the library's design then drops that field.
+  const seeded = await page.evaluate(async () => {
+    const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
+    const { loadGraphics, updateGraphic } = await __noacgImport('/src/model/library.ts');
+    const show = loadShows().find((s) => s.name === 'Evening Show')!;
+    const doc = loadGraphics().find((g) => g.name === 'Strap')!;
+    const [kept, dropped] = doc.template.fields;
+    updateShowCue(show.id, show.cues![0].id, { values: { [dropped.field]: 'Host' } });
+    updateGraphic(doc.id, { template: { ...doc.template, html: `${doc.template.html}<!-- v2 -->`, fields: [kept] } });
+    return { showId: show.id, label: dropped.title || dropped.field };
+  });
+  await settleDurableWrites(page);
+  const copyHtml = () => page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().find((s) => s.id === id)!.graphics[0].template.html;
+  }, seeded.showId);
+  const before = await copyHtml();
+
+  await page.goto('/app#/home/graphics');
+  const menu = page.getByTestId('add-to-production-menu');
+  const target = menu.getByRole('menuitem', { name: /Evening Show/ });
+  await row.getByTestId('add-to-production').click();
+  await target.click();
+  // The first press names what goes and adds nothing.
+  await expect(page.getByTestId('production-drops')).toHaveText(`Update drops ${seeded.label} from 1 cue. Update?`);
+  await expect(menu).toBeVisible();
+  expect(await copyHtml()).toBe(before);
+  // Closing the menu cancels; opening it again asks again.
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  expect(await copyHtml()).toBe(before);
+  await row.getByTestId('add-to-production').click();
+  await expect(page.getByTestId('production-drops')).toHaveCount(0);
+  await target.click();
+  await expect(page.getByTestId('production-drops')).toBeVisible();
+  // The second press replaces it.
+  await target.click();
+  await expect(menu).toHaveCount(0);
+  await expect(row.getByTestId('production-added')).toBeVisible();
+  expect(await copyHtml()).toContain('<!-- v2 -->');
+
+  // A design that drops nothing replaces in one press, as before.
+  await page.evaluate(async () => {
+    const { loadGraphics, updateGraphic } = await __noacgImport('/src/model/library.ts');
+    const doc = loadGraphics().find((g) => g.name === 'Strap')!;
+    updateGraphic(doc.id, { template: { ...doc.template, html: `${doc.template.html}<!-- v3 -->` } });
+  });
+  await settleDurableWrites(page);
+  await page.reload();
+  await row.getByTestId('add-to-production').click();
+  await target.click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId('production-drops')).toHaveCount(0);
+  expect(await copyHtml()).toContain('<!-- v3 -->');
+});

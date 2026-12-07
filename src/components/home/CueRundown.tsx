@@ -53,6 +53,7 @@ import { armedNext, readAuto, type CueArms } from '../../control/cueAuto';
 import CueShortcutDialog from './CueShortcutDialog';
 import { cueShortcutLabel } from '../../model/cueShortcuts';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
+import { addAgainDrops } from '../../control/addAgainDrops';
 import { useAccountAuthoring } from '../AccountAuthoringGate';
 import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
@@ -326,6 +327,10 @@ export default function CueRundown({
   const typed = useStorePart(draft.part);
   const dataProblems = useDataProblems(show, sourceStatus);
   const [addPick, setAddPick] = useState('');
+  /** Update's dropped-field question, asked before adding again a graphic the production holds
+   *  (control/addAgainDrops.ts): the add waits for a second press, and a new pick cancels it. */
+  const [addArmed, setAddArmed] = useState<string | null>(null);
+  useEffect(() => setAddArmed(null), [addPick, show.id]);
   const [addOpen, setAddOpen] = useState(false);
   const libraryPick = useRef<HTMLSelectElement>(null);
   // Where the production's community pack graphics came from, said once (spec AC-5).
@@ -534,7 +539,12 @@ export default function CueRundown({
     } },
     { id: 'add-graphic', label: 'Graphic from library…', help: undefined, disabled: false, footer: false, run: () => {
       const doc = library.find(g => g.id === addPick);
-      if (doc) { const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick(''); }
+      if (doc) {
+        const drops = addAgainDrops(show, [{ template: doc.template, graphicId: doc.id }]);
+        if (drops && drops !== addArmed) { setAddArmed(drops); return; }
+        setAddArmed(null);
+        const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
+      }
       else { libraryPick.current?.scrollIntoView({ block: 'nearest' }); libraryPick.current?.focus(); }
     } },
     { id: 'production-new-graphic', label: 'New graphic…', help: 'Create a graphic using this production’s look.', disabled: false, footer: true, run: createGraphic },
@@ -1292,11 +1302,13 @@ export default function CueRundown({
           </select>
           <button
             disabled={!addPick}
+            className={addArmed ? 'armed' : undefined}
             onClick={addActions.find(a => a.id === 'add-graphic')!.run}
             data-testid="add-graphic"
           >
-            ＋ Add
+            {addArmed ? `${addArmed} Update?` : '＋ Add'}
           </button>
+          {addArmed && <button onClick={() => setAddArmed(null)} data-testid="add-graphic-cancel">Cancel</button>}
         </div>
         {addActions.filter(action => action.footer).map(action => <button key={action.id}
           className="pd-new-graphic" disabled={action.disabled} title={action.help} data-testid={action.id}

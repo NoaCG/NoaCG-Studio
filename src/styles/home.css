@@ -670,6 +670,9 @@ h2 + .lib-row,
   white-space: nowrap;
 }
 .lib-menu button:hover { background: rgba(232, 237, 242, 0.06); }
+/* Armed by the dropped-field question (home/ProductionPicker): the sentence wraps, the menu keeps its width. */
+.lib-menu button.armed { flex-wrap: wrap; color: var(--amber); }
+.lib-menu-drops { flex-basis: 100%; width: 0; white-space: normal; }
 .lib-menu .lib-menu-destructive { color: #f87171; }
 .lib-menu .lib-menu-destructive:hover { background: rgba(248, 113, 113, 0.1); }
 .lib-menu .hint { margin: 4px 8px; }
