@@ -99,7 +99,7 @@ import type { FieldDescriptor } from '../../model/fieldModel';
 import { createSheetReader, connectedFields, createSourceStatusStore, latestWriter, pathValue, type SheetLease, type SheetReader, type SheetReaderOptions } from '../../control/sheetSource';
 import { FEED_LEASE_MS, createFeedReader } from '../../control/feedSource';
 import { collectionReads, createJsonReader, jsonLeaseMs, projectJson } from '../../control/jsonSource';
-import { currentMatchPath, pickOf } from '../../control/bracketAdapter';
+import { currentMatchPath, pickMarks, pickOf } from '../../control/bracketAdapter';
 import { readExternalRegistration } from '../../control/externalSource';
 import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle } from '../../control/fileHandles';
@@ -2009,9 +2009,12 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** The tree as this page holds it: a JSON reader reads the operator's current match from it. */
   const liveDataRef = useRef(liveData);
   liveDataRef.current = liveData;
-  /** Sources the operator picked a current match on since this page's last read of them: that
-   *  read takes the pick as new, so "None" then the held match recovers whatever the timing. */
-  const freshPicks = useRef(new Set<string>());
+  /** This page's source readers, by source id, while they run. */
+  const readersRef = useRef(new Map<string, SheetReader>());
+  /** Sources the operator picked a current match on, under this page's lease, since its last read
+   *  of them: that read takes the pick as new, so "None" then the held match recovers whatever the
+   *  timing (control/bracketAdapter.ts `pickMarks`, #2473). */
+  const [freshPicks] = useState(() => pickMarks((sourceId) => readersRef.current.get(sourceId)?.claim() ?? null));
   /** An operator's write of one value to the tree: the current match's pick, and the Live dock's
    *  break deadline (OS6 K7). Published, the tree is written with the production's data key; without
    *  it the value would stay in this browser, so it is refused and said. Onto the newest tree, so a
@@ -2034,15 +2037,15 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     () => ({
       get: (sourceId: string) => pickOf(getPath(liveDataRef.current, currentMatchPath(sourceId))),
       pick: (sourceId: string, matchId: string | null) => {
-        freshPicks.current.add(sourceId);
+        freshPicks.mark(sourceId);
         if (!writeTree(currentMatchPath(sourceId), matchId ?? '', 'The current match was not picked')) {
-          freshPicks.current.delete(sourceId);
+          freshPicks.unmark(sourceId);
           return;
         }
         sourceStatus.poke(sourceId);
       },
     }),
-    [writeTree, sourceStatus],
+    [writeTree, sourceStatus, freshPicks],
   );
   const graphicsRef = useRef(show?.graphics);
   graphicsRef.current = show?.graphics;
@@ -2438,7 +2441,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                   fieldsOf,
                   registration,
                   collections: collectionReads(collectionsRef.current, sourceId),
-                  current: { pick: getPath(liveDataRef.current, currentMatchPath(sourceId)), previous, fresh: freshPicks.current.delete(sourceId) },
+                  current: { pick: getPath(liveDataRef.current, currentMatchPath(sourceId)), previous, fresh: freshPicks.take(sourceId) },
                 }),
             }),
           ] as const;
@@ -2457,6 +2460,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         return [sourceId, reader] as const;
       }),
     );
+    readersRef.current = readers;
     sourceStatus.onPoke((sourceId) => readers.get(sourceId)?.poke());
     // A reload or a closed tab runs no cleanup: let the leases go as the page leaves, so the
     // next page (or, published, the tick) reads at once instead of waiting the lease out.
@@ -2467,6 +2471,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     return () => {
       window.removeEventListener('pagehide', leave);
       for (const inbox of inboxes.values()) inbox.stop();
+      readersRef.current = new Map();
       for (const [sourceId, reader] of readers) {
         reader.stop();
         sourceStatus.set(sourceId, undefined);

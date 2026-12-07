@@ -732,6 +732,31 @@ export function resolveCurrent(
   };
 }
 
+/**
+ * The page's operator picks, to take as new at its next read (B14) - but only a read under the
+ * lease claim the pick was made under (#2473). A pick made while another reader holds the source
+ * is not marked, and a mark left when the lease lapsed or was handed over is spent unused, so a
+ * later takeover reads the memory that reader kept and a held match stays held (B12, AC-10).
+ * `claimOf` is the page's reader's claim on the source, null when it does not hold it.
+ */
+export function pickMarks(claimOf: (sourceId: string) => string | null) {
+  const marks = new Map<string, string>();
+  return {
+    mark: (sourceId: string): void => {
+      const claim = claimOf(sourceId);
+      if (claim === null) marks.delete(sourceId);
+      else marks.set(sourceId, claim);
+    },
+    unmark: (sourceId: string): void => void marks.delete(sourceId),
+    /** Whether this read takes the pick as new; the mark is spent either way. */
+    take: (sourceId: string): boolean => {
+      const claim = marks.get(sourceId);
+      marks.delete(sourceId);
+      return claim !== undefined && claim === claimOf(sourceId);
+    },
+  };
+}
+
 /** Where the operator's pick lives in the production's tree (B11). */
 export const currentMatchPath = (sourceId: string): string => `${sourcePrefix(sourceId, 'external')}.currentMatchId`;
 

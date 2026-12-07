@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import './lib/tsResolve.mjs';
 
-const { adaptBracket, readSourceAdapter, resolveCurrent, tieKey, tieLine, scoreOf, statusOf, CURRENT_MEMORY_KEY, forFields } = await import('../src/control/bracketAdapter.ts');
+const { adaptBracket, pickMarks, readSourceAdapter, resolveCurrent, tieKey, tieLine, scoreOf, statusOf, CURRENT_MEMORY_KEY, forFields } = await import('../src/control/bracketAdapter.ts');
 const { projectJson } = await import('../src/control/jsonSource.ts');
 const { nextReadState, initialStatus } = await import('../src/control/sheetSource.ts');
 const { readExternalRegistration } = await import('../src/control/externalSource.ts');
@@ -401,6 +401,39 @@ test('a pick taken on this page is new at its next read, so None then the held m
   const picked = project(true);
   assert.equal(picked.writes[`${PREFIX}.current.b.name`], 'Elm');
   assert.equal(picked.writes[`${PREFIX}.current.held`], 'false');
+});
+
+test('a pick is new only under the lease claim it was made under: a handover or a lapse never releases a held match (#2473)', () => {
+  /** This page's claim on b1 (null: another tab holds it), and its marks over that claim. */
+  let claim = null;
+  const marks = pickMarks((sourceId) => (sourceId === 'b1' ? claim : null));
+  /** One read by whoever holds the lease, with the pick in the tree; `fresh` only for this page. */
+  const step = (held, payload, fresh) =>
+    nextReadState(held, { ok: true, payload }, { sourceId: 'b1', shape: 'values', connected, project: (p, previous) => projectJson({ sourceId: 'b1', payload: p, bindings: BINDINGS, fieldsOf: (g) => FIELD_LIST[g] ?? null, registration, current: { pick: 'm3', previous, fresh } }) }, 1_000, 'this');
+  const later = ROWS();
+  later[2].away.who = 'Elm';
+
+  // Another tab holds the lease; this page picks m3 and that tab reads it as it is now.
+  marks.mark('b1');
+  let held = step({ snapshot: {}, content: null, status: initialStatus('this') }, asList(ROWS()), false).next;
+  assert.equal(JSON.parse(held.snapshot[CURRENT_MEMORY_KEY]).b, 'Dahl');
+  // This page takes the lease over; the feed has since changed m3's players: held, not moved.
+  claim = 'tab-a:1';
+  let r = step(held, asList(later), marks.take('b1'));
+  assert.equal(r.writes[`${PREFIX}.current.held`], 'true');
+  assert.equal(r.writes[`${PREFIX}.current.b.name`], undefined);
+
+  // A pick made under this page's own lease still applies at once: None, then the held match.
+  marks.mark('b1');
+  r = step(r.next, asList(later), marks.take('b1'));
+  assert.deepEqual(r.writes, { [`${PREFIX}.current.b.name`]: 'Elm', [`${PREFIX}.current.held`]: 'false' });
+
+  // A mark left when the lease lapsed is spent unused when this page claims it again.
+  held = step({ snapshot: {}, content: null, status: initialStatus('this') }, asList(ROWS()), false).next;
+  marks.mark('b1');
+  claim = 'tab-a:2';
+  r = step(held, asList(later), marks.take('b1'));
+  assert.equal(r.writes[`${PREFIX}.current.held`], 'true');
 });
 
 test('a current match two rows disagree about is held, and the line says why', () => {
