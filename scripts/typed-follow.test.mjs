@@ -1,83 +1,86 @@
 // guards: src/control/typedFollow.ts, src/control/typedSend.ts
 //
 // A TYPED OGRAF GRAPHIC ON AIR FOLLOWS ITS BOUND VALUES (#1760), in Node: the follow sends the
-// envelope the graphic aired again, with the tree's new typed values at its bound fields, only when
-// the tree moved there; never text, never the cue's unsent edits, never an older tree back. The
-// browser walk is e2e/ograf-controls.spec.ts (unpublished) and e2e/configured/ograf-typed-data.spec.ts
-// (a published source on the real log).
+// envelope the graphic aired again, with the tree's new typed values at its bound fields, whenever
+// they differ from what it airs; never text, never the cue's unsent edits. Published, only the page
+// whose own command last aired that graphic's typed data follows it. The browser walks are
+// e2e/ograf-controls.spec.ts (unpublished) and e2e/configured/ograf-typed-data.spec.ts (a
+// published source on the real log).
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { OGRAF_STANDARD, TYPED_VERSION, TYPED_READER, describeOgraf, readOgrafDeclared } = await import('../src/model/ografTyped.ts');
-const { typedSendFor, typedBoundValues } = await import('../src/control/typedSend.ts');
+const { typedSendFor, typedOutputsFor } = await import('../src/control/typedSend.ts');
 const { createTypedFollow } = await import('../src/control/typedFollow.ts');
 
-const stranger = { id: 'stranger-score', name: 'Score', main: 'graphic.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, round: { type: 'integer', minimum: 0 } } } };
-const declared = readOgrafDeclared({ v: 1, manifest: stranger });
-const schema = describeOgraf(stranger).schema;
+const manifest = { id: 'stranger-score', name: 'Score', main: 'graphic.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, round: { type: 'integer', minimum: 0 } } } };
+const declared = readOgrafDeclared({ v: 1, manifest });
+const schema = describeOgraf(manifest).schema;
 const envelope = (values) => ({ v: TYPED_VERSION, kind: 'values', standard: OGRAF_STANDARD.commit, schema, values });
 const bindings = { Results: { round: 'match.round' } };
-const presence = { showId: 's1', status: 'joined', peers: [{ kind: 'output', name: 'A', typed: TYPED_READER }] };
+const joined = { showId: 's1', status: 'joined', peers: [{ kind: 'output', name: 'A', typed: TYPED_READER }] };
 
-/** A page: its tree, what each graphic aired, and the follow's sends and refusals. */
+/** A page: its tree, what each graphic aired, its Presence, and the follow's sends and refusals.
+ *  A send airs at once, as the page's own send does. */
 function page({ published = false } = {}) {
   const follow = createTypedFollow();
   const sent = [];
   const refused = [];
-  const state = { tree: { match: { round: 2 } }, treeRead: true, typedAired: { Results: envelope({ title: 'Final', round: 2 }) } };
+  const state = { tree: { match: { round: 2 } }, treeRead: true, presence: joined, typedAired: { Results: envelope({ title: 'Final', round: 2 }) } };
   const pass = () =>
     follow.pass(
       {
         typedAired: state.typedAired,
+        unpublished: !published,
         readable: !published || state.treeRead,
-        boundOf: (graphic) => typedBoundValues(declared, bindings[graphic], state.tree),
-        decide: (graphic, aired) => typedSendFor({ typed: aired }, { declared, bindings: bindings[graphic], tree: state.tree, treeRead: state.treeRead, published, presence, showId: 's1' }),
+        decide: (graphic, aired) => typedSendFor({ typed: aired }, { declared, bindings: bindings[graphic], tree: state.tree, treeRead: state.treeRead, published: false, presence: joined, showId: 's1' }),
+        outputs: () => typedOutputsFor({ published, presence: state.presence, showId: 's1' }),
       },
-      { send: (graphic, typed) => sent.push({ graphic, typed }), refused: (graphic, reason) => refused.push(`${graphic}: ${reason}`) },
+      {
+        send: (graphic, typed) => {
+          sent.push({ graphic, typed });
+          state.typedAired = { ...state.typedAired, [graphic]: typed };
+        },
+        refused: (graphic, reason) => refused.push(`${graphic}: ${reason}`),
+      },
     );
-  return { state, pass, sent, refused };
+  const mine = new Set();
+  const hear = (msg, own) => {
+    if (own) mine.add(msg);
+    follow.heard([{ graphic: 'Results', msg }], (m) => mine.has(m));
+  };
+  return { state, pass, hear, sent, refused };
 }
 
-test('a moved bound number airs as a number in the aired envelope; the first look and an unmoved tree send nothing', () => {
+test('a moved bound number airs as a number in the aired envelope, once; air already holding it sends nothing', () => {
   const p = page();
   p.pass();
-  assert.deepEqual(p.sent, [], 'the first look is the baseline: its Take carried that tree');
+  assert.deepEqual(p.sent, [], 'air holds the tree');
   p.state.tree = { match: { round: 3 } };
   p.pass();
-  assert.equal(p.sent.length, 1);
+  p.pass();
+  assert.equal(p.sent.length, 1, 'once: the send airs it');
   assert.equal(p.sent[0].graphic, 'Results');
   assert.deepEqual(p.sent[0].typed.values, { title: 'Final', round: 3 });
   assert.equal(typeof p.sent[0].typed.values.round, 'number');
-  // The same tree again (another render) sends nothing more.
-  p.state.tree = { match: { round: 3 } };
-  p.pass();
-  assert.equal(p.sent.length, 1);
-  // An unbound part of the tree moving sends nothing.
   p.state.tree = { match: { round: 3 }, other: 1 };
   p.pass();
-  assert.equal(p.sent.length, 1);
+  assert.equal(p.sent.length, 1, 'an unbound part of the tree moving sends nothing');
 });
 
-test('the base is what the graphic aired, never its cue now; air already holding the values sends nothing', () => {
+test('the base is what the graphic airs, never its cue now; a tree that moved before the first look is caught up', () => {
   const p = page();
+  p.state.typedAired = { Results: envelope({ title: 'Edited on air', round: 1 }) };
   p.pass();
-  // Another page's follow was heard first: air holds round 4 already.
-  p.state.typedAired = { Results: envelope({ title: 'Final', round: 4 }) };
-  p.state.tree = { match: { round: 4 } };
-  p.pass();
-  assert.deepEqual(p.sent, []);
-  // A page whose tree is older than what it heard does not send it back: only a tree move sends.
-  p.state.typedAired = { Results: envelope({ title: 'Final', round: 5 }) };
-  p.pass();
-  assert.deepEqual(p.sent, []);
+  assert.deepEqual(p.sent.map((s) => s.typed.values), [{ title: 'Edited on air', round: 2 }]);
 });
 
-test('a value the schema refuses sends nothing and says so once; a graphic off air is forgotten', () => {
+test('a value the schema refuses sends nothing and says so once per reason, then follows the next good value', () => {
   const p = page();
-  p.pass();
   p.state.tree = { match: { round: 'three' } };
+  p.pass();
   p.pass();
   p.state.tree = { match: { round: 'four' } };
   p.pass();
@@ -87,31 +90,44 @@ test('a value the schema refuses sends nothing and says so once; a graphic off a
   p.state.tree = { match: { round: 6 } };
   p.pass();
   assert.deepEqual(p.sent.map((s) => s.typed.values.round), [6]);
-  // Off air: the next Take sets a new baseline, nothing is sent on the first look.
-  p.state.typedAired = {};
+});
+
+test('published: only the page whose own typed command last aired the graphic follows it', () => {
+  const p = page({ published: true });
+  p.state.tree = { match: { round: 4 } };
   p.pass();
-  p.state.typedAired = { Results: envelope({ title: 'Final', round: 6 }) };
-  p.state.tree = { match: { round: 8 } };
+  assert.deepEqual(p.sent, [], 'a page that opened after the Take follows nothing');
+  p.hear({ t: 'update', data: {}, typed: envelope({ title: 'Final', round: 2 }) }, true);
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values.round), [4], 'its own Take heard back: it follows, and catches up');
+  // Another page's Update hands the graphic to that page.
+  p.hear({ t: 'update', data: {}, typed: envelope({ title: 'Final', round: 4 }) }, false);
+  p.state.tree = { match: { round: 5 } };
+  p.pass();
+  assert.equal(p.sent.length, 1);
+  // A native or untyped command decides nothing.
+  p.hear({ t: 'update', data: { f0: 'x' } }, true);
   p.pass();
   assert.equal(p.sent.length, 1);
 });
 
-test('a published tree still loading is no change', () => {
+test('published: outputs that cannot read typed data yet hold the follow, said once; it goes when they can', () => {
   const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, typed: envelope({ title: 'Final', round: 2 }) }, true);
+  p.state.presence = { ...joined, status: 'joining' };
+  p.pass();
+  assert.deepEqual(p.refused, [], 'nothing moved: nothing to say');
+  p.state.tree = { match: { round: 7 } };
+  p.pass();
+  p.pass();
+  assert.deepEqual(p.refused, ['Results: Typed data waits until this page can see its outputs.']);
+  assert.deepEqual(p.sent, []);
+  p.state.presence = joined;
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values.round), [7]);
+  // A tree still loading is nothing to follow.
   p.state.treeRead = false;
   p.state.tree = {};
   p.pass();
-  p.state.treeRead = true;
-  p.state.tree = { match: { round: 2 } };
-  p.pass();
-  assert.deepEqual(p.sent, [], 'the first readable tree is the baseline');
-  p.state.tree = { match: { round: 9 } };
-  p.pass();
-  assert.deepEqual(p.sent.map((s) => s.typed.values.round), [9]);
-});
-
-test('only declared fields count as bound', () => {
-  assert.equal(typedBoundValues(declared, { f9: 'x' }, { x: 1 }), null);
-  assert.equal(typedBoundValues({ status: 'absent' }, { round: 'x' }, { x: 1 }), null);
-  assert.deepEqual(typedBoundValues(declared, { round: 'm.r', f9: 'x' }, { m: { r: 1 } }), { round: 1 });
+  assert.equal(p.sent.length, 1);
 });

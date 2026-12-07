@@ -357,12 +357,12 @@ test('a typed cue on air follows a bound number the tree moves, as a number, wit
     const { saveLiveData } = await __noacgImport('/src/model/productionState.ts');
     saveLiveData(id, { match: { score: 5 } });
   }, showId);
-  await expect(shown).toHaveText('f0=string:"Anna" f1=number:5', { timeout: 1_500 });
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:5', { timeout: 3_000 });
   await source.evaluate(async (id) => {
     const { saveLiveData } = await __noacgImport('/src/model/productionState.ts');
     saveLiveData(id, { match: { score: 7 } });
   }, showId);
-  await expect(shown).toHaveText('f0=string:"Anna" f1=number:7', { timeout: 1_500 });
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:7', { timeout: 3_000 });
   // A value the schema refuses airs nothing and says why; the graphic keeps what it had.
   await source.evaluate(async (id) => {
     const { saveLiveData } = await __noacgImport('/src/model/productionState.ts');

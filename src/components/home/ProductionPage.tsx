@@ -127,7 +127,7 @@ import type { Resolution, SpxTemplate } from '../../model/types';
 import { actionArgsOf, nativeOf, readOgrafDeclared, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
-import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedBoundValues, TYPED_VALUES_PART } from '../../control/typedSend';
+import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
 import { createTypedFollow } from '../../control/typedFollow';
 import { getPath, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
@@ -1649,6 +1649,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** Another screen's commands, told to the live candidates (control/selectionAir.ts
    *  `foreignSelection`); set below, once the layers' io exists. */
   const heardFromOthers = useRef<(items: { graphic: string; msg: ControlEventRow['msg'] }[]) => void>(() => {});
+  /** Which typed graphics this page follows (control/typedFollow.ts, #1760): the commands heard back say. */
+  const [typedFollow] = useState(createTypedFollow);
   /** What the sender makes of commands heard back (control/graphicVerbs.ts `heard`): a marker press
    *  that got no answer landing after all, and this page's own markers left to it. Set below, once
    *  the verbs exist. */
@@ -1671,12 +1673,13 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       }
       // Another page's save announced on the log: pull it now (control/cueShare.ts, #783).
       for (const item of items) cueShareRef.current?.heard(item.graphic, item.msg as { t: string; data?: Record<string, string> });
+      typedFollow.heard(items, sentHere);
       // Each command once, on whichever road came first.
       heardFromOthers.current(items.filter((item) => !session.applied.has(item.msg)));
       // This page's own markers are the sender's to write (control/graphicVerbs.ts `heard`).
       applyCommand(heardMarkers.current(items, (msg) => session.applied.has(msg)));
     },
-    [applyCommand, folderPlayout, session],
+    [applyCommand, folderPlayout, session, typedFollow],
   );
 
   const cues = useMemo(() => show?.cues ?? [], [show]);
@@ -3199,25 +3202,27 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     dataSession.dispatch(dispatched, liveData, runVerb);
   }, [dataSession, dispatched, liveData, dataKey, runVerb]);
   // Those graphics follow the tree here instead, in both worlds (#1760, control/typedFollow.ts): a
-  // moved bound value sends their aired envelope again with the new typed values.
+  // moved bound value sends the envelope the graphic airs again with the new typed values. Published,
+  // only from the page whose own command last aired that graphic's typed data.
   const typedFollowMemo = useRef(createTypedSendMemo());
-  const [typedFollow] = useState(createTypedFollow);
   useEffect(() => {
     const published = !!hostedSlug;
-    typedFollow.pass({
-      typedAired,
-      readable: !published || treeRead,
-      boundOf: (graphic) => typedBoundValues(declaredOf(graphic), bindings?.[graphic], liveData),
-      decide: (graphic, aired) =>
-        typedFollowMemo.current(
-          { typed: aired },
-          { declared: declaredOf(graphic), bindings: bindings?.[graphic], tree: liveData, treeRead, published, presence: livePresenceRef.current, showId: id },
-        ),
-    }, {
-      send: (graphic, typed) => void runVerb([[{ graphic, msg: { t: 'update', data: {}, typed } }]], 'Data'),
-      refused: (graphic, reason) => setNote(`${graphic}: ${reason}`),
-    });
-  }, [typedFollow, typedAired, liveData, treeRead, bindings, declaredOf, hostedSlug, id, runVerb]);
+    typedFollow.pass(
+      {
+        typedAired,
+        unpublished: !published,
+        readable: !published || treeRead,
+        // The values alone (`published: false`): the outputs are asked only when something moved.
+        decide: (graphic, aired) =>
+          typedFollowMemo.current({ typed: aired }, { declared: declaredOf(graphic), bindings: bindings?.[graphic], tree: liveData, treeRead, published: false, presence: NO_PRESENCE, showId: id }),
+        outputs: () => typedOutputsFor({ published, presence: livePresence, showId: id }),
+      },
+      {
+        send: (graphic, typed) => void runVerb([[{ graphic, msg: { t: 'update', data: {}, typed } }]], 'Data'),
+        refused: (graphic, reason) => setNote(`${graphic}: ${reason}`),
+      },
+    );
+  }, [typedFollow, typedAired, liveData, treeRead, bindings, declaredOf, hostedSlug, id, runVerb, livePresence]);
 
   /** LIVE CANDIDATES ON AIR follow their captured selector (control/selectionAir.ts): a newer
    *  revision goes out as one update of every mapped field, anything else holds the picture. An

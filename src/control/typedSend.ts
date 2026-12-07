@@ -50,10 +50,16 @@ export function typedSendFor(cue: { typed?: unknown; selection?: unknown }, fact
   }
   const send = typedForSend(cue, declared, bound);
   if (send.status !== 'ok') return send;
-  // Peers of another production (the view before its rejoin) are not this one's outputs.
-  const { presence } = facts;
-  const outputs = typedOutputsRefusal(facts.published, presence.showId === facts.showId ? presence.status : 'joining', presence.peers);
+  const outputs = typedOutputsFor(facts);
   return outputs ? { status: 'refused', reason: outputs } : send;
+}
+
+/** Why this page's outputs may not be sent typed values now, or null: every output it sees on its
+ *  own production's live topic must read them. Peers of another production (the view before its
+ *  rejoin) are not this one's outputs. */
+export function typedOutputsFor(facts: Pick<TypedSendFacts, 'published' | 'presence' | 'showId'>): string | null {
+  const { presence } = facts;
+  return typedOutputsRefusal(facts.published, presence.showId === facts.showId ? presence.status : 'joining', presence.peers);
 }
 
 /**
@@ -110,12 +116,3 @@ export function createTypedSaves(): { landed: (cueId: string, part: string, ok: 
   };
 }
 
-/** The tree's values at a graphic's bound DECLARED fields, by field (#1760, control/typedFollow.ts):
- *  what a typed graphic on air follows. Null when none of its declared fields is bound. */
-export function typedBoundValues(declared: DeclaredRead, bindings: Readonly<Record<string, string>> | undefined, tree: unknown): Record<string, JsonValue | undefined> | null {
-  if (declared.status !== 'ok' || !declared.fields || !bindings) return null;
-  const keys = new Set((declared.fields.properties ?? []).map((p) => p.key));
-  const out: Record<string, JsonValue | undefined> = {};
-  for (const [field, path] of Object.entries(bindings)) if (keys.has(field)) out[field] = getPath(tree as JsonValue, path);
-  return Object.keys(out).length ? out : null;
-}

@@ -211,12 +211,12 @@ export function mapLabelsToFields(fields: PanelFieldLike[], values: Record<strin
 /** What `/update` answers about fields of a graphic that takes typed data (#1760): a text value
  *  written here never reaches a graphic while it airs typed data, so the caller is told so, and
  *  where its value does reach air. Null when none of the written fields is typed. */
-export function typedOnlyNotice(graphic: PanelGraphicLike, data: Record<string, string>): { typedOnly: string[]; message: string } | null {
+export function typedOnlyNotice(graphic: PanelGraphicLike, data: Record<string, string>): { typedOnly: string[]; typedNote: string } | null {
   const typed = (graphic.fields ?? []).filter((f) => f.typed && f.field in data).map((f) => f.field);
   if (typed.length === 0) return null;
   return {
     typedOnly: typed,
-    message: `${graphic.name} takes typed data (${typed.join(', ')}). While its cue airs typed data, a value sent here does not reach air: send it with /api/data/patch at the path the field is bound to, and the graphic follows it.`,
+    typedNote: `${graphic.name} takes typed data (${typed.join(', ')}). While its cue airs typed data, a value sent here does not reach air: send it with /api/data/patch at the path the field is bound to, and the production page that took the cue puts it on air.`,
   };
 }
 

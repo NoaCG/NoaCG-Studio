@@ -218,5 +218,5 @@ test('a written field of a graphic that takes typed data is named in the answer,
   assert.equal(typedOnlyNotice(SCOREBUG, { f1: '2' }), null);
   const notice = typedOnlyNotice(graphic, { f0: 'Anna', f1: '2' });
   assert.deepEqual(notice?.typedOnly, ['f0']);
-  assert.match(notice!.message, /^Score takes typed data \(f0\)\. While its cue airs typed data, a value sent here does not reach air: send it with \/api\/data\/patch/);
+  assert.match(notice!.typedNote, /^Score takes typed data \(f0\)\. While its cue airs typed data, a value sent here does not reach air: send it with \/api\/data\/patch/);
 });

@@ -184,7 +184,7 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
   expect(legacy.status()).toBe(200);
   const answer = await legacy.json();
   expect(answer.typedOnly).toEqual(['f1']);
-  expect(answer.message).toContain('takes typed data');
+  expect(answer.typedNote).toContain('takes typed data');
 
   // OFF: the values come back as text and the envelope goes.
   await page.getByTestId('cue-typed-toggle').uncheck();
