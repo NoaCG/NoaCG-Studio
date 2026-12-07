@@ -75,7 +75,7 @@ test('revision, view, history, liveness and active-gesture guards retain source 
   expect(result.committed.ok).toBe(true); expect(result.duplicate.ok).toBe(false); if (!result.duplicate.ok) expect(result.duplicate.refusal.code).toBe('duplicate_transaction');
 });
 
-// The walk of scripts/editor-undo-walk.test.mjs, on the real store: the session's history and
+// The walk of scripts/editor-undo-walk.mjs, on the real store: the session's history and
 // templateStore's own are two stacks, and only a sequence shows them drifting apart.
 // Replay one seed with UNDO_SEED=<seed> UNDO_STEPS=<steps>.
 test('undo and redo restore every saved graphic over random walks on the real store', async ({ page }) => {

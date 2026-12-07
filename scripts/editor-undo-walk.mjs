@@ -1,7 +1,17 @@
-// A library: scripts/editor-undo-walk.test.mjs and e2e/editor-commands.spec.ts run it.
+// THE EDITOR UNDO WALK, run by e2e/editor-commands.spec.ts on the real store.
 //
-// THE EDITOR UNDO WALK. One self-contained function, so a test can hand its text to a browser
-// page (`runUndoWalks.toString()`): the editor's layer edits parse html with `DOMParser`.
+// Feature: editor undo and redo over a sequence of layer edits.
+// Rule: undoing a walk of up to 25 edits restores each saved graphic in turn, back to the first;
+//   redoing restores each edited one.
+// Checks: the walk in e2e/editor-commands.spec.ts; single edits, one undo and one redo, in
+//   e2e/editor-*.spec.ts.
+// Evidence: no failing walk; a failure prints its seed and the shortest failing steps.
+// Replay: UNDO_SEED=<seed> UNDO_STEPS=<steps> npm run test:e2e -- e2e/editor-commands.spec.ts -g "random walks"
+// Not covered: what the canvas renders; groups, steps, keys, paths, folders, images; the
+//   30-step history cap.
+//
+// One self-contained function, so the spec can hand its text to the page
+// (`runUndoWalks.toString()`).
 //
 // Each walk is a seeded sequence of layer edits through one `EditorSession`, with undo and redo
 // mixed in. The oracle is the list of saved graphics the walk itself recorded, never the session's
