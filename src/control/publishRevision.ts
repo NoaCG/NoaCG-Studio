@@ -7,7 +7,8 @@
 //
 //   Stored `c` equals the built one   a revision-only update: the row learns `rev`, nothing is sent
 //                                     to the outputs.
-//   Otherwise                         a full publish, conditioned on the stamp it read.
+//   Otherwise                         a full publish in parts, conditioned on the stamp it read;
+//                                     never whole (#2670 step 4).
 //
 // Off the Take's path (section 5): the payload is never turned into one string on the main thread.
 // Each graphic spec without its assets, each asset and each panel entry becomes its own `Blob` in its
@@ -257,9 +258,13 @@ export async function publishRevision(
     // Sounds are uploaded only for a full publish (a revision-only update sends nothing).
     const built = raw.soundAssets?.length ? await publishAudio(raw) : raw;
     const edited = Object.fromEntries(show.graphics.map((x) => [x.name, designEditedAt(x, library)]));
-    // ONLY WHAT CHANGED (live-publishing G4 section 4): with parts on, the difference from the stored
-    // publication; a path that cannot be used falls back once to the whole write below.
+    // ONLY WHAT CHANGED (live-publishing G4 section 4): the difference from the stored publication.
+    // ONLY IN PARTS (#2670 step 4): an automatic publish never writes the whole output, whose log a
+    // Take's commit waits behind. With parts off (the switch just turned off, before the page's
+    // next read stops the publisher) or a parts path that cannot be used, it fails transiently and
+    // retries, reading red after the second. Only the measure harness's `force` still writes whole.
     let inParts = await partialWritesOn();
+    if (!inParts && !force) return { kind: 'transient', reason: 'publishing in parts is off' };
     let body: ((ver: PayloadVersion) => Promise<Blob>) | null = null;
     /** The join page's brand as stored, from a publish in parts' answer (undefined: read it). */
     let brand: unknown = undefined;
@@ -287,7 +292,10 @@ export async function publishRevision(
           landed = 1;
           brand = got.brand;
         }
-        if (got.kind === 'fallback') inParts = false;
+        if (got.kind === 'fallback') {
+          if (!force) return { kind: 'transient', reason: 'the publish in parts did not go through' };
+          inParts = false;
+        }
       }
       if (!inParts) {
         body ??= await bodyBuilder(built, columns, panel);

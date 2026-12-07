@@ -1,7 +1,8 @@
 // AUTOMATIC UPDATES ON THE PRODUCTION PAGE (docs/work-specs/live-publishing/designs/G3.md sections 3
 // and 8). Runs the publisher (control/autoPublish.ts) for the production the page shows, only while
 // every guard is in place: the server says the publication guard is installed and the
-// `auto_publish` switch is on (`auto_publish_state`, read on open and every 30 s), the production is
+// `auto_publish` switch is on (`auto_publish_state`, read on open and every 30 s), automatic
+// publishes go in parts (`partial_writes` on, control/autoPublish.ts automaticUpdatesOn), the production is
 // published, and this page's account may publish it. Off, the page is today's page (Publish
 // changes). Decides nothing about air; it hands the publisher the browser and reports its view.
 
@@ -11,34 +12,32 @@ import { catchUpRecord, confirmedRevision, storedRevision } from '../../backend/
 import { onSyncState } from '../../backend/syncController';
 import { subscribeTeamState, getTeamState } from '../../backend/teamProductions';
 import { addGraphicToShow, loadShows, removeShowGraphic, updateShowCue, type Show } from '../../model/shows';
-import { createAutoPublisher, syncSaveWatch, teamSaveWatch, CHECK_EVERY_MS, type AutoPublishView } from '../../control/autoPublish';
+import { automaticUpdatesOn, createAutoPublisher, syncSaveWatch, teamSaveWatch, CHECK_EVERY_MS, type AutoPublishView } from '../../control/autoPublish';
 import { prefetchPublication, publishRevision, publishStepMs } from '../../control/publishRevision';
 import { loadGraphics } from '../../model/library';
 import type { CuePublished } from '../../control/hostedControl';
 import type { PayloadVersion } from '../../control/payloadVersion';
 import type { ObsScene } from '../../model/obsScenes';
-import { laterTask, partialWritesOn, setUnitPace } from '../../backend/partialWrites';
+import { laterTask, partialWritesKnown, partialWritesOn, setUnitPace } from '../../backend/partialWrites';
 import { prefetchRecordBase } from '../../backend/supabaseProvider';
 import { prefetchTeamBase } from '../../backend/teamProductions';
 import { prefetchPublishedBase, prefetchPublishedBoxes } from '../../control/publishParts';
 import { sendsIdle } from '../../control/sendsInFlight';
 import { isGraphicCue } from '../../model/controlCue.ts';
 
-/** Whether the server has the guard installed and the switch on; null while unknown. */
+/** Whether the server has the guard installed, the switch on and publishes in parts on. */
 async function readSwitch(): Promise<boolean> {
   return (await readSwitchKnown()) === true;
 }
 
 /** The same answer, or null when it could not be read: a failed read is not "off". A server without
- *  the function (no guard installed) is off. */
+ *  the function (no guard installed) is off, and so is `partial_writes` off (#2670 step 4). */
 async function readSwitchKnown(): Promise<boolean | null> {
   const sb = await getSupabase();
   if (!sb) return false;
   const { data, error } = await sb.rpc('auto_publish_state');
   if (error) return error.code === 'PGRST202' ? false : null;
-  if (!data) return false;
-  const state = data as { installed?: unknown; on?: unknown };
-  return state.installed === true && state.on === true;
+  return automaticUpdatesOn(data, () => partialWritesKnown());
 }
 
 /** The record's revision and the published one, or null when either cannot be read. */

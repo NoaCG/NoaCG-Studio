@@ -2,7 +2,8 @@
 //
 // The owner keeps three switches in `system_settings` that a person may have to flip during an
 // incident: `production_copies`, `auto_publish` and `partial_writes`, each a row whose value is
-// `{ "on": true | false }`. Flipping one used to mean a one-off script holding the admin key, which
+// `{ "on": true | false }`. Automatic updates run only while `auto_publish` AND `partial_writes`
+// are on (#2670 step 4, migration 0135). Flipping one used to mean a one-off script holding the admin key, which
 // the shell guard (scripts/hooks/production-reach.mjs) now refuses. This is the tracked tool for
 // it, listed in that guard's PRODUCTION_TOOLS, and it can touch these three keys and nothing else.
 //
