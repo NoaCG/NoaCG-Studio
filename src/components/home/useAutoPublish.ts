@@ -18,7 +18,7 @@ import { loadGraphics } from '../../model/library';
 import type { CuePublished } from '../../control/hostedControl';
 import type { PayloadVersion } from '../../control/payloadVersion';
 import type { ObsScene } from '../../model/obsScenes';
-import { laterTask, partialWritesOn, setUnitPace } from '../../backend/partialWrites';
+import { laterTask, partialWritesKnown, partialWritesOn, setUnitPace } from '../../backend/partialWrites';
 import { prefetchRecordBase } from '../../backend/supabaseProvider';
 import { prefetchTeamBase } from '../../backend/teamProductions';
 import { prefetchPublishedBase, prefetchPublishedBoxes } from '../../control/publishParts';
@@ -31,14 +31,13 @@ async function readSwitch(): Promise<boolean> {
 }
 
 /** The same answer, or null when it could not be read: a failed read is not "off". A server without
- *  the function (no guard installed) is off, and so is `partial_writes` off or unreadable. */
+ *  the function (no guard installed) is off, and so is `partial_writes` off (#2670 step 4). */
 async function readSwitchKnown(): Promise<boolean | null> {
   const sb = await getSupabase();
   if (!sb) return false;
   const { data, error } = await sb.rpc('auto_publish_state');
   if (error) return error.code === 'PGRST202' ? false : null;
-  // `partial_writes` is asked only when the rest is on, so a server with the switch off reads no more.
-  return automaticUpdatesOn(data, true) && automaticUpdatesOn(data, await partialWritesOn());
+  return automaticUpdatesOn(data, () => partialWritesKnown());
 }
 
 /** The record's revision and the published one, or null when either cannot be read. */

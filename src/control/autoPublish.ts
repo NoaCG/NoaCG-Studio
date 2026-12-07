@@ -45,11 +45,13 @@ export type PublishOutcome =
   | { kind: 'gone' };
 
 /** Whether automatic updates run: the server's `auto_publish_state` answer (the publication guard
- *  installed and the switch on) and `partial_writes` on (backend/partialWrites.ts), so that every
- *  automatic publish goes in parts. Off, the page keeps Publish changes. */
-export function automaticUpdatesOn(state: unknown, partsOn: boolean): boolean {
+ *  installed and the switch on) and `partial_writes` on, so that every automatic publish goes in
+ *  parts. `parts` (backend/partialWrites.ts partialWritesKnown) is asked only when the rest is on,
+ *  and null from it (could not be read) is null here: unknown, not off. */
+export async function automaticUpdatesOn(state: unknown, parts: () => Promise<boolean | null>): Promise<boolean | null> {
   const s = (state ?? {}) as { installed?: unknown; on?: unknown };
-  return s.installed === true && s.on === true && partsOn;
+  if (s.installed !== true || s.on !== true) return false;
+  return parts();
 }
 
 /** Whether this tab's record is a stored revision (backend/savedRevision.ts). */

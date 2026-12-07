@@ -364,9 +364,14 @@ test('F2: another tab\'s change of this production, confirmed by that tab, is no
 test('step 4: with partial_writes off the publisher is not active, whatever auto_publish_state says', async () => {
   const { automaticUpdatesOn } = await import('../src/control/autoPublish.ts');
   const on = { installed: true, on: true };
-  assert.equal(automaticUpdatesOn(on, true), true, 'both switches on');
-  assert.equal(automaticUpdatesOn(on, false), false, 'auto_publish on, partial_writes off: not active');
-  assert.equal(automaticUpdatesOn({ installed: true, on: false }, true), false, 'auto_publish off');
-  assert.equal(automaticUpdatesOn({ installed: false, on: true }, true), false, 'no guard installed');
-  assert.equal(automaticUpdatesOn(null, true), false, 'no answer');
+  let asked = 0;
+  const parts = (answer) => async () => { asked += 1; return answer; };
+  assert.equal(await automaticUpdatesOn(on, parts(true)), true, 'both switches on');
+  assert.equal(await automaticUpdatesOn(on, parts(false)), false, 'auto_publish on, partial_writes off: not active');
+  assert.equal(await automaticUpdatesOn(on, parts(null)), null, 'partial_writes unreadable: unknown, not off');
+  asked = 0;
+  assert.equal(await automaticUpdatesOn({ installed: true, on: false }, parts(true)), false, 'auto_publish off');
+  assert.equal(await automaticUpdatesOn({ installed: false, on: true }, parts(true)), false, 'no guard installed');
+  assert.equal(await automaticUpdatesOn(null, parts(true)), false, 'no answer');
+  assert.equal(asked, 0, 'partial_writes is not asked while the rest is off');
 });
