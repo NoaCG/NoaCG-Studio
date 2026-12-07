@@ -34,6 +34,7 @@ import {
   OVERFLOW_NOTE_ONE,
 } from './controlModel';
 import { MATCH_CLOCK_PAGE_JS } from './matchClockPageJs';
+import { LIVE_PRESS_PAGE_JS } from './livePress';
 import {
   CONTROLLER_SPACE_MODE_KEY,
   PREVIEW_EMPTY_LABEL,
@@ -467,21 +468,30 @@ function finishBootRead() {
   bootRead = true;
   var presses = heldPresses;
   heldPresses = [];
-  presses.forEach(function (p) { send(p.items, p.at); });
+  presses.forEach(function (p) { send(p.items, p.at, p.still); });
 }
-function send(items, at) {
+// still: a live press's instance check (livePress.ts), asked again once a held press goes.
+function send(items, at, still) {
   if (!relayOk) return;
   if (at === undefined) at = Date.now();
-  if (!bootRead) { heldPresses.push({ items: items, at: at }); return; }
+  if (!bootRead) { heldPresses.push({ items: items, at: at, still: still }); return; }
+  if (still && !still()) return;
   var clocked = withClocks(items, at);
   items = clocked.items;
   var noted = noteSent(items);
   // A send that never reached the relay holds nothing: its figures stop being the base, unless a
   // newer send has held the field since, and an imported clock it moved goes back to what the
-  // relay's log confirmed (clockFollower).
-  var release = function () { releaseSent(noted); clocked.failed(); };
+  // relay's log confirmed (clockFollower). One with no answer in its window counts as that too.
+  var answered = false;
+  var answer = function (ok) {
+    if (answered) return;
+    answered = true;
+    settleSent(noted, ok);
+    if (!ok) clocked.failed();
+  };
+  setTimeout(function () { answer(false); }, SENT_HOLD_MS);
   fetch('/relay/send', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items: items }) }).then(function (r) { if (!r.ok) release(); }, release);
+    body: JSON.stringify({ items: items }) }).then(function (r) { answer(r.ok); }, function () { answer(false); });
 }
 
 ${MATCH_CLOCK_PAGE_JS}
@@ -685,52 +695,83 @@ function feed(text) {
   document.getElementById('feed-last').textContent = ' · ' + t + '  ' + text;
 }
 
-// ── WHAT AIR WAS SENT, per graphic: the base a pinned block's press counts from. A figure this
-// page sent counts until the log shows it back; after that the log's figure does. A value typed
-// into the editor and not yet aired is never that base. ──
+// ── THE LIVE-PRESS RULE (control/livePress.ts, the production page's own copy, carried here as its
+// source): a pinned block's press acts only on the cue on its graphic's layer, and a moved figure
+// counts from what this page sent while that send is out or until the log shows it back, else
+// from what the log shows air was last sent. A value typed into the editor and not yet aired is
+// never that base. This page's rows carry no id, so its own are known by their figures. ──
+${LIVE_PRESS_PAGE_JS}
 var airedVals = {};  // graphic -> field -> value, from the program rows of the log
-var sentHolds = {};  // graphic -> field -> the sends this page made that the log has not shown yet, oldest first
 var SENT_HOLD_MS = 7000; // a send's whole window and an attempt's time, as graphicVerbs.ts waits
-var sentSeq = 0;
+// graphic -> this page's own program cue rows (a Take, an Out) not yet back in the log, oldest first.
+var ownCues = {};
+var rule = createLivePress({
+  air: function (g) { return { aired: airedVals[g] || {}, cue: pgmLive[g] || null }; },
+  // The cue the layer holds: none to act on while this page's own Take or Out there is still out.
+  holding: function (g) {
+    var mine = ownCues[g] || [];
+    var at = pgmLive[g] || null;
+    return mine.length && mine[mine.length - 1].cue !== at ? false : at;
+  },
+  setTimeout: function (run, ms) { return setTimeout(run, ms); },
+  clearTimeout: function (t) { clearTimeout(t); },
+  waitMs: SENT_HOLD_MS,
+  byValue: true
+});
 function programData(m) { return m.t === 'update' ? m.data : m.t === 'event' ? m.payload : null; }
+// Into the ledger, one entry per graphic that the send's program rows give figures; its stops and
+// cue rows noted to settle with the answer.
 function noteSent(items) {
-  var noted = [];
+  var stamp = rule.stamp();
+  var figures = {};
+  var stops = [];
+  var cues = [];
   items.forEach(function (it) {
-    var data = it.stream !== 'preview' && it.msg ? programData(it.msg) : null;
-    if (!data) return;
-    var holds = sentHolds[it.graphic] || (sentHolds[it.graphic] = {});
-    for (var k in data) {
-      var hold = { value: String(data[k]), at: Date.now(), tok: ++sentSeq };
-      // A send the log never showed stops counting after its window, so it is dropped here.
-      holds[k] = (holds[k] || []).filter(function (h) { return hold.at - h.at < SENT_HOLD_MS; });
-      holds[k].push(hold);
-      noted.push({ graphic: it.graphic, key: k, tok: hold.tok });
+    if (it.stream === 'preview' || !it.msg) return;
+    if (it.msg.t === 'stop') stops.push(it.graphic);
+    if (it.msg.t === 'cue') {
+      var cue = { cue: it.msg.cue || null };
+      (ownCues[it.graphic] || (ownCues[it.graphic] = [])).push(cue);
+      cues.push({ graphic: it.graphic, row: cue });
     }
+    var data = programData(it.msg);
+    if (!data) return;
+    var f = figures[it.graphic] || (figures[it.graphic] = {});
+    for (var k in data) f[k] = String(data[k]);
   });
-  return noted;
+  var entries = [];
+  for (var g in figures) entries.push({ graphic: g, entry: rule.book(g, stamp, figures[g]) });
+  return { stamp: stamp, entries: entries, stops: stops, cues: cues };
 }
 // A send that failed holds nothing: the newest send still out (if any) is the held figure again.
-function releaseSent(noted) {
-  noted.forEach(function (n) {
-    var list = (sentHolds[n.graphic] || {})[n.key];
-    if (list) sentHolds[n.graphic][n.key] = list.filter(function (h) { return h.tok !== n.tok; });
+// A cue row that never reached the relay names nothing; one that did counts until the log shows it.
+function settleSent(noted, ok) {
+  noted.entries.forEach(function (n) { rule.settle(n.graphic, n.entry, ok); });
+  if (ok) noted.stops.forEach(function (g) { rule.stopped(g, noted.stamp); });
+  noted.cues.forEach(function (c) {
+    var drop = function () { ownCues[c.graphic] = (ownCues[c.graphic] || []).filter(function (r) { return r !== c.row; }); };
+    if (ok) setTimeout(drop, SENT_HOLD_MS); else drop();
   });
 }
-function heldOf(graphic, key) {
-  var list = (sentHolds[graphic] || {})[key] || [];
-  return list.length ? list[list.length - 1] : null;
-}
+// A program row from the log: what it takes past is the rule's, then air's record moves.
 function noteAired(row) {
-  var data = row.stream !== 'preview' && row.msg ? programData(row.msg) : null;
-  if (!data) return;
-  var aired = airedVals[row.graphic] || (airedVals[row.graphic] = {});
-  var holds = sentHolds[row.graphic] || {};
-  for (var k in data) {
-    aired[k] = String(data[k]);
-    // The log shows a held figure: that send and every older one are answered; newer ones are out.
-    var list = holds[k] || [];
-    for (var i = list.length - 1; i >= 0; i--) if (list[i].value === aired[k]) { holds[k] = list.slice(i + 1); break; }
+  var m = row.msg;
+  if (row.stream === 'preview' || !m) return;
+  var commit = rule.hear([{ graphic: row.graphic, msg: m }]);
+  var data = programData(m);
+  if (m.t === 'stop') airedVals[row.graphic] = {};
+  if (data) {
+    var aired = airedVals[row.graphic] || (airedVals[row.graphic] = {});
+    for (var k in data) aired[k] = String(data[k]);
   }
+  commit();
+}
+// A program cue row from the log: this page's own Take or Out there, and every older one, is back.
+function noteCue(row) {
+  var cue = row.msg.cue || null;
+  var mine = ownCues[row.graphic] || [];
+  for (var i = mine.length - 1; i >= 0; i--) if (mine[i].cue === cue) { ownCues[row.graphic] = mine.slice(i + 1); break; }
+  rule.heardCue(row.graphic, cue);
 }
 // A cue's values as prepared, without the editor's unsent typing.
 function preparedValue(cue, key) {
@@ -741,11 +782,11 @@ function preparedValue(cue, key) {
   return found;
 }
 function airBase(cue, key) {
-  var held = heldOf(cue.graphic, key);
-  if (held && Date.now() - held.at < SENT_HOLD_MS) return held.value;
-  var aired = airedVals[cue.graphic] || {};
-  if (Object.prototype.hasOwnProperty.call(aired, key)) return aired[key];
-  return preparedValue(cue, key);
+  return rule.base(cue.graphic, key, preparedValue(cue, key));
+}
+// A pinned block's press: the cue on its graphic's layer, held to it after any wait.
+function pressOn(g, cue) {
+  return rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); });
 }
 
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
@@ -757,7 +798,7 @@ function airBase(cue, key) {
 // remove fields with the last such line taken out - an empty source, or a line the list does not
 // hold, leaves the list off the wire. Every road is staged into the draft and repainted into the
 // box in the same breath - the press aired it, so it is what ⟳ TAKE re-sends. ──
-function fireEvent(g, cue, e, baseOf) {
+function fireEvent(g, cue, e, baseOf, still) {
   var shown = editorCueId === cue.id;
   var payload = null;
   (e.payload || []).forEach(function (key) {
@@ -830,7 +871,7 @@ function fireEvent(g, cue, e, baseOf) {
   } else {
     items.push(eventRow);
   }
-  send(items);
+  send(items, undefined, still);
   feed('⚡ ' + e.label + ': ' + cue.graphic);
 }
 
@@ -944,7 +985,9 @@ function buildStack() {
     events.className = 'events';
     arrangedInto(events, g, function (e) {
       var cue = onAir();
-      if (cue) fireEvent(g, cue, e, function (key) { return airBase(cue, key); });
+      if (!cue) return;
+      var still = pressOn(g, cue);
+      if (still()) fireEvent(g, cue, e, function (key) { return airBase(cue, key); }, still);
     });
     if (events.firstChild) block.appendChild(events);
     // The ± LIVE NUMBERS: every number field no ⚡ event carries as payload.
@@ -968,6 +1011,8 @@ function buildStack() {
         b.onclick = function () {
           var cue = onAir();
           if (!cue) return;
+          var still = pressOn(g, cue);
+          if (!still()) return;
           var s = c.step != null ? c.step : 1;
           var next = String((parseFloat(airBase(cue, c.key)) || 0) + d[0] * s);
           if (!drafts[cue.id]) drafts[cue.id] = {};
@@ -975,7 +1020,7 @@ function buildStack() {
           if (editorCueId === cue.id && repaint[c.key]) repaint[c.key](next);
           var data = {};
           data[c.key] = next;
-          send([{ graphic: g.name, stream: 'program', msg: { t: 'update', data: data } }]);
+          send([{ graphic: g.name, stream: 'program', msg: { t: 'update', data: data } }], undefined, still);
           feed('± ' + c.label + ': ' + next + ' · ' + g.name);
         };
         pair.appendChild(b);
@@ -1155,6 +1200,7 @@ function applyRow(row) {
   var map = row.stream === 'preview' ? pvwLive : pgmLive;
   if (m.cue) map[row.graphic] = m.cue;
   else delete map[row.graphic];
+  if (map === pgmLive) noteCue(row);
   paint();
 }
 function poll() {

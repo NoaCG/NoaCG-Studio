@@ -1,0 +1,249 @@
+// guards: src/control/livePress.ts, src/control/graphicVerbs.ts, src/control/productionControllerHtml.ts
+//
+// THE LIVE-PRESS RULE (docs/work-specs/pinned-live-controls/spec.md "What a press does", #1727),
+// run three times over: on the module the production page imports (graphicVerbs.ts), on the source
+// the exported controller carries (`LIVE_PRESS_PAGE_JS`, evaluated in a context with nothing but
+// the language's own globals), and on that source as the production build emits it (Vite's own
+// rolldown, target es2017, minified). The same cases pass on all three, so the controller runs the
+// production page's rule, not a copy of it. The pages' wiring is e2e/production-controls.spec.ts
+// (the pinned block in the exported controller) and scripts/graphic-verbs.test.mjs.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const mod = await import('../src/control/livePress.ts');
+
+/** A page's script as the controller declares it: the factory, read out of a bare context. */
+const fromPageJs = (js) => {
+  const context = vm.createContext({});
+  vm.runInContext(js, context);
+  return context.createLivePress;
+};
+
+/** The module as the production build emits it: Vite's own rolldown, its target, minified. */
+async function built() {
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const fromVite = createRequire(createRequire(join(root, 'package.json')).resolve('vite'));
+  const { rolldown } = await import(pathToFileURL(fromVite.resolve('rolldown')).href);
+  const out = mkdtempSync(join(tmpdir(), 'live-press-'));
+  try {
+    const bundle = await rolldown({ input: join(root, 'src/control/livePress.ts'), transform: { target: 'es2017' } });
+    await bundle.write({ dir: out, format: 'es', minify: true, entryFileNames: 'live-press.mjs' });
+    await bundle.close();
+    return await import(pathToFileURL(join(out, 'live-press.mjs')).href);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
+const emitted = await built();
+
+const builds = [
+  ['the module', mod.createLivePress],
+  ['the page script', fromPageJs(mod.LIVE_PRESS_PAGE_JS)],
+  ['the built page script', fromPageJs(emitted.LIVE_PRESS_PAGE_JS)],
+];
+
+test('the built module carries the same page script, minified', () => {
+  assert.equal(typeof emitted.createLivePress, 'function');
+  assert.match(emitted.LIVE_PRESS_PAGE_JS, /^var createLivePress = \(/);
+});
+
+/** A page: air's record per graphic, the cue the layer holds, and timers the test fires. */
+function page(create, opts = {}) {
+  const air = {};
+  const held = {};
+  const timers = [];
+  const rule = create({
+    air: (g) => air[g] || { aired: {}, cue: null },
+    holding: (g) => (g in held ? held[g] : (air[g] || { cue: null }).cue),
+    setTimeout: (run, ms) => {
+      const t = { run, ms, gone: false };
+      timers.push(t);
+      return t;
+    },
+    clearTimeout: (t) => t && (t.gone = true),
+    waitMs: 7000,
+    byValue: opts.byValue,
+  });
+  const fire = () => timers.splice(0).forEach((t) => !t.gone && t.run());
+  /** Air's record takes a row, as a page applies one heard back. */
+  const hear = (graphic, msg) => {
+    const commit = rule.hear([{ graphic, msg }]);
+    const was = air[graphic] || { aired: {}, cue: null };
+    const fields = msg.t === 'update' ? msg.data : msg.t === 'event' ? msg.payload : null;
+    air[graphic] = { cue: was.cue, aired: msg.t === 'stop' ? {} : { ...was.aired, ...(fields || {}) } };
+    commit();
+  };
+  /** One send of figures on a graphic, as a page books it: its press number and entry. */
+  const send = (graphic, figures, oid) => {
+    const stamp = rule.stamp();
+    if (oid) rule.mine(oid, graphic, stamp);
+    return { stamp, entry: rule.book(graphic, stamp, figures) };
+  };
+  return { rule, air, held, fire, hear, send };
+}
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+for (const [name, create] of builds) {
+  test(`${name}: a press acts on its own cue only, asked again after every wait`, () => {
+    const { rule, air, held } = page(create);
+    air.Score = { aired: {}, cue: 'q1' };
+    let refused = 0;
+    const still = rule.instance('Score', 'q1', undefined, () => refused++);
+    assert.equal(still(), true);
+    // Another cue takes the layer during the wait: the press sends nothing, and says so.
+    air.Score.cue = 'q2';
+    assert.equal(still(), false);
+    assert.equal(refused, 1);
+    // Drawn for a cue the layer does not hold, or a key naming another cue than the selection drew.
+    assert.equal(rule.instance('Score', 'q1', undefined, () => {})(), false);
+    assert.equal(rule.instance('Score', 'q2', 'q9', () => {})(), false);
+    // While this page's own Take there is still out, the layer holds no cue to act on.
+    held.Score = false;
+    assert.equal(rule.instance('Score', 'q2', undefined, () => {})(), false);
+    delete held.Score;
+    assert.equal(rule.instance('Score', undefined, 'q2', () => {})(), true);
+  });
+
+  test(`${name}: presses on one graphic run in order, released when the one before never ends`, async () => {
+    const { rule, fire } = page(create);
+    const ran = [];
+    let release;
+    const first = rule.after('Score', [], Promise.resolve(), () => new Promise((r) => (release = r)).then(() => ran.push('first')));
+    const second = rule.after('Score', [], Promise.resolve(), async () => ran.push('second'));
+    const other = rule.after('Clock', [], Promise.resolve(), async () => ran.push('other'));
+    await other;
+    await tick();
+    assert.deepEqual(ran, ['other'], 'another graphic does not wait; the second press on Score does');
+    release();
+    await first;
+    await second;
+    assert.deepEqual(ran, ['other', 'first', 'second']);
+    // One that fails still lets the next go; one that never ends lets it go after the window.
+    await rule.after('Score', [], Promise.resolve(), async () => Promise.reject(new Error('x'))).catch(() => {});
+    rule.after('Score', [], Promise.resolve(), () => new Promise(() => {}));
+    let third = false;
+    const late = rule.after('Score', [], Promise.resolve(), async () => (third = true));
+    await tick();
+    assert.equal(third, false);
+    fire();
+    await late;
+    assert.equal(third, true);
+  });
+
+  test(`${name}: a press also waits for the page's own sends of the graphic it names`, async () => {
+    const { rule } = page(create);
+    let take;
+    const out = new Promise((r) => (take = r));
+    let went = false;
+    const press = rule.after('Score', [out], Promise.resolve(), async () => (went = true));
+    await tick();
+    assert.equal(went, false);
+    take();
+    await press;
+    assert.equal(went, true);
+  });
+
+  test(`${name}: a moved figure counts from what this page sent while that send is out, else from air`, () => {
+    const { rule, air, hear, send } = page(create);
+    air.Score = { aired: { a: '2' }, cue: 'q1' };
+    // A correction typed in PREP is the fallback only, never over air.
+    assert.equal(rule.base('Score', 'a', '20'), '2');
+    assert.equal(rule.base('Score', 'b', '20'), '20');
+    // Two goals in one round trip are two points.
+    const one = send('Score', { a: '3' }, 'o1');
+    assert.equal(rule.base('Score', 'a', '20'), '3');
+    const two = send('Score', { a: '4' }, 'o2');
+    assert.equal(rule.base('Score', 'a', '20'), '4');
+    // The newer send fails: it gives nothing back, and the one still out is the base again.
+    rule.settle('Score', two.entry, false);
+    assert.equal(rule.base('Score', 'a', '20'), '3');
+    // Landed, it stays the base until air's record shows it back, then air is.
+    rule.settle('Score', one.entry, true);
+    assert.equal(rule.base('Score', 'a', '20'), '3');
+    hear('Score', { t: 'update', data: { a: '3' }, oid: 'o1' });
+    assert.equal(rule.base('Score', 'a', '20'), '3');
+    // Another screen's row moves the figure: while this page's send is out, that send is still
+    // the base; once it landed, the other screen's row stands over it.
+    const three = send('Score', { a: '4' }, 'o3');
+    hear('Score', { t: 'update', data: { a: '9' } });
+    assert.equal(rule.base('Score', 'a', '20'), '4');
+    rule.settle('Score', three.entry, true);
+    assert.equal(rule.base('Score', 'a', '20'), '9');
+  });
+
+  test(`${name}: an own row is told by its id, not its figure`, () => {
+    const { rule, air, hear, send } = page(create);
+    air.Score = { aired: { a: '1' }, cue: 'q1' };
+    const s1 = send('Score', { a: '2' }, 'o1');
+    rule.settle('Score', s1.entry, true);
+    const s2 = send('Score', { a: '3' }, 'o2');
+    rule.settle('Score', s2.entry, true);
+    // Air shows the first back: the second is still the base.
+    hear('Score', { t: 'update', data: { a: '2' }, oid: 'o1' });
+    assert.equal(rule.base('Score', 'a', undefined), '3');
+    // A row of another screen with the same figure as this page's first is not this page's.
+    hear('Score', { t: 'update', data: { a: '2' } });
+    assert.equal(rule.base('Score', 'a', undefined), '2');
+  });
+
+  test(`${name}: with no ids, an own row is known by its figures`, () => {
+    const { rule, air, hear, send } = page(create, { byValue: true });
+    air.Score = { aired: { a: '1' }, cue: 'q1' };
+    const s1 = send('Score', { a: '2' });
+    rule.settle('Score', s1.entry, true);
+    const s2 = send('Score', { a: '3' });
+    rule.settle('Score', s2.entry, true);
+    hear('Score', { t: 'update', data: { a: '2' } });
+    assert.equal(rule.base('Score', 'a', undefined), '3', 'the first back; the second still counts');
+    hear('Score', { t: 'update', data: { a: '3' } });
+    assert.equal(rule.base('Score', 'a', undefined), '3');
+    hear('Score', { t: 'update', data: { a: '7' } });
+    assert.equal(rule.base('Score', 'a', undefined), '7');
+  });
+
+  test(`${name}: an Out, a new cue or a reseed ends what was sent before`, () => {
+    const { rule, air, hear, send } = page(create);
+    air.Score = { aired: { a: '1' }, cue: 'q1' };
+    const s1 = send('Score', { a: '2' }, 'o1');
+    rule.settle('Score', s1.entry, true);
+    const out = rule.stamp();
+    rule.stopped('Score', out);
+    assert.equal(rule.base('Score', 'a', '0'), '1');
+    // A stop heard clears air's record.
+    send('Score', { a: '5' }, 'o2').entry.landed = true;
+    hear('Score', { t: 'stop' });
+    assert.equal(rule.base('Score', 'a', '0'), '0');
+    // A cue that moved with no row heard stands over every field.
+    air.Score = { aired: { a: '1' }, cue: 'q1' };
+    rule.account('Score');
+    send('Score', { a: '6' }, 'o3').entry.landed = true;
+    air.Score = { aired: { a: '1' }, cue: 'q2' };
+    assert.equal(rule.base('Score', 'a', '0'), '1');
+    // A cue row heard moves the cue without taking a figure past.
+    send('Score', { a: '8' }, 'o4').entry.landed = true;
+    rule.heardCue('Score', 'q3');
+    air.Score = { aired: { a: '1' }, cue: 'q3' };
+    assert.equal(rule.base('Score', 'a', '0'), '8');
+    // Air's record moved with no row: a reseed stands over the send too.
+    air.Score = { aired: { a: '4' }, cue: 'q3' };
+    assert.equal(rule.base('Score', 'a', '0'), '4');
+  });
+
+  test(`${name}: a late answer writes only what no newer send replaced`, () => {
+    const { rule, air, send } = page(create);
+    air.Score = { aired: {}, cue: 'q1' };
+    const s1 = send('Score', { a: '2', b: '1' }, 'o1');
+    const s2 = send('Score', { a: '3' }, 'o2');
+    rule.settle('Score', s2.entry, true);
+    rule.settle('Score', s1.entry, true);
+    assert.deepEqual({ ...rule.unreplaced('Score', { a: '2', b: '1' }, s1.stamp) }, { b: '1' });
+    assert.equal(rule.nextStamp(), s2.stamp + 1);
+  });
+}

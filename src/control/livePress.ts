@@ -1,0 +1,288 @@
+// THE LIVE-PRESS RULE, written once (docs/work-specs/pinned-live-controls/spec.md "What a press
+// does", #1727): what a live press acts on, the order presses on one graphic run in, and the figure
+// a moved field counts from.
+//
+// - THE INSTANCE (`instance`): a press names the cue on its graphic's layer at the press and is
+//   asked again after every wait; another cue there by then and it sends nothing.
+// - THE ORDER (`after`): presses on one graphic run one after another, each after the one before
+//   it and the waits its page names, released after `waitMs` if those never end.
+// - THE BASE (`book`, `settle`, `hear`, `base`): per graphic, in press order, this page's own sends
+//   that carry figures, each pending until its answer, then landed or gone. A moved field counts
+//   from the newest such send that carries it while it is out, or once landed until air's record
+//   took it past; else from what air was last sent. A send that did not reach the output leaves at
+//   once. A row heard back is this page's own by the id its command was sent with (`mine`), never
+//   by its figure, so another screen's row of the same figure is still another screen's.
+//
+// Two pages use it: the production page (graphicVerbs.ts) imports it, and the exported controller
+// (productionControllerHtml.ts), which ships as one self-contained file, carries its source
+// (`LIVE_PRESS_PAGE_JS`). So `createLivePress` IS ITS OWN WHOLE SCOPE: it reads nothing outside its
+// body, and its body uses no syntax the build lowers into a shared helper (no object spread or rest,
+// no `?.`, no `??`), so its `toString()` runs anywhere as it is. scripts/live-press.test.mjs runs the
+// rules on the module, on that source, and on the module as the production build emits it.
+
+/** Air's record for one graphic as the page holds it: the figures last sent there and the cue it airs. */
+export type AirNow = { aired: Record<string, string>; cue: string | null };
+
+export type LivePressIo = {
+  /** Air's record for this graphic now. */
+  air: (graphic: string) => AirNow;
+  /** The cue a live press may act on now: the cue on the layer, null for none, false while this
+   *  page's own presses out there and the record disagree. */
+  holding: (graphic: string) => string | null | false;
+  setTimeout: (run: () => void, ms: number) => unknown;
+  clearTimeout: (timer: unknown) => void;
+  /** How long a press waits for the one before it before going anyway. */
+  waitMs: number;
+  /** A page whose commands carry no id (the exported controller, whose relay rows are pinned as
+   *  sent): a row heard back is its own when its figures are those of one of its sends still in the
+   *  ledger, the newest such. Another screen's row of the same figures then reads as its own, which
+   *  only ends that send's hold early: the base is air's figure, which is the same figure. */
+  byValue?: boolean;
+};
+
+/** One send's figures on one graphic in the ledger. */
+export type LedgerEntry = { stamp: number; figures: Record<string, string>; landed: boolean; past: Set<string> };
+
+/** A command heard back from the log, as the ledger reads it. */
+export type HeardItem = { graphic: string; msg: { t: string; oid?: unknown; data?: unknown; payload?: unknown } };
+
+export type LivePress = {
+  /** The press number the next send takes. */
+  nextStamp: () => number;
+  /** Take a press number now. */
+  stamp: () => number;
+  /** Book one send's figures on a graphic, pending. */
+  book: (graphic: string, stamp: number, figures: Record<string, string>) => LedgerEntry;
+  /** The send's answer: landed, or gone (it gives nothing back). */
+  settle: (graphic: string, entry: LedgerEntry, reached: boolean) => void;
+  /** An Out pressed at `stamp` reached the output: nothing pressed before it is a base. */
+  stopped: (graphic: string, stamp: number) => void;
+  /** A command this page sent with `oid` at press `stamp`. */
+  mine: (oid: string, graphic: string, stamp: number) => void;
+  /** Commands heard back, before the page applies them: `claimed` says one was already applied
+   *  here. Returns what to call once they are applied. */
+  hear: (items: readonly HeardItem[], claimed?: (msg: unknown) => boolean) => () => void;
+  /** A cue row heard: the layer's cue moved with a row, not with none. */
+  heardCue: (graphic: string, cue: string | null) => void;
+  /** This page's own move of air's record: it takes no entry past. */
+  own: (graphics: readonly string[], apply: () => void) => void;
+  /** Settle what air's record did since last read. */
+  account: (graphic: string) => void;
+  /** What a moved field counts from (`fallback` when neither the ledger nor air holds it). */
+  base: (graphic: string, key: string, fallback: string | undefined) => string | undefined;
+  /** The figures no send pressed after `stamp` replaced: what a late answer may still write. */
+  unreplaced: (graphic: string, figures: Record<string, string>, stamp: number) => Record<string, string>;
+  /** Capture the cue a live press acts on; `still()` asks again after a wait and calls `refused`
+   *  once when the answer is no. `drawn` is the cue the press's selection drew, `named` the one its
+   *  key named. */
+  instance: (graphic: string, drawn: string | undefined, named: string | undefined, refused: () => void) => () => boolean;
+  /** Run `press` after the press before it on this graphic and `waits`, and after `gate`. */
+  after: <T>(graphic: string, waits: readonly Promise<unknown>[], gate: Promise<unknown>, press: () => Promise<T>) => Promise<T>;
+};
+
+export function createLivePress(io: LivePressIo): LivePress {
+  const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+  const copy = (o: Record<string, string> | undefined): Record<string, string> => {
+    const out: Record<string, string> = {};
+    if (o) for (const k in o) if (has(o, k)) out[k] = o[k];
+    return out;
+  };
+  const figuresOf = (msg: HeardItem['msg']): Record<string, string> | undefined =>
+    (msg.t === 'update' ? msg.data : msg.t === 'event' ? msg.payload : undefined) as Record<string, string> | undefined;
+  const oidOf = (msg: HeardItem['msg']) => (typeof msg.oid === 'string' && msg.oid.length > 0 ? msg.oid : null);
+
+  // ── THE SENT-FIGURE LEDGER ──
+  const ledger = new Map<string, LedgerEntry[]>();
+  let sendSeq = 0;
+  /** This page's commands that move air's record, by the id they were sent with. */
+  const ownFigures = new Map<string, { graphic: string; stamp: number }>();
+  /** Air's record and the cue as the ledger last accounted for them. A field that differs when next
+   *  read moved with no row heard (a reseed): it stands over every entry, as another screen's row
+   *  does; a cue that moved so stands over every field. */
+  const seen = new Map<string, AirNow>();
+  const entries = (graphic: string) => ledger.get(graphic) || [];
+  const passed = (graphic: string, keys: readonly string[] | null, upTo: number) => {
+    for (const entry of entries(graphic)) if (entry.stamp <= upTo) for (const key of keys || Object.keys(entry.figures)) entry.past.add(key);
+  };
+  const airNow = (graphic: string): AirNow => {
+    const now = io.air(graphic);
+    return { aired: copy(now.aired), cue: now.cue };
+  };
+  const account = (graphic: string) => {
+    const now = airNow(graphic);
+    const was = seen.get(graphic);
+    if (was && was.cue !== now.cue) passed(graphic, null, Infinity);
+    else if (was) {
+      const keys = Object.keys(was.aired).concat(Object.keys(now.aired)).filter((key, i, all) => all.indexOf(key) === i);
+      passed(graphic, keys.filter((key) => was.aired[key] !== now.aired[key]), Infinity);
+    }
+    seen.set(graphic, now);
+  };
+  const own = (graphics: readonly string[], apply: () => void) => {
+    for (const graphic of graphics) account(graphic);
+    apply();
+    for (const graphic of graphics) seen.set(graphic, airNow(graphic));
+  };
+  /** The entries still able to decide something: every pending one, and every landed one with a
+   *  field that air's record has not taken past and no newer landed entry carries, or with a pending
+   *  entry older than it (which a late answer is judged against, `unreplaced`). The rest go. */
+  const live = (list: readonly LedgerEntry[]) =>
+    list.filter(
+      (e, i) =>
+        !e.landed ||
+        list.slice(0, i).some((o) => !o.landed) ||
+        Object.keys(e.figures).some((key) => !e.past.has(key) && !list.slice(i + 1).some((n) => n.landed && key in n.figures)),
+    );
+  const book = (graphic: string, stamp: number, figures: Record<string, string>) => {
+    account(graphic);
+    const entry: LedgerEntry = { stamp, figures, landed: false, past: new Set() };
+    ledger.set(graphic, live(entries(graphic)).concat([entry]));
+    return entry;
+  };
+  const settle = (graphic: string, entry: LedgerEntry, reached: boolean) => {
+    if (reached) entry.landed = true;
+    else ledger.set(graphic, entries(graphic).filter((e) => e !== entry));
+  };
+  const mine = (oid: string, graphic: string, stamp: number) => {
+    ownFigures.set(oid, { graphic, stamp });
+    for (const old of ownFigures.keys()) if (ownFigures.size > 1024) ownFigures.delete(old);
+  };
+  /** The newest send in the ledger whose figures include all of these, by press number. */
+  const sameFigures = (graphic: string, fields: Record<string, string>) => {
+    const list = entries(graphic);
+    for (let i = list.length - 1; i >= 0; i--) {
+      const e = list[i];
+      if (Object.keys(fields).every((k) => has(e.figures, k) && e.figures[k] === String(fields[k]))) return e.stamp;
+    }
+    return null;
+  };
+  const hear = (items: readonly HeardItem[], claimed?: (msg: unknown) => boolean) => {
+    // Before any of them: the page applies them all after this returns, so what they will leave on
+    // air's record is booked as accounted only once they are applied (the returned commit).
+    items.map((item) => item.graphic).filter((g, i, all) => all.indexOf(g) === i).forEach(account);
+    const taken: { graphic: string; fields: Record<string, string> | undefined }[] = [];
+    for (const item of items) {
+      // A command air's record is about to take. It takes its fields past every send pressed no
+      // later than it: this page's own row past its own send and older ones, another screen's row
+      // (or one with no id this page knows) past all. One this page already applied here moves
+      // nothing, and says only that it committed: older own sends are past it. A stop clears the
+      // record, every field.
+      const fields = figuresOf(item.msg);
+      const id = oidOf(item.msg);
+      const known = id === null ? undefined : ownFigures.get(id);
+      const ownStamp = known && known.graphic === item.graphic ? known.stamp : id === null && io.byValue && fields ? sameFigures(item.graphic, fields) : null;
+      const applied = !!claimed && !!claimed(item.msg);
+      if ((!fields && item.msg.t !== 'stop') || (applied && ownStamp === null)) continue;
+      passed(item.graphic, fields ? Object.keys(fields) : null, ownStamp === null ? Infinity : applied ? ownStamp - 1 : ownStamp);
+      if (!applied) taken.push({ graphic: item.graphic, fields });
+    }
+    return () => {
+      for (const t of taken) {
+        const was = seen.get(t.graphic) as AirNow;
+        const aired = t.fields ? copy(was.aired) : {};
+        if (t.fields) for (const k in t.fields) if (has(t.fields, k)) aired[k] = t.fields[k];
+        seen.set(t.graphic, { aired, cue: was.cue });
+      }
+    };
+  };
+  const heardCue = (graphic: string, cue: string | null) => {
+    const was = seen.get(graphic) || airNow(graphic);
+    seen.set(graphic, { aired: was.aired, cue });
+  };
+  const base = (graphic: string, key: string, fallback: string | undefined) => {
+    account(graphic);
+    const carrying = entries(graphic).filter((e) => key in e.figures);
+    const last = carrying[carrying.length - 1];
+    if (last && !(last.landed && last.past.has(key))) return last.figures[key];
+    const aired = io.air(graphic).aired;
+    return aired && has(aired, key) && aired[key] !== undefined ? aired[key] : fallback;
+  };
+  const unreplaced = (graphic: string, figures: Record<string, string>, stamp: number) => {
+    const newer = entries(graphic).filter((e) => e.landed && e.stamp > stamp);
+    const out: Record<string, string> = {};
+    for (const key in figures) if (has(figures, key) && !newer.some((e) => key in e.figures)) out[key] = figures[key];
+    return out;
+  };
+
+  // ── THE INSTANCE A LIVE PRESS ACTS ON ──
+  const instance = (graphic: string, drawn: string | undefined, named: string | undefined, refused: () => void) => {
+    const at = io.holding(graphic);
+    // Held to both: a press whose selection drew one cue and whose key named another would read one
+    // cue's values and act on the other's layer, so it goes nowhere.
+    const want = drawn !== undefined ? drawn : named;
+    const disagree = drawn !== undefined && named !== undefined && drawn !== named;
+    const captured = at === false || disagree || (want !== undefined && want !== at) ? false : at;
+    return () => {
+      if (captured !== false && io.holding(graphic) === captured) return true;
+      refused();
+      return false;
+    };
+  };
+
+  // ── ONE PRESS AFTER ANOTHER, per graphic ──
+  /** Each graphic's last press, which the next one waits for. */
+  const presses = new Map<string, Promise<void>>();
+  /** Each graphic's last press's gate, which the next one's fallback counts from. */
+  const pressGates = new Map<string, Promise<unknown>>();
+  const quiet = (p: Promise<unknown>) =>
+    p.then(
+      () => undefined,
+      () => undefined,
+    );
+  const after = <T>(graphic: string, waits: readonly Promise<unknown>[], gate: Promise<unknown>, press: () => Promise<T>): Promise<T> => {
+    const before = presses.get(graphic);
+    const all = (before ? [before as Promise<unknown>] : []).concat(waits);
+    // The press before this one may still be in its gate: its send's window counts from its end.
+    const gateBefore = pressGates.get(graphic) || Promise.resolve();
+    let timer: unknown;
+    let started = false;
+    const waited =
+      all.length > 0
+        ? Promise.race([
+            Promise.all(all),
+            gateBefore.then(
+              () =>
+                new Promise<void>((resolve) => {
+                  if (!started) timer = io.setTimeout(resolve, io.waitMs);
+                }),
+            ),
+          ])
+        : Promise.resolve();
+    const ran = Promise.all([waited, gate]).then(() => {
+      started = true;
+      io.clearTimeout(timer);
+      return press();
+    });
+    pressGates.set(graphic, gate);
+    void quiet(gate).then(() => {
+      if (pressGates.get(graphic) === gate) pressGates.delete(graphic);
+    });
+    // The next press waits for this one whether or not it failed.
+    const done = quiet(ran);
+    presses.set(graphic, done);
+    void done.then(() => {
+      if (presses.get(graphic) === done) presses.delete(graphic);
+    });
+    return ran;
+  };
+
+  return {
+    nextStamp: () => sendSeq + 1,
+    stamp: () => (sendSeq += 1),
+    book,
+    settle,
+    stopped: (graphic, stamp) => passed(graphic, null, stamp - 1),
+    mine,
+    hear,
+    heardCue,
+    own,
+    account,
+    base,
+    unreplaced,
+    instance,
+    after,
+  };
+}
+
+/** `createLivePress` as a page's script declares it: the exported controller's copy. */
+export const LIVE_PRESS_PAGE_JS = `var createLivePress = (${String(createLivePress)});`;
