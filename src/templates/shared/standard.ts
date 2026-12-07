@@ -194,10 +194,9 @@ export function maskLine(
  * max-width) makes room for it. `max-width: 100%` keeps the line inside its mask, so a word that
  * cannot fit even then still breaks rather than being cut off.
  */
-export function keepWordsWholeCss(prefix: string, classes: string[]): string {
-  const selector = classes.map((c) => `.${prefix}-mask > .${c}`).join(',\n');
+export function keepWordsWholeCss(prefix: string, lineClass: string): string {
   return `/* A name breaks at a space or a hyphen first; only a word too long for its column breaks. */
-${selector} {
+.${prefix}-mask > .${lineClass} {
   overflow-wrap: break-word;       /* the longest word is the line's minimum, so its column makes room */
   max-width: 100%;                 /* never wider than its mask: a word that still cannot fit breaks */
 }`;

@@ -139,7 +139,7 @@ ${maskLines([
   display: none;  /* an empty field takes no space at all */
 }
 
-${keepWordsWholeCss('lower-third', ['lower-third-quiet-name'])}`,
+${keepWordsWholeCss('lower-third', 'lower-third-quiet-name')}`,
     // No .lower-third-accent element: this design's accent dose is the role's colour, and an
     // accent BAR would undo the point of a strap whose only drawn mark is one hairline.
     hasAccent: false,

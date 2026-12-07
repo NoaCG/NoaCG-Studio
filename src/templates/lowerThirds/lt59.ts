@@ -178,7 +178,7 @@ ${maskLines([maskLine('lower-third', o, 3, 'lower-third-publication', '        '
   display: none;  /* an empty field takes no space at all */
 }
 
-${keepWordsWholeCss('lower-third', ['lower-third-writer'])}`,
+${keepWordsWholeCss('lower-third', 'lower-third-writer')}`,
     hasAccent: true,
   }),
 );
