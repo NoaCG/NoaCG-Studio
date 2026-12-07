@@ -172,3 +172,89 @@ test(`a lower third keeps its text on the frame when the operator types a long n
   expect(report, `${unsafe.length} of ${measured.length} lower thirds put text outside the safe `
     + `area with a ${LONG_NAME.length}-character name`).toBe('');
 });
+
+// A NAME BREAKS AT ITS HYPHEN, NEVER INSIDE A WORD (#3099).
+//
+// lt59 "Byline Serif" put the stress frame's long name on air as "Konstantopoulo / s- /
+// Vandermeulen": the shared `overflow-wrap: anywhere` told its grid the name could be one letter
+// wide, so the column beside it took the room. Nothing above catches that - every letter stayed
+// inside the safe area. A design that sets a name with `keepWordsWholeCss` (shared/standard.ts)
+// promises its name breaks at a space or a hyphen; this holds it to that on the stress frame
+// itself, the frame `noacg screenshot --state stress` shows. Which designs carry the promise is
+// read off their emitted CSS, never listed here.
+//
+// MUTATION-TESTED: with main's `anywhere` back in the rule, lt59, lt60 and lt34 all go red on
+// "Konstantopoulo|s-". A word too long for its column may still break, which is why the check is
+// a break BETWEEN two letters: lt34's capped panel is a few pixels short of "Konstantopoulos-"
+// with its tracking, so it sets "Konstantopoulos / -Vandermeulen", whole words on both lines.
+const KEEPS_WORDS = 'A name breaks at a space or a hyphen first';
+
+test(`a name line that keeps its words breaks at a space or hyphen on the stress frame${SCOPE_NOTE}`, async ({ page }) => {
+  test.skip(categoryOutOfScope('lower-third'), 'no lower third is in scope');
+  test.setTimeout(120_000);
+  await toApp(page);
+
+  const result = await page.evaluate(async ({ marker, only }: { marker: string; only: string[] | null }) => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const { stressData } = await __noacgImport('/src/validation/stressValues.ts');
+
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;border:0;transform:scale(0.25);transform-origin:0 0;z-index:99999';
+    document.body.appendChild(frame);
+
+    const checked: string[] = [];
+    const breaks: string[] = [];
+    const isWordChar = (c: string) => /[\p{L}\p{N}]/u.test(c);
+    for (const variant of CATALOG['lower-third'] ?? []) {
+      if (only && !only.includes(variant.id)) continue;
+      const template = variant.create({});
+      if (!template.css.includes(marker)) continue;
+      checked.push(variant.id);
+      const settled = new Promise((resolve) => {
+        const onBox = (e: MessageEvent) => {
+          if (e.source !== frame.contentWindow || e.data?.type !== 'spx-preview-box') return;
+          window.removeEventListener('message', onBox);
+          resolve(null);
+        };
+        window.addEventListener('message', onBox);
+      });
+      frame.srcdoc = composeDocument(template, { settleWithData: JSON.stringify(stressData(template)) });
+      await settled;
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+      // The rule's own selector names the lines it covers: `.lower-third-mask > .<class>`.
+      const doc = frame.contentDocument!;
+      const classes = [...template.css.matchAll(/\.lower-third-mask > \.([\w-]+)/g)].map((m) => m[1]);
+      for (const cls of new Set(classes)) {
+        for (const el of doc.querySelectorAll(`.lower-third-mask > .${cls}`)) {
+          const text = el.firstChild;
+          if (!text || text.nodeType !== Node.TEXT_NODE) continue;
+          const t = (text as Text).data;
+          const range = doc.createRange();
+          let lastTop: number | null = null;
+          for (let i = 0; i < t.length; i++) {
+            if (t[i] === ' ') continue;
+            range.setStart(text, i);
+            range.setEnd(text, i + 1);
+            const r = range.getClientRects()[0];
+            if (!r) continue;
+            // A new line that starts between two letters of one word.
+            if (lastTop !== null && r.top - lastTop > r.height / 2
+              && isWordChar(t[i - 1]) && isWordChar(t[i])) {
+              breaks.push(`${variant.id} #${el.id}: "${t.slice(0, i)}|${t.slice(i)}"`);
+            }
+            lastTop = r.top;
+          }
+        }
+      }
+    }
+    frame.remove();
+    return { checked, breaks };
+  }, { marker: KEEPS_WORDS, only: ONLY_DESIGNS });
+
+  // Unscoped, the design this was written for has to be among the checked, or a rename of the
+  // marker would turn the gate vacuous while it still read green.
+  if (!ONLY_DESIGNS) expect(result.checked, 'designs carrying the keep-words rule').toContain('lt59');
+  expect(result.breaks.join('\n'), `a name line broke inside a word in ${result.checked.join(', ')}`).toBe('');
+});

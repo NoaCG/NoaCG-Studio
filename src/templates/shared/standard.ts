@@ -183,6 +183,26 @@ export function maskLine(
   );
 }
 
+/**
+ * Let a name line break at a space or a hyphen before it ever breaks inside a word (#3099).
+ *
+ * The shared `.{prefix}-mask > span { overflow-wrap: anywhere }` keeps a too-long word inside its
+ * mask, but it also tells the layout the line can be one letter wide, so a grid or flex column
+ * beside other text gets squeezed below the name's longest word and "Konstantopoulos-" goes on
+ * air as "Konstantopoulo / s-". `break-word` reports the longest word as the line's minimum
+ * instead, so a column whose own minimum follows its content (min-width: auto, held by its
+ * max-width) makes room for it. `max-width: 100%` keeps the line inside its mask, so a word that
+ * cannot fit even then still breaks rather than being cut off.
+ */
+export function keepWordsWholeCss(prefix: string, classes: string[]): string {
+  const selector = classes.map((c) => `.${prefix}-mask > .${c}`).join(',\n');
+  return `/* A name breaks at a space or a hyphen first; only a word too long for its column breaks. */
+${selector} {
+  overflow-wrap: break-word;       /* the longest word is the line's minimum, so its column makes room */
+  max-width: 100%;                 /* never wider than its mask: a word that still cannot fit breaks */
+}`;
+}
+
 /** Join the emitted mask lines of `maskLine`, dropping the ones the options left out. */
 export function maskLines(parts: string[]): string {
   return parts.filter((p) => p !== '').join('\n');
