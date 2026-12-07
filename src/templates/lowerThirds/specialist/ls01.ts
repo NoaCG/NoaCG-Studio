@@ -13,6 +13,8 @@
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { defineVariant } from '../shared';
 import { duoGridCss, duoSplitBalanced, personColumn } from './shared';
+import { keepWordsWholeCss } from '../../shared/standard';
+import { keepWordsFitJs } from '../../shared/keepWords';
 
 export const ls01: TemplateVariant = defineVariant(
   {
@@ -101,8 +103,12 @@ ${duoGridCss({ gap: 'calc(34px * var(--scale))', columnMax: 'calc(520px * var(--
   color: var(--label-color);        /* the family's label color */
   margin-top: calc(8px * var(--scale));  /* tied to the name above it */
   text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);  /* same reason as the name */
-}`,
+}
+
+/* A long name comes down in size before a word breaks; the layout keeps its measure (#3108). */
+${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}`,
       hasAccent: true,
+      runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name'),
     };
   },
 );

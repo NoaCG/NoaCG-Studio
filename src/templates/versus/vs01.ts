@@ -10,6 +10,8 @@
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { defineVersusVariant, versusLines } from './shared';
 import { VS_GLIDE_ID, VS_SLAM_ID } from './vsPresets';
+import { keepWordsWholeCss } from '../shared/standard';
+import { keepWordsFitJs } from '../shared/keepWords';
 
 export const vs01: TemplateVariant = defineVersusVariant(
   {
@@ -244,9 +246,14 @@ export const vs01: TemplateVariant = defineVersusVariant(
   margin-top: calc(24px * var(--scale));  /* air between the line and the type */
   background: linear-gradient(90deg, transparent, var(--accent), var(--text-color), var(--accent), transparent);
   will-change: opacity;            /* presets fade it in with the closing beat */
-}`,
+}
+
+/* A long name comes down in size before a word breaks; the layout keeps its measure (#3108). */
+${keepWordsWholeCss('versus', 'versus-name', 'fit')}`,
 
       hasAccent: true,
+
+      runtimeExtraJs: keepWordsFitJs('.versus-mask > .versus-name'),
       tokens: {
         panelShadow:
           '0 0 calc(60px * var(--scale)) color-mix(in srgb, var(--accent) 25%, transparent), inset 0 0 calc(40px * var(--scale)) rgba(0, 0, 0, 0.5)',

@@ -33,6 +33,8 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { defineVariant, lineMasks } from './shared';
+import { keepWordsWholeCss } from '../shared/standard';
+import { keepWordsFitJs } from '../shared/keepWords';
 
 export const lt63: TemplateVariant = defineVariant(
   {
@@ -181,7 +183,11 @@ ${lineMasks(o, '      ')}
   letter-spacing: var(--label-tracking);  /* a dateline tracks wide */
   text-transform: uppercase;       /* …and is set in caps whatever the operator types */
   color: var(--label-color);       /* the family's label colour */
-}`,
+}
+
+/* A long name comes down in size before a word breaks; the layout keeps its measure (#3108). */
+${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}`,
     hasAccent: true,
+    runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name'),
   }),
 );
