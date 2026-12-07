@@ -67,7 +67,8 @@ import { recordLiteOutcome } from '../../ai/lite/client';
 import { DEFAULT_VIDEO_FORMAT, formatProjectSummary } from '../../model/projectFormat';
 import { trackEvent } from '../../backend/events';
 import { captureLookFromTemplate } from '../../model/packets';
-import { saveTemplateSetToProduction } from '../../model/templateSet';
+import { saveTemplateSetToProduction, setPoolItems } from '../../model/templateSet';
+import { dropsOnAdd } from '../../control/addAgainDrops';
 import { createShowNamedChecked, loadShows, setShowLook, type Show } from '../../model/shows';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { publishGate } from '../../validation/publishGate';
@@ -1250,6 +1251,7 @@ export default function CreationWizard() {
                 defaultProductionId={contextProductionId}
                 onOpenProduction={(dest) => void doors.openSet(kitOps.save(doors.saveSet), dest)}
                 onExport={(dest) => void doors.exportSet(kitOps.save(doors.saveSet), dest)}
+                drops={(showId) => dropsOnAdd(showId, setPoolItems(kitOps.members()))}
               />
             )}
             {/* A finished template file: the same three doors, over code we did not write. */}
@@ -1311,6 +1313,7 @@ export default function CreationWizard() {
                 noun="package"
                 onOpenProduction={(dest) => void doors.openSet(saveAiPack, dest)}
                 onExport={(dest) => void doors.exportSet(saveAiPack, dest)}
+                drops={(showId) => dropsOnAdd(showId, setPoolItems(aiPack() ?? []))}
                 busy={kitOps.busy || !aiResult.valid}
                 error={kitOps.error}
               />

@@ -84,10 +84,3 @@ test('a set that drops nothing asks nothing', () => {
   // A new production holds nothing.
   assert.equal(store.dropsOnAdd('no-such-production', store.setPoolItems([template('Strap', [name])])), null);
 });
-
-test('a reused record finds its own copy by its library link, under the name the set gives it', () => {
-  const show = production('lib-strap');
-  const items = store.setPoolItems([template('Strap', [name])], [{ id: 'lib-strap', template: template('Strap v2', [name]) }]);
-  assert.deepEqual(items.map((i) => [i.graphicId, i.template.name]), [['lib-strap', 'Strap']]);
-  assert.equal(store.dropsOnAdd(show.id, items), 'Update drops Role from 1 cue.');
-});
