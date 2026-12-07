@@ -9,7 +9,7 @@
  *
  * So each page announces on the live log that its saved copy moved, and every other page pulls at
  * once. The announcement carries no values: the saved production stays the one record, and sync
- * stays its only writer, with its own merge, undo and author checks. A ⚡ press made while a pull
+ * stays its only writer, with its own merge, undo and author checks. A live press made while a pull
  * is owed waits for it, so Reveal sends what the other page saved.
  *
  * The announcement rides `control_stage` under a graphic name no graphic has (`SHARE_GRAPHIC`): a
@@ -27,7 +27,7 @@ export const SHARE_GRAPHIC = '@share';
 export const ANNOUNCE_GAP_MS = 1000;
 
 /** The longest a ⚡ press waits for an owed pull before it goes with what the page holds. */
-export const PRESS_WAIT_MS = 4000;
+export const PRESS_WAIT_MS = 2000;
 
 export interface CueShareIo {
   /** Write the announcement to the live log. Unpublished, nothing to write to: return null. */
@@ -47,7 +47,8 @@ export interface CueShare {
   saved: () => void;
   /** A row from the live log. */
   heard: (graphic: string, msg: { t: string; data?: Record<string, string> }) => void;
-  /** Resolves when no pull is owed, or after `PRESS_WAIT_MS`, whichever comes first. */
+  /** Resolves when no pull is owed, or after `PRESS_WAIT_MS`, whichever comes first: a pull that
+   *  takes longer lets the press go with what the page holds rather than hold the show. */
   settled: () => Promise<void>;
   /** Drop an announcement still waiting for its gap (the page is going). */
   dispose: () => void;
@@ -58,7 +59,8 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   let rev = 0;
   let lastAnnounced = -Infinity;
   let announceTimer: unknown = null;
-  const heardRevs = new Set<string>();
+  /** Each announcing page's newest announcement heard: its own count only grows. */
+  const heardRevs = new Map<string, number>();
   /** The owed pull, then the render of what it brought; null when none is owed. */
   let pulling: Promise<void> | null = null;
   let pullAgain = false;
@@ -101,8 +103,9 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       const by = msg.data?.['@by'];
       const at = msg.data?.['@rev'];
       // This page's own echo, a row heard on both roads, or a replay after a reconnect.
-      if (!by || !at || by === pageId || heardRevs.has(at)) return;
-      heardRevs.add(at);
+      const n = Number(at?.slice(at.lastIndexOf(':') + 1));
+      if (!by || !Number.isFinite(n) || by === pageId || n <= (heardRevs.get(by) ?? 0)) return;
+      heardRevs.set(by, n);
       pull();
     },
     settled: () => {

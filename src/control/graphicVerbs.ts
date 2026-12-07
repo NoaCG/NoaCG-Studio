@@ -238,7 +238,7 @@ export interface GraphicPage {
   /** Refuse a bound press while the published tree is unread, saying why; true when it may go. */
   boundReady: () => boolean;
   /** Resolves once a save another production page announced has been pulled and rendered, or the
-   *  wait gave up (control/cueShare.ts, #783): a ⚡ press reads its payload after it. */
+   *  wait gave up (control/cueShare.ts, #783): every live press reads its values after it. */
   shared?: () => Promise<void>;
   /** Move the production tree by an absolute write (a list's `add` or `remove`); false when the
    *  write did not land. */
@@ -401,6 +401,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   let sendOrder = 0;
   /** Each graphic's last live press, which the next one waits for. */
   const presses = new Map<string, Promise<void>>();
+  /** Each graphic's last live press's wait for another page's save (`afterPress`). */
+  const pressGates = new Map<string, Promise<void>>();
   /** Each graphic's own Takes, Updates and Outs of this page still out, all of which the next live
    *  press there waits for too (`afterPress`): a press never overlaps one unless its own fallback
    *  lets it go. */
@@ -797,13 +799,32 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   const afterPress = <T>(graphic: string, press: () => Promise<T>): Promise<T> => {
     const waits = [presses.get(graphic), ownSends.get(graphic)].filter((w): w is Promise<void> => !!w);
     const before = waits.length > 0 ? Promise.all(waits) : undefined;
+    // A SAVE ANOTHER PRODUCTION PAGE ANNOUNCED is pulled before the press reads its values, so a
+    // key fixed on a phone is what Reveal sends (control/cueShare.ts, #783). Bounded by the module.
+    const gate = page().shared?.() ?? Promise.resolve();
+    // The press before this one may still be in that wait: its send's window counts from its end.
+    const gateBefore = pressGates.get(graphic) ?? Promise.resolve();
     let timer: unknown;
+    let started = false;
     const waited = before
-      ? Promise.race([before, new Promise<void>((resolve) => (timer = io.setTimeout(resolve, RESEND_WINDOW_MS + 2 * ATTEMPT_TIMEOUT_MS)))])
+      ? Promise.race([
+          before,
+          gateBefore.then(
+            () =>
+              new Promise<void>((resolve) => {
+                if (!started) timer = io.setTimeout(resolve, RESEND_WINDOW_MS + 2 * ATTEMPT_TIMEOUT_MS);
+              }),
+          ),
+        ])
       : Promise.resolve();
-    const ran = waited.then(() => {
+    const ran = Promise.all([waited, gate]).then(() => {
+      started = true;
       io.clearTimeout(timer);
       return press();
+    });
+    pressGates.set(graphic, gate);
+    void gate.then(() => {
+      if (pressGates.get(graphic) === gate) pressGates.delete(graphic);
     });
     // The next press waits for this one whether or not it failed.
     const settled = ran.then(
@@ -1246,9 +1267,6 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       s.note(why);
       return why;
     };
-    // A value another production page just saved (the answer key fixed on a phone) is pulled before
-    // the payload is read, so every page reveals the same values (#783).
-    if (p.shared) await p.shared();
     const before = candidate();
     if (before) return refused(before);
     if (!still()) return refused(changedNote(graphic));

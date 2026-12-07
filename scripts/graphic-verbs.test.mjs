@@ -4116,3 +4116,32 @@ test('a key another production page saved is what Reveal sends: the press waits 
   await again;
   share.dispose();
 });
+
+test('presses wait for another page\'s save in press order, Snap too, and the next press\'s window counts from the end of that wait (#783)', async () => {
+  const airCue = graphicCue('q1', 'Score', { correctAnswer: 'B' });
+  const r = rig();
+  const gate = held();
+  let gates = 0;
+  r.page.shared = () => (gates++, gate.promise);
+  const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue });
+  const reveal = r.verbs.event(view, { event: 'judge', payload: ['correctAnswer'] });
+  const next = r.verbs.event(view, { event: 'continue' });
+  await settle();
+  assert.equal(gates, 2, 'each press asks');
+  assert.equal(r.sends.length, 0, 'neither goes while the pull is owed');
+  // The second press's window for the first has not started: the first has not sent yet.
+  assert.deepEqual(r.log.filter(([k]) => k === 'timer'), []);
+  r.draft.q1 = { correctAnswer: 'C' };
+  gate.resolve();
+  await settle();
+  await settle();
+  assert.equal(r.sends.length, 1, 'Reveal first');
+  assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'C' } });
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await reveal;
+  await settle();
+  assert.equal(r.sends.length, 2, 'then the press after it');
+  assert.deepEqual(r.sends[1].batches[0][0].msg, { t: 'event', event: 'continue' });
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await next;
+});
