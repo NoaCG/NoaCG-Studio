@@ -520,15 +520,13 @@ function DatasetCard({
     },
     'data-dirty': edits.dirty(key) || undefined,
   });
-  /** An armed delete stays armed when focus moves (#792); Escape, or arming another, takes it back. */
-  const disarmOnEscape = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') setArmed(null);
-  };
   // The cue's own test (control/cueData.ts), so the card and the cue's loader never disagree.
   const users = show.graphics.filter((g) => datasetMatches(fieldDescriptors(g.template.fields ?? []), ds)).map((g) => g.name);
 
   return (
-    <div className="pd-dataset" data-testid={`dataset-${ds.id}`}>
+    // An armed delete stays armed when focus moves (#792), so Escape anywhere in the card takes it
+    // back, as arming another does.
+    <div className="pd-dataset" data-testid={`dataset-${ds.id}`} onKeyDown={(e) => e.key === 'Escape' && setArmed(null)}>
       <div className="pd-dataset-head">
         <input
           className="pd-dataset-name"
@@ -549,7 +547,6 @@ function DatasetCard({
             if (armed !== 'table') setArmed('table');
             else setShows(removeShowDataset(show.id, ds.id));
           }}
-          onKeyDown={disarmOnEscape}
           data-testid="dataset-delete"
         >
           {armed === 'table' ? 'Delete table?' : '✕'}
@@ -587,7 +584,6 @@ function DatasetCard({
                             setShows(removeDatasetColumn(show.id, ds.id, c.key));
                           } else setArmed(`col:${c.key}`);
                         }}
-                        onKeyDown={disarmOnEscape}
                         aria-label={`Remove column ${c.label}`}
                         data-testid={`col-delete-${c.key}`}
                       >
@@ -627,7 +623,6 @@ function DatasetCard({
                         setShows(removeDatasetRow(show.id, ds.id, row.id));
                       } else setArmed(`row:${row.id}`);
                     }}
-                    onKeyDown={disarmOnEscape}
                     aria-label={`Remove row ${i + 1}`}
                     data-testid={`row-delete-${row.id}`}
                   >

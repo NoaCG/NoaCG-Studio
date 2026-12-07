@@ -287,11 +287,12 @@ test('an armed row or column delete still deletes on the second click after focu
   await colDelete.click();
   await expect(dataset.getByTestId('col-c1')).toBeHidden();
 
-  // Escape takes the arm back without deleting.
+  // Escape takes the arm back without deleting, wherever focus went in between.
   const tableDelete = data.getByTestId('dataset-delete');
   await tableDelete.click();
   await expect(tableDelete).toHaveText('Delete table?');
-  await tableDelete.press('Escape');
+  await cell.click();
+  await cell.press('Escape');
   await expect(tableDelete).toHaveText('✕');
   await expect(dataset).toHaveCount(1);
 });
@@ -304,13 +305,26 @@ test('a cell edit still pending when its row is deleted neither returns the row 
   const second = rows.nth(1).locator('td input').first();
   await second.click();
   await second.pressSequentially('Gone');
-  const rowDelete = rows.nth(1).locator('[data-testid^="row-delete-"]');
-  await rowDelete.click();
-  await rowDelete.click();
+  await expect(second).toHaveAttribute('data-dirty', 'true');
+  // The row goes while the edit is still held - another tab or operator removing it - so the
+  // edit's own commit is what runs against a row that no longer exists.
+  await data.evaluate(async () => {
+    const { loadShows, removeDatasetRow } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.name === 'Pending Row')!;
+    const ds = show.datasets![0];
+    removeDatasetRow(show.id, ds.id, ds.rows[1].id);
+  });
   await expect(rows).toHaveCount(1);
+  // Typing in another box lands the held edit first (useDeferredEdits: one edit at a time).
+  const first = rows.first().locator('td input').first();
+  await first.click();
+  await first.pressSequentially('Kept');
+  await first.blur();
   await settleDurableWrites(data);
   await data.reload();
   await expect(data.locator('.pd-dataset tbody tr')).toHaveCount(1);
+  await expect(data.locator('.pd-dataset tbody tr').first().locator('td input').first()).toHaveValue('Kept');
+  await expect(data.locator('.pd-dataset input[value="Gone"]')).toHaveCount(0);
 });
 
 test('a teams table loads one team into the side the operator picked, and leaves the other alone', async ({ page }) => {
