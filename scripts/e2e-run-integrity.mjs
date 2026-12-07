@@ -38,9 +38,9 @@ export function busyPortHint(error) {
   const match = BUSY_PORT.exec(String(error?.message ?? error ?? ''));
   if (!match) return null;
   return (
-    `\n${match[1]} is this checkout's e2e port and something is already serving it. The suite starts ` +
-    `its own server with the backend and AI keys pinned empty, and never adopts one it did not start ` +
-    `(issue #2511): a server started by hand can hold a real backend and admin key. Stop that server ` +
+    `\n${match[1]} is this checkout's e2e port and something is already serving it. Every suite starts ` +
+    `its own server with the environment its config pins, and never adopts one it did not start ` +
+    `(issues #2495, #2511): a server started by hand can hold a real backend and admin key. Stop that server ` +
     `(a \`npm run dev:worktree\` you started, or preview_stop), or run \`node scripts/e2e-runs.mjs ` +
     `--orphans\` to find one a killed run left behind, then re-run. Do not set reuseExistingServer.\n`
   );
