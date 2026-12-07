@@ -180,13 +180,15 @@ test(`a lower third keeps its text on the frame when the operator types a long n
 // wide, so the column beside it took the room. Nothing above catches that - every letter stayed
 // inside the safe area. A design that sets a name with `keepWordsWholeCss` (shared/standard.ts)
 // promises its name breaks at a space or a hyphen; this holds it to that on the stress frame
-// itself, the frame `noacg screenshot --state stress` shows. Which designs carry the promise is
-// read off their emitted CSS, never listed here.
+// itself, the frame `noacg screenshot --state stress` shows, and to its other half: one token too
+// long for any column still breaks inside the panel instead of widening the line past it. Which
+// designs carry the promise is read off their emitted CSS, never listed here.
 //
-// MUTATION-TESTED: with main's `anywhere` back in the rule, lt59, lt60 and lt34 all go red on
-// "Konstantopoulo|s-". A word too long for its column may still break, which is why the check is
-// a break BETWEEN two letters: lt34's capped panel is a few pixels short of "Konstantopoulos-"
-// with its tracking, so it sets "Konstantopoulos / -Vandermeulen", whole words on both lines.
+// MUTATION-TESTED: with main's `anywhere` back in the rule, lt59 and lt60 go red on
+// "Konstantopoulo|s-". A line that starts with its word's hyphen counts as a break too: Chromium
+// sizes a word without the tracking after its hyphen, so a column a hair too narrow sets
+// "Konstantopoulos / -Vandermeulen". A word too long for its column at all may still break; lt34
+// is that case (its scrim leaves 506px for a 538px word), so it does not carry the rule.
 const KEEPS_WORDS = 'A name breaks at a space or a hyphen first';
 
 test(`a name line that keeps its words breaks at a space or hyphen on the stress frame${SCOPE_NOTE}`, async ({ page }) => {
@@ -211,41 +213,60 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
       const template = variant.create({});
       if (!template.css.includes(marker)) continue;
       checked.push(variant.id);
-      const settled = new Promise((resolve) => {
-        const onBox = (e: MessageEvent) => {
-          if (e.source !== frame.contentWindow || e.data?.type !== 'spx-preview-box') return;
-          window.removeEventListener('message', onBox);
-          resolve(null);
-        };
-        window.addEventListener('message', onBox);
-      });
-      frame.srcdoc = composeDocument(template, { settleWithData: JSON.stringify(stressData(template)) });
-      await settled;
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const show = async (data: Record<string, string>) => {
+        const settled = new Promise((resolve) => {
+          const onBox = (e: MessageEvent) => {
+            if (e.source !== frame.contentWindow || e.data?.type !== 'spx-preview-box') return;
+            window.removeEventListener('message', onBox);
+            resolve(null);
+          };
+          window.addEventListener('message', onBox);
+          setTimeout(() => resolve(`${variant.id} never settled`), 10_000);
+        });
+        frame.srcdoc = composeDocument(template, { settleWithData: JSON.stringify(data) });
+        const late = await settled;
+        if (late) breaks.push(String(late));
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return frame.contentDocument!;
+      };
 
-      // The rule's own selector names the lines it covers: `.lower-third-mask > .<class>`.
-      const doc = frame.contentDocument!;
-      const classes = [...template.css.matchAll(/\.lower-third-mask > \.([\w-]+)/g)].map((m) => m[1]);
-      for (const cls of new Set(classes)) {
-        for (const el of doc.querySelectorAll(`.lower-third-mask > .${cls}`)) {
-          const text = el.firstChild;
-          if (!text || text.nodeType !== Node.TEXT_NODE) continue;
-          const t = (text as Text).data;
-          const range = doc.createRange();
-          let lastTop: number | null = null;
-          for (let i = 0; i < t.length; i++) {
-            if (t[i] === ' ') continue;
-            range.setStart(text, i);
-            range.setEnd(text, i + 1);
-            const r = range.getClientRects()[0];
-            if (!r) continue;
-            // A new line that starts between two letters of one word.
-            if (lastTop !== null && r.top - lastTop > r.height / 2
-              && isWordChar(t[i - 1]) && isWordChar(t[i])) {
-              breaks.push(`${variant.id} #${el.id}: "${t.slice(0, i)}|${t.slice(i)}"`);
-            }
-            lastTop = r.top;
+      // The rule's own block names the lines it covers: `.lower-third-mask > .<class>` after the marker.
+      const block = template.css.slice(template.css.indexOf(marker)).split('}')[0];
+      const lines = [...new Set([...block.matchAll(/\.lower-third-mask > \.([\w-]+)/g)].map((m) => m[1]))]
+        .map((cls) => `.lower-third-mask > .${cls}`).join(', ');
+      const stress = stressData(template) as Record<string, string>;
+      const doc = await show(stress);
+      const covered = [...doc.querySelectorAll(lines)].map((el) => el.id).filter(Boolean);
+
+      for (const el of doc.querySelectorAll(lines)) {
+        const text = el.firstChild;
+        if (!text || text.nodeType !== Node.TEXT_NODE) continue;
+        const t = (text as Text).data;
+        const range = doc.createRange();
+        let lastTop: number | null = null;
+        for (let i = 0; i < t.length; i++) {
+          if (t[i] === ' ') continue;
+          range.setStart(text, i);
+          range.setEnd(text, i + 1);
+          const r = range.getClientRects()[0];
+          if (!r) continue;
+          // A new line that starts inside a word, or with the hyphen its word ended on.
+          if (lastTop !== null && r.top - lastTop > r.height / 2
+            && isWordChar(t[i - 1]) && (isWordChar(t[i]) || t[i] === '-')) {
+            breaks.push(`${variant.id} #${el.id}: "${t.slice(0, i)}|${t.slice(i)}"`);
           }
+          lastTop = r.top;
+        }
+      }
+
+      // One token too long for any column: it still breaks inside its panel rather than widening
+      // the line past it - the reason the shared rule was `anywhere` in the first place.
+      const token = await show({ ...stress, ...Object.fromEntries(covered.map((id) => [id, 'Northumberlandhistoricalsociety2026xyz'])) });
+      const panel = token.querySelector('.lower-third-box')!.getBoundingClientRect();
+      for (const el of token.querySelectorAll(lines)) {
+        const r = el.getBoundingClientRect();
+        if (r.left < panel.left - 1 || r.right > panel.right + 1) {
+          breaks.push(`${variant.id} #${el.id}: a single long token runs ${Math.round(r.left)}-${Math.round(r.right)} past its panel ${Math.round(panel.left)}-${Math.round(panel.right)}`);
         }
       }
     }
@@ -256,5 +277,5 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
   // Unscoped, the design this was written for has to be among the checked, or a rename of the
   // marker would turn the gate vacuous while it still read green.
   if (!ONLY_DESIGNS) expect(result.checked, 'designs carrying the keep-words rule').toContain('lt59');
-  expect(result.breaks.join('\n'), `a name line broke inside a word in ${result.checked.join(', ')}`).toBe('');
+  expect(result.breaks.join('\n'), `a kept-words name line broke a word or left its panel in ${result.checked.join(', ')}`).toBe('');
 });

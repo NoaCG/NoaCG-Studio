@@ -4,7 +4,6 @@
 // the two voices instead of merely opening the block.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { keepWordsWholeCss } from '../shared/standard';
 import { defineVariant, lineMasks } from './shared';
 
 export const lt34: TemplateVariant = defineVariant(
@@ -90,9 +89,7 @@ ${lineMasks(o, '      ')}
                                        centred line sits visibly left of centre */
   text-transform: uppercase;        /* whatever the operator types reads as a caption */
   color: var(--label-color);        /* dimmed — colour belongs to the footage in this family */
-}
-
-${keepWordsWholeCss('lower-third', ['lower-third-name'])}`,
+}`,
     hasAccent: true,
   }),
 );
