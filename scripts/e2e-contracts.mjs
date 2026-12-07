@@ -81,6 +81,7 @@ export const CONTRACTS = [
       { path: 'e2e/production-persistence.spec.ts', layer: 'browser' },
       { path: 'e2e/storage-full.spec.ts', layer: 'browser' },
       { path: 'e2e/cross-tab.spec.ts', layer: 'browser' },
+      { path: 'e2e/save-smoke.spec.ts', layer: 'browser' },
       { path: 'e2e/configured/sync-one-pass-per-edit.spec.ts', layer: 'configured' },
     ],
     cadence: 'node tests in every build; critical journeys on every product change; configured spec when selected and per landing',
