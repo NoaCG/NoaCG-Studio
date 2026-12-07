@@ -15,6 +15,7 @@ import { parseAnimData } from '../blocks/animData';
 import { detectPrefix } from '../model/structure';
 import type { SpxTemplate } from '../model/types';
 import { DATA_SOURCE_CLASS } from '../templates/shared/base';
+import { startTimeField } from '../control/liveDock';
 
 /** The field types whose value becomes VISIBLE TEXT, so driving them can be observed on the
  *  screen. A `filelist` points at a picture that does not exist here, and a colour or a
@@ -60,25 +61,25 @@ export const TEXT_FTYPES = new Set(['textfield', 'textarea', 'number', 'hidden']
  * percentages pass on the sentinel exactly as before, and hiding the chips still raises the
  * finding. And the CLASS is what clears it in both shapes - a plain hidden field with no
  * declaration is an ordinary invisible field, which is the defect this whole check exists for.
- */
-function declaredInputOnly(doc: Document, template: SpxTemplate, field: SpxTemplate['fields'][number]): boolean {
-  if (!doc.getElementById(field.field)?.classList.contains(DATA_SOURCE_CLASS)) return false;
-  return field.ftype === 'number' || field.ftype === 'hidden' || isClockSource(template, field);
-}
-
-/**
- * A text holder the COUNTDOWN reads its start time from (shared/clock.ts `clockFieldText`): the
- * third shape, for the numeric one's reason. "19:30" is painted as the hours, minutes and seconds
- * left until then, and the catalog default is EMPTY ("count the duration instead"), so no value of
+ *
+ * The THIRD shape is the text holder a countdown reads its start time from (shared/clock.ts
+ * `clockTargetSeconds`, found by src/control/liveDock.ts `startTimeField`), for the numeric one's
+ * reason. "19:30" is painted as the hours, minutes and seconds left until then, and the catalog default is EMPTY ("count the duration instead"), so no value of
  * it is ever on screen. It is a text field only because a time is not a number. All six
  * starting-soon designs with a start time were told it "reaches no pixels" (#929).
  */
-function isClockSource(template: SpxTemplate, field: SpxTemplate['fields'][number]): boolean {
-  return (template.js ?? '').includes(`clockFieldText('${field.field}')`);
+function declaredInputOnly(doc: Document, startTime: string | null, field: SpxTemplate['fields'][number]): boolean {
+  if (!doc.getElementById(field.field)?.classList.contains(DATA_SOURCE_CLASS)) return false;
+  return field.ftype === 'number' || field.ftype === 'hidden' || field.field === startTime;
 }
 
-/** A plain figure, as a data row's value cell holds one ("42", "-3.5", "12%"). */
-const NUMERIC_CELL = /^[-+]?\d+(\.\d+)?%?$/;
+/** A cell a runtime reads as a figure: one `parseFloat` takes ("42", "-3.5", "12 %", "1,234"). */
+const NUMERIC_CELL = /^[-+]?(\d|\.\d)/;
+
+/** The number such a cell gets instead: eight digits starting with 7, unique per field, line and
+ *  cell, so it is never part of another field's (a number field's is 9000NN). */
+const numericCell = (i: number, li: number, ci: number): string =>
+  `7${String(i % 100).padStart(2, '0')}${String(li % 1000).padStart(3, '0')}${String(ci % 100).padStart(2, '0')}`;
 
 /** A value that will be ACCEPTED for the field's type and is unmistakable on screen. */
 export function sentinelFor(field: SpxTemplate['fields'][number], i: number): string {
@@ -97,7 +98,7 @@ export function sentinelFor(field: SpxTemplate['fields'][number], i: number): st
       .map((line, li) =>
         line
           .split('|')
-          .map((cell, ci) => (NUMERIC_CELL.test(cell.trim()) ? String(9000 + i * 100 + li * 10 + ci) : `${tag}_${li}_${ci}`))
+          .map((cell, ci) => (NUMERIC_CELL.test(cell.trim()) ? numericCell(i, li, ci) : `${tag}_${li}_${ci}`))
           .join(' | '),
       )
       .join('\n');
@@ -133,16 +134,17 @@ function isClockField(doc: Document, field: SpxTemplate['fields'][number], prefi
  * Whether the painted text carries the sentinel.
  *
  * One cell is enough for a list: the field reached the screen, and how many rows the runtime
- * chose to draw is a different question. A list's number cells only make its rows draw, so its
- * tags are what is looked for; a figure is looked for with its thousands grouping taken out,
- * because a counter paints 900005 as "900,005" (#929).
+ * chose to draw is a different question. A figure is looked for as a whole number with its
+ * thousands grouping taken out, because a counter paints 900005 as "900,005" (#929).
  */
-export function shows(sentinel: string, painted: string): boolean {
+function shows(sentinel: string, painted: string): boolean {
   const parts = sentinel.split(/[\s|\n]+/).filter(Boolean);
-  const tags = parts.filter((part) => !/^\d+$/.test(part));
-  if (tags.length) return tags.some((part) => painted.includes(part));
-  const ungrouped = painted.replace(/(\d)[,.\s\u00a0\u202f'’](?=\d{3}(?!\d))/g, '$1');
-  return parts.some((part) => ungrouped.includes(part));
+  const figure = /^\d+$/;
+  if (parts.some((part) => !figure.test(part) && painted.includes(part))) return true;
+  // Grouping marks only - never a plain space, which is what visibleText puts between elements,
+  // so "900" in one chip and "004" in the next never read as 900004.
+  const figures = new Set(painted.replace(/(\d)[,.\u00a0\u202f'’](?=\d{3}(?!\d))/g, '$1').match(/\d+/g));
+  return parts.some((part) => figure.test(part) && figures.has(part));
 }
 
 /**
@@ -158,16 +160,28 @@ export function shows(sentinel: string, painted: string): boolean {
  */
 export function visibleText(doc: Document, win: Window): string {
   let out = '';
-  const walk = (el: Element) => {
-    const cs = win.getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+  walkVisible(doc, win, (el) => {
     for (const node of Array.from(el.childNodes)) {
       if (node.nodeType === 3 && node.textContent?.trim()) out += ` ${node.textContent.trim()}`;
     }
+  });
+  return out;
+}
+
+/** Visit every element that is not `display: none` or `visibility: hidden`, nor inside one. */
+function walkVisible(doc: Document, win: Window, visit: (el: Element) => void): void {
+  const walk = (el: Element) => {
+    const cs = win.getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+    visit(el);
     for (const child of Array.from(el.children)) walk(child);
   };
   if (doc.body) walk(doc.body);
-  return out;
+}
+
+interface Driven {
+  field: SpxTemplate['fields'][number];
+  sentinel: string;
 }
 
 interface UpdateGlobal {
@@ -191,6 +205,10 @@ interface MachineGlobals {
  * cap cannot quietly start truncating as types are added.
  */
 export const MAX_WALKED_STATES = 32;
+
+/** How long the one-field-at-a-time proof may run (see its loop): a few states' worth, inside the
+ *  bench's 15 s for the whole run. */
+const SOLO_BUDGET_MS = 4_000;
 
 /**
  * Which declared fields never reach the screen.
@@ -233,8 +251,8 @@ export const MAX_WALKED_STATES = 32;
  * A field none of that showed is then driven ALONE, the others at their defaults, and is
  * reported only when that shows nothing either (the end of the function says why).
  *
- * It REPLACES the frame's data with sentinels or defaults. A caller that measures anything else afterwards
- * has to restore the values it wants - `runtimeBench` does; the structural check runs it last.
+ * It REPLACES the frame's data with sentinels or defaults. A caller that measures anything else
+ * afterwards has to restore the values it wants - `runtimeBench` does; the structural check runs it last.
  * The MACHINE is put back where it was found, so a caller that walked to a pose before calling
  * this still measures that pose afterwards.
  */
@@ -315,7 +333,8 @@ export async function unreachableFields(
     missing = missing.filter((d) => !shows(d.sentinel, painted));
   }
 
-  missing = missing.filter((d) => !declaredInputOnly(doc, template, d.field));
+  const startTime = startTimeField(template.js ?? '');
+  missing = missing.filter((d) => !declaredInputOnly(doc, startTime, d.field));
 
   // THE MISSING FIELDS ALONE, every field already seen back at its default, in the pose the
   // caller handed over and then in each state. The drive above changes every field at once, and
@@ -325,52 +344,55 @@ export async function unreachableFields(
   const defaults = Object.fromEntries(driven.map((d) => [d.field.field, String(d.field.value ?? '')]));
   /** The values with these fields at their sentinels and every other field at its default. */
   const probing = (fields: Driven[]) => ({ ...defaults, ...Object.fromEntries(fields.map((d) => [d.field.field, d.sentinel])) });
+  // Bounded in TIME as well as in states: the bench gives the whole run 15 s, and a timeout
+  // would replace this precise finding with a vague one. A field the budget did not reach stays
+  // reported, which is the safe side - it is the walk's ordinary answer.
+  const deadline = Date.now() + SOLO_BUDGET_MS;
   const poses: Array<Record<string, string> | null> = [restore, ...targets.slice(0, MAX_WALKED_STATES)];
-  for (const pose of poses) {
-    if (missing.length === 0) break;
-    // The defaults go in BEFORE the state is entered as well: a state's own call reads the data
-    // that is there when it fires, and a bracket's "Round live" marks no column at all when the
-    // round names are sentinels.
-    try {
+  try {
+    for (const pose of poses) {
+      if (missing.length === 0 || Date.now() > deadline) break;
+      // The defaults go in BEFORE the state is entered as well: a state's own call reads the data
+      // that is there when it fires, and a bracket's "Round live" marks no column at all when the
+      // round names are sentinels.
       win.update?.(JSON.stringify(defaults));
-    } catch {
-      return [];
-    }
-    if (pose && !enter(pose)) continue;
-    if (!(await drive(defaults))) return [];
-    const d1 = visibleMarks(doc, win);
-    if (!(await drive(probing(missing)))) return [];
-    const painted = visibleText(doc, win);
-    missing = missing.filter((d) => !shows(d.sentinel, painted));
-    // The second proof: the field is DRAWN rather than written - a cursor's class, a QR code's
-    // path. Only a field with a value of its own can give it: an empty default against a
-    // sentinel only asks whether the field is empty, which a divider that appears for any value
-    // answers without the value ever being drawn.
-    const drawable = missing.filter((d) => defaults[d.field.field].trim());
-    if (!drawable.length || visibleMarks(doc, win) === d1) continue;
-    // Something moved. It counts only if both readings of each value agree - a frame that
-    // changes on every update, or by itself, proves nothing - and only for the field that moved
-    // it, so each is asked alone (the common case is one).
-    for (const d of drawable) {
-      const probe = probing([d]);
-      const readings: string[] = [];
-      for (const values of [probe, probe, defaults]) {
-        if (!(await drive(values))) return [];
-        readings.push(visibleMarks(doc, win));
+      if (pose && !enter(pose)) continue;
+      // A template that throws on update is the runtime bench's finding; what is left stays
+      // reported (and the throw lands in the catch below).
+      if (!(await drive(defaults))) break;
+      const d1 = visibleMarks(doc, win);
+      if (!(await drive(probing(missing)))) break;
+      const painted = visibleText(doc, win);
+      missing = missing.filter((d) => !shows(d.sentinel, painted));
+      // The second proof: the field is DRAWN rather than written - a cursor's class, a QR code's
+      // path. It is driven with a `lookalike` of its own value, so only what the value draws can
+      // move. A field with an empty default cannot give it: that would only ask whether the field
+      // is empty, which a divider that appears for any value answers without drawing it.
+      const drawable = missing.filter((d) => defaults[d.field.field].trim());
+      if (!drawable.length || visibleMarks(doc, win) === d1) continue;
+      // Something moved. It counts only if both readings of each value agree - a frame that
+      // changes on every update, or by itself, proves nothing - and only for the field that moved
+      // it, so each is asked alone (the common case is one).
+      for (const d of drawable) {
+        if (Date.now() > deadline) break;
+        const probe = { ...defaults, [d.field.field]: lookalike(defaults[d.field.field]) };
+        const readings: string[] = [];
+        for (const values of [probe, probe, defaults]) {
+          if (!(await drive(values))) break;
+          readings.push(visibleMarks(doc, win));
+        }
+        const [p1, p2, d2] = readings;
+        if (readings.length === 3 && p1 === p2 && d2 === d1 && p1 !== d1) missing = missing.filter((m) => m !== d);
       }
-      const [p1, p2, d2] = readings;
-      if (p1 === p2 && d2 === d1 && p1 !== d1) missing = missing.filter((m) => m !== d);
     }
+  } catch {
+    /* an update that throws ends the proof; what is still missing is reported */
+  } finally {
+    if (restore) enter(restore); // put back if we can; the caller's own restore covers the data half
   }
-  if (restore) enter(restore); // put back if we can; the caller's own restore covers the data half
 
   return missing
     .map((d) => `${d.field.title || d.field.field} (${d.field.field})`);
-}
-
-interface Driven {
-  field: SpxTemplate['fields'][number];
-  sentinel: string;
 }
 
 /**
@@ -379,15 +401,20 @@ interface Driven {
  * style (a tween still settling after an update moves it) or its other attributes (an update may
  * write a `data-*` or an `aria-label` that nobody sees).
  */
-export function visibleMarks(doc: Document, win: Window): string {
+function visibleMarks(doc: Document, win: Window): string {
   const out: string[] = [];
-  const walk = (el: Element) => {
-    const cs = win.getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden') return;
+  walkVisible(doc, win, (el) => {
     const shape = ['d', 'points'].map((a) => el.getAttribute(a) ?? '').join(' ');
     out.push(`${el.tagName}.${el.getAttribute('class') ?? ''} ${shape}`);
-    for (const child of Array.from(el.children)) walk(child);
-  };
-  if (doc.body) walk(doc.body);
+  });
   return out.join('\n');
+}
+
+/**
+ * The value the mark proof drives a field with: its default with every letter and digit
+ * changed, so it is the SAME LENGTH and shape. A class a runtime sets from a value's length (a
+ * fit or a long-text class) then stays put, and only what the value itself draws can move.
+ */
+function lookalike(value: string): string {
+  return value.replace(/[A-Za-z]/g, (c) => (c.toUpperCase() === 'Q' ? 'Z' : 'Q')).replace(/\d/g, (c) => (c === '7' ? '3' : '7'));
 }
