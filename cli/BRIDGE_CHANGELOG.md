@@ -17,6 +17,11 @@ usernames, no internal names, nothing about how the program is built.
 
 ## Unreleased
 
+The Bridge can now drive OBS on the same computer, through OBS's own WebSocket server. It reads
+the server's port and password from OBS's settings, so there is nothing to type. A portable OBS
+keeps its settings in its own folder: start the Bridge with `--obs-config` and that folder. The
+NoaCG page does not offer OBS yet.
+
 The first Load to vMix could show a moment of black over Program while vMix started the new
 Browser input. Load now waits until that Browser has started opening the NoaCG output, and gives
 the page a second to draw, before putting it on the overlay. If vMix has not started opening it in

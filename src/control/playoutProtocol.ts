@@ -10,7 +10,7 @@
 export const PLAYOUT_V = 2;
 
 /** The adapters a Bridge may carry. `/health` says which ones this build has. */
-export type AdapterId = 'casparcg' | 'ograf' | 'vmix';
+export type AdapterId = 'casparcg' | 'ograf' | 'vmix' | 'obs';
 
 /** Which CasparCG server: its AMCP host and port. */
 export interface CasparTarget {
@@ -33,8 +33,15 @@ export interface VmixTarget {
   port?: number;
 }
 
+/** OBS on the Bridge's own computer, always at 127.0.0.1 over obs-websocket 5: its port, absent for
+ *  the one in OBS's own settings, read again at every connect (docs/work-specs/bridge-obs-adapter). */
+export interface ObsTarget {
+  adapter: 'obs';
+  port?: number;
+}
+
 /** Which playout system, and where. Named in every request: the Bridge stores no configuration. */
-export type Target = CasparTarget | OgrafTarget | VmixTarget;
+export type Target = CasparTarget | OgrafTarget | VmixTarget | ObsTarget;
 
 /** Where on a CasparCG server: a channel and a layer. */
 export interface CasparSlot {
@@ -88,7 +95,14 @@ export interface VmixPlayerSlot {
 
 export type VmixSlot = VmixOverlaySlot | VmixPlayerSlot;
 
-export type Slot = CasparSlot | OgrafSlot | VmixSlot;
+/** Where in OBS: a browser source (an OBS input) by name, in a scene by name. */
+export interface ObsSlot {
+  adapter: 'obs';
+  scene: string;
+  source: string;
+}
+
+export type Slot = CasparSlot | OgrafSlot | VmixSlot | ObsSlot;
 
 /** What a library holds. `url` is a web page the target's browser engine loads - the NoaCG
  *  output URL is one - and is never listed, only taken. */
@@ -228,11 +242,17 @@ export interface AgentError {
   raw?: string;
   /** Why a target on this computer could not be reached, for the one sentence the page shows:
    *  `not-running` is nothing listening on the port, `not-vmix` a port that does not greet the way
-   *  vMix's TCP API does. */
-  setup?: 'not-running' | 'not-vmix';
+   *  vMix's TCP API does; the rest are OBS's (`ObsSetupState`). */
+  setup?: 'not-vmix' | ObsSetupState;
   /** A failed vMix Load had already identified the new Browser input. */
   browserAdded?: true;
 }
+
+/** Why OBS on this computer could not be reached (docs/work-specs/bridge-obs-adapter, the setup
+ *  table): no settings found, its WebSocket server off, OBS not running, something else on the port,
+ *  the password in its settings refused (4009), an OBS older than 28 (4010), or the Bridge
+ *  disconnected in OBS's session list (4011), which only `/connect` clears. */
+export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-obs' | 'password' | 'old' | 'kicked';
 
 /** What a Bridge understands beyond the routes every v2 Bridge answers. `/health` lists them; a
  *  Bridge that lists none is older than all of them. It says nothing about any server.
@@ -282,6 +302,16 @@ export interface StatusReply {
   capabilities?: TargetCapability[];
   /** What a vMix target is, from its state XML. */
   vmix?: VmixInfo;
+  /** What an OBS target is: its canvas, the scenes on program and preview, and every scene. */
+  obs?: ObsInfo;
+}
+
+/** OBS as `/status` and `/connect` read it. `previewScene` is absent outside Studio Mode. */
+export interface ObsInfo {
+  canvas: { width: number; height: number };
+  programScene: string;
+  previewScene?: string;
+  scenes: string[];
 }
 
 /** A vMix as `/status` and `/connect` read it. `overlays` is the number of overlay channels its UI
@@ -570,6 +600,34 @@ export interface PairLinkReply {
   expiresIn: number;
 }
 
+/** One browser source in an OBS scene, as `/state` reads it. `page` is the source's `url`, or its
+ *  `local_file` when it shows a local file. The generation, instance and cue are the Bridge's own, as
+ *  on every other slot: the instance holds while the source is shown with the page it was taken with. */
+export interface ObsSlotState {
+  source: string;
+  shown: boolean;
+  producer: 'html' | 'empty';
+  page: string;
+  generation: number;
+  instance?: string;
+  cueId?: string;
+}
+
+/** `POST /state` with an OBS `{ target, scene }`: each browser source in the scene, and whether the
+ *  scene is on program or preview. `session` is this Bridge process, as on every reading; `link` is
+ *  the Bridge's obs-websocket session, which changes whenever that session is opened again, so a
+ *  reading from another link is not comparable with this one. */
+export interface ObsStateReply {
+  ok: true;
+  scene: string;
+  session: string;
+  link: string;
+  observedAt: number;
+  onProgram: boolean;
+  onPreview: boolean;
+  slots: ObsSlotState[];
+}
+
 /**
  * What one slot holds, as the Bridge read it off the server (`POST /state`,
  * docs/CLIP_PLAYBACK_PLAN.md §6.7). Times are seconds. A clip's `segment` is the part of the file
@@ -724,7 +782,7 @@ interface BridgeRepliesByRoute {
   '/health': HealthReply;
   '/status': StatusReply;
   '/connect': ConnectReply;
-  '/state': StateReply | VmixStateReply;
+  '/state': StateReply | VmixStateReply | ObsStateReply;
   '/act': ActReply;
   '/channels': ChannelsReply;
   '/servers': ServersReply;

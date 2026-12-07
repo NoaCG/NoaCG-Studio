@@ -16,19 +16,11 @@
 
 import { createHash } from 'node:crypto';
 import { connect as tcpConnect } from 'node:net';
-import type { AgentError } from './protocol.js';
+import type { AgentError, ObsSetupState } from './protocol.js';
 import { DEFAULT_OBS_PORT, type ObsSettingsRead } from './obsSettings.js';
 
-/** Why OBS on this computer could not be reached, for the one sentence the page shows. */
-export type ObsSetupState = 'not-found' | 'server-off' | 'not-running' | 'not-obs' | 'password' | 'old' | 'kicked';
-
-/** The protocol's error, with OBS's own setup states. */
-export interface ObsError extends Omit<AgentError, 'setup'> {
-  setup?: ObsSetupState;
-}
-
 export class ObsFailure extends Error {
-  constructor(readonly error: ObsError) {
+  constructor(readonly error: AgentError) {
     super(error.detail);
   }
 }
@@ -91,7 +83,7 @@ export function setupSentence(state: ObsSetupState, port: number): string {
   }
 }
 
-const setupError = (setup: ObsSetupState, port: number): ObsError => ({ hop: 'target', code: setup === 'kicked' ? 'refused' : 'unreachable', detail: setupSentence(setup, port), setup });
+const setupError = (setup: ObsSetupState, port: number): AgentError => ({ hop: 'target', code: setup === 'kicked' ? 'refused' : 'unreachable', detail: setupSentence(setup, port), setup });
 
 interface Pending {
   type: string;
@@ -113,7 +105,7 @@ export class ObsConnection {
   private opening: Promise<Session> | null = null;
   private kicked = false;
   private lastOpenAt = -Infinity;
-  private lastOpenError: ObsError | null = null;
+  private lastOpenError: AgentError | null = null;
   private nextId = 1;
   /** Bumped by `close()` and `connect()`, so an open still in flight when they ran is discarded. */
   private epoch = 0;
@@ -325,7 +317,7 @@ export class ObsConnection {
   }
 }
 
-function lostAnswer(type: string, mutates: boolean, why: string): ObsError {
+function lostAnswer(type: string, mutates: boolean, why: string): AgentError {
   return mutates
     ? { hop: 'target', code: 'uncertain', detail: `${type} was sent to OBS and ${why}: it may or may not have happened. Look at OBS before repeating it.` }
     : { hop: 'target', code: 'unreachable', detail: `OBS did not answer ${type}: ${why}.` };

@@ -157,7 +157,7 @@ test('a connection dropped mid-take answers uncertain, is not resent, and the ne
 test('a read with no answer is unreachable, a change with no answer is uncertain', async () => {
   await withObs({ inputs: { 'NoaCG abc': { settings: { url: OUTPUT } } }, scenes: [{ name: 'Scene', items: [{ source: 'NoaCG abc', enabled: false }] }] }, async (obs, adapter) => {
     obs.setHook((q) => (q.type === 'GetSceneList' ? 'silence' : undefined));
-    const read = await adapter.state(target, 'Scene');
+    const read = await adapter.scene(target, 'Scene');
     assert.equal(read.error.code, 'unreachable');
     obs.setHook((q) => (q.type === 'SetSceneItemEnabled' ? 'silence' : undefined));
     const change = await adapter.act(target, { verb: 'take', item: { kind: 'url', name: OUTPUT }, slot: slot('NoaCG abc') });
@@ -173,7 +173,7 @@ test('after OBS disconnects the Bridge (4011) nothing reconnects until connect',
     await sleep(100);
     const after = await adapter.status(target);
     assert.equal(after.error.setup, 'kicked');
-    assert.equal((await adapter.state(target, 'Scene')).error.setup, 'kicked');
+    assert.equal((await adapter.scene(target, 'Scene')).error.setup, 'kicked');
     assert.equal(obs.connections, 1, 'latched: no new connection');
     const back = await adapter.connect(target);
     assert.equal(back.ok, true);
@@ -201,7 +201,7 @@ test('a lost session is reopened at most once per gap, and close() discards an o
   await withObs({ now: () => clock, timings: { reopenGapMs: 1000 } }, async (obs, adapter) => {
     assert.equal((await adapter.status(target)).ok, true);
     obs.setHook((q) => (q.type === 'GetSceneList' ? 'drop' : undefined));
-    assert.equal((await adapter.state(target, 'Scene')).error.code, 'unreachable');
+    assert.equal((await adapter.scene(target, 'Scene')).error.code, 'unreachable');
     obs.setHook(null);
     clock += 500;
     assert.equal((await adapter.status(target)).error.code, 'unreachable', 'too soon after the last open');
@@ -222,7 +222,7 @@ test('a lost session is reopened at most once per gap, and close() discards an o
 test('a scene collection switch (207) is refused and not retried', async () => {
   await withObs({}, async (obs, adapter) => {
     obs.setHook((q) => (q.type === 'GetSceneList' ? { code: 207, comment: 'busy' } : undefined));
-    const r = await adapter.state(target, 'Scene');
+    const r = await adapter.scene(target, 'Scene');
     assert.equal(r.error.code, 'refused');
     assert.match(r.error.detail, /switching scene collections/);
     assert.equal(obs.requests.filter((q) => q.type === 'GetSceneList').length, 1);
@@ -250,7 +250,7 @@ test('pause, resume, sequence, media and thumbnails are refused before anything 
 
 test('one session serves repeated state reads', async () => {
   await withObs({}, async (obs, adapter) => {
-    for (let i = 0; i < 5; i++) assert.equal((await adapter.state(target, 'Scene')).ok, true);
+    for (let i = 0; i < 5; i++) assert.equal((await adapter.scene(target, 'Scene')).ok, true);
     assert.equal(obs.connections, 1);
   });
 });
@@ -435,7 +435,7 @@ test('state reports each browser source in the scene, shown or hidden, its page,
       preview: 'Other',
     },
     async (obs, adapter) => {
-      const r = await adapter.state(target, 'Scene');
+      const r = await adapter.scene(target, 'Scene');
       assert.equal(r.ok, true);
       assert.equal(r.value.onProgram, true);
       assert.equal(r.value.onPreview, false);
@@ -445,7 +445,245 @@ test('state reports each browser source in the scene, shown or hidden, its page,
         { source: 'C', shown: true, producer: 'html', page: PAGE },
       ]);
       obs.scenes[0].items[0].enabled = false;
-      assert.equal((await adapter.state(target, 'Scene')).value.slots[0].shown, false, 'hidden by hand reads hidden on the next poll');
+      assert.equal((await adapter.scene(target, 'Scene')).value.slots[0].shown, false, 'hidden by hand reads hidden on the next poll');
     },
   );
+});
+
+// ── The adapter wired into the Bridge (#761 step 1) ─────────────────────────────────────────
+
+const ENTRY = new URL('../dist/playoutEntry.js', import.meta.url).pathname;
+
+/** A loopback port that was free a moment ago. */
+const freePort = () =>
+  new Promise((resolve) => {
+    const s = createServer().listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+
+/** POST to a Bridge with its token, as the page does (no Origin: a non-browser caller). */
+const poster = (base) => async (path, body) =>
+  (await fetch(`${base}${path}`, { method: 'POST', headers: { Connection: 'close', Authorization: 'Bearer t', 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+
+/** The real `noacg bridge`, started as the exe starts it, with `--obs-config` naming a portable
+ *  OBS's config folder and a scratch config folder of its own. Retries a port taken meanwhile. */
+async function startBridgeProcess(obsConfig) {
+  const { spawn } = await import('node:child_process');
+  for (let attempt = 1; ; attempt += 1) {
+    const home = await mkdtemp(join(tmpdir(), 'noacg-bridge-obs-'));
+    const port = await freePort();
+    const child = spawn(process.execPath, [ENTRY, '--port', String(port), '--no-open', '--token', 't', '--obs-config', obsConfig], {
+      env: { ...process.env, APPDATA: home, XDG_CONFIG_HOME: home, NOACG_URL: 'https://noacg.studio' },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const exited = new Promise((r) => child.once('exit', r));
+    let text = '';
+    child.stdout.on('data', (b) => (text += b));
+    child.stderr.on('data', (b) => (text += b));
+    for (let i = 0; i < 200 && !/Press Ctrl\+C to stop\.|could not start|Error/.test(text); i += 1) await sleep(50);
+    const stop = async () => {
+      child.kill('SIGKILL');
+      await exited;
+      await rm(home, { recursive: true, force: true });
+    };
+    if (/Press Ctrl\+C to stop\./.test(text)) return { base: `http://127.0.0.1:${port}`, text: () => text, stop };
+    await stop();
+    if (!/EADDRINUSE/.test(text) || attempt >= 5) assert.fail(`the Bridge did not start:\n${text}`);
+  }
+}
+
+test('the Bridge started with --obs-config puts the output and a graphic on air in OBS and takes them off through its own routes', async () => {
+  // A NoaCG graphic as a browser source pointing at a page on this computer that carries its marker.
+  const page = createServer((req, res) => res.end('<!doctype html><html><head><meta name="noacg-graphic" content="Lower third"></head><body></body></html>'));
+  await new Promise((r) => page.listen(0, '127.0.0.1', r));
+  const PAGE_URL = `http://127.0.0.1:${page.address().port}/lower.html`;
+  const obs = await startFakeObs({
+    password: PASSWORD,
+    inputs: { Lower: { settings: { url: PAGE_URL } } },
+    scenes: [{ name: 'Game', items: [] }, { name: 'Scene', items: [{ source: 'Lower', enabled: false }] }],
+    program: 'Game',
+    preview: 'Game',
+  });
+  const config = await mkdtemp(join(tmpdir(), 'noacg-obs-portable-'));
+  await mkdir(join(config, 'plugin_config', 'obs-websocket'), { recursive: true });
+  await writeFile(join(config, 'plugin_config', 'obs-websocket', 'config.json'), JSON.stringify({ server_enabled: true, server_port: obs.port, auth_required: true, server_password: PASSWORD }));
+  const bridge = await startBridgeProcess(config);
+  const post = poster(bridge.base);
+  const target = { adapter: 'obs' };
+  const sceneOf = async () => {
+    const r = await post('/state', { target, scene: 'Scene' });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    return Object.fromEntries(r.slots.map((s) => [s.source, s]));
+  };
+  try {
+    const health = await (await fetch(`${bridge.base}/health`)).json();
+    assert.ok(health.adapters.includes('obs'), 'obs in /health adapters');
+
+    const status = await post('/status', { target });
+    assert.equal(status.ok, true, JSON.stringify(status));
+    assert.equal(status.version, '32.2.1');
+    assert.deepEqual(status.obs, { canvas: { width: 1920, height: 1080 }, programScene: 'Game', previewScene: 'Game', scenes: ['Game', 'Scene'] });
+    assert.deepEqual(status.capabilities, ['state']);
+    assert.equal(leaks(status, obs), false, 'no password in /status');
+
+    // Put on air: the production output.
+    const on = await post('/act', { target, action: { verb: 'take', item: { kind: 'url', name: OUTPUT }, slot: slot('NoaCG abc'), cueId: 'out' } });
+    assert.equal(on.ok, true, JSON.stringify(on));
+    assert.equal(on.generation, 1);
+    assert.ok(on.instance.startsWith(`${on.session}.`));
+    // Take a graphic.
+    const take = await post('/act', { target, action: { verb: 'take', item: { kind: 'template', name: 'Lower third' }, slot: slot('Lower'), data: { f0: 'Ana' }, cueId: 'c1' } });
+    assert.equal(take.ok, true, JSON.stringify(take));
+    assert.deepEqual(emits(obs).at(-1).requestData.event_data, { v: 1, graphic: 'Lower third', msgs: [{ t: 'update', data: { f0: 'Ana' } }, { t: 'play' }] });
+
+    let slots = await sceneOf();
+    assert.equal(slots['NoaCG abc'].shown, true);
+    assert.equal(slots['NoaCG abc'].page, OUTPUT);
+    assert.equal(slots['NoaCG abc'].instance, on.instance);
+    assert.equal(slots.Lower.shown, true);
+    assert.equal(slots.Lower.instance, take.instance);
+    assert.equal(slots.Lower.cueId, 'c1');
+
+    const list = await post('/list', { target, kind: 'template' });
+    assert.deepEqual(list.items, [{ name: 'Lower third', label: 'Lower', kind: 'template' }]);
+
+    // Take it off: the graphic plays its exit (a bare out emits stop), the output is hidden.
+    const off = await post('/act', { target, action: { verb: 'out', slot: slot('Lower') } });
+    assert.equal(off.ok, true, JSON.stringify(off));
+    assert.deepEqual(emits(obs).at(-1).requestData.event_data.msgs, [{ t: 'stop' }]);
+    const outOff = await post('/act', { target, action: { verb: 'out', slot: slot('NoaCG abc') } });
+    assert.equal(outOff.ok, true);
+    assert.equal(outOff.generation, 2);
+
+    slots = await sceneOf();
+    assert.equal(slots['NoaCG abc'].shown, false);
+    assert.equal(slots['NoaCG abc'].instance, undefined);
+    assert.equal(slots['NoaCG abc'].generation, 2);
+    assert.equal(slots.Lower.instance, undefined);
+    assert.equal(obs.program, 'Game', 'the program scene is never changed');
+    assert.equal(obs.preview, 'Game');
+    assert.equal(leaks(bridge.text(), obs), false, 'no password in the Bridge window');
+  } finally {
+    await bridge.stop();
+    await obs.close();
+    await new Promise((r) => page.close(r));
+    await rm(config, { recursive: true, force: true });
+  }
+});
+
+/** The Bridge in this process over the fake OBS, with the adapter's short test timings. */
+async function withObsBridge(options, run) {
+  const { createBridgeServer } = await import('../dist/playout/server.js');
+  const { casparcgAdapter } = await import('../dist/playout/adapters/casparcg.js');
+  await withObs(options, async (obs, adapter) => {
+    const noServers = { list: async () => [], remember: async () => [], setStudio: async () => null };
+    const server = createBridgeServer({ token: 't', origins: ['https://noacg.studio'], adapters: [casparcgAdapter, adapter], version: '0.0.0-test', servers: noServers }, () => {});
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    try {
+      await run(obs, poster(`http://127.0.0.1:${server.address().port}`));
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
+  });
+}
+
+test('the Bridge reads an obs target and slot field by field', async () => {
+  const { readAction, readTarget } = await import('../dist/playout/server.js');
+  const adapters = [createObsAdapter()];
+  assert.deepEqual(readTarget({ target: { adapter: 'obs' } }, adapters), { adapter: 'obs' });
+  assert.deepEqual(readTarget({ target: { adapter: 'obs', port: 4456, host: 'elsewhere' } }, adapters), { adapter: 'obs', port: 4456 });
+  assert.throws(() => readTarget({ target: { adapter: 'obs', port: 0 } }, adapters), /port is a whole number/);
+  assert.deepEqual(readAction({ action: { verb: 'out', slot: { adapter: 'obs', scene: ' Game ', source: 'NoaCG abc' } } }).slot, { adapter: 'obs', scene: ' Game ', source: 'NoaCG abc' }, 'names kept as given');
+  assert.throws(() => readAction({ action: { verb: 'out', slot: { adapter: 'obs', scene: 'Game' } } }), /names a scene and a source/);
+  assert.throws(() => readAction({ action: { verb: 'out', slot: { adapter: 'obs', scene: 'Game', source: 'x'.repeat(257) } } }), /up to 256/);
+  adapters[0].close();
+});
+
+test('the Bridge refuses an OBS target with another slot, and a state reading with no scene', async () => {
+  await withObsBridge({}, async (obs, post) => {
+    const mixed = await post('/act', { target, action: { verb: 'out', slot: { adapter: 'casparcg', channel: 1, layer: 20 } } });
+    assert.equal(mixed.error.code, 'usage');
+    const reverse = await post('/act', { target: { adapter: 'casparcg', host: '127.0.0.1', port: 1 }, action: { verb: 'out', slot: slot('NoaCG abc') } });
+    assert.equal(reverse.error.code, 'usage');
+    assert.equal((await post('/state', { target })).error.code, 'usage');
+    assert.equal(obs.requests.length, 0, 'nothing sent to OBS');
+  });
+});
+
+test('a state reading that began before a Take or an Out never undoes it', async () => {
+  const { SlotMemoryBank } = await import('../dist/playout/slots.js');
+  const memory = new SlotMemoryBank('s');
+  const at = slot('NoaCG abc');
+  const take = { verb: 'take', item: { kind: 'url', name: OUTPUT }, slot: at };
+  const done = { ok: true, value: {}, raw: 'created' };
+  const hidden = [{ source: 'NoaCG abc', shown: false, producer: 'empty', page: '' }];
+  const shown = [{ source: 'NoaCG abc', shown: true, producer: 'html', page: OUTPUT }];
+
+  // A reading starts, the Take is sent, answered and settled, then the reading comes back from
+  // before it: the source not there yet. It keeps the Take and reports the generation from before.
+  let before = memory.obsBefore(target, 'Scene');
+  memory.advance(target, at);
+  const instance = memory.acted(target, at, take, done);
+  memory.settled(target, at);
+  let [r] = memory.annotateObs(target, 'Scene', [], before);
+  assert.equal(r.generation, 0);
+  assert.equal(r.instance, instance);
+  [r] = memory.annotateObs(target, 'Scene', shown, memory.obsBefore(target, 'Scene'));
+  assert.deepEqual([r.generation, r.instance], [1, instance], 'a reading after it sees it');
+
+  // A reading while the Out is in flight, and one that began before it, judge nothing.
+  before = memory.obsBefore(target, 'Scene');
+  memory.advance(target, at);
+  [r] = memory.annotateObs(target, 'Scene', shown, memory.obsBefore(target, 'Scene'));
+  assert.equal(r.generation, 1, 'in flight: from before the Out');
+  memory.acted(target, at, { verb: 'out', slot: at }, done);
+  memory.settled(target, at);
+  [r] = memory.annotateObs(target, 'Scene', shown, before);
+  assert.equal(r.generation, 1, 'began before the Out: from before it');
+  [r] = memory.annotateObs(target, 'Scene', hidden, memory.obsBefore(target, 'Scene'));
+  assert.deepEqual([r.generation, r.instance], [2, undefined]);
+});
+
+test('a source keeps its instance while shown with its page, and loses it hidden by hand or on another page', async () => {
+  const { SlotMemoryBank } = await import('../dist/playout/slots.js');
+  const memory = new SlotMemoryBank('s');
+  const read = (rows) => memory.annotateObs(target, 'Scene', rows, memory.obsBefore(target, 'Scene'));
+  const done = { ok: true, value: {}, raw: '' };
+  const takeUrl = () => {
+    memory.advance(target, slot('Out'));
+    const id = memory.acted(target, slot('Out'), { verb: 'take', item: { kind: 'url', name: OUTPUT }, slot: slot('Out') }, done);
+    memory.settled(target, slot('Out'));
+    return id;
+  };
+  let id = takeUrl();
+  assert.equal(read([{ source: 'Out', shown: true, producer: 'html', page: OUTPUT }])[0].instance, id);
+  assert.equal(read([{ source: 'Out', shown: false, producer: 'empty', page: OUTPUT }])[0].instance, undefined, 'hidden by hand');
+  id = takeUrl();
+  assert.equal(read([{ source: 'Out', shown: true, producer: 'html', page: 'https://elsewhere/' }])[0].instance, undefined, 'another page');
+
+  // A template take learns its page from the first reading that shows it, then holds to it.
+  memory.advance(target, slot('Strap'));
+  id = memory.acted(target, slot('Strap'), { verb: 'take', item: { kind: 'template', name: 'House & strap' }, slot: slot('Strap'), cueId: 'c' }, done);
+  memory.settled(target, slot('Strap'));
+  const strap = (page) => read([{ source: 'Strap', shown: true, producer: 'html', page }]).find((s) => s.source === 'Strap');
+  assert.equal(strap(PAGE).instance, id);
+  assert.equal(strap(PAGE).cueId, 'c');
+  assert.equal(strap('C:/other.html').instance, undefined);
+});
+
+test('after OBS disconnects the Bridge (4011), /status names it and /connect reconnects', async () => {
+  await withObsBridge({}, async (obs, post) => {
+    assert.equal((await post('/status', { target })).ok, true);
+    obs.kick();
+    await sleep(100);
+    const kicked = await post('/status', { target });
+    assert.equal(kicked.error.setup, 'kicked');
+    const back = await post('/connect', { target });
+    assert.equal(back.ok, true, JSON.stringify(back));
+    assert.equal(back.obs.programScene, 'Scene');
+    assert.deepEqual(back.servers, []);
+    assert.equal(obs.connections, 2);
+  });
 });

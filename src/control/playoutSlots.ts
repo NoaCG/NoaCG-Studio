@@ -6,12 +6,13 @@
 // playoutLink.ts re-exports both functions, so every caller that already imports them from there
 // keeps doing so.
 
-import type { CasparSlot, OgrafSlot, Slot, VmixSlot } from './playoutProtocol';
+import type { CasparSlot, ObsSlot, OgrafSlot, Slot, VmixSlot } from './playoutProtocol';
 
 /** `1-20` - what the operator sees on the button, and what CasparCG calls the layer. An OGraf
  *  slot reads as its renderer and the render target's own fields: `renderer-0 layerId=1`; a vMix
- *  slot as its overlay channel, `Overlay 8`. */
-export function slotAddress(slot: Pick<CasparSlot, 'channel' | 'layer'> | OgrafSlot | VmixSlot): string {
+ *  slot as its overlay channel, `Overlay 8`; an OBS slot as its scene and source, `Game / NoaCG`. */
+export function slotAddress(slot: Pick<CasparSlot, 'channel' | 'layer'> | OgrafSlot | VmixSlot | ObsSlot): string {
+  if ('source' in slot) return `${slot.scene} / ${slot.source}`;
   if ('player' in slot) return slot.player === 'clips' ? 'NoaCG Clips' : 'NoaCG Audio';
   if ('overlay' in slot) return `Overlay ${slot.overlay}`;
   if ('rendererId' in slot) {

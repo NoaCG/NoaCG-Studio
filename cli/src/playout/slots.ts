@@ -28,7 +28,7 @@
 
 import { randomBytes } from 'node:crypto';
 import type { ActResult } from './adapters/casparcg.js';
-import type { ItemRef, PlayoutAction, SequenceEntry, Slot, SlotState, Target } from './protocol.js';
+import type { ItemRef, ObsSlot, ObsSlotState, ObsTarget, PlayoutAction, SequenceEntry, Slot, SlotState, Target } from './protocol.js';
 
 /** One INFO layer as the adapter read it, before the Bridge adds what only it knows. `starting` is
  *  the Bridge's own: a clip PLAYed from part way in that has not reached its segment yet, behind
@@ -47,6 +47,9 @@ interface Instance {
   startedAt: number;
   /** The last position a reading showed, to catch the same file restarted by somebody else. */
   lastPosition?: number;
+  /** OBS: the page the source showed with this take. A url take's is its URL; a template take's is
+   *  the first page a reading shows it with after the take. */
+  page?: string;
 }
 
 /** What waits behind the clip on the slot, queued by this Bridge with AUTO. `EMPTY` is a Clear at
@@ -123,11 +126,14 @@ export const PENDING_MS = 30_000;
 
 function targetKey(target: Target): string {
   if (target.adapter === 'vmix') return `vmix ${target.port ?? ''}`;
+  if (target.adapter === 'obs') return `obs ${target.port ?? 'config'}`;
   return target.adapter === 'ograf' ? `ograf ${target.baseUrl}` : `casparcg ${target.host}:${target.port}`;
 }
 
 function slotKey(slot: Slot): string {
   if (slot.adapter === 'vmix') return 'player' in slot ? 'player ' + slot.player : 'overlay ' + slot.overlay;
+  // OBS names hold any characters, spaces included: kept apart by JSON, never by a separator.
+  if (slot.adapter === 'obs') return `obs ${JSON.stringify([slot.scene, slot.source])}`;
   return slot.adapter === 'ograf' ? `${slot.rendererId} ${JSON.stringify(slot.renderTarget)}` : `${slot.channel}-${slot.layer}`;
 }
 
@@ -246,7 +252,7 @@ export class SlotMemoryBank {
   started(target: Target, slot: Slot, item: ItemRef, cueId?: string): string {
     const id = `${this.session}.${++this.count}`;
     const m = this.memory(target, slot);
-    m.instance = { id, item, startedAt: this.now(), ...(cueId ? { cueId } : {}) };
+    m.instance = { id, item, startedAt: this.now(), ...(cueId ? { cueId } : {}), ...(slot.adapter === 'obs' && item.kind === 'url' ? { page: item.name } : {}) };
     delete m.pending;
     return id;
   }
@@ -468,5 +474,54 @@ export class SlotMemoryBank {
       });
     }
     return out.sort((a, b) => a.layer - b.layer);
+  }
+  /**
+   * Before an OBS scene is read: each of its slots' generation now. A reading takes several requests,
+   * and an action can be sent, answered and settled between them, so whether the reading is from
+   * before an action is told by this, not by what is in flight when it comes back.
+   */
+  obsBefore(target: ObsTarget, scene: string): Map<string, { generation: number; reading: number }> {
+    const out = new Map<string, { generation: number; reading: number }>();
+    for (const m of this.obsSlots(target, scene)) out.set((m.slot as ObsSlot).source, { generation: m.generation, reading: this.readingGeneration(m) });
+    return out;
+  }
+
+  private obsSlots(target: ObsTarget, scene: string): SlotMemory[] {
+    const key = targetKey(target);
+    return [...this.slots.values()].filter((m) => m.slot.adapter === 'obs' && m.slot.scene === scene && targetKey(m.target) === key);
+  }
+
+  /**
+   * One OBS scene's reading, with what only this Bridge knows added. A source keeps this Bridge's
+   * instance while it is shown with the page it was taken with: hidden by hand, or pointed at
+   * another page, it is no longer this Bridge's take. A reading that began before an action on the
+   * slot (`before`, from `obsBefore`), or while one is in flight, judges nothing and carries the
+   * generation from before it, so it can never undo a Take or an Out. A source this Bridge acted on
+   * in the scene that the reading no longer lists (removed in OBS) is reported hidden, so the page
+   * still receives its generation.
+   */
+  annotateObs(target: ObsTarget, scene: string, readings: Pick<ObsSlotState, 'source' | 'shown' | 'producer' | 'page'>[], before: Map<string, { generation: number; reading: number }>): ObsSlotState[] {
+    const seen = new Set<string>();
+    const out: ObsSlotState[] = [];
+    const judge = (m: SlotMemory, r: Pick<ObsSlotState, 'source' | 'shown' | 'producer' | 'page'>) => {
+      const then = before.get(r.source) ?? { generation: 0, reading: 0 };
+      const stale = m.generation !== then.generation;
+      const inst = m.instance;
+      if (!stale && !m.inFlight && inst) {
+        if (!r.shown || (inst.page !== undefined && inst.page !== r.page)) forget(m);
+        else if (inst.page === undefined) inst.page = r.page;
+      }
+      out.push({ ...r, generation: stale ? then.reading : this.readingGeneration(m), ...owned(m) });
+    };
+    for (const r of readings) {
+      if (seen.has(r.source)) continue;
+      seen.add(r.source);
+      judge(this.memory(target, { adapter: 'obs', scene, source: r.source }), r);
+    }
+    for (const m of this.obsSlots(target, scene)) {
+      const source = (m.slot as ObsSlot).source;
+      if (!seen.has(source)) judge(m, { source, shown: false, producer: 'empty', page: '' });
+    }
+    return out;
   }
 }
