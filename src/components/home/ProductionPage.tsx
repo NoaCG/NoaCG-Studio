@@ -275,7 +275,7 @@ import { useAuthUi } from '../auth/authUi';
 import ActionLog from './ActionLog';
 import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
-import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
+import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
@@ -4879,6 +4879,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                 onCancelReplace={() => setReplaceAsk(false)}
                 onPair={() => setPlayoutSettingsOpen(true)}
               />
+              <ObsRows settings={playoutSettings} url={browserOutputUrl} outputSlug={show.outputSlug ?? null} />
             </BridgeSection>
             {!vmixOn && serverOwnership.unidentified.length > 0 && <ServerDiagnostics ownership={serverOwnership} timing={serverPlayout.timing} cues={cues} folders={folders} clear={slot => void clearSlot(slot)} />}
             <DueActions>

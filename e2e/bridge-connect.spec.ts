@@ -83,6 +83,8 @@ type Server = RememberedServer;
 
 interface FakeBridge {
   vmix?: ReturnType<typeof fakeVmix>;
+  /** OBS on the Bridge's computer: `/health` lists the obs adapter and obs targets reach it. */
+  obs?: FakeObs;
   /** Nothing is listening at all - the Bridge is not running. */
   missing?: boolean;
   /** An agent from before the protocol: answers /health as the old name, protocol 1. */
@@ -158,7 +160,7 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
           ? { ok: true, agent: 'noacg-caspar', v: 1 }
           : {
             ok: true, agent: 'noacg-bridge', v: 2, version: '0.4.0',
-            adapters: state.vmix ? ['casparcg', 'vmix'] : ['casparcg'],
+            adapters: [...(state.vmix ? ['casparcg', 'vmix'] : ['casparcg']), ...(state.obs ? ['obs'] : [])],
             ...(state.vmix ? { features: [...(state.features ?? []), 'vmix-output-key'] } : state.features ? { features: state.features } : {}),
           },
       );
@@ -189,6 +191,10 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
     }
     if (vmix && state.vmix) {
       await json(route, 200, state.vmix.reply(path, body as FakeVmixRequest));
+      return;
+    }
+    if ((body.target as { adapter?: string } | undefined)?.adapter === 'obs' && state.obs) {
+      await json(route, 200, state.obs.reply(path, body as FakeObsRequest));
       return;
     }
     if (path === '/act') {
@@ -297,6 +303,77 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
   });
   return state;
 }
+
+/** What an OBS target is asked. */
+interface FakeObsRequest {
+  target: { adapter: 'obs' };
+  scene?: string;
+  action?: { verb: string; slot: { adapter: 'obs'; scene: string; source: string }; item?: { kind: string; name: string } };
+}
+
+/** OBS 32.2.1 behind the Bridge (docs/work-specs/bridge-obs-adapter): its scenes, the browser
+ *  sources in them, and a setup state that stops /status. `kicked` holds until /connect, as the
+ *  Bridge's 4011 latch does. Every route and action asked of it is recorded. */
+interface FakeObs {
+  setup?: 'server-off' | 'kicked' | 'not-running';
+  program: string;
+  scenes: string[];
+  sources: { source: string; scene: string; page: string; shown: boolean }[];
+  routes: string[];
+  actions: NonNullable<FakeObsRequest['action']>[];
+  reply: (path: string, body: FakeObsRequest) => unknown;
+}
+
+const OBS_SENTENCES = {
+  'server-off': "OBS's WebSocket server is off. In OBS, open Tools > WebSocket Server Settings, tick Enable WebSocket server, press OK.",
+  'not-running': 'OBS is not answering on port 4455. Start OBS. (If OBS was started with --websocket_port, that port is not in its settings.)',
+  kicked: "Someone disconnected NoaCG Bridge in OBS's session list. Press Connect to reconnect.",
+} as const;
+
+function fakeObs(init: Partial<Pick<FakeObs, 'setup' | 'program' | 'scenes' | 'sources'>> = {}): FakeObs {
+  const obs: FakeObs = {
+    program: 'Scene', scenes: ['Scene', 'Game', 'Break'], sources: [], routes: [], actions: [], ...init,
+    reply(path, body) {
+      obs.routes.push(path);
+      if (path === '/connect' && obs.setup === 'kicked') obs.setup = undefined;
+      if (obs.setup) {
+        return { ok: false, v: 2, error: { hop: 'target', code: obs.setup === 'kicked' ? 'refused' : 'unreachable', detail: OBS_SENTENCES[obs.setup], setup: obs.setup } };
+      }
+      if (path === '/status' || path === '/connect') {
+        return {
+          ok: true, v: 2, version: '32.2.1', raw: 'OBS 32.2.1, obs-websocket 5.7.4', capabilities: ['state'],
+          obs: { canvas: { width: 1920, height: 1080 }, programScene: obs.program, scenes: obs.scenes },
+          ...(path === '/connect' ? { servers: [] } : {}),
+        };
+      }
+      if (path === '/state') {
+        return {
+          ok: true, v: 2, scene: body.scene, session: 's1', link: '1', observedAt: 1,
+          onProgram: body.scene === obs.program, onPreview: false,
+          slots: obs.sources.filter(s => s.scene === body.scene).map(s => ({ source: s.source, shown: s.shown, producer: 'html', page: s.page, generation: 1 })),
+        };
+      }
+      if (path === '/act' && body.action) {
+        const { verb, slot, item } = body.action;
+        obs.actions.push(body.action);
+        if (verb === 'take' && obs.scenes.includes(slot.source)) {
+          return { ok: false, v: 2, error: { hop: 'target', code: 'refused', detail: `"${slot.source}" is the name of a scene in OBS, not of a source.` } };
+        }
+        const held = obs.sources.find(s => s.source === slot.source && s.scene === slot.scene);
+        if (verb === 'take' && item) {
+          if (held) Object.assign(held, { page: item.name, shown: true });
+          else obs.sources.push({ source: slot.source, scene: slot.scene, page: item.name, shown: true });
+        } else if (held) held.shown = false;
+        return { ok: true, v: 2, raw: 'SetSceneItemEnabled 100', generation: obs.actions.length, session: 's1' };
+      }
+      return { ok: false, v: 2, error: { hop: 'agent', code: 'unsupported', detail: `The fake OBS has no ${path}.` } };
+    },
+  };
+  return obs;
+}
+
+const storedObs = (page: Page) =>
+  page.evaluate(() => (JSON.parse(localStorage.getItem('spx-gfx-caspar') ?? '{}') as { obs?: unknown }).obs);
 
 /** Home's gear is the no-account door into Settings; jump to the Playout section. A RELOAD is
  *  NOT this: closing the wizard moves the route to Home, so a reloaded page lands on Home with
@@ -1920,4 +1997,136 @@ test('a Bridge from before media folders says it cannot read the server\'s files
   await expect(stateLine).toHaveAttribute('data-state', 'unavailable');
   await expect(stateLine).toContainText('Download the current NoaCG Bridge');
   expect(bridge.routes, 'an older Bridge is never sent a route it does not know').not.toContain('/media-folder');
+});
+
+// ── OBS on this computer (docs/work-specs/bridge-obs-adapter, #761 step 3) ──────────────────────
+
+test('AC-2: pairing connects to OBS on this computer by itself, and Settings names OBS and its program scene', async ({ page }) => {
+  const obs = fakeObs({ program: 'Game' });
+  await fakeBridge(page, { pairCode: CODE, obs });
+  await pair(page);
+  await expect(page.getByTestId('bridge-obs-connected')).toHaveText('✓ Connected to OBS 32.2.1 on this computer.');
+  await expect(page.getByTestId('bridge-obs-problem')).toHaveCount(0);
+  // Connecting is a status read and nothing else: no take, no out.
+  expect(obs.routes).toEqual(['/status']);
+  expect(obs.actions).toEqual([]);
+  expect(await storedObs(page)).toEqual({ scene: 'Game' });
+  await expect(page.getByTestId('bridge-pair-open')).toHaveClass(/primary/);
+
+  await page.getByTestId('bridge-pair-open').click();
+  await reopenPlayoutSettings(page);
+  const section = page.getByTestId('settings-obs');
+  await expect(section.getByTestId('settings-obs-connection')).toHaveText('OBS 32.2.1 on this computer');
+  await expect(section.getByTestId('settings-obs-scene')).toHaveValue('Game');
+  // The scene the output goes to and the source's name are kept app-wide; a blank name is the default.
+  await section.getByTestId('settings-obs-scene').selectOption('Break');
+  await section.getByTestId('settings-obs-source').fill('Overlay');
+  expect(await storedObs(page)).toEqual({ scene: 'Break', source: 'Overlay' });
+  await section.getByTestId('settings-obs-source').fill('');
+  expect(await storedObs(page)).toEqual({ scene: 'Break' });
+  expect(obs.actions).toEqual([]);
+});
+
+test('AC-2: with its server off, pairing says the one sentence and connects on Try again once it is ticked', async ({ page }) => {
+  const obs = fakeObs({ setup: 'server-off' });
+  await fakeBridge(page, { pairCode: CODE, obs });
+  await pair(page);
+  const problem = page.getByTestId('bridge-obs-problem');
+  await expect(problem).toHaveAttribute('data-setup', 'server-off');
+  await expect(problem).toContainText(OBS_SENTENCES['server-off']);
+  await expect(page.getByTestId('bridge-obs-connected')).toHaveCount(0);
+  expect(await storedObs(page)).toBeUndefined();
+
+  obs.setup = undefined;
+  await page.getByTestId('bridge-obs-retry').click();
+  await expect(page.getByTestId('bridge-obs-connected')).toHaveText('✓ Connected to OBS 32.2.1 on this computer.');
+  expect(obs.routes).toEqual(['/status', '/connect']);
+  expect(await storedObs(page)).toEqual({ scene: 'Scene' });
+  expect(obs.actions).toEqual([]);
+});
+
+test('a Bridge without the OBS adapter offers nothing about OBS, and a stored OBS that is not one is dropped', async ({ page }) => {
+  await seedSettings(page, { obs: { scene: '' } });
+  await fakeBridge(page, { pairCode: CODE });
+  await pair(page);
+  await expect(page.getByTestId('bridge-connect-line')).toBeVisible();
+  await expect(page.getByTestId('bridge-obs-connected')).toHaveCount(0);
+  await expect(page.getByTestId('bridge-obs-problem')).toHaveCount(0);
+  await page.getByTestId('bridge-pair-open').click();
+  await reopenPlayoutSettings(page);
+  await expect(page.getByTestId('settings-vmix')).toHaveCount(0);
+  await expect(page.getByTestId('settings-obs')).toHaveCount(0);
+  const read = await page.evaluate(async () => (await __noacgImport('/src/control/playoutLink.ts')).loadPlayoutSettings().obs);
+  expect(read).toBeUndefined();
+});
+
+test('Settings: after OBS disconnected the Bridge, Connect reconnects it', async ({ page }) => {
+  await seedSettings(page, { obs: { scene: 'Scene' } });
+  const obs = fakeObs({ setup: 'kicked' });
+  await fakeBridge(page, { obs });
+  await openPlayoutSettings(page);
+  const section = page.getByTestId('settings-obs');
+  await expect(section.getByTestId('settings-obs-connection')).toHaveText(OBS_SENTENCES.kicked);
+  await section.getByTestId('settings-obs-connect').click();
+  await expect(section.getByTestId('settings-obs-connection')).toHaveText('OBS 32.2.1 on this computer');
+  // Opening Settings only reads; the press is the one /connect, which clears the latch.
+  expect(obs.routes.filter(r => r !== '/status')).toEqual(['/connect']);
+  expect(obs.routes.at(-1)).toBe('/connect');
+  expect(obs.actions).toEqual([]);
+});
+
+test('Put on air makes the production a browser source in the OBS scene, and Take off hides it', async ({ page }) => {
+  await seedSettings(page, { obs: { scene: 'Game' } });
+  const obs = fakeObs();
+  await fakeBridge(page, { obs });
+  await publishedProduction(page);
+  const row = page.getByTestId('production-status-panel').getByTestId('obs-output');
+  await expect(row).toContainText('OBS · Game');
+  await expect(row.getByTestId('obs-output-state')).toHaveText('Off');
+  expect(obs.actions).toEqual([]);
+
+  await row.getByTestId('obs-put-on-air').click();
+  await expect.poll(() => obs.actions.length).toBe(1);
+  expect(obs.actions[0]).toMatchObject({
+    verb: 'take',
+    slot: { adapter: 'obs', scene: 'Game', source: 'NoaCG demo-output' },
+    item: { kind: 'url', name: expect.stringMatching(/\/output\?production=demo-output$/) },
+  });
+  // Shown, but its scene is not the one on program: not on air.
+  await expect(row.getByTestId('obs-output-state')).toHaveText('Scene not on program');
+  obs.program = 'Game';
+  await expect(row.getByTestId('obs-output-state')).toHaveText('On air');
+  await expect(row).toHaveAttribute('data-tone', 'ok');
+
+  // Another page in that source is never this production on air.
+  obs.sources[0].page = 'https://example.com/other';
+  await expect(row.getByTestId('obs-output-state')).toHaveText('Another page');
+  obs.sources[0].page = (obs.actions[0].item as { name: string }).name;
+  await expect(row.getByTestId('obs-output-state')).toHaveText('On air');
+
+  await row.getByTestId('obs-take-off').click();
+  await expect.poll(() => obs.actions.length).toBe(2);
+  expect(obs.actions[1]).toEqual({ verb: 'out', slot: { adapter: 'obs', scene: 'Game', source: 'NoaCG demo-output' } });
+  await expect(row.getByTestId('obs-output-state')).toHaveText('Off');
+});
+
+test('the OBS row is absent until OBS is set up', async ({ page }) => {
+  await fakeBridge(page, { obs: fakeObs() });
+  await seedSettings(page);
+  await publishedProduction(page);
+  await expect(page.getByTestId('production-status-panel').getByTestId('caspar-switch')).toBeVisible();
+  await expect(page.getByTestId('obs-output')).toHaveCount(0);
+});
+
+test('a Put on air OBS refuses says why, and changes nothing', async ({ page }) => {
+  await seedSettings(page, { obs: { scene: 'Game', source: 'Break' } });
+  const obs = fakeObs();
+  await fakeBridge(page, { obs });
+  await publishedProduction(page);
+  const row = page.getByTestId('production-status-panel').getByTestId('obs-output');
+  await row.getByTestId('obs-put-on-air').click();
+  await expect(row.getByTestId('obs-output-problem')).toHaveText('"Break" is the name of a scene in OBS, not of a source.');
+  await expect(row).toHaveAttribute('data-tone', 'bad');
+  await expect(row.getByTestId('obs-output-state')).toHaveText('Off');
+  expect(obs.sources).toEqual([]);
 });

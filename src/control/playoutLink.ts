@@ -68,6 +68,10 @@ import {
   type VmixOverlayState,
   type VmixPlayerSlot,
   type VmixStateReply,
+  type ObsInfo,
+  type ObsSetupState,
+  type ObsSlot,
+  type ObsSlotState,
 } from './playoutProtocol';
 
 import { vmixPairing } from './playoutStatus';
@@ -123,6 +127,10 @@ export interface PlayoutSettings {
   studioPending?: { host: string; port: number };
   /** The device's vMix output overlay. Absent uses the highest channel this vMix offers. */
   vmix?: { overlay?: number };
+  /** OBS on the Bridge's computer (docs/work-specs/bridge-obs-adapter): the scene the production
+   *  output goes to, and the browser source's name when it is not `NoaCG <output slug>`. Absent =
+   *  OBS is not set up. Pairing saves it with OBS's program scene once OBS answers. */
+  obs?: { scene: string; source?: string };
 }
 
 /** One CasparCG channel as the studio names it. */
@@ -169,7 +177,17 @@ function normalized(s: PlayoutSettings): PlayoutSettings {
   const vmix = typeof overlay === 'number' && Number.isInteger(overlay) && overlay >= 1 && overlay <= MAX_VMIX_OVERLAYS
     ? { overlay }
     : undefined;
-  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}) };
+  const obs = s.obs && obsName(s.obs.scene)
+    ? { scene: s.obs.scene, ...(obsName(s.obs.source) ? { source: s.obs.source.trim() } : {}) }
+    : undefined;
+  return { ...s, channel, channels, clipChannel, ...(s.vmix !== undefined ? { vmix } : {}), ...(s.obs !== undefined ? { obs } : {}) };
+}
+
+/** The longest scene or source name the Bridge takes (OBS_NAME_MAX in cli/src/playout/server.ts). */
+export const OBS_NAME_MAX = 256;
+
+function obsName(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0 && value.length <= OBS_NAME_MAX;
 }
 
 interface StoredSettings extends Partial<PlayoutSettings> {
@@ -455,6 +473,10 @@ interface BridgeReply {
   slots?: SlotState[];
   channels?: ServerChannel[];
   vmix?: VmixInfo;
+  obs?: ObsInfo;
+  scene?: string;
+  onProgram?: boolean;
+  onPreview?: boolean;
   linked?: VmixStateReply['linked'];
   overlays?: VmixOverlayState[];
   players?: SlotState[];
@@ -536,7 +558,7 @@ async function callBridge(
   body: Record<string, unknown> | null,
   timeoutMs: number | undefined,
   token?: string,
-  replyMode?: 'vmix',
+  replyMode?: 'vmix' | 'obs',
 ): Promise<Call> {
   const controller = new AbortController();
   const timer = timeoutMs === undefined ? undefined : setTimeout(() => controller.abort(), timeoutMs);
@@ -566,12 +588,12 @@ async function callBridge(
       try {
         text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
       } catch {
-        if (replyMode === 'vmix') return { http, body: {}, bodyKind: 'invalid' };
+        if (replyMode) return { http, body: {}, bodyKind: 'invalid' };
         // Keep the old permissive decode for CasparCG.
         return { http, body: JSON.parse(new TextDecoder().decode(bytes)) as BridgeReply, bodyKind: 'invalid' };
       }
       const parsed: unknown = JSON.parse(text);
-      if (replyMode === 'vmix' && !hasUniqueJsonMembers(text)) return { http, body: {}, bodyKind: 'invalid' };
+      if (replyMode && !hasUniqueJsonMembers(text)) return { http, body: {}, bodyKind: 'invalid' };
       const bodyKind = parsed === null ? 'null' : typeof parsed === 'object' && !Array.isArray(parsed) ? 'object' : 'invalid';
       return { http, body: parsed as BridgeReply, bodyKind };
     } catch {
@@ -1777,6 +1799,146 @@ export async function actVmixMedia(
     return { ...result, playerUncertain: true };
   }
   return result;
+}
+
+// ---------------------------------------------------------------------------------------------
+// OBS on this computer (docs/work-specs/bridge-obs-adapter)
+// ---------------------------------------------------------------------------------------------
+//
+// OBS needs no host, port or password here: the Bridge reads them from OBS's own settings. The page
+// asks only whether OBS answers (/status, or /connect on a press, which also clears the Bridge's
+// "kicked" latch), what a scene holds (/state), and sends Put on air and Take off (/act). Nothing
+// here sends an /act by itself, and an /act with no clear answer is never sent again.
+
+const obsTarget = { adapter: 'obs' } as const;
+
+export interface ObsConnection {
+  /** The paired Bridge has the OBS adapter. False: nothing about OBS is offered. */
+  supported: boolean;
+  result?: PlayoutResult;
+  info?: ObsInfo;
+  /** Why OBS could not be reached, when the Bridge named it (the spec's setup table). */
+  setup?: ObsSetupState;
+}
+
+/** One browser source of the configured scene, as the production panel shows it. */
+export interface ObsSceneReading {
+  onProgram: boolean;
+  slot?: ObsSlotState;
+}
+
+const OBS_SETUP_STATES: readonly ObsSetupState[] = ['not-found', 'server-off', 'not-running', 'not-obs', 'password', 'old', 'kicked'];
+
+const obsReplyFields = {
+  '/status': ['version', 'raw', 'capabilities', 'obs'],
+  '/connect': ['version', 'raw', 'capabilities', 'obs', 'servers'],
+  '/state': ['scene', 'session', 'link', 'observedAt', 'onProgram', 'onPreview', 'slots'],
+  '/act': ['raw', 'generation', 'session', 'instance', 'warning'],
+} satisfies Record<string, BridgePayloadField[]>;
+type ObsRoute = keyof typeof obsReplyFields;
+
+function validObsInfo(info: ObsInfo | undefined): info is ObsInfo {
+  return !!info && typeof info === 'object' && !!info.canvas && whole(info.canvas.width, 1) && whole(info.canvas.height, 1) &&
+    obsName(info.programScene) && (info.previewScene === undefined || obsName(info.previewScene)) &&
+    Array.isArray(info.scenes) && info.scenes.every(obsName) && info.scenes.includes(info.programScene);
+}
+
+function validObsSlot(row: ObsSlotState): boolean {
+  return !!row && typeof row === 'object' && obsName(row.source) && typeof row.shown === 'boolean' &&
+    (row.producer === 'html' || row.producer === 'empty') && typeof row.page === 'string' && whole(row.generation, 0) &&
+    (row.instance === undefined || nonblank(row.instance)) && (row.cueId === undefined || nonblank(row.cueId));
+}
+
+/** An OBS reply, checked field by field: only a whole, expected reply says Connected or On air. */
+function readObsReply(settings: PlayoutSettings, call: Call, route: ObsRoute): PlayoutReply & { setup?: ObsSetupState } {
+  if (!('http' in call)) {
+    const { result } = readReply(settings, call, 'NoaCG Bridge');
+    if (route !== '/act') return { result };
+    return { result: { state: 'bridge', detail: 'NoaCG Bridge did not answer in time. Look at OBS before trying again.', uncertain: true } };
+  }
+  const { http, body, bodyKind } = call;
+  if (http === 401 || http === 403) return readReply(settings, call);
+  if (bodyKind === 'object' && body.v === PLAYOUT_V && body.ok === false && hasOnlyPayloadFields(body) && body.error &&
+    (body.error.hop === 'agent' || body.error.hop === 'target') && nonblank(body.error.detail) &&
+    (body.error.setup === undefined || OBS_SETUP_STATES.includes(body.error.setup as ObsSetupState))) {
+    const reply = readReply(settings, call);
+    return body.error.setup ? { ...reply, setup: body.error.setup as ObsSetupState } : reply;
+  }
+  if (bodyKind === 'object' && body.v === PLAYOUT_V && http === 200 && body.ok === true && body.error === undefined &&
+    hasOnlyPayloadFields(body, obsReplyFields[route])) {
+    if (route === '/act') {
+      if (nonblank(body.raw) && whole(body.generation, 0) && nonblank(body.session)) return readReply(settings, call);
+    } else if (route === '/state') {
+      const slots = body.slots as unknown as ObsSlotState[] | undefined;
+      if (obsName(body.scene) && nonblank(body.session) && typeof body.onProgram === 'boolean' && typeof body.onPreview === 'boolean' &&
+        Array.isArray(slots) && slots.every(validObsSlot)) return readReply(settings, call);
+    } else if (validObsInfo(body.obs) && nonblank(body.version) && nonblank(body.raw) &&
+      (route !== '/connect' || body.servers === undefined || validConnectServers(body.servers))) {
+      return readReply(settings, call);
+    }
+  }
+  if (route === '/act') return { result: { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer. Look at OBS before trying again.', uncertain: true } };
+  return { result: { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OBS reading. Try again.' } };
+}
+
+/** Whether this paired Bridge has the OBS adapter (`/health` lists it). */
+async function obsHealth(bridgeUrl: string): Promise<{ obs: boolean } | { result: PlayoutResult }> {
+  const call = await callBridge(bridgeUrl, '/health', null, BRIDGE_TIMEOUT_MS, undefined, 'obs');
+  if ('http' in call && call.bodyKind === 'object') {
+    const { agent, v, adapters } = call.body;
+    if (agent === 'noacg-bridge' && typeof v === 'number' && v >= MIN_PLAYOUT_V) {
+      return { obs: Array.isArray(adapters) && adapters.includes('obs') };
+    }
+  }
+  const { unreachable } = await probeHealth(bridgeUrl);
+  return { result: unreachable ?? { state: 'bridge', detail: 'NoaCG Bridge did not answer. Try again.' } };
+}
+
+/** Is OBS there? `/status`, or `/connect` on a press (Connect, Try again), which also clears the
+ *  Bridge's 4011 latch. Connecting is obs-websocket's handshake and three reads: nothing airs. */
+export async function connectObs(settings: PlayoutSettings, press = false): Promise<ObsConnection> {
+  if (!bridgePaired(settings)) return { supported: false };
+  const health = await obsHealth(settings.agentUrl);
+  if ('result' in health) return { supported: false, result: health.result };
+  if (!health.obs) return { supported: false };
+  const route = press ? '/connect' : '/status';
+  const call = await callBridge(settings.agentUrl, route, { target: obsTarget }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
+  const { result, body, setup } = readObsReply(settings, call, route);
+  return { supported: true, result, ...(result.state === 'ok' && body?.obs ? { info: body.obs } : {}), ...(setup ? { setup } : {}) };
+}
+
+/** OBS answered for this pairing: keep it as a playout target with its program scene, unless the
+ *  studio already chose one. A reply for a pairing that has since changed saves nothing. */
+export function rememberObs(asked: PlayoutSettings, info: ObsInfo): void {
+  const now = loadPlayoutSettings();
+  if (vmixPairing(now) !== vmixPairing(asked) || now.obs) return;
+  savePlayoutSettings({ obs: { scene: info.programScene } });
+}
+
+/** The production's browser source in OBS: the studio's name for it, else `NoaCG <output slug>`. */
+export function obsSourceName(settings: PlayoutSettings, outputSlug: string): string {
+  return settings.obs?.source ?? `NoaCG ${outputSlug}`.slice(0, OBS_NAME_MAX);
+}
+
+/** What the configured scene holds, and where `source` is in it. */
+export async function readObsScene(settings: PlayoutSettings, scene: string, source: string): Promise<{ result: PlayoutResult; reading?: ObsSceneReading }> {
+  const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
+  const { result, body } = readObsReply(settings, call, '/state');
+  if (result.state !== 'ok' || !body) return { result };
+  const slots = body.slots as unknown as ObsSlotState[];
+  return { result, reading: { onProgram: body.onProgram === true, slot: slots.find(row => row.source === source) } };
+}
+
+/** Put on air (a take of the output URL) or Take off (an out), once. */
+export async function actObs(settings: PlayoutSettings, slot: ObsSlot, verb: 'take' | 'out', url: string): Promise<PlayoutResult> {
+  const action = verb === 'take' ? { verb, slot, item: { kind: 'url', name: url } } : { verb, slot };
+  const answered = noteSendStarted();
+  try {
+    const call = await callBridge(settings.agentUrl, '/act', { target: obsTarget, action }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
+    return readObsReply(settings, call, '/act').result;
+  } finally {
+    answered();
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

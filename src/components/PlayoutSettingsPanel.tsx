@@ -4,13 +4,16 @@ import MediaFolderSetting from './MediaFolderSetting';
 import {
   channelLabel,
   bridgePaired,
+  connectObs,
   connectServer,
+  OBS_NAME_MAX,
   defaultChannelName,
   loadPlayoutSettings,
   pairingLinkForAnotherBrowser,
   playoutConfigured,
   playoutPairingRevision,
   putOutputOnAir,
+  rememberObs,
   savePlayoutSettings,
   serverAddress,
   serverChannels,
@@ -25,6 +28,7 @@ import {
   watchPlayoutPairing,
   watchVmixMediaFolder,
   type VmixConnection,
+  type ObsConnection,
   type PlayoutChannel,
   type PlayoutResult,
   type PlayoutSettings,
@@ -584,6 +588,7 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
         </a>
       </p>
       <VmixSettings {...vmixScope} />
+      <ObsSettings {...vmixScope} />
     </div>
   );
 }
@@ -726,6 +731,84 @@ function VmixSettingsForPairing({ agentUrl, agentToken, revision }: Pick<Playout
           </div>
           {mediaProblem && <p className="status-bad" role="status">{mediaProblem}</p>}
         </>
+      )}
+    </section>
+  );
+}
+
+/** OBS on the Bridge's computer (docs/work-specs/bridge-obs-adapter, Setup step 4): the connection
+ *  line, Connect, the scene the production output goes to and the browser source's name. Kept
+ *  app-wide in this browser beside the CasparCG settings. Nothing about OBS shows for a Bridge
+ *  without the OBS adapter. */
+export function ObsSettings({ settings, revision }: ReturnType<typeof usePlayoutPairing>) {
+  if (!bridgePaired(settings)) return null;
+  return <ObsSettingsForPairing key={JSON.stringify([revision, vmixPairing(settings)])} />;
+}
+
+function ObsSettingsForPairing() {
+  const [connection, setConnection] = useState<ObsConnection>();
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(() => loadPlayoutSettings().obs);
+  const [source, setSource] = useState(() => loadPlayoutSettings().obs?.source ?? '');
+  const request = useRef(0);
+  const ask = useCallback(async (press: boolean) => {
+    const asked = loadPlayoutSettings();
+    const current = ++request.current;
+    setBusy(true);
+    const reply = await connectObs(asked, press);
+    // A reply for a pairing changed meanwhile, or overtaken by a newer press, is dropped.
+    if (request.current !== current || vmixPairing(asked) !== vmixPairing(loadPlayoutSettings())) return;
+    if (reply.info) rememberObs(asked, reply.info);
+    setSaved(loadPlayoutSettings().obs);
+    setConnection(reply);
+    setBusy(false);
+  }, []);
+  useEffect(() => {
+    void ask(false);
+    return () => { request.current += 1; };
+  }, [ask]);
+  if (!connection?.supported) return null;
+  const info = connection.info;
+  const save = (obs: { scene: string; source?: string }) => {
+    savePlayoutSettings({ obs });
+    setSaved(loadPlayoutSettings().obs);
+  };
+  const scene = saved?.scene ?? info?.programScene;
+  const scenes = info ? (scene && !info.scenes.includes(scene) ? [scene, ...info.scenes] : info.scenes) : scene ? [scene] : [];
+  return (
+    <section aria-label="OBS" data-testid="settings-obs">
+      <p className="dlg-caption">OBS</p>
+      <p className={info ? 'status-ok' : 'status-bad'} data-testid="settings-obs-connection" data-setup={connection.setup}>
+        {info ? `OBS ${connection.result?.version} on this computer` : connection.result?.detail}
+      </p>
+      <button type="button" disabled={busy} onClick={() => void ask(true)} data-testid="settings-obs-connect">
+        {busy ? 'Connecting…' : 'Connect'}
+      </button>
+      {scene && (
+        <div className="dlg-rows">
+          <label className="dlg-row">
+            <span>Scene</span>
+            <select value={scene} onChange={event => save({ scene: event.target.value, ...(saved?.source ? { source: saved.source } : {}) })} data-testid="settings-obs-scene">
+              {scenes.map(name => (
+                <option key={name} value={name}>{info && !info.scenes.includes(name) ? `${name} (not in OBS)` : name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="dlg-row">
+            <span>Source</span>
+            <input
+              value={source}
+              maxLength={OBS_NAME_MAX}
+              placeholder="NoaCG <production>"
+              spellCheck={false}
+              onChange={event => {
+                setSource(event.target.value);
+                save({ scene, ...(event.target.value.trim() ? { source: event.target.value } : {}) });
+              }}
+              data-testid="settings-obs-source"
+            />
+          </label>
+        </div>
       )}
     </section>
   );
