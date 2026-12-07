@@ -21,6 +21,7 @@ import {
   minutesByFile,
   overheadFrom,
   parseArgs,
+  pickFullRuns,
   predictShardMinutes,
   quietBody,
   recordRunIds,
@@ -405,4 +406,26 @@ test('several runs record each spec at its slow-runner percentile, from the runs
 test('--record takes each named run id once and ignores flags and their values', () => {
   assert.deepEqual(recordRunIds(['--record', '43552605380', '43569321859', '43552605380']), ['43552605380', '43569321859']);
   assert.deepEqual(recordRunIds(['--record', '--body', 'out.md']), []);
+});
+
+test('a run whose job list GitHub cannot serve is skipped, not fatal to the refresh', () => {
+  // Run 45786100069 on 2026-11-30: its jobs listing answered 502 on every try, and the whole
+  // refresh died on it while the next candidates were readable.
+  const candidates = [1, 2, 3, 4].map((n) => ({ databaseId: n, headSha: `sha${n}` }));
+  const jobsOf = {
+    1: () => { throw Object.assign(new Error('Command failed: gh run view 1 --json jobs'), { stderr: 'HTTP 502: Server Error (https://api.github.com/...)\n' }); },
+    2: () => [...OTHER_JOBS, ...fullShards(9, { 4: { conclusion: 'cancelled' } })],
+    3: () => [...OTHER_JOBS, ...fullShards()],
+    4: () => [...OTHER_JOBS, ...fullShards()],
+  };
+  const logged = [];
+  const found = pickFullRuns(candidates, (id) => jobsOf[id](), 2, (line) => logged.push(line));
+  assert.deepEqual(found, [{ id: '3', sha: 'sha3' }, { id: '4', sha: 'sha4' }]);
+  assert.match(logged[0], /skipping run 1 - GitHub could not list its jobs \(HTTP 502/);
+  assert.match(logged[1], /skipping run 2 - shard 4\/9 concluded "cancelled"/);
+});
+
+test('a refused read is still fatal - asking the next run would be refused the same way', () => {
+  const denied = () => { throw Object.assign(new Error('Command failed'), { stderr: 'HTTP 403: Resource not accessible by integration' }); };
+  assert.throws(() => pickFullRuns([{ databaseId: 1, headSha: 'a' }], denied, 1, () => {}), /Command failed/);
 });

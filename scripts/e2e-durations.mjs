@@ -88,7 +88,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measured } from './measured.mjs';
-import { withRetries } from './gh-retry.mjs';
+import { transient, withRetries } from './gh-retry.mjs';
 
 const TABLE = fileURLToPath(new URL('./e2e-durations.json', import.meta.url));
 const E2E_DIR = fileURLToPath(new URL('../e2e/', import.meta.url));
@@ -609,6 +609,38 @@ export function fullRunRefusal(jobs) {
 }
 
 /**
+ * The first `count` candidates, in order, whose jobs make a whole green full suite, as
+ * `{ id, sha }`. A candidate whose job list cannot be read even after the retries is SKIPPED, not
+ * fatal: it is one of up to sixty, and the recording still needs MIN_RECORD_RUNS that did read.
+ * The scheduled refreshes of 2026-11-23 and 2026-11-30 each died on one such listing (HTTP 502 on
+ * runs 45149694600 and 45786100069). The second one is not a blip: on 2026-12-07 its listing
+ * still answered 502 after about ten seconds on every try at the 100 jobs per page `gh run view`
+ * asks for, and in one second at five per page, so GitHub is timing out building that page and
+ * asking again cannot help. A 4xx is still thrown: a token that may not read runs reads none.
+ */
+export function pickFullRuns(candidates, readJobs, count, log = console.log) {
+  const found = [];
+  for (const candidate of candidates) {
+    if (found.length >= count) break;
+    let jobs;
+    try {
+      jobs = readJobs(candidate.databaseId);
+    } catch (e) {
+      if (!transient(e)) throw e;
+      log(`e2e-durations: skipping run ${candidate.databaseId} - GitHub could not list its jobs (${String(e?.stderr || e?.message).trim().split('\n')[0]}).`);
+      continue;
+    }
+    const refusal = fullRunRefusal(jobs);
+    if (refusal) {
+      log(`e2e-durations: skipping run ${candidate.databaseId} - ${refusal}.`);
+      continue;
+    }
+    found.push({ id: String(candidate.databaseId), sha: candidate.headSha });
+  }
+  return found;
+}
+
+/**
  * The newest green FULL ci.yml runs on `main` young enough to still have their blob reports,
  * newest first, as `{ id, sha }` - at most `count`. Sixty are listed because most main runs are
  * superseded or cancelled.
@@ -619,18 +651,7 @@ function newestFullRuns(count) {
     gh(['run', 'list', '--workflow', 'ci.yml', '--branch', 'main', '--event', 'push', '--limit', '60',
       '--json', 'databaseId,conclusion,headSha,createdAt']),
   ).filter((r) => r.conclusion === 'success' && Date.parse(r.createdAt) >= since);
-  const found = [];
-  for (const candidate of candidates) {
-    if (found.length >= count) break;
-    const { jobs } = JSON.parse(gh(['run', 'view', String(candidate.databaseId), '--json', 'jobs']));
-    const refusal = fullRunRefusal(jobs);
-    if (refusal) {
-      console.log(`e2e-durations: skipping run ${candidate.databaseId} - ${refusal}.`);
-      continue;
-    }
-    found.push({ id: String(candidate.databaseId), sha: candidate.headSha });
-  }
-  return found;
+  return pickFullRuns(candidates, (id) => JSON.parse(gh(['run', 'view', String(id), '--json', 'jobs'])).jobs, count);
 }
 
 /**
