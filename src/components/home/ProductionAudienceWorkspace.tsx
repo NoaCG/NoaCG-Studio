@@ -51,6 +51,7 @@ import { JOIN_PAGE_LIMITS, JOIN_WAITING_DEFAULT } from '../../audience/audienceT
 import { publishJoinLogo } from '../../control/joinLogo';
 import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
+import { teamShowIds } from '../../model/teamShows';
 import { rehearsalPageUrl } from '../../audience/localAudience';
 import { useAuthState } from '../auth/useAuthState';
 import SignInPrompt from '../auth/SignInPrompt';
@@ -315,10 +316,17 @@ function saveFile(blob: Blob, name: string): void {
 }
 
 /** The stores staging writes through, and how a staged candidate is marked used. */
+const teamOwned = (showId: string) => teamShowIds().has(showId) || Boolean(loadShows().find((x) => x.id === showId)?.teamId);
+
 function stagingDeps(backend: AudienceBackend, setShows: (shows: Show[]) => void) {
   return {
     addCue: addShowCue,
-    updateCue: updateShowCueChecked,
+    // A team production's write is merged, not compared, so it takes no expected text: there the
+    // check is `stillSample` alone.
+    updateCue: (showId: string, cueId: string, patch: Parameters<typeof updateShowCueChecked>[2], expected?: string) =>
+      updateShowCueChecked(showId, cueId, patch, teamOwned(showId) ? undefined : expected),
+    stillSample: (showId: string, graphicId: string, cueId: string) =>
+      copySeededCue(loadShows().find((x) => x.id === showId) ?? { graphics: [], cues: [] }, graphicId, seedValues) === cueId,
     commit: commitDurableWrites,
     setShows,
     markUsed: (id: string, at: string) => backend.update(id, { status: 'approved', usedAt: at }),
@@ -1763,7 +1771,7 @@ export default function ProductionAudienceWorkspace({
       const result = await stageMessage(
         base,
         { id: row.id, usedAt: row.usedAt, air: broadcastValues(row) },
-        { graphicId: graphicId!, cueId, again: on.again, relabel: true },
+        { graphicId: graphicId!, cueId, again: on.again, sample: cueId !== undefined },
         stagingDeps(backend, setShows),
       );
       setNote(result.ok ? preparedNote(result) : result.message);

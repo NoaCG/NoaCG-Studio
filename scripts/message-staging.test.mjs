@@ -16,6 +16,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
+const { cueFieldsKey, RUNDOWN_CHANGED } = await import('../src/model/rundownHistory.ts');
 const {
   MESSAGE_CARDS,
   destinationRefusal,
@@ -99,8 +100,10 @@ function harness(s, { refuse = false } = {}) {
       if (!state.refuse) state.show.cues.push(cue);
       return { shows: [state.show], cueId: cue.id, error: null };
     },
-    updateCue: (showId, cueId, patch) => {
+    updateCue: (showId, cueId, patch, expected) => {
       const cue = state.show.cues.find((c) => c.id === cueId);
+      // As model/shows.ts updateShowCueChecked: the expected text is compared on the record written.
+      if (expected !== undefined && cueFieldsKey(cue) !== expected) return { shows: [state.show], error: RUNDOWN_CHANGED };
       Object.assign(cue.values, patch.values);
       cue.stagedFrom = patch.stagedFrom;
       if (patch.label) cue.label = patch.label;
@@ -113,6 +116,12 @@ function harness(s, { refuse = false } = {}) {
     },
     markUsed: async (id) => {
       state.used.push(id);
+    },
+    // The untouched sample of its graphic, as stored now (the real one is audiencePickers copySeededCue).
+    stillSample: (showId, graphicId, cueId) => {
+      const cue = state.show.cues.find((c) => c.id === cueId);
+      const g = state.show.graphics.find((x) => x.id === graphicId);
+      return !!cue && cue.label === g.name && g.template.fields.every((x) => (cue.values[x.field] ?? '') === (x.value ?? ''));
     },
     setShows: () => {},
     now: () => '2026-10-20T12:00:00.000Z',
@@ -197,7 +206,7 @@ test("a prepared message never keeps the card's sample Answer or Source; an answ
   const { state, deps } = harness(base);
   const cue = (id) => state.show.cues.find((c) => c.id === id).values;
 
-  assert.equal((await stageMessage(state.show, candidate('q1'), { graphicId: 'g-qa', cueId: 'seeded', relabel: true }, deps)).ok, true);
+  assert.equal((await stageMessage(state.show, candidate('q1'), { graphicId: 'g-qa', cueId: 'seeded', sample: true }, deps)).ok, true);
   assert.deepEqual(cue('seeded'), { f0: 'AUDIENCE Q&A', f1: 'How did you prepare?', f2: '', f3: 'Sam', f4: '' });
 
   assert.equal((await stageMessage(state.show, candidate('q2'), { graphicId: 'g-qa', cueId: 'typed' }, deps)).ok, true);
@@ -211,6 +220,65 @@ test("a prepared message never keeps the card's sample Answer or Source; an answ
   assert.deepEqual(cue(made.cueId), { f0: 'AUDIENCE Q&A', f1: 'How did you prepare?', f2: '', f3: 'Sam', f4: '' });
   // The receipt still names only the message's own fields.
   assert.deepEqual(state.show.cues.find((c) => c.id === made.cueId).stagedFrom.fields, ['f1', 'f3']);
+});
+
+test('a prepare never overwrites a sample cue edited elsewhere after the pick read it: a new cue holds the message (#2996)', async () => {
+  const seeded = () => ({ id: 'seeded', sourceId: 'g-qa', label: 'House Q&A', values: Object.fromEntries(qa.template.fields.map((x) => [x.field, x.value])) });
+  const theirs = { label: 'Their cue', values: { f1: 'Their question', f3: 'Ana' } };
+  const edit = (cue) => Object.assign(cue, { label: theirs.label, values: { ...cue.values, ...theirs.values } });
+  const prepared = { f0: 'AUDIENCE Q&A', f1: 'How did you prepare?', f2: '', f3: 'Sam', f4: '' };
+  const check = (state, result) => {
+    assert.equal(result.ok, true);
+    const kept = state.show.cues.find((c) => c.id === 'seeded');
+    assert.equal(kept.label, 'Their cue');
+    assert.equal(kept.values.f1, 'Their question');
+    assert.equal(kept.values.f3, 'Ana');
+    assert.equal(kept.stagedFrom, undefined);
+    assert.notEqual(result.cueId, 'seeded');
+    const added = state.show.cues.find((c) => c.id === result.cueId);
+    assert.deepEqual(added.values, prepared);
+    assert.equal(added.label, 'How did you prepare?');
+    assert.equal(state.show.cues.length, 2);
+  };
+  // `relabel` is what the prepare passed before #2996; `sample` is what it passes now.
+  const target = { graphicId: 'g-qa', cueId: 'seeded', sample: true, relabel: true };
+
+  // Another tab edited the sample while the destination choice was saving: the press still holds
+  // the record it read, the store holds their edit.
+  const base = show([qa], { cues: [seeded()] });
+  const one = harness(base);
+  edit(one.state.show.cues[0]);
+  check(one.state, await stageMessage(base, candidate('s1'), target, one.deps));
+
+  // Their edit lands between the re-check and the write: the write's own comparison refuses it.
+  const two = harness(base);
+  const stillSample = two.deps.stillSample;
+  two.deps.stillSample = (...args) => {
+    const answer = stillSample(...args);
+    edit(two.state.show.cues[0]);
+    return answer;
+  };
+  check(two.state, await stageMessage(base, candidate('s2'), target, two.deps));
+
+  // Their edit is only in the stored record: the write is refused when it lands, and rolled back.
+  const three = harness(base);
+  const commit = three.deps.commit;
+  let landed = false;
+  three.deps.commit = async () => {
+    if (landed) return commit();
+    landed = true;
+    three.state.show.cues[0] = edit(seeded());
+    return RUNDOWN_CHANGED;
+  };
+  check(three.state, await stageMessage(base, candidate('s3'), target, three.deps));
+
+  // Still untouched: the prepare fills and renames the sample, and adds nothing.
+  const four = harness(base);
+  const filled = await stageMessage(base, candidate('s4'), target, four.deps);
+  assert.equal(filled.cueId, 'seeded');
+  assert.equal(four.state.show.cues.length, 1);
+  assert.deepEqual(four.state.show.cues[0].values, prepared);
+  assert.equal(four.state.show.cues[0].label, 'How did you prepare?');
 });
 
 test('a refused write is said, and a cue removed meanwhile is refused, marking nothing used', async () => {

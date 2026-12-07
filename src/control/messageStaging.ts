@@ -24,6 +24,7 @@
 // in by the caller, so scripts/message-staging.test.mjs runs it against fakes.
 import type { MessageReceipt, Show, ShowCue } from '../model/shows';
 import { wordCloudFields } from '../model/wordCloud.ts';
+import { cueFieldsKey, RUNDOWN_CHANGED } from '../model/rundownHistory.ts';
 
 export { wordCloudFields };
 
@@ -202,11 +203,17 @@ export interface StageDeps {
     sourceId: string,
     seed: { label: string; values: Record<string, string>; stagedFrom: MessageReceipt },
   ) => { shows: Show[]; cueId: string | null; error: string | null };
+  /** `expected`, given for a sample cue, is the cue's text (rundownHistory `cueFieldsKey`) the write
+   *  must still find on the record it writes, or it is refused with RUNDOWN_CHANGED. */
   updateCue: (
     showId: string,
     cueId: ShowCue['id'],
     patch: { values: Record<string, string>; stagedFrom: MessageReceipt; label?: string },
+    expected?: string,
   ) => { shows: Show[]; error: string | null };
+  /** Whether `cueId` is still the untouched sample cue a pick of `graphicId` fills, read on the
+   *  production as stored now (control/audiencePickers.ts `copySeededCue`). */
+  stillSample: (showId: string, graphicId: string, cueId: string) => boolean;
   /** Resolves to a failure message, or null once the write is durable. */
   commit: () => Promise<string | null>;
   /** Mark the candidate used, after the cue has landed. */
@@ -223,13 +230,16 @@ const stagedUnmarked = new Set<string>();
 
 /**
  * Prepare `candidate` on `graphicId`: a new cue at the end of the rundown, or, given `cueId`, the
- * cue the operator is editing (the cue editor's Fill), which keeps its name unless `relabel`.
- * `again` is the deliberate second cue.
+ * cue the operator is editing (the cue editor's Fill), which keeps its name. With `sample`, `cueId`
+ * is the sample cue a pick brought in: it is filled and renamed only while it is still untouched
+ * on the record written, since another tab or a teammate may have edited it after the pick read it
+ * (#2996). Otherwise the message gets a new cue and their cue stays theirs. `again` is the
+ * deliberate second cue.
  */
 export async function stageMessage(
   show: Show,
   candidate: StageCandidate,
-  target: { graphicId: string; cueId?: string; again?: boolean; relabel?: boolean },
+  target: { graphicId: string; cueId?: string; again?: boolean; sample?: boolean },
   deps: Omit<StageDeps, 'now'> & Partial<Pick<StageDeps, 'now'>>,
 ): Promise<StageResult> {
   const d: StageDeps = { now: () => new Date().toISOString(), ...deps };
@@ -250,14 +260,31 @@ export async function stageMessage(
     const message = messageValues(dest, candidate.air);
     // The receipt names the message's own fields only: those are what a later binding may not take.
     const stagedFrom: MessageReceipt = { candidateId: candidate.id, fields: Object.keys(message), at };
-    const values = { ...companionResets(show, dest, target.cueId), ...message };
     const label = messageLabel(candidate.air.body);
-    const made = target.cueId
-      ? { ...d.updateCue(show.id, target.cueId, { values, stagedFrom, ...(target.relabel ? { label } : {}) }), cueId: target.cueId }
-      : d.addCue(show.id, dest.graphicId, { label, values, stagedFrom });
-    d.setShows(made.shows);
+    const sample = target.sample ? target.cueId : undefined;
+    const sampleCue = sample ? show.cues?.find((c) => c.id === sample) : undefined;
+    const write = (cueId: string | undefined, expected?: string) => {
+      const values = { ...companionResets(show, dest, cueId), ...message };
+      return cueId
+        ? { ...d.updateCue(show.id, cueId, { values, stagedFrom, ...(sample ? { label } : {}) }, expected), cueId }
+        : d.addCue(show.id, dest.graphicId, { label, values, stagedFrom });
+    };
+    const save = async (made: { shows: Show[]; cueId: string | null; error: string | null }) => {
+      d.setShows(made.shows);
+      return made.error ?? (made.cueId ? await d.commit() : 'the cue could not be written.');
+    };
+    let made: { shows: Show[]; cueId: string | null; error: string | null };
+    let failure: string | null;
+    if (sample && sampleCue && d.stillSample(show.id, dest.graphicId, sample)) {
+      // Checked again where it is written: refused when its text moved, then it is a new cue.
+      made = write(sample, cueFieldsKey(sampleCue));
+      failure = made.error === RUNDOWN_CHANGED ? RUNDOWN_CHANGED : await save(made);
+      if (failure === RUNDOWN_CHANGED) failure = await save((made = write(undefined)));
+    } else {
+      made = write(sample ? undefined : target.cueId);
+      failure = await save(made);
+    }
     const cueId = made.cueId;
-    const failure = made.error ?? (cueId ? await d.commit() : 'the cue could not be written.');
     if (failure || !cueId) {
       return { ok: false, reason: 'save', message: `No cue was prepared on “${dest.name}”: ${failure}` };
     }
