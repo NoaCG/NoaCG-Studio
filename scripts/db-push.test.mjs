@@ -882,7 +882,7 @@ test('a dry run says which files a hold holds back, why, and which apply past it
 
 test('a held file can apply after later ones: the push includes every pending file the staged copy holds', () => {
   assert.ok(PUSH_ARGS.includes('--include-all'));
-  assert.deepEqual(DRY_RUN_ARGS, ['db', 'push', '--linked', '--dry-run', '--include-all']);
+  assert.deepEqual(DRY_RUN_ARGS, ['db', 'push', '--linked', '--include-all', '--dry-run']);
 });
 
 test('with no live-path file pending, nothing is held and no window is needed', () => {

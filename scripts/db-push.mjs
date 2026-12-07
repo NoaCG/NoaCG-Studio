@@ -1784,16 +1784,17 @@ export function objectCatalog(texts) {
   const writes = new Map(); // function -> rows its body writes
   const fires = new Map(); // table -> trigger functions and referencing tables
   const opaque = new Map(); // function -> why running it cannot be read
+  const link = (table, through) => { add(reaches, table, [through]); add(fires, table, [through]); };
   for (const raw of texts) {
     for (const { raw: statement } of splitStatements(raw)) {
       const { text, literals } = objectText(statement);
       const named = [...tokens(text)].map(([t]) => t).filter((t) => universe.has(t));
       const trigger = TRIGGER_DEFINITION.exec(text);
-      if (trigger) for (const map of [reaches, fires]) add(map, bareName(trigger[1]), [bareName(trigger[2])]);
+      if (trigger) link(bareName(trigger[1]), bareName(trigger[2]));
       const policy = POLICY_DEFINITION.exec(text);
       if (policy) add(reaches, bareName(policy[1]), named);
       const table = /^\s*(?:create|alter)\s+(?:unlogged\s+)?table\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?([\w.]+)/.exec(text);
-      if (table) for (const r of text.matchAll(REFERENCES)) for (const map of [reaches, fires]) add(map, bareName(r[1]), [bareName(table[1])]);
+      if (table) for (const r of text.matchAll(REFERENCES)) link(bareName(r[1]), bareName(table[1]));
       const fn = FUNCTION_DEFINITION.exec(text);
       if (!fn) continue;
       const name = bareName(fn[1]);
@@ -1805,6 +1806,8 @@ export function objectCatalog(texts) {
   }
   return { universe, reaches, writes, fires, opaque };
 }
+
+const flat = (t) => t.replace(/\s+/g, ' ').trim().replace(/;$/, '');
 
 /**
  * What one statement changes: the object a definition, alteration, drop, grant, revoke or comment
@@ -1881,7 +1884,6 @@ export function migrationObjects(raw, catalog) {
     const { text, literals } = objectText(statement);
     if (!text.trim()) continue;
     if (DYNAMIC_SQL.test(literals)) unreadable ??= `it runs dynamic SQL at line ${line}`;
-    const flat = (t) => t.replace(/\s+/g, ' ').trim().replace(/;$/, '');
     const w = statementWrites(flat(text), flat(literals), catalog);
     if (w) for (const o of w) writes.add(o);
     else unreadable ??= `the check cannot read what line ${line} touches`;
@@ -1907,6 +1909,16 @@ export function touching(held, later) {
 /** A migration whose objects were not read touches everything. */
 const UNREAD = { reads: new Set(), writes: new Set(), unreadable: 'what it touches was not read' };
 
+/** Why the later of two migrations cannot apply before the earlier one, or null when they commute:
+ *  `{ unreadable }` when either one's objects cannot be read, else `{ via }`, what they share. */
+function conflict(earlier, later) {
+  const [a, b] = [earlier.objects ?? UNREAD, later.objects ?? UNREAD];
+  if (a.unreadable) return { unreadable: `${earlier.version} cannot be read: ${a.unreadable}` };
+  if (b.unreadable) return { unreadable: b.unreadable };
+  const via = touching(a, b);
+  return via.length ? { via } : null;
+}
+
 /**
  * Which pending migrations this run applies and which it holds, and why each is held. Pure.
  *
@@ -1924,17 +1936,10 @@ export function liveHold(migrations, { live = new Set(), window = null } = {}) {
   const apply = [];
   const held = [];
   for (const m of migrations) {
-    const objects = m.objects ?? UNREAD;
     let reason = m.livePath?.is && !live.has(m.version) ? { live: true } : null;
     for (const h of reason ? [] : held) {
-      const ho = h.objects ?? UNREAD;
-      if (ho.unreadable) reason = { behind: h.version, unreadable: `${h.version} cannot be read: ${ho.unreadable}` };
-      else if (objects.unreadable) reason = { behind: h.version, unreadable: objects.unreadable };
-      else {
-        const via = touching(ho, objects);
-        if (via.length) reason = { behind: h.version, via };
-      }
-      if (reason) break;
+      const c = conflict(h, m);
+      if (c) { reason = { behind: h.version, ...c }; break; }
     }
     if (reason) { held.push(m); why.set(m.version, reason); } else apply.push(m);
   }
@@ -1952,9 +1957,8 @@ export function outOfOrder(pending, applied) {
   for (const m of pending) {
     const after = [];
     for (const a of applied.filter((x) => x.version > m.version)) {
-      const why = [m, a].map((x) => x.objects?.unreadable && `${x.version} cannot be read: ${x.objects.unreadable}`).find(Boolean)
-        || touching(m.objects ?? UNREAD, a.objects ?? UNREAD).join(', ');
-      if (why) after.push({ version: a.version, why });
+      const c = conflict(m, a);
+      if (c) after.push({ version: a.version, why: c.unreadable ?? c.via.join(', ') });
     }
     if (after.length) out.push({ version: m.version, after });
   }
@@ -2161,7 +2165,7 @@ let cliCommand = null;
  *  files and this run's (stagedWorkdir), and ledgerDrift has already refused a remote version with
  *  no file, so it can apply nothing else. */
 export const PUSH_ARGS = ['db', 'push', '--linked', '--yes', '--include-all'];
-export const DRY_RUN_ARGS = ['db', 'push', '--linked', '--dry-run', '--include-all'];
+export const DRY_RUN_ARGS = [...PUSH_ARGS.filter((a) => a !== '--yes'), '--dry-run'];
 
 function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
   for (const arg of args) {
@@ -2318,13 +2322,14 @@ export async function plan({ ref, token, allow = new Set() }) {
   if (!pending.length) return { status: 'up-to-date', applied: applied.size };
 
   const catalog = checkoutCatalog();
+  const textOf = new Map(checkoutMigrations().map((m) => [m.version, m.text]));
   const migrations = pending.map((m) => {
-    const text = readFileSync(resolve(MIGRATIONS, m.file), 'utf8');
+    const text = textOf.get(m.version);
     return { ...classifyMigration(m.version, m.name, text), file: m.file, objects: migrationObjects(text, catalog) };
   });
   // A file going in below the project's last version must commute with the later ones there.
   const later = local.filter((m) => applied.has(m.version) && m.version > pending[0].version)
-    .map((m) => ({ version: m.version, objects: migrationObjects(readFileSync(resolve(MIGRATIONS, m.file), 'utf8'), catalog) }));
+    .map((m) => ({ version: m.version, objects: migrationObjects(textOf.get(m.version), catalog) }));
   for (const { version, after } of outOfOrder(migrations, later)) {
     const m = migrations.find((x) => x.version === version);
     m.blocked = true;
