@@ -609,7 +609,7 @@ export function parsePosixProcesses(stdout = '') {
 
 /** Every process on a POSIX machine, for the dev-server check only. Fails open to an empty table. */
 export function posixProcesses() {
-  const res = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 });
+  const res = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return res.status === 0 && res.stdout ? parsePosixProcesses(res.stdout) : [];
 }
 
