@@ -98,7 +98,7 @@ two things around it did not, both fixed the same day:**
 - [ ] CasparCG export: load the package from disk on the real server (the README's
       channel-layer-BEFORE-ADD incantation), fonts render, fields update, plays clean —
       including from a PUBLISHED production's package. *(Round 2: PASSED for a production
-      package on the owner's server.)*
+      package on a real server.)*
 - [ ] FIELDS.md against a real client: open a production package's `FIELDS.md` beside the
       CasparCG client, type into the ids it lists, and confirm each one lands in the field the
       table names.
@@ -133,7 +133,7 @@ two things around it did not, both fixed the same day:**
       responsive late in the show.
 - [ ] A renderer reboot mid-soak recovers (the §8.5 drill, but hours in).
 
-## 4. Recovery drills observed live (classroom failures, each SEEN handled)
+## 4. Recovery drills observed live (real failures, each SEEN handled)
 
 - [ ] Operator browser refresh mid-show: the production page comes back knowing what is on
       air (an ON AIR row per live layer) and the rundown selection survives.

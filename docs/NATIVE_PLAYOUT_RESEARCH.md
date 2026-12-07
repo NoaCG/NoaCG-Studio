@@ -218,7 +218,7 @@ forever.** Rent it from CasparCG at Stage 1, and from GStreamer at Stage 2+ if t
 built.
 
 Timing note against `docs/GOALS.md`: none of this serves the student release, and Stage 1's own
-prerequisite - a class getting graphics on air reliably through the routes that already exist - is
+prerequisite - a first production getting graphics on air reliably through the routes that already exist - is
 not finished. This is a *next-era* file. Parking it is the correct move; writing it down now is
 what keeps it from being re-argued from scratch later.
 

@@ -1,8 +1,8 @@
 # The spx_examples corpus - real-world SPX productions as reference material
 
 `spx_examples/` (repo root, **gitignored - never commit it**) holds ~1.3 GB of real SPX
-Graphics productions: shows from a Finnish public broadcaster, the Finnish Radio
-Symphony Orchestra and Helsinki Philharmonic packages, Helsinki Music Centre (Musiikkitalo)
+Graphics productions: shows from a public broadcaster, packages from two symphony
+orchestras (called orchestra A and orchestra B below), a concert hall's package
 with four client re-skins, and SmartPX/Softpix's own commercial template packs (elemento,
 two-tone, events, faith, texter, creditsroll, scoreboard, imageLayer, googleslidelayer,
 spxSocial, countdown, bug). ~200 HTML templates plus their shared JS/CSS/themes, fonts,
@@ -12,7 +12,7 @@ webm/Lottie assets, and on-air reference screenshots (`media/*/examples/*.png`).
 
 Most packs carry the **SPX-GC PREMIUM LICENSE** (SmartPX 2021): use and adapt inside the
 organization, **never share or redistribute, as-is or modified**. A broadcaster's show designs
-belong to that broadcaster. Bundled fonts (YleNext, Founders Grotesk, etc.) are separately licensed. Exceptions:
+belong to that broadcaster. Bundled fonts (the broadcaster's own typeface, Founders Grotesk, etc.) are separately licensed. Exceptions:
 `smartpx/Template_Pack_1` is MIT; `bug` and `imageLayer` are CC BY-NC-SA 4.0 (non-commercial,
 so still not borrowable for us).
 
@@ -30,7 +30,7 @@ What that means in practice:
 Our `docs/SPX_TEMPLATE_FORMAT.md` describes the convention we GENERATE (each field `fN`
 maps to one visible `id="fN"` element). Real production templates mostly do NOT work that
 way. The dominant patterns, consistent across three authoring lineages (Softpix/SmartPX,
-HMC/Musiikkitalo, and older webcg-era packs):
+the concert hall's, and older webcg-era packs):
 
 1. **Hidden data holders + a copy step.** `update()` writes into an invisible block
    (`#hiddenSpxData`, `#SPXdataFields`, `#dataFields`) whose children carry the field ids;
@@ -38,13 +38,13 @@ HMC/Musiikkitalo, and older webcg-era packs):
    `linef0`, ...). The holder doubles as a debug HUD (flip one opacity to see live data).
 2. **`update()` drives the IN animation; `play()` is often a no-op.** SPX sends
    update-then-play, so templates render+animate from `update()` after a 50-200 ms
-   `setTimeout` "let the DOM settle" delay. The HMC lineage does the opposite
+   `setTimeout` "let the DOM settle" delay. The concert-hall lineage does the opposite
    (play() -> IN). Both ship; an importer must not assume either.
 3. **CasparCG string guards everywhere:** `"undefined"`/`"null"` (as strings) and `""`
    are all treated as empty. Some packs write `' '` (a space) rather than `''` to keep
    line-box height.
 4. **Multi-line text arrives as literal `<br>`**, so every parser splits on `"<br>"`,
-   never `"\n"`, after an `htmlDecode()` round-trip (DOMParser) for entity-escaped Finnish.
+   never `"\n"`, after an `htmlDecode()` round-trip (DOMParser) for entity-escaped non-English text.
 5. **Definition placement and syntax are loose.** `SPXGCTemplateDefinition` appears in
    head, in body, even after `</body>`; keys quoted or unquoted; trailing commas. It is a
    JS object literal, never JSON.
@@ -80,12 +80,12 @@ HMC/Musiikkitalo, and older webcg-era packs):
 
 ## Design taste - measured numbers from production
 
-- **Safe areas:** RSO pads the whole window `9vh`; HMC uses a `#safearea` box of
+- **Safe areas:** orchestra A pads the whole window `9vh`; the concert-hall pack uses a `#safearea` box of
   `92.4vw x 87vh` (3.8% / 6.5% insets) with 8 named position classes; elemento uses
   `154px` side margins (~8%) on a 1920 canvas; one pack implements the safe area as a
   transparent border with theme-controlled widths (visible for setup by changing a color).
 - **Vertical registers (1080p):** 160 px (top strap), 540 px (center), ~903 px (lower
-  third), HKO lower-third baseline `bottom: 142px`.
+  third), orchestra B lower-third baseline `bottom: 142px`.
 - **Type scales (1080p):** name lines 72-92 px, sub-lines 40-50 px; elemento's ladder
   92/67/54/40/32; full-screen titles ~4 vw uppercase with `line-height 0.9`; credits
   roles/names ~3 em with `letter-spacing 0.05em`; negative vertical margins to kill the
@@ -102,14 +102,14 @@ HMC/Musiikkitalo, and older webcg-era packs):
   `<link id="DynamicTheme">` href from a field - four client brands ship on identical
   code+HTML with only the token css and images changed.
 - **Palettes:** the broadcaster's production graphics are restrained scrims (rgba(0,0,0,0.4) panels,
-  white text, one accent); orchestras run saturated non-cliché palettes (RSO teal
-  `#04A188`/gold/coral/violet; HKO red `#D40035` with strict fg/bg pairing logic where
+  white text, one accent); orchestras run saturated non-cliché palettes (orchestra A teal
+  `#04A188`/gold/coral/violet; orchestra B red `#D40035` with strict fg/bg pairing logic where
   the secondary row's colour is DERIVED from the chosen scheme).
 - **Assets:** alpha WebM strips as lower-third plates (1920x185); frame-accurate WebM
   transport (50 fps, keyframed, rAF + currentTime seeking) with segment loops and an
   out-trigger frame; Lottie both as triggered accent (preloaded, `goToAndPlay`) and as
   operator-selectable icon via filelist.
-- **Two years of HKO production changes were:** entity decoding, red opacity 0.8 -> 1.0
+- **Two years of orchestra B production changes were:** entity decoding, red opacity 0.8 -> 1.0
   (translucent brand red failed on busy footage), a brighter red for 3 em type on black,
   and a line-height fix that was clipping descenders. Character encoding, contrast, and
   clipping are what actually break on air.
@@ -235,17 +235,17 @@ knowledge, validation, and benchmarks. Five workstreams, in value order:
   canonical modern lower third and the best-documented lifecycle contract.
 - `templates/smartpx/elemento-pack/` - CUSTOMIZE.js (colors AND animation params as one
   user-facing contract), README as a model for exposing a design system to non-developers.
-- `templates/HKO/Latest/NimiTG.html` - the most sophisticated single template: 4 positions
+- Orchestra B's name-strap template - the most sophisticated single template: 4 positions
   x 3 color schemes x uppercase toggle x optional webm x optional Lottie x bilingual
   switch, all from one definition. Plus `js/spx_videoplayer.js` (frame-accurate WebM) and
   `js/spx_animationHelpers.js` (the fadeIn/moveIn/cropIn helper API).
-- `templates/RSO-2024-09-26/RSO_otsikko.html` - measure-then-animate shrink-wrap box,
+- Orchestra A's headline template - measure-then-animate shrink-wrap box,
   interruption-safe OUT; `themes/*.css` - the 5-variable theme contract.
-- `templates/softpix/RSO/RSO_lopputekstit.html` + `js/endroll_handler.js` - paged
+- Orchestra A's end-credits template + `js/endroll_handler.js` - paged
   multi-column credits from one textarea via a text DSL, self-stop via `epochID`.
-- `templates/HKO/Latest/MenuLoop.html` - the most ambitious text-DSL parser (prefix
+- Orchestra B's menu-loop template - the most ambitious text-DSL parser (prefix
   grammar, sub-pages, measured looping timeline).
-- `templates/musiikkitalo/` - hmc_gfx_2.0.1 vs musiikkitalo_0.1.1 vs KEIKAT re-skins:
+- The concert hall's three package generations and re-skins:
   a real project's evolution (multi-theme toolkit -> locked brand + richer inline text
   markup) and proof that a token layer carries four brands on identical code.
 - `templates/smartpx/Template_Pack_1/SPX1_HEADLINE_2_STEPS.html` - the clearest `steps`

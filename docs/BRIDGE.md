@@ -118,7 +118,7 @@ feature and say so rather than looking broken.
 
 ### 1b-ff. Firefox has the same gate, and on a machine that forgets, it asks again
 
-Added 2026-09-25, from a production test on a shared school laptop.
+Added 2026-09-25, from a production test on a shared laptop.
 
 **Firefox 153 turned Local Network Access on for every desktop user** (Mozilla's support
 article, "Control personal device and local network permissions in Firefox"). It splits the gate
@@ -1219,7 +1219,7 @@ Stated plainly, because this doc's whole purpose is to not overstate.
   setting's, the scanner-missing and Bridge-missing sentences, a cue an old Bridge cannot play),
   `e2e/playout-sequence.spec.ts` (Play next and TO STUDIO), `e2e/playout-clock.spec.ts` (the clock,
   the rows and the server's word with `/state` faked at the network layer, and `P`).
-- **In production, 2026-09-25** (an operator, Firefox on Windows, a school laptop set to forget
+- **In production, 2026-09-25** (an operator, Firefox on Windows, a shared laptop set to forget
   everything on close): the Bridge paired and drove a multi-channel show. Firefox's prompt came
   once at pairing and again in the production tab when clips were first listed (§1b-ff).
 - **NOT verified**: the hosted-origin permission prompt in Chrome on `https://noacg.studio`

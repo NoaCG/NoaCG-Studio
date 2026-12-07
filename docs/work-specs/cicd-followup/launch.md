@@ -13,7 +13,7 @@ cancel at any time.
 
 ## Alarm ownership (#1951)
 
-Owner answer, verbatim: "Me, weekly session backup (Recommended)": Mirko (`miwco`) is the primary
+Owner answer, verbatim: "Me, weekly session backup (Recommended)": the owner is the primary
 owner of the growth, age and quarantine alarms and incidents; the weekly owner session reviews
 open alarm and incident issues each week as backup coverage.
 

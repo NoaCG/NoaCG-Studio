@@ -44,7 +44,7 @@ that way; the rest come from changelogs.
 
 ## 2. The floor is a machine, not an audience guess
 
-**Chromium 117, because that is CasparCG 2.4 — the server the school runs productions on.**
+**Chromium 117, because that is CasparCG 2.4, the server real productions run on.**
 
 Every other target measured sits above it, so the oldest machine anyone here actually has to
 satisfy is the one that sets the line. That is a firmer basis than estimating what version of OBS
@@ -100,7 +100,7 @@ floor's value is not what it forbids today; it is what it catches tomorrow.
 
 ## 3. The three CSS features above the floor
 
-These are the ones that will break the school's server. Everything else in the feature table
+These are the ones that will break a CasparCG 2.4 server. Everything else in the feature table
 (`ENGINE_FEATURES` in `src/validation/engineSupport.ts`) shipped at or below 117 and is free.
 
 ```
@@ -261,7 +261,7 @@ rendering. **Neither proves the graphic looks right on an old engine**, because 
 develops this catalogue runs one.
 
 For a change that is specifically about compatibility, look at it on a real renderer before
-calling it done — the school's CasparCG 2.4 first, since that is the floor. Check a graphic whose
+calling it done, a real CasparCG 2.4 first, since that is the floor. Check a graphic whose
 accent has been **retinted**, not just a default one: theme drift is the failure mode static
 scanning cannot see at all. Record what was looked at and on which engine version. "The gate is
 green" is not a verification.

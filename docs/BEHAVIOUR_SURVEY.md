@@ -429,7 +429,7 @@ self-describing FIELD KINDS, not a language.
 **The countdown timer**, built as `src/templates/importedDesign/timerBehaviour.ts` and recorded in
 `docs/GRAPHIC_BEHAVIOUR_PLAN.md` §13. Four reasons, in the order they carried weight:
 
-1. **It is the highest-ranked behaviour NoaCG could not put on a student's own artwork.** Rank 2 in
+1. **It is the highest-ranked behaviour NoaCG could not put on a user's own artwork.** Rank 2 in
    §1, ten of seventeen products - and rank 3, the score board, had shipped two days earlier.
 2. **The owner's own list puts it first.** [`docs/backlog/playout-logic-for-all-common-graphics.md`](https://github.com/NoaCG/NoaCG-Studio/blob/745c6f2dcd9ce5e82cc6655c652e08f0568800fd/docs/backlog/playout-logic-for-all-common-graphics.md)
    opens with "a clock or countdown that pauses, resumes and can be corrected mid-run", and its

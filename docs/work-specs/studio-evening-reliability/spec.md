@@ -58,7 +58,7 @@ operator's next action predictable without disturbing working output.
 ## Evidence required before studio sign-off
 
 Three original video files and repeated CLS/INFO readings; exact studio server/Bridge version,
-consumer/channel audio routing and recorded ATEM output; student's home browser/account/time
+consumer/channel audio routing and recorded ATEM output; the affected user's home browser/account/time
 window. Missing physical evidence is reported as not checked, never inferred from unit tests.
 
 ## Original-media follow-up, 2026-10-06

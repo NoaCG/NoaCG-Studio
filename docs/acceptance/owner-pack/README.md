@@ -10,7 +10,7 @@ captioned with the exact question it is asking.
 
 Built from `claude/e-owner-acceptance-pack`, rebuilt 2026-08-21 after `main` moved
 `ProductionPage.tsx` and `productionControllerHtml.ts` under it. The checkout is OFFLINE (no
-`.env`, no Supabase) — the door a self-hosted student build runs on, and the reason one frame in
+`.env`, no Supabase): the door a self-hosted build runs on, and the reason one frame in
 the pack is an honest gap rather than an answer. See "What this pack cannot show" below.
 
 ## What it asks
@@ -149,7 +149,7 @@ this is only the map to them.
 - The stats shelf reads as a real catalog and the LOWER-THIRDS shelf does not; what a category
   shows FIRST is now its own release item (`docs/GOALS_ARCHIVE.md` "Student release" step 11).
 - ig01 "Big Stat" is filed as a `stat-panel` and is a `kpi`.
-- **Teams** — several students holding one production — is a class requirement, not a nicety
+- **Teams**, several people holding one production, are a requirement for the first users, not a nicety
   (`docs/GOALS.md`, THEN §0).
 - Playout / Data / Audience should open in their own tabs rather than swap.
 - The monitor cap depends on the PREVIEWED cue's aspect ratio, so the monitors already twitch —

@@ -68,7 +68,7 @@ One blind gallery round decides whether this product direction lives. Per brief,
    including their own taste mistakes - this arm is authored honestly, not sabotaged.
 3. **Lite arm** - one Lite generation from the brief + brand input. Seconds of effort.
 
-Blind, shuffled, judged by the owner (students later), Pro-plan gallery discipline: frames and
+Blind, shuffled, judged by the owner (users later), Pro-plan gallery discipline: frames and
 motion read before any machine verdict. The questions: *would you air it for this show?* and
 *which arm is it?*
 

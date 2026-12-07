@@ -128,7 +128,7 @@ between the two columns is a handle: the rundown is as wide as the operator drag
   on air, Prepare for Live, Check again), the playout setup (folded once the Bridge answers) and
   the links. Offline, ▶ Start production sits beside it. On a phone it narrows and the panel spans
   the screen. It never blocks a verb.
-- **ON A LAPTOP THE NAME OUTRANKS THE EXTRAS** (classroom walk, 2026-09-25). At 1366×768 and
+- **ON A LAPTOP THE NAME OUTRANKS THE EXTRAS** (laptop walk, 2026-09-25). At 1366×768 and
   1280×720 a two-word name ("Quiz Night") shows whole: at 1440px and under the clock stands
   down and the tabs tighten, and under 1366px the
   logo drops its wordmark. The name is still what shrinks for a state nobody foresaw, never
@@ -226,7 +226,7 @@ between the two columns is a handle: the rundown is as wide as the operator drag
     regardless — it is the panic control and its distance from the others is deliberate.
   - **THE MINIMUM SUPPORTED WINDOW IS 1366×768** — sanctioned and then set by the owner the same
     day (*"we don't have to fit everything on any size. We can have a minimum that we need to
-    use."*). It is the budget school-laptop floor, which is the hardware the class runs on. Below
+    use."*). It is the budget-laptop floor, the hardware a first production runs on. Below
     it the phone breakpoint takes over. **1536×560 is therefore not a design target** — it is a
     resized browser, and what it owes is degrading without breaking, not fitting. The verb bar
     sits beside PROGRAM down to 1366 and returns underneath below it.

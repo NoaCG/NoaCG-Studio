@@ -92,7 +92,7 @@ jobs:
       # longer agrees with them. Both are time-driven — they change when the EBU publishes,
       # never when someone here commits — and the transcription is the export gate every
       # OGraf package passes, so drift ships invalid packages while CI stays green
-      # (docs/OGRAF.md, docs/IBC_LISTING_CHECKLIST.md).
+      # (docs/OGRAF.md).
       - name: OGraf conformance against the published schemas
         run: npm run check:ograf-schema
 

@@ -42,10 +42,10 @@ committed; every event is a line vMix sent.
 | Step | Pressed on the control page | vMix Program showed |
 |---|---|---|
 | 1 | Take "Hairline" | At about 0.4 s the lower third's accent bar was drawing in; at 3 s "Alexandra Riva / Chief Correspondent" |
-| 2 | Name changed to "Mirko Walk", not yet sent | Byte-identical to step 1: typing does not reach air |
-| 3 | Update | "Mirko Walk / Chief Correspondent" in place, no replayed entrance |
+| 2 | Name changed to "Alex Walk", not yet sent | Byte-identical to step 1: typing does not reach air |
+| 3 | Update | "Alex Walk / Chief Correspondent" in place, no replayed entrance |
 | 4 | Take "House Clock", then "News Strip" | All three up: the clock top left counting, the ticker scrolling, drawn over the lower third (layer 22 above 20; the two designs share the bottom band) |
-| 5 | Take "Ben, guest" (the same layer as "Hairline") | The lower third replaced on its layer, but reading "Mirko Walk / Second cue": issue #1036 |
+| 5 | Take "Ben, guest" (the same layer as "Hairline") | The lower third replaced on its layer, but reading "Alex Walk / Second cue": issue #1036 |
 | 6 | Out on the lower third | It went; the clock and ticker stayed |
 | 7 | All out | The plain colour, identical to the first snapshot; the output input still on Overlay 1, transparent |
 | 8 | vMix `OverlayInput1Out`, then `OverlayInput1In` | The input left and came back; still the plain colour, nothing re-aired |

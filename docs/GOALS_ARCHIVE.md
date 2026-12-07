@@ -78,7 +78,7 @@ a primary long-term differentiator, not a nice-to-have.
       *(2026-08-20) Shipped as the public `/ograf` starters page - `ograf.html` + `src/ograf/`,
       built by the real exporter on click; see `docs/OGRAF.md` "The free starters page"
       (354addb0, 56d7853c, 5fc812bb).*
-- [x] **Restricted-network resilience**: a broadcaster demo died inside the wizard on their corporate
+- [x] **Restricted-network resilience**: a session died inside the wizard on a broadcaster's corporate
       network. No third-party host may ever block create/preview/export; diagnose, harden,
       pin with an e2e spec that walks the wizard with all third-party hosts blocked, and give
       failures a visible diagnosis instead of a silent stall.
@@ -1448,7 +1448,7 @@ through the wizard or use Advanced mode; cloud publish requires an account (expo
       §1-§6 exercise the export and playout doors, which those phases do not change. It does
       mean the re-test now doubles as the first real-hardware sighting of the contextual
       controls, so run it against a production whose rundown includes a scorebug cue.
-      **THE HARDWARE HALF IS CLOSED (owner, 2026-08-19)**, on the school's CasparCG machine:
+      **THE HARDWARE HALF IS CLOSED (owner, 2026-08-19)**, on a real CasparCG machine:
       *"The hardware is working, everything is working, and playout is working, so that is not a
       concern."* Everything above about a CasparCG/OBS re-test is therefore HISTORY, not owed
       work; what is still owed of step 10 is the people half - the soak, one live-suite run, and
@@ -1456,11 +1456,11 @@ through the wizard or use Advanced mode; cloud publish requires an account (expo
       set the product's direction: the WEB playout control panel is the surface under investment,
       with downloadable templates kept but not grown (GOALS.md, "The surface under investment").
 
-- [x] **A wizard-only student cannot send feedback.** The beta Feedback button lives in the editor
+- [x] **A wizard-only user cannot send feedback.** The beta Feedback button lives in the editor
       shell, which is Advanced mode now - so the people the release is FOR have no door to it,
       while feedback is what feeds the Lite prompt. Found while repairing the live suite; the fix
       is a surface decision (Home? the production page? the wizard's Finish step?), not a bug fix.
-      DONE: the door was opened on BOTH surfaces a wizard-only student actually stands on - Home's
+      DONE: the door was opened on BOTH surfaces a wizard-only user actually stands on - Home's
       topbar (`area="home"`, 2026-08-09) and the wizard's Finish step (`area="wizard"`,
       2026-08-10). Both render nothing offline, and with a wizard open over a shell two buttons
       are in the document at once, which is why each one names itself through `data-area`
@@ -1533,11 +1533,11 @@ through the wizard or use Advanced mode; cloud publish requires an account (expo
 > Moved here verbatim from `GOALS.md` when the owner closed it: *"I have tried the hardware, and
 > we have a player system that we can use. So that goal is now reached."* Steps 1-9 shipped
 > 2026-08-04/05 and are logged under Milestones above; step 10 - playout hardening and owner
-> acceptance - is closed by that verdict, and the deadline it carried (students live by
-> 2026-08-21) is met. Step 11 and the dashboard investment note travel with it because they were
+> acceptance - is closed by that verdict, and the deadline it carried (2026-08-21) is
+> met. Step 11 and the dashboard investment note travel with it because they were
 > written as part of this push; both continue as live work under the goal that replaced it.
 
-## NOW - students live in two weeks
+## NOW - first live production in two weeks
 
 ### Student release - wizard to live broadcast
 
@@ -1551,7 +1551,7 @@ from ~80 places in the tree, so it never changes.*
       two coherent production-ready packs (newsroom, talk-show) - **8.** Home simplified around
       Productions - **9.** account essentials (reset, change, sign out, expiry recovery).
 - [ ] **10. Playout hardening + owner acceptance.** History in the archive; what stands today:
-      **the HARDWARE half is CLOSED, by the owner, on the school's CasparCG machine (2026-08-19)**
+      **the HARDWARE half is CLOSED, by the owner, on a real CasparCG machine (2026-08-19)**
       - *"The hardware is working, everything is working, and playout is working, so that is not a
       concern."* Do not plan a night around re-proving CasparCG playout, and do not read the
       archived "remaining, owner + real hardware" paragraph as owed work.
@@ -1607,7 +1607,7 @@ going to be working on and concentrating on the online playout control panel."*
 
 The hosted control page and the `/output` browser source are the product's PRIMARY surface, not a
 cloud alternative to the export door. Export stays supported and is not where effort goes. This
-goes further than the cloud-first decision below: that one settled which door the CLASS runs on,
+goes further than the cloud-first decision below: that one settled which door a first live production runs on,
 this settles which door the PRODUCT invests in. Weigh any playout work by what it does for the web
 control panel first. The binding design is `docs/PLAYOUT_DASHBOARD.md`, and the three surfaces that
 render it must not drift (`docs/CONTROL_PANEL_PARITY.md`).
@@ -1628,8 +1628,8 @@ monitors is called a hazard. The next dashboard session is therefore already spe
       ratio, so a 9:16 cue narrows both monitors today, which is the twitch the owner ruled out.
       All three surfaces, one session, with the pack's `scroll`/`hosted`/`controller` sections
       re-run as its evidence.
-- [x] **The MINIMUM supported window is 1366×768** (owner, 2026-08-21). The budget school-laptop
-      floor, which is the hardware the class case actually runs on. Below it the phone breakpoint
+- [x] **The MINIMUM supported window is 1366×768** (owner, 2026-08-21). The budget-laptop
+      floor, which is the hardware a first production actually runs on. Below it the phone breakpoint
       takes over; a 560px-tall window is a resized browser rather than a screen, so it must
       degrade without breaking but is not a size anything is designed against. This is what bounds
       the verb-bar breakpoint above: the bar sits beside PROGRAM down to 1366 and returns
@@ -1639,7 +1639,7 @@ monitors is called a hazard. The next dashboard session is therefore already spe
 - [ ] **Visual acceptance of the interactive playout plane.** Phases 0-6 of
       `docs/INTERACTIVE_PLAYOUT_PLAN.md` are merged - per-cue contextual controls, the shared data
       foundation, vote-to-air, presenter view, the audience join page - and **none of it has ever
-      been looked at by a human**; geometry-only e2e coverage is not acceptance. A student-facing
+      been looked at by a human**; geometry-only e2e coverage is not acceptance. A user-facing
       surface that has never been seen is the largest unmeasured risk in the release.
       **First pass done 2026-08-08, and it paid for itself immediately:** the audience link 404ed
       on production for every operator who copied it (a `vercel.json` rewrite pointing at
@@ -1660,15 +1660,15 @@ monitors is called a hazard. The next dashboard session is therefore already spe
       a rejection: teams (below), Data/Audience opening in their own tabs, the offline `/join`
       dead end, and the fact that the shipped CSV import/template was invisible to a reader of the
       screen (`docs/INTERACTIVE_PLAYOUT_PLAN.md`, "Acceptance pass 2026-08-08").
-- [x] **Which door the class runs on: DECIDED 2026-08-08 - CLOUD FIRST, EXPORT AS THE BACKUP.**
-      The class publishes and drives the persistent output URL with phone control; the export route
+- [x] **Which door a first live production runs on: DECIDED 2026-08-08 - CLOUD FIRST, EXPORT AS THE BACKUP.**
+      The production publishes and drives the persistent output URL with phone control; the export route
       (files, local relay and controller on the playout machine - the one round 2 proved on real
       hardware) is what a failing network falls back to. One consequence still owed:
-      **the accounts exist before the class, not during it**. The other - rehearsing the cloud
+      **the accounts exist before the live production, not during it**. The other - rehearsing the cloud
       door on real hardware before the export door - was **done by the owner 2026-08-19** and
       closed the hardware half of step 10. Third accepted limitation, unchanged: restyling
       after save means recreating in the wizard or Advanced mode.
-- [ ] **What cloud-first pulls forward.** Named here rather than discovered during the class:
+- [ ] **What cloud-first pulls forward.** Named here rather than discovered during the live production:
       the **hosted control page is now a primary surface** (it was covered by the maintainer's live
       checklist alone, because an offline build cannot drive it) - its own copy of the first-take
       recovery defect is fixed but has never run against a real backend; the unexplained
@@ -1685,10 +1685,10 @@ monitors is called a hazard. The next dashboard session is therefore already spe
       **And the live suite is now load-bearing.** Run against the real project 2026-08-08: 7 of 18
       passed, then **17 of 18 after repair, 1 flaky** (the renderer showed the aired board later
       than the spec's 30 s and passed on retry and on an isolated re-run - the one thing to watch,
-      since "it did not appear" is the failure a class notices). It found one real defect: signed
+      since "it did not appear" is the failure an audience notices). It found one real defect: signed
       in at 1366px the topbar overflowed and hung the ACCOUNT AVATAR off the screen edge. The rest
       was rot from the student release - it only ever runs by hand, so nothing reported any of it.
-      **Run it before the class, and again after any change to publish, output or the topbar.**
+      **Run it before a live production, and again after any change to publish, output or the topbar.**
 
 ---
 
@@ -1769,7 +1769,7 @@ and the verdict; the 2026-08-14 Lite arm cost **$0.0069 for 8 cells** and the ot
 
 *What stayed in `GOALS.md`: the one-line competitive read and the pointer to the full doc.*
 
-**MXMZ** (mxmz.com, added 2026-08-20 - named by a broadcaster as the working model) - Dutch cloud
+**MXMZ** (mxmz.com, added 2026-08-20 - named in user feedback as the working model) - Dutch cloud
 broadcast-graphics SaaS out of Banijay/Southfields: design in Illustrator/Figma/Canva, import
 the SVG with **every layer auto-exposed** for animation and JSON data binding, browser timeline,
 operator playout with newsroom/sports-data integrations; 200+ channels, from ~$3k/yr. They prove
@@ -1969,9 +1969,9 @@ get all of them in **one unified look**, landing together in one production.
       §2 re-run** (above): it multiplies whatever one generation is worth, so it cannot start while
       that is still the open question.
 
-### Account infrastructure before real students (parking-lot entry as it stood)
+### Account infrastructure before real users (parking-lot entry as it stood)
 
-- **Account infrastructure before real students** (`docs/DEPLOYMENT.md`, "Auth email" and
+- **Account infrastructure before real users** (`docs/DEPLOYMENT.md`, "Auth email" and
   "Google sign-in") - two provisioning jobs, no code in either, both owner-only because they
   need accounts we hold rather than anything in this repo. **Custom SMTP**: the built-in
   Supabase sender is a testing facility capped at a handful of mails an hour, so
@@ -2038,7 +2038,7 @@ subject rather than in here:
   it logic and then changing that logic - is now the opening of §5 P2 in `docs/NORTH_STAR_2027.md`,
   which is where the register's own contract puts a programme's argument. The roadmap names the
   question in one sentence and calls it P2.
-- **The always-on quality bar** - the live suite runs before a class and after any change to
+- **The always-on quality bar** - the live suite runs before a live production and after any change to
   publish, output or the topbar - is now a section of `docs/VERIFICATION.md`. It is a standing
   verification rule rather than a goal, and the roadmap holds only what is not done.
 
@@ -2091,7 +2091,7 @@ OGraf sequencing argument and the dashed-card device, and the parking lot's prov
 > and neither landed as a way a non-programmer authors logic: the **canvas editor** and the **node
 > editor**. The question stays open, it gets attacked from several angles rather than one, and it has
 > no hard date. It is also the thing that decides whether NoaCG is usable by productions bigger than
-> one school, so nothing here is a side quest. It is programme **P2**, a standing research thread.
+> a single small one, so nothing here is a side quest. It is programme **P2**, a standing research thread.
 >
 > The first-named user is a **student or non-technical operator** who runs a real production without
 > ever seeing code; organizations, channels, streamers and universities follow. A **professional**
@@ -2139,7 +2139,7 @@ OGraf sequencing argument and the dashed-card device, and the parking lot's prov
 > - **Rive** - designer-first state-machine logic; sets the bar for our machine + logic surface.
 > - **Singular.live** - cloud graphics + browser control room; our gap to open is breadth.
 > - **Loopic** - closest positioning; its timeline/canvas are what Advanced mode has to beat.
-> - **MXMZ** - a broadcaster's named model; proves "your own SVG, playable" at broadcast scale. Nothing
+> - **MXMZ** - a model named in user feedback; proves "your own SVG, playable" at broadcast scale. Nothing
 >   public shows them authoring LOGIC at all - that gap is ours to take.
 > - **Pixla** - a control room in a box (rundown, prompter, timer, switcher control) around a
 >   designer. One row there forces OUR user into another tool: they cannot draw a rectangle. The
@@ -2156,8 +2156,7 @@ OGraf sequencing argument and the dashed-card device, and the parking lot's prov
 >
 > **What is owed** (ruling: `docs/OWNER_RULINGS.md`, 2026-09-09): one step-by-step guide over SVG
 > import ending on somebody else's system, and the CLI from Codex or Claude Code to the NoaCG
-> player. **The 2026-09-12 production did not happen** (owner, 2026-09-15); the next is early
-> October, on the **QUIZ** (lock / reveal) and the **SCOREBOARD** (score + / -) as they exist.
+> player. The next live production runs on the **QUIZ** (lock / reveal) and the **SCOREBOARD** (score + / -) as they exist.
 > The user draws the graphic; we supply the behaviour. The student release before this is CLOSED
 > (archive).
 >
@@ -2175,7 +2174,7 @@ OGraf sequencing argument and the dashed-card device, and the parking lot's prov
 >       shipped detail in the archive. **What is left is the OWNER WALK.**
 > - [ ] **3. The two graphics, walked as a student would.** Draw, import, bind, attach behaviour,
 >       one production, run from the dashboard - lock, reveal, +1, -1 - operator never sees code.
->       The acceptance test for the whole goal, and the dress rehearsal for early October.
+>       The acceptance test for the whole goal, and the dress rehearsal for the next live production.
 > - [ ] **TEXT HAS TO KNOW ITS BOX** (owner walk, 2026-09-02, on his own quiz board) - *"the system
 >       has no idea how the text should behave in relation to the graphics behind it... we need to
 >       establish a system where the text appears as if it is designed on the graphic, regardless of
@@ -2257,7 +2256,7 @@ OGraf sequencing argument and the dashed-card device, and the parking lot's prov
 > - [ ] **`/output` speaks the OGraf Server API** - the facade over the command log; the item that
 >       puts NoaCG on the lists MXMZ is on
 > - [ ] outreach, GATED behind a real production running on the above (owner, 2026-08-29):
->       ecosystem listing (`docs/IBC_LISTING_CHECKLIST.md`), checker-CI, any EBU contact
+>       ecosystem listing (`ograf.dev/ecosystem`), checker-CI, any EBU contact
 > - [ ] **the code editor shows OGraf, not only SPX** - a target switch on the code view, read-only
 >       to start, so a person can see how the graphic is built for the format they care about. Owner
 >       2026-09-10, explicitly unhurried: *"a little bit of a vanity thing"*. Blocked by no rung
@@ -2270,7 +2269,7 @@ OGraf sequencing argument and the dashed-card device, and the parking lot's prov
 >       on a calendar row (`gsap-licence` in `scripts/check-vendored-versions.mjs`), due around
 >       2027-03-04. The replaceability half is unchanged and still binding.
 >
-> **A broadcaster trial** (private context). Expect one question - which ports and hosts a strict
+> **A trial on a strict network.** Expect one question - which ports and hosts a strict
 > network blocks. Answer it when it is reported.
 >
 > ## NEXT - coding agents make NoaCG graphics (the agent door)
@@ -2343,7 +2342,7 @@ OGraf sequencing argument and the dashed-card device, and the parking lot's prov
 > - **Nightly auto-generated graphics library** (`docs/NIGHTLY_AUTOMATION_PLAN.md`).
 > - **Audience page per-show customisation** + **chat ingestion into the audience plane**
 >   (`docs/INTERACTIVE_PLAYOUT_PLAN.md`) - held while the plain join page is being accepted.
-> - **Account infrastructure before real students** (`docs/DEPLOYMENT.md`, "Auth email" and "Google
+> - **Account infrastructure before real users** (`docs/DEPLOYMENT.md`, "Auth email" and "Google
 >   sign-in"): custom SMTP (built-in sender caps at a handful of mails/hour; SPF/DKIM lead time is
 >   weeks) and the Google OAuth client (button ships hidden behind `GOOGLE_SIGN_IN_ENABLED`). Both
 >   owner-only provisioning, asked for 2026-08-24, step-by-step written down. P1 makes them urgent.
@@ -2355,6 +2354,6 @@ OGraf sequencing argument and the dashed-card device, and the parking lot's prov
 > ## Quality bar (always-on)
 >
 > The full procedure is `docs/VERIFICATION.md`; what this file adds is the one bar nothing there
-> enforces: **the live suite runs against the real project before a class, and again after any
+> enforces: **the live suite runs against the real project before a live production, and again after any
 > change to publish, output or the topbar.** It only ever runs by hand, so nothing reports the rot
 > it finds - the 2026-08-08 run went 7 of 18 before repair.

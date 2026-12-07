@@ -46,7 +46,7 @@ touched.
 Every claim in this document is tagged one of: **[finding]** (supported by code or a
 measured run), **[architecture]** (proposed, to be built as described), **[hypothesis]**
 (to be validated by the pilot before it becomes architecture), or **[owner]** (a product
-decision Mirko must make). The pilot exists to convert hypotheses into findings before
+decision the owner must make). The pilot exists to convert hypotheses into findings before
 NoaCG commits to a production architecture.
 
 ---
@@ -84,7 +84,7 @@ Same design call -> `fit:'custom'` -> the free-form coder (claudeProvider.ts:937
 **F1 - the router almost never chooses custom.** The 2026-07-29 full-harness sweep
 (bench:harness, 4 candidates x 12 deliberately off-catalog briefs): only 6 of 48 runs took
 the custom path; per model gemma-3-12b 0, qwen3-30b 0. The stinger, stock strip, timing
-tower and poll donut all came back as lower thirds. Mirko's blind verdict: roughly 1 clear
+tower and poll donut all came back as lower thirds. The owner's blind verdict: roughly 1 clear
 success and 2-3 "okay" out of 48.
 
 **F2 - the spec vocabulary cannot describe off-catalog structure, so routing custom is
@@ -557,7 +557,7 @@ two arms side by side, "which would you air?" plus per-item what-is-wrong notes 
 existing blind-gallery + judgements.jsonl + agreement machinery. Pairwise because the
 calibration rounds showed absolute score deltas are noise while yes/no decisions are
 reliable [finding]. Note axes: hierarchy, composition, broadcast suitability, originality,
-typography, motion, overall. Reviewers: Mirko + recruited students; >=20 joined items per
+typography, motion, overall. Reviewers: the owner and recruited users; >=20 joined items per
 comparison before any threshold conclusion (§6e).
 
 **Predeclared decision framework - written down BEFORE any paid run** [architecture; the
@@ -720,7 +720,7 @@ never mixed at training time.
   prompts and stages stay byte-identical (the frozen control). Deliverable: a fair,
   instrumented experiment bed; re-run bench:harness routing on the 12 off-catalog briefs
   as the free acceptance test.
-- **Phase B - this plan revised and approved** [owner]: Mirko ratifies the §11 thresholds,
+- **Phase B - this plan revised and approved** [owner]: the owner ratifies the §11 thresholds,
   the arm budget, and the pilot spend before any paid run.
 - **Phase C - the three-category pilot (separate worktree).** Stages 1-10, the scaffold
   hypothesis + rivals per §3.3, brief banks per §10, arms per §8. **BUILT 2026-07-30**
@@ -767,7 +767,7 @@ before every run).
   measured; re-running it across four models buys the same answer more expensively. The full
   pass covers 19 scored briefs (8 lower third + 11 versus).
 
-Owner decisions for Mirko [owner]:
+Owner decisions [owner]:
 1. §11 thresholds and the go/no-go sheet, before the paid run (PROPOSED values now in
    §11, awaiting ratification).
 2. Pilot spend approval - order of magnitude at real candidate prices: ~28 briefs x 4
@@ -812,7 +812,7 @@ Owner decisions for Mirko [owner]:
 
 ---
 
-*Evidence basis: the 2026-07-29 full-harness sweep and Mirko's blind verdict (routing 6/48
+*Evidence basis: the 2026-07-29 full-harness sweep and the owner's blind verdict (routing 6/48
 custom; validity-vs-satisfaction inversion), the Lite benchmark rounds a-j and §6b-6e
 (skins, framing, load ceiling, judge axes, calibration), the 2026-07-29 model comparison
 (three open-weight models at parity with the incumbent on structured design calls), the

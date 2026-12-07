@@ -2,12 +2,12 @@
 
 **Status: RATIFIED 2026-09-01 by the owner, with all five §8 questions answered - programme P1 is
 ACTIVE (the retired programme register). Implementation follows §7's stages in order; §7 records where each
-one got to.** The claim it serves is the retired 2027 North Star §5 P1; the autumn class is the
-first customer.
+one got to.** The claim it serves is the retired 2027 North Star §5 P1; the first real team
+production is the first customer.
 
 ## 1. Goal, claim, non-claims
 
-**The claim:** three students with separate NoaCG accounts prepare and operate the same
+**The claim:** three users with separate NoaCG accounts prepare and operate the same
 production - same graphics, same rundown - without sharing credentials or coordinating whose
 personal account holds the show.
 
@@ -204,7 +204,7 @@ not grow; `reconcile()` and the conflict-copy machinery are untouched.
 - **Dependency, named not done:** real multi-account classes need account provisioning to work
   at scale - custom SMTP (password resets at class volume, the 30-users/hour cap) and Google
   OAuth provisioning. Both are owner-console actions documented in `docs/DEPLOYMENT.md`; P1
-  implementation does not touch them but the autumn class date does.
+  implementation does not touch them but the first real team production does.
 
 ## 6. UX - what the owner should see
 
@@ -274,8 +274,8 @@ Each stage lands alone, verified, before the next.
    capability slugs never changed. This is the scenario-proven rung for the claim.
    **LANDED 2026-09-27** on a local backend, walking GOALS outcome 5's list rather than this
    sketch - see below.
-6. **Owner walk** - the three-student scenario end to end (kind: walk, owner-queue item).
-   Owner acceptance is the rung above scenario-proven; production-proven is the autumn class.
+6. **Owner walk** - the three-user scenario end to end (kind: walk, owner-queue item).
+   Owner acceptance is the rung above scenario-proven; production-proven is the first real team production.
 
 **Stages 1 and 2 LANDED 2026-09-01** as `supabase/migrations/0053_teams_and_membership.sql` and
 `0054_team_productions.sql`; stage 3 is next. Where the migrations are deliberately different from
@@ -483,4 +483,4 @@ OR-branch named in §3.
    never blocks it; enforcement itself arrives whenever storage enforcement does.
 5. **SMTP + Google OAuth provisioning starts THIS WEEK** (owner action - tracked in
    [issue #811](https://github.com/NoaCG/NoaCG-Studio/issues/811)); DNS verification is the
-   weeks-long step and the class is this autumn.
+   weeks-long step.

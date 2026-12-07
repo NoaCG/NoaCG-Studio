@@ -380,7 +380,7 @@ change X to Ease out, move its end key to 0.8 seconds, scrub forwards/backwards,
 save and reopen. The result must match in preview and a clean exported-package host.
 
 - A new user can move, resize, change text and retime one animation, each within one minute
-  without instruction. Test with 2-3 first-time users using the existing student-walk format.
+  without instruction. Test with 2-3 first-time users using the existing user-walk format.
 - After a short introduction to keyframes, each can complete the primary task within five
   minutes without code or assistance. Record each person's result; a repeated failure
   requires an interaction change, not a longer tooltip or another 'complete' label.

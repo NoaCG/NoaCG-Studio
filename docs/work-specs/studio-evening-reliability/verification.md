@@ -81,7 +81,7 @@ stable rendering library separately from fresh picker choices. The 512 KB limit 
 
 | Criterion | Development evidence | Remaining sign-off |
 |---|---|---|
-| Pending cloud state and expiry | Browser rehearsal covers pending debounce, paused authoring, retained working edits and durable team outbox across reload/account switch. | Student's actual account, home browser and time window have not been provided; historical writes are not reconstructed. |
+| Pending cloud state and expiry | Browser rehearsal covers pending debounce, paused authoring, retained working edits and durable team outbox across reload/account switch. | The affected user's actual account, home browser and time window have not been provided; historical writes are not reconstructed. |
 | Fresh cloud reconciliation | Configured backend mocks and account-library tests cover first-load state and isolated account scopes. | Two actual devices and test accounts during controlled rehearsal. |
 | Timing and Space/Out | All 15 supplied originals decode and pass full-duration timing/ownership/Out tests through a branch-built Bridge and real CasparCG. Insert 2's significant filename space reproduces the installed Bridge defect and is fixed. Exact-slot Clear passes a real queued-media/neighbor-slot probe. | Copied-production rehearsal using the updated browser and Bridge together. Historical BROADCASTTIMER cause remains unconfirmed. |
 | Stable diagnostics | Installed UI reproduces a 36-pixel jump on Space Out. Browser regressions require every row ID/top/height and selection to stay fixed for both transient Out residue and a Bridge restart; diagnostic clearing is also covered. | Updated UI rehearsal on the studio display. |

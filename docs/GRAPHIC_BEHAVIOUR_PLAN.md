@@ -152,7 +152,7 @@ sample of two and get it wrong.
 **What would be thrown away if we guess wrong:** the hard-coded quiz binding in step 2. That is
 deliberate, it is small, and paying it is cheaper than designing a registry blind.
 
-**The thing that would make this all fine even if the students want something totally different:**
+**The thing that would make this all fine even if the first users want something totally different:**
 the autumn is quizzes and keeping score. Owner, 2026-08-22 - *"That is already actually good
 enough."* A third format arriving in November is not a failure of this plan; it is the input the
 deferred registry has been waiting for.

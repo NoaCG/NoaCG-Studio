@@ -8,7 +8,7 @@ artwork. STEP 3 IS BUILT (2026-09-08, same day): a nine-dot grid in every row th
 the checkbox that hands back the nudge. STEP 4 IS BUILT (2026-09-16): growth is chosen PER BOX on
 the heading row, and how far a box may get taller is a line on the preview the reader drags, which
 cannot reach a value the growth could not keep. What is left of this document is step 5, the fit
-line and the too-long tag.** The owner's brief is the 2026-09-02 walk of his own quiz board;
+line and the too-long tag.** The owner's brief is the 2026-09-02 walk of a quiz board;
 the verbatim words are in [`docs/acceptance/owner-queue/2026-08-28-student-rehearsal-walk.md`](https://github.com/NoaCG/NoaCG-Studio/blob/65758cf1735d2e6df6a080df6693b5207479a25c/docs/acceptance/owner-queue/2026-08-28-student-rehearsal-walk.md) and
 they are the authority here, not this summary of them.
 
@@ -368,8 +368,8 @@ so.** Ruling 3 above sent CHANGING the alignment to the backlog, and step 4 has 
 ([issue #778](https://github.com/NoaCG/NoaCG-Studio/issues/778), the sixth growth finding) where step 3 has none. But
 that receipt's defect - his board defaulting to growth - was answered by doctrine rule 3
 (`repeatsWithNewContent`), so step 4 now buys "one plate grows while its neighbours stay", which
-no class graphic has asked for. Step 3 buys the correction for the one thing that WILL go wrong on
-a student's own drawing before 2026-09-12: a line composed 6% off centre reads as left-aligned and
+no real graphic has asked for. Step 3 buys the correction for the one thing that WILL go wrong on
+a student's own drawing: a line composed 6% off centre reads as left-aligned and
 fills one way, and the fix is one click on the row rather than a re-export. Correct-by-default
 stays the bar; the grid is what a student reaches for when the default read their drawing wrong.
 
@@ -771,7 +771,7 @@ his own board and let him pick. That is a five-minute comparison, not an argumen
 > advanced feature, so if we have the possibility to center text and it looks good, that's already
 > good.
 
-So the control is the direction, and correct-by-default is the bar for the class on 2026-09-12.
+So the control is the direction, and correct-by-default is the bar for the first live production.
 
 ### 4. "Are we building something twice if we still gonna have an editor later?"
 
