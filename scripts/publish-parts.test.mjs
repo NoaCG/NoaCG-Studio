@@ -114,7 +114,8 @@ test('an instance behind 0118 reads the boxes and their stamp from the payload',
     ? { data: null, error: { code: '42703', message: 'column control_shows.published_ver does not exist' } }
     : { data: { cues: [cueWith('c1', 8)], ver: verOf(8) }, error: null }) };
   assert.equal((await readPublishedBoxes({ from: () => q }, 's9')).boxes.get('c1').box.info.y, 8);
-  assert.deepEqual(selects, ['ver:published_ver, cues:output->cues', 'ver:output->ver, cues:output->cues']);
+  // The first read names the head beside the payload (0134: a current head wins with the switch off).
+  assert.deepEqual(selects, ['ver:published_ver, hver:published_head->ver, h_cues:published_head->cues, cues:output->cues', 'ver:output->ver, cues:output->cues']);
 });
 
 test('this page\'s own landing replaces the snapshot, even over a read still in flight', async () => {
