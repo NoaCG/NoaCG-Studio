@@ -38,6 +38,7 @@ import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SWEEP_SCRIPTS, isPlanOnly } from './command-match.mjs';
+import { slotPortOf } from './port-registry.mjs';
 import { listProcesses } from './windows-processes.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -143,10 +144,9 @@ function posixNodeProcesses() {
  * shows a broken chain for a perfectly healthy server. The orphan check, the holder diagnostics and
  * the Codex reaper (`codex-rescue.mjs`, before every delegation launch) read it, so keep it cheap.
  *
- * Windows only, like `browserShells` - and for the same reason. On POSIX an orphaned process is
- * REPARENTED to init rather than left with a dead parent, so "the chain ended in a dead parent"
- * never fires there and would quietly report nothing. Returning an empty table says that
- * honestly instead of guessing.
+ * Windows only, like `browserShells`. On POSIX an orphaned process is REPARENTED to init rather
+ * than left with a dead parent, so its callers' "the chain ended in a dead parent" never fires
+ * there. The dev-server check reads `posixProcesses` instead and asks a POSIX question of it.
  */
 export function allProcesses({ list = listProcesses } = {}) {
   // 10 s: a diagnostic must answer unknown if the OS query stalls.
@@ -494,11 +494,16 @@ function chainIsOrphaned(server, byPid) {
  * launch chain has no living owner. Pure over an injected process table so it can be tested
  * against real tables captured from both cases.
  */
-export function orphanedDevServers(processes, root = repoRoot) {
+export function orphanedDevServers(processes, root = repoRoot, { platform = process.platform } = {}) {
   const byPid = indexByPid(processes);
   const repo = normalize(root).toLowerCase();
+  const windows = platform === 'win32';
+  const isServer = windows
+    ? (p) => DEV_SERVER.test(p.command)
+    : (p) => (DEV_SERVER.test(p.command) || POSIX_DEV_SERVER.test(p.command)) && onReservedE2ePort(p.command);
+  const walk = windows ? chainIsOrphaned : posixChainIsOrphaned;
   return processes
-    .filter((p) => DEV_SERVER.test(p.command))
+    .filter(isServer)
     .map((p) => ({ ...p, root: rootOfCommand(p.command) }))
     // Only ever this repo's own checkouts. An unrelated Vite project on the same machine is
     // nobody's business here, and a worktree lives UNDER the repo root.
@@ -509,9 +514,87 @@ export function orphanedDevServers(processes, root = repoRoot) {
     // `chain` is the server and the launch-chain processes above it, children first. Killing the
     // server alone frees the port but leaves its `npm run dev` and `cmd /c` shims resident, and
     // those are exactly as unowned as the server was.
-    .map((p) => ({ pid: p.pid, root: p.root, ...chainIsOrphaned(p, byPid) }))
+    .map((p) => ({ pid: p.pid, root: p.root, ...walk(p, byPid) }))
     .filter((p) => p.orphaned)
     .map((p) => ({ pid: p.pid, root: p.root, chain: p.chain }));
+}
+
+// ── POSIX: the same question, asked of a different process model ─────────────────────────────
+//
+// On Linux and macOS an orphan is not left with a dead parent: it is REPARENTED to init (pid 1)
+// or to a subreaper such as `systemd --user`, so the Windows walk above never sees the break
+// (#3052). Reproduced on Linux: a Playwright-style detached `sh -c 'npm run dev -- --port N
+// --strictPort'` whose launcher died showed `vite <- sh -c vite <- npm run dev <- sh -c npm ... <- 1`.
+// So here a chain is orphaned when it climbs to init or a known reaper, and owned when it reaches
+// anything else (a terminal, tmux, an agent, the job runner, a Playwright CLI).
+//
+// Only an E2E server is ever considered: `--strictPort` on a port this repo reserves for e2e.
+// A plain `npm run dev` passes no `--port` (vite.config.ts claims it), so it is never a
+// candidate. `npm run dev:worktree` does pass both, but its own node process is its owner while
+// it lives. A server moved off the reserved range with DEV_PORT=n is never reported (safe side).
+
+/** The vite CLI as POSIX shows it: npm runs the `.bin/vite` symlink, so argv[1] names the link. */
+const POSIX_DEV_SERVER = /node_modules\/+\.bin\/+vite(?=\s|$)/;
+
+/** Processes that only ever START a dev server: shells and npm, however npm's own argv reads. */
+const POSIX_SHELL_OR_NPM = /^(sh|bash|dash|zsh|npm|npx)$/;
+const NPM_ENTRY = /^(npm|npx|npm-cli\.js|npx-cli\.js)$/;
+
+/** init and the subreapers an orphan is handed to. pid 1 counts whatever its name. */
+const REAPER = /^(init|systemd|launchd|tini|dumb-init|docker-init|catatonit)$/;
+
+function baseName(arg = '') {
+  return arg.split('/').pop().replace(/^-/, ''); // `-bash` is a login shell
+}
+
+function isPosixLaunchChain(p) {
+  if (POSIX_SHELL_OR_NPM.test(p.name)) return true;
+  if (!/^node\d*$/.test(p.name)) return false; // a plain node is an owner: an agent, a runner
+  return NPM_ENTRY.test(baseName(splitArgs(p.command)[1]));
+}
+
+/** True when the command asks for `--strictPort` on one of the ports reserved for e2e. */
+export function onReservedE2ePort(command) {
+  const args = splitArgs(command);
+  if (!args.includes('--strictPort')) return false;
+  const at = args.indexOf('--port');
+  const port = Number(at >= 0 ? args[at + 1] : args.find((a) => a.startsWith('--port='))?.slice(7));
+  return Number.isInteger(port) && (port === 5174 || port === 5175 || slotPortOf(port) !== null);
+}
+
+function posixChainIsOrphaned(server, byPid) {
+  const seen = new Set([server.pid]);
+  for (let at = byPid.get(server.ppid); ; ) {
+    if (!at) return { orphaned: true, chain: [...seen] }; // its parent died this instant
+    // pid 1 is never signalled. If it is itself a shell or npm, the server IS the container's
+    // job (its entrypoint), so it is owned; any other pid 1 is init doing a reaper's work.
+    if (at.pid === 1) return { orphaned: !isPosixLaunchChain(at), chain: [...seen] };
+    if (!isPosixLaunchChain(at)) {
+      return REAPER.test(at.name) ? { orphaned: true, chain: [...seen] } : { orphaned: false, chain: [] };
+    }
+    if (seen.has(at.pid)) return { orphaned: true, chain: [...seen] }; // recycled pid made a loop
+    seen.add(at.pid);
+    at = byPid.get(at.ppid);
+  }
+}
+
+/** `ps -A -o pid=,ppid=,args=` output as `{ pid, ppid, name, command }`, name = argv[0]'s basename. */
+export function parsePosixProcesses(stdout = '') {
+  return stdout.split('\n')
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(line))
+    .filter(Boolean)
+    .map(([, pid, ppid, command]) => ({
+      pid: Number(pid),
+      ppid: Number(ppid),
+      name: baseName(command.trim().split(/\s+/)[0]),
+      command: command.trim(),
+    }));
+}
+
+/** Every process on a POSIX machine, for the dev-server check only. Fails open to an empty table. */
+export function posixProcesses() {
+  const res = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 });
+  return res.status === 0 && res.stdout ? parsePosixProcesses(res.stdout) : [];
 }
 
 // ── Codex delegation trees ───────────────────────────────────────────────────────────────────
@@ -752,11 +835,14 @@ function isRecorded(live, owned) {
  * reads it, because the job store is its business and not this module's. With none, the codex
  * half of the answer is empty, which is the fail-closed direction: no record, no candidate.
  */
-export function orphanProcesses({ delegations = [], nodes = nodeProcesses(), shells = browserShells(), table = allProcesses() } = {}) {
+export function orphanProcesses({ delegations = [], nodes = nodeProcesses(), shells = browserShells(), table: givenTable, serverTable } = {}) {
+  const table = givenTable ?? allProcesses();
   // Sweeps own browser descendants too. CPU diagnostics never enter this decision.
   const runsExist = nodes.some((p) => RUNNER.test(p.command) || SWEEP.test(p.command));
   const workers = nodes.filter((p) => WORKER.test(p.command));
-  const servers = orphanedDevServers(table);
+  // `allProcesses` is Windows-only, so POSIX reads its own table for this one check. A caller
+  // that hands in a table (the tests) is never sent to the real machine.
+  const servers = orphanedDevServers(serverTable ?? (givenTable || process.platform === 'win32' ? table : posixProcesses()));
   // A live Playwright CLI says nothing about a Codex delegation, so it does not gate this half.
   // The Playwright leftovers are proved orphaned by the ABSENCE of a CLI; a delegation tree is
   // proved by its own record, which is a stronger fact and an unrelated one.

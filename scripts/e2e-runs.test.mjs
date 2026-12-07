@@ -25,6 +25,7 @@ import {
   descendantsOf,
   orphanedCodexTrees,
   orphanedDevServers,
+  parsePosixProcesses,
   rootOfCommand,
   sameRoot,
   selfAndAncestors,
@@ -235,6 +236,8 @@ test('a run never blocks on itself', () => {
 // leftover's chain broke at its own npm supervisor, the live one ran up to explorer.exe.
 
 const REPO = 'C:/claude/NoaCG-Studio';
+// These tables are Windows-shaped, so they ask the Windows question on every platform.
+const WIN = { platform: 'win32' };
 const viteCmd = (root) => `"node" "${root}\\node_modules\\.bin\\\\..\\vite\\bin\\vite.js"`;
 const NPM_SUPERVISOR = '"node" "npm-cli.js" ' + 'run ' + 'dev';
 
@@ -251,7 +254,7 @@ function serverTree({ pid, root, ownerPid, extra = [] }) {
 test('a dev server whose launch chain lost its owner is an orphan', () => {
   // ownerPid 900 is the killed Playwright CLI: absent from the table.
   const procs = serverTree({ pid: 100, root: `${REPO}\\.claude\\worktrees\\feature-x`, ownerPid: 900 });
-  const found = orphanedDevServers(procs, REPO);
+  const found = orphanedDevServers(procs, REPO, WIN);
   assert.equal(found.length, 1);
   assert.equal(found[0].pid, 100);
   // The shims are as unowned as the server, so they are reaped with it - children first.
@@ -266,17 +269,17 @@ test('a dev server still owned by a live session is left alone', () => {
     ownerPid: 800,
     extra: [{ pid: 800, ppid: 4, name: 'explorer.exe', command: 'C:\\Windows\\Explorer.EXE' }],
   });
-  assert.deepEqual(orphanedDevServers(procs, REPO), []);
+  assert.deepEqual(orphanedDevServers(procs, REPO, WIN), []);
 });
 
 test('an unrelated Vite project on the same machine is nobody else\'s business', () => {
   const procs = serverTree({ pid: 300, root: 'C:\\work\\some-other-app', ownerPid: 900 });
-  assert.deepEqual(orphanedDevServers(procs, REPO), []);
+  assert.deepEqual(orphanedDevServers(procs, REPO, WIN), []);
 });
 
 test('the MAIN checkout\'s own server counts, not just a worktree\'s', () => {
   const procs = serverTree({ pid: 400, root: REPO.replaceAll('/', '\\'), ownerPid: 900 });
-  assert.equal(orphanedDevServers(procs, REPO).length, 1);
+  assert.equal(orphanedDevServers(procs, REPO, WIN).length, 1);
 });
 
 test('a recycled pid that makes the chain loop does not hang the walk', () => {
@@ -285,13 +288,113 @@ test('a recycled pid that makes the chain loop does not hang the walk', () => {
     { pid: 501, ppid: 502, name: 'cmd.exe', command: 'cmd.exe /d /s /c vite' },
     { pid: 502, ppid: 501, name: 'node.exe', command: NPM_SUPERVISOR },
   ];
-  assert.equal(orphanedDevServers(procs, REPO).length, 1);
+  assert.equal(orphanedDevServers(procs, REPO, WIN).length, 1);
 });
 
 test('an empty process table reports nothing rather than guessing', () => {
   // The POSIX case and the "could not read the machine" case both land here; every caller of
   // this module fails OPEN by design.
   assert.deepEqual(orphanedDevServers([], REPO), []);
+});
+
+// ── THE SAME LEFTOVER ON LINUX AND MACOS (#3052) ──
+// An orphan is reparented to init or a subreaper there, never left with a dead parent. The chain
+// below is the one `ps` showed on Linux after a Playwright-style detached
+// `sh -c 'npm run dev -- --port 5297 --strictPort'` lost its launcher.
+
+const PX = '/home/u/NoaCG-Studio';
+const LINUX = { platform: 'linux' };
+const PX_ARGS = '--host 127.0.0.1 --port 5297 --strictPort';
+
+/** server -> sh -c vite -> npm run dev -> sh -c npm run dev -> `top` (whoever it hangs from now). */
+function posixServerTree({ root = `${PX}/.claude/worktrees/feat`, args = PX_ARGS, top, npm = `npm run dev ${args}` } = {}) {
+  return [
+    { pid: 850, ppid: 849, name: 'node', command: `node ${root}/node_modules/.bin/vite ${args}` },
+    { pid: 849, ppid: 837, name: 'sh', command: `sh -c vite ${args}` },
+    { pid: 837, ppid: 836, name: npm.split(' ')[0].split('/').pop(), command: npm },
+    { pid: 836, ppid: top.pid, name: 'sh', command: `sh -c npm run dev -- ${args}` },
+    top,
+  ];
+}
+const INIT = { pid: 1, ppid: 0, name: 'process_api', command: '/process_api --firecracker-init' };
+
+test('POSIX: a dev server whose chain was handed to init is an orphan, and init is never in the chain', onlyPosix, () => {
+  const found = orphanedDevServers(posixServerTree({ top: INIT }), PX, LINUX);
+  assert.deepEqual(found, [{ pid: 850, root: `${PX}/.claude/worktrees/feat`, chain: [850, 849, 837, 836] }]);
+});
+
+test('POSIX: a subreaper such as systemd --user counts as init', onlyPosix, () => {
+  const top = { pid: 700, ppid: 1, name: 'systemd', command: '/usr/lib/systemd/systemd --user' };
+  assert.equal(orphanedDevServers(posixServerTree({ top }), PX, LINUX).length, 1);
+});
+
+test('POSIX: a server whose launcher is alive is left alone', onlyPosix, () => {
+  for (const top of [
+    { pid: 600, ppid: 1, name: 'node', command: `node ${PX}/node_modules/@playwright/test/cli.js test` },
+    { pid: 600, ppid: 1, name: 'claude', command: '/opt/node22/bin/claude' },
+    { pid: 600, ppid: 1, name: 'tmux:', command: 'tmux: server' },
+  ]) assert.deepEqual(orphanedDevServers(posixServerTree({ top }), PX, LINUX), [], top.command);
+});
+
+test('POSIX: a shell between the server and its live terminal is part of the chain, not the owner', onlyPosix, () => {
+  const procs = posixServerTree({ top: { pid: 610, ppid: 611, name: 'bash', command: '-bash' } });
+  procs.push({ pid: 611, ppid: 1, name: 'sshd', command: 'sshd: u@pts/0' });
+  assert.deepEqual(orphanedDevServers(procs, PX, LINUX), []);
+  procs.pop(); // the terminal went away and bash was handed to init too
+  procs.push({ ...INIT });
+  procs.find((p) => p.pid === 610).ppid = 1;
+  assert.deepEqual(orphanedDevServers(procs, PX, LINUX)[0].chain, [850, 849, 837, 836, 610]);
+});
+
+test('POSIX: npm is recognised when its title is not applied', onlyPosix, () => {
+  const npm = `node /usr/local/lib/node_modules/npm/bin/npm-cli.js run dev ${PX_ARGS}`;
+  assert.equal(orphanedDevServers(posixServerTree({ top: INIT, npm }), PX, LINUX).length, 1);
+});
+
+test('POSIX: a container whose entrypoint IS the launch owns its server', onlyPosix, () => {
+  const top = { pid: 1, ppid: 0, name: 'sh', command: `sh -c npm run dev -- ${PX_ARGS}` };
+  assert.deepEqual(orphanedDevServers(posixServerTree({ top }), PX, LINUX), []);
+});
+
+test('POSIX: only an e2e server - --strictPort on a reserved port - is ever a candidate', onlyPosix, () => {
+  const at = (args) => orphanedDevServers(posixServerTree({ top: INIT, args }), PX, LINUX).length;
+  assert.equal(at('--port 5174 --strictPort'), 1);
+  assert.equal(at('--port=5175 --strictPort'), 1);
+  assert.equal(at('--port 5297'), 0); // no --strictPort
+  assert.equal(at('--port 3000 --strictPort'), 0); // not a reserved port
+  assert.equal(at('--host 127.0.0.1'), 0); // plain `npm run dev`: vite.config.ts picks the port
+});
+
+test('POSIX: the bare vite of the live suite and dev:worktree\'s direct call are covered', onlyPosix, () => {
+  const live = [
+    { pid: 900, ppid: 899, name: 'node', command: `node ${PX}/node_modules/.bin/vite --port 5175 --strictPort` },
+    { pid: 899, ppid: 1, name: 'sh', command: 'sh -c vite --port 5175 --strictPort' },
+    INIT,
+  ];
+  assert.deepEqual(orphanedDevServers(live, PX, LINUX)[0].chain, [900, 899]);
+  const worktree = (owner) => [
+    { pid: 950, ppid: 940, name: 'node', command: `node ${PX}/node_modules/vite/bin/vite.js --port 5180 --strictPort` },
+    ...owner,
+    INIT,
+  ];
+  const devWorktree = { pid: 940, ppid: 1, name: 'node', command: `node ${PX}/scripts/dev-worktree.mjs` };
+  assert.deepEqual(orphanedDevServers(worktree([devWorktree]), PX, LINUX), []);
+  assert.equal(orphanedDevServers(worktree([]), PX, LINUX).length, 1); // dev-worktree itself died
+});
+
+test('POSIX: an unrelated project on a reserved port is nobody else\'s business', onlyPosix, () => {
+  assert.deepEqual(orphanedDevServers(posixServerTree({ root: '/work/other-app', top: INIT }), PX, LINUX), []);
+});
+
+test('POSIX: ps output parses into names the chain walk reads', () => {
+  const rows = parsePosixProcesses([
+    '    1     0 /process_api --firecracker-init',
+    '  837   836 npm run dev --host 127.0.0.1 --port 5297 --strictPort',
+    '  610     1 -bash',
+    '  850   849 node /home/u/NoaCG-Studio/node_modules/.bin/vite --port 5297 --strictPort',
+    '',
+  ].join('\n'));
+  assert.deepEqual(rows.map((r) => [r.pid, r.ppid, r.name]), [[1, 0, 'process_api'], [837, 836, 'npm'], [610, 1, 'bash'], [850, 849, 'node']]);
 });
 
 // ── A CODEX DELEGATION'S PROCESS FAMILY ──
