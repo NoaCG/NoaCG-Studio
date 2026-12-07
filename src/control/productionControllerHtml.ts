@@ -468,13 +468,20 @@ function finishBootRead() {
   bootRead = true;
   var presses = heldPresses;
   heldPresses = [];
-  presses.forEach(function (p) { send(p.items, p.at, p.still); });
+  // Asked newest first, so a refused press gives back the field to what the press before it staged,
+  // and that one, refused too, gives it back in turn; then sent oldest first.
+  var going = presses.slice().reverse().map(function (p) { return !p.still || p.still(); }).reverse();
+  presses.forEach(function (p, i) { if (going[i]) send(p.items, p.at); });
 }
 // still: a live press's instance check (livePress.ts), asked again once a held press goes.
 function send(items, at, still) {
   if (!relayOk) return;
   if (at === undefined) at = Date.now();
-  if (!bootRead) { heldPresses.push({ items: items, at: at, still: still }); return; }
+  if (!bootRead) {
+    if (still && still.staged) still.staged();
+    heldPresses.push({ items: items, at: at, still: still });
+    return;
+  }
   if (still && !still()) return;
   var clocked = withClocks(items, at);
   items = clocked.items;
@@ -786,21 +793,35 @@ function airBase(cue, key) {
   return rule.base(cue.graphic, key, preparedValue(cue, key));
 }
 // A pinned block's press: the cue on its graphic's layer, held to it after any wait.
-// A press refused after its wait (one held for the boot read) takes back what it staged into the
-// cue's draft, so a later Take never airs a figure that never aired.
+// A press refused after its wait (one held for the boot read) takes back the fields it staged into
+// the cue's draft, so a later Take never airs a figure that never aired. A field typed since keeps
+// what was typed.
 function pressOn(g, cue) {
-  var staged = drafts[cue.id] ? JSON.parse(JSON.stringify(drafts[cue.id])) : null;
+  var draftOf = function () { return drafts[cue.id] || {}; };
+  var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
+  var before = JSON.parse(JSON.stringify(draftOf()));
+  var pressed = null;
   var check = rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); });
-  var asked = false;
-  return function () {
+  var still = function () {
     var ok = check();
-    if (!ok && asked) {
-      if (staged) drafts[cue.id] = staged; else delete drafts[cue.id];
+    if (!ok && pressed) {
+      var draft = draftOf();
+      for (var k in pressed) {
+        if (!has(pressed, k) || draft[k] !== pressed[k]) continue;
+        if (has(before, k)) draft[k] = before[k]; else delete draft[k];
+      }
+      if (drafts[cue.id] && Object.keys(drafts[cue.id]).length === 0) delete drafts[cue.id];
       if (editorCueId === cue.id) paintEditor();
     }
-    asked = true;
     return ok;
   };
+  // Called as the press is held: what it staged is what differs from the draft at the press.
+  still.staged = function () {
+    var draft = draftOf();
+    pressed = {};
+    for (var k in draft) if (has(draft, k) && draft[k] !== before[k]) pressed[k] = draft[k];
+  };
+  return still;
 }
 
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.
