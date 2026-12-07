@@ -808,8 +808,8 @@ Landed:
   route, reported as pending Install. The final report keeps saved, pending and warnings apart and
   says "saved", not "opened".
 - **One prompt carries it without the plugin.** `noacg docs skill` prints SKILL.md without its front
-  matter, under one line saying each `references/<name>.md` it names prints as `noacg docs <name>`
-  (setup, critique and share included, unlisted), and the Downloads and docs prompt (77 words) says "read docs skill and follow it" and
+  matter, with each `references/<name>.md` it names printed as `noacg docs <name>` (setup,
+  critique and share included, unlisted; every reference text prints the same way, issue #769), and the Downloads and docs prompt (77 words) says "read docs skill and follow it" and
   "anything still pending or unconfirmed". A plugin-less session now reads the skill's own text, so
   the ambiguous-write and pending-package rules are no longer the plugin's alone.
 - **The three Phase 4 follow-ups.** `noacg --help` shows `--production N [--rundown <cues.json>]

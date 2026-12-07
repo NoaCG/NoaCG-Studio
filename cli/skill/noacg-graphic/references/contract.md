@@ -145,7 +145,8 @@ they work; drop it and the graphic still PLAYS but the studio cannot edit it.
   ANIMATION region) holds the panel still while the operator types: longer text wraps, then
   shrinks. At load it measures every text line inside `.PREFIX-box` with the design's own default
   words, then on each update writes INLINE styles on the line: `font-size` (never below 55% of
-  your size, or 20px, whichever is larger), `height` (the rows the default words took),
+  your size or 20px, whichever is larger, so a line set at 20px or less never shrinks), `height`
+  (the rows the default words took; none on a multi-column line),
   `display: inline-block` on an inline span, and `white-space`/`overflow-wrap` on a line that has
   a width of its own; the box gets an inline `min-height`. Inline styles beat your stylesheet,
   so do not fight them with `!important` or a fixed `height`. Change the line's CSS `font-size` to

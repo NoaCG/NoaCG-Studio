@@ -18,18 +18,27 @@ export function skillDir(): string {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'skill', 'noacg-graphic');
 }
 
+let referenceNames: Promise<string[]> | undefined;
+
 /** The text as a reader of `noacg docs` or the MCP docs tool gets it (issue #769). The skill's texts
  *  name each other as files (`references/<name>.md`), which a plugin install has beside them and
  *  this reader does not, so each becomes the command that prints it. HTML comments go: they are
  *  notes for whoever maintains the file (a generated block's source), invisible when rendered. */
 async function forCliReader(text: string): Promise<string> {
-  const names = (await fs.readdir(path.join(skillDir(), 'references'))).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
-  // Code fences stay as written: a comment there is part of the example (`<!-- now-playing.html -->`).
-  const prose = text
-    .split(/(^```[\s\S]*?^```)/m)
-    .map((part, i) => (i % 2 ? part : part.replace(/<!--[\s\S]*?-->\r?\n?/g, '')))
+  referenceNames ??= fs.readdir(path.join(skillDir(), 'references')).then((files) => files.filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)));
+  const names = await referenceNames;
+  // Code fences (indented ones too) stay as written: what is in them is part of an example
+  // (`<!-- now-playing.html -->`).
+  return text
+    .split(/(^[ \t]*```[\s\S]*?^[ \t]*```)/m)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part
+            .replace(/<!--[\s\S]*?-->\r?\n?/g, '')
+            .replace(/`(?:references\/)?([a-z][a-z-]*)\.md`/g, (whole, name: string) => (names.includes(name) ? `\`noacg docs ${name}\`` : whole)),
+    )
     .join('');
-  return prose.replace(/`(?:references\/)?([a-z][a-z-]*)\.md`/g, (whole, name: string) => (names.includes(name) ? `\`noacg docs ${name}\`` : whole));
 }
 
 export async function readDoc(topic: string): Promise<string> {
