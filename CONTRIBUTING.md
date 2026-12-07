@@ -5,7 +5,8 @@ making a live production can have professional broadcast graphics without paying
 Bug reports, ideas and code that serve that are all welcome.
 
 You do not need to read `AGENTS.md` or `.agent-workflows/`. They are instructions for the AI
-coding agents that also work in this repository. People need only this file.
+coding agents that also work in this repository. People need only this file; the house rules
+below are the ones a reviewer will hold your change to.
 
 ## Reporting a bug or asking for something
 
@@ -63,13 +64,16 @@ npm run test:e2e:affected
 2. Make the change, with a test where the behaviour can be tested.
 3. Run `npm run build` until it passes.
 4. Open a pull request against `main`. Say what changed and why, for someone reading it later
-   with no other context. If it fixes an issue, write `Closes #<number>` on its own line.
+   with no other context. If it fixes an issue, also write `Closes #<number>` on its own line in
+   a commit message, so the issue closes when the change lands.
 5. CI runs on your pull request. On your first pull request a maintainer has to approve the run
    first; that is a GitHub safety rule for forks, not a judgement on your change.
 6. A maintainer reviews it. When it is ready, the maintainer queues it with `/queue-merge`. That
-   brings it up to date with current `main`, and GitHub's merge queue runs CI on the combined
-   result and merges it. This is the only way anything lands on `main`, for maintainers too, so
-   you never need to merge or rebase for the landing yourself.
+   brings your commits up to date with current `main` on a branch in this repository, and
+   GitHub's merge queue runs CI on the combined result and merges it. Your commits keep your
+   name, and the maintainer links the landing from your pull request. This is the only way
+   anything lands on `main`, for maintainers too, so you never need to merge or rebase for the
+   landing yourself.
 
 Write commit messages as plain sentences that explain the change. Please do not add
 `Co-Authored-By` trailers for AI tools.

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        NoaCG plays graphics through browser sources, NoaCG Bridge to CasparCG, and exports for OGraf, CasparCG, SPX Graphics, H2R Graphics, LiveOS, OBS and vMix.
+        NoaCG plays graphics through browser sources, NoaCG Bridge to CasparCG or vMix, and exports for OGraf, CasparCG, SPX Graphics, H2R Graphics, LiveOS, OBS and vMix.
         [Adding a playout system](https://github.com/NoaCG/NoaCG-Studio/blob/main/docs/playout/ADD_A_PLAYOUT_SYSTEM.md) explains what support takes, if you want to help build it.
   - type: input
     id: system

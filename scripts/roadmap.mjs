@@ -201,7 +201,9 @@ export function renderRoadmapMarkdown(roadmap = loadRoadmap()) {
   refuseOutOfStep(roadmap);
   const stages = BUCKETS.map((bucket) =>
     `## ${COLUMN_HEADINGS[bucket]}\n\n` +
-    roadmap.columns[bucket].map((item) => `### ${item.title}\n\n${item.bullets.map((b) => `- ${b}`).join('\n')}\n`).join('\n'),
+    (roadmap.columns[bucket].length === 0
+      ? 'Nothing here yet.\n'
+      : roadmap.columns[bucket].map((item) => `### ${item.title}\n\n${item.bullets.map((b) => `- ${b}`).join('\n')}\n`).join('\n')),
   );
   return [
     '# Roadmap\n',

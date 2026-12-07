@@ -166,7 +166,7 @@ test('the roadmap is in step with GOALS today, every outcome placed', () => {
   assert.match(renderRoadmapHtml(roadmap), /<section class="up-row rm-col" id="now"/);
 });
 
-test('ROADMAP.md carries every item of every stage, and refuses a roadmap out of step', () => {
+test('ROADMAP.md carries every item of every stage', () => {
   const roadmap = buildRoadmap(GOALS, WORDING);
   const md = renderRoadmapMarkdown(roadmap);
   assert.deepEqual([...md.matchAll(/^## (Now|Next|Later)$/gm)].map((m) => m[1]), ['Now', 'Next', 'Later']);
@@ -176,8 +176,6 @@ test('ROADMAP.md carries every item of every stage, and refuses a roadmap out of
       for (const b of item.bullets) assert.ok(md.includes(`- ${b}\n`), b);
     }
   }
-  const noNext = GOALS.replace(/with a high-priority next milestone/, 'only');
-  assert.throws(() => renderRoadmapMarkdown(buildRoadmap(noNext, WORDING)), /out of step/);
 });
 
 test('the landing shows the roadmap\'s Now items alone, each with its first bullet', () => {
@@ -207,6 +205,7 @@ test('the build fails when GOALS drops a priority the wording still places an it
   const { problems } = buildRoadmap(noNext, WORDING);
   assert.ok(problems.some((p) => /marked next, but GOALS gives outcome 6 only now/.test(p)), problems.join('\n'));
   assert.throws(() => renderRoadmapHtml(buildRoadmap(noNext, WORDING)), /out of step/);
+  assert.throws(() => renderRoadmapMarkdown(buildRoadmap(noNext, WORDING)), /out of step/);
 });
 
 test('a roadmap item is one capability in a line or two, never a task list', () => {
