@@ -86,12 +86,18 @@ function stressNumber(value: string): string {
 }
 
 /** Line-based data (credits, tickers, quiz options): every line twice as long, so a row that
- *  cannot wrap or grow shows it. An empty one gets three lines of its own. */
+ *  cannot wrap or grow shows it. An empty one gets three lines of its own. A credits heading's
+ *  "#" marker is kept once, at the front: doubled, it showed in the frame as text ("WITH THANKS
+ *  TO # WITH THANKS TO"), which reads as the design printing its own markup. */
 function stressLines(value: string): string {
   if (!value) return 'Stress line one\nStress line two\nStress line three';
   return value
     .split('\n')
-    .map((line) => (line.trim() ? `${line} ${line}` : line))
+    .map((line) => {
+      if (!line.trim()) return line;
+      const [, mark, text] = /^(#\s*)?(.*)$/.exec(line)!;
+      return `${mark ?? ''}${text} ${text}`;
+    })
     .join('\n');
 }
 

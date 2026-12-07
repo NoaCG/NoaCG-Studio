@@ -44,14 +44,14 @@ test('a non-name field is doubled, a number gains a digit, a list shows its long
   const v = stressData(template([
     { field: 'h', ftype: 'textfield', title: 'Headline', value: 'Breaking' },
     { field: 'n', ftype: 'number', title: 'Raised', value: '124213' },
-    { field: 'l', ftype: 'textarea', title: 'Names', value: 'One\n\nTwo' },
+    { field: 'l', ftype: 'textarea', title: 'Names', value: '# Cast\nOne\n\nTwo' },
     { field: 'e', ftype: 'textarea', title: 'Rows', value: '' },
     { field: 'd', ftype: 'dropdown', title: 'Answers shown', value: '2', items: [{ text: '2', value: '2' }, { text: '4', value: '4' }] },
   ]));
   assert.deepEqual(v, {
     h: 'Breaking Breaking',
     n: '1888888',
-    l: 'One One\n\nTwo Two',
+    l: '# Cast Cast\nOne One\n\nTwo Two',
     e: 'Stress line one\nStress line two\nStress line three',
     d: '4',
   });
