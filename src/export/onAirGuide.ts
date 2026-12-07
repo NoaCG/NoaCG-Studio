@@ -33,12 +33,14 @@ export interface OnAirGuideOptions {
 // the `noacg-graphic` meta, written only by targets/htmlOverlay.ts, which is also the only target
 // that bundles the launcher. So this section rides with `localController`: no other package's
 // graphics answer the event. The payload is docs/BRIDGE.md §3a's "The `noacg` payload".
-const OBS_EVENT_SECTION = `## OBS: Bitfocus Companion or NoaCG Bridge
+const OBS_EVENT_SECTION = `## OBS: Bitfocus Companion
 
 Inside OBS every graphic in this package also answers a command sent through OBS itself, with no
-launcher running. It works with **Local file** ticked as well as on an http address.
+launcher running. It works with **Local file** ticked as well as on an http address. Companion
+reaches OBS through OBS's WebSocket server: in OBS, tick **Tools → WebSocket Server Settings →
+Enable WebSocket server**.
 
-**Bitfocus Companion.** In Companion's **OBS Studio** module add the action
+In Companion's **OBS Studio** module add the action
 **Custom - Send Vendor Request** and fill it in:
 
 - **vendorName:** \`obs-browser\`
@@ -47,9 +49,9 @@ launcher running. It works with **Local file** ticked as well as on an http addr
 
       {"event_name": "noacg", "event_data": {"v": 1, "graphic": "<graphic name>", "msgs": [{"t": "update", "data": {"f0": "Anna Virtanen"}}, {"t": "play"}]}}
 
-Replace \`<graphic name>\` with the graphic's name exactly as its .html file states it near the
-top, in \`<meta name="noacg-graphic" content="...">\`. The field ids (\`f0\`, \`f1\`, ...) are
-in **FIELDS.md**. \`msgs\` run in order:
+Replace \`<graphic name>\` with the graphic's name exactly as NoaCG shows it. Its .html file states
+it near the top, in \`<meta name="noacg-graphic" content="...">\`, where \`&amp;\` stands for
+\`&\`. The field ids (\`f0\`, \`f1\`, ...) are in **FIELDS.md**. \`msgs\` run in order:
 
 | Message | Does |
 |---|---|
@@ -60,9 +62,6 @@ in **FIELDS.md**. \`msgs\` run in order:
 
 Add \`"stream": "preview"\` beside \`"v"\` to drive a source loaded with \`?stream=preview\`
 instead of the program one.
-
-**NoaCG Bridge** drives these graphics with the same event, through OBS's WebSocket server (in
-OBS: **Tools → WebSocket Server Settings → Enable WebSocket server**).
 
 Once a command plays or stops a graphic, OBS's cuts no longer move it. Leave **Shutdown source
 when not visible** off on these sources: a hidden source with it ticked has no page, so a command

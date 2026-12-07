@@ -304,7 +304,8 @@ In the production's Playout panel the OBS row reads that source every three seco
 **Put on air** and **Take off**:
 
 - **Put on air** makes the browser source if it is missing, at OBS's canvas size, with "Shutdown
-  source when not visible" and "Refresh browser when scene becomes active" off. It changes the
+  source when not visible" and "Refresh browser when scene becomes active" off. A source that is
+  already there keeps those boxes as they are; untick them if you made it yourself. It changes the
   source's address only when it shows another page, adds it to the scene if it is not there, and
   shows it. A source already on the production's address is never reloaded.
 - **Take off** hides the source. Nothing is removed.
@@ -335,7 +336,7 @@ packaged (§6). In code it is the playout agent (`cli/src/playout/`); to a perso
 | No DNS rebinding | The `Host` header must itself be loopback. A name that resolves to `127.0.0.1` from a page's own domain does not get in. |
 | One-time pairing | `/pair` spends a code the Bridge minted: the one it printed and carried in the link it opened, or one a paired page asked for with `/pair-link` or Enter in its window printed (0.8.0). Two minutes, first use only, origin-checked; at most eight open at once. |
 | No AMCP of unknown shape from the page | The page never composes AMCP text. It sends a target, an item, a slot and a verb (§3a); the adapter writes the one line. `/amcp` takes one raw line for the terminal route and refuses an embedded CR or LF; every quoted argument is escaped the way the server's tokenizer reads it, and a reply is capped at 8 MB. |
-| Nearly stateless | Each request names its target. The Bridge keeps its token, the vMix Browser input keys it made per output address, the servers the page connected to (`%APPDATA%\noacg\caspar-servers.json`, 0.7.0, with the studio's setup for each since 0.8.0; read back to the page, never contacted by the Bridge itself; from 0.8.0 on a field a newer Bridge wrote survives a rewrite, while 0.7.0 rewrites host and port only and so forgets every setup), the open pairing codes in memory, for OBS one kept obs-websocket session per port and which pages it read as NoaCG graphics in that session (also in memory; OBS's own port and password are read from OBS's settings at every connect and never stored), and, per slot and also only in memory, a counter, the id of what it last started there, what it queued behind it, and the sequence it runs there (below). The one thing it ever sends by itself is the next file of a sequence the page started. |
+| Nearly stateless | Each request names its target. The Bridge keeps its token, the vMix Browser input keys it made per output address, the servers the page connected to (`%APPDATA%\noacg\caspar-servers.json`, 0.7.0, with the studio's setup for each since 0.8.0; read back to the page, never contacted by the Bridge itself; from 0.8.0 on a field a newer Bridge wrote survives a rewrite, while 0.7.0 rewrites host and port only and so forgets every setup), the open pairing codes in memory, for OBS one kept obs-websocket session per target and which pages it read as NoaCG graphics in that session (also in memory; OBS's own port and password are read from OBS's settings at every connect and never stored), and, per slot and also only in memory, a counter, the id of what it last started there, what it queued behind it, and the sequence it runs there (below). The one thing it ever sends by itself is the next file of a sequence the page started. |
 
 **What it remembers per slot, and why** (`cli/src/playout/slots.ts`, since 0.4.2; the runner
 since 0.5.0). Reading the server's state honestly, and playing one clip after another with the page
@@ -619,22 +620,24 @@ is `{ adapter: 'obs', scene, source }`: a browser source by name in a scene by n
   is the graphic, `label` the source. Media lists, `/thumbnail`, `pause`, `resume` and `sequence`
   are refused as `unsupported` before anything is sent.
 
-**A graphic or a page, read from the page itself.** For a source's page (a local file, or an
-http(s) address on this computer, nothing else) the Bridge reads at most the first 64 KB and looks
-for `<meta name="noacg-graphic" content="<graphic name>">`. A page with it is a NoaCG graphic and
-takes the template verbs through the `noacg` event; any other page, the production output among
-them, is a page that only goes on and off. Only the HTML overlay export writes the meta, right after
+**A graphic or a page.** A `take` goes by its item: a `url` item is put on air as a page, a
+`template` item is sent as the `noacg` event to the graphic it names, whatever the source shows.
+Every other verb goes by the source's own page. For that page (a local file, or an http(s) address
+on this computer, nothing else) the Bridge reads at most the first 64 KB and looks for
+`<meta name="noacg-graphic" content="<graphic name>">`. A page with it is a NoaCG graphic and takes
+update, next, out and clear through the event; any other page, the production output among them,
+only goes off. Only the HTML overlay export writes the meta, right after
 `<head>`, because only its files carry the block that answers the event
 (`src/control/obsEventReceiver.ts`). A page that was read is remembered for the session.
 
 | verb | obs-websocket |
 |---|---|
 | status, connect | `GetVersion`, `GetVideoSettings`, `GetSceneList` |
-| take `url` (Put on air) | `GetSceneList` (the scene must exist), `GetVideoSettings`, `GetInputSettings`. No such source: `CreateInput` (`browser_source`, the url, canvas width and height, `shutdown: false`, `restart_when_active: false`, shown) and done. Otherwise `SetInputSettings` only if its url differs or it shows a local file, then `GetSceneItemId` and `CreateSceneItem` or `SetSceneItemEnabled true` |
+| take `url` (Put on air) | `GetSceneList` (the scene must exist), `GetVideoSettings`, `GetInputSettings`. No such source: `CreateInput` (`browser_source`, the url, canvas width and height, `shutdown: false`, `restart_when_active: false`, shown) and done. Otherwise `SetInputSettings` (`is_local_file: false`, url, width, height; the other settings are left as they are) only if its url differs or it shows a local file, then `GetSceneItemId` and `CreateSceneItem` or `SetSceneItemEnabled true` |
 | take `template` | `GetSceneList`, `GetSceneItemId`, `GetSceneItemEnabled`, the `noacg` event with `[{ t: 'update', data }, { t: 'play' }]`, then `SetSceneItemEnabled true` if the source was hidden |
 | update / next | `GetSceneList`, `GetInputSettings`, the event with `[{ t: 'update', data }]` / `[{ t: 'next' }]`. Refused on a page that is not a graphic |
-| out | a graphic: the event with `[{ t: 'stop' }]`, which plays its exit and leaves the source shown. A page (Take off): `GetSceneItemId`, `SetSceneItemEnabled false` |
-| clear | a graphic: the stop event, then hidden. A page: hidden |
+| out | `GetSceneList`, `GetInputSettings`, then for a graphic the event with `[{ t: 'stop' }]`, which plays its exit and leaves the source shown, and for a page (Take off) `GetSceneItemId`, `SetSceneItemEnabled false` |
+| clear | as out, but a graphic is hidden after the stop event |
 | list template | `GetInputList` (browser sources), then `GetInputSettings` for each |
 | state | `GetSceneList`, `GetSceneItemList`, `GetInputSettings` for each browser source |
 
@@ -647,12 +650,21 @@ already under the operator's command.
 What it never sends: a change of the program or preview scene, a transition, a scene collection,
 profile, output or obs-websocket settings request, a remove, or obs-browser's `refreshnocache`.
 
-Each request waits at most 3 s and each verb 7 s in all (`/list` 10 s). A scene or source that is
-not there is `not-found`; a source of another kind, or a name that belongs to a scene, is
-`refused`; OBS switching scene collections (207) is `refused` with "try again". A verb that runs
-out of time after it changed something is `uncertain`.
+Each request waits at most 3 s and each verb 7 s in all (`/list` 10 s). A scene that is not there
+is `not-found` for every verb. For the source:
 
-**The kept session** (`obsSocket.ts`). The Bridge keeps one obs-websocket session per OBS port open,
+- take `url`: a source of another kind, or a name that belongs to a scene, is `refused`.
+- take `template`: a source not in the scene is `not-found`.
+- update and next: no browser source by that name is `not-found`; a page that is not a graphic is
+  `unsupported`.
+- out and clear: no browser source by that name (or a scene's name, or another kind of source) is
+  answered ok as "already off", and nothing is sent.
+
+OBS switching scene collections (207) is `refused` with "try again". A verb that runs out of time
+after it changed something is `uncertain`.
+
+**The kept session** (`obsSocket.ts`). The Bridge keeps one obs-websocket session per target open
+(one for the port in OBS's settings, and one for each port a request names),
 because every connection writes two lines in OBS's log, and a connection per request under the
 page's polling would write thousands an hour. The first request that needs it opens it, and the
 next request after it is lost opens it again, at most once a second. It has no timer of its own:
@@ -690,9 +702,10 @@ no Bridge and no NoaCG module. In Bitfocus Companion's **OBS Studio** module, ad
 `event_data` is the envelope the graphic reads (`src/control/obsEventReceiver.ts`):
 
 - `v` is `1`. Anything else is ignored.
-- `graphic` is the graphic's name exactly as its `.html` file states it in
-  `<meta name="noacg-graphic" content="…">`, near the top. Every browser source hears every event,
-  and each graphic keeps only its own.
+- `graphic` is the graphic's name exactly as NoaCG shows it. Its `.html` file states it near the
+  top in `<meta name="noacg-graphic" content="…">`, where `&amp;`, `&quot;`, `&#39;`, `&lt;` and
+  `&gt;` stand for `&`, `"`, `'`, `<` and `>`. Every browser source hears every event, and each
+  graphic keeps only its own.
 - `stream` is optional: `"program"` (the default) or `"preview"`, matching a source loaded with
   `?stream=preview`. The Bridge sends none.
 - `msgs` run in order, the same messages the relay and the control panel send: `{"t": "update",

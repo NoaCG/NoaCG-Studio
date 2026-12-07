@@ -27,7 +27,7 @@ function assertEnvelope(raw, where) {
 
 test('the overlay guide carries the OBS section with a payload the graphic accepts', () => {
   const guide = onAirGuideMd({ localController: true, controlPanel: 'controlpanel.html' });
-  const at = guide.indexOf('## OBS: Bitfocus Companion or NoaCG Bridge');
+  const at = guide.indexOf('## OBS: Bitfocus Companion');
   assert.ok(at > 0, 'the section is there');
   const section = guide.slice(at, guide.indexOf('\n## ', at + 1));
   assert.match(section, /\*\*Custom - Send Vendor Request\*\*/);
