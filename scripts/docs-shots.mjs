@@ -67,6 +67,16 @@ const browser = await chromium.launch();
 async function shot(name, run, size = VIEWPORT, scale = SCALE) {
   if (wanted && !wanted.has(name)) return;
   const context = await browser.newContext({ viewport: size, deviceScaleFactor: scale });
+  // Answer the analytics prompt before any page script runs, so the "Help improve NoaCG" card
+  // never sits in a docs picture. Declining also keeps a docs run out of the product's numbers.
+  // The key and value are CONSENT_KEY and DECLINED in src/backend/events.ts.
+  await context.addInitScript(() => {
+    try {
+      localStorage.setItem('noacg.analytics.consent', 'declined-v1');
+    } catch {
+      // Storage blocked: the app then treats analytics as declined and shows no card anyway.
+    }
+  });
   const page = await context.newPage();
   page.setDefaultTimeout(30_000);
   try {
