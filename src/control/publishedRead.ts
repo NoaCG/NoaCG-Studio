@@ -59,8 +59,9 @@ export async function readPublishedKeys(
 /**
  * The whole published payload as `output`, with the panel: from a current head and its stored parts
  * (`control_compose_graphics`, 0120, the images inline as `output` holds them), else `output` as
- * stored. A current head the server cannot compose answers an error, never the older `output`. With partial writes off the first read also names `output`, so a row without a current
- * head is one statement, as before.
+ * stored. A current head the server cannot compose answers an error, never the older `output`.
+ * With partial writes off the first read also names `output`, so a row without a current head is
+ * one statement, as before.
  */
 export async function readPublishedOutput(sb: Sb, id: string, inParts?: boolean): Promise<PublishedAnswer> {
   const on = inParts ?? (await partialWritesOn());
