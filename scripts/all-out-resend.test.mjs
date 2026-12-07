@@ -27,7 +27,7 @@ const standInClient = {
     return /(^|\/)backend\/supabase(\.ts)?$/.test(source) ? '\0stand-in-supabase' : null;
   },
   load(id) {
-    return id === '\0stand-in-supabase' ? { code: 'export const getSupabase = async () => globalThis.__allOutBackend ?? null;', moduleType: 'js' } : null;
+    return id === '\0stand-in-supabase' ? { code: 'export const getSupabase = async () => globalThis.__allOutBackend ?? null; export const getSignedInSupabase = getSupabase;', moduleType: 'js' } : null;
   },
 };
 
