@@ -451,6 +451,9 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
   await emit(preview, take(built.showName, 'Ann'));
   await preview.waitForTimeout(200);
   expect(await opacity(preview)).toBe('0');
+  // A preview instance is silent, also from a local file where the relay block does not run.
+  expect(await preview.evaluate(() => (window as unknown as { noacgSoundMode?: string }).noacgSoundMode)).toBe('silent');
+  expect(await program.evaluate(() => (window as unknown as { noacgSoundMode?: string }).noacgSoundMode)).not.toBe('silent');
   await emit(preview, take(built.showName, 'Ben', 'preview'));
   await expect.poll(() => text(preview)).toBe('Ben');
   await expect.poll(() => opacity(preview)).toBe('1');

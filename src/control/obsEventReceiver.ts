@@ -34,6 +34,9 @@ export function obsEventReceiverJs(graphicName: string): string {
     var q = new URLSearchParams(location.search).get('stream');
     if (q) STREAM = q;
   } catch (e) { /* very old engine — program feed */ }
+  // A preview instance never sounds: its sounds would reach OBS's mix (the relay block does the
+  // same, but only over http).
+  if (STREAM === 'preview') window.noacgSoundMode = 'silent';
 ${applyMessageJs(false)}
 
   // A clear stops the graphic and hides the source at once, and a hidden page may not animate,
