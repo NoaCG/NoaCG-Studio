@@ -4,6 +4,7 @@ import { test, expect } from '@playwright/test';
 import Ajv2020 from 'ajv/dist/2020.js';
 import { bootstrapGraphic, openWorkingGraphicInEditor } from './_create';
 import { writeFileSync } from 'node:fs';
+import { runUndoWalks, describeUndoWalks } from '../scripts/editor-undo-walk.mjs';
 
 test('discovery schemas reject malformed, extra, unbounded and unqualified arguments atomically', async ({ page }) => {
   await page.goto('/app?editor=foundation#/editor-foundation');
@@ -72,6 +73,26 @@ test('revision, view, history, liveness and active-gesture guards retain source 
   for (const key of ['closed', 'closedApply'] as const) { const r = result[key]; expect(r.ok).toBe(false); if (!r.ok) expect(r.refusal.code).toBe('session_closed'); }
   expect(result.cancelled).toBe(true); expect(result.undoExact).toBe(true); expect(result.undone.ok).toBe(true); expect(result.redone.ok).toBe(true);
   expect(result.committed.ok).toBe(true); expect(result.duplicate.ok).toBe(false); if (!result.duplicate.ok) expect(result.duplicate.refusal.code).toBe('duplicate_transaction');
+});
+
+// The walk of scripts/editor-undo-walk.test.mjs, on the real store: the session's history and
+// templateStore's own are two stacks, and only a sequence shows them drifting apart.
+// Replay one seed with UNDO_SEED=<seed> UNDO_STEPS=<steps>.
+test('undo and redo restore every saved graphic over random walks on the real store', async ({ page }) => {
+  await page.goto('/app?editor=foundation#/editor-foundation'); await expect(page.getByTestId('editor-foundation')).toBeVisible();
+  await page.addScriptTag({ content: `window.runUndoWalks = ${runUndoWalks.toString()};` });
+  const only = process.env.UNDO_SEED ? Number(process.env.UNDO_SEED) : undefined;
+  const result = await page.evaluate(async options => {
+    const { activeEditorSession } = await __noacgImport('/src/components/editorFoundation/documentAdapter.ts');
+    const { readTimeline } = await __noacgImport('/src/components/editorFoundation/timelineView.ts');
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const walks = (window as unknown as { runUndoWalks: typeof runUndoWalks }).runUndoWalks;
+    return walks(() => ({ session: activeEditorSession(), readTimeline, storeDepth: () => useTemplateStore.getState().history.length }), options);
+  }, { seeds: 12, steps: Number(process.env.UNDO_STEPS ?? 25), only });
+  expect(result.failing, describeUndoWalks(result, f => `UNDO_SEED=${f.seed} UNDO_STEPS=${f.steps} npm run test:e2e -- e2e/editor-commands.spec.ts -g "random walks"`)).toEqual([]);
+  if (only === undefined) for (const kind of ['layer.create', 'layer.duplicate', 'layer.delete', 'base.set', 'layer.rename', 'layer.visibility', 'layer.reorder', 'text.set']) expect(result.kinds[kind] ?? 0, kind).toBeGreaterThan(0);
+  // The editor is still alive and on the graphic the walks started from.
+  await expect(page.getByTestId('editor-foundation')).toBeVisible();
 });
 
 test('commit receipt stays separate from matching preview readiness and route lifetime', async ({ page }) => {
