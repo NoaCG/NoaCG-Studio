@@ -1074,8 +1074,7 @@ const TYPE_STARTS = new Set(['double', 'character', 'timestamp', 'time', 'bit', 
 const canonicalType = (spelled) => {
   let type = spelled.replace(/^(?:pg_catalog|public)\./, '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
   let dims = '';
-  const array = /^(.*?)((?:\s*\[\s*\d*\s*\])+)$/.exec(type);
-  if (array) { type = array[1].trim(); dims = '[]'.repeat((array[2].match(/\[/g) || []).length); }
+  type = type.replace(/\s*\[[\d\s]*\]/g, () => { dims += '[]'; return ''; }).trim();
   if (/^_\w+$/.test(type)) { type = type.slice(1); dims += '[]'; }
   if (/ array$/.test(type)) { type = type.slice(0, -6); dims += '[]'; }
   return (TYPE_ALIASES[type] || type) + dims;
