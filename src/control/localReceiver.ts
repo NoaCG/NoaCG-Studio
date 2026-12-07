@@ -16,6 +16,11 @@ export function hasLocalReceiver(js: string): boolean {
   return js.includes(OPEN);
 }
 
+/** A string as a JS literal that is safe inside an inline <script> (no `</script>` in a name). */
+export function scriptLiteral(value: string): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
 /** The relay's command path, as text: `function apply(m)` taking one message of the shared
  *  update/play/stop/next/event/snap vocabulary. The relay block and the OBS event block
  *  (control/obsEventReceiver.ts) apply a message the same way. With `looks`, an update's appearance
@@ -56,7 +61,7 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
 // applies rows addressed to this graphic — the same update/play/stop/next/event/snap
 // vocabulary every NoaCG control surface speaks. Delete the whole block to opt out.
 (function () {
-  var GRAPHIC = ${JSON.stringify(graphicName).replace(/</g, '\\u003c')};
+  var GRAPHIC = ${scriptLiteral(graphicName)};
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return; // file:// — no relay
   // Which stream this instance follows: /graphic.html?stream=preview renders the PREVIEW
   // feed; the default is the program feed that goes to air.

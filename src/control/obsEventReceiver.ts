@@ -13,18 +13,13 @@
 // Unlike the relay it works over file:// too: a Local file browser source is OBS's common case.
 // Outside OBS nothing dispatches the event, so the block is inert there.
 
-import { applyMessageJs } from './localReceiver.ts';
+import { applyMessageJs, scriptLiteral } from './localReceiver.ts';
 
 const OPEN = '/* == OBS EVENT (NoaCG) — edit or delete this whole block == */';
 const CLOSE = '/* == END OBS EVENT == */';
 
 /** The DOM event name, the Bridge's `OBS_EVENT_NAME` (cli/src/playout/adapters/obs.ts). */
 export const OBS_EVENT_NAME = 'noacg';
-
-/** A string as a JS literal that is safe inside an inline <script> (no `</script>` in a name). */
-function scriptLiteral(value: string): string {
-  return JSON.stringify(value).replace(/</g, '\\u003c');
-}
 
 export function obsEventReceiverJs(graphicName: string): string {
   return `${OPEN}

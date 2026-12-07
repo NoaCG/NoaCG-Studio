@@ -350,8 +350,7 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
   const showPath = onDisk('show/strap.html', built.showGraphic);
   expect(graphicMarker(await readPageHead(singlePath, true, 1000))).toBe('Hairline');
   expect(graphicMarker(await readPageHead(showPath, true, 1000))).toBe(built.showName);
-  const strap = built.showName; // the name the package's relay addresses it by too
-
+  
   type Envelope = { v: number; graphic: string; stream?: string; msgs: unknown[] };
   const emit = (view: Page, detail: Envelope) =>
     view.evaluate((d) => window.dispatchEvent(new CustomEvent('noacg', { detail: d })), detail);
@@ -370,6 +369,7 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
     }, early ?? null);
     return view;
   };
+  const send = (graphic: string, ...msgs: unknown[]): Envelope => ({ v: 1, graphic, msgs });
   const take = (graphic: string, f0: string, stream?: string): Envelope => ({ v: 1, graphic, stream, msgs: [{ t: 'update', data: { f0 } }, { t: 'play' }] });
 
   // The single overlay, hidden in OBS: the take plays it with the Bridge's value.
@@ -392,7 +392,7 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
   await expect.poll(() => opacity(view)).toBe('1');
   expect(await count('plays')).toBe(1);
   // Another graphic's message, or the preview stream's, changes nothing here.
-  await emit(view, { v: 1, graphic: 'Other', msgs: [{ t: 'update', data: { f0: 'Wrong graphic' } }, { t: 'stop' }] });
+  await emit(view, send('Other', { t: 'update', data: { f0: 'Wrong graphic' } }, { t: 'stop' }));
   await emit(view, { v: 1, graphic: 'Hairline', stream: 'preview', msgs: [{ t: 'update', data: { f0: 'Wrong stream' } }, { t: 'stop' }] });
   await emit(view, { v: 2, graphic: 'Hairline', msgs: [{ t: 'stop' }] });
   expect(await text(view)).toBe('From OBS');
@@ -401,13 +401,13 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
   await active(view, true);
   expect(await count('plays')).toBe(1);
   // Update and next.
-  await emit(view, { v: 1, graphic: 'Hairline', msgs: [{ t: 'update', data: { f0: 'Updated' } }] });
+  await emit(view, send('Hairline', { t: 'update', data: { f0: 'Updated' } }));
   await expect.poll(() => text(view)).toBe('Updated');
-  await emit(view, { v: 1, graphic: 'Hairline', msgs: [{ t: 'next' }] });
+  await emit(view, send('Hairline', { t: 'next' }));
   expect(await count('nexts')).toBe(1);
   // Out (and clear, which sends the same stop before hiding the source): it leaves, and OBS's cuts
   // no longer bring it back.
-  await emit(view, { v: 1, graphic: 'Hairline', msgs: [{ t: 'stop' }] });
+  await emit(view, send('Hairline', { t: 'stop' }));
   await expect.poll(() => opacity(view)).toBe('0');
   await active(view, false);
   await active(view, true);
@@ -441,20 +441,20 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
   await preview.goto(`${pathToFileURL(showPath).href}?stream=preview`, { waitUntil: 'load' });
   await program.waitForTimeout(400);
   expect(await opacity(program)).toBe('0'); // managed: it waits for commands
-  await emit(program, take(strap, 'Ann', 'preview'));
+  await emit(program, take(built.showName, 'Ann', 'preview'));
   await emit(program, take('Hairline', 'Ann'));
   await program.waitForTimeout(200);
   expect(await opacity(program)).toBe('0');
-  await emit(program, take(strap, 'Ann'));
+  await emit(program, take(built.showName, 'Ann'));
   await expect.poll(() => text(program)).toBe('Ann');
   await expect.poll(() => opacity(program)).toBe('1');
-  await emit(preview, take(strap, 'Ann'));
+  await emit(preview, take(built.showName, 'Ann'));
   await preview.waitForTimeout(200);
   expect(await opacity(preview)).toBe('0');
-  await emit(preview, take(strap, 'Ben', 'preview'));
+  await emit(preview, take(built.showName, 'Ben', 'preview'));
   await expect.poll(() => text(preview)).toBe('Ben');
   await expect.poll(() => opacity(preview)).toBe('1');
-  await emit(program, { v: 1, graphic: strap, msgs: [{ t: 'stop' }] });
+  await emit(program, send(built.showName, { t: 'stop' }));
   await expect.poll(() => opacity(program)).toBe('0');
   await program.close();
   await preview.close();
