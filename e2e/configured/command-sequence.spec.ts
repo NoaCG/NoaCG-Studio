@@ -920,3 +920,87 @@ test('a copy of a held press never writes again: after it landed, after `recent`
   await clearPublishedShows(page);
   await wipeMyGraphics(page);
 });
+
+// ONE PRODUCTION'S LOG, READ ON ITS OWN (#1698, migration 0136). Row ids are one sequence across
+// every production, so the action log's history read before this ("the rows after this
+// production's head minus 400") lost this production's earlier rows whenever another production
+// wrote 400 rows in between. And a read that failed answered [], which a reopened page took for
+// "nothing happened". Two productions are made directly (no publish needed for a log), their rows
+// written through the renderer's report road, which has no burst cap.
+test('the history and the recovery reads are this production\'s own log, and a failed read is not an empty one (#1698)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  const made = await page.evaluate(async () => {
+    const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+    const sb = (await getSupabase())!;
+    const { data, error } = await sb
+      .from('control_shows')
+      .insert([{ id: crypto.randomUUID(), title: '1698 A' }, { id: crypto.randomUUID(), title: '1698 B' }])
+      .select('id, slug, output_slug, title');
+    if (error) throw new Error(`${error.code} ${error.message}`);
+    const rows = data as { id: string; slug: string; output_slug: string; title: string }[];
+    return { a: rows.find((r) => r.title.endsWith('A'))!, b: rows.find((r) => r.title.endsWith('B'))! };
+  });
+  try {
+    const read = await page.evaluate(async ({ a, b }) => {
+      const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+      const { hostedControlHistory, hostedControlTail, readControlLog } = await __noacgImport('/src/control/hostedControl.ts');
+      const { LOG_HISTORY_SPAN } = await __noacgImport('/src/control/sessionWire.ts');
+      const sb = (await getSupabase())!;
+      const report = async (output: string, graphic: string, n: number) => {
+        const { error } = await sb.rpc('control_output_report_seq', { p_output_slug: output, p_graphic: graphic, p_data: { n }, p_state: null, p_seq: null, p_event: null, p_epoch: null });
+        if (error) throw new Error(`${error.code} ${error.message}`);
+      };
+      for (let n = 0; n < 3; n += 1) await report(a.output_slug, 'A', n);
+      for (let n = 0; n < LOG_HISTORY_SPAN + 50; n += 30) await Promise.all(Array.from({ length: 30 }, (_, i) => report(b.output_slug, 'B', n + i)));
+      await report(a.output_slug, 'A', 3);
+      const head = (await readControlLog(a.slug, { after: 0 }))?.head ?? 0;
+      const named = (rows: { graphic: string; msg: unknown }[]) => rows.map((r) => `${r.graphic}${(r.msg as { data?: { n?: number } }).data?.n}`);
+      return {
+        history: named(await hostedControlHistory(a.slug, head, LOG_HISTORY_SPAN)),
+        // The read this replaced, kept here as the evidence: the window of ids behind A's head.
+        oldWindow: named((await hostedControlTail(a.slug, Math.max(0, head - LOG_HISTORY_SPAN))) ?? []),
+        gone: await readControlLog(`${a.slug}-gone`, { after: 0 }),
+      };
+    }, made);
+    expect(read.history, 'the history is this production\'s newest rows, whatever the others wrote').toEqual(['A0', 'A1', 'A2', 'A3']);
+    expect(read.oldWindow, 'the old window lost A\'s earlier rows to B\'s').toEqual(['A3']);
+    expect(read.gone, 'no production with that slug is not known, never an empty log').toBeNull();
+
+    // A read that fails is not known: null, where the old tail answered [].
+    await page.route(/\/rest\/v1\/rpc\/control_log_read(\?|$)/, (route) => route.abort('failed'));
+    const failed = await page.evaluate(async (slug) => {
+      const { hostedControlTail, readControlLog } = await __noacgImport('/src/control/hostedControl.ts');
+      return { tail: await hostedControlTail(slug, 0), page: await readControlLog(slug, { after: 0 }) };
+    }, made.a.slug);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    expect(failed).toEqual({ tail: null, page: null });
+
+    // A server without 0136 (post-land holds a live-path file while a production is on air): the
+    // page reads control_tail's real answer instead, and asks the missing function once.
+    let probes = 0;
+    await page.route(/\/rest\/v1\/rpc\/control_log_read(\?|$)/, (route) => {
+      probes += 1;
+      return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ code: 'PGRST202', details: null, hint: null, message: 'Could not find the function public.control_log_read' }) });
+    });
+    await page.reload();
+    await page.waitForFunction(() => typeof (window as unknown as { __noacgImport?: unknown }).__noacgImport === 'function');
+    const older = await page.evaluate(async (slug) => {
+      const { hostedControlTail, readControlLog } = await __noacgImport('/src/control/hostedControl.ts');
+      const rows = (await hostedControlTail(slug, 0)) ?? [];
+      const again = await readControlLog(slug, { after: 0 });
+      const newest = await readControlLog(slug, { after: null });
+      return { rows: rows.map((r) => r.graphic), again: again?.rows.length ?? null, head: again?.head, newest };
+    }, made.a.slug);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    expect(older, 'read through control_tail: head unknown, and no newest-rows read there').toEqual({ rows: ['A', 'A', 'A', 'A'], again: 4, head: null, newest: null });
+    expect(probes, 'the missing function is asked once').toBe(1);
+  } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.evaluate(async (ids) => {
+      const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+      await (await getSupabase())!.from('control_shows').delete().in('id', ids);
+    }, [made.a.id, made.b.id]);
+  }
+});

@@ -140,6 +140,9 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
   onBusy?: (busy: boolean) => void;
   /** A gap outlived the reorder window and sent the follow to the tail (livePath.ts counts it). */
   onHole?: () => void;
+  /** A tail read reached the end of the log: every row up to the head as that read saw it has
+   *  been offered. A failed read, or one stopped at the page ceiling, does not call it (#1698). */
+  onLevel?: () => void;
   random?: () => number;
 }): SeqFollower<R> {
   const random = opts.random ?? Math.random;
@@ -254,7 +257,10 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
             opts.onRows(fresh, true);
           }
           drain();
-          if (answer.rows.length < SEQ_TAIL_PAGE) return;
+          if (answer.rows.length < SEQ_TAIL_PAGE) {
+            opts.onLevel?.();
+            return;
+          }
         }
       } finally {
         walk = null;

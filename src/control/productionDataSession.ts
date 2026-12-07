@@ -15,8 +15,9 @@
 // operator's door, localStorage and the other tabs' `storage` event. Only pure `.ts` modules are
 // imported, so `scripts/production-data-session.test.mjs` drives it with fakes.
 
-import { applyPatch, diffResolved, getPath, replacementPatch, withTreeWrites, type JsonObject, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
+import { applyPatch, diffResolved, formatValue, getPath, replacementPatch, withTreeWrites, type JsonObject, type ResolvedValues, type TreeWrite } from '../model/productionData.ts';
 import { SHARED_NOT_MOVED } from './liveControls.ts';
+import { addedValue, listLines, removedValue } from './listValue.ts';
 import type { ControlSendItem } from './hostedControl';
 import type { adjustProductionDataBySlug, BoundPressFailure, BoundPressWire, fetchProductionData, patchProductionData, patchProductionDataBySlug, productionDataKey } from './productionDataApi';
 import type { DataPart, PlayoutSession } from './playoutSession';
@@ -39,19 +40,36 @@ const PRESS_ABANDON_MS = 60_000;
 /** A press never goes after this: the server keeps its id 24 hours, so a resend cannot outlive it. */
 export const PRESS_MAX_AGE_MS = 60 * 60_000;
 
-/** A press on a bound field: "add N to this path" or "make this path this text". */
-export type BoundPress = { path: string; by: number } | { path: string; text: string };
+/** A press on a bound field: "add N to this path", "make this path this text", or an event's
+ *  list operation, "add this line to the list at this path" or "take the last such line off it". */
+export type BoundPress =
+  | { path: string; by: number }
+  | { path: string; text: string }
+  | { path: string; add: string }
+  | { path: string; remove: string };
 
-/** The page's figure for presses folded onto a tree, as the server folds them (migration 0125):
- *  `adjustedValue`'s arithmetic and `retypeLeaf`'s types. */
+const isList = (press: BoundPress): press is { path: string; add: string } | { path: string; remove: string } => 'add' in press || 'remove' in press;
+
+/** One press as the tree write it makes on `tree`, as the server folds it (migrations 0125, 0137):
+ *  `adjustedValue`'s arithmetic, `addedValue` and `removedValue` on the list's lines, and
+ *  `retypeLeaf`'s types. A list press answers null when the lines do not change (it writes nothing)
+ *  and 'not a list' when the leaf holds something other than plain values. */
+function pressWrite(tree: JsonObject, press: BoundPress): TreeWrite | null | 'not a list' {
+  if ('by' in press) return { path: press.path, text: String((parseInt(String(getPath(tree, press.path) ?? ''), 10) || 0) + press.by), verb: 'adjust' };
+  if ('text' in press) return { path: press.path, text: press.text, verb: 'set' };
+  const leaf = getPath(tree, press.path);
+  const lines = leaf === undefined || leaf === null || (Array.isArray(leaf) && leaf.length === 0) ? '' : formatValue(leaf);
+  if (lines === null) return 'not a list';
+  const text = 'add' in press ? addedValue(lines, press.add) : removedValue(lines, press.remove);
+  return text === listLines(lines).join('\n') ? null : { path: press.path, text, verb: 'list' };
+}
+
+/** The page's figure for presses folded onto a tree, as the server folds them. */
 export function foldPresses(tree: JsonObject, presses: readonly BoundPress[]): JsonObject {
   let out = tree;
   for (const press of presses) {
-    const write: TreeWrite =
-      'by' in press
-        ? { path: press.path, text: String((parseInt(String(getPath(out, press.path) ?? ''), 10) || 0) + press.by), verb: 'adjust' }
-        : { path: press.path, text: press.text, verb: 'set' };
-    out = withTreeWrites(out, [write]);
+    const write = pressWrite(out, press);
+    if (write && write !== 'not a list') out = withTreeWrites(out, [write]);
   }
   return out;
 }
@@ -93,11 +111,8 @@ export interface ProductionDataSession {
   published: (slug: string | null) => () => void;
   /** The owner editing the tree (the Data workspace): one call, one write. */
   setLiveData: (next: JsonObject) => void;
-  /** An operator press moving a bound value by an ABSOLUTE write: a list's `add` or `remove`.
-   *  Answers false when the write did not land (the note line says why). */
-  patchBoundValues: (writes: TreeWrite[]) => Promise<boolean>;
   /** An operator press moving a bound value by a RELATIVE operation (the ± stepper, an event's
-   *  `adjust` or `set`). Published, it is queued with a press id and sent until it lands; answers
+   *  `adjust`, `set`, `add` or `remove`). Published, it is queued with a press id and sent until it lands; answers
    *  true when every press landed, false when one was refused or dropped (the note line says
    *  why). Unpublished, the local tree moves at once. */
   pressBound: (presses: BoundPress[]) => Promise<boolean>;
@@ -191,27 +206,11 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     }
   };
 
-  /** The operator's road for a tree change: optimistic on both, so the figure on screen moves at
-   *  once and the next press counts from it. Answers whether it landed. */
-  const operatorWrite = async (from: number, next: JsonObject, patch: JsonObject, failed: string): Promise<boolean> => {
-    if (!slug) {
-      write(from, { liveData: next });
-      io.saveLiveData(session.key, next);
-      return true;
-    }
-    const n = ++asked;
-    hold(from, n, { liveData: next, optimistic: true });
-    try {
-      // The ANSWER is what we hold: a feed tick that landed in the same moment is already merged
-      // into it, so this write cannot silently overwrite the feed's.
-      answered(from, n, (await io.patchProductionDataBySlug(slug, patch)) as JsonObject);
-      return from === mode;
-    } catch (error) {
-      if (!session.alive()) return false;
-      io.note(`${failed}: ${(error as Error).message}`);
-      void refresh();
-      return false;
-    }
+  /** An unpublished production's tree change: this page's tree and localStorage, at once. */
+  const localWrite = (from: number, next: JsonObject): true => {
+    write(from, { liveData: next });
+    io.saveLiveData(session.key, next);
+    return true;
   };
 
   // ── THE BOUND-PRESS QUEUE (#2617) ────────────────────────────────────────────────────────────
@@ -241,6 +240,11 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   let backoff = 0;
   /** The database has no relative door (PGRST202): figures go as today's absolute write (R10). */
   let absolute = !io.adjustProductionDataBySlug;
+  /** Whether the relative door has the list operation (0137): true once an answer says `lists`,
+   *  false once one without it refused a list press as "not a press" (0125), unknown before
+   *  either. Unknown, a list press asks alone, so 0125 cannot land the presses after it first; with
+   *  no list door it goes as the absolute write it was before #2631, once it heads the queue. */
+  let listDoor: boolean | undefined;
   /** R10's figure, computed once for the presses it covers and resent unchanged. */
   let figure: { ids: string[]; patch: JsonObject } | null = null;
   /** R10's attempts given up on but still on their way: one may commit late, so no NEW figure goes
@@ -276,15 +280,25 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     if (old.length > 0) drop(old, 'not sent within an hour.');
     const callSlug = slug;
     if (queue.length === 0 || callSlug === null) return counted();
-    const batch = queue.filter((q) => q.slug === callSlug).slice(0, PRESS_BATCH);
+    const mine = queue.filter((q) => q.slug === callSlug);
+    if (mine.length === 0) return counted();
+    // Until the list door is known, a batch stops before a list press and a list press goes alone.
+    const oldLists = absolute || listDoor === false;
+    const firstList = oldLists || listDoor === undefined ? mine.findIndex((q) => isList(q.press)) : -1;
+    // A list press at the head goes alone: on the old road as its absolute write, else to learn.
+    const listHead = firstList === 0;
+    const batch = listHead ? [mine[0]] : mine.slice(0, firstList === -1 ? PRESS_BATCH : Math.min(firstList, PRESS_BATCH));
     const from = mode;
     const n = ++asked;
     calling = true;
     try {
-      if (absolute) await sendFigure(batch, callSlug, from, n);
-      else await sendRelative(batch, callSlug, from, n);
-      // An answer that settled none of the batch is no progress: wait before asking again.
-      if (batch.every((q) => queue.includes(q))) resendLater();
+      let learned = false;
+      if (listHead && oldLists) await sendList(batch[0], callSlug, from);
+      else if (absolute) await sendFigure(batch, callSlug, from, n);
+      else learned = await sendRelative(batch, callSlug, from, n);
+      // An answer that settled none of the batch is no progress, unless it said there is no list
+      // door: wait before asking again.
+      if (batch.every((q) => queue.includes(q)) && !learned) resendLater();
       else backoff = 0;
     } catch (error) {
       const failure = (error as Partial<BoundPressFailure>).press;
@@ -303,10 +317,14 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     if (!waiting && queue.length > 0) return pump();
   };
 
-  const sendRelative = async (batch: readonly Queued[], callSlug: string, from: number, n: number) => {
+  /** Answers whether this answer said, for the first time, that the door has no list operation. */
+  const sendRelative = async (batch: readonly Queued[], callSlug: string, from: number, n: number): Promise<boolean> => {
+    const knew = listDoor;
     const abort = new AbortController();
     const cancel = after(PRESS_ATTEMPT_MS, () => abort.abort());
-    const wire: BoundPressWire[] = batch.map((q) => ({ id: q.id, ...q.press }));
+    // A list press says it is neither of 0125's two, so a database without 0137 refuses that press
+    // alone as "not a press" rather than failing the whole call.
+    const wire: BoundPressWire[] = batch.map((q) => (isList(q.press) ? { id: q.id, ...q.press, by: null, text: null } : { id: q.id, ...q.press }));
     let answer;
     try {
       answer = await io.adjustProductionDataBySlug!(callSlug, wire, abort.signal);
@@ -319,8 +337,17 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     // Settled whether or not its tree is the newest held: the ids landed (R5).
     settle(new Set(answer.landed), true);
     const refused = new Map(answer.refused.map((r) => [r.id, r.reason]));
+    if (answer.lists) listDoor = true;
+    // The door has no list operation: those presses stay queued and go the absolute way.
+    for (const q of batch) {
+      if (!answer.lists && isList(q.press) && refused.get(q.id) === 'not a press') {
+        listDoor = false;
+        refused.delete(q.id);
+      }
+    }
     if (refused.size > 0) drop(batch.filter((q) => refused.has(q.id)), [...new Set(refused.values())].join('; '));
     answered(from, n, answer.data as JsonObject);
+    return knew !== false && listDoor === false;
   };
 
   /** R10: no relative door. The figure the server tree and these presses make, computed once and
@@ -335,28 +362,10 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       figure = { ids: batch.map((q) => q.id), patch: replacementPatch(tree, foldPresses(tree, batch.map((q) => q.press))) };
     }
     const { ids, patch } = figure;
-    let cancel = () => {};
     try {
       // Given up after the attempt's time, like the relative call: the figure is the same on a
       // resend, so a late commit of this one changes nothing.
-      const call = Object.keys(patch).length > 0 ? io.patchProductionDataBySlug(callSlug, patch) : null;
-      const gaveUp = new Promise<never>((_, reject) => {
-        cancel = after(PRESS_ATTEMPT_MS, () => {
-          if (call) {
-            const settled = call.then(
-              () => undefined,
-              () => undefined,
-            );
-            abandoned.add(settled);
-            void settled.then(() => abandoned.delete(settled));
-            // Bounded: the database ends a call's write long before this (the API roles' statement
-            // timeouts are seconds), so a request still hung by then can no longer land.
-            after(PRESS_ABANDON_MS, () => abandoned.delete(settled));
-          }
-          reject(Object.assign(new Error('no answer'), { unanswered: true }));
-        });
-      });
-      const tree = call ? ((await Promise.race([call, gaveUp])) as JsonObject) : null;
+      const tree = Object.keys(patch).length > 0 ? ((await attempted(io.patchProductionDataBySlug(callSlug, patch))) as JsonObject) : null;
       figure = null;
       settle(new Set(ids), true);
       if (tree) answered(from, n, tree);
@@ -367,14 +376,60 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
         throw Object.assign(new Error(message), { press: 'refused' as const });
       }
       throw Object.assign(new Error(message || 'no answer'), { press: 'retry' as const });
+    }
+  };
+
+  /** An absolute write by slug, given up after the attempt's time. One given up on but still on its
+   *  way may commit late, so it is held in `abandoned` until it settles, and no NEW absolute write
+   *  goes meanwhile, or it could land behind that one and undo it. */
+  const attempted = async <T,>(call: Promise<T>): Promise<T> => {
+    let cancel = () => {};
+    const gaveUp = new Promise<never>((_, reject) => {
+      cancel = after(PRESS_ATTEMPT_MS, () => {
+        const settled = call.then(
+          () => undefined,
+          () => undefined,
+        );
+        abandoned.add(settled);
+        void settled.then(() => abandoned.delete(settled));
+        // Bounded: the database ends a call's write long before this (the API roles' statement
+        // timeouts are seconds), so a request still hung by then can no longer land.
+        after(PRESS_ABANDON_MS, () => abandoned.delete(settled));
+        reject(Object.assign(new Error('no answer'), { unanswered: true }));
+      });
+    });
+    try {
+      return await Promise.race([call, gaveUp]);
     } finally {
       cancel();
     }
   };
 
-  /** Whether a queued press of this page is on one of `paths` or inside it. */
-  const queuedUnder = (paths: readonly string[]): boolean =>
-    queue.some((q) => paths.some((p) => q.press.path === p || q.press.path.startsWith(`${p}.`)));
+  /** A list press with no list door: the absolute write it was before #2631, computed from the
+   *  server's tree once every press before it has landed, optimistic, and sent once; its answer,
+   *  or its failure said on the note line, settles it. */
+  const sendList = async (q: Queued, callSlug: string, from: number) => {
+    if (!part.get().treeRead || reading > 0 || abandoned.size > 0) throw Object.assign(new Error('the tree is being read'), { press: 'retry' as const });
+    const before = part.get().liveData;
+    const write = pressWrite(before, q.press);
+    if (write === 'not a list') return drop([q], `not a list: ${q.press.path}`);
+    const next = write ? withTreeWrites(before, [write]) : before;
+    const patch = replacementPatch(before, next);
+    if (Object.keys(patch).length === 0) return void settle(new Set([q.id]), true);
+    const n = ++asked;
+    hold(from, n, { liveData: next, optimistic: true });
+    try {
+      // The ANSWER is what we hold: a feed tick that landed in the same moment is already merged
+      // into it, so this write cannot silently overwrite the feed's.
+      answered(from, n, (await attempted(io.patchProductionDataBySlug(callSlug, patch))) as JsonObject);
+      settle(new Set([q.id]), true);
+    } catch (error) {
+      settle(new Set([q.id]), false);
+      if (!session.alive()) return;
+      io.note(`${SHARED_NOT_MOVED}: ${(error as { unanswered?: boolean }).unanswered ? 'no answer, so it may still have moved' : (error as Error).message}`);
+      void refresh();
+    }
+  };
 
   session.onDispose(() => {
     waiting?.();
@@ -392,6 +447,8 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       const elsewhere = queue.filter((q) => q.slug !== next);
       if (elsewhere.length > 0) drop(elsewhere, 'the production is no longer published at that address (one already on its way may have landed).');
       slug = next;
+      // A new mode asks the relative door for lists again: 0137 may have been applied meanwhile.
+      if (listDoor === false) listDoor = undefined;
       counted();
       void pump();
       const id = session.key;
@@ -472,41 +529,8 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     },
 
     /**
-     * A PRESS MOVING THE SHARED VALUE - the ± stepper and an event's `adjust` on a BOUND field
-     * (docs/PRODUCTION_DATA_PLAN.md §2.9's Phase 3, AC-7).
-     *
-     * A second door beside `setLiveData` rather than a flag on it, because the two are different
-     * actors with different budgets. `setLiveData` is the OWNER editing the tree, through the
-     * integrator endpoint with the owner's own data key. This is the OPERATOR pressing a button,
-     * through `control_data_patch_by_slug` (migration 0060) on the control slug: its rows carry no
-     * `src:'api'` mark, so a `+1` spends the ordinary command budget and never the feed's ingest
-     * budget, and a saturated feed cannot refuse the operator's own score.
-     *
-     * WHICH WORLD WE ARE IN IS THE SLUG, not the key. A published production's tree lives on the
-     * server whether or not this page managed to read its key, so testing the key would have a
-     * failed key read quietly write a published production's shared values into localStorage,
-     * where nothing would ever air them. The unread case cannot reach here: the page refuses the
-     * press first while `treeRead` is false.
-     */
-    patchBoundValues: async (writes) => {
-      if (writes.length === 0) return true;
-      // A list write is absolute, computed from the tree as the press saw it: with a press of this
-      // page still queued inside that list it would overwrite one that lands meanwhile, so it is
-      // refused and said (R1).
-      const lists = writes.filter((w) => w.verb === 'list').map((w) => w.path);
-      if (slug && lists.length > 0 && queuedUnder(lists)) {
-        if (session.alive()) io.note(`${SHARED_NOT_MOVED}: presses on that list are still sending. Press it again once they have landed.`);
-        return false;
-      }
-      const before = part.get().liveData;
-      const next = withTreeWrites(before, writes);
-      const patch = replacementPatch(before, next);
-      if (Object.keys(patch).length === 0) return true;
-      return operatorWrite(mode, next, patch, SHARED_NOT_MOVED);
-    },
-
-    /**
-     * A RELATIVE PRESS ON A BOUND FIELD (#2617): "+1 on this path", or a declared `set`.
+     * A RELATIVE PRESS ON A BOUND FIELD (#2617, #2631): "+1 on this path", a declared `set`, or
+     * an event's `add` or `remove` of one line on a bound list.
      * Unpublished it moves the local tree at once, as a press always has. Published it is queued
      * with a press id minted here and sent until it lands; the tree stays the server's (R5), and
      * the data part's `unsent` counts it meanwhile (R7).
@@ -517,7 +541,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       if (!slug) {
         const before = part.get().liveData;
         const next = foldPresses(before, presses);
-        return operatorWrite(mode, next, replacementPatch(before, next), SHARED_NOT_MOVED);
+        return Promise.resolve(localWrite(mode, next));
       }
       const at = now();
       const pressSlug = slug;
@@ -545,7 +569,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     applySourcePatch: async (patch) => {
       if (!session.alive()) return false;
       const from = mode;
-      if (!slug) return operatorWrite(from, applyPatch(part.get().liveData, patch), patch, 'The Sheet’s change was not written');
+      if (!slug) return localWrite(from, applyPatch(part.get().liveData, patch));
       const skipped: string[] = [];
       let send = patch;
       for (const [path, until] of unbound) {

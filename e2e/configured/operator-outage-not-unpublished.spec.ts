@@ -85,7 +85,7 @@ test('an operator page waits out a database outage instead of calling the produc
     prepare: async (tab) => {
       deskOutage = await resolveOutage(tab);
       tab.on('request', (req) => {
-        if (!deskOutage.down && /\/rest\/v1\/rpc\/control_tail(\?|$)/.test(req.url())) tailsAfterRecovery += 1;
+        if (!deskOutage.down && /\/rest\/v1\/rpc\/control_log_read(\?|$)/.test(req.url())) tailsAfterRecovery += 1;
       });
     },
   });

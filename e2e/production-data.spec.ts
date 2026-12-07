@@ -20,6 +20,7 @@ import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { parkFocusOffControls } from './_keys';
 import { PRODUCTION_DATA_KEY } from '../src/model/productionState';
 import { armStorageFailure, fillStorage, freeStorage } from './_storage';
+import { quietRpcBody } from './_quietLog';
 
 // The production DATA workspace (docs/INTERACTIVE_PLAYOUT_PLAN.md D3/D6): the show's own
 // tables, edited on the Data tab, loaded into CUES on the Playout tab by deliberate operator
@@ -2206,7 +2207,7 @@ async function standInBackend(page: Page, wire: LegacyWire): Promise<void> {
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS', 'content-type': 'application/json' };
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
     const path = new URL(route.request().url()).pathname;
-    if (!path.endsWith('/rpc/control_show_resolve')) return route.fulfill({ status: 200, headers, body: '[]' });
+    if (!path.endsWith('/rpc/control_show_resolve')) return route.fulfill({ status: 200, headers, body: quietRpcBody(path) });
     const body = JSON.stringify(wire.fixture);
     return new Promise<void>((done) => setTimeout(done, wire.resolveDelayMs ?? 0))
       .then(() => route.fulfill({ status: 200, headers, body }))

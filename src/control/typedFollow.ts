@@ -276,13 +276,14 @@ export async function restoreTab(
   follow: TypedFollow,
   memory: TabMemory,
   upTo: number,
-  read: (graphic: string, after: number) => Promise<readonly { graphic: string; msg: unknown; id: number }[]>,
+  /** Null when the read failed: that graphic is not restored (not known, never "no rows"). */
+  read: (graphic: string, after: number) => Promise<readonly { graphic: string; msg: unknown; id: number }[] | null>,
 ): Promise<void> {
   await Promise.all(
     Object.entries(memory.kept()).map(async ([graphic, id]) => {
       if (id > upTo) return;
       const rows = await read(graphic, id - 1);
-      if (rows[0]?.id !== id) return;
+      if (!rows || rows[0]?.id !== id) return;
       if (rows.length >= CONTROL_TAIL_PAGE && rows[rows.length - 1].id < upTo) return;
       follow.restore(graphic, rows.filter((row) => row.id <= upTo));
     }),

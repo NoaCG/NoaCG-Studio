@@ -228,6 +228,7 @@ import {
   followControlLog,
   bootClockReplay,
   bootMonitorReplay,
+  hostedControlHistory,
   hostedControlTail,
   joinPageUrl,
   presenterPageUrl,
@@ -580,6 +581,7 @@ const SESSION_WIRE_IO: SessionWireIo = {
   bootClockReplay,
   bootMonitorReplay,
   hostedControlTail,
+  hostedControlHistory,
   followControlLog,
   controlOutputSeenAt,
   controlPingSeq,
@@ -1964,7 +1966,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const { liveData, dataKey, treeRead, unsent: pressesUnsent, optimistic: treeOptimistic } = useStorePart(session.data);
   /** A Take sent until it lands has been out past the old 4 s window (#2655 R6). */
   const stillSending = useSyncExternalStore(subscribeStillSending, stillSendingCount) > 0;
-  const { setLiveData, patchBoundValues, pressBound } = dataSession;
+  const { setLiveData, pressBound } = dataSession;
 
   /** Refuse a press on a shared value this page cannot count from yet, and say why. Bound presses
    *  are the only thing that has to wait: everything else on this surface reads the cue. */
@@ -4070,7 +4072,6 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     boundNow,
     boundReady: boundPressReady,
     shared: cueShare.settled,
-    patchBound: patchBoundValues,
     pressBound,
     writeCue: (cueId, values) => setShows(updateShowCueChecked(id, cueId, { values }).shows),
     savedValues: (cueId) => cuesRef.current.find((c) => c.id === cueId)?.values,

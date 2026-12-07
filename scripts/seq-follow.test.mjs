@@ -30,6 +30,7 @@ function rig(t, { from = 0, epoch = 'E1', random } = {}) {
   const epochs = [];
   const heads = [];
   const busy = [];
+  const levels = [];
   let failNext = 0;
   let holes = 0;
   let duringRead = null;
@@ -58,6 +59,7 @@ function rig(t, { from = 0, epoch = 'E1', random } = {}) {
     onHead: (head, e) => heads.push([head.seq, e]),
     onBusy: (b) => busy.push(b),
     onHole: () => (holes += 1),
+    onLevel: () => levels.push(true),
     random,
   });
   const settle = async () => {
@@ -72,6 +74,7 @@ function rig(t, { from = 0, epoch = 'E1', random } = {}) {
     epochs,
     heads,
     busy,
+    levels,
     failNext: (n) => (failNext = n),
     holes: () => holes,
     duringNextRead: (fn) => (duringRead = fn),
@@ -441,4 +444,17 @@ test('a failed numbered join is asked again within 1 to 5 s the first time, then
   assert.equal(seqJoinRetryDelay(1, () => 0), 1000);
   assert.ok(seqJoinRetryDelay(1, () => 0.999) < 5000);
   assert.deepEqual([2, 3, 4, 5, 6, 9].map((n) => seqJoinRetryDelay(n, () => 0.5)), [15_000, 30_000, 60_000, 120_000, 120_000, 120_000]);
+});
+
+test('a read that failed is not level, though the follower is no longer busy; one that reached the end is (#1698)', async (t) => {
+  const r = rig(t);
+  r.commit(1, 2);
+  r.failNext(1);
+  r.follower.joined();
+  await r.settle();
+  assert.deepEqual(r.levels, [], 'the join read failed: nothing was read');
+  assert.equal(r.busy.at(-1), false, 'not busy is not the same as level');
+  await r.follower.refill();
+  assert.deepEqual(r.applied, [1, 2]);
+  assert.deepEqual(r.levels, [true], 'a short page reached the end of the log');
 });

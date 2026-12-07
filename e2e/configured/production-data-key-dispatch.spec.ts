@@ -72,7 +72,7 @@ test('while the data key is unread, the page appends no update of its own; the f
   const updates = () =>
     page.evaluate(async (slug) => {
       const { hostedControlTail } = await __noacgImport('/src/control/hostedControl.ts');
-      const rows = await hostedControlTail(slug, 0);
+      const rows = (await hostedControlTail(slug, 0)) ?? [];
       return rows
         .filter((row) => (row.msg as { t?: string }).t === 'update')
         .map((row) => ({ id: row.id, src: (row.msg as { src?: string }).src ?? null, data: (row.msg as { data?: Record<string, string> }).data ?? {} }));

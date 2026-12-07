@@ -33,6 +33,7 @@
     "control_data_send",
     "control_data_tick_due",
     "control_data_tick_record",
+    "control_log_read",
     "control_output_assets",
     "control_output_audio_manifest",
     "control_output_by_slug",

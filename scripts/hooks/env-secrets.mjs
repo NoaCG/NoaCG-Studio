@@ -286,7 +286,7 @@ export function envSecretsRefusal(why) {
     'session transcript; even a prefix identifies a key (#1281).\n' +
     'For a test account, use the ones the configured suites carry: the throwaway accounts in ' +
     '.github/workflows/configured-suite.yml (local Supabase stack) and ' +
-    '.github/workflows/hosted-latency.yml (staging), explained in docs/VERIFICATION.md under ' +
+    '.github/workflows/hosted-latency.yml (local stack at hosted latency), explained in docs/VERIFICATION.md under ' +
     '"E2E is TIERED". Run that suite on GitHub: `gh workflow run configured-suite.yml`.\n' +
     'Which keys exist: .env.example, and the code that reads them. A script that needs the values ' +
     'loads the file itself (`node --env-file=.env <script>`); to test that a key is set, use its ' +

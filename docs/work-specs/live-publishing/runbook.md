@@ -62,3 +62,9 @@ over (#2684).
   `hosted-latency.yml` from it with `spec` set to the instrument, for example
   `e2e/instruments/p9r-3p-prod.ts` (3 people, switches as production has them). Results are the
   `P9RESULT` lines in shard 1's log and the `hosted-results-1` artifact.
+- **Since 2026-12-07 that dispatch runs on a local stack in hosted-like mode, not on staging**
+  (`scripts/hosted-like.mjs`: about 200 ms added to every request, the free plan's 500 MB database
+  cap). Staging is paused. The health check passes there (a median of about 205 ms), so a soak
+  measures the product at hosted latency, never a tired project. It cannot show what staging's own
+  resources do under the load; that half needs staging resumed and the staging path brought back
+  into the workflow.
