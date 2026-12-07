@@ -1,0 +1,8 @@
+control_send_seq|289|8.5|2.39
+control_shows|39|28.1|1.07
+control_output_report_seq|156|5.1|0.77
+control_publish_parts|66|7.8|0.50
+team_production_patch_v2|63|4.9|0.30
+team_designs_put|2|134.7|0.26
+team_productions|123|2.1|0.25
+INSERT INTO "realtime"."messag|21|4.4|0.09
