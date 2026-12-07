@@ -42,13 +42,13 @@ test.describe('control link and suspension guards (configured)', () => {
         { name: 'Ben', gap: '+0.5' },
         { name: 'Cy', gap: '+1.0' },
       ],
-      panel: { katri: { points: 3 } },
+      panel: { alex: { points: 3 } },
       bingo: { called: ['K7'] },
     };
     const bindings = {
       Board: { f1: 'match.home.score', f5: 'bingo.called' },
       Bug: { f3: 'drivers.0.gap' },
-      Panel: { f2: 'panel.katri.points' },
+      Panel: { f2: 'panel.alex.points' },
     };
     const { data: show, error } = await admin
       .from('control_shows')
@@ -65,7 +65,7 @@ test.describe('control link and suspension guards (configured)', () => {
     for (const patch of [
       { match: { home: { score: null } } },
       { match: { home: { score: [] } } },
-      { panel: { katri: { points: {} } } },
+      { panel: { alex: { points: {} } } },
       { drivers: { 0: { gap: 'x' } } },
       { 'drivers.0': { gap: 'x' } },
       { match: null },

@@ -23,7 +23,7 @@ Whichever you pick, the `noacg-graphic` skill is the same text: what a NoaCG gra
 and the loop to get there. It is the contract, not design guidance.
 
 Connecting NoaCG Playout to a CasparCG server is a different tool, **NoaCG Bridge**, downloaded
-from [noacg.studio/downloads](https://noacg.studio/downloads#bridge) (the newest Bridge release
+from [noacg.studio/tools](https://noacg.studio/tools#bridge) (the newest Bridge release
 on the repository's [Releases page](https://github.com/NoaCG/NoaCG-Studio/releases/latest)).
 It is not about authoring, has its own version number, and needs nothing from this package.
 
@@ -32,7 +32,7 @@ It is not about authoring, has its own version number, and needs nothing from th
 The short way in: one prompt that runs this CLI through npx in the session you have open, with
 nothing installed first. The agent checks its setup, connects your NoaCG account in the browser
 if needed, asks what to make, and saves each finished graphic to your library with its link.
-Copy it from [noacg.studio/downloads](https://noacg.studio/downloads#cli-prompt); it names the
+Copy it from [noacg.studio/tools](https://noacg.studio/tools#cli-prompt); it names the
 exact CLI version to run.
 
 The commands it runs are below, for anyone who would rather run them by hand.

@@ -414,11 +414,11 @@ test('the SPX package says what it leaves behind, and the SPX rule for the votes
     const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
     const id = loadShows().find((s) => s.graphics.some((g) => g.name === 'Votes board'))!.id;
     setFieldBindings(id, [
-      { graphic: 'Votes board', fieldId: 'f5', path: 'panel.katri.name' },
-      { graphic: 'Totals board', fieldId: 'f0', path: 'panel.katri.name' },
-      { graphic: 'Totals board', fieldId: 'f5', path: 'panel.katri.points' },
+      { graphic: 'Votes board', fieldId: 'f5', path: 'panel.alex.name' },
+      { graphic: 'Totals board', fieldId: 'f0', path: 'panel.alex.name' },
+      { graphic: 'Totals board', fieldId: 'f5', path: 'panel.alex.points' },
     ]);
-    setShowSeedData(id, { panel: { katri: { name: 'Katri', points: 3 } } });
+    setShowSeedData(id, { panel: { alex: { name: 'Alex', points: 3 } } });
     // A profile as a build from before 2026-10-02 stored it, with a Combined control in it. The
     // control was removed from the product, so the package must say nothing about it.
     const legacyProfile = {
@@ -463,8 +463,8 @@ test('the SPX package says what it leaves behind, and the SPX rule for the votes
     expect(text).not.toContain('combined control');
     expect(text).not.toContain('Reveal, then the points');
     // The bindings, by path, where each one lands; and the tree.
-    expect(text).toContain('`panel.katri.name`: Votes board › Panelist 1, Totals board › Name 1');
-    expect(text).toContain('`panel.katri.points`: Totals board › Points 1');
+    expect(text).toContain('`panel.alex.name`: Votes board › Panelist 1, Totals board › Name 1');
+    expect(text).toContain('`panel.alex.points`: Totals board › Points 1');
     expect(text).toContain('The production data');
     // The Shown rule: finish the picks before Continue; Stop, Play, Continue to recover.
     expect(text).toContain(RULE);
@@ -477,7 +477,7 @@ test('the SPX package says what it leaves behind, and the SPX rule for the votes
   for (const text of [texts.bare.readme, texts.bare.guide]) {
     expect(text).not.toContain(LEFT);
     expect(text).not.toContain('combined control');
-    expect(text).not.toContain('panel.katri');
+    expect(text).not.toContain('panel.alex');
     expect(text).toContain(RULE);
   }
   // A production of graphics with no reported field gets neither.
@@ -541,9 +541,9 @@ test('the single SPX and the CasparCG packages say the votes board rule too', as
   await air.evaluate(() => (window as unknown as Verbs).next());
   await expect.poll(marked).toBeGreaterThan(0);
   expect(await air.locator('#f16').textContent()).toBe('votes');
-  await air.evaluate(() => (window as unknown as Verbs).update(JSON.stringify({ f0: 'Katri' })));
+  await air.evaluate(() => (window as unknown as Verbs).update(JSON.stringify({ f0: 'Alex' })));
   expect(await marked()).toBe(0);
-  await air.evaluate(() => (window as unknown as Verbs).update(JSON.stringify({ f0: 'Katri', f16: 'revealed' })));
+  await air.evaluate(() => (window as unknown as Verbs).update(JSON.stringify({ f0: 'Alex', f16: 'revealed' })));
   expect(await marked()).toBeGreaterThan(0);
   await air.close();
 });

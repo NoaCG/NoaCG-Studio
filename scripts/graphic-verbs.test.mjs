@@ -2611,7 +2611,7 @@ test(`${MARKER_WALKS} seeded walks of sends of several batches and graphics: the
 const { liveSelection } = await import('../src/control/liveControls.ts');
 
 test('a press on a pinned graphic acts on that graphic\'s on-air cue, never on the selected one (AC-2)', async () => {
-  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Katri' });
+  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Alex' });
   const quiz = graphicCue('q1', 'Strap', { f3: '2' });
   const r = rig({ seed: false, liveCue: { Score: 'b1', Strap: 'q1' }, aired: { Score: { home: '7' }, Strap: { f3: '2' } } });
   const pinned = liveSelection('Score', [quiz, banner], r.liveCue());
@@ -2623,7 +2623,7 @@ test('a press on a pinned graphic acts on that graphic\'s on-air cue, never on t
   assert.deepEqual(r.log.filter(([k]) => k === 'writeCue'), [['writeCue', 'b1', '{"home":"8"}']]);
   const firing = r.verbs.event(pinned, { event: 'show', payload: ['name'] });
   await settle();
-  assert.deepEqual(sentAs(r.sends[1].batches), [[{ graphic: 'Score', msg: { t: 'event', event: 'show', payload: { name: 'Katri' } } }]]);
+  assert.deepEqual(sentAs(r.sends[1].batches), [[{ graphic: 'Score', msg: { t: 'event', event: 'show', payload: { name: 'Alex' } } }]]);
   r.sends[1].answer.resolve({ ...noneLeft });
   await firing;
 });
@@ -2829,8 +2829,8 @@ test('a landed figure is not the base on the next cue, nor after air\'s record m
 });
 
 test('a landed figure survives an update of another field arriving before its row (F2)', async () => {
-  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Katri' });
-  const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7', name: 'Katri' } } });
+  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Alex' });
+  const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7', name: 'Alex' } } });
   const view = liveSelection('Score', [banner], r.liveCue());
   const first = r.verbs.bump(view, 'home', 1);
   await settle();
@@ -2846,8 +2846,8 @@ test('a landed figure survives an update of another field arriving before its ro
 });
 
 test('an unrelated write to air\'s record during a slow send does not lose the figure that landed (F2)', async () => {
-  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Katri' });
-  const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7', name: 'Katri' } } });
+  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Alex' });
+  const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7', name: 'Alex' } } });
   const view = liveSelection('Score', [banner], r.liveCue());
   const first = r.verbs.bump(view, 'home', 1);
   await settle();
@@ -3516,7 +3516,7 @@ test('a press is refused when another screen takes another cue while this page\'
   assert.equal(r.sends.length, 1, 'the Re-take is out at once, its save after its answer (W1)');
   const plus = r.verbs.bump(view(), 'home', 1);
   await settle();
-  // Another screen takes s1 (Katri's 7), and its rows are heard: the live marker names s1.
+  // Another screen takes s1 (Alex's 7), and its rows are heard: the live marker names s1.
   hearRows(r, [
     { graphic: 'Score', msg: { t: 'update', data: { home: '7' }, oid: 'other-u' } },
     { graphic: 'Score', msg: { t: 'play', oid: 'other-p' } },
@@ -4153,7 +4153,7 @@ test('a source moving an adjusted cue on air keeps its place and size: the updat
 test('a pinned press on an adjusted graphic keeps the on-air cue\'s place and size and never sends the edited cue\'s (L1 with L2.1)', async () => {
   const left = { v: 1, frame: { dx: 0, dy: 0, s: 0.95, ox: 120, oy: 961 } };
   const right = { v: 1, frame: { dx: 1270, dy: 0, s: 1, ox: 530, oy: 961 } };
-  const onAir = graphicCue('b1', 'Score', { home: '7', name: 'Katri' });
+  const onAir = graphicCue('b1', 'Score', { home: '7', name: 'Alex' });
   const edited = graphicCue('b2', 'Score', { home: '0', name: 'Aino' });
   const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7' } } });
   r.page.appearanceOf = (c) => (c.id === 'b1' ? left : c.id === 'b2' ? right : undefined);
@@ -4169,7 +4169,7 @@ test('a pinned press on an adjusted graphic keeps the on-air cue\'s place and si
   await firing;
   assert.deepEqual(sentAs(r.sends.map((s) => s.batches)), [
     [[{ graphic: 'Score', msg: { t: 'update', data: { home: '8' } } }]],
-    [[{ graphic: 'Score', msg: { t: 'event', event: 'show', payload: { name: 'Katri' } } }]],
+    [[{ graphic: 'Score', msg: { t: 'event', event: 'show', payload: { name: 'Alex' } } }]],
   ]);
   for (const s of r.sends) landedHere(r, s);
   assert.deepEqual(r.session.air.get().looks.Score, left);

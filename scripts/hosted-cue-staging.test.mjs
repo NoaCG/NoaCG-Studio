@@ -30,16 +30,16 @@ const cues = [hairline, ben, bug];
 const stage = (staged, cue, data) => ({ ...staged, [cue.graphic]: { ...staged[cue.graphic], ...cueStageData(cue.id, data) } });
 
 test('an edit to one cue does not show in, or air with, another cue of the same graphic', () => {
-  const staged = stage({}, hairline, { f0: 'Mirko Walk' });
-  assert.deepEqual(hostedCueValues(hairline, staged, {}, cues), { f0: 'Mirko Walk', f1: 'Chief Correspondent' });
+  const staged = stage({}, hairline, { f0: 'Sam Walker' });
+  assert.deepEqual(hostedCueValues(hairline, staged, {}, cues), { f0: 'Sam Walker', f1: 'Chief Correspondent' });
   assert.deepEqual(hostedCueValues(ben, staged, {}, cues), { f0: 'Ben Guest', f1: 'Second cue' });
 });
 
 test('two operators editing two cues of one graphic each keep their own edits', () => {
   // Both writes merge into the one graphic-keyed buffer every open page reads, in either order.
-  let staged = stage({}, hairline, { f0: 'Mirko Walk' });
+  let staged = stage({}, hairline, { f0: 'Sam Walker' });
   staged = stage(staged, ben, { f0: 'Ben Guesty', f1: 'Guest of the week' });
-  assert.deepEqual(hostedCueValues(hairline, staged, {}, cues), { f0: 'Mirko Walk', f1: 'Chief Correspondent' });
+  assert.deepEqual(hostedCueValues(hairline, staged, {}, cues), { f0: 'Sam Walker', f1: 'Chief Correspondent' });
   assert.deepEqual(hostedCueValues(ben, staged, {}, cues), { f0: 'Ben Guesty', f1: 'Guest of the week' });
 });
 
@@ -47,7 +47,7 @@ test('a graphic-wide value staged by an older build counts only where the graphi
   // A buffer lasts as long as the production, so values staged before cue-scoped staging stay in
   // it. With one cue the graphic and the cue are the same thing; with several nobody can tell
   // which cue the value was typed for, so it counts for none of them.
-  const staged = { [LT]: { f0: 'Mirko Walk' }, Bug: { f0: 'REPLAY' } };
+  const staged = { [LT]: { f0: 'Sam Walker' }, Bug: { f0: 'REPLAY' } };
   assert.equal(hostedCueValues(ben, staged, {}, cues).f0, 'Ben Guest');
   assert.equal(hostedCueValues(hairline, staged, {}, cues).f0, 'Alexandra Riva');
   assert.equal(hostedCueValues(bug, staged, {}, cues).f0, 'REPLAY');
