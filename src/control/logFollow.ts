@@ -32,7 +32,7 @@
 /** The tail RPCs' page size (0008/0029: `limit 500`) - a full page means "there is more". */
 export const CONTROL_TAIL_PAGE = 500;
 /** Runaway guard on the catch-up walk: 20k rows is far past any real outage after pruning. */
-const MAX_TAIL_PAGES = 40;
+export const MAX_TAIL_PAGES = 40;
 /** How long a log row that arrived ahead of the cursor waits for the rows in front of it before
  *  the gap is treated as a hole (`offer` says why, and where the number comes from). */
 export const REORDER_WINDOW_MS = 25;

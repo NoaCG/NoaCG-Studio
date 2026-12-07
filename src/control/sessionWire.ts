@@ -50,6 +50,8 @@ import { writeArms } from './cueArmEngine.ts';
 import { handoverPingId } from './prepareLive.ts';
 import { oidOf } from './commandRoads.ts';
 import { withLiveCue } from './liveCue.ts';
+import { CONTROL_TAIL_PAGE, MAX_TAIL_PAGES } from './logFollow.ts';
+import { SEQ_TAIL_PAGE } from './seqFollow.ts';
 
 /** How far behind the log head the action log seeds its history. Global ids mean this is a ceiling
  *  on rows READ, not on rows shown: a busy instance yields fewer of this show's. */
@@ -116,7 +118,7 @@ export function bootOnAir(session: PlayoutSession): LiveCueMap | Promise<LiveCue
     // Each Take reads for itself (a row can land between two presses), and is released in press
     // order, so the later of two Takes on a layer takes the earlier off.
     const mine = read.seed.then(() => read.catchUp?.() ?? {});
-    const released = Promise.all([mine, read.released]).then(([moves]) => moves);
+    const released = read.released.then(() => mine);
     read.released = released;
     return released;
   };
@@ -177,11 +179,6 @@ function markerMoves(rows: readonly ControlEventRow[]): LiveCueMap {
   return rows.reduce<LiveCueMap>((live, row) => (row.msg.t === 'cue' ? withLiveCue(live, row.graphic, row.msg.cue) : live), {});
 }
 
-/** One tail page's ceiling on either road (logFollow.ts CONTROL_TAIL_PAGE, seqFollow.ts
- *  SEQ_TAIL_PAGE): a full page means there is more. */
-const TAIL_PAGE = 500;
-/** Runaway guard on one catch-up read, as the followers have. */
-const CATCH_UP_PAGES = 40;
 
 /** The browser-only calls (./hostedControl.ts, ./cueArmRpc.ts) and the timer. */
 export interface SessionWireIo {
@@ -281,11 +278,13 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     const resolved = answer.ok ? answer.value : null;
     if (!resolved) return;
     // The rows the follow will replay, read for a Take on a shared layer until it has (#3132).
-    const seqPlan = resolved.seq;
+    // Only what the read needs: the closure lives on the boot's record until the follow caught up.
+    const { seq: seqPlan, lastEventId } = resolved;
+    const pageSize = seqPlan ? SEQ_TAIL_PAGE : CONTROL_TAIL_PAGE;
     const after = async (): Promise<ControlEventRow[]> => {
       const rows: ControlEventRow[] = [];
-      let from = seqPlan ? seqPlan.from : resolved.lastEventId;
-      for (let pages = 0; pages < CATCH_UP_PAGES; pages += 1) {
+      let from = seqPlan ? seqPlan.from : lastEventId;
+      for (let pages = 0; pages < MAX_TAIL_PAGES; pages += 1) {
         let got: ControlEventRow[];
         if (seqPlan) {
           const answer = await seqPlan.tail(from, seqPlan.epoch);
@@ -298,7 +297,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
           if (got.length > 0) from = got[got.length - 1].id;
         }
         rows.push(...got);
-        if (got.length < TAIL_PAGE) break;
+        if (got.length < pageSize) break;
       }
       return rows;
     };
