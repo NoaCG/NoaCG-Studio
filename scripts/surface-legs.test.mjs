@@ -1,0 +1,136 @@
+// The offline half of AC-4's legs (scripts/surface-legs.mjs): reading a catalog diff as a kind,
+// a build's calls against two catalogs, answers and joins, and which branches run the legs. The
+// seeded failures on a real stack are scripts/surface-legs.seeded.mjs.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import {
+  answerKeys, answerProblems, assertLocal, callProblems, decide, inputArgs, joinProblems, keyPaths, kindProblems,
+  resultColumns, surfaceChanges,
+} from './surface-legs.mjs';
+
+const fn = (name, over = {}) => ({ name, identity: 'p_slug text', args: 'p_slug text', result: 'jsonb', acl: ['anon:EXECUTE'], definer: true, config: '', body: "select jsonb_build_object('ok', true)", ...over });
+const table = (name, over = {}) => ({ name, columns: [{ name: 'id', type: 'uuid', notnull: true, default: null }], acl: ['anon:SELECT'], policies: [], triggers: [], constraints: [], ...over });
+const snap = (functions = [], tables = []) => ({ functions, tables });
+const kinds = (changes) => changes.map((c) => c.kind);
+const base = snap([fn('control_send')], [table('control_shows'), table('realtime.messages', { policies: [{ name: 'log read', permissive: true, cmd: 'r', roles: ['anon'], using: "(realtime.topic() ~ '^log-[0-9a-f]{8}'::text)", check: null }] })]);
+
+test('a new name is an add, wherever it is', () => {
+  assert.deepEqual(kinds(surfaceChanges(base, snap([...base.functions, fn('control_new')], base.tables))), ['add']);
+  assert.deepEqual(kinds(surfaceChanges(base, snap(base.functions, [...base.tables, table('control_new_table')]))), ['add']);
+  const col = table('control_shows', { columns: [...base.tables[0].columns, { name: 'extra', type: 'text', notnull: false, default: null }] });
+  assert.deepEqual(kinds(surfaceChanges(base, snap(base.functions, [col, base.tables[1]]))), ['add']);
+});
+
+test('an overload, a replaced body, a NOT NULL column with no default and a new trigger are changes', () => {
+  assert.deepEqual(kinds(surfaceChanges(base, snap([...base.functions, fn('control_send', { identity: 'p_slug text, p_x integer', args: 'p_slug text, p_x integer' })], base.tables))), ['change']);
+  assert.deepEqual(kinds(surfaceChanges(base, snap([fn('control_send', { body: 'select 1' })], base.tables))), ['change']);
+  const col = table('control_shows', { columns: [...base.tables[0].columns, { name: 'must', type: 'text', notnull: true, default: null }] });
+  assert.deepEqual(kinds(surfaceChanges(base, snap(base.functions, [col, base.tables[1]]))), ['change']);
+  const trig = table('control_shows', { triggers: [{ name: 't', def: 'CREATE TRIGGER t ...' }] });
+  assert.deepEqual(kinds(surfaceChanges(base, snap(base.functions, [trig, base.tables[1]]))), ['change']);
+});
+
+test('a drop, a revoke and a restrictive or changed policy are cleanups', () => {
+  assert.deepEqual(kinds(surfaceChanges(base, snap([], base.tables))), ['cleanup']);
+  assert.deepEqual(kinds(surfaceChanges(base, snap([fn('control_send', { acl: [] })], base.tables))), ['cleanup']);
+  const restrictive = table('realtime.messages', { policies: [...base.tables[1].policies, { name: 'r', permissive: false, cmd: 'r', roles: ['anon'], using: "(realtime.topic() !~ '^log-'::text)", check: null }] });
+  assert.deepEqual(kinds(surfaceChanges(base, snap(base.functions, [base.tables[0], restrictive]))), ['cleanup']);
+  const changed = table('realtime.messages', { policies: [{ ...base.tables[1].policies[0], roles: ['authenticated'] }] });
+  assert.deepEqual(kinds(surfaceChanges(base, snap(base.functions, [base.tables[0], changed]))), ['cleanup']);
+});
+
+test('a Realtime policy is an add only for a prefix no existing topic overlaps', () => {
+  const withPolicy = (using) => snap(base.functions, [base.tables[0], table('realtime.messages', { policies: [...base.tables[1].policies, { name: 'n', permissive: true, cmd: 'r', roles: ['anon'], using, check: null }] })]);
+  assert.deepEqual(kinds(surfaceChanges(base, withPolicy("(realtime.topic() ~ '^new-[0-9a-f]{8}'::text)"))), ['add']);
+  assert.deepEqual(kinds(surfaceChanges(base, withPolicy("(realtime.topic() ~ '^log-x'::text)"))), ['cleanup']);
+});
+
+test('an off-surface object changing is not the legs\' business', () => {
+  const plain = snap([fn('community_list')], []);
+  assert.deepEqual(surfaceChanges(plain, snap([fn('community_list', { body: 'select 2' })], [])), []);
+});
+
+test('the snapshot leg holds a file whose diff needs a stronger kind than it declares', () => {
+  const overload = [{ kind: 'change', why: 'x overloads x' }];
+  assert.deepEqual(kindProblems('a.sql', '-- live-path change: x\nselect 1;', overload), []);
+  assert.match(kindProblems('a.sql', '-- live-path add: x\nselect 1;', overload)[0], /declares `add` but its real surface diff is a change: x overloads x/);
+  assert.match(kindProblems('a.sql', 'select 1;', overload)[0], /declares no kind but changes the live surface/);
+  assert.deepEqual(kindProblems('a.sql', 'select 1;', [{ kind: 'add', why: 'new' }]), []);
+});
+
+test('reading a function: arguments, result columns and answer keys', () => {
+  assert.deepEqual(inputArgs({ args: "p_slug text, p_n integer DEFAULT 1, OUT x int" }), [{ name: 'p_slug', defaulted: false }, { name: 'p_n', defaulted: true }]);
+  assert.deepEqual(resultColumns({ result: 'TABLE(id uuid, last_event_id bigint)', args: 'p text' }), ['id', 'last_event_id']);
+  assert.deepEqual([...answerKeys("return jsonb_build_object('ok', true, 'key_id', v.id); -- 'gone', 1")], ['ok', 'key_id']);
+});
+
+const calls = (functions, words, args = new Map(), tables = [], columns = {}) => ({ surface: { functions, tables, columns, topics: [] }, words: new Set(words), strings: new Set(), args });
+
+test('an old build fails where its call, arguments, result column or answer key went', () => {
+  const before = snap([fn('control_send', { body: "select jsonb_build_object('ok', true, 'rev', 1)", result: 'TABLE(id uuid, seq bigint)' })]);
+  const build = calls(['control_send'], ['rev', 'seq'], new Map([['control_send', [['p_slug']]]]));
+  assert.deepEqual(callProblems(build, before, before, { label: 'b' }), []);
+  assert.deepEqual(callProblems(build, before, snap([]), { label: 'b' }), ['b calls control_send, which the new schema drops']);
+  const renamed = snap([fn('control_send', { identity: 'p_show text', args: 'p_show text', result: 'TABLE(id uuid)', body: "select jsonb_build_object('ok', true)" })]);
+  assert.deepEqual(callProblems(build, before, renamed, { label: 'b' }), [
+    'b calls control_send(p_slug), which the new schema does not accept: control_send(p_show text)',
+    "b reads control_send's result column seq, which the new schema drops",
+    "b reads control_send's answer key rev, which the new schema no longer answers",
+  ]);
+  // A key the build never names may go.
+  assert.deepEqual(callProblems(calls(['control_send'], []), before, renamed, { label: 'b' }), []);
+  // A new argument with a default keeps an old call working.
+  const widened = snap([fn('control_send', { identity: 'p_slug text, p_x integer', args: 'p_slug text, p_x integer DEFAULT 0', body: before.functions[0].body, result: before.functions[0].result })]);
+  assert.deepEqual(callProblems(build, before, widened, { label: 'b' }), []);
+});
+
+test('the old-schema leg names what the branch calls that the old schema lacks', () => {
+  const old = snap([fn('control_send')], [table('control_shows')]);
+  const branch = calls(['control_send', 'control_new'], [], new Map(), ['control_shows'], { control_shows: ['id', 'brand_new'] });
+  assert.deepEqual(callProblems(branch, old, old, { label: 'the branch', onlyAfter: true }), [
+    'the branch calls control_new, which the old schema lacks',
+    'the branch uses control_shows.brand_new, which the old schema lacks',
+  ]);
+});
+
+test('answers: a call that fails now, or a key path the client reads that went', () => {
+  assert.deepEqual([...keyPaths({ ok: true, rows: [{ id: 1 }] })], ['ok', 'rows', 'rows[].id']);
+  const a0 = { panel_hello: { data: { ok: true, feedback_topic: 'pfb-x', extra: 1 } }, panel_seen: { data: { ok: true } } };
+  const a1 = { panel_hello: { data: { ok: true } }, panel_seen: { error: 'PGRST202 gone' } };
+  assert.deepEqual(answerProblems(a0, a1, new Set(['feedback_topic']), 'C'), [
+    "C: panel_hello's answer lost feedback_topic, which the module reads",
+    'C: panel_seen answered before and now fails: PGRST202 gone',
+  ]);
+});
+
+test('joins: a prefix that admitted the old client and refuses it now', () => {
+  assert.deepEqual(joinProblems({ 'log-': true, 'cmd-': true, 'x-': false }, { 'log-': false, 'cmd-': true, 'x-': false }), ['an anonymous client can no longer join log-* (it could on the old schema)']);
+});
+
+test('the legs refuse any database that is not on this machine', () => {
+  assert.throws(() => assertLocal('postgresql://postgres:x@db.example.supabase.co:5432/postgres'), /local stack only/);
+  assert.equal(assertLocal('http://127.0.0.1:54321'), 'http://127.0.0.1:54321');
+});
+
+test('decide: a surface migration runs the legs, an ordinary one does not, and a bad base runs them', () => {
+  const root = mkdtempSync(join(tmpdir(), 'legs-decide-'));
+  const g = (...a) => assert.equal(spawnSync('git', a, { cwd: root }).status, 0, a.join(' '));
+  g('init', '-q'); g('config', 'user.email', 't@t'); g('config', 'user.name', 't');
+  mkdirSync(join(root, 'supabase/migrations'), { recursive: true });
+  writeFileSync(join(root, 'supabase/migrations/0001_a.sql'), 'create table public.a (id int);\n');
+  g('add', '.'); g('commit', '-qm', 'base');
+  const sha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+  writeFileSync(join(root, 'supabase/migrations/0900_ordinary.sql'), 'create table public.community_thing (id int);\n');
+  g('add', '.'); g('commit', '-qm', 'ordinary');
+  assert.deepEqual({ ...decide(sha, root), why: undefined }, { run: false, legs: false, files: [], edited: [], why: undefined });
+  writeFileSync(join(root, 'supabase/migrations/0901_live.sql'), "-- live-path add: x\ncreate function public.control_legs_x() returns int language sql as $$ select 1 $$;\n");
+  g('add', '.'); g('commit', '-qm', 'live');
+  assert.deepEqual(decide(sha, root).files, ['supabase/migrations/0901_live.sql']);
+  assert.equal(decide(sha, root).run, true);
+  assert.equal(decide('0'.repeat(40), root).run, true);
+  assert.equal(decide('', root).run, true);
+});

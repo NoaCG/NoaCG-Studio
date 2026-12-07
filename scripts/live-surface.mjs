@@ -458,20 +458,7 @@ const sorted = (s) => ({
 export function deriveClientSurface({ read, list }) {
   const db = databaseObjects(migrationTexts({ read, list }));
   const missing = LIVE_CLIENTS.filter((e) => read(e) === null);
-  const pages = liveReach(LIVE_CLIENTS.filter((e) => read(e) !== null), read);
-  // The /api routes reached code calls, followed into their handlers, which run for the page.
-  const handlers = new Set();
-  for (const s of pages.strings) for (const m of s.value.matchAll(/\/api\/([\w-]+(?:\/[\w-]+)*)/g)) {
-    const handler = apiHandler(m[1], read);
-    if (handler) handlers.add(handler);
-  }
-  const api = liveReach([...handlers], read);
-  const reach = {
-    files: [...pages.files, ...api.files],
-    texts: [...pages.texts, ...api.texts],
-    strings: [...pages.strings, ...api.strings],
-    words: new Set([...pages.words, ...api.words]),
-  };
+  const reach = clientReach({ read });
   const functions = new Set();
   const tables = new Set();
   const built = new Set(); // topic prefixes reached code or a called function's body builds
@@ -497,6 +484,27 @@ export function deriveClientSurface({ read, list }) {
   const columns = {};
   for (const t of tables) columns[t] = [...(db.tables.get(t) ?? [])].filter((c) => reach.words.has(c));
   return { ...sorted({ functions, tables: [...tables], columns, topics: [...db.topics].filter((p) => built.has(p)) }), missing };
+}
+
+/**
+ * The code the live clients in a tree run: the pages' reach from `entries`, and the /api routes
+ * reached code calls, followed into their handlers, which run for the page. Returns liveReach's
+ * `{ files, texts, strings, words }` over both.
+ */
+export function clientReach({ read }, entries = LIVE_CLIENTS) {
+  const pages = liveReach(entries.filter((e) => read(e) !== null), read);
+  const handlers = new Set();
+  for (const s of pages.strings) for (const m of s.value.matchAll(/\/api\/([\w-]+(?:\/[\w-]+)*)/g)) {
+    const handler = apiHandler(m[1], read);
+    if (handler) handlers.add(handler);
+  }
+  const api = liveReach([...handlers], read);
+  return {
+    files: [...pages.files, ...api.files],
+    texts: [...pages.texts, ...api.texts],
+    strings: [...pages.strings, ...api.strings],
+    words: new Set([...pages.words, ...api.words]),
+  };
 }
 
 /** The file that answers `/api/<route>` (Vercel's file routing): the route's own file or index,
