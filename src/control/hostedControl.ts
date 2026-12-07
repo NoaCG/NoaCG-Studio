@@ -1733,8 +1733,11 @@ export async function controlOutputSeen(outputSlug: string): Promise<void> {
  * still arrives on the durable road, in log order, which is what the walk is fetching.
  */
 const recovering = new Set<string>();
-/** Graphics held back behind a press a booting page kept off the fast road (#3140). */
+/** Graphics held back behind a press a booting page kept off the fast road (#3140)… */
 const bootSlow = new Set<string>();
+/** …and how many such presses of each are still on their way: held back for as long as they are,
+ *  however long that takes, and for the hold-back window after (the `finally` below). */
+const bootSending = new Map<string, number>();
 
 /**
  * HOW LONG A GRAPHIC STAYS ON THE SLOW ROAD AFTER AN EVENT, and why events take it at all.
@@ -1981,6 +1984,8 @@ async function sendControlVerbOnce(opts: {
   const wire: WireItem[] = [];
   const fast: ControlSendItem[] = [];
   const heldBack: string[] = [];
+  /** This press's graphics counted in `bootSending` until it settles. */
+  const bootSent: string[] = [];
   for (const item of opts.items) {
     // Who pressed, and when, ride beside the id (livePath.ts `withSender`), so an output can time
     // the command from the press to its screen.
@@ -1995,7 +2000,7 @@ async function sendControlVerbOnce(opts: {
     // A clock's Take or correction that the row's own instant stamps is slow like a clock's event.
     const stampedByRow = !isEvent && !!opts.serverInstant?.(item);
     const mayBeFast = isEvent ? !!opts.fastEvents?.(item.graphic) : !stampedByRow;
-    const rides = mayBeFast && fastRoad && (slowUntil.get(key) ?? 0) <= sentAt;
+    const rides = mayBeFast && fastRoad && (slowUntil.get(key) ?? 0) <= sentAt && !bootSending.has(key);
     // AN EVENT THAT DID NOT RIDE STILL HOLDS ITS GRAPHIC BACK, whichever reason kept it off: a
     // clock, a follower mid-catch-up, an unknown show, or an earlier hold. Otherwise the Take
     // behind it would ride the broadcast at about 90 ms while its own row was still in the
@@ -2004,9 +2009,13 @@ async function sendControlVerbOnce(opts: {
     // A press the boot held (#3140) holds its graphic back the same way: should the hold end while it
     // is still on its way, a later press must not move this monitor before its row is heard here.
     // So does a press that waited behind one: a later press must not ride past its row either.
-    const behindBoot = bootSlow.has(key) && (slowUntil.get(key) ?? 0) > sentAt;
+    const behindBoot = bootSending.has(key) || (bootSlow.has(key) && (slowUntil.get(key) ?? 0) > sentAt);
     if (rides) bootSlow.delete(key);
-    else if (bootHeld || behindBoot) bootSlow.add(key);
+    else if (bootHeld || behindBoot) {
+      bootSlow.add(key);
+      bootSending.set(key, (bootSending.get(key) ?? 0) + 1);
+      bootSent.push(key);
+    }
     if ((isEvent || stampedByRow || bootHeld || behindBoot) && !rides) {
       heldBack.push(key);
       slowUntil.set(key, sentAt + SLOW_AFTER_EVENT_MS);
@@ -2125,6 +2134,11 @@ async function sendControlVerbOnce(opts: {
     // refuses it as superseded by this page's later press (migration 0071).
     const landed = Date.now() + SLOW_AFTER_EVENT_MS;
     for (const key of heldBack) slowUntil.set(key, landed);
+    for (const key of bootSent) {
+      const left = (bootSending.get(key) ?? 1) - 1;
+      if (left > 0) bootSending.set(key, left);
+      else bootSending.delete(key);
+    }
     for (const key of keys) if (newestSend.get(key) === send) newestSend.delete(key);
     for (const key of keys) {
       const enders = laneEnders.get(key);

@@ -493,15 +493,27 @@ function boardAndLog(session) {
     log.push(row);
     return row;
   };
-  /** Graphics a held press is still on its way for (hostedControl.ts `slowUntil`). */
+  /** Graphics held back behind a held press: for as long as such presses are on their way
+   *  (hostedControl.ts `bootSending`), and for the hold-back window after (`slow`, cleared by hand
+   *  where a test lets that window run out). */
   const slow = new Set();
+  const sending = new Map();
   /** One press; `land` commits its row, now unless `later`. */
   const press = (graphic, msg, { later = false } = {}) => {
     const held = fastRoadHeld('prod-1');
-    if (!held && !slow.has(graphic)) apply([{ graphic, msg }]);
-    else if (held) slow.add(graphic);
+    const behind = sending.has(graphic) || slow.has(graphic);
+    if (!held && !behind) apply([{ graphic, msg }]);
+    else {
+      slow.add(graphic);
+      sending.set(graphic, (sending.get(graphic) ?? 0) + 1);
+    }
     const land = () => {
       const row = commit(graphic, msg);
+      if (held || behind) {
+        const left = sending.get(graphic) - 1;
+        if (left > 0) sending.set(graphic, left);
+        else sending.delete(graphic);
+      }
       if (held) heldPressLanded('prod-1');
       return row;
     };
@@ -594,6 +606,23 @@ test('A BOOT-TIME PRESS STILL ON ITS WAY AS THE BOOT ENDS (#3140): a later press
     follow.opts.onRow(first);
     follow.opts.onRow(second());
     assert.equal(monitor.Score, 'SECOND', 'the later press stands here, as on air');
+    stop();
+  }
+  // Slower still: the held press is on its way past the hold-back window, and a press waits behind
+  // the one that waited behind it. Neither later press moves this monitor before the rows before it.
+  {
+    const { wire, stop, monitor, press, slow } = await booted();
+    const landFirst = press('Score', { t: 'update', data: { f0: 'FIRST' }, oid: 'm1' }, { later: true });
+    const follow = await caughtUp(wire);
+    slow.clear(); // the window from its press has run out; it is still on its way
+    const landSecond = press('Score', { t: 'update', data: { f0: 'SECOND' }, oid: 'm2' }, { later: true });
+    follow.opts.onRow(landFirst());
+    slow.clear();
+    const landThird = press('Score', { t: 'update', data: { f0: 'THIRD' }, oid: 'm3' }, { later: true });
+    follow.opts.onRow(landSecond());
+    assert.equal(monitor.Score, 'SECOND', 'the first press\'s row did not land over the second');
+    follow.opts.onRow(landThird());
+    assert.equal(monitor.Score, 'THIRD', 'the newest press stands here, as on air');
     stop();
   }
   // An older row with no command id (a feed's, written by the server): the read hands nothing from
