@@ -133,6 +133,11 @@
       "level": "WARN",
       "detail": "Function `public.control_data_pause_by_slug(p_slug text, p_paused boolean)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_data_pause_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "anon_security_definer_function_executable_public_control_log_read_p_slug text, p_graphic text, p_after bigint, p_limit integer": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_log_read(p_slug text, p_graphic text, p_after bigint, p_limit integer)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_log_read`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "anon_security_definer_function_executable_public_control_output_assets_p_output_slug text, p_hashes text[]": {
       "name": "anon_security_definer_function_executable",
       "level": "WARN",
@@ -517,6 +522,11 @@
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
       "detail": "Function `public.control_data_pause_by_slug(p_slug text, p_paused boolean)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_data_pause_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_control_log_read_p_slug text, p_graphic text, p_after bigint, p_limit integer": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_log_read(p_slug text, p_graphic text, p_after bigint, p_limit integer)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_log_read`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "authenticated_security_definer_function_executable_public_control_output_assets_p_output_slug text, p_hashes text[]": {
       "name": "authenticated_security_definer_function_executable",
