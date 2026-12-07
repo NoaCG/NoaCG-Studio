@@ -241,8 +241,9 @@ const stagedUnmarked = new Set<string>();
  * cue the operator is editing (the cue editor's Fill), which keeps its name. With `sample`, `cueId`
  * is the sample cue a pick brought in: it is filled and renamed only while it is still untouched
  * on the record written, since another tab or a teammate may have edited it after the pick read it
- * (#2996). Otherwise the message gets a new cue and their cue stays theirs. `again` is the
- * deliberate second cue.
+ * (#2996). Otherwise the message gets a new cue and their cue stays theirs. On a team production
+ * the sample is never filled: the message gets a new cue (#3124). `again` is the deliberate
+ * second cue.
  */
 export async function stageMessage(
   show: Show,
@@ -269,7 +270,10 @@ export async function stageMessage(
     // The receipt names the message's own fields only: those are what a later binding may not take.
     const stagedFrom: MessageReceipt = { candidateId: candidate.id, fields: Object.keys(message), at };
     const label = messageLabel(candidate.air.body);
-    const sample = target.sample ? target.cueId : undefined;
+    // A team production's save merges with no compare, and a teammate's edit of the same cue wins
+    // that merge whole (model/teamShowMerge.ts `mergeItems`). The fill would then land on no cue
+    // after the message was marked used (#3124), so there the message always takes a new cue.
+    const sample = target.sample && !show.teamId ? target.cueId : undefined;
     const sampleCue = sample ? show.cues?.find((c) => c.id === sample) : undefined;
     const write = (cueId: string | undefined, expected?: string) => {
       const values = { ...companionResets(show, dest, cueId), ...message };
@@ -293,7 +297,7 @@ export async function stageMessage(
       if (failure === RUNDOWN_CHANGED && landed?.candidateId === candidate.id && landed.at === at) failure = null;
       else if (failure === RUNDOWN_CHANGED) failure = await save((made = write(undefined)));
     } else {
-      made = write(sample ? undefined : target.cueId);
+      made = write(target.sample ? undefined : target.cueId);
       failure = await save(made);
     }
     const cueId = made.cueId;
