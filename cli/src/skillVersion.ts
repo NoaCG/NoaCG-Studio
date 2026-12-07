@@ -258,7 +258,7 @@ function folderSkillVersion(dir: string): string | null | undefined {
 
 /**
  * Every NoaCG skill copy in a skills folder that a session started in `cwd` would load: the
- * project folders of `cwd` and each directory above it, then the personal ones. This is the
+ * project folders of `cwd` and each directory above it up to its git root, then the personal ones. This is the
  * answer to "which skill is this session following" that the plugin list alone cannot give: three
  * trial agents were handed a current project copy, read `doctor` call their stale PLUGIN out of
  * date, and took it to mean their own instructions were (issue #769).
@@ -267,7 +267,15 @@ export function folderSkills(cwd = process.cwd()): FolderSkill[] {
   const out: FolderSkill[] = [];
   const seen = new Set<string>();
   const look = (harness: string, scope: FolderSkill['scope'], skillsDir: string) => {
-    for (const name of dirNames(skillsDir)) {
+    // Every entry, not only directories: a skill installed as a symlink to one shared copy is
+    // still the copy the session loads, and reading its SKILL.md is what decides.
+    let names: string[];
+    try {
+      names = readdirSync(skillsDir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
       const dir = path.join(skillsDir, name);
       if (seen.has(dir)) continue;
       const version = folderSkillVersion(dir);
@@ -285,12 +293,22 @@ export function folderSkills(cwd = process.cwd()): FolderSkill[] {
     }
   };
   const personal = new Set(SKILL_FOLDERS.flatMap(personalOf));
+  // The project folders from here up to the enclosing git repository's root, which is as far up
+  // as a harness looks for project skills; outside a repository, only here.
+  const projectDirs: string[] = [];
+  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    projectDirs.push(dir);
+    if (existsSync(path.join(dir, '.git'))) break;
+    if (path.dirname(dir) === dir) {
+      projectDirs.splice(1);
+      break;
+    }
+  }
   for (const f of SKILL_FOLDERS) {
-    for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    for (const dir of projectDirs) {
       const skillsDir = path.join(dir, f.project);
       // A home directory's `.claude/skills` is the personal folder, reported as that below.
       if (!personal.has(skillsDir)) look(f.harness, 'project', skillsDir);
-      if (path.dirname(dir) === dir) break;
     }
   }
   for (const f of SKILL_FOLDERS) for (const dir of personalOf(f)) look(f.harness, 'personal', dir);

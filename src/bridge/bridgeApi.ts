@@ -562,12 +562,16 @@ const LONG_TEAM = 'Borussia Mönchengladbach';
 const LONG_PERSON = 'Anna-Katharina Oyelaran-Whitfield';
 const TEAM_TITLE = /\b(team|club|home|away)\b/i;
 const NAME_TITLE = /\b(name|player|guest|speaker|presenter|host|contestant|athlete|driver|reporter|winner)\b/i;
+/** A title that names something ABOUT a team or a person, not its name: a "Team tag" chip holds
+ *  three letters and a "Host role" holds a role, so a long name there would charge the design
+ *  for a value that cannot occur. */
+const NOT_A_NAME = /\b(tag|code|abbr\w*|short|role|colou?r|logo|crest|show|service)\b|[(:|]/i;
 
 /** A text field's stress value: its own words twice, or, for a name-shaped field whose doubled
  *  default is still shorter than a long real name, that name in the default's case. */
 function stressTextField(title: string, value: string): string {
   const doubled = value ? stressText(value) : 'Stress value stress value';
-  const long = TEAM_TITLE.test(title) ? LONG_TEAM : NAME_TITLE.test(title) ? LONG_PERSON : null;
+  const long = NOT_A_NAME.test(title) ? null : TEAM_TITLE.test(title) ? LONG_TEAM : NAME_TITLE.test(title) ? LONG_PERSON : null;
   if (!long || doubled.length >= long.length) return doubled;
   return value && value === value.toUpperCase() && value !== value.toLowerCase() ? long.toUpperCase() : long;
 }

@@ -396,11 +396,16 @@ test('a short name stresses as a long real name, in its own case (#769)', async 
     const { template } = await b.scaffold({ type: 'duel-score', design: 'sb28' });
     const idOf = (title: string) => (template.fields as { title: string; field: string }[]).find((f) => f.title === title)!.field;
     const data = b.stressData(template) as Record<string, string>;
-    return { player: data[idOf('Player 1')], onair: (b.defaultData(template) as Record<string, string>)[idOf('Player 1')] };
+    // A title ABOUT a team is not its name: a three-letter tag chip is not charged a club's name.
+    const typeless = (await b.scaffold({ fields: [{ label: 'Team tag', kind: 'text' }, { label: 'Home team', kind: 'text' }] })).template;
+    const [tag, home] = (typeless.fields as { field: string }[]).map((f) => (b.stressData(typeless) as Record<string, string>)[f.field]);
+    return { player: data[idOf('Player 1')], onair: (b.defaultData(template) as Record<string, string>)[idOf('Player 1')], tag, home };
   });
   // "ALEX" doubled is nine characters, which stressed nothing.
   expect(stress.onair).toBe('ALEX');
   expect(stress.player).toBe('ANNA-KATHARINA OYELARAN-WHITFIELD');
+  expect(stress.tag).not.toContain('Borussia');
+  expect(stress.home.toLowerCase()).toContain('borussia');
 });
 
 test('--name renames the chassis in its comment heads too, not only its title (#769)', async ({ page }) => {

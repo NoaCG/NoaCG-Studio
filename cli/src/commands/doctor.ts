@@ -47,8 +47,10 @@ function stalePluginLines(plugin: InstalledPlugin, cli: string, latest: string |
 function folderSkillLine(copy: FolderSkill, cli: string | null): string {
   const who = copy.scope === 'project' ? `${copy.harness} sessions started here` : `every ${copy.harness} session`;
   const version = copy.version ?? 'no version stated';
-  const behind = cli !== null && (copy.version === null || isBehind(copy.version, cli));
-  return `skill folder ${version} for ${who}: ${copy.path}${behind ? ` - older than this CLI's ${cli}; replace that folder with ${skillDir()}` : ''}`;
+  // A copy is called older only on a version that says so; an unpinned one makes no claim.
+  const behind = cli !== null && copy.version !== null && isBehind(copy.version, cli);
+  // A COPY, not a link: under npx the CLI's own folder is in a cache that can be cleaned away.
+  return `skill folder ${version} for ${who}: ${copy.path}${behind ? ` - older than this CLI's ${cli}; replace that folder with a copy of ${skillDir()}` : ''}`;
 }
 
 /** The CLI version the installed plugins run, or null with no plugin installed: the noacg-mcp

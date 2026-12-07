@@ -278,12 +278,18 @@ test('folder copies of the skill: project ones up the tree, personal ones, never
   const home = await tempDir(t, 'folders');
   const project = path.join(home, 'work', 'show');
   const nested = path.join(project, 'graphics');
+  await fs.mkdir(path.join(project, '.git'), { recursive: true });
+  // Above the repository: no harness loads it for a session started inside.
+  await plantFolderSkill(path.join(home, 'work', '.claude', 'skills'), { pin: '0.9.0' });
   await fs.mkdir(nested, { recursive: true });
   const claudeCopy = await plantFolderSkill(path.join(project, '.claude', 'skills'), { pin: '0.12.4' });
   const codexCopy = await plantFolderSkill(path.join(project, '.agents', 'skills'), { name: 'noacg-graphic', pin: '0.11.0' });
   const personal = await plantFolderSkill(path.join(home, 'claude', 'skills'), { folder: 'mine' });
   // Another skill in the same folder, and one that only borrows the name, are not the NoaCG skill.
   await plantFolderSkill(path.join(project, '.claude', 'skills'), { folder: 'other', name: 'other', pin: '1.0.0' });
+  const borrowed = path.join(project, '.claude', 'skills', 'borrowed');
+  await fs.mkdir(borrowed, { recursive: true });
+  await fs.writeFile(path.join(borrowed, 'SKILL.md'), '---\nname: graphic\ndescription: Draw charts.\n---\n');
 
   const before = { h: process.env.HOME };
   process.env.HOME = home;
@@ -316,4 +322,15 @@ test('doctor names the skill copy a session started here follows, beside the plu
   const old = await runDoctor(home, cache, project);
   assert.match(old.stdout, new RegExp(`^skill folder 0\\.1\\.0 for Claude Code sessions started here: .+ - older than this CLI's ${version.replace(/\./g, '\\.')}; replace that folder with .+noacg-graphic$`, 'm'));
   assert.equal(old.code, current.code, 'a skill row never changes the exit code');
+});
+
+test('a skill folder that is a symlink to one shared copy is still found', async (t) => {
+  const home = await tempDir(t, 'linked');
+  const shared = await plantFolderSkill(path.join(home, 'shared'), { pin: '0.12.4' });
+  const project = path.join(home, 'show');
+  await fs.mkdir(path.join(project, '.claude', 'skills'), { recursive: true });
+  const link = path.join(project, '.claude', 'skills', 'noacg-graphic');
+  await fs.symlink(shared, link, 'dir');
+  const copies = await withHomes(path.join(home, 'claude'), path.join(home, 'codex'), () => folderSkills(project));
+  assert.deepEqual(copies.filter((c) => c.scope === 'project'), [{ harness: 'Claude Code', scope: 'project', version: '0.12.4', path: link }]);
 });
