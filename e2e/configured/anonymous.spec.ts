@@ -27,7 +27,7 @@
 // READS ONLY ACCOUNTS MAY MAKE (#2800): a signed-out production page and its OBS dock take the
 // signed-out answer themselves; only a real project refuses the read, so only it can show none is made.
 // covers: src/backend/partialWrites.ts, src/components/home/useAutoPublish.ts
-// covers: src/backend/productionCopies.ts, src/control/productionDataApi.ts
+// covers: src/backend/productionCopies.ts, src/control/productionDataApi.ts, src/control/hostedControl.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -327,18 +327,23 @@ test.describe('anonymous visitor (open editor)', () => {
       return id;
     });
     await settleDurableWrites(page);
+    const panelList = /\/rest\/v1\/rpc\/panel_list/;
     for (const [view, shown] of [['production', 'production-page'], ['dock', 'live-dock']] as const) {
       // A cold load, each: what the page asks as it boots is asked after the listener is on.
       const cold = await context.newPage();
+      await cold.clock.install();
       const asked: string[] = [];
       cold.on('request', (request) => { if (accountsOnly.test(request.url())) asked.push(request.url()); });
-      // The page's own read open to signed-out pages (the panel list) says it has asked what it asks
-      // at open, so a page that had not loaded yet cannot pass for a quiet one.
-      const opened = cold.waitForRequest(/\/rest\/v1\/rpc\/panel_list/);
+      // The page's panel list (open to signed-out pages) is read in the same moment as everything
+      // it reads at open, and again on its 30 s pass with the publisher's and the output's checks.
+      // Its answers mark both points, so a page that has not asked yet cannot pass for a quiet one.
+      const opened = cold.waitForResponse(panelList);
       await cold.goto(`/app#/${view}/${id}`);
       await expect(cold.getByTestId(shown)).toBeVisible();
       await opened;
-      await cold.waitForLoadState('networkidle');
+      const again = cold.waitForResponse(panelList);
+      await cold.clock.fastForward(31_000);
+      await again;
       expect(asked, `${view}: reads granted to accounts only`).toEqual([]);
       await cold.close();
     }
