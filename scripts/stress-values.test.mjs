@@ -63,7 +63,9 @@ test('the other bench passes keep their values; controls are left out of the fra
   assert.equal('f4' in defaultData(scorebug), false);
 });
 
-test('a list with Windows line breaks is stressed, not thrown on', () => {
-  const v = stressData(template([{ field: 'r', ftype: 'textarea', title: 'Rows', value: '# Cast\r\nOne\r\nTwo' }]));
-  assert.equal(v.r, '# Cast\r Cast\r\nOne\r One\r\nTwo Two');
+test('a list line doubles its last cell, never its markup', () => {
+  const v = stressData(template([
+    { field: 'r', ftype: 'textarea', title: 'Rows', value: '# Cast\r\nProducer | Jane Doe\r\n18:00 | News\r\nBREAKING\tStorm warning' },
+  ]));
+  assert.equal(v.r, '# Cast Cast\nProducer | Jane Doe Jane Doe\n18:00 | News News\nBREAKING\tStorm warning Storm warning');
 });

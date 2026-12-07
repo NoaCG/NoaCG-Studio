@@ -85,19 +85,22 @@ function stressNumber(value: string): string {
   return '1'.padEnd(Math.max(3, digits + 1), '8');
 }
 
-/** Line-based data (credits, tickers, quiz options): every line twice as long, so a row that
- *  cannot wrap or grow shows it. An empty one gets three lines of its own. A credits heading's
- *  "#" marker is kept once, at the front: doubled, it showed in the frame as text ("WITH THANKS
- *  TO # WITH THANKS TO"), which reads as the design printing its own markup. */
+/** Line-based data (credits, tickers, quiz options, schedules): every line twice as long, so a
+ *  row that cannot wrap or grow shows it. An empty one gets three lines of its own. Only a line's
+ *  last cell doubles: its "# " heading marker, or what comes before its last "|" or tab (a credit's
+ *  role, a schedule's time, a ticker's kicker), stays once. Doubled whole, that markup showed in
+ *  the frame as text ("WITH THANKS TO # WITH THANKS TO", "Jane Producer | Jane"), which reads as
+ *  the design printing its own markup. */
 function stressLines(value: string): string {
   if (!value) return 'Stress line one\nStress line two\nStress line three';
   return value
+    .replace(/\r\n?/g, '\n')
     .split('\n')
     .map((line) => {
       if (!line.trim()) return line;
-      const mark = /^#\s*/.exec(line)?.[0] ?? '';
-      const text = line.slice(mark.length);
-      return `${mark}${text} ${text}`;
+      const lead = /^(?:#\s*|[^]*[|\t]\s*)/.exec(line)?.[0] ?? '';
+      const cell = line.slice(lead.length);
+      return cell.trim() ? `${lead}${cell} ${cell}` : `${line} ${line}`;
     })
     .join('\n');
 }
