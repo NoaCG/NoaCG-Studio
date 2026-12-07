@@ -279,9 +279,33 @@ export function changesEndingOnAir(ability: PlaybackAbility | null, item: Playou
  * has up, it plays in a Play-through folder (the folder sets its ending), its ending on air is the
  * one asked for, or the cue has no clip after it to play. A clip that has already ended is said, not
  * sent: Play next would play the next at once. Sent to the slot the clip IS on, which for a clip a
- * Play next run reached is the run's slot, not its own.
+ * Play next run reached is the run's slot, not its own. A slot takes one change at a time.
  */
-export async function changeEnding(
+export function changeEnding(
+  store: Pick<ServerPlayoutStore, 'ownership' | 'timing' | 'apply'>,
+  io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>,
+  intent: EndingIntent,
+): Promise<ServerVerbOutcome | null> {
+  // One ending change out per slot at a time (issue #3032): a second click made before the Bridge
+  // answers the first waits for that answer, then is judged against what is on air after it. Judged
+  // at the click, Loop after a Hold still out read the clip as looping and sent nothing.
+  const live = store.ownership.get().onAir[intent.item.id];
+  if (!live) return sendEnding(store, io, intent);
+  let turns = endingTurns.get(store.ownership);
+  if (!turns) endingTurns.set(store.ownership, (turns = new Map()));
+  const at = slotAddress(live.slot);
+  const prev = turns.get(at);
+  const run = prev ? prev.then(() => sendEnding(store, io, intent)) : sendEnding(store, io, intent);
+  const tail = run.then(() => undefined, () => undefined);
+  turns.set(at, tail);
+  void tail.then(() => { if (turns.get(at) === tail) turns.delete(at); });
+  return run;
+}
+
+/** The last ending change sent or waiting on each slot, per store's ownership part. */
+const endingTurns = new WeakMap<object, Map<string, Promise<void>>>();
+
+async function sendEnding(
   store: Pick<ServerPlayoutStore, 'ownership' | 'timing' | 'apply'>,
   io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>,
   intent: EndingIntent,

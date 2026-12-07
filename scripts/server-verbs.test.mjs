@@ -615,3 +615,81 @@ test('an ending accepted with a warning says it, and folds no sequence the Bridg
   assert.equal(h.store.ownership.get().sequences['2-10'], undefined);
   assert.equal(h.store.ownership.get().onAir.a.end, 'loop');
 });
+
+/** An `act` that holds each ending open until the test lets it go, so a second click can come
+ *  while the Bridge has not answered the first (issue #3032). */
+function heldAct(h) {
+  const held = [];
+  const act = (s, action) => new Promise((resolve) => held.push(() => resolve(h.io.act(s, action))));
+  return { io: { ...h.io, act }, held };
+}
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+test('Hold then Loop within one round trip ends with Loop on air: the second waits for the first, then is judged against it (#3032)', async () => {
+  const { r, h } = endingCase('hold');
+  const gate = heldAct(h);
+  const intent = (end) => ({ cue: { ...r.cues[0], playback: { end } }, item: vt('a'), label: 'OPENER', rundown: r, ability: { state: 'ok', features: ['playback', 'sequence', 'ending'], capabilities: ['end', 'fade', 'level', 'trim', 'sequence'] } });
+  const hold = changeEnding(h.recorded, gate.io, intent('hold'));
+  await settle();
+  const loop = changeEnding(h.recorded, gate.io, intent('loop'));
+  await settle();
+  assert.equal(gate.held.length, 1, 'the second ending is not sent while the first is out');
+  gate.held.shift()();
+  assert.equal((await hold).note, '✓ OPENER holds its last frame at its end');
+  await settle();
+  assert.equal(gate.held.length, 1, 'the Loop goes once the Hold is answered');
+  gate.held.shift()();
+  assert.equal((await loop).note, '✓ OPENER loops until Out');
+  assert.deepEqual(h.sent.map((s) => s.action.verb), ['ending', 'ending']);
+  assert.equal(h.store.ownership.get().onAir.a.end, 'loop');
+  assert.equal(h.store.timing.get()['2-10'].loop, true);
+});
+
+test('a second click on the ending already on its way sends nothing more (#3032)', async () => {
+  const { r, h } = endingCase('hold');
+  const gate = heldAct(h);
+  const intent = { cue: { ...r.cues[0], playback: { end: 'hold' } }, item: vt('a'), label: 'OPENER', rundown: r, ability: { state: 'ok', features: ['playback', 'sequence', 'ending'], capabilities: ['end', 'fade', 'level', 'trim', 'sequence'] } };
+  const first = changeEnding(h.recorded, gate.io, intent);
+  await settle();
+  const second = changeEnding(h.recorded, gate.io, intent);
+  await settle();
+  gate.held.shift()();
+  assert.equal((await first).ok, true);
+  assert.equal(await second, null);
+  assert.equal(h.sent.length, 1);
+});
+
+test('a refused first ending does not stop the second: it is judged against what is on air (#3032)', async () => {
+  const { r, h } = endingCase('hold', { states: ['bridge'] });
+  const gate = heldAct(h);
+  const intent = (end) => ({ cue: { ...r.cues[0], playback: { end } }, item: vt('a'), label: 'OPENER', rundown: r, ability: { state: 'ok', features: ['playback', 'sequence', 'ending'], capabilities: ['end', 'fade', 'level', 'trim', 'sequence'] } });
+  const hold = changeEnding(h.recorded, gate.io, intent('hold'));
+  await settle();
+  const clear = changeEnding(h.recorded, gate.io, intent('clear'));
+  await settle();
+  gate.held.shift()();
+  assert.equal((await hold).ok, false);
+  await settle();
+  gate.held.shift()();
+  assert.equal((await clear).note, '✓ OPENER clears at its end');
+  assert.equal(h.store.ownership.get().onAir.a.end, 'clear');
+});
+
+test('a clip a Play next run moves on to waits for the ending still out on its slot (#3032)', async () => {
+  const { r, h } = endingCase('hold');
+  const gate = heldAct(h);
+  const ability = { state: 'ok', features: ['playback', 'sequence', 'ending'], capabilities: ['end', 'fade', 'level', 'trim', 'sequence'] };
+  const first = changeEnding(h.recorded, gate.io, { cue: { ...r.cues[0], playback: { end: 'hold' } }, item: vt('a'), label: 'OPENER', rundown: r, ability });
+  await settle();
+  h.store.apply((parts) => ({ ...parts, ownership: { ...parts.ownership, onAir: { b: { cueId: 'b', slot: slot(2, 10), end: 'loop' } } } }));
+  const second = changeEnding(h.recorded, gate.io, { cue: { ...r.cues[1], playback: { end: 'hold' } }, item: vt('b'), label: 'SHOW', rundown: r, ability });
+  await settle();
+  assert.equal(gate.held.length, 1, 'one change out on 2-10 at a time');
+  gate.held.shift()();
+  await first;
+  await settle();
+  gate.held.shift()();
+  assert.equal((await second).note, '✓ SHOW holds its last frame at its end');
+  assert.equal(h.store.ownership.get().onAir.b.end, 'hold');
+});
