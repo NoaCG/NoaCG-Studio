@@ -44,9 +44,10 @@ is expected, and into the last leg, which is not.
 
 Where the friction is:
 
-1. **The delivery stops one step short and says nothing about the rest.** `save --production`
-   prints the production's link. Neither the CLI nor the skill's final report says that Publish
-   comes next, where the output link appears, or what to do for the player the user named. The
+1. **The delivery stops one step short and does not say what the rest takes.** `save --production`
+   prints the production's link and that nothing is published or on air until the operator does
+   it (`cli/src/commands/save.ts:358`). Neither the CLI nor the skill's final report says how:
+   press Publish, where the output link appears, what to do for the player the user named. The
    agent knows the player from the brief and cannot pass that knowledge on.
 2. **The tools contradict the catalog.** An untouched catalog design gets a readiness WARN, so an
    agent spends rounds tuning what NoaCG itself shipped ([#770](https://github.com/NoaCG/NoaCG-Studio/issues/770)).
