@@ -245,7 +245,7 @@ graphics carry about 90 KB of image each, so "before" is larger here than the 29
 | before (0129) | 601 KB (600 to 602) | 5,993 KB (5,992 to 6,431) |
 | after (0134) | 2.2 KB (2.2 to 2.9) | 6.7 KB (6.7 to 7.3) |
 
-**The Take pairs** (`local/step3-{before,after}-*`, named `step3-old-*` and `step3-new-*`):
+**The Take pairs** (`local/step3-old-*` before, `local/step3-new-*` after):
 
 | | pairs | 3 people p95 | alone p95 | difference (bootstrap 95 %) | Take waits on the head, per pair | WAL with editors / alone |
 |---|---|---|---|---|---|---|
