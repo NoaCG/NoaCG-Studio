@@ -397,9 +397,15 @@ function verdict() {
   if (bad) process.exit(1);
 }
 
-function down() {
+async function down() {
   const state = readState();
-  if (state?.pid && alive(state.pid)) process.kill(state.pid, 'SIGTERM');
+  if (state?.pid && alive(state.pid)) {
+    process.kill(state.pid, 'SIGTERM');
+    // Gone before this returns, so a following `up` or the stack's teardown does not meet it.
+    const deadline = Date.now() + 5_000;
+    while (alive(state.pid) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    if (alive(state.pid)) process.kill(state.pid, 'SIGKILL');
+  }
   // The stack may live on after the run (a developer's), so the hook goes too.
   try { psql(UNINSTALL_SQL); } catch (e) { console.log(`hosted-like down: the pre-request hook was not removed: ${e.message}`); }
   console.log(state ? `Hosted-like mode down (pid ${state.pid}).` : 'Hosted-like mode was not up.');
