@@ -336,10 +336,22 @@ cue, or a command or renderer report in those ten minutes (a data feed's rows do
 no command head to tell (`QUIET_WINDOW_SQL` in `scripts/db-push.mjs`). A heartbeat alone is not
 enough: a CasparCG server left running with the output loaded beats for days after the show, and
 held 0102 and 0104 until they were applied by hand. Quiet, it applies (its `lock_timeout` still protects it). Not quiet, or the window could not be read, it
-HOLDS that file and everything after it, prints the live production ids and the command to apply
-it, and exits 0 with a warning: the landed app must work without it. The next landing retries.
+HOLDS that file, prints the live production ids and the command to apply it, and exits 0 with a
+warning: the landed app must work without it. The next landing retries.
 It exits 1, so post-land goes red and reaches a person the way a refusal does, when the hold is
-older than a day or when an ordinary migration now waits behind it (that one's app may need it).
+older than a day or when an ordinary migration now waits with it (that one's app may need it).
+
+**What waits with it** (L7 of `docs/work-specs/live-safe-migrations/spec.md`). A later file waits
+only if it touches the held file: it changes something the held file uses, or uses something the
+held file changes, or its objects cannot be read (dynamic SQL, `alter default privileges`, a form
+the check does not know). "Uses" counts what a function it names reads, a table's triggers,
+policies and cascading foreign keys, and rows a self-check writes (`migrationObjects` in
+`scripts/db-push.mjs`). A file that waits joins the hold, so a file touching it waits too. Every
+other later file applies past the hold, and the held file applies later out of number order
+(`db push --include-all`). Two files that only read the same thing do not wait for each other.
+A pending file below a version the project already holds is refused (`out-of-order`, `--allow`
+overrides) if it touches one of those later files, so a late-landing branch cannot reorder them.
+The report, `--dry-run` included, lists each file held and why, and the files applied past it.
 Both alarms fire only when post-land runs, which is on a landing; the quiet window cannot see an
 operator page that is open but idle, which is why the change must stay backwards compatible anyway.
 
