@@ -555,14 +555,38 @@ function stressText(value: string): string {
   return cut > 0 ? doubled.slice(0, cut) : doubled;
 }
 
-/** The stress frame: every text doubled, every number widened - the bench's own stress recipe
- *  in data form, so a screenshot shows what a long name and a big score do to the design. */
+/** Long, real names for a name-shaped field. Doubling a short default stresses nothing: "ALEX
+ *  ALEX" is nine characters, so a design that breaks at thirty passed its own stress frame (issue
+ *  #769). A person's and a team's name, each with a hyphen or an umlaut, as real ones have. */
+const LONG_TEAM = 'Borussia Mönchengladbach';
+const LONG_PERSON = 'Anna-Katharina Oyelaran-Whitfield';
+const TEAM_TITLE = /\b(team|club|home|away)\b/i;
+const NAME_TITLE = /\b(name|player|guest|speaker|presenter|host|contestant|athlete|driver|reporter|winner)\b/i;
+/** A title that names something ABOUT a team or a person, not its name: a "Team tag" chip holds
+ *  three letters and a "Host role" holds a role, so a long name there would charge the design
+ *  for a value that cannot occur. */
+const NOT_A_NAME = /\b(tag|code|abbr\w*|short|role|colou?r|logo|crest|show|service)\b|[(:|]/i;
+
+/** A text field's stress value: its own words twice, or, for a name-shaped field whose doubled
+ *  default is empty or still shorter than a long real name, that name in the default's case. */
+function stressTextField(title: string, value: string): string {
+  const doubled = value ? stressText(value) : 'Stress value stress value';
+  if (NOT_A_NAME.test(title)) return doubled;
+  const long = TEAM_TITLE.test(title) ? LONG_TEAM : NAME_TITLE.test(title) ? LONG_PERSON : null;
+  // An empty name field gets the name, not the generic placeholder.
+  if (!long || (value && doubled.length >= long.length)) return doubled;
+  return value && value === value.toUpperCase() && value !== value.toLowerCase() ? long.toUpperCase() : long;
+}
+
+/** The stress frame: every text doubled (a name field at least a long real name), every number
+ *  widened - the bench's own stress recipe in data form, so a screenshot shows what a long name
+ *  and a big score do to the design. */
 export function stressData(template: SpxTemplate): Record<string, string> {
   const out = defaultData(template);
   for (const f of template.fields) {
     if (!(f.field in out)) continue;
     const v = out[f.field];
-    if (f.ftype === 'textfield') out[f.field] = v ? stressText(v) : 'Stress value stress value';
+    if (f.ftype === 'textfield') out[f.field] = stressTextField(f.title, v);
     else if (f.ftype === 'textarea') out[f.field] = v ? `${v}\n${v}` : 'Stress line one\nStress line two\nStress line three';
     else if (f.ftype === 'number') out[f.field] = '888';
     // The longest option, and among equals the LAST: a list of same-length options is usually a

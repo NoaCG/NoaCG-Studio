@@ -198,7 +198,9 @@ export async function runValidate(args: ParsedArgs, out: Out): Promise<number> {
     if (report.unshotStates && !shotFailure) out.say(describeUnreached(report.unshotStates as string[], 'Shoot one with `noacg screenshot --event ...`.'));
     if (shotFailure) out.say(describeShotFailure(shotFailure, (report.unshotStates as string[] | undefined) ?? []));
     if (isDirectory) {
-      out.say(`Regenerated the package in ${path.resolve(input)}${pkg.imported.noacg?.stale ? ' (the generated half was stale - written from other sources than the ones on disk)' : ''}.`);
+      // After an edit the generated half always predates the sources: that is what regenerating
+      // is for, so it reads as what happened, never as a fault (issue #769).
+      out.say(`Regenerated the package in ${path.resolve(input)}${pkg.imported.noacg?.stale ? ': the OGraf files now match your edited sources' : ''}.`);
       for (const c of changes) out.say(`  changed: ${c}`);
     }
     // Findings come first (exit 1); frames that could not be shot are otherwise an IO failure (exit

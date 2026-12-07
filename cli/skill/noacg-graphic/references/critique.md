@@ -45,7 +45,7 @@ The result is an improved package and the frames that show why.
 
 **Auto-fit**
 
-8. In `stress.png` (every text doubled): do long values wrap or shrink inside the design, does
+8. In `stress.png` (every text doubled, a name at least a long real name): do long values wrap or shrink inside the design, does
    the box follow the text (no empty half after a wrap), and does nothing clip?
 
 **Operability**
