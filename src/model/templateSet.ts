@@ -23,6 +23,25 @@ import type { SpxTemplate } from './types';
 export type ProductionDest = { kind: 'existing'; id: string } | { kind: 'new'; name: string };
 
 /**
+ * How each member of a set enters a production's pool, as `addGraphicToShow` places it, before
+ * anything is written: under the name the set gives it, linked to its reused library record, or
+ * else to a record not made yet. That record's id does not exist before the save, and a fresh id
+ * places exactly like any id the pool does not hold, so each new member gets one unique to this
+ * call. A door asks Update's dropped-field question with these (control/addAgainDrops.ts, #3137).
+ */
+export function setPoolItems(
+  templates: readonly SpxTemplate[],
+  reuse?: ReadonlyArray<Pick<GraphicDoc, 'id' | 'template'> | null | undefined>,
+): Array<{ template: SpxTemplate; graphicId: string }> {
+  return templates.map((template, i) => {
+    const kept = reuse?.[i];
+    return kept
+      ? { template: { ...kept.template, name: template.name }, graphicId: kept.id }
+      : { template, graphicId: `set-member-not-saved-${i}` };
+  });
+}
+
+/**
  * Save every template to the library, then pool all of them into one production.
  * Returns the production; THROWS with a user-readable message when any write fails.
  *

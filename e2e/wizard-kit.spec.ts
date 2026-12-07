@@ -708,3 +708,55 @@ test('a kit hub has no read-back rows, so no summary jump can skip recording a g
   await expect(page.locator('.wz-finish-summary')).toHaveCount(0);
   await expect(page.getByTestId('wz-finish-name')).toHaveCount(0);
 });
+
+test('a kit saved into a production that would lose a cue field asks first, and Cancel keeps the copy', async ({ page }) => {
+  // #3137: the set replaces a copy the production holds by name, so a design that drops a field a
+  // cue airs is named first, in Update's words, as every other add-again door does.
+  await page.goto('/app');
+  const showId = await page.evaluate(async () => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    return createShowNamed('Desk').id as string;
+  });
+  await settleDurableWrites(page);
+  await pickShortKit(page, 2);
+  await buildKit(page, 2);
+  const held = (await page.locator('.wz-kit-built-name').first().textContent())!;
+  await page.evaluate(async ({ id, name }) => {
+    const { addGraphicToShow, setShowCues, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const extra = { field: 'extra', ftype: 'textfield', title: 'Extra', value: '' };
+    addGraphicToShow(id, { name, type: 'lower-third', html: '', css: '', js: '', assets: [], fields: [extra], resolution: { width: 1920, height: 1080 }, fps: 50 }, { graphicId: null });
+    const copy = loadShows().find((s: { id: string }) => s.id === id).graphics[0];
+    setShowCues(id, [{ sourceId: copy.id, label: 'On air', values: { extra: 'Live' } }]);
+  }, { id: showId, name: held });
+  await settleDurableWrites(page);
+  const fieldsOfCopy = () => page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s: { id: string }) => s.id === id);
+    return { count: show.graphics.length, fields: show.graphics[0].template.fields.map((f: { field: string }) => f.field) };
+  }, showId);
+  const libraryCount = () => page.evaluate(async () => {
+    const { loadGraphics } = await __noacgImport('/src/model/library.ts');
+    return (loadGraphics() as unknown as unknown[]).length;
+  });
+
+  await page.getByTestId('kit-finish-production').selectOption(showId);
+  const go = page.getByTestId('kit-finish-production-go');
+  await go.click();
+  await expect(page.getByTestId('kit-finish-drops')).toHaveText(`${held}: Update drops Extra from 1 cue. Update? Cancel`);
+  expect(await libraryCount()).toBe(0);
+  await page.getByTestId('kit-finish-drops-cancel').click();
+  await expect(page.getByTestId('kit-finish-drops')).toHaveCount(0);
+  expect(await fieldsOfCopy()).toEqual({ count: 1, fields: ['extra'] });
+
+  // The export door asks the same, and a second press of the door saves.
+  await page.getByTestId('kit-finish-export').click();
+  await expect(page.getByTestId('kit-finish-drops')).toBeVisible();
+  await go.click();
+  await expect(page.getByTestId('kit-finish-drops')).toContainText('Update drops Extra');
+  await go.click();
+  await expect(page).toHaveURL(/#\/production\//);
+  await settleDurableWrites(page);
+  const after = await fieldsOfCopy();
+  expect(after.count).toBe(2);
+  expect(after.fields).not.toContain('extra');
+});
