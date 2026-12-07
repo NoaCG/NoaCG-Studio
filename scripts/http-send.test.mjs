@@ -9,7 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { httpBlocker, httpNote, httpRequest, httpRowSummary } = await import('../src/control/httpSend.ts');
+const { httpBlocker, httpNote, httpRequest, httpRowSummary, httpTake } = await import('../src/control/httpSend.ts');
 const { controlBlocker, controlRowSummary } = await import('../src/control/controlSend.ts');
 const { controlFrozen, controlKeep, controlReadOnly, httpControlProblem, readControl } = await import('../src/model/controlCue.ts');
 const { takeBlockerFor } = await import('../src/control/takeBlockers.ts');
@@ -78,6 +78,26 @@ test('a device error marks the row FAILED, and a sent mark says what the device 
   assert.equal(failed.testid, 'cue-osc-failed');
   await marks.send('L', 'take', async () => ({ ok: true, note: '✓', receipt: '192.168.1.50 answered 200.' }));
   assert.match(oscTags(marks.part.get().L, false)[0].title, /answered 200\.$/);
+});
+
+test('one press is one send under a fresh id, and each outcome becomes the mark it should', async () => {
+  const sent = [];
+  let n = 0;
+  const io = (result) => ({ sendId: (cueId) => `p:${++n}:${cueId}`, send: async (request) => (sent.push(request), result) });
+  assert.deepEqual(await httpTake(http('Goal'), 'Take', 'take', io({ state: 'sent', to: '192.168.1.50:8080', status: 200, repeat: false })),
+    { ok: true, note: '✓ Goal: 192.168.1.50:8080 answered 200', receipt: '192.168.1.50:8080 answered 200.' });
+  assert.deepEqual(sent.map((r) => [r.sendId, r.method, r.url, r.body]), [['p:1:Goal', 'POST', 'http://192.168.1.50:8080/api/scene?id=goal', '{"go":true}']]);
+  assert.deepEqual(await httpTake(http('Goal'), 'Take', 'take', io({ state: 'answered', detail: '192.168.1.50:8080 answered 404.' })),
+    { ok: false, note: 'Goal: 192.168.1.50:8080 answered 404.', failed: true });
+  assert.deepEqual(await httpTake(http('Goal'), 'Take', 'take', io({ state: 'uncertain', detail: 'Send uncertain. Check the device.' })),
+    { ok: false, note: 'Goal: Send uncertain. Check the device.', uncertain: true });
+  assert.deepEqual(await httpTake(http('Goal'), 'Take', 'take', io({ state: 'refused', detail: 'Nothing is listening at 192.168.1.50:8080.' })),
+    { ok: false, note: 'Goal was not sent: Nothing is listening at 192.168.1.50:8080.' });
+  assert.equal(sent.length, 4, 'one request per press, never a retry');
+  // Nothing is sent for a cue that cannot go, nor for Out: an HTTP cue has no On Out request.
+  assert.match((await httpTake(http('B', { control: control({ url: '' }) }), 'Take', 'take', io({ state: 'sent' }))).note, /^Take was not sent: B: Enter the URL/);
+  assert.match((await httpTake(http('Goal'), 'Out', 'out', io({ state: 'sent' }))).note, /no On Out request/);
+  assert.equal(sent.length, 4);
 });
 
 // ── The page's call to the Bridge ──────────────────────────────────────────────────────────────

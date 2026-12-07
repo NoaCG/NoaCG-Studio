@@ -9,6 +9,7 @@ import { controlReadOnly, httpBody, httpControlProblem, readControl } from '../m
 import type { ShowCue } from '../model/shows';
 import type { HttpSendResult } from './playoutLink';
 import type { HttpRequestWire } from './playoutProtocol';
+import type { OscSendDone } from './oscMarks.ts';
 
 type Cue = Pick<ShowCue, 'label' | 'source' | 'control'>;
 
@@ -54,4 +55,26 @@ export function httpRowSummary(cue: Pick<ShowCue, 'source' | 'control'>): string
   if (!control) return 'HTTP cue';
   const url = control.url.trim().replace(/^https?:\/\//, '');
   return `${control.method} ${url || 'no URL'}`;
+}
+
+/** One press of an HTTP cue, carried out: the request built under a fresh send id, sent once
+ *  through `io.send` (the page's `sendHttp`), and what came back as the row's mark reads it. An
+ *  HTTP cue has no On Out request. `label` names the press (Take, Send test). */
+export async function httpTake(
+  cue: Pick<ShowCue, 'id' | 'label' | 'source' | 'control'>,
+  label: string,
+  which: 'take' | 'out',
+  io: { sendId: (cueId: string) => string; send: (request: HttpRequestWire) => Promise<HttpSendResult> },
+): Promise<OscSendDone> {
+  if (which === 'out') return { ok: false, note: `${label} was not sent: ${cue.label} has no On Out request.` };
+  const built = httpRequest(cue, io.sendId(cue.id));
+  if (!built.ok) return { ok: false, note: `${label} was not sent: ${built.reason}` };
+  const outcome = await io.send(built.request);
+  return {
+    ok: outcome.state === 'sent',
+    note: httpNote(cue.label, built.device, outcome),
+    ...(outcome.state === 'sent' ? { receipt: `${built.device} answered ${outcome.status}.` } : {}),
+    ...(outcome.state === 'uncertain' ? { uncertain: true as const } : {}),
+    ...(outcome.state === 'answered' ? { failed: true as const } : {}),
+  };
 }

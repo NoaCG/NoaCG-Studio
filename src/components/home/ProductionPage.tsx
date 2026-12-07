@@ -332,7 +332,7 @@ import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
 import { isControlCue, isGraphicCue, isServerCue } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
-import { httpControlOf, httpNote, httpRequest } from '../../control/httpSend';
+import { httpControlOf, httpTake } from '../../control/httpSend';
 import { controlBlocker } from '../../control/controlSend';
 import OscCueEditor from './OscCueEditor';
 import HttpCueEditor from './HttpCueEditor';
@@ -3805,21 +3805,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     const now = onScreen?.cue ?? stored?.cues?.find((c) => c.id === cue.id) ?? cue;
     if (which === 'take') takenAs.current.set(cue.id, now);
     return oscMarks.send(cue.id, which, async () => {
-      // An HTTP cue (issue #3151): one request through the Bridge, the device's status in the note.
-      // It has no On Out request.
-      if (httpControlOf(now)) {
-        if (which === 'out') return { ok: false, note: `${label} was not sent: ${now.label} has no On Out request.` };
-        const req = httpRequest(now, nextSendId(now.id));
-        if (!req.ok) return { ok: false, note: `${label} was not sent: ${req.reason}` };
-        const outcome = await sendHttp(loadPlayoutSettings(), req.request);
-        return {
-          ok: outcome.state === 'sent',
-          note: httpNote(now.label, req.device, outcome),
-          ...(outcome.state === 'sent' ? { receipt: `${req.device} answered ${outcome.status}.` } : {}),
-          ...(outcome.state === 'uncertain' ? { uncertain: true as const } : {}),
-          ...(outcome.state === 'answered' ? { failed: true as const } : {}),
-        };
-      }
+      // An HTTP cue (issue #3151): one request through the Bridge (control/httpSend.ts).
+      if (httpControlOf(now)) return httpTake(now, label, which, { sendId: nextSendId, send: (request) => sendHttp(loadPlayoutSettings(), request) });
       const built = oscRequest(now, stored?.oscDestinations ?? show?.oscDestinations, nextSendId(now.id), which);
       if (!built.ok) return { ok: false, note: `${label} was not sent: ${built.reason}` };
       const outcome = await sendOsc(loadPlayoutSettings(), built.request);
