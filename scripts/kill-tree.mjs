@@ -50,14 +50,16 @@ export function killTargets(root, table) {
   return { groups, pids: [...tree.map((p) => p.pid).reverse(), root] };
 }
 
-/** A job's start is recorded just after its shell starts; this covers that gap and `etimes` grain. */
+/** A job's start is recorded just after its shell starts; this covers that gap and `etimes` grain, either way. */
 const START_SLACK_MS = 5_000;
 
 /**
  * SIGKILL `pid`'s whole tree. Never throws: a process already gone is the outcome wanted.
  *
- * `startedAt`, when given, is when the job was recorded as started: a process at `pid` that is
- * older than that is not the job but a later owner of a reused pid, and is left alone.
+ * `startedAt`, when given, is when the job was recorded as started, just after its shell was
+ * spawned. A process at `pid` that started at any other time is not the job: the job died and its
+ * pid went to another program (newer), or the record is not this process's at all (older). Either
+ * way it is left alone.
  */
 export function killTree(pid, { startedAt, platform = process.platform, table = processTable, kill = process.kill.bind(process), warn = console.error } = {}) {
   if (platform === 'win32') {
@@ -68,8 +70,8 @@ export function killTree(pid, { startedAt, platform = process.platform, table = 
   const signal = (target, name) => { try { kill(target, name); } catch { /* already gone */ } };
   let rows = table();
   const root = rows.find((r) => r.pid === pid);
-  if (root && startedAt && root.startedAt < startedAt - START_SLACK_MS) {
-    warn(`  pid ${pid} is older than its job - the pid was reused, so it is left alone`);
+  if (root && startedAt && Math.abs(root.startedAt - startedAt) > START_SLACK_MS) {
+    warn(`  pid ${pid} did not start with its job - the pid was reused, so it is left alone`);
     return;
   }
   signal(-pid, 'SIGSTOP');

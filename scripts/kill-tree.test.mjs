@@ -22,11 +22,13 @@ test('a group whose leader already exited is still killed through a member left 
   assert.deepEqual(killTargets(100, table).groups, [100, 102]);
 });
 
-test('a pid older than its job belongs to someone else now and is not touched', () => {
-  const sent = [];
-  const table = () => [{ pid: 9, ppid: 1, pgid: 9, startedAt: 1_000 }];
-  killTree(9, { startedAt: 60_000, platform: 'linux', table, kill: (...a) => sent.push(a), warn: () => {} });
-  assert.deepEqual(sent, []);
+test('a pid that did not start with its job belongs to someone else and is not touched', () => {
+  for (const other of [1_000, 120_000]) {
+    const sent = [];
+    const table = () => [{ pid: 9, ppid: 1, pgid: 9, startedAt: other }];
+    killTree(9, { startedAt: 60_000, platform: 'linux', table, kill: (...a) => sent.push(a), warn: () => {} });
+    assert.deepEqual(sent, [], `a process started at ${other} was signalled`);
+  }
 });
 
 test('the job is frozen before its tree is read, then every group and pid is killed', () => {
