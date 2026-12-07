@@ -77,12 +77,16 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
   // recovery replays older values, so while this block starts and recovers the Bridge's messages
   // wait here, and run in order once the replay is in: they land on the recovered picture.
   //   - The gate opens when there is no relay here, when the replay is in or nothing is on air,
-  //     and after GATE_MAX_MS whatever happens, so a slow or absent relay never holds the Bridge
-  //     for long. A failed ping keeps it shut: one lost request is not a missing relay.
+  //     and GATE_MAX_MS after the first ping went out whatever happens, so a slow or absent relay
+  //     never holds the Bridge for long. A failed ping keeps it shut: one lost request is not a
+  //     missing relay. (Before the ping, the OBS block is itself still waiting on the same sounds.)
   //   - A Bridge message that ran during a recovery because the ceiling opened the gate (RAN) runs
   //     again after the replay, so the replay never ends on top of it.
   //   - A Bridge message that ran before the relay first answered (EARLY): the relay was out of
-  //     reach and the Bridge's picture is newer than its log, so the recovery replays nothing.
+  //     reach and the Bridge's picture is newer than its log, so the recovery replays nothing, and
+  //     fields only the relay wrote stay at what the page shows.
+  // Relay rows that arrive while the log is read are part of the replay, so they land before
+  // Bridge messages held in the same window: the order is kept across that window, not inside it.
   var GATE_MAX_MS = 4000;
   var gate = { open: false, held: [], ran: null, early: false, answered: false, timer: null };
   function openGate() {
@@ -93,7 +97,6 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
     gate.held = [];
     for (var i = 0; i < held.length; i++) held[i]();
   }
-  gate.timer = setTimeout(openGate, GATE_MAX_MS);
   window.noacgRelay = {
     // true: held, and fn runs when the gate opens; false: the caller runs it now.
     wait: function (fn) {
@@ -350,9 +353,9 @@ ${applyMessageJs(looks)}
       // and re-delivering those rows would run the play a second time, on air, as a re-entrance.
       cursor = all.length > 0 ? all[all.length - 1].id : head;
       saveBaseline();
-      // The Bridge's messages now, before the relay's live rows, so the two keep the order they
-      // arrived in: those that already ran during the recovery again, then those held. They run
-      // hidden and quiet like the replay, and show at the reveal.
+      // The Bridge's messages now, before the relay's live rows: those that already ran during the
+      // recovery again, then those held. They run hidden and quiet like the replay, and show at
+      // the reveal.
       var again = gate.ran || [];
       gate.ran = null;
       gate.held = again.concat(gate.held);
@@ -373,6 +376,7 @@ ${applyMessageJs(looks)}
   // is the order a student does it in. That one used to sit dead for the whole show; it now
   // keeps knocking, one request every few seconds, and joins the moment the relay answers.
   function probe(tries) {
+    if (tries === 0) gate.timer = setTimeout(openGate, GATE_MAX_MS);
     fetch('/relay/ping')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {

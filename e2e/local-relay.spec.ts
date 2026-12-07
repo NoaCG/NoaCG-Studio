@@ -885,6 +885,8 @@ test('one lost ping at reload does not hand the page to the Bridge: the recovery
   const { air, ctl, graphic, answer } = await airedThenPingsHeld(page, context, 'http://relay-bridge-blip.local');
   // During the probe's backoff, well inside the gate's ceiling.
   await bridge(air, { v: 1, graphic, msgs: [{ t: 'update', data: { f1: '60' } }] });
+  await air.waitForTimeout(300);
+  expect(await air.locator('#f1').textContent(), 'held while the relay is unanswered').not.toBe('60');
   answer();
   await expect.poll(() => airState(air).then((s) => s.opacity), { timeout: 10_000, message: 'the recovery ran' }).toBe('0');
   await expect.poll(() => airState(air), { timeout: 15_000 }).toMatchObject({ opacity: '1', score: '60' });

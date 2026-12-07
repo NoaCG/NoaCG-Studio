@@ -782,7 +782,7 @@ describe('the bake and the root runtime (phase 1b)', () => {
     // change to every such package. Pinned on main 9866960 before phase 1b; re-pinned for the
     // NoaCG Bridge gate (issue #3054), which every overlay package needs.
     const plain = localReceiverJs('Anchor Strap');
-    assert.equal(createHash('sha256').update(plain).digest('hex'), '3b1a104bbe3cc5dda2c17bfc549b3119c8f1429abed5c7a889c53adca67e92aa');
+    assert.equal(createHash('sha256').update(plain).digest('hex'), '1f1d572e4a64353350f66fb33c9ea09323ece9b9ca91792fa3caa1b40e431646');
     assert.ok(!plain.includes('noacgApplyAppearance'), 'it ignores an appearance on a row (the rollback rule)');
     const placed = localReceiverJs('Anchor Strap', { appearance: true });
     assert.ok(placed.includes('noacgApplyAppearance(m.appearance)'));
