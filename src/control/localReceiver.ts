@@ -387,7 +387,10 @@ ${applyMessageJs(looks)}
       })
       .catch(function () { setTimeout(function () { probe(tries + 1); }, backoff(tries)); });
   }
-  if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(function () { probe(0); }, openGate);
+  // On either outcome: a sound that will not load (the runtime logs why) must not leave the page
+  // deaf to the relay for the whole show (#3068). probe() opens the gate itself.
+  function start() { probe(0); }
+  if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(start, start);
   else probe(0);
 })();
 ${CLOSE}`;

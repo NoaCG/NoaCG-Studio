@@ -141,7 +141,8 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
       if (window.obsstudio) followProgram();
       else start();
     }
-    if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(ready);
+    // On either outcome: a sound that will not load must not keep the graphic off air (#3068).
+    if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(ready, ready);
     else ready();
   });
 })();`;

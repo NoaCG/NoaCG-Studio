@@ -396,7 +396,8 @@ export function hostedReceiverBlock(cfg: HostedReceiverConfig): string {
     startPolling();
     connect();
   }); }
-  if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(boot);
+  // On either outcome, so one sound that will not load never leaves the page unsteered (#3068).
+  if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(boot, boot);
   else boot();
 })();
 ${CLOSE}
