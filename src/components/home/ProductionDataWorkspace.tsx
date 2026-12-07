@@ -11,6 +11,7 @@ import {
   renameDatasetColumn,
   renameShowDataset,
   importShowDataset,
+  loadShows,
   updateDatasetRow,
   type Show,
   type ShowDataset,
@@ -105,7 +106,7 @@ export default function ProductionDataWorkspace({
       return;
     }
     const name = file.name.replace(/\.[^.]+$/, '');
-    const { shows, datasetId, error } = importShowDataset(show.id, parsed, { name });
+    const { datasetId, error } = importShowDataset(show.id, parsed, { name });
     // The durable store answers a refusal after the call returns (model/durableStore.ts), so
     // this waits for it before claiming the table is in. There is deliberately no link back to
     // the file, so an import that quietly did not persist would have to be done again from
@@ -115,7 +116,8 @@ export default function ProductionDataWorkspace({
       setImportNote(failure ?? 'The table could not be imported.');
       return;
     }
-    setShows(shows);
+    // Read back rather than `shows`: the commit above can land a cell another table was holding.
+    setShows(loadShows());
     // Say what BOUND, not just what arrived. A table whose columns match no field on any of
     // this production's graphics imports perfectly and does nothing, and an import that only
     // reported "42 rows" would look like a success right up to the moment it was needed.
@@ -510,7 +512,10 @@ function DatasetCard({
     const [, colKey] = key.split(':', 2);
     const rowId = key.slice(`cell:${colKey}:`.length);
     setShows(updateDatasetRow(show.id, ds.id, rowId, { [colKey]: text }));
-  });
+    // A wait for every save to land includes the cell being typed (#3026): a person can type the
+    // last cell and turn to the Playout tab faster than the settle, and nothing here acts on a
+    // half-typed cell until an operator loads its row.
+  }, { landOnCommit: true });
   const box = (key: string, stored: string) => ({
     value: edits.text(key, stored),
     onChange: (e: ChangeEvent<HTMLInputElement>) => edits.type(key, e.target.value),

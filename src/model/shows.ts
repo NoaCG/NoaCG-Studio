@@ -2509,6 +2509,9 @@ export function addDatasetColumn(showId: string, datasetId: string, label: strin
     // column's data must not resurface under a later one's.
     const next = ds.columns.reduce((max, c) => Math.max(max, Number(c.key.slice(1)) + 1 || 0), 0);
     ds.columns = [...ds.columns, { key: `c${next}`, label: label.trim() || `Column ${ds.columns.length + 1}` }];
+    // The minted key can still match values a removed column left behind before removal cleared
+    // them (#3025); a new column starts empty.
+    for (const row of ds.rows) delete row.values[`c${next}`];
     return true;
   });
 }
@@ -2527,6 +2530,8 @@ export function removeDatasetColumn(showId: string, datasetId: string, columnKey
     const ds = datasetOf(show, datasetId);
     if (!ds?.columns.some((c) => c.key === columnKey)) return false;
     ds.columns = ds.columns.filter((c) => c.key !== columnKey);
+    // Its values go with it: the next column can be minted under the same key (#3025).
+    for (const row of ds.rows) delete row.values[columnKey];
     return true;
   });
 }

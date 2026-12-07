@@ -318,16 +318,34 @@ function reportError(key: string, message: string, sequence?: number): void {
   }, 0);
 }
 
+/** Text a person has typed that a box still holds back (home/useDeferredEdits `landOnCommit`). */
+const heldEdits = new Set<() => void>();
+
+/**
+ * Let a box that holds typed text back hand it over whenever someone waits for the saves to land
+ * ({@link commitDurableWrites}): "everything is saved" must include what was typed. Only for a box
+ * whose half-typed value is harmless to save, since a background save can ask mid-word. Returns
+ * the unregister.
+ */
+export function landOnCommit(land: () => void): () => void {
+  heldEdits.add(land);
+  return () => {
+    heldEdits.delete(land);
+  };
+}
+
 /**
  * Wait for the writes just queued to reach the database, and CLAIM any failure among them.
  * Returns the message when something was refused (the caller reports it in its own words, and
- * no generic announcement follows), or null when everything landed.
+ * no generic announcement follows), or null when everything landed. Text held by a box registered
+ * with {@link landOnCommit} is written first, so it is part of what this waits for.
  *
  * This is what a surface calls when it would otherwise have branched on a synchronous quota
  * error: write, `await commitDurableWrites()`, and act on the answer - which is the same
  * decision it used to make, one await later.
  */
 export async function commitDurableWrites(): Promise<string | null> {
+  for (const land of [...heldEdits]) land();
   await flushDurableStore();
   const failure = unclaimedFailure;
   unclaimedFailure = null;

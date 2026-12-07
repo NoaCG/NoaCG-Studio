@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { canAuthorAccount } from '../../model/durableStore';
+import { canAuthorAccount, landOnCommit as onCommit } from '../../model/durableStore';
 
 /** True under a team production's page: what is typed there is saved to the team, not the personal
  *  library, so a keystroke does not ask library sync for a pass (durableStore `changeTeamOnly`).
@@ -62,9 +62,12 @@ export type DeferredEdits = {
  *  box whose half-typed value would act (a size of 8 % on the way to 84 %). */
 /** `teamKey`: for a list of productions, whether the box under this key is a team production's
  *  (TeamProductionEdits answers for a whole page of one production). */
+/** `landOnCommit`: the held text is also written when anything awaits `commitDurableWrites`, so a
+ *  wait for "everything saved" includes it. Only for a box whose half-typed value acts on nothing
+ *  (a table cell), because a background save can ask mid-word. */
 export function useDeferredEdits(
   commit: (key: string, text: string, closing: boolean) => void,
-  { settle = true, teamKey }: { settle?: boolean; teamKey?: (key: string) => boolean } = {},
+  { settle = true, teamKey, landOnCommit = false }: { settle?: boolean; teamKey?: (key: string) => boolean; landOnCommit?: boolean } = {},
 ): DeferredEdits {
   const teamPage = useContext(TeamProductionEdits);
   const teamKeyRef = useRef(teamKey);
@@ -131,6 +134,7 @@ export function useDeferredEdits(
     };
     const closing = () => flush(true);
     const requested = () => flush();
+    const leaveCommit = landOnCommit ? onCommit(requested) : undefined;
     document.addEventListener('visibilitychange', onHidden);
     window.addEventListener('pagehide', closing);
     window.addEventListener('noacg-account-authoring-pausing', closing);
@@ -140,9 +144,10 @@ export function useDeferredEdits(
       window.removeEventListener('pagehide', closing);
       window.removeEventListener('noacg-account-authoring-pausing', closing);
       window.removeEventListener('noacg-account-authoring-flush', requested);
+      leaveCommit?.();
       closing();
     };
-  }, [flush]);
+  }, [flush, landOnCommit]);
 
   return {
     text: (key, stored) => (edit && edit.key === key ? edit.text : stored),

@@ -3,9 +3,9 @@
 // focus
 //
 // The Data tab's TABLES (#792): an edit to a cell, a column name or the table name is ONE save of
-// the production, not one per letter, and it survives the page closing straight after the last
-// letter. An armed row, column or table delete stays armed when focus moves, so the second click
-// deletes. The rest of the Data tab's journeys are e2e/production-data.spec.ts.
+// the production, not one per letter. It survives the page closing straight after the last letter,
+// and any wait for this tab's saves includes it. An armed row, column or table delete stays armed
+// when focus moves, so the second click deletes. The rest of the Data tab's journeys are e2e/production-data.spec.ts.
 
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
@@ -97,6 +97,31 @@ test('a value typed into a table cell survives the page closing straight after t
   // No blur and no pause: the next thing the page does is go away.
   await data.reload();
   await expect(data.locator('.pd-dataset tbody tr').first().locator('td input').first()).toHaveValue('Halftime');
+});
+
+test('a cell typed and left at once for the Playout tab is part of the save the other tab reads (#3026)', async ({ page }) => {
+  // The operator types the last cell and turns straight to the Playout tab, faster than the settle.
+  // Nothing blurs the box: the Data tab is its own browser tab and stays visible. Whatever waits
+  // for this tab's saves to land must find the cell among them.
+  const { data, cell } = await genericTable(page, 'Turn Fast');
+  await cell.fill('Last answer');
+  await expect(cell).toHaveAttribute('data-dirty', 'true'); // still held, so the wait below is what lands it
+  await settleDurableWrites(data);
+  const landed = await data.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const rows = loadShows().find((s) => s.name === 'Turn Fast')?.datasets?.[0]?.rows ?? [];
+    return rows.some((r) => Object.values(r.values).includes('Last answer'));
+  });
+  expect(landed, 'the saves this tab waited for include the cell just typed').toBe(true);
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const { loadShows } = await __noacgImport('/src/model/shows.ts');
+        const rows = loadShows().find((s) => s.name === 'Turn Fast')?.datasets?.[0]?.rows ?? [];
+        return rows.some((r) => Object.values(r.values).includes('Last answer'));
+      }),
+    )
+    .toBe(true);
 });
 
 test('an armed row or column delete still deletes on the second click after focus moved away (#792)', async ({ page }) => {
