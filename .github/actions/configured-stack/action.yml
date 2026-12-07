@@ -236,7 +236,7 @@ runs:
       run: |
         set -euo pipefail
         db_container="$(docker ps --filter "label=com.supabase.cli.project=${NOACG_STACK_PROJECT}" --filter 'name=supabase_db_' --format '{{.Names}}')"
-        for f in supabase/migrations/0121_publish_reads_stamp.sql supabase/migrations/0126_team_designs.sql supabase/migrations/0132_publish_head_stamps.sql; do
+        for f in supabase/migrations/0121_publish_reads_stamp.sql supabase/migrations/0126_team_designs.sql supabase/migrations/0132_publish_head_stamps.sql supabase/migrations/0133_publish_head_readers.sql; do
           out="$( { echo 'begin;'; cat "$f"; echo 'rollback;'; } | docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q 2>&1)" || { printf '%s\n' "$out"; exit 1; }
           # A check that skipped proved nothing: here it must run.
           if grep -q 'skipped' <<<"$out"; then

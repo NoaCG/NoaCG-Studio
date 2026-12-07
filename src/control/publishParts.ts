@@ -17,6 +17,7 @@ import { canonicalJson, diff, digest128, storedMap, type PatchOp, type UnitMap }
 import type { OutputGraphicSpec, OutputPayload, PanelGraphicSpec } from './hostedControl';
 import type { PayloadVersion } from './payloadVersion';
 import { publishedBoxesOf, type PublishedBox } from './keptGeometry.ts';
+import { readPublishedKeys } from './publishedRead';
 
 type Sb = NonNullable<Awaited<ReturnType<typeof getSupabase>>>;
 
@@ -270,7 +271,10 @@ const publishedBoxes = new Map<string, Promise<BoxSnapshot | null>>();
 /** Read the stored publication's stamp and cue boxes in one request (null: the read failed). */
 export function readPublishedBoxes(sb: Sb, showId: string): Promise<BoxSnapshot | null> {
   const read = (async (): Promise<BoxSnapshot | null> => {
-    const { data, error } = await sb.from('control_shows').select('cues:output->cues, ver:output->ver').eq('id', showId).maybeSingle();
+    // The cues from the head while it is current (#2670); an instance behind 0118 has no
+    // `published_ver`, and then both come from the payload.
+    let { data, error } = await readPublishedKeys(sb, showId, ['cues']);
+    if (error?.code === '42703' && /published_ver/.test(error.message)) ({ data, error } = await readPublishedKeys(sb, showId, ['cues'], { stamp: 'output->ver' }));
     const row = data as { cues?: unknown; ver?: { n?: unknown; at?: unknown; g?: unknown } | null } | null;
     const ver = stampKey(row?.ver);
     return error || !ver ? null : { ver, boxes: publishedBoxesOf(row?.cues, row?.ver?.g) };
