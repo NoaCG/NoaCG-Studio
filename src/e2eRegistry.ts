@@ -238,13 +238,14 @@ import * as m234 from './validation/fieldPaint.ts';
 import * as m235 from './validation/productionGate.ts';
 import * as m236 from './validation/publishGate.ts';
 import * as m237 from './validation/runtimeBench.ts';
-import * as m238 from './validation/structuralIntentCheck.ts';
-import * as m239 from './validation/templateBench.ts';
-import * as m240 from './validation/validateTemplate.ts';
-import * as m241 from './video/bridgeRegistry.ts';
-import * as m242 from './video/compile.ts';
-import * as m243 from './video/hyperframes/bridge.ts';
-import * as m244 from './video/hyperframes/validate.ts';
+import * as m238 from './validation/stressValues.ts';
+import * as m239 from './validation/structuralIntentCheck.ts';
+import * as m240 from './validation/templateBench.ts';
+import * as m241 from './validation/validateTemplate.ts';
+import * as m242 from './video/bridgeRegistry.ts';
+import * as m243 from './video/compile.ts';
+import * as m244 from './video/hyperframes/bridge.ts';
+import * as m245 from './video/hyperframes/validate.ts';
 
 export const MODULES: Record<string, unknown> = {
   '/e2e/_env-probe.ts': m0,
@@ -485,13 +486,14 @@ export const MODULES: Record<string, unknown> = {
   '/src/validation/productionGate.ts': m235,
   '/src/validation/publishGate.ts': m236,
   '/src/validation/runtimeBench.ts': m237,
-  '/src/validation/structuralIntentCheck.ts': m238,
-  '/src/validation/templateBench.ts': m239,
-  '/src/validation/validateTemplate.ts': m240,
-  '/src/video/bridgeRegistry.ts': m241,
-  '/src/video/compile.ts': m242,
-  '/src/video/hyperframes/bridge.ts': m243,
-  '/src/video/hyperframes/validate.ts': m244,
+  '/src/validation/stressValues.ts': m238,
+  '/src/validation/structuralIntentCheck.ts': m239,
+  '/src/validation/templateBench.ts': m240,
+  '/src/validation/validateTemplate.ts': m241,
+  '/src/video/bridgeRegistry.ts': m242,
+  '/src/video/compile.ts': m243,
+  '/src/video/hyperframes/bridge.ts': m244,
+  '/src/video/hyperframes/validate.ts': m245,
 };
 
 export const LAZY: Record<string, () => Promise<unknown>> = {

@@ -18,7 +18,7 @@
 // horizontal split is the structure a reader recognises before they read a word of it.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { maskLine, maskLines } from '../shared/standard';
+import { keepWordsWholeCss, maskLine, maskLines } from '../shared/standard';
 import { defineVariant } from './shared';
 
 export const lt59: TemplateVariant = defineVariant(
@@ -123,10 +123,10 @@ ${maskLines([maskLine('lower-third', o, 3, 'lower-third-publication', '        '
   color: var(--label-color);  /* the family's label colour - editorial accents its kickers */
 }
 
-/* The byline column. min-width:0 is load-bearing - a grid item refuses to shrink by default,
-   which is exactly what pushes a long name past the paper's edge. */
+/* The byline column. Its minimum is the name's longest word (min-width: auto, see
+   keepWordsWholeCss below), held by its max-width, so a long name wraps at its spaces and
+   hyphens inside its OWN column rather than being squeezed by the folio beside it. */
 .lower-third-byline {
-  min-width: 0;  /* lets a long name wrap instead of widening the strap */
   max-width: calc(560px * var(--scale));  /* an extreme name wraps in its OWN column */
   margin-top: calc(10px * var(--scale));  /* separates the byline from the kicker above it */
 }
@@ -176,7 +176,9 @@ ${maskLines([maskLine('lower-third', o, 3, 'lower-third-publication', '        '
 .lower-third-role:empty,
 .lower-third-publication:empty {
   display: none;  /* an empty field takes no space at all */
-}`,
+}
+
+${keepWordsWholeCss('lower-third', 'lower-third-writer')}`,
     hasAccent: true,
   }),
 );
