@@ -1,5 +1,7 @@
 # GSAP inventory and clarification request
 
+**Resolved 2026-12-07.** GSAP's CEO answered in writing; see [Written disposition](#written-disposition-2026-12-07).
+
 This is E1 evidence on product `361cb6f628df0a44d410954aae527cde976d1750`.
 The September 5 [decision](../../STACK_FRESHNESS.md#L271) deferred outreach for
 six months. The [November 8 launch receipt](https://github.com/NoaCG/NoaCG-Studio/blob/4cf522a32bf34cd743b38744aba51f6ccb0ae1e9/kit/state.json)
@@ -125,3 +127,32 @@ resolution, is still an explicit OW1/G07 prerequisite. The technical inventory
 is not legal clearance. The finished owner request above remains ready and
 unchanged; the owner sends it. No vendor reply or real host/operator availability
 was used as a Cloud preparation exit condition.
+
+## Written disposition, 2026-12-07
+
+The owner sent the request above. Jack Doyle, GSAP's CEO, replied by email to the owner
+(received 2026-12-07; the owner holds the original). In summary:
+
+- NoaCG's current scope appears covered by the GSAP Standard License: a specialized tool
+  for creating and operating live broadcast graphics, exporting for CasparCG, OBS, vMix,
+  SPX and OGraf. It is not a website builder or a general-purpose web-animation product
+  competing with Webflow.
+- NoaCG may bundle the official, unmodified GSAP core, with its copyright notices, in
+  downloadable HTML and OGraf graphics, offline or third-party playout packages, and
+  packages generated through the NoaCG CLI.
+- NoaCG should keep stating that GSAP is a separately licensed third-party component under
+  the GSAP Standard License, not AGPL-3.0 or the CLI's Apache-2.0. GSAP speaks only for its
+  own side and does not certify compatibility with AGPL or any other licence, but its
+  licence does not prevent the distribution model described.
+- No extra attribution is required. Mentioning GSAP in the repository or third-party
+  notices is appreciated.
+- The confirmation covers the current Studio, hosted service, exports and CLI workflow.
+
+**Check back with GSAP before any of these:** NoaCG becomes a general-purpose visual
+timeline or keyframe editor; it exports reusable animation code for ordinary websites; it
+adds substantially broader animation-authoring capabilities; or its ownership, market or
+commercial model changes materially.
+
+What follows for the code: ship GSAP unmodified with its notice (already true; the bytes
+and SHA-256 above are the upstream build). The earlier "preserve replaceability" hold is
+no longer a licence requirement; keeping GSAP behind its one seam remains good design.

@@ -396,14 +396,14 @@ prompt's own ordering.
 | atem-connection, casparcg-connection, Companion, Sofie | MIT | reusable anywhere, any tier |
 | NDI SDK | royalty-free, EULA obligations | per `docs/NATIVE_PLAYOUT_RESEARCH.md` §5: EULA coverage, ndi.video links, version currency |
 | Remotion | custom, non-OSI | already quarantined (exact-pinned separate packages, sandboxed player-host) - keep |
-| GSAP | custom "Standard No-Charge" (free since Webflow, 2025-04), non-OSI | **owner action (amendment 4): obtain written clarification from Webflow/GSAP** on the prohibited-uses clause - the licence prohibits use "in tools that allow users to build visual animations without code" that compete with *Webflow's visual animation building*, and NoaCG is a no-code animation tool. Until an answer arrives, **preserve replaceability**: GSAP stays behind its one seam (the bundled `src/assets/gsap.min.js` plus the frozen emitted interpreter - `NOACG_ANIM` itself is declarative data), and no new GSAP-only surface area is added |
+| GSAP | custom "Standard No-Charge" (free since Webflow, 2025-04), non-OSI | **Resolved 2026-12-07:** GSAP's CEO confirmed in writing that the current broadcast-focused Studio, hosted service, exports and CLI workflow are covered, and that the unmodified GSAP core with its notices may ship inside exported graphics and packages. Check back with GSAP if NoaCG becomes a general-purpose timeline/keyframe editor, exports animation code for ordinary websites, or changes ownership, market or commercial model. Record: [`docs/work-specs/editor-r1-5/gsap.md`](work-specs/editor-r1-5/gsap.md#written-disposition-2026-12-07) |
 
 So "OGraf is MIT" holds, and the wider plan's licensing is clean **provided the boundaries hold**:
 GPL/AGPL material never enters the MIT CLI or any permissive package; any future native renderer is
 its own AGPLv3 process; DeckLink headers only, never SDK samples; Remotion stays quarantined. GSAP
 is the one item resolved by escalation rather than assumption: the defence (broadcast graphics are
-not Webflow website animation; we emit real GSAP code) is plausible but unconfirmed, so written
-clarification is sought and replaceability is preserved until it arrives.
+not Webflow website animation) was confirmed in writing by GSAP on 2026-12-07, for the current
+scope.
 
 ## 12. Sequencing - what moves when
 
