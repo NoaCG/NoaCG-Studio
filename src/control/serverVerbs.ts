@@ -295,15 +295,22 @@ export function changeEnding(
   if (!turns) endingTurns.set(store.ownership, (turns = new Map()));
   const at = slotAddress(live.slot);
   const prev = turns.get(at);
-  const run = prev ? prev.then(() => sendEnding(store, io, intent)) : sendEnding(store, io, intent);
-  const tail = run.then(() => undefined, () => undefined);
+  // After an answer that never came, what is on air is not known and that change may still land
+  // after this one: said, not sent, until the slot's turns run out.
+  const run = prev
+    ? prev.then((unknown) => unknown
+      ? { ok: false, note: `${intent.label}: this ending was not sent, because the one before it was not confirmed. Check the output.`, accepted: [] }
+      : sendEnding(store, io, intent))
+    : sendEnding(store, io, intent);
+  const tail = Promise.all([prev, run]).then(([unknown, outcome]) => !!unknown || !!outcome?.uncertain, () => true);
   turns.set(at, tail);
   void tail.then(() => { if (turns.get(at) === tail) turns.delete(at); });
   return run;
 }
 
-/** The last ending change sent or waiting on each slot, per store's ownership part. */
-const endingTurns = new WeakMap<object, Map<string, Promise<void>>>();
+/** The last ending change sent or waiting on each slot, per store's ownership part: true when an
+ *  answer in its turns never came. */
+const endingTurns = new WeakMap<object, Map<string, Promise<boolean>>>();
 
 async function sendEnding(
   store: Pick<ServerPlayoutStore, 'ownership' | 'timing' | 'apply'>,
@@ -337,6 +344,7 @@ async function sendEnding(
   const action = endingAction(cue, item, live.slot, members);
   if (!action) return null;
   const result = await io.act(settings, action);
+  if (result.uncertain) return { ok: false, note: `${label}: the new ending was sent but not confirmed: ${result.detail}`, accepted: [], uncertain: true, sentTo: live.slot };
   if (result.state !== 'ok') return refused(result.detail);
   // A warning means a line after the first did not go. Loop's first line turns the loop on, so the
   // clip loops; every other ending's last line turns it off, so the clip still loops.
