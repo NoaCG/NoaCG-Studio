@@ -204,7 +204,9 @@ never invent one they did not give.
   logo, and never boxes of different colours: a viewer sees tiles stuck onto the graphic. The
   validator does not check that an `images/` file exists, so see the logo in the frames.
 - **A font** is bundled into `fonts/` with `@font-face` only when its licence allows that (an open
-  licence such as the OFL most Google Fonts carry, with the licence text copied beside it). A
+  licence such as the OFL most Google Fonts carry, with the licence text copied beside it). `noacg
+  fonts` lists the faces NoaCG already ships; `noacg fonts add "<family>" <dir>` does the rest for a
+  Google font (files, licence, `@font-face`) and refuses one whose licence it cannot check. A
   commercial font: ask the user for its files and their licence, or use a close free font and say so.
 - **Report it** in the final report, the one with the links, even when an earlier message said
   it: the colours, fonts and logo you used and where each came from (a colour the user named is

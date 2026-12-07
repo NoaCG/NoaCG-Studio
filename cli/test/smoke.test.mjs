@@ -53,6 +53,47 @@ test('types lists the registry', { skip }, async () => {
   assert.ok(json.types.some((t) => t.id === 'scoreboard'));
 });
 
+test('fonts lists the bundled faces, with the rules a css/template.css needs', { skip }, async () => {
+  const r = await run(['fonts', '--json']);
+  assert.equal(r.code, 0, r.stderr);
+  const inter = JSON.parse(r.stdout).fonts.find((f) => f.id === 'inter');
+  assert.ok(inter, 'inter is bundled');
+  assert.equal(inter.stack, '"Inter", Arial, sans-serif');
+  assert.ok(inter.css.includes('url("../fonts/inter.woff2")'), inter.css);
+});
+
+/** `fonts add` reaches Google's real servers; offline, the fixture tests in fonts.test.mjs stand. */
+async function googleUp() {
+  try {
+    return (await fetch('https://raw.githubusercontent.com/google/fonts/main/ofl/lexend/METADATA.pb', { signal: AbortSignal.timeout(5000) })).ok;
+  } catch {
+    return false;
+  }
+}
+const skipGoogle = skip || ((await googleUp()) ? false : 'Google Fonts is not reachable from here');
+
+test('fonts add puts a Google family into a scaffold, and validate passes painting with it', { skip: skipGoogle }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
+  const pkg = path.join(dir, 'lower-third');
+  assert.equal((await run(['scaffold', '--fields', 'Name:text=Anna Virtanen,Title:text=Reporter', '--name', 'Lower third', '--out', pkg])).code, 0);
+  const add = await run(['fonts', 'add', 'Lexend', pkg, '--json']);
+  assert.equal(add.code, 0, add.stderr);
+  const added = JSON.parse(add.stdout);
+  assert.ok(added.files.includes('fonts/lexend-OFL.txt'));
+  for (const file of added.files) assert.ok((await fs.stat(path.join(pkg, file))).size > 0, file);
+  const cssPath = path.join(pkg, 'css', 'template.css');
+  const css = await fs.readFile(cssPath, 'utf8');
+  assert.ok(css.includes('SIL OPEN FONT LICENSE'), 'the licence text is in the stylesheet');
+  await fs.writeFile(cssPath, css.replace(/--font-heading:[^;]+;/, `--font-heading: ${added.stack};`));
+  const v = await run(['validate', pkg, '--json']);
+  const vj = JSON.parse(v.stdout);
+  assert.equal(vj.ok, true, `validate not ok: ${JSON.stringify(vj.validation?.merged?.errors)}`);
+  assert.equal(v.code, 0);
+  // The generated half carries the face and its licence, so they reach every export.
+  const generated = await fs.readFile(path.join(pkg, 'graphic.mjs'), 'utf8');
+  assert.ok(generated.includes('lexend-latin.woff2') && generated.includes('Lexend Project Authors'));
+});
+
 test('scaffold -> validate -> inspect -> screenshot on a neutral scoreboard', { skip }, async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-smoke-'));
   const pkg = path.join(dir, 'football-scoreboard');
