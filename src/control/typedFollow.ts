@@ -25,8 +25,9 @@
 // page restores only while it holds a Web Lock named for the production and that id
 // (`holdTabAlone`): a copy made while the mark was gone (the page it copied in the back-forward
 // cache) keeps both, and the lock decides between the two pages. A reload clears the mark and frees
-// the lock as the old page goes, and the new page keeps the id. A page opened in another tab follows nothing until its own next Take or Update, nor
-// does any page once the following page is closed (a plan for that is on #3085).
+// the lock as the old page goes, and the new page keeps the id. A page opened in another tab
+// follows nothing until its own next Take or Update, nor does any page once the following page is
+// closed (a plan for that is on #3085).
 //
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
@@ -236,12 +237,9 @@ export function openTabPage(showId: string, tab: TabStorage | null = browserTab(
   const copy = tryIt(() => tab.storage.getItem(open) === '1', false);
   // A copy that could not drop the memory keeps the copied id: the lock still refuses it.
   const dropped = copy && tryIt(() => (tab.storage.removeItem(key), true), false);
-  let id = dropped ? null : tryIt(() => tab.storage.getItem(lockKey), null);
-  if (!id || !LOCK_ID.test(id)) {
-    id = freshLockId();
-    const fresh = id;
-    tryIt(() => tab.storage.setItem(lockKey, fresh), undefined);
-  }
+  const kept = dropped ? null : tryIt(() => tab.storage.getItem(lockKey), null);
+  const id = kept && LOCK_ID.test(kept) ? kept : freshLockId();
+  if (id !== kept) tryIt(() => tab.storage.setItem(lockKey, id), undefined);
   mark();
   // Into the back-forward cache and out again: the same page, open again.
   const offs = [tab.on('pagehide', unmark), tab.on('pageshow', mark)];
@@ -294,7 +292,8 @@ export async function restoreTab(
 /**
  * Holds a Web Lock named `name` while `until` is not aborted, and answers whether it got it within
  * `waitMs`. A reloaded page gets it once the page it replaces has gone (the wait covers the moment
- * between); a duplicated tab that kept the copied id (`openTabPage`) finds it held by the page it copied. No Locks API proves nothing: false.
+ * between); a duplicated tab that kept the copied id (`openTabPage`) finds it held by the page it
+ * copied. No Locks API proves nothing: false.
  */
 export function holdTabAlone(name: string, until: AbortSignal, waitMs = 2000): Promise<boolean> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
