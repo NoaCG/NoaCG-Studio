@@ -12,7 +12,8 @@
 // (RETRY_TITLE) when a later run may finish its work with nobody acting (files still held after a
 // clean push, a lock it could not get, a project that did not answer), or `Migrations settled`
 // otherwise (applied, up to date, refused, or a failed push: those need a person or nothing). So
-// the newest run, by when it started (a landing's post-land, or an earlier tick), says it:
+// the newest run on main, by when it started (a landing's post-land, or an earlier tick, scheduled or
+// dispatched by hand: the runs are listed by branch, never by event), says it:
 //   - a retry line: run, and pass on the alarms it raised (`standing`);
 //   - only settled lines (or post-land's "no token" notice): nothing to retry until a landing;
 //   - a tick whose `held` job decided "nothing held" and so skipped its push: nothing;

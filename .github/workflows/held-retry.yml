@@ -20,15 +20,25 @@
 # rather than 48 times a day: an alarm the previous run already raised (`standing`) is reported as a
 # warning, while a new or changed alarm is red at once and landings stay red as before; and the
 # advisors are asked only when the tick applied something.
+#
+# GITHUB DROPS MOST TICKS. The schedule is registered and valid, but GitHub delays scheduled runs
+# under load and drops some (docs: events-that-trigger-workflows, `schedule`). Here that is most of
+# them: production-load's 30-minute cron has fired 1 to 5 times a day since 2026-11-03, not 48. So a
+# tick is a best effort, and `workflow_dispatch` lets a person or agent start one on `main` by hand
+# (`gh api -X POST repos/<repo>/actions/workflows/held-retry.yml/dispatches -f ref=main`). A dispatched
+# run is read back like a scheduled one. Only `main` pushes: a dispatch from another branch stops at
+# `held`, so it never applies that branch's migrations, and its own concurrency group keeps it from
+# replacing a pending tick on `main`.
 name: Held migrations retry
 
 on:
   schedule:
     # Twice an hour, off the :00 and :30 rush and off the repo's other crons.
     - cron: '22,52 * * * *'
+  workflow_dispatch: {}
 
 concurrency:
-  group: held-retry
+  group: held-retry-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -37,6 +47,7 @@ permissions:
 jobs:
   held:
     name: Anything held
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

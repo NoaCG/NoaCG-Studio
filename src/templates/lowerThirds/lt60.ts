@@ -15,7 +15,7 @@
 // cannot leave case to whatever the operator types.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { maskLine, maskLines } from '../shared/standard';
+import { keepWordsWholeCss, maskLine, maskLines } from '../shared/standard';
 import { defineVariant } from './shared';
 
 export const lt60: TemplateVariant = defineVariant(
@@ -57,9 +57,10 @@ export const lt60: TemplateVariant = defineVariant(
   (o) => ({
     html: `    <!-- Lowercase Quiet: name column, hairline, role column. No caps, no accent bar. -->
     <div class="lower-third-box">
-${maskLines([
-  maskLine('lower-third', o, 0, 'lower-third-quiet-name', '      '),
-])}
+      <!-- The first column: the name, in its own capped column. -->
+      <div class="lower-third-name-column">
+${maskLines([maskLine('lower-third', o, 0, 'lower-third-quiet-name', '        ')])}
+      </div>
       <!-- The second column: the role over the show, both small and firm. -->
       <div class="lower-third-aside">
 ${maskLines([
@@ -82,10 +83,15 @@ ${maskLines([
   box-shadow: var(--panel-shadow);  /* one soft lift off the picture */
 }
 
+/* The name's column. Its minimum is the name's longest word (min-width: auto, see
+   keepWordsWholeCss below), held by its max-width, so a long name wraps at its spaces and
+   hyphens rather than being squeezed by the role column beside it. */
+.lower-third-name-column {
+  max-width: calc(620px * var(--scale));  /* an extreme name wraps in its OWN column */
+}
+
 /* The name - the lightest weight in the catalog, and still the first thing read. */
 .lower-third-quiet-name {
-  min-width: 0;  /* a grid item refuses to shrink by default; this is what lets a long name wrap */
-  max-width: calc(620px * var(--scale));  /* an extreme name wraps in its OWN column */
   font-size: calc(58px * var(--scale) * var(--type-scale));  /* display scale - size carries what weight gives up */
   font-weight: 200;  /* the design's whole argument: hierarchy without heaviness */
   line-height: 1.1;  /* light type needs a little more room between rows */
@@ -131,7 +137,9 @@ ${maskLines([
 .lower-third-role:empty,
 .lower-third-show:empty {
   display: none;  /* an empty field takes no space at all */
-}`,
+}
+
+${keepWordsWholeCss('lower-third', 'lower-third-quiet-name')}`,
     // No .lower-third-accent element: this design's accent dose is the role's colour, and an
     // accent BAR would undo the point of a strap whose only drawn mark is one hairline.
     hasAccent: false,
