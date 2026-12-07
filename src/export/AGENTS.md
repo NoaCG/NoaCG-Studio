@@ -140,7 +140,7 @@ export-time reflow, stretching, or cropping.
   CustomEvent `msgs` for its own name and `?stream=` through the relay's command path, also over
   file://, and holds commands until fonts and sounds are ready so the autoplay's baked values
   never land on a take. A Bridge command is not in the relay's log, so on an http `?stream=`
-  instance a relay boot recovery replays relay rows only. Pinned by the noacg event case there.
+  instance a relay boot recovery replays relay rows only (#3054). Pinned by the noacg event case there.
 - **targets/h2r.ts** - H2R Custom HTML: GDD block from DataFields + play()-toggle shim.
 - **targets/casparcg.ts** - selfContained + JSON/XML data shim. Receiver + controlpanel.html
   bundled (`inlineAssets`, because the package is one file). **It carried neither until
