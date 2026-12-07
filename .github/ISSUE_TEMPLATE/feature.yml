@@ -1,0 +1,26 @@
+name: Feature request
+description: Something you want NoaCG to do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        [ROADMAP.md](https://github.com/NoaCG/NoaCG-Studio/blob/main/ROADMAP.md) shows where the project is going.
+        Want NoaCG to work with another playout system? Use the playout system request instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you are trying to do
+      description: The job in your production, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: How you picture it working. A rough idea is fine.
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What you do now
+      description: Any workaround or other tool you use for this today.

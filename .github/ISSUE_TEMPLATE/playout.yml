@@ -1,0 +1,57 @@
+name: Playout system request
+description: Ask for NoaCG to work with a playout or streaming system it does not support yet.
+labels: [enhancement, "area: playout"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        NoaCG plays graphics through browser sources, NoaCG Bridge to CasparCG, and exports for OGraf, CasparCG, SPX Graphics, H2R Graphics, LiveOS, OBS and vMix.
+        [Adding a playout system](https://github.com/NoaCG/NoaCG-Studio/blob/main/docs/playout/ADD_A_PLAYOUT_SYSTEM.md) explains what support takes, if you want to help build it.
+  - type: input
+    id: system
+    attributes:
+      label: Playout system
+      description: Its name, and the version you use.
+      placeholder: Example Playout 4.2
+    validations:
+      required: true
+  - type: input
+    id: docs
+    attributes:
+      label: Link to its graphics or template documentation
+      placeholder: https://
+  - type: dropdown
+    id: loads
+    attributes:
+      label: How it loads graphics
+      description: Pick every one you know it supports.
+      multiple: true
+      options:
+        - HTML templates
+        - Browser source (a web page URL)
+        - OGraf
+        - Its own template format
+        - I do not know
+  - type: dropdown
+    id: need
+    attributes:
+      label: What you need
+      multiple: true
+      options:
+        - Export graphics as files it can load
+        - Control graphics on it live from NoaCG Playout
+        - Something else (say what below)
+    validations:
+      required: true
+  - type: textarea
+    id: production
+    attributes:
+      label: How you would use it
+      description: The kind of production and how the graphics are run on it.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Helping
+      options:
+        - label: I can test a build on this system.
+        - label: I would like to help build the support.

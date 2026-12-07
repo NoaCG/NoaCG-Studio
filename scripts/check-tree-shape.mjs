@@ -55,6 +55,9 @@ export const ALLOWED_ROOT_ENTRIES = new Set([
   // no other location works: a CONTRIBUTING.md elsewhere never appears in the "new issue" and
   // "open a pull request" prompts, and SECURITY.md elsewhere never fills the Security tab.
   'CODE_OF_CONDUCT.md', 'CONTRIBUTING.md', 'SECURITY.md',
+  // The public roadmap, generated from docs/GOALS.md by scripts/roadmap.mjs: the root is where a
+  // visitor on GitHub looks for it.
+  'ROADMAP.md',
   'LICENSE',
   // `agents/` holds Claude Managed Agents definitions in the layout `ant apply` reads (one folder
   // per agent: agent.md, environment.yaml, the claude-lock files the sync writes), synced by
