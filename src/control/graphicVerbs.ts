@@ -1233,6 +1233,22 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
           ? (baseOf(graphic, key, undefined) ?? values[key] ?? (button.adjust && key in button.adjust ? '0' : ''))
           : values[key];
     const { payload, fields: adjusted } = io.pressSend(button, bound, valueOf);
+    // One press per bound field the button moves, each with its own delta, declared figure or line.
+    // A list press is the operation and its line, never a list counted from this page's tree: the
+    // server decides on the stored list (#2631), so a remove of a line this page has not seen yet
+    // still goes. A source that reads empty moves nothing. Read with the payload, before the send books
+    // this press's own figures, so a button that also moves its source adds the line it showed.
+    const lines = (moves: Record<string, string> | undefined) =>
+      Object.entries(moves ?? {}).flatMap(([key, source]) => {
+        const line = String(valueOf(source) ?? '').trim();
+        return bound[key] && line ? [{ path: bound[key], line }] : [];
+      });
+    const presses: BoundPress[] = [
+      ...Object.entries(button.adjust ?? {}).flatMap(([key, by]) => (bound[key] ? [{ path: bound[key], by }] : [])),
+      ...Object.entries(button.set ?? {}).flatMap(([key, text]) => (bound[key] ? [{ path: bound[key], text }] : [])),
+      ...lines(button.add).map(({ path, line }) => ({ path, add: line })),
+      ...lines(button.remove).map(({ path, line }) => ({ path, remove: line })),
+    ];
     const msg = payload ? { t: 'event' as const, event: button.event, payload } : { t: 'event' as const, event: button.event };
     // THE SHARED VALUE MOVES ONLY IF THE EVENT WENT: the tree write is a separate row, so nothing
     // but this order keeps the two in step.
@@ -1265,21 +1281,6 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // lands once; refused, or failed with an answer, nothing moves.
     const unknown = !outcome.ok && outcome.uncertain === true;
     if (!went && !unknown) return doneOf(outcome, graphic);
-    // One press per bound field the button moves, each with its own delta, declared figure or line.
-    // A list press is the operation and its line, never a list counted from this page's tree: the
-    // server decides on the stored list (#2631), so a remove of a line this page has not seen yet
-    // still goes. A source that reads empty moves nothing.
-    const lines = (moves: Record<string, string> | undefined) =>
-      Object.entries(moves ?? {}).flatMap(([key, source]) => {
-        const line = String(valueOf(source) ?? '').trim();
-        return bound[key] && line ? [{ path: bound[key], line }] : [];
-      });
-    const presses: BoundPress[] = [
-      ...Object.entries(button.adjust ?? {}).flatMap(([key, by]) => (bound[key] ? [{ path: bound[key], by }] : [])),
-      ...Object.entries(button.set ?? {}).flatMap(([key, text]) => (bound[key] ? [{ path: bound[key], text }] : [])),
-      ...lines(button.add).map(({ path, line }) => ({ path, add: line })),
-      ...lines(button.remove).map(({ path, line }) => ({ path, remove: line })),
-    ];
     const landed = presses.length > 0 ? p.pressBound(presses) : null;
     if (!went) return doneOf(outcome, graphic);
     return landed ? { done: doneOf(outcome, graphic), landed } : doneOf(outcome, graphic);

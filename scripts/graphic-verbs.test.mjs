@@ -1583,6 +1583,16 @@ test('a bound add or remove goes after the event as the list operation with its 
   assert.equal(r.log.filter(([k]) => k === 'writeLive').length, 0, 'a bound field is not a cue value');
 });
 
+test('a bound add reads its source as the press showed it, before the send books a figure the same button moves (#2631, Codex on #3172)', async () => {
+  const airCue = graphicCue('b1', 'Board', { guess: '0' });
+  const r = rig({ aired: { Board: { guess: '7' } }, bound: { Board: { called: 'board.called' } }, tree: { Board: { called: 'A1' } } });
+  const pressing = r.verbs.event(sel({ selectedGraphic: 'Board', selectedLayerLive: true, airCue }), { event: 'call', adjust: { guess: 1 }, add: { called: 'guess' } });
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await pressing;
+  assert.deepEqual(r.log.filter(([k]) => k === 'press'), [['press', 'board.called add 7']]);
+});
+
 test('every live press on a graphic waits for the one before it on that graphic, bound or not; another graphic does not wait (F2)', async () => {
   const tree = { Score: { home: '2' } };
   const r = rig({ bound: { Score: { home: 'match.home' } }, tree });
