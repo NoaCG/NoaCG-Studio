@@ -17,6 +17,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const { cueFieldsKey, RUNDOWN_CHANGED } = await import('../src/model/rundownHistory.ts');
+const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const {
   MESSAGE_CARDS,
   destinationRefusal,
@@ -298,6 +299,31 @@ test('a prepare never overwrites a sample cue edited elsewhere after the pick re
   assert.equal(four.state.show.cues.length, 1);
   assert.deepEqual(four.state.show.cues[0].values, prepared);
   assert.equal(four.state.show.cues[0].label, 'How did you prepare?');
+});
+
+test('on a team production a prepare racing a teammate edit of the sample keeps both: the message takes a new cue (#3124)', async () => {
+  const seeded = { id: 'seeded', sourceId: 'g-qa', label: 'House Q&A', values: Object.fromEntries(qa.template.fields.map((x) => [x.field, x.value])) };
+  const base = show([qa], { teamId: 'team', cues: [seeded] });
+  // The teammate's edit of the sample reaches the server first; this tab has not seen it yet.
+  const theirs = structuredClone(base);
+  Object.assign(theirs.cues[0], { label: 'Their cue', values: { ...seeded.values, f1: 'Their question', f3: 'Ana' } });
+  const { state, deps } = harness(base);
+  // The team save takes no compare: it is refused and merged onto theirs (backend/teamProductions.ts).
+  deps.commit = async () => {
+    state.show = mergeTeamShow(base, state.show, theirs, '2026-10-20T12:00:01.000Z').doc;
+    return null;
+  };
+  const result = await stageMessage(base, candidate('t1'), { graphicId: 'g-qa', cueId: 'seeded', sample: true }, deps);
+  assert.equal(result.ok, true);
+  const kept = state.show.cues.find((c) => c.id === 'seeded');
+  assert.equal(kept.label, 'Their cue', "the teammate's edit is kept");
+  assert.equal(kept.values.f1, 'Their question');
+  // The message marked used is really in a cue: the one the result names.
+  assert.deepEqual(state.used, ['t1']);
+  assert.notEqual(result.cueId, 'seeded');
+  const landed = state.show.cues.find((c) => c.id === result.cueId);
+  assert.equal(landed?.values.f1, 'How did you prepare?');
+  assert.equal(landed.stagedFrom.candidateId, 't1');
 });
 
 test('a refused write is said, and a cue removed meanwhile is refused, marking nothing used', async () => {
