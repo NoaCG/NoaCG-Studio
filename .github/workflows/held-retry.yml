@@ -47,12 +47,14 @@ jobs:
       run: ${{ steps.decide.outputs.run }}
       standing: ${{ steps.decide.outputs.standing }}
     steps:
+      # The three files the decision loads, and the runner's own Node: it uses builtins only.
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: scripts
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
+          sparse-checkout: |
+            scripts/held-retry.mjs
+            scripts/migration-notices.mjs
+            scripts/gh-retry.mjs
+          sparse-checkout-cone-mode: false
       - name: Decide
         id: decide
         env:
@@ -78,11 +80,11 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      # No npm install: db-push, migration-drift and the advisors import Node builtins and each other
+      # only, and an install would cost every tick minutes while a show is on air.
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-          cache: npm
-      - uses: ./.github/actions/node-modules
       - uses: supabase/setup-cli@v1
         with:
           version: 2.111.0

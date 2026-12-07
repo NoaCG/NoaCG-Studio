@@ -29,7 +29,8 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { RETRY_TITLE, SETTLED_TITLE } from './db-push.mjs';
+import { withRetries } from './gh-retry.mjs';
+import { RETRY_TITLE, SETTLED_TITLE } from './migration-notices.mjs';
 
 export const MIGRATE_JOB = 'Apply migrations';
 export const GATE_JOB = 'Anything held';
@@ -39,30 +40,32 @@ const NO_TOKEN_TITLE = 'Migrations';
 const LOOK_BACK = 8;
 const BUSY = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
 
+/** The JSON messages of the annotations titled `title`; one that does not parse is null. */
+function messages(annotations = [], title) {
+  return annotations.filter((a) => a.title === title).map((a) => {
+    try {
+      const value = JSON.parse(a.message);
+      return value && typeof value === 'object' ? value : null;
+    } catch {
+      return null;
+    }
+  });
+}
+
 /** The `Migrations to retry` lines among a job's annotations, parsed. An unreadable one still counts
  *  as something to retry, with no alarm. */
 export function retryLines(annotations = []) {
-  return annotations
-    .filter((a) => a.title === RETRY_TITLE)
-    .map((a) => {
-      try {
-        const line = JSON.parse(a.message);
-        return line && typeof line === 'object' ? line : { why: 'unreadable' };
-      } catch {
-        return { why: 'unreadable' };
-      }
-    });
+  return messages(annotations, RETRY_TITLE).map((line) => line ?? { why: 'unreadable' });
 }
 
 /**
  * What one run says, or null when it says nothing. `migrate` is its migrate job, `{ conclusion,
- * annotations }`; `gate` the same for a tick's `held` job, read only when the push was skipped. Pure.
+ * annotations }`; `gate` is `{ annotations }` of a tick's `held` job, read only when the push was skipped. Pure.
  */
 export function stateOf(migrate, gate = null) {
   if (!migrate) return null;
   if (migrate.conclusion === 'skipped') {
-    const said = (gate?.annotations ?? []).filter((a) => a.title === DECISION_TITLE).map((a) => { try { return JSON.parse(a.message); } catch { return null; } });
-    return said.some((d) => d?.reason === 'nothing') ? { pending: false, standing: [], why: 'the last tick found nothing held' } : null;
+    return messages(gate?.annotations, DECISION_TITLE).some((d) => d?.reason === 'nothing') ? { pending: false, standing: [], why: 'the last tick found nothing held' } : null;
   }
   if (migrate.conclusion !== 'success' && migrate.conclusion !== 'failure') return null;
   const lines = retryLines(migrate.annotations);
@@ -90,9 +93,9 @@ export function decide({ state, landingBusy }) {
   return { run: state.pending, reason: state.pending ? 'pending' : 'nothing', standing: state.pending ? state.standing : [], why: state.why };
 }
 
-function gh(path) {
-  return JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true }));
-}
+/** `gh api`, with a 5xx or a dropped connection asked again (gh-retry.mjs): a blip otherwise reads
+ *  as "could not tell", and the tick would push for nothing. */
+const gh = withRetries((path) => JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true })));
 
 /** Read GitHub and decide. Any error decides "run". */
 export function readAndDecide(repo, { api = gh, self = '' } = {}) {
@@ -116,7 +119,7 @@ export function readAndDecide(repo, { api = gh, self = '' } = {}) {
         const gate = job.conclusion === 'skipped' ? jobs.find((j) => j.name === GATE_JOB) : null;
         yield {
           migrate: { conclusion: job.conclusion, annotations: read ? annotations(job) : [] },
-          gate: gate ? { conclusion: gate.conclusion, annotations: annotations(gate) } : null,
+          gate: gate ? { annotations: annotations(gate) } : null,
         };
       }
     })();

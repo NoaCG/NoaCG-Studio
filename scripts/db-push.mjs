@@ -85,6 +85,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { RETRY_TITLE, SETTLED_TITLE } from './migration-notices.mjs';
 import { ambientEnv } from './read-dotenv.mjs';
 import { productionRef } from './supabase-projects.mjs';
 
@@ -2376,16 +2377,9 @@ function describeWindow(ref, quiet) {
   return `\nQuiet window on ${ref}: ${quiet.shows.length} production(s) on air: ${shown}${more}.`;
 }
 
-/** The title of the one machine-read line db-push leaves in Actions whenever a later run may finish
- *  the job with nobody acting: files still held, a lock it could not get, or a project that did not
- *  answer. `scripts/held-retry.mjs` reads it from the last post-land or retry run to decide whether
- *  the 30-minute retry (L7) has anything to do. A refusal, a drifted ledger or a clean push leave
- *  no such line: those need a person or nothing. */
-export const RETRY_TITLE = 'Migrations to retry';
-
-/** The line every other ending leaves instead, so the retry can tell "nothing to retry" from a run
- *  that never got as far as db-push (a failed setup step), which says nothing either way. */
-export const SETTLED_TITLE = 'Migrations settled';
+// THE LINES THE 30-MINUTE RETRY READS (L7; scripts/migration-notices.mjs, scripts/held-retry.mjs).
+// In Actions every run ends with one: RETRY_TITLE when a later run may finish the work with nobody
+// acting, SETTLED_TITLE otherwise.
 
 /** That line: a notice whose message is one JSON object, `{ ref, why, held, alarm }`. `alarm` is the
  *  hold's exact alarm (first held file and every reason), or null; the retry compares it whole. */

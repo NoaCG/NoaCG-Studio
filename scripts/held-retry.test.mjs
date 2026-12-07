@@ -1,4 +1,4 @@
-// guards: scripts/held-retry.mjs, scripts/db-push.mjs, .github/workflows/held-retry.yml, .github/workflows/post-land.yml
+// guards: scripts/held-retry.mjs, scripts/migration-notices.mjs, scripts/db-push.mjs, .github/workflows/held-retry.yml, .github/workflows/post-land.yml
 // The 30-minute retry of held migrations (L7, AC-9 of docs/work-specs/live-safe-migrations/spec.md;
 // #3089). The decision is pure: whether a tick pushes (something held or not), what the push then
 // does (quiet: applies; busy: holds and reports), and when a held file's alarm turns a run red.
@@ -9,8 +9,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { RETRY_TITLE, SETTLED_TITLE, alarmKey, holdAlarms, liveHold, migrationObjects, objectCatalog, readQuietWindow, reportHold, retryNotice, standingAlarms } from './db-push.mjs';
-import { DECISION_TITLE, decide, previousState, readAndDecide, retryLines, stateOf } from './held-retry.mjs';
+import { alarmKey, holdAlarms, liveHold, migrationObjects, objectCatalog, readQuietWindow, reportHold, retryNotice, standingAlarms } from './db-push.mjs';
+import { RETRY_TITLE, SETTLED_TITLE } from './migration-notices.mjs';
+import { DECISION_TITLE, GATE_JOB, MIGRATE_JOB, decide, previousState, readAndDecide, retryLines, stateOf } from './held-retry.mjs';
 
 const SETTLED = { title: SETTLED_TITLE, message: 'nothing for a later run to retry' };
 const pushed = (conclusion, annotations) => ({ migrate: { conclusion, annotations } });
@@ -133,7 +134,7 @@ test('pending or not: what the newest run that says anything decides the tick', 
   assert.equal(previousState([{ migrate: { conclusion: 'skipped' }, gate: decided('nothing') }, pushed('success', [lock])]).pending, false);
   // A tick that stood down for a landing, or whose gate failed, says nothing: look further back.
   assert.equal(previousState([{ migrate: { conclusion: 'skipped' }, gate: decided('busy') }, pushed('success', [lock])]).pending, true);
-  assert.equal(previousState([{ migrate: { conclusion: 'skipped' }, gate: { conclusion: 'failure', annotations: [] } }, pushed('success', [lock])]).pending, true);
+  assert.equal(previousState([{ migrate: { conclusion: 'skipped' }, gate: { annotations: [] } }, pushed('success', [lock])]).pending, true);
   // Cancelled, unfinished or missing: look further back.
   assert.equal(previousState([null, pushed('cancelled'), pushed(null), pushed('success', [lock])]).pending, true);
   // Nothing says: retry rather than stop.
@@ -166,8 +167,8 @@ test('the tick reads GitHub: newest run by start first, a landing in flight wins
     landings: [landing],
     ticks: [{ id: 9, status: 'in_progress', created_at: '2026-12-07T10:30:00Z' }, tick],
     jobs: {
-      1: [{ id: 11, name: 'Apply migrations', conclusion: 'success' }],
-      2: [{ id: 20, name: 'Anything held', conclusion: 'success' }, { id: 21, name: 'Apply migrations', conclusion: 'skipped' }],
+      1: [{ id: 11, name: MIGRATE_JOB, conclusion: 'success' }],
+      2: [{ id: 20, name: GATE_JOB, conclusion: 'success' }, { id: 21, name: MIGRATE_JOB, conclusion: 'skipped' }],
     },
     annotations: { 11: held, 20: [{ title: DECISION_TITLE, message: '{"run":false,"reason":"nothing"}' }] },
   };
@@ -212,6 +213,7 @@ test('the scheduled push is post-land\'s push, word for word, every 30 minutes, 
   assert.match(retry, /schedule:\n(?:\s+#[^\n]*\n)*\s+- cron: '(\d+),(\d+) \* \* \* \*'/);
   const [, a, b] = /- cron: '(\d+),(\d+) /.exec(retry);
   assert.equal(Number(b) - Number(a), 30, 'twice an hour, 30 minutes apart');
+  assert.match(retry, new RegExp(`held:\\n\\s+name: ${GATE_JOB}\\n`));
   assert.match(retry, /migrate:\n\s+name: Apply migrations\n\s+needs: held\n\s+if: \$\{\{ needs\.held\.outputs\.run == 'true' \}\}/);
   assert.match(retry, /concurrency:\n\s+group: post-land\n\s+cancel-in-progress: false/, 'never pushes beside a landing');
   assert.match(retry, /HOLD_ALARM_STANDING: \$\{\{ needs\.held\.outputs\.standing \}\}/);
