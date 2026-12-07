@@ -80,7 +80,7 @@ export function decide({ state, landingBusy }) {
 }
 
 function gh(path) {
-  return JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 }));
+  return JSON.parse(execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, windowsHide: true }));
 }
 
 /** Read GitHub and decide. Any error decides "run". */
