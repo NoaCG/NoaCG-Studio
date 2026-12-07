@@ -2599,7 +2599,7 @@ export async function followControlLog(opts: {
   /** Protocol 2: the production was published again, so every seq this page holds is from a log
    *  that is gone (a timed cue's arm rows are ordered by them, control/cueArmWire.ts). */
   onEpochReset?: () => void;
-  /** Protocol 2: the follower holds rows behind a gap or reads the tail (true), or is level (false). */
+  /** The follower reads the tail, or on protocol 2 holds rows behind a gap (true), or is level (false). */
   onBusy?: (busy: boolean) => void;
 }): Promise<() => void> {
   if (opts.seq) {
@@ -2655,7 +2655,11 @@ export async function followControlLog(opts: {
       opts.onRow(row);
     },
     onReplay: opts.onReplay,
-    onWalk: (walking) => (walking ? recovering.add(opts.showId) : recovering.delete(opts.showId)),
+    onWalk: (walking) => {
+      if (walking) recovering.add(opts.showId);
+      else recovering.delete(opts.showId);
+      opts.onBusy?.(walking);
+    },
     onHole: opts.onHole,
   });
   const { onCommand } = opts;

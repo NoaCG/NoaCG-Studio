@@ -64,7 +64,7 @@ import { mintOid, oidOf } from './commandRoads.ts';
 import { clearAllCueBatches, clearCueItems, takeCueItems } from './cueItems.ts';
 import { withPeersOff } from './ografOutcome.ts';
 import { markerAuto } from './cueAuto.ts';
-import { bootRead } from './sessionWire.ts';
+import { bootOnAir, bootRead } from './sessionWire.ts';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, isMaybeLanded, isUncertain } from './failedSends.ts';
 import { leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
@@ -757,21 +757,26 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     }
   };
   /**
-   * WHAT A RELOADED PAGE'S RESOLVE SAID IS ON AIR, for a Take that shares its layer (#2223,
-   * ./sessionWire.ts `bootRead`): {} once the boot is over or ended without an answer. While the
-   * resolve is still out the Take waits for it, within its press's own window, the bound a press
-   * waiting for the first resolve's road has (#1697); past it, the Take is not sent, since its Outs
-   * are not known. False then.
+   * WHAT A RELOADED PAGE'S BOOT SAYS IS ON AIR, for a Take that shares its layer (#2223, #3132,
+   * ./sessionWire.ts `bootOnAir`): {} once the boot is over or ended without an answer. While the
+   * resolve is still out, or the rows after it are read into the page, the Take waits, within its
+   * press's own window, the bound a press waiting for the first resolve's road has (#1697). Past it,
+   * a Take whose resolve answered goes with that answer, as it did before the rows were read; one
+   * whose resolve did not is not sent, since its Outs are not known. False then.
    */
   /** This page's Takes still out that waited for a reloaded page's resolve, by graphic: a Take on
    *  their layer released with them, or after them, takes them off too. */
   const takesOut = new Map<string, number>();
   const bootAir = (pressedAt: number): LiveCueMap | Promise<LiveCueMap | false> => {
-    const read = bootRead(session);
+    const read = bootOnAir(session);
     if (!read) return {};
-    if (!(read instanceof Promise)) return read ?? {};
+    if (!(read instanceof Promise)) return read;
     return new Promise((resolve) => {
-      const timer = io.setTimeout(() => resolve(false), Math.max(0, pressedAt + RESEND_WINDOW_MS - MIN_ATTEMPT_MS - io.now()));
+      const late = () => {
+        const said = bootRead(session);
+        resolve(said instanceof Promise ? false : (said ?? {}));
+      };
+      const timer = io.setTimeout(late, Math.max(0, pressedAt + RESEND_WINDOW_MS - MIN_ATTEMPT_MS - io.now()));
       void read.then((live) => {
         io.clearTimeout(timer);
         resolve(live ?? {});

@@ -489,6 +489,67 @@ test('a Take on a shared layer whose wait for a reloaded page\'s resolve runs ou
   await again;
 });
 
+// #3132: another screen's Take after the resolve answered is in no answer and not on this page until
+// its follow joins. A Take on a shared layer reads the rows after the resolve into the page first.
+test('a Take on a shared layer after a reloaded page\'s resolve takes off what another screen took since (#3132)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const read = [];
+  // The wire's read of the rows after the resolve: the other screen's Take of Bug, heard into the
+  // page's marker as the page's own door would (./sessionWire.ts `bootOnAir`).
+  boot.answer({}, () => {
+    read.push('rows');
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: withLiveCue(parts.air.liveCue, 'Bug', 'b1') } }));
+    return Promise.resolve({});
+  });
+  boot.end();
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.deepEqual(read, ['rows'], 'the Take reads the rows after the resolve');
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue'], 'Bug goes off with the Take');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await board;
+  assert.equal(r.liveCue().Board, 'k1');
+  // A row with no command id is only told back, as a move: it counts too.
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: {} } }));
+  const boot2 = beginBootRead(r.session);
+  boot2.answer({}, () => Promise.resolve({ Bug: 'b2' }));
+  boot2.end();
+  const again = r.verbs.take(graphicCue('k2', 'Board'));
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await again;
+  // Caught up: the marker alone decides, and a Take with no layer peers never read the rows.
+  boot2.caughtUp();
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: {} } }));
+  const after = r.verbs.take(graphicCue('k3', 'Board'));
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Board:update+Board:play+Board:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await after;
+});
+
+test('a Take whose read of the rows after a reloaded page\'s resolve runs out goes with the resolve\'s answer (#3132)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  boot.answer({ Bug: 'b0' }, () => new Promise(() => {}));
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.equal(r.sends.length, 0, 'it waits for the seed and the rows');
+  r.timers.at(-1)();
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue'], 'never refused once the resolve answered');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await board;
+  boot.end();
+  boot.caughtUp();
+});
+
 test('a Take of an imported OGraf package says it was sent, never a ✓ from the send alone (E3.2a)', async () => {
   const r = rig();
   r.page.graphics = [{ name: 'Strap' }, { name: 'Board' }];

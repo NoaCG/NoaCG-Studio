@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { claimAndApply, moveLiveCue } from '../src/control/airState.ts';
 import { withLiveCue } from '../src/control/liveCue.ts';
 import { NO_AIR, createPlayoutSession } from '../src/control/playoutSession.ts';
-import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_SPAN, SEEN_EVERY_MS, bootRead, startSessionWire } from '../src/control/sessionWire.ts';
+import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_SPAN, SEEN_EVERY_MS, bootOnAir, bootRead, startSessionWire } from '../src/control/sessionWire.ts';
 import { createSeqFollower } from '../src/control/seqFollow.ts';
 import { answersPing } from '../src/control/prepareLive.ts';
 import { REORDER_WINDOW_MS } from '../src/control/logFollow.ts';
@@ -251,6 +251,87 @@ test('THE BOOT A TAKE READS (#2223): awaited until the resolve answers, its answ
     assert.equal(bootRead(s), null);
     halt();
   }
+});
+
+test('THE BOOT\'S CATCH-UP (#3132): a Take on a shared layer reads the rows after the resolve into the page, until the follow has', async () => {
+  const NO_CLOCKS = { clocks: new Map(), pairs: new Map() };
+  for (const road of ['id', 'seq']) {
+    const wire = scriptedWire();
+    const session = createPlayoutSession('prod-1');
+    const heard = [];
+    // The page's own door: the claim drops the follow's later copy (./airState.ts `claimAndApply`).
+    const page = fakePage({
+      hear: (items) => {
+        heard.push(...items.map((i) => `${i.graphic}:${i.msg.t}`));
+        session.apply((parts) => ({ ...parts, air: claimAndApply(parts.air, items, session.applied, NO_CLOCKS, 0).air }));
+      },
+    });
+    const seqReads = [];
+    const seqTails = [];
+    const seqTail = (after, epoch) => {
+      seqReads.push(`${after} ${epoch}`);
+      const d = deferred();
+      seqTails.push(d);
+      return d.promise;
+    };
+    const resolved = road === 'seq' ? { ...RESOLVED, seq: { epoch: 'e1', from: 7, tail: seqTail } } : RESOLVED;
+    const { stop } = start(wire, page, session);
+    const early = bootOnAir(session);
+    assert.ok(early instanceof Promise, `${road}: the resolve is out`);
+    await flush();
+    wire.resolves[0].resolve({ ok: true, value: resolved });
+    await flush();
+    // Another screen takes Bug after the resolve answered, while the rows after the reports are read.
+    const peer = [
+      { id: 1001, seq: 8, graphic: 'Bug', msg: { t: 'cue', cue: 'b1', oid: 'o1' } },
+      { id: 1002, seq: 9, graphic: 'Bug', msg: { t: 'play', oid: 'o1' } },
+      { id: 1003, seq: 10, graphic: 'Feed', msg: { t: 'cue', cue: 'f1' } },
+    ];
+    const reading = bootOnAir(session);
+    assert.ok(reading instanceof Promise, `${road}: a Take on a shared layer waits for the seed and the rows`);
+    await flush();
+    assert.deepEqual(wire.calls.filter((c) => c.startsWith('tail')), [], `${road}: nothing is read before the seed`);
+    wire.replays[0].resolve([]);
+    await flush();
+    const tails = wire.calls.filter((c) => c.startsWith('tail'));
+    const history = wire.tails[0];
+    if (road === 'seq') {
+      assert.deepEqual(tails, [`tail ctl-1 ${1000 - LOG_HISTORY_SPAN}`], 'the history only');
+      assert.deepEqual(seqReads, ['7 e1', '7 e1'], 'on the numbered road, the numbered tail after the resolve\'s seq, once per Take');
+      for (const read of seqTails) read.resolve({ epoch: 'e1', rows: peer });
+    } else {
+      assert.deepEqual(tails, [`tail ctl-1 ${1000 - LOG_HISTORY_SPAN}`, 'tail ctl-1 1000', 'tail ctl-1 1000'], 'on the id road, the rows after the resolve\'s head, once per Take');
+      for (const read of wire.tails.slice(1)) read.resolve(peer);
+    }
+    assert.deepEqual(await early, { Feed: 'f1' }, `${road}: a Take pressed before the answer reads the rows too`);
+    assert.deepEqual(await reading, { Feed: 'f1' }, `${road}: a row with no command id is told back, never applied twice`);
+    assert.deepEqual(heard, ['Bug:cue', 'Bug:play', 'Bug:cue', 'Bug:play'], `${road}: the rows with an id went through the page's door`);
+    assert.deepEqual(session.air.get().liveCue, { lt: 'c1', Bug: 'b1' }, `${road}: the marker holds the other screen's Take before this page's goes`);
+    // This page's Take then takes Bug off (here, as its send would: ./graphicVerbs.ts `withPeersOff`).
+    session.apply((parts) => ({ ...parts, air: claimAndApply(parts.air, [{ graphic: 'Bug', msg: { t: 'cue', cue: null, oid: 'o2' } }, { graphic: 'Bug', msg: { t: 'stop', oid: 'o2' } }], session.applied, NO_CLOCKS, 0).air }));
+    // The history, then the follow: its catch-up replays the other screen's rows, which change nothing.
+    history.resolve([]);
+    await flush();
+    const follow = wire.follows.at(-1);
+    assert.ok(follow, `${road}: the follow started`);
+    assert.ok(bootOnAir(session) instanceof Promise, `${road}: until the follow caught up, a Take reads the rows again`);
+    follow.opts.onBusy?.(true);
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    assert.ok(bootOnAir(session) instanceof Promise, `${road}: joined, but its read is not done`);
+    for (const row of peer) follow.opts.onRow(row);
+    follow.opts.onBusy?.(false);
+    assert.equal(bootOnAir(session), null, `${road}: caught up, the marker decides`);
+    assert.deepEqual(session.air.get().liveCue, { lt: 'c1', Feed: 'f1' }, `${road}: Bug stays off on this page, as on air`);
+    stop();
+  }
+  // A wire stopped mid-boot ends the catch-up with it.
+  const w = scriptedWire();
+  const { session: s, stop: halt } = start(w, fakePage());
+  await flush();
+  w.resolves[0].resolve({ ok: true, value: RESOLVED });
+  await flush();
+  halt();
+  assert.equal(bootOnAir(s), null, 'stopped');
 });
 
 test('a resolve that fails is asked again, and the header says so until it answers', async () => {
