@@ -120,7 +120,7 @@ async function nextMark(page, count) {
 
 async function startRelay(dir) {
   const port = 18700 + Math.floor(Math.random() * 1000);
-  const proc = spawn('python3', [path.join(dir, 'relay.py'), String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+  const proc = spawn('python3', ['-u', path.join(dir, 'relay.py'), String(port)], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   const base = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('relay.py did not start')), 8000);
     proc.stdout.on('data', (d) => {
