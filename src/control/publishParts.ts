@@ -135,7 +135,8 @@ export async function publishInParts(
   panel: PanelGraphicSpec[],
   stamp: PayloadVersion,
   stored: PayloadVersion | null,
-  columns: { title: string; bindings: unknown; sources: unknown; collections: unknown; profile: unknown; team_id?: string },
+  /** `collections` absent: over the cap (#1737), so the row keeps its own. */
+  columns: { title: string; bindings: unknown; sources: unknown; collections?: unknown; profile: unknown; team_id?: string },
   /** Awaited before each step of work, so a Take goes first (G3 section 5). */
   pace: () => Promise<void> = () => Promise.resolve(),
 ): Promise<PartsOutcome> {

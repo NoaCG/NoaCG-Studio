@@ -2503,7 +2503,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     const writer = latestWriter(
       async (plan: string) => {
         const planned = JSON.parse(plan) as PublishedSources;
-        await writePublishedSources(id, planned);
+        const held = await writePublishedSources(id, planned);
+        if (held) setNote(`The change has not reached the published production: ${held}`);
         for (const source of planned.sources ?? []) sourceStatus.poke(source.id);
       },
       {
