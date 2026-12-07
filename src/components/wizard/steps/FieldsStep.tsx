@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { uniqueAssetPath } from '../../../assets/assetUtils';
 import { importImageFile } from '../../../assets/imageImport';
 import { fieldPlanOf, type FieldPlan, type TemplateVariant } from '../../../model/wizard';
-import { setupFields } from '../../../templates/types/graphicType';
+import { offeredTypeOptions, setupFields } from '../../../templates/types/graphicType';
 import { typeById } from '../../../templates/types/registry';
 import { FieldControl } from '../../fields/FieldControl';
 import type { DraftPatch, WizardDraft } from '../draft';
@@ -29,7 +29,7 @@ export default function FieldsStep({ variant, draft, onDraft }: Props) {
   // type-compiled design has any; everything else renders exactly what it rendered before.
   const type = variant.typeId ? typeById(variant.typeId) : undefined;
   const setup = type ? setupFields(type) : [];
-  const typeOptions = type?.options ?? [];
+  const typeOptions = offeredTypeOptions(type);
   /** Keep only a choice that differs from its default, so off-then-on leaves the draft untouched. */
   const setTypeOption = (key: string, value: boolean, byDefault: boolean) => {
     const { [key]: _old, ...rest } = draft.typeOptions;

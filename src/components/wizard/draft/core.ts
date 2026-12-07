@@ -90,8 +90,7 @@ export interface WizardDraft extends SvgImportDraft {
   /**
    * Answers to the graphic TYPE's setup checkboxes (`GraphicType.options`), by key. Holds only a
    * choice that differs from its default, so ticking a box off and on again leaves `{}`, and an
-   * untouched draft builds what it always built. Kept across a design change like `content`:
-   * the designs of one type share its options, and any other variant ignores them.
+   * untouched draft builds what it always built. Cleared when a design is picked (`pickPatch`).
    */
   typeOptions: Record<string, boolean>;
   paletteId: string | null;

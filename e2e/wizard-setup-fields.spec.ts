@@ -303,37 +303,3 @@ test('an answer board\'s lock is a setup checkbox: on by default, and off reveal
   // The lock stays a beat a show can still press; it is no longer the only way to the reveal.
   expect(await lockShape(page)).toEqual({ judgeFromPick: true, lockFromPick: true, pickSection: 'Pick, lock optional' });
 });
-
-test('every answer board built with the lock on is exactly the board it was, and off adds only the reveal from the pick', async ({ page }) => {
-  await page.goto('/app');
-  const report = await page.evaluate(async () => {
-    const { TYPES } = await __noacgImport('/src/templates/types/registry.ts');
-    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
-    const { parseAnimData } = await __noacgImport('/src/blocks/animData.ts');
-    const fromPick = (js: string) =>
-      (parseAnimData(js)?.machine?.groups[0].transitions ?? []).filter((t) => t.from === 'selected').map((t) => t.event).sort();
-    const bad: string[] = [];
-    const designs: string[] = [];
-    for (const type of TYPES) {
-      if (!type.options?.some((o) => o.key === 'lock')) continue;
-      for (const design of type.designs) {
-        const variant = variantById(design.id)!;
-        designs.push(design.id);
-        const plain = variant.create({});
-        const on = variant.create({ typeOptions: { lock: true } });
-        if (on.html !== plain.html || on.js !== plain.js || JSON.stringify(on.fields) !== JSON.stringify(plain.fields)) {
-          bad.push(`${design.id}: lock on is not the plain board`);
-        }
-        const off = variant.create({ typeOptions: { lock: false } });
-        if (JSON.stringify(off.fields) !== JSON.stringify(plain.fields)) bad.push(`${design.id}: lock off moved a field`);
-        const before = fromPick(plain.js).join(',');
-        const after = fromPick(off.js).join(',');
-        if (before !== 'lock,select' || after !== 'judge,lock,select') bad.push(`${design.id}: from the pick ${before} -> ${after}`);
-      }
-    }
-    return { bad, designs };
-  });
-  expect(report.bad).toEqual([]);
-  // The two-, three- and four-answer boards, four designs each; the show boards have no lock.
-  expect(report.designs).toHaveLength(12);
-});

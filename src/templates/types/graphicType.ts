@@ -415,9 +415,10 @@ export interface GraphicType {
    * answer boards' "Require lock before reveal" adds the reveal from the pick.
    */
   options?: TypeOption[];
-  /** The machine and buttons for a set of options. Only called when a choice differs from its
-   *  option's default, so a graphic built with the defaults is exactly what it always was. */
-  withOptions?(chosen: Record<string, boolean>): Pick<GraphicType, 'machine' | 'controls'>;
+  /** The machine and buttons for a set of options, built from this type's own. Only called when
+   *  a choice differs from its option's default, so a graphic built with the defaults is exactly
+   *  what it always was. A type without it offers no option (`offeredTypeOptions`). */
+  withOptions?(chosen: Record<string, boolean>, type: GraphicType): Pick<GraphicType, 'machine' | 'controls'>;
 }
 
 /** One setup checkbox (`GraphicType.options`; an imported behaviour's options have the same shape). */
@@ -440,7 +441,12 @@ export function chosenTypeOptions(type: GraphicType, chosen: Record<string, bool
 /** The type as its options make it: the same object when every choice is a default. */
 export function typeWithOptions(type: GraphicType, chosen: Record<string, boolean> | undefined): GraphicType {
   const resolved = chosenTypeOptions(type, chosen);
-  return resolved && type.withOptions ? { ...type, ...type.withOptions(resolved) } : type;
+  return resolved && type.withOptions ? { ...type, ...type.withOptions(resolved, type) } : type;
+}
+
+/** The options the wizard offers: only those that can change the build. */
+export function offeredTypeOptions(type: GraphicType | undefined): TypeOption[] {
+  return type?.withOptions ? (type.options ?? []) : [];
 }
 
 // ── Compiling the machine ────────────────────────────────────────────────────

@@ -167,17 +167,18 @@ export const ANSWER_BOARD_OPTIONS: TypeOption[] = [
   { key: 'lock', label: 'Require lock before reveal', hint: 'Off, and Reveal correct works straight from a pick.', default: true },
 ];
 
-/** Lock off adds the reveal from the pick. Lock it in, Reveal choice and the hidden-pick flow
- *  stay, so a show that wants the beat still has it; Next from a pick stays a no-op, as today. */
-export function answerBoardWithOptions(chosen: Record<string, boolean>): Pick<GraphicType, 'machine' | 'controls'> {
-  if (chosen.lock !== false) return { machine: ANSWER_BOARD_MACHINE, controls: ANSWER_BOARD_CONTROLS };
-  const main = ANSWER_BOARD_MACHINE.main!;
+/** Lock off adds the reveal from the pick to the board's own machine. Lock it in, Reveal choice
+ *  and the hidden-pick flow stay, so a show that wants the beat still has it; Next from a pick
+ *  stays a no-op, as it is with the imported quiz's same option. */
+export function answerBoardWithOptions(chosen: Record<string, boolean>, type: GraphicType): Pick<GraphicType, 'machine' | 'controls'> {
+  if (chosen.lock !== false || !type.machine.main) return { machine: type.machine, controls: type.controls };
+  const main = type.machine.main;
   return {
     machine: {
-      ...ANSWER_BOARD_MACHINE,
+      ...type.machine,
       main: { ...main, branches: (main.branches ?? []).map((b) => (b.id === 'selected' ? { ...b, edges: [...b.edges, JUDGE_FROM_PICK] } : b)) },
     },
-    controls: lockOptionalControls(ANSWER_BOARD_CONTROLS),
+    controls: lockOptionalControls(type.controls),
   };
 }
 
