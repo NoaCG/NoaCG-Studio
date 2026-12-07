@@ -3,8 +3,8 @@
 // THE REFUSAL THAT KEEPS A CONFIGURED RUN OFF PRODUCTION (issue #2495), pinned from both ends:
 // the rule itself, and the wiring that makes a run actually meet it. The wiring half is the half
 // that rots - a guard nothing calls reads exactly like a guard that works - so the globalSetup
-// line in the live config, the import in the specs' shared helper and the declaration in
-// hosted-latency.yml are each read off disk here.
+// line in the live config, the import in the specs' shared helper and hosted-latency.yml (which
+// declares no hosted target since it moved to a local stack) are each read off disk here.
 //
 // A SOURCE-TEXT ASSERTION IS A WIRING CHECK AND IS NEVER THE TEST FOR A BEHAVIOUR. It cannot go
 // red when the behaviour is reverted unless the behaviour happens to be a spelling, and twice in
@@ -448,8 +448,10 @@ test('the guard is wired to every configured run and to the specs themselves', (
     helpers.indexOf('assertConfiguredTarget(process.env') < helpers.indexOf('export const SERVICE_ROLE_KEY'),
     'the check must run before the key is exported',
   );
-  // The one declared exception, in the one workflow that owns it.
-  assert.match(file('.github/workflows/hosted-latency.yml'), /NOACG_CONFIGURED_TARGET: hosted-staging/);
+  // The workflow that used to own the one declared exception runs on a local stack since
+  // 2026-12-07 (scripts/hosted-like.mjs) and must not declare a hosted target any more: a
+  // declaration left in it would admit staging on a run that means to be local.
+  assert.doesNotMatch(file('.github/workflows/hosted-latency.yml'), /NOACG_CONFIGURED_TARGET/);
 
 });
 
@@ -513,8 +515,8 @@ test('the suite with no backend still lists under an environment that names one'
   // e2e/configured/ as its directory, so Playwright parses those spec files to resolve its grep
   // and reaches the helper's refusal. Its answer is to hold no backend at all; this is that answer
   // exercised rather than simulated, under the environment that would otherwise stop it.
-  // The declaration is in the environment too: it is what `hosted-latency.yml` exports, and a
-  // shell reproducing that job carries it. Left standing it says "hosted-staging, and no backend
+  // The declaration is in the environment too: it is what a staging run exports (hosted-latency.yml
+  // did until 2026-12-07), and a shell reproducing one carries it. Left standing it says "hosted-staging, and no backend
   // URL", which the rule refuses rather than reading as no backend at all.
   const listed = spawnSync('npx', ['playwright', 'test', '--config', 'playwright.production.config.ts', '--list'], {
     cwd: ROOT,

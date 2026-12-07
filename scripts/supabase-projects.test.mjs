@@ -24,9 +24,11 @@ test('the landing push skips staging when paused, and still pushes production', 
   assert.ok(push.indexOf('STAGING_PAUSED') < push.indexOf('--ref'), 'the staging push sits behind the pause check');
 });
 
-test('the hosted suite and its verdict skip when paused, and a job says why', () => {
+test('the hosted suite runs while staging is paused: it needs no staging project or secret', () => {
+  // Since 2026-12-07 it runs on a local stack in hosted-like mode (scripts/hosted-like.mjs), so a
+  // paused staging must not switch it off: that left latency unguarded from the pause onwards.
   const source = readFileSync(new URL('../.github/workflows/hosted-latency.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  assert.match(source, /paused:\n\s+name: Staging is paused\n\s+if: \$\{\{ vars\.STAGING_PAUSED == 'true' \}\}/);
-  assert.match(source, /hosted:\n\s+name: [^\n]+\n\s+if: \$\{\{ vars\.STAGING_PAUSED != 'true' \}\}/);
-  assert.match(source, /verdict:[\s\S]*?if: \$\{\{ !cancelled\(\) && !inputs\.spec && vars\.STAGING_PAUSED != 'true' \}\}/);
+  assert.doesNotMatch(source, /vars\.STAGING_PAUSED/);
+  assert.doesNotMatch(source, /secrets\.STAGING_/);
+  assert.match(source, /verdict:[\s\S]*?if: \$\{\{ !cancelled\(\) && !inputs\.spec \}\}/);
 });

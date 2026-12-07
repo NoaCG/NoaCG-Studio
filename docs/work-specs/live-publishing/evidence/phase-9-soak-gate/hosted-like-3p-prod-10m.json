@@ -1,0 +1,144 @@
+{
+  "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47917010533",
+  "mode": "hosted-like local stack (scripts/hosted-like.mjs): 100 ms each way, 500 MB cap; probe ~203 ms/request",
+  "instrument": "e2e/instruments/p9r-3p-prod.ts",
+  "switches": {
+    "auto_publish": {
+      "on": false
+    },
+    "partial_writes": {
+      "on": false
+    },
+    "production_copies": {
+      "on": true
+    },
+    "team_designs": {
+      "on": true
+    }
+  },
+  "healthBefore": 204,
+  "healthAfterSetUp": 203,
+  "ms": 600000,
+  "roles": [
+    "taker",
+    "editor",
+    "editor"
+  ],
+  "takes": 325,
+  "lost": 0,
+  "pressToRan": {
+    "n": 325,
+    "p50": 268.7,
+    "p95": 485.6,
+    "max": 3714.9
+  },
+  "requests": {
+    "n": 3739,
+    "p50": 218,
+    "p95": 422,
+    "max": 4257
+  },
+  "failedRequests": 24,
+  "abortedRequests": 0,
+  "perMinute": [
+    {
+      "minute": 0,
+      "n": 424,
+      "p50": 218,
+      "p95": 422,
+      "max": 478
+    },
+    {
+      "minute": 1,
+      "n": 423,
+      "p50": 215,
+      "p95": 418,
+      "max": 429
+    },
+    {
+      "minute": 2,
+      "n": 426,
+      "p50": 214,
+      "p95": 419,
+      "max": 494
+    },
+    {
+      "minute": 3,
+      "n": 430,
+      "p50": 219,
+      "p95": 422,
+      "max": 533
+    },
+    {
+      "minute": 4,
+      "n": 444,
+      "p50": 222,
+      "p95": 440,
+      "max": 635
+    },
+    {
+      "minute": 5,
+      "n": 423,
+      "p50": 217,
+      "p95": 422,
+      "max": 466
+    },
+    {
+      "minute": 6,
+      "n": 284,
+      "p50": 218,
+      "p95": 424,
+      "max": 796
+    },
+    {
+      "minute": 7,
+      "n": 297,
+      "p50": 407,
+      "p95": 421,
+      "max": 430
+    },
+    {
+      "minute": 8,
+      "n": 296,
+      "p50": 218,
+      "p95": 421,
+      "max": 427
+    },
+    {
+      "minute": 9,
+      "n": 291,
+      "p50": 408,
+      "p95": 426,
+      "max": 4257
+    },
+    {
+      "minute": 10,
+      "n": 1,
+      "p50": 206,
+      "p95": 206,
+      "max": 206
+    }
+  ],
+  "edits": [
+    {
+      "cue": "Five edit A",
+      "by": "e2e-five-1@noacg.local",
+      "texts": 149,
+      "last": "Five edit A by 0 #149"
+    },
+    {
+      "cue": "Five edit B",
+      "by": "e2e-five-2@noacg.local",
+      "texts": 95,
+      "last": "Five edit B by 1 #95"
+    }
+  ],
+  "reloads": 1,
+  "offline": {
+    "from": 360320,
+    "to": 380631
+  },
+  "settledInMs": 1015,
+  "settledOk": true,
+  "peakDatabaseMb": 23.2
+}
