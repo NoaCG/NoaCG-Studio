@@ -48,7 +48,7 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   // Only Bridge startup needs the vMix XML parser.
   const { createVmixAdapter } = await import('../playout/adapters/vmix.js');
   const vmixStorage = await fileVmixOutputStore();
-  const vmix = createVmixAdapter({ port: vmixPort, outputs: vmixStorage.outputs, ownershipProblem: vmixStorage.ownershipProblem, mediaFile: path.join(configDir(), 'vmix-setup.json') });
+  const vmix = createVmixAdapter({ port: vmixPort, outputs: vmixStorage.outputs, ownershipProblem: vmixStorage.ownershipProblem, mediaFile: path.join(configDir(), 'vmix-setup.json'), log: line => out.log(`[bridge] ${line}`) });
   // OBS on this computer, its settings read from OBS's own config at every connect. A portable OBS
   // keeps that config in its own folder, named here (docs/work-specs/bridge-obs-adapter).
   refuseBareFlags(args, ['obs-config']);

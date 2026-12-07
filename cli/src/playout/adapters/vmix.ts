@@ -13,7 +13,8 @@ import { VMIX_BROWSER_LOAD_PROBLEM, VMIX_INPUT_KEY, vmixOverlayCount, type Agent
 import { DEFAULT_VMIX_PORT, VmixConnection, parseVmixXml, type VmixXml } from '../vmixTcp.js';
 import { newVmixBrowser, vmixOutputAddress, vmixOutputId, vmixOutputStore, vmixRedirectRequest, type VmixOutputStore } from '../vmixOutputs.js';
 import { createVmixMedia, VmixDeadline, VmixPublicationUncertain, type VmixMedia } from '../vmixMedia.js';
-import { createVmixPlayers, unsupportedPlayerAction, type VmixAction, type VmixActResult } from '../vmixPlayers.js';
+import { createVmixPlayers, unsupportedPlayerAction, type VmixAction, type VmixActResult, type VmixLink } from '../vmixPlayers.js';
+import type { VmixClock } from '../vmixClipTimer.js';
 import type { ActContext, ActResult, AdapterResult, PlayoutAdapter } from './casparcg.js';
 
 /** The time ONE verb may take, all its commands together, inside the page's 9 s for `/act`. */
@@ -55,6 +56,8 @@ export interface VmixAdapter extends PlayoutAdapter<VmixTarget> {
   outputRedirect(host: string | undefined, path: string | undefined, port: number): Promise<string | undefined>;
   /** Close every connection, for a Bridge that stops. */
   close(): void;
+  /** Resolves once no timed player step (an out point, a fade, a Clear at the end) is mid-way. */
+  settled(): Promise<void>;
 }
 
 const unsupported = (what: string): { ok: false; error: AgentError } => ({
@@ -148,12 +151,17 @@ export function createVmixAdapter(options: {
   ownershipProblem?: () => string | undefined;
   media?: VmixMedia;
   mediaFile?: string;
+  /** The clock a clip's out point, fades and Clear at the end run on. Tests drive their own. */
+  clock?: VmixClock;
+  /** Where a timed player step that stopped says why. */
+  log?: (line: string) => void;
 } = {}): VmixAdapter {
   const defaultPort = options.port ?? DEFAULT_VMIX_PORT;
   const timeoutMs = options.timeoutMs ?? VMIX_TIMEOUT_MS;
   const outputs = options.outputs ?? vmixOutputStore();
   const media = options.media ?? createVmixMedia({ file: options.mediaFile, ownershipProblem: options.ownershipProblem });
-  const players = createVmixPlayers(media);
+  let closed = false;
+  const players = createVmixPlayers(media, { turn: timedTurn, clock: options.clock, log: options.log });
   const connections = new Map<number, VmixConnection>();
   const portOf = (target: VmixTarget) => target.port ?? defaultPort;
   // A Browser can navigate while AddInput is still being confirmed. Only committed aliases
@@ -361,12 +369,7 @@ export function createVmixAdapter(options: {
             const s = await begin(target, until, 'diagnostic');
             if (!('conn' in s)) return s;
             return await players.act(portOf(target), slot.player, action, {
-              before: s.xml, until, session: context?.session,
-              read: () => read(s.conn, until, 'diagnostic'),
-              send: async (name, params) => {
-                const storageProblem = options.ownershipProblem?.();
-                return storageProblem ? refused(storageProblem) : fn(s.conn, name, params, until, true);
-              },
+              ...link(s.conn, until), before: s.xml, session: context?.session,
             });
           } catch (error) {
             return mediaFailure(error, 'The vMix player setup could not be read or kept.');
@@ -395,12 +398,44 @@ export function createVmixAdapter(options: {
       return exclusive(portOf(target), () => perform(target, action, slot, name, id, address, until, context?.vmixBridgePort));
     },
 
+    settled: () => players.settled(),
+
     close() {
+      closed = true;
       media.close();
       for (const c of connections.values()) c.close();
       connections.clear();
     },
   };
+
+  /** A player's reads and functions on one connection until one deadline. */
+  function link(conn: VmixConnection, until: number): VmixLink {
+    return {
+      until,
+      read: () => read(conn, until, 'diagnostic'),
+      send: async (name, params) => {
+        const storageProblem = options.ownershipProblem?.();
+        return storageProblem ? refused(storageProblem) : fn(conn, name, params, until, true);
+      },
+    };
+  }
+
+  /** One timed player step, in the port's turn with a verb's own deadline. No connection: false. */
+  async function timedTurn(port: number, run: (link: VmixLink) => Promise<void>): Promise<boolean | 'closed'> {
+    if (closed) return 'closed';
+    return exclusive(port, async () => {
+      if (closed) return 'closed' as const;
+      const until = Date.now() + timeoutMs;
+      const s = await session({ adapter: 'vmix', port }, until);
+      if (!('conn' in s)) return false;
+      try {
+        await run(link(s.conn, until));
+      } catch (error) {
+        options.log?.('a timed vMix step could not finish: ' + (error instanceof Error ? error.message : String(error)));
+      }
+      return true;
+    });
+  }
 
   /** Wait for an observable change without repeating a function. */
   async function observe<T>(
