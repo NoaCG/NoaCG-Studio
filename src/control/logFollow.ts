@@ -31,6 +31,30 @@
 
 /** The tail RPCs' page size (0008/0029: `limit 500`) - a full page means "there is more". */
 export const CONTROL_TAIL_PAGE = 500;
+
+/** One page of a production's log, as `control_log_read` (migration 0136) answers it. */
+export interface ControlLogPage<R extends { id: number }> {
+  rows: R[];
+  /** The production's newest row id when the page was read; null when the server did not say
+   *  (a server without 0136, read through `control_tail`). */
+  head: number | null;
+  /** Nothing after this page: a short page, or the last row is the head. */
+  complete: boolean;
+}
+
+/**
+ * `control_log_read`'s answer as a page, or null when it is not one: no production has the slug,
+ * or the answer is not the shape this build reads. Null is NOT KNOWN, never an empty log (#1698).
+ */
+export function controlLogPage<R extends { id: number }>(data: unknown, limit: number = CONTROL_TAIL_PAGE): ControlLogPage<R> | null {
+  const answer = data as { head?: unknown; rows?: unknown } | null;
+  if (!answer || typeof answer !== 'object' || !Array.isArray(answer.rows)) return null;
+  const head = typeof answer.head === 'number' && Number.isFinite(answer.head) ? answer.head : null;
+  if (head === null || !answer.rows.every((r) => !!r && typeof (r as { id?: unknown }).id === 'number')) return null;
+  const rows = answer.rows as R[];
+  const last = rows.length > 0 ? rows[rows.length - 1].id : null;
+  return { rows, head, complete: rows.length < limit || (last !== null && last >= head) };
+}
 /** Runaway guard on the catch-up walk: 20k rows is far past any real outage after pruning. */
 export const MAX_TAIL_PAGES = 40;
 /** How long a log row that arrived ahead of the cursor waits for the rows in front of it before
@@ -93,10 +117,14 @@ export interface LogFollower<R extends { id: number }> {
 export function createLogFollower<R extends { id: number }>(opts: {
   /** The log baseline: rows at or below it are already reflected on this surface. */
   from: number;
-  tail: (afterId: number) => Promise<R[]>;
+  /** The rows after `afterId`, in id order; null when the read failed (not known, never "none"). */
+  tail: (afterId: number) => Promise<R[] | null>;
   onRow: (row: R) => void;
   /** A walk started (true) or the last one in flight ended (false). */
   onWalk?: (walking: boolean) => void;
+  /** A walk read the log to its end: every row up to the head as that read saw it is applied. A
+   *  walk that failed or stopped at the page ceiling does not call it (#1698). */
+  onLevel?: () => void;
   /** Only a walk that actually applies new historical rows enters replay. */
   onReplay?: (replaying: boolean) => void;
   /** A gap outlived the reorder window and sent the follow to the tail (counted by the output). */
@@ -162,8 +190,13 @@ export function createLogFollower<R extends { id: number }>(opts: {
       let after = from === 'behind' ? floor() : last;
       for (let page = 0; page < MAX_TAIL_PAGES; page += 1) {
         const rows = await opts.tail(after);
+        // A failed read ends the walk where it stands: the poll, a hole or a rejoin reads again.
+        if (rows === null) return;
         rows.forEach((row) => apply(row, true));
-        if (rows.length < CONTROL_TAIL_PAGE) return;
+        if (rows.length < CONTROL_TAIL_PAGE) {
+          opts.onLevel?.();
+          return;
+        }
         after = rows[rows.length - 1].id;
       }
     } finally {

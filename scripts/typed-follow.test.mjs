@@ -181,7 +181,7 @@ async function reloaded(log, { kept = { Results: 10 }, upTo = 20 } = {}) {
   const reads = [];
   await restoreTab(follow, memory, upTo, async (graphic, after) => {
     reads.push(`${graphic}>${after}`);
-    return log.filter((row) => row.graphic === graphic && row.id > after);
+    return log === null ? null : log.filter((row) => row.graphic === graphic && row.id > after);
   });
   return { p, follow, reads, memory };
 }
@@ -237,7 +237,8 @@ test('reload: a newer typed command from another page or a data road after the k
 
 test('reload: a read that failed, does not start at the kept row, or stops short of the head restores nothing', async () => {
   for (const [why, log, upTo] of [
-    ['failed (an empty answer)', [], 20],
+    ['an empty answer', [], 20],
+    ['failed (null, #1698)', null, 20],
     ['another production\'s row at that id', [typedRow(11, 'x1', 2)], 20],
     ['a full page short of the head', Array.from({ length: 500 }, (_, i) => (i === 0 ? typedRow(10, 'a1', 2) : { graphic: 'Results', id: 10 + i, msg: { t: 'next' } })), 5000],
   ]) {

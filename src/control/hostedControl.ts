@@ -65,7 +65,7 @@ import {
   type SeqSession,
 } from './seqSend';
 import { fieldDescriptors, type ControlMessage } from './controlModel';
-import { CONTROL_TAIL_PAGE, createLogFollower } from './logFollow';
+import { CONTROL_TAIL_PAGE, controlLogPage, createLogFollower, type ControlLogPage } from './logFollow';
 import { cueDataRows, type CueDataRow } from './cueData';
 import { SHEET_LEASE_MS, initialStatus, type SheetLeaseDoor, type SheetReadState, type SheetStatus } from './sheetSource';
 import { preparedCue, type JsonObject } from '../model/productionData';
@@ -2561,7 +2561,8 @@ export async function followControlLog(opts: {
   showId: string;
   /** The log baseline from the resolve call — rows after it follow live. */
   from: number;
-  tail: (afterId: number) => Promise<ControlEventRow[]>;
+  /** The rows after `afterId`; null when the read failed (`hostedControlTail`). */
+  tail: (afterId: number) => Promise<ControlEventRow[] | null>;
   onRow: (row: ControlEventRow) => void;
   onReplay?: (replaying: boolean) => void;
   /**
@@ -2602,6 +2603,9 @@ export async function followControlLog(opts: {
   onEpochReset?: () => void;
   /** The follower reads the tail, or on protocol 2 holds rows behind a gap (true), or is level (false). */
   onBusy?: (busy: boolean) => void;
+  /** A read of the follow reached the end of the log, on either road. Not called for a read that
+   *  failed: being not busy is not the same as having read (#1698). */
+  onLevel?: () => void;
 }): Promise<() => void> {
   if (opts.seq) {
     const plan = opts.seq;
@@ -2638,6 +2642,7 @@ export async function followControlLog(opts: {
         opts.onBusy?.(busy);
       },
       onHole: opts.onHole,
+      onLevel: opts.onLevel,
       onStatus: opts.onStatus,
     });
   }
@@ -2662,6 +2667,7 @@ export async function followControlLog(opts: {
       opts.onBusy?.(walking);
     },
     onHole: opts.onHole,
+    onLevel: opts.onLevel,
   });
   const { onCommand } = opts;
   let everJoined = false;
@@ -2717,6 +2723,8 @@ export function followSeqLog(opts: {
   onBusy?: (busy: boolean) => void;
   /** A gap outlived the reorder window and sent the follow to the tail (livePath.ts counts it). */
   onHole?: () => void;
+  /** A tail read reached the end of the log (seqFollow.ts `onLevel`). */
+  onLevel?: () => void;
   onStatus?: (status: ControlFollowStatus) => void;
 }): () => void {
   const follower = createSeqFollower<SeqLogRow>({
@@ -2728,6 +2736,7 @@ export function followSeqLog(opts: {
     onEpoch: opts.onEpoch,
     onBusy: opts.onBusy,
     onHole: opts.onHole,
+    onLevel: opts.onLevel,
   });
   let everJoined = false;
   let status = '';
@@ -2863,13 +2872,54 @@ async function openSeqTopic(showId: string, state: SeqTopicState): Promise<void>
   });
 }
 
-/** The command tail after a known id — a reconnecting side fills its gap from here. */
-export async function hostedControlTail(slug: string, afterId: number, graphic?: string): Promise<ControlEventRow[]> {
+/** This page found the server without `control_log_read` (migration 0136, held while a production
+ *  is on air): every later read goes straight to `control_tail` rather than 404 twice a poll. */
+let logReadMissing = false;
+
+/**
+ * ONE PRODUCTION'S LOG, READ (#1698): its rows after `after` (or its newest `limit` rows when
+ * `after` is null), of one graphic when given, with the production's head. Null is NOT KNOWN: no
+ * backend, a failed call, or no production with that slug. A caller must never read null as "nothing
+ * happened". A server without 0136 is read through `control_tail` (head unknown, `complete` from
+ * the page size); the newest-rows read has no such fallback and answers null there.
+ */
+export async function readControlLog(
+  slug: string,
+  opts: { after: number | null; graphic?: string; limit?: number },
+): Promise<ControlLogPage<ControlEventRow> | null> {
   const sb = await getSupabase();
-  if (!sb) return [];
-  const { data, error } = await sb.rpc('control_tail', { p_slug: slug, p_graphic: graphic ?? null, p_after: afterId });
-  if (error) return [];
-  return (data ?? []) as ControlEventRow[];
+  if (!sb) return null;
+  const limit = Math.min(Math.max(opts.limit ?? CONTROL_TAIL_PAGE, 1), CONTROL_TAIL_PAGE);
+  if (!logReadMissing) {
+    const { data, error } = await sb.rpc('control_log_read', { p_slug: slug, p_graphic: opts.graphic ?? null, p_after: opts.after, p_limit: limit });
+    if (!error) return controlLogPage<ControlEventRow>(data, limit);
+    if (error.code !== 'PGRST202') return null;
+    logReadMissing = true;
+  }
+  if (opts.after === null) return null;
+  const { data, error } = await sb.rpc('control_tail', { p_slug: slug, p_graphic: opts.graphic ?? null, p_after: opts.after });
+  if (error || !Array.isArray(data)) return null;
+  const rows = data as ControlEventRow[];
+  return { rows, head: null, complete: rows.length < CONTROL_TAIL_PAGE };
+}
+
+/** The command tail after a known id — a reconnecting side fills its gap from here. Null when the
+ *  read failed: not known, never "no rows". */
+export async function hostedControlTail(slug: string, afterId: number, graphic?: string): Promise<ControlEventRow[] | null> {
+  return (await readControlLog(slug, { after: afterId, graphic }))?.rows ?? null;
+}
+
+/**
+ * The action log's history at boot: this production's newest `rows` rows. Before #1698 it read the
+ * rows after `lastEventId - 400`, and ids are shared by every production, so on a busy instance
+ * other productions' rows filled that window. A server without 0136 still gets that read. Display
+ * only (the follow brings everything after the head): [] when it failed.
+ */
+export async function hostedControlHistory(slug: string, lastEventId: number, rows: number): Promise<ControlEventRow[]> {
+  const page = await readControlLog(slug, { after: null, limit: rows });
+  if (page) return page.rows;
+  if (!logReadMissing) return [];
+  return (await hostedControlTail(slug, Math.max(0, lastEventId - rows))) ?? [];
 }
 
 /**
@@ -2919,18 +2969,15 @@ export async function bootClockReplay(
 /** One graphic's rows after `after`, up to `upTo`, paged; null when a page failed or the walk did
  *  not reach `upTo` in `maxPages`. A short page is the end of that graphic's rows. */
 async function graphicRows(slug: string, graphic: string, after: number, upTo: number, maxPages = 4): Promise<ControlEventRow[] | null> {
-  const sb = await getSupabase();
-  if (!sb) return null;
   const rows: ControlEventRow[] = [];
   let from = after;
   for (let page = 0; page < maxPages; page += 1) {
     if (from >= upTo) return rows;
-    const { data, error } = await sb.rpc('control_tail', { p_slug: slug, p_graphic: graphic, p_after: from });
-    if (error) return null;
-    const got = (data ?? []) as ControlEventRow[];
-    for (const row of got) if (row.id <= upTo) rows.push(row);
-    if (got.length < CONTROL_TAIL_PAGE) return rows;
-    from = got[got.length - 1].id;
+    const got = await readControlLog(slug, { after: from, graphic });
+    if (!got) return null;
+    for (const row of got.rows) if (row.id <= upTo) rows.push(row);
+    if (got.complete) return rows;
+    from = got.rows[got.rows.length - 1].id;
   }
   return from >= upTo ? rows : null;
 }
@@ -2938,7 +2985,7 @@ async function graphicRows(slug: string, graphic: string, after: number, upTo: n
 /**
  * Every row of one production's log after `after`, up to and including `upTo` (a head this show
  * resolved with, so a row with that id exists), paged. Null when the read did not reach `upTo`:
- * a failed page (`hostedControlTail` answers a failure as no rows) or more than `maxPages`
+ * a failed page or more than `maxPages`
  * pages. A recovery that replays half the rows would be worse than one that replays none.
  */
 export async function hostedControlRange(
@@ -2950,10 +2997,11 @@ export async function hostedControlRange(
   const rows: ControlEventRow[] = [];
   let from = after;
   for (let page = 0; page < maxPages && from < upTo; page += 1) {
-    const got = await hostedControlTail(slug, from);
-    if (got.length === 0) return null;
-    for (const row of got) if (row.id <= upTo) rows.push(row);
-    from = got[got.length - 1].id;
+    const got = await readControlLog(slug, { after: from });
+    // Not read, or the log ended below a head this production resolved with: not known.
+    if (!got || got.rows.length === 0) return null;
+    for (const row of got.rows) if (row.id <= upTo) rows.push(row);
+    from = got.rows[got.rows.length - 1].id;
   }
   return from >= upTo ? rows : null;
 }

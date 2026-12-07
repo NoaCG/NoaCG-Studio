@@ -53,8 +53,8 @@ import { withLiveCue } from './liveCue.ts';
 import { CONTROL_TAIL_PAGE, MAX_TAIL_PAGES } from './logFollow.ts';
 import { SEQ_TAIL_PAGE } from './seqFollow.ts';
 
-/** How far behind the log head the action log seeds its history. Global ids mean this is a ceiling
- *  on rows READ, not on rows shown: a busy instance yields fewer of this show's. */
+/** How many of this production's newest rows the action log seeds its history with
+ *  (hostedControl.ts `hostedControlHistory`, #1698). */
 export const LOG_HISTORY_SPAN = 400;
 /** A hand-over ping refused for a moment is sent again this much later (#1797)… */
 export const HANDOVER_RETRY_MS = 1_000;
@@ -186,7 +186,9 @@ export interface SessionWireIo {
   untilAnswered: typeof untilAnswered;
   bootMonitorReplay: typeof bootMonitorReplay;
   bootClockReplay: typeof bootClockReplay;
-  hostedControlTail: (slug: string, after: number) => Promise<ControlEventRow[]>;
+  /** Null when the read failed: not known, never "no rows" (#1698). */
+  hostedControlTail: (slug: string, after: number) => Promise<ControlEventRow[] | null>;
+  hostedControlHistory: (slug: string, lastEventId: number, rows: number) => Promise<ControlEventRow[]>;
   followControlLog: typeof followControlLog;
   controlOutputSeenAt: typeof controlOutputSeenAt;
   controlPingSeq: typeof controlPingSeq;
@@ -295,7 +297,11 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
           got = answer.rows;
           if (answer.rows.length > 0) from = answer.rows[answer.rows.length - 1].seq;
         } else {
-          got = await tail(from);
+          // A failed page ends the read with the rows before it: a prefix in id order, so every
+          // move it carries is real. The follow has not caught up then, so the next Take reads again.
+          const page = await tail(from);
+          if (!page) return rows;
+          got = page;
           if (got.length > 0) from = got[got.length - 1].id;
         }
         rows.push(...got);
@@ -358,7 +364,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     } else {
       page().armsServer('missing');
     }
-    const history = await io.hostedControlTail(slug, Math.max(0, resolved.lastEventId - LOG_HISTORY_SPAN));
+    const history = await io.hostedControlHistory(slug, resolved.lastEventId, LOG_HISTORY_SPAN);
     if (!live()) return;
     // THE HAND-OVER (#1797). A frame on `seq-<show>` can be lost, and an output finds out only when
     // the next frame arrives with a gap in front of it, or at the 30 s poll. The endurance run lost
@@ -412,7 +418,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       ping(HANDOVER_RETRIES);
     };
     // Caught up once a read of the follow's (the join's, or a poll's where the socket never joins)
-    // has brought the log after the resolve in (#3132).
+    // has brought the log after the resolve in (#3132): a read that REACHED the end (`onLevel`). A
+    // read that failed ends a walk too, and then nothing was read (#1698).
     let walked = false;
     const caughtUp = () => {
       if (walked && !busy) boot.caughtUp();
@@ -438,9 +445,12 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       },
       onBusy: (now) => {
         busy = now;
-        if (now) walked = true;
         if (live()) caughtUp();
         handOver();
+      },
+      onLevel: () => {
+        walked = true;
+        if (live()) caughtUp();
       },
       onCommandStatus: (s) => {
         if (live()) page().commandStatus(s);

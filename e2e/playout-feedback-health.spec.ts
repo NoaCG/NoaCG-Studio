@@ -13,6 +13,7 @@
 import { test, expect } from '@playwright/test';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { fakeBridge, seedSettings } from './_fakeBridge';
+import { quietRpcBody } from './_quietLog';
 
 test('a browser production ignores a paired Bridge and old outputs, while CasparCG switched on survives a disconnect and reload', async ({ page, request }) => {
   test.setTimeout(120_000);
@@ -49,7 +50,7 @@ test('a browser production ignores a paired Bridge and old outputs, while Caspar
   await page.route(`${backend}/**`, (route) => route.fulfill({
     status: route.request().method() === 'OPTIONS' ? 204 : 200,
     headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET,POST,PATCH,OPTIONS', 'content-type': 'application/json' },
-    body: route.request().method() === 'OPTIONS' ? undefined : new URL(route.request().url()).pathname.endsWith('/rpc/control_show_resolve') ? JSON.stringify(publishedFixture) : '[]',
+    body: route.request().method() === 'OPTIONS' ? undefined : new URL(route.request().url()).pathname.endsWith('/rpc/control_show_resolve') ? JSON.stringify(publishedFixture) : quietRpcBody(new URL(route.request().url()).pathname),
   }));
   await seedSettings(page);
   const bridge = await fakeBridge(page, { missing: true });

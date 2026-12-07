@@ -184,7 +184,7 @@ test('a Take of another graphic while the reloaded page reads the rows keeps the
     resolved = true;
     await route.continue().catch(() => {});
   });
-  await page.route(/\/rest\/v1\/rpc\/control_tail(\?|$)/, async (route) => {
+  await page.route(/\/rest\/v1\/rpc\/control_log_read(\?|$)/, async (route) => {
     if (resolved) {
       rowsAsked += 1;
       await rowsReleased;
@@ -274,7 +274,7 @@ test('an Update on another graphic while the reloaded page reads an off-air cloc
     resolved = true;
     await route.continue().catch(() => {});
   });
-  await page.route(/\/rest\/v1\/rpc\/control_tail(\?|$)/, async (route) => {
+  await page.route(/\/rest\/v1\/rpc\/control_log_read(\?|$)/, async (route) => {
     if (resolved && (route.request().postDataJSON() as { p_graphic?: string | null }).p_graphic === SCOREBUG) {
       clockAsked += 1;
       await clockReleased;
@@ -292,7 +292,7 @@ test('an Update on another graphic while the reloaded page reads an off-air cloc
   const sent = page.waitForResponse(/\/rest\/v1\/rpc\/control_send_(many|seq)(\?|$)/, { timeout: 15_000 });
   await page.getByTestId('verb-update').click();
   await sent;
-  const read = page.waitForResponse((response) => /\/rest\/v1\/rpc\/control_tail(\?|$)/.test(response.url()) && (response.request().postDataJSON() as { p_graphic?: string | null }).p_graphic === SCOREBUG, { timeout: 30_000 });
+  const read = page.waitForResponse((response) => /\/rest\/v1\/rpc\/control_log_read(\?|$)/.test(response.url()) && (response.request().postDataJSON() as { p_graphic?: string | null }).p_graphic === SCOREBUG, { timeout: 30_000 });
   releaseClock();
   await (await read).finished();
   // The page folds the answer in a few microtasks after it lands; nothing on screen shows it off air.

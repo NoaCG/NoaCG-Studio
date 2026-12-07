@@ -9,7 +9,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { CONTROL_TAIL_PAGE, LATE_COMMIT_WINDOW_MS, REJOIN_REFILL_SPREAD_MS, REORDER_WINDOW_MS, SEEN_MAX, createLogFollower } =
+const { CONTROL_TAIL_PAGE, LATE_COMMIT_WINDOW_MS, REJOIN_REFILL_SPREAD_MS, REORDER_WINDOW_MS, SEEN_MAX, controlLogPage, createLogFollower } =
   await import('../src/control/logFollow.ts');
 const { realtimeReconnectAfterMs } = await import('../src/backend/realtimeReconnect.ts');
 
@@ -227,4 +227,35 @@ test('only an unseen tail row enters replay, and the walk restores once even on 
   const failed=[];
   const broken=createLogFollower({from:0,tail:async after=>{if(after)throw Error('lost page');return Array.from({length:CONTROL_TAIL_PAGE},(_,id)=>({id:id+1}));},onRow:()=>{},onReplay:on=>failed.push(on)});
   await assert.rejects(broken.refill('ahead'),/lost page/);assert.deepEqual(failed,[true,false]);
+});
+
+test('a failed read (null) ends the walk where it stands and is not level; a short page is (#1698)', async () => {
+  const levels = [];
+  const applied = [];
+  let answer = null;
+  const follower = createLogFollower({ from: 0, tail: async () => answer, onRow: (r) => applied.push(r.id), onLevel: () => levels.push('level') });
+  await follower.refill('ahead');
+  assert.deepEqual(levels, [], 'a failed read is not a read of the log');
+  assert.equal(follower.last, 0, 'and moves nothing');
+  answer = Array.from({ length: CONTROL_TAIL_PAGE }, (_, i) => ({ id: i + 1 }));
+  let pages = 0;
+  const walking = createLogFollower({ from: 0, tail: async () => (pages++ === 0 ? answer : null), onRow: () => {}, onLevel: () => levels.push('level') });
+  await walking.refill('ahead');
+  assert.deepEqual(levels, [], 'a full page then a failed one: not level');
+  assert.equal(walking.last, CONTROL_TAIL_PAGE, 'the full page is applied');
+  answer = [{ id: 1 }, { id: 2 }];
+  await follower.refill('ahead');
+  assert.deepEqual(levels, ['level']);
+  assert.deepEqual(applied, [1, 2]);
+});
+
+test('control_log_read answers as a page: null is not known, complete from the head or a short page (#1698)', () => {
+  assert.equal(controlLogPage(null), null, 'no production with that slug');
+  assert.equal(controlLogPage([]), null, 'a bare list (control_tail\'s shape) is not this answer');
+  assert.equal(controlLogPage({ rows: [] }), null, 'no head');
+  assert.equal(controlLogPage({ head: 3, rows: [{ graphic: 'x' }] }), null, 'a row without an id');
+  assert.deepEqual(controlLogPage({ head: 0, rows: [] }), { rows: [], head: 0, complete: true });
+  assert.equal(controlLogPage({ head: 9, rows: [{ id: 8 }, { id: 9 }] }, 2).complete, true, 'a full page that ends at the head');
+  assert.equal(controlLogPage({ head: 12, rows: [{ id: 8 }, { id: 9 }] }, 2).complete, false, 'a full page short of the head');
+  assert.equal(controlLogPage({ head: 12, rows: [{ id: 8 }] }, 2).complete, true, 'a short page');
 });
