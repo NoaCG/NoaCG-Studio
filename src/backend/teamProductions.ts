@@ -18,7 +18,7 @@
 // OFFLINE THIS CANNOT RUN. Every verb begins at `getSupabase()`, null without a backend, and the
 // controller is only started by components/teams/TeamSync.tsx behind `useTeamsAvailable()`.
 
-import { getSupabase } from './supabase';
+import { getSupabase, hasSession, NO_SESSION } from './supabase';
 import { listMyTeamMembers, listMyTeams, type Team, type TeamMember } from './teams';
 import { deleteShow, separateMergedScenes, type Show } from '../model/shows';
 import {
@@ -328,6 +328,7 @@ async function receivedRecord(sb: Backend, id: string, doc: Show, form: number |
 export async function listTeamProductionHeads(): Promise<{ heads: TeamProductionHead[]; error: string | null }> {
   const sb = await getSupabase();
   if (!sb) return { heads: [], error: null };
+  if (!(await hasSession(sb))) return { heads: [], error: NO_SESSION };
   const { data, error } = await sb
     .from('team_productions')
     .select('id, team_id, updated_at, updated_by')
@@ -339,6 +340,7 @@ export async function listTeamProductionHeads(): Promise<{ heads: TeamProduction
 async function fetchTeamProductionDocs(ids: string[]): Promise<{ rows: DocRow[]; error: string | null }> {
   const sb = await getSupabase();
   if (!sb || ids.length === 0) return { rows: [], error: null };
+  if (!(await hasSession(sb))) return { rows: [], error: NO_SESSION };
   const unknown = await designsReady(sb);
   if (unknown) return { rows: [], error: unknown };
   const { data, error } = await sb
@@ -367,7 +369,7 @@ const teamBases = new Map<string, { token: string; rev: number; map: UnitMap }>(
 export async function prefetchTeamBase(id: string): Promise<void> {
   if (teamBases.has(id) || !(await partialWritesOn())) return;
   const sb = await getSupabase();
-  if (!sb) return;
+  if (!sb || !(await hasSession(sb))) return;
   const base = await readTeamBase(sb, id, null);
   if (base && !teamBases.has(id)) teamBases.set(id, base);
 }
@@ -393,6 +395,8 @@ async function saveTeamProduction(
 ): Promise<{ answer: SaveAnswer | null; error: string | null }> {
   const sb = await getSupabase();
   if (!sb) return { answer: null, error: 'No backend configured.' };
+  // The edit stays pending and goes again once the session is back.
+  if (!(await hasSession(sb))) return { answer: null, error: NO_SESSION };
   const unknown = await designsReady(sb);
   if (unknown) return { answer: null, error: unknown };
   // ONLY WHAT CHANGED (live-publishing G4 section 2): with a base for this token, the units that
@@ -848,8 +852,9 @@ async function refreshOnce(): Promise<void> {
   if (running !== owner || !owner) return; // Signed out or switched account meanwhile.
   const loadError = teamsAnswer.error ?? membersAnswer.error ?? headsAnswer.error;
   if (loadError) {
-    // Keep what is on screen: a failed tick must not empty Home. Say so, once it matters.
-    noteRead(true);
+    // Keep what is on screen: a failed tick must not empty Home. Say so, once it matters. A missing
+    // session asked the server nothing, so it is no reason to wait longer for it.
+    if (loadError !== NO_SESSION) noteRead(true);
     setState({ loadError, loaded: state.loaded });
     if (!state.loaded) setTeamShowsStatus('ready');
     return;
@@ -893,7 +898,7 @@ async function refreshOnce(): Promise<void> {
   const docs = await fetchTeamProductionDocs(stale);
   if (running !== owner) return;
   if (docs.error) {
-    noteRead(true);
+    if (docs.error !== NO_SESSION) noteRead(true);
     setState({ loadError: docs.error });
     return;
   }

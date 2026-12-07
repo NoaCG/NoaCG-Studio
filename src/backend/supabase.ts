@@ -150,19 +150,13 @@ async function create(): Promise<SupabaseClient | null> {
  */
 export const SESSION_READ_TIMEOUT_MS = 6000;
 export async function readSessionBounded(sb: SupabaseClient): Promise<Session | null> {
-  const answer = await sessionWithin(sb);
-  return answer === 'unanswered' ? null : answer;
-}
-
-/** The session, null when there is none, or 'unanswered' when the read ran out of time. */
-async function sessionWithin(sb: SupabaseClient): Promise<Session | null | 'unanswered'> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = await Promise.race([
       sb.auth.getSession(),
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SESSION_READ_TIMEOUT_MS); }),
     ]);
-    return result ? result.data.session : 'unanswered';
+    return result ? result.data.session : null;
   } catch {
     return null;
   } finally {
@@ -171,16 +165,29 @@ async function sessionWithin(sb: SupabaseClient): Promise<Session | null | 'unan
 }
 
 /**
- * Whether this page may have a session. A read granted to signed-in accounts only asks this first,
+ * Whether this page holds a session the library can send. A read granted to signed-in accounts only asks this first,
  * and a page that holds none takes the signed-out answer without asking the server: the server
  * would refuse it and log the refusal as an error (#2800). The session `getSession` hands back is
- * trusted as it is (it refreshes an expired one itself, and this machine's clock may be off). A read
- * that runs out of time is not "signed out": a refresh on a slow network may still land, so the
- * caller asks the server as it always did.
+ * trusted as it is (it refreshes an expired one itself, and this machine's clock may be off).
+ *
+ * NO TIME LIMIT, unlike the boot path's read (#3130). The caller's request asks the library for the
+ * same session before it leaves and waits for it as long as it takes, so waiting here costs nothing.
+ * A limit only let the request out early on a refresh that was still failing: the library retries a
+ * failed refresh for up to 30 s, and then sends the request with no session, as anonymous.
  */
 export async function hasSession(sb: SupabaseClient): Promise<boolean> {
-  return (await sessionWithin(sb)) !== null;
+  try {
+    return (await sb.auth.getSession()).data.session !== null;
+  } catch {
+    return false;
+  }
 }
+
+/** What an account-only read answers when the page holds no session it can use: its access token
+ *  ran out and the refresh failed (a network blip), so the library would send the read as anonymous
+ *  and the server would refuse and log it (#3130). An error, not an empty answer: "no teams" would
+ *  be a claim the page cannot make. */
+export const NO_SESSION = 'Session unavailable. Sign in again or retry.';
 
 /** The client when this page may have a session, else null: for a read only accounts may make. */
 export async function getSignedInSupabase(): Promise<SupabaseClient | null> {

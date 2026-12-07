@@ -25,7 +25,8 @@ const deferred = () => {
 
 /** Execute the real save controller with a delayed disk and RPC, without an account/server. */
 /** `env` (#2715): `start` runs the controller's own start, with `globals` (the browser's timers and
- *  events), `teams` and `from` (the reads a start makes) standing in for the page. */
+ *  events), `teams` and `from` (the reads a start makes) standing in for the page; `hasSession` (#3130)
+ *  answers whether the page holds a session. */
 function harness(pending = true, graphics = [], storage = undefined, settle = { settleGraphics: (graphics) => ({ graphics, changed: false }) }, retainFails = { left: 0 }, cues = undefined, extra = {}, env = {}) {
   const disk = deferred();
   const request = deferred();
@@ -35,7 +36,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   let local = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics, ...(cues ? { cues } : {}), ...extra };
   let retained = { local };
   const stubs = {
-    './supabase': { getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_designs_state') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
+    './supabase': { hasSession: env.hasSession ?? (async () => true), NO_SESSION: 'no session', getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_designs_state') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
     './teams': env.teams ?? {},
     './assets': assets,
     './pacing': pacing,
@@ -488,7 +489,7 @@ function refreshHarness() {
   };
   const teams = () => reads.held ? new Promise(() => {}) : Promise.resolve({ teams: [], members: [], error: null });
   const stubs = {
-    './supabase': { getSupabase: async () => sb },
+    './supabase': { hasSession: async () => true, getSupabase: async () => sb },
     './teams': { listMyTeams: teams, listMyTeamMembers: teams },
     './assets': assets,
     './pacing': pacing,
@@ -962,4 +963,33 @@ test('back online, a team save already on its way is not sent twice and its fail
   const retry = waiting();
   assert.equal(retry.length, 1, 'one retry is set');
   assert.ok(retry[0].ms <= 2_500, `the failure counts from the online, not after four more: ${retry[0].ms} ms`);
+});
+
+// #3130: a page whose access token ran out while its refresh failed holds no session it can send,
+// and the library then sends every read and save as anonymous, which the server refuses and logs.
+// Without a session the controller asks nothing: the reads answer an error (never an empty list,
+// which would drop the team productions on screen), and the edit stays pending for the retry.
+test('without a session, team reads and saves ask nothing and the edit stays pending', async () => {
+  const asked = [];
+  let live = false;
+  const from = (table) => {
+    asked.push(table);
+    const b = { select: () => b, order: async () => ({ data: [], error: null }) };
+    return b;
+  };
+  const h = harness(true, [], undefined, undefined, undefined, undefined, {}, { from, hasSession: async () => live });
+  const heads = await h.controller.listTeamProductionHeads();
+  assert.equal(heads.error, 'no session', 'an error, not "no team productions"');
+  await h.controller.prefetchTeamBase('show');
+  const saving = h.controller.pushForTest('show');
+  h.disk.resolve(null);
+  await saving;
+  assert.deepEqual(asked, [], 'no read went out');
+  assert.deepEqual(h.names, [], 'no save went out');
+  assert.equal(h.controller.getTeamState().saving.show, 'failed');
+  assert.equal(h.controller.getTeamState().notes.show, 'no session');
+  assert.equal(h.retained()?.name, 'First edit', 'the edit is kept for the retry');
+  live = true;
+  assert.equal((await h.controller.listTeamProductionHeads()).error, null);
+  assert.deepEqual(asked, ['team_productions'], 'with a session the read goes as before');
 });

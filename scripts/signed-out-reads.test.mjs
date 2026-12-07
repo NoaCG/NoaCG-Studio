@@ -1,4 +1,4 @@
-// guards: src/backend/supabase.ts, src/backend/partialWrites.ts, src/backend/productionCopies.ts, src/control/productionDataApi.ts
+// guards: src/backend/supabase.ts, src/backend/teams.ts, src/backend/partialWrites.ts, src/backend/productionCopies.ts, src/control/productionDataApi.ts
 // A page without a session never asks for what the server grants to signed-in accounts only: it
 // takes the signed-out answer itself (#2800). The server would refuse it and log an ERROR for each
 // ask, and the OBS dock asks on every load. A sign-in is read at once, nothing kept from before.
@@ -8,12 +8,12 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-function load(file, stubs, window = undefined) {
+function load(file, stubs, window = undefined, timers = { setTimeout, clearTimeout }) {
   const exports = {};
   const compiled = ts.transpileModule(readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  vm.runInNewContext(compiled, { exports, require: (name) => stubs[name] ?? {}, console, Date, Map, Promise, JSON, setTimeout, clearTimeout, URL, window, globalThis: { crypto: { subtle: {} } } });
+  vm.runInNewContext(compiled, { exports, require: (name) => stubs[name] ?? {}, console, Date, Map, Promise, JSON, ...timers, URL, window, globalThis: { crypto: { subtle: {} } } });
   return exports;
 }
 
@@ -22,21 +22,22 @@ function client() {
   const asked = [];
   const sb = {
     session: null,
-    auth: { getSession: async () => ({ data: { session: sb.session } }) },
+    auth: { getSession: async () => ({ data: { session: sb.session }, error: sb.refreshError ?? null }) },
     rpc: async (name) => {
       asked.push(`rpc ${name}`);
       return { data: { installed: true, on: true }, error: null };
     },
     from: (table) => {
       asked.push(`from ${table}`);
-      const b = { select: () => b, eq: () => b, maybeSingle: async () => ({ data: { data_key: 'key-1' }, error: null }) };
+      const b = { select: () => b, eq: () => b, order: async () => ({ data: [], error: null }), maybeSingle: async () => ({ data: { data_key: 'key-1' }, error: null }) };
       return b;
     },
   };
-  const { hasSession } = load('backend/supabase.ts', {});
+  const { hasSession, NO_SESSION } = load('backend/supabase.ts', {});
   const supabase = {
     getSupabase: async () => sb,
     hasSession,
+    NO_SESSION,
     getSignedInSupabase: async () => ((await hasSession(sb)) ? sb : null),
   };
   const listeners = new EventTarget();
@@ -98,4 +99,35 @@ test('signed out, a production has no data key to read; signed in, the owner rea
   sb.session = live();
   assert.equal(await api.productionDataKey('show-1'), 'key-1');
   assert.deepEqual(asked, ['from control_shows']);
+});
+
+// #3130: a signed-in page whose access token ran out while the refresh failed (a network blip)
+// stays signed in, but the library holds no session to send and sends the read as anonymous. The
+// server refused each of those and logged it. The page now asks nothing and says it could not read,
+// which keeps the teams on screen; it never claims "no teams".
+test('a session lost to a failed refresh reads no teams and claims no empty list', async () => {
+  const { sb, asked, supabase } = client();
+  const teams = load('backend/teams.ts', { './supabase': supabase });
+  sb.refreshError = { name: 'AuthRetryableFetchError', message: 'Failed to fetch' };
+  const lost = [await teams.listMyTeams(), await teams.listMyTeamMembers()];
+  assert.deepEqual(asked, []);
+  for (const answer of lost) assert.equal(answer.error, supabase.NO_SESSION);
+  sb.refreshError = null;
+  sb.session = live();
+  const back = [await teams.listMyTeams(), await teams.listMyTeamMembers()];
+  for (const answer of back) assert.equal(answer.error, null);
+  assert.deepEqual(asked, ['from teams', 'from team_members']);
+});
+
+// #3130, as it happened: the library retries a failed refresh for up to 30 s, so the session answer
+// came after 6 s. The check used to give up at 6 s and let the read go; the read then waited for the
+// same answer, got no session, and went as anonymous. Here every timer fires at once (6 s pass
+// before the refresh answers), and the answer is still "no session".
+test('a refresh that fails after 6 s sends no read either', async () => {
+  const { sb, asked } = client();
+  const { hasSession, NO_SESSION } = load('backend/supabase.ts', {}, undefined, { setTimeout: (run) => { run(); return 0; }, clearTimeout: () => {} });
+  sb.auth.getSession = () => new Promise((resolve) => setImmediate(() => resolve({ data: { session: null }, error: { message: 'Failed to fetch' } })));
+  const teams = load('backend/teams.ts', { './supabase': { getSupabase: async () => sb, hasSession, NO_SESSION } });
+  assert.equal((await teams.listMyTeams()).error, NO_SESSION);
+  assert.deepEqual(asked, []);
 });
