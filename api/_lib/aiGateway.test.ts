@@ -1632,3 +1632,51 @@ for (const [kind, content, stop] of [
   assert.equal(error.servedUsage?.totalTokens, 40);
   near(usageCostUsd(error.servedUsage), (17 * 1000 + 23 * 2000) / 1e6);
 });
+
+// #3126: the OpenAI and Vercel-compatible adapters refused a cut-off or empty served reply before
+// reading its usage, so the ledger booked zero for tokens the provider billed.
+const servedRefusal = async (request: AiGatewayRequestBody, reply: unknown) => {
+  let calls = 0;
+  const error = await executeGatewayRequest(request, { keyFor, sleep: async () => {}, fetchImpl: async () => {
+    calls++;
+    return Response.json(reply);
+  } }, { retryLimit: 2, priceFor: legacyPrice }).then(() => assert.fail('should refuse'), (caught: unknown) => caught);
+  assert.ok(error instanceof GatewayError);
+  assert.equal(error.code, 'malformed_response');
+  assert.equal(error.retryable, false, 'retry policy unchanged');
+  assert.equal(calls, 1);
+  assert.equal(error.servedUsage?.inputTokens, 17);
+  assert.equal(error.servedUsage?.outputTokens, 23);
+  assert.equal(error.servedUsage?.totalTokens, 40);
+  const cost = (17 * 1000 + 23 * 2000) / 1e6;
+  near(usageCostUsd(error.servedUsage), cost);
+  const entry = gatewayLedgerEntry({
+    userId: null, ipHash: 'h', body: request, userKeys: {}, errorCode: error.code, servedUsage: error.servedUsage,
+  });
+  assert.equal(entry.outcome, 'malformed_response');
+  assert.equal(entry.inputTokens, 17);
+  assert.equal(entry.outputTokens, 23);
+  near(entry.providerCostUsd, cost, 'the ledger books the served cost, not zero');
+  return error;
+};
+
+const openAiUsage = { input_tokens: 17, output_tokens: 23, output_tokens_details: { reasoning_tokens: 20 } };
+for (const [kind, reply] of [
+  ['truncated', { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' }, output: [], usage: openAiUsage }],
+  ['empty', { status: 'completed', output: [], usage: openAiUsage }],
+] as const) test('OpenAI output refuses and accounts for ' + kind + ' (#3126)', async () => {
+  const error = await servedRefusal(body('openai'), reply);
+  assert.equal(error.servedUsage?.reasoningTokens, 20);
+});
+
+const chatUsage = { prompt_tokens: 17, completion_tokens: 23, completion_tokens_details: { reasoning_tokens: 20 } };
+for (const [kind, message, finish] of [
+  ['truncated', { content: 'Half an ans' }, 'length'],
+  ['truncated tool call', { content: null, tool_calls: [{ type: 'function', function: { name: 'result', arguments: '{"ti' } }] }, 'length'],
+  ['empty', { content: '' }, 'stop'],
+] as const) test('Vercel gateway output refuses and accounts for ' + kind + ' (#3126)', async () => {
+  const request = body('vercel', 'vendor/model');
+  if (kind === 'truncated tool call') request.request.structuredOutput = legacyTitleBody().request.structuredOutput;
+  const error = await servedRefusal(request, { choices: [{ message, finish_reason: finish }], usage: chatUsage });
+  assert.equal(error.servedUsage?.reasoningTokens, 20);
+});

@@ -464,19 +464,7 @@ export const openAiAdapter: ProviderAdapter = {
   },
   parseResponse(value, request) {
     const data = object(value);
-    const incomplete = data.status === 'incomplete' ? object(data.incomplete_details ?? {}) : null;
-    if (incomplete?.reason === 'max_output_tokens') {
-      throw new GatewayError('malformed_response', 'The AI response was cut off. Try a simpler request.', 502, false);
-    }
-    const text = typeof data.output_text === 'string'
-      ? data.output_text
-      : array(data.output)
-          .map(object)
-          .flatMap((item) => Array.isArray(item.content) ? item.content.map(object) : [])
-          .filter((item) => item.type === 'output_text' && typeof item.text === 'string')
-          .map((item) => item.text as string)
-          .join('\n');
-    if (!text) throw new GatewayError('malformed_response', 'The AI provider returned an empty response.', 502, false);
+    // Usage first: a served reply that is then refused still cost its tokens (#2055, #3126).
     const usage = object(data.usage ?? {});
     const inputDetails = data.usage && typeof data.usage === 'object'
       ? object(usage.input_tokens_details ?? {})
@@ -491,10 +479,22 @@ export const openAiAdapter: ProviderAdapter = {
       inputDetails.cached_tokens,
       outputDetails.reasoning_tokens,
     );
-    return {
-      output: request.structuredOutput ? servedParse(served, () => parseStructured(text)) : text,
-      usage: served,
-    };
+    return servedParse(served, () => {
+      const incomplete = data.status === 'incomplete' ? object(data.incomplete_details ?? {}) : null;
+      if (incomplete?.reason === 'max_output_tokens') {
+        throw new GatewayError('malformed_response', 'The AI response was cut off. Try a simpler request.', 502, false);
+      }
+      const text = typeof data.output_text === 'string'
+        ? data.output_text
+        : array(data.output)
+            .map(object)
+            .flatMap((item) => Array.isArray(item.content) ? item.content.map(object) : [])
+            .filter((item) => item.type === 'output_text' && typeof item.text === 'string')
+            .map((item) => item.text as string)
+            .join('\n');
+      if (!text) throw new GatewayError('malformed_response', 'The AI provider returned an empty response.', 502, false);
+      return { output: request.structuredOutput ? parseStructured(text) : text, usage: served };
+    });
   },
 };
 
@@ -608,46 +608,7 @@ export const vercelGatewayAdapter: ProviderAdapter = {
       }
       return { output: '', images, usage: imageUsage(object(data.usage ?? {})) };
     }
-    // SAY WHEN THE ANSWER WAS CUT OFF. The Anthropic and OpenAI adapters have always checked
-    // their own truncation signal and reported it in these words; this one - the MANAGED
-    // transport, the route most traffic takes - did not, so a budget exhausted by reasoning
-    // tokens surfaced as "invalid structured result" further down, where the body is already
-    // gone. That cost an hour of instrumented diagnosis and five paid concept images on
-    // 2026-08-08 (benchmarks/pro/round-2026-08-08/ROUND.md §3). Not retryable, matching the
-    // other two: a second attempt on the same budget truncates in the same place.
-    if (choice.finish_reason === 'length') {
-      throw new GatewayError(
-        'malformed_response',
-        'The AI response was cut off by the output token limit. Raise the call\'s budget '
-          + '(outputBudget in src/ai/modelTypes.ts) or ask for less.',
-        502,
-        false,
-      );
-    }
-    const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls.map(object) : [];
-    const expectedTool = request.structuredOutput
-      ? toolCalls.find((item) => {
-          if (item.type !== 'function') return false;
-          const fn = item.function && typeof item.function === 'object' ? object(item.function) : null;
-          return fn?.name === request.structuredOutput?.name;
-        })
-      : undefined;
-    const toolFunction = expectedTool?.function && typeof expectedTool.function === 'object'
-      ? object(expectedTool.function)
-      : null;
-    const text = typeof message.content === 'string'
-      ? message.content
-      : Array.isArray(message.content)
-        ? message.content
-            .map(object)
-            .filter((part) => typeof part.text === 'string')
-            .map((part) => part.text as string)
-            .join('\n')
-        : '';
-    const toolArguments = typeof toolFunction?.arguments === 'string' ? toolFunction.arguments : '';
-    if (!text && !toolArguments) {
-      throw new GatewayError('malformed_response', 'The AI provider returned an empty response.', 502, false);
-    }
+    // Usage first: a served reply that is then refused still cost its tokens (#2055, #3126).
     const usage = object(data.usage ?? {});
     const promptDetails = usage.prompt_tokens_details && typeof usage.prompt_tokens_details === 'object'
       ? object(usage.prompt_tokens_details)
@@ -662,10 +623,52 @@ export const vercelGatewayAdapter: ProviderAdapter = {
       promptDetails.cached_tokens,
       completionDetails.reasoning_tokens,
     );
-    return {
-      output: request.structuredOutput ? servedParse(served, () => parseStructured(toolArguments || text)) : text,
-      usage: served,
-    };
+    return servedParse(served, () => {
+      // SAY WHEN THE ANSWER WAS CUT OFF. The Anthropic and OpenAI adapters have always checked
+      // their own truncation signal and reported it in these words; this one - the MANAGED
+      // transport, the route most traffic takes - did not, so a budget exhausted by reasoning
+      // tokens surfaced as "invalid structured result" further down, where the body is already
+      // gone. That cost an hour of instrumented diagnosis and five paid concept images on
+      // 2026-08-08 (benchmarks/pro/round-2026-08-08/ROUND.md §3). Not retryable, matching the
+      // other two: a second attempt on the same budget truncates in the same place.
+      if (choice.finish_reason === 'length') {
+        throw new GatewayError(
+          'malformed_response',
+          'The AI response was cut off by the output token limit. Raise the call\'s budget '
+            + '(outputBudget in src/ai/modelTypes.ts) or ask for less.',
+          502,
+          false,
+        );
+      }
+      const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls.map(object) : [];
+      const expectedTool = request.structuredOutput
+        ? toolCalls.find((item) => {
+            if (item.type !== 'function') return false;
+            const fn = item.function && typeof item.function === 'object' ? object(item.function) : null;
+            return fn?.name === request.structuredOutput?.name;
+          })
+        : undefined;
+      const toolFunction = expectedTool?.function && typeof expectedTool.function === 'object'
+        ? object(expectedTool.function)
+        : null;
+      const text = typeof message.content === 'string'
+        ? message.content
+        : Array.isArray(message.content)
+          ? message.content
+              .map(object)
+              .filter((part) => typeof part.text === 'string')
+              .map((part) => part.text as string)
+              .join('\n')
+          : '';
+      const toolArguments = typeof toolFunction?.arguments === 'string' ? toolFunction.arguments : '';
+      if (!text && !toolArguments) {
+        throw new GatewayError('malformed_response', 'The AI provider returned an empty response.', 502, false);
+      }
+      return {
+        output: request.structuredOutput ? parseStructured(toolArguments || text) : text,
+        usage: served,
+      };
+    });
   },
 };
 
