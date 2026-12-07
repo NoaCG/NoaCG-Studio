@@ -88,6 +88,7 @@ export default function ServerCueEditor({
   through,
   onEdit,
   onTransport,
+  onEnding,
   setShows,
   trimBreaks,
   loudnessTarget,
@@ -118,6 +119,9 @@ export default function ServerCueEditor({
   /** Pause and Resume, as NAMED verbs through the page's one dispatcher (`onVerb`), so a key or a
    *  hardware panel reaches them the same way this button does. */
   onTransport: (verb: 'pause' | 'resume') => void;
+  /** Present while the clip is on air through a Bridge that can change its ending as it plays: an
+   *  At the end choice is then sent at once (issue #763) as well as saved. */
+  onEnding?: (end: ClipEnd) => void;
   setShows: (shows: Show[]) => void;
   /** What keeping this trim would stop from being taken (control/trimEffects.ts), or null. */
   trimBreaks?: (trim: TrimCandidate) => string | null;
@@ -255,6 +259,7 @@ export default function ServerCueEditor({
           ability={ability}
           playNext={playNext}
           through={through}
+          onEnding={onEnding}
           set={(patch) => setShows(setCuePlayback(showId, cue.id, patch))}
           normalize={!vmix && item.mediaKind !== 'still' ? { settings: playoutSettings, target: loudnessTarget } : null}
           part={
@@ -364,7 +369,8 @@ const FADE_WORDS: { value: 'short' | 'long' | undefined; word: string }[] = [
 
 /**
  * Play from/to, At the end, Fade and Level (plan §6.5): what the operator changes most, always in view. Each
- * applies at the next Take, which the controls say while the cue is on air, as Loop always did.
+ * applies at the next Take, which the controls say while the cue is on air - except At the end, which
+ * a Bridge with the `ending` feature changes on the clip as it plays (`onEnding`, issue #763).
  */
 function ClipSettings({
   item,
@@ -373,6 +379,7 @@ function ClipSettings({
   ability,
   playNext,
   through,
+  onEnding,
   set,
   normalize,
   part,
@@ -383,6 +390,7 @@ function ClipSettings({
   ability: PlaybackAbility | null;
   playNext: PlayNext | null;
   through: ThroughPlace | null;
+  onEnding?: (end: ClipEnd) => void;
   set: (patch: { [K in keyof CuePlayback]?: CuePlayback[K] | null }) => void;
   /** Where Normalize reads the file and the target it sets; null where it is not offered. */
   normalize: { settings: PlayoutSettings; target?: number } | null;
@@ -407,7 +415,7 @@ function ClipSettings({
     set({ levelDb: dragDb === 0 ? null : dragDb });
     setDragDb(null);
   };
-  const nextApplies = live ? ' · applies at the next Take' : '';
+  const nextApplies = live && !onEnding ? ' · applies at the next Take' : '';
   const offEnd = (e: ClipEnd): string | null => {
     if (e === 'hold' || e === end) return null;
     if (e === 'loop') return null;
@@ -458,7 +466,10 @@ function ClipSettings({
                   className={end === e ? 'on' : ''}
                   disabled={!!off}
                   title={off ?? undefined}
-                  onClick={() => set({ end: e })}
+                  onClick={() => {
+                    set({ end: e });
+                    onEnding?.(e);
+                  }}
                   data-testid={`clip-end-${e}`}
                 >
                   {END_WORDS[e]}

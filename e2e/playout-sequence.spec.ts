@@ -167,6 +167,64 @@ test('one Take plays the run as a sequence: TO STUDIO less the overlaps, ON AIR 
   await expect(page.getByTestId('live-cue-chip')).toContainText('nothing on air');
 });
 
+test('a looping clip switched to Play next while it plays finishes its pass, then the next plays (issue #763)', async ({ page }) => {
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'ending'] });
+  await production(page, [
+    { name: 'OPENER', mediaKind: 'movie', frames: 250, fps: 25 },
+    { name: 'SHOW', mediaKind: 'movie', frames: 250, fps: 25 },
+  ]);
+  await select(page, 'OPENER');
+  await page.getByTestId('clip-end-loop').click();
+  await page.getByTestId('verb-take').click();
+  await expect(row(page, 'OPENER')).toContainText('ON AIR');
+  expect(fake.actions).toHaveLength(1);
+  // A Bridge that changes the ending as the clip plays: no "applies at the next Take".
+  await expect(page.getByTestId('clip-end-hint')).toHaveText('Repeats until Out');
+
+  // Twenty-three seconds in, in its third pass, the host is ready.
+  fake.skew += 23_000;
+  await page.getByTestId('clip-end-next').click();
+  const showId = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows()[0].cues!.find((c) => c.label === 'SHOW')!.id;
+  });
+  await expect.poll(() => fake.actions.length).toBe(2);
+  expect(fake.actions[1]).toEqual({
+    verb: 'ending',
+    slot: { adapter: 'casparcg', channel: 2, layer: 10 },
+    item: { kind: 'media', name: 'OPENER' },
+    then: [{ item: { kind: 'media', name: 'SHOW' }, cueId: showId, media: { kind: 'movie', seconds: 10 } }],
+  });
+  await expect(page.getByTestId('production-note')).toHaveText('✓ OPENER then plays SHOW');
+  await expect(page.getByTestId('clip-end-hint')).toHaveText('Then plays SHOW (cue 3)');
+  // The clip clock counts the rest of this pass, then the next clip.
+  await expect(clockThen(page)).toHaveText(/^clip -0:0[67] · next SHOW 0:10$/);
+  await expect(row(page, 'OPENER')).toContainText('ON AIR');
+
+  // At the end of the pass the server plays SHOW.
+  fake.skew += 8_000;
+  await expect(row(page, 'SHOW')).toContainText('ON AIR');
+  await expect(row(page, 'OPENER')).not.toContainText('ON AIR');
+  expect(fake.actions).toHaveLength(2);
+});
+
+test('an older Bridge without the ending verb sends nothing and says the ending applies at the next Take', async ({ page }) => {
+  await seedSettings(page);
+  const fake = await fakeBridge(page);
+  await production(page, [
+    { name: 'OPENER', mediaKind: 'movie', frames: 250, fps: 25 },
+    { name: 'SHOW', mediaKind: 'movie', frames: 250, fps: 25 },
+  ]);
+  await select(page, 'OPENER');
+  await page.getByTestId('clip-end-loop').click();
+  await page.getByTestId('verb-take').click();
+  await expect(row(page, 'OPENER')).toContainText('ON AIR');
+  await page.getByTestId('clip-end-next').click();
+  await expect(page.getByTestId('clip-end-hint')).toHaveText('Then plays SHOW (cue 3) · applies at the next Take');
+  expect(fake.actions.map((a) => a.verb)).toEqual(['take']);
+});
+
 test('an older clip learns its kind from the server\'s list; one the list does not have cannot join a sequence', async ({ page }) => {
   // §18 case 5. Items saved before the kind was kept: the page asks the server's list once.
   await seedSettings(page);
