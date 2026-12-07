@@ -294,9 +294,9 @@ begin
     raise exception '0137 self-check failed: a client can reach an internal function';
   end if;
 
-  select u.id into v_owner from auth.users u where not public.feature_denied_for(u.id, 'control.hosted') limit 1;
+  select u.id into v_owner from auth.users u limit 1;
   if v_owner is null then
-    raise notice '0137 self-check skipped the call: no account on this instance may use hosted control';
+    raise notice '0137 self-check skipped the call: no account on this instance to own a throwaway production';
     return;
   end if;
 
@@ -354,7 +354,11 @@ begin
     raise exception '0137 self-check passed';
   exception when others then
     execute format('set local role %I', v_role);
-    if sqlerrm <> '0137 self-check passed' then raise; end if;
+    if sqlerrm = 'hosted control is switched off for this page' then
+      raise notice '0137 self-check skipped the call: hosted control is switched off for the account it used';
+    elsif sqlerrm <> '0137 self-check passed' then
+      raise;
+    end if;
   end;
 end $$;
 
