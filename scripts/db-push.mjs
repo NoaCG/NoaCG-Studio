@@ -883,25 +883,27 @@ function clientRowLock(code, inserted, runs) {
   // Rows of a table are the file's own once an earlier statement, or an earlier part of this one,
   // inserted into it: order counts, so an update before its insert locks clients' rows.
   const here = plainInserts(code);
-  const own = (t, at) => inserted.has(t) || here.some((i) => i.table === t && i.at < at);
+  const owned = (t, at) => inserted.has(t) || here.some((i) => (t ? i.table === t : isLiveTable(i.table)) && i.at < at);
+  /** A live-path table whose rows at `at` may be a client's. */
+  const foreign = (t, at) => isLiveTable(t) && !owned(t, at);
   for (const m of code.matchAll(/(?:^|[\s(;])(update (?:only )?|delete from (?:only )?|merge into (?:only )?)([\w.]+)/g)) {
     const t = bareName(m[2]);
-    if (isLiveTable(t) && !own(t, m.index)) return `\`${m[1].trim()} ${t}\` changes rows clients use`;
+    if (foreign(t, m.index)) return `\`${m[1].trim()} ${t}\` changes rows clients use`;
   }
   for (const m of code.matchAll(/\binsert into ([\w.]+)[^;]*?\bon conflict\b[^;]*?\bdo update\b/g)) {
     const t = bareName(m[1]);
-    if (isLiveTable(t) && !own(t, m.index)) return `an upsert into ${t} changes rows clients use`;
+    if (foreign(t, m.index)) return `an upsert into ${t} changes rows clients use`;
   }
   if (/\bfor (?:update|share|no key update|key share)\b/.test(code)) {
     for (const m of code.matchAll(/\b(?:from|join)\s+([\w.]+)/g)) {
       const t = bareName(m[1]);
-      if (isLiveTable(t) && !own(t, m.index)) return `a locking read of ${t} locks rows clients use`;
+      if (foreign(t, m.index)) return `a locking read of ${t} locks rows clients use`;
     }
   }
   // Only code that runs now calls anything: a policy or a default names a function for later.
   // Blanking (not deleting) the table references keeps the offsets the order check reads.
   const call = runs && LIVE_CALL.exec(code.replace(LIVE_TABLE_REFERENCE, (r) => ' '.repeat(r.length)));
-  if (call && ![...inserted].some(isLiveTable) && !here.some((i) => isLiveTable(i.table) && i.at < call.index)) return `a call of ${call[1]} works on rows clients use`;
+  if (call && ![...inserted].some(isLiveTable) && !owned(null, call.index)) return `a call of ${call[1]} works on rows clients use`;
   return null;
 }
 
