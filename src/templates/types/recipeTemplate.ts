@@ -64,9 +64,9 @@ function renameCommentHeads(from: string, to: string): (source: string) => strin
   if (!from || from === to) return (source) => source;
   const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const head = new RegExp(`(/\\*[ \\t]*|//[ \\t]*|<!--[ \\t]*)${escaped}(?=[ \\t]*\\u2014|[.:])`, 'g');
-  // The name lands inside a comment, so it must not end one: not `*/` or `-->`, and not a line
+  // The name lands inside a comment, so it must not end one: not `*/`, `-->` or `--!>`, and not a line
   // break, which ends a `//` comment and leaves the rest of the name as code.
-  const safe = to.replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\*\//g, '* /').replace(/-->/g, '-- >');
+  const safe = to.replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\*\//g, '* /').replace(/--!?>/g, '-- >');
   return (source) => source.replace(head, (_, opener: string) => opener + safe);
 }
 

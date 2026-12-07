@@ -24,6 +24,9 @@ import test from 'node:test';
 import { folderSkills, installedPlugins } from '../dist/skillVersion.js';
 import { isBehind } from '../dist/npmLatest.mjs';
 
+/** `s` as a regular expression that matches it literally. */
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 
 /** A scratch config directory, removed when the test that asked for it ends. */
@@ -197,7 +200,7 @@ test('doctor names the stale install and the command that fixes it', async (t) =
   // The CLI itself is not told to move to npm's latest: it already runs what the plugin runs, and a
   // newer CLI is what the plugin's launcher would skip. Updating the plugin comes first.
   const bothOld = await run();
-  assert.match(bothOld.stdout, new RegExp(`^skill plugin ${version.replace(/\./g, '\\.')} in Claude Code, but npm's latest is 9\\.9\\.9`, 'm'));
+  assert.match(bothOld.stdout, new RegExp(`^skill plugin ${escapeRe(version)} in Claude Code, but npm's latest is 9\\.9\\.9`, 'm'));
   assert.doesNotMatch(bothOld.stdout, /^update /m, 'the CLI matches the plugin, so it is not told to move');
   assert.doesNotMatch(bothOld.stdout, /@latest/);
 });
@@ -320,7 +323,7 @@ test('doctor names the skill copy a session started here follows, beside the plu
   // An old folder copy says so, and where the current one is.
   await plantFolderSkill(path.join(project, '.claude', 'skills'), { pin: '0.1.0' });
   const old = await runDoctor(home, cache, project);
-  assert.match(old.stdout, new RegExp(`^skill folder 0\\.1\\.0 for Claude Code sessions started here: .+ - older than this CLI's ${version.replace(/\./g, '\\.')}; replace that folder with .+noacg-graphic$`, 'm'));
+  assert.match(old.stdout, new RegExp(`^skill folder 0\\.1\\.0 for Claude Code sessions started here: .+ - older than this CLI's ${escapeRe(version)}; replace that folder with .+noacg-graphic$`, 'm'));
   assert.equal(old.code, current.code, 'a skill row never changes the exit code');
 });
 
