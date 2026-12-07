@@ -1,5 +1,6 @@
 // covers: src/components/{home,save}/**
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
+// covers: src/control/addAgainDrops.ts
 // focus
 
 import { test, expect, type Page } from '@playwright/test';
@@ -362,6 +363,7 @@ test('adding again a design that drops a field a cue holds names it first, as Up
     const [kept, dropped] = doc.template.fields;
     updateShowCue(show.id, show.cues![0].id, { values: { [dropped.field]: 'Host' } });
     updateGraphic(doc.id, { template: { ...doc.template, html: `${doc.template.html}<!-- v2 -->`, fields: [kept] } });
+    await new Promise((r) => setTimeout(r));
     return { showId: show.id, label: dropped.title || dropped.field };
   });
   await settleDurableWrites(page);
@@ -399,6 +401,7 @@ test('adding again a design that drops a field a cue holds names it first, as Up
     const { loadGraphics, updateGraphic } = await __noacgImport('/src/model/library.ts');
     const doc = loadGraphics().find((g) => g.name === 'Strap')!;
     updateGraphic(doc.id, { template: { ...doc.template, html: `${doc.template.html}<!-- v3 -->` } });
+    await new Promise((r) => setTimeout(r));
   });
   await settleDurableWrites(page);
   await page.reload();
@@ -407,4 +410,27 @@ test('adding again a design that drops a field a cue holds names it first, as Up
   await expect(menu).toHaveCount(0);
   await expect(page.getByTestId('production-drops')).toHaveCount(0);
   expect(await copyHtml()).toContain('<!-- v3 -->');
+
+  // The rundown's "Graphic from library" add asks the same question: Cancel keeps the copy, a
+  // second press replaces it.
+  await page.evaluate(async () => {
+    const { loadGraphics, updateGraphic } = await __noacgImport('/src/model/library.ts');
+    const doc = loadGraphics().find((g) => g.name === 'Strap')!;
+    updateGraphic(doc.id, { template: { ...doc.template, html: `${doc.template.html}<!-- v4 -->`, fields: [] } });
+    await new Promise((r) => setTimeout(r));
+  });
+  await settleDurableWrites(page);
+  await page.goto(`/app#/production/${seeded.showId}`);
+  const add = page.getByTestId('add-graphic');
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'Strap' });
+  await add.click();
+  await expect(add).toHaveText(/^Update drops .+ from 1 cue\. Update\?$/);
+  await page.getByTestId('add-graphic-cancel').click();
+  await expect(add).toHaveText('＋ Add');
+  expect(await copyHtml()).not.toContain('<!-- v4 -->');
+  await add.click();
+  await expect(page.getByTestId('add-graphic-cancel')).toBeVisible();
+  await add.click();
+  await expect(page.getByTestId('add-graphic-cancel')).toHaveCount(0);
+  await expect.poll(copyHtml).toContain('<!-- v4 -->');
 });

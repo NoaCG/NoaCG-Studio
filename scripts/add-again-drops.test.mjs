@@ -99,3 +99,11 @@ test('a set names each graphic, placed in order as the bulk add pools them', () 
     { template: template('Strap', []), graphicId: 'lib-b' },
   ]), null);
 });
+
+test('a list naming one graphic twice asks once and never reads past the pool', () => {
+  const said = addAgainDrops({ graphics: [], cues: [] }, [
+    { template: template('New', [name]), graphicId: 'lib-new' },
+    { template: template('New', []), graphicId: 'lib-new' },
+  ]);
+  assert.equal(said, null);
+});

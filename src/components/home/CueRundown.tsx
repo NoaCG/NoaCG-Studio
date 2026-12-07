@@ -541,7 +541,8 @@ export default function CueRundown({
       const doc = library.find(g => g.id === addPick);
       if (doc) {
         const drops = addAgainDrops(show, [{ template: doc.template, graphicId: doc.id }]);
-        if (drops && drops !== addArmed) { setAddArmed(drops); return; }
+        // Armed from the + Add menu too, so the question is brought into view where it is asked.
+        if (drops && drops !== addArmed) { setAddArmed(drops); libraryPick.current?.scrollIntoView({ block: 'nearest' }); return; }
         setAddArmed(null);
         const result = addGraphicToShow(show.id, doc.template, { graphicId: doc.id }); setShows(result.shows); setRundownNote(result.error); if (!result.error) setAddPick('');
       }
