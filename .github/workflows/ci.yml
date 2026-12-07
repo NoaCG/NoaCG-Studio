@@ -304,6 +304,7 @@ jobs:
       surfaceFiles: ${{ steps.surface.outputs.files }}
       surfaceEdited: ${{ steps.surface.outputs.edited }}
       surfaceSeeded: ${{ steps.surface.outputs.legs }}
+      surfaceBlind: ${{ steps.surface.outputs.blind }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -348,7 +349,7 @@ jobs:
       # live surface is proven against old and new code before it queues. A pull request and a
       # dispatch with a base decide from the diff; a merge group and a push to main say 'false'
       # (the proof is a pull request's, as the configured selection's exemption is). A missing
-      # base fails toward running.
+      # base falls back to origin/main's merge base, and with none the legs run and fail.
       - name: Does this change need the surface legs?
         id: surface
         env:
@@ -360,7 +361,7 @@ jobs:
           case "$EVENT" in
             pull_request) node scripts/surface-legs.mjs decide --base "$PR_BASE" ;;
             workflow_dispatch) node scripts/surface-legs.mjs decide --base "${DISPATCH_BASE:-}" ;;
-            *) echo "Surface legs: not on a ${EVENT}"; printf 'run=false\nlegs=false\nfiles=\nedited=\n' >> "$GITHUB_OUTPUT" ;;
+            *) echo "Surface legs: not on a ${EVENT}"; printf 'run=false\nlegs=false\nblind=false\nfiles=\nedited=\n' >> "$GITHUB_OUTPUT" ;;
           esac
 
       - name: Work out what this change can affect
@@ -1506,8 +1507,11 @@ jobs:
     permissions:
       contents: read
     env:
+      # The stack's throwaway accounts, as the configured job has them; the legs use neither.
       E2E_EMAIL: e2e-legs@noacg.local
       E2E_PASSWORD: noacg-e2e-local-pw
+      E2E_TEAMMATE_EMAIL: e2e-legs-teammate@noacg.local
+      E2E_TEAMMATE_PASSWORD: noacg-e2e-local-pw
       SUPABASE_AUTH_GOOGLE_CLIENT_ID: local-e2e-unused
       SUPABASE_AUTH_GOOGLE_SECRET: local-e2e-unused
     steps:
@@ -1532,7 +1536,8 @@ jobs:
       - name: The legs
         env:
           EDITED: ${{ needs.plan.outputs.surfaceEdited }}
-        run: node scripts/surface-legs.mjs run --held "$RUNNER_TEMP/held" --edited "$EDITED"
+          BLIND: ${{ needs.plan.outputs.surfaceBlind }}
+        run: node scripts/surface-legs.mjs run --held "$RUNNER_TEMP/held" --edited "$EDITED" $([ "$BLIND" = true ] && echo --blind)
       - name: Supabase container logs (on failure)
         if: ${{ failure() }}
         run: |

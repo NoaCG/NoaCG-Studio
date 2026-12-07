@@ -39,12 +39,16 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyMigration, livePathKind, LIVE_PATH_FUNCTIONS, LIVE_PATH_PREFIX, LIVE_PATH_TABLES } from './db-push.mjs';
-import { clientReach, deriveClientSurface, gitTree, LIVE_CLIENTS, ROOT } from './live-surface.mjs';
+import { clientReach, deriveClientSurface, gitTree, LIVE_CLIENTS, ROOT, scanSource } from './live-surface.mjs';
 
 const MIGRATIONS = 'supabase/migrations';
 const MIGRATION_FILE = /^(\d+)_(.+)\.sql$/;
 /** The files whose change runs the job for its seeded failures even with no surface migration. */
-export const LEGS_FILES = ['scripts/surface-legs.mjs', 'scripts/surface-legs.seeded.mjs', 'scripts/surface-legs-fixtures/'];
+export const LEGS_FILES = [
+  'scripts/surface-legs.mjs', 'scripts/surface-legs.seeded.mjs', 'scripts/surface-legs-fixtures/',
+  // What the legs stand on: the surface, the kinds, the stack and the job itself.
+  'scripts/live-surface.mjs', 'scripts/db-push.mjs', 'scripts/configured-stack.mjs', '.github/actions/configured-stack/', '.github/workflows/ci.yml',
+];
 export const COMPANION_ENTRY = 'companion-module/src/main.ts';
 export const KINDS = ['add', 'change', 'cleanup'];
 const rank = (kind) => KINDS.indexOf(kind);
@@ -54,18 +58,27 @@ const rank = (kind) => KINDS.indexOf(kind);
 const git = (args, root = ROOT) => spawnSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
 
 /**
- * What this branch's legs have to do, from the diff against `base`: `files` are the migrations it
- * adds that touch the live surface, `edited` the existing ones it changes (the legs cannot replay a
- * file the old schema already holds, so they fail), `legs` whether the legs' own code changed.
- * `run` is false only when the base is usable and none of these hold.
+ * What this branch's legs have to do, from the diff against `base` (or, when that is unusable, the
+ * merge base with origin/main). `surface` are the migrations it adds that touch the live surface;
+ * `files` are those and every migration it adds after the first of them, all held back so the old
+ * schema is what production has and applied again in number order; `edited` are existing surface
+ * migrations it changes (the old schema already holds them, so the legs fail); `legs` says the
+ * legs' own code changed. With no usable base at all, `blind` is set and the run fails rather
+ * than pass with nothing checked.
  */
 export function decide(base, root = ROOT) {
-  if (!base || git(['cat-file', '-e', `${base}^{commit}`], root).status !== 0) {
-    return { run: true, legs: true, files: [], edited: [], why: `base '${base ?? ''}' is not usable here, so the legs run` };
+  const usable = (rev) => rev && git(['cat-file', '-e', `${rev}^{commit}`], root).status === 0;
+  let from = base;
+  let note = '';
+  if (!usable(from)) {
+    from = git(['merge-base', 'origin/main', 'HEAD'], root).stdout.trim();
+    note = `base '${base ?? ''}' is not usable here, so the diff is from origin/main's merge base; `;
+    if (!usable(from)) return { run: true, legs: true, blind: true, surface: [], files: [], edited: [], why: `no usable base ('${base ?? ''}', nor a merge base with origin/main): the legs cannot tell what to prove, so they fail` };
   }
-  const listed = git(['diff', '--name-status', '--no-renames', base, 'HEAD', '--', MIGRATIONS, ...LEGS_FILES], root);
-  if (listed.status !== 0) return { run: true, legs: true, files: [], edited: [], why: `git diff failed: ${listed.stderr.trim()}` };
-  const files = [];
+  const listed = git(['diff', '--name-status', '--no-renames', from, 'HEAD', '--', MIGRATIONS, ...LEGS_FILES], root);
+  if (listed.status !== 0) return { run: true, legs: true, blind: true, surface: [], files: [], edited: [], why: `git diff failed: ${listed.stderr.trim()}` };
+  const added = [];
+  const surface = [];
   const edited = [];
   let legs = false;
   for (const line of listed.stdout.split('\n').filter(Boolean)) {
@@ -73,16 +86,18 @@ export function decide(base, root = ROOT) {
     if (!path.startsWith(`${MIGRATIONS}/`)) { legs = true; continue; }
     const m = MIGRATION_FILE.exec(basename(path));
     if (!m || status === 'D') continue;
+    if (status === 'A') added.push(path);
     const text = readFileSync(join(root, path), 'utf8');
     if (!classifyMigration(m[1], m[2], text).livePath.is) continue;
-    (status === 'A' ? files : edited).push(path);
+    (status === 'A' ? surface : edited).push(path);
   }
-  files.sort();
-  const run = legs || files.length > 0 || edited.length > 0;
-  const why = files.length || edited.length
-    ? `surface migrations: ${[...files, ...edited].map((f) => basename(f)).join(', ')}`
-    : legs ? 'no surface migration; the legs\' own code changed, so their seeded failures run' : 'no surface migration: the legs do not run';
-  return { run, legs, files, edited, why };
+  surface.sort();
+  const files = surface.length ? added.sort().filter((f) => f >= surface[0]) : [];
+  const run = legs || surface.length > 0 || edited.length > 0;
+  const why = note + (surface.length || edited.length
+    ? `surface migrations: ${[...surface, ...edited].map((f) => basename(f)).join(', ')}`
+    : legs ? 'no surface migration; the legs\' own code changed, so their seeded failures run' : 'no surface migration: the legs do not run');
+  return { run, legs, blind: false, surface, files, edited, why };
 }
 
 // ── The database ──────────────────────────────────────────────────────────────────────────────
@@ -117,7 +132,7 @@ select json_build_object(
         from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a) acl), '[]'::json),
       'definer', p.prosecdef,
       'config', coalesce(array_to_string(p.proconfig, ','), ''),
-      'body', p.prosrc) order by p.proname, 2)
+      'body', p.prosrc) order by p.proname, pg_get_function_identity_arguments(p.oid))
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.prokind in ('f', 'p')), '[]'::json),
   'tables', coalesce((select json_agg(json_build_object(
@@ -135,7 +150,7 @@ select json_build_object(
       'triggers', coalesce((select json_agg(json_build_object('name', t.tgname, 'def', pg_get_triggerdef(t.oid)) order by t.tgname)
         from pg_trigger t where t.tgrelid = c.oid and not t.tgisinternal), '[]'::json),
       'constraints', coalesce((select json_agg(json_build_object('name', k.conname, 'def', pg_get_constraintdef(k.oid)) order by k.conname)
-        from pg_constraint k where k.conrelid = c.oid), '[]'::json)) order by 1)
+        from pg_constraint k where k.conrelid = c.oid), '[]'::json)) order by n.nspname, c.relname)
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where c.relkind in ('r', 'p', 'v', 'm') and (n.nspname = 'public' or (n.nspname = 'realtime' and c.relname = 'messages'))), '[]'::json))`;
 
@@ -155,12 +170,15 @@ export function snapshotWith(dbUrl, file) {
 
 // ── Reading a snapshot ────────────────────────────────────────────────────────────────────────
 
+const SQL_TYPES = new Set(['text', 'int', 'integer', 'bigint', 'smallint', 'numeric', 'boolean', 'bool', 'jsonb', 'json', 'uuid', 'date', 'timestamptz', 'timestamp', 'interval', 'real', 'double', 'varchar', 'character', 'bytea', 'regclass', 'regproc', 'regprocedure', 'public', 'record']);
+
 /** The literal keys a function body could answer with: each `'word'` followed by a comma (the key
  *  position of jsonb_build_object and json_build_object), and `as word` column aliases. */
 export function answerKeys(body) {
   const keys = new Set();
   const text = String(body ?? '').replace(/--[^\n]*/g, ' ');
   for (const m of text.matchAll(/'([a-z_][a-z0-9_]*)'\s*,/gi)) keys.add(m[1]);
+  for (const m of text.matchAll(/\bas\s+"?([a-z_][a-z0-9_]*)"?/gi)) if (!SQL_TYPES.has(m[1].toLowerCase())) keys.add(m[1]);
   return keys;
 }
 
@@ -311,13 +329,16 @@ export function kindProblems(file, text, changes) {
  * argument names each of its `rpc('name', { ... })` calls passes (where the object is literal).
  */
 export function buildCalls(tree, entries = LIVE_CLIENTS) {
+  const present = entries.filter((e) => tree.read(e) !== null);
+  if (!present.length) throw new Error(`none of ${entries.join(', ')} is in this build: nothing to check it by`);
   const surface = deriveClientSurface(tree);
   const reach = clientReach(tree, entries);
   const args = new Map();
   for (const text of reach.texts) {
-    for (const m of text.matchAll(/\brpc\s*(?:<[^>]*>)?\(\s*['"`]([a-z_][a-z0-9_]*)['"`]\s*,\s*\{([^{}]*)\}/g)) {
-      const names = [...m[2].matchAll(/(?:^|,)\s*([A-Za-z_$][\w$]*)\s*(?=[:,]|$)/g)].map((x) => x[1]);
-      if (names.length) args.set(m[1], [...(args.get(m[1]) ?? []), names]);
+    const { masked } = scanSource(text);
+    for (const m of text.matchAll(/\brpc\s*(?:<[^>]*>)?\(\s*['"`]([a-z_][a-z0-9_]*)['"`]\s*,\s*\{/g)) {
+      const names = topLevelKeys(masked, m.index + m[0].length);
+      if (names) args.set(m[1], [...(args.get(m[1]) ?? []), names]);
     }
   }
   if (entries !== LIVE_CLIENTS) {
@@ -325,7 +346,28 @@ export function buildCalls(tree, entries = LIVE_CLIENTS) {
     surface.functions = surface.functions.filter((f) => reach.words.has(f) || reach.strings.some((s) => s.value === f));
     surface.tables = surface.tables.filter((t) => reach.strings.some((s) => s.value === t));
   }
-  return { surface, words: reach.words, strings: new Set(reach.strings.map((s) => s.value)), args };
+  return { surface, missing: entries.filter((e) => !present.includes(e)), words: reach.words, strings: new Set(reach.strings.map((s) => s.value)), args };
+}
+
+/** The keys of an object literal whose body starts at `from` in masked source (strings blanked),
+ *  at its own depth only; null when a spread or computed key makes them unknowable. */
+export function topLevelKeys(masked, from) {
+  const keys = [];
+  let depth = 0;
+  let expectKey = true;
+  for (let i = from; i < masked.length; i++) {
+    const ch = masked[i];
+    if ('{[('.includes(ch)) { if (depth === 0 && expectKey && ch === '[') return null; depth++; continue; }
+    if ('}])'.includes(ch)) { if (depth === 0) return keys; depth--; continue; }
+    if (depth > 0) continue;
+    if (ch === ',') { expectKey = true; continue; }
+    if (!expectKey || /\s/.test(ch)) continue;
+    if (masked.startsWith('...', i)) return null;
+    const m = /^[A-Za-z_$][\w$]*/.exec(masked.slice(i, i + 200));
+    if (m) { keys.push(m[0]); i += m[0].length - 1; }
+    expectKey = false;
+  }
+  return null;
 }
 
 /** Whether `fns` (one name's overloads) accepts a call passing exactly `names`. */
@@ -587,7 +629,7 @@ async function main(argv) {
     const d = decide(arg(argv, '--base'));
     console.log(`surface legs: ${d.why}`);
     if (process.env.GITHUB_OUTPUT) {
-      appendFileSync(process.env.GITHUB_OUTPUT, `run=${d.run}\nlegs=${d.legs}\nfiles=${d.files.join(',')}\nedited=${d.edited.join(',')}\n`);
+      appendFileSync(process.env.GITHUB_OUTPUT, `run=${d.run}\nlegs=${d.legs}\nblind=${d.blind}\nfiles=${d.files.join(',')}\nedited=${d.edited.join(',')}\n`);
     }
     return 0;
   }
@@ -601,6 +643,10 @@ async function main(argv) {
     return 0;
   }
   if (command === 'run') {
+    if (argv.includes('--blind')) {
+      console.error('::error title=Surface legs::the plan had no usable diff base, so it cannot tell which migrations to prove. Re-run with a base (a pull request, or a dispatch with diff_base).');
+      return 1;
+    }
     const edited = (arg(argv, '--edited') ?? '').split(',').filter(Boolean);
     if (edited.length) {
       console.error(`::error title=Surface legs::${edited.join(', ')} edit an existing migration on the live surface. The old schema already holds it, so no leg can prove the edit: put the change in a new file.`);
@@ -620,10 +666,14 @@ async function main(argv) {
         return 1;
       }
     }
-    for (const c of commits) {
-      if (git(['cat-file', '-e', `${c}^{commit}`]).status !== 0) git(['fetch', '--quiet', 'origin', c]);
-    }
     const tag = arg(argv, '--companion') ?? companionTag();
+    for (const c of [...commits, tag]) {
+      if (git(['cat-file', '-e', `${c}^{commit}`]).status !== 0) git(['fetch', '--quiet', 'origin', c]);
+      if (git(['cat-file', '-e', `${c}^{commit}`]).status !== 0) {
+        console.error(`::error title=Surface legs::cannot read ${c} here, so the build it names cannot be checked`);
+        return 1;
+      }
+    }
     console.log(`surface legs: ${held.length} held file(s); old builds: ${commits.map((c) => c.slice(0, 9)).join(', ')} (${all(argv, '--build').length ? 'as given' : "production's"}; L5's floor read, which would add every build seen in 14 days, is not built yet); Companion ${tag}`);
     const { legs } = await runLegs({
       stack,

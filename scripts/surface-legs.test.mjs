@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   answerKeys, answerProblems, assertLocal, callProblems, decide, inputArgs, joinProblems, keyPaths, kindProblems,
-  resultColumns, surfaceChanges,
+  resultColumns, surfaceChanges, topLevelKeys,
 } from './surface-legs.mjs';
+import { scanSource } from './live-surface.mjs';
 
 const fn = (name, over = {}) => ({ name, identity: 'p_slug text', args: 'p_slug text', result: 'jsonb', acl: ['anon:EXECUTE'], definer: true, config: '', body: "select jsonb_build_object('ok', true)", ...over });
 const table = (name, over = {}) => ({ name, columns: [{ name: 'id', type: 'uuid', notnull: true, default: null }], acl: ['anon:SELECT'], policies: [], triggers: [], constraints: [], ...over });
@@ -66,9 +67,18 @@ test('reading a function: arguments, result columns and answer keys', () => {
   assert.deepEqual(inputArgs({ args: "p_slug text, p_n integer DEFAULT 1, OUT x int" }), [{ name: 'p_slug', defaulted: false }, { name: 'p_n', defaulted: true }]);
   assert.deepEqual(resultColumns({ result: 'TABLE(id uuid, last_event_id bigint)', args: 'p text' }), ['id', 'last_event_id']);
   assert.deepEqual([...answerKeys("return jsonb_build_object('ok', true, 'key_id', v.id); -- 'gone', 1")], ['ok', 'key_id']);
+  assert.deepEqual([...answerKeys('select to_jsonb(x) from (select s.ver as ver, s.rev::text as "rev", cast(n as text)) x')], ['ver', 'rev']);
 });
 
 const calls = (functions, words, args = new Map(), tables = [], columns = {}) => ({ surface: { functions, tables, columns, topics: [] }, words: new Set(words), strings: new Set(), args });
+
+test('a call\'s argument names: nested objects read past, a spread or computed key unknowable', () => {
+  const keys = (src) => { const at = src.indexOf('{') + 1; return topLevelKeys(scanSource(src).masked, at); };
+  assert.deepEqual(keys("rpc('a', { p_slug: slug, p_patch: { brand }, p_n: f(1, 2), p_s: '}' })"), ['p_slug', 'p_patch', 'p_n', 'p_s']);
+  assert.deepEqual(keys("rpc('a', { p_slug })"), ['p_slug']);
+  assert.equal(keys("rpc('a', { ...rest, p: 1 })"), null);
+  assert.equal(keys("rpc('a', { [k]: 1 })"), null);
+});
 
 test('an old build fails where its call, arguments, result column or answer key went', () => {
   const before = snap([fn('control_send', { body: "select jsonb_build_object('ok', true, 'rev', 1)", result: 'TABLE(id uuid, seq bigint)' })]);
@@ -126,13 +136,18 @@ test('decide: a surface migration runs the legs, an ordinary one does not, and a
   const sha = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8', windowsHide: true }).stdout.trim();
   writeFileSync(join(root, 'supabase/migrations/0900_ordinary.sql'), 'create table public.community_thing (id int);\n');
   g('add', '.'); g('commit', '-qm', 'ordinary');
-  assert.deepEqual({ ...decide(sha, root), why: undefined }, { run: false, legs: false, files: [], edited: [], why: undefined });
+  assert.deepEqual({ ...decide(sha, root), why: undefined }, { run: false, legs: false, blind: false, surface: [], files: [], edited: [], why: undefined });
   writeFileSync(join(root, 'supabase/migrations/0901_live.sql'), "-- live-path add: x\ncreate function public.control_legs_x() returns int language sql as $$ select 1 $$;\n");
   g('add', '.'); g('commit', '-qm', 'live');
-  assert.deepEqual(decide(sha, root).files, ['supabase/migrations/0901_live.sql']);
-  assert.equal(decide(sha, root).run, true);
-  assert.equal(decide('0'.repeat(40), root).run, true);
-  assert.equal(decide('', root).run, true);
+  // A later ordinary file is held back with it, so the stack never applies it without the surface file.
+  writeFileSync(join(root, 'supabase/migrations/0902_after.sql'), 'create table public.community_after (id int);\n');
+  g('add', '.'); g('commit', '-qm', 'after');
+  const d = decide(sha, root);
+  assert.deepEqual(d.surface, ['supabase/migrations/0901_live.sql']);
+  assert.deepEqual(d.files, ['supabase/migrations/0901_live.sql', 'supabase/migrations/0902_after.sql']);
+  assert.equal(d.run, true);
+  // No usable base and no origin/main: run, and fail rather than pass with nothing checked.
+  for (const bad of ['0'.repeat(40), '']) assert.deepEqual([decide(bad, root).run, decide(bad, root).blind], [true, true]);
 });
 
 // ── ci.yml: the plan's flag, the job and the gate ──────────────────────────────────────────────
@@ -162,11 +177,12 @@ function bash(script, env) {
 
 test('ci.yml: a merge group and a push say no legs; a pull request decides from its diff', () => {
   const script = step('Does this change need the surface legs?');
-  for (const EVENT of ['merge_group', 'push']) assert.match(bash(script, { EVENT }).output, /^run=false$/m);
+  for (const EVENT of ['merge_group', 'push']) assert.match(bash(script, { EVENT }).output, /^run=false\nlegs=false\nblind=false$/m);
   const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).stdout.trim();
   // A diff with nothing in it: no surface migration, no change to the legs.
   assert.match(bash(script, { EVENT: 'pull_request', PR_BASE: head }).output, /^run=false$/m);
-  assert.match(bash(script, { EVENT: 'pull_request', PR_BASE: '' }).output, /^run=true$/m);
+  // No PR base: the merge base with origin/main stands in.
+  assert.match(bash(script, { EVENT: 'pull_request', PR_BASE: '' }).output, /^blind=false$/m);
 });
 
 test('ci.yml: the legs job runs on the flag, reads no hosted secret and takes its stack down', () => {
@@ -174,6 +190,9 @@ test('ci.yml: the legs job runs on the flag, reads no hosted secret and takes it
   const job = CI_YML.slice(at, at + 1 + CI_YML.slice(at + 1).search(/\n {2}[a-z][\w-]*:\n/));
   assert.match(job, /if: \$\{\{ needs\.plan\.outputs\.surfaceLegs == 'true' \}\}/);
   assert.match(job, /uses: \.\/\.github\/actions\/configured-stack/);
+  // The stack's account step reads all four, under set -u.
+  for (const v of ['E2E_EMAIL', 'E2E_PASSWORD', 'E2E_TEAMMATE_EMAIL', 'E2E_TEAMMATE_PASSWORD']) assert.match(job, new RegExp(`\\n {6}${v}: `));
+  assert.match(job, /--blind/);
   assert.match(job, /node scripts\/surface-legs\.mjs hold-back[\s\S]*configured-stack[\s\S]*node --test scripts\/surface-legs\.seeded\.mjs[\s\S]*node scripts\/surface-legs\.mjs run/);
   assert.doesNotMatch(job, /secrets\./);
   assert.match(job, /- name: Take the local stack down and prove it gone\n\s*if: always\(\)/);
