@@ -8,15 +8,16 @@
 // this decides whether a tick has anything to do, so a tick with nothing held costs one small job
 // and no production access (no token, no `production` deployment record).
 //
-// WHAT "PENDING" MEANS. db-push leaves one `Migrations to retry` notice (RETRY_TITLE) whenever a later
-// run may finish its work with nobody acting: files still held, a lock it could not get, a project
-// that did not answer. A refusal, a drifted ledger and a clean push leave none: they need a person,
-// or nothing. So the newest run that pushed (a landing's post-land, or an earlier retry) says it:
-//   - its migrate job left that notice: run, and pass on the alarms it raised (`standing`);
-//   - it pushed and left none: nothing to retry until the next landing;
-//   - it was a retry tick that skipped its push: that tick already found nothing, so nothing;
-//   - cancelled, or no migrate job: look one run further back.
-// Runs are ordered by when they finished, so a landing that finishes after a tick decides.
+// WHAT "PENDING" MEANS. In Actions, every db-push run ends with one line: `Migrations to retry`
+// (RETRY_TITLE) when a later run may finish its work with nobody acting (files still held after a
+// clean push, a lock it could not get, a project that did not answer), or `Migrations settled`
+// otherwise (applied, up to date, refused, or a failed push: those need a person or nothing). So
+// the newest run, by when it started (a landing's post-land, or an earlier tick), says it:
+//   - a retry line: run, and pass on the alarms it raised (`standing`);
+//   - only settled lines (or post-land's "no token" notice): nothing to retry until a landing;
+//   - a tick whose `held` job decided "nothing held" and so skipped its push: nothing;
+//   - anything else says nothing (cancelled; a setup step failed before db-push ran; a tick that
+//     backed off for a landing or whose `held` job failed): look one run further back.
 // Nothing readable, or any error here: run anyway. db-push on an up-to-date project is a no-op, and
 // a retry that silently stops is the failure this exists to prevent.
 //
@@ -28,9 +29,13 @@ import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { RETRY_TITLE } from './db-push.mjs';
+import { RETRY_TITLE, SETTLED_TITLE } from './db-push.mjs';
 
 export const MIGRATE_JOB = 'Apply migrations';
+export const GATE_JOB = 'Anything held';
+export const DECISION_TITLE = 'Held retry decision';
+/** post-land's own notice when the environment has no token: db-push never ran, and nothing will. */
+const NO_TOKEN_TITLE = 'Migrations';
 const LOOK_BACK = 8;
 const BUSY = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
 
@@ -50,24 +55,30 @@ export function retryLines(annotations = []) {
 }
 
 /**
- * What one run's migrate job says, or null when it says nothing (cancelled, still running, absent).
- * `migrate` is `{ conclusion, annotations }`. Pure.
+ * What one run says, or null when it says nothing. `migrate` is its migrate job, `{ conclusion,
+ * annotations }`; `gate` the same for a tick's `held` job, read only when the push was skipped. Pure.
  */
-export function stateOf(migrate) {
+export function stateOf(migrate, gate = null) {
   if (!migrate) return null;
-  if (migrate.conclusion === 'skipped') return { pending: false, standing: [], why: 'the last retry found nothing held' };
+  if (migrate.conclusion === 'skipped') {
+    const said = (gate?.annotations ?? []).filter((a) => a.title === DECISION_TITLE).map((a) => { try { return JSON.parse(a.message); } catch { return null; } });
+    return said.some((d) => d?.reason === 'nothing') ? { pending: false, standing: [], why: 'the last tick found nothing held' } : null;
+  }
   if (migrate.conclusion !== 'success' && migrate.conclusion !== 'failure') return null;
   const lines = retryLines(migrate.annotations);
-  if (!lines.length) return { pending: false, standing: [], why: 'the last push left nothing to retry' };
+  if (!lines.length) {
+    const settled = (migrate.annotations ?? []).some((a) => a.title === SETTLED_TITLE || a.title === NO_TOKEN_TITLE);
+    return settled ? { pending: false, standing: [], why: 'the last push left nothing to retry' } : null;
+  }
   const standing = lines.filter((l) => typeof l.ref === 'string' && typeof l.alarm === 'string').map(({ ref, alarm }) => ({ ref, alarm }));
   const what = lines.map((l) => `${l.ref ?? '?'}: ${l.why}${l.held?.length ? ` ${l.held.join(',')}` : ''}`).join('; ');
   return { pending: true, standing, why: `the last push left work to retry (${what})` };
 }
 
 /** The first run, newest first, whose migrate job says something. Pure. */
-export function previousState(migrates) {
-  for (const m of migrates) {
-    const state = stateOf(m);
+export function previousState(runs) {
+  for (const run of runs) {
+    const state = run && stateOf(run.migrate, run.gate);
     if (state) return state;
   }
   return { pending: true, standing: [], why: 'no recent run says whether anything is held, so retry' };
@@ -75,8 +86,8 @@ export function previousState(migrates) {
 
 /** Whether this tick pushes, and the alarms db-push may treat as already raised. Pure. */
 export function decide({ state, landingBusy }) {
-  if (landingBusy) return { run: false, standing: [], why: 'a landing\'s post-land run is queued or running; it retries the same files' };
-  return { run: state.pending, standing: state.pending ? state.standing : [], why: state.why };
+  if (landingBusy) return { run: false, reason: 'busy', standing: [], why: 'a landing\'s post-land run is queued or running; it retries the same files' };
+  return { run: state.pending, reason: state.pending ? 'pending' : 'nothing', standing: state.pending ? state.standing : [], why: state.why };
 }
 
 function gh(path) {
@@ -90,21 +101,28 @@ export function readAndDecide(repo, { api = gh, self = '' } = {}) {
     const landingBusy = landings.some((r) => BUSY.has(r.status));
     if (landingBusy) return decide({ state: null, landingBusy });
     const ticks = api(`repos/${repo}/actions/workflows/held-retry.yml/runs?branch=main&per_page=${LOOK_BACK}`).workflow_runs ?? [];
+    // By when each run started: a re-run of an old job moves its updated_at, not this.
     const done = [...landings, ...ticks]
       .filter((r) => r.status === 'completed' && String(r.id) !== String(self))
-      .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+      .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))
       .slice(0, LOOK_BACK);
-    const migrates = (function* () {
+    const annotations = (job) => api(`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`);
+    const runs = (function* () {
       for (const run of done) {
-        const job = (api(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`).jobs ?? []).find((j) => j.name === MIGRATE_JOB);
+        const jobs = api(`repos/${repo}/actions/runs/${run.id}/jobs?per_page=100`).jobs ?? [];
+        const job = jobs.find((j) => j.name === MIGRATE_JOB);
         if (!job) { yield null; continue; }
         const read = job.conclusion === 'success' || job.conclusion === 'failure';
-        yield { conclusion: job.conclusion, annotations: read ? api(`repos/${repo}/check-runs/${job.id}/annotations?per_page=100`) : [] };
+        const gate = job.conclusion === 'skipped' ? jobs.find((j) => j.name === GATE_JOB) : null;
+        yield {
+          migrate: { conclusion: job.conclusion, annotations: read ? annotations(job) : [] },
+          gate: gate ? { conclusion: gate.conclusion, annotations: annotations(gate) } : null,
+        };
       }
     })();
-    return decide({ state: previousState(migrates), landingBusy: false });
+    return decide({ state: previousState(runs), landingBusy: false });
   } catch (error) {
-    return { run: true, standing: [], why: `could not read the earlier runs (${error instanceof Error ? error.message.split('\n')[0] : error}), so retry` };
+    return { run: true, reason: 'error', standing: [], why: `could not read the earlier runs (${error instanceof Error ? error.message.split('\n')[0] : error}), so retry` };
   }
 }
 
@@ -112,5 +130,7 @@ if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import
   const decision = readAndDecide(process.env.GH_REPO || process.env.GITHUB_REPOSITORY || '', { self: process.env.GITHUB_RUN_ID });
   console.log(`${decision.run ? 'Retrying' : 'Nothing to retry'}: ${decision.why}.`);
   if (decision.standing.length) console.log(`Alarms already raised: ${decision.standing.map((s) => `${s.ref} (${s.alarm})`).join('; ')}`);
+  // Read back by the next tick: only "nothing" lets it stop without looking further.
+  if (process.env.GITHUB_ACTIONS === 'true') console.log(`::notice title=${DECISION_TITLE}::${JSON.stringify({ run: decision.run, reason: decision.reason })}`);
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `run=${decision.run}\nstanding=${JSON.stringify(decision.standing)}\n`);
 }

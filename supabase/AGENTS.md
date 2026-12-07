@@ -338,8 +338,8 @@ enough: a CasparCG server left running with the output loaded beats for days aft
 held 0102 and 0104 until they were applied by hand. Quiet, it applies (its `lock_timeout` still protects it). Not quiet, or the window could not be read, it
 HOLDS that file, prints the live production ids and the command to apply it, and exits 0 with a
 warning: the landed app must work without it. The next landing retries, and so does
-`.github/workflows/held-retry.yml` every 30 minutes while anything is held (L7), so a hold whose
-show has ended applies within half an hour with nobody landing.
+`.github/workflows/held-retry.yml` on a schedule while anything is held (L7), so a hold whose
+show has ended applies soon after with nobody landing.
 It exits 1, so post-land goes red and reaches a person the way a refusal does, when the hold is
 older than a day or when an ordinary migration now waits with it (that one's app may need it).
 
@@ -355,7 +355,7 @@ A pending file below a version the project already holds is refused (`out-of-ord
 overrides) if it touches one of those later files, so a late-landing branch cannot reorder them.
 The report, `--dry-run` included, lists each file held and why, and the files applied past it.
 Both alarms fire on the first landing or scheduled retry that finds them. A retry reports an
-alarm an earlier run already raised as a warning instead of failing every 30 minutes; a new or
+alarm an earlier run already raised as a warning instead of failing on every tick; a new or
 changed alarm fails at once (until L8 retires the red alarm). The quiet window cannot see an
 operator page that is open but idle, which is why the change must stay backwards compatible anyway.
 

@@ -16,9 +16,10 @@
 #
 # THE SAME PUSH. The two steps of `migrate` are post-land's, word for word
 # (scripts/held-retry.test.mjs compares them): the quiet-window check, the hold report and its alarm,
-# staging after production, and the advisors after anything applied. One difference: an alarm the
-# previous run already raised (`standing`) is reported as a warning rather than turning every tick
-# red; a new or changed alarm is red at once, and landings stay red as before.
+# staging after production, and the advisors. Two differences, both so one condition is red once
+# rather than 48 times a day: an alarm the previous run already raised (`standing`) is reported as a
+# warning, while a new or changed alarm is red at once and landings stay red as before; and the
+# advisors are asked only when the tick applied something.
 name: Held migrations retry
 
 on:
@@ -66,7 +67,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: production
-    # Shares post-land's group, so this push and a landing's never run at once.
+    # Shares post-land's group, so this push and a landing's never run at once. `held` stands down
+    # while a landing's run is queued or running, so a tick rarely waits here; when it does, a
+    # landing arriving behind it can replace a pending landing run, as between two landings today.
     concurrency:
       group: post-land
       cancel-in-progress: false
@@ -84,6 +87,7 @@ jobs:
         with:
           version: 2.111.0
       - name: Push what production and staging are missing
+        id: push
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
@@ -107,8 +111,10 @@ jobs:
             node scripts/db-push.mjs --ref "$(node -e "import('./scripts/supabase-projects.mjs').then((m) => console.log(m.stagingRef(process.env)))")" || status=$?
           fi
           exit "$status"
+      # Only when this push wrote a ledger row (db-push sets `applied`): a tick that applied nothing
+      # has nothing new to ask about, and a standing finding would otherwise fail every tick.
       - name: Ask the advisors about what just applied
-        if: ${{ success() || failure() }}
+        if: ${{ (success() || failure()) && steps.push.outputs.applied == 'true' }}
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}

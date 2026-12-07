@@ -79,7 +79,7 @@
 // portable: `VAR=x npm run …` is a shell-ism PowerShell does not have, and the machine this runs
 // on is a Windows laptop - so a refusal that tells a person how to re-run it by hand has to print
 // something they can paste.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -2383,10 +2383,26 @@ function describeWindow(ref, quiet) {
  *  no such line: those need a person or nothing. */
 export const RETRY_TITLE = 'Migrations to retry';
 
+/** The line every other ending leaves instead, so the retry can tell "nothing to retry" from a run
+ *  that never got as far as db-push (a failed setup step), which says nothing either way. */
+export const SETTLED_TITLE = 'Migrations settled';
+
 /** That line: a notice whose message is one JSON object, `{ ref, why, held, alarm }`. `alarm` is the
  *  hold's exact alarm (first held file and every reason), or null; the retry compares it whole. */
 export function retryNotice({ ref, why, held = [], alarm = null }) {
   return `::notice title=${RETRY_TITLE}::${JSON.stringify({ ref, why, held, alarm })}`;
+}
+
+/** Whether this process leaves notices (in Actions, not with --json or --dry-run), and whether it
+ *  left a retry line; main's caller prints the settled line when it did not. */
+const notices = { off: false, retry: false };
+const noticing = () => process.env.GITHUB_ACTIONS === 'true' && !notices.off;
+
+/** Leave the retry line, once per reason, when this process leaves notices at all. */
+function sayRetry(line) {
+  if (!noticing()) return;
+  notices.retry = true;
+  console.log(retryNotice(line));
 }
 
 /** The hold's alarm as one string, so a later run can tell the same alarm from a new one. */
@@ -2419,7 +2435,7 @@ export function standingAlarms(text) {
  * crosses a day) is red at once. Landing runs pass none and stay red as before. This is temporary:
  * L8 of the live-safe-migrations spec retires the red alarm altogether.
  */
-export function reportHold(hold, { quiet, ref, target, dryRun, standing = [], since = landedAt(hold.held[0].file) }) {
+export function reportHold(hold, { quiet, ref, target, dryRun, standing = [], retry = true, since = landedAt(hold.held[0].file) }) {
   const { held, apply, why } = hold;
   const first = held[0];
   const { file } = first;
@@ -2441,7 +2457,8 @@ export function reportHold(hold, { quiet, ref, target, dryRun, standing = [], si
     const behind = held.length > 1 ? ` ${held.length - 1} later file(s) that touch it wait with it.` : '';
     const needs = alarms.length ? `Needs a person: ${alarms.join('; ')}.${stillStanding ? ' Raised by an earlier run and still standing.' : ''} ` : 'The next landing or the 30-minute retry tries again. ';
     console.log(`::${level} title=Live-path migration held::${file} waits for a quiet window (${windowWhy}).${behind} ${needs}Apply now: ${command}`);
-    if (!dryRun) console.log(retryNotice({ ref, why: 'held', held: held.map((m) => m.version), alarm }));
+    // Not after a failed push: that failure needs a person, and a retry would only repeat it.
+    if (!dryRun && retry) sayRetry({ ref, why: 'held', held: held.map((m) => m.version), alarm });
   }
   return alarms.length && !stillStanding && !dryRun ? 1 : 0;
 }
@@ -2491,7 +2508,7 @@ async function main(argv) {
     // In Actions the annotation is the message: it reaches the run's summary, not just its log.
     if (!asJson && process.env.GITHUB_ACTIONS === 'true') {
       console.log(`::error title=Migrations not applied::${text}`);
-      if (!dryRun) console.log(retryNotice({ ref, why: 'unreachable' }));
+      sayRetry({ ref, why: 'unreachable' });
     } else console.error(text);
     return 1;
   }
@@ -2555,7 +2572,7 @@ async function main(argv) {
     else console.log(`\n  --live ${version}: applying it now, whatever the quiet window says.`);
   }
   decision.livePath = { apply: hold.apply.map((m) => m.version), held: hold.held.map((m) => m.version), why: Object.fromEntries(hold.why), window: quiet };
-  const holdStatus = () => reportHold(hold, { quiet, ref, target, dryRun, standing: standingAlarms(process.env.HOLD_ALARM_STANDING) });
+  const holdStatus = (retry = true) => reportHold(hold, { quiet, ref, target, dryRun, retry, standing: standingAlarms(process.env.HOLD_ALARM_STANDING) });
   if (hold.held.length) {
     console.log(`\nApplying ${hold.apply.length} migration(s) and holding ${hold.held.length} (live-path, and what touches it; see below).`);
   }
@@ -2573,8 +2590,9 @@ async function main(argv) {
   try {
     const status = await push({ ref, token, dryRun, asJson, decision, apply: hold.apply, cwd, production: ref === productionRef(env) });
     if (!hold.held.length) return status;
-    // A failed push still reports the hold: the files stay held, and the retry reads that here.
-    const held = holdStatus();
+    // A failed push still reports the hold, for a person; only a clean one asks for a retry (a lock
+    // timeout asked for its own in push).
+    const held = holdStatus(status === 0);
     return status || held;
   } finally {
     if (cwd !== ROOT) rmSync(cwd, { recursive: true, force: true });
@@ -2601,6 +2619,7 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
   const linked = runSupabase(['link', '--project-ref', ref], token, { cwd });
   if (linked !== 0) {
     console.error(`\nsupabase link failed (exit ${linked}). Nothing was pushed.`);
+    sayRetry({ ref, why: 'unreachable' });
     return linked;
   }
   // A LOCK TIMEOUT IS RETRIED, anything else is not. Every migration from 0068 on gives up on a
@@ -2618,6 +2637,8 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
   console.log('\nSnapshotting after…');
   const after = await snapshot(ref, token);
   const changes = diffSnapshots(before, after);
+  // For the retry's advisor step: ask them only when this push wrote a ledger row.
+  if (changes.ledger?.added?.length && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'applied=true\n');
 
   console.log(`\n── What changed on ${ref} ──────────────────────────────────────────`);
   if (!Object.keys(changes).length) {
@@ -2639,7 +2660,7 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
         'migration may wait, which is the guard working, not a broken migration. The next landing ' +
         'or the 30-minute retry tries again, or re-run this job.',
     );
-    if (process.env.GITHUB_ACTIONS === 'true') console.log(retryNotice({ ref, why: 'lock', held: [/([0-9]+)_/.exec(locked.file)?.[1]].filter(Boolean) }));
+    sayRetry({ ref, why: 'lock', held: [/([0-9]+)_/.exec(locked.file)?.[1]].filter(Boolean) });
     return pushed;
   }
   if (pushed !== 0) {
@@ -2687,5 +2708,8 @@ function askAdvisorsAfterHandApply(asJson) {
 
 // Only run when invoked directly - the test imports the classifier from this same file.
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
-  process.exitCode = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (flag(argv, '--json') || flag(argv, '--dry-run')) notices.off = true;
+  process.exitCode = await main(argv);
+  if (noticing() && !notices.retry) console.log(`::notice title=${SETTLED_TITLE}::nothing for a later run to retry`);
 }
