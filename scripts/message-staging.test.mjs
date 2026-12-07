@@ -305,9 +305,13 @@ test('the audience backend interface has no method that airs anything', async ()
   // imported source's rows (C3) and put a question live, stop it or clear its results (interaction
   // spec R16) - and reach neither the command log nor production values.
   const source = await readFile(new URL('../src/audience/audienceTypes.ts', import.meta.url), 'utf8');
-  const block = /export interface AudienceBackend \{([\s\S]*?)\n\}/.exec(source);
-  assert.ok(block, 'AudienceBackend is where this test expects it');
-  const methods = [...block[1].matchAll(/^\s+(\w+)\(/gm)].map((m) => m[1]).sort();
+  // The phone's vote is declared on JoinAudience (the join page's client), so read both.
+  const backend = /export interface AudienceBackend \{([\s\S]*?)\n\}/.exec(source);
+  const phone = /export interface JoinAudience extends [^{]*\{([\s\S]*?)\n\}/.exec(source);
+  assert.ok(backend, 'AudienceBackend is where this test expects it');
+  assert.ok(phone, 'JoinAudience is where this test expects it');
+  const body = backend[1] + phone[1];
+  const methods = [...body.matchAll(/^\s+(\w+)\(/gm)].map((m) => m[1]).sort();
   assert.deepEqual(methods, [
     'addCandidates',
     'clearResults',
@@ -329,6 +333,6 @@ test('the audience backend interface has no method that airs anything', async ()
     'wordCounts',
   ]);
   for (const words of ['control_events', 'control_data', 'runVerb', 'addShowCue', 'take(']) {
-    assert.equal(block[1].includes(words), false, `the interface names ${words}`);
+    assert.equal(body.includes(words), false, `the interface names ${words}`);
   }
 });

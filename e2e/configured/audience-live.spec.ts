@@ -929,8 +929,9 @@ test.describe(() => {
     const again = await page.evaluate(
       async ({ join, control, device }) => {
         const { createSupabaseAudience } = await __noacgImport('/src/audience/audienceData.ts');
+        const { createJoinAudience } = await __noacgImport('/src/audience/joinClient.ts');
         const round = (await createSupabaseAudience({ controlSlug: control }).rounds()).find((r) => !r.closedAt)!;
-        return createSupabaseAudience({ joinSlug: join }).vote(device!, round.id, 0, round.revision);
+        return createJoinAudience(join).vote(device!, round.id, 0, round.revision);
       },
       { join: slugs.join, control: slugs.control, device: token },
     );

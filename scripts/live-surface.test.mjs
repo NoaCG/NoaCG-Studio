@@ -17,8 +17,8 @@ import {
 } from './db-push.mjs';
 import {
   EMPTY,
+  clientSurface,
   LIVE_CLIENTS,
-  NOT_LIVE_CALLS,
   RECORD,
   checkoutTree,
   deriveClientSurface,
@@ -133,27 +133,37 @@ test('reach is per declaration: an unused export of an imported module calls not
   assert.deepEqual(s.functions, ['example_live']);
 });
 
-test('a union type is erased, and a call only the join page makes is named and left out', () => {
-  const s = deriveClientSurface(tree({
+test('a union type is erased, and a call only the join page makes is left out by reach', () => {
+  const files = {
     ...MIGRATION,
     'supabase/migrations/0002_v.sql': 'create function public.audience_vote() returns int language sql as $$ select 1 $$;',
     'src/output/main.ts': "import { client } from './client';\nclient().operate();\n",
     'src/output/client.ts': [
-      "async function write(fn: 'only_joiners' | 'example_live', args: object) {",
+      "export async function write(fn: 'only_joiners' | 'example_live', args: object) {",
       '  return sb.rpc(fn, args);',
       '}',
       '',
       'export function client() {',
       '  return {',
       "    operate: () => sb.rpc('control_example'),",
-      "    vote: () => write('audience_vote', {}),",
       '  };',
       '}',
       '',
     ].join('\n'),
-  }));
-  assert.deepEqual(s.functions, ['control_example']);
-  assert.match(NOT_LIVE_CALLS.audience_vote, /join page/);
+    // The join page's own client, which no live page imports, holds the vote.
+    'src/join/main.ts': "import { joinClient } from '../output/joinClient';\njoinClient().vote();\n",
+    'src/output/joinClient.ts': [
+      "import { client, write } from './client';",
+      '',
+      'export function joinClient() {',
+      "  return { ...client(), vote: () => write('audience_vote', {}) };",
+      '}',
+      '',
+    ].join('\n'),
+  };
+  assert.deepEqual(deriveClientSurface(tree(files)).functions, ['control_example']);
+  // The scanner does see the vote where a page does reach it: it is left out by reach, not missed.
+  assert.deepEqual(clientSurface(tree(files), ['src/join/main.ts']).surface.functions, ['audience_vote', 'control_example']);
 });
 
 test("a called function's body brings the tables it reads and writes, and the functions it calls", () => {

@@ -13,9 +13,10 @@
 //                     works offline and reaches no server (interaction spec AC-8, R15)
 
 import { isBackendConfigured } from '../backend/config';
-import { createSupabaseAudience, presenterBySlug } from '../audience/audienceData';
+import { presenterBySlug } from '../audience/audienceData';
+import { createJoinAudience } from '../audience/joinClient';
+import type { JoinAudience } from '../audience/audienceTypes';
 import { REHEARSE_PARAM, createLocalAudience, localRoomName } from '../audience/localAudience';
-import type { AudienceBackend } from '../audience/audienceTypes';
 import { deviceToken } from '../audience/deviceToken';
 import { ensureJoinStyle, mountJoinSurface } from '../audience/joinSurface';
 import { isSlug, joinSlugFrom } from './joinPath';
@@ -113,7 +114,7 @@ async function showPresenter(slug: string): Promise<void> {
 }
 
 /** The join surface over a provider's viewer half, as this device. */
-function mountPhone(backend: AudienceBackend): void {
+function mountPhone(backend: JoinAudience): void {
   if (!root) return;
   const device = deviceToken();
   mountJoinSurface(root, {
@@ -149,7 +150,7 @@ function boot(): void {
     nothing();
     return;
   }
-  mountPhone(createSupabaseAudience({ joinSlug: join }));
+  mountPhone(createJoinAudience(join));
 }
 
 boot();
