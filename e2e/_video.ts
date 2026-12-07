@@ -140,9 +140,9 @@ export async function mockClaude(
 /**
  * Fail loudly when the dev server carries a REAL AI key.
  *
- * The suite pins offline mode through `webServer.env`, but `reuseExistingServer` means a
- * server already running on this checkout's port is reused with whatever `.env` it started
- * from. Since the video bench wants a real key in `.env` (scripts/video-bench.mjs), a
+ * The suite pins offline mode through `webServer.env`, and since #2511 never adopts a server
+ * it did not start; before that, a server already running on this checkout's port was reused
+ * with whatever environment it started from. Since the video bench wants a real key in `.env` (scripts/video-bench.mjs), a
  * hand-started server makes the stub-provider specs drive the REAL provider: they fail as a
  * baffling "no assistant turn in 10s", and - the part that actually matters - each one fires
  * a live generation and SPENDS MONEY. Observed six specs doing exactly that. Assert the

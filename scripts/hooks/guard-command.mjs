@@ -3,9 +3,9 @@
 //
 //  0. No command reads or prints a .env file's values (env-secrets.mjs).
 //  0b. No one-off command uses the production admin key or access token (production-reach.mjs).
-//  1. Dev servers go through the Claude preview tools, never a raw shell command - a stray
-//     server on this checkout's port is exactly the "reuseExistingServer picks up the wrong
-//     env" e2e trap documented in e2e/AGENTS.md ("Gotchas when writing a spec").
+//  1. Dev servers go through `npm run dev:worktree` or the Claude preview tools, never a raw
+//     shell command - a stray server on this checkout's port blocks its e2e runs, which never
+//     adopt a server they did not start (e2e/AGENTS.md, "Gotchas when writing a spec").
 //  1b. Branches are never created in the primary checkout - it is the tree the landing queue
 //     checks out, merges, builds and resets, so a feature branch parked there breaks landing in
 //     both directions, silently.
@@ -20,8 +20,7 @@
 //  4. The e2e suites only start when (a) no OTHER checkout of this repo is already running one -
 //     several worktrees are normally live and each config asks for 4 workers, so two overlapping
 //     runs exhaust a 16 GB laptop rather than sharing it - and (b) their port is free, since
-//     Playwright would otherwise reuse whatever server is already there, with whatever env it
-//     was started with.
+//     no suite adopts a server it did not start (#2495, #2511) and the run would fail on it.
 //
 // The commit-message scan works on the raw command text (the message is embedded in it via
 // -m / heredoc / here-string), so it is quoting-style agnostic.
@@ -94,10 +93,9 @@ if (productionReach) deny(productionReach);
 if (startsDevServer(command)) {
   deny(
     "Blocked: this starts a dev server on a checkout's port without anything owning it - " +
-      'the offline e2e suite runs with reuseExistingServer:true and would silently adopt it along ' +
-      'with whatever env it was started with, and the configured suite (which starts its own ' +
-      'server since issue #2495) would die on the busy port instead of running (see e2e/AGENTS.md ' +
-      '"Gotchas when writing a spec").\n' +
+      'every e2e suite starts its own pinned server and never adopts one it did not start ' +
+      '(issues #2495, #2511), so this checkout\'s e2e runs would die on the busy port (see ' +
+      'e2e/AGENTS.md "Gotchas when writing a spec").\n' +
       'Start it the sanctioned way instead:\n' +
       '  npm run dev:worktree   works in ANY checkout, and is the ONLY thing that works in a ' +
       'linked worktree. It serves the checkout its own file sits in, on that checkout\'s reserved ' +
@@ -330,7 +328,7 @@ if (namedBrowserWork || rememberedAsBrowser(jobsDir(), command)) {
 }
 
 // 4b. The port check applies to e2e runs only - a sweep starts its own server on the same port
-//     but is not subject to reuseExistingServer's env-pinning trap.
+//     and has no adopt rule to break.
 if (invokesE2e(command)) {
   // WHICH PORT this run will bind. This knows the configured suite's two spellings and no more:
   // the endurance and instrument configs bind the live port as well, and are still judged against
@@ -346,11 +344,10 @@ if (invokesE2e(command)) {
     deny(
       `Blocked: something is already listening on port ${port} - the ${live ? 'live' : 'offline'} e2e port ` +
         `of the checkout this command runs in (${targetRoot()}).\n` +
-        'The offline suite runs with reuseExistingServer:true, so it would adopt that server with ' +
-        'whatever env it was started with and its offline-pinned specs fail confusingly (see ' +
-        'e2e/AGENTS.md "Gotchas when writing a spec"). The configured suite STARTS its own server ' +
-        'since issue #2495, because an adopted one decides where the run writes, so it cannot ' +
-        'start at all while this port is busy.\n' +
+        'Every e2e suite STARTS its own pinned server and never adopts one (issues #2495, #2511): a ' +
+        'server started by hand holds its starter\'s backend and admin key in its api/ handlers, ' +
+        'where no check can read them. So the run cannot start while this port is busy (see ' +
+        'e2e/AGENTS.md "Gotchas when writing a spec").\n' +
         'Stop that server first (preview_stop if it was started with the preview tools), then re-run. ' +
         'If a killed run left it behind, nothing owns it and there is nothing to stop it FROM - ' +
         '`node scripts/e2e-runs.mjs --orphans` says whether that is the case, and `--kill-orphans` ' +

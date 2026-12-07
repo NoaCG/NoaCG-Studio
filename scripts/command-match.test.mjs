@@ -470,7 +470,7 @@ test('a dev server reached THROUGH something else is still a dev server', () => 
     // The PowerShell BLOCK form, which slipped past this matcher until 2026-09-02. `&&` is a
     // parser error in PowerShell 5.1, so the PowerShell tool's instructions hand out `A; if ($?)
     // { B }` - the ordinary spelling on this machine's primary shell, and a server started that
-    // way is adopted by `reuseExistingServer` exactly like any other.
+    // way blocks the checkout's e2e port exactly like any other.
     'npm install; if ($?) { npm run dev }',
     'while ($true) { vite }',
   ]) {

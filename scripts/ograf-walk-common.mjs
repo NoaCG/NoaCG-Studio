@@ -134,20 +134,24 @@ export const walkServerEnv = (env = process.env) => ({ ...env, ...OFFLINE_BACKEN
  * The app's dev server, with the pins above, so the walk never touches a developer's real backend
  * and the import road behaves as the suite's does.
  *
- * A server already up is REUSED and judged by NOTHING here - not even the browser half, which
- * `e2e/_offline-guard.ts` does judge for the offline suite's adopted server. The walks drive the
- * app's page on it while their packages are built (`ografZip` runs in that page), and only the
- * beats afterwards are the renderer's alone. What a reused server's api half serves cannot be
- * read from outside at all; that remainder is #2511.
+ * A server already up is REFUSED, never reused (#2511): one started by hand holds its starter's
+ * environment, and its api/ handlers read SUPABASE_URL and an admin key from it where nothing can
+ * check them. The walks drive the app's page on it while their packages are built (`ografZip`
+ * runs in that page), so it must be the server started here with the pins. Any HTTP answer counts
+ * as a server being there, as in `e2e/_offline-guard.ts`; only a connection error means none.
  *
- * Answers the child it started, or null when it reused one, so a walk can stop it (`stopChild`)
- * as soon as its packages are built: the renderer beats never touch the app, and 640 MB of Vite
- * is better spent on the renderer's pages.
+ * Answers the child it started, so a walk can stop it (`stopChild`) as soon as its packages are
+ * built: the renderer beats never touch the app, and 640 MB of Vite is better spent on the
+ * renderer's pages.
  */
 export async function startDevServer() {
-  if (await isUp(`${appOrigin}/app`)) {
-    say(`app: reusing the dev server already on ${appOrigin}`);
-    return null;
+  if (await fetch(`${appOrigin}/app`).then(() => true, () => false)) {
+    throw new Error(
+      `A server is already listening on ${appOrigin}. The walk starts its own dev server with the backend ` +
+        `pinned empty and never reuses one (#2511): a server started by hand can hold a real backend and ` +
+        `admin key. Stop it (a \`npm run dev:worktree\` you started, or preview_stop), or run ` +
+        `\`node scripts/e2e-runs.mjs --orphans\` to find one a killed run left behind, then re-run.`,
+    );
   }
   say(`app: starting the dev server on ${appOrigin}`);
   const child = startChild('npm', ['run', 'dev'], {

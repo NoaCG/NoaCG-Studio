@@ -12,16 +12,15 @@ import { devPort, livePort } from './dev-port.mjs';
  *  (playwright.config.ts); the other configs have one. */
 const appServer = (config) => (Array.isArray(config.webServer) ? config.webServer[0] : config.webServer);
 
-// `reuse` is per suite since issue #2495. The offline and catalog suites still adopt a server
-// already on their port, which saves a start: they pin their server's environment empty, and
-// `_offline-guard.ts` refuses an adopted server that serves anything else - the half it can SEE,
-// which is the browser's. An adopted server's api half is invisible from inside a page, so it is
-// accepted unjudged; that is #2511, not a safety this test should imply. The configured suite
-// WRITES, and an adopted server decides where - through those same api/ handlers - so it starts
-// its own, as the endurance configs do.
+// No suite adopts a server it did not start. The configured suite stopped in issue #2495, because
+// it WRITES and an adopted server decides where. The offline and catalog suites stopped in #2511:
+// a server started by hand mounts api/ handlers that read SUPABASE_URL and an admin key from its
+// own process, which `_offline-guard.ts` cannot see from inside a page (reproduced: an adopted
+// server with a clean browser half passed the guard and read `system_settings` with the key).
+// The `reuse` column stays per suite so a suite that ever needs a different answer says so here.
 for (const [name, config, port, reuse] of [
-  ['offline', offline, devPort(), true],
-  ['catalog', catalog, devPort(), true],
+  ['offline', offline, devPort(), false],
+  ['catalog', catalog, devPort(), false],
   ['configured', live, livePort(), false],
 ]) {
   test(`${name} server and client agree on the allocated IPv4 endpoint`, () => {
