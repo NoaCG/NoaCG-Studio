@@ -279,9 +279,40 @@ export function changesEndingOnAir(ability: PlaybackAbility | null, item: Playou
  * has up, it plays in a Play-through folder (the folder sets its ending), its ending on air is the
  * one asked for, or the cue has no clip after it to play. A clip that has already ended is said, not
  * sent: Play next would play the next at once. Sent to the slot the clip IS on, which for a clip a
- * Play next run reached is the run's slot, not its own.
+ * Play next run reached is the run's slot, not its own. A slot takes one change at a time.
  */
-export async function changeEnding(
+export function changeEnding(
+  store: Pick<ServerPlayoutStore, 'ownership' | 'timing' | 'apply'>,
+  io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>,
+  intent: EndingIntent,
+): Promise<ServerVerbOutcome | null> {
+  // One ending change out per slot at a time (issue #3032): a second click made before the Bridge
+  // answers the first waits for that answer, then is judged against what is on air after it. Judged
+  // at the click, Loop after a Hold still out read the clip as looping and sent nothing.
+  const live = store.ownership.get().onAir[intent.item.id];
+  if (!live) return sendEnding(store, io, intent);
+  let turns = endingTurns.get(store.ownership);
+  if (!turns) endingTurns.set(store.ownership, (turns = new Map()));
+  const at = slotAddress(live.slot);
+  const prev = turns.get(at);
+  // After an answer that never came, what is on air is not known and that change may still land
+  // after this one: said, not sent, until the slot's turns run out.
+  const run = prev
+    ? prev.then((unknown) => unknown
+      ? { ok: false, note: `${intent.label}: this ending was not sent, because the one before it was not confirmed. Check the output.`, accepted: [] }
+      : sendEnding(store, io, intent))
+    : sendEnding(store, io, intent);
+  const tail = Promise.all([prev, run]).then(([unknown, outcome]) => !!unknown || !!outcome?.uncertain, () => true);
+  turns.set(at, tail);
+  void tail.then(() => { if (turns.get(at) === tail) turns.delete(at); });
+  return run;
+}
+
+/** The last ending change sent or waiting on each slot, per store's ownership part: true when an
+ *  answer in its turns never came. */
+const endingTurns = new WeakMap<object, Map<string, Promise<boolean>>>();
+
+async function sendEnding(
   store: Pick<ServerPlayoutStore, 'ownership' | 'timing' | 'apply'>,
   io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>,
   intent: EndingIntent,
@@ -313,6 +344,7 @@ export async function changeEnding(
   const action = endingAction(cue, item, live.slot, members);
   if (!action) return null;
   const result = await io.act(settings, action);
+  if (result.uncertain) return { ok: false, note: `${label}: the new ending was sent but not confirmed: ${result.detail}`, accepted: [], uncertain: true, sentTo: live.slot };
   if (result.state !== 'ok') return refused(result.detail);
   // A warning means a line after the first did not go. Loop's first line turns the loop on, so the
   // clip loops; every other ending's last line turns it off, so the clip still loops.
