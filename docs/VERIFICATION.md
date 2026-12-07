@@ -131,9 +131,11 @@ only against `127.0.0.1`, `localhost` or `[::1]` with a port - and the dev serve
 serve that same stack, which `e2e/_configured-guard.ts` reads from the page, so a server left
 running on the live port cannot smuggle another backend in. `supabase start`, then take the
 settings from `supabase status` (`scripts/configured-trial.mjs` does exactly that, and
-`.github/actions/configured-stack` is CI's copy). The one hosted exception is the staging project
-`hosted-latency.yml` measures against, which says so with `NOACG_CONFIGURED_TARGET=hosted-staging`.
-The rule is `scripts/configured-target.mjs`.
+`.github/actions/configured-stack` is CI's copy). The one hosted exception is the staging project,
+and a run must say so with `NOACG_CONFIGURED_TARGET=hosted-staging`. No workflow declares it while
+staging is paused: `hosted-latency.yml` runs on a local stack in hosted-like mode
+(`scripts/hosted-like.mjs`: about 200 ms added to every request, the free plan's 500 MB database
+cap). The rule is `scripts/configured-target.mjs`.
 
 **On a pull request, the selected configured specs are a required check** (cicd-improvement
 ci06). The plan emits a manifest (`configured` in `e2e-affected.mjs --json`): an edited
@@ -876,7 +878,7 @@ PowerShell does not have, and this runs on a Windows laptop.
 
 **Pausing staging.** The owner may pause `noacg-staging` to free a free-tier slot. Set the repository
 variable `STAGING_PAUSED` to `true` (and the same line in `.env` for local drift checks): the
-landing push skips staging with a notice, `hosted-latency` runs only a job that says it is paused,
+landing push skips staging with a notice (`hosted-latency` no longer needs staging, see above),
 and the drift check reports staging as paused. Supabase restores a paused free project only within
 its restore window (about 90 days). To resume: restore the project, run
 `npm run db:push -- --ref <staging-ref>`, then delete the variable.
