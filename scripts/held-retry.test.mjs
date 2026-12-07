@@ -189,6 +189,26 @@ test('the tick reads GitHub: newest run by start first, a landing in flight wins
   assert.match(decision.why, /HTTP 502/);
 });
 
+test('a tick started by hand is read like a scheduled one, and only main pushes', () => {
+  const held = [{ title: RETRY_TITLE, message: JSON.stringify({ ref: 'prod', why: 'held', held: ['0132'], alarm: null }) }];
+  const world = {
+    ticks: [{ id: 5, event: 'workflow_dispatch', status: 'completed', created_at: '2026-12-07T13:10:00Z' }],
+    jobs: { 5: [{ id: 50, name: GATE_JOB, conclusion: 'success' }, { id: 51, name: MIGRATE_JOB, conclusion: 'success' }] },
+    annotations: { 51: held },
+  };
+  const { api, calls } = fakeApi(world);
+  assert.equal(readAndDecide('o/r', { api }).reason, 'pending', 'the dispatched run\'s hold carries over');
+  const listing = calls.find((c) => c.includes('/held-retry.yml/runs'));
+  assert.match(listing, /branch=main/);
+  assert.doesNotMatch(listing, /event=/, 'listed by branch, never by event, so dispatched ticks count');
+
+  const retry = readFileSync(new URL('../.github/workflows/held-retry.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(retry, /^on:\n(?: [^\n]*\n)*? {2}workflow_dispatch: \{\}\n/m, 'a person or agent can start a tick');
+  assert.match(retry, new RegExp(`held:\\n\\s+name: ${GATE_JOB}\\n\\s+if: \\$\\{\\{ github\\.ref == 'refs/heads/main' \\}\\}\\n`), 'a dispatch from a branch never pushes its migrations');
+  assert.doesNotMatch(retry, /always\(\)|!cancelled\(\)/, 'migrate never runs past a skipped gate');
+  assert.match(retry, /^concurrency:\n\s+group: held-retry-\$\{\{ github\.ref \}\}\n/m, 'a branch dispatch cannot replace a pending tick on main');
+});
+
 /** The `run: |` block of the step named `name`, as text. */
 function runBlock(source, name) {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
