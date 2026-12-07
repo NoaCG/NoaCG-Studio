@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { saveAs } from 'file-saver';
 import {
   addDatasetColumn,
@@ -11,6 +11,7 @@ import {
   renameDatasetColumn,
   renameShowDataset,
   importShowDataset,
+  loadShows,
   updateDatasetRow,
   type Show,
   type ShowDataset,
@@ -25,6 +26,7 @@ import type { SourceStatusStore } from '../../control/sheetSource';
 import { apiDestinations, exampleCurl, examplePatch, receivedWords, senderExample } from '../../control/anotherSystem';
 import { readAnotherSystem, setAnotherSystemPaused, type AnotherSystemState } from '../../control/productionDataApi';
 import { copyLink } from './copyLink';
+import { useDeferredEdits } from './useDeferredEdits';
 
 /** A file name a spreadsheet will not argue with, from the table type's own name. */
 function templateFileName(label: string): string {
@@ -84,6 +86,9 @@ export default function ProductionDataWorkspace({
 }) {
   const [newKind, setNewKind] = useState<ShowDataset['kind']>('quiz');
   const [importNote, setImportNote] = useState<string | null>(null);
+  /** The ONE armed delete on the whole surface (#3026): a table's id and which of its buttons. Held
+   *  here, not per card, so arming in one table takes back an arm left in another. */
+  const [armed, setArmed] = useState<{ datasetId: string; target: string } | null>(null);
   const datasets = show.datasets ?? [];
 
   /**
@@ -104,7 +109,7 @@ export default function ProductionDataWorkspace({
       return;
     }
     const name = file.name.replace(/\.[^.]+$/, '');
-    const { shows, datasetId, error } = importShowDataset(show.id, parsed, { name });
+    const { datasetId, error } = importShowDataset(show.id, parsed, { name });
     // The durable store answers a refusal after the call returns (model/durableStore.ts), so
     // this waits for it before claiming the table is in. There is deliberately no link back to
     // the file, so an import that quietly did not persist would have to be done again from
@@ -114,7 +119,8 @@ export default function ProductionDataWorkspace({
       setImportNote(failure ?? 'The table could not be imported.');
       return;
     }
-    setShows(shows);
+    // Read back rather than `shows`: the commit above can land a cell another table was holding.
+    setShows(loadShows());
     // Say what BOUND, not just what arrived. A table whose columns match no field on any of
     // this production's graphics imports perfectly and does nothing, and an import that only
     // reported "42 rows" would look like a success right up to the moment it was needed.
@@ -231,7 +237,16 @@ export default function ProductionDataWorkspace({
       {datasets.length === 0 && <EmptyState show={show} actions={actions} />}
 
       {datasets.map((ds) => (
-        <DatasetCard key={ds.id} show={show} dataset={ds} setShows={setShows} />
+        <DatasetCard
+          key={ds.id}
+          show={show}
+          dataset={ds}
+          setShows={setShows}
+          armed={armed?.datasetId === ds.id ? armed.target : null}
+          setArmed={(target) =>
+            setArmed((a) => (target !== null ? { datasetId: ds.id, target } : a?.datasetId === ds.id ? null : a))
+          }
+        />
       ))}
     </section>
   );
@@ -491,25 +506,62 @@ function DatasetCard({
   show,
   dataset: ds,
   setShows,
+  armed,
+  setArmed,
 }: {
   show: Show;
   dataset: ShowDataset;
   setShows: (shows: Show[]) => void;
+  /** Which destructive button is armed here: 'table', `col:<key>` or `row:<id>`. ONE state for
+   *  the whole surface, so arming any of them disarms the rest and two pending confirms can never
+   *  be on screen at once. Null takes back only this card's arm. */
+  armed: string | null;
+  setArmed: (target: string | null) => void;
 }) {
-  /** Which destructive button is armed: 'table', `col:<key>` or `row:<id>` — ONE state, so arming
-   *  any of them disarms the rest and the card can never show two pending confirms at once. */
-  const [armed, setArmed] = useState<string | null>(null);
   const [newColumn, setNewColumn] = useState('');
+  // ONE EDIT, ONE SAVE (#792): every one of these boxes rewrites the whole production record, so a
+  // keystroke waits here and the edit lands on blur, Enter or a short pause (./useDeferredEdits.ts).
+  // Keys: 'name', `col:<key>`, `cell:<colKey>:<rowId>` (column keys are `c<n>`, never a colon).
+  const edits = useDeferredEdits((key, text) => {
+    if (key === 'name') return setShows(renameShowDataset(show.id, ds.id, text));
+    if (key.startsWith('col:')) return setShows(renameDatasetColumn(show.id, ds.id, key.slice(4), text));
+    const [, colKey] = key.split(':', 2);
+    const rowId = key.slice(`cell:${colKey}:`.length);
+    setShows(updateDatasetRow(show.id, ds.id, rowId, { [colKey]: text }));
+    // A wait for every save to land includes the cell being typed (#3026): a person can type the
+    // last cell and turn to the Playout tab faster than the settle, and nothing here acts on a
+    // half-typed cell until an operator loads its row.
+  }, { landOnCommit: true });
+  const box = (key: string, stored: string) => ({
+    value: edits.text(key, stored),
+    onChange: (e: ChangeEvent<HTMLInputElement>) => edits.type(key, e.target.value),
+    onBlur: edits.flush,
+    onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === 'Enter') edits.flush();
+    },
+    'data-dirty': edits.dirty(key) || undefined,
+  });
   // The cue's own test (control/cueData.ts), so the card and the cue's loader never disagree.
   const users = show.graphics.filter((g) => datasetMatches(fieldDescriptors(g.template.fields ?? []), ds)).map((g) => g.name);
 
   return (
-    <div className="pd-dataset" data-testid={`dataset-${ds.id}`}>
+    // An armed delete stays armed while focus moves WITHIN its table (#792): Escape anywhere in the
+    // card, arming another anywhere, or focus going to a control outside the card takes it back.
+    // Focus dropping to nothing (a click on a bare
+    // part of the page) keeps it: that is the slip the arm has to survive.
+    <div
+      className="pd-dataset"
+      data-testid={`dataset-${ds.id}`}
+      onKeyDown={(e) => e.key === 'Escape' && setArmed(null)}
+      onBlur={(e) => {
+        const to = e.relatedTarget;
+        if (to instanceof Node && !e.currentTarget.contains(to)) setArmed(null);
+      }}
+    >
       <div className="pd-dataset-head">
         <input
           className="pd-dataset-name"
-          value={ds.name}
-          onChange={(e) => setShows(renameShowDataset(show.id, ds.id, e.target.value))}
+          {...box('name', ds.name)}
           aria-label="Table name"
           data-testid="dataset-name"
         />
@@ -526,7 +578,6 @@ function DatasetCard({
             if (armed !== 'table') setArmed('table');
             else setShows(removeShowDataset(show.id, ds.id));
           }}
-          onBlur={() => setArmed((a) => (a === 'table' ? null : a))}
           data-testid="dataset-delete"
         >
           {armed === 'table' ? 'Delete table?' : '✕'}
@@ -541,8 +592,7 @@ function DatasetCard({
                 <th key={c.key}>
                   <span className="pd-th">
                     <input
-                      value={c.label}
-                      onChange={(e) => setShows(renameDatasetColumn(show.id, ds.id, c.key, e.target.value))}
+                      {...box(`col:${c.key}`, c.label)}
                       aria-label="Column name"
                       data-testid={`col-${c.key}`}
                     />
@@ -565,7 +615,6 @@ function DatasetCard({
                             setShows(removeDatasetColumn(show.id, ds.id, c.key));
                           } else setArmed(`col:${c.key}`);
                         }}
-                        onBlur={() => setArmed((a) => (a === `col:${c.key}` ? null : a))}
                         aria-label={`Remove column ${c.label}`}
                         data-testid={`col-delete-${c.key}`}
                       >
@@ -584,8 +633,7 @@ function DatasetCard({
                 {ds.columns.map((c) => (
                   <td key={c.key}>
                     <input
-                      value={row.values[c.key] ?? ''}
-                      onChange={(e) => setShows(updateDatasetRow(show.id, ds.id, row.id, { [c.key]: e.target.value }))}
+                      {...box(`cell:${c.key}:${row.id}`, row.values[c.key] ?? '')}
                       aria-label={`${c.label}, row ${i + 1}`}
                       data-testid={`cell-${row.id}-${c.key}`}
                     />
@@ -606,7 +654,6 @@ function DatasetCard({
                         setShows(removeDatasetRow(show.id, ds.id, row.id));
                       } else setArmed(`row:${row.id}`);
                     }}
-                    onBlur={() => setArmed((a) => (a === `row:${row.id}` ? null : a))}
                     aria-label={`Remove row ${i + 1}`}
                     data-testid={`row-delete-${row.id}`}
                   >

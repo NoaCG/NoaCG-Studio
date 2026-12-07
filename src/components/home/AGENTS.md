@@ -219,12 +219,17 @@ Phase 1 is built - manual, local, no API.
   a fourth private copy of the idea; the file names the surfaces that still have their own.
 - **home/ProductionDataWorkspace** - the Tables section. **Every destructive control on a table
   is ARMED** - the table, a COLUMN and a ROW alike: all three take typed-in values with no undo
-  behind them, off a table someone may be reading rows from during a show. One `armed` state per
-  card holds `'table' | col:<key> | row:<id>`, so arming any of them disarms the rest and two
-  pending confirms can never sit on screen together. The table's button says the word
-  ("Delete table?"); the column's and the row's swap ✕ for ✓ and carry the meaning in the amber
+  behind them, off a table someone may be reading rows from during a show. One `armed` state for
+  the whole surface holds a table and `'table' | col:<key> | row:<id>`, so arming any of them
+  disarms the rest and two pending confirms can never sit on screen together. The table's button
+  says the word ("Delete table?"); the column's and the row's swap ✕ for ✓ and carry the meaning in the amber
   and the tooltip, because both sit in tracks sized by that button and a word would widen the
-  table under them (docs/PLAYOUT_DASHBOARD.md §2d, one surface over).
+  table under them (docs/PLAYOUT_DASHBOARD.md §2d, one surface over). An arm survives focus
+  moving within its table (#792); Escape, arming another anywhere, or focus going to another
+  table's control takes it back. Its text boxes are DEFERRED too
+  (`home/useDeferredEdits`): each one rewrites the whole production record. They opt in to
+  `landOnCommit`, so any wait for this tab's saves (`commitDurableWrites`) includes the cell being
+  typed: a half-typed cell acts on nothing until an operator loads its row.
 - **ProductionPage is split, and its playout behaviour lives in `src/control/`** (the compiled rule
   `components/playout-behaviour-production-page-lands-verb`; the plan and its evidence are
   `docs/work-specs/production-page-refactor/`, which closes [issue #766](https://github.com/NoaCG/NoaCG-Studio/issues/766)).

@@ -318,16 +318,34 @@ function reportError(key: string, message: string, sequence?: number): void {
   }, 0);
 }
 
+/** Text a person has typed that a box still holds back (home/useDeferredEdits `landOnCommit`). */
+const heldEdits = new Set<() => void>();
+
+/**
+ * Let a box that holds typed text back hand it over whenever someone waits for the saves to land
+ * ({@link commitDurableWrites}): "everything is saved" must include what was typed. Only for a box
+ * whose half-typed value is harmless to save, since a background save can ask mid-word. Returns
+ * the unregister.
+ */
+export function landOnCommit(land: () => void): () => void {
+  heldEdits.add(land);
+  return () => {
+    heldEdits.delete(land);
+  };
+}
+
 /**
  * Wait for the writes just queued to reach the database, and CLAIM any failure among them.
  * Returns the message when something was refused (the caller reports it in its own words, and
- * no generic announcement follows), or null when everything landed.
+ * no generic announcement follows), or null when everything landed. Text held by a box registered
+ * with {@link landOnCommit} is written first, so it is part of what this waits for.
  *
  * This is what a surface calls when it would otherwise have branched on a synchronous quota
  * error: write, `await commitDurableWrites()`, and act on the answer - which is the same
  * decision it used to make, one await later.
  */
 export async function commitDurableWrites(): Promise<string | null> {
+  for (const land of [...heldEdits]) land();
   await flushDurableStore();
   const failure = unclaimedFailure;
   unclaimedFailure = null;
@@ -452,6 +470,14 @@ function idbReadRecord(target: IDBDatabase, key: string): Promise<unknown> {
   });
 }
 
+/** True from `pagehide` until the page is shown again (a back-forward cache restore). Registered
+ *  as the module loads, so it is set before any component's own `pagehide` save runs. */
+let pageClosing = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', () => { pageClosing = true; }, { capture: true });
+  window.addEventListener('pageshow', () => { pageClosing = false; }, { capture: true });
+}
+
 /** One transaction applying a batch of puts/deletes. Rejects with the transaction's error, so
  *  a quota failure keeps its `QuotaExceededError` name for the caller to recognise. */
 function idbWrite(target: IDBDatabase, entries: [string, string | null][], libraryMove?: { from: string | null; to: string | null }): Promise<void> {
@@ -482,6 +508,12 @@ function idbWrite(target: IDBDatabase, entries: [string, string | null][], libra
           }
           cursor.continue();
         };
+      } else if (pageClosing) {
+        // A write made while the page is going away commits NOW rather than when the event loop
+        // next goes idle, which a closing page never reaches: the browser drops a transaction
+        // that has not asked to commit, and a box's last edit, saved on `pagehide`, was lost that
+        // way (#792). Any other write keeps the auto-commit, so later requests can still join it.
+        tx.commit?.();
       }
     } catch (e) {
       // A synchronous throw from put() (a quota refusal can surface this way) aborts the

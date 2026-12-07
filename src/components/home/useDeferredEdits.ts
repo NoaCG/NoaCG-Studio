@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { canAuthorAccount } from '../../model/durableStore';
+import { canAuthorAccount, landOnCommit as onCommit } from '../../model/durableStore';
 
 /** True under a team production's page: what is typed there is saved to the team, not the personal
  *  library, so a keystroke does not ask library sync for a pass (durableStore `changeTeamOnly`).
@@ -17,8 +17,9 @@ export const TeamProductionEdits = createContext(false);
  * being typed into. A path box is worse in kind: it persists every PREFIX of the path.
  *
  * So a keystroke stops here. An edit is committed when it is OVER, and it is over on blur, on
- * Enter, after {@link EDIT_SETTLE_MS} of quiet, or when the component goes away - the last two are
- * what an operator who types the new score and turns back to the desk relies on.
+ * Enter, after {@link EDIT_SETTLE_MS} of quiet, when the window loses focus, or when the component
+ * goes away - the quiet, the window and the leaving are what an operator who types the new score
+ * and turns back to the desk relies on.
  *
  * THE RULE FOR A BOX BEING TYPED INTO (the revert hazard): while a box holds an uncommitted edit,
  * nothing the store says changes what that box shows. A feed tick, a second operator and a page's
@@ -35,13 +36,12 @@ export const TeamProductionEdits = createContext(false);
  * torn down is a fetch the browser is free to cancel. The settle timer is what makes that rare;
  * the unload doors below are the last net, not a guarantee.
  *
- * WHERE ELSE THIS BELONGS. Two surfaces in this directory still write once per keystroke and are
- * the same failure: the dataset cells on the Data workspace (`ProductionDataWorkspace`, which goes
- * through `patchShow` - a whole load-mutate-save of the shows store per character) and the
- * broadcast rows on the Audience workspace (a backend round trip per character). The cue draft in
- * `ProductionPage` is a fourth copy of this idea at 300 ms, without the unload doors or the
- * stale-closure guard. Rewiring any of them changes what reaches air, so each is its own change -
- * but they call this, they do not copy it.
+ * WHERE ELSE THIS BELONGS. One surface in this directory still writes once per keystroke and is
+ * the same failure: the broadcast rows on the Audience workspace (a backend round trip per
+ * character). The cue draft in `ProductionPage` is another copy of this idea at 300 ms, without the
+ * unload doors or the stale-closure guard. Rewiring either changes what reaches air, so each is its
+ * own change - but they call this, they do not copy it. The Data workspace's table boxes are on it
+ * (#792).
  */
 export const EDIT_SETTLE_MS = 500;
 
@@ -63,9 +63,12 @@ export type DeferredEdits = {
  *  box whose half-typed value would act (a size of 8 % on the way to 84 %). */
 /** `teamKey`: for a list of productions, whether the box under this key is a team production's
  *  (TeamProductionEdits answers for a whole page of one production). */
+/** `landOnCommit`: the held text is also written when anything awaits `commitDurableWrites`, so a
+ *  wait for "everything saved" includes it. Only for a box whose half-typed value acts on nothing
+ *  (a table cell), because a background save can ask mid-word. */
 export function useDeferredEdits(
   commit: (key: string, text: string, closing: boolean) => void,
-  { settle = true, teamKey }: { settle?: boolean; teamKey?: (key: string) => boolean } = {},
+  { settle = true, teamKey, landOnCommit = false }: { settle?: boolean; teamKey?: (key: string) => boolean; landOnCommit?: boolean } = {},
 ): DeferredEdits {
   const teamPage = useContext(TeamProductionEdits);
   const teamKeyRef = useRef(teamKey);
@@ -122,9 +125,10 @@ export function useDeferredEdits(
   );
 
   useEffect(() => {
-    // LEAVING WITH A BOX STILL DIRTY commits it, through three doors that answer different
+    // LEAVING WITH A BOX STILL DIRTY commits it, through four doors that answer different
     // departures: the component being replaced (the cleanup), the document being hidden -
-    // switching browser tab, or the OS taking the window - and the document being torn down.
+    // switching browser tab, or the OS taking the window - the window losing focus while it stays
+    // on screen (a Data window beside the Playout one; boxes that settle only), and the document being torn down.
     // `visibilitychange` is there because it fires while the page is still alive and able to
     // finish work, which `pagehide` cannot promise.
     const onHidden = () => {
@@ -132,18 +136,23 @@ export function useDeferredEdits(
     };
     const closing = () => flush(true);
     const requested = () => flush();
+    const leaveCommit = landOnCommit ? onCommit(requested) : undefined;
     document.addEventListener('visibilitychange', onHidden);
+    // Only where a pause already lands a half-typed value: a `settle: false` box would act on it.
+    if (settle) window.addEventListener('blur', requested);
     window.addEventListener('pagehide', closing);
     window.addEventListener('noacg-account-authoring-pausing', closing);
     window.addEventListener('noacg-account-authoring-flush', requested);
     return () => {
       document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('blur', requested);
       window.removeEventListener('pagehide', closing);
       window.removeEventListener('noacg-account-authoring-pausing', closing);
       window.removeEventListener('noacg-account-authoring-flush', requested);
+      leaveCommit?.();
       closing();
     };
-  }, [flush]);
+  }, [flush, landOnCommit, settle]);
 
   return {
     text: (key, stored) => (edit && edit.key === key ? edit.text : stored),
