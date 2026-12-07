@@ -14,7 +14,7 @@ import { bootstrapGraphic, finishIntoNewEditor } from './_create';
 import { toApp } from './_bench';
 import { mountWorkingDocument, updateWorkingDocument } from './_frame';
 import { chooseType, pickDesign } from './_browse';
-import { lateFaceReading, lateFaceRoute } from './_lateFace';
+import { expectLateFaceMatches, lateFaceRoute } from './_lateFace';
 
 // END CREDITS - the promise is that a credit roll is ONE field (docs/END_CREDITS.md). A show
 // with five camera operators must not add five fields to the template: the whole list is pasted
@@ -478,7 +478,5 @@ test('a board whose face lands late ends at the scale its face gives it', async 
   await lateFaceRoute(page);
   await toApp(page);
   const long = Array.from({ length: 6 }, (_, i) => PASTE.replace('# CREW', `# CREW ${i + 1}`)).join('\n\n');
-  const got = await lateFaceReading(page, 'cr05', { f0: long });
-  expect(got.lateStatus, 'the face was not late, so this measures nothing').toBe('loading');
-  expect(got.late).toEqual(got.fromStart);
+  await expectLateFaceMatches(page, 'cr05', { f0: long });
 });

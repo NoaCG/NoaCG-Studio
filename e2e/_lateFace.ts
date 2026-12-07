@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 // A FACE THAT LANDS AFTER THE PAGE SETTLED (#3020, #775). A face is fetched only once some text
 // needs it, so a value written by update() that needs a face nothing used at load (a latin-ext
@@ -53,7 +53,7 @@ export async function lateFaceReading(page: Page, id: string, payload: Record<st
       const face = () => [...doc.fonts].find((f) => f.family === 'LateFace')!;
       const lateStatus = face().status;
       // Nothing laid out asked for the face: no event will come, so answer now and let the
-      // caller's status assertion say why.
+      // status assertion say why.
       if (lateStatus === 'unloaded') { frame.remove(); return { lateStatus, read: [] }; }
       while (face().status === 'loading') {
         await new Promise((r) => { for (const type of ['loadingdone', 'loadingerror']) doc.fonts.addEventListener(type, r, { once: true }); });
@@ -72,4 +72,11 @@ export async function lateFaceReading(page: Page, id: string, payload: Record<st
     const late = await run(false), fromStart = await run(true);
     return { lateStatus: late.lateStatus, late: late.read, fromStart: fromStart.read };
   }, { id, payload });
+}
+
+/** The late face was late, and the design ends as it does with the face there from the start. */
+export async function expectLateFaceMatches(page: Page, id: string, payload: Record<string, string> | string): Promise<void> {
+  const got = await lateFaceReading(page, id, payload);
+  expect(got.lateStatus, `${id}: the face was not late, so this measures nothing`).toBe('loading');
+  expect(got.late, id).toEqual(got.fromStart);
 }

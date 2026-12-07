@@ -10,7 +10,7 @@ import { test, expect, type Frame, type Page } from '@playwright/test';
 import { toApp } from './_bench';
 import { qrReader } from './_qr';
 import { installDoor } from './_door';
-import { lateFaceReading, lateFaceRoute } from './_lateFace';
+import { expectLateFaceMatches, lateFaceRoute } from './_lateFace';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -1247,7 +1247,5 @@ test('a word cloud whose face lands late is drawn in that face', async ({ page }
   await toApp(page);
   const words = ['Extraordinarily|9', 'Magnificent|7', 'Wonderful|6', 'Breathtaking|5', 'Unforgettable|5', 'Spectacular|4',
     'Delightful|4', 'Astonishing|3', 'Marvellous|3', 'Remarkable|2', 'Incomparable|2', 'Phenomenal|1', 'Sensational|1'].join('\n');
-  const got = await lateFaceReading(page, 'wc01', { f2: words });
-  expect(got.lateStatus, 'the face was not late, so this measures nothing').toBe('loading');
-  expect(got.late).toEqual(got.fromStart);
+  await expectLateFaceMatches(page, 'wc01', { f2: words });
 });

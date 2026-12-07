@@ -2,7 +2,7 @@
 
 import { test, expect } from '@playwright/test';
 import * as rules from '../scripts/rules.mjs';
-import { lateFaceReading, lateFaceRoute } from './_lateFace';
+import { expectLateFaceMatches, lateFaceRoute } from './_lateFace';
 
 // THE STAGE RESERVE MUST BE A PROPERTY OF THE DESIGN, NOT OF THE MACHINE.
 //
@@ -260,9 +260,5 @@ test('a value whose face lands late ends at the size its face gives it', async (
   await lateFaceRoute(page);
   await page.goto('/app');
   await page.keyboard.press('Escape');
-  for (const id of ['al01', 'pl06']) {
-    const got = await lateFaceReading(page, id, 'Maximilian Oberhausen-Westerholt');
-    expect(got.lateStatus, `${id}: the face was not late, so this measures nothing`).toBe('loading');
-    expect(got.late, id).toEqual(got.fromStart);
-  }
+  for (const id of ['al01', 'pl06']) await expectLateFaceMatches(page, id, 'Maximilian Oberhausen-Westerholt');
 });

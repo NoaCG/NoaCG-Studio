@@ -16,10 +16,12 @@
 export function lateFaceRefitJs(call: string): string {
   return `(function () {
   if (!document.fonts || !document.fonts.ready || !document.fonts.ready.then || !document.fonts.addEventListener) return;
-  var settled = false;
+  var settled = false, queued = false;
   document.fonts.ready.then(function () { settled = true; });
   document.fonts.addEventListener('loadingdone', function () {
-    if (settled) document.fonts.ready.then(function () { ${call} });
+    if (!settled || queued) return;
+    queued = true;                // several faces landing together refit once
+    document.fonts.ready.then(function () { queued = false; ${call} });
   });
 })();`;
 }
