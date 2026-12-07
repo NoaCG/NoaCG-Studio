@@ -40,6 +40,7 @@ import { spawnRunner } from './queue-pr.mjs';
 import { addLandLabel, createPullRequest, editPullRequestBody, enableAutoMerge, findOpenPullRequest } from './session-pr.mjs';
 import { dispatchRecovery } from './verification-dispatch.mjs';
 import { RECLAIM_AFTER_MS, describeReclaim, planReclaim } from './ram-reclaim.mjs';
+import { killTree } from './kill-tree.mjs';
 import { recoveryCheckpointBranch } from './recovery-branch.mjs';
 import { hasUnread, readRelayText } from './relay.mjs';
 import { syncLandings } from './landings.mjs';
@@ -1011,7 +1012,7 @@ function cmdCancel() {
     console.log(verdict.message);
     return;
   }
-  if (job.state === 'running' && job.pid) killTree(job.pid);
+  if (job.state === 'running' && job.pid) killTree(job.pid, { startedAt: job.startedAt });
   writeJob(dir, { ...job, state: 'cancelled', finishedAt: Date.now() });
   console.log(verdict.message);
 }
@@ -1130,7 +1131,7 @@ async function runner() {
     jobs = readJobs(dir);
     for (const job of jobs.filter((j) => j.state === 'running')) {
       if (now - (job.startedAt ?? now) < job.capMinutes * 60_000) continue;
-      if (job.pid) killTree(job.pid);
+      if (job.pid) killTree(job.pid, { startedAt: job.startedAt });
       const record = timedOutRecord(job, now, gitFacts());
       writeJob(dir, record);
       console.log(record.landedBeforeItEnded
@@ -1153,7 +1154,7 @@ async function runner() {
         const caught = `${job.id} launched ${seen[0].name || 'a browser'} (pid ${seen[0].pid}) while priced as light work`;
         // Stopped FIRST, and re-queued only once it is: a record that says waiting over a job
         // still running would let the scheduler start it a second time beside itself.
-        killTree(job.pid);
+        killTree(job.pid, { startedAt: job.startedAt });
         if (isAlive(job.pid)) {
           console.log(`  ${caught} - could not stop it, trying again`);
           continue;
@@ -1401,29 +1402,6 @@ function finishJob(job, code, pid) {
 }
 
 // --- OS-facing helpers -------------------------------------------------------------------------
-
-/**
- * Kill the whole process TREE, not just the shell.
- *
- * Killing only the shell is a documented way to leave a bench running as an orphan that holds a
- * concurrency slot invisibly for hours (e2e/AGENTS.md). On Windows only `taskkill /T` walks the
- * tree; on posix the child was started detached so it leads its own process group.
- */
-function killTree(pid) {
-  if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true });
-    return;
-  }
-  try {
-    process.kill(-pid, 'SIGKILL');
-  } catch {
-    try {
-      process.kill(pid, 'SIGKILL');
-    } catch {
-      // Already gone - the outcome we wanted.
-    }
-  }
-}
 
 /**
  * Look for reclaimable memory when the queue has been starved long enough, and say what it found.
