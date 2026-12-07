@@ -5,6 +5,7 @@
 // so the timeline can never rewrite it, and it survives export untouched.
 
 import { motionSpeedJs } from '../shared/base';
+import { lateFaceRefitJs } from '../shared/lateFace';
 import QR_ENCODER_JS from '../shared/qrEncoder.min.js?raw';
 
 /**
@@ -289,4 +290,6 @@ function audienceWordsPaint() {
 // A face that arrives after the first paint changes every word's width: draw again once it has.
 if (document.fonts && document.fonts.ready) {
   document.fonts.ready.then(function () { audienceWordsPaint(); });
-}`;
+}
+// …and whenever a face lands after that, because a word needs it.
+${lateFaceRefitJs('audienceWordsPaint();')}`;

@@ -31,6 +31,8 @@
 // It is design-owned JS, emitted OUTSIDE the marked ANIMATION region like `shared/clock.ts` and
 // the category motion runtimes, so the timeline never rewrites it and it survives every export.
 
+import { lateFaceRefitJs } from './lateFace';
+
 /** The marker an assembler tests for - present means the runtime is already emitted. */
 export const STAGE_FIT_MARKER = 'function fitStagedText';
 
@@ -568,5 +570,10 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then) {
   });
 } else {
   stageCalibrated = true;
-}`;
+}
+
+// A face that lands after that, because a value needs it, refits every line in it. The reserves
+// stay: they are the design's own rows, taken at ready in the design's own faces. Only the face
+// ratios go, since one keyed on a family whose file had not arrived measured the substitute.
+${lateFaceRefitJs('STAGE_FACE_RATIOS = window.__noacgStageFaceRatios = {}; fitStagedText();')}`;
 }

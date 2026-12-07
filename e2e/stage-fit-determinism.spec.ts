@@ -2,6 +2,7 @@
 
 import { test, expect } from '@playwright/test';
 import * as rules from '../scripts/rules.mjs';
+import { lateFaceReading, lateFaceRoute } from './_lateFace';
 
 // THE STAGE RESERVE MUST BE A PROPERTY OF THE DESIGN, NOT OF THE MACHINE.
 //
@@ -249,4 +250,19 @@ test('a reserve does not depend on when the webfonts arrive', async ({ browser }
       'the panel min-height included (stageFit.ts) - otherwise the fallback face becomes a floor ' +
       'under the real one and the machine decides what the graphic ships.',
   ).toEqual([]);
+});
+
+// A face that lands after the page settled (#3020): a value that needs a face nothing used at
+// load is measured in the fallback, so the stage fit refits once that face is in. The size a
+// value ends at is the size it gets when its face was there from the start.
+test('a value whose face lands late ends at the size its face gives it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await lateFaceRoute(page);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  for (const id of ['al01', 'pl06']) {
+    const got = await lateFaceReading(page, id, 'Maximilian Oberhausen-Westerholt');
+    expect(got.lateStatus, `${id}: the face was not late, so this measures nothing`).toBe('loading');
+    expect(got.late, id).toEqual(got.fromStart);
+  }
 });
