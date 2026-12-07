@@ -756,6 +756,10 @@ const MODE_RANK = {
 /** SHARE and stronger conflict with a client's ROW EXCLUSIVE write, so they start the tail. */
 const TAIL_RANK = MODE_RANK.share;
 
+/** Any live-path object named in normalized SQL, built from LIVE_PATH_PREFIX and LIVE_PATH_TABLES. */
+const LIVE_OBJECT = `${LIVE_PATH_PREFIX}\\w+|${LIVE_PATH_TABLES.map((t) => t.replace('.', '\\.')).join('|')}`;
+const LIVE_OBJECT_NAMED = new RegExp(`\\b(${LIVE_OBJECT})\\b`);
+
 /** Is this bare (schema-less unless `realtime.`) name a live-path table? */
 const isLiveTable = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_TABLES.includes(name);
 
@@ -789,6 +793,7 @@ export function liveLocks(code, created = new Set()) {
     return isLiveTable(bare) && !created.has(bare) ? bare : null;
   };
   const on = (name, mode) => { const t = existing(name); return t ? [{ table: t, mode }] : []; };
+  const onAll = (list, mode) => splitObjects(list).flatMap((t) => on(t, mode));
   const references = (mode) => [...code.matchAll(/\breferences\s+([\w.]+)/g)].flatMap((m) => on(m[1], mode));
   let m;
   if (/^(?:set|reset|notify|do|comment on (?:function|procedure|schema|type))\b/.test(code)) return [];
@@ -814,7 +819,7 @@ export function liveLocks(code, created = new Set()) {
   if (/^(?:drop index (?!concurrently)|alter index|reindex (?!.*\bconcurrently\b))/.test(code)) return [{ table: '(an index)', mode: 'access exclusive' }];
   if (/^drop index concurrently\b/.test(code)) return [];
   if ((m = /^lock (?:table )?(?:only )?(.+?)(?: in ([a-z ]+?) mode)?(?: nowait)?$/.exec(code))) {
-    return splitObjects(m[1]).flatMap((t) => on(t, m[2] || 'access exclusive'));
+    return onAll(m[1], m[2] || 'access exclusive');
   }
   if ((m = /^comment on (?:table|view|column) ([\w.]+)/.exec(code))) {
     const parts = m[1].split('.');
@@ -823,7 +828,7 @@ export function liveLocks(code, created = new Set()) {
   if (/^create (?:unlogged |temp |temporary )?table\b/.test(code)) return references('share row exclusive');
   if ((m = /^(?:create (?:or replace )?|drop |alter )(?:materialized )?view (?:if (?:not )?exists )?([\w.]+)/.exec(code))) return on(m[1], 'access exclusive');
   if ((m = /^truncate (?:table )?(?:only )?(.+?)(?: restart identity| continue identity)?(?: cascade| restrict)?$/.exec(code))) {
-    return splitObjects(m[1]).flatMap((t) => on(t, 'access exclusive'));
+    return onAll(m[1], 'access exclusive');
   }
   if ((m = /^insert into ([\w.]+)/.exec(code)) || (m = /^update (?:only )?([\w.]+)/.exec(code)) || (m = /^delete from (?:only )?([\w.]+)/.exec(code))) {
     return on(m[1], 'row exclusive');
@@ -832,7 +837,7 @@ export function liveLocks(code, created = new Set()) {
     const mode = /\bfor (?:update|share|no key update|key share)\b/.test(code) ? 'row share' : 'access share';
     return [...code.matchAll(/\b(?:from|join)\s+([\w.]+)/g)].flatMap((x) => on(x[1], mode));
   }
-  const named = livePathNames(code)[0] || /\b(control_\w+|realtime\.messages)\b/.exec(code)?.[1];
+  const named = livePathNames(code)[0] || LIVE_OBJECT_NAMED.exec(code)?.[1];
   return named ? [{ table: named, mode: 'access exclusive' }] : [];
 }
 
@@ -860,7 +865,7 @@ function slowWork(code, created) {
   if ((m = /^create (?:unique )?index (?!concurrently)(?:if not exists )?(?:\w+ )?on (?:only )?([\w.]+)/.exec(code)) && isLiveTable(bareName(m[1])) && !created.has(bareName(m[1]))) {
     return 'a plain `create index` blocks every write while it builds; use `create index concurrently` (0074)';
   }
-  if (/^(?:cluster|vacuum full)\b/.test(code) && /\b(?:control_\w+|realtime\.messages)\b/.test(code)) return 'it rewrites the table';
+  if (/^(?:cluster|vacuum full)\b/.test(code) && LIVE_OBJECT_NAMED.test(code)) return 'it rewrites the table';
   if (/^alter domain\b.*\badd constraint\b/.test(code) && !/\bnot valid\b/.test(code)) return 'a domain constraint is checked against every column that uses it';
   if (/^insert into\b.*\bselect\b/.test(code) && [...code.matchAll(/\bfrom\s+([\w.]+)/g)].some((x) => isLiveTable(bareName(x[1])))) {
     return 'an `insert ... select` from a live-path table is a backfill';
@@ -891,7 +896,7 @@ function clientRowLock(code, inserted, runs) {
     }
   }
   // Only code that runs now calls anything: a policy or a default names a function for later.
-  const call = runs && /(?<![\w.])(?:public\.)?(control_\w+)\s*\(/.exec(code.replace(/\b(?:insert into|update|delete from|from|join|into|table)\s+(?:only\s+)?(?:public\.)?control_\w+/g, ''));
+  const call = runs && LIVE_CALL.exec(code.replace(LIVE_TABLE_REFERENCE, ''));
   if (call && ![...inserted].some(isLiveTable)) return `a call of ${call[1]} works on rows clients use`;
   return null;
 }
@@ -900,6 +905,10 @@ function clientRowLock(code, inserted, runs) {
  *  its table does not count. */
 const plainInserts = (code) =>
   [...code.matchAll(/\binsert into ([\w.]+)([^;]*)/g)].filter((m) => !/\bon conflict\b.*\bdo update\b/.test(m[2])).map((m) => bareName(m[1]));
+
+/** A call of a live function, and the table references to take out before looking for one. */
+const LIVE_CALL = new RegExp(`(?<![\\w.])(?:public\\.)?(${LIVE_PATH_PREFIX}\\w+)\\s*\\(`);
+const LIVE_TABLE_REFERENCE = new RegExp(`\\b(?:insert into|update|delete from|from|join|into|table)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+`, 'g');
 
 /** Statements that may stand in a tail: catalog changes and settings, nothing that reads or writes
  *  rows or runs code now. */
@@ -989,12 +998,17 @@ export function liveLockProblems(statements, { budgetMs = LIVE_TAIL_BUDGET_MS, l
   return { problems, tail: tailStatements };
 }
 
+let checkoutTexts = null;
+/** The checkout's migrations with their text, read once per process. */
+const checkoutMigrations = () =>
+  (checkoutTexts ??= localMigrations().map((m) => ({ version: m.version, text: readFileSync(resolve(MIGRATIONS, m.file), 'utf8') })));
+
 let folderTables = null;
 /** The tables and views the checkout's migrations before `version` create. */
 function checkoutTablesBefore(version) {
-  folderTables ??= localMigrations().map((m) => ({
+  folderTables ??= checkoutMigrations().map((m) => ({
     version: m.version,
-    tables: [...readFileSync(resolve(MIGRATIONS, m.file), 'utf8').toLowerCase()
+    tables: [...m.text.toLowerCase()
       .matchAll(/\bcreate\s+(?:or\s+replace\s+)?(?:unlogged\s+)?(?:materialized\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?([\w.]+)/g)]
       .map((m) => bareName(m[1])),
   }));
@@ -1004,7 +1018,7 @@ function checkoutTablesBefore(version) {
 let folderLockFloor = null;
 /** The live functions' lock floor read from this checkout's migrations, once. */
 function checkoutLockFloor() {
-  folderLockFloor ??= liveFunctionLockFloor(localMigrations().map((m) => readFileSync(resolve(MIGRATIONS, m.file), 'utf8')));
+  folderLockFloor ??= liveFunctionLockFloor(checkoutMigrations().map((m) => m.text));
   return folderLockFloor;
 }
 
