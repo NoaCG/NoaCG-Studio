@@ -307,7 +307,8 @@ h2 + .lib-row,
   padding: 0;
   border: 1px solid var(--hairline-2);
   border-radius: 5px;
-  overflow: hidden;
+  /* NO overflow clip: the card's "+ Production" and ⋯ menus hang off its buttons, and a clipping
+     card cut them to its own box, sideways and down (#3138). The thumbnail clips itself. */
   background: var(--bg-panel);
   cursor: pointer;
 }

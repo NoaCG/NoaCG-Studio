@@ -289,6 +289,53 @@ test('the bulk "+ Production" picker opens UPWARD, fully on screen', async ({ pa
   await expect(menu).toHaveCount(0);
 });
 
+test('a card\'s "+ Production" picker shows WHOLE inside the content column, in the grid and the list (#3138)', async ({ page }) => {
+  // The card's button sits near the column's left edge and the menu hangs leftward from it, so
+  // it ran past the scrolling content column ("g Show" for "Evening Show"), and the card's own
+  // clip cut a menu of several productions down to a sliver.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await seedLibrary(page, ['Strap']);
+  // The picker reads the live model, so productions made now are in it on the next open.
+  await page.evaluate(async () => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    for (const n of ['Evening Show', 'Morning Brief', 'Match Day Live', 'Election Night Special']) createShowNamed(n);
+    await new Promise((r) => setTimeout(r));
+  });
+
+  for (const view of ['grid', 'list'] as const) {
+    if (view === 'list') await page.getByTestId('library-view-list').click();
+    await page.getByTestId('add-to-production').first().click();
+    const menu = page.getByTestId('add-to-production-menu');
+    await expect(menu).toBeVisible();
+    // Geometry against EVERY ancestor that clips, the viewport included: `toBeVisible()` passes
+    // a menu whose left half is cut away, which is the whole defect.
+    const outside = await menu.evaluate((el) => {
+      const m = el.getBoundingClientRect();
+      const out: string[] = [];
+      if (m.left < 0 || m.right > document.documentElement.clientWidth) out.push('viewport');
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+        const r = a.getBoundingClientRect();
+        if (m.left < r.left - 0.5 || m.right > r.right + 0.5 || m.top < r.top - 0.5 || m.bottom > r.bottom + 0.5) {
+          out.push(String(a.className));
+        }
+      }
+      return out;
+    });
+    expect(outside, `${view}: the menu runs outside these clipping boxes`).toEqual([]);
+    // The start of the first name is what a click and a reader find there.
+    const first = menu.getByRole('menuitem', { name: 'Evening Show' });
+    const hit = await first.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + 4, r.top + r.height / 2));
+    });
+    expect(hit, `${view}: the left edge of "Evening Show" is covered or cut`).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  }
+});
+
 test('a "+ Production" pick CLOSES the picker and confirms on the button', async ({ page }) => {
   // It used to show a ✓ inside the menu for two seconds and stay open, hiding the library
   // behind a popover that had already done its job (owner walk 2026-08-23).
