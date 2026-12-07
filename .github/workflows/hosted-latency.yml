@@ -48,7 +48,7 @@
 # in its summary so a regression is visible to a person; turn that into a gate only once several
 # runs have shown what "normal" is.
 #
-# FOUR SHARDS, EACH WITH ITS OWN STACK AND ACCOUNTS, since 2026-10-09 (issue #902). On one worker
+# SIX SHARDS, EACH WITH ITS OWN STACK AND ACCOUNTS (four from 2026-10-09, issue #902). On one worker
 # the suite grew from 60 tests in 14 minutes (2026-09-27) to 99 tests that needed about 50, and two
 # runs were cancelled by the 45-minute timeout at test 88 and 89 with nothing hung: a cancelled run
 # gives no verdict. The shards split by file (`--shard`, the config is not fullyParallel). Each
@@ -56,7 +56,8 @@
 # specs count its passes. The `verdict` job merges the shards' blob reports and judges the whole
 # run once. The suite stops at 25 minutes (`--global-timeout`), and the 40-minute job cap leaves
 # room for the install and the stack's image pulls; when a shard nears it, add a shard rather than
-# raise the timeout.
+# raise the timeout. That is why six: on 2026-12-07 (run 47920158266) four shards of 192 tests at
+# hosted latency ran 22 to 25 minutes, and two stopped at the limit with tests not run.
 
 name: hosted-latency
 
@@ -92,7 +93,7 @@ jobs:
       # Every shard finishes, so one red shard cannot hide another's evidence.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       # The local stack's accounts, as configured-suite.yml has them: minted in the stack action,
       # destroyed with the runner. Six characters is GoTrue's minimum and account.spec.ts
