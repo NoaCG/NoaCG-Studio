@@ -285,32 +285,20 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     // Until the list door is known, a batch stops before a list press and a list press goes alone.
     const oldLists = absolute || listDoor === false;
     const firstList = oldLists || listDoor === undefined ? mine.findIndex((q) => isList(q.press)) : -1;
-    const batch =
-      firstList === -1 ? mine.slice(0, PRESS_BATCH) : firstList > 0 ? mine.slice(0, Math.min(firstList, PRESS_BATCH)) : oldLists ? [] : [mine[0]];
+    // A list press at the head goes alone: on the old road as its absolute write, else to learn.
+    const listHead = firstList === 0;
+    const batch = listHead ? [mine[0]] : mine.slice(0, firstList === -1 ? PRESS_BATCH : Math.min(firstList, PRESS_BATCH));
     const from = mode;
-    if (batch.length === 0) {
-      calling = true;
-      try {
-        await sendList(mine[0], callSlug, from);
-        backoff = 0;
-      } catch {
-        resendLater();
-      } finally {
-        calling = false;
-        counted();
-      }
-      if (!waiting && queue.length > 0) return pump();
-      return;
-    }
     const n = ++asked;
-    const knew = listDoor;
     calling = true;
     try {
-      if (absolute) await sendFigure(batch, callSlug, from, n);
-      else await sendRelative(batch, callSlug, from, n);
+      let learned = false;
+      if (listHead && oldLists) await sendList(batch[0], callSlug, from);
+      else if (absolute) await sendFigure(batch, callSlug, from, n);
+      else learned = await sendRelative(batch, callSlug, from, n);
       // An answer that settled none of the batch is no progress, unless it said there is no list
       // door: wait before asking again.
-      if (batch.every((q) => queue.includes(q)) && !(knew !== false && listDoor === false)) resendLater();
+      if (batch.every((q) => queue.includes(q)) && !learned) resendLater();
       else backoff = 0;
     } catch (error) {
       const failure = (error as Partial<BoundPressFailure>).press;
@@ -329,7 +317,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     if (!waiting && queue.length > 0) return pump();
   };
 
-  const sendRelative = async (batch: readonly Queued[], callSlug: string, from: number, n: number) => {
+  /** Answers whether this answer said, for the first time, that the door has no list operation. */
+  const sendRelative = async (batch: readonly Queued[], callSlug: string, from: number, n: number): Promise<boolean> => {
+    const knew = listDoor;
     const abort = new AbortController();
     const cancel = after(PRESS_ATTEMPT_MS, () => abort.abort());
     // A list press says it is neither of 0125's two, so a database without 0137 refuses that press
@@ -357,6 +347,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     }
     if (refused.size > 0) drop(batch.filter((q) => refused.has(q.id)), [...new Set(refused.values())].join('; '));
     answered(from, n, answer.data as JsonObject);
+    return knew !== false && listDoor === false;
   };
 
   /** R10: no relative door. The figure the server tree and these presses make, computed once and
@@ -418,7 +409,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
    *  server's tree once every press before it has landed, optimistic, and sent once; its answer,
    *  or its failure said on the note line, settles it. */
   const sendList = async (q: Queued, callSlug: string, from: number) => {
-    if (!part.get().treeRead || reading > 0 || abandoned.size > 0) throw new Error('the tree is being read');
+    if (!part.get().treeRead || reading > 0 || abandoned.size > 0) throw Object.assign(new Error('the tree is being read'), { press: 'retry' as const });
     const before = part.get().liveData;
     const write = pressWrite(before, q.press);
     if (write === 'not a list') return drop([q], `not a list: ${q.press.path}`);

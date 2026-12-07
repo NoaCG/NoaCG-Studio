@@ -18,8 +18,6 @@ import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
 import { addedValue, listLines, removedValue } from './listValue.ts';
 
-export { addedValue, removedValue };
-
 /** Map an SPX ftype to a control kind. The non-data ftypes carry no control at all.
  *  Exported for the OGraf exporter, which records the kind as a per-property vendor hint so
  *  the standard's 3-way type collapse (string/number/boolean) can be undone on the way back

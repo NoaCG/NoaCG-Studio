@@ -1269,12 +1269,16 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // A list press is the operation and its line, never a list counted from this page's tree: the
     // server decides on the stored list (#2631), so a remove of a line this page has not seen yet
     // still goes. A source that reads empty moves nothing.
-    const lineOf = (source: string) => String(valueOf(source) ?? '').trim();
+    const lines = (moves: Record<string, string> | undefined) =>
+      Object.entries(moves ?? {}).flatMap(([key, source]) => {
+        const line = String(valueOf(source) ?? '').trim();
+        return bound[key] && line ? [{ path: bound[key], line }] : [];
+      });
     const presses: BoundPress[] = [
       ...Object.entries(button.adjust ?? {}).flatMap(([key, by]) => (bound[key] ? [{ path: bound[key], by }] : [])),
       ...Object.entries(button.set ?? {}).flatMap(([key, text]) => (bound[key] ? [{ path: bound[key], text }] : [])),
-      ...Object.entries(button.add ?? {}).flatMap(([key, source]) => (bound[key] && lineOf(source) ? [{ path: bound[key], add: lineOf(source) }] : [])),
-      ...Object.entries(button.remove ?? {}).flatMap(([key, source]) => (bound[key] && lineOf(source) ? [{ path: bound[key], remove: lineOf(source) }] : [])),
+      ...lines(button.add).map(({ path, line }) => ({ path, add: line })),
+      ...lines(button.remove).map(({ path, line }) => ({ path, remove: line })),
     ];
     const landed = presses.length > 0 ? p.pressBound(presses) : null;
     if (!went) return doneOf(outcome, graphic);

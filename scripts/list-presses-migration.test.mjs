@@ -28,14 +28,16 @@ test('control_data_adjust_by_slug is 0125\'s, line for line, but for the list op
   const removed = old.filter((line) => !now.includes(line)).map((line) => line.trim());
   // Only 0125's two folds, its refusal sentences and its answer are replaced: each fold now reads
   // production_data_pressed, its validation takes an add or a remove beside a by or a text, a list
-  // press is never refused as "not a press" (the page reads that as 0125's answer), and the answer
-  // says `lists`.
+  // press is never refused as "not a press" (the page reads that as 0125's answer), the placed tree
+  // is built once per press, and the answer says `lists`.
   assert.deepEqual(removed, [
     "or not (jsonb_typeof(v_press->'by') = 'number' or jsonb_typeof(v_press->'text') = 'string') then",
     "v_new := case when jsonb_typeof(v_press->'by') = 'number'",
     "then public.production_data_adjusted(v_tree #> v_at, (v_press->>'by')::numeric)",
     "else public.production_data_set_text(v_tree #> v_at, v_press->>'text') end;",
     "v_refused := v_refused || jsonb_build_object('id', v_id, 'reason', 'not a number: ' || v_path);",
+    "if public.production_data_set_path(v_tree, v_at, v_new) #> v_at is distinct from v_new then",
+    "v_tree := public.production_data_set_path(v_tree, v_at, v_new);",
     "v_new := case when jsonb_typeof(v_press->'by') = 'number'",
     "then public.production_data_adjusted(v_tree #> v_at, (v_press->>'by')::numeric)",
     "else public.production_data_set_text(v_tree #> v_at, v_press->>'text') end;",

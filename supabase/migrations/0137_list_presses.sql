@@ -128,6 +128,7 @@ declare
   v_named text;
   v_tries int := 0;
   v_list boolean;                          -- an add or a remove
+  v_placed jsonb;                          -- the tree with this press in it
 begin
   if p_presses is null or jsonb_typeof(p_presses) <> 'array' then
     raise exception 'not a press batch' using errcode = '22023';
@@ -189,12 +190,13 @@ begin
       continue;
     end if;
     -- A press with no place in the tree (a list index past 1000) is refused on its own.
-    if public.production_data_set_path(v_tree, v_at, v_new) #> v_at is distinct from v_new then
+    v_placed := public.production_data_set_path(v_tree, v_at, v_new);
+    if v_placed #> v_at is distinct from v_new then
       v_refused := v_refused || jsonb_build_object('id', v_id, 'reason',
         case when v_list then 'not a list: ' || v_path else 'not a press' end);
       continue;
     end if;
-    v_tree := public.production_data_set_path(v_tree, v_at, v_new);
+    v_tree := v_placed;
     v_applied := v_applied || jsonb_build_object('id', v_id, 'path', v_path, 'press', v_press);
   end loop;
 
