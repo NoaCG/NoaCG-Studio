@@ -1223,7 +1223,12 @@ function replay(state, { code, raw, line }) {
   }
   if ((m = /^create policy (.+?) on ([\w.]+)/.exec(code))) {
     mark(`${bareName(m[2])}|${m[1]}`);
-    state.policies.set(`${bareName(m[2])}|${m[1]}`, { code: literalCode(raw), restrictive: /\bas restrictive\b/.test(code), topics: policyTopics(raw) });
+    state.policies.set(`${bareName(m[2])}|${m[1]}`, {
+      code: literalCode(raw), restrictive: /\bas restrictive\b/.test(code), topics: policyTopics(raw),
+      // Admits only its topics when its predicates are topic tests joined by AND: an OR, a NOT or a
+      // CASE may admit what the prefixes do not say, so such a policy is never read as a new topic.
+      bounded: !/\b(?:or|not|case)\b/.test(code.replace(/^.*?\b(?:using|with check)\b/, '')),
+    });
     return true;
   }
   if ((m = /^alter policy (.+?) on ([\w.]+) (?!rename\b)/.exec(code))) {
@@ -1448,7 +1453,7 @@ export function liveKindNeeds(statements, before) {
     if (!was && fresh.has(table)) { need(key, 'add', `a policy on the new table ${table}`); continue; }
     if (table === 'realtime.messages') {
       const overlap = is?.topics?.find((p) => oldTopics.some((o) => o.startsWith(p) || p.startsWith(o)));
-      if (!was && !is.restrictive && is.topics && !overlap) need(key, 'add', `a policy ${name} on the new topic${is.topics.length > 1 ? 's' : ''} ${is.topics.map((p) => `${p}…`).join(', ')}`);
+      if (!was && !is.restrictive && is.bounded && is.topics && !overlap) need(key, 'add', `a policy ${name} on the new topic${is.topics.length > 1 ? 's' : ''} ${is.topics.map((p) => `${p}…`).join(', ')}`);
       else need(key, 'cleanup', `${!was ? 'a new' : is ? 'a changed' : 'a removed'} policy ${name} on ${is?.topics && !overlap ? 'realtime.messages' : `an existing Realtime topic${overlap ? ` (${overlap}…)` : ''}`}: Realtime keeps a channel's answer until it rejoins, so only the dependency proof protects a show`);
       continue;
     }

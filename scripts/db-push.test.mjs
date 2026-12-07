@@ -1182,6 +1182,16 @@ test('a constraint dropped and added again under its name is one change', () => 
   assert.ok(kinds(as.change, 'alter table public.control_shows drop constraint control_shows_x_check;').some((w) => /\*cleanup\*/.test(w)));
 });
 
+test('a topic policy whose predicate may admit more than its prefix is never a new topic', () => {
+  const policy = (using) => `create policy "pqr_topic_readable" on realtime.messages for select to authenticated using (${using});`;
+  assert.deepEqual(kinds(as.add, policy("realtime.topic() ~ '^pqr-[0-9a-f]{32}$'")), []);
+  for (const using of [
+    "realtime.topic() ~ '^pqr-[0-9a-f]{32}$' or true",
+    "not (realtime.topic() ~ '^pqr-[0-9a-f]{32}$')",
+    "case when true then true else realtime.topic() ~ '^pqr-' end",
+  ]) assert.ok(kinds(as.add, policy(using)).some((w) => /\*cleanup\*/.test(w)), using);
+});
+
 test('a row written into an existing live table is a change', () => {
   const insert = "insert into public.control_shows (slug) values ('probe');";
   assert.ok(kinds(as.add, insert).some((w) => /writes rows of control_shows.*\*change\*/.test(w)));
