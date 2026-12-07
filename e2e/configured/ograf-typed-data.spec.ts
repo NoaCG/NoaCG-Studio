@@ -6,13 +6,14 @@
 // whose stranger's manifest declares an integer turns its typed data on, survives a reload, takes
 // with its envelope on the real command log (types as declared, native `data` empty), connects an
 // E5 source whose number reaches the tree as a number (migration 0104) and the next Update as one,
-// and keeps going after the output reconnects. An output that does not say it reads typed data is
+// keeps going after the output reconnects, and keeps following after the page that aired it
+// reloads (#3085). An output that does not say it reads typed data is
 // sent none, and the page says so in one line. Off gives the values back as text. E1.2b: the
 // output banks the typed values in its report on the real backend, and its reload airs them from
 // it (the offline walks are e2e/output-typed-recovery.spec.ts).
 // covers: src/model/ografTyped.ts, src/components/home/CueEditor.tsx, src/control/graphicVerbs.ts
 // covers: src/output/main.ts, src/output/stage.ts, src/control/livePath.ts
-// covers: supabase/migrations/0104_typed_source_values.sql, api/data/?...path?.ts, api/_lib/dataIngest.ts, src/control/typedFollow.ts
+// covers: supabase/migrations/0104_typed_source_values.sql, api/data/?...path?.ts, api/_lib/dataIngest.ts, src/control/typedFollow.ts, src/control/sessionWire.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -161,6 +162,29 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
   await page.getByTestId('verb-update').click();
   await expect.poll(async () => (await updates(showId)).slice(afterReload).filter((r) => r.msg.typed).length, { timeout: 20_000 }).toBe(1);
   expect(refusals).toEqual([]);
+
+  // A RELOAD KEEPS THE FOLLOW (#3085): the page whose Update aired it reloads, the agent reports a
+  // new number, and the graphic on air takes it typed with no ✎ Update pressed.
+  await page.reload();
+  await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('5', { timeout: 30_000 });
+  const reloaded = (await updates(showId)).length;
+  const reportSix = () =>
+    agent({
+      op: 'report',
+      claim: claimed.claim,
+      acquisition: { v: 1, sourceId: 'e1', configRevision: 1, ownerEpoch: claimed.ownerEpoch, acceptedRevision: claimed.acceptedRevision + 2, checkedAt: new Date().toISOString(), status: 'changed', payload: { home: { score: 6 } } },
+    });
+  let next = await reportSix();
+  // The source takes one revision every 5 s, and a fast run gets here sooner: the refusal names the
+  // wait (Retry-After) and writes nothing, so the same revision goes once more after it.
+  if (next.status() === 429) {
+    expect((await next.json()).refused).toBe('too_soon');
+    await page.waitForTimeout(Number(next.headers()['retry-after']) * 1000);
+    next = await reportSix();
+  }
+  expect(next.status()).toBe(200);
+  await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('6', { timeout: 20_000 });
+  await expect.poll(async () => (await updates(showId)).slice(reloaded).filter((r) => r.msg.typed).map((r) => r.msg.typed?.values), { timeout: 10_000 }).toEqual([{ f0: 'Anna', f1: 6 }]);
 
   // AN OLDER OUTPUT on the live topic (no `typed` in its entry): nothing typed is sent, one line says why.
   const old = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
