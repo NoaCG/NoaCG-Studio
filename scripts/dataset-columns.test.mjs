@@ -1,7 +1,7 @@
 // guards: src/model/shows.ts
 //
-// A production table's columns (#3025): a removed column's values go with it, so a column added
-// later, which can be minted under the same key, starts empty instead of showing them again.
+// A production table's columns (#3025): a removed column's values go with it, its key is never
+// minted again, and a column added later starts empty instead of showing them again.
 
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,6 +52,7 @@ test('a column added after the last one was removed starts empty (#3025)', () =>
   shows.addDatasetColumn(show.id, datasetId, 'Notes');
   const added = ds().columns.at(-1);
   assert.equal(added.label, 'Notes');
+  assert.notEqual(added.key, last, 'a removed column key is never minted again');
   assert.equal(ds().rows[0].values[added.key] ?? '', '', 'the new column shows nothing');
   // The other columns keep theirs.
   for (const k of keys.slice(0, -1)) assert.equal(ds().rows[0].values[k], `value ${k}`);
@@ -66,9 +67,21 @@ test('values a removed column left behind in an older save do not show under a n
   const list = Array.isArray(saved) ? saved : saved.shows;
   const d = list.find((s) => s.id === show.id).datasets.find((x) => x.id === datasetId);
   d.columns = d.columns.filter((c) => c.key !== last);
+  delete d.nextColumn;
   stored.set(raw, JSON.stringify(saved));
   assert.equal(ds().rows[0].values[last], `value ${last}`);
   shows.addDatasetColumn(show.id, datasetId, 'Notes');
   assert.equal(ds().columns.at(-1).key, last, 'the key is minted again');
   assert.equal(ds().rows[0].values[last] ?? '', '', 'the new column shows nothing');
+});
+
+test('a cell edit for a column removed meanwhile is dropped, not kept under a key nothing shows', () => {
+  const { show, datasetId, ds, keys } = table();
+  const gone = keys[1];
+  const rowId = ds().rows[0].id;
+  shows.removeDatasetColumn(show.id, datasetId, gone);
+  shows.updateDatasetRow(show.id, datasetId, rowId, { [gone]: 'held' });
+  assert.equal(ds().rows[0].values[gone], undefined);
+  shows.updateDatasetRow(show.id, datasetId, rowId, { [keys[0]]: 'still a column' });
+  assert.equal(ds().rows[0].values[keys[0]], 'still a column');
 });

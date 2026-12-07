@@ -17,7 +17,7 @@ export const TeamProductionEdits = createContext(false);
  * being typed into. A path box is worse in kind: it persists every PREFIX of the path.
  *
  * So a keystroke stops here. An edit is committed when it is OVER, and it is over on blur, on
- * Enter, after {@link EDIT_SETTLE_MS} of quiet, or when the component goes away - the last two are
+ * the window losing focus, on Enter, after {@link EDIT_SETTLE_MS} of quiet, or when the component goes away - the last two are
  * what an operator who types the new score and turns back to the desk relies on.
  *
  * THE RULE FOR A BOX BEING TYPED INTO (the revert hazard): while a box holds an uncommitted edit,
@@ -124,9 +124,10 @@ export function useDeferredEdits(
   );
 
   useEffect(() => {
-    // LEAVING WITH A BOX STILL DIRTY commits it, through three doors that answer different
+    // LEAVING WITH A BOX STILL DIRTY commits it, through four doors that answer different
     // departures: the component being replaced (the cleanup), the document being hidden -
-    // switching browser tab, or the OS taking the window - and the document being torn down.
+    // switching browser tab, or the OS taking the window - the window losing focus while it stays
+    // on screen (a Data window beside the Playout one), and the document being torn down.
     // `visibilitychange` is there because it fires while the page is still alive and able to
     // finish work, which `pagehide` cannot promise.
     const onHidden = () => {
@@ -136,11 +137,13 @@ export function useDeferredEdits(
     const requested = () => flush();
     const leaveCommit = landOnCommit ? onCommit(requested) : undefined;
     document.addEventListener('visibilitychange', onHidden);
+    window.addEventListener('blur', requested);
     window.addEventListener('pagehide', closing);
     window.addEventListener('noacg-account-authoring-pausing', closing);
     window.addEventListener('noacg-account-authoring-flush', requested);
     return () => {
       document.removeEventListener('visibilitychange', onHidden);
+      window.removeEventListener('blur', requested);
       window.removeEventListener('pagehide', closing);
       window.removeEventListener('noacg-account-authoring-pausing', closing);
       window.removeEventListener('noacg-account-authoring-flush', requested);

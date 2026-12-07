@@ -122,6 +122,19 @@ test('a cell typed and left at once for the Playout tab is part of the save the 
       }),
     )
     .toBe(true);
+
+  // The window losing focus while it stays on screen (the Data window beside the Playout one)
+  // ends the edit too.
+  const next = data.locator('.pd-dataset tbody tr').first().locator('td input').nth(1);
+  await next.fill('Beside');
+  await expect(next).toHaveAttribute('data-dirty', 'true');
+  // Read well inside the settle window, so only the window's blur can have ended it.
+  const stillHeld = await data.evaluate(async () => {
+    window.dispatchEvent(new Event('blur'));
+    await new Promise((r) => setTimeout(r, 50));
+    return document.querySelectorAll('.pd-dataset [data-dirty]').length;
+  });
+  expect(stillHeld, 'the window losing focus lands the held cell').toBe(0);
 });
 
 test('an armed row or column delete still deletes on the second click after focus moved away (#792)', async ({ page }) => {
@@ -162,6 +175,18 @@ test('an armed row or column delete still deletes on the second click after focu
   await expect(tableDelete.first()).toHaveText('Delete table?');
   await tables.nth(1).locator('tbody td input').first().click();
   await expect(tableDelete.first()).toHaveText('✕');
+
+  // Arming in another table takes the first arm back even when focus dropped to nothing between
+  // the two (a click on a bare part of the page keeps an arm; a button that takes no focus on
+  // click, as on Safari, moves nothing either).
+  await tableDelete.first().click();
+  await expect(tableDelete.first()).toHaveText('Delete table?');
+  await data.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(tableDelete.first()).toHaveText('Delete table?');
+  const otherRowDelete = tables.nth(1).locator('[data-testid^="row-delete-"]').first();
+  await otherRowDelete.click();
+  await expect(otherRowDelete).toHaveText('✓');
+  await expect(tableDelete.first()).toHaveText('✕');
 });
 
 test('a cell edit still pending when its row is deleted neither returns the row nor breaks the table (#792)', async ({ page }) => {
@@ -180,6 +205,7 @@ test('a cell edit still pending when its row is deleted neither returns the row 
     const show = loadShows().find((s) => s.name === 'Pending Row')!;
     const ds = show.datasets![0];
     removeDatasetRow(show.id, ds.id, ds.rows[1].id);
+    await new Promise((r) => setTimeout(r));
   });
   await expect(rows).toHaveCount(1);
   // Typing in another box lands the held edit first (useDeferredEdits: one edit at a time).

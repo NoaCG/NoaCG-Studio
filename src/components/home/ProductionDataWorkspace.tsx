@@ -86,6 +86,9 @@ export default function ProductionDataWorkspace({
 }) {
   const [newKind, setNewKind] = useState<ShowDataset['kind']>('quiz');
   const [importNote, setImportNote] = useState<string | null>(null);
+  /** The ONE armed delete on the whole surface (#3026): a table's id and which of its buttons. Held
+   *  here, not per card, so arming in one table takes back an arm left in another. */
+  const [armed, setArmed] = useState<{ datasetId: string; target: string } | null>(null);
   const datasets = show.datasets ?? [];
 
   /**
@@ -234,7 +237,16 @@ export default function ProductionDataWorkspace({
       {datasets.length === 0 && <EmptyState show={show} actions={actions} />}
 
       {datasets.map((ds) => (
-        <DatasetCard key={ds.id} show={show} dataset={ds} setShows={setShows} />
+        <DatasetCard
+          key={ds.id}
+          show={show}
+          dataset={ds}
+          setShows={setShows}
+          armed={armed?.datasetId === ds.id ? armed.target : null}
+          setArmed={(target) =>
+            setArmed((a) => (target !== null ? { datasetId: ds.id, target } : a?.datasetId === ds.id ? null : a))
+          }
+        />
       ))}
     </section>
   );
@@ -494,14 +506,18 @@ function DatasetCard({
   show,
   dataset: ds,
   setShows,
+  armed,
+  setArmed,
 }: {
   show: Show;
   dataset: ShowDataset;
   setShows: (shows: Show[]) => void;
+  /** Which destructive button is armed here: 'table', `col:<key>` or `row:<id>`. ONE state for
+   *  the whole surface, so arming any of them disarms the rest and two pending confirms can never
+   *  be on screen at once. Null takes back only this card's arm. */
+  armed: string | null;
+  setArmed: (target: string | null) => void;
 }) {
-  /** Which destructive button is armed: 'table', `col:<key>` or `row:<id>` — ONE state, so arming
-   *  any of them disarms the rest and the card can never show two pending confirms at once. */
-  const [armed, setArmed] = useState<string | null>(null);
   const [newColumn, setNewColumn] = useState('');
   // ONE EDIT, ONE SAVE (#792): every one of these boxes rewrites the whole production record, so a
   // keystroke waits here and the edit lands on blur, Enter or a short pause (./useDeferredEdits.ts).
@@ -530,8 +546,8 @@ function DatasetCard({
 
   return (
     // An armed delete stays armed while focus moves WITHIN its table (#792): Escape anywhere in the
-    // card, arming another, or focus going to a control outside the card takes it back, so two
-    // tables never hold a pending confirm at once. Focus dropping to nothing (a click on a bare
+    // card, arming another anywhere, or focus going to a control outside the card takes it back.
+    // Focus dropping to nothing (a click on a bare
     // part of the page) keeps it: that is the slip the arm has to survive.
     <div
       className="pd-dataset"

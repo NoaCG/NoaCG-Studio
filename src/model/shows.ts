@@ -465,6 +465,9 @@ export interface ShowDataset {
   kind: 'quiz' | 'teams' | 'roster' | 'generic';
   columns: DatasetColumn[];
   rows: DatasetRow[];
+  /** The lowest column number never used in this table (#3025), so a removed column's key is
+   *  never minted again. Absent in older saves: the columns present then decide. */
+  nextColumn?: number;
 }
 
 export interface Show {
@@ -2485,9 +2488,15 @@ export function updateDatasetRow(
   values: Record<string, string>,
 ): Show[] {
   return patchShow(showId, (show) => {
-    const row = datasetOf(show, datasetId)?.rows.find((r) => r.id === rowId);
-    if (!row) return false;
-    row.values = { ...row.values, ...values };
+    const ds = datasetOf(show, datasetId);
+    const row = ds?.rows.find((r) => r.id === rowId);
+    if (!ds || !row) return false;
+    // Only into columns the table still has: a cell edit held while its column was removed
+    // elsewhere must not leave values under a key nothing shows (#3025).
+    const columns = new Set(ds.columns.map((c) => c.key));
+    const kept = Object.entries(values).filter(([key]) => columns.has(key));
+    if (kept.length === 0) return false;
+    row.values = { ...row.values, ...Object.fromEntries(kept) };
     return true;
   });
 }
@@ -2501,16 +2510,22 @@ export function removeDatasetRow(showId: string, datasetId: string, rowId: strin
   });
 }
 
+/** One past the highest column number in the table. */
+function columnsEnd(ds: ShowDataset): number {
+  return ds.columns.reduce((max, c) => Math.max(max, Number(c.key.slice(1)) + 1 || 0), 0);
+}
+
 export function addDatasetColumn(showId: string, datasetId: string, label: string): Show[] {
   return patchShow(showId, (show) => {
     const ds = datasetOf(show, datasetId);
     if (!ds) return false;
     // Keys are minted monotonically, never reused: values live under keys, so a removed
     // column's data must not resurface under a later one's.
-    const next = ds.columns.reduce((max, c) => Math.max(max, Number(c.key.slice(1)) + 1 || 0), 0);
+    const next = Math.max(ds.nextColumn ?? 0, columnsEnd(ds));
     ds.columns = [...ds.columns, { key: `c${next}`, label: label.trim() || `Column ${ds.columns.length + 1}` }];
-    // The minted key can still match values a removed column left behind before removal cleared
-    // them (#3025); a new column starts empty.
+    ds.nextColumn = next + 1;
+    // A save from before `nextColumn` can still hold a removed column's values under this key
+    // (#3025); a new column starts empty.
     for (const row of ds.rows) delete row.values[`c${next}`];
     return true;
   });
@@ -2529,8 +2544,9 @@ export function removeDatasetColumn(showId: string, datasetId: string, columnKey
   return patchShow(showId, (show) => {
     const ds = datasetOf(show, datasetId);
     if (!ds?.columns.some((c) => c.key === columnKey)) return false;
+    ds.nextColumn = Math.max(ds.nextColumn ?? 0, columnsEnd(ds));
     ds.columns = ds.columns.filter((c) => c.key !== columnKey);
-    // Its values go with it: the next column can be minted under the same key (#3025).
+    // Its values go with it (#3025).
     for (const row of ds.rows) delete row.values[columnKey];
     return true;
   });
