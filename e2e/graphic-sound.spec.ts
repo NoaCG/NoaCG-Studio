@@ -366,7 +366,7 @@ test('an exported page whose sound fails still autoplays, joins the relay and bo
     w.fetch=(url)=>{calls.push(String(url).split('/').pop());return Promise.resolve({ok:true,json:()=>Promise.resolve([])});};
     w.WebSocket=class{send(){}close(){}};
     w.eval(hostedReceiverBlock({ref:'proof',key:'proof',slug:'proof',graphic:'Sound proof'}));
-    await new Promise(resolve=>setTimeout(resolve,1500));
+    await new Promise(resolve=>{const until=Date.now()+10000;const id=setInterval(()=>{if(calls.includes('control_show_by_slug')||Date.now()>until){clearInterval(id);resolve();}},20)});
     w.noacgSoundDispose();f.remove();
     return {html,hosted:calls};
   })()`) as { html: string; hosted: string[] };
