@@ -544,10 +544,12 @@ if (document.readyState === 'loading') {
   rebuildCredits();               // DOM already parsed (e.g. an inline preview build)
 }
 // A DOM-ready measurement measures the FALLBACK typeface; re-fit once the real one swaps in,
-// or a board sized against Arial overflows the moment its own face arrives.
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitBoardToFrame);
-// …and whenever a face lands after that, because a value needs it.
-${lateFaceRefitJs('fitBoardToFrame();')}
+// or a board sized against Arial overflows the moment its own face arrives. A take that ran
+// before then (SPX updates and plays at once) measures its motion again too.
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { fitBoardToFrame(); creditsLateFace(); });
+// …and whenever a face lands after that, because a value needs it: a board fits again, and a
+// motion measured in the fallback measures again (creditsLateFace).
+${lateFaceRefitJs('fitBoardToFrame(); creditsLateFace();')}
 
 ${animationBlock}
 `;
