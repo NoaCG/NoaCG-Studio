@@ -583,6 +583,11 @@
       "level": "WARN",
       "detail": "Function `public.control_parts_settle(p_show uuid)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_parts_settle`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "authenticated_security_definer_function_executable_public_control_parts_stored_p_show uuid, p_refs jsonb": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_parts_stored(p_show uuid, p_refs jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_parts_stored`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "authenticated_security_definer_function_executable_public_control_ping_seq_p_slug text, p_id text": {
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",

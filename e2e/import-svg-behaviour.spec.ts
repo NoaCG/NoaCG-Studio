@@ -2193,6 +2193,22 @@ test('the mapping step explains itself: the name under an empty box, the count o
   await expect(page.getByTestId('map-svg-fill-button')).toBeVisible();
 });
 
+test('Fill them in measures the board in the bundled face its text names', async ({ page }) => {
+  // The other half of the bridge parity case (e2e/bridge.spec.ts, #3023): the same file, set in
+  // Oswald, through the studio's own press. Layer 7 sits just right of row A's words as Oswald
+  // draws them, so it is no row's look and, the one drawing left, fills the lock.
+  await openImportDoor(page, fileURLToPath(new URL('./fixtures/oswald-quiz-board.svg', import.meta.url)));
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('quiz');
+  const notice = page.getByTestId('map-svg-unmatched');
+  await expect(notice).toContainText('17 boxes');
+  await expect(notice).toContainText('2 layers');
+  await page.getByTestId('map-svg-fill-button').click();
+  await expect(page.getByTestId('map-svg-fill-result')).toContainText('Filled 2 boxes');
+  await expect(page.getByTestId('map-svg-quiz-correct-1').locator('option:checked')).toHaveText('Layer 8 (hidden)');
+  await expect(page.getByTestId('map-svg-quiz-locked').locator('option:checked')).toHaveText('Layer 7 (hidden)');
+  await expect(page.getByTestId('map-svg-quiz-selected-0').locator('option:checked')).toContainText('NoaCG');
+});
+
 test('the unmatched count leaves out the plate the board is drawn on', async ({ page }, testInfo) => {
   // A VOTE BOARD IS WHERE THE COUNT WENT WRONG
   // (https://github.com/NoaCG/NoaCG-Studio/blob/1a017c93652405537d8d2d327c6d6ccaed4fe935/docs/acceptance/owner-queue/2026-09-09-c-the-unmatched-count-stops-naming-plates.md).

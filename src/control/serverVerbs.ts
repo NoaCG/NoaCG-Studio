@@ -14,10 +14,10 @@ import type { PlayoutResult, PlayoutSettings } from './playoutLink';
 import type { PlayoutAction, Slot } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TakeContext } from './takeBlockers';
-import { folderRun, runServerVerb, sequenceAction, sequenceMembers, type SequenceMember, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
-import { applyAccepted, applyClearedSlot, vmixCueIdentity } from './serverState.ts';
+import { endingAction, followerBlocker, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
+import { applyAccepted, applyClearedSlot, applyEnding, vmixCueIdentity } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
-import { effectiveEnd, segmentSeconds } from './cuePlayback.ts';
+import { effectiveEnd, segmentSeconds, type PlaybackAbility } from './cuePlayback.ts';
 
 export interface ServerVerbIo {
   act: (settings: PlayoutSettings, action: PlayoutAction, current?: () => boolean) => Promise<PlayoutResult>;
@@ -253,4 +253,116 @@ async function runVerb(
   // show the server's own word for the clip that was just taken.
   if (outcome.accepted.length) io.wake();
   return outcome;
+}
+
+/** What the page knows of the ending change it is asked to send: the cue with its NEW ending. */
+export interface EndingIntent {
+  cue: ShowCue;
+  item: PlayoutItem;
+  label: string;
+  rundown: Pick<TakeContext, 'cues' | 'items' | 'folders' | 'slots'>;
+  /** What the Bridge and its server can do: the files Play next queues are held to a Take's checks. */
+  ability: PlaybackAbility | null;
+}
+
+/** The Bridge changes this clip's ending as it plays (issue #763): a CasparCG Bridge with the
+ *  `ending` feature. vMix's ending takes no Play next or fade, so a vMix clip's waits for its Take. */
+export function changesEndingOnAir(ability: PlaybackAbility | null, item: PlayoutItem): boolean {
+  return item.kind === 'media' && item.adapter !== 'vmix' && ability?.state === 'ok' && !!ability.features?.includes('ending');
+}
+
+/**
+ * AN ENDING CHANGED WHILE THE CLIP PLAYS (issue #763): the clip on air goes on and ends the way its
+ * cue now says - Play next queues the files after it, Hold, Clear and Loop change how this pass ends.
+ * Null when there is nothing to tell the Bridge, and the change then applies at the next Take as it
+ * always did: the Bridge cannot change it (`changesEndingOnAir`), the cue is not the one this page
+ * has up, it plays in a Play-through folder (the folder sets its ending), its ending on air is the
+ * one asked for, or the cue has no clip after it to play. A clip that has already ended is said, not
+ * sent: Play next would play the next at once. Sent to the slot the clip IS on, which for a clip a
+ * Play next run reached is the run's slot, not its own. A slot takes one change at a time.
+ */
+export function changeEnding(
+  store: Pick<ServerPlayoutStore, 'ownership' | 'timing' | 'apply'>,
+  io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>,
+  intent: EndingIntent,
+): Promise<ServerVerbOutcome | null> {
+  // One ending change out per slot at a time (issue #3032): a second click made before the Bridge
+  // answers the first waits for that answer, then is judged against what is on air after it. Judged
+  // at the click, Loop after a Hold still out read the clip as looping and sent nothing.
+  const live = store.ownership.get().onAir[intent.item.id];
+  if (!live) return sendEnding(store, io, intent);
+  let turns = endingTurns.get(store.ownership);
+  if (!turns) endingTurns.set(store.ownership, (turns = new Map()));
+  const at = slotAddress(live.slot);
+  const prev = turns.get(at);
+  // After an answer that never came, what is on air is not known and that change may still land
+  // after this one: said, not sent, until the slot's turns run out.
+  const run = prev
+    ? prev.then((unknown) => unknown
+      ? { ok: false, note: `${intent.label}: this ending was not sent, because the one before it was not confirmed. Check the output.`, accepted: [] }
+      : sendEnding(store, io, intent))
+    : sendEnding(store, io, intent);
+  const tail = Promise.all([prev, run]).then(([unknown, outcome]) => !!unknown || !!outcome?.uncertain, () => true);
+  turns.set(at, tail);
+  void tail.then(() => { if (turns.get(at) === tail) turns.delete(at); });
+  return run;
+}
+
+/** The last ending change sent or waiting on each slot, per store's ownership part: true when an
+ *  answer in its turns never came. */
+const endingTurns = new WeakMap<object, Map<string, Promise<boolean>>>();
+
+async function sendEnding(
+  store: Pick<ServerPlayoutStore, 'ownership' | 'timing' | 'apply'>,
+  io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>,
+  intent: EndingIntent,
+): Promise<ServerVerbOutcome | null> {
+  const { cue, item, label, ability } = intent;
+  const { items, folders, slots } = intent.rundown;
+  const ownership = store.ownership.get();
+  const live = ownership.onAir[item.id];
+  if (!live || live.cueId !== cue.id || !changesEndingOnAir(ability, item)) return null;
+  // The rundown as it will be once the new ending is saved: Play next walks it from this cue.
+  const cues = intent.rundown.cues.map((c) => (c.id === cue.id ? cue : c));
+  if (throughFolderOf(cue, cues, items, folders)) return null;
+  const at = slotAddress(live.slot);
+  const timing = store.timing.get()[at];
+  if (timing?.completed || timing?.endedAt !== undefined) return { ok: false, note: `${label} has ended, so its new ending applies at the next Take.`, accepted: [] };
+  const refused = (why: string): ServerVerbOutcome => ({ ok: false, note: `${label}: the ending on air was not changed, it applies at the next Take: ${why}`, accepted: [] });
+  const end = effectiveEnd(cue, item);
+  // A clip a Play next run reached reads as Hold, though the run's next file still follows it.
+  if (live.end === end && end !== 'next' && !ownership.sequences[at]?.next.length) return null;
+  const settings = io.loadSettings();
+  let members: SequenceMember[] | undefined;
+  if (end === 'next') {
+    const chain = sequenceMembers(cues, items, cue.id, (i) => slotAddress(slots.itemSlot(settings, i)), folders);
+    if (!chain.ok) return refused(`${chain.reason}.`);
+    const blocked = followerBlocker(chain.members, ability);
+    if (blocked) return refused(blocked);
+    members = chain.members;
+  }
+  const action = endingAction(cue, item, live.slot, members);
+  if (!action) return null;
+  const result = await io.act(settings, action);
+  if (result.uncertain) return { ok: false, note: `${label}: the new ending was sent but not confirmed: ${result.detail}`, accepted: [], uncertain: true, sentTo: live.slot };
+  if (result.state !== 'ok') return refused(result.detail);
+  // A warning means a line after the first did not go. Loop's first line turns the loop on, so the
+  // clip loops; every other ending's last line turns it off, so the clip still loops.
+  const kept = !result.warning || end === 'loop';
+  store.apply((parts) =>
+    applyEnding(parts, {
+      itemId: item.id,
+      slot: live.slot,
+      end,
+      ...(action.then ? { then: action.then } : {}),
+      kept,
+      ...(result.generation !== undefined ? { generation: result.generation } : {}),
+      ...(result.session ? { session: result.session } : {}),
+      now: io.now(),
+    }),
+  );
+  io.wake();
+  if (result.warning) return { ok: true, note: `${label}: ${result.warning}`, accepted: [] };
+  const words = end === 'next' ? `then plays ${members![1].cue.label || members![1].item.name}` : end === 'loop' ? 'loops until Out' : end === 'clear' ? 'clears at its end' : 'holds its last frame at its end';
+  return { ok: true, note: `✓ ${label} ${words}`, accepted: [] };
 }

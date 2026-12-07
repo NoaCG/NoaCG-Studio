@@ -115,10 +115,20 @@ export interface NeutralFieldSpec {
 export type ScaffoldRequest =
   | { type: string; design?: string; name?: string; values?: Record<string, string>; style?: ScaffoldStyle }
   | { fields: NeutralFieldSpec[]; name?: string; style?: ScaffoldStyle }
-  | { svg: string; name?: string; style?: ScaffoldStyle };
+  | { svg: string; fileName?: string; fill?: boolean; name?: string; style?: ScaffoldStyle };
+/** The SVG import's mapping step as data (src/components/wizard/import/svgDefault.ts). */
+export interface SvgMapping {
+  behaviour: string | null;
+  proposed?: { behaviour: string; needs: string[] };
+  boxes: Array<{ role: string; row?: string; layer: string | null; nameIt?: string; filledBecause?: string }>;
+  empty: number;
+  spare: number;
+  filled?: number;
+}
 export interface ScaffoldResult {
   template: SpxTemplate;
   notes: string[];
+  mapping?: SvgMapping;
 }
 
 export interface OgrafPackageRead {
@@ -157,6 +167,18 @@ export interface BridgeTypeSummary {
   designs: Array<{ id: string; name: string; description: string; styleTag: string }>;
   neutral: boolean;
   capabilities: { maxLines: number; logo: string; defaultZone: string; defaultSteps: boolean };
+}
+
+/** One bundled face (src/bridge/bridgeApi.ts BridgeFontSummary). */
+export interface BridgeFontSummary {
+  id: string;
+  family: string;
+  weights: [number, number];
+  tabularFigures: boolean;
+  numericFallbackId?: string;
+  blurb: string;
+  stack: string;
+  css: string;
 }
 
 // ── The client ───────────────────────────────────────────────────────────────
@@ -222,6 +244,18 @@ export class BridgeClient {
 
   types(): Promise<BridgeTypeSummary[]> {
     return this.call('types');
+  }
+
+  /** The bundled faces. A deployment from before the verb says so plainly. */
+  async fonts(): Promise<BridgeFontSummary[]> {
+    try {
+      return await this.call<BridgeFontSummary[]>('fonts');
+    } catch (e) {
+      if (e instanceof Error && e.message.includes('has no function "fonts"')) {
+        throw new Error(`The NoaCG at ${this.origin} cannot list its fonts yet - point NOACG_URL at a newer deployment.`);
+      }
+      throw e;
+    }
   }
 
   scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {

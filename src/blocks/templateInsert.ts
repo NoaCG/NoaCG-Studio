@@ -62,11 +62,18 @@ export type InsertResult = { template: SpxTemplate; selector: string } | { error
 // ADDING A FUNCTION TO shared/stageFit.ts MEANS ADDING IT HERE. Leave it out and every insertion
 // involving a staged graphic is refused as "design-owned runtime" - which is what five
 // e2e/template-insert.spec.ts cases caught when the stage fit grew these three.
+//
+// The keep-words fit (templates/shared/keepWords.ts) is the same kind of assembler scaffolding: a
+// shared helper several designs opt into, reading its lines from a shared registry the way the
+// stage fit reads its panels. An inserted graphic's name lines carry the donor's renamed prefix,
+// so they are not in the host's list: its long names wrap as they did before #3108, which is no
+// regression, and refusing the insert over it would be one.
 const SCAFFOLD_FUNCTIONS = new Set([
+  'keptWordOverflow', 'fitOneKeptLine', 'keptWordsChanged', 'fitKeptWords',
   'setFieldValue', 'update', 'play', 'stop', 'next', 'motionSpeed',
   'stageFitBoxes', 'stagedLines', 'stageLineHeight', 'stageFaceHeight', 'stageTextWidth',
   'stageContentWidth', 'stageLayoutHeight', 'fitStagedText', 'fitOneStagedLine', 'stageUnpin',
-  'holdStageHeight', 'holdOneStageBox', 'drawnBoxOf', 'stageIsFigure', 'stageRowCount',
+  'holdStageHeight', 'holdOneStageBox', 'drawnBoxOf', 'stageIsFigure', 'stageRowCount', 'stageForgetLateFaces',
 ]);
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;

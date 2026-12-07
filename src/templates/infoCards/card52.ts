@@ -11,6 +11,7 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { defineCardVariant, cardLineMasks } from './shared';
+import { keepWordsWholeCss } from '../shared/standard';
 
 export const card52: TemplateVariant = defineCardVariant(
   {
@@ -82,20 +83,31 @@ ${cardLineMasks(o)}
 .info-card-title {
   display: block;                  /* its own row */
   margin-top: calc(34px * var(--scale));  /* a clear break between the words and the source */
-  padding-top: calc(26px * var(--scale));  /* air below the rule drawn on this element */
-  border-top: var(--accent-weight) solid var(--accent);  /* the short rule (width capped below) */
+  padding-top: calc(26px * var(--scale) + var(--accent-weight));  /* the rule drawn at the top, then air below it */
+  position: relative;              /* anchors the short rule drawn above the name */
   font-size: calc(24px * var(--scale) * var(--type-scale));  /* ~1.75:1 under the quote */
   font-weight: 600;                /* the name is the firmer half of the attribution */
   line-height: 1.25;               /* one row in almost every case */
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
   text-transform: uppercase;       /* attribution voice, whatever the operator types */
   color: var(--text-color);        /* primary text color — the name is still a person */
-  /* The rule is drawn as this element's top border, so it has to be as short as the mark
-     it is: a full-width line under a centered quote reads as a divider, not an attribution. */
-  width: calc(240px * var(--scale));  /* the rule's length */
-  margin-left: auto;               /* centered under the quote… */
-  margin-right: auto;              /* …on both sides */
 }
+
+/* The short rule, drawn above the name rather than as its border: a full-width line under a
+   centered quote reads as a divider, not an attribution, but the NAME may use the card's width.
+   On a 240px element "KONSTANTOPOULOS-" broke inside the word (#3108). */
+.info-card-title::before {
+  content: '';                     /* pure decoration, never operator text */
+  position: absolute;              /* out of the text flow… */
+  top: 0;                          /* …along the top of the padding, where the border was */
+  left: 50%;                       /* centered under the quote */
+  width: calc(240px * var(--scale));  /* the rule's length */
+  height: var(--accent-weight);    /* the family's hairline */
+  transform: translateX(-50%);     /* true centering on its own width */
+  background: var(--accent);       /* the one accent line */
+}
+
+${keepWordsWholeCss('info-card', 'info-card-title')}
 
 /* THE ROLE. The quietest line on the card. */
 .info-card-extra {

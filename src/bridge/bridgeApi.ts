@@ -28,6 +28,7 @@ import { buildGraphicPackage } from '../export/noacgPackage';
 import { readOgrafPackage, type OgrafPackageRead, type PackageFiles } from '../export/targets/ografImport';
 import type { FieldDescriptor } from '../model/fieldModel';
 import { newGraphicDoc, type GraphicDocBase, type GraphicOrigin } from '../model/graphicDoc';
+import { FONTS, fontFaceCss, fontStack } from '../model/fonts';
 import { importZipTemplate, type ImportedTemplateResult } from '../model/importTemplate';
 import { replaceDefinitionInHtml } from '../model/spxDefinition';
 import type { SpxTemplate } from '../model/types';
@@ -42,6 +43,7 @@ import { hasNeutralDesign, neutralDesignFor, neutralSpineFor, type NeutralFieldS
 import { engineHeadline, engineReports, scanEngineSupport, type EngineReport } from '../validation/engineSupport';
 import { readinessRows, unclaimedFindings, type ReadinessRow } from '../validation/readiness';
 import { benchTemplateRuntime, mergeResults } from '../validation/runtimeBench';
+import { defaultData, stressData } from '../validation/stressValues';
 import { typeFloorFor } from '../validation/typeFloor';
 import type { ValidationIssue, ValidationResult } from '../validation/validateTemplate';
 import { hostTagFor, ografHostDocument, type OgrafHostOptions } from '../control/ografHost';
@@ -167,6 +169,40 @@ export async function types(): Promise<BridgeTypeSummary[]> {
   return TYPES.map(summarize);
 }
 
+// ── Fonts ────────────────────────────────────────────────────────────────────
+
+/** One bundled face, as `noacg fonts` lists it. */
+export interface BridgeFontSummary {
+  /** The id `scaffold --font` takes. */
+  id: string;
+  family: string;
+  weights: [number, number];
+  /** Whether its digits hold one width, so live numbers can be set in it (model/fonts.ts). */
+  tabularFigures: boolean;
+  /** The bundled face its live numbers are set in when its own digits cannot hold a width. */
+  numericFallbackId?: string;
+  blurb: string;
+  /** The `font-family` value to paint with. */
+  stack: string;
+  /** The @font-face rules a hand-written template.css needs to ship it: validate does not add
+   *  them, and the export ships the bytes only for a face its CSS references. */
+  css: string;
+}
+
+/** The faces this deployment bundles and ships with every export that references them. */
+export function fonts(): BridgeFontSummary[] {
+  return FONTS.map((f) => ({
+    id: f.id,
+    family: f.family,
+    weights: f.weights,
+    tabularFigures: f.tabularFigures,
+    ...(f.numericFallbackId ? { numericFallbackId: f.numericFallbackId } : {}),
+    blurb: f.blurb,
+    stack: fontStack(f),
+    css: fontFaceCss(f),
+  }));
+}
+
 // ── Scaffold ─────────────────────────────────────────────────────────────────
 
 /** Style knobs a scaffold may take - every one optional, every one a plain default otherwise. */
@@ -202,14 +238,26 @@ export type ScaffoldRequest =
       /** SVG artwork: imported as the studio imports it, its layer names deciding the fields
        *  and any behaviour (docs/SVG_AUTHORING.md). */
       svg: string;
+      /** The file's own name (`quiz-board.svg`): the graphic is named after it, as the studio
+       *  names a dropped file, unless `name` says otherwise. */
+      fileName?: string;
+      /** Fill the empty behaviour boxes as the mapping step's "Fill them in" does (#768). */
+      fill?: boolean;
       name?: string;
       style?: ScaffoldStyle;
     };
+
+/** The SVG mapping as data (components/wizard/import/svgDefault.ts `SvgMapping`), named through a
+ *  type query because the bridge reaches that door only by a dynamic import. */
+export type SvgMapping = Awaited<ReturnType<typeof import('../components/wizard/import/svgDefault').svgDefaultImport>>['mapping'];
 
 export interface ScaffoldResult {
   template: SpxTemplate;
   /** What the scaffold brought and what the author must keep - teaching notes, not rules. */
   notes: string[];
+  /** SVG only: the mapping step's boxes as data - what each is bound to, the name that would
+   *  fill an empty one, and why a filled one was filled. */
+  mapping?: SvgMapping;
 }
 
 function styleOptions(style: ScaffoldStyle | undefined): WizardOptions {
@@ -228,7 +276,7 @@ function styleOptions(style: ScaffoldStyle | undefined): WizardOptions {
 export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
   if ('svg' in req) {
     // The studio SVG drop's own default (components/wizard/import/svgDefault.ts), not a copy of it.
-    const [{ importSvgMarkup }, { shrinkSvgPictures, describePictureShrink }, { svgDefaultDesign }, { IMPORTED_SVG }] = await Promise.all([
+    const [{ importSvgMarkup }, { shrinkSvgPictures, describePictureShrink }, { svgDefaultImport, graphicNameFromFile }, { IMPORTED_SVG }] = await Promise.all([
       import('../assets/svgImport'),
       import('../assets/svgPictureShrink'),
       import('../components/wizard/import/svgDefault'),
@@ -237,17 +285,37 @@ export async function scaffold(req: ScaffoldRequest): Promise<ScaffoldResult> {
     const options = styleOptions(req.style);
     const imported = importSvgMarkup(req.svg);
     const pictures = await shrinkSvgPictures(imported.markup);
-    const designSvg = svgDefaultDesign({ ...imported, markup: pictures.markup }, options.resolution ?? { width: 1920, height: 1080 });
+    const { design: designSvg, mapping } = await svgDefaultImport(
+      { ...imported, markup: pictures.markup },
+      options.resolution ?? { width: 1920, height: 1080 },
+      { fill: req.fill },
+    );
     const template = IMPORTED_SVG.create({ ...options, designSvg });
-    const behaviour = designSvg?.behaviour && 'recipe' in designSvg.behaviour ? designSvg.behaviour.recipe : designSvg?.behaviour?.kind ?? null;
+    const empty = mapping.boxes.filter((b) => !b.layer);
     const notes = [
-      'Imported as the studio imports a dropped SVG by default: the layer names decide the fields and any behaviour (docs/SVG_AUTHORING.md).',
-      behaviour ? `Your layer names made this a "${behaviour}" graphic: the layers it writes are not operator fields.` : 'Plain artwork: its text layers are operator fields.',
+      'Imported as the studio imports a dropped SVG by default: the layer names decide the fields and any behaviour (https://noacg.studio/docs#svg-layers).',
+      mapping.behaviour
+        ? `Your layer names made this a "${mapping.behaviour}" graphic: the layers it writes are not operator fields.`
+        : mapping.proposed
+          ? `Your layer names point at a "${mapping.proposed.behaviour}" graphic, but it still needs ${mapping.proposed.needs.join(', ')}. Until those layers are named it is plain artwork whose text layers are operator fields.`
+          : 'Plain artwork: its text layers are operator fields.',
       `Operator fields: ${template.fields.map((f) => f.title).join(', ') || 'none'}.`,
+      ...(mapping.filled !== undefined
+        ? [mapping.filled > 0 ? `Filled ${mapping.filled} empty ${mapping.filled === 1 ? 'box' : 'boxes'} from where each layer sits; check each reason below.` : 'Nothing filled: no unused layer sits where an empty box needs it.']
+        : []),
+      ...(empty.length > 0 && mapping.behaviour
+        ? [
+            `${empty.length} ${empty.length === 1 ? 'box has' : 'boxes have'} no layer: the graphic works, with NoaCG's own look for an undrawn moment. ` +
+              (mapping.spare > 0 && mapping.filled === undefined
+                ? `The file has ${mapping.spare} unused ${mapping.spare === 1 ? 'layer' : 'layers'} that could fill them: rename them as below and scaffold again into a new folder, or scaffold again with --fill and check what it chose.`
+                : 'To use your own drawing for one, name a layer as below and scaffold again into a new folder.'),
+          ]
+        : []),
       ...(pictures.note ? [`${describePictureShrink(pictures.note)}.`] : []),
       'What the studio asks by hand (a lower third\'s measured growth, picked pictures, outlined text) is not applied; to change the drawing, change the SVG and scaffold again.',
     ];
-    return { template: req.name ? nameTemplate(template, req.name) : template, notes };
+    const name = req.name || graphicNameFromFile(req.fileName ?? '');
+    return { template: name ? nameTemplate(template, name) : template, notes, mapping };
   }
   if ('fields' in req) {
     const template = neutralSpineFor(req.fields, { ...styleOptions(req.style), name: req.name });
@@ -499,48 +567,6 @@ export function inspect(input: { template?: SpxTemplate; manifest?: unknown }): 
 
 // ── Compose (what the CLI screenshots) ───────────────────────────────────────
 
-/** Every data field at its definition default - the settle recipe the thumbnails use. */
-export function defaultData(template: SpxTemplate): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const f of template.fields) {
-    if (f.ftype === 'button' || f.ftype === 'instruction' || f.ftype === 'caption' || f.ftype === 'divider' || f.ftype === 'spacer') continue;
-    out[f.field] = String(f.value ?? '');
-  }
-  return out;
-}
-
-/** The longest a doubled line is allowed to be in the stress frame. */
-const STRESS_TEXT_CAP = 96;
-
-/** A doubled value, cut to the cap at a WORD, never inside one. The frame is read by whoever
- *  judges the design - a person or an agent - and "Olympic Gam" at the end of a question reads
- *  as the DESIGN truncating text, which sends them looking for a clipping fault that is not
- *  there. One unbroken word longer than the cap is kept whole: it is the stress. */
-function stressText(value: string): string {
-  const doubled = `${value} ${value}`;
-  if (doubled.length <= STRESS_TEXT_CAP) return doubled;
-  const cut = doubled.lastIndexOf(' ', STRESS_TEXT_CAP);
-  return cut > 0 ? doubled.slice(0, cut) : doubled;
-}
-
-/** The stress frame: every text doubled, every number widened - the bench's own stress recipe
- *  in data form, so a screenshot shows what a long name and a big score do to the design. */
-export function stressData(template: SpxTemplate): Record<string, string> {
-  const out = defaultData(template);
-  for (const f of template.fields) {
-    if (!(f.field in out)) continue;
-    const v = out[f.field];
-    if (f.ftype === 'textfield') out[f.field] = v ? stressText(v) : 'Stress value stress value';
-    else if (f.ftype === 'textarea') out[f.field] = v ? `${v}\n${v}` : 'Stress line one\nStress line two\nStress line three';
-    else if (f.ftype === 'number') out[f.field] = '888';
-    // The longest option, and among equals the LAST: a list of same-length options is usually a
-    // count or a letter ("Answers shown" 2|3|4), and its first entry is the emptiest frame the
-    // graphic has - the quiz board was stressed with two of its four answer rows hidden.
-    else if (f.ftype === 'dropdown' && f.items?.length) out[f.field] = f.items.reduce((a, b) => (b.value.length >= a.length ? b.value : a), f.items[0].value);
-  }
-  return out;
-}
-
 /**
  * The runnable document for a state: `'off'` (nothing settled - what a keyed graphic shows
  * before its cue, which should be nothing), `'onair'` (settled with the defaults), `'stress'`,
@@ -637,6 +663,7 @@ export const bridgeApi = {
   BRIDGE_V,
   hello,
   types,
+  fonts,
   scaffold,
   normalize,
   validate,

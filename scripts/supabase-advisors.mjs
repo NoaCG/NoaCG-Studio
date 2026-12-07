@@ -193,7 +193,7 @@ const ACCEPTED_CLASSES = {
     'member of the production\'s team, compare-and-swap on the token), because clients have no update ' +
     'right on team_productions; partial_writes_state answers only whether the switch is on, as ' +
     'auto_publish_state does. control_asset_put, control_assets_missing, control_parts_put, ' +
-    'control_compose_graphics and control_parts_settle are the only door to control_assets and ' +
+    'control_compose_graphics, control_parts_stored (0134) and control_parts_settle are the only door to control_assets and ' +
     'control_parts, which have no client privilege and no policy: each first checks ' +
     'control_may_publish, the control_shows row policy\'s own test (owner, or a current team member) ' +
     'with the suspension and hosted-feature checks, and touches only that production\'s parts; an ' +

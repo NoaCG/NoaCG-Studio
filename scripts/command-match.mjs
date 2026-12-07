@@ -307,9 +307,9 @@ function startsSweep(part) {
 /**
  * Does this command hand-start a DEV SERVER on a checkout's port?
  *
- * The rule it serves: Playwright runs with `reuseExistingServer: true`, so a server nobody
- * tracked, on a port a suite expects, is silently adopted along with whatever env it was
- * started with. That is why `npm run dev` and a bare `vite` are refused.
+ * The rule it serves: a server nobody tracked, on a port a suite expects, blocks that suite (no
+ * suite adopts a server it did not start, #2511) and lingers with whatever env it was started
+ * with. That is why `npm run dev` and a bare `vite` are refused.
  *
  * IT LIVES HERE, NOT IN THE HOOK, for the reason this module exists at all: `guard-command.mjs`
  * reads stdin at module top level and cannot be imported, so a matcher kept inside it can never

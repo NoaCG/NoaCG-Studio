@@ -50,10 +50,16 @@ export function typedSendFor(cue: { typed?: unknown; selection?: unknown }, fact
   }
   const send = typedForSend(cue, declared, bound);
   if (send.status !== 'ok') return send;
-  // Peers of another production (the view before its rejoin) are not this one's outputs.
-  const { presence } = facts;
-  const outputs = typedOutputsRefusal(facts.published, presence.showId === facts.showId ? presence.status : 'joining', presence.peers);
+  const outputs = typedOutputsFor(facts);
   return outputs ? { status: 'refused', reason: outputs } : send;
+}
+
+/** Why this page's outputs may not be sent typed values now, or null: every output it sees on its
+ *  own production's live topic must read them. Peers of another production (the view before its
+ *  rejoin) are not this one's outputs. */
+export function typedOutputsFor(facts: Pick<TypedSendFacts, 'published' | 'presence' | 'showId'>): string | null {
+  const { presence } = facts;
+  return typedOutputsRefusal(facts.published, presence.showId === facts.showId ? presence.status : 'joining', presence.peers);
 }
 
 /**
@@ -109,3 +115,4 @@ export function createTypedSaves(): { landed: (cueId: string, part: string, ok: 
     refusal: (cueId, parts) => (parts.some((part) => failed.has(key(cueId, part))) ? TYPED_NOT_SAVED : null),
   };
 }
+

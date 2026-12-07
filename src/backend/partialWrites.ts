@@ -5,14 +5,22 @@
 // as before phase 7. Read at most every 30 s, so turning the switch off reaches every open page
 // within that.
 
-import { getSupabase } from './supabase';
+import { getSupabase, hasSession } from './supabase';
 
 const READ_EVERY_MS = 30_000;
 
-let known: { on: boolean; at: number } | null = null;
+/** The last answer; `failed`: the read failed, so `on` is the safe "off", not the server's word. */
+let known: { on: boolean; at: number; failed?: boolean } | null = null;
 let asking: Promise<boolean> | null = null;
 /** The server has no such function (an instance before 0119): never asked again in this page load. */
 let absent = false;
+// A lost session (a sign-out, an expiry) pauses account editing (syncController.ts), and drops the
+// answer read while signed in, so the page stops reading in parts at once.
+if (typeof window !== 'undefined') {
+  window.addEventListener('noacg-account-authoring-pausing', () => {
+    known = null;
+  });
+}
 
 export async function partialWritesOn(now: number = Date.now()): Promise<boolean> {
   if (absent) return false;
@@ -24,10 +32,16 @@ export async function partialWritesOn(now: number = Date.now()): Promise<boolean
     try {
       const sb = await getSupabase();
       if (!sb) return false;
+      // Signed out the answer is "off" without asking, and so are the reads in parts it would lead
+      // to: the server grants them to accounts only (#2800). Not kept, so a sign-in reads at once.
+      if (!(await hasSession(sb))) {
+        known = null;
+        return false;
+      }
       const { data, error } = await sb.rpc('partial_writes_state');
       if (error) {
         if (error.code === 'PGRST202') absent = true;
-        known = { on: false, at: Date.now() };
+        known = { on: false, at: Date.now(), failed: !absent };
         return false;
       }
       const state = (data ?? {}) as { installed?: unknown; on?: unknown };
@@ -35,13 +49,20 @@ export async function partialWritesOn(now: number = Date.now()): Promise<boolean
       known = { on, at: Date.now() };
       return on;
     } catch {
-      known = { on: false, at: Date.now() };
+      known = { on: false, at: Date.now(), failed: true };
       return false;
     } finally {
       asking = null;
     }
   })();
   return asking;
+}
+
+/** The same answer, or null when the server could not be asked: a failed read is not the switch
+ *  turned off (the automatic publisher keeps its last answer, useAutoPublish.ts). */
+export async function partialWritesKnown(now: number = Date.now()): Promise<boolean | null> {
+  const on = await partialWritesOn(now);
+  return !on && known?.failed ? null : on;
 }
 
 /** What each unit digest waits for: by default a later task; the production page adds "no send of

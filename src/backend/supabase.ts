@@ -3,7 +3,7 @@
 // import below is code-split into its own chunk that is fetched only in hosted mode. Returns null
 // in offline mode; every caller must handle null and degrade to the local-only path.
 
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { loadBackendConfig, isBackendConfigured } from './config';
 import { realtimeReconnectAfterMs } from './realtimeReconnect';
 
@@ -136,4 +136,54 @@ async function create(): Promise<SupabaseClient | null> {
     // The library's reconnect steps with jitter, so pages dropped together do not retry together.
     realtime: { reconnectAfterMs: (tries: number) => realtimeReconnectAfterMs(tries) },
   });
+}
+
+/**
+ * `getSession()` is not the local read it looks like: for a returning user whose access token
+ * has expired, supabase-js refreshes it OVER THE NETWORK inside the call, with no timeout of
+ * its own. On a network that silently black-holes `*.supabase.co` (corporate filtering - the
+ * failure class a real demo hit) that promise hangs for the browser's own connect timeout, and
+ * everything chained on it (sync status, entitlement, AI status) sits in 'loading' meanwhile.
+ * So every boot-path read goes through this bounded wrapper: on timeout the caller proceeds
+ * signed-out, and if the refresh does land later, onAuthStateChange corrects the state - the
+ * subscription is already how every later change arrives.
+ */
+export const SESSION_READ_TIMEOUT_MS = 6000;
+export async function readSessionBounded(sb: SupabaseClient): Promise<Session | null> {
+  const answer = await sessionWithin(sb);
+  return answer === 'unanswered' ? null : answer;
+}
+
+/** The session, null when there is none, or 'unanswered' when the read ran out of time. */
+async function sessionWithin(sb: SupabaseClient): Promise<Session | null | 'unanswered'> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const result = await Promise.race([
+      sb.auth.getSession(),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SESSION_READ_TIMEOUT_MS); }),
+    ]);
+    return result ? result.data.session : 'unanswered';
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Whether this page may have a session. A read granted to signed-in accounts only asks this first,
+ * and a page that holds none takes the signed-out answer without asking the server: the server
+ * would refuse it and log the refusal as an error (#2800). The session `getSession` hands back is
+ * trusted as it is (it refreshes an expired one itself, and this machine's clock may be off). A read
+ * that runs out of time is not "signed out": a refresh on a slow network may still land, so the
+ * caller asks the server as it always did.
+ */
+export async function hasSession(sb: SupabaseClient): Promise<boolean> {
+  return (await sessionWithin(sb)) !== null;
+}
+
+/** The client when this page may have a session, else null: for a read only accounts may make. */
+export async function getSignedInSupabase(): Promise<SupabaseClient | null> {
+  const sb = await getSupabase();
+  return sb && (await hasSession(sb)) ? sb : null;
 }

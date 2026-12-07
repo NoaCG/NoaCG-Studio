@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { toApp } from '../_bench';
-import { ONLY_DESIGNS, SCOPE_NOTE, categoryOutOfScope } from '../_catalogScope';
+import { ONLY_CATEGORIES, ONLY_DESIGNS, SCOPE_NOTE, categoryOutOfScope } from '../_catalogScope';
 
 // A GRAPHIC MUST STILL FIT THE PICTURE WHEN THE OPERATOR TYPES A LONG NAME.
 //
@@ -171,4 +171,119 @@ test(`a lower third keeps its text on the frame when the operator types a long n
     .join('\n');
   expect(report, `${unsafe.length} of ${measured.length} lower thirds put text outside the safe `
     + `area with a ${LONG_NAME.length}-character name`).toBe('');
+});
+
+// A NAME BREAKS AT ITS HYPHEN, NEVER INSIDE A WORD (#3099).
+//
+// lt59 "Byline Serif" put the stress frame's long name on air as "Konstantopoulo / s- /
+// Vandermeulen": the shared `overflow-wrap: anywhere` told its grid the name could be one letter
+// wide, so the column beside it took the room. Nothing above catches that - every letter stayed
+// inside the safe area. A design that sets a name with `keepWordsWholeCss` (shared/standard.ts)
+// promises its name breaks at a space or a hyphen; this holds it to that on the stress frame
+// itself, the frame `noacg screenshot --state stress` shows, and to its other half: one token too
+// long for any column still breaks inside the panel instead of widening the line past it. Which
+// designs carry the promise is read off their emitted CSS, never listed here.
+//
+// MUTATION-TESTED: with main's `anywhere` back in the rule, lt59 and lt60 go red on
+// "Konstantopoulo|s-". A line that starts with its word's hyphen counts as a break too: Chromium
+// sizes a word without the tracking after its hyphen, so a column a hair too narrow sets
+// "Konstantopoulos / -Vandermeulen".
+//
+// EVERY CATEGORY, not only lower thirds (#3108): a team name on a scoreboard or a versus card, or a
+// quote's attribution, breaks the same way. Where the layout cannot give a word its room (two names
+// side by side, a fixed scrim) the design takes the other lever, `keepWordsWholeCss(..., 'fit')` with
+// `keepWordsFitJs`, which shrinks the name toward the type floor before a word breaks; both levers
+// carry the marker. MUTATION-TESTED: with ls03's runtime call removed, ls03 goes red here.
+const KEEPS_WORDS = 'A name breaks at a space or a hyphen first';
+
+test(`a name line that keeps its words breaks at a space or hyphen on the stress frame${SCOPE_NOTE}`, async ({ page }) => {
+  test.setTimeout(180_000);
+  await toApp(page);
+
+  const result = await page.evaluate(async ({ marker, only, cats }: { marker: string; only: string[] | null; cats: string[] | null }) => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const { stressData } = await __noacgImport('/src/validation/stressValues.ts');
+
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:0;top:0;width:1920px;height:1080px;border:0;transform:scale(0.25);transform-origin:0 0;z-index:99999';
+    document.body.appendChild(frame);
+
+    const checked: string[] = [];
+    const breaks: string[] = [];
+    const isWordChar = (c: string) => /[\p{L}\p{N}]/u.test(c);
+    for (const [category, variants] of Object.entries(CATALOG)) {
+     if (cats && !cats.includes(category)) continue;   // the affected slice's categories
+     for (const variant of variants) {
+      if (only && !only.includes(variant.id)) continue;
+      const template = variant.create({});
+      if (!template.css.includes(marker)) continue;
+      checked.push(variant.id);
+      const show = async (data: Record<string, string>) => {
+        const settled = new Promise((resolve) => {
+          const onBox = (e: MessageEvent) => {
+            if (e.source !== frame.contentWindow || e.data?.type !== 'spx-preview-box') return;
+            window.removeEventListener('message', onBox);
+            resolve(null);
+          };
+          window.addEventListener('message', onBox);
+          setTimeout(() => resolve(`${variant.id} never settled`), 10_000);
+        });
+        frame.srcdoc = composeDocument(template, { settleWithData: JSON.stringify(data) });
+        const late = await settled;
+        if (late) breaks.push(String(late));
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return frame.contentDocument!;
+      };
+
+      // The rule's own block names the lines it covers: `.<prefix>-mask > .<class>` after the marker.
+      const block = template.css.slice(template.css.indexOf(marker)).split('}')[0];
+      const found = [...block.matchAll(/\.([\w-]+)-mask > \.([\w-]+)/g)];
+      const prefix = found[0]?.[1] ?? 'lower-third';
+      const lines = [...new Set(found.map((m) => `.${m[1]}-mask > .${m[2]}`))].join(', ');
+      const stress = stressData(template) as Record<string, string>;
+      const doc = await show(stress);
+      const covered = [...doc.querySelectorAll(lines)].map((el) => el.id).filter(Boolean);
+
+      for (const el of doc.querySelectorAll(lines)) {
+        const text = el.firstChild;
+        if (!text || text.nodeType !== Node.TEXT_NODE) continue;
+        const t = (text as Text).data;
+        const range = doc.createRange();
+        let lastTop: number | null = null;
+        for (let i = 0; i < t.length; i++) {
+          if (t[i] === ' ') continue;
+          range.setStart(text, i);
+          range.setEnd(text, i + 1);
+          const r = range.getClientRects()[0];
+          if (!r) continue;
+          // A new line that starts inside a word, or with the hyphen its word ended on.
+          if (lastTop !== null && r.top - lastTop > r.height / 2
+            && isWordChar(t[i - 1]) && (isWordChar(t[i]) || t[i] === '-')) {
+            breaks.push(`${variant.id} #${el.id}: "${t.slice(0, i)}|${t.slice(i)}"`);
+          }
+          lastTop = r.top;
+        }
+      }
+
+      // One token too long for any column: it still breaks inside its panel rather than widening
+      // the line past it - the reason the shared rule was `anywhere` in the first place.
+      const token = await show({ ...stress, ...Object.fromEntries(covered.map((id) => [id, 'Northumberlandhistoricalsociety2026xyz'])) });
+      const panel = token.querySelector(`.${prefix}-box`)!.getBoundingClientRect();
+      for (const el of token.querySelectorAll(lines)) {
+        const r = el.getBoundingClientRect();
+        if (r.left < panel.left - 1 || r.right > panel.right + 1) {
+          breaks.push(`${variant.id} #${el.id}: a single long token runs ${Math.round(r.left)}-${Math.round(r.right)} past its panel ${Math.round(panel.left)}-${Math.round(panel.right)}`);
+        }
+      }
+     }
+    }
+    frame.remove();
+    return { checked, breaks };
+  }, { marker: KEEPS_WORDS, only: ONLY_DESIGNS, cats: ONLY_CATEGORIES });
+
+  // Unscoped, the design this was written for has to be among the checked, or a rename of the
+  // marker would turn the gate vacuous while it still read green.
+  if (!ONLY_DESIGNS && !ONLY_CATEGORIES) expect(result.checked, 'designs carrying the keep-words rule').toEqual(expect.arrayContaining(['lt59', 'ls03', 'vs01', 'sb12', 'card52']));
+  expect(result.breaks.join('\n'), `a kept-words name line broke a word or left its panel in ${result.checked.join(', ')}`).toBe('');
 });

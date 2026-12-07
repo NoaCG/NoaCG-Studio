@@ -6,6 +6,8 @@
 // the OGraf manifest -> operator-surface adapter (control). The CLI under cli/ has its own
 // package tests (CI) and `npm run bench:cli`; a change there runs no e2e spec.
 // covers: {bridge.html,src/bridge/**}
+// covers: src/components/wizard/import/{svgDefault.ts,fieldAutoMap.ts,stageMeasure.ts,draft.ts}
+// covers: src/styles/bundled-faces.css
 //
 // The host document moved out of src/bridge/ (both entries load it) and took its specs along.
 // covers: src/control/ografHost.ts
@@ -18,6 +20,7 @@
 
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
+import { readFileSync } from 'node:fs';
 
 // The /bridge page (docs/AGENT_CLI.md): the platform's own scaffold / validate / bench / package
 // functions on `window.noacgBridge`, for the `noacg` CLI and MCP server to drive. Offline, like
@@ -36,7 +39,11 @@ import JSZip from 'jszip';
 type Bridge = {
   hello(): Promise<{ channel: string; v: number }>;
   types(): Promise<Array<{ id: string; neutral: boolean; fields: unknown[]; events: unknown[] }>>;
-  scaffold(req: unknown): Promise<{ template: Template; notes: string[] }>;
+  scaffold(req: unknown): Promise<{
+    template: Template;
+    notes: string[];
+    mapping?: { behaviour: string | null; boxes: { role: string; row?: string; layer: string | null; nameIt?: string; filledBecause?: string }[]; empty: number; spare: number; filled?: number };
+  }>;
   validate(t: Template, o?: { bench?: boolean }): Promise<{ ok: boolean; benchSkipped: string | null; merged: { errors: { rule: string; message: string }[]; warnings: { rule: string }[] }; readiness: { id: string; state: string }[] }>;
   normalize(t: Template): { template: Template; converted: boolean; dataRegion: boolean; note: string; stepsRewritten?: { from: string; to: string } };
   exportPackage(t: Template, o?: unknown): Promise<Uint8Array>;
@@ -62,8 +69,11 @@ test('hello speaks bridge v1 and the registry summary reads the types', async ({
     const hello = await b.hello();
     const types = await b.types();
     const scoreboard = types.find((t) => t.id === 'scoreboard');
-    return { hello, count: types.length, scoreboard, neutralCount: types.filter((t) => t.neutral).length };
+    // #769: the quiz show board and the two-player score have neutral scaffolds too.
+    const showTypes = types.filter((t) => t.id === 'quiz-show' || t.id === 'duel-score').map((t) => `${t.id}:${t.neutral}`);
+    return { hello, count: types.length, scoreboard, showTypes, neutralCount: types.filter((t) => t.neutral).length };
   });
+  expect(result.showTypes.sort()).toEqual(['duel-score:true', 'quiz-show:true']);
   expect(result.hello).toMatchObject({ channel: 'noacg-bridge', v: 1 });
   expect(result.count).toBeGreaterThanOrEqual(30);
   expect(result.scoreboard?.neutral).toBe(true);
@@ -116,6 +126,96 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.interleaved.written, 'the definition in the markup keeps the declared order too').toEqual(['f0', 'f2', 'f1', 'f3', 'f4', 'f5']);
   expect(result.repeated.written).toEqual(['f0', 'f1', 'f2']);
   expect(result.repeated.values[0]).toBe("Tom $$ $& $' Jo");
+});
+
+test('an SVG scaffold says its mapping, and --fill fills what the names left empty as the step does', async ({ page }) => {
+  // #768: an agent given someone's SVG imports it through `noacg scaffold --svg` and sees no
+  // pickers, so the mapping step's three answers come back as data - what each box is bound to, the
+  // name that would fill an empty one, and with `fill` the step's own Fill them in. The board is
+  // the one import-svg-behaviour.spec.ts presses Fill on; the two must agree pick for pick. This
+  // page loads none of the studio's layout CSS (only its faces), so it also proves the measurement
+  // brings its own stage.
+  await toBridge(page);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+  <g id="Board"><rect x="0" y="600" width="1920" height="480" fill="#111"/></g>
+  <text id="Question" data-name="Question" x="120" y="700" font-family="Arial" font-size="40" fill="#fff">Which river is the longest?</text>
+  <text id="Answer_x20_A" data-name="Answer A" x="120" y="800" font-family="Arial" font-size="32" fill="#fff">Kemijoki</text>
+  <text id="Answer_x20_B" data-name="Answer B" x="120" y="880" font-family="Arial" font-size="32" fill="#fff">Tornionjoki</text>
+  <text id="Answer_x20_C" data-name="Answer C" x="120" y="960" font-family="Arial" font-size="32" fill="#fff">Oulujoki</text>
+  <text id="Answer_x20_D" data-name="Answer D" x="120" y="1040" font-family="Arial" font-size="32" fill="#fff">Iijoki</text>
+  <g id="Layer_x20_7" data-name="Layer 7" display="none"><rect x="100" y="770" width="600" height="44" fill="#f6a623"/></g>
+  <g id="Layer_x20_8" data-name="Layer 8" display="none"><rect x="100" y="850" width="600" height="44" fill="#2f9e5b"/></g>
+  <g id="Layer_x20_9" data-name="Layer 9" display="none"><rect x="100" y="770" width="600" height="44" fill="#a8323c"/></g>
+  <g id="Layer_x20_10" data-name="Layer 10" display="none"><rect x="1500" y="640" width="260" height="52" fill="#f6a623"/></g>
+  <g id="Layer_x20_11" data-name="Layer 11" display="none"><rect x="1500" y="850" width="120" height="44" fill="#2f9e5b"/></g>
+</svg>`;
+  const result = await page.evaluate(async (markup) => {
+    const b = window.noacgBridge;
+    const plain = await b.scaffold({ svg: markup, fileName: 'river-quiz.svg' });
+    const filled = await b.scaffold({ svg: markup, fileName: 'river-quiz.svg', fill: true });
+    const v = await b.validate(filled.template, { bench: false });
+    // One answer is not a quiz, and the mapping must not claim one the graphic does not run.
+    const lone = await b.scaffold({ svg: markup.replace(/<text id="Answer_x20_[B-D]"[^\n]*\n/g, '') });
+    const roles = (html: string) => [...html.matchAll(/data-noacg-role="([^"]+)"/g)].map((m) => m[1]).sort();
+    return {
+      name: plain.template.name,
+      plain: plain.mapping,
+      filled: filled.mapping,
+      plainRoles: roles(plain.template.html),
+      filledRoles: roles(filled.template.html),
+      ok: v.ok,
+      errors: v.merged.errors.map((e) => e.rule),
+      lone: { mapping: lone.mapping, notes: lone.notes, machine: /"machine"\s*:/.test(lone.template.js) },
+    };
+  }, svg);
+
+  // Named after the file, as the studio names a dropped one.
+  expect(result.name).toBe('River quiz');
+  // The step's own count on this board: seventeen empty boxes, five layers nothing uses.
+  expect(result.plain?.behaviour).toBe('quiz');
+  expect([result.plain?.empty, result.plain?.spare]).toEqual([17, 5]);
+  const box = (m: typeof result.plain, role: string, row?: string) => m?.boxes.find((x) => x.role === role && x.row === row);
+  expect(box(result.plain, 'Answer', 'A')?.layer).toBe('Answer A');
+  expect(box(result.plain, 'selected', 'A')).toMatchObject({ layer: null, nameIt: 'Selected A' });
+  expect(box(result.plain, 'Locked in')).toMatchObject({ layer: null, nameIt: 'Locked in' });
+  expect(result.plainRoles).toEqual([]);
+
+  // The fill: pick for pick what the step's press chooses, with its reason, and built in.
+  expect(result.filled?.filled).toBe(3);
+  expect(box(result.filled, 'wrong', 'A')).toMatchObject({ layer: 'Layer 9' });
+  expect(box(result.filled, 'wrong', 'A')?.filledBecause).toContain('the red drawing on row A');
+  expect(box(result.filled, 'selected', 'A')).toMatchObject({ layer: 'Layer 7' });
+  expect(box(result.filled, 'correct', 'B')?.filledBecause).toContain('the green drawing on row B');
+  expect(box(result.filled, 'Locked in')?.layer).toBeNull();
+  expect(result.filledRoles).toEqual(['answer.correct/B', 'answer.selected/A', 'answer.wrong/A']);
+  expect(result.ok, result.errors.join(', ')).toBe(true);
+
+  expect(result.lone.mapping?.behaviour).toBeNull();
+  expect(result.lone.machine).toBe(false);
+  expect(result.lone.notes.join(' ')).toContain('Plain artwork');
+  expect(result.lone.notes.join(' ')).not.toContain('the graphic works');
+});
+
+test('an SVG scaffold measures a board set in a bundled face in that face, as the studio does', async ({ page }) => {
+  // #3023: the bridge page declared none of the studio's bundled faces, so text set in Oswald was
+  // measured in a fallback, and --fill picked a drawing the studio's press does not. The board is
+  // the one import-svg-behaviour.spec.ts ("Fill them in measures the board in the bundled face")
+  // presses Fill on, and these are the studio's answers: Layer 7 is right of row A's words in
+  // Oswald, so it is no row's look and fills the lock as the one drawing left.
+  await toBridge(page);
+  const svg = readFileSync(new URL('./fixtures/oswald-quiz-board.svg', import.meta.url), 'utf8');
+  const result = await page.evaluate(async (markup) => {
+    const b = window.noacgBridge;
+    const plain = await b.scaffold({ svg: markup, fileName: 'oswald.svg' });
+    const filled = await b.scaffold({ svg: markup, fileName: 'oswald.svg', fill: true });
+    return { plain: plain.mapping, filled: filled.mapping };
+  }, svg);
+  expect([result.plain?.empty, result.plain?.spare]).toEqual([17, 2]);
+  const box = (role: string, row?: string) => result.filled?.boxes.find((x) => x.role === role && x.row === row);
+  expect(result.filled?.filled).toBe(2);
+  expect(box('correct', 'B')).toMatchObject({ layer: 'Layer 8' });
+  expect(box('Locked in')).toMatchObject({ layer: 'Layer 7' });
+  expect(box('selected', 'A')?.layer).toBeNull();
 });
 
 test('a dual package round-trips through the bridge and reports a stale generated half', async ({ page }) => {
@@ -315,6 +415,49 @@ test('the stress frame cuts a doubled line at a word and shows every answer row'
   expect(stress.question.endsWith('Olympic')).toBe(true);
   // Options of equal length stress the LAST one: two answers shown is the emptiest board.
   expect(stress.shown).toBe('4');
+});
+
+test('a short name stresses as a long real name, in its own case (#769)', async ({ page }) => {
+  await toBridge(page);
+  const stress = await page.evaluate(async () => {
+    const b = window.noacgBridge;
+    const { template } = await b.scaffold({ type: 'duel-score', design: 'sb28' });
+    const idOf = (title: string) => (template.fields as { title: string; field: string }[]).find((f) => f.title === title)!.field;
+    const data = b.stressData(template) as Record<string, string>;
+    // A title ABOUT a team is not its name: a three-letter tag chip is not charged a club's name.
+    const typeless = (await b.scaffold({ fields: [{ label: 'Team tag', kind: 'text' }, { label: 'Home team', kind: 'text' }] })).template;
+    const typelessStress = b.stressData(typeless) as Record<string, string>;
+    const byTitle = Object.fromEntries((typeless.fields as { title: string; field: string }[]).map((f) => [f.title, typelessStress[f.field]]));
+    return { player: data[idOf('Player 1')], onair: (b.defaultData(template) as Record<string, string>)[idOf('Player 1')], byTitle };
+  });
+  // "ALEX" doubled is nine characters, which stressed nothing.
+  expect(stress.onair).toBe('ALEX');
+  expect(stress.player).toBe('ALEXANDRA KONSTANTOPOULOS-VANDERMEULEN');
+  expect(stress.byTitle).toEqual({ 'Team tag': 'Stress value stress value', 'Home team': 'Borussia Mönchengladbach' });
+});
+
+test('--name renames the chassis in its comment heads too, not only its title (#769)', async ({ page }) => {
+  await toBridge(page);
+  const named = await page.evaluate(async () => {
+    const b = window.noacgBridge;
+    const plain = (await b.scaffold({ type: 'quiz-show', design: 'qz13' })).template;
+    const pub = (await b.scaffold({ type: 'quiz-show', design: 'qz13', name: 'Pub Quiz' })).template;
+    // A name with a line break must not end a `//` comment and leave the rest as code.
+    const broken = (await b.scaffold({ type: 'quiz-show', design: 'qz13', name: 'Pub\nQuiz' })).template;
+    let parses = true;
+    try {
+      new Function(broken.js as string);
+    } catch {
+      parses = false;
+    }
+    return { from: plain.name as string, css: pub.css as string, js: pub.js as string, html: pub.html as string, parses };
+  });
+  expect(named.parses).toBe(true);
+  const sources = `${named.css}\n${named.js}\n${named.html}`;
+  expect(named.css.startsWith('/* Pub Quiz — generated by NoaCG Studio.')).toBe(true);
+  expect(named.js).toContain('// Pub Quiz — generated by NoaCG Studio.');
+  const heads = (name: string) => sources.split('\n').filter((l) => new RegExp(`(/\\*|//|<!--)\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(l));
+  expect(heads(named.from)).toEqual([]);
 });
 
 test('the operator surface of a scaffold is derived from its fields and machine', async ({ page }) => {

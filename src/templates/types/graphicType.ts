@@ -409,6 +409,44 @@ export interface GraphicType {
   controls: TypeControlEvent[];
   capabilities: TypeCapabilities;
   designs: TypeDesign[];
+  /**
+   * Setup checkboxes that change what the operator can DO, offered in the wizard's Setup
+   * section. Each one is an arrow added or removed, never a flag the template reads: the
+   * answer boards' "Require lock before reveal" adds the reveal from the pick.
+   */
+  options?: TypeOption[];
+  /** The machine and buttons for a set of options, built from this type's own. Only called when
+   *  a choice differs from its option's default, so a graphic built with the defaults is exactly
+   *  what it always was. A type without it offers no option (`offeredTypeOptions`). */
+  withOptions?(chosen: Record<string, boolean>, type: GraphicType): Pick<GraphicType, 'machine' | 'controls'>;
+}
+
+/** One setup checkbox (`GraphicType.options`; an imported behaviour's options have the same shape). */
+export interface TypeOption {
+  key: string;
+  label: string;
+  /** What ticking it does, in the author's words. */
+  hint: string;
+  default: boolean;
+}
+
+/** A type's declared options as chosen, with defaults filled in, or null when every choice is
+ *  its default (or the type has none) - then nothing about the build changes. */
+export function chosenTypeOptions(type: GraphicType, chosen: Record<string, boolean> | undefined): Record<string, boolean> | null {
+  const options = type.options ?? [];
+  const resolved = Object.fromEntries(options.map((o) => [o.key, typeof chosen?.[o.key] === 'boolean' ? chosen[o.key] : o.default]));
+  return options.some((o) => resolved[o.key] !== o.default) ? resolved : null;
+}
+
+/** The type as its options make it: the same object when every choice is a default. */
+export function typeWithOptions(type: GraphicType, chosen: Record<string, boolean> | undefined): GraphicType {
+  const resolved = chosenTypeOptions(type, chosen);
+  return resolved && type.withOptions ? { ...type, ...type.withOptions(resolved, type) } : type;
+}
+
+/** The options the wizard offers: only those that can change the build. */
+export function offeredTypeOptions(type: GraphicType | undefined): TypeOption[] {
+  return type?.withOptions ? (type.options ?? []) : [];
 }
 
 // ── Compiling the machine ────────────────────────────────────────────────────
@@ -845,7 +883,8 @@ export function variantsFromType(type: GraphicType): TemplateVariant[] {
               )),
             ]
           : requested;
-        const template = attachMachine(type, design.create(type, lines ? { ...options, lines } : options));
+        // The setup options choose the machine and buttons; the design and its fields are the type's.
+        const template = attachMachine(typeWithOptions(type, options?.typeOptions), design.create(type, lines ? { ...options, lines } : options));
         const missing = missingParts(type, template);
         if (missing.length > 0) {
           throw new Error(`GraphicType "${type.id}": design "${design.id}" is missing required parts: ${missing.join(', ')}.`);

@@ -5,8 +5,8 @@
 // does not name, only the images no part of this account's productions names, and the rest (the
 // HEAD: cues, settings, each graphic as a reference) and the panel as patches against the stored
 // ones while this page holds their maps for the stored stamp (its `n` and its time `at`). The server
-// (`control_publish_parts`, migrations 0120 and 0129) applies them only to that stamp, and writes
-// `output` whole for every older reader.
+// (`control_publish_parts`, migrations 0120, 0129 and 0134) applies them only to that stamp and
+// writes the head alone; every reader composes the payload from it (0133).
 //
 // Answers what the attempt came to, or `fallback` when this path cannot be used (no function on the
 // server, a timeout, a server error): the caller then publishes whole, as phase 6 does.
@@ -17,6 +17,7 @@ import { canonicalJson, diff, digest128, storedMap, type PatchOp, type UnitMap }
 import type { OutputGraphicSpec, OutputPayload, PanelGraphicSpec } from './hostedControl';
 import type { PayloadVersion } from './payloadVersion';
 import { publishedBoxesOf, type PublishedBox } from './keptGeometry.ts';
+import { readPublishedKeys } from './publishedRead';
 
 type Sb = NonNullable<Awaited<ReturnType<typeof getSupabase>>>;
 
@@ -270,7 +271,10 @@ const publishedBoxes = new Map<string, Promise<BoxSnapshot | null>>();
 /** Read the stored publication's stamp and cue boxes in one request (null: the read failed). */
 export function readPublishedBoxes(sb: Sb, showId: string): Promise<BoxSnapshot | null> {
   const read = (async (): Promise<BoxSnapshot | null> => {
-    const { data, error } = await sb.from('control_shows').select('cues:output->cues, ver:output->ver').eq('id', showId).maybeSingle();
+    // The cues from the head while it is current (#2670); an instance behind 0118 has no
+    // `published_ver`, and then both come from the payload.
+    let { data, error } = await readPublishedKeys(sb, showId, ['cues']);
+    if (error?.code === '42703' && /published_ver/.test(error.message)) ({ data, error } = await readPublishedKeys(sb, showId, ['cues'], { stamp: 'output->ver' }));
     const row = data as { cues?: unknown; ver?: { n?: unknown; at?: unknown; g?: unknown } | null } | null;
     const ver = stampKey(row?.ver);
     return error || !ver ? null : { ver, boxes: publishedBoxesOf(row?.cues, row?.ver?.g) };

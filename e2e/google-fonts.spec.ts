@@ -60,7 +60,19 @@ async function stubGoogle(page: import('@playwright/test').Page) {
     const subset = route.request().url().match(/\/([a-z-]+)\.woff2$/)?.[1] ?? 'unknown';
     return route.fulfill({ status: 200, contentType: 'font/woff2', body: fileFor(subset) });
   });
+  // The licence check (src/model/googleFontLicence.ts): google/fonts has Montserrat under ofl/,
+  // and nothing else, so any other family is refused before a byte is embedded.
+  await page.route('https://raw.githubusercontent.com/google/fonts/**', (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/ofl/montserrat/METADATA.pb')) return route.fulfill({ status: 200, body: MONTSERRAT_METADATA });
+    if (url.endsWith('/ofl/montserrat/OFL.txt')) return route.fulfill({ status: 200, body: MONTSERRAT_OFL });
+    return route.fulfill({ status: 404, body: '404: Not Found' });
+  });
 }
+
+const MONTSERRAT_COPYRIGHT = 'Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)';
+const MONTSERRAT_METADATA = `name: "Montserrat"\nlicense: "OFL"\nfonts {\n  style: "normal"\n  weight: 400\n  copyright: "${MONTSERRAT_COPYRIGHT}"\n}\n`;
+const MONTSERRAT_OFL = `${MONTSERRAT_COPYRIGHT}\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\n${'This license is copied below, and is also available with a FAQ. '.repeat(4)}`;
 
 /** Reach the Text step of an Import Graphic walk, with the typeface picker open. */
 async function openPicker(page: import('@playwright/test').Page) {
@@ -112,6 +124,8 @@ test('a Google typeface is searched by name and embedded in the graphic', async 
       // The embedded bytes, decoded: the stub tags each subset's file with its name.
       bytes: typeof font?.data === 'string' ? atob(font.data.split(',')[1] ?? '') : '',
       face: t.css.includes('font-family: "Montserrat"'),
+      // Its licence rides in the face's own rule, so every save and export carries it (#3080).
+      licensed: /@font-face\s*\{[^}]*Montserrat: font licence \(SIL Open Font License 1\.1\)[^}]*Copyright 2011 The Montserrat Project Authors[^}]*\}/.test(t.css),
       // The whole point: nothing in the emitted graphic reaches for Google at play time.
       google: [t.css, t.html, t.js].some((part) => /googleapis|gstatic/.test(part)),
     };
@@ -120,7 +134,20 @@ test('a Google typeface is searched by name and embedded in the graphic', async 
   // The one file the embed carries is the LATIN subset, not whichever block Google lists first.
   expect(built.bytes.endsWith('latin'), `embedded file tag: ${JSON.stringify(built.bytes.slice(4))}`).toBe(true);
   expect(built.face).toBe(true);
+  expect(built.licensed, 'the face carries its copyright line and licence').toBe(true);
   expect(built.google).toBe(false);
+});
+
+test('a typeface whose licence cannot be checked is refused in words, not embedded without it', async ({ page }) => {
+  await stubGoogle(page);
+  // Google serves the file, but google/fonts answers for nothing: the licence cannot be confirmed.
+  await page.route('https://raw.githubusercontent.com/google/fonts/**', (route) => route.fulfill({ status: 404, body: '404: Not Found' }));
+  await openPicker(page);
+
+  await page.getByTestId('font-google-search').fill('montse');
+  await page.getByTestId('font-google-result').first().click();
+  await expect(page.getByTestId('font-google-panel')).toContainText('licence of “Montserrat” could not be checked');
+  await expect(page.getByTestId('field-font')).toContainText('Design typeface');
 });
 
 test('a typeface Google does not have is refused by name, not silently substituted', async ({ page }) => {

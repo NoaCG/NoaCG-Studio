@@ -12,7 +12,7 @@ import { accentColor, readOutputSetup, type ProductionOutputSetup, type RundownC
 
 import type { AppliedAppearance } from './cueAdjust';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { getSupabase } from '../backend/supabase';
+import { getSignedInSupabase, getSupabase } from '../backend/supabase';
 import { isBackendConfigured, loadBackendConfig } from '../backend/config';
 import { publishAudio } from '../backend/productionAudio';
 import { graphicLayer, loadShows, type CueAuto, type CueEnd, type Show, type ShowCue } from '../model/shows';
@@ -43,6 +43,7 @@ import { noteSend, withSender } from './livePath';
 import { noteSendStarted } from './sendsInFlight';
 import { obsScenesOf, SCENE_ID, type ObsScene } from '../model/obsScenes';
 import { partialWritesOn } from '../backend/partialWrites';
+import { readPublishedKeys } from './publishedRead';
 import { forgetOwnPublish, forgetPublication, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts } from './publishParts';
 import { graphicDigest, olderDesigns, readPayloadVersion, stampPayload, type PayloadVersion } from './payloadVersion';
 import { createSeqFollower, seqJoinRetryDelay, type HeadSummary, type SeqFrame, type SeqHead, type SeqTail } from './seqFollow';
@@ -195,6 +196,16 @@ export interface OutputCue {
 /** What Publish carries beside one cue for the hosted page: its applied appearance and the
  *  records its Adjust block edits. */
 export type CuePublished = (cue: ShowCue) => { appearance?: AppliedAppearance; adjust?: PublishedAdjust } | undefined;
+
+/** Announce on the live log that this page's saved copy of the production moved, so every other
+ *  production page pulls it now (control/cueShare.ts, #783). Rides the staging buffer under a name
+ *  no graphic has; renderers ignore `staged` rows. */
+export async function announceSaved(slug: string, graphic: string, data: Record<string, string>): Promise<void> {
+  const sb = await getSupabase();
+  if (!sb) return;
+  const { error } = await sb.rpc('control_stage', { p_slug: slug, p_graphic: graphic, p_data: data });
+  if (error) throw new Error(error.message);
+}
 
 /** What the hosted page airs for one cue, scoped to its own staged edits (cueStaging.ts). */
 export { cueStageData, hostedCueValues } from './cueStaging';
@@ -810,19 +821,12 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
  *  from the head when it is current (else from the payload), the panel only when a graphic's record
  *  is in another library. Null: no row. */
 async function smallPublishedRead(sb: NonNullable<Awaited<ReturnType<typeof getSupabase>>>, show: Show, library: GraphicDoc[]): Promise<{ ver?: unknown; scenes?: unknown; panel?: unknown } | null> {
-  const { data, error } = await sb.from('control_shows').select('ver:published_ver, hver:published_head->ver, hscenes:published_head->scenes').eq('id', show.id).maybeSingle();
+  const { data, error } = await readPublishedKeys(sb, show.id, ['scenes']);
   if (error) throw new Error(error.message);
   if (!data) return null;
-  const row = data as { ver?: unknown; hver?: unknown; hscenes?: unknown };
-  let scenes = row.hscenes;
-  if (JSON.stringify(row.hver ?? null) !== JSON.stringify(row.ver ?? null) || row.ver == null) {
-    const whole = await sb.from('control_shows').select('scenes:output->scenes').eq('id', show.id).maybeSingle();
-    if (whole.error) throw new Error(whole.error.message);
-    scenes = (whole.data as { scenes?: unknown } | null)?.scenes;
-  }
   const missing = show.graphics.filter((g) => !resolveSavedGraphicDoc(g, library)).map((g) => g.name);
   const panel: unknown = missing.length ? await publishedPanelEntries(sb, show.id, missing) : [];
-  return { ver: row.ver, scenes, panel };
+  return { ver: data.ver, scenes: data.scenes, panel };
 }
 
 /** What a press's publish does once its write landed, whole or in parts: the prune, the slugs read
@@ -1161,13 +1165,13 @@ function behindPublicationGuard(error: { code?: string; message?: string } | nul
 }
 
 /** The stored stamp, OBS scenes and panel a whole publish starts from. Null: no row. The stamp
- *  comes from `published_ver`; the scenes are still read from the payload, which opens it (#2616
- *  leaves that read as it was: it is its own statement, not the write). */
+ *  comes from `published_ver`; the scenes from the head while it is current, else from the payload
+ *  (#2670, `readPublishedKeys`). */
 export async function readPublishedWhole(
   sb: NonNullable<Awaited<ReturnType<typeof getSupabase>>>,
   id: string,
 ): Promise<{ ver?: unknown; scenes?: unknown; panel?: unknown } | null> {
-  const read = () => sb.from('control_shows').select(`ver:${stampColumn}, scenes:output->scenes, panel`).eq('id', id).maybeSingle();
+  const read = () => readPublishedKeys(sb, id, ['scenes'], { columns: 'panel', stamp: stampColumn });
   let previous = await read();
   if (stampColumn === 'published_ver' && behindPublicationGuard(previous.error)) {
     stampColumn = 'output->ver';
@@ -1289,7 +1293,8 @@ export async function myControlShows(): Promise<ControlShowRow[]> {
 /** The renderer's last heartbeat, read as ONE column (the owner's cheap 30 s poll — resolving
  *  the whole row would re-download the multi-MB pinned payload to read a timestamp). */
 export async function controlOutputSeenAt(showId: string): Promise<string | null> {
-  const sb = await getSupabase();
+  // Signed out there is no owner to read it for (#2800).
+  const sb = await getSignedInSupabase();
   if (!sb) return null;
   const { data, error } = await sb.from('control_shows').select('output_seen_at').eq('id', showId).single();
   if (error) return null;
@@ -2196,16 +2201,21 @@ async function countedFirst<R>(send: () => Promise<R>): Promise<R> {
 }
 
 async function sendControlVerbsOnce(
-  opts: Omit<Parameters<typeof sendControlVerbOnce>[0], 'items' | 'sender' | 'pressedAt'> & { batches: ControlSendItem[][] },
+  opts: Omit<Parameters<typeof sendControlVerbOnce>[0], 'items' | 'sender' | 'pressedAt'> & {
+    batches: ControlSendItem[][];
+    /** When the press was made, if its verb waited before sending (graphicVerbs.ts, a Take while a
+     *  reloaded page boots, #2223): the first batch's window runs from it. Absent, now. */
+    pressedAt?: number;
+  },
 ): Promise<VerbSent> {
-  const { batches, ...one } = opts;
+  const { batches, pressedAt: pressed, ...one } = opts;
   // ALL OUT ENDS EVERY EARLIER PRESS of this page (#2655 R7a): its verb calls `stopSending` the
   // moment it is pressed (graphicVerbs.ts), so a press made while it cuts the server's layers is a
   // press made after it. A caller that sends an All out with no press of its own ends them here.
   if (one.allOut && one.madeIn === undefined) stopSending({ keepAllOuts: true });
   // Every batch is numbered here, so the wait for the road comes first, as for one batch. The first
   // batch's resend window still runs from the press; a later one's from when it leaves, as before.
-  const pressedAt = Date.now();
+  const pressedAt = pressed ?? Date.now();
   if (!one.allOut && one.madeIn !== undefined && one.madeIn !== stopGeneration) {
     throw Object.assign(notSentError(), { landed: 0, skipped: [] });
   }
@@ -2590,7 +2600,7 @@ export async function followControlLog(opts: {
   /** Protocol 2: the production was published again, so every seq this page holds is from a log
    *  that is gone (a timed cue's arm rows are ordered by them, control/cueArmWire.ts). */
   onEpochReset?: () => void;
-  /** Protocol 2: the follower holds rows behind a gap or reads the tail (true), or is level (false). */
+  /** The follower reads the tail, or on protocol 2 holds rows behind a gap (true), or is level (false). */
   onBusy?: (busy: boolean) => void;
 }): Promise<() => void> {
   if (opts.seq) {
@@ -2646,7 +2656,11 @@ export async function followControlLog(opts: {
       opts.onRow(row);
     },
     onReplay: opts.onReplay,
-    onWalk: (walking) => (walking ? recovering.add(opts.showId) : recovering.delete(opts.showId)),
+    onWalk: (walking) => {
+      if (walking) recovering.add(opts.showId);
+      else recovering.delete(opts.showId);
+      opts.onBusy?.(walking);
+    },
     onHole: opts.onHole,
   });
   const { onCommand } = opts;
@@ -3034,13 +3048,16 @@ function readLogRow(payload: unknown): ControlEventRow | null {
   return row as ControlEventRow;
 }
 
-/** The published row's version stamp, read as one field so the payload is not downloaded: what
+/** The published row's version stamp, read from its own column so the payload is not opened: what
  *  adoption matches copies against (designs/G1.md section 5). Null when unreadable, unpublished,
  *  or published before stamps. */
 export async function readPublishedStamp(showId: string): Promise<PayloadVersion | null> {
   const sb = await getSupabase();
   if (!sb) return null;
-  const { data, error } = await sb.from('control_shows').select('ver:output->ver').eq('id', showId).maybeSingle();
+  // `published_ver` (0118), which a publication in parts moves without writing `output` (#2670);
+  // an instance behind 0118 has only the payload's own stamp.
+  let { data, error } = await sb.from('control_shows').select('ver:published_ver').eq('id', showId).maybeSingle();
+  if (behindPublicationGuard(error)) ({ data, error } = await sb.from('control_shows').select('ver:output->ver').eq('id', showId).maybeSingle());
   if (error || !data) return null;
   return readPayloadVersion((data as { ver?: unknown }).ver);
 }

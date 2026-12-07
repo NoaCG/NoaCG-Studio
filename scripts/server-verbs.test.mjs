@@ -12,7 +12,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { finishVmixAllOut, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
+const { changeEnding, finishVmixAllOut, runAndRecord, runVmixAndRecord } = await import('../src/control/serverVerbs.ts');
 const { throughPlaces } = await import('../src/control/serverPlayout.ts');
 const { rundownView } = await import('../src/model/rundownRows.ts');
 const { createServerPlayoutStore } = await import('../src/control/serverPlayoutStore.ts');
@@ -513,4 +513,219 @@ test('a guarded All out reports the Bridge deadline after retiring local ownersh
   assert.equal(outcome.ok, false);
   assert.ok(outcome.note.includes(detail), outcome.note);
   assert.equal(r.h.store.ownership.get().onAir[r.clips.id], undefined);
+});
+
+// ── AN ENDING CHANGED WHILE THE CLIP PLAYS (issue #763) ──
+
+/** OPENER looping on 2-10, taken by this page, SHOW after it; `run` sends OPENER's NEW ending `end`. */
+function endingCase(end, { onAir, states, timing, sequences, warning, ability = { state: 'ok', features: ['playback', 'sequence', 'ending'], capabilities: ['end', 'fade', 'level', 'trim', 'sequence'] }, b = {} } = {}) {
+  const r = rundownOf([cue('a', 'a', { playback: { end: 'loop' } }), cue('b', 'b', b)], [vt('a'), vt('b')]);
+  const h = harness({ states, onAir: onAir ?? { a: { cueId: 'a', slot: slot(2, 10), end: 'loop' } } });
+  if (sequences) h.store.apply((parts) => ({ ...parts, ownership: { ...parts.ownership, sequences } }));
+  h.store.apply((parts) => ({ ...parts, timing: { '2-10': { segment: { start: 0, length: 10 }, position: 3, paused: false, loop: true, at: 0, source: 'server', ...timing } } }));
+  // An action accepted with a warning: a line after the first did not go.
+  const io = warning ? { ...h.io, act: async () => ({ state: 'ok', detail: 'connected', generation: 4, session: 's1', warning }) } : h.io;
+  // A click choosing `end` on cue `at` (0: OPENER, 1: SHOW), as the page sends it.
+  const ending = (end, at = 0) => ({ cue: { ...r.cues[at], playback: { end } }, item: vt(at ? 'b' : 'a'), label: at ? 'SHOW' : 'OPENER', rundown: r, ability });
+  return { r, h, ending, run: () => changeEnding(h.recorded, io, ending(end)) };
+}
+
+test('Play next on a looping clip: the files after it go as `then` on its slot, read from the rundown with the NEW ending', async () => {
+  const { h, run } = endingCase('next');
+  const outcome = await run();
+  assert.deepEqual(outcome, { ok: true, note: '✓ OPENER then plays B', accepted: [] });
+  assert.deepEqual(h.sent.map((s) => s.action), [
+    { verb: 'ending', slot: slot(2, 10), item: { kind: 'media', name: 'A' }, then: [{ item: { kind: 'media', name: 'B' }, cueId: 'b', media: { kind: 'movie', seconds: 10 } }] },
+  ]);
+  const own = h.store.ownership.get();
+  assert.equal(own.onAir.a.end, 'next');
+  assert.deepEqual(own.sequences['2-10'].next.map((e) => e.item.name), ['B']);
+  assert.deepEqual(own.generations['2-10'], { generation: 1, session: 's1' });
+  assert.equal(h.store.timing.get()['2-10'].loop, false);
+  assert.ok(h.log.includes('wake'));
+});
+
+test('Hold on a looping clip sends the plain ending and takes the follower away', async () => {
+  const { h, run } = endingCase('hold');
+  assert.equal((await run()).note, '✓ OPENER holds its last frame at its end');
+  assert.deepEqual(h.sent[0].action, { verb: 'ending', slot: slot(2, 10), item: { kind: 'media', name: 'A' } });
+  assert.equal(h.store.ownership.get().sequences['2-10'], undefined);
+});
+
+test('a clip a Play next run reached is changed on the run\'s slot, not its own', async () => {
+  const { h, run } = endingCase('hold', { onAir: { a: { cueId: 'a', slot: slot(2, 30), end: 'loop' } } });
+  await run();
+  assert.deepEqual(h.sent[0].action.slot, slot(2, 30));
+});
+
+test('nothing is sent when the cue is not the one up, the Bridge cannot change it, or the ending on air is the one asked for', async () => {
+  for (const [end, opts] of [
+    ['next', { ability: { state: 'ok', features: ['playback', 'sequence'] } }],
+    ['next', { onAir: { a: { cueId: 'other', slot: slot(2, 10) } } }],
+    ['next', { onAir: {} }],
+    ['loop', {}],
+  ]) {
+    const { h, run } = endingCase(end, opts);
+    assert.equal(await run(), null);
+    assert.deepEqual(h.sent, []);
+  }
+});
+
+test('a clip that has ended is said, not sent', async () => {
+  const { h, run } = endingCase('next', { timing: { endedAt: 5 } });
+  assert.deepEqual(await run(), { ok: false, note: 'OPENER has ended, so its new ending applies at the next Take.', accepted: [] });
+  assert.deepEqual(h.sent, []);
+});
+
+test('Hold on a clip a Play next run reached is sent, though it reads as Hold: the run\'s next file still follows it', async () => {
+  const { h, run } = endingCase('hold', { onAir: { a: { cueId: 'a', slot: slot(2, 10), end: 'hold' } }, sequences: { '2-10': { next: [{ item: { kind: 'media', name: 'C' } }] } } });
+  assert.equal((await run()).ok, true);
+  assert.deepEqual(h.sent.map((s) => s.action.verb), ['ending']);
+  assert.equal(h.store.ownership.get().sequences['2-10'], undefined);
+});
+
+test('Play next is held to a Take\'s checks on the files it queues', async () => {
+  const { h, run } = endingCase('next', { b: { playback: { fadeIn: 'short' } }, ability: { state: 'ok', features: ['playback', 'sequence', 'ending'], capabilities: ['end', 'sequence'] } });
+  const outcome = await run();
+  assert.equal(outcome.ok, false);
+  assert.match(outcome.note, /^OPENER: the ending on air was not changed, it applies at the next Take: B, which this cue plays next: /);
+  assert.deepEqual(h.sent, []);
+});
+
+test('Loop accepted with a warning still loops: the warning is said and the loop folded', async () => {
+  const { h, run } = endingCase('loop', { onAir: { a: { cueId: 'a', slot: slot(2, 10), end: 'next' } }, warning: 'CasparCG refused LOADBG EMPTY.' });
+  const outcome = await run();
+  assert.equal(outcome.note, 'OPENER: CasparCG refused LOADBG EMPTY.');
+  assert.equal(h.store.ownership.get().onAir.a.end, 'loop');
+  assert.equal(h.store.timing.get()['2-10'].loop, true);
+});
+
+test('a refused ending changes nothing on air and says it applies at the next Take', async () => {
+  const { h, run } = endingCase('next', { states: ['bridge'] });
+  const outcome = await run();
+  assert.equal(outcome.ok, false);
+  assert.equal(outcome.note, 'OPENER: the ending on air was not changed, it applies at the next Take: refused (bridge)');
+  assert.equal(h.store.ownership.get().onAir.a.end, 'loop');
+  assert.equal(h.store.timing.get()['2-10'].loop, true);
+});
+
+test('an ending accepted with a warning says it, and folds no sequence the Bridge is not running', async () => {
+  const { h, run } = endingCase('next', { warning: 'CasparCG refused LOOP 0.' });
+  const outcome = await run();
+  assert.deepEqual(outcome, { ok: true, note: 'OPENER: CasparCG refused LOOP 0.', accepted: [] });
+  assert.equal(h.store.ownership.get().sequences['2-10'], undefined);
+  assert.equal(h.store.ownership.get().onAir.a.end, 'loop');
+});
+
+/** An `act` that holds each ending open until the test lets it go, so a second click can come
+ *  while the Bridge has not answered the first (issue #3032). */
+function heldAct(h) {
+  const held = [];
+  const act = (s, action) => new Promise((resolve) => held.push(() => resolve(h.io.act(s, action))));
+  return { io: { ...h.io, act }, held };
+}
+
+test('Hold then Loop within one round trip ends with Loop on air: the second waits for the first, then is judged against it (#3032)', async () => {
+  const { h, ending } = endingCase('hold');
+  const gate = heldAct(h);
+  const hold = changeEnding(h.recorded, gate.io, ending('hold'));
+  await tick();
+  const loop = changeEnding(h.recorded, gate.io, ending('loop'));
+  await tick();
+  assert.equal(gate.held.length, 1, 'the second ending is not sent while the first is out');
+  gate.held.shift()();
+  assert.equal((await hold).note, '✓ OPENER holds its last frame at its end');
+  await tick();
+  assert.equal(gate.held.length, 1, 'the Loop goes once the Hold is answered');
+  gate.held.shift()();
+  assert.equal((await loop).note, '✓ OPENER loops until Out');
+  assert.deepEqual(h.sent.map((s) => s.action.verb), ['ending', 'ending']);
+  assert.equal(h.store.ownership.get().onAir.a.end, 'loop');
+  assert.equal(h.store.timing.get()['2-10'].loop, true);
+});
+
+test('a second click on the ending already on its way sends nothing more (#3032)', async () => {
+  const { h, ending } = endingCase('hold');
+  const gate = heldAct(h);
+  const intent = ending('hold');
+  const first = changeEnding(h.recorded, gate.io, intent);
+  await tick();
+  const second = changeEnding(h.recorded, gate.io, intent);
+  await tick();
+  gate.held.shift()();
+  assert.equal((await first).ok, true);
+  assert.equal(await second, null);
+  assert.equal(h.sent.length, 1);
+});
+
+test('a refused first ending does not stop the second: it is judged against what is on air (#3032)', async () => {
+  const { h, ending } = endingCase('hold', { states: ['bridge'] });
+  const gate = heldAct(h);
+  const hold = changeEnding(h.recorded, gate.io, ending('hold'));
+  await tick();
+  const clear = changeEnding(h.recorded, gate.io, ending('clear'));
+  await tick();
+  gate.held.shift()();
+  assert.equal((await hold).ok, false);
+  await tick();
+  gate.held.shift()();
+  assert.equal((await clear).note, '✓ OPENER clears at its end');
+  assert.equal(h.store.ownership.get().onAir.a.end, 'clear');
+});
+
+test('a clip a Play next run moves on to waits for the ending still out on its slot (#3032)', async () => {
+  const { h, ending } = endingCase('hold');
+  const gate = heldAct(h);
+  const first = changeEnding(h.recorded, gate.io, ending('hold'));
+  await tick();
+  h.store.apply((parts) => ({ ...parts, ownership: { ...parts.ownership, onAir: { b: { cueId: 'b', slot: slot(2, 10), end: 'loop' } } } }));
+  const second = changeEnding(h.recorded, gate.io, ending('hold', 1));
+  await tick();
+  assert.equal(gate.held.length, 1, 'one change out on 2-10 at a time');
+  gate.held.shift()();
+  await first;
+  await tick();
+  gate.held.shift()();
+  assert.equal((await second).note, '✓ SHOW holds its last frame at its end');
+  assert.equal(h.store.ownership.get().onAir.b.end, 'hold');
+});
+
+test('an ending not confirmed in time is said as sent, and a click waiting behind it is said, not sent (#3032)', async () => {
+  const { h, ending } = endingCase('hold');
+  const held = [];
+  const io = { ...h.io, act: (s, action) => new Promise((resolve) => held.push(() => {
+    h.sent.push({ settings: s, action });
+    resolve({ state: 'server', detail: 'NoaCG Bridge did not answer in time.', uncertain: true });
+  })) };
+  const hold = changeEnding(h.recorded, io, ending('hold'));
+  await tick();
+  const loop = changeEnding(h.recorded, io, ending('loop'));
+  const clear = changeEnding(h.recorded, io, ending('clear'));
+  await tick();
+  held.shift()();
+  const first = await hold;
+  assert.equal(first.uncertain, true);
+  assert.equal(first.note, 'OPENER: the new ending was sent but not confirmed: NoaCG Bridge did not answer in time.');
+  for (const later of [await loop, await clear]) {
+    assert.equal(later.ok, false);
+    assert.equal(later.note, 'OPENER: this ending was not sent, because the one before it was not confirmed. Check the output.');
+  }
+  assert.equal(h.sent.length, 1);
+});
+
+test('Play next clicked twice within one round trip sends it twice, in order (#3032)', async () => {
+  const { h, ending } = endingCase('next');
+  const gate = heldAct(h);
+  const intent = ending('next');
+  const first = changeEnding(h.recorded, gate.io, intent);
+  await tick();
+  const second = changeEnding(h.recorded, gate.io, intent);
+  await tick();
+  assert.equal(gate.held.length, 1);
+  gate.held.shift()();
+  await first;
+  await tick();
+  gate.held.shift()();
+  assert.equal((await second).note, '✓ OPENER then plays B');
+  assert.deepEqual(h.store.ownership.get().sequences['2-10'].next.map((e) => e.item.name), ['B']);
 });

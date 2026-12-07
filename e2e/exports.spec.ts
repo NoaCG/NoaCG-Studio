@@ -16,6 +16,8 @@ import JSZip from 'jszip';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import nodePath from 'node:path';
 import { installDoor } from './_door';
+import { pathToFileURL } from 'node:url';
+import { graphicMarker, readPageHead } from '../cli/src/playout/adapters/obs.ts';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -150,8 +152,10 @@ test('a single file imported and exported again carries its target scripts once'
   const marks = {
     casparcg: ['CasparCG data shim'],
     h2r: ['H2R on/off toggle'],
-    'html-overlay': ['LOCAL RELAY (NoaCG)', 'Autoplay for browser sources'],
+    'html-overlay': ['LOCAL RELAY (NoaCG)', 'Autoplay for browser sources', 'OBS EVENT (NoaCG)', 'name="noacg-graphic"'],
   } as const;
+  // Only the overlay answers the OBS event, so only it carries the Bridge's marker.
+  for (const id of ['casparcg', 'h2r']) expect(files[id].again, id).not.toContain('noacg-graphic"');
   for (const [id, texts] of Object.entries(marks)) {
     for (const text of texts) {
       expect(files[id].imported, `${id}: ${text} in the imported graphic`).not.toContain(text);
@@ -308,6 +312,155 @@ Object.defineProperty(document, 'visibilityState', { configurable: true, get: fu
   await plain.setContent(html, { waitUntil: 'load' });
   await expect.poll(() => opacity(plain)).toBe('1');
   await plain.close();
+});
+
+test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears it, for its own name and stream only (bridge-obs-adapter AC-4)", async ({ page }, testInfo) => {
+  // The Bridge drives a NoaCG graphic inside OBS through obs-browser's emit_event, which reaches
+  // every browser source page as a CustomEvent on window (docs/work-specs/bridge-obs-adapter/spec.md).
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const built = await page.evaluate(async () => {
+    const { variantById, variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const file = async (zip: Awaited<ReturnType<typeof htmlOverlayTarget.build>>, path: string) => zip.file(path)!.async('string');
+    const single = await file(await htmlOverlayTarget.build(variantById('lt01')!.create({})), 'hairline/hairline.html');
+    const settled = await file(await htmlOverlayTarget.build(variantById('lt01')!.create({}), { settled: true }), 'hairline/hairline.html');
+    const tpl = variantsFor('lower-third')[0].create({});
+    const { doc } = createGraphic(tpl, { name: 'Strap' });
+    const show = shows.createShowNamed('Obs Event Show');
+    shows.addGraphicToShow(show.id, tpl, { graphicId: doc!.id });
+    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+    const manifest = JSON.parse(await zip.file('obs_event_show/payload.json')!.async('string')) as { graphics: { file: string; name: string }[] };
+    const showGraphic = await file(zip, `obs_event_show/${manifest.graphics[0].file}`);
+    return { single, settled, showGraphic, showName: manifest.graphics[0].name };
+  });
+
+  // OBS's Local file source: the file on disk, read by the Bridge's own marker reader.
+  const onDisk = (name: string, html: string) => {
+    const path = testInfo.outputPath(name);
+    mkdirSync(nodePath.dirname(path), { recursive: true });
+    writeFileSync(path, html);
+    return path;
+  };
+  const singlePath = onDisk('hairline.html', built.single);
+  const settledPath = onDisk('settled/hairline.html', built.settled);
+  const showPath = onDisk('show/strap.html', built.showGraphic);
+  expect(graphicMarker(await readPageHead(singlePath, true, 1000))).toBe('Hairline');
+  expect(graphicMarker(await readPageHead(showPath, true, 1000))).toBe(built.showName);
+  
+  type Envelope = { v: number; graphic: string; stream?: string; msgs: unknown[] };
+  const emit = (view: Page, detail: Envelope) =>
+    view.evaluate((d) => window.dispatchEvent(new CustomEvent('noacg', { detail: d })), detail);
+  const active = (view: Page, on: boolean) =>
+    view.evaluate((on) => window.dispatchEvent(new CustomEvent('obsSourceActiveChanged', { detail: { active: on } })), on);
+  const opacity = (view: Page) => view.locator('.lower-third').evaluate((el) => getComputedStyle(el).opacity);
+  const text = (view: Page) => view.locator('#f0').textContent();
+  // A stand-in for obs-browser: window.obsstudio, and a source that is not shown.
+  const obsPage = async (early?: Envelope) => {
+    const view = await page.context().newPage();
+    await view.addInitScript((early) => {
+      (window as unknown as { obsstudio: unknown }).obsstudio = { pluginVersion: '2.26.9' };
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      // A take that lands while the page is still starting (after its scripts, before load).
+      if (early) document.addEventListener('DOMContentLoaded', () => window.dispatchEvent(new CustomEvent('noacg', { detail: early })));
+    }, early ?? null);
+    return view;
+  };
+  const send = (graphic: string, ...msgs: unknown[]): Envelope => ({ v: 1, graphic, msgs });
+  const take = (graphic: string, f0: string, stream?: string): Envelope => ({ v: 1, graphic, stream, msgs: [{ t: 'update', data: { f0 } }, { t: 'play' }] });
+
+  // The single overlay, hidden in OBS: the take plays it with the Bridge's value.
+  const view = await obsPage();
+  await view.goto(pathToFileURL(singlePath).href, { waitUntil: 'load' });
+  await view.evaluate(() => {
+    const w = window as unknown as { play(): void; next(): void; plays: number; nexts: number };
+    const play = w.play;
+    const next = w.next;
+    w.plays = 0;
+    w.nexts = 0;
+    w.play = function () { w.plays++; play(); };
+    w.next = function () { w.nexts++; if (typeof next === 'function') next(); };
+  });
+  const count = (key: 'plays' | 'nexts') => view.evaluate((k) => (window as unknown as Record<string, number>)[k], key);
+  await view.waitForTimeout(400);
+  expect(await opacity(view)).not.toBe('1');
+  await emit(view, take('Hairline', 'From OBS'));
+  await expect.poll(() => text(view)).toBe('From OBS');
+  await expect.poll(() => opacity(view)).toBe('1');
+  expect(await count('plays')).toBe(1);
+  // Another graphic's message, or the preview stream's, changes nothing here.
+  await emit(view, send('Other', { t: 'update', data: { f0: 'Wrong graphic' } }, { t: 'stop' }));
+  await emit(view, { v: 1, graphic: 'Hairline', stream: 'preview', msgs: [{ t: 'update', data: { f0: 'Wrong stream' } }, { t: 'stop' }] });
+  await emit(view, { v: 2, graphic: 'Hairline', msgs: [{ t: 'stop' }] });
+  expect(await text(view)).toBe('From OBS');
+  expect(await opacity(view)).toBe('1');
+  // The take handed it to the operator: OBS showing the source does not play it again.
+  await active(view, true);
+  expect(await count('plays')).toBe(1);
+  // Update and next.
+  await emit(view, send('Hairline', { t: 'update', data: { f0: 'Updated' } }));
+  await expect.poll(() => text(view)).toBe('Updated');
+  await emit(view, send('Hairline', { t: 'next' }));
+  expect(await count('nexts')).toBe(1);
+  // Out (and clear, which sends the same stop before hiding the source): it leaves, and OBS's cuts
+  // no longer bring it back.
+  await emit(view, send('Hairline', { t: 'stop' }));
+  await expect.poll(() => opacity(view)).toBe('0');
+  await active(view, false);
+  await active(view, true);
+  await view.waitForTimeout(400);
+  expect(await opacity(view)).toBe('0');
+  expect(await count('plays')).toBe(1);
+  // Taken again after the clear: the entrance runs from rest, with the new value.
+  await emit(view, take('Hairline', 'Again'));
+  await expect.poll(() => text(view)).toBe('Again');
+  await expect.poll(() => opacity(view)).toBe('1');
+  expect(await count('plays')).toBe(2);
+  await view.close();
+
+  // A take that arrives while the page starts is held until the baked values are in, so the
+  // Bridge's value wins, and it is the operator's from then on. The same for the settled variant.
+  for (const path of [singlePath, settledPath]) {
+    const early = await obsPage(take('Hairline', 'Early'));
+    await early.goto(pathToFileURL(path).href, { waitUntil: 'load' });
+    await expect.poll(() => text(early), path).toBe('Early');
+    await expect.poll(() => opacity(early), path).toBe('1');
+    await active(early, true);
+    await early.waitForTimeout(400);
+    expect(await text(early), path).toBe('Early');
+    await early.close();
+  }
+
+  // A production package's graphic, addressed by stream: each instance takes its own stream only.
+  const program = await obsPage();
+  await program.goto(`${pathToFileURL(showPath).href}?stream=program`, { waitUntil: 'load' });
+  const preview = await obsPage();
+  await preview.goto(`${pathToFileURL(showPath).href}?stream=preview`, { waitUntil: 'load' });
+  await program.waitForTimeout(400);
+  expect(await opacity(program)).toBe('0'); // managed: it waits for commands
+  await emit(program, take(built.showName, 'Ann', 'preview'));
+  await emit(program, take('Hairline', 'Ann'));
+  await program.waitForTimeout(200);
+  expect(await opacity(program)).toBe('0');
+  await emit(program, take(built.showName, 'Ann'));
+  await expect.poll(() => text(program)).toBe('Ann');
+  await expect.poll(() => opacity(program)).toBe('1');
+  await emit(preview, take(built.showName, 'Ann'));
+  await preview.waitForTimeout(200);
+  expect(await opacity(preview)).toBe('0');
+  // A preview instance is silent, also from a local file where the relay block does not run.
+  expect(await preview.evaluate(() => (window as unknown as { noacgSoundMode?: string }).noacgSoundMode)).toBe('silent');
+  expect(await program.evaluate(() => (window as unknown as { noacgSoundMode?: string }).noacgSoundMode)).not.toBe('silent');
+  await emit(preview, take(built.showName, 'Ben', 'preview'));
+  await expect.poll(() => text(preview)).toBe('Ben');
+  await expect.poll(() => opacity(preview)).toBe('1');
+  await emit(program, send(built.showName, { t: 'stop' }));
+  await expect.poll(() => opacity(program)).toBe('0');
+  await program.close();
+  await preview.close();
 });
 
 test('html overlay, settled (OBS scene fallback): at rest from load, no entrance, no automatic Out, deaf to OBS (obs-scenes OS3 AC-12)', async ({ page }) => {
@@ -1096,5 +1249,91 @@ test('every export target carries the fonts its own code references', async ({ p
 
     expect(faces.length, `${label}: the graphic declares no @font-face at all`).toBeGreaterThan(0);
     expect(faces.filter((f) => !f.endsWith(':loaded')), `${label}: a font did not load from file://`).toEqual([]);
+  }
+});
+
+// A Google font picked in the studio is redistributed by every export, so its copyright line and
+// licence travel with it (issue #3080, OFL 1.1 §2). Google and GitHub are stubbed: the suite must
+// not depend on either, and what is under test is our end. The licence fixture is the OFL body
+// under the family's own copyright line, as google/fonts serves `ofl/<slug>/OFL.txt`.
+const MONTSERRAT_COPYRIGHT = 'Copyright 2011 The Montserrat Project Authors (https://github.com/JulietaUla/Montserrat)';
+const MONTSERRAT_METADATA = `name: "Montserrat"
+designer: "Julieta Ulanovsky"
+license: "OFL"
+category: "SANS_SERIF"
+fonts {
+  name: "Montserrat"
+  style: "normal"
+  weight: 400
+  filename: "Montserrat[wght].ttf"
+  copyright: "${MONTSERRAT_COPYRIGHT}"
+}
+`;
+const BUNDLED_OFL = readFileSync('src/assets/OFL.txt', 'utf8');
+const OFL_BODY = BUNDLED_OFL.slice(BUNDLED_OFL.indexOf('This Font Software is licensed'));
+const MONTSERRAT_OFL = `${MONTSERRAT_COPYRIGHT}\n\n${OFL_BODY}`;
+
+async function stubGoogleMontserrat(page: Page) {
+  await page.route('https://fonts.googleapis.com/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/css',
+      body: `/* latin */\n@font-face {\n  font-family: 'Montserrat';\n  font-style: normal;\n  font-weight: 400;\n  src: url(https://fonts.gstatic.com/s/montserrat/v31/latin.woff2) format('woff2');\n  unicode-range: U+0000-00FF;\n}`,
+    }),
+  );
+  // Real bytes, so the face loads from file:// in the single-file check below.
+  await page.route('https://fonts.gstatic.com/**', (route) =>
+    route.fulfill({ status: 200, contentType: 'font/woff2', body: readFileSync('public/fonts/inter.woff2') }),
+  );
+  await page.route('https://raw.githubusercontent.com/google/fonts/**', (route) => {
+    const url = route.request().url();
+    if (url.endsWith('/ofl/montserrat/METADATA.pb')) return route.fulfill({ status: 200, body: MONTSERRAT_METADATA });
+    if (url.endsWith('/ofl/montserrat/OFL.txt')) return route.fulfill({ status: 200, body: MONTSERRAT_OFL });
+    return route.fulfill({ status: 404, body: '404: Not Found' });
+  });
+}
+
+test('a Google font picked in the studio ships with its copyright line and licence text', async ({ page }) => {
+  test.setTimeout(120_000);
+  await stubGoogleMontserrat(page);
+  await createHairline(page);
+  // The picker's own fetch, then the picker's own embed: the @font-face it writes and the file as
+  // an asset, with the heading pointed at the face.
+  await page.evaluate(async () => {
+    const { fetchGoogleFont } = await __noacgImport('/src/model/googleFonts.ts');
+    const { customFontFaceCss, customFontStack } = await __noacgImport('/src/model/fonts.ts');
+    const { setCssVariable } = await __noacgImport('/src/model/cssVars.ts');
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const font = await fetchGoogleFont('Montserrat', 400);
+    const store = useTemplateStore.getState();
+    const css = setCssVariable(`${customFontFaceCss(font)}\n\n${store.template.css}`, 'font-heading', customFontStack(font));
+    store.applyTemplate({ ...store.template, css, assets: [...store.template.assets, font.asset] });
+    await new Promise((r) => setTimeout(r));
+  });
+
+  for (const label of ['SPX export', 'HTML overlay (OBS / vMix)']) {
+    const zip = await downloadTarget(page, label);
+    const texts = await textEntries(zip);
+    expect(
+      Object.keys(zip.files).some((p) => /montserrat/i.test(p)) || Object.values(texts).some((t) => t.includes('"Montserrat"')),
+      `${label}: the picked font is not in the package at all`,
+    ).toBe(true);
+    // The licence travels in the stylesheet, beside the @font-face it licenses: single-file
+    // targets inline it, folder targets ship it in their CSS.
+    const all = Object.values(texts).join('\n');
+    expect(all, `${label}: no copyright line for the picked font`).toContain(MONTSERRAT_COPYRIGHT);
+    expect(all, `${label}: no licence header for the picked font`).toContain('Montserrat: font licence (SIL Open Font License 1.1)');
+    // A folder package also writes it into fonts/FONT_LICENSES.md, where a person (and the ograf.dev
+    // checker) looks for the licence of the files in fonts/, the bundled faces' text unchanged above it.
+    const note = texts['fonts/FONT_LICENSES.md'] ?? Object.entries(texts).find(([p]) => p.endsWith('fonts/FONT_LICENSES.md'))?.[1];
+    if (label === 'SPX export') {
+      expect(note, 'SPX export: no fonts/FONT_LICENSES.md').toBeTruthy();
+      const section = note!.slice(note!.indexOf('## Montserrat'));
+      expect(note!.indexOf('## Montserrat'), 'FONT_LICENSES.md has no Montserrat section').toBeGreaterThan(0);
+      expect(section).toContain(MONTSERRAT_COPYRIGHT);
+      expect(section).toContain('SIL OPEN FONT LICENSE Version 1.1');
+      expect(section, 'the whole licence, to its last section').toContain('DISCLAIMER');
+      expect(note!.startsWith('# Font licenses'), 'the bundled-font notice still opens the file').toBe(true);
+    }
   }
 });

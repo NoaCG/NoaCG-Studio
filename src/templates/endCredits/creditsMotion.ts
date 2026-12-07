@@ -61,6 +61,21 @@ function creditsMotionSpeed() {
   return motionSpeed() * creditsSpeed();
 }
 
+// creditsLateFace(): a face the list needs landed after the take (#3035), so the take measured
+// its rows in a fallback face and travels a stale distance. Every motion is built again where it
+// was, in the same step timeline: a roll starts at the foot of the frame and moves at a constant
+// pace, so the same time is the same place, and it simply travels as far as the real face needs.
+// A roll or crawl is left alone once its list is done (the mark's beat has begun, or it has run
+// out): built again then, a longer travel would bring the list back on air.
+function creditsLateFace() {
+  var live = creditsMotionLive;
+  if (!live || !creditsMotionRemeasure) return;
+  var track = document.getElementById('credits-track');
+  var done = (track && track.getAttribute('data-credits') === 'ended') || live.totalTime() >= live.totalDuration();
+  if (!creditsMotionRebuild && done) return;
+  creditsRestartLive(creditsMotionRemeasure);
+}
+
 // creditsApplySpeed(): make a speed change land on a roll that is ALREADY RUNNING.
 //
 // Every builder below measures once, at play(), so a new speed arriving through update() (the
@@ -78,11 +93,13 @@ function creditsMotionSpeed() {
 var creditsMotionLive = null;   // the running roll, crawl, reel or page swap, or null
 var creditsMotionBuiltAt = 1;   // the speed it was built at
 var creditsMotionRebuild = null; // builds it again on new rows (a reel and a page swap only)
+var creditsMotionRemeasure = null; // builds it again when a face lands late (every motion)
 
-function creditsLive(motion, rebuild) {
+function creditsLive(motion, rebuild, remeasure) {
   creditsMotionLive = motion;
   creditsMotionBuiltAt = creditsMotionSpeed();
   creditsMotionRebuild = rebuild || null;
+  creditsMotionRemeasure = remeasure || rebuild || null;
   return motion;
 }
 
@@ -93,14 +110,17 @@ function creditsLive(motion, rebuild) {
 // was, IN THE SAME STEP TIMELINE at the same start, so the step still drives it: a page swap
 // still hands over (a finished one stays on its last page), a reel keeps travelling, and a
 // paused or scrubbed preview stays with its playhead. A roll and a crawl move the track, which
-// every rebuild keeps, so they carry on as they are.
-function creditsRestartLive() {
+// every rebuild keeps, so they carry on as they are. A given build replaces the rebuild for one call.
+function creditsRestartLive(build) {
   var live = creditsMotionLive;
-  var rebuild = creditsMotionRebuild;
+  var rebuild = build || creditsMotionRebuild;
   if (!live || !rebuild) return;
   var parent = live.parent;
   var start = live.startTime();
-  var at = live.totalTime();
+  // The new motion is built at the speed typed now and runs unscaled; the old one ran at the
+  // speed it was built at, scaled by any change since (creditsApplySpeed). Its own time is
+  // converted to the new pace, which is also where the step drives the new one from next tick.
+  var at = live.totalTime() * creditsMotionBuiltAt / creditsMotionSpeed();
   live.kill();
   var next = rebuild();
   if (!next) return;
@@ -216,7 +236,8 @@ function creditsRoll(target) {
     0
   );
   if (hasEndBeat) creditsEndBeat(seq, track, box, endBlock, 'y');
-  return creditsLive(seq);
+  // A correction on air leaves a roll as it is; only a face landing late measures it again.
+  return creditsLive(seq, null, function () { return creditsRoll(target); });
 }
 
 // creditsRide(track, box): the roll of a design whose closing mark is part of the list. The mark
@@ -317,7 +338,7 @@ function creditsCrawl(target) {
     0
   );
   if (hasEndBeat) creditsEndBeat(seq, track, box, endBlock, 'x');
-  return creditsLive(seq);
+  return creditsLive(seq, null, function () { return creditsCrawl(target); });
 }
 
 // creditsPages(): each section appears as a full page, holds, then swaps to the next. One

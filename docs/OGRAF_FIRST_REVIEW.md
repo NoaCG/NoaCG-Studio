@@ -242,7 +242,7 @@ can replace the other, and neither has to:
   answer), no upload endpoint (our library is the vendor answer), render targets vendor-shaped
   (`renderTargetSchema` can describe our production/layer addressing verbatim).
 - **Controller side (later): the dashboard speaks Server API outward** to third-party renderers -
-  BBright, ograf-server, whatever IBC produces. The graphic travels as our own OGraf package; the
+  BBright, ograf-server, whatever other vendors ship. The graphic travels as our own OGraf package; the
   operator surface derives from the manifest exactly as `ografContract.ts` does today. What is
   honestly lost against our own renderer: the recovery doctrine (renderer status is pollable, but
   the standard has no push stream and no replayable history) and the state chip (scalar
@@ -298,7 +298,7 @@ dumb HTML producer - one `PLAY <ch>-<layer> [HTML] <output-url>`, then everythin
 the log (`src/control/casparLink.ts:311`); there is no `CG ADD`/`CG INVOKE` anywhere, and AMCP
 never touches the studio's data model. That is the correct boundary and it should be defended.
 
-Near-term: accept the shipped Stage 1 against the school's real hardware (open owner-queue item) -
+Near-term: accept the shipped Stage 1 against a real CasparCG machine (open owner-queue item) -
 that closes "our own client drives CasparCG through the complete production workflow". Watch for
 CasparCG's native OGraf producer; when it lands, our packages play there natively and CasparCG
 becomes an interop test target (§9), which is the "reference implementation while we learn" role.
@@ -327,8 +327,7 @@ To claim compatibility rather than assert it, add - in rough order of value per 
    payloads pinned. (`e2e/ograf-contract.spec.ts`'s hand-written fixture grows into this.)
 3. **GDD coverage table**: every standard `gddType` asserted to produce the right control, and
    the degradation ladder (`image-path` -> `file-path` -> `string`) exercised.
-4. **`ograf.dev/ecosystem` listing** - the public, third-party-visible claim
-   (`docs/IBC_LISTING_CHECKLIST.md` is written; IBC session 12 September).
+4. **`ograf.dev/ecosystem` listing** - the public, third-party-visible claim.
 5. **ograf-devtool compliance run** - blocked once on a Service Worker registration issue; retry.
 6. **Server API contract tests** against the `/output` facade once it exists, straight off the
    published OpenAPI (`server-api.yaml`).
@@ -353,7 +352,7 @@ hardware-level detail, so the file of record can be precise when the question re
   on a second, **hardware-synchronized when the card's own fill/key mode is used** (driving them
   as two independent sub-devices is the known one-frame-off failure). Cards: Duo 2, Quad 2,
   8K Pro. Alpha formats `bmdFormat8BitARGB`/`BGRA`, newer cards `10BitYUVA`. Keying is
-  HD-strong/4K-limited, which fits a 1080p50 school pipeline.
+  HD-strong/4K-limited, which fits a 1080p50 production pipeline.
 - **The clock is the design problem.** Scheduled playback is a pull model - the card's
   `ScheduledFrameCompleted` callback drives you. CasparCG's single most important idea: it
   replaced `requestAnimationFrame` inside CEF with a version paced by the channel tick, which is
@@ -368,7 +367,7 @@ hardware-level detail, so the file of record can be precise when the question re
   mandatory - but the fill/key pair must be co-timed *with each other* at the source, which the
   card's fill/key mode guarantees. **The ATEM Mini line has no fill/key path** (HDMI, no
   reference, no alpha) - proper linear key needs the SDI tier (Television Studio, SDI
-  Pro/Extreme, Constellation). The school workflow the prompt sketches is the SDI tier.
+  Pro/Extreme, Constellation). The workflow the prompt sketches is the SDI tier.
 - **The sobering comparator**: Singular.live, far better funded, deliberately does not own this
   layer - its official SDI story is "run our HTML output inside vMix". Every browser-graphics
   company delegates the hard real-time part. If the agent is ever built, GStreamer (LGPL) remains
@@ -396,14 +395,14 @@ prompt's own ordering.
 | atem-connection, casparcg-connection, Companion, Sofie | MIT | reusable anywhere, any tier |
 | NDI SDK | royalty-free, EULA obligations | per `docs/NATIVE_PLAYOUT_RESEARCH.md` §5: EULA coverage, ndi.video links, version currency |
 | Remotion | custom, non-OSI | already quarantined (exact-pinned separate packages, sandboxed player-host) - keep |
-| GSAP | custom "Standard No-Charge" (free since Webflow, 2025-04), non-OSI | **owner action (amendment 4): obtain written clarification from Webflow/GSAP** on the prohibited-uses clause - the licence prohibits use "in tools that allow users to build visual animations without code" that compete with *Webflow's visual animation building*, and NoaCG is a no-code animation tool. Until an answer arrives, **preserve replaceability**: GSAP stays behind its one seam (the bundled `src/assets/gsap.min.js` plus the frozen emitted interpreter - `NOACG_ANIM` itself is declarative data), and no new GSAP-only surface area is added |
+| GSAP | custom "Standard No-Charge" (free since Webflow, 2025-04), non-OSI | **Resolved 2026-12-07:** GSAP's CEO confirmed in writing that the current broadcast-focused Studio, hosted service, exports and CLI workflow are covered, and that the unmodified GSAP core with its notices may ship inside exported graphics and packages. Check back with GSAP if NoaCG becomes a general-purpose timeline/keyframe editor, exports animation code for ordinary websites, or changes ownership, market or commercial model. Record: [`docs/work-specs/editor-r1-5/gsap.md`](work-specs/editor-r1-5/gsap.md#written-disposition-2026-12-07) |
 
 So "OGraf is MIT" holds, and the wider plan's licensing is clean **provided the boundaries hold**:
 GPL/AGPL material never enters the MIT CLI or any permissive package; any future native renderer is
 its own AGPLv3 process; DeckLink headers only, never SDK samples; Remotion stays quarantined. GSAP
 is the one item resolved by escalation rather than assumption: the defence (broadcast graphics are
-not Webflow website animation; we emit real GSAP code) is plausible but unconfirmed, so written
-clarification is sought and replaceability is preserved until it arrives.
+not Webflow website animation) was confirmed in writing by GSAP on 2026-12-07, for the current
+scope.
 
 ## 12. Sequencing - what moves when
 
@@ -414,9 +413,9 @@ publish decision stay the priorities the prompt restates.
 
 **Soon after - bounded, high leverage, in order:**
 
-1. **`ograf.dev/ecosystem` listing** - checklist written, ~45 minutes of owner time, IBC is
-   12 September. Cheapest credibility per minute in this document.
-2. **CasparCG Stage 1 hardware acceptance** - the shipped AMCP client against the school rig
+1. **`ograf.dev/ecosystem` listing** - about 45 minutes of owner time.
+   Cheapest credibility per minute in this document.
+2. **CasparCG Stage 1 hardware acceptance** - the shipped AMCP client against a real CasparCG rig
    (open owner-queue item). Closes "our client proves the complete production workflow".
 3. **GDD adoption** - emit standard `gddType`s, read them first on import; fix `stepCount` 0/-1;
    deduplicate the step-walk arithmetic. Small, pure standard-alignment.
@@ -451,7 +450,7 @@ output model including the Production URL; the native-playout park.
 "understanding is owed before code moves"; this document is that understanding, the owner ratified
 the rewrite on 2026-08-29 with the four amendments, and the section now in GOALS.md is the record
 (it also absorbed the two OGraf bullets from the agent-door section's "Future" list). Its ladder,
-in order: ecosystem listing (owner, IBC 12 Sept); CasparCG Stage 1 accepted on real hardware;
+in order: ecosystem listing (owner); CasparCG Stage 1 accepted on real hardware;
 GDD alignment (standard `gddType`, honest `stepCount` 0/-1, one step-walk); the interop suite;
 **untrusted-package isolation** (prerequisite); **OGraf import v1**; **`/output` speaks the OGraf
 Server API**; then the controller outward, the desktop client, the native SDI renderer - the last

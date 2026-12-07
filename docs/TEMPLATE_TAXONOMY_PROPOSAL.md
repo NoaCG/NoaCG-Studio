@@ -1119,10 +1119,10 @@ none needs revisiting unless that evidence changes.
 ## 19. RULING REQUEST - how many finding mechanisms does Browse offer? [ANSWERED: Option A, owner 2026-08-27; shipped 2026-08-28 - see §20]
 
 **Who this is for: the owner.** Nothing below is built. It is one decision with a recommended
-option, raised because the owner tried to make a credit roll for his own programme, could not
+option, raised because the owner tried to make a credit roll for a programme, could not
 find one, and named the cause while looking at the step.
 
-### What he said
+### What the owner said
 
 - "I think the search is what people will use the most."
 - On the type dropdown: credits is buried third inside "Timers, breaks and credits".

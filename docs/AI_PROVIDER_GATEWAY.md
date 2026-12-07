@@ -119,7 +119,7 @@ provider cost, timing, and machine-readable rule codes. It does not store prompt
 conversations, images, fonts, DesignSpecs, templates, generated code, provider bodies, or
 raw IP addresses. Successful validation and user acceptance are separate outcome events, so
 cost per machine-usable and cost per accepted graphic can be measured without collecting
-student content.
+user content.
 
 The first quality release is lower-third-only. Its DesignSpec carries a broad intent facet
 and an explicit semantic role for each of its one or two lines, so the server can reject

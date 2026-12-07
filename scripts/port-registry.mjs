@@ -470,8 +470,8 @@ function allocateUnderClaim({ me, registryDir, isRootActive, isPortBusy, now, ex
 /**
  * The answer when no port can be had: 0. It is never anybody's server, so a suite that would
  * otherwise wait on it starts its own server with `--port 0`, which the claim refuses loudly -
- * where answering the preference would hand over a port another live worktree holds, and
- * Playwright's `reuseExistingServer` would test that worktree's build instead.
+ * where answering the preference would hand over a port another live worktree holds, and the
+ * suite would fail on that worktree's server.
  */
 export const NO_PORT = 0;
 

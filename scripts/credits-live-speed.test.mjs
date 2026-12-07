@@ -100,7 +100,7 @@ function credits({ build, speedFieldId = 'f3', typed = 100, paused = false }) {
   track.appendChild = () => {};
   track.removeChild = () => {};
   const run = new Function('gsap', 'document', 'getComputedStyle', 'NOACG_ANIM',
-    `${creditsMotionJs(speedFieldId)}\nreturn { motion: ${build}('#credits-track'), apply: creditsApplySpeed };`);
+    `${creditsMotionJs(speedFieldId)}\nreturn { motion: ${build}('#credits-track'), apply: creditsApplySpeed, lateFace: creditsLateFace };`);
   const result = run(gsap, document, () => ({ paddingTop: '0', paddingBottom: '0', paddingLeft: '0', paddingRight: '0' }), { speed: 1 });
   assert.ok(result.motion, `${build} built nothing`);
   // The step: a plain timeline on the root, the builder added into it at the lead, as on air.
@@ -111,6 +111,7 @@ function credits({ build, speedFieldId = 'f3', typed = 100, paused = false }) {
     track, pages, motion: result.motion, step,
     at: (t) => { clock = start + t; gsap.updateRoot(clock); return track; },
     retype: (v) => { typed = v; result.apply(); },
+    lateFace: () => result.lateFace(),
   };
 }
 
@@ -128,6 +129,20 @@ test('a roll takes a live speed change from that frame, without a jump', () => {
   c.retype(50);
   const y4 = c.at(3.9).y;
   moved(y3 - y4, 45);
+});
+
+// A face landing late builds the roll again (#3035) at the speed typed NOW, while the motion it
+// replaces carries the speed change as a timeScale. The new one has to start where the old one
+// was, and stay there when the step drives it on the next tick.
+test('a roll measured again after a speed change neither jumps nor drifts', () => {
+  const c = credits({ build: 'creditsRoll' });
+  c.at(1.4);
+  c.retype(200);
+  const y1 = c.at(2.4).y;
+  c.lateFace();
+  moved(y1 - c.track.y, 0);
+  const y2 = c.at(2.9).y;
+  moved(y1 - y2, 90);
 });
 
 test('a crawl takes it along x', () => {

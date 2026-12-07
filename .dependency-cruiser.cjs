@@ -302,6 +302,14 @@ module.exports = {
     },
     {
       comment:
+        '§3: the bridge entry -> the bundled faces, that one stylesheet only. The SVG scaffold ' +
+        'measures an artwork\'s text in the faces the studio lays it out in, or --fill picks a ' +
+        'different drawing than the studio\'s Fill them in (#3023).',
+      from: { path: '^src/bridge/main\\.ts$' },
+      to: { path: '^src/styles/bundled-faces\\.css$' },
+    },
+    {
+      comment:
         '§3: community -> backend, validation, packs. A community pack IS a noacg-pack file ' +
         '(docs/work-specs/community-packs/spec.md D2), so the shelf builds and re-checks it through ' +
         'the one pack format rather than a second copy of it.',

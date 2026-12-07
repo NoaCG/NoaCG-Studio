@@ -280,6 +280,71 @@ test.describe('a declared input-only holder is not a field that failed to paint'
   });
 });
 
+test.describe('a field that reaches the screen without being echoed (#929)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/app');
+  });
+
+  /** The ids of the fields `bench-field-unpainted` names on one catalog design, CSS/JS appended. */
+  async function unpaintedOn(
+    page: Page,
+    id: string,
+    extra: { css?: string; js?: string; cssReplace?: [string, string] } = {},
+  ): Promise<string[]> {
+    return page.evaluate(
+      async ([variantId, add]) => {
+        const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+        const bench = await __noacgImport('/src/validation/runtimeBench.ts');
+        const template = variantById(variantId)!.create({});
+        const result = await bench.benchTemplateRuntime(
+          {
+            ...template,
+            css: `${add.cssReplace ? template.css.split(add.cssReplace[0]).join(add.cssReplace[1]) : template.css}\n${add.css ?? ''}`,
+            js: `${template.js}\n${add.js ?? ''}`,
+          },
+          { fieldPaints: true },
+        );
+        return result.warnings
+          .filter((w) => w.rule === 'bench-field-unpainted')
+          .map((w) => /\((f\d+)\) is declared/.exec(w.message)?.[1] ?? w.message);
+      },
+      [id, extra] as const,
+    );
+  }
+
+  test('the designs measured in #929 pass: a countdown start time, status words, data rows, a figure, a cursor, a QR code', async ({ page }) => {
+    // One design per family the issue listed (and jc02, which the re-measure added). Each field
+    // is on screen, only not as the value typed: the start time becomes a countdown, a status
+    // word shows in its own machine state, a "Label | value" row draws only for a number, a
+    // total is grouped as "900,005", a short name shows beside the maps its side took, the
+    // round being played is an accent class, and a join link is a QR code.
+    const out: Record<string, string[]> = {};
+    for (const id of ['ss05', 'bug09', 'ig02', 'ig05', 'ig22', 'mr01', 'br01', 'jc02']) out[id] = await unpaintedOn(page, id);
+    expect(out).toEqual({ ss05: [], bug09: [], ig02: [], ig05: [], ig22: [], mr01: [], br01: [], jc02: [] });
+  });
+
+  test('each of them still fails when the field is drawn nowhere', async ({ page }) => {
+    // The mutation half: the new ways of proving a field reached the screen must not prove it
+    // for a field that did not. The ss05 case hides a headline while the countdown ticks, so the
+    // frame keeps changing on its own; the lt11 case toggles a class on EVERY update, so a
+    // comparison that read one update apart would see the hidden field "move" it.
+    expect(await unpaintedOn(page, 'bug09', { css: '.corner-bug-name { display: none !important; }' })).toContain('f2');
+    expect(await unpaintedOn(page, 'mr01', { css: '.esports-score-row-mark { display: none !important; }' })).toContain('f3');
+    expect(await unpaintedOn(page, 'ig02', { css: '#infographic-bars { display: none !important; }' })).toContain('f0');
+    expect(await unpaintedOn(page, 'jc02', { css: '.audience-join-qr { display: none !important; }' })).toContain('f0');
+    expect(await unpaintedOn(page, 'ss05', { css: '#f0 { display: none !important; }' })).toContain('f0');
+    expect(await unpaintedOn(page, 'br01', { js: 'applyRound = function () {}; compRepaint = function () {};' })).toContain('f2');
+    // The cursor's class still moves here, but no rule paints it any more: a class is not a pixel.
+    expect(await unpaintedOn(page, 'br01', { cssReplace: ['-round-on', '-round-unstyled'] })).toContain('f2');
+    expect(
+      await unpaintedOn(page, 'lt11', {
+        css: '#f1 { display: none !important; }',
+        js: '(function () { var u = window.update; window.update = function (d) { u(d); document.body.classList.toggle("flip"); }; })();',
+      }),
+    ).toContain('f1');
+  });
+});
+
 // ── The arrow walk: gate 3's promise, measured ──────────────────────────────────────────────
 //
 // The fixture is the vote-show proof case (e2e/fixtures/agent-made/), two graphics an agent

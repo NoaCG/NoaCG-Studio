@@ -23,7 +23,7 @@ import words from './words.json';
 import type { AssemblerId, Zone9 } from '../../model/wizard';
 import type { AnimCall } from '../../blocks/animData';
 import type { FieldKindSpec, PaintRule } from '../../blocks/behaviourData';
-import type { TypeControlEvent, TypeMachine } from '../types/graphicType';
+import type { TypeControlEvent, TypeMachine, TypeOption } from '../types/graphicType';
 import type { DesignSvgCredits } from '../importedDesign/designTypes';
 
 /** One role a recipe asks the artwork for. */
@@ -209,13 +209,8 @@ export interface RecipeContext {
   credits?: DesignSvgCredits;
 }
 
-export interface RecipeOption {
-  key: string;
-  label: string;
-  /** What ticking it does, in the author's words - the mapping step's ⓘ. */
-  hint: string;
-  default: boolean;
-}
+/** A recipe's checkbox: the same shape as a catalog type's setup option. */
+export type RecipeOption = TypeOption;
 
 export interface BehaviourRecipe {
   id: string;

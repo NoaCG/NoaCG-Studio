@@ -24,6 +24,10 @@ const CONFIRM_MS = 2000;
  *   production (the durable store confirms a write after the call returns — see
  *   model/durableStore.ts); on a full quota, closing the menu and flashing ✓ would report a
  *   save that never happened.
+ * - **Adding again asks first when it drops a field a cue uses** (`drops`, the question Update
+ *   asks, control/addAgainDrops.ts): the first press on that production arms it and names the
+ *   fields, a second press adds, closing the menu cancels. It is asked again on the second press,
+ *   so a cue edited in between is never added over unsaid.
  * - **Direction is measured** — see LibMenu. This picker's most important caller is the bulk
  *   bar, which floats at the bottom of the viewport.
  */
@@ -42,6 +46,7 @@ export default function ProductionPicker({
   emptyHint = 'No productions yet — name one below.',
   onAdd,
   onCreate,
+  drops,
 }: {
   open: boolean;
   onOpenChange: (next: boolean) => void;
@@ -62,11 +67,16 @@ export default function ProductionPicker({
   /** Mint a production and pool into it. Answers the same question `onAdd` does — the callers
    *  that navigate away on success do it from here. */
   onCreate: (name: string) => Promise<boolean>;
+  /** What adding to this production would drop (control/addAgainDrops.ts), or null. */
+  drops?: (showId: string) => string | null;
 }) {
   const [newName, setNewName] = useState('');
   const [confirming, setConfirming] = useState(false);
   const confirmTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current); }, []);
+  /** The production whose add waits on the dropped-field question, and the question it was. */
+  const [armed, setArmed] = useState<{ showId: string; sentence: string } | null>(null);
+  useEffect(() => { if (!open) setArmed(null); }, [open]);
 
   // Read the productions only while the menu is open: this component renders once per library
   // row, and a closed picker must cost nothing to have on screen.
@@ -76,6 +86,9 @@ export default function ProductionPicker({
     : new Set<string>();
 
   const pick = async (showId: string, showName: string) => {
+    const sentence = drops?.(showId) ?? null;
+    if (sentence && (armed?.showId !== showId || armed.sentence !== sentence)) { setArmed({ showId, sentence }); return; }
+    setArmed(null);
     const landed = await onAdd(showId, showName);
     if (!landed) return; // the surface has already raised the failure; leave the menu standing
     onOpenChange(false);
@@ -126,12 +139,14 @@ export default function ProductionPicker({
           <button
             key={s.id}
             role="menuitem"
+            className={armed?.showId === s.id ? 'armed' : undefined}
             onClick={() => void pick(s.id, s.name)}
             title={containing.has(s.id) ? 'Already in this production — adds/updates its copy' : `Add to "${s.name}"`}
           >
             <IconTv />
             {s.name}
             {containing.has(s.id) ? <span className="muted"> · in it</span> : null}
+            {armed?.showId === s.id && <span className="lib-menu-drops" data-testid="production-drops">{armed.sentence} Update?</span>}
           </button>
         ))}
         <div className="lib-menu-new">

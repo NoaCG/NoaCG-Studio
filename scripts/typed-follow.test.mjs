@@ -1,0 +1,343 @@
+// guards: src/control/typedFollow.ts, src/control/typedSend.ts
+//
+// A TYPED OGRAF GRAPHIC ON AIR FOLLOWS ITS BOUND VALUES (#1760), in Node: the follow sends the
+// envelope the graphic aired again, with the tree's new typed values at its bound fields, whenever
+// they differ from what it airs; never text, never the cue's unsent edits. Published, only the page
+// whose own command last aired that graphic's typed data follows it, and again after it reloads
+// (#3085). The browser walks are
+// e2e/ograf-controls.spec.ts (unpublished) and e2e/configured/ograf-typed-data.spec.ts (a
+// published source on the real log).
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
+
+const { OGRAF_STANDARD, TYPED_VERSION, TYPED_READER, describeOgraf, readOgrafDeclared } = await import('../src/model/ografTyped.ts');
+const { typedSendFor, typedOutputsFor } = await import('../src/control/typedSend.ts');
+const { createTypedFollow } = await import('../src/control/typedFollow.ts');
+
+const manifest = { id: 'stranger-score', name: 'Score', main: 'graphic.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', required: ['title'], properties: { title: { type: 'string' }, round: { type: 'integer', minimum: 0 } } } };
+const declared = readOgrafDeclared({ v: 1, manifest });
+const schema = describeOgraf(manifest).schema;
+const envelope = (values) => ({ v: TYPED_VERSION, kind: 'values', standard: OGRAF_STANDARD.commit, schema, values });
+const bindings = { Results: { round: 'match.round' } };
+const joined = { showId: 's1', status: 'joined', peers: [{ kind: 'output', name: 'A', typed: TYPED_READER }] };
+
+/** A page: its tree, what each graphic aired, its Presence, and the follow's sends and refusals.
+ *  A send airs at once, as the page's own send does. */
+function page({ published = false } = {}) {
+  const follow = createTypedFollow();
+  const sent = [];
+  const refused = [];
+  const state = { tree: { match: { round: 2 } }, treeRead: true, presence: joined, typedAired: { Results: envelope({ title: 'Final', round: 2 }) } };
+  const pass = () =>
+    follow.pass(
+      {
+        typedAired: state.typedAired,
+        unpublished: !published,
+        readable: !published || state.treeRead,
+        decide: (graphic, aired) => typedSendFor({ typed: aired }, { declared, bindings: bindings[graphic], tree: state.tree, treeRead: state.treeRead, published: false, presence: joined, showId: 's1' }),
+        outputs: () => typedOutputsFor({ published, presence: state.presence, showId: 's1' }),
+      },
+      {
+        send: async (graphic, typed) => {
+          sent.push({ graphic, typed });
+          if (state.airsAtSend !== false) state.typedAired = { ...state.typedAired, [graphic]: typed };
+          return state.leaves !== false;
+        },
+        refused: (graphic, reason) => refused.push(`${graphic}: ${reason}`),
+      },
+    );
+  const mine = new Set();
+  const hear = (msg, own) => {
+    if (own) mine.add(msg);
+    follow.heard([{ graphic: 'Results', msg }], (m) => mine.has(m));
+  };
+  return { follow, state, pass, hear, sent, refused };
+}
+
+test('a moved bound number airs as a number in the aired envelope, once; air already holding it sends nothing', () => {
+  const p = page();
+  p.pass();
+  assert.deepEqual(p.sent, [], 'air holds the tree');
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  p.pass();
+  assert.equal(p.sent.length, 1, 'once: the send airs it');
+  assert.equal(p.sent[0].graphic, 'Results');
+  assert.deepEqual(p.sent[0].typed.values, { title: 'Final', round: 3 });
+  assert.equal(typeof p.sent[0].typed.values.round, 'number');
+  p.state.tree = { match: { round: 3 }, other: 1 };
+  p.pass();
+  assert.equal(p.sent.length, 1, 'an unbound part of the tree moving sends nothing');
+});
+
+test('the base is what the graphic airs, never its cue now; a tree that moved before the first look is caught up', () => {
+  const p = page();
+  p.state.typedAired = { Results: envelope({ title: 'Edited on air', round: 1 }) };
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values), [{ title: 'Edited on air', round: 2 }]);
+});
+
+test('a value the schema refuses sends nothing and says so once per reason, then follows the next good value', () => {
+  const p = page();
+  p.state.tree = { match: { round: 'three' } };
+  p.pass();
+  p.pass();
+  p.state.tree = { match: { round: 'four' } };
+  p.pass();
+  assert.deepEqual(p.sent, []);
+  assert.equal(p.refused.length, 1);
+  assert.match(p.refused[0], /^Results: round/);
+  p.state.tree = { match: { round: 6 } };
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values.round), [6]);
+});
+
+test('published: only the page whose own typed command last aired the graphic follows it', () => {
+  const p = page({ published: true });
+  p.state.tree = { match: { round: 4 } };
+  p.pass();
+  assert.deepEqual(p.sent, [], 'a page that opened after the Take follows nothing');
+  p.hear({ t: 'update', data: {}, typed: envelope({ title: 'Final', round: 2 }) }, true);
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values.round), [4], 'its own Take heard back: it follows, and catches up');
+  // Another page's Update hands the graphic to that page.
+  p.hear({ t: 'update', data: {}, typed: envelope({ title: 'Final', round: 4 }) }, false);
+  p.state.tree = { match: { round: 5 } };
+  p.pass();
+  assert.equal(p.sent.length, 1);
+  // A native or untyped command decides nothing.
+  p.hear({ t: 'update', data: { f0: 'x' } }, true);
+  p.pass();
+  assert.equal(p.sent.length, 1);
+});
+
+test('published: outputs that cannot read typed data yet hold the follow, said once; it goes when they can', () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, typed: envelope({ title: 'Final', round: 2 }) }, true);
+  p.state.presence = { ...joined, status: 'joining' };
+  p.pass();
+  assert.deepEqual(p.refused, [], 'nothing moved: nothing to say');
+  p.state.tree = { match: { round: 7 } };
+  p.pass();
+  p.pass();
+  assert.deepEqual(p.refused, ['Results: Typed data waits until this page can see its outputs.']);
+  assert.deepEqual(p.sent, []);
+  p.state.presence = joined;
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values.round), [7]);
+  // A tree still loading is nothing to follow.
+  p.state.treeRead = false;
+  p.state.tree = {};
+  p.pass();
+  assert.equal(p.sent.length, 1);
+});
+
+test('published: a send that airs only at its echo is not sent again meanwhile; one that did not leave is tried again', async () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, typed: envelope({ title: 'Final', round: 2 }) }, true);
+  p.state.airsAtSend = false;
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  p.pass();
+  assert.equal(p.sent.length, 1, 'in flight: the same values go once');
+  p.state.typedAired = { Results: p.sent[0].typed };
+  p.pass();
+  assert.equal(p.sent.length, 1);
+  p.state.leaves = false;
+  p.state.tree = { match: { round: 4 } };
+  p.pass();
+  await new Promise((r) => setTimeout(r));
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values.round), [3, 4, 4], 'a send that did not leave goes again');
+});
+
+test('published: a command heard again on its second road does not undo a newer hand-over', () => {
+  const p = page({ published: true });
+  const mineMsg = { t: 'update', data: {}, oid: 'a1', typed: envelope({ title: 'Final', round: 2 }) };
+  p.hear(mineMsg, true);
+  p.hear({ t: 'update', data: {}, oid: 'b1', typed: envelope({ title: 'Final', round: 2 }) }, false);
+  p.hear({ ...mineMsg }, true); // the durable row of this page's own command, after the other's
+  p.state.tree = { match: { round: 5 } };
+  p.pass();
+  assert.deepEqual(p.sent, [], 'the other page follows it now');
+});
+
+// A RELOAD KEEPS THE FOLLOW (#3085). The tab keeps the log id of its own last typed command per
+// graphic (`TabMemory`, session storage in the page); a reloaded page reads that graphic's rows from
+// there (`restoreTab`) and follows it again unless a newer typed command came from elsewhere, once
+// the tab's lock (`alone`) proves no duplicated tab holds the same memory.
+const { restoreTab } = await import('../src/control/typedFollow.ts');
+const typedRow = (id, oid, round) => ({ graphic: 'Results', id, msg: { t: 'update', data: {}, oid, typed: envelope({ title: 'Final', round }) } });
+const memoryOf = (kept = {}) => ({ kept: () => ({ ...kept }), keep: (graphic, id) => (kept[graphic] = id) });
+
+/** A page that aired the graphic, then a reload of it: a fresh follow over the same tab memory. */
+async function reloaded(log, { kept = { Results: 10 }, upTo = 20 } = {}) {
+  const memory = memoryOf(kept);
+  const p = page({ published: true });
+  const follow = createTypedFollow(memory);
+  p.follow.heard = follow.heard;
+  const reads = [];
+  await restoreTab(follow, memory, upTo, async (graphic, after) => {
+    reads.push(`${graphic}>${after}`);
+    return log.filter((row) => row.graphic === graphic && row.id > after);
+  });
+  return { p, follow, reads, memory };
+}
+const passWith = (p, follow) =>
+  follow.pass(
+    {
+      typedAired: p.state.typedAired,
+      unpublished: false,
+      readable: true,
+      decide: (graphic, aired) => typedSendFor({ typed: aired }, { declared, bindings: bindings[graphic], tree: p.state.tree, treeRead: true, published: false, presence: joined, showId: 's1' }),
+      outputs: () => typedOutputsFor({ published: true, presence: joined, showId: 's1' }),
+    },
+    { send: async (graphic, typed) => (p.sent.push({ graphic, typed }), true), refused: () => {} },
+  );
+
+test('a page keeps the log id of its own typed command heard back on the durable row, never another page\'s', () => {
+  const memory = memoryOf();
+  const follow = createTypedFollow(memory);
+  const mine = typedRow(10, 'a1', 2);
+  follow.heard([{ graphic: 'Results', msg: mine.msg }], () => true); // the broadcast: no id yet
+  follow.heard([mine], () => true);
+  follow.heard([typedRow(11, 'b1', 2)], () => false);
+  assert.deepEqual(memory.kept(), { Results: 10 });
+});
+
+test('reload: the page whose tab last aired the graphic follows it again once its lock is held, and not before', async () => {
+  // Before the fix a reloaded page learned nothing from the log, so nothing followed.
+  const { p, follow, reads } = await reloaded([typedRow(10, 'a1', 2), { graphic: 'Results', id: 12, msg: { t: 'play' } }]);
+  assert.deepEqual(reads, ['Results>9'], 'one read, from the kept row');
+  p.state.tree = { match: { round: 5 } };
+  passWith(p, follow);
+  assert.deepEqual(p.sent, [], 'not before the lock says this page alone holds the memory');
+  follow.alone(true);
+  passWith(p, follow);
+  assert.deepEqual(p.sent.map((s) => s.typed.values), [{ title: 'Final', round: 5 }]);
+});
+
+test('reload: a duplicated tab (the lock held elsewhere) follows nothing the tab it copied aired', async () => {
+  const { p, follow } = await reloaded([typedRow(10, 'a1', 2)]);
+  follow.alone(false);
+  p.state.tree = { match: { round: 5 } };
+  passWith(p, follow);
+  assert.deepEqual(p.sent, []);
+});
+
+test('reload: a newer typed command from another page or a data road after the kept row hands the graphic over', async () => {
+  const { p, follow } = await reloaded([typedRow(10, 'a1', 2), typedRow(15, 'b1', 3)]);
+  follow.alone(true);
+  p.state.tree = { match: { round: 5 } };
+  passWith(p, follow);
+  assert.deepEqual(p.sent, []);
+});
+
+test('reload: a read that failed, does not start at the kept row, or stops short of the head restores nothing', async () => {
+  for (const [why, log, upTo] of [
+    ['failed (an empty answer)', [], 20],
+    ['another production\'s row at that id', [typedRow(11, 'x1', 2)], 20],
+    ['a full page short of the head', Array.from({ length: 500 }, (_, i) => (i === 0 ? typedRow(10, 'a1', 2) : { graphic: 'Results', id: 10 + i, msg: { t: 'next' } })), 5000],
+  ]) {
+    const { p, follow } = await reloaded(log, { upTo });
+    follow.alone(true);
+    p.state.tree = { match: { round: 5 } };
+    passWith(p, follow);
+    assert.deepEqual(p.sent, [], why);
+  }
+});
+
+test('reload: a typed command heard live before the boot read lands stands; a lock held first counts at once', async () => {
+  const memory = memoryOf({ Results: 10 });
+  const p = page({ published: true });
+  const follow = createTypedFollow(memory);
+  follow.alone(true);
+  follow.heard([typedRow(30, 'c1', 2)], () => false);
+  await restoreTab(follow, memory, 20, async () => [typedRow(10, 'a1', 2)]);
+  p.state.tree = { match: { round: 5 } };
+  passWith(p, follow);
+  assert.deepEqual(p.sent, [], 'the live command is newer than anything the boot read');
+
+  const again = await reloaded([typedRow(10, 'a1', 2)]);
+  again.follow.alone(true);
+  again.p.state.tree = { match: { round: 6 } };
+  passWith(again.p, again.follow);
+  assert.equal(again.p.sent.length, 1);
+});
+
+test('a duplicated tab drops the memory it copied from a page still open; a reload keeps it', async () => {
+  const { tabMemory, openTabPage } = await import('../src/control/typedFollow.ts');
+  const storage = new Map();
+  const listeners = { pagehide: new Set(), pageshow: new Set() };
+  const tab = {
+    storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) },
+    on: (event, listener) => (listeners[event].add(listener), () => listeners[event].delete(listener)),
+  };
+  const fire = (event) => [...listeners[event]].forEach((l) => l());
+  openTabPage('s1', tab);
+  tabMemory('s1', tab).keep('Results', 10);
+  // A reload: the old page goes (pagehide), the new one opens in the same storage.
+  fire('pagehide');
+  openTabPage('s1', tab);
+  assert.deepEqual(tabMemory('s1', tab).kept(), { Results: 10 }, 'a reload keeps it');
+  // A duplicate: a copy of the storage while this page is still open.
+  const copy = { ...tab, storage: (() => { const m = new Map(storage); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; })() };
+  openTabPage('s1', copy);
+  assert.deepEqual(tabMemory('s1', copy).kept(), {}, 'the copy drops what its tab never aired');
+  // Into the back-forward cache and back: still the same open page.
+  fire('pagehide');
+  fire('pageshow');
+  assert.equal(storage.get('noacg-typed-follow:s1:open'), '1');
+});
+
+test('a duplicated tab takes its own follow lock, and keeps it through its own reload (#3098)', async () => {
+  const { tabMemory, openTabPage } = await import('../src/control/typedFollow.ts');
+  const page = (storage) => {
+    const listeners = { pagehide: new Set(), pageshow: new Set() };
+    return {
+      storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) },
+      on: (event, listener) => (listeners[event].add(listener), () => listeners[event].delete(listener)),
+      fire: (event) => [...listeners[event]].forEach((l) => l()),
+    };
+  };
+  // A reload: the old page goes (pagehide, then its listeners with it), the new one opens.
+  const reload = (tab, open) => {
+    tab.fire('pagehide');
+    open.close();
+    return openTabPage('s1', tab);
+  };
+  const storage = new Map();
+  const tab = page(storage);
+  let original = openTabPage('s1', tab);
+  tabMemory('s1', tab).keep('Results', 10);
+  const first = original.lock;
+  assert.match(first, /^noacg-typed-follow:s1:[a-z0-9]{8,32}$/);
+  original = reload(tab, original);
+  assert.equal(original.lock, first, 'a reload keeps its lock');
+  // A duplicate of the page still open: a copy of its storage.
+  const copyStorage = new Map(storage);
+  const copyTab = page(copyStorage);
+  let copy = openTabPage('s1', copyTab);
+  assert.notEqual(copy.lock, first, 'the copy takes its own lock');
+  assert.deepEqual(tabMemory('s1', copyTab).kept(), {}, 'and drops what its tab never aired');
+  const copyLock = copy.lock;
+  tabMemory('s1', copyTab).keep('Results', 20);
+  copy = reload(copyTab, copy);
+  assert.equal(copy.lock, copyLock, 'a reload of the copy keeps its own lock');
+  assert.deepEqual(tabMemory('s1', copyTab).kept(), { Results: 20 }, 'and its own memory');
+  original = reload(tab, original);
+  assert.equal(original.lock, first, 'the original keeps its lock');
+  assert.deepEqual(tabMemory('s1', tab).kept(), { Results: 10 });
+  // A copy whose storage cannot remove: it keeps the memory, so it keeps the copied lock too.
+  const stuck = page(new Map(storage));
+  stuck.storage.removeItem = () => {
+    throw new Error('denied');
+  };
+  assert.equal(openTabPage('s1', stuck).lock, first, 'a copy that kept the memory shares the lock');
+  // No storage to keep it in: a lock for this page alone.
+  const bare = openTabPage('s1', null);
+  assert.match(bare.lock, /^noacg-typed-follow:s1:[a-z0-9]{8,32}$/);
+  bare.close();
+});

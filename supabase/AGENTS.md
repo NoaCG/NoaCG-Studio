@@ -188,11 +188,92 @@ refuses the same file after the landing, overridable with `--allow NNNN` like an
 reviewer sees it, for a real backfill. Keep the short `lock_timeout`; a longer one is a lock queue
 again.
 
-**A lock-timeout failure is not a broken migration.** `db:push` recognises SQLSTATE `55P03`, waits
-and retries twice, and if the table is still held it says `LOCK TIMEOUT`: nothing in that file
+**A lock-timeout failure is not a broken migration.** `db:push` recognises SQLSTATE `55P03` (and,
+in a tail of a gated live-path file, a `57014` statement timeout, which there can only be a lock
+wait), waits and retries twice, and if the table is still held it says `LOCK TIMEOUT`: nothing in that file
 applied, the files before it did (each with its ledger row), and the next landing, or a re-run of
 the post-land job, pushes it again. Post-land still goes red, because the app that landed may need
 the migration.
+
+## A live-path file holds a Take for a fifth of a second at most
+
+From `FIRST_LIVE_SAFE_MIGRATION` on, a live-path file is held to L3 of
+`docs/work-specs/live-safe-migrations/spec.md` by `liveLockProblems` in `scripts/db-push.mjs`,
+which holds the figures. Older files are grandfathered. The live functions give up on their own
+locks quickly (0071), so a migration that made a Take wait as long would fail it.
+
+**The tail** is everything from the first statement that locks an existing live-path table at
+SHARE or stronger (a trigger, a policy, most `alter table`s, a plain index, a form the gate does not
+know) to the commit. A client waits at most for the tail. So write the file in this order: both
+timeouts; functions, new tables, self-checks and `do` blocks, which lock no client's table; both
+timeouts again, the `statement_timeout` above the `lock_timeout` so a lock it cannot get fails as
+`55P03`; the triggers, policies and `alter table`s; last, a shorter `statement_timeout` for the
+CLI's ledger insert, which runs under the last setting. The gate's passing fixture in
+`scripts/db-push.test.mjs` (`GOOD`) is the worked example.
+
+**The build refuses** (`scripts/db-push.test.mjs`; `db:push` refuses the same file):
+
+- a `lock_timeout` above `LIVE_LOCK_TIMEOUT_MS` in force at any statement, except a concurrent
+  index build's own;
+- a tail not preceded immediately by both settings, or whose first statement's `statement_timeout`
+  is not above its `lock_timeout`;
+- tail `statement_timeout`s, the ledger insert's included, that sum above `LIVE_TAIL_BUDGET_MS`, or
+  above the shortest lock timeout a live function sets for itself (read from the migrations) less
+  `LIVE_MARGIN_MS`;
+- a `do` block, `select`, insert, update or delete inside the tail;
+- anywhere in the file, an update, delete, upsert, locking read or live-function call on rows the
+  file did not insert first (in a `do` body too). Order counts, and only a plain `insert ... values`
+  without `on conflict` counts, so a self-check inserts its throwaway production first and
+  probes after (0075's shape);
+- work that grows with a live-path table: a type change, `set not null`, a constraint without
+  `not valid`, a unique or primary key, a generated, identity or serial column, a default that
+  calls a function other than `now()`, a plain `create index` (build it concurrently, 0074), a
+  rewrite, an `insert ... select` from a live-path table. A backfill on one has no route yet.
+
+A concurrent index build splits the file where the CLI commits, so each part has its own tail.
+
+**What it does not see**: other tables a live function reads (`team_members` behind
+`is_team_member`); a lock taken inside a function the file calls. The quiet window still holds
+every live-path file (next section).
+
+## A live-path file declares its kind
+
+From `FIRST_LIVE_SAFE_MIGRATION` on, the header line names one of L2's three kinds
+(`docs/work-specs/live-safe-migrations/spec.md`), and the build and `db:push` refuse a file whose
+kind does not fit what it does (`liveKindNeeds` and `liveKindProblems` in `scripts/db-push.mjs`):
+
+```sql
+-- live-path add: a new table control_cue_notes keyed to control_shows (on delete cascade)
+-- live-path change: control_send_seq's body replaced, signature and grants unchanged
+-- live-path cleanup: drops control_send(text, jsonb); unused since 3c5a9e1
+```
+
+- **add**: only new names no running client can call: a new function name, table, view or column
+  (unless it is `not null` without a default, or carries an inline constraint), a non-unique
+  index, a new permissive policy on a new Realtime topic, and a foreign key to a live table only
+  with `on delete cascade` or `on delete set null` to its primary key.
+- **change**: alters what an existing live object does or answers: a replaced, re-created or
+  overloaded function, a new trigger, constraint, default, unique index, grant or permissive
+  policy on an existing live table, a write to its rows, an existing live table added to the
+  Realtime publication.
+- **cleanup**: removes or narrows: a drop, a revoke, a restrictive policy, any changed policy (the
+  check cannot tell a tighter predicate; widen with a new permissive policy instead), any new or
+  changed policy on an existing Realtime topic, and a form the check does not know. Its header
+  ends with `; unused since <commit>`.
+
+A change and a cleanup need different proofs, so they go in separate files; an add fits either.
+A rename, or a move to another schema, is refused in every kind: add the new name, clean up the
+old one later. The kind is judged
+per object, before and after the file, replayed from the earlier migrations, so a drop and
+re-create, or a revoke the file grants back as it was (0134's shape), counts as what it nets to.
+
+**What it does not see**: what a replaced function body now answers (that is the old-build leg,
+L4: a pull request adding a live-path file runs `scripts/surface-legs.mjs` on a local stack, which
+compares the real catalog diff with the kind and proves production's build and the released
+Companion module still work against it); privileges per overload (they are kept per function name); grants on objects no migration
+created, other than what earlier migrations granted. Today the kind is declared and checked only:
+every live-path file still waits for the quiet window ("Live-path migrations wait for a quiet
+window").
 
 ## A concurrent statement runs on its own
 
@@ -238,11 +319,31 @@ changed signature fails every send from an open page, and 0066 revoked a read re
 - `realtime.messages`, whose policies admit the `cmd-`, `log-`, `live-` and `seq-` topics;
 - the functions the policies and triggers on those tables call: `is_suspended`, `feature_denied`,
   `is_team_member`, `set_updated_at`, and the guard `production_authoring_guard` (0115). These count only when a statement is about them (defining,
-  altering, dropping, granting or revoking), not when a policy elsewhere calls one.
+  altering, dropping, granting or revoking), not when a policy elsewhere calls one;
+- **what the live clients call, derived** (`scripts/live-surface.mjs`): every function, table,
+  column and Realtime topic the output renderer, the production page, the hosted control page,
+  `/bridge` and the Companion module call, now or ever on `main` (`panel_press`, `team_production_store`,
+  `auto_publish_state`, `pnp-`, ...), what the `/api` routes they call use (`/api/data/*`, not
+  the editor's `/api/ai/*`), and what those functions' bodies read, write and call
+  (`panel_keys`, `panel_room_live`, `system_settings`). A new `rpc('x')` in one of them makes `x` live-path with no
+  edit to `db-push`. A client function counts like the functions above. A client table counts
+  where the statement acts on it: after `table`, `into`, `update`, `delete from`, `references`,
+  `truncate` or `view`, or the `on` of a policy, trigger, index, rule, grant or revoke, not where a
+  policy or view only reads it. Any client name in a `drop`, `grant` or `revoke` list counts.
+  Nothing reached is left out by name: a call only the join page makes (`audience_vote`) lives in
+  `src/audience/joinClient.ts`, which no live page imports. `npm run check:live-surface` prints the whole surface. Files before
+  `FIRST_LIVE_SAFE_MIGRATION` answer the header rule for the server half only; the hold counts both.
+
+**The record.** `scripts/live-surface.json` lists every client name `main` has called, so a call a
+later build deletes stays live while old pages may still make it. The build fails when a live
+client calls a name the record lacks: run `npm run check:live-surface -- --write` and commit the
+file. It also fails when the record lost a name `origin/main` records. A name leaves only through
+a cleanup migration's dependency proof (L5), which is not built yet, so for now none leaves.
 
 A `create`, `alter`, `drop`, `grant`, `revoke`, `insert`, `update`, `delete` or `truncate` that
 names one of these makes the migration live-path. That includes a foreign key to `control_shows`,
-which locks it. From `0068` on, such a file says so in its header comment:
+which locks it. From `0068` on, such a file says so in its header comment (from
+`FIRST_LIVE_SAFE_MIGRATION` on, with its kind: "A live-path file declares its kind"):
 
 ```sql
 -- live-path: two policies on realtime.messages for the live- topics
@@ -256,11 +357,27 @@ cue, or a command or renderer report in those ten minutes (a data feed's rows do
 no command head to tell (`QUIET_WINDOW_SQL` in `scripts/db-push.mjs`). A heartbeat alone is not
 enough: a CasparCG server left running with the output loaded beats for days after the show, and
 held 0102 and 0104 until they were applied by hand. Quiet, it applies (its `lock_timeout` still protects it). Not quiet, or the window could not be read, it
-HOLDS that file and everything after it, prints the live production ids and the command to apply
-it, and exits 0 with a warning: the landed app must work without it. The next landing retries.
+HOLDS that file, prints the live production ids and the command to apply it, and exits 0 with a
+warning: the landed app must work without it. The next landing retries, and so does
+`.github/workflows/held-retry.yml` on a schedule while anything is held (L7), so a hold whose
+show has ended applies soon after with nobody landing.
 It exits 1, so post-land goes red and reaches a person the way a refusal does, when the hold is
-older than a day or when an ordinary migration now waits behind it (that one's app may need it).
-Both alarms fire only when post-land runs, which is on a landing; the quiet window cannot see an
+older than a day or when an ordinary migration now waits with it (that one's app may need it).
+
+**What waits with it** (L7 of `docs/work-specs/live-safe-migrations/spec.md`). A later file waits
+only if it touches the held file: it changes something the held file uses, or uses something the
+held file changes, or its objects cannot be read (dynamic SQL, `alter default privileges`, a form
+the check does not know). "Uses" counts what a function it names reads, a table's triggers,
+policies and cascading foreign keys, and rows a self-check writes (`migrationObjects` in
+`scripts/db-push.mjs`). A file that waits joins the hold, so a file touching it waits too. Every
+other later file applies past the hold, and the held file applies later out of number order
+(`db push --include-all`). Two files that only read the same thing do not wait for each other.
+A pending file below a version the project already holds is refused (`out-of-order`, `--allow`
+overrides) if it touches one of those later files, so a late-landing branch cannot reorder them.
+The report, `--dry-run` included, lists each file held and why, and the files applied past it.
+Both alarms fire on the first landing or scheduled retry that finds them. A retry reports an
+alarm an earlier run already raised as a warning instead of failing on every tick; a new or
+changed alarm fails at once (until L8 retires the red alarm). The quiet window cannot see an
 operator page that is open but idle, which is why the change must stay backwards compatible anyway.
 
 **Applying it now**: `npm run db:push -- --live 0068`, at a moment you judge safe. It prints who is

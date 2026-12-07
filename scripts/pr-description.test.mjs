@@ -103,6 +103,6 @@ test('queueing again rewrites a description we wrote, and never one a person typ
   assert.equal(isGeneratedBody(pullRequestBody({ subjects: ['a'], tested: 't' })), true);
   assert.equal(isGeneratedBody(''), true, 'an empty body is ours to fill');
   assert.equal(isGeneratedBody('Landed by the queue (`npm run queue:merge`). reviewed by /check at abc (pass).'), true, 'the pre-marker one-liner');
-  assert.equal(isGeneratedBody('Mirko: hold this one until the demo is over.'), false);
+  assert.equal(isGeneratedBody('Alex: hold this one until the demo is over.'), false);
   assert.ok(pullRequestBody({ subjects: ['a'], tested: 't' }).includes(GENERATED_MARKER));
 });

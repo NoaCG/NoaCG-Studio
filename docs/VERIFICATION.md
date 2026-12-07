@@ -272,8 +272,9 @@ are in `e2e/AGENTS.md`.
   start, trust Vite's own banner in `preview_logs` over any reported port. A measurement against
   someone else's source is not a measurement.
 - **A dev server on this checkout's port blocks this checkout's e2e runs** until it is stopped.
-  The guard's port check refuses them on purpose, because Playwright would otherwise adopt that
-  server and its env instead of starting one with the offline-pinned vars. So a sweep session and
+  The guard's port check refuses them early, because the suites never adopt a server they did not
+  start (its api/ handlers could hold a real backend and admin key, #2511) and would fail on the
+  busy port anyway. So a sweep session and
   a suite session in the same worktree are mutually exclusive: stop the server before running
   specs.
 
@@ -618,7 +619,7 @@ than a goal, and the roadmap holds only what is not done.
 > ## Quality bar (always-on)
 >
 > The full procedure is `docs/VERIFICATION.md`; what this file adds is the one bar nothing there
-> enforces: **the live suite runs against the real project before a class, and again after any
+> enforces: **the live suite runs against the real project before a live production, and again after any
 > change to publish, output or the topbar.** It only ever runs by hand, so nothing reports the rot
 > it finds - the 2026-08-08 run went 7 of 18 before repair.
 
@@ -973,7 +974,7 @@ and, by the time this was checked, had produced **zero** runs. All 16 were `work
 several of them green, so the suite read as thoroughly exercised while the nightly signal it
 exists to BE had never fired once. The surfaces with no nightly verdict for those two days were
 the authenticated ones - account, community, moderation, the Pro wizard and the four
-hosted-playout walks the 2026-09-12 production is judged on.
+hosted-playout walks the first live production is judged on.
 
 ```bash
 gh run list --workflow=configured-suite.yml --event=schedule --limit 30   # empty

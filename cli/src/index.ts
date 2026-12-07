@@ -15,6 +15,7 @@ import { cliVersion } from './config.js';
 import { EXIT_OK, EXIT_USAGE, Out, parseArgs, type ParsedArgs } from './output.js';
 import { runDoctor } from './commands/doctor.js';
 import { runTypes } from './commands/types.js';
+import { runFonts } from './commands/fonts.js';
 import { runScaffold } from './commands/scaffold.js';
 import { runValidate } from './commands/validate.js';
 import { runInspect } from './commands/inspect.js';
@@ -41,11 +42,17 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
 
   doctor                         What browser and which NoaCG deployment (NOACG_URL) will be used.
   types                          The graphic types NoaCG knows: fields, events, designs, neutral scaffold.
+  fonts                          The bundled faces: id for --font, weights, whether digits hold one width.
+  fonts add "<family>" <dir>     Download a Google Fonts family into the package's fonts/ with its licence
+                                 text, and add its @font-face rules to template.css. A family whose open
+                                 licence cannot be checked is refused and nothing is written.
   scaffold --type <id> [--design <id>|neutral] [--name N] [--set key=value]... --out <dir>
   scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>
                                  Kinds: text lines number color select toggle image hidden.
                                  A select lists its options: "Pick:select=|A|B" (leading | = none).
-  scaffold --svg <file.svg> [--name N] --out <dir>
+  scaffold --svg <file.svg> [--fill] [--name N] --out <dir>
+                                 Your artwork as it is: layer names decide fields and behaviour;
+                                 prints the mapping. --fill fills empty boxes from layer positions.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]
@@ -75,7 +82,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  delivery; the same command again resumes it, never a second copy.
                                  --production also makes a production of them, ready to open.
   status <id>                    What a save or pack --save delivered, and whether it is there now.
-  bridge [--port 8899] [--origin URL]... [--vmix-port 8099] [--no-open] [--quiet] [--allow-public-osc]
+  bridge [--port 8899] [--origin URL]... [--vmix-port 8099] [--obs-config DIR] [--no-open] [--quiet] [--allow-public-osc]
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
                                  drive a playout server (docs/BRIDGE.md). 127.0.0.1 only.
   caspar status|send|play|stop   Talk AMCP to a CasparCG server from the terminal, no browser.
@@ -106,6 +113,7 @@ type Command = (args: ParsedArgs, out: Out) => Promise<number>;
 const COMMANDS: Record<string, Command> = {
   doctor: runDoctor,
   types: runTypes,
+  fonts: (args, out) => runFonts(args, out),
   scaffold: runScaffold,
   validate: runValidate,
   inspect: runInspect,

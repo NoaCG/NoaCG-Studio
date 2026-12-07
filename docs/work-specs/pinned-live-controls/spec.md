@@ -108,7 +108,7 @@ editor as today.
 [⟳ TAKE] [Re-take] [✎ Update] [» Next] [■ Out]
 LIVE
  ┌ 📌 Score banner · on air: Round 3 · ● Live ─────────────────┐
- │  Katri  − 12 +    Ben  − 9 +     ⚡ New game                  │
+ │  Alex   − 12 +    Ben  − 9 +     ⚡ New game                  │
  └──────────────────────────────────────────────────────────────┘
  ┌ Quiz board · on air: Q7 · Question ───────────────── selected ┐
  │  Pick: [A] [B●] [C] [D]   ⚡ Lock it in   ⚡ Reveal correct    │

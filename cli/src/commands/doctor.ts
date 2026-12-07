@@ -2,7 +2,9 @@
 //
 // It also answers a question nothing else on the machine answers: is what you are running CURRENT?
 // Two halves, both silent when there is nothing to say - the NoaCG plugins installed in Claude
-// Code or Codex (src/skillVersion.ts), and this CLI against the version it should be. With a
+// Code or Codex (src/skillVersion.ts), and this CLI against the version it should be. Beside them
+// it names every folder copy of the skill a session started here loads, current or not, so an
+// old plugin is not read as the skill the session follows. With a
 // plugin installed that is the plugin's own version: the noacg-mcp launcher runs only the CLI
 // version on its manifest and skips any other, and the skill tells the agent the same. With no
 // plugin it is npm's `latest` (src/npmLatest.mjs). Neither can fail the command: a version check
@@ -14,7 +16,8 @@ import { BridgeClient } from '../bridgeClient.js';
 import { browserExecutable, cliVersion, configDir, credentialsDir, noacgUrl, UNKNOWN_VERSION } from '../config.js';
 import { displayPrefix, resolveKey } from '../auth.js';
 import { fetchLatestVersion, isBehind } from '../npmLatest.mjs';
-import { installedPlugins, type InstalledPlugin } from '../skillVersion.js';
+import { folderSkills, installedPlugins, type FolderSkill, type InstalledPlugin } from '../skillVersion.js';
+import { skillDir } from './docs.js';
 import { EXIT_OK, EXIT_USAGE, refuseStrayArgs, type Out, type ParsedArgs } from '../output.js';
 
 /** The two lines one installed plugin earns when it is not the newest one that exists. */
@@ -29,11 +32,25 @@ function stalePluginLines(plugin: InstalledPlugin, cli: string, latest: string |
   const newest = behindNpm ? (latest as string) : cli;
   const source = behindNpm ? "npm's latest is" : 'this CLI ships';
   if (!isBehind(plugin.version, newest)) return null; // current, or a version nobody can order
-  const label = (plugin.kind === 'mcp' ? 'mcp plugin' : 'skill').padEnd(13);
+  // `skill plugin`, never bare `skill`: a session can follow a folder copy of the skill instead,
+  // and a bare label read as "your skill is out of date" to agents whose copy was current (#769).
+  const label = (plugin.kind === 'mcp' ? 'mcp plugin' : 'skill plugin').padEnd(13);
   return [
     `${label}${plugin.version} in ${plugin.harness}, but ${source} ${newest} - an installed plugin does not update itself unless its marketplace has auto-update on`,
     `             run: ${plugin.update}`,
   ];
+}
+
+/** The line one folder copy of the skill earns: always, because it names the copy a session
+ *  started here follows, which the plugin rows cannot. A copy older than this CLI says how to
+ *  replace it; the CLI ships the current skill folder itself. */
+function folderSkillLine(copy: FolderSkill, cli: string | null): string {
+  const who = copy.scope === 'project' ? `${copy.harness} sessions started here` : `every ${copy.harness} session`;
+  const version = copy.version ?? 'no version stated';
+  // A copy is called older only on a version that says so; an unpinned one makes no claim.
+  const behind = cli !== null && copy.version !== null && isBehind(copy.version, cli);
+  // A COPY, not a link: under npx the CLI's own folder is in a cache that can be cleaned away.
+  return `skill folder ${version} for ${who}: ${copy.path}${behind ? ` - older than this CLI's ${cli}; replace that folder with a copy of ${skillDir()}` : ''}`;
 }
 
 /** The CLI version the installed plugins run, or null with no plugin installed: the noacg-mcp
@@ -61,6 +78,8 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   const plugins = installedPlugins();
   report.skills = plugins.filter((p) => p.kind === 'skill');
   report.mcpPlugins = plugins.filter((p) => p.kind === 'mcp');
+  const copies = folderSkills();
+  report.skillFolders = copies;
   try {
     await launchBrowser();
     report.browser = browserLabel();
@@ -97,7 +116,9 @@ export async function runDoctor(args: ParsedArgs, out: Out): Promise<number> {
   // there, and instructing anybody from a fallback constant is the one thing these rows must not
   // do. Silence, exactly as for an unreadable install.
   const latest = report.latest as string | null;
-  if (cli !== UNKNOWN_VERSION) {
+  const knownCli = cli === UNKNOWN_VERSION ? null : cli;
+  for (const copy of copies) out.say(folderSkillLine(copy, knownCli));
+  if (knownCli) {
     // Silent when they match. Every installed plugin that is behind gets its own two lines,
     // because the command that fixes one harness does nothing for the other.
     for (const plugin of plugins) for (const line of stalePluginLines(plugin, cli, latest) ?? []) out.say(line);

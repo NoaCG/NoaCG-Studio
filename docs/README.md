@@ -141,7 +141,7 @@ Layers of documentation, top to bottom:
 | `BRAND_PLAN.md` | BINDING PLAN, owner-directed 2026-09-05: named brands (logo, colors, typeface, notes) made in a creator on Home, chosen from the wizard, the logo landing wherever a design declares a slot. Joins the four existing brand pieces into one; §10 holds the two wave rows; level 2 (the PDF brand bible) parked in §9. |
 | `SVG_ANIMATION_DIRECTION.md` | Design review 2026-08-28: how continuous on-air motion - moving patterns, looping accents, animated masks and glows - reaches an SVG-based graphic, given that SVG supplies artwork and layer structure and NoaCG supplies the motion. |
 | `SVG_STATES_FROM_ARTWORK.md` | Design picture 2026-09-01 (P2 round-2 input, awaiting the owner's §7 rulings): how an imported graphic's state moments become VISIBLE - the default-treatment / drawn-layer / naming ladder, and the artwork contract a student can follow. |
-| `TEAMS_PLAN.md` | P1 Teams design, 2026-09-01, AWAITING RATIFICATION (ratifying it flips P1 ACTIVE): server-authoritative team productions beside untouched personal libraries - teams, join codes, the CAS save story, and the three-student e2e. Mockups in `docs/design/teams/`. |
+| `TEAMS_PLAN.md` | P1 Teams design, 2026-09-01, AWAITING RATIFICATION (ratifying it flips P1 ACTIVE): server-authoritative team productions beside untouched personal libraries - teams, join codes, the CAS save story, and the three-user e2e. Mockups in `docs/design/teams/`. |
 | `INTERACTIVE_PLAYOUT_PLAN.md` | The durable tracker for the interactive-playout program: the controlled quiz workflow, the generic sports controller, the public audience page (Phase 5), moderation, and polls. |
 | `PRODUCTION_DATA_PLAN.md` | A production as a TREE OF LIVE VALUES its graphics read from, so an external system says "the home score is 4" and never "sb03 is on air". |
 | `CONTROL_PANEL_ROAD.md` | A PLAN, rewritten 2026-08-28 from the owner's brief. It builds nothing: how a user's own graphic gets a control panel, restated as a road. |
@@ -160,7 +160,6 @@ Layers of documentation, top to bottom:
 | `CATALOG_EXPANSION_PLAN.md` | The 2026-07-30 executive decision: the catalog does not primarily need more lower thirds, it needs coverage of complete production packages. |
 | `AI_LITE_BRAND_PLAN.md` | Lite brand graphics - beat free templates or ship nothing. Its own §2 value gate FAILED on the owner's blind ballot (2026-08-14); REVIVED by owner decision 2026-08-15 with a re-run of that same gate as the bar. |
 | `VERCEL_PRO_NO_OVERAGE_PLAN.md` | The operating plan for using the Pro subscription fully while keeping the bill at the fixed platform fee. Review on a Vercel pricing change or before enabling another paid service. |
-| `IBC_LISTING_CHECKLIST.md` | Getting NoaCG listed in the OGraf ecosystem, for one ~45-minute sitting. Everything a machine could check is checked; what remains is the owner's half. |
 | `CATALOG_LAZY_LOADING_PLAN.md` | **Design note only, nothing built.** The catalog is eagerly loaded for every visitor: `/app` boots 802 script modules in dev, 520 of them `src/templates`. **Production measured 2026-07-31: 1 171 KB transferred, 1 612 ms to a usable editor** — the "4.16 MB" in the first draft was the DECODED chunk, not the wire, and the note now says so. The stage-1 audit found the blocker is two declared values per variant, so the fix is small; the measurement says it is also **not urgent**, and the one reading that could change that (real mobile hardware) has never been taken. Two questions open for the owner: when, and category-vs-pack. |
 
 ## Rationale / historical (do not read as current behaviour)
@@ -183,7 +182,7 @@ Layers of documentation, top to bottom:
 | `TEMPLATE_TAXONOMY_PROPOSAL.md` | ADOPTED & IMPLEMENTED: the facet registries, declared meta and derivation behind the Browse storefront. All six §18 decisions accepted; §17 stages 1-5 shipped. |
 | `TEMPLATE_CATALOG_AUDIT.md` | The July 2026 catalog audit over 387 entries. §6 items 1 and 2 (the type floor, the automated gate) are done; every other finding still stands as written. |
 | `LOWER_THIRDS_REFERENCE_CORPUS.md` | Research notes on the ~170 MB commercial reference set (two showreels, eight Premiere templates, forty alpha shape elements). The corpus itself is not in the repo. |
-| `SPX_EXAMPLES_CORPUS.md` | Research notes on `spx_examples/` - ~1.3 GB of real SPX productions from a Finnish public broadcaster and orchestras. Gitignored, never committed; this is what reading it taught. |
+| `SPX_EXAMPLES_CORPUS.md` | Research notes on `spx_examples/` - ~1.3 GB of real SPX productions from a public broadcaster and orchestras. Gitignored, never committed; this is what reading it taught. |
 | `MODEL_VS_HARNESS_STUDY.md` | The blind four-arm gallery that separates "our checkpoint is too weak" from "our harness selects for plainness" - the experiment `LOWER_THIRDS_REFERENCE_CORPUS.md` §7 designed. Spends real money. |
 | `VIDEO_MODEL_BENCHMARK.md` | How video models are benchmarked as TRANSPORTS rather than separate generators: every selected model enters the existing harness and produces the same Motion Director plan. |
 | `CONTROL_PANEL_RESEARCH.md` | Measured 2026-08-30: what competing tools let a user do between a drawing and a control panel, and which of those capabilities OGraf obliges us to keep. Names the owner's capability bar; authorizes nothing. |
@@ -208,7 +207,7 @@ Layers of documentation, top to bottom:
   gitignored `frames/` of screenshots captured by the e2e walk that drives that road. The pack is
   the input a video is made from; the video itself is made elsewhere. Its own `README.md` is the
   contract.
-- `tutorials/talk-show-set/` - a classroom example set for one talk show with a quiz: five
+- `tutorials/talk-show-set/` - an example set for one talk show with a quiz: five
   graphics as layered Illustrator files, the SVGs Illustrator's Save a Copy writes from them,
   and state previews. Rebuilt by `scripts/illustrator/build-talk-show-set.jsx`.
 

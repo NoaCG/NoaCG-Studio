@@ -199,7 +199,7 @@ jobs:
           TITLE="E2E durations refresh is red"
           RUN="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           BODY=$(printf '%s\n%s\n\n%s' \
-            "The measured E2E shard durations were not re-recorded. Likely: no green FULL ci.yml run on main within the last 20, blob artifacts already expired (7 days), or Actions is not allowed to open pull requests here." \
+            "The measured E2E shard durations were not re-recorded. The failing step's log says why: a GitHub API error, fewer than 3 green FULL ci.yml runs on main whose blob reports have not expired (6 days), or a refused pull request." \
             "scripts/e2e-durations.mjs says what a refresh needs; \`npm run record:e2e-durations\` does the same thing by hand." \
             "Run: $RUN")
           EXISTING="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number --jq '.[0].number')"

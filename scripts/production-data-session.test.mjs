@@ -908,3 +908,20 @@ test('R10: a given-up figure that never answers holds new figures back for at mo
   t.answers.slugPatches.at(-1).resolve({ home: 6 });
   assert.equal(await second, true);
 });
+
+test('published: an operator write is optimistic until the server answers it or a read replaces it (#1760)', async () => {
+  const t = await publishedWith({ home: 1 });
+  t.data.setLiveData({ home: 2 });
+  assert.equal(t.session.data.get().optimistic, true, 'shown at once, not the production\'s yet');
+  t.answers.patches[0].resolve({ home: 2 });
+  await flush();
+  assert.deepEqual(t.session.data.get(), { liveData: { home: 2 }, dataKey: 'key-1', treeRead: true, unsent: 0 });
+  // A refused write: the read after it settles the tree.
+  t.data.setLiveData({ home: 3 });
+  assert.equal(t.session.data.get().optimistic, true);
+  t.answers.patches[1].reject(new Error('refused'));
+  await flush();
+  t.answers.fetches[1].resolve({ data: { home: 2 } });
+  await flush();
+  assert.deepEqual(t.session.data.get(), { liveData: { home: 2 }, dataKey: 'key-1', treeRead: true, unsent: 0 });
+});

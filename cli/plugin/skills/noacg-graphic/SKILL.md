@@ -61,6 +61,14 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
      decide the fields and behaviour. A vote board named `Question`, `Option 1`.., `Bar 1`..
      (drawn at FULL length) and `Vote count` gets the Question, Options and Vote count fields and
      scales each bar to its share; a layer named `QR` draws the `Join link` field as a QR code.
+   - **The user gave you their SVG: import it, never redraw it.** `noacg scaffold --svg their.svg
+     --out ./g` keeps their drawing and prints a Mapping: each box with its layer, or `empty -
+     name a layer "Selected A"`. An empty box still works (NoaCG's own look), so leave it empty
+     unless the file holds a drawing for it. A note `The file has N unused layers that could fill
+     them` says it does: rename those layers as the Mapping says in a COPY of the SVG and scaffold
+     again, or add `--fill` and check each `(filled: ...)` reason against the artwork. Then step 3:
+     validate with screenshots and look. Do not edit the drawing in the sources; to change the
+     drawing, change the SVG. Layer names: https://noacg.studio/docs#svg-layers.
    A package is a folder: SOURCES you edit (`<slug>.html`, `css/template.css`, `js/template.js`,
    `images/`, `fonts/`) and GENERATED files you never edit (`<slug>.ograf.json`, `graphic.mjs`,
    `FIELDS.md`, `README.md`, `controlpanel.html`) - `noacg validate` regenerates them.
@@ -73,7 +81,9 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
    (the graphic will not export/save with one); read the WARNINGs as measurements
    (`references/validator.md` says what each rule measures and how authors usually resolve it);
    open `shots/onair.png` and `shots/stress.png` and judge the frame yourself - the stress frame
-   doubles every text and widens every number, which is what a real operator will type. Each
+   doubles every text, puts a long real name (`Alexandra Konstantopoulos-Vandermeulen`,
+   `Borussia Mönchengladbach`) in a field titled as a name or team, and widens every number, which is what a
+   real operator will type, and the values `bench-stress` measured. Each
    machine state gets a frame too, and `noacg screenshot --event <name> --at <time> --background video` shows any state at any moment over a video-like ground. Repeat
    until clean and until you would air it. **If you authored a machine, this step carries two of
    its three gates**: read the MACHINE findings (the dead-control one is a WARNING, and it is the
@@ -197,7 +207,9 @@ never invent one they did not give.
   logo, and never boxes of different colours: a viewer sees tiles stuck onto the graphic. The
   validator does not check that an `images/` file exists, so see the logo in the frames.
 - **A font** is bundled into `fonts/` with `@font-face` only when its licence allows that (an open
-  licence such as the OFL most Google Fonts carry, with the licence text copied beside it). A
+  licence such as the OFL most Google Fonts carry, with the licence text copied beside it). `noacg
+  fonts` lists the faces NoaCG already ships; `noacg fonts add "<family>" <dir>` does the rest for a
+  Google font (files, licence, `@font-face`) and refuses one whose licence it cannot check. A
   commercial font: ask the user for its files and their licence, or use a close free font and say so.
 - **Report it** in the final report, the one with the links, even when an earlier message said
   it: the colours, fonts and logo you used and where each came from (a colour the user named is

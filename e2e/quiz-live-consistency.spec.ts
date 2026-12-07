@@ -259,6 +259,28 @@ test('a classic board picks in one press, moves the pick, and keeps the hidden-c
   await expect(program.locator('.quiz-option').nth(3)).toHaveClass(/quiz-sel/);
 });
 
+test('a catalog board built with Lock off reveals straight from the pick, and can still lock', async ({ page }) => {
+  // #783 step 3: the imported quiz's 'Require lock before reveal' option, on a catalog board.
+  await page.goto('/');
+  const meta = await quizMeta(page, 'qz09');
+  await bootstrapGraphic(page, { name: meta.name, typeOptions: { lock: false } });
+  await openProductionWithCurrent(page, 'No lock quiz');
+  const program = page.frameLocator('[data-testid="program-stage"] iframe');
+  const chip = page.getByTestId('machine-state-chip');
+  expect(await actionEvents(page)).toEqual(BOARD_CONTROLS);
+  await expect(page.getByTestId('cue-actions').locator('h4').first()).toHaveText('Pick, lock optional');
+
+  await page.getByTestId('verb-take').click();
+  await expect(chip).toHaveText('Question');
+  await page.getByTestId('cue-pick-select-B').click();
+  await expect(chip).toHaveText('Answer selected');
+  await expect(page.getByTestId('cue-action-lock')).toBeEnabled();
+  await page.getByTestId('cue-action-judge').click();
+  await expect(chip).toHaveText(/Reveal/);
+  await expect(program.locator('.quiz-option').nth(row(meta.key))).toHaveClass(/quiz-correct/);
+  await expect(program.locator('.quiz-option.quiz-correct')).toHaveCount(1);
+});
+
 test('a clock-free graphic sends its events on the fast road, and a clock keeps the slow one', async ({ page }) => {
   await page.goto('/');
   const result = await page.evaluate(async () => {

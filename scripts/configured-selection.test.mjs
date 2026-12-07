@@ -297,7 +297,7 @@ function runBash(script, env, { path } = {}) {
   }
 }
 
-const GATE_GREEN = { BUILD_RESULT: 'success', PLAN_RESULT: 'success', E2E_RESULT: 'skipped', RETRY_RESULT: 'skipped', CATALOG_RESULT: 'skipped', FACTORY_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', CAPACITY_RESULT: '', CAPACITY_REASON: '' };
+const GATE_GREEN = { BUILD_RESULT: 'success', PLAN_RESULT: 'success', E2E_RESULT: 'skipped', RETRY_RESULT: 'skipped', CATALOG_RESULT: 'skipped', FACTORY_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', SURFACE_FLAG: 'false', SURFACE_RESULT: 'skipped', CAPACITY_RESULT: '', CAPACITY_REASON: '' };
 
 test('ci06: the CI gate reads the planner flag: a triggered PR needs both configured jobs green', () => {
   const gate = stepScript('Require every gate');

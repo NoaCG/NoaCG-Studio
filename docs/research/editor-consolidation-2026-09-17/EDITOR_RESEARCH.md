@@ -673,7 +673,7 @@ one scene; it is the only shape that avoids the parallel-logic trap while still 
 named users. *Against:* surface sprawl has its own confusion cost (PRIME needed diagnostics
 panels to answer "where did this behaviour come from" - mitigated here by the one data block,
 but real); each surface must be kept honest to code, which is engineering discipline forever.
-*Evidence that would settle it:* the proving rounds and student walks - if users can answer
+*Evidence that would settle it:* the proving rounds and first-time-user walks - if users can answer
 "where do I do X" without a manual, the shape holds.
 
 **D2 - Two products: a student editor and a pro editor.** *For:* an uncluttered student
@@ -764,8 +764,8 @@ pre-commits an answer this document leaves open.
 
 ### Needs evidence before deciding (and what the evidence is)
 
-1. **Whether promote-from-canvas or field-first creation is the student's primary exposure
-   route** - the student walks and the 09-12 production tell.
+1. **Whether promote-from-canvas or field-first creation is the first-time user's primary exposure
+   route** - the first-time-user walks and the first live production tell.
 2. **The named-behaviour library's vocabulary and size** - grown from `src/feedback/` records
    and proving rounds; freezing a schema now would repeat the third-case mistake.
 3. **The event/action sentence grammar** - prototype against real recorded asks only.
@@ -781,7 +781,7 @@ pre-commits an answer this document leaves open.
 Correct today; each would be wrong to freeze. (The control road's §10 carries the control-plane
 list; these are the authoring-side ones.)
 
-1. **The editor is "Advanced mode".** A release posture for the student push, not an
+1. **The editor is "Advanced mode".** A release posture for the Student release, not an
    architecture; the staged path assumes the editor becomes a first-class surface again.
 2. **`fN` → `id="fN"` as the only exposure vocabulary.** The SPX compatibility contract stays;
    but types already name fields logically, and promotion/curation may need aliased, logical

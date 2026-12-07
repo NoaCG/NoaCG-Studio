@@ -31,6 +31,8 @@ export interface CreateSpec {
   index?: number;
   /** The Animation step's "Reveal in steps" checkbox. */
   steps?: boolean;
+  /** The Fields step's Setup checkboxes (`GraphicType.options`), e.g. `{ lock: false }`. */
+  typeOptions?: Record<string, boolean>;
 }
 
 /**
@@ -89,6 +91,7 @@ export async function bootstrapGraphic(page: Page, spec: string | CreateSpec = '
         paletteId: null,
         customPalette: null,
         fontId: null,
+        ...(s.typeOptions ? { typeOptions: s.typeOptions } : {}),
       });
       built = {
         template: await formatTemplate(buildDraftTemplate(variant, draft)),

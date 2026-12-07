@@ -10,6 +10,8 @@ import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { defineScoreboardVariant } from './shared';
 import { matchBoardRuntimeJs } from './boardRuntimes';
+import { keepWordsWholeCss } from '../shared/standard';
+import { keepWordsFitJs } from '../shared/keepWords';
 import {
   clampTwoLinesCss,
   clockSpanHtml,
@@ -178,6 +180,10 @@ ${colourHoldersHtml('f7', 'f8', '#d92b2b', '#1f4fd8')}
 
 ${clampTwoLinesCss('.scoreboard-team')}
 
+/* A long club name comes down in size before a word breaks: two rows, each word whole, where
+   the clamp would otherwise cut "Mönchengladbach" mid-word (#3108). */
+${keepWordsWholeCss('scoreboard', 'scoreboard-team', 'fit')}
+
 /* The score pair — the one thing a viewer joining late needs. */
 .scoreboard-scores {
   display: flex;                   /* the two figures and the dash in one row */
@@ -258,6 +264,6 @@ ${clampTwoLinesCss('.scoreboard-team')}
     }),
     popFields: ['f1', 'f3'],
     lineCount: 6, // f0 team · f1 score · f2 team · f3 score · f4 period · f5 clock
-    runtimeExtraJs: matchBoardRuntimeJs(),
+    runtimeExtraJs: `${matchBoardRuntimeJs()}\n\n${keepWordsFitJs('.scoreboard-mask > .scoreboard-team')}`,
   }),
 );

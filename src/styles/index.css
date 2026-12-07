@@ -28,6 +28,7 @@
 @import './field-controls.css';     /* the shared field control (Data, Rehearse, video Content) */
 @import './wizard-describe.css';    /* category grouping, the video engine picker, Describe-it, borrower sheets */
 @import './panels.css';             /* shared field, style and viewing controls */
+@import './bundled-faces.css';     /* the bundled faces the studio lays text out in (the /bridge page loads it too) */
 @import './wizard-and-dialogs.css'; /* the SHARED DIALOG ANATOMY (every dialog in the app), Settings, and the whole creation wizard */
 @import './template-gallery.css';   /* the template gallery */
 @import './assets.css';             /* brand assets and the assets panel */

@@ -37,6 +37,7 @@ export default function FolderItem({
   onPickerOpenChange,
   onAddToProduction,
   onCreateProduction,
+  dropsOnAdd,
 }: {
   folder: string;
   /** As COUNTED ON SCREEN — the type chips narrow this the same way they narrow the list. */
@@ -57,6 +58,8 @@ export default function FolderItem({
   onPickerOpenChange: (next: boolean) => void;
   onAddToProduction: (showId: string, showName: string) => Promise<boolean>;
   onCreateProduction: (name: string) => Promise<boolean>;
+  /** What adding the folder to a production would drop (control/addAgainDrops.ts). */
+  dropsOnAdd: (showId: string) => string | null;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
@@ -112,6 +115,7 @@ export default function FolderItem({
           newSubmitTestid="folder-new-production"
           onAdd={onAddToProduction}
           onCreate={onCreateProduction}
+          drops={dropsOnAdd}
         />
         <RowMenu items={menu} label={`More actions for ${folder}`} open={menuOpen} onOpenChange={setMenuOpen} />
       </div>

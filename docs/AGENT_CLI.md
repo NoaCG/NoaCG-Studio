@@ -158,11 +158,13 @@ install script would turn `npx @noacg/cli` into a package that installs half-bui
 
 | Command | What it does |
 |---|---|
-| `noacg doctor` | Reports the browser it will use, the bridge it reaches at `NOACG_URL` and its protocol version, and whether a key is held for it (`whoami` asks the deployment if it is still valid). It also names an installed plugin whose `noacg-graphic` skill is BEHIND this CLI, and this CLI when it is behind npm's `latest` - both silent when there is nothing to update, and neither changes the exit code. |
+| `noacg doctor` | Reports the browser it will use, the bridge it reaches at `NOACG_URL` and its protocol version, and whether a key is held for it (`whoami` asks the deployment if it is still valid). It also names an installed plugin whose `noacg-graphic` skill is BEHIND this CLI, every folder copy of the skill a session started here loads (with its version), and this CLI when it is behind npm's `latest` - both silent when there is nothing to update, and neither changes the exit code. |
 | `noacg types [--json]` | The graphic TYPES the deployment knows: fields (key, label, kind, role), operator events, designs, whether a neutral scaffold exists. Optional - an agent may author from scratch against the contract. |
+| `noacg fonts [--json]` / `noacg fonts add "<family>" <dir>` | The bundled faces (id for `--font`, weights, even digits, and the `@font-face` rules a hand-written `css/template.css` needs, since validate does not add them), or one Google Fonts family into a package: its licence is checked against google/fonts (OFL or Apache under its own folder, else refused with nothing written), its latin and latin-ext woff2 land in `fonts/`, the licence text lands beside them and, in full, in the stylesheet (the studio keeps only binary assets, so the stylesheet copy is the one that reaches a save and an export), and the `@font-face` rules follow it. Terminal-only: the MCP schema is at its size ceiling. |
 | `noacg scaffold --type <id> [--design <id>\|neutral] [--name N] [--set key=value ...] [--palette id] [--font id] [--zone z] --out <dir>` | A complete, valid graphic package from a type: a catalog chassis (a proven composition to restyle) or the NEUTRAL scaffold (the type's fields, machine, controls and runtime on a plain spine). |
 | `noacg scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>` | A typeless graphic (`blank`) with exactly the fields you declare, in the order you declare them - every one an operator input, the implicit lifecycle machine. Kinds: `text`, `lines`, `number`, `color`, `select`, `toggle`, `image`, and `hidden` (a value the graphic reads and never draws, in a `.noacg-data-source` holder). `Pick:select=\|A\|B` starts a select on an empty option. |
-| `noacg validate <dir\|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]] [--json]` | For a NoaCG package: the static gate (`publishGate`), the live runtime bench (binding, pre-play, entrance, overlap/overflow, doubled-text stress, exit, replay, editability, field paint, type floor), readiness rows, engine compatibility - then REGENERATES the OGraf half from the sources and warns when it was stale. For a third-party OGraf package: manifest + package conformance, then the OGraf host drives load / update / custom actions / play / stop and reports every ReturnPayload. `--screenshots` writes `off.png`, `onair.png`, `stress.png` - the agent's eyes - and then one frame per machine state the graphic's events reach, named `<group>-<state>.png` (`pp-b.png`, `result-final.png`, `timer-running.png`): the walk starts from the Take, tries every declared event (and Next while there are steps) up to three presses deep and at most 40 renders, and prints, for each frame, the `--event` list that reproduces it with `screenshot` (`stateFrames` in `--json`). Declared states the walk did not reach are named after the frames (`unshotStates`), and frames that fail part way keep the report and every frame before them, with exit 2. A graphic without a machine gets `step-<n>.png` per extra step. `--background` paints every frame over a ground (see `screenshot`); the package thumbnail stays transparent. |
+| `noacg scaffold --svg <file.svg> [--fill] [--name N] --out <dir>` | Someone's own artwork, imported exactly as the studio imports a dropped SVG (`svgDefault.ts`, the drop's default by construction): the layer names decide the fields and any behaviour, and the drawing is kept as drawn. Prints the MAPPING (`mapping` in `--json`): each behaviour box with the layer bound to it, or empty with the layer name that would fill it. `--fill` fills the empty boxes as the mapping step's Fill them in does, from where each unused layer sits and its colour, and prints the reason for each pick. The graphic is named after the file. See "Someone's SVG" below. |
+| `noacg validate <dir\|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]] [--json]` | For a NoaCG package: the static gate (`publishGate`), the live runtime bench (binding, pre-play, entrance, overlap/overflow, doubled-text stress, exit, replay, editability, field paint, type floor), readiness rows, engine compatibility - then REGENERATES the OGraf half from the sources and says so when the sources had been edited since. For a third-party OGraf package: manifest + package conformance, then the OGraf host drives load / update / custom actions / play / stop and reports every ReturnPayload. `--screenshots` writes `off.png`, `onair.png`, `stress.png` - the agent's eyes - and then one frame per machine state the graphic's events reach, named `<group>-<state>.png` (`pp-b.png`, `result-final.png`, `timer-running.png`): the walk starts from the Take, tries every declared event (and Next while there are steps) up to three presses deep and at most 40 renders, and prints, for each frame, the `--event` list that reproduces it with `screenshot` (`stateFrames` in `--json`). Declared states the walk did not reach are named after the frames (`unshotStates`), and frames that fail part way keep the report and every frame before them, with exit 2. A graphic without a machine gets `step-<n>.png` per extra step. `--background` paints every frame over a ground (see `screenshot`); the package thumbnail stays transparent. |
 | `noacg inspect <dir\|zip> [--json]` | The operator surface NoaCG derives from the graphic's own contract: one input per field, one button per action/event with what it does in the operator's field labels (`Points 1 to 0, Points 2 to 0`, led by `DESTRUCTIVE:` for a press that cannot be undone), the step semantics - for a NoaCG template from its definition + machine, for any OGraf manifest from `schema` + `customActions` + `stepCount`. No category is consulted, ever. |
 | `noacg screenshot <dir\|zip> [--state off\|onair\|stress] [--data k=v ...] [--event <op> ...] [--at <time>] [--background <bg>] --out <png>` | One frame of the graphic. Without `--event`/`--at`: the settled frame for the state (default `onair`) or the data. With `--event` (repeatable, run in order after a Take with the state's data plus `--data`), the graphic is driven the way an operator drives it: `<event>` is a declared button, sent with the payload its press carries (a goal's +1 counts from the previous press); `next`, `out` and `take`; `<field>=<value>` changes a field and sends Update; `wait:<time>` lets time pass; `event:<name>` for an event named like one of those words. Each op is followed by 1.5 s; `--at` is the time from the last op to the shutter (default 1.5 s; `4s`, `800ms`, `2m`, `1:30`). Time runs on a paused clock that only the run moves, so a frame is the same every time and `--at 2m` takes seconds. The result names the ops, the offset and the machine state at the shutter, and notes any event that did not move the machine. `--background`: `transparent` (default), `checker`, `video` (a built-in defocused video-like plate with bright and dark areas), a CSS colour (`#101010`), or a `.png`/`.jpg`/`.webp` file; it is painted behind the graphic. Examples: `noacg screenshot ./quiz --event startTimer --at 4s --out shots/timer.png`, `noacg screenshot ./hockey --event clockStart --event goalA --event ppB --background video --out shots/pp.png`. |
 | `noacg pack <dir\|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...` | Several graphics as one package, with their layers and an optional `--rundown` of cues. `--out` writes a production file for the studio's Import door (`docs/GRAPHICS_PACKS.md`); `--save` sends it to your NoaCG Home to Install, as `save` does for one graphic. Only on the user's request, `--share --license cc-by-4.0 --shown-as S --description D` with `--save` also sends it for review to Community packs (`docs/AGENT_SAVE.md` §8). |
@@ -198,6 +200,28 @@ env file), Codex sessions, and the `noacg` MCP server, which cannot log in or ou
 Vocabulary (the product's): `save` puts a graphic in the LIBRARY. `publish` is what a PRODUCTION
 does when it goes to its output URL; `add`, `publish`, `take`/`update`/
 `next`/`out` are reserved verbs for later capabilities and are never what `save` does.
+
+### Someone's SVG (#768)
+
+The one road when a user hands over their artwork. The artwork IS the graphic: an agent never
+redraws an approximation of it.
+
+1. `noacg scaffold --svg board.svg --out ./board`. Read the notes and the Mapping block: which
+   behaviour the names made (`quiz`, `vote`, `score`...), the operator fields, and every box with
+   its layer, or `empty - name a layer "Selected A"`. An empty box is not an error: the graphic
+   works, with NoaCG's own look for a moment nobody drew.
+2. If the file has unused layers that should fill empty boxes (the notes say how many), either
+   ask the user to rename them as the Mapping says, or edit the layer `id`/`data-name` in a COPY
+   of the SVG yourself and scaffold again into a new folder, or run again with `--fill` and read
+   each `(filled: ...)` reason against the artwork. The layer-naming rules are
+   https://noacg.studio/docs#svg-layers.
+3. `noacg validate ./board --screenshots ./shots` and look at `onair.png` and the state frames:
+   the user's drawing, their fonts and colours, with live text in it.
+4. `noacg inspect ./board` and read the buttons against what the operator must do.
+
+What the studio asks by hand (a lower third's measured growth, picked pictures, outlined text) is
+not applied here; the user can finish those in the studio's Import graphic. The MCP `scaffold`
+verb does not take `--svg` yet: use the terminal.
 
 ### Protocol
 
@@ -740,7 +764,7 @@ of the skill on the machine and prints one that disagrees with the CLI running, 
 command that fixes it:
 
 ```
-skill        0.2.0 in Claude Code, but this CLI ships 0.3.3 - an installed plugin never updates itself
+skill plugin 0.2.0 in Claude Code, but this CLI ships 0.3.3 - an installed plugin never updates itself
              run: claude plugin marketplace update noacg-studio && claude plugin update noacg@noacg-studio
 ```
 
@@ -749,6 +773,17 @@ The alternative the backlog names - have the skill's own command lines pass the 
 loaded from - was rejected because the skill text would then have to carry its version, so the check
 could only fire for people who had ALREADY updated to a version carrying it, which is everyone
 except the ones it is for. Reading the manifest works on the stale install that exists today.
+
+A session can also follow a copy of the skill in a skills folder rather than the plugin's, which
+is how the setup and the cold-start trials hand it over. Three trial agents given a current
+project copy read the old plugin's row as their own skill being out of date (issue #769). So
+`doctor` also prints every such copy a session started in the current directory loads - the
+project `.claude/skills` and `.agents/skills` folders up the tree, then the personal ones - with
+the CLI version its text pins, current or not, and labels the plugin's row `skill plugin`:
+
+```
+skill folder 0.12.4 for Claude Code sessions started here: /work/show/.claude/skills/noacg-graphic
+```
 
 It also refuses to guess, in all three ways it could: no manifest beside the skill (a hand-copied
 `~/.codex/skills/noacg-graphic/`) means no claim, a cache directory's NAME is never used as a

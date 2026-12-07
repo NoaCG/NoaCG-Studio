@@ -24,7 +24,7 @@ from a code-verified review. Tell me which files would resolve material uncertai
 
 NoaCG is a browser-based broadcast graphics and playout tool. A production contains graphics,
 a rundown of cues and outputs used with OBS, vMix, CasparCG and SPX. An operator Takes cues to
-air. Users, including me and my students, are often not technical.
+air. Users are often not technical.
 
 Today's Data tab is confusing: paths, seed, bindings, Raw JSON and tables share one screen.
 The outcome I want is: choose content, see it correctly in a graphic, put it in the program.

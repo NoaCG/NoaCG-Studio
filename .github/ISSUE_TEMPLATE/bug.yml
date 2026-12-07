@@ -1,0 +1,76 @@
+name: Bug report
+description: Something in NoaCG does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please leave out passwords, keys and anything private from your production.
+        Security problems go to [SECURITY.md](https://github.com/NoaCG/NoaCG-Studio/blob/main/SECURITY.md), not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected to see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The shortest way to make it happen again.
+      placeholder: |
+        1. Open a lower third from the template library
+        2. Export it for CasparCG
+        3. Play it on the server
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      description: The part of NoaCG you were using.
+      options:
+        - Studio (making or editing a graphic)
+        - NoaCG Playout (the operator page)
+        - Output URL or browser source
+        - Export to a file
+        - NoaCG Bridge
+        - NoaCG CLI or an AI agent
+        - Website or docs
+        - Something else
+    validations:
+      required: true
+  - type: dropdown
+    id: playout
+    attributes:
+      label: Playout system
+      description: The system you were playing or exporting to, if any.
+      multiple: true
+      options:
+        - None
+        - CasparCG
+        - OBS or another browser source
+        - vMix
+        - SPX Graphics
+        - H2R Graphics
+        - LiveOS
+        - OGraf
+        - Other (say which below)
+  - type: input
+    id: environment
+    attributes:
+      label: Browser and operating system
+      placeholder: Chrome 131 on Windows 11
+  - type: dropdown
+    id: hosting
+    attributes:
+      label: Which NoaCG
+      options:
+        - noacg.studio
+        - Self-hosted or run locally
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, console errors or an exported file help. Drag files into this box.

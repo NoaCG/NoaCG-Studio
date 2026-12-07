@@ -8,11 +8,12 @@
 import JSZip from 'jszip';
 import type { SpxTemplate } from '../../model/types';
 import { composeSelfContainedHtml } from '../selfContained';
-import { addControlPanel, withControlReceiver } from '../common';
+import { addControlPanel, injectGraphicMeta, withControlReceiver } from '../common';
 import { bakeAppearance } from '../../control/appearanceRuntime';
 import { slug } from '../../model/slug';
 import { hasRealtimeControl } from '../../control/realtimeControl';
 import { localReceiverJs } from '../../control/localReceiver';
+import { obsEventReceiverJs } from '../../control/obsEventReceiver';
 import { addLocalControlBundle } from '../localControl';
 import { onAirGuideMd } from '../onAirGuide';
 import { fieldReferenceMd } from '../fieldReference';
@@ -90,7 +91,10 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
       var fn = window[name];
       if (typeof fn !== 'function') return;
       window[name] = function () {
-        if (!own) operated = true;
+        if (!own) {
+          operated = true;
+          clearTimeout(outTimer); // the operator's take is not ended by the baked auto-out
+        }
         return fn.apply(this, arguments);
       };
     }
@@ -137,7 +141,8 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
       if (window.obsstudio) followProgram();
       else start();
     }
-    if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(ready);
+    // On either outcome: a sound that will not load must not keep the graphic off air (#3068).
+    if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(ready, ready);
     else ready();
   });
 })();`;
@@ -316,7 +321,9 @@ export const htmlOverlayTarget: ExportTarget = {
     // Receiver first (it lands at the end of the body), then the compose inlines everything and
     // appends the autoplay block after the template JS. An auto-out `out` setting rides
     // along so the overlay leaves by itself — same behavior as the editor preview.
-    const withReceiver = withControlReceiver(template);
+    const received = withControlReceiver(template);
+    // NoaCG Bridge drives this file inside OBS through the `noacg` event; the marker tells it so.
+    const withReceiver = { ...received, html: injectGraphicMeta(received.html, template.name) };
     const outMs = /^\d+$/.test(template.settings.out ?? '') ? Number(template.settings.out) : null;
     const baked = ctx?.sampleData ?? {};
     // Two receivers, two transports: the BroadcastChannel one (same-origin tabs) and the
@@ -329,6 +336,8 @@ export const htmlOverlayTarget: ExportTarget = {
         ...bakeAppearance(ctx?.appearance),
         { id: 'noacg-local-receiver', js: localReceiverJs(template.name, { appearance: !!ctx?.appearance }) },
         { id: 'noacg-overlay-autoplay', js: ctx?.settled ? settledAutoplayScript(baked) : autoplayScript(baked, outMs) },
+        // After the autoplay, so a command held through start-up lands on its baked values.
+        { id: 'noacg-obs-event', js: obsEventReceiverJs(template.name) },
       ]),
     );
     // This package is ONE graphic file: there is no images/ folder beside the panel, so its

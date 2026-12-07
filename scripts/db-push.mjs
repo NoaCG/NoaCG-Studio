@@ -36,11 +36,11 @@
 //
 // A LIVE-PATH MIGRATION WAITS FOR A QUIET WINDOW. One that touches the contract renderers and
 // operator pages hold open for hours (LIVE_PATH_PREFIX says what that is) applies on its own only
-// when no production is on air (QUIET_WINDOW_SQL says what that is). Otherwise the files before it apply,
-// it and everything after it are HELD, and the next landing tries again; `--live 0068` applies it
-// at once, after printing who is live. A hold is not a failure (exit 0 with a warning) until it is
-// a day old or an ordinary migration waits behind it; then it exits 1, so the post-land run goes
-// red and a person sees it.
+// when no production is on air (QUIET_WINDOW_SQL says what that is). Otherwise it is HELD, with every
+// later file that touches what it touches (liveHold); the other files apply past it, and the next
+// landing, or the retry every 30 minutes (.github/workflows/held-retry.yml), tries again; `--live 0068` applies it at once, after printing who is live. A hold is not a
+// failure (exit 0 with a warning) until it is a day old or an ordinary migration waits with it; then
+// it exits 1, so the post-land run goes red and a person sees it.
 //
 // WHAT IT IS NOT, stated so nobody reads more into a green run than is there. This guard is about
 // LOSS, not about EXPOSURE. A migration that grants a client role new reach, or replaces a
@@ -79,12 +79,14 @@
 // portable: `VAR=x npm run …` is a shell-ism PowerShell does not have, and the machine this runs
 // on is a Windows laptop - so a refusal that tells a person how to re-run it by hand has to print
 // something they can paste.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { EMPTY as NO_CLIENT, liveSurface } from './live-surface.mjs';
+import { RETRY_TITLE, SETTLED_TITLE } from './migration-notices.mjs';
 import { ambientEnv } from './read-dotenv.mjs';
 import { productionRef } from './supabase-projects.mjs';
 
@@ -296,20 +298,25 @@ export function normalize(raw) {
  */
 const bareName = (name) => name.trim().replace(/^public\./, '').replace(/\(.*$/, '').trim();
 
-/** Split a comma-separated object list without cutting inside an argument list: a function is named
- *  `f(uuid, text)`, and splitting that on commas invents two objects called `uuid` and `text)`. */
-function splitObjects(list) {
+/** Split on commas outside parentheses and brackets (`array['a','b']` is one default). */
+const splitTopLevel = (list) => {
   const parts = [];
   let depth = 0;
   let current = '';
   for (const ch of list) {
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
+    if (ch === '(' || ch === '[') depth++;
+    if (ch === ')' || ch === ']') depth--;
     if (ch === ',' && depth === 0) { parts.push(current); current = ''; continue; }
     current += ch;
   }
-  parts.push(current);
-  return parts.map((p) => bareName(p)).filter(Boolean);
+  if (current.trim()) parts.push(current);
+  return parts;
+};
+
+/** Split a comma-separated object list without cutting inside an argument list: a function is named
+ *  `f(uuid, text)`, and splitting that on commas invents two objects called `uuid` and `text)`. */
+function splitObjects(list) {
+  return splitTopLevel(list).map((p) => bareName(p)).filter(Boolean);
 }
 
 /**
@@ -633,10 +640,24 @@ function missingTimeouts(version, statements) {
  *   and two others call). These
  *   are named everywhere else too, so only a statement ABOUT them counts (defining, dropping,
  *   altering, granting or revoking the function), not every policy that calls one.
+ *
+ * That is the SERVER HALF. The CLIENT HALF is derived (scripts/live-surface.mjs, spec L1): every
+ * function, table and topic the live pages call, now or anywhere in main's history, joins with no
+ * edit here. A client function counts like the server functions above, by a statement about it; a
+ * client table only where the statement acts on it (after `table`, `into`, `update`, `delete from`,
+ * `references`, `truncate` or `view`, or the `on` of a policy, trigger, index, rule, grant or
+ * revoke head), since policies and bodies everywhere read tables such as `teams`. Any client name
+ * in a `drop`, `grant` or `revoke` counts, wherever it stands in the list.
+ * Files before FIRST_LIVE_SAFE_MIGRATION were written before the client half: for them the header
+ * rule counts the server half only (livePathProblem), while the hold counts both.
  */
 export const LIVE_PATH_PREFIX = 'control_';
-export const LIVE_PATH_TABLES = ['realtime.messages'];
-export const LIVE_PATH_FUNCTIONS = ['is_suspended', 'feature_denied', 'is_team_member', 'set_updated_at', 'production_authoring_guard'];
+export const LIVE_PATH_SERVER_TABLES = ['realtime.messages'];
+export const LIVE_PATH_SERVER_FUNCTIONS = ['is_suspended', 'feature_denied', 'is_team_member', 'set_updated_at', 'production_authoring_guard'];
+/** The client half in force (scripts/live-surface.mjs), and the server and client halves together. */
+let liveClient = NO_CLIENT;
+export let LIVE_PATH_TABLES = LIVE_PATH_SERVER_TABLES;
+export let LIVE_PATH_FUNCTIONS = LIVE_PATH_SERVER_FUNCTIONS;
 /** Files from this version on must declare the class; older ones are applied everywhere already. */
 export const FIRST_LIVE_PATH_MIGRATION = '0068';
 /** How recent a renderer heartbeat or an operator command must be to count (QUIET_WINDOW_SQL). */
@@ -648,33 +669,29 @@ export const HOLD_ALARM_HOURS = 24;
  *  `comment` do neither; a `do` block's body is not scanned here (dynamic DDL is not a shape this
  *  repository writes). */
 const LIVE_PATH_VERBS = /^(?:create|alter|drop|grant|revoke|insert|update|delete|truncate)\b/;
-const LIVE_PATH_NAME = new RegExp(
-  `(?<![\\w.$])(?:public\\.)?(${LIVE_PATH_PREFIX}\\w+)` +
-    `|\\b(${LIVE_PATH_TABLES.map((t) => t.replace('.', '\\.')).join('|')})\\b` +
-    // `execute function public.set_updated_at()` in a trigger on another table only CALLS it.
-    `|(?<!execute )\\bfunction\\s+(?:if\\s+exists\\s+)?(?:public\\.)?(${LIVE_PATH_FUNCTIONS.join('|')})\\b`,
-  'g',
-);
+const alternation = (names) => (names.length ? names.map((n) => n.replace('.', '\\.')).join('|') : '(?!)');
+let LIVE_PATH_NAME;
+let CLIENT_ON; // a client table after the `on` of a policy, trigger, index, rule, grant or revoke head
+let CLIENT_LISTED; // a client name or live function in a drop, grant or revoke, whose object lists run on
+
+/** Is this name in the server half (an old file's header rule counts only these)? */
+export const isServerLiveName = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_SERVER_TABLES.includes(name) || LIVE_PATH_SERVER_FUNCTIONS.includes(name);
 
 /** The live-path objects one normalized statement changes or locks, or [] when it touches none. */
 export function livePathNames(code) {
   if (!LIVE_PATH_VERBS.test(code)) return [];
   const names = new Set();
-  for (const m of code.matchAll(LIVE_PATH_NAME)) names.add(m[1] || m[2] || m[3]);
+  for (const m of code.matchAll(LIVE_PATH_NAME)) names.add(m.slice(1).find(Boolean));
+  const on = CLIENT_ON.exec(code);
+  if (on) names.add(on[1]);
+  if (/^(?:drop|grant|revoke)\b/.test(code)) for (const m of code.matchAll(CLIENT_LISTED)) names.add(m[1]);
   return [...names];
 }
 
-/** The `-- live-path: <what it changes>` line in the file's leading comment, or null. */
+/** What the `-- live-path: <what it changes>` line in the file's leading comment says, or null.
+ *  From FIRST_LIVE_SAFE_MIGRATION on the line also names its kind (livePathKind). */
 export function livePathHeader(text) {
-  // A byte-order mark, spelled as a code point so it cannot turn into an invisible literal.
-  const bom = String.fromCharCode(0xfeff);
-  for (const line of (text.startsWith(bom) ? text.slice(1) : text).split(/\r?\n/)) {
-    if (/^\s*$/.test(line)) continue;
-    if (!/^\s*--/.test(line)) break;
-    const m = /^\s*--\s*live-path:\s*(\S.*?)\s*$/i.exec(line);
-    if (m) return m[1];
-  }
-  return null;
+  return livePathKind(text)?.what ?? null;
 }
 
 /** What the build refuses about a file's live-path declaration, or null. Pure; the test runs it
@@ -682,11 +699,13 @@ export function livePathHeader(text) {
 export function livePathProblem(migration) {
   const { version, livePath } = migration;
   if (!/^[0-9]+$/.test(version) || version < FIRST_LIVE_PATH_MIGRATION) return null;
-  if (livePath.statements.length && !livePath.declared) {
-    const first = livePath.statements[0];
+  // A file written before the client half was derived answers for the server half only.
+  const owed = version < FIRST_LIVE_SAFE_MIGRATION ? livePath.statements.filter((s) => s.names.some(isServerLiveName)) : livePath.statements;
+  if (owed.length && !livePath.declared) {
+    const first = owed[0];
     return (
       `changes the live-path contract (${first.names.join(', ')} at line ${first.line}) but does not ` +
-      'say so: add `-- live-path: <what it changes on the live path>` to its header comment ' +
+      `say so: add \`-- live-path${version >= FIRST_LIVE_SAFE_MIGRATION ? ' add|change|cleanup' : ''}: <what it changes on the live path>\` to its header comment ` +
       '(supabase/AGENTS.md, "Live-path migrations wait for a quiet window")'
     );
   }
@@ -696,14 +715,913 @@ export function livePathProblem(migration) {
   return null;
 }
 
+// ── The live-path lock gate (L3, AC-3's static half) ─────────────────────────────────────────────
+
+/**
+ * FROM THIS VERSION ON, A LIVE-PATH FILE HOLDS A TAKE FOR 200 MS AT MOST (docs/work-specs/
+ * live-safe-migrations/spec.md, L3 and AC-3). The live functions give up on their own locks after
+ * 250 ms (`control_send_seq` on `control_events`, the frame trigger on `realtime.messages`, 0071),
+ * so a migration that made one wait that long would fail a Take or drop a frame. Older files are
+ * grandfathered: #3048 measured 0132 to 0135 well inside the bound, and they are applied everywhere.
+ *
+ * The *tail* of a file is everything from the first statement that locks an existing live-path
+ * table at SHARE or stronger (a mode a client's read or write waits for) to its commit; a client
+ * waits at most for the tail. Every lock wait happens inside some statement's
+ * `statement_timeout`, so the tail's bound is the sum of the `statement_timeout`s in force at its
+ * statements, the CLI's ledger insert included.
+ */
+export const FIRST_LIVE_SAFE_MIGRATION = '0136';
+/** The longest `lock_timeout` a live-path file may run a statement under (outside a concurrent
+ *  index build's own statement). */
+export const LIVE_LOCK_TIMEOUT_MS = 100;
+/** The longest a tail may hold, before the live functions' own lock timeouts are counted. */
+export const LIVE_TAIL_BUDGET_MS = 200;
+/** How far below the shortest live-function lock timeout a tail must stay (the commit's own time). */
+export const LIVE_MARGIN_MS = 50;
+
+/**
+ * The shortest `lock_timeout` a function defined in `texts` (the migrations) sets for itself:
+ * `set_config('lock_timeout', …)` in a body or a `set lock_timeout` clause on the function. Read
+ * only from `create function` and `alter function` statements, so a migration's own top-level settings do not count, and
+ * over every definition, current or replaced, so a shorter one tightens the gate by itself and a
+ * replaced one never loosens it. One floor for every table, which is stricter than the spec's
+ * per-table rule. Returns Infinity when no function sets one.
+ */
+export function liveFunctionLockFloor(texts) {
+  let floor = Infinity;
+  for (const text of texts) {
+    for (const { raw } of splitStatements(text)) {
+      if (!/^(?:create (?:or replace )?|alter )(?:function|procedure)\b/.test(normalize(raw).code)) continue;
+      const values = [
+        ...raw.matchAll(/set_config\s*\(\s*'lock_timeout'\s*,\s*'([^']*)'/gi),
+        ...raw.matchAll(/\bset\s+(?:local\s+)?lock_timeout\s*(?:=|to)\s*(?:'([^']*)'|([\w.]+))/gi),
+      ];
+      for (const [, quoted, bare] of values) {
+        const ms = timeoutMs(quoted ?? bare);
+        if (ms) floor = Math.min(floor, ms);
+      }
+    }
+  }
+  return floor;
+}
+
+/** The tail budget for a lock floor: 200 ms, or the floor less the margin when that is tighter. */
+export const liveTailBudget = (floorMs) => Math.min(LIVE_TAIL_BUDGET_MS, floorMs - LIVE_MARGIN_MS);
+
+const MODE_RANK = {
+  'access share': 1, 'row share': 2, 'row exclusive': 3, 'share update exclusive': 4,
+  share: 5, 'share row exclusive': 6, exclusive: 7, 'access exclusive': 8,
+};
+/** SHARE and stronger conflict with a client's ROW EXCLUSIVE write, so they start the tail. */
+const TAIL_RANK = MODE_RANK.share;
+
+/** Any live-path object named in normalized SQL, built from LIVE_PATH_PREFIX and LIVE_PATH_TABLES
+ *  (setLiveSurface). */
+let LIVE_OBJECT_NAMED;
+
+/** Is this bare (schema-less unless `realtime.`) name a live-path table? */
+const isLiveTable = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_TABLES.includes(name);
+
+/** The timeouts a `set`, `reset` or top-level `select set_config(…)` sets, as [name, ms] pairs, with
+ *  Infinity for no bound (`0`, `default`, a reset, or a form this cannot read, so an unreadable
+ *  setting can only tighten). [] for another `set`; null for any other statement. */
+function timeoutSettings(raw, code) {
+  const text = raw.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').trim().replace(/;$/, '').trim();
+  let m = /^set\s+(?:session\s+|local\s+)?(lock_timeout|statement_timeout)\s*(?:=|to)\s*'?([^';]*?)'?$/i.exec(text);
+  if (m) return [[m[1].toLowerCase(), /^default$/i.test(m[2].trim()) ? Infinity : timeoutMs(m[2]) || Infinity]];
+  m = /^reset\s+(lock_timeout|statement_timeout|all)$/i.exec(text);
+  if (m) return m[1].toLowerCase() === 'all' ? [['lock_timeout', Infinity], ['statement_timeout', Infinity]] : [[m[1].toLowerCase(), Infinity]];
+  m = /^select\s+(?:pg_catalog\.)?set_config\s*\(\s*'(lock_timeout|statement_timeout)'\s*,\s*'([^']*)'\s*,\s*(?:true|false)\s*\)$/i.exec(text);
+  if (m) return [[m[1].toLowerCase(), timeoutMs(m[2]) || Infinity]];
+  const named = ['lock_timeout', 'statement_timeout'].filter((n) => text.toLowerCase().includes(n));
+  if (/^(?:set|reset)\b/.test(code) || (/^select\b/.test(code) && /\bset_config\b/.test(code) && named.length)) {
+    return named.map((n) => [n, Infinity]);
+  }
+  return null;
+}
+
+/**
+ * The existing live-path tables one normalized statement locks, with the mode, or [] for none.
+ * `created` holds what the file itself creates: a table no client has used yet waits for nobody.
+ * A statement that names a live-path object in a form this does not know counts as ACCESS
+ * EXCLUSIVE, so a new form can only hold.
+ */
+export function liveLocks(code, created = new Set()) {
+  const existing = (name) => {
+    const bare = bareName(name);
+    return isLiveTable(bare) && !created.has(bare) ? bare : null;
+  };
+  const on = (name, mode) => { const t = existing(name); return t ? [{ table: t, mode }] : []; };
+  const onAll = (list, mode) => splitObjects(list).flatMap((t) => on(t, mode));
+  const references = (mode) => [...code.matchAll(/\breferences\s+([\w.]+)/g)].flatMap((m) => on(m[1], mode));
+  let m;
+  if (/^(?:set|reset|notify|do|comment on (?:function|procedure|schema|type))\b/.test(code)) return [];
+  if (/^(?:create|alter|drop) (?:or replace )?(?:function|procedure)\b/.test(code)) {
+    // Replacing a function takes no table lock; dropping one with CASCADE drops the triggers and
+    // policies that use it, under ACCESS EXCLUSIVE on their tables.
+    return /^drop\b.*\bcascade\b/.test(code) ? [{ table: '(cascade)', mode: 'access exclusive' }] : [];
+  }
+  if (/^(?:grant|revoke)\b.*\bon (?:all )?(?:functions?|procedures?|routines?|schema|sequences?|types?)\b/.test(code)) return [];
+  if ((m = /^alter table (?:if exists )?(?:only )?([\w.]+) (.*)$/.exec(code))) {
+    const rest = m[2];
+    const mode = /^validate constraint \w+$/.test(rest) || /^set \(/.test(rest)
+      ? 'share update exclusive'
+      : /^(?:enable|disable) trigger\b/.test(rest) ? 'share row exclusive' : 'access exclusive';
+    return [...on(m[1], mode), ...references('share row exclusive')];
+  }
+  if ((m = /^create (?:or replace )?(?:constraint )?trigger \w+ .*? on ([\w.]+)/.exec(code))) return on(m[1], 'share row exclusive');
+  if ((m = /^drop trigger (?:if exists )?\w+ on ([\w.]+)/.exec(code))) return on(m[1], 'access exclusive');
+  if ((m = /^(?:create|alter|drop) policy (?:if exists )?\w+ on ([\w.]+)/.exec(code))) return on(m[1], 'access exclusive');
+  if ((m = /^create (?:unique )?index concurrently (?:if not exists )?(?:\w+ )?on (?:only )?([\w.]+)/.exec(code))) return on(m[1], 'share update exclusive');
+  if ((m = /^create (?:unique )?index (?:if not exists )?(?:\w+ )?on (?:only )?([\w.]+)/.exec(code))) return on(m[1], 'share');
+  // An index is named for itself, not its table: in a live-path file, count it on the live path.
+  if (/^(?:drop index (?!concurrently)|alter index|reindex (?!.*\bconcurrently\b))/.test(code)) return [{ table: '(an index)', mode: 'access exclusive' }];
+  if (/^drop index concurrently\b/.test(code)) return [];
+  if ((m = /^lock (?:table )?(?:only )?(.+?)(?: in ([a-z ]+?) mode)?(?: nowait)?$/.exec(code))) {
+    return onAll(m[1], m[2] || 'access exclusive');
+  }
+  if ((m = /^comment on (?:table|view|column) ([\w.]+)/.exec(code))) {
+    const parts = m[1].split('.');
+    return on(/^comment on column/.test(code) ? parts.slice(0, -1).join('.') : m[1], 'share update exclusive');
+  }
+  if (/^create (?:unlogged |temp |temporary )?table\b/.test(code)) return references('share row exclusive');
+  if ((m = /^(?:create (?:or replace )?|drop |alter )(?:materialized )?view (?:if (?:not )?exists )?([\w.]+)/.exec(code))) return on(m[1], 'access exclusive');
+  if ((m = /^truncate (?:table )?(?:only )?(.+?)(?: restart identity| continue identity)?(?: cascade| restrict)?$/.exec(code))) {
+    return onAll(m[1], 'access exclusive');
+  }
+  if ((m = /^insert into ([\w.]+)/.exec(code)) || (m = /^update (?:only )?([\w.]+)/.exec(code)) || (m = /^delete from (?:only )?([\w.]+)/.exec(code))) {
+    return on(m[1], 'row exclusive');
+  }
+  if (/^(?:select|with)\b/.test(code)) {
+    const mode = /\bfor (?:update|share|no key update|key share)\b/.test(code) ? 'row share' : 'access share';
+    return [...code.matchAll(/\b(?:from|join)\s+([\w.]+)/g)].flatMap((x) => on(x[1], mode));
+  }
+  const named = livePathNames(code)[0] || LIVE_OBJECT_NAMED.exec(code)?.[1];
+  return named ? [{ table: named, mode: 'access exclusive' }] : [];
+}
+
+/** What a statement on an existing live-path table costs in proportion to the table, or null. */
+function slowWork(code, created) {
+  let m = /^alter table (?:if exists )?(?:only )?([\w.]+) (.*)$/.exec(code);
+  const name = m ? bareName(m[1]) : null;
+  if (m && isLiveTable(name) && !created.has(name)) {
+    const rest = m[2];
+    if (/\b(?:set data type|type) \w/.test(rest) && /\balter column\b/.test(rest)) return 'a column type change rewrites the table';
+    if (/\bset not null\b/.test(rest)) return '`set not null` scans the table';
+    if (/\bset (?:logged|unlogged|tablespace|without oids|access method)\b/.test(rest)) return 'it rewrites the table';
+    if (/\badd (?:constraint \w+ )?(?:unique|primary key|exclude)\b/.test(rest) && !/\busing index\b/.test(rest)) return 'a unique, primary key or exclusion constraint builds an index under the lock';
+    if (/\badd (?:constraint \w+ )?(?:check|foreign key)\b/.test(rest) && !/\bnot valid\b/.test(rest)) return 'a constraint added without `not valid` is validated under the lock';
+    if (/\badd (?:column )?(?:if not exists )?\w+ /.test(rest)) {
+      if (/\bgenerated\b|\bserial\b|\bbigserial\b|\bsmallserial\b/.test(rest)) return 'a generated, identity or serial column rewrites or fills the table';
+      if (/\b(?:unique|primary key)\b/.test(rest)) return 'a unique or primary key column builds an index under the lock';
+      if (/\breferences\b/.test(rest) && !/\bnot valid\b/.test(rest)) return 'a foreign key column is validated under the lock';
+      const def = /\bdefault (.*?)(?:\b(?:not null|null|check|references|constraint)\b|,|$)/.exec(rest);
+      if (def && /[a-z_]\w*\s*\(/.test(def[1].replace(/\b(?:now|current_timestamp|transaction_timestamp|statement_timestamp)\s*\(\s*\)/g, ''))) {
+        return 'a default that calls a function may be volatile and fill every row';
+      }
+    }
+  }
+  if ((m = /^create (?:unique )?index (?!concurrently)(?:if not exists )?(?:\w+ )?on (?:only )?([\w.]+)/.exec(code)) && isLiveTable(bareName(m[1])) && !created.has(bareName(m[1]))) {
+    return 'a plain `create index` blocks every write while it builds; use `create index concurrently` (0074)';
+  }
+  if (/^(?:cluster|vacuum full)\b/.test(code) && LIVE_OBJECT_NAMED.test(code)) return 'it rewrites the table';
+  if (/^alter domain\b.*\badd constraint\b/.test(code) && !/\bnot valid\b/.test(code)) return 'a domain constraint is checked against every column that uses it';
+  if (/^insert into\b.*\bselect\b/.test(code) && [...code.matchAll(/\bfrom\s+([\w.]+)/g)].some((x) => isLiveTable(bareName(x[1])))) {
+    return 'an `insert ... select` from a live-path table is a backfill';
+  }
+  return null;
+}
+
+/**
+ * What locks a row a client uses, in one statement or `do` body, or null. A file may lock only the
+ * rows it inserted (L3): the static form of that is "it inserts into the same table first". A call
+ * of a live function works on rows the caller names; it passes only after the same code inserted a
+ * throwaway row into a live-path table, the shape 0075's self-check has.
+ */
+function clientRowLock(code, inserted, runs) {
+  // Rows of a table are the file's own once an earlier statement, or an earlier part of this one,
+  // inserted into it: order counts, so an update before its insert locks clients' rows.
+  const here = plainInserts(code);
+  // A throwaway row makes a live call safe only in the server half's tables, where the live
+  // functions work: a row inserted into a client table such as `teams` says nothing about them.
+  const owned = (t, at) => inserted.has(t) || here.some((i) => (t ? i.table === t : isServerTable(i.table)) && i.at < at);
+  /** A live-path table whose rows at `at` may be a client's. */
+  const foreign = (t, at) => isLiveTable(t) && !owned(t, at);
+  for (const m of code.matchAll(/(?:^|[\s(;])(update (?:only )?|delete from (?:only )?|merge into (?:only )?)([\w.]+)/g)) {
+    const t = bareName(m[2]);
+    if (foreign(t, m.index)) return `\`${m[1].trim()} ${t}\` changes rows clients use`;
+  }
+  for (const m of code.matchAll(/\binsert into ([\w.]+)[^;]*?\bon conflict\b[^;]*?\bdo update\b/g)) {
+    const t = bareName(m[1]);
+    if (foreign(t, m.index)) return `an upsert into ${t} changes rows clients use`;
+  }
+  if (/\bfor (?:update|share|no key update|key share)\b/.test(code)) {
+    for (const m of code.matchAll(/\b(?:from|join)\s+([\w.]+)/g)) {
+      const t = bareName(m[1]);
+      if (foreign(t, m.index)) return `a locking read of ${t} locks rows clients use`;
+    }
+  }
+  // Only code that runs now calls anything: a policy or a default names a function for later.
+  // Blanking (not deleting) the table references keeps the offsets the order check reads.
+  const call = runs && LIVE_CALL.exec(code.replace(LIVE_TABLE_REFERENCE, (r) => ' '.repeat(r.length)));
+  if (call && ![...inserted].some(isServerTable) && !owned(null, call.index)) return `a call of ${call[1]} works on rows clients use`;
+  return null;
+}
+
+/** A table the live functions themselves work in: the server half's. */
+const isServerTable = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_SERVER_TABLES.includes(name);
+
+/** Where a statement or body inserts new rows, as `{ table, at }`. Only a plain `insert ... values`
+ *  counts: an `insert ... select` may insert none, and with `on conflict` the row may be a client's. */
+const plainInserts = (code) =>
+  [...code.matchAll(/\binsert into ([\w.]+)([^;]*)/g)]
+    .filter((m) => /^\s*(?:as \w+\s*)?(?:\([^)]*\)\s*)?(?:default\s+)?values\b/.test(m[2]) && !/\bon conflict\b/.test(m[2]))
+    .map((m) => ({ table: bareName(m[1]), at: m.index }));
+
+/** A call of a live function, and the table references to take out before looking for one
+ *  (setLiveSurface). */
+let LIVE_CALL;
+let LIVE_TABLE_REFERENCE;
+
+/**
+ * Put a client half in force: the derived one at load, a fixture's in a test. Every matcher that
+ * names live objects is rebuilt from the server half and this. Returns the client half it replaced.
+ */
+export function setLiveSurface(client) {
+  const replaced = liveClient;
+  liveClient = client;
+  const clientTables = client.tables.filter((t) => !isServerLiveName(t));
+  const clientFunctions = client.functions.filter((f) => !isServerLiveName(f));
+  LIVE_PATH_TABLES = [...LIVE_PATH_SERVER_TABLES, ...clientTables];
+  LIVE_PATH_FUNCTIONS = [...LIVE_PATH_SERVER_FUNCTIONS, ...clientFunctions];
+  const prefixed = `${LIVE_PATH_PREFIX}\\w+`;
+  LIVE_PATH_NAME = new RegExp(
+    `(?<![\\w.$])(?:public\\.)?(${prefixed})` +
+      `|\\b(${alternation(LIVE_PATH_SERVER_TABLES)})\\b` +
+      `|\\b(?:table|into|update|delete from|references|truncate|view)\\s+(?:only\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?(?:only\\s+)?(?:public\\.)?(${alternation(clientTables)})\\b` +
+      // `execute function public.set_updated_at()` in a trigger on another table only CALLS it.
+      `|(?<!execute )\\bfunction\\s+(?:if\\s+exists\\s+)?(?:public\\.)?(${alternation(LIVE_PATH_FUNCTIONS)})\\b`,
+    'g',
+  );
+  // `[^(]*?`: the head ends where a `using (` or a column list starts, so a join's `on` inside a
+  // policy that only reads a client table does not count.
+  CLIENT_ON = new RegExp(`^(?:(?:create|alter|drop)\\s[^(]*?\\b(?:policy|trigger|index|rule)\\b|grant\\b|revoke\\b)[^(]*?\\son\\s+(?:table\\s+)?(?:only\\s+)?(?:public\\.)?(${alternation(clientTables)})\\b`);
+  CLIENT_LISTED = new RegExp(`(?<![\\w.$])(?:public\\.)?(${alternation([...clientTables, ...LIVE_PATH_FUNCTIONS])})\\b`, 'g');
+  const objects = `${prefixed}|${alternation(LIVE_PATH_TABLES)}`;
+  LIVE_OBJECT_NAMED = new RegExp(`\\b(${objects})\\b`);
+  LIVE_CALL = new RegExp(`(?<![\\w.])(?:public\\.)?(${prefixed}|${alternation(clientFunctions)})\\s*\\(`);
+  const tables = `(?:${prefixed}|${alternation(clientTables)})`;
+  LIVE_TABLE_REFERENCE = new RegExp(
+    `\\b(?:(?:insert into|update|delete from|into|table)\\s+(?:only\\s+)?(?:public\\.)?${tables}\\b` +
+      // After FROM or JOIN a name followed by an argument list is a function called there.
+      `|(?:from|join)\\s+(?:only\\s+)?(?:public\\.)?${tables}(?!\\w|\\s*\\())`,
+    'g',
+  );
+  return replaced;
+}
+setLiveSurface(liveSurface());
+
+/** Statements that may stand in a tail: catalog changes and settings, nothing that reads or writes
+ *  rows or runs code now. */
+const TAIL_FORBIDDEN = /^(?:do|select|with|insert|update|delete|merge|call|copy|perform|execute|vacuum|analyze|cluster|refresh)\b/;
+
+/**
+ * Why a live-path file from FIRST_LIVE_SAFE_MIGRATION on could delay a Take past L3's bound, as a
+ * list of `{ line, why }` (empty when it is safe), with the tail's statements. Pure. `earlier`
+ * names the tables earlier migrations created, so `create table if not exists` of one is no new table. `budgetMs` is liveTailBudget(the live functions' floor).
+ *
+ * A concurrent index build splits the file where the CLI commits (before and after it): each part
+ * has its own tail and budget, the build's own statement may set longer timeouts, and the last part
+ * carries the ledger insert.
+ */
+export function liveLockProblems(statements, { budgetMs = LIVE_TAIL_BUDGET_MS, livePath = true, earlier = new Set() } = {}) {
+  const problems = [];
+  const tailStatements = [];
+  const say = (s, why) => problems.push({ line: s.line, why });
+  const settings = { lock_timeout: Infinity, statement_timeout: Infinity };
+  const inserted = new Set();
+  // New for the lock gate: a table or view this file creates that no earlier migration did. A
+  // `create or replace view` names one that may exist, so it never counts.
+  const fresh = new Set(statements.flatMap(({ code }) =>
+    [/^create (?:unlogged |temp |temporary )?table (?:if not exists )?([\w.]+)/, /^create (?:materialized )?view (?:if not exists )?([\w.]+)/]
+      .map((re) => re.exec(code || '')?.[1]).filter(Boolean).map(bareName))
+    .filter((t) => !earlier.has(t)));
+  let tail = null; // { sum, start }
+  let leading = new Set(); // timeouts set by the `set`s immediately before this statement
+  let reportedLock = null;
+  const closeTail = (ledger) => {
+    if (!tail) return;
+    const sum = tail.sum + (ledger ? settings.statement_timeout : 0);
+    if (sum > budgetMs) {
+      say(tail.start, `its tail (from line ${tail.start.line}${ledger ? ' to the commit, the ledger insert included' : ' to the concurrent build'}) runs under statement_timeouts that sum to ${sum === Infinity ? 'no bound' : `${sum} ms`}, above ${budgetMs} ms`);
+    }
+    tail = null;
+  };
+
+  for (const s of statements) {
+    const { code } = s;
+    if (!code) continue;
+    const set = timeoutSettings(s.raw, code);
+    if (set) {
+      for (const [name, ms] of set) { settings[name] = ms; leading.add(name); }
+      continue;
+    }
+    const before = leading;
+    leading = new Set();
+
+    // Rows: before or inside the tail, nothing locks a row a client uses (inside a `do` body too).
+    if (!/^create (?:or replace )?(?:function|procedure)\b/.test(code)) {
+      const runs = /^(?:select|with|call|insert|update|delete)\b/.test(code);
+      const row = clientRowLock(code, inserted, runs) || (/^do\b/.test(code) && (s.bodies || []).map((b) => clientRowLock(b, inserted, true)).find(Boolean));
+      if (row) say(s, `${row}; a file may lock only rows it inserted itself`);
+    }
+    for (const { table } of [code, ...(s.bodies || [])].flatMap(plainInserts)) inserted.add(table);
+    if (!livePath) continue;
+
+    const slow = slowWork(code, fresh);
+    if (slow) say(s, `${slow}, holding every Take behind it`);
+
+    const concurrent = CONCURRENTLY_APPLIES.test(code) && !/^refresh\b/.test(code);
+    if (concurrent) { closeTail(false); continue; } // the CLI commits around it; its own timeouts are free
+    // Said once per setting, at the first statement that runs under it.
+    if (settings.lock_timeout > LIVE_LOCK_TIMEOUT_MS && reportedLock !== settings.lock_timeout) {
+      reportedLock = settings.lock_timeout;
+      say(s, `runs under lock_timeout = ${settings.lock_timeout === Infinity ? 'no bound' : `${settings.lock_timeout} ms`}, above ${LIVE_LOCK_TIMEOUT_MS} ms`);
+    }
+
+    const strong = liveLocks(code, fresh).find((l) => MODE_RANK[l.mode] >= TAIL_RANK || !MODE_RANK[l.mode]);
+    if (!tail && strong) {
+      tail = { sum: 0, start: s };
+      if (!before.has('lock_timeout') || !before.has('statement_timeout')) {
+        say(s, `starts the tail (${strong.mode} on ${strong.table}) without setting lock_timeout and statement_timeout immediately before it; a function called earlier may have left its own in force`);
+      }
+      if (!(settings.statement_timeout > settings.lock_timeout)) {
+        say(s, 'starts the tail with a statement_timeout not above its lock_timeout, so a lock it cannot get is cancelled (57014) rather than timed out (55P03)');
+      }
+    }
+    if (tail) {
+      if (TAIL_FORBIDDEN.test(code)) say(s, 'reads, writes or runs code inside the tail; a self-check, a `do` block or a backfill goes before the first statement that locks a live-path table, or in its own file');
+      tail.sum += settings.statement_timeout;
+      tailStatements.push(s.raw);
+    }
+  }
+  if (livePath) closeTail(true);
+  return { problems, tail: tailStatements };
+}
+
+// ── The live-path kinds (L2, AC-2) ───────────────────────────────────────────────────────────────
+
+/**
+ * FROM FIRST_LIVE_SAFE_MIGRATION ON, A LIVE-PATH FILE SAYS WHICH OF THREE KINDS IT IS
+ * (docs/work-specs/live-safe-migrations/spec.md, L2 and AC-2), and the build checks the claim:
+ *
+ * - *add*: only new names no running client can call. It fits any file.
+ * - *change*: alters what an existing surface object does or answers (a replaced, re-created or
+ *   overloaded function, a new trigger, constraint, default, grant or policy on an existing table).
+ *   Its later proof is the old-build leg (L4).
+ * - *cleanup*: removes, renames or narrows (a drop, a revoke, a restrictive policy, any changed
+ *   policy on an existing Realtime topic). Its later proof is the dependency proof (L5), so its
+ *   header names the commit since which nothing calls what it removes.
+ *
+ * A change and a cleanup need different proofs, so they never share a file. A file may declare a
+ * stronger kind than it needs only along one line: an add-only file may say change or cleanup.
+ * A rename is refused in every kind: add the new name, clean up the old one later.
+ *
+ * The kind is judged per object, on its state before and after the file, so a drop and re-create
+ * or a revoke the file grants back is what it nets to, not what each statement says. The state
+ * before is replayed from the earlier migrations. Today the kind is declared and checked only:
+ * every live-path file still waits for the quiet window (L4 to L6 are later steps).
+ */
+const LIVE_KINDS = ['add', 'change', 'cleanup'];
+
+/** The kind line in the file's leading comment: `{ kind, what, since }`, `{ kind: null }` for a
+ *  plain `-- live-path:` line or a word that is not a kind, or null with no live-path line. */
+export function livePathKind(text) {
+  const bom = String.fromCharCode(0xfeff);
+  const lines = (text.startsWith(bom) ? text.slice(1) : text).split(/\r?\n/);
+  for (const [i, line] of lines.entries()) {
+    if (/^\s*$/.test(line)) continue;
+    if (!/^\s*--/.test(line)) break;
+    const m = /^\s*--\s*live-path(?:\s+(\w+))?\s*:\s*(\S.*?)\s*$/i.exec(line);
+    if (!m || m[1]?.toLowerCase() === 'batch') continue;
+    const word = m[1]?.toLowerCase();
+    if (!LIVE_KINDS.includes(word)) return { kind: null, word: word || null, what: m[2], line: i + 1 };
+    const since = word === 'cleanup' ? /;\s*unused since\s+([0-9a-f]{7,40})\s*$/i.exec(m[2])?.[1] ?? null : null;
+    return { kind: word, what: m[2], since, line: i + 1 };
+  }
+  return null;
+}
+
+const isLiveFunction = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_FUNCTIONS.includes(name);
+/** Function and table privileges a new object starts with on Supabase: PUBLIC's EXECUTE for a
+ *  function, and the default privileges' grants to the API roles. */
+const API_ROLES = ['anon', 'authenticated', 'service_role'];
+const TABLE_PRIVILEGES = ['select', 'insert', 'update', 'delete', 'truncate', 'references', 'trigger'];
+const defaultAcl = (type) => new Set(type === 'function'
+  ? ['public', ...API_ROLES].map((r) => `${r}:execute`)
+  : API_ROLES.flatMap((r) => TABLE_PRIVILEGES.map((p) => `${r}:${p}`)));
+
+/** A function's identity arguments, as PostgreSQL compares them: types only, OUT ones left out,
+ *  each in one spelling (`int4[]` and `integer[]` are one type; a length or precision is not part
+ *  of a function's identity). */
+const TYPE_ALIASES = {
+  int: 'integer', int4: 'integer', int8: 'bigint', int2: 'smallint', bool: 'boolean', decimal: 'numeric',
+  varchar: 'character varying', char: 'character', float8: 'double precision', float4: 'real',
+  timestamptz: 'timestamp with time zone', timestamp: 'timestamp without time zone',
+  timetz: 'time with time zone', time: 'time without time zone',
+};
+const TYPE_STARTS = new Set(['double', 'character', 'timestamp', 'time', 'bit', 'interval', 'national']);
+const canonicalType = (spelled) => {
+  let type = spelled.replace(/^(?:pg_catalog|public)\./, '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  let dims = '';
+  type = type.replace(/\s*\[[\d\s]*\]/g, () => { dims += '[]'; return ''; }).trim();
+  if (/^_\w+$/.test(type)) { type = type.slice(1); dims += '[]'; }
+  if (/ array$/.test(type)) { type = type.slice(0, -6); dims += '[]'; }
+  return (TYPE_ALIASES[type] || type) + dims;
+};
+export function functionSignature(args) {
+  return splitTopLevel(args)
+    .map((a) => a.trim().replace(/\s+(?:default\b|=).*$/, '').trim())
+    .filter((a) => a && !/^out\s/.test(a))
+    .map((a) => {
+      let words = a.replace(/^(?:in|inout|variadic)\s+/, '').split(/\s+/);
+      if (words.length > 1 && !TYPE_STARTS.has(words[0]) && !/^[[(]|^array$/.test(words[1])) words = words.slice(1);
+      return canonicalType(words.join(' '));
+    })
+    .join(',');
+}
+/** `name(args)` at the start of `text`, as [name, signature or null when no list is given]. */
+function namedFunction(text) {
+  const m = /^([\w.]+)\s*(\()?/.exec(text);
+  if (!m) return null;
+  const name = bareName(m[1]);
+  if (!m[2]) return [name, null];
+  let depth = 0;
+  for (let i = m[0].length - 1; i < text.length; i++) {
+    if (text[i] === '(') depth++;
+    if (text[i] === ')' && --depth === 0) return [name, functionSignature(text.slice(m[0].length, i))];
+  }
+  return [name, null];
+}
+
+/** The Realtime topic prefixes a policy on realtime.messages admits, read from its raw text: each
+ *  `realtime.topic() ~ '^<literal>…'`. null when any use of the topic is in another form (a `like`,
+ *  an alternation, a function), or none is made, since then what it admits cannot be read. */
+function policyTopics(raw) {
+  const uses = [...raw.matchAll(/realtime\s*\.\s*topic\s*\(\s*\)/gi)];
+  if (!uses.length) return null;
+  const prefixes = [];
+  for (const use of uses) {
+    const m = /^\s*~\s*'\^([a-z0-9_-]+)([^']*)'/i.exec(raw.slice(use.index + use[0].length));
+    // The literal ends where the pattern stops being literal; an alternation or a quantifier on its
+    // last character means it is not a plain prefix.
+    if (!m || /^[|?*+{]/.test(m[2]) || /\|/.test(m[2])) return null;
+    prefixes.push(m[1].toLowerCase());
+  }
+  return prefixes;
+}
+
+/**
+ * Whether a policy admits only its topics: it has a USING or WITH CHECK clause, and each one it has
+ * (they govern different commands) tests `realtime.topic()` with nothing but AND around it. An OR,
+ * a NOT or a CASE may admit what the prefixes do not say, so such a policy is never a new topic.
+ */
+function topicBounded(code) {
+  const clauses = [];
+  for (const m of code.matchAll(/\b(?:using|with check)\s*\(/g)) {
+    let depth = 0;
+    let end = m.index + m[0].length - 1;
+    for (; end < code.length; end++) {
+      if (code[end] === '(') depth++;
+      if (code[end] === ')' && --depth === 0) break;
+    }
+    clauses.push(code.slice(m.index + m[0].length, end));
+  }
+  return clauses.length > 0 && clauses.every((c) => /\brealtime\s*\.\s*topic\s*\(\s*\)/.test(c) && !/\b(?:or|not|case)\b/.test(c));
+}
+
+/** A statement as the state compares it: comments gone, whitespace collapsed, string literals
+ *  kept (a policy that changes only its topic pattern is a changed policy). */
+const literalCode = (raw) => raw.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ').trim().replace(/;$/, '').toLowerCase();
+
+/** An empty replay state: what exists on the surface, and how. */
+const emptyState = () => ({
+  functions: new Map(), // name -> Set(signature)
+  defined: new Map(), // name(signature) -> line the replay last defined it (file replay only)
+  lines: new Map(), // object key -> first line that touched it (file replay only)
+  acl: new Map(), // object -> { known: bool, grants: Set('role:privilege') }
+  tables: new Set(['realtime.messages']),
+  views: new Map(), // name -> code
+  policies: new Map(), // `table policy` -> { code, restrictive, topics }
+  triggers: new Map(), // `table trigger` -> code
+  indexes: new Map(), // name -> { table, unique }
+});
+const cloneState = (s) => ({
+  functions: new Map([...s.functions].map(([k, v]) => [k, new Set(v)])),
+  defined: new Map(),
+  lines: new Map(),
+  acl: new Map([...s.acl].map(([k, v]) => [k, { known: v.known, grants: new Set(v.grants) }])),
+  tables: new Set(s.tables), views: new Map(s.views), policies: new Map(s.policies),
+  triggers: new Map(s.triggers), indexes: new Map(s.indexes),
+});
+
+/** Apply one statement to the state. Returns true when the state models this statement's whole
+ *  effect, so its kind comes from comparing states; false leaves it to the statement rules. */
+function replay(state, { code, raw, line }) {
+  const mark = (key) => { if (!state.lines.has(key)) state.lines.set(key, line); };
+  let m;
+  if ((m = /^create (?:or replace )?(?:function|procedure) (.+)$/.exec(code))) {
+    const [name, sig] = namedFunction(m[1]);
+    const sigs = state.functions.get(name) ?? new Set();
+    const key = sig ?? '';
+    if (!sigs.has(key) && !state.functions.has(name)) state.acl.set(name, { known: true, grants: defaultAcl('function') });
+    sigs.add(key);
+    state.functions.set(name, sigs);
+    mark(name);
+    state.defined.set(`${name}(${key})`, line);
+    return true;
+  }
+  if ((m = /^drop function (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
+    for (const part of splitTopLevel(m[1])) {
+      const [name, sig] = namedFunction(part.trim()) ?? [];
+      if (!name || !state.functions.has(name)) continue;
+      mark(name);
+      const sigs = state.functions.get(name);
+      if (sig === null) sigs.clear(); else sigs.delete(sig);
+      if (!sigs.size) { state.functions.delete(name); state.acl.delete(name); }
+    }
+    return !/\bcascade$/.test(code);
+  }
+  if ((m = /^(grant|revoke) (?!.*\bgrant option for\b)(.+?) on (?:(function|procedure|routine|table) )?(?!all )(.+?) (?:to|from) (.+?)(?: with grant option| cascade| restrict| granted by \w+)*$/.exec(code))) {
+    const [, verb, privs, type, objects, roles] = m;
+    // Column privileges, and those on a sequence, type, schema or the like, are not modelled.
+    if (/\(/.test(privs) || (!type && /^(?:sequence|type|domain|schema|database|language|large object|foreign|tablespace|parameter)\b/.test(objects))) return false;
+    const fn = type === 'function' || type === 'procedure' || type === 'routine';
+    const names = splitTopLevel(objects).map((o) => (fn ? namedFunction(o.trim())?.[0] : bareName(o))).filter(Boolean);
+    const list = privs.split(',').map((p) => p.trim().replace(/ privileges$/, ''));
+    const expanded = list.includes('all') ? (fn ? ['execute'] : TABLE_PRIVILEGES) : list;
+    for (const name of names) {
+      mark(name);
+      const acl = state.acl.get(name) ?? { known: false, grants: new Set() };
+      state.acl.set(name, acl);
+      for (const role of roles.split(',').map((r) => r.trim())) {
+        for (const p of expanded) {
+          const grant = `${role}:${p}`;
+          if (verb === 'grant') { acl.grants.add(grant); acl.revoked?.delete(grant); }
+          else { acl.grants.delete(grant); (acl.revoked ??= new Set()).add(grant); }
+        }
+      }
+    }
+    return true;
+  }
+  if ((m = /^create (?:unlogged )?table (if not exists )?([\w.]+)/.exec(code))) {
+    const name = bareName(m[2]);
+    mark(name);
+    if (!state.tables.has(name)) { state.tables.add(name); state.acl.set(name, { known: true, grants: defaultAcl('table') }); }
+    return false; // a foreign key in it is judged by the statement rules
+  }
+  if ((m = /^drop table (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
+    for (const t of splitObjects(m[1])) {
+      mark(t);
+      state.tables.delete(t);
+      state.acl.delete(t);
+      for (const key of [...state.policies.keys(), ...state.triggers.keys()]) if (key.startsWith(`${t}|`)) { state.policies.delete(key); state.triggers.delete(key); }
+    }
+    return !/\bcascade$/.test(code);
+  }
+  if ((m = /^create (or replace )?(?:materialized )?view (?:if not exists )?([\w.]+)/.exec(code))) {
+    const name = bareName(m[2]);
+    mark(name);
+    if (!state.views.has(name)) state.acl.set(name, { known: true, grants: defaultAcl('table') });
+    state.views.set(name, literalCode(raw));
+    return true;
+  }
+  if ((m = /^drop (?:materialized )?view (?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
+    for (const v of splitObjects(m[1])) { mark(v); state.views.delete(v); }
+    return !/\bcascade$/.test(code);
+  }
+  if ((m = /^create policy (.+?) on ([\w.]+)/.exec(code))) {
+    mark(`${bareName(m[2])}|${m[1]}`);
+    state.policies.set(`${bareName(m[2])}|${m[1]}`, {
+      code: literalCode(raw), restrictive: /\bas restrictive\b/.test(code), topics: policyTopics(raw),
+      bounded: topicBounded(code),
+    });
+    return true;
+  }
+  if ((m = /^alter policy (.+?) on ([\w.]+) (?!rename\b)/.exec(code))) {
+    const key = `${bareName(m[2])}|${m[1]}`;
+    mark(key);
+    const before = state.policies.get(key);
+    state.policies.set(key, { code: `${before?.code ?? ''} ${literalCode(raw)}`, restrictive: before?.restrictive ?? false, topics: policyTopics(raw) ?? null });
+    return true;
+  }
+  if ((m = /^drop policy (?:if exists )?(.+?) on ([\w.]+)/.exec(code))) {
+    mark(`${bareName(m[2])}|${m[1]}`);
+    state.policies.delete(`${bareName(m[2])}|${m[1]}`);
+    return true;
+  }
+  if ((m = /^create (?:or replace )?(?:constraint )?trigger (\w+) .*? on ([\w.]+)/.exec(code))) {
+    mark(`${bareName(m[2])}|${m[1]}`);
+    state.triggers.set(`${bareName(m[2])}|${m[1]}`, literalCode(raw).replace(/^create (?:or replace )?/, 'create '));
+    return true;
+  }
+  if ((m = /^drop trigger (?:if exists )?(\w+) on ([\w.]+)/.exec(code))) {
+    mark(`${bareName(m[2])}|${m[1]}`);
+    state.triggers.delete(`${bareName(m[2])}|${m[1]}`);
+    return !/\bcascade$/.test(code);
+  }
+  if ((m = /^create (unique )?index (?:concurrently )?(if not exists )?(\w+) on (?:only )?([\w.]+)/.exec(code))) {
+    mark(m[3]);
+    if (!m[2] || !state.indexes.has(m[3])) state.indexes.set(m[3], { table: bareName(m[4]), unique: Boolean(m[1]), def: literalCode(raw).replace(/^.*? on (?:only )?/, '') });
+    return true;
+  }
+  if ((m = /^drop index (?:concurrently )?(?:if exists )?(.+?)(?: cascade| restrict)?$/.exec(code))) {
+    for (const i of splitObjects(m[1])) { mark(i); state.indexes.delete(i); }
+    return !/\bcascade$/.test(code);
+  }
+  return false;
+}
+
+/** The surface replayed from earlier files, by version, once per process. It replays in number
+ *  order although a held file may apply after later ones (L7): that is the same state only because
+ *  a later file applied past a hold touches nothing the held file touches (liveHold). */
+const stateBefore = new Map();
+export function checkoutStateBefore(version) {
+  if (!stateBefore.has(version)) {
+    // Start from the latest version already replayed below this one, so a run over many files
+    // replays each earlier file once.
+    const from = [...stateBefore.keys()].filter((v) => v < version).sort().pop();
+    const state = from ? cloneState(stateBefore.get(from)) : emptyState();
+    for (const m of checkoutMigrations()) {
+      if ((from && m.version < from) || m.version >= version) continue;
+      for (const s of splitStatements(m.text)) replay(state, { ...s, ...normalize(s.raw) });
+    }
+    state.defined.clear();
+    state.lines.clear();
+    stateBefore.set(version, state);
+  }
+  return stateBefore.get(version);
+}
+
+/** A foreign key to an existing surface table is an add only when it cascades or nulls on delete
+ *  and points at the primary key (no column list, or `(id)`): it installs action triggers on that
+ *  table, and with `no action` or `restrict` an old client's delete starts failing. */
+function foreignKeyKinds(code, before) {
+  const out = [];
+  for (const m of code.matchAll(/\breferences ([\w.]+)\s*(\(([^)]*)\))?([^,()]*)/g)) {
+    const t = bareName(m[1]);
+    if (!isLiveTable(t) || !before.tables.has(t)) continue;
+    const pk = !m[2] || m[3].trim() === 'id';
+    const action = /\bon delete (cascade|set null)\b/.exec(m[4])?.[1];
+    // `set null` keeps an old client's delete working only when every referencing column can be null.
+    const nulls = action !== 'set null' || referencingColumns(code, m.index).every((c) => c.nullable);
+    if (!pk || !action || !nulls) {
+      out.push({ kind: 'change', why: `a foreign key to ${t} ${!pk ? 'on a column other than its primary key' : !action ? 'without `on delete cascade` or `on delete set null`' : 'with `on delete set null` on a `not null` column'} changes what an old client's delete or update of ${t} does` });
+    }
+  }
+  return out;
+}
+
+/** The columns of the foreign key whose `references` stands at `at`, each with whether it may be
+ *  null: the column definition it sits in, or the `foreign key (…)` list with each column's own
+ *  definition in the same statement. */
+function referencingColumns(code, at) {
+  let depth = 0;
+  let start = at;
+  while (start > 0) {
+    const ch = code[--start];
+    if (ch === ')') depth++;
+    else if (ch === '(' && depth-- === 0) break;
+    else if (ch === ',' && depth === 0) break;
+  }
+  const item = code.slice(start + 1, at).trim()
+    .replace(/^alter table .*? add (?:column )?(?:if not exists )?/, '').replace(/^constraint \w+ /, '');
+  const strict = (def) => /\b(?:not null|primary key)\b/.test(def);
+  const listed = /^foreign key \(([^)]*)\)/.exec(item);
+  if (!listed) return [{ name: item.split(' ')[0], nullable: !strict(item) }];
+  return listed[1].split(',').map((c) => c.trim()).map((name) => {
+    const def = new RegExp(`(?:^|[(,])\\s*${name}\\s[^,]*`).exec(code)?.[0] ?? '';
+    return { name, nullable: !strict(def) };
+  });
+}
+
+/** The kinds one statement needs that the state comparison does not see. */
+function statementKinds(s, before, fresh) {
+  const { code } = s;
+  let m;
+  const out = [];
+  // Moving an object to another schema renames it for every caller.
+  if (/^alter (?:table|function|procedure|view|materialized view|index|policy|trigger|type|sequence|schema)\b.* (?:rename|set schema)\b/.test(code)) {
+    return [{ kind: 'rename', why: 'renames a live-path object; add the new name, and clean up the old one in a later file' }];
+  }
+  out.push(...foreignKeyKinds(code, before));
+  // A new table is judged by the state; only its foreign keys are judged here.
+  if (/^create (?:unlogged )?table\b/.test(code)) return out;
+  if (/^(?:grant|revoke)\b/.test(code)) {
+    return [...out, /^revoke\b/.test(code)
+      ? { kind: 'cleanup', why: 'a revoke on a live-path object in a form the kind check does not model (a column, a sequence, a type)' }
+      : { kind: 'change', why: 'a grant on a live-path object in a form the kind check does not model (a column, a sequence, a type)' }];
+  }
+  if ((m = /^alter table (?:if exists )?(?:only )?([\w.]+) (.*)$/.exec(code))) {
+    const t = bareName(m[1]);
+    if (!isLiveTable(t) || fresh.has(t)) return out;
+    let c;
+    for (const action of splitTopLevel(m[2]).map((a) => a.trim())) {
+      if (/^add (?:column )?(?:if not exists )?(?!constraint\b|check\b|unique\b|primary key\b|foreign key\b|exclude\b)\w+ /.test(action)) {
+        if (/\b(?:references|check|unique|primary key)\b/.test(action)) out.push({ kind: 'change', why: `a new column on ${t} with a constraint changes what old clients' writes may do` });
+        else if (/\bnot null\b/.test(action) && !/\bdefault\b/.test(action)) out.push({ kind: 'change', why: `a \`not null\` column without a default on ${t} fails an old client's insert` });
+        else out.push({ kind: 'add', why: `a new column on ${t}` });
+      } else if (/^add\b|^alter column \w+ (?:set default|set not null|drop not null|type|set data type)\b|^validate constraint\b|^(?:enable|disable) (?:always |replica )?trigger\b|^alter column \w+ (?:set statistics|set storage|set compression)\b/.test(action)) {
+        out.push({ kind: 'change', why: `\`${action.slice(0, 60)}\` changes what ${t} does for an old client` });
+      } else if ((c = /^drop constraint (?:if exists )?(\w+)/.exec(action)) && fresh.readds(t, c[1])) {
+        out.push({ kind: 'change', why: `replaces the constraint ${c[1]} on ${t}` });
+      } else if (/^drop (?:column|constraint)\b|^alter column \w+ drop default\b|^(?:enable|force) row level security\b/.test(action)) {
+        out.push({ kind: 'cleanup', why: `\`${action.slice(0, 60)}\` removes or narrows what ${t} does for an old client` });
+      } else {
+        out.push({ kind: 'cleanup', why: `\`${action.slice(0, 60)}\` on ${t} is a form the kind check does not know, so it needs the strongest proof` });
+      }
+    }
+    return out;
+  }
+  if ((m = /^alter (?:function|procedure) (.+)$/.exec(code))) {
+    const [name] = namedFunction(m[1]) ?? [];
+    if (name && before.functions.has(name)) out.push({ kind: 'change', why: `alters the existing ${name}` });
+    return out;
+  }
+  if ((m = /^(?:insert into |update (?:only )?|delete from (?:only )?)([\w.]+)/.exec(code))) {
+    const t = bareName(m[1]);
+    if (isLiveTable(t) && !fresh.has(t)) out.push({ kind: 'change', why: `writes rows of ${t}, which changes what old clients read` });
+    return out;
+  }
+  if ((m = /^alter publication \w+ add (?:table )?(.+)$/.exec(code))) {
+    return splitObjects(m[1]).every((x) => fresh.has(x) || !isLiveTable(x))
+      ? out
+      : [...out, { kind: 'change', why: 'an existing live-path table in the publication sends old clients new events' }];
+  }
+  if (/^create (?:type|domain|sequence)\b/.test(code)) return out;
+  if (/^alter (?:type|domain|sequence)\b/.test(code)) return [...out, { kind: 'change', why: 'alters an existing live-path type' }];
+  return [...out, { kind: 'cleanup', why: 'a form the kind check does not know, so it needs the strongest proof' }];
+}
+
+/** The keys of two maps whose values differ (by `sign`), as [key, before, after]. */
+function* changed(before, after, sign = (v) => v) {
+  for (const key of new Set([...before.keys(), ...after.keys()])) {
+    const was = before.get(key);
+    const is = after.get(key);
+    if (sign(was) !== sign(is)) yield [key, was, is];
+  }
+}
+
+/**
+ * What each live-path statement of a file needs, as `{ line, kind, why }`: 'add', 'change',
+ * 'cleanup' or 'rename' (refused in every kind). Pure given `before`, the replayed state of the
+ * earlier migrations.
+ */
+export function liveKindNeeds(statements, before) {
+  const after = cloneState(before);
+  // A table this file creates that no earlier file did: what is done to it waits for nobody.
+  // Constraints the file adds, by table: a drop of one it adds again is a replacement, not a removal.
+  const added = new Set(statements.flatMap(({ code }) => {
+    const on = /^alter table (?:if exists )?(?:only )?([\w.]+) /.exec(code || '');
+    return on ? [...code.matchAll(/\badd constraint (\w+)/g)].map((x) => `${bareName(on[1])}|${x[1]}`) : [];
+  }));
+  const fresh = {
+    has: (t) => after.tables.has(t) && !before.tables.has(t),
+    readds: (t, name) => added.has(`${t}|${name}`),
+  };
+  const needs = [];
+  for (const s of statements) {
+    if (!s.code) continue;
+    const modelled = replay(after, s);
+    if (!modelled && livePathNames(s.code).length) for (const k of statementKinds(s, before, fresh)) needs.push({ line: s.line, ...k });
+  }
+  const at = (key) => after.lines.get(key) ?? statements.find((s) => s.code)?.line ?? 1;
+  const need = (key, kind, why) => needs.push({ line: at(key), kind, why });
+
+  // Functions: a removed signature is a cleanup, a replaced or added one beside an old name a change.
+  for (const name of new Set([...before.functions.keys(), ...after.functions.keys()])) {
+    if (!isLiveFunction(name)) continue;
+    const was = before.functions.get(name) ?? new Set();
+    const is = after.functions.get(name) ?? new Set();
+    for (const sig of was) if (!is.has(sig)) need(name, 'cleanup', `removes ${name}(${sig}), which old clients may call`);
+    if (!was.size) { if (is.size) need(name, 'add', `a new function ${name}`); continue; }
+    for (const sig of is) {
+      if (!was.has(sig)) need(name, 'change', `${name}(${sig}) beside the existing ${name}: an old client's named-argument call may become ambiguous (PGRST203)`);
+      else if (after.defined.has(`${name}(${sig})`)) need(name, 'change', `replaces the existing ${name}(${sig})`);
+    }
+  }
+  // Privileges on what existed before: fewer is a cleanup, more a change.
+  for (const [name, acl] of after.acl) {
+    if (!(isLiveFunction(name) || isLiveTable(name))) continue;
+    const was = before.acl.get(name);
+    const existed = before.functions.has(name) || before.views.has(name) || (before.tables.has(name) && !fresh.has(name));
+    if (!existed) continue;
+    const had = was?.grants ?? new Set();
+    // Without a known start (a table no migration created), a revoke the file does not grant back
+    // may take away something a client holds.
+    const lost = was?.known ? [...had].filter((g) => !acl.grants.has(g)) : [...(acl.revoked ?? [])];
+    const gained = [...acl.grants].filter((g) => !had.has(g));
+    if (lost.length) need(name, 'cleanup', `takes ${lost.join(', ')} away from ${name}`);
+    if (gained.length) need(name, 'change', `grants ${gained.join(', ')} on the existing ${name}`);
+  }
+  // Policies.
+  const oldTopics = [...before.policies].filter(([k]) => k.startsWith('realtime.messages|')).flatMap(([, p]) => p.topics ?? []);
+  for (const [key, was, is] of changed(before.policies, after.policies, (p) => p?.code)) {
+    const [table, name] = key.split('|');
+    if (!isLiveTable(table)) continue;
+    if (!was && fresh.has(table)) { need(key, 'add', `a policy on the new table ${table}`); continue; }
+    if (table === 'realtime.messages') {
+      const overlap = is?.topics?.find((p) => oldTopics.some((o) => o.startsWith(p) || p.startsWith(o)));
+      if (!was && !is.restrictive && is.bounded && is.topics && !overlap) need(key, 'add', `a policy ${name} on the new topic${is.topics.length > 1 ? 's' : ''} ${is.topics.map((p) => `${p}…`).join(', ')}`);
+      else need(key, 'cleanup', `${!was ? 'a new' : is ? 'a changed' : 'a removed'} policy ${name} on ${is?.topics && !overlap ? 'realtime.messages' : `an existing Realtime topic${overlap ? ` (${overlap}…)` : ''}`}: Realtime keeps a channel's answer until it rejoins, so only the dependency proof protects a show`);
+      continue;
+    }
+    // Permissive policies are OR-ed, so a new one can only widen. A changed one may narrow, and the
+    // check cannot tell a tighter predicate (0066 narrowed control_events_read by ALTER POLICY and
+    // cut off renderers), so it is a cleanup; widen with a new policy instead.
+    if (!is) need(key, 'cleanup', `removes the policy ${name} on ${table}`);
+    else if (is.restrictive) need(key, 'cleanup', `a restrictive policy ${name} on ${table} narrows what old clients may do`);
+    else if (was) need(key, 'cleanup', `changes the policy ${name} on ${table}, which may narrow what old clients may do; add a new permissive policy to widen`);
+    else need(key, 'change', `a new policy ${name} on ${table}`);
+  }
+  // Triggers, views and indexes.
+  for (const [key, was, is] of changed(before.triggers, after.triggers)) {
+    const [table, name] = key.split('|');
+    if (!isLiveTable(table)) continue;
+    if (fresh.has(table)) need(key, 'add', `a trigger on the new table ${table}`);
+    else if (!is) need(key, 'cleanup', `removes the trigger ${name} on ${table}`);
+    else need(key, 'change', `${was ? 'replaces the' : 'a new'} trigger ${name} on ${table}`);
+  }
+  for (const [name, was, is] of changed(before.views, after.views)) {
+    if (isLiveTable(name)) need(name, !was ? 'add' : !is ? 'cleanup' : 'change', `${!was ? 'a new' : !is ? 'removes the' : 'replaces the'} view ${name}`);
+  }
+  for (const [name, was, is] of changed(before.indexes, after.indexes, (i) => i && `${i.table} ${i.unique} ${i.def}`)) {
+    const { table, unique } = is ?? was;
+    if (!isLiveTable(table) || fresh.has(table)) continue;
+    // A unique index restricts writes, so a new one, or one rebuilt on other columns, is a change.
+    if (!is) need(name, 'cleanup', `removes the index ${name} on ${table}`);
+    else if (unique) need(name, 'change', `${!was ? 'a unique index on' : was.unique ? `rebuilds the unique index ${name} differently on` : `makes the index ${name} unique on`} ${table}, which may fail an old client's write`);
+    else if (!was) need(name, 'add', `a new index on ${table}`);
+  }
+  // Tables: a dropped one is a cleanup; a new one is an add.
+  for (const t of before.tables) if (isLiveTable(t) && !after.tables.has(t)) need(t, 'cleanup', `removes the table ${t}`);
+  for (const t of after.tables) if (isLiveTable(t) && fresh.has(t)) need(t, 'add', `a new table ${t}`);
+  return needs.sort((a, b) => a.line - b.line);
+}
+
+/** Why a live-path file's declared kind does not fit what it does, as `{ line, why }`. */
+function liveKindProblems(header, needs) {
+  if (!header || !header.kind) {
+    return [{ line: header?.line ?? 1, why: `${header?.word ? `\`live-path ${header.word}:\` is not a kind` : 'a live-path file declares no kind'}: start its header with \`-- live-path add: <what>\`, \`-- live-path change: <what>\` or \`-- live-path cleanup: <what>; unused since <commit>\`${needs.length ? ` (it needs ${strongest(needs)}: ${needs.find((n) => n.kind === strongest(needs))?.why})` : ''}` }];
+  }
+  const problems = [];
+  if (header.kind === 'cleanup' && !header.since) problems.push({ line: header.line, why: 'a cleanup names the commit since which nothing calls what it removes: end its header with `; unused since <commit>`' });
+  for (const n of needs) {
+    if (n.kind === 'rename') problems.push({ line: n.line, why: `${n.why}; a rename is refused in every kind` });
+    else if (n.kind !== 'add' && n.kind !== header.kind) problems.push({ line: n.line, why: `${n.why}: that is a *${n.kind}*, not a *${header.kind}*${header.kind !== 'add' ? '; a change and a cleanup need different proofs, so put them in separate files' : ''}` });
+  }
+  return problems;
+}
+const strongest = (needs) => (needs.some((n) => n.kind === 'cleanup') ? 'cleanup' : needs.some((n) => n.kind === 'change') ? 'change' : 'add');
+
+let checkoutTexts = null;
+/** The checkout's migrations with their text, read once per process. */
+const checkoutMigrations = () =>
+  (checkoutTexts ??= localMigrations().map((m) => ({ version: m.version, text: readFileSync(resolve(MIGRATIONS, m.file), 'utf8') })));
+
+let folderCatalog = null;
+/** The checkout's object catalog (objectCatalog), once. */
+const checkoutCatalog = () => (folderCatalog ??= objectCatalog(checkoutMigrations().map((m) => m.text)));
+
+let folderTables = null;
+/** The tables and views the checkout's migrations before `version` create. */
+function checkoutTablesBefore(version) {
+  folderTables ??= checkoutMigrations().map((m) => ({
+    version: m.version,
+    tables: [...m.text.toLowerCase()
+      .matchAll(/\bcreate\s+(?:or\s+replace\s+)?(?:unlogged\s+)?(?:materialized\s+)?(?:table|view)\s+(?:if\s+not\s+exists\s+)?([\w.]+)/g)]
+      .map((m) => bareName(m[1])),
+  }));
+  return new Set(folderTables.filter((m) => m.version < version).flatMap((m) => m.tables));
+}
+
+let folderLockFloor = null;
+/** The live functions' lock floor read from this checkout's migrations, once. */
+function checkoutLockFloor() {
+  folderLockFloor ??= liveFunctionLockFloor(checkoutMigrations().map((m) => m.text));
+  return folderLockFloor;
+}
+
 /** Classify a whole migration file. `dangerous` and `unknown` statements are both blockers; they
  *  are reported apart because they mean different things to whoever reads the refusal. The
  *  live-path class is separate and composes with them: it never refuses, it decides WHEN. */
-export function classifyMigration(version, name, text) {
+export function classifyMigration(version, name, text, { lockFloorMs, earlierTables, earlierState } = {}) {
   const statements = splitStatements(text).map((s) => ({ ...s, ...normalize(s.raw) }));
   const created = createdObjects(statements);
+  const header = livePathKind(text);
   const livePath = {
-    declared: livePathHeader(text),
+    declared: header?.what ?? null,
+    kind: header?.kind ?? null,
     statements: statements
       .map((s) => ({ line: s.line, excerpt: s.code.slice(0, 140), names: livePathNames(s.code) }))
       .filter((s) => s.names.length),
@@ -715,6 +1633,35 @@ export function classifyMigration(version, name, text) {
   const timeouts = missingTimeouts(version, statements);
   if (timeouts) {
     findings.push({ verdict: 'dangerous', line: statements[0]?.line ?? 1, index: 1, excerpt: statements[0]?.code.slice(0, 140) ?? '', reasons: [timeouts] });
+  }
+  // The live-path lock gate, from FIRST_LIVE_SAFE_MIGRATION on. Its row rule reads every file
+  // there, since a locking read of a live table does not make a file live-path by itself.
+  const gated = /^[0-9]+$/.test(version) && version >= FIRST_LIVE_SAFE_MIGRATION;
+  let tail = [];
+  if (gated) {
+    const budgetMs = liveTailBudget(lockFloorMs ?? checkoutLockFloor());
+    const gate = liveLockProblems(statements, { budgetMs, livePath: livePath.is, earlier: earlierTables ?? checkoutTablesBefore(version) });
+    // A file the gate refused (applied with --allow) may hold slow work in its tail, so its 57014 is
+    // not read as a lock wait.
+    if (!gate.problems.length) tail = gate.tail;
+    for (const p of gate.problems) {
+      findings.push({
+        verdict: 'dangerous', line: p.line, index: 0, excerpt: '',
+        reasons: [{ id: 'live-path-locks', why: `${p.why}. supabase/AGENTS.md, "A live-path file holds a Take for a fifth of a second at most"` }],
+      });
+    }
+  }
+  // The kind (L2, AC-2), from FIRST_LIVE_SAFE_MIGRATION on: what the header claims must fit what
+  // the file does to the surface.
+  if (gated && livePath.is) {
+    const needs = liveKindNeeds(statements, earlierState ?? checkoutStateBefore(version));
+    livePath.needs = needs;
+    for (const p of liveKindProblems(header, needs)) {
+      findings.push({
+        verdict: 'dangerous', line: p.line, index: 0, excerpt: '',
+        reasons: [{ id: 'live-path-kind', why: `${p.why}. supabase/AGENTS.md, "A live-path file declares its kind"` }],
+      });
+    }
   }
   for (const statement of statements) {
     const { verdict, reasons } = classifyStatement(statement.raw, created);
@@ -728,7 +1675,7 @@ export function classifyMigration(version, name, text) {
       });
     }
   }
-  return { version, name, statements: statements.length, findings, blocked: findings.length > 0, livePath };
+  return { version, name, statements: statements.length, findings, blocked: findings.length > 0, livePath, liveTail: gated && livePath.is && tail.length ? tail : null };
 }
 
 /**
@@ -788,17 +1735,307 @@ export async function readQuietWindow(read) {
   }
 }
 
+// ── Which objects a file touches (L7) ────────────────────────────────────────────────────────────
+
 /**
- * Which pending migrations this run applies and which it holds. Pure.
+ * A migration's text as its object names read: comments gone, string literals KEPT (a name in
+ * `has_function_privilege('anon', 'public.f()', 'execute')` is a use of it), dollar-quoted bodies
+ * read as code, lowercased. `literals` is the same text with every string literal reduced to its
+ * first word, so an `execute` of a built string is told apart from prose in a message.
+ */
+export function objectText(raw) {
+  let text = '';
+  let literals = '';
+  for (let i = 0; i < raw.length;) {
+    const ch = raw[i];
+    if (ch === '-' && raw[i + 1] === '-') {
+      while (i < raw.length && raw[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && raw[i + 1] === '*') {
+      const end = raw.indexOf('*/', i + 2);
+      i = end === -1 ? raw.length : end + 2;
+      text += ' ';
+      literals += ' ';
+      continue;
+    }
+    if (ch === "'") {
+      const escaped = /(?:^|[^\w$])[eE]$/.test(raw.slice(Math.max(0, i - 2), i));
+      let j = i + 1;
+      while (j < raw.length) {
+        if (escaped && raw[j] === '\\') { j += 2; continue; }
+        if (raw[j] === "'" && raw[j + 1] === "'") { j += 2; continue; }
+        if (raw[j] === "'") break;
+        j++;
+      }
+      const body = raw.slice(i + 1, j);
+      text += ` '${body}' `;
+      literals += ` '${(/^\s*(\w*)/.exec(body)[1] || '').toLowerCase()}' `;
+      i = j + 1;
+      continue;
+    }
+    if (ch === '"') {
+      const end = raw.indexOf('"', i + 1);
+      const ident = raw.slice(i + 1, end === -1 ? raw.length : end);
+      text += ident;
+      literals += ident;
+      i = end === -1 ? raw.length : end + 1;
+      continue;
+    }
+    text += ch;
+    literals += ch;
+    i++;
+  }
+  return { text: text.toLowerCase(), literals: literals.toLowerCase() };
+}
+
+const OBJECT_TOKEN = /(?<![\w$.])([a-z_][\w$]*)(?:\s*\.\s*([a-z_][\w$]*))?(\s*\()?/g;
+/** Dynamic SQL: an EXECUTE of anything but a literal `set` or `reset`, whose objects cannot be read.
+ *  Run on the literal-reduced text, so `'EXECUTE'` in a privilege check and prose in a message are
+ *  not it. */
+const DYNAMIC_SQL = /\bexecute\s+(?!function\b|procedure\b|on\b|format\s*\(\s*'(?:set|reset)'|'(?:set|reset)')/;
+
+/** The names `text` uses, as `[name, called]`, `public.` dropped and other schemas kept. */
+function* tokens(text) {
+  for (const m of text.matchAll(OBJECT_TOKEN)) {
+    if (m[2]) yield [m[1] === 'public' ? m[2] : `${m[1]}.${m[2]}`, Boolean(m[3])];
+    else yield [m[1], Boolean(m[3])];
+  }
+}
+
+const CREATED_OBJECT = /\bcreate\s+(?:or\s+replace\s+)?(?:unique\s+|unlogged\s+|constraint\s+)?(?:materialized\s+)?(?:table|function|procedure|view|index|sequence|type|domain|schema|trigger)\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?([\w.]+)/g;
+const RENAMED_TO = /\brename\s+to\s+([\w.]+)/g;
+/** A change to the schema inside code that runs: a `do` block, or a function a statement calls. */
+const RUNS_DDL = /\b(?:(?:create|alter|drop)\s+(?:or\s+replace\s+)?(?:unique\s+|unlogged\s+|temp\s+|temporary\s+)?(?:materialized\s+)?(?:table|function|procedure|view|index|sequence|type|domain|schema|trigger|policy|extension|publication|rule)\b|(?:grant|revoke)\s+[\w\s,]+?\s+on\b|comment\s+on\b)/;
+const FUNCTION_DEFINITION = /^\s*create\s+(?:or\s+replace\s+)?(?:function|procedure)\s+([\w.]+)/;
+const TRIGGER_DEFINITION = /^\s*create\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\s+\w+\s[\s\S]*?\bon\s+([\w.]+)[\s\S]*?\bexecute\s+(?:function|procedure)\s+([\w.]+)/;
+const POLICY_DEFINITION = /^\s*(?:create|alter)\s+policy\s+.+?\s+on\s+([\w.]+)/;
+const REFERENCES = /\breferences\s+([\w.]+)/g;
+/** Rows a statement writes, wherever it does it (a `do` block's self-check included). */
+const ROW_WRITES = [
+  /\binsert\s+into\s+([\w.]+)/g,
+  /\bupdate\s+(?:only\s+)?([\w.]+)\s+(?:as\s+\w+\s+|\w+\s+)?set\b/g,
+  /\bdelete\s+from\s+(?:only\s+)?([\w.]+)/g,
+  /\btruncate\s+(?:table\s+)?(?:only\s+)?([\w.]+)/g,
+  /\bmerge\s+into\s+([\w.]+)/g,
+];
+/** Statements that reach every object at once, so what they touch cannot be read by name. */
+const REACHES_ALL = /^\s*(?:alter\s+default\s+privileges|(?:grant|revoke)\s+.*?\bon\s+all\s+\w+\s+in\s+schema|alter\s+publication\s+\w+\s+set\b)/;
+
+const add = (map, key, values) => { const set = map.get(key) ?? new Set(); for (const v of values) set.add(v); map.set(key, set); return set; };
+const rowWrites = (text) => ROW_WRITES.flatMap((re) => [...text.matchAll(re)].map((m) => bareName(m[1])));
+
+/**
+ * What the checkout's migrations define, read once: every object name any of them creates (and the
+ * live tables, which none does) and, per object, what using it reaches: a function's every
+ * definition (its body's names, and the rows it writes), a table's trigger functions, the names its
+ * policies use (a check under `set local role` runs them) and the tables whose foreign keys point
+ * at it (a delete there cascades). `fires` maps a table to what a write to it also writes through:
+ * its trigger functions and the tables whose foreign keys point at it. `opaque` maps a function
+ * whose body runs dynamic SQL or changes the schema to why its effect cannot be read.
+ */
+export function objectCatalog(texts) {
+  const universe = new Set(LIVE_PATH_TABLES);
+  for (const raw of texts) {
+    const { text } = objectText(raw);
+    for (const re of [CREATED_OBJECT, RENAMED_TO]) for (const m of text.matchAll(re)) universe.add(bareName(m[1]));
+  }
+  const reaches = new Map(); // object -> names using it reads
+  const writes = new Map(); // function -> rows its body writes
+  const fires = new Map(); // table -> trigger functions and referencing tables
+  const opaque = new Map(); // function -> why running it cannot be read
+  const link = (table, through) => { add(reaches, table, [through]); add(fires, table, [through]); };
+  for (const raw of texts) {
+    for (const { raw: statement } of splitStatements(raw)) {
+      const { text, literals } = objectText(statement);
+      const named = [...tokens(text)].map(([t]) => t).filter((t) => universe.has(t));
+      const trigger = TRIGGER_DEFINITION.exec(text);
+      if (trigger) link(bareName(trigger[1]), bareName(trigger[2]));
+      const policy = POLICY_DEFINITION.exec(text);
+      if (policy) add(reaches, bareName(policy[1]), named);
+      const table = /^\s*(?:create|alter)\s+(?:unlogged\s+)?table\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?([\w.]+)/.exec(text);
+      if (table) {
+        for (const r of text.matchAll(REFERENCES)) link(bareName(r[1]), bareName(table[1]));
+        // A default, check or generated column runs what it names on every write to the table.
+        const t = bareName(table[1]);
+        add(reaches, t, named.filter((n) => n !== t));
+      }
+      const fn = FUNCTION_DEFINITION.exec(text);
+      if (!fn) continue;
+      const name = bareName(fn[1]);
+      add(reaches, name, named.filter((t) => t !== name));
+      add(writes, name, rowWrites(text));
+      if (DYNAMIC_SQL.test(literals)) opaque.set(name, 'runs dynamic SQL');
+      else if (RUNS_DDL.test(literals.replace(/^\s*create\s+(?:or\s+replace\s+)?(?:function|procedure)\b/, ''))) opaque.set(name, 'changes the schema when it runs');
+    }
+  }
+  return { universe, reaches, writes, fires, opaque };
+}
+
+const flat = (t) => t.replace(/\s+/g, ' ').trim().replace(/;$/, '');
+
+/**
+ * What one statement changes: the object a definition, alteration, drop, grant, revoke or comment
+ * names (with the table under an index, trigger or policy, and the tables a foreign key points at,
+ * which it gives triggers), and the rows any statement writes, its called functions' writes
+ * included. null when the statement's form is not read here, so the file is unreadable.
+ */
+function statementWrites(text, literals, catalog) {
+  if (REACHES_ALL.test(text)) return null;
+  const out = new Set();
+  const named = (list) => { for (const o of splitObjects(list)) out.add(o); };
+  let m;
+  if ((m = /^\s*(create|alter|drop)\s+(?:or\s+replace\s+)?(?:unique\s+|unlogged\s+|constraint\s+|temporary\s+|temp\s+)?(?:materialized\s+)?(function|procedure|routine|table|view|index|sequence|type|domain|schema|trigger|policy|extension|publication|rule|aggregate|operator)\s+(?:concurrently\s+)?(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?(.+)$/.exec(text))) {
+    const [, verb, kind, rest] = m;
+    // A drop names a list; a trigger, policy or rule is named with the table it is on.
+    if (verb === 'drop' && !/^(?:trigger|policy|rule)$/.test(kind)) named(rest.replace(/\s+(?:cascade|restrict)\s*$/, ''));
+    else out.add(bareName(/^[\w.]+/.exec(rest)?.[0] ?? ''));
+    const on = /^(?:index|trigger|policy|rule)$/.test(kind) && /\bon\s+(?:only\s+)?([\w.]+)/.exec(rest);
+    if (on) out.add(bareName(on[1]));
+    for (const r of text.matchAll(RENAMED_TO)) out.add(bareName(r[1]));
+    if (kind === 'publication') for (const t of rest.matchAll(/\btable\s+([\w.,\s]+?)(?:;|$|\bwhere\b)/g)) named(t[1]);
+    if (kind === 'table' || kind === 'publication') for (const r of text.matchAll(REFERENCES)) out.add(bareName(r[1]));
+    // A definition's body runs later, not now; anything else may run what it calls.
+    if (verb !== 'drop' && /^(?:function|procedure)$/.test(kind)) return out;
+  } else if ((m = /^\s*(?:grant|revoke)\s+.+?\s+on\s+(?:(?:function|procedure|routine|table|sequence|type|schema|domain)\s+)?(.+?)\s+(?:to|from)\s+[\w\s,]+$/.exec(text))) {
+    named(m[1]);
+  } else if ((m = /^\s*comment\s+on\s+(?:column\s+([\w]+(?:\.[\w]+)?)\.\w+|\w+(?:\s+view)?\s+([\w.]+(?:\s*\([^)]*\))?)(?:\s+on\s+([\w.]+))?)/.exec(text))) {
+    for (const o of m.slice(1)) if (o) out.add(bareName(o));
+  } else if (/^\s*(?:set|reset|begin|commit|start\s+transaction|notify|analyze|vacuum)\b/.test(text)) {
+    return out;
+  } else if (/^\s*(?:select|do|with|insert|update|delete|truncate|merge|call|perform|refresh|alter\s+publication)\b/.test(text)) {
+    // Code that runs here may change the schema anywhere inside it, which is not read statement by
+    // statement.
+    if (RUNS_DDL.test(literals)) return null;
+  } else {
+    return null;
+  }
+  if ((m = /^\s*alter\s+publication\s+\w+\s+(?:add|drop)\s+table\s+(.+)$/.exec(text))) named(m[1]);
+  for (const t of rowWrites(text)) out.add(t);
+  // What it calls runs now, and a write runs the table's triggers and cascades: their writes are
+  // this statement's.
+  const seen = new Set();
+  const queue = [...[...tokens(text)].filter(([t, called]) => called && catalog.writes.has(t)).map(([t]) => t), ...out];
+  while (queue.length) {
+    const o = queue.pop();
+    if (seen.has(o)) continue;
+    seen.add(o);
+    for (const t of catalog.writes.get(o) ?? []) { out.add(t); queue.push(t); }
+    for (const g of catalog.reaches.get(o) ?? []) if (catalog.writes.has(g)) queue.push(g);
+    for (const f of catalog.fires.get(o) ?? []) {
+      if (!catalog.writes.has(f)) out.add(f); // a referencing table
+      queue.push(f);
+    }
+  }
+  return out;
+}
+
+/**
+ * The objects a migration touches, as `{ reads, writes, unreadable }`. `writes`: what its statements
+ * change (statementWrites). `reads`: every object of the catalog it names, and every
+ * schema-qualified name that is not a call (`auth.users`), with its writes, closed over what using
+ * each one reaches (objectCatalog), so a file that calls a function reads what that function reads.
+ * `unreadable` says why what it touches cannot be read (dynamic SQL here or in a function it
+ * reaches, a schema change in code that runs, a statement form this does not read, one that
+ * reaches every object), or is null. Pure.
  *
- * Every file before the first live-path one applies as it always did. That file, and everything
- * after it, applies only when the window is quiet, or when it is named with `--live`; otherwise it
- * waits for the next run, and the files behind it wait too, because the ledger has no gaps.
+ * Two files commute when neither writes what the other reads or writes (L7): a file that only reads
+ * what a held file also only reads does not wait for it.
+ */
+export function migrationObjects(raw, catalog) {
+  const writes = new Set();
+  let unreadable = null;
+  for (const { raw: statement, line } of splitStatements(raw)) {
+    const { text, literals } = objectText(statement);
+    if (!text.trim()) continue;
+    if (DYNAMIC_SQL.test(literals)) unreadable ??= `it runs dynamic SQL at line ${line}`;
+    const w = statementWrites(flat(text), flat(literals), catalog);
+    if (w) for (const o of w) writes.add(o);
+    else unreadable ??= `the check cannot read what line ${line} touches`;
+  }
+  const { text } = objectText(raw);
+  const reads = new Set(writes);
+  for (const [t, called] of tokens(text)) if (catalog.universe.has(t) || (t.includes('.') && !called)) reads.add(t);
+  const queue = [...reads];
+  while (queue.length) {
+    for (const next of catalog.reaches.get(queue.pop()) ?? []) if (!reads.has(next)) { reads.add(next); queue.push(next); }
+  }
+  const reached = [...reads].find((n) => catalog.opaque.has(n));
+  if (reached) unreadable ??= `it reaches ${reached}, which ${catalog.opaque.get(reached)}`;
+  return { reads, writes, unreadable };
+}
+
+/** Why `later` cannot apply before `held`, as the objects one changes and the other uses, or []. */
+export function touching(held, later) {
+  const meet = (a, b) => [...a].filter((n) => b.has(n));
+  return [...new Set([...meet(later.writes, held.reads), ...meet(held.writes, later.reads)])].sort();
+}
+
+/** A migration whose objects were not read touches everything. */
+const UNREAD = { reads: new Set(), writes: new Set(), unreadable: 'what it touches was not read' };
+
+/** Why the later of two migrations cannot apply before the earlier one, or null when they commute:
+ *  `{ unreadable }` when either one's objects cannot be read, else `{ via }`, what they share. */
+function conflict(earlier, later) {
+  const [a, b] = [earlier.objects ?? UNREAD, later.objects ?? UNREAD];
+  if (a.unreadable) return { unreadable: `${earlier.version} cannot be read: ${a.unreadable}` };
+  if (b.unreadable) return { unreadable: b.unreadable };
+  const via = touching(a, b);
+  return via.length ? { via } : null;
+}
+
+/**
+ * Which pending migrations this run applies and which it holds, and why each is held. Pure.
+ *
+ * A live-path file applies only when the window is quiet, or when it is named with `--live`.
+ * Otherwise it is held, and so is every later file that touches it: one that writes what a held
+ * file reads or writes, or reads what it writes (`touching`, on `m.objects` from
+ * migrationObjects), or whose objects, or a held file's, cannot be read. Such a file joins the hold,
+ * so a file touching it is held in turn (a chained hold). Every other file applies past the hold,
+ * out of number order: files that touch nothing in common commute (L7). `why` maps each held
+ * version to `{ live: true }` or `{ behind, via | unreadable }`.
  */
 export function liveHold(migrations, { live = new Set(), window = null } = {}) {
-  const first = migrations.findIndex((m) => m.livePath?.is && !live.has(m.version));
-  if (first === -1 || (window?.ok && window.shows.length === 0)) return { apply: migrations, held: [] };
-  return { apply: migrations.slice(0, first), held: migrations.slice(first) };
+  const why = new Map();
+  if (window?.ok && window.shows.length === 0) return { apply: migrations, held: [], why };
+  const apply = [];
+  const held = [];
+  for (const m of migrations) {
+    let reason = m.livePath?.is && !live.has(m.version) ? { live: true } : null;
+    for (const h of reason ? [] : held) {
+      const c = conflict(h, m);
+      if (c) { reason = { behind: h.version, ...c }; break; }
+    }
+    if (reason) { held.push(m); why.set(m.version, reason); } else apply.push(m);
+  }
+  return { apply, held, why };
+}
+
+/**
+ * A pending file below a version the project already holds applies out of number order: a file
+ * held earlier (L7), or one that landed late. That is safe only when it touches none of the later
+ * files already applied, the same rule that let them apply past it. Returns, per such file, the
+ * applied versions it touches and why, as `{ version, after: [{ version, why }] }`. Pure.
+ */
+export function outOfOrder(pending, applied) {
+  const out = [];
+  for (const m of pending) {
+    const after = [];
+    for (const a of applied.filter((x) => x.version > m.version)) {
+      const c = conflict(m, a);
+      if (c) after.push({ version: a.version, why: c.unreadable ?? c.via.join(', ') });
+    }
+    if (after.length) out.push({ version: m.version, after });
+  }
+  return out;
+}
+
+/** One line on why a held migration waits, for the report. */
+export function holdReason(reason) {
+  if (reason.live) return 'live-path, waiting for a quiet window';
+  if (reason.unreadable) return `held with ${reason.behind}: ${reason.unreadable}, so it counts as touching it`;
+  const shown = reason.via.slice(0, 6).join(', ') + (reason.via.length > 6 ? ` and ${reason.via.length - 6} more` : '');
+  return `held with ${reason.behind}: one changes what the other uses (${shown})`;
 }
 
 /** Is a hold that began at `since` (ISO time, or null when nobody could tell) overdue at `now`?
@@ -815,7 +2052,7 @@ export function holdAlarms(held, since, now = Date.now()) {
   const alarms = [];
   if (holdOverdue(since, now)) alarms.push(`held for more than ${HOLD_ALARM_HOURS} hours`);
   const ordinary = held.filter((m) => !m.livePath?.is).length;
-  if (ordinary) alarms.push(`${ordinary} ordinary migration(s) wait behind it, which the app that landed them may need`);
+  if (ordinary) alarms.push(`${ordinary} ordinary migration(s) wait with it, which the app that landed them may need`);
   return alarms;
 }
 
@@ -829,7 +2066,7 @@ function landedAt(file) {
 }
 
 /** A throwaway Supabase project directory holding every migration EXCEPT the held ones, so the
- *  CLI's own `db push` (which has no "up to version") applies exactly the files before the hold. */
+ *  CLI's own `db push` (which has no "up to version") applies exactly the files this run applies. */
 export function stagedWorkdir(keep) {
   const dir = mkdtempSync(join(tmpdir(), 'noacg-db-push-'));
   const migrations = join(dir, 'supabase', 'migrations');
@@ -988,7 +2225,12 @@ let cliCommand = null;
  * never asked there. This script has already shown the plan and its own refusals by then, so the
  * CLI's second question adds nothing.
  */
-export const PUSH_ARGS = ['db', 'push', '--linked', '--yes'];
+/** `--include-all` lets a held file apply after later ones did (L7): the CLI otherwise refuses a
+ *  pending version below the remote's last. The directory it pushes from holds only the applied
+ *  files and this run's (stagedWorkdir), and ledgerDrift has already refused a remote version with
+ *  no file, so it can apply nothing else. */
+export const PUSH_ARGS = ['db', 'push', '--linked', '--yes', '--include-all'];
+export const DRY_RUN_ARGS = [...PUSH_ARGS.filter((a) => a !== '--yes'), '--dry-run'];
 
 function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
   for (const arg of args) {
@@ -1032,17 +2274,43 @@ function runSupabase(args, token, { capture = false, cwd = ROOT } = {}) {
  * A file with a concurrent index build is the exception (FIRST_TIMED_MIGRATION): what came before
  * the build stays applied, and the file is written to run again from its top.
  */
-export function lockTimeoutFailure(output) {
+export function lockTimeoutFailure(output, gated = new Map()) {
+  const applying = [...output.matchAll(/Applying migration (\S+?\.sql)/g)];
+  const file = applying.length ? applying[applying.length - 1][1] : null;
   // The server's words only: the CLI also echoes the failing statement, and a migration's own text
   // may mention a lock timeout.
-  if (!/SQLSTATE 55P03|canceling statement due to lock timeout/.test(output)) return null;
-  const applying = [...output.matchAll(/Applying migration (\S+?\.sql)/g)];
-  return { file: applying.length ? applying[applying.length - 1][1] : 'a pending migration' };
+  if (/SQLSTATE 55P03|canceling statement due to lock timeout/.test(output)) return { file: file || 'a pending migration' };
+  // A statement timeout (57014) on a TAIL statement of a file the live-path lock gate passed is a
+  // lock wait too (L3): a tail holds only catalog statements, and its first statement's
+  // statement_timeout is above its lock_timeout, so only a wait can run it out. Anywhere else it
+  // may be slow work, or an operator's cancel, which a retry would only repeat.
+  const tail = gated.get(file && /^([0-9]+)_/.exec(file)?.[1]);
+  if (!tail || !/canceling statement due to statement timeout \(SQLSTATE 57014\)/.test(output)) return null;
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+  // The CLI echoes the statement JSON-escaped, after the error.
+  const echoed = flat(output.slice(output.indexOf('SQLSTATE 57014')).replace(/\\[nt]/g, ' '));
+  return tail.some((raw) => echoed.includes(flat(raw.replace(/--[^\n]*/g, ' ')).slice(0, 60))) ? { file } : null;
 }
 
 /** Waits before the second and third attempt after a lock timeout. A reader that holds a table
- *  for a minute is rare; one that holds it for a few seconds is an ordinary busy moment. */
+ *  for a minute is rare; one that holds it for a few seconds is an ordinary busy moment. L3 asks
+ *  for at most three tries a run, at least 10 s apart, so no single request meets two of them. */
 export const LOCK_RETRY_WAITS_MS = [10_000, 30_000];
+
+/**
+ * Push, and push again after a lock wait, at most LOCK_RETRY_WAITS_MS.length more times. `runOnce`
+ * answers `{ status, output }`; `sleep` waits. Both are injected so the test can hold a lock.
+ * Returns the last status and the lock failure that ended it, or null.
+ */
+export async function pushWithLockRetries(runOnce, { waits = LOCK_RETRY_WAITS_MS, sleep = (ms) => new Promise((done) => setTimeout(done, ms)), gated = new Map(), say = () => {} } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    const run = await runOnce();
+    const locked = run.status === 0 ? null : lockTimeoutFailure(run.output, gated);
+    if (!locked || attempt >= waits.length) return { status: run.status, locked, attempts: attempt + 1 };
+    say(`\n${locked.file} could not get a lock in time; nothing in it was applied. Trying again in ${waits[attempt] / 1000}s…\n`);
+    await sleep(waits[attempt]);
+  }
+}
 
 const flag = (argv, name) => argv.includes(name);
 /** A flag's value, with a trailing `--allow` (no version after it) reading as absent rather than
@@ -1118,10 +2386,23 @@ export async function plan({ ref, token, allow = new Set() }) {
   const pending = local.filter((m) => !applied.has(m.version));
   if (!pending.length) return { status: 'up-to-date', applied: applied.size };
 
-  const migrations = pending.map((m) => ({
-    ...classifyMigration(m.version, m.name, readFileSync(resolve(MIGRATIONS, m.file), 'utf8')),
-    file: m.file,
-  }));
+  const catalog = checkoutCatalog();
+  const textOf = new Map(checkoutMigrations().map((m) => [m.version, m.text]));
+  const migrations = pending.map((m) => {
+    const text = textOf.get(m.version);
+    return { ...classifyMigration(m.version, m.name, text), file: m.file, objects: migrationObjects(text, catalog) };
+  });
+  // A file going in below the project's last version must commute with the later ones there.
+  const later = local.filter((m) => applied.has(m.version) && m.version > pending[0].version)
+    .map((m) => ({ version: m.version, objects: migrationObjects(textOf.get(m.version), catalog) }));
+  for (const { version, after } of outOfOrder(migrations, later)) {
+    const m = migrations.find((x) => x.version === version);
+    m.blocked = true;
+    m.findings.push({
+      verdict: 'dangerous', line: 1, index: 0, excerpt: '',
+      reasons: [{ id: 'out-of-order', why: `the project already holds ${after.map((a) => `${a.version} (${a.why})`).join('; ')}, which this file touches, so applying it now could give a different result than number order. supabase/AGENTS.md, "What waits with it"` }],
+    });
+  }
   const blocked = migrations.filter((m) => m.blocked && !allow.has(m.version));
   return {
     status: blocked.length ? 'refused' : 'ready',
@@ -1141,7 +2422,7 @@ function describe(migration) {
   const { livePath } = migration;
   if (livePath.is) {
     const touches = [...new Set(livePath.statements.flatMap((s) => s.names))].join(', ') || 'nothing the classifier names';
-    lines.push(`    LIVE-PATH: ${livePath.declared || '(no header)'}  [touches ${touches}]`);
+    lines.push(`    LIVE-PATH${livePath.kind ? ` ${livePath.kind.toUpperCase()}` : ''}: ${livePath.declared || '(no header)'}  [touches ${touches}]`);
   }
   return lines.join('\n');
 }
@@ -1155,31 +2436,84 @@ function describeWindow(ref, quiet) {
   return `\nQuiet window on ${ref}: ${quiet.shows.length} production(s) on air: ${shown}${more}.`;
 }
 
+// THE LINES THE 30-MINUTE RETRY READS (L7; scripts/migration-notices.mjs, scripts/held-retry.mjs).
+// In Actions every run ends with one: RETRY_TITLE when a later run may finish the work with nobody
+// acting, SETTLED_TITLE otherwise.
+
+/** That line: a notice whose message is one JSON object, `{ ref, why, held, alarm }`. `alarm` is the
+ *  hold's exact alarm (first held file and every reason), or null; the retry compares it whole. */
+export function retryNotice({ ref, why, held = [], alarm = null }) {
+  return `::notice title=${RETRY_TITLE}::${JSON.stringify({ ref, why, held, alarm })}`;
+}
+
+/** Whether this process leaves notices (in Actions, not with --json or --dry-run), and whether it
+ *  left a retry line; main's caller prints the settled line when it did not. */
+const notices = { off: false, retry: false };
+const noticing = () => process.env.GITHUB_ACTIONS === 'true' && !notices.off;
+
+/** Leave the retry line, once per reason, when this process leaves notices at all. */
+function sayRetry(line) {
+  if (!noticing()) return;
+  notices.retry = true;
+  console.log(retryNotice(line));
+}
+
+/** The hold's alarm as one string, so a later run can tell the same alarm from a new one. */
+export function alarmKey(held, alarms) {
+  return alarms.length ? `${held[0].file}: ${alarms.join('; ')}` : null;
+}
+
+/** The alarms an earlier run already raised, from HOLD_ALARM_STANDING: a JSON list of
+ *  `{ ref, alarm }` that only the scheduled retry sets. Anything unreadable is no list, so the
+ *  alarm stays loud. */
+export function standingAlarms(text) {
+  try {
+    const list = JSON.parse(text || '[]');
+    return Array.isArray(list) ? list.filter((x) => x && typeof x.ref === 'string' && typeof x.alarm === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Say what is held and how to apply it, and decide the exit code. 0 while the hold is young and
  * holds only live-path files: the class requires the landed app to work without them, so waiting
  * is not a failure. 1 once it is older than HOLD_ALARM_HOURS, or as soon as an ORDINARY migration
  * waits behind it (a later landing's app may need that one, and nothing promised it would not),
  * so a red post-land run reaches a person exactly as a refusal does. A dry run reports and exits 0.
+ *
+ * `standing` lists alarms an earlier run already turned red (the scheduled retry passes them). The
+ * SAME alarm on the same ref is then reported as a warning and exits 0, so a retry every 30 minutes
+ * does not go red 48 times a day for one alarm; a new or changed alarm (another file joins, the hold
+ * crosses a day) is red at once. Landing runs pass none and stay red as before. This is temporary:
+ * L8 of the live-safe-migrations spec retires the red alarm altogether.
  */
-function reportHold(held, { quiet, ref, target, dryRun }) {
+export function reportHold(hold, { quiet, ref, target, dryRun, standing = [], retry = true, since = landedAt(hold.held[0].file) }) {
+  const { held, apply, why } = hold;
   const first = held[0];
   const { file } = first;
-  const since = landedAt(file);
   const alarms = holdAlarms(held, since);
-  const why = quiet.ok ? `productions were live on ${ref}` : `the quiet window on ${ref} could not be read`;
+  const alarm = alarmKey(held, alarms);
+  const stillStanding = Boolean(alarm) && standing.some((s) => s.ref === ref && s.alarm === alarm);
+  const windowWhy = quiet.ok ? `productions were live on ${ref}` : `the quiet window on ${ref} could not be read`;
   const command = `npm run db:push --${target} --live ${held.filter((m) => m.livePath.is).map((m) => m.version).join(',')}`;
-  console.error(`\nHELD: ${file} is a live-path migration (${first.livePath.declared || 'no header'}) and ${why}.`);
-  if (held.length > 1) console.error(`  Held behind it: ${held.slice(1).map((m) => m.file).join(', ')}`);
+  console.error(`\nHELD: ${file} is a live-path migration (${first.livePath.declared || 'no header'}) and ${windowWhy}.`);
+  for (const m of held.slice(1)) console.error(`  ${m.file}: ${holdReason(why.get(m.version))}`);
+  const past = apply.filter((m) => m.version > first.version);
+  if (past.length) console.error(`  Applied past the hold, touching nothing held: ${past.map((m) => m.file).join(', ')}`);
   console.error(`  In the repository since ${since || 'an unknown time (a shallow checkout, or a file git does not know)'}.`);
-  console.error('  The next landing retries it and applies it if the window is quiet. To apply it now,');
+  console.error('  The next landing, or the retry every 30 minutes, applies it once the window is quiet. To apply it now,');
   console.error(`  at a moment you judge safe: ${command}`);
-  if (alarms.length) console.error(`  NEEDS A PERSON: ${alarms.join('; ')}. Apply it by name when no show is on air.`);
+  if (alarms.length) console.error(`  NEEDS A PERSON: ${alarms.join('; ')}. Apply it by name when no show is on air.${stillStanding ? ' (An earlier run already raised this alarm, so this run does not fail again.)' : ''}`);
   if (process.env.GITHUB_ACTIONS === 'true') {
-    const level = alarms.length ? 'error' : 'warning';
-    console.log(`::${level} title=Live-path migration held::${file} waits for a quiet window (${why}). ${alarms.length ? `Needs a person: ${alarms.join('; ')}. ` : 'The next landing retries it. '}Apply now: ${command}`);
+    const level = alarms.length && !stillStanding ? 'error' : 'warning';
+    const behind = held.length > 1 ? ` ${held.length - 1} later file(s) that touch it wait with it.` : '';
+    const needs = alarms.length ? `Needs a person: ${alarms.join('; ')}.${stillStanding ? ' Raised by an earlier run and still standing.' : ''} ` : 'The next landing or the 30-minute retry tries again. ';
+    console.log(`::${level} title=Live-path migration held::${file} waits for a quiet window (${windowWhy}).${behind} ${needs}Apply now: ${command}`);
+    // Not after a failed push: that failure needs a person, and a retry would only repeat it.
+    if (!dryRun && retry) sayRetry({ ref, why: 'held', held: held.map((m) => m.version), alarm });
   }
-  return alarms.length && !dryRun ? 1 : 0;
+  return alarms.length && !stillStanding && !dryRun ? 1 : 0;
 }
 
 async function main(argv) {
@@ -1222,11 +2556,13 @@ async function main(argv) {
     const reason = unreachable(error);
     if (!reason) throw error;
     const retry = named ? `npm run db:push -- --ref ${ref}` : 'npm run db:push';
-    const text = `Nothing was pushed to ${ref}: ${reason} The next landing tries again, or run ${retry} once it answers.`;
+    const text = `Nothing was pushed to ${ref}: ${reason} The next landing or the 30-minute retry tries again, or run ${retry} once it answers.`;
     if (asJson) console.log(JSON.stringify({ status: 'unreachable', ref, reason }));
     // In Actions the annotation is the message: it reaches the run's summary, not just its log.
-    if (!asJson && process.env.GITHUB_ACTIONS === 'true') console.log(`::error title=Migrations not applied::${text}`);
-    else console.error(text);
+    if (!asJson && process.env.GITHUB_ACTIONS === 'true') {
+      console.log(`::error title=Migrations not applied::${text}`);
+      sayRetry({ ref, why: 'unreachable' });
+    } else console.error(text);
     return 1;
   }
 
@@ -1285,13 +2621,13 @@ async function main(argv) {
     // with it, and a log that said "applying" would be believed.
     if (!m) console.log(`\n  --live ${version}: no pending migration has that version - check the number.`);
     else if (!m.livePath.is) console.log(`\n  --live ${version}: not a live-path migration; it applies like any other.`);
-    else if (hold.held.includes(m)) console.log(`\n  --live ${version}: still HELD, behind ${hold.held[0].version}; name that one too.`);
+    else if (hold.held.includes(m)) console.log(`\n  --live ${version}: still HELD, behind ${hold.why.get(version).behind}, which it touches; name that one too.`);
     else console.log(`\n  --live ${version}: applying it now, whatever the quiet window says.`);
   }
-  decision.livePath = { apply: hold.apply.map((m) => m.version), held: hold.held.map((m) => m.version), window: quiet };
-  const holdStatus = () => reportHold(hold.held, { quiet, ref, target, dryRun });
+  decision.livePath = { apply: hold.apply.map((m) => m.version), held: hold.held.map((m) => m.version), why: Object.fromEntries(hold.why), window: quiet };
+  const holdStatus = (retry = true) => reportHold(hold, { quiet, ref, target, dryRun, retry, standing: standingAlarms(process.env.HOLD_ALARM_STANDING) });
   if (hold.held.length) {
-    console.log(`\nApplying ${hold.apply.length} migration(s) and holding ${hold.held.length} (live-path, see below).`);
+    console.log(`\nApplying ${hold.apply.length} migration(s) and holding ${hold.held.length} (live-path, and what touches it; see below).`);
   }
   if (!hold.apply.length) {
     const status = holdStatus();
@@ -1299,14 +2635,18 @@ async function main(argv) {
     return status;
   }
 
-  // The applied files and the ones this run applies, so the CLI applies exactly the files before
-  // the hold. With nothing held, the checkout itself, exactly as before the class existed.
+  // The applied files and the ones this run applies, so the CLI applies exactly those and none
+  // of the held ones. With nothing held, the checkout itself, exactly as before the class existed.
   const cwd = hold.held.length
     ? stagedWorkdir([...decision.appliedFiles, ...hold.apply.map((m) => m.file)])
     : ROOT;
   try {
     const status = await push({ ref, token, dryRun, asJson, decision, apply: hold.apply, cwd, production: ref === productionRef(env) });
-    return status !== 0 || !hold.held.length ? status : holdStatus();
+    if (!hold.held.length) return status;
+    // A failed push still reports the hold, for a person; only a clean one asks for a retry (a lock
+    // timeout asked for its own in push).
+    const held = holdStatus(status === 0);
+    return status || held;
   } finally {
     if (cwd !== ROOT) rmSync(cwd, { recursive: true, force: true });
   }
@@ -1320,7 +2660,7 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
   if (dryRun) {
     console.log('--dry-run: asking the CLI what it would do, and stopping.\n');
     const linkedForDryRun = runSupabase(['link', '--project-ref', ref], token, { cwd });
-    const status = linkedForDryRun === 0 ? runSupabase(['db', 'push', '--linked', '--dry-run'], token, { cwd }) : linkedForDryRun;
+    const status = linkedForDryRun === 0 ? runSupabase(DRY_RUN_ARGS, token, { cwd }) : linkedForDryRun;
     if (asJson) console.log(JSON.stringify({ ...decision, dryRun: true }));
     return status;
   }
@@ -1332,27 +2672,26 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
   const linked = runSupabase(['link', '--project-ref', ref], token, { cwd });
   if (linked !== 0) {
     console.error(`\nsupabase link failed (exit ${linked}). Nothing was pushed.`);
+    sayRetry({ ref, why: 'unreachable' });
     return linked;
   }
   // A LOCK TIMEOUT IS RETRIED, anything else is not. Every migration from 0068 on gives up on a
   // lock after a couple of seconds rather than queueing Takes behind it, so "could not get the
   // lock" is an expected, harmless outcome at a busy moment, and pushing again picks up exactly
   // the files still pending.
-  let pushed;
-  let locked;
-  for (let attempt = 0; ; attempt++) {
-    const run = runSupabase(PUSH_ARGS, token, { capture: true, cwd });
-    pushed = run.status;
-    locked = pushed === 0 ? null : lockTimeoutFailure(run.output);
-    if (!locked || attempt >= LOCK_RETRY_WAITS_MS.length) break;
-    const wait = LOCK_RETRY_WAITS_MS[attempt];
-    console.error(`\n${locked.file} could not get a lock in time; nothing in it was applied. Trying again in ${wait / 1000}s…\n`);
-    await new Promise((done) => setTimeout(done, wait));
-  }
+  const { status: pushed, locked } = await pushWithLockRetries(
+    () => runSupabase(PUSH_ARGS, token, { capture: true, cwd }),
+    {
+      gated: new Map(apply.filter((m) => m.liveTail).map((m) => [m.version, m.liveTail])),
+      say: (text) => console.error(text),
+    },
+  );
 
   console.log('\nSnapshotting after…');
   const after = await snapshot(ref, token);
   const changes = diffSnapshots(before, after);
+  // For the retry's advisor step: ask them only when this push wrote a ledger row.
+  if (changes.ledger?.added?.length && process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, 'applied=true\n');
 
   console.log(`\n── What changed on ${ref} ──────────────────────────────────────────`);
   if (!Object.keys(changes).length) {
@@ -1372,8 +2711,9 @@ async function push({ ref, token, dryRun, asJson, decision, apply, cwd, producti
         'invalid index the file drops when it runs again), and nothing after it ' +
         'was attempted; the diff above is what did land. Something held the table longer than the ' +
         'migration may wait, which is the guard working, not a broken migration. The next landing ' +
-        'retries, or re-run this job.',
+        'or the 30-minute retry tries again, or re-run this job.',
     );
+    sayRetry({ ref, why: 'lock', held: [/([0-9]+)_/.exec(locked.file)?.[1]].filter(Boolean) });
     return pushed;
   }
   if (pushed !== 0) {
@@ -1421,5 +2761,8 @@ function askAdvisorsAfterHandApply(asJson) {
 
 // Only run when invoked directly - the test imports the classifier from this same file.
 if (process.argv[1] && resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))) {
-  process.exitCode = await main(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  if (flag(argv, '--json') || flag(argv, '--dry-run')) notices.off = true;
+  process.exitCode = await main(argv);
+  if (noticing() && !notices.retry) console.log(`::notice title=${SETTLED_TITLE}::nothing for a later run to retry`);
 }

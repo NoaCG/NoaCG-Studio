@@ -12,11 +12,29 @@ internal names.
 
 ## Unreleased
 
+`noacg docs` and the MCP docs tool no longer point at files you do not have: where the skill names
+one of its references, the printed text names the `noacg docs` topic that prints it, and repository
+paths are gone. The contract now explains the text-fit runtime some scaffolds carry (the inline
+`font-size` and `height` it writes, and how to work with it rather than against it), says that
+`:root` variables of your own are fine, and the validator notes say which text field validate's
+stress check gives a long name.
+
+`noacg fonts` lists the typefaces NoaCG ships with every graphic: the id `scaffold --font` takes,
+the weights, and whether the digits hold one width for live numbers. `noacg fonts add "<family>"
+<dir>` puts a Google font into a graphic: it downloads the files into `fonts/`, writes the font's
+licence beside them and into the stylesheet, and adds the `@font-face` rules, so you no longer copy
+fonts or their licence by hand. It refuses a family whose open licence it cannot check, and then
+writes nothing. Listing the faces needs a NoaCG deployment from this release on; an older one
+says it cannot list its fonts yet.
+
 `noacg scaffold --svg <file.svg>` makes a graphic from your own SVG artwork, the way the studio's
 import does: the layer names decide the fields and any behaviour. A vote board drawn with
 `Question`, `Option 1`, `Bar 1` (at full length) and `Vote count` layers moves its bars to each
-option's share, and a layer named `QR` draws the graphic's Join link as a QR code. It needs a
-NoaCG deployment that has this change.
+option's share, and a layer named `QR` draws the graphic's Join link as a QR code. It prints
+the mapping: each part of the behaviour with the layer it uses, or the layer name that would
+fill it. `--fill` fills the parts your names left empty, from where each unused layer sits and its
+colour, and says why it chose each one. The graphic is named after the file. It needs a NoaCG
+deployment that has this change.
 
 A first session is smoother:
 
@@ -31,6 +49,15 @@ A first session is smoother:
   delete the word.
 - `noacg types` never prints a line wider than the terminal. A narrow one gets one block per type.
 - When `noacg doctor` fails, its last line starts `NOT READY:` and names the fix.
+- `noacg doctor` lists each copy of the skill in a skills folder that a session started there
+  loads (`.claude/skills`, `.agents/skills`, or your personal one) with its version, and labels
+  the installed plugin's row `skill plugin`. An old plugin no longer reads as if the skill you
+  are following were out of date.
+- After you edit a package's sources, `noacg validate` says the OGraf files now match them. It
+  used to call the generated half stale, which read as a fault.
+- A name field with a short default (`ALEX`) is stressed with a long real name in the stress
+  frame, where doubling it stressed nothing. `scaffold --name` also renames the comments at the
+  top of the CSS and JS files. Both need a NoaCG deployment that has this change.
 
 ## 0.12.4 - 2026-10-30
 

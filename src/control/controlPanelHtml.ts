@@ -3,9 +3,11 @@
 // state machine's control buttons. It drives the graphic over a BroadcastChannel — open the
 // graphic's own .html and this page FROM THE SAME http(s) ORIGIN in the same browser and
 // operate it live. BroadcastChannel is origin-scoped: two file:// pages never share one
-// (each local file gets a private opaque origin), and a graphic inside OBS/vMix/CasparCG
+// (each local file gets a private opaque origin), and a graphic inside vMix or CasparCG
 // runs in a different browser engine entirely — the panel detects the silence (no state
-// reply to its hello) and says so instead of pretending to be connected.
+// reply to its hello) and says so instead of pretending to be connected. OBS is the
+// exception: a Custom Browser Dock showing this page from the browser source's http address
+// shares the source's browser and pairs (docs/OBS_ON_A_REAL_HOST.md §5).
 //
 // Same engine as the in-app Control tab: the SAME field descriptors (model/fieldModel.ts)
 // and the SAME event-button merge (blocks/animMachine.ts machineControls). It only renders
@@ -344,9 +346,11 @@ function renderPanelPage(title: string, graphics: EmittedGraphic[]): string {
   <strong>No graphic is answering.</strong> This panel reaches a graphic over a same-origin
   browser channel: open the graphic's .html and this page from the <strong>same web address</strong>
   (http:// or https://) in the <strong>same browser</strong>, for example SPX's template server or
-  any local web server. Files opened straight from disk (file://) cannot connect, and a graphic
-  loaded inside OBS/vMix/CasparCG runs its own browser, so use that host's controls there
-  (or an OBS Custom Browser Dock). See GETTING-ON-AIR.md in this package.
+  any local web server. Files opened straight from disk (file://) cannot connect.
+  <strong>In OBS</strong>, open this panel as a dock (<strong>Docks → Custom Browser Docks</strong>)
+  from the same http address as the browser source, and it drives the graphic there.
+  A graphic inside vMix or CasparCG runs its own browser, so use that host's controls.
+  See GETTING-ON-AIR.md in this package.
 </div>
 <main id="cards"></main>
 <script>

@@ -64,7 +64,7 @@ and the owner's account; I am not guessing at it. Until then the marketplace-add
 optional documentation, it is step one, and every place that tells someone how to install must lead
 with it. `cli/README.md` does. **needs: account**
 
-**A caveat for Windows, which is where students are.** The clone failed outright for me at a
+**A caveat for Windows, which is where many first users are.** The clone failed outright for me at a
 config-directory path around 190 characters with `Filename too long`, because `core.longpaths` is not
 set on this machine and this repository has deep paths. A default `~/.claude` is short and fine.
 Somebody with a long Windows user name, or a redirected profile, will not be.
@@ -267,7 +267,7 @@ The ceiling is `color-mix()` (`src/validation/engineSupport.ts:87`), tracked del
 effect is that one declaration drops rather than the graphic breaking. The tool says so plainly,
 which is the right behaviour.
 
-I first read that line as bad news for students and it is not, which is worth writing down because
+I first read that line as bad news for first-time users and it is not, which is worth writing down because
 the warning's wording invites the mistake. `PLAYOUT_ENGINES` (`engineSupport.ts:172-180`) puts a
 CURRENT OBS at Chromium 127, measured 2026-08-07 - comfortably past 111. The `obs-30` entry that
 appears in the warning is labelled in the source as "an OBS not updated since 2023". So the graphic

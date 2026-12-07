@@ -22,6 +22,7 @@ import { installGraphicBody } from './_graphicBody';
 import { graphicTemplate, ografFiles, type GraphicSource } from './_ografBuild';
 import { dropSvg, intoProduction } from './_svg-import';
 import { installDoor } from './_door';
+import { TEXT_FIT_RUNTIME_JS } from '../src/templates/shared/textFit';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -230,6 +231,55 @@ test('dispose() removes the listeners and observers the template added (#998)', 
   const disposed = await counts();
   await fire();
   expect(await counts(), 'a listener or observer the template added still answers after dispose()').toEqual(disposed);
+});
+
+/**
+ * The placed-text fit, as a design with a shrink line carries it, and a count of its fits kept on a
+ * probe held from the start. update() calls `fitPlacedText` by name, as the late-face refit does.
+ */
+const PLACED_FIT_PROBE_JS = `${TEXT_FIT_RUNTIME_JS}
+var placedFitProbeEl = document.getElementById('placed-fit-probe');
+var placedFitProbeFit = fitPlacedText;
+fitPlacedText = function () {
+  placedFitProbeEl.setAttribute('data-fits', String(Number(placedFitProbeEl.getAttribute('data-fits') || 0) + 1));
+  placedFitProbeFit();
+};`;
+
+test('a graphic disposed before the fonts are ready leaves no late-face refit behind (#3034)', async ({ page }) => {
+  await openRenderer(page, {
+    fit: { kind: 'probe', name: 'Placed Fit Probe', html: '<div style="width:200px"><span id="placed-fit-probe" data-fit="shrink">Maximilian Oberhausen</span></div>', css: '', js: PLACED_FIT_PROBE_JS },
+  });
+  // Another graphic's face is still loading, so the page's fonts are not ready: its file is held.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route(`${ORIGIN}/held-face.woff2`, async (route) => { await held; await route.fulfill({ status: 404, body: '' }); });
+  await page.evaluate(() => {
+    const fonts = document.fonts as FontFaceSet & { listening?: Set<unknown> };
+    const listening = (fonts.listening = new Set());
+    const add = fonts.addEventListener.bind(fonts);
+    const remove = fonts.removeEventListener.bind(fonts);
+    fonts.addEventListener = (type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) => { if (type === 'loadingdone') listening.add(listener); add(type, listener, options); };
+    fonts.removeEventListener = (type: string, listener: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) => { listening.delete(listener); remove(type, listener, options); };
+    const face = new FontFace('HeldFace', 'url(/held-face.woff2)');
+    fonts.add(face);
+    void face.load().catch(() => {});
+  });
+  const fontListeners = () => page.evaluate(() => (document.fonts as FontFaceSet & { listening: Set<unknown> }).listening.size);
+  expect(await page.evaluate(() => document.fonts.status), 'the fonts were ready before the graphic loaded - nothing was proven').toBe('loading');
+  expect(await act(page, 'fit', 'load', { data: { f0: 'Maximilian Oberhausen' }, renderType: 'realtime', renderCharacteristics: {} })).toEqual({ statusCode: 200 });
+  const probe = await page.evaluateHandle(() => graphicBody(document.querySelector('[data-key="fit"]')!).querySelector('#placed-fit-probe')!);
+  const fits = () => probe.evaluate((el) => Number(el.getAttribute('data-fits') || 0));
+  expect(await fits(), 'update() did not reach the counted fit - nothing was proven').toBeGreaterThan(0);
+  expect(await act(page, 'fit', 'dispose')).toEqual({ statusCode: 200 });
+  // The held face fails, so the fonts are ready, and the fit's own ready pass has had its turn.
+  release();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect.soft(await fontListeners(), 'the disposed graphic still listens for faces landing').toBe(0);
+  const disposed = await fits();
+  // A face another graphic loads later.
+  await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')));
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect(await fits(), 'a later face refit the disposed graphic').toBe(disposed);
 });
 
 /** Counts each exit the graphic plays: the template's own stop(), wrapped where it is declared. */

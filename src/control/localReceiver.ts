@@ -16,41 +16,17 @@ export function hasLocalReceiver(js: string): boolean {
   return js.includes(OPEN);
 }
 
-/** The raw JS block — what the single-file composer appends as an extra body script.
- *  `appearance`: the production holds place and size, so the block applies the appearance a
- *  relay row carries and restores it (docs/work-specs/playout-adjustments/spec.md, phase 1b).
- *  Off, the block is the one every package without adjustments has always carried, byte for
- *  byte, and an appearance on a row is ignored (the rollback rule). */
-export function localReceiverJs(graphicName: string, opts: { appearance?: boolean } = {}): string {
-  const looks = opts.appearance === true;
-  return `${OPEN}
-// Drive this graphic through the package's LOCAL RELAY (start it with the bundled launcher;
-// see GETTING-ON-AIR.md). The relay keeps an ordered command log; this block polls it and
-// applies rows addressed to this graphic — the same update/play/stop/next/event/snap
-// vocabulary every NoaCG control surface speaks. Delete the whole block to opt out.
-(function () {
-  var GRAPHIC = ${JSON.stringify(graphicName)};
-  if (location.protocol !== 'http:' && location.protocol !== 'https:') return; // file:// — no relay
-  // Which stream this instance follows: /graphic.html?stream=preview renders the PREVIEW
-  // feed; the default is the program feed that goes to air.
-  var STREAM = 'program';
-  try {
-    var q = new URLSearchParams(location.search).get('stream');
-    if (q) STREAM = q;
-  } catch (e) { /* very old engine — program feed */ }
-  if (STREAM === 'preview') window.noacgSoundMode = 'silent';
-${looks ? `
-  // PLACE AND SIZE: an update carrying an appearance puts it on this document's root and replaces
-  // the one applied (a baked default included); an update without one keeps it. LOOK is the last
-  // one applied, kept with the baseline so a reload puts it back before anything paints.
-  ${APPEARANCE_RUNTIME_JS}
-  var look = null;
-  ${APPEARANCE_REFIT_JS}
-  function lookOf(m) {
-    return m && m.t === 'update' && noacgApplyAppearance.readable(m.appearance) ? m.appearance : undefined;
-  }
-` : ''}
-  function apply(m) {
+/** A string as a JS literal that is safe inside an inline <script> (no `</script>` in a name). */
+export function scriptLiteral(value: string): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+/** The relay's command path, as text: `function apply(m)` taking one message of the shared
+ *  update/play/stop/next/event/snap vocabulary. The relay block and the OBS event block
+ *  (control/obsEventReceiver.ts) apply a message the same way. With `looks`, an update's appearance
+ *  is applied too, through helpers the relay block defines around it. */
+export function applyMessageJs(looks: boolean): string {
+  return `  function apply(m) {
     if (!m) return;
     if (m.t === 'play' && typeof play === 'function') play();
     else if (m.t === 'stop' && typeof stop === 'function') {
@@ -69,7 +45,84 @@ ${looks ? `
     }` : 'update(JSON.stringify(m.data || {}));'}
     else if (m.t === 'event' && typeof noacgDispatch === 'function') ${looks ? '{ keepPayloads(); noacgDispatch(m.event, m.payload); }' : 'noacgDispatch(m.event, m.payload);'}
     else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null);
+  }`;
+}
+
+/** The raw JS block — what the single-file composer appends as an extra body script.
+ *  `appearance`: the production holds place and size, so the block applies the appearance a
+ *  relay row carries and restores it (docs/work-specs/playout-adjustments/spec.md, phase 1b).
+ *  Off, the block carries none of that code and an appearance on a row is ignored (the rollback
+ *  rule). */
+export function localReceiverJs(graphicName: string, opts: { appearance?: boolean } = {}): string {
+  const looks = opts.appearance === true;
+  return `${OPEN}
+// Drive this graphic through the package's LOCAL RELAY (start it with the bundled launcher;
+// see GETTING-ON-AIR.md). The relay keeps an ordered command log; this block polls it and
+// applies rows addressed to this graphic — the same update/play/stop/next/event/snap
+// vocabulary every NoaCG control surface speaks. Delete the whole block to opt out.
+(function () {
+  var GRAPHIC = ${scriptLiteral(graphicName)};
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return; // file:// — no relay
+  // Which stream this instance follows: /graphic.html?stream=preview renders the PREVIEW
+  // feed; the default is the program feed that goes to air.
+  var STREAM = 'program';
+  try {
+    var q = new URLSearchParams(location.search).get('stream');
+    if (q) STREAM = q;
+  } catch (e) { /* very old engine — program feed */ }
+  if (STREAM === 'preview') window.noacgSoundMode = 'silent';
+
+  // ── ONE PICTURE WITH THE OBS EVENT BLOCK (issue #3054) ────────────────────────────────────
+  // NoaCG Bridge can drive this same page through the OBS event block further down. The relay's
+  // recovery replays older values, so while this block starts and recovers the Bridge's messages
+  // wait here, and run in order once the replay is in: they land on the recovered picture.
+  //   - The gate opens when there is no relay here, when the replay is in or nothing is on air,
+  //     and GATE_MAX_MS after the first ping went out whatever happens, so a slow or absent relay
+  //     never holds the Bridge for long. A failed ping keeps it shut: one lost request is not a
+  //     missing relay. (Before the ping, the OBS block is itself still waiting on the same sounds.)
+  //   - A Bridge message that ran during a recovery because the ceiling opened the gate (RAN) runs
+  //     again after the replay, so the replay never ends on top of it.
+  //   - A Bridge message that ran before the relay first answered (EARLY): the relay was out of
+  //     reach and the Bridge's picture is newer than its log, so the recovery replays nothing, and
+  //     fields only the relay wrote stay at what the page shows.
+  // Relay rows that arrive while the log is read are part of the replay, so they land before
+  // Bridge messages held in the same window: the order is kept across that window, not inside it.
+  var GATE_MAX_MS = 4000;
+  var gate = { open: false, held: [], ran: null, early: false, answered: false, timer: null };
+  function openGate() {
+    clearTimeout(gate.timer);
+    if (gate.open) return;
+    gate.open = true;
+    var held = gate.held;
+    gate.held = [];
+    for (var i = 0; i < held.length; i++) held[i]();
   }
+  window.noacgRelay = {
+    // true: held, and fn runs when the gate opens; false: the caller runs it now.
+    wait: function (fn) {
+      if (!gate.open) { gate.held.push(fn); return true; }
+      if (gate.ran) gate.ran.push(fn);
+      return false;
+    },
+    // A Bridge message about to be applied: what it writes is part of the picture a refit sends.
+    took: function (m) {
+      if (!gate.answered) gate.early = true;${looks ? `
+      if (m && m.t === 'update') given(m.data);
+      else if (m && m.t === 'event') keepPayloads();` : ''}
+    }
+  };
+${looks ? `
+  // PLACE AND SIZE: an update carrying an appearance puts it on this document's root and replaces
+  // the one applied (a baked default included); an update without one keeps it. LOOK is the last
+  // one applied, kept with the baseline so a reload puts it back before anything paints.
+  ${APPEARANCE_RUNTIME_JS}
+  var look = null;
+  ${APPEARANCE_REFIT_JS}
+  function lookOf(m) {
+    return m && m.t === 'update' && noacgApplyAppearance.readable(m.appearance) ? m.appearance : undefined;
+  }
+` : ''}
+${applyMessageJs(looks)}
 
   var cursor = null;
   var polling = false;
@@ -223,7 +276,7 @@ ${looks ? `
         // whole block exists to prevent. Try the read again; following from the head is the
         // last resort, taken only once retrying is hopeless.
         if (tries < 5) { setTimeout(function () { recoverFrom(base, head, tries + 1); }, backoff(tries)); return; }
-        cursor = head; setInterval(poll, 400); return;
+        cursor = head; gate.ran = null; openGate(); setInterval(poll, 400); return;
       }
       // THE BASELINE HAS TO DESCRIBE THIS LOG, and row numbers alone do not say that. A relay
       // whose relay-log.jsonl was deleted starts counting from 1 again, and once the new show
@@ -266,6 +319,18 @@ ${looks ? `
       if (airFrom === 0) {          // never played, or stopped since: blank is the right picture
         cursor = head;
         saveBaseline();
+        gate.ran = null;
+        openGate();
+        setInterval(poll, 400);
+        return;
+      }
+      if (gate.early) {
+        // The Bridge drove this page before the relay answered: its picture is newer than this
+        // log, so nothing is replayed over it. Rows after the head arrive through the poll.${looks ? `
+        if (typeHere() !== bootType) refit();` : ''}
+        cursor = head;
+        saveBaseline();
+        openGate();
         setInterval(poll, 400);
         return;
       }
@@ -288,6 +353,14 @@ ${looks ? `
       // and re-delivering those rows would run the play a second time, on air, as a re-entrance.
       cursor = all.length > 0 ? all[all.length - 1].id : head;
       saveBaseline();
+      // The Bridge's messages now, before the relay's live rows: those that already ran during the
+      // recovery again, then those held. They run hidden and quiet like the replay, and show at
+      // the reveal.
+      var again = gate.ran || [];
+      gate.ran = null;
+      gate.held = again.concat(gate.held);
+      gate.open = false;
+      openGate();
       setInterval(poll, 400);
       setTimeout(function () {
         root.style.opacity = prior;
@@ -303,15 +376,21 @@ ${looks ? `
   // is the order a student does it in. That one used to sit dead for the whole show; it now
   // keeps knocking, one request every few seconds, and joins the moment the relay answers.
   function probe(tries) {
+    if (tries === 0) gate.timer = setTimeout(openGate, GATE_MAX_MS);
     fetch('/relay/ping')
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
-        if (!d || !d.ok) return; // plain static hosting — stay quiet
+        if (!d || !d.ok) { openGate(); return; } // plain static hosting — stay quiet
+        gate.answered = true;
+        if (!gate.early) gate.ran = [];
         recover(d.head || 0, 0);
       })
       .catch(function () { setTimeout(function () { probe(tries + 1); }, backoff(tries)); });
   }
-  if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(function () { probe(0); });
+  // On either outcome: a sound that will not load (the runtime logs why) must not leave the page
+  // deaf to the relay for the whole show (#3068). probe() opens the gate itself.
+  function start() { probe(0); }
+  if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(start, start);
   else probe(0);
 })();
 ${CLOSE}`;

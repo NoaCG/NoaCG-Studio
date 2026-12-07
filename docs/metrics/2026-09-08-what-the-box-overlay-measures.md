@@ -1,4 +1,4 @@
-# Measured 2026-09-08: what the box overlay draws, on the owner's own board
+# Measured 2026-09-08: what the box overlay draws, on a real rotated quiz board
 
 Numbers read out of the running step while building the preview overlay
 (docs/TEXT_BOX_BINDING.md step 2), on

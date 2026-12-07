@@ -10,6 +10,7 @@ import { test, expect, type Frame, type Page } from '@playwright/test';
 import { toApp } from './_bench';
 import { qrReader } from './_qr';
 import { installDoor } from './_door';
+import { expectLateFaceMatches, lateFaceRoute } from './_lateFace';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -1235,4 +1236,16 @@ test('the word cloud draws its Words by count, keeps every word inside its box, 
   r = await read('');
   expect(r.drawn).toEqual([]);
   expect(r.cloudShown).toBe(false);
+});
+
+// A word cloud sizes and drops words by their drawn width. A face that lands after the page
+// settled, because a word needs it (#3020), repaints the cloud: it ends as it is drawn when its
+// face was there from the start.
+test('a word cloud whose face lands late is drawn in that face', async ({ page }) => {
+  test.setTimeout(90_000);
+  await lateFaceRoute(page);
+  await toApp(page);
+  const words = ['Extraordinarily|9', 'Magnificent|7', 'Wonderful|6', 'Breathtaking|5', 'Unforgettable|5', 'Spectacular|4',
+    'Delightful|4', 'Astonishing|3', 'Marvellous|3', 'Remarkable|2', 'Incomparable|2', 'Phenomenal|1', 'Sensational|1'].join('\n');
+  await expectLateFaceMatches(page, 'wc01', { f2: words });
 });

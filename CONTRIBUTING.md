@@ -1,93 +1,117 @@
 # Contributing to NoaCG Studio
 
-Thanks for looking. NoaCG Studio is AGPL-3.0 and free forever for the core, and it is built to be
-run by TV channels, streamers, organisations and schools who should not have to pay hundreds a
-month for broadcast graphics. Contributions that serve that are very welcome.
+Thanks for looking. NoaCG Studio is free and open source under AGPL-3.0, built so that anyone
+making a live production can have professional broadcast graphics without paying for them.
+Bug reports, ideas and code that serve that are all welcome.
 
-This file is for people outside the core team. If you are working deeper in the codebase, the
-binding contracts live in `AGENTS.md` at the repository root and in nested `AGENTS.md` files per
-area; read the one covering the area you are touching before you change it.
+You do not need to read `AGENTS.md` or `.agent-workflows/`. They are instructions for the AI
+coding agents that also work in this repository. People need only this file; the house rules
+below are the ones a reviewer will hold your change to.
+
+## Reporting a bug or asking for something
+
+Open an issue and pick a form:
+
+- **Bug report**: something does not work as it should. The graphic you were making and the
+  system you were playing it on are usually the two facts that matter most.
+- **Feature request**: something you want NoaCG to do.
+- **Playout system request**: you want NoaCG to work with a playout or streaming system it does
+  not support yet. [Adding a playout system](docs/playout/ADD_A_PLAYOUT_SYSTEM.md) explains what
+  that takes.
+
+Security problems do not go in a public issue: see [`SECURITY.md`](SECURITY.md).
+
+[`ROADMAP.md`](ROADMAP.md) shows where the project is going, which helps you see whether an idea
+fits now or later.
 
 ## Getting it running
 
-You need **Node 24** (see `.nvmrc`).
+You need Git and Node.js 24 (the version in `.nvmrc`).
 
 ```bash
+git clone https://github.com/<your-account>/NoaCG-Studio.git
+cd NoaCG-Studio
 npm install
 npm run dev
 ```
 
-The dev server prints its port, which is per-checkout rather than fixed. The landing page is at
-`/` and **the studio itself is at `/app`**, which is where most work happens.
+Open the address the dev server prints, usually <http://localhost:5174/>. The landing page is at
+`/` and the studio, where most work happens, is at `/app`.
 
-There is no account or API key needed to create, preview or export a graphic. Cloud sync,
-community features and hosted AI are the only parts that want a sign-in, and a checkout without
-Supabase environment variables simply grows no auth UI at all.
+You need no account, API key or `.env` file to make, preview or export a graphic. Accounts, cloud
+sync and hosted AI are optional services that the rest of the studio does not depend on.
 
-## The one gate
+## Checking your change
 
 ```bash
 npm run build
 ```
 
-That runs the typecheck, the linter, the dependency rules, the unit suites and the production
-build. It is the same gate CI uses, so if it is green locally your pull request will almost
-certainly be green too. Keep the tree lint-clean rather than adding `eslint-disable` comments.
+This is the same check CI runs: typecheck, lint, the dependency rules, the unit suites and the
+production build. If it passes on your machine, CI will very likely pass too. Fix lint problems
+rather than adding `eslint-disable` comments.
 
-For anything that changes a user-visible flow, add or update a Playwright spec under `e2e/` in the
-same change:
+For a change to something a user sees or does, add or update a Playwright spec under `e2e/` and
+run the specs your change touches:
 
 ```bash
 npm run test:e2e:affected
 ```
 
-That maps your changed files to the specs that cover them, so you do not have to run the whole
-suite.
+## Sending a change
+
+1. Fork the repository and create a branch from `main`.
+2. Make the change, with a test where the behaviour can be tested.
+3. Run `npm run build` until it passes.
+4. Open a pull request against `main`. Say what changed and why, for someone reading it later
+   with no other context. If it fixes an issue, also write `Closes #<number>` on its own line in
+   a commit message, so the issue closes when the change lands.
+5. CI runs on your pull request. On your first pull request a maintainer has to approve the run
+   first; that is a GitHub safety rule for forks, not a judgement on your change.
+6. A maintainer reviews it. When it is ready, the maintainer queues it with `/queue-merge`. That
+   brings your commits up to date with current `main` on a branch in this repository, and
+   GitHub's merge queue runs CI on the combined result and merges it. Your commits keep your
+   name, and the maintainer links the landing from your pull request. This is the only way
+   anything lands on `main`, for maintainers too, so you never need to merge or rebase for the
+   landing yourself.
+
+Write commit messages as plain sentences that explain the change. Please do not add
+`Co-Authored-By` trailers for AI tools.
 
 ## What good looks like here
 
-A few house rules that are worth knowing before you write much:
+A few house rules worth knowing before you write much:
 
-**The code is the source of truth.** Every visual, AI or block action emits real, readable,
-commented HTML/CSS/JS. Nothing may hide behind a scene model the user cannot see or edit. If a
-feature would only work through a hidden internal representation, it is the wrong design for this
-project.
+**The code is the source of truth.** Every visual, AI or block action produces real, readable,
+commented HTML, CSS and JavaScript. Nothing may hide behind an internal model the user cannot see
+or edit.
 
 **Generated code is read by users.** Prefer obvious code over clever code, and comment it. A
-template a user opens in the editor should be something they can understand and change.
+template a user opens should be something they can understand and change.
 
-**No runtime dependencies in what we emit.** GSAP and the Lottie player are vendored, exports use
-relative paths, and generated templates never reference a CDN or phone home. Adding a runtime
-dependency to an export will be refused.
+**No runtime dependencies in what we export.** GSAP and the Lottie player are bundled, exports
+use relative paths, and exported templates never load from a CDN or call home.
 
-**Never make a playout client mandatory.** SPX, CasparCG, OGraf, OBS and the rest are export
+**No playout system is required.** SPX, CasparCG, OGraf, OBS, vMix and the rest are export
 targets, all equal. Nothing in the core may assume one of them.
 
-**Every persisted format carries a version**, and a breaking change ships its migration in the
-same commit. Saved templates are user data.
+**Every saved format carries a version**, and a breaking change ships its migration in the same
+pull request. Saved templates are user data.
 
-## Sending a change
+## Labels
 
-1. Fork, and branch off `main`.
-2. Make the change, with a test where the behaviour is testable.
-3. `npm run build` green.
-4. Open a pull request describing what changed and why. Write the description for a person
-   reading the history cold, not for the reviewer who already has context.
+Maintainers label issues and pull requests so they are easy to find:
 
-Commit messages should explain the actual change in plain sentences. Please do not add
-`Co-Authored-By` trailers for AI tools.
+- **Type**: `bug`, `enhancement` or `documentation`. The issue forms set this for you.
+- **Area**: `area: <name>`, for example `area: playout`.
+- **Priority**: `P1` to `P3`, set by maintainers.
 
-Landing on `main` goes through a merge queue, so a maintainer will queue your pull request once it
-is reviewed; you do not need to do anything for that step.
+## Conduct
 
-## Reporting things
-
-- **Bugs and feature ideas**: open a GitHub issue. For a bug, the graphic you were making and the
-  export target you were aiming at are usually the two facts that matter most.
-- **Security problems**: do not open a public issue. See `SECURITY.md`.
-- **Conduct**: see `CODE_OF_CONDUCT.md`, which applies to every space in this project.
+[`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) applies to every space in this project.
 
 ## Licence
 
 By contributing you agree that your contributions are licensed under the
-[GNU AGPL-3.0](LICENSE), the same licence as the project.
+[GNU AGPL-3.0](LICENSE), the same licence as the project. Contributions to the `cli/` package are
+under Apache-2.0, that package's licence.

@@ -7,7 +7,8 @@
 //
 //   Stored `c` equals the built one   a revision-only update: the row learns `rev`, nothing is sent
 //                                     to the outputs.
-//   Otherwise                         a full publish, conditioned on the stamp it read.
+//   Otherwise                         a full publish in parts, conditioned on the stamp it read;
+//                                     never whole (#2670 step 4).
 //
 // Off the Take's path (section 5): the payload is never turned into one string on the main thread.
 // Each graphic spec without its assets, each asset and each panel entry becomes its own `Blob` in its
@@ -31,6 +32,7 @@ import type { ObsScene } from '../model/obsScenes';
 import { sendsIdle } from './sendsInFlight';
 import type { AudienceBrand } from '../audience/audienceBrand';
 import { partialWritesOn } from '../backend/partialWrites';
+import { readPublishedKeys } from './publishedRead';
 import { carriedFrom, forgetOwnPublish, noteOwnPublish, notePublishedBoxes, ownPublish, pruneDue, publishInParts, stampKey } from './publishParts';
 
 /** Resolves on a later task: a click queued meanwhile runs first. */
@@ -78,23 +80,12 @@ interface StoredStamp {
 }
 
 export async function readStamp(sb: Sb, id: string): Promise<StoredStamp> {
-  // The scenes from the head when it is the publication's (live-publishing G4): reading one key of
-  // `output` makes the server open the whole payload.
-  const head = await partialWritesOn();
-  const { data, error } = await sb.from('control_shows').select(head ? 'published_ver, published_rev, hscenes:published_head->scenes, hn:published_head->ver->n' : 'published_ver, published_rev, scenes:output->scenes').eq('id', id).maybeSingle();
+  // The scenes from the head while it is the publication's (#2670): reading one key of `output`
+  // makes the server open the whole payload, and a publication in parts may not write it.
+  const { data, error } = await readPublishedKeys(sb, id, ['scenes'], { columns: 'published_rev' });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   if (!data) return { exists: false, ver: null, rev: null, scenes: [] };
-  const row = data as { published_ver?: unknown; published_rev?: unknown; scenes?: unknown; hscenes?: unknown; hn?: unknown };
-  if (head) {
-    const v = readPayloadVersion(row.published_ver);
-    if (v && row.hn === v.n) row.scenes = row.hscenes;
-    else {
-      const whole = await sb.from('control_shows').select('scenes:output->scenes').eq('id', id).maybeSingle();
-      if (whole.error) throw Object.assign(new Error(whole.error.message), { code: whole.error.code });
-      row.scenes = (whole.data as { scenes?: unknown } | null)?.scenes;
-    }
-  }
-  return { exists: true, ver: readPayloadVersion(row.published_ver), rev: typeof row.published_rev === 'number' ? row.published_rev : null, scenes: readScenes(row.scenes) ?? [] };
+  return { exists: true, ver: readPayloadVersion(data.ver), rev: typeof data.published_rev === 'number' ? data.published_rev : null, scenes: readScenes(data.scenes) ?? [] };
 }
 
 /** The panel entries as published, read only when this publisher's library lacks a graphic's record
@@ -267,9 +258,13 @@ export async function publishRevision(
     // Sounds are uploaded only for a full publish (a revision-only update sends nothing).
     const built = raw.soundAssets?.length ? await publishAudio(raw) : raw;
     const edited = Object.fromEntries(show.graphics.map((x) => [x.name, designEditedAt(x, library)]));
-    // ONLY WHAT CHANGED (live-publishing G4 section 4): with parts on, the difference from the stored
-    // publication; a path that cannot be used falls back once to the whole write below.
+    // ONLY WHAT CHANGED (live-publishing G4 section 4): the difference from the stored publication.
+    // ONLY IN PARTS (#2670 step 4): an automatic publish never writes the whole output, whose log a
+    // Take's commit waits behind. With parts off (the switch just turned off, before the page's
+    // next read stops the publisher) or a parts path that cannot be used, it fails transiently and
+    // retries, reading red after the second. Only the measure harness's `force` still writes whole.
     let inParts = await partialWritesOn();
+    if (!inParts && !force) return { kind: 'transient', reason: 'publishing in parts is off' };
     let body: ((ver: PayloadVersion) => Promise<Blob>) | null = null;
     /** The join page's brand as stored, from a publish in parts' answer (undefined: read it). */
     let brand: unknown = undefined;
@@ -297,7 +292,10 @@ export async function publishRevision(
           landed = 1;
           brand = got.brand;
         }
-        if (got.kind === 'fallback') inParts = false;
+        if (got.kind === 'fallback') {
+          if (!force) return { kind: 'transient', reason: 'the publish in parts did not go through' };
+          inParts = false;
+        }
       }
       if (!inParts) {
         body ??= await bodyBuilder(built, columns, panel);

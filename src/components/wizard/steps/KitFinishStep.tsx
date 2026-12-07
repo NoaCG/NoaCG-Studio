@@ -42,6 +42,12 @@ interface Props {
    * `kit-*` whatever the noun: an id names the surface, never the copy.
    */
   noun?: string;
+  /**
+   * Saving a set into a production that holds one of its graphics replaces that copy, so both
+   * doors ask Update's question first (control/addAgainDrops.ts, #3137): the sentence naming the
+   * fields the new design drops from cues, or null when it drops none.
+   */
+  drops?: (showId: string) => string | null;
 }
 
 /**
@@ -71,6 +77,7 @@ export default function KitFinishStep({
   busy,
   error,
   noun = 'kit',
+  drops,
 }: Props) {
   // A kit usually IS a show, so a NEW production is the default - unlike the single-graphic
   // Finish, which defaults to the most recent one. The exception is the wizard opened FOR a
@@ -85,6 +92,23 @@ export default function KitFinishStep({
       ? { kind: 'new', name: name.trim() || namePlaceholder }
       : { kind: 'existing', id: dest };
   const target = productions.find((p) => p.id === dest);
+
+  // A door whose save would drop a field a cue uses is ARMED by its first press, as the library's
+  // "+ Production" picker is: the press names the fields and writes nothing, a second press of the
+  // same door saves, Cancel or another production disarms. The question is asked again on that
+  // second press, so a set or a cue changed in between is never saved over unsaid.
+  const [armed, setArmed] = useState<{ door: 'open' | 'export'; showId: string; sentence: string } | null>(null);
+  const press = (door: 'open' | 'export', go: (dest: ProductionDest) => void) => {
+    const to = resolvedDest();
+    const showId = to.kind === 'existing' ? to.id : null;
+    const sentence = showId ? drops?.(showId) ?? null : null;
+    if (showId && sentence && (armed?.door !== door || armed.showId !== showId || armed.sentence !== sentence)) {
+      setArmed({ door, showId, sentence });
+      return;
+    }
+    setArmed(null);
+    go(to);
+  };
 
   // THE SET, side by side. On the hub every card opens its graphic; on a package it only shows.
   const graphics = (
@@ -149,7 +173,7 @@ export default function KitFinishStep({
           <select
             className="grow"
             value={dest}
-            onChange={(e) => setDest(e.target.value)}
+            onChange={(e) => { setDest(e.target.value); setArmed(null); }}
             data-testid="kit-finish-production"
             aria-label="Which production this kit joins"
           >
@@ -179,11 +203,17 @@ export default function KitFinishStep({
 
       {!onOpen && graphics}
       {error && <p className="status-bad" data-testid="kit-finish-error">{error}</p>}
+      {armed && (
+        <p className="hint" data-testid="kit-finish-drops" aria-live="polite">
+          {armed.sentence} Update?{' '}
+          <button className="wz-rail-change" onClick={() => setArmed(null)} data-testid="kit-finish-drops-cancel">Cancel</button>
+        </p>
+      )}
 
       <div className="wz-finish-doors">
         <button
           className="wz-entry-card wz-entry-card--primary"
-          onClick={() => onOpenProduction(resolvedDest())}
+          onClick={() => press('open', onOpenProduction)}
           disabled={busy}
           data-testid="kit-finish-production-go"
         >
@@ -197,7 +227,7 @@ export default function KitFinishStep({
         </button>
         <button
           className="wz-entry-card"
-          onClick={() => onExport(resolvedDest())}
+          onClick={() => press('export', onExport)}
           disabled={busy}
           data-testid="kit-finish-export"
         >

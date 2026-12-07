@@ -35,7 +35,7 @@ import { flagBool, flagList, flagNumber, flagString, parseArgs, table, UsageErro
 import { FRAMES_MARKER, isGeneratedFile, markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo, zipDirectory } from '../dist/workspace.js';
 import { AGENT_KEY_PREFIX, credentialsPath, displayPrefix, forgetKey, isAgentKey, resolveKey, storeKey } from '../dist/auth.js';
 import { bridgeVersion, cliVersion, configDir, credentialsDir, noacgUrl } from '../dist/config.js';
-import { parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
+import { mappingLines, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
 import { openUrl, openUrlCommand } from '../dist/openUrl.js';
 
 const exec = promisify(execFile);
@@ -1754,11 +1754,33 @@ test('a re-derived SPX steps count is reported, in the summary and on the html i
   assert.match(await fs.readFile(path.join(dir, 'grown_path.html'), 'utf8'), /"steps": "2"/);
 });
 
+test('every file or doc the printed docs name exists for a CLI user (issue #769)', async () => {
+  const { readDoc, docTopics } = await import('../dist/commands/docs.js');
+  const refs = (await fs.readdir(path.join(skillDir(), 'references'))).map((f) => f.replace(/\.md$/, ''));
+  // The files of a graphic package and the user's own project instructions: things the reader has.
+  const theirs = new Set(['FIELDS.md', 'README.md', 'GETTING-ON-AIR.md', 'CLAUDE.md', 'AGENTS.md']);
+  for (const topic of [...new Set([...docTopics(), ...refs])]) {
+    const text = await readDoc(topic);
+    // A repository path is something only a NoaCG checkout has.
+    for (const m of text.matchAll(/(?<![\w./-])(?:src|docs|scripts|cli|e2e|benchmarks|public)\/[\w./-]+/g)) {
+      assert.fail(`noacg docs ${topic} names ${m[0]}, which only the NoaCG repository has`);
+    }
+    // A Markdown file named by path: the skill's own references print as `noacg docs <name>`.
+    for (const m of text.matchAll(/[\w./-]*\.md\b/g)) {
+      assert.ok(theirs.has(m[0]), `noacg docs ${topic} names ${m[0]}, a file a CLI user does not have`);
+    }
+    if (topic === 'contract') assert.match(text, /<!-- now-playing\.html -->/, 'a comment inside an example is part of it');
+    for (const m of text.matchAll(/`noacg docs ([a-z-]+)`/g)) {
+      await assert.doesNotReject(readDoc(m[1]), `noacg docs ${topic} points at noacg docs ${m[1]}, which does not print`);
+    }
+  }
+});
+
 test('docs skill prints the procedure without its front matter, for a session with no plugin', async () => {
   const { readDoc, docTopics } = await import('../dist/commands/docs.js');
   assert.ok(docTopics().includes('skill'));
   const text = await readDoc('skill');
-  assert.match(text, /^Each `references\/<name>\.md` this text names prints with `noacg docs <name>`.*\n\n# Make a NoaCG graphic\r?\n/);
+  assert.match(text, /^# Make a NoaCG graphic\r?\n/);
   // The references it names print too, though only the main ones are listed; nothing else does.
   assert.match(await readDoc('setup'), /^# Local toolkit setup/);
   await assert.rejects(readDoc('../SKILL'), /Unknown topic/);
@@ -1871,6 +1893,27 @@ test('validate never flags a prep field for having no control: Answers shown, a 
   assert.deepEqual(live(machine([]), ['f0', 'f4']), []);
 });
 
+test('scaffold --svg prints each mapping box as bound, filled with its reason, or the name that would fill it', () => {
+  const lines = mappingLines({
+    behaviour: 'quiz',
+    empty: 2,
+    spare: 1,
+    filled: 1,
+    boxes: [
+      { role: 'Answer', row: 'A', layer: 'Answer A' },
+      { role: 'wrong', row: 'A', layer: 'Layer 9', filledBecause: 'the red drawing on row A' },
+      { role: 'selected', row: 'B', layer: null, nameIt: 'Selected B' },
+      { role: 'Locked in', layer: null },
+    ],
+  });
+  assert.deepEqual(lines, [
+    'Answer A <- "Answer A"',
+    'Wrong A <- "Layer 9" (filled: the red drawing on row A)',
+    'Selected B: empty - name a layer "Selected B"',
+    'Locked in: empty',
+  ]);
+});
+
 test('scaffold --svg reads the artwork file into the request, and refuses a second source or a missing file', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'noacg-svg-'));
   const file = path.join(dir, 'board.svg');
@@ -1878,9 +1921,13 @@ test('scaffold --svg reads the artwork file into the request, and refuses a seco
   await fs.writeFile(file, markup);
   assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--name', 'Board', '--zone', 'bottom-left'])), {
     svg: markup,
+    fileName: 'board.svg',
     name: 'Board',
     style: { zone: 'bottom-left' },
   });
+  // --fill asks the mapping step's Fill them in; it means nothing without artwork.
+  assert.deepEqual(scaffoldRequestFrom(parseArgs(['--svg', file, '--fill', '--out', 'x'])), { svg: markup, fileName: 'board.svg', fill: true });
+  assert.throws(() => scaffoldRequestFrom(parseArgs(['--fields', 'A:text', '--fill'])), /--fill belongs to --svg/);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--type', 'scoreboard'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', file, '--set', 'question=Hi'])), UsageError);
   assert.throws(() => scaffoldRequestFrom(parseArgs(['--svg', path.join(dir, 'missing.svg')])), /cannot read/);

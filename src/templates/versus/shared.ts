@@ -20,7 +20,7 @@
 //     </div>
 //   </div>
 //
-// LAYOUT SAFETY (the runtime bench doubles every text value and feeds 60-char team names):
+// LAYOUT SAFETY (the runtime bench doubles every text value and feeds long real team names):
 // each side column owns 40% of the frame and its name mask clips at the column edge, so the
 // two sides and the reserved center corridor (the middle 20%, where the VS mark lives) can
 // never collide, however long the operator's team names run. Long names wrap to more rows
@@ -73,6 +73,9 @@ export interface VsDesign {
    * "reuse the exact token values, don't improvise new ones per category".
    */
   tokens?: TokenOverrides;
+  /** Design-owned JS outside the marked ANIMATION region (a fit runtime). Absent, the emitted
+   *  runtime is byte-identical to before the seam existed. */
+  runtimeExtraJs?: string;
 }
 
 export interface VsMeta {
@@ -222,7 +225,8 @@ ${design.css}
     easeOut: ease.easeOut,
   };
 
-  const js = runtimeJs(meta.name, preset.emit(cfg));
+  const extraJs = design.runtimeExtraJs?.trim();
+  const js = runtimeJs(meta.name, extraJs ? `${extraJs}\n\n${preset.emit(cfg)}` : preset.emit(cfg));
 
   // Timeline v2: versus cards create as animation data blocks. Only the marked region
   // converts — the standard runtime around it stays byte-identical.

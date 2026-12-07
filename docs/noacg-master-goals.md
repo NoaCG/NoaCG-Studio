@@ -21,7 +21,7 @@
 **Standing rules for every phase:**
 1. Plan first. No implementation until the phase plan is approved.
 2. Preserve, fix, extend — in that order. Justify every "new." No parallel implementations, no duplicate export or preview logic.
-3. Ask Mirko whenever a product decision appears or an assumption about the existing code proves wrong. Do not guess silently on either.
+3. Ask the owner whenever a product decision appears or an assumption about the existing code proves wrong. Do not guess silently on either.
 4. Every phase ends with the compound step: a solution doc per repo conventions, proposed CLAUDE.md additions, and cheap automations of manual checks.
 5. All core functionality is deterministic and works offline. No AI or network dependency in templates, playout, or the free core.
 

@@ -149,6 +149,10 @@ export interface WizardOptions {
    *  variant does not offer, is DROPPED rather than honoured — the design's own default then
    *  stands, which is the same posture `content` takes. */
   styleChoices?: Record<string, string>;
+  /** Answers to a graphic TYPE's setup checkboxes (`GraphicType.options`), by key. Only a
+   *  type-compiled variant reads it; an unknown key or a non-boolean is ignored, and a choice
+   *  equal to its default changes nothing. */
+  typeOptions?: Record<string, boolean>;
   palette?: Palette;
   fontId?: string;
   /** A user-imported font (embedded as an asset) — takes precedence over fontId. */

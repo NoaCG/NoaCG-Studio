@@ -140,12 +140,16 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   /** Which of them the operator has been told about, so the note is said once a mode. */
   let noted = new Set<string>();
 
-  const write = (from: number, patch: Partial<DataPart>) => {
+  const write = (from: number, given: Partial<DataPart>) => {
     if (from !== mode) return;
+    // A settled tree carries no `optimistic` at all: false and absent are one state.
+    const patch = given.optimistic === false ? { ...given, optimistic: undefined } : given;
     session.apply((parts) => {
       const moved = (Object.keys(patch) as (keyof DataPart)[]).some((field) => !Object.is(parts.data[field], patch[field]));
-      // Nothing moved is no new object, so the part's listeners hear nothing.
-      return moved ? { ...parts, data: { ...parts.data, ...patch } } : parts;
+      if (!moved) return parts; // Nothing moved is no new object, so the part's listeners hear nothing.
+      const data = { ...parts.data, ...patch };
+      if (data.optimistic === undefined) delete data.optimistic;
+      return { ...parts, data };
     });
   };
 
@@ -169,7 +173,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   /** A write's answer: held when it is the newest, else read again (see above). */
   const answered = (from: number, n: number, tree: JsonObject) => {
     if (from === mode && n < held) void refresh();
-    else hold(from, n, { liveData: tree, treeRead: true });
+    else hold(from, n, { liveData: tree, treeRead: true, optimistic: false });
   };
   /** Reads out now: R10's figure is never counted from a tree a newer read is about to replace. */
   let reading = 0;
@@ -181,7 +185,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     reading += 1;
     try {
       const current = await io.fetchProductionData(key);
-      if (current) hold(from, n, { liveData: current.data as JsonObject, treeRead: true });
+      if (current) hold(from, n, { liveData: current.data as JsonObject, treeRead: true, optimistic: false });
     } finally {
       reading -= 1;
     }
@@ -196,7 +200,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       return true;
     }
     const n = ++asked;
-    hold(from, n, { liveData: next });
+    hold(from, n, { liveData: next, optimistic: true });
     try {
       // The ANSWER is what we hold: a feed tick that landed in the same moment is already merged
       // into it, so this write cannot silently overwrite the feed's.
@@ -405,7 +409,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       lastResolved = {};
       unbound = new Map();
       noted = new Set();
-      write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false });
+      write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
 
       // THE LIVE TREE, WRITTEN IN ANOTHER TAB. The Data workspace opens in its own browser tab, and
       // an unpublished production's tree lives in localStorage; this page is the one sender, so a
@@ -456,7 +460,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
         return;
       }
       const n = ++asked;
-      hold(from, n, { liveData: next });
+      hold(from, n, { liveData: next, optimistic: true });
       void io
         .patchProductionData(dataKey, patch, session.key)
         .then((server) => answered(from, n, server as JsonObject))
@@ -581,7 +585,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
 
     holdServerTree: (from, tree) => {
       // Numbered as it arrives: a read still in flight left before it, so it is older.
-      if (session.alive() && slug !== null && from === slug) hold(mode, ++asked, { liveData: tree, treeRead: true });
+      if (session.alive() && slug !== null && from === slug) hold(mode, ++asked, { liveData: tree, treeRead: true, optimistic: false });
     },
 
     refresh,

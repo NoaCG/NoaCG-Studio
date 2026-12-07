@@ -23,7 +23,7 @@ Whichever you pick, the `noacg-graphic` skill is the same text: what a NoaCG gra
 and the loop to get there. It is the contract, not design guidance.
 
 Connecting NoaCG Playout to a CasparCG server is a different tool, **NoaCG Bridge**, downloaded
-from [noacg.studio/downloads](https://noacg.studio/downloads#bridge) (the newest Bridge release
+from [noacg.studio/tools](https://noacg.studio/tools#bridge) (the newest Bridge release
 on the repository's [Releases page](https://github.com/NoaCG/NoaCG-Studio/releases/latest)).
 It is not about authoring, has its own version number, and needs nothing from this package.
 
@@ -32,7 +32,7 @@ It is not about authoring, has its own version number, and needs nothing from th
 The short way in: one prompt that runs this CLI through npx in the session you have open, with
 nothing installed first. The agent checks its setup, connects your NoaCG account in the browser
 if needed, asks what to make, and saves each finished graphic to your library with its link.
-Copy it from [noacg.studio/downloads](https://noacg.studio/downloads#cli-prompt); it names the
+Copy it from [noacg.studio/tools](https://noacg.studio/tools#cli-prompt); it names the
 exact CLI version to run.
 
 The commands it runs are below, for anyone who would rather run them by hand.
@@ -104,8 +104,10 @@ npx @noacg/cli save ./football-scoreboard
 
 | Command | What it does |
 |---|---|
-| `doctor` | Which browser and which NoaCG deployment (`NOACG_URL`) this tool will use, the bridge version it found, and whether a key is held - plus a line for an installed plugin whose skill is behind this CLI, and one for a CLI behind npm's `latest`. Both silent when there is nothing to update. |
+| `doctor` | Which browser and which NoaCG deployment (`NOACG_URL`) this tool will use, the bridge version it found, and whether a key is held - plus a line for each folder copy of the skill a session started here loads, one for an installed plugin whose skill is behind this CLI, and one for a CLI behind npm's `latest`. Both silent when there is nothing to update. |
 | `types` | The graphic types the deployment knows: fields, operator events, designs, neutral scaffold. |
+| `fonts` | The faces NoaCG ships with every graphic: the id `--font` takes, weights, and whether the digits hold one width. |
+| `fonts add "<family>" <dir>` | A Google font into the package: the files under `fonts/`, its licence beside them and in the stylesheet, and its `@font-face` rules. A family whose open licence cannot be checked is refused, with nothing written. |
 | `scaffold --type <id> [--design <id>\|neutral] [--name N] [--set key=value]... --out <dir>` | A complete, valid package from a type: a catalog chassis or the NEUTRAL scaffold (fields, machine, controls and runtime on a plain spine). |
 | `scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>` | A typeless graphic with exactly the fields you declare. |
 | `scaffold --svg <file.svg> [--name N] --out <dir>` | Your own SVG artwork, imported as the studio imports it: the layer names decide the fields and any behaviour. A live vote board (layers `Question`, `Option 1`, `Bar 1` drawn at full length, `Vote count`) gets the Question, Options and Vote count fields and draws each bar at its share; a layer named `QR` draws the `Join link` field as a QR code. The naming rules are in the studio's SVG guide. |

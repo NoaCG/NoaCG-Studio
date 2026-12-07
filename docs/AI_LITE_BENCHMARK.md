@@ -666,7 +666,7 @@ endpoint is not a generation-id oracle.
 ## Appendix C - the OpenRouter-era Lite rounds (A-D) and route table
 
 *Relocated verbatim from `docs/AI_LITE_PLAN.md` on 2026-08-08, when that plan was rewritten as
-the student-deadline plan and stripped of everything historical. These sections describe the
+the Student release deadline plan and stripped of everything historical. These sections describe the
 configuration BEFORE the move to Vercel AI Gateway: the prices are OpenRouter prices and the
 route names are OpenRouter route names, so nothing here is a current recommendation. The findings
 that still bind are in `docs/AI_ATTEMPTS.md` and `src/ai/AGENTS.md`.*

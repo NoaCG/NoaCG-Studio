@@ -10,7 +10,7 @@
 
 **For the owner, ~15 minutes.** Everything else about the imported-quiz pilot
 (`docs/GRAPHIC_BEHAVIOUR_PLAN.md` §10) is already proven and pinned. This is the one road left,
-and it is the one the class actually runs on: **publish the production and drive the graphic from
+and it is the one a live production actually runs on: **publish the production and drive the graphic from
 the real `/output` renderer over the hosted command log.**
 
 It cannot be run from a worktree session, which is why it is written down rather than done: the
@@ -85,7 +85,7 @@ Do this by hand, because it is the claim I cannot verify for you.
 1. `npm run dev` in the main checkout, sign in, open `/app`.
 2. Drop `docs/svg-samples/quiz-board.svg` on **Import graphic**, and go to the **Fields** step.
 3. **Read the "What it does" section without me explaining it.** Is it obvious what it is asking?
-   Would a second-year student know what "Picked / Right / Wrong" mean against their own layers?
+   Would a first-time user know what "Picked / Right / Wrong" mean against their own layers?
    Everything there is prefilled because the sample names its layers the obvious way — change one
    picker to a wrong layer and see whether the mistake is visible.
 4. Finish into a production, publish, and open the output URL **in a real browser source** (OBS,

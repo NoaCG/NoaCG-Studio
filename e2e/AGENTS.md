@@ -6,22 +6,15 @@ sweeps) are in its "Running the suite: traps".
 
 ## Gotchas when writing a spec
 
-- **Offline mode and a reused server.** The offline and catalog suites pin offline mode via
-  `webServer.env`, but on the dev server (the local default) `reuseExistingServer: true` adopts a
-  dev server already running on THIS checkout's port, with the real `.env`. Kill that server first.
-  On the build nothing is reused, and the dev project's server takes the checkout's second port, so
-  it cannot run beside a configured-suite run in the same checkout. Other worktrees' servers are
-  harmless. The CONFIGURED suite does not adopt one (issue #2495): an adopted server decides where
-  the run writes, through the api/ handlers it mounts as well as the page, so a busy live port
-  stops that suite dead instead of misleading it.
-- **Stale modules.** After many edits the dev server can serve a stale module (HMR lag). If state
-  reads disagree with the visible UI, restart it and reload before trusting them. A server that a
-  Playwright config starts itself does not watch files (`NOACG_E2E_SERVER`, vite.config.ts), so
-  this applies only to a reused developer server.
-- **A source edit during a run, on a watching server, splits a module in two.** Vite stamps the
-  app's imports with `?t=`, and a spec's bare `import('/src/…')` loads a second copy whose store
-  nothing renders (#1897: the export window never opened). A config's own server is immune; a
-  reused developer server is not, so do not edit sources while a run uses it.
+- **No suite adopts a server it did not start.** Every config starts its own server with offline
+  mode (or the configured backend) pinned in `webServer.env`, and a server already on that port
+  fails the run before any test. A server started by hand carries its starter's backend and admin
+  key into the api/ handlers it mounts, where no check can read them (issues #2495, #2511). Stop it
+  and re-run. On the build the dev project's server takes the checkout's second port, so it cannot
+  run beside a configured-suite run in the same checkout. Other worktrees' servers are harmless.
+- **A config's server does not watch files** (`NOACG_E2E_SERVER`, vite.config.ts), so HMR lag and
+  a source edit splitting a module in two (#1897) cannot happen mid-run. On your own
+  `npm run dev:worktree` server they can: if state reads disagree with the UI, restart and reload.
 - **Inside `page.evaluate`, reach an app module with `__noacgImport('/src/…ts')`, never `import()`.**
   The door answers on the dev server and on the built app (src/app/e2eModules.ts); a plain
   `import('/src/…')` fails on a build, and `npm run check:e2e-registry` refuses it. A spec that

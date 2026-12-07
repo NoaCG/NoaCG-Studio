@@ -21,9 +21,9 @@
 // said so in its own report (https://github.com/NoaCG/NoaCG-Studio/issues/778).
 //
 // WHAT KEEPS THE REFUSAL HONEST. The guard refuses hand-started servers for a real reason:
-// Playwright runs with `reuseExistingServer: true`, so a stray server on a checkout's port is
-// silently adopted along with whatever env it was started with. This script does not widen that
-// rule, it is the rule made mechanical:
+// a stray server on a checkout's port carries whatever env it was started with. The suites no
+// longer adopt one (#2511), so it now blocks their runs rather than steering them. This script
+// does not widen that rule, it is the rule made mechanical:
 //
 //   - the checkout is resolved from THIS FILE's location, never `process.cwd()`, so the copy
 //     that ships in a worktree can only ever serve that worktree;

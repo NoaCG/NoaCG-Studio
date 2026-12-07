@@ -13,6 +13,8 @@
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { defineVariant } from '../shared';
 import { duoGridCss, duoSplitBalanced, personColumn } from './shared';
+import { keepWordsWholeCss } from '../../shared/standard';
+import { keepWordsFitJs } from '../../shared/keepWords';
 
 export const ls13: TemplateVariant = defineVariant(
   {
@@ -116,8 +118,12 @@ ${duoGridCss({
   letter-spacing: 0.02em;           /* handles are read character by character — a little air helps */
   color: var(--accent);             /* the strap's one coloured word */
   margin-top: calc(6px * var(--scale));  /* tied to the name above it */
-}`,
+}
+
+/* A long name comes down in size before a word breaks; the layout keeps its measure (#3108). */
+${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}`,
       hasAccent: true,
+      runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name'),
     };
   },
 );

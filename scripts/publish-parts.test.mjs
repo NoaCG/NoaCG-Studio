@@ -105,6 +105,19 @@ test('a failed read, or a publication with no stamp, is not kept: the next publi
   assert.equal(await readPublishedBoxes(unstamped.sb, 's5'), null);
 });
 
+// An instance behind 0118 has no `published_ver`: the boxes and their stamp come from the payload.
+test('an instance behind 0118 reads the boxes and their stamp from the payload', async () => {
+  forgetPublishedParts();
+  const selects = [];
+  let reads = 0;
+  const q = { select: (columns) => { selects.push(columns); return q; }, eq: () => q, maybeSingle: async () => (reads++ === 0
+    ? { data: null, error: { code: '42703', message: 'column control_shows.published_ver does not exist' } }
+    : { data: { cues: [cueWith('c1', 8)], ver: verOf(8) }, error: null }) };
+  assert.equal((await readPublishedBoxes({ from: () => q }, 's9')).boxes.get('c1').box.info.y, 8);
+  // The first read names the head beside the payload (0134: a current head wins with the switch off).
+  assert.deepEqual(selects, ['ver:published_ver, hver:published_head->ver, h_cues:published_head->cues, cues:output->cues', 'ver:output->ver, cues:output->cues']);
+});
+
 test('this page\'s own landing replaces the snapshot, even over a read still in flight', async () => {
   forgetPublishedParts();
   let release;

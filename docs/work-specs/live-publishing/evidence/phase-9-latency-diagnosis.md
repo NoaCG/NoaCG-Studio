@@ -224,3 +224,39 @@ Local (`phase-9-latency-diagnosis/local/`, each `*-pairs.json` with its lock and
 `wal.py` the WAL rate per round).
 
 UTC time of the last measurement: 2026-11-21 19:10.
+
+## After #2670 step 3 (migration 0134), measured 2026-12-07
+
+A publish in parts now writes `published_head` and `published_units` only. Same local method as
+above: Supabase CLI 2.111.0 through `scripts/configured-stack.mjs`, 4 CPUs, the database at 0.2 CPU,
+Realtime at 0.3, analytics and vector stopped, 120 ms added round trip (`tools/delayproxy.mjs`),
+disk writes capped at 2 MB/s and 40 writes/s (cgroup v1 blkio). `auto_publish`, `partial_writes`,
+`production_copies` and `team_designs` on. Before and after share one stack and one client: only
+`control_publish_parts` was swapped between runs, 0129's body ("before") or 0134's ("after"), in
+the order before, after, before, after, before, after. Two pairs per run.
+
+**WAL per publish in parts, one cue label edited** (`tools/step3-wal-bench.sh` on
+`tools/step3-fixture.sql`, the real function, 12 calls each, each its own transaction). The fixture's
+graphics carry about 90 KB of image each, so "before" is larger here than the 295 KB of the plan's
+6-graphic scene; "after" does not depend on it.
+
+| | 6 graphics | 60 graphics |
+|---|---|---|
+| before (0129) | 601 KB (600 to 602) | 5,993 KB (5,992 to 6,431) |
+| after (0134) | 2.2 KB (2.2 to 2.9) | 6.7 KB (6.7 to 7.3) |
+
+**The Take pairs** (`local/step3-old-*` before, `local/step3-new-*` after):
+
+| | pairs | 3 people p95 | alone p95 | difference (bootstrap 95 %) | Take waits on the head, per pair | WAL with editors / alone |
+|---|---|---|---|---|---|---|
+| before | 6 | 536 ms | 551 ms | -15 ms (-232 to +102) | 7.5 (45 samples) | 0.17 / 0.02 MB/s |
+| after | 6 | 491 ms | 544 ms | -53 ms (-278 to +342) | 4.7 (28 samples) | 0.02 / 0.02 MB/s |
+
+- With editors typing, the database writes as much log as with the taker alone. `pg_stat_statements`
+  on one run each: `control_publish_parts` 202 KB per call before, 8.3 KB after (66 calls each).
+- The remaining waits on the head are still behind commits waiting on `WALSync`/`WALWrite`. They
+  now come from the number of commits under the 40 writes/s cap, not their size: `control_send_seq`
+  (8 KB) and `control_output_report_seq` (5 KB) write most of the log left.
+- This machine's disk cap was milder than diag-lat-9b's: "before" gave 7.5 waits per pair and no
+  three-person penalty, against 30 and +306 ms there. So the p95 rows show no regression rather
+  than the size of the gain; the WAL rows show the cause gone.

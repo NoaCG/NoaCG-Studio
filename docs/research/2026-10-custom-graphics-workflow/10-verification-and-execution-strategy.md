@@ -26,7 +26,7 @@ Use one durable phase ledger across the complete project. Keeping all source edi
 | Remaining refactor 3/4/5/6/8/9/10/11/12/13b/14 | Cloud, sequential ownership of shared production-page code | Existing performance repeats after 11, 13b and final 14; relevant real-output checks. |
 | Node contracts and affected Playwright journeys | Cloud worker with the existing queue and resource selection | None for ordinary browser/logic tests. Device-specific behavior remains separate. |
 | Full offline CI and configured/authenticated E2E | GitHub Actions; existing isolated test backend on its runner | Not the owner's production database or studio computer. Cloud-worker local-stack execution is optional only after separately qualified. |
-| Real Sheet/feed/YouTube qualification Q | Cloud for network measurements and captured fixtures, using authorized test access | The early student trial needs people and C0's build. Provider access must be proven. |
+| Real Sheet/feed/YouTube qualification Q | Cloud for network measurements and captured fixtures, using authorized test access | The early user trial needs people and C0's build. Provider access must be proven. |
 | C7 technical rehearsal | Cloud for software/API/source assertions, plus local output leg | Actual CasparCG/Bridge and OBS/browser-source checks on the chosen installations. |
 | Windows latency/render baseline and comparisons | Same local machine and controlled setup named by the spec | Required at the named checkpoints. Cloud timings are supplemental, not interchangeable baselines. |
 | Friday usability and production acceptance | Owner's local production setup | Human participants, installed Bridge/CasparCG, fonts/assets, channels/layers and actual video output. |

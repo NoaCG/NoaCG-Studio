@@ -1,7 +1,10 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { MAX_EXPECTED_OUTPUTS, TONE_DOT, type OutputLine, type ReadyTone } from '../../control/readiness';
 import type { StatusCheck } from '../../control/playoutStatus';
-import { bridgePaired, type PlayoutSettings } from '../../control/playoutLink';
+import { bridgePaired, obsOutputIo, obsSourceName, type PlayoutSettings } from '../../control/playoutLink';
+import { createObsOutput, obsOutputView, type ObsOutput, type ObsOutputState } from '../../control/obsOutput';
+import { storePart } from '../../control/storePart';
+import { useStorePart } from './useStorePart';
 import { observeVmixOutput, readVmixOutput, sameVmixOutputSetup, type VmixManualOutputCommand, type VmixOutputReading, type VmixReplace } from '../../control/vmixSetup';
 import { DOWNLOADS_BRIDGE_URL } from '../../downloads/links';
 import { obsWords, type SceneRow } from '../../control/obsSceneRows';
@@ -479,5 +482,45 @@ export function VmixRows({
         </div>
       )}
     </>
+  );
+}
+
+const IDLE_OBS = storePart<ObsOutputState>({ busy: false });
+
+/**
+ * THE PRODUCTION OUTPUT IN OBS (docs/work-specs/bridge-obs-adapter, Setup step 4), beside the vMix
+ * and CasparCG rows: one row for the browser source in the scene Playout settings names, with Put
+ * on air and Take off. Shown once OBS is set up (`settings.obs`). What it reads and sends, and when,
+ * is control/obsOutput.ts; this draws it.
+ */
+export function ObsRows({ settings, url, outputSlug }: { settings: PlayoutSettings; url: string | null; outputSlug: string | null }) {
+  const scene = settings.obs?.scene;
+  const source = scene && outputSlug ? obsSourceName(settings, outputSlug) : null;
+  const paired = bridgePaired(settings);
+  const key = JSON.stringify([settings.agentUrl, settings.agentToken, scene, source, url]);
+  const [output, setOutput] = useState<{ key: string; row: ObsOutput } | null>(null);
+  const start = useEffectEvent(() => (paired && scene && source ? createObsOutput({ scene, source, url }, obsOutputIo(settings)) : null));
+  useEffect(() => {
+    const made = start();
+    setOutput(made && { key, row: made });
+    return () => made?.stop();
+  }, [key]);
+  // Until the row for this target exists, nothing read for another one is drawn or pressed.
+  const live = output?.key === key ? output.row : null;
+  const held = useStorePart(live?.part ?? IDLE_OBS);
+  if (!paired || !scene) return null;
+  const view = obsOutputView(held, url);
+  return (
+    <div className={`pd-pp-row pd-pp-row--${view.tone}`} data-testid="obs-output" data-tone={view.tone} title={source ? `“${source}” in “${scene}”` : undefined}>
+      <Dot tone={view.tone} />
+      <span className="pd-pp-name">OBS · {scene}</span>
+      <span className="pd-pp-state" data-testid="obs-output-state">{view.state}</span>
+      {view.shown ? (
+        <button type="button" onClick={() => void live?.press('out')} disabled={held.busy || !live} data-testid="obs-take-off">Take off</button>
+      ) : (
+        <button type="button" onClick={() => void live?.press('take')} disabled={held.busy || !url || !live} data-testid="obs-put-on-air">Put on air</button>
+      )}
+      {view.problem && <span className="pd-pp-advice pd-pp-advice--row" data-testid="obs-output-problem">{view.problem}</span>}
+    </div>
   );
 }

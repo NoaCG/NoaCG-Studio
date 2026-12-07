@@ -99,14 +99,14 @@ import type { FieldDescriptor } from '../../model/fieldModel';
 import { createSheetReader, connectedFields, createSourceStatusStore, latestWriter, pathValue, type SheetLease, type SheetReader, type SheetReaderOptions } from '../../control/sheetSource';
 import { FEED_LEASE_MS, createFeedReader } from '../../control/feedSource';
 import { collectionReads, createJsonReader, jsonLeaseMs, projectJson } from '../../control/jsonSource';
-import { currentMatchPath, pickOf } from '../../control/bracketAdapter';
+import { currentMatchPath, pickMarks, pickOf } from '../../control/bracketAdapter';
 import { readExternalRegistration } from '../../control/externalSource';
 import { createFileReader } from '../../control/fileSource';
 import { loadFileHandle } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
 import { applyClearedSlot, clipClock, followedClip, vmixCueItem } from '../../control/serverState';
-import { segmentSeconds } from '../../control/cuePlayback';
+import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
 import { webLockLead } from '../../control/webLockLead';
@@ -114,7 +114,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
-import { runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
@@ -127,7 +127,8 @@ import type { Resolution, SpxTemplate } from '../../model/types';
 import { actionArgsOf, nativeOf, readOgrafDeclared, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
-import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, TYPED_VALUES_PART } from '../../control/typedSend';
+import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
+import { createTypedFollow, holdTabAlone, openTabPage, restoreTab, tabMemory } from '../../control/typedFollow';
 import { getPath, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -188,7 +189,8 @@ import { publishedAdjustOf } from '../../control/hostedAdjust';
 import { formerReaders as storedFormerReaders, setFormerReaders as setStoredFormerReaders, setOwnReaderHolds } from '../../model/ownReaderHolds';
 import { hasLiveData, ownReaderRemoval, stripLiveData } from '../../control/liveData';
 import { canonical } from '../../model/publishedRecord';
-import { droppedFields, setSceneAirCues, updateCopyFromLibrary } from '../../model/shows';
+import { setSceneAirCues, updateCopyFromLibrary } from '../../model/shows';
+import { dropsSentence } from '../../control/addAgainDrops';
 import { setCueSelection, setCueTyped, setCueTypedArgs, setCueTypedValues, setGraphicSounds } from '../../model/shows';
 import { cueDraftReceiptUnused, forgetOwedCueEdit, keepOwedCueEdit, readOwedCueEdit } from '../../model/owedCueEdit';
 import ProductionSounds from './ProductionSounds';
@@ -253,7 +255,11 @@ import {
   type ControlSendItem,
   type CuePublished,
   type LiveCueMap,
+  announceSaved,
 } from '../../control/hostedControl';
+import { createCueShare, createSaveWatch, cuesHash, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
+import { onSyncState, syncNow } from '../../backend/syncController';
+import { getTeamState, refreshTeams, subscribeTeamState } from '../../backend/teamProductions';
 import type { ReplayItem } from '../../control/outputRecovery';
 import { createSendDebts, stoppedError } from '../../control/failedSends';
 import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, type LogEntry } from '../../control/eventLog';
@@ -271,7 +277,7 @@ import { useAuthUi } from '../auth/authUi';
 import ActionLog from './ActionLog';
 import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
-import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
+import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
@@ -1644,6 +1650,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** Another screen's commands, told to the live candidates (control/selectionAir.ts
    *  `foreignSelection`); set below, once the layers' io exists. */
   const heardFromOthers = useRef<(items: { graphic: string; msg: ControlEventRow['msg'] }[]) => void>(() => {});
+  /** Which typed graphics this page follows (control/typedFollow.ts, #1760): the commands heard back say. */
+  const [typedMemory] = useState(() => tabMemory(id));
+  const [typedFollow] = useState(() => createTypedFollow(typedMemory));
+  /** Counts what the follow learned outside its pass's inputs: a restore, or the tab's lock. */
+  const [typedFollowTurn, setTypedFollowTurn] = useState(0);
   /** What the sender makes of commands heard back (control/graphicVerbs.ts `heard`): a marker press
    *  that got no answer landing after all, and this page's own markers left to it. Set below, once
    *  the verbs exist. */
@@ -1652,6 +1663,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   >((items) => items);
   /** Commands the server sent back, on either road. One of a send that failed here landed after
    *  all, so the notice about it comes down (failedSends.ts `heard`). */
+  const cueShareRef = useRef<CueShare | null>(null);
   const hearCommand = useCallback(
     (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => {
       const settle = sendDebts.current.heard(items);
@@ -1663,12 +1675,15 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         // A folder Take keeps each member's failure beside its cue; one that landed is no miss.
         folderPlayout.settleMisses(settle);
       }
+      // Another page's save announced on the log: pull it now (control/cueShare.ts, #783).
+      for (const item of items) cueShareRef.current?.heard(item.graphic, item.msg as { t: string; data?: Record<string, string> });
+      typedFollow.heard(items, sentHere);
       // Each command once, on whichever road came first.
       heardFromOthers.current(items.filter((item) => !session.applied.has(item.msg)));
       // This page's own markers are the sender's to write (control/graphicVerbs.ts `heard`).
       applyCommand(heardMarkers.current(items, (msg) => session.applied.has(msg)));
     },
-    [applyCommand, folderPlayout, session],
+    [applyCommand, folderPlayout, session, typedFollow],
   );
 
   const cues = useMemo(() => show?.cues ?? [], [show]);
@@ -1942,7 +1957,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     [session, backendConfigured],
   );
   useEffect(() => dataSession.published(hostedSlug), [dataSession, hostedSlug]);
-  const { liveData, dataKey, treeRead, unsent: pressesUnsent } = useStorePart(session.data);
+  const { liveData, dataKey, treeRead, unsent: pressesUnsent, optimistic: treeOptimistic } = useStorePart(session.data);
   /** A Take sent until it lands has been out past the old 4 s window (#2655 R6). */
   const stillSending = useSyncExternalStore(subscribeStillSending, stillSendingCount) > 0;
   const { setLiveData, patchBoundValues, pressBound } = dataSession;
@@ -1995,9 +2010,12 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** The tree as this page holds it: a JSON reader reads the operator's current match from it. */
   const liveDataRef = useRef(liveData);
   liveDataRef.current = liveData;
-  /** Sources the operator picked a current match on since this page's last read of them: that
-   *  read takes the pick as new, so "None" then the held match recovers whatever the timing. */
-  const freshPicks = useRef(new Set<string>());
+  /** This page's source readers, by source id, while they run. */
+  const readersRef = useRef(new Map<string, SheetReader>());
+  /** Sources the operator picked a current match on, under this page's lease, since its last read
+   *  of them: that read takes the pick as new, so "None" then the held match recovers whatever the
+   *  timing (control/bracketAdapter.ts `pickMarks`, #2473). */
+  const [freshPicks] = useState(() => pickMarks((sourceId) => readersRef.current.get(sourceId)?.claim() ?? null));
   /** An operator's write of one value to the tree: the current match's pick, and the Live dock's
    *  break deadline (OS6 K7). Published, the tree is written with the production's data key; without
    *  it the value would stay in this browser, so it is refused and said. Onto the newest tree, so a
@@ -2020,15 +2038,15 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     () => ({
       get: (sourceId: string) => pickOf(getPath(liveDataRef.current, currentMatchPath(sourceId))),
       pick: (sourceId: string, matchId: string | null) => {
-        freshPicks.current.add(sourceId);
+        freshPicks.mark(sourceId);
         if (!writeTree(currentMatchPath(sourceId), matchId ?? '', 'The current match was not picked')) {
-          freshPicks.current.delete(sourceId);
+          freshPicks.unmark(sourceId);
           return;
         }
         sourceStatus.poke(sourceId);
       },
     }),
-    [writeTree, sourceStatus],
+    [writeTree, sourceStatus, freshPicks],
   );
   const graphicsRef = useRef(show?.graphics);
   graphicsRef.current = show?.graphics;
@@ -2056,6 +2074,46 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   publishedRef.current = !!hostedSlug;
   const hostedSlugRef = useRef(hostedSlug);
   hostedSlugRef.current = hostedSlug;
+  // ── ONE SET OF VALUES ACROSS PAGES (control/cueShare.ts, #783): this page announces each save of
+  // its own that reached the server, and pulls at once when another page announces one, so a key
+  // fixed on a phone is what this page's Reveal sends. ──
+  const renderWaiters = useRef<(() => void)[]>([]);
+  const teamShowRef = useRef(false);
+  teamShowRef.current = !!show?.teamId;
+  useEffect(() => {
+    const waiting = renderWaiters.current.splice(0);
+    for (const done of waiting) done();
+  });
+  const [cueShare] = useState(() =>
+    createCueShare(uuid(), {
+      stage: (data) => (hostedSlugRef.current ? announceSaved(hostedSlugRef.current, SHARE_GRAPHIC, data) : null),
+      pull: () => (teamShowRef.current ? refreshTeams() : syncNow()),
+      hash: () => cuesHash(cuesRef.current),
+      // The render of what the pull wrote; a pull that changed nothing renders nothing, so a short
+      // wait answers too.
+      rendered: () => new Promise<void>((resolve) => {
+        renderWaiters.current.push(resolve);
+        setTimeout(resolve, 250);
+      }),
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    }),
+  );
+  useEffect(() => {
+    cueShareRef.current = cueShare;
+    return () => {
+      cueShareRef.current = null;
+      cueShare.dispose();
+    };
+  }, [cueShare]);
+  // What counts as this page's own save landing is control/cueShare.ts `createSaveWatch`.
+  const teamShow = show ? !!show.teamId : null;
+  useEffect(() => {
+    if (teamShow === null) return;
+    const watch = createSaveWatch(cueShare.saved);
+    if (!teamShow) return onSyncState((s) => watch.syncPhase(s.phase));
+    return subscribeTeamState(() => watch.teamSaving(getTeamState().saving[id]));
+  }, [cueShare, id, teamShow]);
   /** The newest tree and records a selection resolves against; a published tree still unread is
    *  not one to take or judge from (control/selectionAir.ts `readable`). */
   const selectionFacts = useCallback(
@@ -2384,7 +2442,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                   fieldsOf,
                   registration,
                   collections: collectionReads(collectionsRef.current, sourceId),
-                  current: { pick: getPath(liveDataRef.current, currentMatchPath(sourceId)), previous, fresh: freshPicks.current.delete(sourceId) },
+                  current: { pick: getPath(liveDataRef.current, currentMatchPath(sourceId)), previous, fresh: freshPicks.take(sourceId) },
                 }),
             }),
           ] as const;
@@ -2403,6 +2461,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         return [sourceId, reader] as const;
       }),
     );
+    readersRef.current = readers;
     sourceStatus.onPoke((sourceId) => readers.get(sourceId)?.poke());
     // A reload or a closed tab runs no cleanup: let the leases go as the page leaves, so the
     // next page (or, published, the tick) reads at once instead of waiting the lease out.
@@ -2413,12 +2472,13 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     return () => {
       window.removeEventListener('pagehide', leave);
       for (const inbox of inboxes.values()) inbox.stop();
+      readersRef.current = new Map();
       for (const [sourceId, reader] of readers) {
         reader.stop();
         sourceStatus.set(sourceId, undefined);
       }
     };
-  }, [readerPlan, hostedSlug, id, readerTab, dataSession, sourceStatus, sourceAccept, fieldsOf]);
+  }, [readerPlan, hostedSlug, id, readerTab, dataSession, sourceStatus, sourceAccept, fieldsOf, freshPicks]);
   // PUBLISHED, a connection, a disconnection and a Pause reach the row at once (data-sources C2):
   // the operator door then takes the new path, the tick honours the Pause with every page closed,
   // and nothing waits for the next publish. One writer per published production, one write at a
@@ -2552,6 +2612,13 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     recovered: (resolved) => {
       // What air holds is now known here: the wire's own answer and the rows after it.
       setLiveRecovered(true);
+      // A reloaded page follows again the typed graphics its tab aired (control/typedFollow.ts, #3085).
+      const slug = hostedSlugRef.current;
+      if (slug) {
+        void restoreTab(typedFollow, typedMemory, resolved.lastEventId, (graphic, after) => hostedControlTail(slug, after, graphic))
+          .catch(() => {})
+          .finally(() => setTypedFollowTurn((n) => n + 1));
+      }
       // Seed each graphic's machine state from its last published report — the page may be
       // opening onto a production another operator drove mid-sequence.
       for (const [graphic, report] of Object.entries(resolved.live)) {
@@ -3150,6 +3217,44 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   useEffect(() => {
     dataSession.dispatch(dispatched, liveData, runVerb);
   }, [dataSession, dispatched, liveData, dataKey, runVerb]);
+  // Those graphics follow the tree here instead, in both worlds (#1760, control/typedFollow.ts): a
+  // moved bound value sends the envelope the graphic airs again with the new typed values. Published,
+  // only from the page whose own command last aired that graphic's typed data.
+  const typedFollowMemo = useRef(createTypedSendMemo());
+  // A duplicated tab never follows what the tab it copied aired: the open page's mark, then the lock,
+  // named for the id that same open chose.
+  useEffect(() => {
+    const page = openTabPage(id);
+    if (!hostedSlug) return page.close;
+    const open = new AbortController();
+    void holdTabAlone(page.lock, open.signal).then((alone) => {
+      if (open.signal.aborted) return;
+      typedFollow.alone(alone);
+      setTypedFollowTurn((n) => n + 1);
+    });
+    return () => {
+      open.abort();
+      page.close();
+    };
+  }, [typedFollow, hostedSlug, id]);
+  useEffect(() => {
+    const published = !!hostedSlug;
+    typedFollow.pass(
+      {
+        typedAired,
+        unpublished: !published,
+        readable: !published || (treeRead && !treeOptimistic),
+        // The values alone (`published: false`): the outputs are asked only when something moved.
+        decide: (graphic, aired) =>
+          typedFollowMemo.current({ typed: aired }, { declared: declaredOf(graphic), bindings: bindings?.[graphic], tree: liveData, treeRead, published: false, presence: NO_PRESENCE, showId: id }),
+        outputs: () => typedOutputsFor({ published, presence: livePresence, showId: id }),
+      },
+      {
+        send: async (graphic, typed) => (await runVerb([[{ graphic, msg: { t: 'update', data: {}, typed } }]], 'Data')) !== null,
+        refused: (graphic, reason) => setNote(`${graphic}: ${reason}`),
+      },
+    );
+  }, [typedFollow, typedFollowTurn, typedAired, liveData, treeRead, treeOptimistic, bindings, declaredOf, hostedSlug, id, runVerb, livePresence]);
 
   /** LIVE CANDIDATES ON AIR follow their captured selector (control/selectionAir.ts): a newer
    *  revision goes out as one update of every mapped field, anything else holds the picture. An
@@ -3665,6 +3770,23 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     if (verb === 'take' && !outcome.ok && !intent.blocked && pageCanDispatch()) bridgeWatch.current?.recheckFiles();
     return outcome;
   };
+  /** A clip's ending changed while it plays (issue #763, control/serverVerbs.ts `changeEnding`): sent
+   *  to a CasparCG Bridge that can change it, through the page's one `act`. */
+  const changeLiveEnding = async (cue: ShowCue, end: ClipEnd) => {
+    const item = playoutItemFor(cue);
+    if (!item || !canSendCaspar()) return;
+    const outcome = await changeEnding(
+      serverPlayout,
+      {
+        act: async (settings, action) => (await act(settings, action, canSendCaspar)) ?? { state: 'config', detail: 'The CasparCG action was cancelled.' },
+        loadSettings: loadPlayoutSettings,
+        now: () => performance.now(),
+        wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+      },
+      { cue: { ...cue, playback: { ...(cue.playback ?? {}), end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext, ability: playbackAbility },
+    );
+    if (outcome && pageCanDispatch()) setNote(outcome.note);
+  };
   /** One verb on the playout server, and the note line says how it went, whichever way that was. */
   /** ONE OSC CUE'S SEND (docs/work-specs/osc-control-cues/spec.md D1, D7, D9): the cue as saved
    *  now, through the paired Bridge, once. A press is one send id; nothing here resends. */
@@ -3941,6 +4063,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     selectionStale: (graphics) => staleSelection(selectionIo, graphics),
     boundNow,
     boundReady: boundPressReady,
+    shared: cueShare.settled,
     patchBound: patchBoundValues,
     pressBound,
     writeCue: (cueId, values) => setShows(updateShowCueChecked(id, cueId, { values }).shows),
@@ -3984,10 +4107,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   // step), the production gate first, and naming a field it drops before it takes the design.
   const newerDesign = poolGraphic ? newerLibraryDesign(poolGraphic, designLibrary) : undefined;
   const designUpdate = show && poolGraphic && newerDesign ? (() => {
-    const dropped = droppedFields(show, poolGraphic, newerDesign.template);
-    const cuesUsing = (show.cues ?? []).filter((c) => isGraphicCue(c) && c.sourceId === poolGraphic.id).length;
     return {
-      dropped: dropped.length ? `Update drops ${dropped.join(', ')} from ${cuesUsing} cue${cuesUsing === 1 ? '' : 's'}.` : null,
+      dropped: dropsSentence(show, poolGraphic, newerDesign.template),
       run: async () => {
         const refused = productionGateFailures([{ ...poolGraphic, template: newerDesign.template }], designLibrary);
         if (refused.length) { setRundownNote(describeProductionGate(refused)); return; }
@@ -4814,6 +4935,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                 onCancelReplace={() => setReplaceAsk(false)}
                 onPair={() => setPlayoutSettingsOpen(true)}
               />
+              <ObsRows settings={playoutSettings} url={browserOutputUrl} outputSlug={show.outputSlug ?? null} />
             </BridgeSection>
             {!vmixOn && serverOwnership.unidentified.length > 0 && <ServerDiagnostics ownership={serverOwnership} timing={serverPlayout.timing} cues={cues} folders={folders} clear={slot => void clearSlot(slot)} />}
             <DueActions>
@@ -5493,6 +5615,12 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
             })()}
             onEdit={editDraft}
             onTransport={onVerb}
+            onEnding={
+              // A Play-through folder sets its clips' endings, the last one's too: it applies at the next Take.
+              editingIsLive && !throughRoleOf(editingCue) && changesEndingOnAir(playbackAbility, selectedPlayoutItem)
+                ? (end) => void changeLiveEnding(editingCue, end)
+                : undefined
+            }
             setShows={setShows}
             trimBreaks={(trim) => trimBreaks(takeContext, editingCue.id, trim)}
             loudnessTarget={show.loudnessTarget}

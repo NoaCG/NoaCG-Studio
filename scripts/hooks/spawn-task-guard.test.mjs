@@ -61,7 +61,7 @@ test('the refusal names both routes and the escape, for a session that has read 
 });
 
 test('prose about the owner deciding is not the declaration', () => {
-  // The marker is exact on purpose. "I think Mirko should decide this" is the very habit the
+  // The marker is exact on purpose. "I think the owner should decide this" is the very habit the
   // guard exists to stop, so it must not read as a carve-out.
   const { status } = runHook(
     chip({ prompt: 'This is really an owner decision about scope, so I am handing it over.' }),

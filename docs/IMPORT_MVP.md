@@ -398,8 +398,8 @@ scans the artwork on arrival and hands the step a rectangle already drawn around
 of adjacent pixels more than `EDGE_TOLERANCE` (40) apart on some channel, alpha included. A
 solid shape contributes exactly two per row however large it is, so a strap, an accent bar, a
 rounded chip, a hairline rule and a divider together give six or eight; "Alexandra Riva" alone
-gives forty. `MIN_ROW_EDGES` (12) sits in that gap, which is why a CLEAN export — the way
-students are told to send their design — is offered nothing rather than a box drawn on the
+gives forty. `MIN_ROW_EDGES` (12) sits in that gap, which is why a CLEAN export, the way
+users are told to send their design, is offered nothing rather than a box drawn on the
 panel.
 
 | step | what it does | the failure it exists to stop |

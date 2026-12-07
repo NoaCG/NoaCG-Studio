@@ -300,8 +300,7 @@ export interface AudienceBackend {
    *  question; refused unless that round is open at that revision (R6), and a second word from
    *  the same phone is refused (W3). */
   submit(deviceToken: string, author: string, body: string, target: RoundTarget): Promise<SubmitResult>;
-  /** A vote on the Multiple choice round `roundId` at `revision`. Sending again changes it. */
-  vote(deviceToken: string, roundId: string, option: number, revision: number): Promise<SubmitResult>;
+  // A phone's vote is on JoinAudience, not here: only the join page sends one.
 
   // ── The operator's half (the control slug) ────────────────────────────────────────────────
   /** The messages. A Word question's words are not messages and never come back here (W9): they
@@ -363,6 +362,14 @@ export interface AudienceBackend {
  * by the SUBSCRIBER's RLS, and a slug-authorized page has no SELECT policy to filter by, so the
  * authorization simply cannot be expressed to realtime).
  */
+/** What a phone needs: read the room, send an answer or word, and vote. The vote is only here, so
+ *  the clients the production page builds (AudienceBackend) carry no vote call: the join page
+ *  votes through src/audience/joinClient.ts, which only it imports (scripts/live-surface.mjs). */
+export interface JoinAudience extends Pick<AudienceBackend, 'joinView' | 'submit'> {
+  /** A vote on the Multiple choice round `roundId` at `revision`. Sending again changes it. */
+  vote(deviceToken: string, roundId: string, option: number, revision: number): Promise<SubmitResult>;
+}
+
 export interface ObservableAudience extends AudienceBackend {
   /** Subscribe to any change. Returns the unsubscribe. */
   onChange(cb: () => void): () => void;

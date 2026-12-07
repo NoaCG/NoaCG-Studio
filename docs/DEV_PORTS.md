@@ -80,8 +80,8 @@ node scripts/dev-port.mjs --base        # just the URL, for a sweep's --base
 `npm run dev:worktree` (`scripts/dev-worktree.mjs`) works in any checkout and is the **only**
 thing that works in a linked worktree. It resolves the checkout from its own file location rather
 than the working directory, binds that checkout's reservation, and **refuses when that port is
-already busy** - which is the hazard `npm run dev` is refused for, since Playwright's
-`reuseExistingServer` would adopt a stray server along with its env. It runs in the foreground,
+already busy** - which is the hazard `npm run dev` is refused for: a stray server keeps whatever
+env it was started with and blocks the checkout's e2e runs, which never adopt it (#2511). It runs in the foreground,
 so the shell that started it owns it.
 
 Killing that shell task does not always take Vite with it - an interrupt is forwarded, a hard kill
@@ -215,11 +215,10 @@ node scripts/dev-port.mjs --release
 The next server start reserves a different port, skipping the occupied one automatically.
 
 **The e2e suite refuses to start ("something is already listening on port ...").**
-That guard is doing its job. For the offline suite, Playwright runs with
-`reuseExistingServer: true`, so it would adopt whatever server is there along with whatever env it
-was started with. The configured suite starts its own server instead (issue #2495, because an
-adopted one decides where the run writes), so a busy port stops it dead rather than misleading it.
-Either way: stop your own dev server and re-run - `preview_stop` if the preview tools started it,
+That guard is doing its job. Every suite starts its own pinned server and never adopts one
+(issues #2495, #2511): a server started by hand carries its starter's backend and admin key into
+the api/ handlers it mounts, where no check can read them, so a busy port stops the run dead.
+Stop your own dev server and re-run - `preview_stop` if the preview tools started it,
 otherwise stop the shell task running `npm run dev:worktree`. Servers in *other* worktrees are
 harmless - they are on their own ports.
 
@@ -235,7 +234,7 @@ holder either has a server listening or claimed within the last ten minutes. `al
 with the full list of who holds what (`node scripts/dev-port.mjs --list`). An install, a build or
 a test never needs a port and never fails this way. Asking in that state answers **0**
 (`NO_PORT`), never the preference: the preference belongs to another live worktree, and a suite
-waiting on it would adopt that worktree's server through `reuseExistingServer`. With 0 the suite
+waiting on it would find that worktree's server on its port and fail. With 0 the suite
 starts its own server with `--port 0`, which the reservation refuses loudly. Finished worktrees are removed by the
 unattended cleanup sweep (`.agent-workflows/cleanup-worktrees.md`), which releases their tickets.
 

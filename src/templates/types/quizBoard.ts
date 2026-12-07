@@ -24,7 +24,7 @@ import { qz01 } from '../quiz/qz01';
 import { qz02 } from '../quiz/qz02';
 import { qz03 } from '../quiz/qz03';
 import { qz04 } from '../quiz/qz04';
-import { ANSWER_BOARD_CONTROLS, ANSWER_BOARD_MACHINE, ANSWER_BOARD_STRUCTURE } from './answerBoard';
+import { ANSWER_BOARD_CONTROLS, ANSWER_BOARD_MACHINE, ANSWER_BOARD_OPTIONS, ANSWER_BOARD_STRUCTURE, answerBoardWithOptions } from './answerBoard';
 import type { GraphicType } from './graphicType';
 
 export const quizBoardType: GraphicType = {
@@ -57,6 +57,8 @@ export const quizBoardType: GraphicType = {
   ],
   machine: ANSWER_BOARD_MACHINE,
   controls: ANSWER_BOARD_CONTROLS,
+  options: ANSWER_BOARD_OPTIONS,
+  withOptions: answerBoardWithOptions,
   capabilities: {
     maxLines: 1,
     logo: 'none',

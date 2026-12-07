@@ -149,7 +149,7 @@ this file carries everything durable from it.
 ordinary lower third, one quiz board, one scorebug, one audience Q&A card — and the whole
 operator-to-output path is demonstrated visually.
 **Why:** G1 blocks every later workflow; the quiz/sports/poll machines are already authored
-but unreachable from the surface students use.
+but unreachable from the surface first users use.
 **Implemented (2026-08-05):** machine state surfaced through `PayloadStage`/`ProgramStage`
 (`onState` prop over the stage's existing replies) and, when published, seeded from
 `control_shows.live` + followed via the log's `{t:'live'}` rows; the GRAPHIC ACTIONS block on
@@ -472,9 +472,9 @@ blocks under "Audience backend design" below. The 2026-08-08 hands-on pass drove
 owner-accepted.
 
 **A VOTE NOW RUNS ON ARTWORK WE DID NOT DRAW (2026-08-30).** Until then a poll only worked on a
-CATALOG board, which is the exact limit the student push exists to end. The poll BEHAVIOUR
+CATALOG board, which is the exact limit the first-user push exists to end. The poll BEHAVIOUR
 (`src/templates/importedDesign/pollBehaviour.ts`, docs/GRAPHIC_BEHAVIOUR_PLAN.md §12) binds a
-student's own vote board: pickers say which layers are the question, the option rows, the bars and
+user's own vote board: pickers say which layers are the question, the option rows, the bars and
 the figures, and the counts arrive by exactly the road above with **no change to anything on this
 page**. The reason it needed none is that the join is a FIELD NAMING CONTRACT: `pollFieldMap`
 already decides which graphic can hold a vote by looking for fields titled `Question`, `Options`,
@@ -597,12 +597,12 @@ rather than as a spec drives them.
 >    and the empty state names the column titles that would bind on this production. Nothing to
 >    build; the finding is that a shipped door was invisible in a screenshot, which is a
 >    discoverability note, not a feature request.
-> 2. **TEAMS — the largest new ask, and it is a class requirement, not a nicety.** *"you should be
+> 2. **TEAMS: the largest new ask, and it is a group-production requirement, not a nicety.** *"you should be
 >    able to create a team so that a team can edit these together. For instance, someone can edit
 >    the spreadsheet, someone can steer the queue, someone can attach an API… if we have many
->    students working on one project, it's never just one person doing this all."* The capability
+>    [people] working on one project, it's never just one person doing this all."* The capability
 >    model today is per-URL and per-device (control / output / join / presenter slugs), which
->    already splits WHAT a person may do; what it has no concept of is WHO, so two students cannot
+>    already splits WHAT a person may do; what it has no concept of is WHO, so two people cannot
 >    hold the same production under their own accounts. This is a backend and entitlements change
 >    (`src/backend/`, `src/entitlements/`, a migration), not a dashboard one. Not scoped here.
 > 3. **Playout / Data / Audience should not be a swap.** *"the buttons that we have and the side
@@ -712,7 +712,7 @@ replayed `snap` to the machine state last reported, which the local PROGRAM moni
 a second and which was therefore "off", the reply to the play in flight not having landed. The
 result: black PROGRAM monitor, the state chip reading Off, every ⚡ action greyed, the rundown
 row still marked ON AIR, and nothing said. **Offline it was every take**, since with no wire
-`liveCue` can only ever move locally - and offline is the door the class may run on.
+`liveCue` can only ever move locally - and offline is the door a first live production may run on.
 
 It is now keyed on the wire's own answer (`bootLive`, written only by the resolve). Why the whole
 suite was green over it: every spec took a cue and asserted immediately, inside the ~1 s window

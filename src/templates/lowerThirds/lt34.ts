@@ -5,6 +5,8 @@
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { defineVariant, lineMasks } from './shared';
+import { keepWordsWholeCss } from '../shared/standard';
+import { keepWordsFitJs } from '../shared/keepWords';
 
 export const lt34: TemplateVariant = defineVariant(
   {
@@ -89,7 +91,11 @@ ${lineMasks(o, '      ')}
                                        centred line sits visibly left of centre */
   text-transform: uppercase;        /* whatever the operator types reads as a caption */
   color: var(--label-color);        /* dimmed — colour belongs to the footage in this family */
-}`,
+}
+
+/* A long name comes down in size before a word breaks; the layout keeps its measure (#3108). */
+${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}`,
     hasAccent: true,
+    runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name'),
   }),
 );

@@ -1,5 +1,6 @@
 // covers: src/components/{home,save}/**
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
+// covers: src/control/addAgainDrops.ts
 // focus
 
 import { test, expect, type Page } from '@playwright/test';
@@ -288,6 +289,53 @@ test('the bulk "+ Production" picker opens UPWARD, fully on screen', async ({ pa
   await expect(menu).toHaveCount(0);
 });
 
+test('a card\'s "+ Production" picker shows WHOLE inside the content column, in the grid and the list (#3138)', async ({ page }) => {
+  // The card's button sits near the column's left edge and the menu hangs leftward from it, so
+  // it ran past the scrolling content column ("g Show" for "Evening Show"), and the card's own
+  // clip cut a menu of several productions down to a sliver.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await seedLibrary(page, ['Strap']);
+  // The picker reads the live model, so productions made now are in it on the next open.
+  await page.evaluate(async () => {
+    const { createShowNamed } = await __noacgImport('/src/model/shows.ts');
+    for (const n of ['Evening Show', 'Morning Brief', 'Match Day Live', 'Election Night Special']) createShowNamed(n);
+    await new Promise((r) => setTimeout(r));
+  });
+
+  for (const view of ['grid', 'list'] as const) {
+    if (view === 'list') await page.getByTestId('library-view-list').click();
+    await page.getByTestId('add-to-production').first().click();
+    const menu = page.getByTestId('add-to-production-menu');
+    await expect(menu).toBeVisible();
+    // Geometry against EVERY ancestor that clips, the viewport included: `toBeVisible()` passes
+    // a menu whose left half is cut away, which is the whole defect.
+    const outside = await menu.evaluate((el) => {
+      const m = el.getBoundingClientRect();
+      const out: string[] = [];
+      if (m.left < 0 || m.right > document.documentElement.clientWidth) out.push('viewport');
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const s = getComputedStyle(a);
+        if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+        const r = a.getBoundingClientRect();
+        if (m.left < r.left - 0.5 || m.right > r.right + 0.5 || m.top < r.top - 0.5 || m.bottom > r.bottom + 0.5) {
+          out.push(String(a.className));
+        }
+      }
+      return out;
+    });
+    expect(outside, `${view}: the menu runs outside these clipping boxes`).toEqual([]);
+    // The start of the first name is what a click and a reader find there.
+    const first = menu.getByRole('menuitem', { name: 'Evening Show' });
+    const hit = await first.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left + 4, r.top + r.height / 2));
+    });
+    expect(hit, `${view}: the left edge of "Evening Show" is covered or cut`).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  }
+});
+
 test('a "+ Production" pick CLOSES the picker and confirms on the button', async ({ page }) => {
   // It used to show a ✓ inside the menu for two seconds and stay open, hiding the library
   // behind a popover that had already done its job (owner walk 2026-08-23).
@@ -343,4 +391,93 @@ test('a folder pools WHOLE into an existing production, through the bulk verb', 
     .getByTestId('open-production')
     .click();
   await expect(page.getByTestId('cue-list').locator('.pd-cue')).toHaveCount(3);
+});
+
+test('adding again a design that drops a field a cue holds names it first, as Update does (#2412)', async ({ page }) => {
+  await seedLibrary(page, ['Strap']);
+  const row = page.locator('.lib-row', { hasText: 'Strap' });
+  await row.getByTestId('add-to-production').click();
+  await page.getByTestId('add-to-new-production-name').fill('Evening Show');
+  await page.getByTestId('add-to-new-production').click();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+
+  // A cue holds a value for the second field, and the library's design then drops that field.
+  const seeded = await page.evaluate(async () => {
+    const { loadShows, updateShowCue } = await __noacgImport('/src/model/shows.ts');
+    const { loadGraphics, updateGraphic } = await __noacgImport('/src/model/library.ts');
+    const show = loadShows().find((s) => s.name === 'Evening Show')!;
+    const doc = loadGraphics().find((g) => g.name === 'Strap')!;
+    const [kept, dropped] = doc.template.fields;
+    updateShowCue(show.id, show.cues![0].id, { values: { [dropped.field]: 'Host' } });
+    updateGraphic(doc.id, { template: { ...doc.template, html: `${doc.template.html}<!-- v2 -->`, fields: [kept] } });
+    await new Promise((r) => setTimeout(r));
+    return { showId: show.id, label: dropped.title || dropped.field };
+  });
+  await settleDurableWrites(page);
+  const copyHtml = () => page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().find((s) => s.id === id)!.graphics[0].template.html;
+  }, seeded.showId);
+  const before = await copyHtml();
+
+  await page.goto('/app#/home/graphics');
+  const menu = page.getByTestId('add-to-production-menu');
+  const target = menu.getByRole('menuitem', { name: /Evening Show/ });
+  await row.getByTestId('add-to-production').click();
+  await target.click();
+  // The first press names what goes and adds nothing.
+  await expect(page.getByTestId('production-drops')).toHaveText(`Update drops ${seeded.label} from 1 cue. Update?`);
+  await expect(menu).toBeVisible();
+  expect(await copyHtml()).toBe(before);
+  // Closing the menu cancels; opening it again asks again.
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  expect(await copyHtml()).toBe(before);
+  await row.getByTestId('add-to-production').click();
+  await expect(page.getByTestId('production-drops')).toHaveCount(0);
+  await target.click();
+  await expect(page.getByTestId('production-drops')).toBeVisible();
+  // The second press replaces it.
+  await target.click();
+  await expect(menu).toHaveCount(0);
+  await expect(row.getByTestId('production-added')).toBeVisible();
+  expect(await copyHtml()).toContain('<!-- v2 -->');
+
+  // A design that drops nothing replaces in one press, as before.
+  await page.evaluate(async () => {
+    const { loadGraphics, updateGraphic } = await __noacgImport('/src/model/library.ts');
+    const doc = loadGraphics().find((g) => g.name === 'Strap')!;
+    updateGraphic(doc.id, { template: { ...doc.template, html: `${doc.template.html}<!-- v3 -->` } });
+    await new Promise((r) => setTimeout(r));
+  });
+  await settleDurableWrites(page);
+  await page.reload();
+  await row.getByTestId('add-to-production').click();
+  await target.click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId('production-drops')).toHaveCount(0);
+  expect(await copyHtml()).toContain('<!-- v3 -->');
+
+  // The rundown's "Graphic from library" add asks the same question: Cancel keeps the copy, a
+  // second press replaces it.
+  await page.evaluate(async () => {
+    const { loadGraphics, updateGraphic } = await __noacgImport('/src/model/library.ts');
+    const doc = loadGraphics().find((g) => g.name === 'Strap')!;
+    updateGraphic(doc.id, { template: { ...doc.template, html: `${doc.template.html}<!-- v4 -->`, fields: [] } });
+    await new Promise((r) => setTimeout(r));
+  });
+  await settleDurableWrites(page);
+  await page.goto(`/app#/production/${seeded.showId}`);
+  const add = page.getByTestId('add-graphic');
+  await page.getByTestId('add-graphic-pick').selectOption({ label: 'Strap' });
+  await add.click();
+  await expect(add).toHaveText(/^Update drops .+ from 1 cue\. Update\?$/);
+  await page.getByTestId('add-graphic-cancel').click();
+  await expect(add).toHaveText('＋ Add');
+  expect(await copyHtml()).not.toContain('<!-- v4 -->');
+  await add.click();
+  await expect(page.getByTestId('add-graphic-cancel')).toBeVisible();
+  await add.click();
+  await expect(page.getByTestId('add-graphic-cancel')).toHaveCount(0);
+  await expect.poll(copyHtml).toContain('<!-- v4 -->');
 });

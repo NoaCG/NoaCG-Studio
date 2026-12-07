@@ -13,6 +13,7 @@ import { loadGraphics, designEditedAt, templateForSavedGraphic } from '../model/
 import { obsScenesOf } from '../model/obsScenes';
 import type { Show } from '../model/shows';
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
+import { readPublishedOutput } from './publishedRead';
 import { buildPanelSpec, copyDigest, graphicSpec, outputCuesOf, readPublishedWhole, writeControlShow, type CuePublished, type OutputGraphicSpec, type OutputPayload } from './hostedControl';
 import { additiveRefusal, newGraphicNames, planAdditive, recordAfterAdd, SOUND_NOT_SENT, SOUND_NOT_UPLOADED, uploadSounds, type AddedGraphic, type AdditiveOutcome } from './additivePublish';
 import { readPayloadVersion, type PayloadVersion } from './payloadVersion';
@@ -38,7 +39,8 @@ export async function publishNewGraphics(
   // ahead, as a press's publish does; the stamp names no revision of its own either way.
   const confirmed = await confirmedRevision(show).catch(() => null);
   if (confirmed && 'wait' in confirmed) return { kind: 'wait' };
-  const read = await sb.from('control_shows').select('output, panel').eq('id', show.id).maybeSingle();
+  // The whole publication: composed from the head while it is current (#2670), else `output`.
+  const read = await readPublishedOutput(sb, show.id);
   if (read.error) return { kind: 'transient', reason: 'the server did not answer' };
   if (!read.data) return { kind: 'gone' };
   const row = read.data as { output?: unknown; panel?: unknown };

@@ -45,12 +45,12 @@ The result is an improved package and the frames that show why.
 
 **Auto-fit**
 
-8. In `stress.png` (every text doubled): do long values wrap or shrink inside the design, does
+8. In `stress.png` (every text doubled, a name at least a long real name): do long values wrap or shrink inside the design, does
    the box follow the text (no empty half after a wrap), and does nothing clip?
 
 **Operability**
 
-9. Read `noacg inspect` against SKILL.md's "Fields and behaviour": can the operator do every
+9. Read `noacg inspect` against the skill's "Fields and behaviour": can the operator do every
    live action with a press, without typing a label, and is anything set once still sitting on
    the operator page?
 

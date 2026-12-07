@@ -205,7 +205,7 @@ test('the rundown is the only list: the last cue takes its graphic with it', asy
 test('a cue deleted while it is up goes off air before its row goes (#1630)', async ({ page }) => {
   // The output follows the command log, not the payload: a graphic deleted while up would keep
   // rendering with nothing left on the page to take it off. Each removal takes its cue off first
-  // (useRundownAuthoring.ts removeCue, removeCues), so PROGRAM clears and an Out is sent while
+  // (useRundownAuthoring.ts removeCue, removeCues, removeGraphic), so PROGRAM clears and an Out is sent while
   // the row is still in the rundown.
   const bridge = await fakeBridge(page);
   await seedSettings(page);
@@ -218,6 +218,9 @@ test('a cue deleted while it is up goes off air before its row goes (#1630)', as
     m.addGraphicToShow(show.id, { ...variantsFor('lower-third')[0].create({}), name: 'Guests' });
     m.updateShowCue(show.id, m.loadShows().find((s) => s.id === show.id)!.cues![0].id, { label: 'Alpha' });
     m.addPlayoutItem(show.id, { adapter: 'casparcg', kind: 'media', name: 'GAMMA', mediaKind: 'movie', channel: 2, layer: 10, frames: 250, fps: 25 });
+    m.addPlayoutItem(show.id, { adapter: 'casparcg', kind: 'media', name: 'DELTA', mediaKind: 'movie', channel: 2, layer: 20, frames: 250, fps: 25 });
+    const delta = m.loadShows().find((s) => s.id === show.id)!.playoutItems!.find((i) => i.name === 'DELTA')!;
+    m.addShowCue(show.id, delta.id, { label: 'DELTA TWO' });
     return show.id;
   });
   await settleDurableWrites(page);
@@ -275,6 +278,57 @@ test('a cue deleted while it is up goes off air before its row goes (#1630)', as
   await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
   await expect(chip).toContainText('nothing on air');
   expect(bridge.actions.map((a) => a.verb)).toEqual(['take', 'out']);
+
+  // THE SERVER SOURCE, by the menu's "Delete source" (removeGraphic): two cues, so the source is a
+  // gesture of its own. The one that is up is taken out at the Bridge before either row goes.
+  await row('DELTA').getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => bridge.actions.map((a) => a.verb)).toEqual(['take', 'out', 'take']);
+  await expect(row('DELTA')).toHaveClass(/up-here|on-air/);
+  let releaseSource!: () => void;
+  const heldSource = new Promise<void>((resolve) => { releaseSource = resolve; });
+  bridge.gate = (a) => (a.verb === 'out' ? heldSource : undefined);
+  // Sampled on every render while the Out is held, so a removal that writes first cannot slip by.
+  await page.evaluate(() => {
+    const w = window as unknown as { outHeld: boolean; goneWhileHeld: boolean };
+    w.outHeld = true;
+    w.goneWhileHeld = false;
+    const sample = () => {
+      const names = [...document.querySelectorAll('.pd-cue-label strong')].map((s) => s.textContent);
+      if (w.outHeld && !(names.includes('DELTA') && names.includes('DELTA TWO'))) w.goneWhileHeld = true;
+    };
+    new MutationObserver(sample).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  let goneWhileHeld: boolean | undefined;
+  try {
+    await row('DELTA TWO').getByTestId('cue-menu').click();
+    await page.getByTestId('delete-graphic').click();
+    await expect(page.getByTestId('delete-graphic')).toContainText('Confirm?');
+    await page.getByTestId('delete-graphic').click();
+    await expect.poll(() => bridge.actions.map((a) => a.verb)).toEqual(['take', 'out', 'take', 'out']);
+    expect(bridge.actions[3]).toMatchObject({ verb: 'out', slot: { channel: 2, layer: 20 }, item: { kind: 'media', name: 'DELTA' } });
+  } finally {
+    goneWhileHeld = await page.evaluate(() => {
+      const w = window as unknown as { outHeld: boolean; goneWhileHeld: boolean };
+      w.outHeld = false;
+      return w.goneWhileHeld;
+    });
+    releaseSource();
+    bridge.gate = () => {};
+  }
+  expect(goneWhileHeld, 'the rows wait for their Out').toBe(false);
+  await expect(row('DELTA')).toHaveCount(0);
+  await expect(row('DELTA TWO')).toHaveCount(0);
+  await expect(page.getByTestId('playout-on-air')).toHaveCount(0);
+  await expect(chip).toContainText('nothing on air');
+  expect(bridge.actions.map((a) => a.verb)).toEqual(['take', 'out', 'take', 'out']);
+  // The source itself is gone, not only its two cues.
+  await expect.poll(() =>
+    page.evaluate(async (id) => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      return (loadShows().find((s) => s.id === id)?.playoutItems ?? []).map((i) => i.name);
+    }, showId),
+  ).toEqual([]);
 });
 
 test('the LAST cue\'s ⋯ menu opens upward, inside the rundown that would otherwise clip it', async ({ page }) => {

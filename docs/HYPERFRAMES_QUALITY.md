@@ -216,9 +216,9 @@ deliberate: the export targets HyperFrames tooling, which supplies its own.)
 
 ### The bench key made the e2e suite spend money
 
-The suite pins offline mode through `webServer.env`, but `reuseExistingServer` means a server
-already running on this checkout's port is reused with whatever `.env` it started from - and
-this workflow puts a real key there. The stub-provider video specs then drove the REAL
+The suite pins offline mode through `webServer.env`, but until #2511 `reuseExistingServer`
+meant a server already running on this checkout's port was reused with whatever `.env` it
+started from - and this workflow puts a real key there. Since then a busy port fails the run. The stub-provider video specs then drove the REAL
 provider: six failed as a baffling "no assistant turn in 10 s", each having fired a live
 generation first. `expectOfflineAi` (`e2e/_video.ts`) now asserts the transport before the
 wizard is touched, so the run stops with the cause named and *before* any spend.

@@ -22,7 +22,7 @@ this receipt says in words what they showed.
 
 | Run | Agent | Route | Brief | Result |
 | --- | --- | --- | --- | --- |
-| A | Claude | Downloads prompt | Aalto student TV panel; "use our brand from https://www.aalto.fi" | 3 graphics saved, 0 warnings, 10.5 min, $2.93 |
+| A | Claude | Downloads prompt | university student-TV panel; "use our brand from" a public university website | 3 graphics saved, 0 warnings, 10.5 min, $2.93 |
 | B | Claude | plugin, "I just installed the NoaCG plugin. What can I do?" | Roller derby team; logo file in the folder, "teal and hot pink", Bebas Neue | 2 graphics saved after it showed the buttons, 12 min, ~$3.2 |
 | C | Codex | Downloads prompt | Podcast; #1B1F3B, #FFB400, Space Grotesk | 3 graphics saved, 4 min |
 | D | Codex | skill installed, "can you make graphics for our football club's fan stream? site https://www.hjk.fi" | Watch-along, Finnish, club crest | 2 graphics saved, 5 min |
@@ -31,10 +31,10 @@ this receipt says in words what they showed.
 
 - Connect first: A, C and D ran doctor, the skill, whoami and login before building; consent,
   `whoami` and one `save` with read-back worked in all four. B connected inside its build turn.
-- Brand from a URL (A): fetched aalto.fi, read the palette from the site CSS, pulled the logo SVG
-  sprite and rebuilt the A! lockup in white, used Inter (Aalto's web font). It reported where each
+- Brand from a URL (A): fetched the university site, read the palette from the site CSS, pulled the logo SVG
+  sprite and rebuilt the wordmark lockup in white, used Inter (the site's web font). It reported where each
   value came from, which colours it left out, and that the logo is a trademark needing permission.
-  Frames would air: A! tile + white name panel + yellow rule; a strong full-screen opener.
+  Frames would air: logo tile + white name panel + yellow rule; a strong full-screen opener.
 - Local logo (B): put the badge in both graphics on a teal block, bundled Bebas Neue, authored a
   real roller-derby machine (+1/+4/-1 per team, jam, period clock, halftime, final) and showed the
   buttons before saving. Best-looking set of the four.

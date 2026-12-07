@@ -15,6 +15,8 @@ const { createGraphicVerbs } = await import('../src/control/graphicVerbs.ts');
 const { createPlayoutSession } = await import('../src/control/playoutSession.ts');
 const { withLiveCue } = await import('../src/control/liveCue.ts');
 const { OGRAF_STANDARD } = await import('../src/model/ografTyped.ts');
+const { beginBootRead } = await import('../src/control/sessionWire.ts');
+const { MIN_ATTEMPT_MS, RESEND_WINDOW_MS } = await import('../src/control/failedSends.ts');
 
 /** A promise the test settles. */
 function held() {
@@ -375,6 +377,177 @@ test('a Take on an imported OGraf package\'s layer takes off what else is up the
   assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:update+Strap:play+Strap:cue']);
   r.sends.at(-1).answer.resolve({ ...noneLeft });
   await again;
+});
+
+// #2223: a reloaded page's marker is seeded only once the rows after the reports are read. A Take on
+// a shared layer meanwhile takes off what the server's resolve said is up there.
+test('a Take on a shared layer while a reloaded page boots takes off what the resolve said is up there, and waits only for that answer (#2223)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Strap' }, { name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : graphic === 'Bug' ? ['Board'] : []);
+  const sends = () => r.log.filter((e) => e[0] === 'send');
+  const boot = beginBootRead(r.session);
+  // The resolve is still out: a Take with no layer peers goes at once…
+  const strap = r.verbs.take(graphicCue('s1', 'Strap'));
+  await settle();
+  assert.deepEqual(sends().at(-1), ['send', 'Strap:update+Strap:play+Strap:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await strap;
+  // …and one that shares a layer waits for the answer, within its press's window (#1697's bound).
+  const count = sends().length;
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.equal(sends().length, count, 'nothing goes before the resolve answers');
+  assert.deepEqual(r.log.filter((e) => e[0] === 'timer').at(-1), ['timer', RESEND_WINDOW_MS - MIN_ATTEMPT_MS]);
+  // The answer: Bug is up on the server, though this page's marker does not hold it yet.
+  boot.answer({ Bug: 'b1' });
+  await settle();
+  assert.deepEqual(sends().at(-1), ['send', 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue'], 'Bug goes off with the Take');
+  assert.equal(r.sends.at(-1).pressedAt, 1234, 'its window still runs from the press');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await board;
+  assert.equal(r.liveCue().Board, 'k1');
+  // While the rows are read, the answer is in hand: the next Take on the layer does not wait.
+  const timers = r.log.filter((e) => e[0] === 'timer').length;
+  const bug = r.verbs.take(graphicCue('b2', 'Bug'));
+  await settle();
+  assert.deepEqual(sends().at(-1), ['send', 'Board:stop+Board:cue+Bug:update+Bug:play+Bug:cue']);
+  assert.equal(r.log.filter((e) => e[0] === 'timer').length, timers, 'no wait once the resolve answered');
+  assert.equal(r.sends.at(-1).pressedAt, undefined, 'a Take that did not wait is timed as before');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await bug;
+  // Seeded: the marker alone decides again.
+  boot.end();
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: {} } }));
+  const after = r.verbs.take(graphicCue('k2', 'Board'));
+  await settle();
+  assert.deepEqual(sends().at(-1), ['send', 'Board:update+Board:play+Board:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await after;
+});
+
+test('two Takes on a shared layer held for a reloaded page\'s resolve go in press order, the later taking the earlier off (#2223)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const inFlight = r.inFlight.length;
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.deepEqual(r.inFlight.slice(inFlight), [1], 'the page shows the held Take as sending');
+  const bug = r.verbs.take(graphicCue('b1', 'Bug'));
+  await settle();
+  assert.equal(r.sends.length, 0);
+  boot.answer({});
+  await settle();
+  const sent = r.log.filter((e) => e[0] === 'send').map((e) => e[1]);
+  assert.deepEqual(sent, ['Board:update+Board:play+Board:cue', 'Board:stop+Board:cue+Bug:update+Bug:play+Bug:cue'], 'Bug, pressed last, takes Board off');
+  for (const one of r.sends) one.answer.resolve({ ...noneLeft });
+  await Promise.all([board, bug]);
+  assert.equal(r.liveCue().Board, undefined);
+  assert.equal(r.liveCue().Bug, 'b1');
+  boot.end();
+});
+
+test('a Take held for a reloaded page\'s resolve is not sent over an Out of it pressed meanwhile (#2223)', async () => {
+  const r = rig({ liveCue: { Board: 'k0' } });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  const out = r.verbs.takeOff('Board');
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').map((e) => e[1]), ['Board:stop+Board:cue'], 'the Out goes at once');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await out;
+  boot.answer({ Board: 'k0' });
+  await board;
+  assert.equal(r.sends.length, 1, 'the earlier Take does not follow the Out');
+  assert.equal(r.liveCue().Board, undefined, 'the Out stands');
+  boot.end();
+});
+
+test('a Take on a shared layer whose wait for a reloaded page\'s resolve runs out is not sent (#2223)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  r.timers.at(-1)();
+  await board;
+  assert.equal(r.sends.length, 0, 'a Take whose Outs are not known never leaves');
+  assert.equal(r.liveCue().Board, undefined, 'nor is it marked on air');
+  assert.equal(r.notes.at(-1), 'K1: this page is still reading what is on air, so the Take was not sent. Take it again.');
+  // A boot that ends without an answer (the wire stopped) leaves the marker to decide, at once.
+  boot.end();
+  const again = r.verbs.take(graphicCue('k2', 'Board'));
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Board:update+Board:play+Board:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await again;
+});
+
+// #3132: another screen's Take after the resolve answered is in no answer and not on this page until
+// its follow joins. A Take on a shared layer reads the rows after the resolve into the page first.
+test('a Take on a shared layer after a reloaded page\'s resolve takes off what another screen took since (#3132)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const read = [];
+  // The wire's read of the rows after the resolve: the other screen's Take of Bug, heard into the
+  // page's marker as the page's own door would (./sessionWire.ts `bootOnAir`).
+  boot.answer({}, () => {
+    read.push('rows');
+    r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: withLiveCue(parts.air.liveCue, 'Bug', 'b1') } }));
+    return Promise.resolve({});
+  });
+  boot.end();
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.deepEqual(read, ['rows'], 'the Take reads the rows after the resolve');
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue'], 'Bug goes off with the Take');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await board;
+  assert.equal(r.liveCue().Board, 'k1');
+  // A row with no command id is only told back, as a move: it counts too.
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: {} } }));
+  const boot2 = beginBootRead(r.session);
+  boot2.answer({}, () => Promise.resolve({ Bug: 'b2' }));
+  boot2.end();
+  const again = r.verbs.take(graphicCue('k2', 'Board'));
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await again;
+  // Caught up: the marker alone decides, and a Take with no layer peers never read the rows.
+  boot2.caughtUp();
+  r.session.apply((parts) => ({ ...parts, air: { ...parts.air, liveCue: {} } }));
+  const after = r.verbs.take(graphicCue('k3', 'Board'));
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Board:update+Board:play+Board:cue']);
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await after;
+});
+
+test('a Take whose read of the rows after a reloaded page\'s resolve runs out goes with the resolve\'s answer (#3132)', async () => {
+  const r = rig({ liveCue: {} });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  boot.answer({ Bug: 'b0' }, () => new Promise(() => {}));
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  assert.equal(r.sends.length, 0, 'it waits for the seed and the rows');
+  r.timers.at(-1)();
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Bug:stop+Bug:cue+Board:update+Board:play+Board:cue'], 'never refused once the resolve answered');
+  r.sends.at(-1).answer.resolve({ ...noneLeft });
+  await board;
+  boot.end();
+  boot.caughtUp();
 });
 
 test('a Take of an imported OGraf package says it was sent, never a ✓ from the send alone (E3.2a)', async () => {
@@ -2438,7 +2611,7 @@ test(`${MARKER_WALKS} seeded walks of sends of several batches and graphics: the
 const { liveSelection } = await import('../src/control/liveControls.ts');
 
 test('a press on a pinned graphic acts on that graphic\'s on-air cue, never on the selected one (AC-2)', async () => {
-  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Katri' });
+  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Alex' });
   const quiz = graphicCue('q1', 'Strap', { f3: '2' });
   const r = rig({ seed: false, liveCue: { Score: 'b1', Strap: 'q1' }, aired: { Score: { home: '7' }, Strap: { f3: '2' } } });
   const pinned = liveSelection('Score', [quiz, banner], r.liveCue());
@@ -2450,7 +2623,7 @@ test('a press on a pinned graphic acts on that graphic\'s on-air cue, never on t
   assert.deepEqual(r.log.filter(([k]) => k === 'writeCue'), [['writeCue', 'b1', '{"home":"8"}']]);
   const firing = r.verbs.event(pinned, { event: 'show', payload: ['name'] });
   await settle();
-  assert.deepEqual(sentAs(r.sends[1].batches), [[{ graphic: 'Score', msg: { t: 'event', event: 'show', payload: { name: 'Katri' } } }]]);
+  assert.deepEqual(sentAs(r.sends[1].batches), [[{ graphic: 'Score', msg: { t: 'event', event: 'show', payload: { name: 'Alex' } } }]]);
   r.sends[1].answer.resolve({ ...noneLeft });
   await firing;
 });
@@ -2656,8 +2829,8 @@ test('a landed figure is not the base on the next cue, nor after air\'s record m
 });
 
 test('a landed figure survives an update of another field arriving before its row (F2)', async () => {
-  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Katri' });
-  const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7', name: 'Katri' } } });
+  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Alex' });
+  const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7', name: 'Alex' } } });
   const view = liveSelection('Score', [banner], r.liveCue());
   const first = r.verbs.bump(view, 'home', 1);
   await settle();
@@ -2673,8 +2846,8 @@ test('a landed figure survives an update of another field arriving before its ro
 });
 
 test('an unrelated write to air\'s record during a slow send does not lose the figure that landed (F2)', async () => {
-  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Katri' });
-  const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7', name: 'Katri' } } });
+  const banner = graphicCue('b1', 'Score', { home: '7', name: 'Alex' });
+  const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7', name: 'Alex' } } });
   const view = liveSelection('Score', [banner], r.liveCue());
   const first = r.verbs.bump(view, 'home', 1);
   await settle();
@@ -3343,7 +3516,7 @@ test('a press is refused when another screen takes another cue while this page\'
   assert.equal(r.sends.length, 1, 'the Re-take is out at once, its save after its answer (W1)');
   const plus = r.verbs.bump(view(), 'home', 1);
   await settle();
-  // Another screen takes s1 (Katri's 7), and its rows are heard: the live marker names s1.
+  // Another screen takes s1 (Alex's 7), and its rows are heard: the live marker names s1.
   hearRows(r, [
     { graphic: 'Score', msg: { t: 'update', data: { home: '7' }, oid: 'other-u' } },
     { graphic: 'Score', msg: { t: 'play', oid: 'other-p' } },
@@ -3980,7 +4153,7 @@ test('a source moving an adjusted cue on air keeps its place and size: the updat
 test('a pinned press on an adjusted graphic keeps the on-air cue\'s place and size and never sends the edited cue\'s (L1 with L2.1)', async () => {
   const left = { v: 1, frame: { dx: 0, dy: 0, s: 0.95, ox: 120, oy: 961 } };
   const right = { v: 1, frame: { dx: 1270, dy: 0, s: 1, ox: 530, oy: 961 } };
-  const onAir = graphicCue('b1', 'Score', { home: '7', name: 'Katri' });
+  const onAir = graphicCue('b1', 'Score', { home: '7', name: 'Alex' });
   const edited = graphicCue('b2', 'Score', { home: '0', name: 'Aino' });
   const r = rig({ seed: false, liveCue: { Score: 'b1' }, aired: { Score: { home: '7' } } });
   r.page.appearanceOf = (c) => (c.id === 'b1' ? left : c.id === 'b2' ? right : undefined);
@@ -3996,7 +4169,7 @@ test('a pinned press on an adjusted graphic keeps the on-air cue\'s place and si
   await firing;
   assert.deepEqual(sentAs(r.sends.map((s) => s.batches)), [
     [[{ graphic: 'Score', msg: { t: 'update', data: { home: '8' } } }]],
-    [[{ graphic: 'Score', msg: { t: 'event', event: 'show', payload: { name: 'Katri' } } }]],
+    [[{ graphic: 'Score', msg: { t: 'event', event: 'show', payload: { name: 'Alex' } } }]],
   ]);
   for (const s of r.sends) landedHere(r, s);
   assert.deepEqual(r.session.air.get().looks.Score, left);
@@ -4078,4 +4251,84 @@ test('a press a later landed press already replaced ends with no notice and owes
   r.sends.at(-1).answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true, aired: true }));
   assert.equal(await ran, null);
   assert.equal(r.notes.length, notes, 'the note line is left as it was');
+});
+
+test('a key another production page saved is what Reveal sends: the press waits for the pull it announced (#783)', async () => {
+  const { createCueShare } = await import('../src/control/cueShare.ts');
+  const airCue = graphicCue('q1', 'Score', { correctAnswer: 'B', question: 'Red planet?' });
+  const r = rig();
+  // The other page's save is in the server; this page holds the old key until it pulls.
+  const pulled = held();
+  const share = createCueShare('dashboard', {
+    stage: () => null,
+    pull: () => pulled.promise.then(() => { r.draft.q1 = { correctAnswer: 'C' }; }),
+    rendered: () => Promise.resolve(),
+    hash: () => (r.draft.q1 ? 'with-C' : 'with-B'),
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (h) => clearTimeout(h),
+    now: () => Date.now(),
+  });
+  r.page.shared = share.settled;
+  share.heard('@share', { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:1' } });
+  const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue });
+  const pressing = r.verbs.event(view, { event: 'judge', payload: ['correctAnswer'] });
+  await settle();
+  assert.equal(r.sends.length, 0, 'Reveal waits for the pull another page announced');
+  pulled.resolve();
+  await settle();
+  await settle();
+  assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'C' } });
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await pressing;
+  // Its own echo and a replay of a row already heard owe nothing: the next press goes at once.
+  share.heard('@share', { t: 'staged', data: { '@by': 'dashboard', '@rev': 'dashboard:1' } });
+  share.heard('@share', { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:1' } });
+  const again = r.verbs.event(view, { event: 'judge', payload: ['correctAnswer'] });
+  await settle();
+  assert.equal(r.sends.length, 2);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await again;
+  share.dispose();
+});
+
+test('presses wait for another page\'s save in press order, Snap too, and the next press\'s window counts from the end of that wait (#783)', async () => {
+  const airCue = graphicCue('q1', 'Score', { correctAnswer: 'B' });
+  const r = rig();
+  const gate = held();
+  let gates = 0;
+  r.page.shared = () => (gates++, gate.promise);
+  const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue });
+  const reveal = r.verbs.event(view, { event: 'judge', payload: ['correctAnswer'] });
+  const next = r.verbs.event(view, { event: 'continue' });
+  await settle();
+  assert.equal(gates, 2, 'each press asks');
+  assert.equal(r.sends.length, 0, 'neither goes while the pull is owed');
+  // The second press's window for the first has not started: the first has not sent yet.
+  assert.deepEqual(r.log.filter(([k]) => k === 'timer'), []);
+  r.draft.q1 = { correctAnswer: 'C' };
+  gate.resolve(true);
+  await settle();
+  await settle();
+  assert.equal(r.sends.length, 1, 'Reveal first');
+  assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'C' } });
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await reveal;
+  await settle();
+  assert.equal(r.sends.length, 2, 'then the press after it');
+  assert.deepEqual(r.sends[1].batches[0][0].msg, { t: 'event', event: 'continue' });
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await next;
+  assert.deepEqual(r.notes, [], 'a pull that came in time says nothing');
+});
+
+test('a press whose wait for another page\'s save gave up goes with what the page holds, and says so (#783)', async () => {
+  const airCue = graphicCue('q1', 'Score', { correctAnswer: 'B' });
+  const r = rig();
+  r.page.shared = () => Promise.resolve(false);
+  const going = r.verbs.event(sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue }), { event: 'judge', payload: ['correctAnswer'] });
+  await settle();
+  assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'B' } });
+  assert.deepEqual(r.notes, ['Score: a change saved on another page is still loading, so this press used the values on this page.']);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await going;
 });

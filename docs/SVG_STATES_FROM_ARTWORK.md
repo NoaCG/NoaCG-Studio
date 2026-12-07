@@ -129,7 +129,7 @@ renderer and the editor, because it is just more of the same generated paint.
   where they had nothing to say. More pickers or more naming patterns cannot make an undrawn
   moment visible; only a default can.
 - *Making drawn states required* (refusing a quiz without them) - fails "simple" for the
-  student release's core promise: any graphic, behaviour attached, no code, 2026-09-12. The
+  student release's core promise: any graphic, behaviour attached, no code. The
   quiz that decides the goal must work from an ordinary export.
 - *A knobs/effects panel* (the plan's L3 - pick highlight colour, pick a style) - defer.
   It is a refinement OF the default treatment, it multiplies choices on the wizard's most
@@ -190,8 +190,8 @@ air, not on it.
   paint, on the seam the pilot built for exactly this purpose.
 - Not a behaviour registry, not per-behaviour knobs, not AI. The deferrals in
   `docs/GRAPHIC_BEHAVIOUR_PLAN.md` §6/§12 all stand.
-- Not scheduled. P2 is in DESIGN; whether this ships before 2026-09-12 or right after is the
-  owner's sequencing call. The September walk can pass with a taught designer (route 2 works,
+- Not scheduled. P2 is in DESIGN; whether this ships before the September acceptance walk or right after
+  is the owner's sequencing call. That walk can pass with a taught designer (route 2 works,
   proven), but the student who skips the teaching currently gets silence.
 
 ## 7. The owner's decisions

@@ -266,7 +266,7 @@ test.describe('runtime bench detection fixtures', () => {
     // line's box hangs exactly that far past its mask with no ink in it (lt33).
     const res = await page.evaluate(maskFixture('', 'letter-spacing:12px;margin-right:-12px;', 'ALEXANDRA RIVA'));
     const { warnings } = res as { warnings: { rule: string; message: string }[] };
-    // At its own value; the 60-character stress name is wider than the frame and is cut there.
+    // At its own value; the long stress name is wider than the frame and is cut there.
     expect(warnings.filter((w) => w.message.includes('cut off by its mask') && w.message.includes('default field values'))).toEqual([]);
   });
 
@@ -332,7 +332,7 @@ test.describe('runtime bench detection fixtures', () => {
     expect(told).toEqual([]);
   });
 
-  test('the catalog designs that cut a long name at a mask now wrap it (#928)', async ({ page }) => {
+  test('the catalog designs that cut a long name at a mask now wrap it (#928, #2216)', async ({ page }) => {
     // Under the stress name these cut their line's end off at a reveal mask: a flex row shrank
     // the mask below its text, a capped panel could not wrap one long word (overflow-wrap:
     // break-word never narrows an inline-block line), or a nowrap label had nowhere to go.
@@ -341,15 +341,19 @@ test.describe('runtime bench detection fixtures', () => {
     const told = await page.evaluate(async () => {
       const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
       const { benchTemplateRuntime } = await __noacgImport('/src/validation/runtimeBench.ts');
-      const ids = ['lt60', 'ls03', 'ls07', 'ls20', 'card48', 'al09', 'gt08', 'sb27', 'bug33', 'bug34', 'vs02'];
+      const ids = ['lt60', 'ls03', 'ls07', 'ls20', 'card48', 'al09', 'gt08', 'sb27', 'bug33', 'bug34', 'vs02', 'sb26', 'lt64', 'card80'];
+      // These four also cut DOWN (#2216): at the type floor the stage fitter held a line to its
+      // one-row reserve and the rows it still needed spilled past the mask. They are held to both.
+      const down = ['al09', 'sb26', 'lt64', 'card80'];
       const out: string[] = [];
       for (const id of ids) {
         const variant = Object.values(CATALOG).flat().find((v) => v?.id === id);
         if (!variant) { out.push(`${id}: not in the catalog`); continue; }
         const res = await benchTemplateRuntime(variant.create({}), { fieldPaints: true });
-        // The sideways cut #928 fixed. A cut DOWN is the other check (#1259), and al09 still has
-        // one under this name: its stage fitter holds the kicker to one line's room (#2216).
-        for (const w of res.warnings) if (w.message.includes('cut off by its mask') && w.message.includes('wider than the mask')) out.push(`${id}: ${w.message}`);
+        for (const w of res.warnings) {
+          if (!w.message.includes('cut off by its mask')) continue;
+          if (w.message.includes('wider than the mask') || down.includes(id)) out.push(`${id}: ${w.message}`);
+        }
       }
       return out;
     });

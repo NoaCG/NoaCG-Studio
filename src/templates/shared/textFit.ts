@@ -184,7 +184,9 @@ const TEXT_FIT_RUNTIME_V2 = runtimeWith(FIT_ONE_PLACED_LINE_V2);
 /** How the late-face block opens, so an author's edit of it is never taken for an old runtime. */
 const LATE_FACE_OPENER = '// …and whenever a face finishes loading after that.';
 
-const LATE_FACE_REFIT = `
+/** The first late-face block (#775, emitted 2026-12): it listened only once ready resolved, so a
+ * renderer that disposed the graphic before then never saw the listener to remove it (#3034). */
+const LATE_FACE_REFIT_V1 = `
 
 ${LATE_FACE_OPENER} A face is fetched only once some text
 // needs it, so a name written by update() into a line that was empty or hidden at load
@@ -201,18 +203,42 @@ if (document.fonts && document.fonts.ready && document.fonts.ready.then && docum
   });
 }`;
 
+const LATE_FACE_REFIT = `
+
+${LATE_FACE_OPENER} A face is fetched only once some text
+// needs it, so a name written by update() into a line that was empty or hidden at load
+// starts its face AFTER ready has resolved. That fit measured the fallback font, and the
+// line ran past its slot once the wider real face arrived (#775). Faces that load with the
+// page are left to the pass above. A stretching design widens first, as update() does.
+// The listener is added at once and only gated on ready, so a renderer that disposes the
+// graphic before ready (OGraf's scoped listeners) still finds it to remove (#3034).
+if (document.fonts && document.fonts.ready && document.fonts.ready.then && document.fonts.addEventListener) {
+  (function () {
+    var settled = false;
+    document.fonts.ready.then(function () { settled = true; });
+    document.fonts.addEventListener('loadingdone', function () {
+      if (!settled) return;
+      if (typeof stretchDesignWidth === 'function') stretchDesignWidth();
+      fitPlacedText();
+    });
+  })();
+}`;
+
+/** The layout-space fitter with the first late-face block (emitted 2026-12). */
+const TEXT_FIT_RUNTIME_V3 = runtimeWith(FIT_ONE_PLACED_LINE) + LATE_FACE_REFIT_V1;
+
 /** Current emitted runtime: a layout-space fitter plus a refit for every face that lands later. */
 export const TEXT_FIT_RUNTIME_JS = runtimeWith(FIT_ONE_PLACED_LINE) + LATE_FACE_REFIT;
 
 /** [saved, prepared] for every complete block emitted before, in both line endings. */
-const UPGRADES = ['\n', '\r\n'].flatMap(newline => [TEXT_FIT_RUNTIME_V1, TEXT_FIT_RUNTIME_V2]
+const UPGRADES = ['\n', '\r\n'].flatMap(newline => [TEXT_FIT_RUNTIME_V1, TEXT_FIT_RUNTIME_V2, TEXT_FIT_RUNTIME_V3]
   .map(known => [known.replace(/\n/g, newline), TEXT_FIT_RUNTIME_JS.replace(/\n/g, newline)] as const));
 
 /** Prepare only a known emitted raster fit for OUTPUT. No source/store write belongs here.
  * A changed, partial, duplicated or SVG runtime remains its author's code. LF and CRLF
  * blocks are recognized independently so bytes outside the replaced block stay untouched.
- * V2 is a prefix of the current block: one followed by the late-face block is current,
- * whatever its author changed inside it. */
+ * A V1 or V2 block followed by a late-face block is its author's, whatever they changed in it.
+ * No known block contains another, so the order they are tried in does not matter. */
 export function preparePlacedTextOutput(js: string): string {
   if (js.includes(SVG_TEXT_FIT_MARKER) || js.indexOf(TEXT_FIT_MARKER) !== js.lastIndexOf(TEXT_FIT_MARKER)) return js;
   for (const [saved, prepared] of UPGRADES) {

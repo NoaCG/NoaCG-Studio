@@ -8,7 +8,7 @@ import { FLEX_GAP_SHIM_FILE, flexGapShimSource } from '../assets/flexGapSupport'
 import { isFontAsset, parseDataUrl } from '../assets/assetUtils';
 import { templateUsesLottie } from '../assets/lottieSupport';
 import { fetchBundledFont, referencedFontFiles } from './bundledFonts';
-import { FONT_LICENSE_NOTE } from '../model/fonts';
+import { fontLicenseNote } from '../model/fonts';
 import type { SpxTemplate } from '../model/types';
 import type { ControlEntry } from '../model/library';
 import { controlChannelName } from '../control/controlModel';
@@ -28,6 +28,26 @@ export function injectProjectFormatMeta(html: string, template: SpxTemplate): st
   const existing = /<meta\b(?=[^>]*\bname=["']noacg-project-format["'])[^>]*>/i;
   if (existing.test(html)) return html.replace(existing, tag);
   return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `  ${tag}\n</head>`) : `${tag}\n${html}`;
+}
+
+/** The marker NoaCG Bridge's OBS adapter reads to know a browser source page is a NoaCG graphic
+ *  that answers the `noacg` event, and which one (docs/work-specs/bridge-obs-adapter/spec.md,
+ *  "Reading the marker"). Only a page that carries the event block (control/obsEventReceiver.ts)
+ *  may carry it, or the Bridge would drive a page that cannot answer. It goes right after <head>:
+ *  the Bridge reads at most the first 64 KB, and a self-contained export inlines GSAP and its fonts
+ *  in the head after it. */
+export function injectGraphicMeta(html: string, graphicName: string): string {
+  const value = graphicName
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const tag = `<meta name="noacg-graphic" content="${value}" />`;
+  const rest = html.replace(/[ \t]*<meta\b(?=[^>]*\bname=["']noacg-graphic["'])[^>]*>\n?/gi, '');
+  // After <head>; with none, after <html> or the doctype, never before a doctype (quirks mode).
+  const after = [/<head\b[^>]*>/i, /<html\b[^>]*>/i, /<!doctype\b[^>]*>/i].find((re) => re.test(rest));
+  return after ? rest.replace(after, (open) => `${open}\n  ${tag}`) : `${tag}\n${rest}`;
 }
 
 export function projectFormatReadme(template: SpxTemplate): string {
@@ -63,7 +83,9 @@ export async function addReferencedFonts(zip: JSZip, template: SpxTemplate): Pro
   // takes its licence with it. It is also where tooling looks: the ograf.dev package checker's
   // S-07/A-03 both scan for a `fonts/**/*license*` path and cannot see a root file at all, so a
   // package with a perfectly good root FONT_LICENSES.md read as an unlicensed font drop.
-  zip.file('fonts/FONT_LICENSES.md', FONT_LICENSE_NOTE);
+  // An imported Google font's licence rides in its @font-face rule (model/fonts.ts
+  // fontLicenceCss); it is copied here too, so fonts/ carries the licence of every file in it.
+  zip.file('fonts/FONT_LICENSES.md', fontLicenseNote(template.css));
 }
 
 /** Write the bundled GSAP, fonts, and any template assets into the zip (relative paths). */

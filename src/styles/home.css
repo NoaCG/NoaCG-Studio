@@ -307,7 +307,8 @@ h2 + .lib-row,
   padding: 0;
   border: 1px solid var(--hairline-2);
   border-radius: 5px;
-  overflow: hidden;
+  /* NO overflow clip: the card's "+ Production" and ⋯ menus hang off its buttons, and a clipping
+     card cut them to its own box, sideways and down (#3138). The thumbnail clips itself. */
   background: var(--bg-panel);
   cursor: pointer;
 }
@@ -670,6 +671,9 @@ h2 + .lib-row,
   white-space: nowrap;
 }
 .lib-menu button:hover { background: rgba(232, 237, 242, 0.06); }
+/* Armed by the dropped-field question (home/ProductionPicker): the sentence wraps, the menu keeps its width. */
+.lib-menu button.armed { flex-wrap: wrap; color: var(--amber); }
+.lib-menu-drops { flex-basis: 100%; width: 0; white-space: normal; }
 .lib-menu .lib-menu-destructive { color: #f87171; }
 .lib-menu .lib-menu-destructive:hover { background: rgba(248, 113, 113, 0.1); }
 .lib-menu .hint { margin: 4px 8px; }

@@ -51,6 +51,7 @@ import { JOIN_PAGE_LIMITS, JOIN_WAITING_DEFAULT } from '../../audience/audienceT
 import { publishJoinLogo } from '../../control/joinLogo';
 import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
+import { teamShowIds } from '../../model/teamShows';
 import { rehearsalPageUrl } from '../../audience/localAudience';
 import { useAuthState } from '../auth/useAuthState';
 import SignInPrompt from '../auth/SignInPrompt';
@@ -314,11 +315,19 @@ function saveFile(blob: Blob, name: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** A production a team holds: its writes are merged with the teammate's, never compared. */
+const teamOwned = (showId: string) => teamShowIds().has(showId) || Boolean(loadShows().find((x) => x.id === showId)?.teamId);
+
 /** The stores staging writes through, and how a staged candidate is marked used. */
 function stagingDeps(backend: AudienceBackend, setShows: (shows: Show[]) => void) {
   return {
     addCue: addShowCue,
-    updateCue: updateShowCueChecked,
+    // A team production's write takes no expected text: the team merge keeps a teammate's edit of
+    // the same cue over this one (model/teamShowMerge.ts `mergeItems`), and a cue-draft proof there
+    // would lay the message over their cue without its receipt.
+    updateCue: (showId: string, cueId: string, patch: Parameters<typeof updateShowCueChecked>[2], expected?: string) =>
+      updateShowCueChecked(showId, cueId, patch, teamOwned(showId) ? undefined : expected),
+    storedCue: (showId: string, cueId: string) => loadShows().find((x) => x.id === showId)?.cues?.find((c) => c.id === cueId),
     commit: commitDurableWrites,
     setShows,
     markUsed: (id: string, at: string) => backend.update(id, { status: 'approved', usedAt: at }),
@@ -1763,7 +1772,7 @@ export default function ProductionAudienceWorkspace({
       const result = await stageMessage(
         base,
         { id: row.id, usedAt: row.usedAt, air: broadcastValues(row) },
-        { graphicId: graphicId!, cueId, again: on.again, relabel: true },
+        { graphicId: graphicId!, cueId, again: on.again, sample: cueId !== undefined },
         stagingDeps(backend, setShows),
       );
       setNote(result.ok ? preparedNote(result) : result.message);

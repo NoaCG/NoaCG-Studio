@@ -2372,9 +2372,10 @@ test('ci05: ESCALATES_WITH_HEADERS keeps a header from narrowing spaceKey.ts', (
 // `critical.added` is only what the rule put in. A change with no product file plans as before,
 // and a full or shared-change plan already holds every journey (Rule K2).
 test('cf12: a product change plans the critical journeys beside its own selection, each once', () => {
-  // Ten from ci07, plus ograf-lifecycle and output-font-hold since cf12 (ci11's faults F4 and F5).
-  assert.equal(CRITICAL.length, 12, 'the twelve critical journeys');
-  for (const s of ['ograf-lifecycle.spec.ts', 'output-font-hold.spec.ts']) assert.ok(CRITICAL.includes(s), s);
+  // Ten from ci07, plus ograf-lifecycle and output-font-hold since cf12 (ci11's faults F4 and F5),
+  // and save-smoke since #2036 (ci11's faults F2 and F3).
+  assert.equal(CRITICAL.length, 13, 'the thirteen critical journeys');
+  for (const s of ['ograf-lifecycle.spec.ts', 'output-font-hold.spec.ts', 'save-smoke.spec.ts']) assert.ok(CRITICAL.includes(s), s);
   for (const s of CRITICAL) assert.ok(FOCUS.includes(s), `${s} is in the shared-change set too`);
   const coverage = [{ spec: 'own.spec.ts', test: (f) => f === 'src/a.ts' }, { spec: 'cross-tab.spec.ts', test: (f) => f === 'src/b.ts' }];
   const critical = ['cross-tab.spec.ts', 'flows.spec.ts'];

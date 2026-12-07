@@ -358,3 +358,20 @@ test('F2: another tab\'s change of this production, confirmed by that tab, is no
   // And this page's own save after it is still announced.
   assert.equal(personal('t1', [['synced', 't1'], ['pending', 't5'], ['synced', 't5'], ['pending', 't6'], ['syncing', 't6'], ['synced', 't6']]), 1);
 });
+
+// ONLY IN PARTS (#2670, fix plan step 4): the publisher runs only with `partial_writes` on too, so
+// an automatic publish never rewrites the whole output. Migration 0135 gives the server the same rule.
+test('step 4: with partial_writes off the publisher is not active, whatever auto_publish_state says', async () => {
+  const { automaticUpdatesOn } = await import('../src/control/autoPublish.ts');
+  const on = { installed: true, on: true };
+  let asked = 0;
+  const parts = (answer) => async () => { asked += 1; return answer; };
+  assert.equal(await automaticUpdatesOn(on, parts(true)), true, 'both switches on');
+  assert.equal(await automaticUpdatesOn(on, parts(false)), false, 'auto_publish on, partial_writes off: not active');
+  assert.equal(await automaticUpdatesOn(on, parts(null)), null, 'partial_writes unreadable: unknown, not off');
+  asked = 0;
+  assert.equal(await automaticUpdatesOn({ installed: true, on: false }, parts(true)), false, 'auto_publish off');
+  assert.equal(await automaticUpdatesOn({ installed: false, on: true }, parts(true)), false, 'no guard installed');
+  assert.equal(await automaticUpdatesOn(null, parts(true)), false, 'no answer');
+  assert.equal(asked, 0, 'partial_writes is not asked while the rest is off');
+});

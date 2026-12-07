@@ -14,6 +14,7 @@ import { bootstrapGraphic, finishIntoNewEditor } from './_create';
 import { toApp } from './_bench';
 import { mountWorkingDocument, updateWorkingDocument } from './_frame';
 import { chooseType, pickDesign } from './_browse';
+import { expectLateFaceMatches, lateFaceRoute } from './_lateFace';
 
 // END CREDITS - the promise is that a credit roll is ONE field (docs/END_CREDITS.md). A show
 // with five camera operators must not add five fields to the template: the whole list is pasted
@@ -468,3 +469,74 @@ for (const design of [
     expect(measured.atNonsense).toBe(measured.at100);
   });
 }
+
+// A board shrinks its whole list to the frame (fitBoardToFrame). A face that lands after the page
+// settled, because the pasted list needs it (#3020), refits it too: the board ends at the scale
+// it gets when its face was there from the start.
+test('a board whose face lands late ends at the scale its face gives it', async ({ page }) => {
+  test.setTimeout(90_000);
+  await lateFaceRoute(page);
+  await toApp(page);
+  const long = Array.from({ length: 6 }, (_, i) => PASTE.replace('# CREW', `# CREW ${i + 1}`)).join('\n\n');
+  await expectLateFaceMatches(page, 'cr05', { f0: long });
+});
+
+// A roll measures its travel at the take. A face the pasted list needs, still loading then
+// (#3035), measures the rows in the fallback; when it lands the running roll measures again, so
+// its list still runs all the way off the top and the mark still parks in the middle.
+test('a roll taken while its face loads still runs the last name off the frame', async ({ page }) => {
+  test.setTimeout(90_000);
+  await lateFaceRoute(page);
+  await toApp(page);
+  const long = Array.from({ length: 6 }, (_, i) => PASTE.replace('# CREW', `# CREW ${i + 1}`)).join('\n\n');
+  const got = await page.evaluate(async (list) => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const tpl = variantById('cr01')!.create({});
+    const frame = document.createElement('iframe');
+    frame.style.cssText = 'position:fixed;left:-4000px;top:0;border:0;width:1920px;height:1080px';
+    await new Promise((r) => { frame.onload = r; frame.srcdoc = composeDocument(tpl); document.body.append(frame); });
+    type Tl = { totalTime(t?: number): number; getChildren(a: boolean, b: boolean, c: boolean): Array<{ vars: Record<string, unknown>; startTime(): number; duration(): number }>; parent: { pause(): void } | null };
+    const win = frame.contentWindow as unknown as Window & { update(d: string): void; play(): void; creditsMotionLive: Tl | null };
+    const doc = frame.contentDocument!;
+    await doc.fonts.ready;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const style = doc.createElement('style');
+    style.textContent = '@font-face{font-family:LateFace;src:url(/fonts/playfair-display.woff2);font-weight:100 900}' +
+      'body,body *{font-family:LateFace,Arial,sans-serif!important}';
+    doc.head.append(style);
+    win.update(JSON.stringify({ f0: list }));
+    win.play();
+    const face = () => [...doc.fonts].find((f) => f.family === 'LateFace')!;
+    const lateStatus = face().status;
+    while (face().status === 'loading') {
+      await new Promise((r) => { for (const t of ['loadingdone', 'loadingerror']) doc.fonts.addEventListener(t, r, { once: true }); });
+    }
+    await doc.fonts.ready;
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    const live = win.creditsMotionLive!;
+    live.parent?.pause();
+    // The planned end of the travel: the end of the tween that moves the track.
+    const travel = live.getChildren(false, true, false).find((t) => t.duration() > 0 && 'y' in t.vars)!;
+    live.totalTime(travel.startTime() + travel.duration() - 0.001);
+    const box = doc.querySelector('.credits-box')!.getBoundingClientRect();
+    const rows = [...doc.querySelectorAll('.credits-page')].flatMap((p) => [...p.children]);
+    const lastRow = rows[rows.length - 1].getBoundingClientRect();
+    const endBlock = doc.querySelector('.credits-end')!;
+    const atTravelEnd = { lastRowBottom: Math.round(lastRow.bottom - box.top), endTop: Math.round(endBlock.getBoundingClientRect().top - box.top) };
+    live.totalTime(1e6);
+    const end = endBlock.getBoundingClientRect();
+    // The content box, as the roll centres it (cr01 breathes more above its mark than below).
+    const pad = getComputedStyle(endBlock);
+    const mid = (end.top + parseFloat(pad.paddingTop) + end.bottom - parseFloat(pad.paddingBottom)) / 2;
+    const offCentre = Math.round(Math.abs(mid - (box.top + box.bottom) / 2));
+    frame.remove();
+    return { lateStatus, ...atTravelEnd, offCentre };
+  }, long);
+  expect(got.lateStatus, 'the face was not late, so this measures nothing').toBe('loading');
+  // At the end of the travel the last name has just left the top of the frame: not still in it
+  // (a travel measured in a narrower fallback stops short), and not long gone either.
+  expect(got.lastRowBottom, 'last name still in frame at the end of the roll').toBeLessThanOrEqual(1);
+  expect(Math.abs(got.endTop), 'the list ends away from the top of the frame').toBeLessThanOrEqual(2);
+  expect(got.offCentre, 'the closing block parks off centre').toBeLessThanOrEqual(2);
+});

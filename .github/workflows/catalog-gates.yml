@@ -288,7 +288,7 @@ jobs:
 
       # The calibration tripwire AND e2e/catalog-baseline.spec.ts - `catalog-specs.mjs` runs both
       # configs, because the baseline lives in the default suite and is the one gate that has
-      # historically only ever failed in CI. It starts its own dev server (reuseExistingServer),
+      # historically only ever failed in CI. It starts its own dev server (never adopts one, #2511),
       # so unlike the sweeps job below this one does not hand-roll one.
       #
       # Its render-baseline comparison is win32-only and therefore inert on a runner; the emitted

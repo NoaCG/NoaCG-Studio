@@ -12,6 +12,8 @@
 //             the clocks off air), then one
 //             `seedFromResolve`, which the moves guard skips on a layer this page took meanwhile,
 //             and whole after any other marker write
+//   catch-up  from the answer until the follow has read the log after the resolve, a Take on a
+//             shared layer reads those rows into the page first (`bootOnAir`, #3132)
 //   follow    the timed cues' arm wire (numbered log only), the log's history into the `log`
 //             part, then `followControlLog` on both roads: commands to the page's `hear`, rows to
 //             the log, the arm wire, the machine states and the data tree
@@ -42,9 +44,14 @@ import type {
   untilAnswered,
 } from './hostedControl';
 import type { PlayoutSession } from './playoutSession';
+import type { LiveCueMap } from './liveCue';
 import { airAtRequest, forgetBootReplay, logged, offAirClockGraphics, seedFromResolve, seedOffAirClocks, withReports, type AirAtRequest, type AppendLog, type ClockSpecs } from './airState.ts';
 import { writeArms } from './cueArmEngine.ts';
 import { handoverPingId } from './prepareLive.ts';
+import { oidOf } from './commandRoads.ts';
+import { withLiveCue } from './liveCue.ts';
+import { CONTROL_TAIL_PAGE, MAX_TAIL_PAGES } from './logFollow.ts';
+import { SEQ_TAIL_PAGE } from './seqFollow.ts';
 
 /** How far behind the log head the action log seeds its history. Global ids mean this is a ceiling
  *  on rows READ, not on rows shown: a busy instance yields fewer of this show's. */
@@ -57,6 +64,121 @@ export const HANDOVER_CONFIRM_MS = 3_000;
 export const HANDOVER_RETRIES = 2;
 /** How often the output's last heartbeat is asked, and the header clock moved. */
 export const SEEN_EVERY_MS = 30_000;
+
+/**
+ * WHAT A RELOADED PAGE KNOWS IS ON AIR WHILE IT BOOTS (#2223, #3132). A Take sends the Out of
+ * whatever else is up on its layer (./graphicVerbs.ts `takeSent`), found from this page's ON AIR
+ * marker. The marker is seeded only once the rows after the reports are read, and hears another
+ * screen's Takes only once the follow has joined and read the log after the resolve, so until then
+ * a Take would send no Out and leave two graphics on one layer.
+ *
+ * The resolve's own answer names what the server's marker held (`bootRead`, from the start to the
+ * seed). From the answer until the follow has caught up, a Take on a shared layer reads `bootOnAir`
+ * instead: it waits for the seed, then reads the rows after the resolve on the road the follow will
+ * replay and hands them to the page's own door (`hear`), so the marker holds another screen's Take
+ * before this one goes. The follow's later copy of each row is dropped at that door, as a broadcast's
+ * echo is. A row with no command id would apply twice there, so it is not handed over: where the
+ * rows leave the marker is told back instead.
+ * The timed cues' arm wire starts after the seed, so their Takes (./cueArmEngine.ts) wait for none
+ * of this.
+ */
+interface BootRead {
+  /** What the resolve said is on air, once it answered; null once the boot ended without one. */
+  heard: LiveCueMap | null | undefined;
+  answered: Promise<LiveCueMap | null>;
+  /** The seed is in, or the boot stopped. */
+  seeded: boolean;
+  seed: Promise<void>;
+  /** Reads the rows after the resolve into the page, while the follow has not caught up. */
+  catchUp: (() => Promise<LiveCueMap>) | null;
+  /** The last Take's catch-up: each is released after the one pressed before it. */
+  released: Promise<unknown>;
+}
+const bootReads = new WeakMap<PlayoutSession, BootRead>();
+
+/** While this session's wire boots: what its resolve said is on air, or the wait for that answer
+ *  (null when the boot ends without one). Null once seeded, or when no wire is booting. */
+export function bootRead(session: PlayoutSession): LiveCueMap | Promise<LiveCueMap | null> | null {
+  const read = bootReads.get(session);
+  if (!read || read.seeded) return null;
+  return read.heard === undefined ? read.answered : read.heard;
+}
+
+/**
+ * What a Take on a shared layer counts as on air besides the marker while this session's wire
+ * boots: `bootRead`, and from the answer until the follow caught up, the wait for the seed and the
+ * rows after the resolve (heard into the page by then; what it returns is the moves of the rows the
+ * page could not take). Null when no wire is booting.
+ */
+export function bootOnAir(session: PlayoutSession): LiveCueMap | Promise<LiveCueMap | null> | null {
+  const read = bootReads.get(session);
+  if (!read) return null;
+  const rows = (): LiveCueMap | Promise<LiveCueMap> => {
+    if (!read.catchUp) return read.heard ?? {};
+    // Each Take reads for itself (a row can land between two presses), and is released in press
+    // order, so the later of two Takes on a layer takes the earlier off.
+    const mine = read.seed.then(() => read.catchUp?.() ?? {});
+    const released = read.released.then(() => mine);
+    read.released = released;
+    return released;
+  };
+  if (read.heard === undefined) return read.answered.then((live) => (live === null ? null : rows()));
+  if (read.heard === null) return null;
+  return read.catchUp ? rows() : read.seeded ? null : read.heard;
+}
+
+/** A wire's boot, from its start: `answer` when the resolve answered (with the read of the rows
+ *  after it, on a wire), `end` once the seed is in (or the boot stopped), `caughtUp` once the
+ *  follow has read the log after the resolve (or will not). A later start's boot replaces an
+ *  earlier one's. */
+export function beginBootRead(session: PlayoutSession): {
+  answer: (live: LiveCueMap, catchUp?: () => Promise<LiveCueMap>) => void;
+  end: () => void;
+  caughtUp: () => void;
+} {
+  let settle!: (live: LiveCueMap | null) => void;
+  let seeded!: () => void;
+  const read: BootRead = {
+    heard: undefined,
+    answered: new Promise((resolve) => (settle = resolve)),
+    seeded: false,
+    seed: new Promise((resolve) => (seeded = resolve)),
+    catchUp: null,
+    released: Promise.resolve(),
+  };
+  bootReads.set(session, read);
+  const over = () => {
+    if (read.seeded && !read.catchUp && bootReads.get(session) === read) bootReads.delete(session);
+  };
+  return {
+    answer: (live, catchUp) => {
+      if (read.heard !== undefined) return;
+      read.heard = live;
+      read.catchUp = catchUp ?? null;
+      settle(live);
+    },
+    end: () => {
+      if (read.heard === undefined) {
+        read.heard = null;
+        settle(null);
+      }
+      read.seeded = true;
+      seeded();
+      over();
+    },
+    caughtUp: () => {
+      read.catchUp = null;
+      over();
+    },
+  };
+}
+
+/** Where these rows leave the ON AIR marker of the graphics they move, in order (./airState.ts
+ *  `claimAndApply`). */
+function markerMoves(rows: readonly ControlEventRow[]): LiveCueMap {
+  return rows.reduce<LiveCueMap>((live, row) => (row.msg.t === 'cue' ? withLiveCue(live, row.graphic, row.msg.cue) : live), {});
+}
+
 
 /** The browser-only calls (./hostedControl.ts, ./cueArmRpc.ts) and the timer. */
 export interface SessionWireIo {
@@ -100,8 +222,9 @@ export interface SessionWirePage {
   note: (text: string) => void;
   follow: (status: ControlFollowStatus) => void;
   commandStatus: (status: string) => void;
-  /** Commands from either road (the page claims them once, ./airState.ts `claimAndApply`). */
-  hear: (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => void;
+  /** Commands from either road (the page claims them once, ./airState.ts `claimAndApply`); a
+   *  durable row carries its log id (the typed follow keeps it, ./typedFollow.ts). */
+  hear: (items: { graphic: string; msg: ControlEventRow['msg']; id?: number }[]) => void;
   /** A renderer reported a graphic's machine state. */
   machineState: (graphic: string, state: { groups?: Record<string, string> } | null) => void;
   /** A command row at this position: every expected output owes it (live-publishing G2 section 6). */
@@ -131,6 +254,10 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   let arm: CueArmWire | null = null;
   const live = () => !stopped && session.alive();
   const tail = (after: number) => io.hostedControlTail(slug, after);
+  // The boot a Take on a shared layer reads (`bootOnAir`): from here until the follow caught up.
+  const boot = beginBootRead(session);
+  /** The follow was asked for: from then on, its catch-up ends the boot's rows read. */
+  let following = false;
 
   const run = async () => {
     // Before the await: the previous answer must not decide this one's road while it is in flight.
@@ -150,6 +277,42 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     page().resolveWaiting(false);
     const resolved = answer.ok ? answer.value : null;
     if (!resolved) return;
+    // The rows the follow will replay, read for a Take on a shared layer until it has (#3132).
+    // Only what the read needs: the closure lives on the boot's record until the follow caught up.
+    const { seq: seqPlan, lastEventId } = resolved;
+    /** The rows the catch-up handed to the page, until the follow passes them. */
+    const handed = new Set<number>();
+    const pageSize = seqPlan ? SEQ_TAIL_PAGE : CONTROL_TAIL_PAGE;
+    const after = async (): Promise<ControlEventRow[]> => {
+      const rows: ControlEventRow[] = [];
+      let from = seqPlan ? seqPlan.from : lastEventId;
+      for (let pages = 0; pages < MAX_TAIL_PAGES; pages += 1) {
+        let got: ControlEventRow[];
+        if (seqPlan) {
+          const answer = await seqPlan.tail(from, seqPlan.epoch);
+          // Republished meanwhile: these rows are another log's, and the follow starts over.
+          if (!answer || answer.reset || answer.epoch !== seqPlan.epoch) return rows;
+          got = answer.rows;
+          if (answer.rows.length > 0) from = answer.rows[answer.rows.length - 1].seq;
+        } else {
+          got = await tail(from);
+          if (got.length > 0) from = got[got.length - 1].id;
+        }
+        rows.push(...got);
+        if (got.length < pageSize) break;
+      }
+      return rows;
+    };
+    boot.answer(resolved.liveCue, async () => {
+      const rows = await after().catch(() => []);
+      if (!live()) return {};
+      // Each row once, by its log id: the door's own memory of command ids is bounded, and a long
+      // catch-up read again by the next Take, or replayed by the follow, would outrun it.
+      const once = rows.filter((row) => oidOf(row.msg) !== null && !handed.has(row.id));
+      for (const row of once) handed.add(row.id);
+      if (once.length > 0) page().hear(once.map((row) => ({ graphic: row.graphic, msg: row.msg, id: row.id })));
+      return markerMoves(rows);
+    });
     page().resolved(resolved);
     // The reports must be in hand before the seed commits and the boot recovery fires.
     session.apply((parts) => ({ ...parts, air: withReports(parts.air, resolved.live) }));
@@ -158,6 +321,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     if (!live()) return;
     const p = page();
     session.apply((parts) => ({ ...parts, air: seedFromResolve(parts.air, resolved, sinceReports, at, p.cues(), p.clocks()) }));
+    boot.end();
     // …then, read apart so the seed above never waits for it, each off-air clock's report and the
     // rows after it: the monitor keeps a clock through an Out, as every output does (#1906).
     const offAir = offAirClockGraphics(resolved, p.clocks());
@@ -247,6 +411,12 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       handedOver = true;
       ping(HANDOVER_RETRIES);
     };
+    // Caught up once a read of the follow's (the join's, or a poll's where the socket never joins)
+    // has brought the log after the resolve in (#3132).
+    let walked = false;
+    const caughtUp = () => {
+      if (walked && !busy) boot.caughtUp();
+    };
     const described = history.map((row) => page().describe(row)).filter((e): e is LogEntry => !!e);
     session.apply((parts) => ({ ...parts, log: logged(parts.log, described, io.appendLog) }));
     const off = await io.followControlLog({
@@ -255,6 +425,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       tail,
       seq: resolved.seq,
       onEpochReset: () => {
+        handed.clear();
         arm?.reset();
         if (live()) page().epochReset?.();
       },
@@ -267,6 +438,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       },
       onBusy: (now) => {
         busy = now;
+        if (now) walked = true;
+        if (live()) caughtUp();
         handOver();
       },
       onCommandStatus: (s) => {
@@ -280,8 +453,9 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         if (!live()) return;
         const msg = row.msg;
         if (msg.t === 'ping' && msg.id === awaiting && !replaying) awaiting = null;
-        // The same door the broadcast comes through; the second copy is dropped there.
-        page().hear([{ graphic: row.graphic, msg }]);
+        // The same door the broadcast comes through; the second copy is dropped there. A row the
+        // boot's catch-up already handed over is not handed again.
+        if (!handed.delete(row.id)) page().hear([{ graphic: row.graphic, msg, id: row.id }]);
         arm?.row(row);
         const t = msg.t;
         // A command PRESSED is owed (E1): a data road's row (`src`, a feed or the data API) is not a
@@ -304,6 +478,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         if (entry) session.apply((parts) => ({ ...parts, log: logged(parts.log, [entry], io.appendLog) }));
       },
     });
+    following = true;
     // A follow that answers after the stop is ended at once, never left running.
     if (stopped) off();
     else unsubscribe = off;
@@ -320,6 +495,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   const stop = () => {
     if (stopped) return;
     stopped = true;
+    boot.end();
+    boot.caughtUp();
     unregister();
     page().resolveWaiting(false);
     unsubscribe?.();
@@ -332,6 +509,15 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   };
   unregister = session.onDispose(stop);
   // A session that had already ended stopped it just now: nothing is asked.
-  if (!stopped) void run();
+  // The boot ends with the run at the latest: a resolve that never answered, a read that threw.
+  if (!stopped)
+    void run().finally(() => {
+      boot.end();
+      if (!following) boot.caughtUp();
+    });
+  else {
+    boot.end();
+    boot.caughtUp();
+  }
   return stop;
 }
