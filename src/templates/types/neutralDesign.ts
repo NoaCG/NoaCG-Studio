@@ -536,10 +536,11 @@ function neutralQuizDesign(question: string, content: QuizContent): QuizDesign {
 .quiz-sel .quiz-face {
   border-color: var(--accent);
 }
-/* The correct answer: filled. */
+/* The correct answer: filled, its words in the panel colour so they read on the accent. */
 .quiz-correct .quiz-face {
   background: var(--accent);
   border-color: var(--accent);
+  color: var(--panel-bg);
 }
 .quiz-correct .quiz-letter {
   color: inherit;
