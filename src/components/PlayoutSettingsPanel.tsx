@@ -788,6 +788,9 @@ function ObsSettingsForPairing() {
       <button type="button" disabled={busy} onClick={() => void ask(true)} data-testid="settings-obs-connect">
         {busy ? 'Connecting…' : 'Connect'}
       </button>
+      {info && scene && !info.scenes.includes(scene) && (
+        <p className="status-bad" data-testid="settings-obs-missing">OBS has no scene “{scene}”. Choose one.</p>
+      )}
       {scene && (
         <div className="dlg-rows">
           <label className="dlg-row">

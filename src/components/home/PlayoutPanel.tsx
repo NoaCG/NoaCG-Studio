@@ -1,7 +1,10 @@
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
 import { MAX_EXPECTED_OUTPUTS, TONE_DOT, type OutputLine, type ReadyTone } from '../../control/readiness';
 import type { StatusCheck } from '../../control/playoutStatus';
-import { actObs, bridgePaired, obsSourceName, readObsScene, type ObsSceneReading, type PlayoutResult, type PlayoutSettings } from '../../control/playoutLink';
+import { bridgePaired, obsOutputIo, obsSourceName, type PlayoutSettings } from '../../control/playoutLink';
+import { createObsOutput, obsOutputView, type ObsOutput, type ObsOutputState } from '../../control/obsOutput';
+import { storePart } from '../../control/storePart';
+import { useStorePart } from './useStorePart';
 import { observeVmixOutput, readVmixOutput, sameVmixOutputSetup, type VmixManualOutputCommand, type VmixOutputReading, type VmixReplace } from '../../control/vmixSetup';
 import { DOWNLOADS_BRIDGE_URL } from '../../downloads/links';
 import { obsWords, type SceneRow } from '../../control/obsSceneRows';
@@ -482,78 +485,42 @@ export function VmixRows({
   );
 }
 
-/** How often the OBS row reads its scene while the panel is open. */
-const OBS_READ_MS = 3000;
+const IDLE_OBS = storePart<ObsOutputState>({ busy: false });
 
 /**
  * THE PRODUCTION OUTPUT IN OBS (docs/work-specs/bridge-obs-adapter, Setup step 4), beside the vMix
  * and CasparCG rows: one row for the browser source in the scene Playout settings names, with Put
- * on air (the source is made or reused and shown) and Take off (hidden). Shown once OBS is set up
- * (`settings.obs`). It reads the scene while the panel is open; "On air" needs the source shown,
- * with this production's output, in the scene on program.
+ * on air and Take off. Shown once OBS is set up (`settings.obs`). What it reads and sends, and when,
+ * is control/obsOutput.ts; this draws it.
  */
 export function ObsRows({ settings, url, outputSlug }: { settings: PlayoutSettings; url: string | null; outputSlug: string | null }) {
   const scene = settings.obs?.scene;
   const source = scene && outputSlug ? obsSourceName(settings, outputSlug) : null;
   const paired = bridgePaired(settings);
-  const { agentUrl, agentToken } = settings;
-  const key = JSON.stringify([agentUrl, agentToken, scene, source, url]);
-  const [read, setRead] = useState<{ key: string; at: number; result: PlayoutResult; reading?: ObsSceneReading }>();
-  const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState<{ key: string; at: number; result: PlayoutResult }>();
-  const [tick, setTick] = useState(0);
-  const readNow = useEffectEvent(() => (scene && source ? readObsScene(settings, scene, source) : null));
+  const key = JSON.stringify([settings.agentUrl, settings.agentToken, scene, source, url]);
+  const [output, setOutput] = useState<{ key: string; row: ObsOutput } | null>(null);
+  const start = useEffectEvent(() => (paired && scene && source ? createObsOutput({ scene, source, url }, obsOutputIo(settings)) : null));
   useEffect(() => {
-    if (!paired || !scene || !source || busy) return;
-    let alive = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const run = async () => {
-      const reply = await readNow();
-      if (!alive || !reply) return;
-      setRead({ key, at: Date.now(), ...reply });
-      timer = setTimeout(() => void run(), OBS_READ_MS);
-    };
-    void run();
-    return () => {
-      alive = false;
-      if (timer) clearTimeout(timer);
-    };
-  }, [paired, scene, source, busy, key, tick]);
+    const made = start();
+    setOutput(made && { key, row: made });
+    return () => made?.stop();
+  }, [key]);
+  // Until the row for this target exists, nothing read for another one is drawn or pressed.
+  const live = output?.key === key ? output.row : null;
+  const held = useStorePart(live?.part ?? IDLE_OBS);
   if (!paired || !scene) return null;
-  const current = read?.key === key ? read : undefined;
-  const slot = current?.reading?.slot;
-  const ours = !!slot && !!url && slot.page === url;
-  const shown = ours && slot.shown;
-  const onAir = shown && !!current?.reading?.onProgram;
-  const state = !current ? '…' : current.result.state !== 'ok' ? 'Not answering' : !slot ? 'Off' : !ours ? 'Another page' : !slot.shown ? 'Off' : onAir ? 'On air' : 'Scene not on program';
-  // A refused press stays said until the next one. An unanswered one is said only until a reading
-  // after it shows what OBS has.
-  const unanswered = sent?.result.uncertain && current && current.result.state === 'ok' && (read?.at ?? 0) > sent.at;
-  const problem = (sent?.key === key && sent.result.state !== 'ok' && !unanswered ? sent.result.detail : undefined) ??
-    (current && current.result.state !== 'ok' ? current.result.detail : undefined);
-  const tone: ReadyTone = problem ? 'bad' : onAir ? 'ok' : shown || (slot && !ours) ? 'warn' : 'idle';
-  const press = async (verb: 'take' | 'out') => {
-    if (!url || !source) return;
-    setBusy(true);
-    try {
-      const result = await actObs(settings, { adapter: 'obs', scene, source }, verb, url);
-      setSent({ key, at: Date.now(), result });
-    } finally {
-      setBusy(false);
-      setTick(n => n + 1);
-    }
-  };
+  const view = obsOutputView(held, url);
   return (
-    <div className={`pd-pp-row pd-pp-row--${tone}`} data-testid="obs-output" data-tone={tone} title={source ? `“${source}” in “${scene}”` : undefined}>
-      <Dot tone={tone} />
+    <div className={`pd-pp-row pd-pp-row--${view.tone}`} data-testid="obs-output" data-tone={view.tone} title={source ? `“${source}” in “${scene}”` : undefined}>
+      <Dot tone={view.tone} />
       <span className="pd-pp-name">OBS · {scene}</span>
-      <span className="pd-pp-state" data-testid="obs-output-state">{url ? state : 'Available after publishing'}</span>
-      {shown ? (
-        <button type="button" onClick={() => void press('out')} disabled={busy} data-testid="obs-take-off">Take off</button>
+      <span className="pd-pp-state" data-testid="obs-output-state">{view.state}</span>
+      {view.shown ? (
+        <button type="button" onClick={() => void live?.press('out')} disabled={held.busy || !live} data-testid="obs-take-off">Take off</button>
       ) : (
-        <button type="button" onClick={() => void press('take')} disabled={busy || !url || !source} data-testid="obs-put-on-air">Put on air</button>
+        <button type="button" onClick={() => void live?.press('take')} disabled={held.busy || !url || !live} data-testid="obs-put-on-air">Put on air</button>
       )}
-      {problem && <span className="pd-pp-advice pd-pp-advice--row" data-testid="obs-output-problem">{problem}</span>}
+      {view.problem && <span className="pd-pp-advice pd-pp-advice--row" data-testid="obs-output-problem">{view.problem}</span>}
     </div>
   );
 }

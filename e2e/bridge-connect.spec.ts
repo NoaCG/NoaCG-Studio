@@ -2153,3 +2153,29 @@ test('a Put on air with no clear answer says to look at OBS, is not sent again, 
   await expect(row).toHaveAttribute('data-tone', 'ok');
   expect(obs.actions).toHaveLength(1);
 });
+
+test('Settings: a saved OBS scene that OBS no longer has is kept and said, until another is chosen', async ({ page }) => {
+  await seedSettings(page, { obs: { scene: 'Old', source: 'Overlay' } });
+  const obs = fakeObs();
+  await fakeBridge(page, { obs });
+  await openPlayoutSettings(page);
+  const section = page.getByTestId('settings-obs');
+  await expect(section.getByTestId('settings-obs-connection')).toHaveText('OBS 32.2.1 on this computer');
+  await expect(section.getByTestId('settings-obs-missing')).toHaveText('OBS has no scene “Old”. Choose one.');
+  await expect(section.getByTestId('settings-obs-scene')).toHaveValue('Old');
+  expect(await storedObs(page)).toEqual({ scene: 'Old', source: 'Overlay' });
+  await section.getByTestId('settings-obs-scene').selectOption('Game');
+  await expect(section.getByTestId('settings-obs-missing')).toHaveCount(0);
+  expect(await storedObs(page)).toEqual({ scene: 'Game', source: 'Overlay' });
+});
+
+test('pairing keeps a saved OBS scene this OBS does not have, and says so', async ({ page }) => {
+  await seedSettings(page, { obs: { scene: 'Old' } });
+  const obs = fakeObs();
+  await fakeBridge(page, { pairCode: CODE, obs });
+  await pair(page);
+  await expect(page.getByTestId('bridge-obs-connected')).toContainText('✓ Connected to OBS 32.2.1 on this computer.');
+  await expect(page.getByTestId('bridge-obs-missing')).toHaveText(' OBS has no scene “Old”. Choose one in Playout settings.');
+  expect(await storedObs(page)).toEqual({ scene: 'Old' });
+  expect(obs.actions).toEqual([]);
+});
