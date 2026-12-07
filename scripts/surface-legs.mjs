@@ -35,10 +35,11 @@
 
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classifyMigration, livePathKind, LIVE_PATH_FUNCTIONS, LIVE_PATH_PREFIX, LIVE_PATH_TABLES } from './db-push.mjs';
+import { classifyMigration, livePathKind, normalize, splitStatements, LIVE_PATH_FUNCTIONS, LIVE_PATH_PREFIX, LIVE_PATH_TABLES } from './db-push.mjs';
 import { clientSurface, gitTree, LIVE_CLIENTS, ROOT, scanSource } from './live-surface.mjs';
 import { assertLocal } from './live-path-stall.mjs';
 
@@ -361,6 +362,10 @@ export function topLevelKeys(masked, from) {
   return null;
 }
 
+/** The roles live clients call as: the anon key, and a signed-in operator. */
+const CLIENT_ROLES = ['anon', 'authenticated'];
+const canExecute = (fns, role) => fns.some((f) => f.acl.includes(`${role}:EXECUTE`) || f.acl.includes('public:EXECUTE'));
+
 /** Whether `fns` (one name's overloads) accepts a call passing exactly `names`. */
 const accepts = (fns, names) => fns.some((f) => {
   const ins = inputArgs(f);
@@ -389,6 +394,9 @@ export function callProblems(calls, before, after, { label, onlyAfter = false } 
     }
     if (onlyAfter) continue;
     const was = fb.get(name) ?? [];
+    for (const role of CLIENT_ROLES) {
+      if (canExecute(was, role) && !canExecute(now, role)) problems.push(`${label} calls ${name}, which the new schema no longer lets ${role} execute`);
+    }
     const lostCols = new Set(was.flatMap(resultColumns));
     for (const c of now.flatMap(resultColumns)) lostCols.delete(c);
     for (const c of lostCols) if (reads(c)) problems.push(`${label} reads ${name}'s result column ${c}, which the new schema drops`);
@@ -404,6 +412,9 @@ export function callProblems(calls, before, after, { label, onlyAfter = false } 
     for (const c of calls.surface.columns[t] ?? []) {
       if (!have.has(c) && (onlyAfter || had.has(c))) problems.push(`${label} uses ${t}.${c}, which ${onlyAfter ? 'the old schema lacks' : 'the new schema drops'}`);
     }
+    if (onlyAfter) continue;
+    const lost = (tb.get(t)?.acl ?? []).filter((a) => CLIENT_ROLES.some((r) => a.startsWith(`${r}:`)) && !now.acl.includes(a));
+    if (lost.length) problems.push(`${label} uses table ${t}, and the new schema revokes ${lost.join(', ')}`);
   }
   return problems;
 }
@@ -537,13 +548,33 @@ export function catalogPrefixes(snap) {
 
 // ── Applying a held file ─────────────────────────────────────────────────────────────────────
 
-/** Apply one migration as `supabase db push` does: its statements and its ledger row in one
- *  transaction. */
+/** A statement Postgres refuses inside a transaction, which the CLI runs on its own (db-push.mjs,
+ *  above FIRST_TIMED_MIGRATION). */
+const RUNS_ALONE = /^\s*(?:create\s+(?:unique\s+)?index\s+concurrently\b|reindex\b[\s\S]*\bconcurrently\b|vacuum\b|alter\s+system\b|cluster\b)/i;
+
+/**
+ * Apply one migration as `supabase db push` does: its statements and its ledger row in one
+ * transaction, except that a statement that must run alone commits what came before it, runs by
+ * itself, and the rest follows with the ledger row, all on one session.
+ */
 export function applyMigration(dbUrl, file) {
   const m = MIGRATION_FILE.exec(basename(file));
   if (!m) throw new Error(`${file} is not a migration file name`);
-  const ledger = `insert into supabase_migrations.schema_migrations (version, name) values ('${m[1]}', '${m[2].replace(/'/g, "''")}')`;
-  psql(dbUrl, { file, then: ledger });
+  const ledger = `insert into supabase_migrations.schema_migrations (version, name) values ('${m[1]}', '${m[2].replace(/'/g, "''")}');`;
+  const statements = splitStatements(readFileSync(file, 'utf8'));
+  if (!statements.some((st) => RUNS_ALONE.test(normalize(st.raw).code))) return psql(dbUrl, { file, then: ledger });
+  const parts = [];
+  let batch = [];
+  const close = () => { if (batch.length) parts.push('begin;', ...batch, 'commit;'); batch = []; };
+  for (const st of statements) {
+    if (RUNS_ALONE.test(normalize(st.raw).code)) { close(); parts.push(`${st.raw.trim()};`); } else batch.push(`${st.raw.trim()};`);
+  }
+  batch.push(ledger);
+  close();
+  const dir = mkdtempSync(join(tmpdir(), 'surface-legs-apply-'));
+  const script = join(dir, basename(file));
+  writeFileSync(script, `${parts.join('\n')}\n`);
+  return runPsql(dbUrl, [['-f', script]]);
 }
 
 // ── The run ──────────────────────────────────────────────────────────────────────────────────

@@ -129,3 +129,22 @@ test('old-schema leg: branch code that needs its own new RPC fails', () => {
   const s1 = snapshotWith(stack.db, fixture(file));
   assert.deepEqual(callProblems(branch, s1, s1, { label: 'the branch', onlyAfter: true }), []);
 });
+
+test('old-build leg: a cleanup revoking execute the production build still calls with fails', () => {
+  const s1 = snapshotWith(stack.db, fixture('0907_legs_revoke_send.sql'));
+  const problems = callProblems(buildCalls(production), s0, s1, { label: 'the production build' });
+  assert.ok(problems.includes('the production build calls control_send_seq, which the new schema no longer lets anon execute'), problems.join('\n'));
+});
+
+test('a file with a concurrent index applies as the CLI applies it, and passes the snapshot leg', () => {
+  const file = '0908_legs_concurrent_index.sql';
+  try {
+    applyMigration(stack.db, fixture(file));
+    const s1 = snapshot(stack.db);
+    assert.deepEqual(kindProblems(file, readFileSync(fixture(file), 'utf8'), surfaceChanges(s0, s1)), []);
+    assert.equal(psql(stack.db, { sql: "select count(*) from pg_indexes where indexname = 'control_legs_notes_show'" }).trim(), '1');
+    assert.equal(psql(stack.db, { sql: "select count(*) from supabase_migrations.schema_migrations where version = '0908'" }).trim(), '1');
+  } finally {
+    psql(stack.db, { sql: "drop table if exists public.control_legs_notes; delete from supabase_migrations.schema_migrations where version = '0908'" });
+  }
+});

@@ -209,3 +209,15 @@ test('ci.yml: the gate needs the legs when the plan asked for them, and only a s
   assert.notEqual(run({ SURFACE_FLAG: '', SURFACE_RESULT: 'skipped' }), 0);
   assert.match(CI_YML, /needs: \[[^\]]*\bsurface-legs\b[^\]]*\]\n\s*runs-on: ubuntu-latest\n\s*timeout-minutes: 5/);
 });
+
+test('an old build fails where a role it calls as loses execute or a table privilege', () => {
+  const before = snap([fn('control_send', { acl: ['anon:EXECUTE', 'authenticated:EXECUTE'] })], [table('control_shows', { acl: ['anon:SELECT', 'authenticated:SELECT'] })]);
+  const after = snap([fn('control_send', { acl: ['authenticated:EXECUTE'] })], [table('control_shows', { acl: ['authenticated:SELECT'] })]);
+  const build = calls(['control_send'], [], new Map(), ['control_shows'], { control_shows: [] });
+  assert.deepEqual(callProblems(build, before, after, { label: 'b' }), [
+    'b calls control_send, which the new schema no longer lets anon execute',
+    'b uses table control_shows, and the new schema revokes anon:SELECT',
+  ]);
+  // EXECUTE through PUBLIC counts for every role.
+  assert.deepEqual(callProblems(build, before, snap([fn('control_send', { acl: ['public:EXECUTE'] })], before.tables), { label: 'b' }), []);
+});
