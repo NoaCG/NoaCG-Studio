@@ -1341,6 +1341,7 @@ function statementKinds(s, before, fresh) {
   if ((m = /^alter table (?:if exists )?(?:only )?([\w.]+) (.*)$/.exec(code))) {
     const t = bareName(m[1]);
     if (!isLiveTable(t) || fresh.has(t)) return out;
+    let c;
     for (const action of splitTopLevel(m[2]).map((a) => a.trim())) {
       if (/^add (?:column )?(?:if not exists )?(?!constraint\b|check\b|unique\b|primary key\b|foreign key\b|exclude\b)\w+ /.test(action)) {
         if (/\b(?:references|check|unique|primary key)\b/.test(action)) out.push({ kind: 'change', why: `a new column on ${t} with a constraint changes what old clients' writes may do` });
@@ -1348,6 +1349,8 @@ function statementKinds(s, before, fresh) {
         else out.push({ kind: 'add', why: `a new column on ${t}` });
       } else if (/^add\b|^alter column \w+ (?:set default|set not null|drop not null|type|set data type)\b|^validate constraint\b|^(?:enable|disable) (?:always |replica )?trigger\b|^alter column \w+ (?:set statistics|set storage|set compression)\b/.test(action)) {
         out.push({ kind: 'change', why: `\`${action.slice(0, 60)}\` changes what ${t} does for an old client` });
+      } else if ((c = /^drop constraint (?:if exists )?(\w+)/.exec(action)) && fresh.readds(t, c[1])) {
+        out.push({ kind: 'change', why: `replaces the constraint ${c[1]} on ${t}` });
       } else if (/^drop (?:column|constraint)\b|^alter column \w+ drop default\b|^(?:enable|force) row level security\b/.test(action)) {
         out.push({ kind: 'cleanup', why: `\`${action.slice(0, 60)}\` removes or narrows what ${t} does for an old client` });
       } else {
@@ -1393,7 +1396,15 @@ function* changed(before, after, sign = (v) => v) {
 export function liveKindNeeds(statements, before) {
   const after = cloneState(before);
   // A table this file creates that no earlier file did: what is done to it waits for nobody.
-  const fresh = { has: (t) => after.tables.has(t) && !before.tables.has(t) };
+  // Constraints the file adds, by table: a drop of one it adds again is a replacement, not a removal.
+  const added = new Set(statements.flatMap(({ code }) => {
+    const on = /^alter table (?:if exists )?(?:only )?([\w.]+) /.exec(code || '');
+    return on ? [...code.matchAll(/\badd constraint (\w+)/g)].map((x) => `${bareName(on[1])}|${x[1]}`) : [];
+  }));
+  const fresh = {
+    has: (t) => after.tables.has(t) && !before.tables.has(t),
+    readds: (t, name) => added.has(`${t}|${name}`),
+  };
   const needs = [];
   for (const s of statements) {
     if (!s.code) continue;

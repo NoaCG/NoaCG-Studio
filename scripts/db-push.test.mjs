@@ -1133,7 +1133,9 @@ test('the kinds read the shipped history the way the research does', async () =>
   for (const v of ['0069', '0070', '0072', '0075']) assert.equal(await needed(v), 'add', v);
   for (const v of ['0056', '0071', '0130', '0132', '0133', '0134']) assert.equal(await needed(v), 'change', v);
   // Every policy on realtime.messages names its topic in a form the overlap rule reads.
-  for (const [key, p] of checkoutStateBefore(GATED).policies) if (key.startsWith('realtime.messages ')) assert.ok(p.topics?.length, key);
+  const realtime = [...checkoutStateBefore(GATED).policies].filter(([key]) => key.startsWith('realtime.messages|'));
+  assert.ok(realtime.length >= 8, `${realtime.length} realtime.messages policies replayed`);
+  for (const [key, p] of realtime) assert.ok(p.topics?.length, key);
 });
 
 test('what the first review of the kinds found slips through stays refused', () => {
@@ -1172,6 +1174,12 @@ test('what Codex found on the kinds stays refused', () => {
   // A policy that changes only its topic pattern is a changed policy on an existing topic.
   const topic = (prefix) => `drop policy if exists "live_topic_readable" on realtime.messages;\ncreate policy "live_topic_readable" on realtime.messages for select to authenticated using (realtime.topic() ~ '^${prefix}[0-9a-f]{32}$');`;
   assert.ok(kinds(as.add, topic('other-')).some((w) => /changed policy live_topic_readable.*\*cleanup\*/.test(w)));
+});
+
+test('a constraint dropped and added again under its name is one change', () => {
+  const replace = 'alter table public.control_shows drop constraint if exists control_shows_x_check;\nalter table public.control_shows add constraint control_shows_x_check check (true) not valid;';
+  assert.deepEqual(kinds(as.change, replace), []);
+  assert.ok(kinds(as.change, 'alter table public.control_shows drop constraint control_shows_x_check;').some((w) => /\*cleanup\*/.test(w)));
 });
 
 test('every shipped live-path migration from 0136 declares a kind that fits it', async () => {
