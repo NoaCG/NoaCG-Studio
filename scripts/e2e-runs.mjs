@@ -607,9 +607,12 @@ export function parsePosixProcesses(stdout = '') {
     }));
 }
 
-/** Every process on a POSIX machine, for the dev-server check only. Fails open to an empty table. */
+/**
+ * Every process on a POSIX machine, for the dev-server check only. Fails open to an empty table.
+ * `-ww`: without it `ps` cuts each line at $COLUMNS, dropping the `--port` the check needs.
+ */
 export function posixProcesses() {
-  const res = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
+  const res = spawnSync('ps', ['-ww', '-A', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true });
   return res.status === 0 && res.stdout ? parsePosixProcesses(res.stdout) : [];
 }
 

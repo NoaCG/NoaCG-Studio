@@ -15,6 +15,7 @@
 // The ARGUMENT-SPLITTING cases, which are the actual logic, are platform-neutral and always run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   allProcesses,
@@ -27,6 +28,7 @@ import {
   orphanedCodexTrees,
   orphanedDevServers,
   parsePosixProcesses,
+  posixProcesses,
   rootOfCommand,
   sameRoot,
   selfAndAncestors,
@@ -686,4 +688,19 @@ test('missing samples print unknown descendant/browser observations, never a zer
   const { run, after } = diagnosticFixture();
   const answers = diagnoseHolders([run], null, after);
   assert.match(describeHolderDiagnostics(answers), /descendants unknown, browsers unknown/);
+});
+
+test('POSIX: the real process table keeps whole command lines, whatever $COLUMNS says', onlyPosix, async () => {
+  const marker = `e2e-runs-width-${'x'.repeat(200)}-end`;
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)', marker], { stdio: 'ignore', windowsHide: true });
+  const columns = process.env.COLUMNS;
+  process.env.COLUMNS = '40';
+  try {
+    await new Promise((done) => setTimeout(done, 200));
+    const row = posixProcesses().find((p) => p.pid === child.pid);
+    assert.ok(row?.command.endsWith(marker), row?.command);
+  } finally {
+    if (columns === undefined) delete process.env.COLUMNS; else process.env.COLUMNS = columns;
+    child.kill();
+  }
 });
