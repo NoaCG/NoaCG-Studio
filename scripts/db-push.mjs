@@ -905,16 +905,21 @@ function clientRowLock(code, inserted, runs) {
   return null;
 }
 
-/** Where a statement or body inserts new rows, as `{ table, at }`. Only `insert ... values` counts:
- *  an upsert may overwrite a client's row, and an `insert ... select` may insert none. */
+/** Where a statement or body inserts new rows, as `{ table, at }`. Only a plain `insert ... values`
+ *  counts: an `insert ... select` may insert none, and with `on conflict` the row may be a client's. */
 const plainInserts = (code) =>
   [...code.matchAll(/\binsert into ([\w.]+)([^;]*)/g)]
-    .filter((m) => /\bvalues\b/.test(m[2]) && !/\bon conflict\b.*\bdo update\b/.test(m[2]))
+    .filter((m) => /^\s*(?:as \w+\s*)?(?:\([^)]*\)\s*)?(?:default\s+)?values\b/.test(m[2]) && !/\bon conflict\b/.test(m[2]))
     .map((m) => ({ table: bareName(m[1]), at: m.index }));
 
 /** A call of a live function, and the table references to take out before looking for one. */
 const LIVE_CALL = new RegExp(`(?<![\\w.])(?:public\\.)?(${LIVE_PATH_PREFIX}\\w+)\\s*\\(`);
-const LIVE_TABLE_REFERENCE = new RegExp(`\\b(?:insert into|update|delete from|from|join|into|table)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+(?!\\w|\\s*\\()`, 'g');
+const LIVE_TABLE_REFERENCE = new RegExp(
+  `\\b(?:(?:insert into|update|delete from|into|table)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+` +
+    // After FROM or JOIN a name followed by an argument list is a function called there.
+    `|(?:from|join)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+(?!\\w|\\s*\\())`,
+  'g',
+);
 
 /** Statements that may stand in a tail: catalog changes and settings, nothing that reads or writes
  *  rows or runs code now. */

@@ -914,6 +914,13 @@ test('what the first review found slips through stays refused', () => {
   assert.ok(pre("select * from public.control_send_seq(gen_random_uuid(), '{}'::jsonb);").some((w) => /call of control_send_seq/.test(w)));
   assert.ok(pre("do $$ begin update public.control_heads set seq = seq; insert into public.control_heads (show_id, seq) values (gen_random_uuid(), 1); end $$;").some((w) => /update control_heads. changes rows clients use/.test(w)));
   assert.ok(pre("do $$ begin insert into public.control_heads (show_id, seq) select gen_random_uuid(), 1 where false; update public.control_heads set seq = seq; end $$;").some((w) => /update control_heads/.test(w)));
+  // A call before the insert is a call on clients' rows; a column-list insert is no call at all.
+  assert.ok(pre("do $$ declare v uuid := gen_random_uuid(); begin perform public.control_send_seq(v, '{}'::jsonb); insert into public.control_shows (id) values (v); end $$;").some((w) => /call of control_send_seq/.test(w)));
+  assert.deepEqual(pre('insert into public.control_shows (id, title) select id, title from public.notes;'), []);
+  // Only a plain insert ... values owns rows: not one whose values hide in a subquery, nor an
+  // insert that may conflict with a client's row.
+  assert.ok(pre("insert into public.control_shows (id) select * from (values ('a')) v where false;\nupdate public.control_shows set title = 'x';").some((w) => /update control_shows/.test(w)));
+  assert.ok(pre("insert into public.control_shows (id) values ('a') on conflict do nothing;\nupdate public.control_shows set title = 'x';").some((w) => /update control_shows/.test(w)));
   // A merge in a do body writes rows clients use.
   assert.ok(pre("do $$ begin merge into public.control_shows s using (select 1) x on true when matched then update set name = 'x'; end $$;").some((w) => /merge into control_shows/.test(w)));
   // A setting with a trailing comment, or one the gate cannot read, is not ignored.
