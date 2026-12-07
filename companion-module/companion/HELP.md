@@ -6,7 +6,7 @@ Each press is run by the NoaCG operator page that answers the panel, exactly as 
 
 ### Install
 
-Companion 4.3 or later (the steps below use Companion 5.1's words). If **NoaCG: NoaCG Studio** is not in Companion's list of connections yet, download the module file (`noacg-studio-<version>.tgz`) from [noacg.studio/downloads](https://noacg.studio/downloads#companion) and import it: open **Modules**, press **Import module package** and choose the file. To go back to an earlier version, import that version's file the same way. A new Companion first shows its own welcome and What's New windows; finish or close them.
+Companion 4.3 or later (the steps below use Companion 5.1's words). If **NoaCG: NoaCG Studio** is not in Companion's list of connections yet, download the module file (`noacg-studio-<version>.tgz`) from [noacg.studio/tools](https://noacg.studio/tools#companion) and import it: open **Modules**, press **Import module package** and choose the file. To go back to an earlier version, import that version's file the same way. A new Companion first shows its own welcome and What's New windows; finish or close them.
 
 ### Set it up
 
@@ -29,7 +29,7 @@ The production page's header says whether Companion is connected. The module rep
 | Companion connecting            | Wait. The module connects by itself, also after a network drop or a NoaCG update; its keys work once this turns green.                                          |
 | Companion not seen since a time | Check that Companion is running and online. The module retries by itself, also when Companion started before the network was up.                                |
 | Panel key refused, pair again   | The panel was revoked on the page. Press **Pair again** in the page's panel dialog, clear **Panel key** in Companion and type the new code. No download needed. |
-| Companion needs an update       | Download the new module file from [noacg.studio/downloads](https://noacg.studio/downloads#companion) and import it. Your pairing and keys stay.                 |
+| Companion needs an update       | Download the new module file from [noacg.studio/tools](https://noacg.studio/tools#companion) and import it. Your pairing and keys stay.                 |
 
 Only "Companion needs an update" needs a new module download. Pairing again never does: the module holds no key of NoaCG's own, and finds NoaCG again by itself when NoaCG changes its access key. In Companion the same is said on the connection: "Panel key revoked. Pair again." for a refused key, "Update the NoaCG module" for an update.
 
