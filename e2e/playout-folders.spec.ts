@@ -2,7 +2,7 @@
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
 // covers: src/components/home/OscCueEditor.tsx, src/control/oscSend.ts, src/model/controlCue.ts
-// covers: src/components/home/HttpCueEditor.tsx, src/control/httpSend.ts
+// covers: src/components/home/HttpCueEditor.tsx, src/control/httpSend.ts, src/control/controlSend.ts
 // covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts

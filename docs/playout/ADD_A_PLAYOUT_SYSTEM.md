@@ -101,7 +101,7 @@ layer or input (most video mixers) is closest to vMix or OBS. A system with its 
 library and an HTTP API is closest to OGraf. A fire-and-forget cue to a device is closest to OSC,
 which is a cue kind (`CueKind` is `'control'`), not an adapter. The HTTP cue is the second control
 cue: a new kind of control cue adds a record type to `ControlRecord`, a Bridge route behind a new
-`BridgeFeature` word, and a branch in `src/control/httpSend.ts` `controlBlocker` and
+`BridgeFeature` word, and a branch in `src/control/controlSend.ts` `controlBlocker` and
 `controlRowSummary` and in the page's `controlTake`.
 
 ## 5. Test without the device

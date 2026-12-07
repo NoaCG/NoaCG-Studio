@@ -332,7 +332,8 @@ import { loadReadyMemory, saveReadyMemory } from '../../model/readyMemory';
 import { usePrepareForLive } from '../control/PrepareForLive';
 import { isControlCue, isGraphicCue, isServerCue } from '../../model/controlCue.ts';
 import { oscNote, oscRequest, sendIds } from '../../control/oscSend';
-import { controlBlocker, httpControlOf, httpNote, httpRequest } from '../../control/httpSend';
+import { httpControlOf, httpNote, httpRequest } from '../../control/httpSend';
+import { controlBlocker } from '../../control/controlSend';
 import OscCueEditor from './OscCueEditor';
 import HttpCueEditor from './HttpCueEditor';
 
@@ -5647,7 +5648,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         )}
 
         {/* An HTTP cue: one request to a device, never on air (home/HttpCueEditor). */}
-        {editingCue && isControlCue(editingCue) && httpControlOf(editingCue) && (
+        {editingCue && httpControlOf(editingCue) && (
           <HttpCueEditor
             key={editingCue.id}
             show={show}

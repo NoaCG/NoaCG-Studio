@@ -19,7 +19,7 @@ import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
-import { destinationRefusal, OSC_DEADLINE_MS, OSC_SEND_ID_TTL_MS, SendBucket } from './osc.js';
+import { destinationRefusal, OSC_DEADLINE_MS, SendBucket, SendGate, withDeadline } from './osc.js';
 
 export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 export type HttpMethod = (typeof HTTP_METHODS)[number];
@@ -28,7 +28,6 @@ export const HTTP_MAX_URL = 2048;
 export const HTTP_MAX_BODY_BYTES = 8192;
 /** How long a send may take from receipt to the device's answer. */
 export const HTTP_ANSWER_MS = 3000;
-const HTTP_SEND_ID_MAX = 2048;
 /** How long finding the device's address may take, from receipt. */
 export const HTTP_LOOKUP_MS = 1500;
 /** Cloud metadata services (AWS, Azure, GCP, Alibaba, ECS tasks): never a studio device. */
@@ -187,26 +186,23 @@ const realIo: HttpCueIo = {
 
 export class HttpCueSender {
   private readonly io: HttpCueIo;
-  private readonly seen = new Map<string, { at: number; outcome: Promise<HttpCueOutcome> }>();
-  private readonly bucket: SendBucket;
+  private readonly gate: SendGate<HttpCueOutcome>;
 
   /** `bucket` is the OSC sender's, so the two kinds share one flood limit. */
   constructor(private readonly allowPublic: boolean, io: Partial<HttpCueIo> = {}, bucket?: SendBucket) {
     this.io = { ...realIo, ...io };
-    this.bucket = bucket ?? new SendBucket(this.io.now);
+    this.gate = new SendGate(this.io.now, bucket ?? new SendBucket(this.io.now));
   }
 
   /** Send one request, or answer the outcome of the first request that carried this send id.
    *  `repeat` says the answer is that earlier outcome and nothing was sent now. */
   send(request: HttpCueRequest, receivedAt?: number): Promise<HttpCueOutcome & { repeat?: true }> {
     const now = this.io.now();
-    this.forget(now);
-    const earlier = this.seen.get(request.sendId);
-    if (earlier) return earlier.outcome.then((o) => ({ ...o, repeat: true as const }));
-    if (!this.bucket.take()) return Promise.resolve({ ok: false, error: new HttpCueError('Too many HTTP sends at once. Nothing was sent.', 'refused') });
-    const outcome = this.run(request, Math.min(now, receivedAt ?? now));
-    this.seen.set(request.sendId, { at: now, outcome });
-    return outcome;
+    return this.gate.send(
+      request.sendId,
+      () => this.run(request, Math.min(now, receivedAt ?? now)),
+      () => ({ ok: false, error: new HttpCueError('Too many HTTP sends at once. Nothing was sent.', 'refused') }),
+    );
   }
 
   private async run(request: HttpCueRequest, startedAt: number): Promise<HttpCueOutcome> {
@@ -218,10 +214,11 @@ export class HttpCueSender {
       const left = () => OSC_DEADLINE_MS - (this.io.now() - startedAt);
       // A device name (often `.local`, by mDNS) may take longer to find than OSC's half second.
       const lookupLeft = () => HTTP_LOOKUP_MS - (this.io.now() - startedAt);
+      const lookupLate = () => new HttpCueError(`Finding ${host} took too long, so nothing was sent.`, 'unreachable');
       if (left() < 0) throw new HttpCueError('The request took too long to arrive, so nothing was sent.', 'unreachable');
       let ip: string;
       try {
-        ip = await deadline(this.io.resolve(host), lookupLeft());
+        ip = await withDeadline(this.io.resolve(host), lookupLeft(), lookupLate, lookupLate);
       } catch (e) {
         throw e instanceof HttpCueError ? e : new HttpCueError(`${host} could not be found on the network.`, 'unreachable');
       }
@@ -230,7 +227,7 @@ export class HttpCueSender {
       // device lives on those addresses.
       const refused = CLOUD_METADATA.has(ip) ? `${ip} is a cloud metadata service, not a studio device.` : destinationRefusal(ip, this.allowPublic, 'HTTP');
       if (refused) throw new HttpCueError(refused, 'refused');
-      if (lookupLeft() < 0) throw new HttpCueError(`Finding ${host} took too long, so nothing was sent.`, 'unreachable');
+      if (lookupLeft() < 0) throw lookupLate();
       const to = `${ip}:${url.port || (url.protocol === 'https:' ? 443 : 80)}`;
       const answer = await this.io.send(request, url, ip, HTTP_ANSWER_MS - (this.io.now() - startedAt));
       const line = `${answer.status}${answer.statusText ? ` ${answer.statusText}` : ''}`;
@@ -241,19 +238,5 @@ export class HttpCueSender {
       return { ok: false, error: e instanceof HttpCueError ? e : new HttpCueError(String(e), 'uncertain') };
     }
   }
-
-  private forget(now: number): void {
-    for (const [id, entry] of this.seen) {
-      if (now - entry.at <= OSC_SEND_ID_TTL_MS && this.seen.size <= HTTP_SEND_ID_MAX) break;
-      this.seen.delete(id);
-    }
-  }
 }
 
-function deadline<T>(work: Promise<T>, ms: number): Promise<T> {
-  if (ms <= 0) return Promise.reject(new HttpCueError('Finding the device took too long, so nothing was sent.', 'unreachable'));
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new HttpCueError('Finding the device took too long, so nothing was sent.', 'unreachable')), ms);
-    work.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
-  });
-}

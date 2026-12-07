@@ -1432,15 +1432,13 @@ export function addShowCue(
   return { shows, cueId, error };
 }
 
-/** Append an OSC cue (docs/work-specs/osc-control-cues/spec.md D2): a control cue with no graphic
- *  and no server item, sending to `destinationId` ('' while the production has none). `after` puts
- *  it right after that cue, in that cue's folder, as addShowCue does. */
-export function addOscCue(showId: string, destinationId: string, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+/** Append a control cue holding `control`: no graphic and no server item. `after` puts it right
+ *  after that cue, in that cue's folder, as addShowCue does. */
+function addControlCue(showId: string, label: string, control: ControlRecord, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
   const id = uuid();
-  const control = emptyOscControl(destinationId);
   let cueId: string | null = null;
   const { shows, error } = patchShowChecked(showId, (show) => {
-    const cue: ShowCue = { id, sourceId: '', source: 'control', label: 'OSC cue', values: {}, control: { ...control, args: [] } };
+    const cue: ShowCue = { id, sourceId: '', source: 'control', label, values: {}, control: structuredClone(control) };
     show.cues = after === undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
     cueId = id;
     return true;
@@ -1448,19 +1446,15 @@ export function addOscCue(showId: string, destinationId: string, after?: string)
   return { shows, cueId: error ? null : cueId, error };
 }
 
-/** Append an HTTP cue (issue #3151): a control cue that sends one request through NoaCG Bridge.
- *  `after` puts it right after that cue, in that cue's folder, as addOscCue does. */
+/** Append an OSC cue (docs/work-specs/osc-control-cues/spec.md D2), sending to `destinationId`
+ *  ('' while the production has none). */
+export function addOscCue(showId: string, destinationId: string, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
+  return addControlCue(showId, 'OSC cue', emptyOscControl(destinationId), after);
+}
+
+/** Append an HTTP cue (issue #3151): one request through NoaCG Bridge. */
 export function addHttpCue(showId: string, after?: string): { shows: Show[]; cueId: string | null; error: string | null } {
-  const id = uuid();
-  const control = emptyHttpControl();
-  let cueId: string | null = null;
-  const { shows, error } = patchShowChecked(showId, (show) => {
-    const cue: ShowCue = { id, sourceId: '', source: 'control', label: 'HTTP cue', values: {}, control: { ...control } };
-    show.cues = after === undefined ? appendCue(show.cues ?? [], cue) : insertAfter(show.cues ?? [], after, cue);
-    cueId = id;
-    return true;
-  }, false, undefined, undefined, undefined, undefined, undefined, new Map([[id, JSON.stringify(control)]]));
-  return { shows, cueId: error ? null : cueId, error };
+  return addControlCue(showId, 'HTTP cue', emptyHttpControl(), after);
 }
 
 /** Replace a control cue's message (OSC or HTTP) with `control`, as the editor holds it. Refused for

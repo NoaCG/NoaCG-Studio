@@ -1,4 +1,4 @@
-// guards: src/control/httpSend.ts, src/model/controlCue.ts, src/control/playoutLink.ts, src/control/takeBlockers.ts, src/control/oscMarks.ts
+// guards: src/control/httpSend.ts, src/control/controlSend.ts, src/model/controlCue.ts, src/control/playoutLink.ts, src/control/takeBlockers.ts, src/control/oscMarks.ts
 //
 // AN HTTP CUE'S TAKE (issue #3151), run in Node: what one press sends and why it would not, the
 // record an older or newer build keeps unchanged, the row's summary, and the page's call to the
@@ -9,7 +9,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { controlBlocker, controlRowSummary, httpBlocker, httpNote, httpRequest, httpRowSummary } = await import('../src/control/httpSend.ts');
+const { httpBlocker, httpNote, httpRequest, httpRowSummary } = await import('../src/control/httpSend.ts');
+const { controlBlocker, controlRowSummary } = await import('../src/control/controlSend.ts');
 const { controlFrozen, controlKeep, controlReadOnly, httpControlProblem, readControl } = await import('../src/model/controlCue.ts');
 const { takeBlockerFor } = await import('../src/control/takeBlockers.ts');
 const { forgetBridges, sendHttp } = await import('../src/control/playoutLink.ts');
