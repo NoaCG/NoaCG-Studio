@@ -31,7 +31,7 @@ async function stylesheet(dir: string): Promise<{ file: string; css: string; ref
  */
 export async function addGoogleFont(family: string, dir: string, fetchFn: Fetch): Promise<FontPlan & { stylesheet: string }> {
   const sheet = await stylesheet(dir);
-  if (!sheet) throw new UsageError(`${dir} has no css/template.css, so it is not a graphic package. Scaffold one first, or name the package folder.`);
+  if (!sheet) throw new UsageError(`${dir} has no css/template.css (or template.css), so it is not a graphic package. Scaffold one first, or name the package folder.`);
   const { css, file } = sheet;
   if (declaresFamily(css, family)) throw new FontRefused(`${file} already has an @font-face for "${family}". Nothing was changed.`);
   const plan = await planGoogleFont(family, fetchFn, sheet.refPrefix);

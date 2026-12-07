@@ -17,7 +17,8 @@ the weights, and whether the digits hold one width for live numbers. `noacg font
 <dir>` puts a Google font into a graphic: it downloads the files into `fonts/`, writes the font's
 licence beside them and into the stylesheet, and adds the `@font-face` rules, so you no longer copy
 fonts or their licence by hand. It refuses a family whose open licence it cannot check, and then
-writes nothing. Listing the faces needs a NoaCG deployment that has this change.
+writes nothing. Listing the faces needs a NoaCG deployment from this release on; an older one
+says it cannot list its fonts yet.
 
 `noacg scaffold --svg <file.svg>` makes a graphic from your own SVG artwork, the way the studio's
 import does: the layer names decide the fields and any behaviour. A vote board drawn with

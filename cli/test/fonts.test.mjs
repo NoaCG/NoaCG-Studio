@@ -184,6 +184,15 @@ for (const [what, routes, reason] of refusals) {
   });
 }
 
+test('a network that fails is a refusal naming the host, with nothing written', async () => {
+  const dir = await packageDir();
+  const down = async () => {
+    throw new TypeError('fetch failed');
+  };
+  await assert.rejects(addGoogleFont('Lexend', dir, down), (e) => e instanceof FontRefused && /raw\.githubusercontent\.com could not be reached/.test(e.message));
+  assert.deepEqual(await listFiles(dir), ['css', 'css/template.css']);
+});
+
 test('fonts add refuses a family template.css already declares, and a folder that is not a package', async () => {
   const dir = await packageDir();
   const { fetchFn } = fixture(lexendRoutes());

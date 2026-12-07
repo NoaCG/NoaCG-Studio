@@ -21,7 +21,7 @@
 //
 // Network goes through `fetch` passed in, so the tests run against a local fixture.
 
-export type Fetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<{ ok: boolean; status: number; text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> }>;
+export type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> }>;
 
 const REPO = 'https://raw.githubusercontent.com/google/fonts/main';
 
@@ -129,8 +129,18 @@ export interface FontPlan {
 /** A refusal: the family could not be license-checked or fetched. Exit 1, nothing written. */
 export class FontRefused extends Error {}
 
+/** One request, with a deadline. A network that fails or stalls is a refusal naming the host,
+ *  not a crash: nothing has been written yet when any request is made. */
+async function get(fetchFn: Fetch, url: string, headers?: Record<string, string>): ReturnType<Fetch> {
+  try {
+    return await fetchFn(url, { headers, signal: AbortSignal.timeout(30_000) });
+  } catch (e) {
+    throw new FontRefused(`${new URL(url).host} could not be reached (${e instanceof Error ? e.message : String(e)}), so nothing was added.`);
+  }
+}
+
 async function getText(fetchFn: Fetch, url: string): Promise<string | null> {
-  const res = await fetchFn(url);
+  const res = await get(fetchFn, url);
   return res.ok ? res.text() : null;
 }
 
@@ -172,7 +182,7 @@ export async function planGoogleFont(family: string, fetchFn: Fetch, refPrefix =
   // 2. The files: one variable file per subset, or one per upright static weight.
   const axis = meta.wght ? `${meta.wght[0]}..${meta.wght[1]}` : (meta.weights.length ? meta.weights : [400]).join(';');
   const name = encodeURIComponent(meta.name).replace(/%20/g, '+');
-  const cssRes = await fetchFn(`https://fonts.googleapis.com/css2?family=${name}:wght@${axis}&display=swap`, { headers: { 'User-Agent': BROWSER_UA } });
+  const cssRes = await get(fetchFn, `https://fonts.googleapis.com/css2?family=${name}:wght@${axis}&display=swap`, { 'User-Agent': BROWSER_UA });
   if (!cssRes.ok) throw new FontRefused(`Google Fonts answered ${cssRes.status} for "${meta.name}".`);
   const faces = parseCss2(await cssRes.text()).filter((f) => (SUBSETS as readonly string[]).includes(f.subset));
   if (!faces.length) throw new FontRefused(`Google Fonts offered no latin woff2 file for "${meta.name}".`);
@@ -187,7 +197,7 @@ export async function planGoogleFont(family: string, fetchFn: Fetch, refPrefix =
     for (const face of faces.filter((f) => f.subset === subset)) {
       const weightPart = meta.wght ? '' : `-${face.weight}`;
       const path = `fonts/${stem}${weightPart}-${subset}.woff2`;
-      const res = await fetchFn(face.url);
+      const res = await get(fetchFn, face.url);
       if (!res.ok) throw new FontRefused(`The ${subset} file of "${meta.name}" answered ${res.status}.`);
       files.push({ path, bytes: new Uint8Array(await res.arrayBuffer()) });
       blocks.push(
