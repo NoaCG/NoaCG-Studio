@@ -13,9 +13,6 @@
 // At a design's own sample no word breaks, so it changes nothing about the drawn frame.
 import { lateFaceRefitJs } from './lateFace';
 
-/** The marker a template carries when it ships this runtime. */
-export const KEEP_WORDS_FIT_MARKER = 'function fitKeptWords';
-
 /**
  * The emitted runtime for the lines `selector` matches. ES5 and commented: it ships in the
  * operator's own template.js.
@@ -23,7 +20,10 @@ export const KEEP_WORDS_FIT_MARKER = 'function fitKeptWords';
 export function keepWordsFitJs(selector: string): string {
   return `// Keep every word of a name on one row: shrink the line before a word breaks (#3108).
 // A word may still break once the line is at the type floor; a name is never cut or hidden.
-var KEEP_WORDS_LINES = ${JSON.stringify(selector)};
+// The lines are kept in a shared list, as the stage fit keeps its panels: if two graphics'
+// runtimes ever share one script, the copy declared last still fits both.
+var KEEP_WORDS_LINES = (window.__noacgKeepWordsLines = window.__noacgKeepWordsLines || []);
+if (KEEP_WORDS_LINES.indexOf(${JSON.stringify(selector)}) < 0) KEEP_WORDS_LINES.push(${JSON.stringify(selector)});
 var KEEP_WORDS_MIN = 0.55;        // never below 55% of the size the design asks for…
 var KEEP_WORDS_FLOOR_PX = 20;     // …nor below the 20px type floor (the stage fit's floor too)
 
@@ -43,7 +43,10 @@ function keptWordOverflow(el) {
     + (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.borderRightWidth) || 0));
   if (!(room > 0)) return 0;                        // not laid out (hidden, or not yet in the DOM)
   var range = document.createRange();
-  var words = /[^\\s-]+-?/g;                    // a hyphen stays with the word it ends
+  // A word runs to a space, a hyphen, a dash or a slash, where a line may break anyway (the
+  // mark stays with the word it ends). CJK and Thai set no spaces between words and break
+  // between characters legitimately, so they never count as one long word.
+  var words = /[^\\s\\-\\u2010-\\u2015\\/\\u00ad\\u200b\\u0e00-\\u0e7f\\u3000-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff\\uff00-\\uffef]+[-\\u2010-\\u2015\\/]?/g;
   var worst = 0;
   var m;
   while ((m = words.exec(text.data))) {
@@ -64,34 +67,51 @@ function keptWordOverflow(el) {
 
 function fitOneKeptLine(el) {
   el.style.fontSize = '';                       // back to the design size before measuring
+  el.noacgKeptSize = '';
   var design = parseFloat(window.getComputedStyle(el).fontSize);
   if (!design) return;
   var floor = Math.max(design * KEEP_WORDS_MIN, Math.min(design, KEEP_WORDS_FLOOR_PX));
   for (var pass = 0; pass < 4; pass++) {
     var over = keptWordOverflow(el);
-    if (over <= 1) return;                      // every word on one row
+    if (over <= 1) break;                       // every word on one row
     var current = parseFloat(window.getComputedStyle(el).fontSize);
     // A hair under the ratio: tracking and hinting do not scale exactly with the size.
     var next = Math.max(floor, current * 0.99 / over);
-    if (next >= current) return;
+    if (next >= current) break;
     el.style.fontSize = next + 'px';
-    if (next === floor) return;                 // at the floor: as small as it may go
+    if (next === floor) break;                  // at the floor: as small as it may go
   }
+  el.noacgKeptSize = el.style.fontSize;         // what this fit set, so a wipe can be told apart
+}
+
+// A reset or snap clears every inline style the graphic carries, the fitted size with it, and
+// no text changes to say so. An entrance writes styles on the same lines every frame, so a
+// style change refits only when the size this fit set is gone.
+function keptWordsChanged(records) {
+  for (var i = 0; i < records.length; i++) {
+    var el = records[i].target;
+    if (records[i].type !== 'attributes') return true;
+    if (el.noacgKeptSize !== undefined && el.style.fontSize !== el.noacgKeptSize) return true;
+  }
+  return false;
 }
 
 var keptWordsWatch = null;
 function fitKeptWords() {
   if (keptWordsWatch) keptWordsWatch.disconnect();
-  var lines = document.querySelectorAll(KEEP_WORDS_LINES);
+  var lines = document.querySelectorAll(KEEP_WORDS_LINES.join(', '));
   for (var i = 0; i < lines.length; i++) fitOneKeptLine(lines[i]);
-  // Refit whenever a value lands in a line, whoever wrote it: update(), a playout's own
-  // writer, a reset. Watching the text rather than hooking update() keeps update() untouched.
+  // Refit whenever a value lands in a line, whoever wrote it (update(), a playout's own writer),
+  // or a reset wipes the size. Watching the line rather than hooking update() keeps update()
+  // and the reset untouched.
   if (!keptWordsWatch && typeof MutationObserver === 'function') {
-    keptWordsWatch = new MutationObserver(fitKeptWords);
+    keptWordsWatch = new MutationObserver(function (records) {
+      if (keptWordsChanged(records)) fitKeptWords();
+    });
   }
   if (keptWordsWatch) {
     for (var j = 0; j < lines.length; j++) {
-      keptWordsWatch.observe(lines[j], { childList: true, characterData: true, subtree: true });
+      keptWordsWatch.observe(lines[j], { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['style'] });
     }
   }
 }

@@ -284,6 +284,6 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
 
   // Unscoped, the design this was written for has to be among the checked, or a rename of the
   // marker would turn the gate vacuous while it still read green.
-  if (!ONLY_DESIGNS) expect(result.checked, 'designs carrying the keep-words rule').toEqual(expect.arrayContaining(['lt59', 'ls03', 'vs01', 'sb12', 'card52']));
+  if (!ONLY_DESIGNS && !ONLY_CATEGORIES) expect(result.checked, 'designs carrying the keep-words rule').toEqual(expect.arrayContaining(['lt59', 'ls03', 'vs01', 'sb12', 'card52']));
   expect(result.breaks.join('\n'), `a kept-words name line broke a word or left its panel in ${result.checked.join(', ')}`).toBe('');
 });
