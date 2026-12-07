@@ -568,12 +568,13 @@ const NAME_TITLE = /\b(name|player|guest|speaker|presenter|host|contestant|athle
 const NOT_A_NAME = /\b(tag|code|abbr\w*|short|role|colou?r|logo|crest|show|service)\b|[(:|]/i;
 
 /** A text field's stress value: its own words twice, or, for a name-shaped field whose doubled
- *  default is still shorter than a long real name, that name in the default's case. */
+ *  default is empty or still shorter than a long real name, that name in the default's case. */
 function stressTextField(title: string, value: string): string {
   const doubled = value ? stressText(value) : 'Stress value stress value';
   if (NOT_A_NAME.test(title)) return doubled;
   const long = TEAM_TITLE.test(title) ? LONG_TEAM : NAME_TITLE.test(title) ? LONG_PERSON : null;
-  if (!long || doubled.length >= long.length) return doubled;
+  // An empty name field gets the name, not the generic placeholder.
+  if (!long || (value && doubled.length >= long.length)) return doubled;
   return value && value === value.toUpperCase() && value !== value.toLowerCase() ? long.toUpperCase() : long;
 }
 
