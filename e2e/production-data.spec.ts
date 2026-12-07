@@ -201,8 +201,10 @@ async function countShowSaves(data: Page): Promise<void> {
   await awaitDurableReady(data);
   await data.evaluate(async () => {
     const { durable } = await __noacgImport('/src/model/durableStore.ts');
-    const w = window as unknown as { __showSaves?: number };
+    const w = window as unknown as { __showSaves?: number; __showSavesWrapped?: boolean };
     w.__showSaves = 0;
+    if (w.__showSavesWrapped) return; // a second call only zeroes the count
+    w.__showSavesWrapped = true;
     const setItem = durable.setItem.bind(durable);
     durable.setItem = (key: string, value: string) => {
       if (key === 'spx-gfx-shows') w.__showSaves = (w.__showSaves ?? 0) + 1;
@@ -492,6 +494,7 @@ test('a guest row loads into a lower third and airs on Take; editing or deleting
   // The source moves: the row is edited, then deleted. What is on air stays as it was taken.
   const rows = data.locator('.pd-dataset tbody tr');
   await rows.nth(1).locator('td input').nth(1).fill('Assistant referee');
+  await rows.nth(1).locator('td input').nth(1).blur(); // a table box saves when the edit is over (#792)
   await settleDurableWrites(data);
   await expect(page.getByTestId('cue-load-row').locator('option', { hasText: 'Guests: Leo Berg' })).toHaveCount(1);
   expect(await data.evaluate(async () => {

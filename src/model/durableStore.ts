@@ -482,6 +482,11 @@ function idbWrite(target: IDBDatabase, entries: [string, string | null][], libra
           }
           cursor.continue();
         };
+      } else {
+        // Commit NOW rather than when the event loop next goes idle: a save made while the page
+        // is closing (a box's last edit on `pagehide`) never reaches that idle moment, and the
+        // browser drops a transaction that has not asked to commit (#792).
+        tx.commit?.();
       }
     } catch (e) {
       // A synchronous throw from put() (a quota refusal can surface this way) aborts the
