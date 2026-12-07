@@ -1248,7 +1248,7 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
 });
 
 test('the EXPORTED controller editor presses through the live-press rule: counted from air, kept only when the relay takes them, held in order (#1727)', async ({ page, context }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(120_000);
   await page.goto('/app');
   await page.keyboard.press('Escape');
   const b64 = await page.evaluate(async () => {
