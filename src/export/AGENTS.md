@@ -132,6 +132,15 @@ export-time reflow, stretching, or cropping.
   preview is visible, and the entrance would run off air again. Once anything else calls play()
   or stop() (the panel, the relay), the block stops following program, so a cut never undoes the
   operator's Take or Stop. Pinned by the OBS case in e2e/exports.spec.ts.
+  **NoaCG Bridge in OBS** (docs/work-specs/bridge-obs-adapter/spec.md, AC-4): the file also carries
+  the OBS EVENT block (control/obsEventReceiver.ts, script id `noacg-obs-event`, after the
+  autoplay) and, right after `<head>`, the `noacg-graphic` meta (common.ts `injectGraphicMeta`)
+  the Bridge reads from the first 64 KB to know the page answers. Only this target writes the
+  meta: a page without the block must not promise it. The block applies obs-browser's `noacg`
+  CustomEvent `msgs` for its own name and `?stream=` through the relay's command path, also over
+  file://, and holds commands until fonts and sounds are ready so the autoplay's baked values
+  never land on a take. A Bridge command is not in the relay's log, so on an http `?stream=`
+  instance a relay boot recovery replays relay rows only. Pinned by the noacg event case there.
 - **targets/h2r.ts** - H2R Custom HTML: GDD block from DataFields + play()-toggle shim.
 - **targets/casparcg.ts** - selfContained + JSON/XML data shim. Receiver + controlpanel.html
   bundled (`inlineAssets`, because the package is one file). **It carried neither until

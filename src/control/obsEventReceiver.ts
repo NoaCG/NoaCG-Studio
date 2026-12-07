@@ -1,0 +1,73 @@
+// The OBS EVENT receiver: a marked, commented, DELETABLE block appended to an exported overlay
+// graphic so NoaCG Bridge's OBS adapter can drive it (docs/work-specs/bridge-obs-adapter/spec.md,
+// "The page side: the `noacg` event"). The Bridge sends obs-websocket's CallVendorRequest to
+// obs-browser's `emit_event`, and obs-browser dispatches it to every browser source page as a DOM
+// CustomEvent named `noacg` with the envelope in `detail`:
+//
+//   { v: 1, graphic: '<graphic name>', stream?: 'program' | 'preview', msgs: [ … ] }
+//
+// `msgs` are the relay's own vocabulary, applied in order through the relay's command path
+// (control/localReceiver.ts applyMessageJs). Every source hears every event, so the block keeps
+// only those for its own graphic name and stream.
+//
+// Unlike the relay it works over file:// too: a Local file browser source is OBS's common case.
+// Outside OBS nothing dispatches the event, so the block is inert there.
+
+import { applyMessageJs } from './localReceiver.ts';
+
+const OPEN = '/* == OBS EVENT (NoaCG) — edit or delete this whole block == */';
+const CLOSE = '/* == END OBS EVENT == */';
+
+/** The DOM event name, the Bridge's `OBS_EVENT_NAME` (cli/src/playout/adapters/obs.ts). */
+export const OBS_EVENT_NAME = 'noacg';
+
+/** A string as a JS literal that is safe inside an inline <script> (no `</script>` in a name). */
+function scriptLiteral(value: string): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+export function obsEventReceiverJs(graphicName: string): string {
+  return `${OPEN}
+// Drive this graphic from NoaCG Bridge inside OBS (or from Companion's OBS "Send Vendor
+// Request": vendor obs-browser, request emit_event, event_name "${OBS_EVENT_NAME}"). The event's
+// data is { v: 1, graphic, stream, msgs }; this block applies msgs for this graphic and stream,
+// in order: update/play/stop/next/event/snap. Delete the whole block to opt out.
+(function () {
+  var GRAPHIC = ${scriptLiteral(graphicName)};
+  var STREAM = 'program';
+  try {
+    var q = new URLSearchParams(location.search).get('stream');
+    if (q) STREAM = q;
+  } catch (e) { /* very old engine — program feed */ }
+${applyMessageJs(false)}
+
+  // Commands that arrive while the page is still starting are held until the autoplay above has
+  // drawn its baked values (fonts and sounds ready), so a take is never overwritten by them. Its
+  // play then goes through the autoplay's hand-over, so OBS's own cuts stop moving the graphic.
+  var held = [];
+  var ready = false;
+  function begin() {
+    if (ready) return;
+    ready = true;
+    for (var i = 0; i < held.length; i++) apply(held[i]);
+    held = null;
+  }
+  window.addEventListener(${scriptLiteral(OBS_EVENT_NAME)}, function (e) {
+    var d = e && e.detail;
+    if (!d || d.v !== 1 || d.graphic !== GRAPHIC || (d.stream || 'program') !== STREAM) return;
+    if (!d.msgs || typeof d.msgs.length !== 'number') return;
+    for (var i = 0; i < d.msgs.length; i++) {
+      if (ready) apply(d.msgs[i]);
+      else held.push(d.msgs[i]);
+    }
+  });
+  function started() {
+    var fonts = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+    var sounds = typeof noacgSoundPrepare === 'function' ? noacgSoundPrepare() : Promise.resolve();
+    Promise.all([fonts, sounds]).then(begin, begin);
+  }
+  if (document.readyState === 'complete') started();
+  else window.addEventListener('load', started);
+})();
+${CLOSE}`;
+}

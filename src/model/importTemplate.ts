@@ -172,12 +172,12 @@ export function importHtmlTemplate(
     // And its text script (export/spxText.ts), which the CasparCG single file carries too.
     if (/noacg-spx-text/.test(attrs)) return '';
     // And what a single-file target runs after the template's JS (export/selfContained.ts
-    // TargetScript): CasparCG's data shim, H2R's on/off toggle, the overlay's relay receiver and
-    // autoplay, and a production's baked place and size (control/appearanceRuntime.ts bakeAppearance).
+    // TargetScript): CasparCG's data shim, H2R's on/off toggle, the overlay's relay receiver,
+    // OBS event block and autoplay, and a production's baked place and size (control/appearanceRuntime.ts bakeAppearance).
     // Kept, each came back as the graphic's code and stacked on every round trip (#901);
     // the autoplay block reads SPXGCTemplateDefinition, so the test below kept it in the HTML.
     // H2R's GDD block is written again from the fields too (export/targets/h2r.ts gddScript).
-    if (/noacg-(caspar-data|h2r-toggle|h2r-gdd|local-receiver|overlay-autoplay|appearance)\b/.test(attrs)) return '';
+    if (/noacg-(caspar-data|h2r-toggle|h2r-gdd|local-receiver|overlay-autoplay|obs-event|appearance)\b/.test(attrs)) return '';
     if (/SPXGCTemplateDefinition/.test(body)) return full;
     // A block that is not classic JavaScript keeps its tag. A module script: import/export only
     // parse as a module, so moving the body into the classic JS pane manufactures a syntax error
@@ -194,6 +194,9 @@ export function importHtmlTemplate(
   // Standard external refs (css/template.css, js/gsap.min.js, js/template.js) so the
   // exported package works — no-ops when they already exist or there is no <head>.
   html = ensureExternalRefs(html);
+  // The overlay's OBS marker (export/common.ts injectGraphicMeta) promises the OBS event block,
+  // which was just dropped: the overlay export writes both again, and no other target may carry it.
+  html = html.replace(/[ \t]*<meta\b(?=[^>]*\bname=["']noacg-graphic["'])[^>]*>\n?/gi, '');
 
   const name = (raw.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1]?.trim() || baseName(fileName);
   const parsed = parseDefinition(html);
