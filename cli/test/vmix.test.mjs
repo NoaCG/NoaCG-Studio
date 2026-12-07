@@ -3582,3 +3582,37 @@ test('vMix ending: Clear with a fade on a playing clip, and Loop on a trimmed on
   // Read at 2810 ms, within a frame of the fade's start: the fade runs the 190 ms left to the out point.
   assert.deepEqual(f.sent(), ['SetVolumeFade 0,190', 'SetAlpha 148', 'SetAlpha 40', 'SetAlpha 0', 'Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0']);
 });
+
+test('vMix a faded Out stops when the operator replaces the clip in vMix, and clears nothing', async t => {
+  const f = await timedFixture(t);
+  assert.equal((await f.take('clip A.mp4')).ok, true);
+  assert.equal((await f.adapter.act(f.target, { verb: 'out', slot: f.player(), fadeOut: 0.24 })).ok, true);
+  f.sent();
+  await f.advance(80);
+  assert.deepEqual(f.sent(), ['SetAlpha 170']);
+  // The operator selects another file in vMix itself, mid-fade.
+  const clips = f.clips();
+  clips.list = [join(f.root, 'clip B.mp4')];
+  clips.selectedIndex = 1;
+  await f.advance(400);
+  assert.deepEqual(f.sent(), []);
+  assert.deepEqual(clips.list, [join(f.root, 'clip B.mp4')]);
+});
+
+test('vMix a refused SetGain still leaves the level to be reset by the next Take', async t => {
+  let refuseGain = true;
+  const f = await timedFixture(t, {
+    hook(line, socket) {
+      if (!refuseGain || !line.startsWith('FUNCTION SetGain ')) return false;
+      refuseGain = false;
+      socket.write('FUNCTION ER Gain refused\r\n');
+      return true;
+    },
+  });
+  const faded = await f.take('clip A.mp4', { playback: { fadeIn: 0.4 } });
+  assert.equal(faded.ok, false);
+  assert.equal(f.clips().volume, 0);
+  f.sent();
+  assert.equal((await f.take('clip B.mp4')).ok, true);
+  assert.deepEqual(f.sent().filter(name => /^Set(Volume|Gain) /.test(name)), ['SetVolume 100', 'SetGain 0']);
+});

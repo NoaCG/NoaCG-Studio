@@ -348,26 +348,29 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     return sent;
   }
 
+  /** Read vMix and reconcile the take's own input, by key: gone, no longer a Video List or another
+   *  selection ends the take (`holds` turns false). `unread`: no usable reading, nothing changed. */
+  async function observeTake(port: number, player: VmixPlayer, take: TakeIdentity, link: VmixLink): Promise<'unread' | undefined> {
+    const reading = await link.read();
+    if (!reading.ok) return 'unread';
+    const input = reading.value.inputs.find(candidate => candidate.key === take.key);
+    const observed = input?.type === 'VideoList' ? playbackList(reading.value, take.key) : undefined;
+    if (input?.type === 'VideoList' && !observed) return 'unread';
+    reconcile(port, player, input && observed ? { input, list: observed } : undefined);
+  }
+
   async function endStep(port: number, player: VmixPlayer, take: TakeIdentity, token: number): Promise<void> {
     const current = () => holds(port, player, take) && take.timing.endWatch === token;
     if (!current()) return;
     let next: number | undefined;
     const ran = await options.turn!(port, async link => {
       if (!current()) return;
-      const reading = await link.read();
+      const held = await observeTake(port, player, take, link);
       // Nothing was sent: read again at the next step.
-      if (!reading.ok) {
+      if (held === 'unread') {
         next = VMIX_WATCH_MS;
         return;
       }
-      // The take's own input, by key: gone or no longer a Video List ends the take.
-      const input = reading.value.inputs.find(candidate => candidate.key === take.key);
-      const observed = input?.type === 'VideoList' ? playbackList(reading.value, take.key) : undefined;
-      if (input?.type === 'VideoList' && !observed) {
-        next = VMIX_WATCH_MS;
-        return;
-      }
-      reconcile(port, player, input && observed ? { input, list: observed } : undefined);
       if (!current()) return;
       const list = take.list;
       const timing = take.timing;
@@ -426,8 +429,15 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     if (!holds(port, player, take) || take.timing.rampWatch !== token) return;
     let next: number | undefined;
     const ran = await options.turn!(port, async link => {
+      const current = () => holds(port, player, take) && take.timing.rampWatch === token && !!take.timing.ramp;
+      if (!current()) return;
+      // The operator may have selected another file in vMix: a fade or a Clear never touches it.
+      if (await observeTake(port, player, take, link) === 'unread') {
+        next = VMIX_FADE_STEP_MS;
+        return;
+      }
       const fade = take.timing.ramp;
-      if (!holds(port, player, take) || take.timing.rampWatch !== token || !fade) return;
+      if (!current() || !fade) return;
       const now = clock.now();
       const alpha = alphaAt(fade, now);
       // The audio player has no picture: its fade is the volume alone.
@@ -700,6 +710,9 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
       if (!seeked) return uncertain('moving to the in point');
     }
     if (sendLevel) {
+      // Marked before the first function: one that fails after another changed the level still
+      // leaves the next Take to reset it.
+      saved.levelTouched = true;
       // A fade in starts silent and rises to the level once vMix is seen playing.
       for (const [name, value] of [['SetVolume', fadeInMs > 0 ? 0 : level.fader], ['SetGain', level.gainDb]] as const) {
         const sent = await send(name, String(value));
