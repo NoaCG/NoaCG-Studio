@@ -508,6 +508,16 @@ function fitOneStagedLine(el) {
     el.style.fontSize = next + 'px';
     if (next === floor) break;                  // at the floor: as small as it may go
   }
+  // PAST THE FLOOR THE LINE TAKES THE ROWS IT NEEDS. The reserve only holds the panel while the
+  // words can still be shrunk into it; a value still too tall at the type floor kept its one-row
+  // pin, and the rows it needed spilled out of that box, where the reveal mask or the panel's edge
+  // sliced them mid-letter or hid them outright (#2216: a 60-letter name on sb26, a long kicker
+  // on al09). The panel already lets go at this point (holdOneStageBox writes a floor, not a
+  // height), so the line lets go too: the mask grows to the words, and the panel grows only when
+  // the mask has no room of its own to give. Only ever past the floor, so every value that fits
+  // keeps exactly the reserve it had.
+  var atFloor = parseFloat(window.getComputedStyle(el).fontSize) <= floor + 0.01;
+  if (atFloor && !multicol && !oneRowFigure && over > 0 && el.scrollHeight / over > 1.005) el.style.height = '';
 
   // ONCE IT HAS WRAPPED, CENTRE IT. A label that took two rows inside a tile was drawn as one,
   // and a ragged left edge in a coloured square reads as a mistake rather than a choice; centred,
