@@ -1619,3 +1619,16 @@ test('older Anthropic route sums a retried schema miss and a final truncation (#
   assert.equal(error.servedUsage?.outputTokens, 12);
   near(usageCostUsd(error.servedUsage), (21 * 1000 + 12 * 2000) / 1e6);
 });
+
+for (const [kind, content, stop] of [
+  ['truncated', [{ type: 'text', text: 'Half an ans' }], 'max_tokens'],
+  ['empty', [], 'end_turn'],
+] as const) test('Anthropic text output refuses and accounts for ' + kind + ' (#2385)', async () => {
+  const error = await executeGatewayRequest(body('anthropic', 'claude-sonnet-5'), { keyFor, sleep: async () => {},
+    fetchImpl: async () => Response.json({ content, stop_reason: stop, usage: { input_tokens: 17, output_tokens: 23 } }),
+  }, { retryLimit: 2, priceFor: legacyPrice }).then(() => assert.fail('should refuse'), (caught: unknown) => caught);
+  assert.ok(error instanceof GatewayError);
+  assert.equal(error.code, 'malformed_response');
+  assert.equal(error.servedUsage?.totalTokens, 40);
+  near(usageCostUsd(error.servedUsage), (17 * 1000 + 23 * 2000) / 1e6);
+});
