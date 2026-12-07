@@ -31,11 +31,11 @@ export interface ObsOutputTarget {
 export interface ObsOutputIo {
   read: (scene: string, source: string) => Promise<{ result: PlayoutResult; reading?: ObsSceneReading }>;
   act: (slot: ObsSlot, verb: 'take' | 'out', url: string) => Promise<PlayoutResult>;
-  now: () => number;
   setTimeout: (run: () => void, ms: number) => unknown;
   clearTimeout: (timer: unknown) => void;
 }
 
+/** `at` orders what the row heard: a reading and a press answer, counted as they arrive. */
 export interface ObsOutputState {
   read?: { at: number; result: PlayoutResult; reading?: ObsSceneReading };
   sent?: { at: number; result: PlayoutResult };
@@ -83,15 +83,21 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
   let alive = true;
   let generation = 0;
   let timer: unknown;
+  let heard = 0;
   const schedule = () => {
     if (alive) timer = io.setTimeout(() => void readOnce(), OBS_READ_MS);
   };
   const readOnce = async () => {
     if (!alive || part.get().busy) return;
     const asked = generation;
-    const reply = await io.read(target.scene, target.source);
+    let reply: Awaited<ReturnType<ObsOutputIo['read']>>;
+    try {
+      reply = await io.read(target.scene, target.source);
+    } catch (e) {
+      reply = { result: { state: 'bridge', detail: `NoaCG Bridge could not be read: ${e instanceof Error ? e.message : String(e)}` } };
+    }
     if (!alive || asked !== generation) return;
-    part.set(prev => ({ ...prev, read: { at: io.now(), ...reply } }));
+    part.set(prev => ({ ...prev, read: { at: ++heard, ...reply } }));
     schedule();
   };
   void readOnce();
@@ -103,9 +109,14 @@ export function createObsOutput(target: ObsOutputTarget, io: ObsOutputIo): ObsOu
       generation += 1;
       io.clearTimeout(timer);
       part.set(prev => ({ ...prev, busy: true }));
-      const result = await io.act({ adapter: 'obs', scene: target.scene, source: target.source }, verb, url);
+      let result: PlayoutResult;
+      try {
+        result = await io.act({ adapter: 'obs', scene: target.scene, source: target.source }, verb, url);
+      } catch {
+        result = { state: 'bridge', detail: 'NoaCG Bridge gave no clear answer. Look at OBS before trying again.', uncertain: true };
+      }
       if (!alive) return;
-      part.set(prev => ({ ...prev, busy: false, sent: { at: io.now(), result } }));
+      part.set(prev => ({ ...prev, busy: false, sent: { at: ++heard, result } }));
       void readOnce();
     },
     stop() {

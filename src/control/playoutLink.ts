@@ -1955,7 +1955,6 @@ export function obsOutputIo(settings: PlayoutSettings) {
   return {
     read: (scene: string, source: string) => readObsScene(settings, scene, source),
     act: (slot: ObsSlot, verb: 'take' | 'out', url: string) => actObs(settings, slot, verb, url),
-    now: () => Date.now(),
     setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
     clearTimeout: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),
   };

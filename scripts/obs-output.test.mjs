@@ -19,12 +19,10 @@ function harness() {
   const reads = [];
   const acts = [];
   const timers = new Map();
-  let clock = 0;
   let next = 0;
   const io = {
     read: (scene, source) => new Promise((resolve) => reads.push({ scene, source, resolve })),
     act: (slot, verb, url) => new Promise((resolve) => acts.push({ slot, verb, url, resolve })),
-    now: () => ++clock,
     setTimeout: (run, ms) => {
       const id = ++next;
       timers.set(id, { run, ms });
@@ -140,4 +138,23 @@ test('a saved OBS scene is kept when this OBS no longer lists it; a first connec
   stored = JSON.stringify({ ...PLAYOUT_DEFAULTS, agentToken: 'tok', v: 1 });
   rememberObs(asked, info);
   assert.deepEqual(JSON.parse(stored).obs, { scene: 'Scene' });
+});
+
+test('a press or a reading that throws leaves the row working', async () => {
+  const h = harness();
+  h.io.act = () => Promise.reject(new Error('boom'));
+  const row = createObsOutput(target, h.io);
+  h.reads[0].resolve(reading(undefined));
+  await settle();
+  await row.press('take');
+  assert.equal(row.part.get().busy, false);
+  assert.equal(row.part.get().sent.result.uncertain, true);
+  h.reads[1].resolve(reading(undefined));
+  await settle();
+  h.io.read = () => Promise.reject(new Error('gone'));
+  h.fire();
+  await settle();
+  assert.equal(obsOutputView(row.part.get(), URL_).state, 'Not answering');
+  assert.equal(h.timers.size, 1, 'reading goes on after a reading that threw');
+  row.stop();
 });

@@ -147,6 +147,7 @@ function ConnectStep() {
   const [vmixVersion, setVmixVersion] = useState<string | null>(null);
   const [obs, setObs] = useState<ObsConnection | null>(null);
   const [obsBusy, setObsBusy] = useState(false);
+  const [obsScene, setObsScene] = useState<string>();
   const [servers, setServers] = useState<RememberedServer[] | null>(null);
   const [host, setHost] = useState('');
   const [port, setPort] = useState(PLAYOUT_DEFAULTS.amcpPort);
@@ -190,6 +191,7 @@ function ConnectStep() {
       const reply = await connectObs(asked, press);
       if (reply.info) rememberObs(asked, reply.info);
       else if (!reply.supported && !reply.result) forgetObs(asked);
+      setObsScene(loadPlayoutSettings().obs?.scene);
       setObs(reply);
     } finally {
       setObsBusy(false);
@@ -297,6 +299,9 @@ function ConnectStep() {
       {obs?.supported && (obs.info ? (
         <p className="status-ok" data-testid="bridge-obs-connected">
           ✓ Connected to OBS {obs.result?.version} on this computer.
+          {obsScene && !obs.info.scenes.includes(obsScene) && (
+            <span className="status-bad" data-testid="bridge-obs-missing">{` OBS has no scene “${obsScene}”. Choose one in Playout settings.`}</span>
+          )}
         </p>
       ) : (
         <p className="status-bad" data-testid="bridge-obs-problem" data-setup={obs.setup}>

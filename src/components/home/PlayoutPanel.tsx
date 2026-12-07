@@ -498,25 +498,27 @@ export function ObsRows({ settings, url, outputSlug }: { settings: PlayoutSettin
   const source = scene && outputSlug ? obsSourceName(settings, outputSlug) : null;
   const paired = bridgePaired(settings);
   const key = JSON.stringify([settings.agentUrl, settings.agentToken, scene, source, url]);
-  const [output, setOutput] = useState<ObsOutput | null>(null);
+  const [output, setOutput] = useState<{ key: string; row: ObsOutput } | null>(null);
   const start = useEffectEvent(() => (paired && scene && source ? createObsOutput({ scene, source, url }, obsOutputIo(settings)) : null));
   useEffect(() => {
     const made = start();
-    setOutput(made);
+    setOutput(made && { key, row: made });
     return () => made?.stop();
   }, [key]);
-  const held = useStorePart(output?.part ?? IDLE_OBS);
+  // Until the row for this target exists, nothing read for another one is drawn or pressed.
+  const live = output?.key === key ? output.row : null;
+  const held = useStorePart(live?.part ?? IDLE_OBS);
   if (!paired || !scene) return null;
-  const view = obsOutputView(output ? held : { busy: false }, url);
+  const view = obsOutputView(held, url);
   return (
     <div className={`pd-pp-row pd-pp-row--${view.tone}`} data-testid="obs-output" data-tone={view.tone} title={source ? `“${source}” in “${scene}”` : undefined}>
       <Dot tone={view.tone} />
       <span className="pd-pp-name">OBS · {scene}</span>
       <span className="pd-pp-state" data-testid="obs-output-state">{view.state}</span>
       {view.shown ? (
-        <button type="button" onClick={() => void output?.press('out')} disabled={held.busy} data-testid="obs-take-off">Take off</button>
+        <button type="button" onClick={() => void live?.press('out')} disabled={held.busy || !live} data-testid="obs-take-off">Take off</button>
       ) : (
-        <button type="button" onClick={() => void output?.press('take')} disabled={held.busy || !url || !output} data-testid="obs-put-on-air">Put on air</button>
+        <button type="button" onClick={() => void live?.press('take')} disabled={held.busy || !url || !live} data-testid="obs-put-on-air">Put on air</button>
       )}
       {view.problem && <span className="pd-pp-advice pd-pp-advice--row" data-testid="obs-output-problem">{view.problem}</span>}
     </div>
