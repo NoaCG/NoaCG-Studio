@@ -193,8 +193,20 @@ export function maskLine(
  * instead, so a column whose own minimum follows its content (min-width: auto, held by its
  * max-width) makes room for it. `max-width: 100%` keeps the line inside its mask, so a word that
  * cannot fit even then still breaks rather than being cut off.
+ *
+ * That is the `'room'` lever. Where the layout cannot give a word its room (two names side by
+ * side under a width cap, a fixed scrim or card measure), `'fit'` leaves the layout exactly as it
+ * is and the design ships `keepWordsFitJs` (keepWords.ts), which brings the name's size down
+ * toward the type floor until every word sits on one row (#3108). Both carry the same marker, so
+ * e2e/catalog/long-value-containment.spec.ts holds every design that opts in either way.
  */
-export function keepWordsWholeCss(prefix: string, lineClass: string): string {
+export function keepWordsWholeCss(prefix: string, lineClass: string, lever: 'room' | 'fit' = 'room'): string {
+  if (lever === 'fit') {
+    return `/* A name breaks at a space or a hyphen first; it shrinks before a word breaks (keepWordsFitJs). */
+.${prefix}-mask > .${lineClass} {
+  max-width: 100%;                 /* never wider than its mask: the runtime sizes the name to it */
+}`;
+  }
   return `/* A name breaks at a space or a hyphen first; only a word too long for its column breaks. */
 .${prefix}-mask > .${lineClass} {
   overflow-wrap: break-word;       /* the longest word is the line's minimum, so its column makes room */

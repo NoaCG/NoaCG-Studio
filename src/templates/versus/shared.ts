@@ -73,6 +73,9 @@ export interface VsDesign {
    * "reuse the exact token values, don't improvise new ones per category".
    */
   tokens?: TokenOverrides;
+  /** Design-owned JS outside the marked ANIMATION region (a fit runtime). Absent, the emitted
+   *  runtime is byte-identical to before the seam existed. */
+  runtimeExtraJs?: string;
 }
 
 export interface VsMeta {
@@ -222,7 +225,8 @@ ${design.css}
     easeOut: ease.easeOut,
   };
 
-  const js = runtimeJs(meta.name, preset.emit(cfg));
+  const extraJs = design.runtimeExtraJs?.trim();
+  const js = runtimeJs(meta.name, extraJs ? `${extraJs}\n\n${preset.emit(cfg)}` : preset.emit(cfg));
 
   // Timeline v2: versus cards create as animation data blocks. Only the marked region
   // converts — the standard runtime around it stays byte-identical.

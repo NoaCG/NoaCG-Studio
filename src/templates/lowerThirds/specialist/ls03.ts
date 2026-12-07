@@ -11,6 +11,8 @@
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../../model/fonts';
 import { defineVariant } from '../shared';
+import { keepWordsWholeCss } from '../../shared/standard';
+import { keepWordsFitJs } from '../../shared/keepWords';
 import { duoGridCss, duoSplitBalanced, personColumn } from './shared';
 
 export const ls03: TemplateVariant = defineVariant(
@@ -116,8 +118,13 @@ ${duoGridCss({ gap: 'calc(33px * var(--scale))', columnMax: 'calc(511px * var(--
   text-transform: uppercase;        /* label voice, whatever the operator types */
   color: var(--label-color);        /* the family's label color */
   margin-top: calc(13px * var(--scale));  /* the role is its own beat below the name */
-}`,
+}
+
+/* Two names side by side cannot each take the room of their longest word (the right one runs
+   past the panel), so a long name comes down in size before a word breaks (#3108). */
+${keepWordsWholeCss('lower-third', 'lower-third-name', 'fit')}`,
       hasAccent: true,
+      runtimeExtraJs: keepWordsFitJs('.lower-third-mask > .lower-third-name'),
     };
   },
 );

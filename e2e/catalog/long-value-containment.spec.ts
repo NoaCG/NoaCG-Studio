@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { toApp } from '../_bench';
-import { ONLY_DESIGNS, SCOPE_NOTE, categoryOutOfScope } from '../_catalogScope';
+import { ONLY_CATEGORIES, ONLY_DESIGNS, SCOPE_NOTE, categoryOutOfScope } from '../_catalogScope';
 
 // A GRAPHIC MUST STILL FIT THE PICTURE WHEN THE OPERATOR TYPES A LONG NAME.
 //
@@ -187,16 +187,20 @@ test(`a lower third keeps its text on the frame when the operator types a long n
 // MUTATION-TESTED: with main's `anywhere` back in the rule, lt59 and lt60 go red on
 // "Konstantopoulo|s-". A line that starts with its word's hyphen counts as a break too: Chromium
 // sizes a word without the tracking after its hyphen, so a column a hair too narrow sets
-// "Konstantopoulos / -Vandermeulen". A word too long for its column at all may still break; lt34
-// is that case (its scrim leaves 506px for a 538px word), so it does not carry the rule.
+// "Konstantopoulos / -Vandermeulen".
+//
+// EVERY CATEGORY, not only lower thirds (#3108): a team name on a scoreboard or a versus card, or a
+// quote's attribution, breaks the same way. Where the layout cannot give a word its room (two names
+// side by side, a fixed scrim) the design takes the other lever, `keepWordsWholeCss(..., 'fit')` with
+// `keepWordsFitJs`, which shrinks the name toward the type floor before a word breaks; both levers
+// carry the marker. MUTATION-TESTED: with ls03's runtime call removed, ls03 goes red here.
 const KEEPS_WORDS = 'A name breaks at a space or a hyphen first';
 
 test(`a name line that keeps its words breaks at a space or hyphen on the stress frame${SCOPE_NOTE}`, async ({ page }) => {
-  test.skip(categoryOutOfScope('lower-third'), 'no lower third is in scope');
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   await toApp(page);
 
-  const result = await page.evaluate(async ({ marker, only }: { marker: string; only: string[] | null }) => {
+  const result = await page.evaluate(async ({ marker, only, cats }: { marker: string; only: string[] | null; cats: string[] | null }) => {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const { stressData } = await __noacgImport('/src/validation/stressValues.ts');
@@ -208,7 +212,9 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
     const checked: string[] = [];
     const breaks: string[] = [];
     const isWordChar = (c: string) => /[\p{L}\p{N}]/u.test(c);
-    for (const variant of CATALOG['lower-third'] ?? []) {
+    for (const [category, variants] of Object.entries(CATALOG)) {
+     if (cats && !cats.includes(category)) continue;   // the affected slice's categories
+     for (const variant of variants) {
       if (only && !only.includes(variant.id)) continue;
       const template = variant.create({});
       if (!template.css.includes(marker)) continue;
@@ -230,10 +236,11 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
         return frame.contentDocument!;
       };
 
-      // The rule's own block names the lines it covers: `.lower-third-mask > .<class>` after the marker.
+      // The rule's own block names the lines it covers: `.<prefix>-mask > .<class>` after the marker.
       const block = template.css.slice(template.css.indexOf(marker)).split('}')[0];
-      const lines = [...new Set([...block.matchAll(/\.lower-third-mask > \.([\w-]+)/g)].map((m) => m[1]))]
-        .map((cls) => `.lower-third-mask > .${cls}`).join(', ');
+      const found = [...block.matchAll(/\.([\w-]+)-mask > \.([\w-]+)/g)];
+      const prefix = found[0]?.[1] ?? 'lower-third';
+      const lines = [...new Set(found.map((m) => `.${m[1]}-mask > .${m[2]}`))].join(', ');
       const stress = stressData(template) as Record<string, string>;
       const doc = await show(stress);
       const covered = [...doc.querySelectorAll(lines)].map((el) => el.id).filter(Boolean);
@@ -262,20 +269,21 @@ test(`a name line that keeps its words breaks at a space or hyphen on the stress
       // One token too long for any column: it still breaks inside its panel rather than widening
       // the line past it - the reason the shared rule was `anywhere` in the first place.
       const token = await show({ ...stress, ...Object.fromEntries(covered.map((id) => [id, 'Northumberlandhistoricalsociety2026xyz'])) });
-      const panel = token.querySelector('.lower-third-box')!.getBoundingClientRect();
+      const panel = token.querySelector(`.${prefix}-box`)!.getBoundingClientRect();
       for (const el of token.querySelectorAll(lines)) {
         const r = el.getBoundingClientRect();
         if (r.left < panel.left - 1 || r.right > panel.right + 1) {
           breaks.push(`${variant.id} #${el.id}: a single long token runs ${Math.round(r.left)}-${Math.round(r.right)} past its panel ${Math.round(panel.left)}-${Math.round(panel.right)}`);
         }
       }
+     }
     }
     frame.remove();
     return { checked, breaks };
-  }, { marker: KEEPS_WORDS, only: ONLY_DESIGNS });
+  }, { marker: KEEPS_WORDS, only: ONLY_DESIGNS, cats: ONLY_CATEGORIES });
 
   // Unscoped, the design this was written for has to be among the checked, or a rename of the
   // marker would turn the gate vacuous while it still read green.
-  if (!ONLY_DESIGNS) expect(result.checked, 'designs carrying the keep-words rule').toContain('lt59');
+  if (!ONLY_DESIGNS && !ONLY_CATEGORIES) expect(result.checked, 'designs carrying the keep-words rule').toEqual(expect.arrayContaining(['lt59', 'ls03', 'vs01', 'sb12', 'card52']));
   expect(result.breaks.join('\n'), `a kept-words name line broke a word or left its panel in ${result.checked.join(', ')}`).toBe('');
 });
