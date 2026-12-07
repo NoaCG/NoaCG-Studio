@@ -29,7 +29,7 @@ reset is two operations (snap every group to its initial; reset data).
 
 - **A match clock**: an element with class `<prefix>-clock` carrying `data-count="up"|"down"`
   and `data-start="MM:SS"`, driven by a clock field - the control layer offers clock recovery and
-  re-seeds from the field (`src/control/matchClockWire.ts`). Only if your graphic has a running clock.
+  re-seeds from the field. Only if your graphic has a running clock.
 - **Two-sided boards**: field TITLES carrying an A/B side token ("Team A", "Score B") let the
   production page group the cue editor by side.
 

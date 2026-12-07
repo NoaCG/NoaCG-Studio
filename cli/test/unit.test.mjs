@@ -1754,11 +1754,33 @@ test('a re-derived SPX steps count is reported, in the summary and on the html i
   assert.match(await fs.readFile(path.join(dir, 'grown_path.html'), 'utf8'), /"steps": "2"/);
 });
 
+test('every file or doc the printed docs name exists for a CLI user (issue #769)', async () => {
+  const { readDoc, docTopics } = await import('../dist/commands/docs.js');
+  const refs = (await fs.readdir(path.join(skillDir(), 'references'))).map((f) => f.replace(/\.md$/, ''));
+  // The files of a graphic package and the user's own project instructions: things the reader has.
+  const theirs = new Set(['FIELDS.md', 'README.md', 'GETTING-ON-AIR.md', 'CLAUDE.md', 'AGENTS.md']);
+  for (const topic of [...new Set([...docTopics(), ...refs])]) {
+    const text = await readDoc(topic);
+    // A repository path is something only a NoaCG checkout has.
+    for (const m of text.matchAll(/(?<![\w./-])(?:src|docs|scripts|cli|e2e|benchmarks|public)\/[\w./-]+/g)) {
+      assert.fail(`noacg docs ${topic} names ${m[0]}, which only the NoaCG repository has`);
+    }
+    // A Markdown file named by path: the skill's own references print as `noacg docs <name>`.
+    for (const m of text.matchAll(/[\w./-]*\.md\b/g)) {
+      assert.ok(theirs.has(m[0]), `noacg docs ${topic} names ${m[0]}, a file a CLI user does not have`);
+    }
+    if (topic === 'contract') assert.match(text, /<!-- now-playing\.html -->/, 'a comment inside an example is part of it');
+    for (const m of text.matchAll(/`noacg docs ([a-z-]+)`/g)) {
+      await assert.doesNotReject(readDoc(m[1]), `noacg docs ${topic} points at noacg docs ${m[1]}, which does not print`);
+    }
+  }
+});
+
 test('docs skill prints the procedure without its front matter, for a session with no plugin', async () => {
   const { readDoc, docTopics } = await import('../dist/commands/docs.js');
   assert.ok(docTopics().includes('skill'));
   const text = await readDoc('skill');
-  assert.match(text, /^Each `references\/<name>\.md` this text names prints with `noacg docs <name>`.*\n\n# Make a NoaCG graphic\r?\n/);
+  assert.match(text, /^# Make a NoaCG graphic\r?\n/);
   // The references it names print too, though only the main ones are listed; nothing else does.
   assert.match(await readDoc('setup'), /^# Local toolkit setup/);
   await assert.rejects(readDoc('../SKILL'), /Unknown topic/);

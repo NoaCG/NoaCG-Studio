@@ -63,7 +63,7 @@ none of these; data arrives through `update()`.
 | `bench-events-skipped` | warn | the bench pressed fewer than all of the machine's operator arrows (a ceiling of 24, or a from-state it could not enter) and names the ones it left | press them by hand before air, or give the graphic fewer arrows - a control surface an operator can read is smaller than that. A from-state it could not enter is a real defect: an arrow nobody can ever press |
 | `bench-hidden` | error | the graphic is off air within 2 s of `stop()` | the exit hides the root and finishes |
 | `bench-replay` | error | `play()` after `stop()` is on air again | entrances are `fromTo`, state resets |
-| `bench-stress` | error / warn | the three layout checks again with every text doubled and numbers widened | make panels grow/wrap/shrink; the stress frame is what an operator will type |
+| `bench-stress` | error / warn | the three layout checks again under stress: the FIRST text field in the definition's order gets a 60-character name and title (`Alexandra Konstantopoulos-Vandermeulen, Senior Correspondent`), every other text is doubled (an empty one gets that name), numbers are widened | make panels grow/wrap/shrink. The first field gets that name whatever its title (a known difference, issue #3086, from `shots/stress.png`, which gives long real names only to fields titled as a name or team and doubles the rest), so judge the other name fields in that frame |
 | `bench-timeout` | error | the whole run exceeded its budget - usually a busy wait at load | event-driven setup only |
 | `bench-runtime` | error | the document threw | the template's own exception |
 
