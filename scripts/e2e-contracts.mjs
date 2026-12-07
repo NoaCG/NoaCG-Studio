@@ -7,7 +7,7 @@
 // beside its `covers:` and `focus` lines.
 //
 // TWO SETS, NOT ONE. The critical journeys are the small set every product change is meant to keep
-// green (the D2 design target is 5 minutes of execution); the shared-change set (`// focus`) is the
+// green (the D2 design target was 5 minutes of execution; the owner raised it to 8 in #3116); the shared-change set (`// focus`) is the
 // broader escalation a shared or uncertain change plans instead of the full suite. Every critical
 // journey is also in the shared-change set (Rule K2), so no escalation can plan fewer than the
 // critical journeys. Nothing here selects a spec on its own: the planner reads the `// critical:`
@@ -32,8 +32,10 @@ export { criticalSpecs };
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-/** The D2 critical-journey execution target, in measured test-minutes, setup excluded. */
-export const CRITICAL_TARGET_MINUTES = 5;
+/** The critical-journey execution target, in measured test-minutes, setup excluded. D2 set 5;
+ * the owner raised it to 8 on 2026-12-07 (#3116): every journey earns its place, so the set
+ * grew rather than lose one. */
+export const CRITICAL_TARGET_MINUTES = 8;
 
 /**
  * The faithful layers a check can sit at.

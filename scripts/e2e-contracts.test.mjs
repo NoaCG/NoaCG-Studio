@@ -65,17 +65,20 @@ test('Rule K4: a contract with no critical journey needs a complete backend exce
   assert.deepEqual(CONTRACTS.filter((c) => c.backend).map((c) => c.id), ['access-durability']);
 });
 
-test('Rule K5: the critical set is measured against 5 minutes; unmeasured is never 0 and over the target removes nothing', () => {
+test('Rule K5: the critical set is measured against 8 minutes (#3116); unmeasured is never 0 and over the target removes nothing', () => {
   const within = criticalBudget(['a.spec.ts', 'b.spec.ts'], { 'a.spec.ts': 1.5, 'b.spec.ts': 2 });
   assert.equal(within.minutes, 3.5);
   assert.equal(within.over, false);
   const unmeasured = criticalBudget(['a.spec.ts', 'b.spec.ts'], { 'a.spec.ts': 1.5 });
   assert.deepEqual(unmeasured.unmeasured, ['b.spec.ts']);
   assert.match(unmeasured.text, /1 unmeasured \(b\.spec\.ts\): the total is a lower bound/);
-  const over = criticalBudget(['a.spec.ts', 'b.spec.ts'], { 'a.spec.ts': 3, 'b.spec.ts': 2.5 });
+  const atTarget = criticalBudget(['a.spec.ts', 'b.spec.ts'], { 'a.spec.ts': 5, 'b.spec.ts': 3 });
+  assert.equal(atTarget.over, false, 'exactly the target is not over it');
+  const over = criticalBudget(['a.spec.ts', 'b.spec.ts'], { 'a.spec.ts': 5, 'b.spec.ts': 3.5 });
   assert.equal(over.over, true);
+  assert.match(over.text, /against the 8-minute target/);
   assert.match(over.text, /never met by removing a journey/);
-  assert.equal(over.minutes, 5.5, 'every member still counted');
+  assert.equal(over.minutes, 8.5, 'every member still counted');
 });
 
 test('the critical set today, reported from the committed durations table (never refused for being unmeasured)', (t) => {
