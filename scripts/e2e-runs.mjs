@@ -35,7 +35,7 @@
 //   node scripts/e2e-runs.mjs --kill-orphans   close them, freeing the RAM and the e2e port
 
 import { spawnSync } from 'node:child_process';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { SWEEP_SCRIPTS, isPlanOnly } from './command-match.mjs';
 import { slotPortOf } from './port-registry.mjs';
@@ -496,8 +496,10 @@ function chainIsOrphaned(server, byPid) {
  */
 export function orphanedDevServers(processes, root = repoRoot, { platform = process.platform } = {}) {
   const byPid = indexByPid(processes);
-  const repo = normalize(root).toLowerCase();
   const windows = platform === 'win32';
+  // Windows paths are case-insensitive; POSIX ones are not.
+  const fold = windows ? (path) => path.toLowerCase() : (path) => path;
+  const repo = fold(normalize(root));
   const isServer = windows
     ? (p) => DEV_SERVER.test(p.command)
     : (p) => (DEV_SERVER.test(p.command) || POSIX_DEV_SERVER.test(p.command)) && onReservedE2ePort(p.command);
@@ -508,7 +510,10 @@ export function orphanedDevServers(processes, root = repoRoot, { platform = proc
     // Only ever this repo's own checkouts. An unrelated Vite project on the same machine is
     // nobody's business here, and a worktree lives UNDER the repo root.
     .filter((p) => {
-      const at = p.root?.toLowerCase();
+      const at = p.root && fold(p.root);
+      // `ps` does not quote arguments, so a POSIX path with a space splits into a relative
+      // fragment that resolve() would anchor in the cwd. The root must appear as written.
+      if (!windows && !p.command.includes(`${p.root}/node_modules`)) return false;
       return !!at && (at === repo || at.startsWith(`${repo}/`));
     })
     // `chain` is the server and the launch-chain processes above it, children first. Killing the
@@ -540,11 +545,14 @@ const POSIX_DEV_SERVER = /node_modules\/+\.bin\/+vite(?=\s|$)/;
 const POSIX_SHELL_OR_NPM = /^(sh|bash|dash|zsh|npm|npx)$/;
 const NPM_ENTRY = /^(npm|npx|npm-cli\.js|npx-cli\.js)$/;
 
-/** init and the subreapers an orphan is handed to. pid 1 counts whatever its name. */
-const REAPER = /^(init|systemd|launchd|tini|dumb-init|docker-init|catatonit)$/;
+/** A subreaper below pid 1 that adopts orphans: `systemd --user`. */
+const SUBREAPER = /^systemd$/;
+
+/** A pid 1 that exists to run ONE container command, so a chain hanging from it is that command. */
+const ENTRYPOINT_INIT = /^(tini|dumb-init|docker-init|catatonit)$/;
 
 function baseName(arg = '') {
-  return arg.split('/').pop().replace(/^-/, ''); // `-bash` is a login shell
+  return basename(arg).replace(/^-/, ''); // `-bash` is a login shell
 }
 
 function isPosixLaunchChain(p) {
@@ -562,17 +570,25 @@ export function onReservedE2ePort(command) {
   return Number.isInteger(port) && (port === 5174 || port === 5175 || slotPortOf(port) !== null);
 }
 
+const OWNED = Object.freeze({ orphaned: false, chain: [] });
+
 function posixChainIsOrphaned(server, byPid) {
   const seen = new Set([server.pid]);
+  const orphan = () => ({ orphaned: true, chain: [...seen] });
   for (let at = byPid.get(server.ppid); ; ) {
-    if (!at) return { orphaned: true, chain: [...seen] }; // its parent died this instant
-    // pid 1 is never signalled. If it is itself a shell or npm, the server IS the container's
-    // job (its entrypoint), so it is owned; any other pid 1 is init doing a reaper's work.
-    if (at.pid === 1) return { orphaned: !isPosixLaunchChain(at), chain: [...seen] };
-    if (!isPosixLaunchChain(at)) {
-      return REAPER.test(at.name) ? { orphaned: true, chain: [...seen] } : { orphaned: false, chain: [] };
+    // A parent cannot die on POSIX without its child being handed on, so a parent missing from
+    // the table is one `ps` cannot see (another pid namespace, hidepid): owned, not orphaned.
+    if (!at) return OWNED;
+    // pid 1 is never signalled. When it is a shell, npm or an entrypoint init, the server IS the
+    // container's own job; any other pid 1 (init, systemd, launchd, a VM agent) is reaping.
+    if (at.pid === 1) {
+      const owns = isPosixLaunchChain(at) || ENTRYPOINT_INIT.test(at.name);
+      return owns ? OWNED : orphan();
     }
-    if (seen.has(at.pid)) return { orphaned: true, chain: [...seen] }; // recycled pid made a loop
+    if (!isPosixLaunchChain(at)) {
+      return SUBREAPER.test(at.name) ? orphan() : OWNED;
+    }
+    if (seen.has(at.pid)) return orphan(); // recycled pid made a loop
     seen.add(at.pid);
     at = byPid.get(at.ppid);
   }
@@ -840,16 +856,15 @@ export function orphanProcesses({ delegations = [], nodes = nodeProcesses(), she
   // Sweeps own browser descendants too. CPU diagnostics never enter this decision.
   const runsExist = nodes.some((p) => RUNNER.test(p.command) || SWEEP.test(p.command));
   const workers = nodes.filter((p) => WORKER.test(p.command));
-  // `allProcesses` is Windows-only, so POSIX reads its own table for this one check. A caller
-  // that hands in a table (the tests) is never sent to the real machine.
-  const servers = orphanedDevServers(serverTable ?? (givenTable || process.platform === 'win32' ? table : posixProcesses()));
   // A live Playwright CLI says nothing about a Codex delegation, so it does not gate this half.
   // The Playwright leftovers are proved orphaned by the ABSENCE of a CLI; a delegation tree is
   // proved by its own record, which is a stronger fact and an unrelated one.
   const codexTrees = orphanedCodexTrees(table, delegations);
-  return runsExist
-    ? { workers: [], shells: [], servers: [], codexTrees }
-    : { workers, shells, servers, codexTrees };
+  if (runsExist) return { workers: [], shells: [], servers: [], codexTrees };
+  // `allProcesses` is Windows-only, so POSIX reads its own table for this one check, and only
+  // here, where the answer is used. A caller that hands in a table (the tests) never reaches `ps`.
+  const ownTable = givenTable || process.platform === 'win32' ? table : posixProcesses();
+  return { workers, shells, servers: orphanedDevServers(serverTable ?? ownTable), codexTrees };
 }
 
 function browserShells() {

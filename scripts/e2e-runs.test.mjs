@@ -15,6 +15,7 @@
 // The ARGUMENT-SPLITTING cases, which are the actual logic, are platform-neutral and always run.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import {
   allProcesses,
   diagnoseHolders,
@@ -304,6 +305,8 @@ test('an empty process table reports nothing rather than guessing', () => {
 
 const PX = '/home/u/NoaCG-Studio';
 const LINUX = { platform: 'linux' };
+/** The checkout these tests run in: orphanProcesses only reports this repo's servers. */
+const repoRootForTest = () => fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
 const PX_ARGS = '--host 127.0.0.1 --port 5297 --strictPort';
 
 /** server -> sh -c vite -> npm run dev -> sh -c npm run dev -> `top` (whoever it hangs from now). */
@@ -326,6 +329,12 @@ test('POSIX: a dev server whose chain was handed to init is an orphan, and init 
 test('POSIX: a subreaper such as systemd --user counts as init', onlyPosix, () => {
   const top = { pid: 700, ppid: 1, name: 'systemd', command: '/usr/lib/systemd/systemd --user' };
   assert.equal(orphanedDevServers(posixServerTree({ top }), PX, LINUX).length, 1);
+});
+
+test('POSIX: a parent ps cannot see is an owner, never a reason to kill', onlyPosix, () => {
+  // `docker exec ... bash` has ppid 0; hidepid hides a root-owned sshd. Neither parent is dead.
+  const top = { pid: 610, ppid: 0, name: 'bash', command: 'bash' };
+  assert.deepEqual(orphanedDevServers(posixServerTree({ top }), PX, LINUX), []);
 });
 
 test('POSIX: a server whose launcher is alive is left alone', onlyPosix, () => {
@@ -352,8 +361,10 @@ test('POSIX: npm is recognised when its title is not applied', onlyPosix, () => 
 });
 
 test('POSIX: a container whose entrypoint IS the launch owns its server', onlyPosix, () => {
-  const top = { pid: 1, ppid: 0, name: 'sh', command: `sh -c npm run dev -- ${PX_ARGS}` };
-  assert.deepEqual(orphanedDevServers(posixServerTree({ top }), PX, LINUX), []);
+  for (const top of [
+    { pid: 1, ppid: 0, name: 'sh', command: `sh -c npm run dev -- ${PX_ARGS}` },
+    { pid: 1, ppid: 0, name: 'docker-init', command: `/sbin/docker-init -- sh -c npm run dev -- ${PX_ARGS}` },
+  ]) assert.deepEqual(orphanedDevServers(posixServerTree({ top }), PX, LINUX), [], top.name);
 });
 
 test('POSIX: only an e2e server - --strictPort on a reserved port - is ever a candidate', onlyPosix, () => {
@@ -379,11 +390,26 @@ test('POSIX: the bare vite of the live suite and dev:worktree\'s direct call are
   ];
   const devWorktree = { pid: 940, ppid: 1, name: 'node', command: `node ${PX}/scripts/dev-worktree.mjs` };
   assert.deepEqual(orphanedDevServers(worktree([devWorktree]), PX, LINUX), []);
-  assert.equal(orphanedDevServers(worktree([]), PX, LINUX).length, 1); // dev-worktree itself died
+  const leftover = worktree([]).map((p) => (p.pid === 950 ? { ...p, ppid: 1 } : p)); // dev-worktree died
+  assert.equal(orphanedDevServers(leftover, PX, LINUX).length, 1);
 });
 
 test('POSIX: an unrelated project on a reserved port is nobody else\'s business', onlyPosix, () => {
-  assert.deepEqual(orphanedDevServers(posixServerTree({ root: '/work/other-app', top: INIT }), PX, LINUX), []);
+  for (const root of ['/work/other-app', '/home/u/noacg-studio', 'Last/other-app']) {
+    // The last is what `/home/First Last/other-app` splits into: ps does not quote arguments.
+    const tree = posixServerTree({ root, top: INIT });
+    if (root.startsWith('Last')) tree[0].command = tree[0].command.replace('Last', '/home/First Last');
+    // resolve() anchors that fragment in the cwd, so ask as the checkout the cwd is.
+    const repo = root.startsWith('Last') ? process.cwd() : PX;
+    assert.deepEqual(orphanedDevServers(tree, repo, LINUX), [], root);
+  }
+});
+
+test('POSIX: orphanProcesses reads its server table, and only while no run is alive', onlyPosix, () => {
+  const serverTable = posixServerTree({ root: repoRootForTest(), top: INIT });
+  assert.deepEqual(orphanProcesses({ nodes: [], shells: [], table: [], serverTable }).servers.map((s) => s.pid), [850]);
+  const run = { pid: 5, ppid: 1, command: 'node node_modules/@playwright/test/cli.js test' };
+  assert.deepEqual(orphanProcesses({ nodes: [run], shells: [], table: [], serverTable }).servers, []);
 });
 
 test('POSIX: ps output parses into names the chain walk reads', () => {
