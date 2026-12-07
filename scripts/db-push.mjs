@@ -1121,6 +1121,25 @@ function policyTopics(raw) {
   return prefixes;
 }
 
+/**
+ * Whether a policy admits only its topics: it has a USING or WITH CHECK clause, and each one it has
+ * (they govern different commands) tests `realtime.topic()` with nothing but AND around it. An OR,
+ * a NOT or a CASE may admit what the prefixes do not say, so such a policy is never a new topic.
+ */
+function topicBounded(code) {
+  const clauses = [];
+  for (const m of code.matchAll(/\b(?:using|with check)\s*\(/g)) {
+    let depth = 0;
+    let end = m.index + m[0].length - 1;
+    for (; end < code.length; end++) {
+      if (code[end] === '(') depth++;
+      if (code[end] === ')' && --depth === 0) break;
+    }
+    clauses.push(code.slice(m.index + m[0].length, end));
+  }
+  return clauses.length > 0 && clauses.every((c) => /\brealtime\s*\.\s*topic\s*\(\s*\)/.test(c) && !/\b(?:or|not|case)\b/.test(c));
+}
+
 /** A statement as the state compares it: comments gone, whitespace collapsed, string literals
  *  kept (a policy that changes only its topic pattern is a changed policy). */
 const literalCode = (raw) => raw.replace(/--[^\n]*/g, ' ').replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\s+/g, ' ').trim().replace(/;$/, '').toLowerCase();
@@ -1225,9 +1244,7 @@ function replay(state, { code, raw, line }) {
     mark(`${bareName(m[2])}|${m[1]}`);
     state.policies.set(`${bareName(m[2])}|${m[1]}`, {
       code: literalCode(raw), restrictive: /\bas restrictive\b/.test(code), topics: policyTopics(raw),
-      // Admits only its topics when its predicates are topic tests joined by AND: an OR, a NOT or a
-      // CASE may admit what the prefixes do not say, so such a policy is never read as a new topic.
-      bounded: !/\b(?:or|not|case)\b/.test(code.replace(/^.*?\b(?:using|with check)\b/, '')),
+      bounded: topicBounded(code),
     });
     return true;
   }

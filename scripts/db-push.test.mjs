@@ -1190,6 +1190,11 @@ test('a topic policy whose predicate may admit more than its prefix is never a n
     "not (realtime.topic() ~ '^pqr-[0-9a-f]{32}$')",
     "case when true then true else realtime.topic() ~ '^pqr-' end",
   ]) assert.ok(kinds(as.add, policy(using)).some((w) => /\*cleanup\*/.test(w)), using);
+  // USING and WITH CHECK govern different commands: each one present must be bounded by the topic.
+  const all = (check) => `create policy "pqr_topic_all" on realtime.messages for all to authenticated using (realtime.topic() ~ '^pqr-[0-9a-f]{32}$') with check (${check});`;
+  assert.ok(kinds(as.add, all('true')).some((w) => /\*cleanup\*/.test(w)));
+  assert.deepEqual(kinds(as.add, all("realtime.topic() ~ '^pqr-[0-9a-f]{32}$'")), []);
+  assert.ok(kinds(as.add, `create policy "pqr_topic_write" on realtime.messages for insert to authenticated with check (true);`).some((w) => /\*cleanup\*/.test(w)));
 });
 
 test('a unique index rebuilt on other columns under its name is a change', () => {
