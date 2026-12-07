@@ -157,9 +157,12 @@ export function lookStyleContext(
 export function withLookAssets<T extends { assets: readonly AssetFile[] }>(show: { look?: ProjectBrand; lookApplied?: true } | null | undefined, pool: readonly T[]): (T | { css: string; assets: AssetFile[] })[] {
   const own = lookImportedFace(show);
   // The look's own face with its licence, when it has one, so a copy of it can carry that too.
+  // An entry for its licence even when a pool graphic already holds the bytes (that copy may predate it).
   const font = show?.look?.customFont;
   const css = own && font?.licence ? customFontFaceCss({ ...font, family: own.face.family, asset: own.asset }) : '';
-  return own && !pool.some((t) => t.assets.some((a) => a.path === own.asset.path)) ? [...pool, { css, assets: [own.asset] }] : [...pool];
+  if (!own) return [...pool];
+  const held = pool.some((t) => t.assets.some((a) => a.path === own.asset.path));
+  return held ? (css ? [...pool, { css, assets: [] }] : [...pool]) : [...pool, { css, assets: [own.asset] }];
 }
 
 /** Whether the published output still lacks the look's imported face: the graphic Publish carries

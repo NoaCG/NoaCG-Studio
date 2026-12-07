@@ -89,12 +89,12 @@ export function withAppearanceFaces<T extends { css: string; assets: AssetFile[]
       continue;
     }
     if (css.includes(f.src)) continue;
-    const source = pool.find((t) => t.assets.some((a) => a.path === f.src));
-    const asset = source?.assets.find((a) => a.path === f.src);
+    const asset = pool.flatMap((t) => t.assets).find((a) => a.path === f.src);
     if (!asset) continue;
     const ext = f.src.split('.').pop() ?? 'woff2';
-    // A Google face's licence rides in its source rule; the copy here carries it too (#3103).
-    const licence = source?.css ? fontLicenceForAsset(source.css, f.src) : undefined;
+    // A Google face's licence rides in its rule wherever the production carries one, and the copy
+    // here carries it too (#3103): any holder's, not only the first's, which may predate it.
+    const licence = pool.map((t) => (t.css ? fontLicenceForAsset(t.css, f.src) : undefined)).find(Boolean);
     css = `${customFontFaceCss({ family: f.family, format: fontFormatForExt(ext), asset, ...(licence ? { licence } : {}) })}\n\n${css}`;
     if (!assets.some((a) => a.path === f.src)) assets = [...assets, asset];
   }

@@ -1,5 +1,5 @@
 // gate: build
-// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts, src/ai/spec/specValidate.ts, src/control/cueStyle.ts, src/control/productionLook.ts
+// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts, src/ai/spec/specValidate.ts, src/control/cueStyle.ts, src/control/productionLook.ts, src/export/showExport.ts
 //
 // A GOOGLE FONT PICKED IN THE STUDIO CARRIES ITS LICENCE (issue #3080). Every export
 // redistributes an embedded face, and OFL 1.1 §2 wants each copy to contain the copyright notice
@@ -215,4 +215,22 @@ test("a production look's own Google face ships with its licence when a cue uses
   assert.deepEqual(F.fontLicencesInCss(out.css).map((l) => l.family), ['Montserrat']);
   // Without a licence the look adds its bytes alone, as before.
   assert.equal(Look.withLookAssets({ ...show, look: { ...show.look, customFont: font } }, [])[0].css, '');
+});
+
+test('the licence is found on any pool graphic that holds the face, not only the first', () => {
+  const older = { css: F.customFontFaceCss(font), assets: [font.asset] };
+  const newer = { css: F.customFontFaceCss({ ...font, licence }), assets: [font.asset] };
+  const out = St.withAppearanceFaces({ css: '', assets: [] }, [{ family: 'Montserrat', src: font.asset.path, weight: [100, 900] }], [older, newer]);
+  assert.deepEqual(F.fontLicencesInCss(out.css).map((l) => l.family), ['Montserrat']);
+});
+
+test("a look's licence counts even when a pool graphic already holds its file without one", () => {
+  const show = { lookApplied: true, look: { styleTag: 'minimal', palette: { id: 'c', name: 'c', styleTags: ['minimal'], accent: '#16bb99', text: '#fff', textDim: '#aab', panel: '#123' }, fontId: null, customFont: { ...font, licence } } };
+  const own = Look.lookImportedFace(show);
+  const holder = { css: F.customFontFaceCss({ ...font, asset: own.asset }), assets: [own.asset] };
+  const pool = Look.withLookAssets(show, [holder]);
+  const out = St.withAppearanceFaces({ css: '', assets: [] }, [{ family: own.face.family, src: own.asset.path, weight: [100, 900] }], pool);
+  assert.deepEqual(F.fontLicencesInCss(out.css).map((l) => l.family), ['Montserrat']);
+  // The bytes are not duplicated: the entry that brings the licence brings no file.
+  assert.equal(pool.flatMap((t) => t.assets).filter((a) => a.path === own.asset.path).length, 1);
 });
