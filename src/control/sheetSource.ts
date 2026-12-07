@@ -458,6 +458,9 @@ export interface SheetReader {
   release: () => void;
   /** This page holds the source's lease as of its last read (the inbox consumer's fence). */
   holds: () => boolean;
+  /** The claim this page holds as of its last read, or null: the same id through renewals, a new
+   *  one after the lease lapsed or went to another reader. */
+  claim: () => string | null;
 }
 
 export const initialStatus = (reader: SheetStatus['reader']): SheetStatus => ({
@@ -833,6 +836,7 @@ export function createSheetReader(o: SheetReaderOptions): SheetReader {
       schedule(0);
     },
     holds: () => !stopped && claimId !== null,
+    claim: () => (stopped ? null : claimId),
     stop: () => {
       if (stopped) return;
       stopped = true;
