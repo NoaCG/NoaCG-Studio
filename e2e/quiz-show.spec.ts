@@ -24,6 +24,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { finishIntoNewEditor } from './_create';
 import { chooseType, pickDesign } from './_browse';
 import { installDoor } from './_door';
+import type { SpxTemplate } from '../src/model/types';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -36,10 +37,36 @@ test.beforeEach(({ context }) => installDoor(context));
 // question. That is why "how many answers" cannot be baked into the markup the way the classic
 // two-, three- and four-answer boards bake it: it has to travel with each copy's data.
 
-const QUIZ_DESIGNS = ['qz13', 'qz14', 'qz15'];
-const SCORE_DESIGNS = ['sb26', 'sb27', 'sb28'];
+// Each type's NEUTRAL scaffold (`noacg scaffold --type <t> --design neutral`, #769) runs the same
+// arcs: the plain spine has to carry the machine and the runtime the catalog designs carry.
+const QUIZ_DESIGNS = ['qz13', 'qz14', 'qz15', 'neutral:quiz-show'];
+const SCORE_DESIGNS = ['sb26', 'sb27', 'sb28', 'neutral:duel-score'];
 
-/** Build a catalog design, load it into a frame, and drive it with operator events. The GSAP
+declare global {
+  interface Window { __buildDesign(id: string, options: Record<string, unknown>): Promise<SpxTemplate> }
+}
+
+/** Put `window.__buildDesign` on the page: a catalog id, or `neutral:<type>` for that type's
+ *  neutral scaffold, built with the given options. */
+async function installBuilder(page: Page) {
+  await page.evaluate(() => {
+    window.__buildDesign = async (id, options) => {
+      if (id.startsWith('neutral:')) {
+        const { typeById } = await __noacgImport('/src/templates/types/registry.ts');
+        const { neutralDesignFor } = await __noacgImport('/src/templates/types/neutralDesign.ts');
+        const { variantFromType } = await __noacgImport('/src/templates/types/graphicType.ts');
+        const type = typeById(id.slice('neutral:'.length))!;
+        const design = neutralDesignFor(type);
+        if (!design) throw new Error(`${type.id} has no neutral scaffold`);
+        return variantFromType(type, design).create(options);
+      }
+      const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+      return variantById(id)!.create(options);
+    };
+  });
+}
+
+/** Build a design, load it into a frame, and drive it with operator events. The GSAP
  *  ticker is ticked by hand after each wait, so the arc is the same on a throttled runner. */
 async function drive(
   page: Page,
@@ -49,10 +76,9 @@ async function drive(
 ) {
   return page.evaluate(
     async ({ id, options, events }) => {
-      const { variantById } = await __noacgImport('/src/templates/catalog.ts');
       const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
       const { validateTemplate } = await __noacgImport('/src/validation/validateTemplate.ts');
-      const template = variantById(id)!.create(options);
+      const template = await window.__buildDesign(id, options);
       const frame = document.createElement('iframe');
       frame.style.cssText = 'position:absolute;left:-9999px;width:1920px;height:1080px';
       document.body.appendChild(frame);
@@ -104,6 +130,7 @@ async function drive(
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
+  await installBuilder(page);
 });
 
 for (const id of QUIZ_DESIGNS) {
@@ -156,12 +183,11 @@ for (const id of QUIZ_DESIGNS) {
     // panel; and a row hidden with display:none has no box to measure, so two answers -> four
     // fitted the returning answers into nothing and shipped them small.
     const sizes = await page.evaluate(async (id) => {
-      const { variantById } = await __noacgImport('/src/templates/catalog.ts');
       const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
       const frame = document.createElement('iframe');
       frame.style.cssText = 'position:absolute;left:-9999px;width:1920px;height:1080px';
       document.body.appendChild(frame);
-      const template = variantById(id)!.create({ content: { answerCount: '2' } });
+      const template = await window.__buildDesign(id, { content: { answerCount: '2' } });
       await new Promise((resolve) => { frame.onload = resolve; frame.srcdoc = composeDocument(template); });
       const doc = frame.contentDocument!;
       const win = frame.contentWindow as unknown as { update(data: string): void; play(): void };

@@ -106,13 +106,16 @@ design the look themselves (docs/AGENT_CLI.md; `scaffold --design neutral`). It 
 design and never appears in Browse.
 
 - Built through the REAL category assemblers (`defineVariant`, `defineCardVariant`,
-  `defineBugVariant`, `defineScoreboardVariant`), so the structure spine, the `:root` contract,
+  `defineBugVariant`, `defineScoreboardVariant`, `defineQuizVariant`), so the structure spine, the `:root` contract,
   the ANIMATION region and the four platform passes in `variantFromType` apply unchanged - the
   neutral scaffold validates and benches like any catalog template.
 - `hasNeutralDesign(type)` is HONEST about coverage: a standard-category type qualifies only if
   its machine calls no runtime function; a scoreboard type qualifies only if every call is the
-  match-clock/status runtime the scoreboard assembler supplies (`SCOREBOARD_RUNTIME_CALL`). A
-  type outside that (live-bug, sponsor-rotator, podium-score with its spotlight runtime) reports
+  match-clock/status runtime the scoreboard assembler supplies (`SCOREBOARD_RUNTIME_CALL`) or
+  the runtime its catalog designs share (`SCOREBOARD_TYPE_RUNTIMES`: the duel score ships
+  `duelRuntimeJs` and no match clock); a quiz type qualifies only where its `QuizContent` is
+  known (`QUIZ_CONTENT`: the show board), because the quiz assembler builds its fields from that
+  content, not from the type. A type outside that (live-bug, sponsor-rotator, podium-score with its spotlight runtime) reports
   `neutral: false` and the bridge offers its catalog designs instead - never a scaffold whose
   machine would call functions that do not exist.
 - `neutralSpineFor(fields)` is the TYPELESS scaffold: an ad-hoc field list (label + kind)

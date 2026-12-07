@@ -10,16 +10,18 @@
 // will draw the look itself, or for anyone who wants the contract without the catalog's taste.
 //
 // It builds through the category's OWN assembler (the standard `makeDefineVariant` factories,
-// the scoreboard's `defineScoreboardVariant`), so the result inherits the :root contract, the
+// the scoreboard's `defineScoreboardVariant` - with the type's own runtime in place of the
+// match clock where its catalog designs share one - and the quiz's `defineQuizVariant`), so the result inherits the :root contract, the
 // `.<prefix>-box` / `-mask` spine, the field ids in declaration order, `runtimeJs`, the marked
 // ANIMATION region converted to NOACG_ANIM, the SPX definition and export readiness - exactly
 // what the catalog's designs get, with plain CSS in the place of a look. A type is a declaration
 // and never a second way to build a template (graphicType.ts); this is a design like any other.
 //
 // COVERAGE is honest rather than total: the categories whose assembler is the shared standard
-// one (lower thirds, info cards, corner bugs) plus the scoreboard family. A type whose category
-// has its own assembler shape (tickers, credits, quiz boards, competition, ...) returns null -
-// the catalog chassis and the typeless spine (`neutralSpineFor`) are still available for it.
+// one (lower thirds, info cards, corner bugs), the scoreboard family (with the duel score's own
+// runtime), and the quiz show board. A type whose category has its own assembler shape
+// (tickers, credits, the classic answer boards, competition, ...) returns null - the catalog
+// chassis and the typeless spine (`neutralSpineFor`) are still available for it.
 //
 // `neutralSpineFor` is the TYPELESS scaffold: an arbitrary field list - what an agent building a
 // graphic NoaCG has no type for declares - as a valid `blank` template with the implicit linear
@@ -36,6 +38,8 @@ import { defineVariant as defineLowerThirdVariant } from '../lowerThirds/shared'
 import { defineCardVariant } from '../infoCards/shared';
 import { defineBugVariant } from '../cornerBug/shared';
 import { defineScoreboardVariant, type SbDesign } from '../scoreboards/shared';
+import { duelRuntimeJs } from '../scoreboards/duelShared';
+import { defineQuizVariant, showBoardRowsHtml, SHOW_BOARD_CONTENT, type QuizContent, type QuizDesign } from '../quiz/shared';
 import { typeFieldsToSpx, typeLines, type GraphicType, type TypeDesign, type TypeField } from './graphicType';
 
 type StandardFactory = ReturnType<typeof makeDefineVariant>;
@@ -68,11 +72,49 @@ function machineCalls(machine: unknown, out = new Set<string>()): Set<string> {
  *  the match-clock verbs and the `mark*` state markers. */
 const SCOREBOARD_RUNTIME_CALL = /^(?:mark(?:InPlay|Break|Final|Live)|(?:start|stop|reset|paint|tick|init)MatchClock|matchClock\w*)$/;
 
+/**
+ * Scoreboard types whose catalog designs share a runtime of their own instead of the match
+ * clock. Keyed by TYPE, because such a runtime reads the type's own field ids (the duel's
+ * scores are f1 and f3); `calls` is what it defines for the machine to call.
+ */
+const SCOREBOARD_TYPE_RUNTIMES: Record<string, { calls: string[]; js: () => string }> = {
+  'duel-score': { calls: ['scorePoint', 'markFinal', 'markLive'], js: duelRuntimeJs },
+};
+
+/**
+ * Quiz types with a neutral board, and the content their rows are drawn from. The quiz
+ * assembler builds its fields from a `QuizContent`, not from the type, so a quiz type qualifies
+ * only where that content is known to match its declared fields.
+ */
+const QUIZ_CONTENT: Record<string, QuizContent> = {
+  'quiz-show': SHOW_BOARD_CONTENT,
+};
+
+/** What the quiz assembler's runtime defines for a board with this content (quiz/shared.ts):
+ *  the lock and the audience result only where the content keeps them. */
+function quizRuntimeCalls(content: QuizContent): string[] {
+  return [
+    'applySelection',
+    'revealAnswer',
+    ...(content.lock === false ? [] : ['applyLock']),
+    ...(content.audience === false ? [] : ['applyAudienceResult']),
+  ];
+}
+
 /** Is a neutral design available for this type? (See the coverage note above.) */
 export function hasNeutralDesign(type: GraphicType): boolean {
   const category = type.structure.category;
   const calls = [...machineCalls(type.machine)];
-  if (category === 'scoreboard') return calls.every((c) => SCOREBOARD_RUNTIME_CALL.test(c));
+  if (category === 'quiz') {
+    const content = QUIZ_CONTENT[type.id];
+    return !!content && calls.every((c) => quizRuntimeCalls(content).includes(c));
+  }
+  if (category === 'scoreboard') {
+    // A type's own runtime REPLACES the match clock (`matchClock: false`), so it must define
+    // every call the machine makes.
+    const own = SCOREBOARD_TYPE_RUNTIMES[type.id];
+    return calls.every((c) => (own ? own.calls.includes(c) : SCOREBOARD_RUNTIME_CALL.test(c)));
+  }
   if (!(category in STANDARD_FACTORIES)) return false;
   return calls.length === 0;
 }
@@ -97,7 +139,9 @@ export function neutralDesignFor(type: GraphicType): TypeDesign | null {
     create: (t, options) =>
       (category === 'scoreboard'
         ? neutralScoreboardVariant(t)
-        : neutralStandardVariant(t, STANDARD_FACTORIES[category])
+        : category === 'quiz'
+          ? neutralQuizVariant(t, QUIZ_CONTENT[t.id])
+          : neutralStandardVariant(t, STANDARD_FACTORIES[category])
       ).create(options),
   };
 }
@@ -343,6 +387,7 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
         `      <div ${attr}></div>`;
     });
   const hasHolders = holders.length > 0;
+  const ownRuntime = SCOREBOARD_TYPE_RUNTIMES[type.id];
   return {
     html: [
       `    <!-- NEUTRAL SCAFFOLD: a valid ${type.name} - the type's fields in one panel. The structure is`,
@@ -409,11 +454,131 @@ ${hasAccent ? `.${p}-accent {
 .${p}-part {
   min-height: calc(8px * var(--scale));  /* an empty required part - give it a look or leave it */
 }
-${hasHolders ? `\n${dataSourceCss}\n` : ''}`,
+${ownRuntime ? `/* The type's runtime marks the leader on the root (.${p}-lead-a / -b) and the final call
+   (.${p}-final). Once final, the other player's row steps back; a tie dims nobody. */
+.${p}-row {
+  transition: opacity 0.3s;
+}
+.${p}-final.${p}-lead-a .${p}-row:nth-child(2),
+.${p}-final.${p}-lead-b .${p}-row:nth-child(1) {
+  opacity: 0.4;
+}
+` : ''}${hasHolders ? `\n${dataSourceCss}\n` : ''}`,
     hasAccent,
+    ...(ownRuntime ? { runtimeExtraJs: ownRuntime.js(), matchClock: false } : {}),
     fields: spx,
     lineCount: lines.length,
     popFields: lines.filter(({ field }) => field.kind === 'number').map(({ spx: f }) => f.field),
+  };
+}
+
+// ── Quiz boards ──────────────────────────────────────────────────────────────
+
+function neutralQuizVariant(type: GraphicType, content: QuizContent): TemplateVariant {
+  const spec = specFor(type);
+  return defineQuizVariant(
+    spec,
+    { name: spec.name, description: spec.description, uicolor: '7' },
+    (o) => neutralQuizDesign(o.lines[0]?.sample || content.question, content),
+    undefined,
+    content,
+  );
+}
+
+/**
+ * The quiz board's spine: the question in its mask, then the answer rows exactly as the
+ * catalog's show boards write them (`showBoardRowsHtml`: a `.quiz-option-N` row, its
+ * `.quiz-face`, a letter chip and the answer). The runtime marks a row `.quiz-sel` (the pick),
+ * `.quiz-correct`, `.quiz-wrong` or `.quiz-dim` (the reveal); each is told apart by shape as
+ * well as colour - an outline, a fill, a strike-through, a fade.
+ */
+function neutralQuizDesign(question: string, content: QuizContent): QuizDesign {
+  return {
+    html: [
+      `    <!-- NEUTRAL SCAFFOLD: a valid quiz board - the question, then one row per answer. The`,
+      `         structure is the contract (the box, the mask, the numbered rows and their faces, the`,
+      `         ids); how it looks is yours. -->`,
+      `    <div class="quiz-box">`,
+      `      <div class="quiz-mask"><span id="f0">${escapeText(question)}</span></div>`,
+      `      <div class="quiz-options">`,
+      showBoardRowsHtml(content),
+      `      </div>`,
+      `    </div>`,
+    ].join('\n'),
+    css: `/* NEUTRAL SCAFFOLD - plain and valid, not a look. Replace freely; keep the class names above
+   (the runtime marks the rows through .quiz-option and paints their .quiz-face) and the :root
+   variables. The presets move the ROWS, so style the faces. */
+.quiz-box {
+  padding: calc(28px * var(--scale)) calc(32px * var(--scale));
+  background: var(--panel-bg);     /* the panel behind the board */
+  color: var(--text-color);
+  border-radius: calc(6px * var(--scale));
+  text-align: left;
+}
+.quiz-mask > span {
+  font-size: calc(44px * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  line-height: 1.15;
+}
+.quiz-options {
+  margin-top: calc(12px * var(--scale));
+}
+.quiz-option {
+  padding-top: calc(10px * var(--scale));  /* margins, not gap: an older playout browser drops flex gap */
+}
+.quiz-face {
+  display: flex;
+  align-items: center;
+  padding: calc(12px * var(--scale)) calc(16px * var(--scale));
+  border: calc(3px * var(--scale)) solid transparent;  /* the pick's outline, reserved so nothing moves */
+  border-radius: calc(4px * var(--scale));
+  background: rgba(127, 127, 127, 0.14);
+  transition: opacity 0.3s, background-color 0.2s, border-color 0.2s;
+}
+.quiz-letter {
+  flex: none;
+  width: calc(44px * var(--scale));
+  font-size: calc(30px * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  color: var(--accent);
+}
+.quiz-text {
+  min-width: 0;
+  overflow-wrap: anywhere;         /* a long answer wraps inside its row */
+  font-size: calc(32px * var(--scale) * var(--type-scale));
+  font-weight: 500;
+  line-height: 1.2;
+}
+/* The pick: an outline. */
+.quiz-sel .quiz-face {
+  border-color: var(--accent);
+}
+/* The correct answer: filled, its words in the panel colour so they read on the accent. */
+.quiz-correct .quiz-face {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--panel-bg);
+}
+.quiz-correct .quiz-letter {
+  color: inherit;
+}
+/* A wrong pick: struck through, and it keeps its outline so the viewer sees whose it was. */
+.quiz-wrong .quiz-text {
+  text-decoration: line-through;
+}
+.quiz-wrong .quiz-face {
+  border-color: var(--text-dim);
+}
+/* Every other row steps back. */
+.quiz-dim .quiz-face {
+  opacity: 0.4;
+}
+`,
+    hasAccent: false,
+    // The room the board settles at with its own words (the assembler's 1080px floor), held
+    // fixed: the operator duplicates the board per question, and a board that re-sizes with
+    // each question's text reads as a broken one. Longer words wrap, then shrink to fit.
+    stageWidth: 1080,
   };
 }
 
