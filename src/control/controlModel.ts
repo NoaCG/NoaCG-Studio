@@ -16,6 +16,9 @@ import { readPublishedProfile } from '../model/profile';
 import { splitBoundWrites, type PressVerb, type TreeWrite } from '../model/productionData';
 import type { PickGroup } from './liveControls';
 import { actionButtons } from './actionButtons';
+import { addedValue, listLines, removedValue } from './listValue.ts';
+
+export { addedValue, removedValue };
 
 /** Map an SPX ftype to a control kind. The non-data ftypes carry no control at all.
  *  Exported for the OGraf exporter, which records the kind as a per-property vendor hint so
@@ -95,34 +98,6 @@ export function eventButtons(js: string): ControlButton[] {
  *  not read as an integer counts from 0, so an empty score box bumps to 1, not to NaN. */
 export function adjustedValue(current: string | number | undefined, delta: number): string {
   return String((parseInt(String(current ?? ''), 10) || 0) + delta);
-}
-
-/** A lines field's non-empty lines, trimmed - the one reading of a list every surface shares. */
-function listLines(current: string | number | undefined): string[] {
-  return String(current ?? '')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-}
-
-/** A lines field with one value ADDED as its last line - the list twin of `adjustedValue`
- *  (an event's `add`). A value already on the list is not added twice: the list is a set of
- *  lines (a bingo number called once, a letter revealed once), so a second press is a no-op
- *  rather than a duplicate the board would then paint twice. */
-export function addedValue(current: string | number | undefined, value: string): string {
-  const lines = listLines(current);
-  const line = value.trim();
-  if (line && !lines.includes(line)) lines.push(line);
-  return lines.join('\n');
-}
-
-/** A lines field with the LAST line equal to the value taken out (an event's `remove`, the
- *  undo of `addedValue`). A value the list does not hold leaves it as it was. */
-export function removedValue(current: string | number | undefined, value: string): string {
-  const lines = listLines(current);
-  const at = lines.lastIndexOf(value.trim());
-  if (at !== -1) lines.splice(at, 1);
-  return lines.join('\n');
 }
 
 /** The members of the payload family a button may carry - `payload` aside, which rides a field

@@ -46,7 +46,6 @@
 // so Node resolves them (scripts/graphic-verbs.test.mjs); everything else is a type.
 
 import type { ShowCue } from '../model/shows';
-import type { TreeWrite } from '../model/productionData';
 import type { ControlButton, PressSend } from './controlModel';
 import type { ControlSendItem } from './hostedControl';
 import type { ArmSpec } from './cueAuto';
@@ -242,12 +241,9 @@ export interface GraphicPage {
   /** Resolves once a save another production page announced has been pulled and rendered, or the
    *  wait gave up (control/cueShare.ts, #783): every live press reads its values after it. */
   shared?: () => Promise<boolean>;
-  /** Move the production tree by an absolute write (a list's `add` or `remove`); false when the
-   *  write did not land. */
-  patchBound: (writes: TreeWrite[]) => Promise<boolean>;
-  /** Move the production tree by relative presses (an `adjust`, a declared `set`), queued and sent
-   *  until they land (productionDataSession.ts `pressBound`, #2617); false when one was refused or
-   *  dropped. */
+  /** Move the production tree by relative presses (an `adjust`, a declared `set`, a list's `add` or
+   *  `remove`), queued and sent until they land (productionDataSession.ts `pressBound`, #2617,
+   *  #2631); false when one was refused or dropped. */
   pressBound: (presses: BoundPress[]) => Promise<boolean>;
   /** Write a cue's values as an edit (the ± bump on an unbound field). */
   writeCue: (cueId: string, values: Record<string, string>) => void;
@@ -392,7 +388,6 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const alive = session.alive;
     return {
       ...p,
-      patchBound: async (writes) => (alive() ? p.patchBound(writes) : false),
       pressBound: async (presses) => (alive() ? p.pressBound(presses) : false),
       writeCue: (cueId, values) => alive() && p.writeCue(cueId, values),
       writeLive: (cueId, values) => alive() && p.writeLive(cueId, values),
@@ -1231,13 +1226,13 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // value; a BOUND field reads from the production tree (plan §2.7).
     const moved = new Set(movedList);
     const boundValues = p.boundNow(graphic);
-    const { payload, fields: adjusted, tree } = io.pressSend(button, bound, (key) =>
+    const valueOf = (key: string) =>
       bound[key]
         ? boundValues[key] ?? (moved.has(key) && button.adjust && key in button.adjust ? '0' : undefined)
         : moved.has(key)
           ? (baseOf(graphic, key, undefined) ?? values[key] ?? (button.adjust && key in button.adjust ? '0' : ''))
-          : values[key],
-    );
+          : values[key];
+    const { payload, fields: adjusted } = io.pressSend(button, bound, valueOf);
     const msg = payload ? { t: 'event' as const, event: button.event, payload } : { t: 'event' as const, event: button.event };
     // THE SHARED VALUE MOVES ONLY IF THE EVENT WENT: the tree write is a separate row, so nothing
     // but this order keeps the two in step.
@@ -1270,16 +1265,19 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // lands once; refused, or failed with an answer, nothing moves.
     const unknown = !outcome.ok && outcome.uncertain === true;
     if (!went && !unknown) return doneOf(outcome, graphic);
-    // One press per bound field the button moves, each with its own delta or declared figure.
+    // One press per bound field the button moves, each with its own delta, declared figure or line.
+    // A list press is the operation and its line, never a list counted from this page's tree: the
+    // server decides on the stored list (#2631), so a remove of a line this page has not seen yet
+    // still goes. A source that reads empty moves nothing.
+    const lineOf = (source: string) => String(valueOf(source) ?? '').trim();
     const presses: BoundPress[] = [
       ...Object.entries(button.adjust ?? {}).flatMap(([key, by]) => (bound[key] ? [{ path: bound[key], by }] : [])),
       ...Object.entries(button.set ?? {}).flatMap(([key, text]) => (bound[key] ? [{ path: bound[key], text }] : [])),
+      ...Object.entries(button.add ?? {}).flatMap(([key, source]) => (bound[key] && lineOf(source) ? [{ path: bound[key], add: lineOf(source) }] : [])),
+      ...Object.entries(button.remove ?? {}).flatMap(([key, source]) => (bound[key] && lineOf(source) ? [{ path: bound[key], remove: lineOf(source) }] : [])),
     ];
     const landed = presses.length > 0 ? p.pressBound(presses) : null;
     if (!went) return doneOf(outcome, graphic);
-    // A list's add or remove is still today's absolute write (fix-2617, Left for later).
-    const lists = tree.filter((w) => w.verb === 'list');
-    if (lists.length > 0 && (await p.patchBound(lists)) === false) return { outcome: 'failed', note: SHARED_NOT_MOVED };
     return landed ? { done: doneOf(outcome, graphic), landed } : doneOf(outcome, graphic);
   };
 
