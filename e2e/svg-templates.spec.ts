@@ -16,6 +16,8 @@
 // vote's own timing (AC-5) and the countdown's motion (AC-6).
 // covers: docs/tutorials/template-library/**
 // covers: src/templates/importedDesign/creditsRoll.ts
+// covers: src/templates/importedDesign/behaviourRuntime.ts
+// covers: src/render/runtimeScript.ts
 
 import { test, expect, type Browser, type BrowserContext, type FrameLocator, type Page, type Route } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -1526,6 +1528,135 @@ test('Countdown: the pulse and the flash play in every export target, and OGraf 
   expect(Number(at(frames.zero).expired.scale), 'the flash on its first frame').toBeGreaterThan(1);
   for (const f of frames.sequential.filter((x) => x.timestamp >= frames.zero + 1000)) expect(f.expired, `rest at ${f.timestamp}`).toEqual({ lit: true, opacity: '1.000', scale: '1.000' });
 });
+
+// SEEK PARITY FOR IMPORTED BOARDS (#2699): a scoreboard's and a quiz's fitted fields, and a goal
+// meter's readouts, are written by the design's own runtime, which writes a readout again once
+// its fonts land (`noacgReadoutLater`) and refits then (`svgFitBoot`). Every OGraf seek builds a
+// fresh document that fetches the face anew, here at a different moment each time. The render
+// runtime's prepare loads every face before the first update, so each frame is written in the
+// real face whenever it arrives; this pins that, and the virtual clock under the boards' own
+// motion: a readout or fit that settled on real time would give one timestamp two frames.
+// Each entry is a custom action by its id or, without one, an update; values are named by their
+// field titles and sent under the package's own keys, as a renderer reads them off the manifest.
+type Cue = { at: number; id?: string; values?: Record<string, string | number> };
+const BOARDS: { slug: string; cues: Cue[]; last: { texts: string[]; lit: string[] } }[] = [
+  { slug: 'scoreboard-2-players', cues: [
+    { at: 1000, id: 'score1', values: { 'Score 1': 1 } },
+    { at: 1600, id: 'score1', values: { 'Score 1': 2 } },
+    { at: 2200, id: 'score2', values: { 'Score 2': 1 } },
+    { at: 2800, values: { 'Team 1': 'Northern Lights United' } },
+    { at: 3400, id: 'unscore1', values: { 'Score 1': 1 } },
+  ], last: { texts: ['Northern Lights United', '1', '1'], lit: [] } },
+  { slug: 'quiz-show', cues: [
+    { at: 1000, id: 'select', values: { 'Selected answer': 'B' } },
+    { at: 1800, id: 'lock' },
+    { at: 2600, values: { 'Answer B': 'Jupiter, the largest planet' } },
+    { at: 3000, id: 'judge', values: { 'Correct answer': 'B' } },
+  ], last: { texts: ['Jupiter, the largest planet'], lit: ['answer.correct/B', 'answer.wrong/A'] } },
+  { slug: 'milestone-track', cues: [
+    { at: 1000, values: { Current: '18400', Target: '50000' } },
+    { at: 2000, values: { Milestones: 'Kickoff | 1,000\nHalfway | 15,000\nStretch | $30,000' } },
+    { at: 3000, values: { Current: '30000' } },
+  ], last: { texts: ['60%', 'Kickoff', '$30,000'], lit: ['tier.reached/1', 'tier.reached/2', 'tier.reached/3'] } },
+];
+for (const board of BOARDS) {
+  const t = templates.find((entry) => entry.slug === board.slug)!;
+  test(`${t.name}: OGraf seeks land on the same frame in any order, its readouts and fit settled after the fonts load`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const { production } = await prepareExport(page, board.slug, []);
+    // The OGraf package whole, its fonts as bytes, the way a renderer is handed it.
+    const files = await page.evaluate(async (production) => {
+      const shows = await __noacgImport('/src/model/shows.ts');
+      const { EXPORT_TARGETS } = await __noacgImport('/src/export/registry.ts');
+      const template = shows.loadShows().find((s: { name: string }) => s.name === production)!.graphics[0].template;
+      const zip = await EXPORT_TARGETS.find((target: { id: string }) => target.id === 'ograf')!.build(template, { sampleData: {}, graphicUsage: 'both' });
+      const out: Record<string, { text?: string; base64?: string }> = {};
+      for (const name of Object.keys(zip.files)) {
+        if (zip.files[name].dir) continue;
+        out[name] = /\.(html|js|mjs|css|json|md)$/.test(name) ? { text: await zip.file(name)!.async('string') } : { base64: await zip.file(name)!.async('base64') };
+      }
+      return out;
+    }, production);
+    const manifest = JSON.parse(files[Object.keys(files).find((n) => n.endsWith('.ograf.json'))!].text!);
+    expect(manifest.supportsNonRealTime, `${t.name} is offered for non-real time`).toBe(true);
+    const keyOf: Record<string, string> = {};
+    for (const [key, prop] of Object.entries(manifest.schema.properties as Record<string, { title: string }>)) keyOf[prop.title] = key;
+    const actions = (manifest.customActions ?? []).map((a: { id: string }) => a.id);
+    const schedule = board.cues.map((cue) => {
+      const values: Record<string, string | number> = {};
+      for (const [title, value] of Object.entries(cue.values ?? {})) {
+        expect(keyOf[title], `the package has a ${title} field`).toBeTruthy();
+        values[keyOf[title]] = value;
+      }
+      if (!cue.id) return { timestamp: cue.at, action: { type: 'updateAction', params: { data: values } } };
+      expect(actions, 'the scheduled action is the package\'s own').toContain(cue.id);
+      return { timestamp: cue.at, action: { type: 'customAction', params: { id: cue.id, payload: values } } };
+    });
+    const root = Object.keys(files).find((n) => n.endsWith('graphic.mjs'))!.replace(/graphic\.mjs$/, '');
+    const fonts = Object.keys(files).filter((n) => /\.(woff2?|ttf|otf)$/.test(n));
+    expect(fonts.length, 'the package carries its face').toBeGreaterThan(0);
+    // The face arrives at a different moment on each frame's fetch, so a seek's first fit may run
+    // in the fallback face and refit once it lands; the frame must not depend on which.
+    let fetched = 0;
+    await page.route('http://ograf-board.local/**', async (route) => {
+      const file = files[root + new URL(route.request().url()).pathname.replace(/^\//, '')];
+      if (!file) return route.fulfill({ status: 404, body: 'not found' });
+      const headers = { 'access-control-allow-origin': '*', 'cache-control': 'no-store' };
+      if (file.base64 === undefined) return route.fulfill({ status: 200, contentType: 'application/javascript', headers, body: file.text! });
+      await new Promise((r) => setTimeout(r, [0, 120][fetched++ % 2]));
+      return route.fulfill({ status: 200, contentType: 'font/woff2', headers, body: Buffer.from(file.base64, 'base64') });
+    });
+    await installGraphicBody(page);
+    const frames = await page.evaluate(async (schedule) => {
+      const mod = await import('http://ograf-board.local/graphic.mjs');
+      customElements.define('ograf-board-under-test', mod.default);
+      const el = document.createElement('ograf-board-under-test') as HTMLElement & { load(p: unknown): Promise<unknown>; setActionsSchedule(p: unknown): Promise<unknown>; goToTime(p: unknown): Promise<unknown>; dispose(): Promise<unknown> };
+      document.body.appendChild(el);
+      await el.load({ data: {}, renderType: 'non-realtime', renderCharacteristics: {} });
+      await el.setActionsSchedule({ schedule: [{ timestamp: 0, action: { type: 'playAction', params: {} } }, ...schedule] });
+      const snapshot = async (timestamp: number) => {
+        await el.goToTime({ timestamp });
+        const doc = graphicBody(el).querySelector('iframe')!.contentDocument!;
+        const gsap = (doc.defaultView as unknown as { gsap: { getProperty(node: Element, p: string): number } }).gsap;
+        const n = (v: number) => Number(v).toFixed(2);
+        // Every text as written and laid out (its width is the face it is set in), every role's look.
+        const texts = [...doc.querySelectorAll('svg text')].map((node) => {
+          const box = (node as SVGTextElement).getBBox();
+          return { id: node.id, text: (node.textContent ?? '').trim(), anchor: node.getAttribute('text-anchor'), x: node.getAttribute('x'), size: getComputedStyle(node).fontSize, width: n(box.width) };
+        });
+        const roles = [...doc.querySelectorAll('[data-noacg-role]')].map((node) => ({
+          role: node.getAttribute('data-noacg-role'), lit: node.classList.contains('imported-design-on'),
+          opacity: n(gsap.getProperty(node, 'opacity')), scale: n(gsap.getProperty(node, 'scale')), x: n(gsap.getProperty(node, 'x')), y: n(gsap.getProperty(node, 'y')),
+        }));
+        // And the whole drawn document as markup: every inline pose GSAP wrote, every attribute.
+        const body = doc.body.cloneNode(true) as HTMLElement;
+        body.querySelectorAll('script').forEach((node) => node.remove());
+        return { timestamp, markup: body.innerHTML, face: doc.fonts.check('32px Manrope') && [...doc.fonts].some((f) => f.family.replace(/"/g, '') === 'Manrope' && f.status === 'loaded'), texts, roles };
+      };
+      // In order: every 50 ms through the entrance, then every 250 ms through the schedule.
+      const times = [50, 100, 150, 200, 300, 400];
+      for (let at = 500; at <= 4500; at += 250) times.push(at);
+      const sequential = [];
+      for (const at of times) sequential.push(await snapshot(at));
+      // Then out of order, each seek on a fresh frame: late, early, the actions' own instants, again.
+      const shuffled = [];
+      for (const at of [4500, 100, 2250, 1000, 3500, 200, 3000, 1750, 4500, 50, 1000]) shuffled.push(await snapshot(at));
+      await el.dispose();
+      return { sequential, shuffled };
+    }, schedule);
+    const at = (ms: number) => frames.sequential.find((f) => f.timestamp === ms)!;
+    for (const frame of frames.sequential) expect(frame.face, `the face has landed at ${frame.timestamp}`).toBe(true);
+    // Every seek lands on the frame the in-order walk saw.
+    for (const frame of frames.shuffled) expect(frame, `seek to ${frame.timestamp}`).toEqual(at(frame.timestamp));
+    // And the walk shows the schedule: the frames change after each action.
+    const distinct = new Set(frames.sequential.map((f) => JSON.stringify({ texts: f.texts, lit: f.roles.filter((r) => r.lit).map((r) => r.role) })));
+    expect(distinct.size, 'the scheduled actions change what is on air').toBeGreaterThanOrEqual(board.cues.length);
+    const end = at(4500);
+    const shown = end.texts.map((x) => x.text);
+    for (const text of new Set(board.last.texts)) expect(shown.filter((x) => x === text).length, `${text} on air at the end`).toBe(board.last.texts.filter((x) => x === text).length);
+    for (const look of board.last.lit) expect(end.roles.filter((r) => r.lit).map((r) => r.role), `${look} lit at the end`).toContain(look);
+  });
+}
 
 // TL5'S MECHANISMS IN EVERY EXPORT TARGET (AC-7, spec "Exports"): a vote row's own count, and a
 // choice that starts on the option drawn visible and is never empty. Each package is loaded as its
