@@ -12,7 +12,7 @@ import { accentColor, readOutputSetup, type ProductionOutputSetup, type RundownC
 
 import type { AppliedAppearance } from './cueAdjust';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { getSupabase } from '../backend/supabase';
+import { getSignedInSupabase, getSupabase } from '../backend/supabase';
 import { isBackendConfigured, loadBackendConfig } from '../backend/config';
 import { publishAudio } from '../backend/productionAudio';
 import { graphicLayer, loadShows, type CueAuto, type CueEnd, type Show, type ShowCue } from '../model/shows';
@@ -1293,7 +1293,8 @@ export async function myControlShows(): Promise<ControlShowRow[]> {
 /** The renderer's last heartbeat, read as ONE column (the owner's cheap 30 s poll — resolving
  *  the whole row would re-download the multi-MB pinned payload to read a timestamp). */
 export async function controlOutputSeenAt(showId: string): Promise<string | null> {
-  const sb = await getSupabase();
+  // Signed out there is no owner to read it for (#2800).
+  const sb = await getSignedInSupabase();
   if (!sb) return null;
   const { data, error } = await sb.from('control_shows').select('output_seen_at').eq('id', showId).single();
   if (error) return null;

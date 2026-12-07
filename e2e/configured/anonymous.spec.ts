@@ -23,6 +23,11 @@
 // THE ACCOUNT QUESTION WHEN A PRODUCTION OPENS (#2128): the chip's panel opening by itself, once,
 // and an empty production following a sign-in into the account. Offline the chip renders nothing.
 // covers: src/components/home/{signInAtOpen,useSignInCarry}.ts
+//
+// READS ONLY ACCOUNTS MAY MAKE (#2800): a signed-out production page and its OBS dock take the
+// signed-out answer themselves; only a real project refuses the read, so only it can show none is made.
+// covers: src/backend/partialWrites.ts, src/components/home/useAutoPublish.ts
+// covers: src/backend/productionCopies.ts, src/control/productionDataApi.ts, src/control/hostedControl.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -31,6 +36,7 @@ import { bootstrapGraphic, openWorkingGraphicInEditor } from '../_create';
 import { chooseType, pickDesign } from '../_browse';
 import { chooseNoacgAgent } from '../_ai-step';
 import { ACCOUNT_IS_FOR, NO_ACCOUNT_NEEDED } from '../../src/components/auth/accountCopy';
+import { awaitDurableReady, settleDurableWrites } from '../_durable';
 
 // Era 5.6 — the open editor. With a backend CONFIGURED, an anonymous visitor can still do the whole
 // core workflow (create → preview → export) with no account; only the account features (cloud sync,
@@ -302,6 +308,49 @@ test.describe('anonymous visitor (open editor)', () => {
     await lookup.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.locator('.auth-card')).toBeVisible();
     await expect(page.locator('.auth-card').getByTestId('auth-reason')).toContainText('control panel');
+  });
+
+  test('signed out, a published production page and its OBS dock ask nothing only accounts may read', async ({ page, context }) => {
+    // #2800: each of these was refused (permission denied) and logged as a database ERROR on every
+    // load of a signed-out page, the OBS dock among them, burying real errors in a show's logs.
+    const accountsOnly = /\/rest\/v1\/(rpc\/(partial_writes_state|auto_publish_state|production_copies_state|control_compose_graphics)|documents|control_shows|team_productions|teams|team_members)\b/;
+    await page.goto('/app');
+    await dismissWizard(page);
+    await awaitDurableReady(page);
+    const id = await page.evaluate(async () => {
+      const { createShowNamed, addGraphicToShow, loadShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+      const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+      const id = createShowNamed('Published Show').id as string;
+      const { error } = addGraphicToShow(id, variantsFor('lower-third')[0].create({}));
+      if (error) throw new Error(error);
+      upsertShow({ ...loadShows().find((s: { id: string }) => s.id === id), hostedSlug: 'signed-out-probe' });
+      return id;
+    });
+    await settleDurableWrites(page);
+    // A point after everything the page has asked so far: the auth library answers session reads
+    // first come, first served, and every read below asks for the session (twice, once to decide
+    // and once to send), so a read sent after two more session reads leaves after all of them.
+    const settled = (on: Page) => on.evaluate(async () => {
+      const { getSupabase } = await __noacgImport('/src/backend/supabase.ts');
+      const sb = await getSupabase();
+      await sb.auth.getSession();
+      await sb.rpc('panel_list', { p_slug: 'signed-out-probe' });
+    });
+    for (const [view, shown] of [['production', 'production-page'], ['dock', 'live-dock']] as const) {
+      // A cold load, each: what the page asks as it boots is asked after the listener is on.
+      const cold = await context.newPage();
+      await cold.clock.install();
+      const asked: string[] = [];
+      cold.on('request', (request) => { if (accountsOnly.test(request.url())) asked.push(request.url()); });
+      await cold.goto(`/app#/${view}/${id}`);
+      await expect(cold.getByTestId(shown)).toBeVisible();
+      await settled(cold);
+      // The 30 s pass: the publisher's check and the output's heartbeat read.
+      await cold.clock.fastForward(31_000);
+      await settled(cold);
+      expect(asked, `${view}: reads granted to accounts only`).toEqual([]);
+      await cold.close();
+    }
   });
 
   test('a dead reset link says so, and offers a new one', async ({ page }) => {
