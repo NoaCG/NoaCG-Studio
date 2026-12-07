@@ -54,10 +54,17 @@ ${applyMessageJs(false)}
   }
   // One message that throws (a template's update() on a value it cannot take) must not drop the
   // rest of the envelope: a take's play still runs.
+  //
+  // On a page the local relay drives too, its block (control/localReceiver.ts) holds a message
+  // while it recovers, so its replay never goes over a take, and records what each one writes, so
+  // both drivers keep one picture of the graphic (issue #3054).
   function run(m) {
+    var relay = window.noacgRelay;
+    if (relay && relay.wait(function () { run(m); })) return;
     try {
       if (m && m.t === 'play' && stopped) finishRunning();
       if (m && (m.t === 'play' || m.t === 'stop')) stopped = m.t === 'stop';
+      if (relay) relay.took(m);
       apply(m);
     } catch (err) {
       console.error('NoaCG OBS event: ' + String((err && err.message) || err));
