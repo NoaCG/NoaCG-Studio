@@ -18,12 +18,12 @@
 //   room          a line's room stops at its box's edge: unless it is reported too long, it never
 //                 paints out of its box sideways
 //   neighbour     a line's room stops at what is drawn beside it on its own rows (to its right,
-//                 and to its left as well for an end-anchored line, which grows leftwards):
-//                 unless it is reported too long, it never paints across the neighbour that pens
-//                 it. Which
-//                 thing pens which line is found here, from the artwork's geometry at rest, never
-//                 from the runtime's own `svgFitNeighbour` or `room.penned`, so a runtime that
-//                 stops finding the neighbour fails this rung rather than skipping it
+//                 and to its left as well for a centred or end-anchored line, which grows
+//                 leftwards): unless it is reported too long, it never paints across the neighbour
+//                 that pens it. Which thing pens which line is found here, from the artwork's
+//                 geometry at rest, never from the runtime's own `svgFitNeighbour` or
+//                 `room.penned`, so a runtime that stops finding the neighbour fails this rung rather than
+//                 skipping it
 //   snap          a line the designer centred is anchored on its box's middle, and a block centred
 //                 vertically sits on its band's middle, whatever its length
 //   margin        growth never passes the margin the design kept on the anchored side, mirrored
@@ -85,6 +85,7 @@ const MIRROR_FINDINGS = [
   'effects-external-ref-and-script f1: law: inset y',
   'effects-figma-masked-reveal f0: law: inset y',
   'effects-gradient-shadow-lower-third f0: law: inset y',
+  'effects-smil-animated-bug f0: law: inset x (penned by a neighbour)',
   'effects-symbol-library-ticker f0: law: inset x (penned by a neighbour)',
   'effects-symbol-library-ticker f1: law: inset x (penned by a neighbour)',
   'figma-centred-title-card f0: law: inset y',
@@ -109,7 +110,7 @@ const MIRROR_FINDINGS = [
   'illustrator-kerned-headline f0: box: the step groups it under no box, the runtime measures it in one',
   'illustrator-kerned-headline f1: box: the step groups it under no box, the runtime measures it in one',
   'illustrator-live-badge-strap f0: law: inset x (penned by a neighbour)',
-  'illustrator-mixed-outlines f0: law: nudge x, inset y',
+  'illustrator-mixed-outlines f0: law: nudge x, inset x (penned by a neighbour), inset y',
   'illustrator-owner-quiz-board-rotated f1: law: inset y',
   'illustrator-owner-quiz-board-rotated f3: law: inset y',
   'illustrator-owner-quiz-board-rotated f4: law: inset y',
@@ -132,6 +133,7 @@ const MIRROR_FINDINGS = [
   'inkscape-text-on-path-bumper f1: box: the step groups it under no box, the runtime measures it in one',
   'logo-square-badge f0: law: inset y',
   'logo-tall-crest f0: law: inset x (penned by a neighbour)',
+  'logo-tall-crest f1: law: inset x (penned by a neighbour)',
   'logo-transparent-ground f0: law: inset x (penned by a neighbour)',
   'nested-svg-sub-artboard f0: box: the step groups it under no box, the runtime measures it in one',
   'nested-svg-sub-artboard f1: box: the step groups it under no box, the runtime measures it in one',
@@ -414,9 +416,9 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
   }
   // THE NEIGHBOUR THAT PENS EACH LINE, read off the artwork at rest by this test alone: the nearest
   // thing drawn inside the line's box, on the line's own rows, to its right - and for a line
-  // anchored at its end, which grows leftwards, the nearest to its left too. Not the box itself, and
-  // not a plate as big as the box. A part of another bound line stands for that line, since a value
-  // written into it replaces its parts. Kept as the element, so its edge is read where it stands
+  // centred or anchored at its end, which grows leftwards, the nearest to its left too. Not the box
+  // itself, and not a plate as big as the box. A part of another bound line stands for that line,
+  // since a value written into it replaces its parts. Kept as the element, so its edge is read where it stands
   // after a panel has grown (an end cap travels with the edge it hugs).
   // A line with NO box is penned the same way, searched across the artwork's own frame (review
   // of 2026-11-20: two unboxed lines grew into each other and this rung never looked), and on BOTH
@@ -434,7 +436,7 @@ const RUNG = async ({ markup, origin, ladder, prefix, ruleNames }) => {
     let penLeft = Infinity;
     let before = null;
     let beforeRight = -Infinity;
-    const leftward = panel ? w.svgFitAlign[el.id]?.h === 'end' : growsFrom(el) !== 'start';
+    const leftward = panel ? w.svgFitAlign[el.id]?.h !== 'start' : growsFrom(el) !== 'start';
     for (const o of art.querySelectorAll(`text, tspan, image, ${SHAPES}`)) {
       if (o === panel || o === el || o.contains(el) || el.contains(o)) continue;
       const r = rect(o);
