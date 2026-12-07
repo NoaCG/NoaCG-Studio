@@ -65,8 +65,8 @@ on:
     - cron: '40 2 * * 0,3' # Sundays and Wednesdays, 02:40 UTC
   # `spec` runs one file on every shard instead of the whole suite: a configured spec, or a timing
   # instrument from e2e/instruments/ (issue #2089's press-latency reading, the phase 9 soaks of
-  # docs/work-specs/live-publishing/runbook.md) through its own config. Each shard is its own stack,
-  # so the instruments run on shard 1 only (their SHARD1 guard). Only a dispatch can set it, and
+  # docs/work-specs/live-publishing/runbook.md) through its own config. Each shard is its own stack;
+  # the phase 9 instruments measure on shard 1 and pass idle elsewhere. Only a dispatch can set it, and
   # such a run, from any branch, skips the verdict job, so it never files or closes the rolling issue.
   workflow_dispatch:
     inputs:

@@ -126,7 +126,7 @@ the next healthy state):
 | `CI is red on main` | the CI gate, on a red `main` run |
 | `Production is not running the latest main commit` | deploy-verify: failed deploy, failed live verification, or drift |
 | `Nightly full test suite is red` | nightly: the full suite or a catalog gate failed - the body lists the suspect commits |
-| `Hosted-latency suite is red` | nightly: the configured specs against a HOSTED project, where latency-shaped defects live |
+| `Hosted-latency suite is red` | twice weekly: the configured specs on a local stack with about 200 ms added to every request and the free plan's 500 MB database cap, where latency-shaped defects live |
 | `Configured (authenticated) E2E suite is red` | configured-suite, on every landing and nightly: the signed-in tier against a local Supabase stack |
 | `Nightly sweep has not run` | nightly-drift (twice a day): no nightly at all in 26 h - the belt against a schedule that silently stops firing |
 | `Configured suite is not running on its schedule` | nightly-drift: the same belt for configured-suite |

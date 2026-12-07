@@ -38,7 +38,7 @@
 //    the verdict fails the run all the same. `cap-selfcheck` proves the refusal on every run.
 import net from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -52,6 +52,7 @@ export const PROBE_PATH = '/rest/v1/documents?select=id&limit=1';
 /** A proxied median outside this band means the mode is not what it says it is. */
 export const PROBE_BAND_MS = [150, 400];
 const POLL_MS = 2_000;
+const STALE_POLL_MS = 30_000;
 
 // ── latency ─────────────────────────────────────────────────────────────────────────────────
 
@@ -65,7 +66,13 @@ function delayedPipe(from, to, delayMs) {
       done();
     }, Math.max(0, due - Date.now()))));
   });
-  from.on('end', () => { chain = chain.then(() => to.end()); });
+  // The end of the stream waits behind the data still held, so a server that answers and closes
+  // (`Connection: close`, an error page, a websocket close frame) still delivers its last bytes.
+  // `end` flushes what is written; destroying here would throw it away.
+  const finish = () => { chain = chain.then(() => to.end()); };
+  from.on('end', finish);
+  from.on('close', finish);
+  from.on('error', () => to.destroy());
 }
 
 /** A delaying TCP proxy on 127.0.0.1:`port` (0 picks one) to `target`. Resolves to its port. */
@@ -74,10 +81,6 @@ export function startDelayProxy({ target, delayMs, port = 0 }) {
     const upstream = net.connect({ host: target.host, port: target.port, noDelay: true });
     delayedPipe(client, upstream, delayMs);
     delayedPipe(upstream, client, delayMs);
-    client.on('error', () => upstream.destroy());
-    upstream.on('error', () => client.destroy());
-    client.on('close', () => upstream.destroy());
-    upstream.on('close', () => client.destroy());
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -165,7 +168,12 @@ export function enforceCap(capBytes, container = dbContainer()) {
 const stateDir = () => join(process.env.RUNNER_TEMP || tmpdir(), 'noacg-hosted-like', process.env.NOACG_STACK_PROJECT || 'default');
 const statePath = () => join(stateDir(), 'state.json');
 const readState = () => (existsSync(statePath()) ? JSON.parse(readFileSync(statePath(), 'utf8')) : null);
-const writeState = (s) => writeFileSync(statePath(), JSON.stringify(s, null, 2));
+// Written whole and renamed into place: other steps read it while the watcher rewrites it.
+const writeState = (s) => {
+  const tmp = `${statePath()}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(s, null, 2));
+  renameSync(tmp, statePath());
+};
 const fmtMb = (bytes) => `${(bytes / MB).toFixed(1)} MB`;
 
 function summary(lines) {
@@ -207,7 +215,7 @@ async function up(args) {
   await hookLoaded(direct);
   mkdirSync(stateDir(), { recursive: true });
   rmSync(statePath(), { force: true });
-  const log = openSync(join(stateDir(), 'serve.log'), 'a');
+  const log = openSync(join(stateDir(), 'serve.log'), 'w');
   const child = spawn(process.execPath, [fileURLToPath(import.meta.url), 'serve', '--target', direct, '--delay-ms', String(delayMs), '--cap-bytes', String(capBytes)], {
     detached: true, stdio: ['ignore', log, log], env: process.env, windowsHide: true,
   });
@@ -258,8 +266,9 @@ async function serve(args) {
   writeState(state);
   const poll = () => {
     try {
-      const seen = enforceCap(capBytes, container);
+      const seen = state.latched ? { bytes: dbBytes(container), latched: false } : enforceCap(capBytes, container);
       state.peakBytes = Math.max(state.peakBytes, seen.bytes);
+      state.lastOkPoll = new Date().toISOString();
       if (seen.latched) {
         state.latched = { at: new Date().toISOString(), bytes: seen.bytes };
         console.log(`::error title=Database over the free plan's size::${fmtMb(seen.bytes)} is over the ${fmtMb(capBytes)} cap. Writes through PostgREST are now refused, as a free project would refuse them.`);
@@ -270,7 +279,8 @@ async function serve(args) {
     }
     state.lastPoll = new Date().toISOString();
     writeState(state);
-    if (!state.latched) setTimeout(poll, POLL_MS);
+    // On after the latch too, so the peak stays true while auth and storage go on writing.
+    setTimeout(poll, POLL_MS);
   };
   setTimeout(poll, POLL_MS);
   process.on('SIGTERM', () => proxy.close().then(() => process.exit(0)));
@@ -373,8 +383,17 @@ async function capSelfcheck() {
     ]);
   } finally {
     psql(`drop schema if exists hosted_like_fill cascade;\n${flagSql(false)}`, container);
+    // As the superuser, and checked: a row left behind would sit in the test account's library
+    // through the suite.
     const ids = made.filter(Boolean);
-    if (ids.length) await fetch(`${direct}/rest/v1/documents?id=in.(${ids.join(',')})`, { method: 'DELETE', headers });
+    if (ids.length) {
+      const gone = Number(psql(`with d as (delete from public.documents where id in (${ids.map((id) => `'${id}'`).join(', ')}) returning 1) select count(*) from d;`, container));
+      // Not a throw: that would hide the error the self-check may already be failing with.
+      if (gone !== ids.length) {
+        console.log(`::error title=Self-check left test documents::${ids.length - gone} of its ${ids.length} test document(s) were not removed.`);
+        process.exitCode = 1;
+      }
+    }
   }
 }
 
@@ -392,7 +411,18 @@ function verdict() {
     console.log('::error title=The hosted-like proxy died::The proxy and size watcher stopped during the run, so its requests after that point failed or the cap went unwatched.');
     bad = true;
   }
-  if (state.pollErrors > 0) console.log(`::warning title=Size polls failed::${state.pollErrors} size poll(s) failed; see serve.log.`);
+  // A watcher that stopped measuring is a cap that stopped working: no successful poll in the last
+  // STALE_POLL_MS (or none at all) fails the run rather than passing it unwatched.
+  const lastOk = state.lastOkPoll ? Date.parse(state.lastOkPoll) : 0;
+  if (Date.now() - lastOk > STALE_POLL_MS) {
+    console.log(`::error title=The size cap was not watched::No size poll succeeded ${lastOk ? `since ${state.lastOkPoll}` : 'during the run'} (${state.pollErrors} failed), so the database could have outgrown the cap unrefused.`);
+    bad = true;
+  }
+  const log = join(stateDir(), 'serve.log');
+  if (existsSync(log)) {
+    const tail = readFileSync(log, 'utf8').trim().split('\n').slice(-20).join('\n');
+    if (tail) console.log(`The watcher's log (${state.pollErrors} failed poll(s)), last lines:\n${tail}`);
+  }
   summary(lines);
   if (bad) process.exit(1);
 }

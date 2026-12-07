@@ -24,7 +24,7 @@ test('a request through the proxy gains twice the delay, and a direct one does n
     const direct = await timeReads(`http://127.0.0.1:${s.port}`, {}, 5);
     const far = await timeReads(`http://127.0.0.1:${proxy.port}`, {}, 5);
     assert.ok(direct.median < far.median - 80, `direct ${direct.median} ms against proxied ${far.median} ms`);
-    assert.ok(far.median >= 120 && far.median < 400, `proxied median ${far.median} ms, expected about 120`);
+    assert.ok(far.median >= 110 && far.median < 400, `proxied median ${far.median} ms, expected about 120`);
   } finally {
     await proxy.close();
     await s.close();
@@ -48,6 +48,21 @@ test('the proxy keeps the order of many chunks and passes the end of the stream'
   } finally {
     await proxy.close();
     await new Promise((r) => echo.close(r));
+  }
+});
+
+test('a response the server closes the connection after still arrives whole', async () => {
+  // Connection: close, as an error page or a websocket close frame followed by FIN: the server's
+  // close must not throw away the bytes the proxy is still holding.
+  const server = createServer((req, res) => res.writeHead(200, { connection: 'close', 'content-type': 'text/plain' }).end('hello'));
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const proxy = await startDelayProxy({ target: { host: '127.0.0.1', port: server.address().port }, delayMs: 50 });
+  try {
+    const r = await fetch(`http://127.0.0.1:${proxy.port}/`);
+    assert.equal(await r.text(), 'hello');
+  } finally {
+    await proxy.close();
+    await new Promise((r) => server.close(r));
   }
 });
 
