@@ -105,6 +105,11 @@ The owner approved a planned ingress limit for this route, separate from `/patch
   serialized, checked before the append; a larger one refuses the revision with a named error.
   This stays below Supabase's smallest broadcast limit (256 KB on Free; 3,000 KB on Pro) and its
   1,024 KB Postgres-change limit, so it holds on any plan.
+- **Published collections cap 256 KiB** (#1737): the production's collection recipes
+  (`control_shows.collections`) are read on every source report, so they are held to one report's
+  payload, measured as Postgres prints the jsonb. A large real package (64 recipes of 12 fields) is
+  about 175 KB. The page refuses an oversized value before it writes, and migration 0138 refuses a
+  new or changed one in the database.
 
 **Storage, version gate and rollback.** E4.2's one additive migration adds
 `production_source_snapshots` (production, source, config revision, owner epoch, accepted

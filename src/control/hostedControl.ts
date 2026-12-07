@@ -73,6 +73,7 @@ import { typedPublishedFields } from '../model/ografTyped';
 import { nextGraphicCue, readAuto, takesNext, type ArmOp, type MarkerAuto, type WireArm } from './cueAuto';
 import { readLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
 import { isServerCue } from '../model/controlCue.ts';
+import { collectionsRefusal, COLLECTIONS_TOO_LARGE, isCollectionsOver } from './publishedCollections';
 
 // The live map's folds live in ./liveCue.ts, which Node can import; re-exported for every caller.
 export { leftAlone, readLiveCue, withLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
@@ -675,6 +676,9 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
   // `publish`: a stranger's OGraf package would reach the outputs as an empty document until its
   // isolated mount does (E3.2a), so the gate refuses a production holding one.
   assertProductionGate(show.graphics, library, 'publish');
+  // Collections over the cap (#1737) are refused here, before anything is written.
+  const tooLarge = collectionsRefusal(show.collections);
+  if (tooLarge) throw new Error(tooLarge);
   const sb = await getSupabase();
   if (!sb) return null;
   const raw = await buildOutputPayload(show, library, publishedOf);
@@ -777,6 +781,8 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
       collections: published.collections,
       profile: published.profile,
       ...(show.teamId ? { team_id: show.teamId } : {}),
+    }).catch((e: unknown) => {
+      throw isCollectionsOver(e) ? new Error(COLLECTIONS_TOO_LARGE) : e;
     });
     if (got.kind === 'moved') {
       forgetOwnPublish(show.id);
@@ -799,6 +805,8 @@ export async function publishControlShow(show: Show, publishedOf?: CuePublished,
   // instance has not run the latest migration", and the retry is the cheapest way to hold it: one
   // extra round trip, only on the instances that need it, and only until they are migrated.
   if (error === 'moved') throw new PublishBehind(RACED);
+  // The database refused the collections (0138): said, never retried without them.
+  if (error && isCollectionsOver(error)) throw new Error(COLLECTIONS_TOO_LARGE);
   if (error) {
     // An instance behind only on 0102 (PGRST204 naming `collections`) keeps its sources and
     // profile; any other error retries as before, without the three.
@@ -959,6 +967,8 @@ export function pruneControlEvents(sb: NonNullable<Awaited<ReturnType<typeof get
  * reached the server and try again.
  */
 export async function writePublishedSources(showId: string, show: Pick<Show, 'bindings' | 'sources' | 'collections'>): Promise<void> {
+  const tooLarge = collectionsRefusal(show.collections);
+  if (tooLarge) throw new Error(tooLarge);
   const sb = await getSupabase();
   if (!sb) return;
   const { data, error } = await writeNewestColumns(publishedColumns(show), (columns) => sb.from('control_shows').update(columns).eq('id', showId).select('id'));
@@ -975,6 +985,8 @@ export async function writePublishedSources(showId: string, show: Pick<Show, 'bi
  * caller can try the same again.
  */
 export async function firstPublishedSources(showId: string, show: Pick<Show, 'bindings' | 'sources' | 'collections'>): Promise<boolean> {
+  const tooLarge = collectionsRefusal(show.collections);
+  if (tooLarge) throw new Error(tooLarge);
   const sb = await getSupabase();
   if (!sb) return false;
   const first = (column: string) => (columns: Record<string, unknown>) => sb.from('control_shows').update(columns).eq('id', showId).is(column, null).select('id');
