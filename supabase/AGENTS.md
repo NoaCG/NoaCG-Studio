@@ -321,11 +321,15 @@ changed signature fails every send from an open page, and 0066 revoked a read re
 - **what the live clients call, derived** (`scripts/live-surface.mjs`): every function, table,
   column and Realtime topic the output renderer, the production page, the hosted control page,
   `/bridge` and the Companion module call, now or ever on `main` (`panel_press`, `team_production_store`,
-  `auto_publish_state`, `pnp-`, ...). A new `rpc('x')` in one of them makes `x` live-path with no
-  edit to `db-push`. A client function counts like the functions above; a client table only where
-  the statement acts on it (`alter table`, `on`, `into`, `update`, `delete from`, `references`).
-  `npm run check:live-surface` prints the whole surface. Files before `FIRST_LIVE_SAFE_MIGRATION`
-  answer the header rule for the server half only; the hold counts both.
+  `auto_publish_state`, `pnp-`, ...), and what those functions' bodies read, write and call
+  (`panel_keys`, `system_settings`). A new `rpc('x')` in one of them makes `x` live-path with no
+  edit to `db-push`. A client function counts like the functions above. A client table counts
+  where the statement acts on it: after `table`, `into`, `update`, `delete from`, `references`,
+  `truncate` or `view`, or the `on` of a policy, trigger, index, rule, grant or revoke, not where a
+  policy or view only reads it. Any client name in a `drop`, `grant` or `revoke` list counts.
+  `NOT_LIVE_CALLS` names the one call a live page holds but never makes (`audience_vote`), with its
+  evidence. `npm run check:live-surface` prints the whole surface. Files before
+  `FIRST_LIVE_SAFE_MIGRATION` answer the header rule for the server half only; the hold counts both.
 
 **The record.** `scripts/live-surface.json` lists every client name `main` has called, so a call a
 later build deletes stays live while old pages may still make it. The build fails when a live

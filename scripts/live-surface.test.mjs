@@ -14,9 +14,11 @@ import {
   classifyMigration,
   livePathProblem,
   setLiveSurface,
-  LIVE_PATH_CLIENT,
 } from './db-push.mjs';
 import {
+  EMPTY,
+  LIVE_CLIENTS,
+  NOT_LIVE_CALLS,
   RECORD,
   checkoutTree,
   deriveClientSurface,
@@ -25,6 +27,7 @@ import {
   readRecord,
   recordProblems,
   scanSource,
+  withServerReach,
   writeRecord,
 } from './live-surface.mjs';
 
@@ -52,6 +55,8 @@ const tree = (files) => ({
   read: (f) => files[f] ?? null,
   list: (dir) => Object.keys(files).filter((f) => f.startsWith(`${dir}/`)),
 });
+/** What a tree's clients call, with the server side those calls reach, as db-push sees it. */
+const surfaceOf = (files) => withServerReach(deriveClientSurface(tree(files)), Object.keys(files).filter((f) => f.endsWith('.sql')).sort().map((f) => files[f]));
 const MIGRATION = {
   'supabase/migrations/0001_x.sql': [
     'create function public.example_live() returns int language sql as $$ select 1 $$;',
@@ -64,6 +69,8 @@ const MIGRATION = {
   ].join('\n'),
 };
 const renderer = (body) => ({ 'src/output/main.ts': `import { go } from './calls';\ngo();\n`, 'src/output/calls.ts': body });
+/** The other live pages, empty: the gate refuses a tree where one is missing. */
+const PAGES = Object.fromEntries(LIVE_CLIENTS.filter((e) => e !== 'src/output/main.ts').map((e) => [e, '\n']));
 
 test('a new rpc call in the output renderer makes a migration on it a surface migration, with no db-push edit', () => {
   const before = deriveClientSurface(tree({ ...MIGRATION, ...renderer('export function go() {}\n') }));
@@ -73,7 +80,7 @@ test('a new rpc call in the output renderer makes a migration on it a surface mi
     ...renderer("export async function go() {\n  await sb.rpc('control_example');\n  await sb.rpc('example_live');\n}\n"),
   }));
   assert.deepEqual(after.functions, ['control_example', 'example_live']);
-  const kept = LIVE_PATH_CLIENT;
+  const kept = setLiveSurface(before);
   try {
     for (const [surface, live] of [[before, false], [after, true]]) {
       setLiveSurface(surface);
@@ -93,18 +100,24 @@ test('a call deleted later stays in the surface through the record, and an unrec
   const root = mkdtempSync(join(tmpdir(), 'live-surface-'));
   const put = (files) => { for (const [f, text] of Object.entries(files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), text); } };
   try {
-    put({ ...MIGRATION, ...renderer("export async function go() {\n  await sb.rpc('example_live');\n}\n") });
+    put({ ...MIGRATION, ...PAGES, ...renderer("export async function go() {\n  await sb.rpc('example_live');\n}\n") });
     assert.match(recordProblems(root, { base: undefined }).join('\n'), /live clients call example_live, which scripts\/live-surface\.json does not record/);
-    writeRecord(liveSurface(root), root);
+    writeRecord(deriveClientSurface(checkoutTree(root)), root);
     assert.deepEqual(recordProblems(root, { base: undefined }), []);
     put(renderer('export function go() {}\n'));
     assert.ok(!deriveClientSurface(checkoutTree(root)).functions.includes('example_live'), 'the head no longer calls it');
     assert.ok(liveSurface(root).functions.includes('example_live'), 'the surface keeps it');
     // A branch that drops it from the record is refused against origin/main's record.
     const base = JSON.stringify(readRecord(root));
-    writeRecord({ functions: [], tables: [], columns: {}, topics: [] }, root);
-    assert.match(recordProblems(root, { base }).join('\n'), /lost example_live, which origin\/main records/);
+    writeRecord(EMPTY, root);
+    assert.match(recordProblems(root, { base }).join('\n'), /lacks example_live, which origin\/main records/);
     assert.match(recordProblems(root, { base: null }).join('\n'), /cannot read origin\/main/);
+    // A live page whose entry moved is refused, not quietly dropped.
+    rmSync(join(root, 'src/bridge/main.ts'));
+    assert.match(recordProblems(root, { base: undefined }).join('\n'), /a live client's entry is gone: src\/bridge\/main\.ts/);
+    // A record that does not parse stops db-push rather than dropping every name.
+    writeFileSync(join(root, RECORD), '{ "functions": [,] }');
+    assert.throws(() => readRecord(root), SyntaxError);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -120,10 +133,11 @@ test('reach is per declaration: an unused export of an imported module calls not
   assert.deepEqual(s.functions, ['example_live']);
 });
 
-test('a method counts only when reached code calls it; a union type is erased', () => {
+test('a union type is erased, and a call only the join page makes is named and left out', () => {
   const s = deriveClientSurface(tree({
     ...MIGRATION,
-    'src/output/main.ts': "import { client } from './client';\nclient().operate();\nconst v = { vote: 1 };\nv.vote;\n",
+    'supabase/migrations/0002_v.sql': 'create function public.audience_vote() returns int language sql as $$ select 1 $$;',
+    'src/output/main.ts': "import { client } from './client';\nclient().operate();\n",
     'src/output/client.ts': [
       "async function write(fn: 'only_joiners' | 'example_live', args: object) {",
       '  return sb.rpc(fn, args);',
@@ -131,22 +145,34 @@ test('a method counts only when reached code calls it; a union type is erased', 
       '',
       'export function client() {',
       '  return {',
-      '    async operate() {',
-      "      return sb.rpc('control_example');",
-      '    },',
-      '    async vote() {',
-      "      return write('only_joiners', {});",
-      '    },',
+      "    operate: () => sb.rpc('control_example'),",
+      "    vote: () => write('audience_vote', {}),",
       '  };',
       '}',
       '',
     ].join('\n'),
   }));
   assert.deepEqual(s.functions, ['control_example']);
+  assert.match(NOT_LIVE_CALLS.audience_vote, /join page/);
+});
+
+test("a called function's body brings the tables it reads and writes, and the functions it calls", () => {
+  const s = surfaceOf({
+    ...MIGRATION,
+    'supabase/migrations/0002_b.sql': [
+      'create table public.rooms (id uuid primary key);',
+      'create table public.keys (id uuid primary key);',
+      'create function public.helper() returns void language sql as $$ update public.keys set id = id $$;',
+      'create function public.pressed() returns void language plpgsql as $$ begin perform 1 from public.rooms; perform public.helper(); end $$;',
+    ].join('\n'),
+    'src/output/main.ts': "void sb.rpc('pressed');\n",
+  });
+  assert.deepEqual(s.functions, ['pressed']);
+  assert.deepEqual(s.tables, ['keys', 'rooms']);
 });
 
 test('wrappers, templates, REST paths, .js imports, Realtime tables and topics all count', () => {
-  const s = deriveClientSurface(tree({
+  const s = surfaceOf({
     ...MIGRATION,
     'companion-module/src/main.ts': "import { Relay } from './relay.js'\nnew Relay().press()\n",
     'companion-module/src/relay.ts': [
@@ -162,7 +188,7 @@ test('wrappers, templates, REST paths, .js imports, Realtime tables and topics a
       "void sb.channel('t').on('postgres_changes', { event: '*', schema: 'public', table: 'watched' }, (row) => row.label);",
       '',
     ].join('\n'),
-  }));
+  });
   assert.deepEqual(s.functions, ['press_it', 'save_v2']);
   assert.deepEqual(s.tables, ['watched']);
   assert.deepEqual(s.columns.watched, ['label']);
@@ -170,10 +196,14 @@ test('wrappers, templates, REST paths, .js imports, Realtime tables and topics a
 });
 
 test('the scanner reads strings, templates and regexes, and says when it had to guess', () => {
-  const { strings, sure } = scanSource("const a = /'/;\nconst b = `x-${'in'}`;\nconst c = 'z'; // 'comment'\n");
+  const { strings, sure } = scanSource("const a = /x\\//;\nconst b = `x-${'in'}`;\nconst c = 'z'; // 'comment'\n");
   assert.ok(sure);
   assert.deepEqual(strings.map((s) => s.value), ['in', 'x-', 'z']);
   assert.equal(scanSource('const el = <p>Don\'t</p>;\n').sure, false);
+  // A JSX closing tag or self-closing element is not a regex that would swallow the next call.
+  for (const jsx of ["<Foo a={b} /><Bar onClick={() => sb.rpc('panel_press')} />", "<li>a</li><li onClick={() => rpc('panel_press', {})}>b</li>"]) {
+    assert.ok(scanSource(jsx).strings.some((x) => x.value === 'panel_press'), jsx);
+  }
 });
 
 test('a live page whose reach breaks is visible: the real entries reach real modules', () => {

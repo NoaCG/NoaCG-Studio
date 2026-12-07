@@ -1417,3 +1417,26 @@ test('AC-1: a migration replacing panel_press without a header fails the build, 
   assert.ok(isLive('alter table public.team_productions add column note text'));
   assert.equal(isLive('create policy "p" on public.t for select using (exists (select 1 from public.teams))'), false);
 });
+
+test('the client half counts every object in a list, either order of IF EXISTS and ONLY, and not a join in a policy', () => {
+  // panel_press and documents are client names (the Companion module and the production page).
+  assert.deepEqual(livePathNames(normalize('drop function if exists public.zzz(), public.panel_press(text, jsonb)').code), ['panel_press']);
+  assert.deepEqual(livePathNames(normalize('drop table if exists public.zzz, public.documents').code), ['documents']);
+  assert.ok(isLive('alter table if exists only public.documents add column z text'));
+  assert.ok(isLive('revoke execute on function public.zzz(), public.panel_press(text, jsonb) from anon'));
+  assert.ok(isLive('create policy "p" on public.documents for select using (true)'));
+  assert.ok(isLive('create index documents_z on public.documents (id)'));
+  assert.equal(isLive('create policy p on public.foo for select using (exists (select 1 from public.team_members join public.teams on teams.id = team_members.team_id))'), false);
+  // A table only a client function's body reaches is surface too: panel_press updates panel_keys.
+  assert.ok(isLive('alter table public.panel_keys add column z text'));
+});
+
+test('a throwaway row in a client table does not let a file call a live function on real rows', () => {
+  const pre = (sql) => gate(`set lock_timeout = '50ms';\nset statement_timeout = '1s';\n${sql}`);
+  assert.ok(pre("do $$ begin insert into public.teams (id, name) values (gen_random_uuid(), 'x'); perform public.control_send_many('real-show', '[]'::jsonb); end $$;")
+    .some((w) => /call of control_send_many works on rows clients use/.test(w)));
+});
+
+test('a server-half function later in a drop list counts too', () => {
+  assert.deepEqual(livePathNames(normalize('drop function if exists public.zzz(), public.set_updated_at()').code), ['set_updated_at']);
+});

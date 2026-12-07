@@ -8,6 +8,7 @@
     "audience_open_round",
     "audience_operator_add",
     "audience_operator_settle",
+    "audience_operator_votes",
     "audience_rounds_list",
     "audience_set_join",
     "audience_stop",
@@ -169,8 +170,6 @@
     "cmd-",
     "live-",
     "log-",
-    "pfb-",
-    "pnp-",
     "seq-"
   ]
 }

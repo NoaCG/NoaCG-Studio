@@ -85,7 +85,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { liveSurface } from './live-surface.mjs';
+import { EMPTY as NO_CLIENT, liveSurface } from './live-surface.mjs';
 import { RETRY_TITLE, SETTLED_TITLE } from './migration-notices.mjs';
 import { ambientEnv } from './read-dotenv.mjs';
 import { productionRef } from './supabase-projects.mjs';
@@ -644,8 +644,10 @@ function missingTimeouts(version, statements) {
  * That is the SERVER HALF. The CLIENT HALF is derived (scripts/live-surface.mjs, spec L1): every
  * function, table and topic the live pages call, now or anywhere in main's history, joins with no
  * edit here. A client function counts like the server functions above, by a statement about it; a
- * client table only in an object position (`alter table`, `on`, `into`, `update`, `delete from`,
- * `references`, `truncate`), since policies and bodies everywhere read tables such as `teams`.
+ * client table only where the statement acts on it (after `table`, `into`, `update`, `delete from`,
+ * `references`, `truncate` or `view`, or the `on` of a policy, trigger, index, rule, grant or
+ * revoke head), since policies and bodies everywhere read tables such as `teams`. Any client name
+ * in a `drop`, `grant` or `revoke` counts, wherever it stands in the list.
  * Files before FIRST_LIVE_SAFE_MIGRATION were written before the client half: for them the header
  * rule counts the server half only (livePathProblem), while the hold counts both.
  */
@@ -653,7 +655,7 @@ export const LIVE_PATH_PREFIX = 'control_';
 export const LIVE_PATH_SERVER_TABLES = ['realtime.messages'];
 export const LIVE_PATH_SERVER_FUNCTIONS = ['is_suspended', 'feature_denied', 'is_team_member', 'set_updated_at', 'production_authoring_guard'];
 /** The client half in force (scripts/live-surface.mjs), and the server and client halves together. */
-export let LIVE_PATH_CLIENT = { functions: [], tables: [], columns: {}, topics: [] };
+let liveClient = NO_CLIENT;
 export let LIVE_PATH_TABLES = LIVE_PATH_SERVER_TABLES;
 export let LIVE_PATH_FUNCTIONS = LIVE_PATH_SERVER_FUNCTIONS;
 /** Files from this version on must declare the class; older ones are applied everywhere already. */
@@ -669,6 +671,8 @@ export const HOLD_ALARM_HOURS = 24;
 const LIVE_PATH_VERBS = /^(?:create|alter|drop|grant|revoke|insert|update|delete|truncate)\b/;
 const alternation = (names) => (names.length ? names.map((n) => n.replace('.', '\\.')).join('|') : '(?!)');
 let LIVE_PATH_NAME;
+let CLIENT_ON; // a client table after the `on` of a policy, trigger, index, rule, grant or revoke head
+let CLIENT_LISTED; // a client name or live function in a drop, grant or revoke, whose object lists run on
 
 /** Is this name in the server half (an old file's header rule counts only these)? */
 export const isServerLiveName = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_SERVER_TABLES.includes(name) || LIVE_PATH_SERVER_FUNCTIONS.includes(name);
@@ -678,6 +682,9 @@ export function livePathNames(code) {
   if (!LIVE_PATH_VERBS.test(code)) return [];
   const names = new Set();
   for (const m of code.matchAll(LIVE_PATH_NAME)) names.add(m.slice(1).find(Boolean));
+  const on = CLIENT_ON.exec(code);
+  if (on) names.add(on[1]);
+  if (/^(?:drop|grant|revoke)\b/.test(code)) for (const m of code.matchAll(CLIENT_LISTED)) names.add(m[1]);
   return [...names];
 }
 
@@ -895,7 +902,9 @@ function clientRowLock(code, inserted, runs) {
   // Rows of a table are the file's own once an earlier statement, or an earlier part of this one,
   // inserted into it: order counts, so an update before its insert locks clients' rows.
   const here = plainInserts(code);
-  const owned = (t, at) => inserted.has(t) || here.some((i) => (t ? i.table === t : isLiveTable(i.table)) && i.at < at);
+  // A throwaway row makes a live call safe only in the server half's tables, where the live
+  // functions work: a row inserted into a client table such as `teams` says nothing about them.
+  const owned = (t, at) => inserted.has(t) || here.some((i) => (t ? i.table === t : isServerTable(i.table)) && i.at < at);
   /** A live-path table whose rows at `at` may be a client's. */
   const foreign = (t, at) => isLiveTable(t) && !owned(t, at);
   for (const m of code.matchAll(/(?:^|[\s(;])(update (?:only )?|delete from (?:only )?|merge into (?:only )?)([\w.]+)/g)) {
@@ -915,9 +924,12 @@ function clientRowLock(code, inserted, runs) {
   // Only code that runs now calls anything: a policy or a default names a function for later.
   // Blanking (not deleting) the table references keeps the offsets the order check reads.
   const call = runs && LIVE_CALL.exec(code.replace(LIVE_TABLE_REFERENCE, (r) => ' '.repeat(r.length)));
-  if (call && ![...inserted].some(isLiveTable) && !owned(null, call.index)) return `a call of ${call[1]} works on rows clients use`;
+  if (call && ![...inserted].some(isServerTable) && !owned(null, call.index)) return `a call of ${call[1]} works on rows clients use`;
   return null;
 }
+
+/** A table the live functions themselves work in: the server half's. */
+const isServerTable = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_SERVER_TABLES.includes(name);
 
 /** Where a statement or body inserts new rows, as `{ table, at }`. Only a plain `insert ... values`
  *  counts: an `insert ... select` may insert none, and with `on conflict` the row may be a client's. */
@@ -933,10 +945,11 @@ let LIVE_TABLE_REFERENCE;
 
 /**
  * Put a client half in force: the derived one at load, a fixture's in a test. Every matcher that
- * names live objects is rebuilt from the server half and this.
+ * names live objects is rebuilt from the server half and this. Returns the client half it replaced.
  */
 export function setLiveSurface(client) {
-  LIVE_PATH_CLIENT = client;
+  const replaced = liveClient;
+  liveClient = client;
   const clientTables = client.tables.filter((t) => !isServerLiveName(t));
   const clientFunctions = client.functions.filter((f) => !isServerLiveName(f));
   LIVE_PATH_TABLES = [...LIVE_PATH_SERVER_TABLES, ...clientTables];
@@ -945,11 +958,15 @@ export function setLiveSurface(client) {
   LIVE_PATH_NAME = new RegExp(
     `(?<![\\w.$])(?:public\\.)?(${prefixed})` +
       `|\\b(${alternation(LIVE_PATH_SERVER_TABLES)})\\b` +
-      `|\\b(?:table|into|update|delete from|on|references|truncate|view)\\s+(?:only\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?(?:public\\.)?(${alternation(clientTables)})\\b` +
+      `|\\b(?:table|into|update|delete from|references|truncate|view)\\s+(?:only\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?(?:only\\s+)?(?:public\\.)?(${alternation(clientTables)})\\b` +
       // `execute function public.set_updated_at()` in a trigger on another table only CALLS it.
       `|(?<!execute )\\bfunction\\s+(?:if\\s+exists\\s+)?(?:public\\.)?(${alternation(LIVE_PATH_FUNCTIONS)})\\b`,
     'g',
   );
+  // `[^(]*?`: the head ends where a `using (` or a column list starts, so a join's `on` inside a
+  // policy that only reads a client table does not count.
+  CLIENT_ON = new RegExp(`^(?:(?:create|alter|drop)\\s[^(]*?\\b(?:policy|trigger|index|rule)\\b|grant\\b|revoke\\b)[^(]*?\\son\\s+(?:table\\s+)?(?:only\\s+)?(?:public\\.)?(${alternation(clientTables)})\\b`);
+  CLIENT_LISTED = new RegExp(`(?<![\\w.$])(?:public\\.)?(${alternation([...clientTables, ...LIVE_PATH_FUNCTIONS])})\\b`, 'g');
   const objects = `${prefixed}|${alternation(LIVE_PATH_TABLES)}`;
   LIVE_OBJECT_NAMED = new RegExp(`\\b(${objects})\\b`);
   LIVE_CALL = new RegExp(`(?<![\\w.])(?:public\\.)?(${prefixed}|${alternation(clientFunctions)})\\s*\\(`);
@@ -960,6 +977,7 @@ export function setLiveSurface(client) {
       `|(?:from|join)\\s+(?:only\\s+)?(?:public\\.)?${tables}(?!\\w|\\s*\\())`,
     'g',
   );
+  return replaced;
 }
 setLiveSurface(liveSurface());
 

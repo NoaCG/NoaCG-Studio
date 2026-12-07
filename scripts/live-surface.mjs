@@ -18,15 +18,17 @@
 //   line here; a new call from an existing page needs no edit anywhere.
 // - REACH follows the entries' relative imports per declaration, not per file: an import of `a`
 //   reaches the declaration `a` and what it names, plus the module's load-time code. The
-//   production page imports src/audience/audienceData.ts for the operator's calls, and the same
-//   file holds the join page's `audience_vote`; per file, every voter's call would be surface. A
-//   module this cannot read with confidence is reached whole, which only ever adds.
+//   production page imports src/templates through shared modules, and per file every editor and
+//   library call would be surface. A module this cannot read with confidence (JSX text, a name it
+//   did not find) is reached whole, which only ever adds. NOT_LIVE_CALLS names the one call left
+//   out with its proof.
 // - A CALL is a string in reached code naming a function a migration creates (`rpc('x')`, a
 //   wrapper's `call('x')`, a `/rest/v1/rpc/x` URL, or a template such as `${name}_v2` matched
 //   against those functions), a table or view read through `.from('x')`, a REST path or a Realtime
 //   `table: 'x'`, the columns of those tables the reached code names, and the Realtime topic
-//   prefixes a policy on realtime.messages admits that reached code, or a called function's body,
-//   builds.
+//   prefixes a policy on realtime.messages admits that reached code builds.
+// - THE SERVER SIDE those calls reach (withServerReach): the tables a called function's body
+//   reads or writes, the functions it calls, and the topics it builds, read from the migrations.
 // - HISTORY. A name a build stopped calling stays: an open page or a Companion install may still
 //   call it. `scripts/live-surface.json` records every client name main has called. It was seeded
 //   from main's history (`--seed`), and the gate refuses a branch whose live clients call a name
@@ -58,11 +60,18 @@ export const LIVE_CLIENTS = [
 export const NOT_LIVE = [
   'src/community/',
   'src/components/community/',
-  // The join page's voter surface. The production page mounts it only as a preview, with `vote`
-  // and `submit` refused (src/components/home/InteractionQuestions.tsx), so its calls are the
-  // join page's, not a live page's.
-  'src/audience/joinSurface.ts',
 ];
+/**
+ * Calls the live pages' reached code holds but never makes, each with its evidence. Reach is per
+ * declaration, so a shared factory brings all its methods: the production page builds the
+ * audience client (src/audience/audienceData.ts) for the operator, and that client's `vote` is
+ * the join page's. The production page shows the join page only as a preview whose vote is
+ * refused (src/components/home/InteractionQuestions.tsx). An entry here can only hide a call, so
+ * each needs that proof.
+ */
+export const NOT_LIVE_CALLS = {
+  audience_vote: "the join page's vote; the production page's preview of it refuses votes",
+};
 /** Where the record of every client name main has called lives. */
 export const RECORD = 'scripts/live-surface.json';
 const MIGRATIONS = 'supabase/migrations';
@@ -137,7 +146,8 @@ export function scanSource(text) {
       continue;
     }
     if (ch === '`') { openTemplate(i); i++; templateText(); continue; }
-    if (ch === '/' && regexAllowed()) {
+    // `</li>` and `{b} />` are JSX, never a regex.
+    if (ch === '/' && regexAllowed() && prev !== '<' && next !== '>') {
       let j = i + 1;
       let cls = false;
       while (j < text.length && text[j] !== '\n') {
@@ -147,7 +157,15 @@ export function scanSource(text) {
         else if (text[j] === '/' && !cls) break;
         j++;
       }
-      if (text[j] === '/') { blank(i + 1, j); i = j + 1; prev = '/'; prevWord = ''; continue; }
+      if (text[j] === '/') {
+        // A quote inside reads more like JSX text than a pattern: say the scan guessed.
+        if (/['"`]/.test(text.slice(i + 1, j))) sure = false;
+        blank(i + 1, j);
+        i = j + 1;
+        prev = '/';
+        prevWord = '';
+        continue;
+      }
     }
     if (/[\w$#]/.test(ch)) {
       let j = i;
@@ -169,7 +187,7 @@ const IDENT = /[A-Za-z_$][\w$]*/g;
 
 /**
  * A module read as top-level chunks: each starts at a column-0 line of masked code that is not a
- * closer. Returns imports `{ from, names: [[imported, local]], all, sideEffect }`, re-exports
+ * closer. Returns imports `{ from, names: [[imported, local]], ns, sideEffect }`, re-exports
  * `{ from, names: [[theirs, ours]] | null }`, and chunks `{ names, eager, idents, from, to }`.
  * `eager` code runs when the module loads; a function, class or a const holding one runs only
  * when something names it.
@@ -185,7 +203,8 @@ export function readModule(text) {
   const imports = [];
   const reexports = [];
   const chunks = [];
-  const literalAt = (pos) => strings.find((s) => s.at === pos)?.value ?? null;
+  const byOffset = new Map(strings.map((s) => [s.at, s.value]));
+  const literalAt = (pos) => byOffset.get(pos) ?? null;
   // A specifier is a masked string: find the quote after `from` / `import` and read the literal.
   const specifierAfter = (code, offset) => {
     const q = /['"]/.exec(code);
@@ -206,7 +225,7 @@ export function readModule(text) {
         const [imported, local] = p.split(/\s+as\s+/);
         names.push([imported.trim(), (local ?? imported).trim()]);
       }
-      imports.push({ from: spec, names, all: Boolean(m[2]), ns: m[2] ?? null, sideEffect: !m[1] && !m[2] && !m[3] });
+      imports.push({ from: spec, names, ns: m[2] ?? null, sideEffect: !m[1] && !m[2] && !m[3] });
       continue;
     }
     if ((m = /^export\s*(\*(?:\s*as\s+[\w$]+)?|\{[^}]*\})\s*from\s*['"]/.exec(code))) {
@@ -260,29 +279,6 @@ function isUnionMember(masked, at, length) {
   return /(?:^|[^|])\|\s*$/.test(before) || /^\s*\|(?!\|)/.test(after);
 }
 
-const NOT_METHODS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with', 'return', 'function', 'else', 'do', 'try', 'constructor']);
-/** The methods of objects and classes in masked code, as [name, from, to]: a shorthand method
- *  (`async vote(a) {`) or a property holding a function (`vote: async (a) => {`), from its line to
- *  the closing brace at its indent. A method's name is how other code reaches it. */
-export function methodSpans(masked) {
-  const spans = [];
-  const lines = masked.split('\n');
-  const starts = [];
-  let at = 0;
-  for (const line of lines) { starts.push(at); at += line.length + 1; }
-  for (const [n, line] of lines.entries()) {
-    const m = /^(\s+)(?:(?:public|private|protected|static|readonly|override|async|get|set)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\(.*\)\s*(?::[^{]*)?\{\s*$/.exec(line)
-      ?? /^(\s+)([A-Za-z_$][\w$]*)\s*:\s*(?:async\s+)?(?:function\b.*|\(.*\)\s*(?::[^=]*)?=>\s*)\{\s*$/.exec(line);
-    if (!m || NOT_METHODS.has(m[2])) continue;
-    const close = new RegExp(`^${m[1]}\\}`);
-    for (let k = n + 1; k < lines.length; k++) {
-      if (close.test(lines[k])) { spans.push([m[2], starts[n], starts[k] + lines[k].length]); break; }
-      if (lines[k].trim() && lines[k].length - lines[k].trimStart().length < m[1].length) break;
-    }
-  }
-  return spans;
-}
-
 /** A relative specifier resolved the way the bundler does: as written, a `.js` that is TypeScript
  *  on disk, an added extension, or a directory's index. */
 function resolveImport(file, spec, exists) {
@@ -295,9 +291,12 @@ function resolveImport(file, spec, exists) {
 
 /**
  * The code the live clients run, as the strings in it: per declaration reach from `entries`.
- * `read(file)` returns a repo-relative file's text or null. Returns `{ files, strings, words }`:
- * the modules reached, the string literals in reached code, and every identifier there.
+ * `read(file)` returns a repo-relative file's text or null. Returns `{ files, texts, strings, words }`:
+ * the modules reached and their texts, the string literals in reached code, and every identifier there.
  */
+/** A module read whole: asked for all of it, or read with a guess. */
+const isWhole = (m) => m.all || !m.sure;
+
 export function liveReach(entries, read) {
   const modules = new Map();
   const mod = (file) => {
@@ -321,14 +320,13 @@ export function liveReach(entries, read) {
   while (queue.length) {
     const [file, name] = queue.shift();
     const m = mod(file);
-    const whole = m.all || !m.sure;
+    const whole = isWhole(m);
     if (!m.byName) {
       // Built once per module: declarations by name, and each local name's import binding.
       m.byName = new Map();
       for (const c of m.chunks) for (const n of c.names) m.byName.set(n, [...(m.byName.get(n) ?? []), c]);
-      m.target = new Map();
-      const target = (spec) => { if (!m.target.has(spec)) m.target.set(spec, resolveImport(file, spec, exists)); return m.target.get(spec); };
-      m.resolve = target;
+      const resolved = new Map();
+      m.resolve = (spec) => { if (!resolved.has(spec)) resolved.set(spec, resolveImport(file, spec, exists)); return resolved.get(spec); };
       m.bound = new Map();
       for (const imp of m.imports) {
         if (imp.ns) m.bound.set(imp.ns, [imp.from, '*']);
@@ -365,40 +363,22 @@ export function liveReach(entries, read) {
   const files = [];
   const strings = [];
   const words = new Set();
-  // Methods reached code calls: `.name(`, `.name.bind(`, a destructured name, or `obj['name']`.
-  // A read such as `v.vote` is a field, not the audience client's `vote`.
-  const accessed = new Set();
-  const candidates = []; // [string, the method it sits in or null]
   for (const [file, m] of modules) {
     if (!m?.reached) continue;
     files.push(file);
-    const whole = m.all || !m.sure;
+    const whole = isWhole(m);
     const spans = whole ? [[0, m.text.length]] : [...m.done].filter((c) => c.to !== undefined).map((c) => [c.from, c.to]);
     const inside = (at) => spans.some(([a, b]) => at >= a && at < b);
-    const methods = methodSpans(m.masked);
-    for (const [a, b] of spans) for (const p of m.masked.slice(a, b).matchAll(/\.\s*([A-Za-z_$][\w$]*)\s*(?:\(|\.\s*(?:bind|call|apply)\b)|\{([^{}=;]*)\}\s*=/g)) {
-      if (p[1]) accessed.add(p[1]);
-      else for (const id of p[2].match(IDENT) ?? []) accessed.add(id);
-    }
     for (const s of m.strings) {
       if (!inside(s.at)) continue;
       // A member of a union type (`fn: 'audience_vote' | 'audience_submit'`) is erased at build.
       if (!s.pattern && isUnionMember(m.masked, s.at, s.value.length)) continue;
-      // The innermost method around it, if any.
-      const around = methods.filter(([, from, to]) => s.at >= from && s.at < to).sort((x, y) => (y[1] - x[1]))[0]?.[0] ?? null;
-      candidates.push([s, around]);
-      if (/\[\s*$/.test(m.masked.slice(Math.max(0, s.at - 4), s.at))) accessed.add(s.value); // obj['name']
+      strings.push(s);
+      for (const w of s.value.match(/[a-z_][a-z0-9_]*/g) ?? []) words.add(w);
     }
     for (const c of whole ? m.chunks : m.done) for (const id of c.idents ?? []) words.add(id);
   }
-  // A string inside an object's or a class's method counts only when reached code uses that
-  // method: the production page builds the audience client whose `vote` is the join page's.
-  for (const [s, method] of candidates) {
-    if (method !== null && !accessed.has(method)) continue;
-    strings.push(s);
-    for (const w of s.value.match(/[a-z_][a-z0-9_]*/g) ?? []) words.add(w);
-  }
-  return { files: files.sort(), strings, words };
+  return { files: files.sort(), texts: files.map((f) => modules.get(f).text), strings, words };
 }
 
 // ── Reading migrations ────────────────────────────────────────────────────────────────────────
@@ -474,7 +454,8 @@ const sorted = (s) => ({
  * `list(dir)` the repo-relative files under a directory.
  */
 export function deriveClientSurface({ read, list }) {
-  const db = databaseObjects(list(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort().map(read));
+  const db = databaseObjects(migrationTexts({ read, list }));
+  const missing = LIVE_CLIENTS.filter((e) => read(e) === null);
   const reach = liveReach(LIVE_CLIENTS.filter((e) => read(e) !== null), read);
   const functions = new Set();
   const tables = new Set();
@@ -489,22 +470,41 @@ export function deriveClientSurface({ read, list }) {
     if (prefix) built.add(prefix);
   }
   for (const re of fnPatterns) for (const f of db.functions.keys()) if (re.test(f)) functions.add(f);
-  // A table: `.from('x')`, a REST path `/rest/v1/x`, or a Realtime `table: 'x'`.
-  const text = reach.files.map((f) => read(f)).join('\n');
+  for (const f of Object.keys(NOT_LIVE_CALLS)) functions.delete(f);
+  // A table: `.from('x')`, a REST path `/rest/v1/x`, or a Realtime `table: 'x'`, and only in that
+  // position: the bare string 'shows' or 'teams' is copy as often as a table.
+  const text = reach.texts.join('\n');
   for (const s of reach.strings) {
-    if (db.tables.has(s.value)) tables.add(s.value);
-    const rest = /\/rest\/v1\/(\w+)/.exec(s.value)?.[1];
-    if (rest && db.tables.has(rest)) tables.add(rest);
+    const t = db.tables.has(s.value) ? s.value : /\/rest\/v1\/(\w+)/.exec(s.value)?.[1];
+    if (!t || !db.tables.has(t) || tables.has(t)) continue;
+    if (new RegExp(`(?:\\.from\\s*\\(\\s*|\\btable\\s*:\\s*)['"\`]${t}['"\`]|/rest/v1/${t}\\b`).test(text)) tables.add(t);
   }
-  // Only in a table position: the bare string 'shows' or 'teams' is copy as often as a table.
-  for (const t of [...tables]) {
-    const named = new RegExp(`(?:\\.from\\s*\\(\\s*|\\btable\\s*:\\s*)['"\`]${t}['"\`]|/rest/v1/${t}\\b`);
-    if (!named.test(text)) tables.delete(t);
-  }
-  for (const f of functions) for (const m of (db.functions.get(f) ?? '').matchAll(/'([a-z][a-z0-9]*(?:-[a-z0-9]+)*-)'\s*\|\|/g)) built.add(m[1]);
   const columns = {};
   for (const t of tables) columns[t] = [...(db.tables.get(t) ?? [])].filter((c) => reach.words.has(c));
-  return sorted({ functions, tables: [...tables], columns, topics: [...db.topics].filter((p) => built.has(p)), files: reach.files.length });
+  return { ...sorted({ functions, tables: [...tables], columns, topics: [...db.topics].filter((p) => built.has(p)) }), missing };
+}
+
+const migrationTexts = ({ read, list }) => list(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort().map(read);
+
+/**
+ * The server side the client calls reach (L1), read from the migrations: the tables a called
+ * function's body reads or writes, the functions it calls in turn, and the topics it builds. Not
+ * kept in the record: it follows the functions' current bodies.
+ */
+export function withServerReach(surface, texts) {
+  const db = databaseObjects(texts);
+  const tables = new Set(surface.tables);
+  const topics = new Set(surface.topics);
+  const called = new Set(surface.functions);
+  for (const f of called) {
+    const body = (db.functions.get(f) ?? '').replace(/--[^\n]*/g, ' ').toLowerCase();
+    for (const m of body.matchAll(/'([a-z][a-z0-9]*(?:-[a-z0-9]+)*-)'\s*\|\|/g)) if (db.topics.has(m[1])) topics.add(m[1]);
+    for (const m of body.matchAll(/(?<![\w.])(?:public\.)?([a-z_]\w*)\s*\(/g)) if (db.functions.has(m[1])) called.add(m[1]);
+    for (const m of body.matchAll(/\b(?:from|join|into|update|delete\s+from)\s+(?:only\s+)?(?:public\.)?([a-z_]\w*)\b/g)) {
+      if (db.tables.has(m[1])) tables.add(m[1]);
+    }
+  }
+  return { ...surface, tables: [...tables].sort(), topics: [...topics].sort() };
 }
 
 /** The checkout's files, for deriveClientSurface. */
@@ -539,7 +539,7 @@ export function gitTree(rev, root = ROOT) {
 
 // ── The record ────────────────────────────────────────────────────────────────────────────────
 
-const EMPTY = { functions: [], tables: [], columns: {}, topics: [] };
+export const EMPTY = Object.freeze({ functions: [], tables: [], columns: {}, topics: [] });
 
 /** Two surfaces together. */
 export function unionSurface(a, b) {
@@ -560,31 +560,35 @@ export function missingFrom(have, want) {
 
 /** The record at `root`, or an empty surface. */
 export function readRecord(root = ROOT) {
-  try { return { ...EMPTY, ...JSON.parse(readFileSync(join(root, RECORD), 'utf8')) }; } catch { return EMPTY; }
+  let text;
+  try { text = readFileSync(join(root, RECORD), 'utf8'); } catch (error) { if (error.code === 'ENOENT') return EMPTY; throw error; }
+  // A record that does not parse must stop db-push, not drop every name it holds.
+  return { ...EMPTY, ...JSON.parse(text) };
 }
 export function writeRecord(surface, root = ROOT) {
-  const { functions, tables, columns, topics } = sorted(surface);
   mkdirSync(dirname(join(root, RECORD)), { recursive: true });
-  writeFileSync(join(root, RECORD), `${JSON.stringify({ functions, tables, columns, topics }, null, 2)}\n`);
+  writeFileSync(join(root, RECORD), `${JSON.stringify(sorted(surface), null, 2)}\n`);
 }
 
-/** The client half db-push uses: the record together with what this tree's clients call now. */
-export function liveSurface(root = ROOT) {
-  return unionSurface(readRecord(root), deriveClientSurface(checkoutTree(root)));
+/** The client half db-push uses: the record together with what this tree's clients call now,
+ *  and the server side those calls reach. */
+export function liveSurface(root = ROOT, now = null) {
+  const tree = checkoutTree(root);
+  return withServerReach(unionSurface(readRecord(root), now ?? deriveClientSurface(tree)), migrationTexts(tree));
 }
 
 /** Why the record at `root` is stale, as lines, or [] when it is not. `base` is origin/main's
  *  record text, or null when that ref cannot be read. */
-export function recordProblems(root = ROOT, { base } = {}) {
+export function recordProblems(root = ROOT, { base, now = deriveClientSurface(checkoutTree(root)) } = {}) {
   const problems = [];
   const record = readRecord(root);
-  const now = deriveClientSurface(checkoutTree(root));
   const lacking = missingFrom(record, now);
+  if (now.missing.length) problems.push(`a live client's entry is gone: ${now.missing.join(', ')}. Point LIVE_CLIENTS in scripts/live-surface.mjs at the page's new entry`);
   if (lacking.length) problems.push(`live clients call ${lacking.join(', ')}, which ${RECORD} does not record: run \`npm run check:live-surface -- --write\` and commit it`);
   if (base === null) problems.push(`cannot read origin/main's ${RECORD} to check that no name left it: fetch origin main`);
   else if (base !== undefined) {
     const lost = missingFrom(record, { ...EMPTY, ...JSON.parse(base) });
-    if (lost.length) problems.push(`${RECORD} lost ${lost.join(', ')}, which origin/main records: a name leaves the live surface only through a cleanup migration (spec L1)`);
+    if (lost.length) problems.push(`${RECORD} lacks ${lost.join(', ')}, which origin/main records. If main recorded it since this branch forked, merge origin/main and rerun \`npm run check:live-surface -- --write\`; otherwise a name leaves the live surface only through a cleanup migration (spec L1)`);
   }
   return problems;
 }
@@ -594,8 +598,13 @@ export function recordProblems(root = ROOT, { base } = {}) {
 function baseRecord(root = ROOT) {
   const ref = spawnSync('git', ['rev-parse', '--verify', '--quiet', 'origin/main'], { cwd: root, encoding: 'utf8', windowsHide: true });
   if (ref.status !== 0) return null;
+  // Only "not in that tree" means origin/main predates the record; any other failure (a blob a
+  // partial clone could not fetch) is a missing base, and the gate says so.
+  const listed = spawnSync('git', ['ls-tree', '--name-only', 'origin/main', '--', RECORD], { cwd: root, encoding: 'utf8', windowsHide: true });
+  if (listed.status !== 0) return null;
+  if (!listed.stdout.trim()) return undefined;
   const shown = spawnSync('git', ['show', `origin/main:${RECORD}`], { cwd: root, encoding: 'utf8', windowsHide: true });
-  return shown.status === 0 ? shown.stdout : undefined;
+  return shown.status === 0 ? shown.stdout : null;
 }
 
 /** The record seeded from main's history: the client half at every `step`th first-parent commit
@@ -635,16 +644,16 @@ async function main(argv) {
     return 0;
   }
   if (argv.includes('--write')) {
-    writeRecord(liveSurface());
+    writeRecord(unionSurface(readRecord(), deriveClientSurface(checkoutTree())));
     console.log(`wrote ${RECORD}`);
     return 0;
   }
   const { LIVE_PATH_PREFIX, LIVE_PATH_SERVER_TABLES, LIVE_PATH_SERVER_FUNCTIONS } = await import('./db-push.mjs');
   const now = deriveClientSurface(checkoutTree());
-  const client = unionSurface(readRecord(), now);
+  const client = liveSurface(ROOT, now);
   console.log(printSurface({ prefix: LIVE_PATH_PREFIX, tables: LIVE_PATH_SERVER_TABLES, functions: LIVE_PATH_SERVER_FUNCTIONS }, client));
   if (!now.functions.length) { console.error(`\nlive-surface: the live clients reach no database call (${LIVE_CLIENTS.join(', ')}); the reach broke`); return 1; }
-  const problems = recordProblems(ROOT, { base: baseRecord() });
+  const problems = recordProblems(ROOT, { base: baseRecord(), now });
   for (const p of problems) console.error(`\nlive-surface: ${p}`);
   return problems.length ? 1 : 0;
 }
