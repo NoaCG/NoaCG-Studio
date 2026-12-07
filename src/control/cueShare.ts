@@ -26,8 +26,12 @@ export const SHARE_GRAPHIC = '@share';
 /** The shortest gap between two announcements of one page. */
 export const ANNOUNCE_GAP_MS = 1000;
 
-/** The longest a ⚡ press waits for an owed pull before it goes with what the page holds. */
+/** The longest a live press waits for an owed pull before it goes with what the page holds. */
 export const PRESS_WAIT_MS = 2000;
+
+/** A pull that has not answered by then is given up, so a stalled link cannot hold every later
+ *  press for the full wait; an announcement heard after it pulls afresh. */
+export const PULL_GIVE_UP_MS = 15_000;
 
 export interface CueShareIo {
   /** Write the announcement to the live log. Unpublished, nothing to write to: return null. */
@@ -47,9 +51,10 @@ export interface CueShare {
   saved: () => void;
   /** A row from the live log. */
   heard: (graphic: string, msg: { t: string; data?: Record<string, string> }) => void;
-  /** Resolves when no pull is owed, or after `PRESS_WAIT_MS`, whichever comes first: a pull that
-   *  takes longer lets the press go with what the page holds rather than hold the show. */
-  settled: () => Promise<void>;
+  /** Resolves when no pull is owed (true), or after `PRESS_WAIT_MS` (false), whichever comes
+   *  first: a pull that takes longer lets the press go with what the page holds rather than hold
+   *  the show, and the page says so. */
+  settled: () => Promise<boolean>;
   /** Drop an announcement still waiting for its gap (the page is going). */
   dispose: () => void;
 }
@@ -82,7 +87,12 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
     const run = async () => {
       do {
         pullAgain = false;
-        await io.pull().catch(() => {});
+        let giveUp: unknown;
+        await Promise.race([
+          io.pull().catch(() => {}),
+          new Promise<void>((resolve) => (giveUp = io.setTimeout(resolve, PULL_GIVE_UP_MS))),
+        ]);
+        io.clearTimeout(giveUp);
         await io.rendered();
       } while (pullAgain);
     };
@@ -109,12 +119,12 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
       pull();
     },
     settled: () => {
-      if (!pulling) return Promise.resolve();
-      return new Promise<void>((resolve) => {
-        const timer = io.setTimeout(resolve, PRESS_WAIT_MS);
+      if (!pulling) return Promise.resolve(true);
+      return new Promise<boolean>((resolve) => {
+        const timer = io.setTimeout(() => resolve(false), PRESS_WAIT_MS);
         void pulling!.then(() => {
           io.clearTimeout(timer);
-          resolve();
+          resolve(true);
         });
       });
     },
@@ -125,3 +135,39 @@ export function createCueShare(pageId: string, io: CueShareIo): CueShare {
   };
 }
 
+/**
+ * WHEN THIS PAGE'S OWN SAVE HAS REACHED THE SERVER, from the signals the two sync roads give.
+ * A team production: its save state went 'pending' and then cleared. A personal one: an edit made
+ * in this tab, then the account sync unconfirmed, then confirmed. A pass that only pulled, or one
+ * that was already ending when the edit came, is not one; an edit made during a pass ends that
+ * pass 'pending' (backend/syncController.ts), so the pass that carries it is the one announced.
+ */
+export interface SaveWatch {
+  /** This tab made an account edit (`spx-account-edit-pending`). */
+  edited: () => void;
+  /** The account sync's phase, as it changes. */
+  syncPhase: (phase: string) => void;
+  /** This team production's save state, as it changes. */
+  teamSaving: (state: 'pending' | 'failed' | undefined) => void;
+}
+
+export function createSaveWatch(landed: () => void): SaveWatch {
+  let edit: 'none' | 'made' | 'owed' = 'none';
+  let saving = false;
+  return {
+    edited: () => {
+      edit = 'made';
+    },
+    syncPhase: (phase) => {
+      if (edit === 'made' && phase !== 'synced') edit = 'owed';
+      else if (edit === 'owed' && phase === 'synced') {
+        edit = 'none';
+        landed();
+      }
+    },
+    teamSaving: (state) => {
+      if (saving && state === undefined) landed();
+      saving = state === 'pending';
+    },
+  };
+}

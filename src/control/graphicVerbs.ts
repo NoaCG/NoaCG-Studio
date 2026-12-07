@@ -239,7 +239,7 @@ export interface GraphicPage {
   boundReady: () => boolean;
   /** Resolves once a save another production page announced has been pulled and rendered, or the
    *  wait gave up (control/cueShare.ts, #783): every live press reads its values after it. */
-  shared?: () => Promise<void>;
+  shared?: () => Promise<boolean>;
   /** Move the production tree by an absolute write (a list's `add` or `remove`); false when the
    *  write did not land. */
   patchBound: (writes: TreeWrite[]) => Promise<boolean>;
@@ -801,7 +801,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const before = waits.length > 0 ? Promise.all(waits) : undefined;
     // A SAVE ANOTHER PRODUCTION PAGE ANNOUNCED is pulled before the press reads its values, so a
     // key fixed on a phone is what Reveal sends (control/cueShare.ts, #783). Bounded by the module.
-    const gate = page().shared?.() ?? Promise.resolve();
+    const gate = (page().shared?.() ?? Promise.resolve(true)).then((pulled) => {
+      if (!pulled) sender().note(`${graphic}: a change saved on another page is still loading, so this press used the values on this page.`);
+    });
     // The press before this one may still be in that wait: its send's window counts from its end.
     const gateBefore = pressGates.get(graphic) ?? Promise.resolve();
     let timer: unknown;

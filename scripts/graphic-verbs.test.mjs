@@ -4132,7 +4132,7 @@ test('presses wait for another page\'s save in press order, Snap too, and the ne
   // The second press's window for the first has not started: the first has not sent yet.
   assert.deepEqual(r.log.filter(([k]) => k === 'timer'), []);
   r.draft.q1 = { correctAnswer: 'C' };
-  gate.resolve();
+  gate.resolve(true);
   await settle();
   await settle();
   assert.equal(r.sends.length, 1, 'Reveal first');
@@ -4144,4 +4144,17 @@ test('presses wait for another page\'s save in press order, Snap too, and the ne
   assert.deepEqual(r.sends[1].batches[0][0].msg, { t: 'event', event: 'continue' });
   r.sends[1].answer.resolve({ ...noneLeft });
   await next;
+  assert.deepEqual(r.notes, [], 'a pull that came in time says nothing');
+});
+
+test('a press whose wait for another page\'s save gave up goes with what the page holds, and says so (#783)', async () => {
+  const airCue = graphicCue('q1', 'Score', { correctAnswer: 'B' });
+  const r = rig();
+  r.page.shared = () => Promise.resolve(false);
+  const going = r.verbs.event(sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue }), { event: 'judge', payload: ['correctAnswer'] });
+  await settle();
+  assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'B' } });
+  assert.deepEqual(r.notes, ['Score: a change saved on another page is still loading, so this press used the values on this page.']);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await going;
 });

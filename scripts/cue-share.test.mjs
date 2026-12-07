@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { createCueShare, SHARE_GRAPHIC, ANNOUNCE_GAP_MS, PRESS_WAIT_MS } = await import('../src/control/cueShare.ts');
+const { createCueShare, createSaveWatch, SHARE_GRAPHIC, ANNOUNCE_GAP_MS, PRESS_WAIT_MS, PULL_GIVE_UP_MS } = await import('../src/control/cueShare.ts');
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -93,19 +93,64 @@ test('an announcement heard during a pull pulls again after it, since the first 
 
 test('with nothing owed a press goes at once; an owed pull that never answers holds it at most PRESS_WAIT_MS', async () => {
   const r = rig();
-  let first = false;
-  void r.share.settled().then(() => (first = true));
+  let first;
+  void r.share.settled().then((v) => (first = v));
   await settle();
   assert.equal(first, true);
   r.share.heard(SHARE_GRAPHIC, row('phone', 'phone:1'));
-  let done = false;
-  void r.share.settled().then(() => (done = true));
+  let done;
+  void r.share.settled().then((v) => (done = v));
   r.advance(PRESS_WAIT_MS - 1);
   await settle();
-  assert.equal(done, false);
+  assert.equal(done, undefined);
   r.advance(1);
   await settle();
-  assert.equal(done, true);
+  assert.equal(done, false, 'it went without the pull, and says so');
+});
+
+test('a pull that never answers is given up, and the next announcement pulls afresh', async () => {
+  const r = rig();
+  r.share.heard(SHARE_GRAPHIC, row('phone', 'phone:1'));
+  assert.equal(r.pulls.length, 1);
+  r.advance(PULL_GIVE_UP_MS);
+  await settle();
+  await settle();
+  let now;
+  void r.share.settled().then((v) => (now = v));
+  await settle();
+  assert.equal(now, true, 'nothing owed any more');
+  r.share.heard(SHARE_GRAPHIC, row('phone', 'phone:2'));
+  assert.equal(r.pulls.length, 2);
+});
+
+test('own saves: a team save that cleared, or a personal edit confirmed by a later pass; never a pull-only pass', () => {
+  let landed = 0;
+  const w = createSaveWatch(() => landed++);
+  // Personal: a pass that only pulled, then the boot pass, announce nothing.
+  w.syncPhase('syncing');
+  w.syncPhase('synced');
+  assert.equal(landed, 0);
+  // An edit while the chip still says synced: the pass already ending is not the one that carries it.
+  w.edited();
+  w.syncPhase('synced');
+  assert.equal(landed, 0);
+  w.syncPhase('pending');
+  w.syncPhase('syncing');
+  w.syncPhase('synced');
+  assert.equal(landed, 1);
+  w.syncPhase('syncing');
+  w.syncPhase('synced');
+  assert.equal(landed, 1, 'once per edit');
+  // Team: pending then cleared; a failed save is not a landing, its retry that clears is.
+  w.teamSaving('pending');
+  w.teamSaving('failed');
+  w.teamSaving(undefined);
+  assert.equal(landed, 1);
+  w.teamSaving('pending');
+  w.teamSaving(undefined);
+  assert.equal(landed, 2);
+  w.teamSaving(undefined);
+  assert.equal(landed, 2);
 });
 
 test('dispose drops an announcement still waiting for its gap', () => {

@@ -255,7 +255,7 @@ import {
   type LiveCueMap,
   announceSaved,
 } from '../../control/hostedControl';
-import { createCueShare, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
+import { createCueShare, createSaveWatch, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
 import { onSyncState, syncNow } from '../../backend/syncController';
 import { getTeamState, refreshTeams, subscribeTeamState } from '../../backend/teamProductions';
 import type { ReplayItem } from '../../control/outputRecovery';
@@ -2081,7 +2081,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       // wait answers too.
       rendered: () => new Promise<void>((resolve) => {
         renderWaiters.current.push(resolve);
-        setTimeout(resolve, 100);
+        setTimeout(resolve, 250);
       }),
       setTimeout: (fn, ms) => setTimeout(fn, ms),
       clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
@@ -2094,35 +2094,20 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       cueShare.dispose();
     };
   }, [cueShare]);
-  // A team production's own save is its pending save clearing; a personal one's is the account
-  // sync confirming after an edit made in this tab, never a pass that only pulled.
+  // What counts as this page's own save landing is control/cueShare.ts `createSaveWatch`.
   const teamShow = show ? !!show.teamId : null;
   useEffect(() => {
     if (teamShow === null) return;
+    const watch = createSaveWatch(cueShare.saved);
     if (!teamShow) {
-      // Edited, then unconfirmed, then confirmed: a pass that was already ending when the edit
-      // came is not the one that carried it.
-      let edit: 'none' | 'made' | 'owed' = 'none';
-      const onEdit = () => (edit = 'made');
-      window.addEventListener('spx-account-edit-pending', onEdit);
-      const off = onSyncState((s) => {
-        if (edit === 'made' && s.phase !== 'synced') edit = 'owed';
-        else if (edit === 'owed' && s.phase === 'synced') {
-          edit = 'none';
-          cueShare.saved();
-        }
-      });
+      window.addEventListener('spx-account-edit-pending', watch.edited);
+      const off = onSyncState((s) => watch.syncPhase(s.phase));
       return () => {
-        window.removeEventListener('spx-account-edit-pending', onEdit);
+        window.removeEventListener('spx-account-edit-pending', watch.edited);
         off();
       };
     }
-    let saving = false;
-    return subscribeTeamState(() => {
-      const now = getTeamState().saving[id];
-      if (saving && now === undefined) cueShare.saved();
-      saving = now === 'pending';
-    });
+    return subscribeTeamState(() => watch.teamSaving(getTeamState().saving[id]));
   }, [cueShare, id, teamShow]);
   /** The newest tree and records a selection resolves against; a published tree still unread is
    *  not one to take or judge from (control/selectionAir.ts `readable`). */
