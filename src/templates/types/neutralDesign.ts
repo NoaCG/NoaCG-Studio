@@ -10,7 +10,8 @@
 // will draw the look itself, or for anyone who wants the contract without the catalog's taste.
 //
 // It builds through the category's OWN assembler (the standard `makeDefineVariant` factories,
-// the scoreboard's `defineScoreboardVariant`), so the result inherits the :root contract, the
+// the scoreboard's `defineScoreboardVariant` - with the type's own runtime in place of the
+// match clock where its catalog designs share one - and the quiz's `defineQuizVariant`), so the result inherits the :root contract, the
 // `.<prefix>-box` / `-mask` spine, the field ids in declaration order, `runtimeJs`, the marked
 // ANIMATION region converted to NOACG_ANIM, the SPX definition and export readiness - exactly
 // what the catalog's designs get, with plain CSS in the place of a look. A type is a declaration
@@ -89,14 +90,30 @@ const QUIZ_CONTENT: Record<string, QuizContent> = {
   'quiz-show': SHOW_BOARD_CONTENT,
 };
 
+/** What the quiz assembler's runtime defines for a board with this content (quiz/shared.ts):
+ *  the lock and the audience result only where the content keeps them. */
+function quizRuntimeCalls(content: QuizContent): string[] {
+  return [
+    'applySelection',
+    'revealAnswer',
+    ...(content.lock === false ? [] : ['applyLock']),
+    ...(content.audience === false ? [] : ['applyAudienceResult']),
+  ];
+}
+
 /** Is a neutral design available for this type? (See the coverage note above.) */
 export function hasNeutralDesign(type: GraphicType): boolean {
   const category = type.structure.category;
   const calls = [...machineCalls(type.machine)];
-  if (category === 'quiz') return type.id in QUIZ_CONTENT;
+  if (category === 'quiz') {
+    const content = QUIZ_CONTENT[type.id];
+    return !!content && calls.every((c) => quizRuntimeCalls(content).includes(c));
+  }
   if (category === 'scoreboard') {
-    const own = SCOREBOARD_TYPE_RUNTIMES[type.id]?.calls ?? [];
-    return calls.every((c) => SCOREBOARD_RUNTIME_CALL.test(c) || own.includes(c));
+    // A type's own runtime REPLACES the match clock (`matchClock: false`), so it must define
+    // every call the machine makes.
+    const own = SCOREBOARD_TYPE_RUNTIMES[type.id];
+    return calls.every((c) => (own ? own.calls.includes(c) : SCOREBOARD_RUNTIME_CALL.test(c)));
   }
   if (!(category in STANDARD_FACTORIES)) return false;
   return calls.length === 0;
@@ -558,6 +575,10 @@ function neutralQuizDesign(question: string, content: QuizContent): QuizDesign {
 }
 `,
     hasAccent: false,
+    // The room the board settles at with its own words (the assembler's 1080px floor), held
+    // fixed: the operator duplicates the board per question, and a board that re-sizes with
+    // each question's text reads as a broken one. Longer words wrap, then shrink to fit.
+    stageWidth: 1080,
   };
 }
 
