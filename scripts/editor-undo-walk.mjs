@@ -1,4 +1,4 @@
-// gate: none - a library; scripts/editor-undo-walk.test.mjs and e2e/editor-commands.spec.ts run it
+// A library: scripts/editor-undo-walk.test.mjs and e2e/editor-commands.spec.ts run it.
 //
 // THE EDITOR UNDO WALK. One self-contained function, so a test can hand its text to a browser
 // page (`runUndoWalks.toString()`): the editor's layer edits parse html with `DOMParser`.
