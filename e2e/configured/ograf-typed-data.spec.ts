@@ -168,11 +168,20 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
   await page.reload();
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('5', { timeout: 30_000 });
   const reloaded = (await updates(showId)).length;
-  const next = await agent({
-    op: 'report',
-    claim: claimed.claim,
-    acquisition: { v: 1, sourceId: 'e1', configRevision: 1, ownerEpoch: claimed.ownerEpoch, acceptedRevision: claimed.acceptedRevision + 2, checkedAt: new Date().toISOString(), status: 'changed', payload: { home: { score: 6 } } },
-  });
+  const reportSix = () =>
+    agent({
+      op: 'report',
+      claim: claimed.claim,
+      acquisition: { v: 1, sourceId: 'e1', configRevision: 1, ownerEpoch: claimed.ownerEpoch, acceptedRevision: claimed.acceptedRevision + 2, checkedAt: new Date().toISOString(), status: 'changed', payload: { home: { score: 6 } } },
+    });
+  let next = await reportSix();
+  // The source takes one revision every 5 s, and a fast run gets here sooner: the refusal names the
+  // wait (Retry-After) and writes nothing, so the same revision goes once more after it.
+  if (next.status() === 429) {
+    expect((await next.json()).refused).toBe('too_soon');
+    await page.waitForTimeout(Number(next.headers()['retry-after']) * 1000);
+    next = await reportSix();
+  }
   expect(next.status()).toBe(200);
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('6', { timeout: 20_000 });
   await expect.poll(async () => (await updates(showId)).slice(reloaded).filter((r) => r.msg.typed).map((r) => r.msg.typed?.values), { timeout: 10_000 }).toEqual([{ f0: 'Anna', f1: 6 }]);
