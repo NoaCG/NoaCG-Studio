@@ -253,7 +253,11 @@ import {
   type ControlSendItem,
   type CuePublished,
   type LiveCueMap,
+  announceSaved,
 } from '../../control/hostedControl';
+import { createCueShare, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
+import { onSyncState, syncNow } from '../../backend/syncController';
+import { getTeamState, refreshTeams, subscribeTeamState } from '../../backend/teamProductions';
 import type { ReplayItem } from '../../control/outputRecovery';
 import { createSendDebts, stoppedError } from '../../control/failedSends';
 import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, type LogEntry } from '../../control/eventLog';
@@ -1652,6 +1656,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   >((items) => items);
   /** Commands the server sent back, on either road. One of a send that failed here landed after
    *  all, so the notice about it comes down (failedSends.ts `heard`). */
+  const cueShareRef = useRef<CueShare | null>(null);
   const hearCommand = useCallback(
     (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => {
       const settle = sendDebts.current.heard(items);
@@ -1663,6 +1668,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         // A folder Take keeps each member's failure beside its cue; one that landed is no miss.
         folderPlayout.settleMisses(settle);
       }
+      // Another page's save announced on the log: pull it now (control/cueShare.ts, #783).
+      for (const item of items) cueShareRef.current?.heard(item.graphic, item.msg as { t: string; data?: Record<string, string> });
       // Each command once, on whichever road came first.
       heardFromOthers.current(items.filter((item) => !session.applied.has(item.msg)));
       // This page's own markers are the sender's to write (control/graphicVerbs.ts `heard`).
@@ -2056,6 +2063,50 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   publishedRef.current = !!hostedSlug;
   const hostedSlugRef = useRef(hostedSlug);
   hostedSlugRef.current = hostedSlug;
+  // ── ONE SET OF VALUES ACROSS PAGES (control/cueShare.ts, #783): this page announces each save of
+  // its own that reached the server, and pulls at once when another page announces one, so a key
+  // fixed on a phone is what this page's Reveal sends. ──
+  const renderWaiters = useRef<(() => void)[]>([]);
+  useEffect(() => {
+    const waiting = renderWaiters.current.splice(0);
+    for (const done of waiting) done();
+  });
+  const [cueShare] = useState(() =>
+    createCueShare(uuid(), {
+      stage: (data) => (hostedSlugRef.current ? announceSaved(hostedSlugRef.current, SHARE_GRAPHIC, data) : null),
+      pull: () => (personal.current ? syncNow() : refreshTeams()),
+      // The render of what the pull wrote; a pull that changed nothing renders nothing, so a short
+      // wait answers too.
+      rendered: () => new Promise<void>((resolve) => {
+        renderWaiters.current.push(resolve);
+        setTimeout(resolve, 100);
+      }),
+      setTimeout: (fn, ms) => setTimeout(fn, ms),
+      clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    }),
+  );
+  useEffect(() => {
+    cueShareRef.current = cueShare;
+    return () => {
+      cueShareRef.current = null;
+      cueShare.dispose();
+    };
+  }, [cueShare]);
+  useEffect(() => {
+    if (personal.current) {
+      let owed = false;
+      return onSyncState((s) => {
+        if (owed && s.phase === 'synced') cueShare.saved();
+        owed = s.phase === 'pending' || s.phase === 'syncing';
+      });
+    }
+    let saving = false;
+    return subscribeTeamState(() => {
+      const now = getTeamState().saving[id];
+      if (saving && now === undefined) cueShare.saved();
+      saving = now === 'pending';
+    });
+  }, [cueShare, id, show?.teamId]);
   /** The newest tree and records a selection resolves against; a published tree still unread is
    *  not one to take or judge from (control/selectionAir.ts `readable`). */
   const selectionFacts = useCallback(
@@ -3958,6 +4009,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     selectionStale: (graphics) => staleSelection(selectionIo, graphics),
     boundNow,
     boundReady: boundPressReady,
+    shared: cueShare.settled,
     patchBound: patchBoundValues,
     pressBound,
     writeCue: (cueId, values) => setShows(updateShowCueChecked(id, cueId, { values }).shows),

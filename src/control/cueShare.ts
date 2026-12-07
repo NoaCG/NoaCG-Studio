@@ -1,0 +1,124 @@
+/**
+ * ONE SET OF VALUES ACROSS PRODUCTION PAGES (issue #783).
+ *
+ * Two operators on one published production: one fixes the quiz's answer key on a phone, the other
+ * presses Reveal on the dashboard. Reveal's payload is the on-air cue's values as the dashboard holds
+ * them (graphicVerbs.ts `airValues`), and the dashboard only learns of the phone's edit on its next
+ * sync pass: a window focus at most every 30 s for a personal production, a 15 s poll for a team one.
+ * A dashboard that stays focused could reveal the old key.
+ *
+ * So each page announces on the live log that its saved copy moved, and every other page pulls at
+ * once. The announcement carries no values: the saved production stays the one record, and sync
+ * stays its only writer, with its own merge, undo and author checks. A ⚡ press made while a pull
+ * is owed waits for it, so Reveal sends what the other page saved.
+ *
+ * The announcement rides `control_stage` under a graphic name no graphic has (`SHARE_GRAPHIC`): a
+ * `staged` row every page follows and every renderer ignores (outputRecovery.ts, livePath.ts). It is
+ * sent only after a save of this page's reached the server, at most once a second, so typing costs
+ * no command budget beyond that.
+ *
+ * Plain module with injected io, so `scripts/cue-share.test.mjs` runs it in Node.
+ */
+
+/** The `staged` buffer's key for the announcement: no graphic name starts with '@'. */
+export const SHARE_GRAPHIC = '@share';
+
+/** The shortest gap between two announcements of one page. */
+export const ANNOUNCE_GAP_MS = 1000;
+
+/** The longest a ⚡ press waits for an owed pull before it goes with what the page holds. */
+export const PRESS_WAIT_MS = 4000;
+
+export interface CueShareIo {
+  /** Write the announcement to the live log. Unpublished, nothing to write to: return null. */
+  stage: (data: Record<string, string>) => Promise<unknown> | null;
+  /** Pull the production's saved copy (account or team sync). */
+  pull: () => Promise<unknown>;
+  /** Resolves once the page has rendered what the pull brought, so a verb reads it. */
+  rendered: () => Promise<void>;
+  setTimeout: (fn: () => void, ms: number) => unknown;
+  clearTimeout: (handle: unknown) => void;
+  /** The clock; `Date.now` when not given. */
+  now?: () => number;
+}
+
+export interface CueShare {
+  /** A save of this page's reached the server: announce it. */
+  saved: () => void;
+  /** A row from the live log. */
+  heard: (graphic: string, msg: { t: string; data?: Record<string, string> }) => void;
+  /** Resolves when no pull is owed, or after `PRESS_WAIT_MS`, whichever comes first. */
+  settled: () => Promise<void>;
+  /** Drop an announcement still waiting for its gap (the page is going). */
+  dispose: () => void;
+}
+
+export function createCueShare(pageId: string, io: CueShareIo): CueShare {
+  const now = io.now ?? (() => Date.now());
+  let rev = 0;
+  let lastAnnounced = -Infinity;
+  let announceTimer: unknown = null;
+  const heardRevs = new Set<string>();
+  /** The owed pull, then the render of what it brought; null when none is owed. */
+  let pulling: Promise<void> | null = null;
+  let pullAgain = false;
+
+  const announce = () => {
+    announceTimer = null;
+    lastAnnounced = now();
+    rev += 1;
+    const sent = io.stage({ '@by': pageId, '@rev': `${pageId}:${rev}` });
+    // An announcement that fails is a pull the other page makes later on its own; nothing to report.
+    if (sent) void Promise.resolve(sent).catch(() => {});
+  };
+
+  const pull = () => {
+    if (pulling) {
+      pullAgain = true;
+      return;
+    }
+    const run = async () => {
+      do {
+        pullAgain = false;
+        await io.pull().catch(() => {});
+        await io.rendered();
+      } while (pullAgain);
+    };
+    pulling = run().finally(() => {
+      pulling = null;
+    });
+  };
+
+  return {
+    saved: () => {
+      if (announceTimer !== null) return;
+      const wait = lastAnnounced + ANNOUNCE_GAP_MS - now();
+      if (wait <= 0) announce();
+      else announceTimer = io.setTimeout(announce, wait);
+    },
+    heard: (graphic, msg) => {
+      if (graphic !== SHARE_GRAPHIC || msg.t !== 'staged') return;
+      const by = msg.data?.['@by'];
+      const at = msg.data?.['@rev'];
+      // This page's own echo, a row heard on both roads, or a replay after a reconnect.
+      if (!by || !at || by === pageId || heardRevs.has(at)) return;
+      heardRevs.add(at);
+      pull();
+    },
+    settled: () => {
+      if (!pulling) return Promise.resolve();
+      return new Promise<void>((resolve) => {
+        const timer = io.setTimeout(resolve, PRESS_WAIT_MS);
+        void pulling!.then(() => {
+          io.clearTimeout(timer);
+          resolve();
+        });
+      });
+    },
+    dispose: () => {
+      if (announceTimer !== null) io.clearTimeout(announceTimer);
+      announceTimer = null;
+    },
+  };
+}
+

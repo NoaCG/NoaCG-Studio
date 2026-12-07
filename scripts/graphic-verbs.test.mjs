@@ -4079,3 +4079,40 @@ test('a press a later landed press already replaced ends with no notice and owes
   assert.equal(await ran, null);
   assert.equal(r.notes.length, notes, 'the note line is left as it was');
 });
+
+test('a key another production page saved is what Reveal sends: the press waits for the pull it announced (#783)', async () => {
+  const { createCueShare } = await import('../src/control/cueShare.ts');
+  const airCue = graphicCue('q1', 'Score', { correctAnswer: 'B', question: 'Red planet?' });
+  const r = rig();
+  // The other page's save is in the server; this page holds the old key until it pulls.
+  const pulled = held();
+  const share = createCueShare('dashboard', {
+    stage: () => null,
+    pull: () => pulled.promise.then(() => { r.draft.q1 = { correctAnswer: 'C' }; }),
+    rendered: () => Promise.resolve(),
+    setTimeout: (fn, ms) => setTimeout(fn, ms),
+    clearTimeout: (h) => clearTimeout(h),
+    now: () => Date.now(),
+  });
+  r.page.shared = share.settled;
+  share.heard('@share', { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:1' } });
+  const view = sel({ selectedGraphic: 'Score', selectedLayerLive: true, airCue });
+  const pressing = r.verbs.event(view, { event: 'judge', payload: ['correctAnswer'] });
+  await settle();
+  assert.equal(r.sends.length, 0, 'Reveal waits for the pull another page announced');
+  pulled.resolve();
+  await settle();
+  await settle();
+  assert.deepEqual(sentAs(r.sends[0].batches[0][0].msg), { t: 'event', event: 'judge', payload: { correctAnswer: 'C' } });
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await pressing;
+  // Its own echo and a replay of a row already heard owe nothing: the next press goes at once.
+  share.heard('@share', { t: 'staged', data: { '@by': 'dashboard', '@rev': 'dashboard:1' } });
+  share.heard('@share', { t: 'staged', data: { '@by': 'phone', '@rev': 'phone:1' } });
+  const again = r.verbs.event(view, { event: 'judge', payload: ['correctAnswer'] });
+  await settle();
+  assert.equal(r.sends.length, 2);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await again;
+  share.dispose();
+});

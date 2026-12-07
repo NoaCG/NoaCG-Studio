@@ -237,6 +237,9 @@ export interface GraphicPage {
   boundNow: (graphic: string) => Record<string, string>;
   /** Refuse a bound press while the published tree is unread, saying why; true when it may go. */
   boundReady: () => boolean;
+  /** Resolves once a save another production page announced has been pulled and rendered, or the
+   *  wait gave up (control/cueShare.ts, #783): a ⚡ press reads its payload after it. */
+  shared?: () => Promise<void>;
   /** Move the production tree by an absolute write (a list's `add` or `remove`); false when the
    *  write did not land. */
   patchBound: (writes: TreeWrite[]) => Promise<boolean>;
@@ -1243,6 +1246,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       s.note(why);
       return why;
     };
+    // A value another production page just saved (the answer key fixed on a phone) is pulled before
+    // the payload is read, so every page reveals the same values (#783).
+    if (p.shared) await p.shared();
     const before = candidate();
     if (before) return refused(before);
     if (!still()) return refused(changedNote(graphic));
