@@ -36,6 +36,7 @@ import {
   readProductionData,
   resolveTargetGraphic,
   sendDataUpdate,
+  typedOnlyNotice,
 } from '../_lib/dataIngest.js';
 import { adminConfigured, adminDb } from '../_lib/adminAuth.js';
 import { dataTickOn } from '../_lib/systemSettings.js';
@@ -126,6 +127,8 @@ async function update(req: Request): Promise<Response> {
     applied: mapped.data,
     ignored: mapped.ignored,
     ambiguous: mapped.ambiguous,
+    // A field of a graphic that takes typed data: its text reaches air only while it airs native data.
+    ...(typedOnlyNotice(target.graphic, mapped.data) ?? {}),
     // Paused: kept, newest per field, and sent once by Resume (0100).
     ...(event === null ? { paused: true, message: HELD_MESSAGE } : {}),
   });
