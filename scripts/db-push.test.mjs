@@ -1182,6 +1182,12 @@ test('a constraint dropped and added again under its name is one change', () => 
   assert.ok(kinds(as.change, 'alter table public.control_shows drop constraint control_shows_x_check;').some((w) => /\*cleanup\*/.test(w)));
 });
 
+test('a row written into an existing live table is a change', () => {
+  const insert = "insert into public.control_shows (slug) values ('probe');";
+  assert.ok(kinds(as.add, insert).some((w) => /writes rows of control_shows.*\*change\*/.test(w)));
+  assert.deepEqual(kinds(as.change, insert), []);
+});
+
 test('every shipped live-path migration from 0136 declares a kind that fits it', async () => {
   for (const file of files.filter((f) => f >= GATED)) {
     const sql = await readFile(new URL(file, dir), 'utf8');

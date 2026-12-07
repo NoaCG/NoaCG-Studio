@@ -1364,7 +1364,7 @@ function statementKinds(s, before, fresh) {
     if (name && before.functions.has(name)) out.push({ kind: 'change', why: `alters the existing ${name}` });
     return out;
   }
-  if ((m = /^(?:insert into|update (?:only )?|delete from (?:only )?)([\w.]+)/.exec(code))) {
+  if ((m = /^(?:insert into |update (?:only )?|delete from (?:only )?)([\w.]+)/.exec(code))) {
     const t = bareName(m[1]);
     if (isLiveTable(t) && !fresh.has(t)) out.push({ kind: 'change', why: `writes rows of ${t}, which changes what old clients read` });
     return out;
