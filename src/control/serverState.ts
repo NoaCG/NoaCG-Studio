@@ -482,6 +482,43 @@ export function applyAccepted(
   };
 }
 
+/**
+ * AN ENDING CHANGED WHILE THE CLIP PLAYS, ACCEPTED (issue #763, the `ending` verb): the clip goes on
+ * where it is, and the page now counts it to its new end. Its `end` is what the clock says, the
+ * server's own LOOP follows it, and what plays after it is `then`, or nothing: Hold, Clear and Loop
+ * take away what was queued behind it, as the Bridge does. `kept` is false when the Bridge accepted
+ * with a warning (the queued file went, the loop line did not): the Bridge then runs no sequence, so
+ * none is folded and the next reading says what the server does.
+ */
+export function applyEnding(
+  parts: ServerParts,
+  a: { itemId: string; slot: Slot; end: ClipEnd; then?: readonly SequenceEntry[]; kept: boolean; generation?: number; session?: string; now: number },
+): ServerParts {
+  const { ownership, timing } = parts;
+  const at = slotAddress(a.slot);
+  const live = ownership.onAir[a.itemId];
+  if (!live) return parts;
+  const generations =
+    a.generation === undefined
+      ? ownership.generations
+      : { ...ownership.generations, [at]: { generation: a.generation, ...(a.session ? { session: a.session } : {}) } };
+  const onAir = a.kept ? { ...ownership.onAir, [a.itemId]: { ...live, end: a.end } } : ownership.onAir;
+  const { [at]: _was, ...rest } = ownership.sequences;
+  const sequences = a.kept && a.then?.length ? { ...rest, [at]: { next: a.then } } : rest;
+  const nextTiming: Record<string, SlotTiming> = { ...timing };
+  const t = timing[at];
+  if (t && a.kept) {
+    // Re-anchored where the clip is now, so a loop turned off counts down the pass it is in.
+    const position = positionAt(t, a.now);
+    const { provisional: _p, ...previous } = t;
+    nextTiming[at] = { ...previous, ...(position === undefined ? {} : { position }), loop: a.end === 'loop', at: a.now };
+  }
+  return {
+    ownership: settle(ownership, { ...ownership, onAir, generations, sequences }),
+    timing: nextTiming,
+  };
+}
+
 /** An explicit CLEAR acknowledges the entire slot, even when no cue owns its producer. */
 export function applyClearedSlot(parts: ServerParts, action: { slot: Slot; generation?: number; session?: string }): ServerParts {
   const at = slotAddress(action.slot);

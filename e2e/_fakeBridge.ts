@@ -442,6 +442,20 @@ export async function fakeBridge(page: Pick<Page, 'route'>, init: Partial<Omit<F
           ...(a.verb === 'take' && (a.item as { kind?: string }).kind === 'url' ? { html: true } : {}),
         };
       }
+      if (a.verb === 'ending') {
+        // The clip on air goes on where it is and ends the new way (cli/src/playout/slots.ts): its
+        // loop on or off, and what follows it `then`, or nothing.
+        const run = fake.runs[addr];
+        if (run) {
+          const { k, position } = where(run, ((run.pausedAt ?? now()) - run.startedAt) / 1000);
+          const on = run.entries[k];
+          const then = (a.then as { item: { name: string }; cueId?: string; playback?: { fadeIn?: number }; media: { seconds: number } }[] | undefined) ?? [];
+          run.entries = [on, ...then.map((e) => ({ file: e.item.name, cueId: e.cueId, length: e.media.seconds, fadeIn: e.playback?.fadeIn ?? 0, raw: e }))];
+          run.startedAt = (run.pausedAt ?? now()) - position * 1000;
+          run.serverLoop = (a.playback as { end?: string } | undefined)?.end === 'loop' || undefined;
+          delete run.loop;
+        }
+      }
       if (a.verb === 'out' || a.verb === 'clear') fake.runs[addr] = undefined;
       return json(route, { ok: true, v: 2, raw: '202 OK', generation: fake.generation[addr], session: fake.session, ...(instance ? { instance } : {}) });
     }

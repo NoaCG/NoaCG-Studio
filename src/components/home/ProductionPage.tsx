@@ -106,7 +106,7 @@ import { loadFileHandle } from '../../control/fileHandles';
 import { useStorePart } from './useStorePart';
 import { serverTaking } from '../../control/serverTaking';
 import { applyClearedSlot, clipClock, followedClip, vmixCueItem } from '../../control/serverState';
-import { segmentSeconds } from '../../control/cuePlayback';
+import { segmentSeconds, type ClipEnd } from '../../control/cuePlayback';
 import { cueOnAir, folderAir } from '../../control/folderAir';
 import { folderStep, type FolderStep, type StepMember } from '../../control/folderStep';
 import { webLockLead } from '../../control/webLockLead';
@@ -114,7 +114,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
-import { runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
+import { changeEnding, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
@@ -3665,6 +3665,23 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     if (verb === 'take' && !outcome.ok && !intent.blocked && pageCanDispatch()) bridgeWatch.current?.recheckFiles();
     return outcome;
   };
+  /** A clip's ending changed while it plays (issue #763, control/serverVerbs.ts `changeEnding`): sent
+   *  to a CasparCG Bridge that can change it, through the page's one `act`. */
+  const changeLiveEnding = async (cue: ShowCue, end: ClipEnd) => {
+    const item = playoutItemFor(cue);
+    if (!item || item.adapter === 'vmix' || !canSendCaspar()) return;
+    const outcome = await changeEnding(
+      serverPlayout,
+      {
+        act: async (settings, action) => (await act(settings, action, canSendCaspar)) ?? { state: 'config', detail: 'The CasparCG action was cancelled.' },
+        loadSettings: loadPlayoutSettings,
+        now: () => performance.now(),
+        wake: () => { if (pageCanDispatch()) bridgeWatch.current?.wake(); },
+      },
+      { cue: { ...cue, playback: { ...(cue.playback ?? {}), end } }, item, label: cueLabel(cue.id) ?? item.name, rundown: takeContext },
+    );
+    if (outcome && pageCanDispatch()) setNote(outcome.note);
+  };
   /** One verb on the playout server, and the note line says how it went, whichever way that was. */
   /** ONE OSC CUE'S SEND (docs/work-specs/osc-control-cues/spec.md D1, D7, D9): the cue as saved
    *  now, through the paired Bridge, once. A press is one send id; nothing here resends. */
@@ -5493,6 +5510,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
             })()}
             onEdit={editDraft}
             onTransport={onVerb}
+            onEnding={
+              editingIsLive && selectedPlayoutItem.adapter !== 'vmix' && playbackAbility?.state === 'ok' && playbackAbility.features?.includes('ending')
+                ? (end) => void changeLiveEnding(editingCue, end)
+                : undefined
+            }
             setShows={setShows}
             trimBreaks={(trim) => trimBreaks(takeContext, editingCue.id, trim)}
             loudnessTarget={show.loudnessTarget}

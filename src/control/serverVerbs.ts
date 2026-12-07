@@ -14,8 +14,8 @@ import type { PlayoutResult, PlayoutSettings } from './playoutLink';
 import type { PlayoutAction, Slot } from './playoutProtocol';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
 import type { TakeContext } from './takeBlockers';
-import { folderRun, runServerVerb, sequenceAction, sequenceMembers, type SequenceMember, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
-import { applyAccepted, applyClearedSlot, vmixCueIdentity } from './serverState.ts';
+import { endingAction, folderRun, runServerVerb, sequenceAction, sequenceMembers, throughFolderOf, type SequenceMember, type ServerVerb, type ServerVerbOutcome } from './serverPlayout.ts';
+import { applyAccepted, applyClearedSlot, applyEnding, vmixCueIdentity } from './serverState.ts';
 import { slotAddress } from './playoutSlots.ts';
 import { effectiveEnd, segmentSeconds } from './cuePlayback.ts';
 
@@ -253,4 +253,69 @@ async function runVerb(
   // show the server's own word for the clip that was just taken.
   if (outcome.accepted.length) io.wake();
   return outcome;
+}
+
+/** What the page knows of the ending change it is asked to send: the cue with its NEW ending. */
+export interface EndingIntent {
+  cue: ShowCue;
+  item: PlayoutItem;
+  label: string;
+  rundown: Pick<TakeContext, 'cues' | 'items' | 'folders' | 'slots'>;
+}
+
+/**
+ * AN ENDING CHANGED WHILE THE CLIP PLAYS (issue #763): the clip on air goes on and ends the way its
+ * cue now says - Play next queues the files after it, Hold, Clear and Loop change how this pass ends.
+ * Null when there is nothing to tell the Bridge, and the change then applies at the next Take as it
+ * always did: the cue is not the one this page has up, it plays in a Play-through folder (the folder
+ * sets its ending), the clip has already ended, its ending on air is the one asked for, or the cue
+ * has no clip after it to play. Sent to the slot the clip IS on, which for a clip a Play next run
+ * reached is the run's slot, not its own.
+ */
+export async function changeEnding(
+  store: Pick<ServerPlayoutStore, 'ownership' | 'timing' | 'apply'>,
+  io: Pick<ServerVerbIo, 'act' | 'loadSettings' | 'now' | 'wake'>,
+  intent: EndingIntent,
+): Promise<ServerVerbOutcome | null> {
+  const { cue, item, label } = intent;
+  const { items, folders, slots } = intent.rundown;
+  // The rundown as it will be once the new ending is saved: Play next walks it from this cue.
+  const cues = intent.rundown.cues.map((c) => (c.id === cue.id ? cue : c));
+  const live = store.ownership.get().onAir[item.id];
+  if (!live || live.cueId !== cue.id || item.kind !== 'media') return null;
+  if (throughFolderOf(cue, cues, items, folders)) return null;
+  const timing = store.timing.get()[slotAddress(live.slot)];
+  if (timing?.completed || timing?.endedAt !== undefined) return null;
+  const end = effectiveEnd(cue, item);
+  if (live.end === end && end !== 'next') return null;
+  const settings = io.loadSettings();
+  let members: SequenceMember[] | undefined;
+  if (end === 'next') {
+    const chain = sequenceMembers(cues, items, cue.id, (i) => slotAddress(slots.itemSlot(settings, i)), folders);
+    if (!chain.ok) return { ok: false, note: `${label}: the ending on air was not changed: ${chain.reason}.`, accepted: [] };
+    members = chain.members;
+  }
+  const action = endingAction(cue, item, live.slot, members);
+  if (!action) return null;
+  const result = await io.act(settings, action);
+  if (result.state !== 'ok') {
+    return { ok: false, note: `${label}: the ending on air was not changed, it applies at the next Take: ${result.detail}`, accepted: [] };
+  }
+  const kept = !result.warning;
+  store.apply((parts) =>
+    applyEnding(parts, {
+      itemId: item.id,
+      slot: live.slot,
+      end,
+      ...(action.then ? { then: action.then } : {}),
+      kept,
+      ...(result.generation !== undefined ? { generation: result.generation } : {}),
+      ...(result.session ? { session: result.session } : {}),
+      now: io.now(),
+    }),
+  );
+  io.wake();
+  if (!kept) return { ok: true, note: `${label}: ${result.warning}`, accepted: [] };
+  const words = end === 'next' ? `then plays ${members![1].item.name}` : end === 'loop' ? 'loops until Out' : end === 'clear' ? 'clears at its end' : 'holds its last frame at its end';
+  return { ok: true, note: `✓ ${label} ${words}`, accepted: [] };
 }
