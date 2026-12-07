@@ -6,7 +6,7 @@
 // JSON type, so what is read is what the renderer received. Desktop and phone width.
 // covers: src/components/home/TypedForm.tsx, src/control/ografForm.ts, src/components/home/CueEditor.tsx
 // covers: src/control/ografContract.ts, src/control/typedSend.ts, src/control/graphicVerbs.ts, src/output/stage.ts
-// covers: src/control/pressFeedback.ts, src/components/home/CueActions.tsx
+// covers: src/control/pressFeedback.ts, src/components/home/CueActions.tsx, src/control/typedFollow.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
@@ -309,4 +309,66 @@ test('a declared action targets the on-air cue: staged arguments say so, each pr
   expect(icon).toBe('"✓" / ""');
   // The icon is drawn, never read: the button is still found by its name alone.
   await expect(page.getByRole('button', { name: /Highlight a team$/ })).toHaveCount(1);
+});
+
+test('a typed cue on air follows a bound number the tree moves, as a number, within a native cue’s time (#1760)', async ({ page, context }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  await awaitDurableReady(page);
+  const manifest = { id: 'stranger-score', name: 'Score', main: 'graphic.mjs', supportsRealTime: true, supportsNonRealTime: false, schema: { type: 'object', required: ['f0'], properties: { f0: { type: 'string' }, f1: { type: 'integer', minimum: 0 } } } };
+  const showId = await page.evaluate(
+    async ({ manifest, js }) => {
+      const { createShowNamedChecked, addGraphicToShow, updateShowCueChecked, setFieldBinding, loadShows } = await __noacgImport('/src/model/shows.ts');
+      const { deleteGraphic, loadGraphics } = await __noacgImport('/src/model/library.ts');
+      const { saveLiveData } = await __noacgImport('/src/model/productionState.ts');
+      const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+      const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+      const { useRouter } = await __noacgImport('/src/app/router.ts');
+      const { template } = useTemplateStore.getState();
+      for (const g of loadGraphics()) deleteGraphic(g.id);
+      const { show, error } = createShowNamedChecked(`Typed follow ${Date.now()}`);
+      if (error) throw new Error(error);
+      addGraphicToShow(show.id, { ...template, name: 'Results', html: '<div id="v"></div><div id="s">off</div><div id="a"></div>', css: '', js, ograf: { v: 1, manifest } });
+      const cue = loadShows().find((s) => s.id === show.id)!.cues![0];
+      updateShowCueChecked(show.id, cue.id, { values: { f0: 'Anna', f1: '0' } });
+      saveLiveData(show.id, { match: { score: 2 } });
+      setFieldBinding(show.id, 'Results', 'f1', 'match.score');
+      const failure = await commitDurableWrites();
+      if (failure) throw new Error(failure);
+      useRouter.getState().navigate({ view: 'production', id: show.id });
+      await new Promise((resolve) => setTimeout(resolve));
+      return show.id;
+    },
+    { manifest, js: PROBE_JS },
+  );
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await page.getByTestId('cue-typed-toggle').check();
+  await page.getByTestId('verb-take').click();
+  const shown = program(page).locator('#v');
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:2', { timeout: 20_000 });
+
+  // A source moves the bound number (the tree, written from another tab as a reader does): it airs
+  // by itself, typed, as fast as a native cue's dispatch, with no ✎ Update.
+  const source = await context.newPage();
+  await source.goto('/');
+  await awaitDurableReady(source);
+  await source.evaluate(async (id) => {
+    const { saveLiveData } = await __noacgImport('/src/model/productionState.ts');
+    saveLiveData(id, { match: { score: 5 } });
+  }, showId);
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:5', { timeout: 1_500 });
+  await source.evaluate(async (id) => {
+    const { saveLiveData } = await __noacgImport('/src/model/productionState.ts');
+    saveLiveData(id, { match: { score: 7 } });
+  }, showId);
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:7', { timeout: 1_500 });
+  // A value the schema refuses airs nothing and says why; the graphic keeps what it had.
+  await source.evaluate(async (id) => {
+    const { saveLiveData } = await __noacgImport('/src/model/productionState.ts');
+    saveLiveData(id, { match: { score: 'lots' } });
+  }, showId);
+  await expect(page.getByTestId('production-note')).toContainText('Results:');
+  await expect(shown).toHaveText('f0=string:"Anna" f1=number:7');
+  await source.close();
 });

@@ -127,7 +127,8 @@ import type { Resolution, SpxTemplate } from '../../model/types';
 import { actionArgsOf, nativeOf, readOgrafDeclared, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
-import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, TYPED_VALUES_PART } from '../../control/typedSend';
+import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedBoundValues, TYPED_VALUES_PART } from '../../control/typedSend';
+import { createTypedFollow } from '../../control/typedFollow';
 import { getPath, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -3197,6 +3198,26 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   useEffect(() => {
     dataSession.dispatch(dispatched, liveData, runVerb);
   }, [dataSession, dispatched, liveData, dataKey, runVerb]);
+  // Those graphics follow the tree here instead, in both worlds (#1760, control/typedFollow.ts): a
+  // moved bound value sends their aired envelope again with the new typed values.
+  const typedFollowMemo = useRef(createTypedSendMemo());
+  const [typedFollow] = useState(createTypedFollow);
+  useEffect(() => {
+    const published = !!hostedSlug;
+    typedFollow.pass({
+      typedAired,
+      readable: !published || treeRead,
+      boundOf: (graphic) => typedBoundValues(declaredOf(graphic), bindings?.[graphic], liveData),
+      decide: (graphic, aired) =>
+        typedFollowMemo.current(
+          { typed: aired },
+          { declared: declaredOf(graphic), bindings: bindings?.[graphic], tree: liveData, treeRead, published, presence: livePresenceRef.current, showId: id },
+        ),
+    }, {
+      send: (graphic, typed) => void runVerb([[{ graphic, msg: { t: 'update', data: {}, typed } }]], 'Data'),
+      refused: (graphic, reason) => setNote(`${graphic}: ${reason}`),
+    });
+  }, [typedFollow, typedAired, liveData, treeRead, bindings, declaredOf, hostedSlug, id, runVerb]);
 
   /** LIVE CANDIDATES ON AIR follow their captured selector (control/selectionAir.ts): a newer
    *  revision goes out as one update of every mapped field, anything else holds the picture. An

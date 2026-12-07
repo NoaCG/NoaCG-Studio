@@ -12,7 +12,7 @@
 // it (the offline walks are e2e/output-typed-recovery.spec.ts).
 // covers: src/model/ografTyped.ts, src/components/home/CueEditor.tsx, src/control/graphicVerbs.ts
 // covers: src/output/main.ts, src/output/stage.ts, src/control/livePath.ts
-// covers: supabase/migrations/0104_typed_source_values.sql, api/data/?...path?.ts
+// covers: supabase/migrations/0104_typed_source_values.sql, api/data/?...path?.ts, api/_lib/dataIngest.ts, src/control/typedFollow.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -129,6 +129,7 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
   const agent = (body: object) =>
     page.request.post(`${baseURL}/api/data/source`, { headers: { authorization: `Bearer ${row!.data_key}` }, data: { v: 1, sourceId: 'e1', configRevision: 1, ...body } });
   const claimed = await (await agent({ op: 'claim', claim: null })).json();
+  const before = (await updates(showId)).length;
   expect(claimed.ok).toBe(true);
   const reported = await agent({
     op: 'report',
@@ -137,11 +138,10 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
   });
   expect(reported.status()).toBe(200);
   await expect.poll(async () => (await admin().from('control_shows').select('data').eq('id', showId).single()).data?.data?.external?.e1?.home?.score, { timeout: 15_000 }).toBe(5);
-  // The page reads it (the bound field reads out), and ✎ Update carries it as a number.
+  // The page reads it (the bound field reads out) and the graphic on air follows by itself (#1760):
+  // the page sends a typed update with the number, never text, with no ✎ Update pressed.
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('5', { timeout: 20_000 });
-  const before = (await updates(showId)).length;
-  await page.getByTestId('verb-update').click();
-  await expect.poll(async () => (await updates(showId)).slice(before).find((r) => r.msg.typed)?.msg.typed?.values, { timeout: 20_000 }).toEqual({ f0: 'Anna', f1: 5 });
+  await expect.poll(async () => (await updates(showId)).slice(before).find((r) => r.msg.typed)?.msg.typed?.values, { timeout: 5_000 }).toEqual({ f0: 'Anna', f1: 5 });
 
   // E1.2b: the output's report banks the envelope it aired, with no native data...
   const typedReport = async () => {
@@ -178,6 +178,13 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
     await channel.untrack();
     await old.removeAllChannels();
   }
+
+  // A legacy graphic-addressed /update to the typed field says the graphic takes typed data.
+  const legacy = await page.request.post(`${baseURL}/api/data/update`, { headers: { authorization: `Bearer ${row!.data_key}` }, data: { graphic: 'Hairline', values: { f1: '9' } } });
+  expect(legacy.status()).toBe(200);
+  const answer = await legacy.json();
+  expect(answer.typedOnly).toEqual(['f1']);
+  expect(answer.message).toContain('takes typed data');
 
   // OFF: the values come back as text and the envelope goes.
   await page.getByTestId('cue-typed-toggle').uncheck();

@@ -109,3 +109,13 @@ export function createTypedSaves(): { landed: (cueId: string, part: string, ok: 
     refusal: (cueId, parts) => (parts.some((part) => failed.has(key(cueId, part))) ? TYPED_NOT_SAVED : null),
   };
 }
+
+/** The tree's values at a graphic's bound DECLARED fields, by field (#1760, control/typedFollow.ts):
+ *  what a typed graphic on air follows. Null when none of its declared fields is bound. */
+export function typedBoundValues(declared: DeclaredRead, bindings: Readonly<Record<string, string>> | undefined, tree: unknown): Record<string, JsonValue | undefined> | null {
+  if (declared.status !== 'ok' || !declared.fields || !bindings) return null;
+  const keys = new Set((declared.fields.properties ?? []).map((p) => p.key));
+  const out: Record<string, JsonValue | undefined> = {};
+  for (const [field, path] of Object.entries(bindings)) if (keys.has(field)) out[field] = getPath(tree as JsonValue, path);
+  return Object.keys(out).length ? out : null;
+}

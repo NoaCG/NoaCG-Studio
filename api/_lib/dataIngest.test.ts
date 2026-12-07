@@ -6,6 +6,7 @@ import {
   parseDataPatch,
   parseDataUpdate,
   resolveTargetGraphic,
+  typedOnlyNotice,
   type PanelGraphicLike,
 } from './dataIngest.js';
 
@@ -207,4 +208,15 @@ test('an empty patch is valid - it is how a caller asks for the tree without cha
   const r = parseDataPatch({});
   assert.ok(r.ok);
   assert.deepEqual(r.patch, {});
+});
+
+// ── typedOnlyNotice (#1760) ──────────────────────────────────────────────────────────────────
+
+test('a written field of a graphic that takes typed data is named in the answer, with where its value reaches air', () => {
+  const graphic: PanelGraphicLike = { name: 'Score', fields: [{ field: 'f0', ftype: 'textfield', typed: true }, { field: 'f1', ftype: 'textfield' }] };
+  assert.equal(typedOnlyNotice(graphic, { f1: '2' }), null);
+  assert.equal(typedOnlyNotice(SCOREBUG, { f1: '2' }), null);
+  const notice = typedOnlyNotice(graphic, { f0: 'Anna', f1: '2' });
+  assert.deepEqual(notice?.typedOnly, ['f0']);
+  assert.match(notice!.message, /^Score takes typed data \(f0\)\. While its cue airs typed data, a value sent here does not reach air: send it with \/api\/data\/patch/);
 });

@@ -373,6 +373,11 @@ A `200` answers with what actually happened:
 }
 ```
 
+A graphic that takes typed data (an imported OGraf graphic) airs text from this door only while
+its cue airs native data. When you write one of its typed fields, the answer adds `"typedOnly"`
+(those fields) and a `"message"`: send the value with `/patch` at the path the field is bound to,
+and the graphic on air follows it.
+
 ### Field-label mapping
 
 Fields are addressed by the **labels the graphic itself shows its operator** - the same
