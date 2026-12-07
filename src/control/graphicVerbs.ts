@@ -469,6 +469,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** Per graphic, how many sends that set its look or take it off have left this page
    *  (`placeTaken`'s `latest`): a hinted Take's measurement stands only while none followed it. */
   const looksSent = new Map<string, number>();
+  /** Per graphic, how many sends that take it off have left this page: a Take held for a reloaded
+   *  page's resolve is not sent over an Out pressed after it (`takeSent`). */
+  const outsSent = new Map<string, number>();
   const writeAfter = (saved: Promise<unknown> | undefined, write: () => void) =>
     void (saved ?? Promise.resolve()).then(() => {
       if (session.alive()) write();
@@ -555,6 +558,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     // Counted as the send leaves, so a send pressed later always counts after this one.
     const looked = new Set(batches.flat().filter((item) => item.msg.t === 'stop' || (item.msg.t === 'update' && item.msg.appearance !== undefined)).map((item) => item.graphic));
     for (const graphic of looked) looksSent.set(graphic, (looksSent.get(graphic) ?? 0) + 1);
+    for (const graphic of new Set(batches.flat().filter((item) => item.msg.t === 'stop').map((item) => item.graphic))) outsSent.set(graphic, (outsSent.get(graphic) ?? 0) + 1);
     // Nothing more goes for a closed production (§4.1 R3), except All out's clear: the panic control
     // pressed before the end still takes off what it named, since a clear can air nothing stale.
     if (!allOut && !session.alive()) return { ok: false, note: ENDED_NOTE };
@@ -805,9 +809,12 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     const layer = (p.layerPeers?.(graphic) ?? []).filter((g) => g !== graphic);
     const boot = layer.length > 0 ? bootAir(pressedAt) : {};
     const waited = boot instanceof Promise;
+    const outs = outsSent.get(graphic);
     if (waited) s.sending(1);
     const heard = waited ? await boot.finally(() => s.sending(-1)) : boot;
     if (heard === false) return { ok: false, note: `${cue.label}: this page is still reading what is on air, so the Take was not sent. Take it again.` };
+    // An Out of it pressed while it waited has gone: the Take, pressed before it, must not follow.
+    if (outsSent.get(graphic) !== outs) return { ok: false, note: REPLACED_NOTE, replaced: true };
     const peers = layer.filter((g) => session.air.get().liveCue[g] || heard[g] || takesOut.has(g));
     // A Take that takes another graphic off its layer carries no place hint: an output would clear
     // that graphic at once and hold this one for its measurement, leaving the layer blank meanwhile.

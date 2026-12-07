@@ -449,6 +449,25 @@ test('two Takes on a shared layer held for a reloaded page\'s resolve go in pres
   boot.end();
 });
 
+test('a Take held for a reloaded page\'s resolve is not sent over an Out of it pressed meanwhile (#2223)', async () => {
+  const r = rig({ liveCue: { Board: 'k0' } });
+  r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
+  r.page.layerPeers = (graphic) => (graphic === 'Board' ? ['Bug'] : ['Board']);
+  const boot = beginBootRead(r.session);
+  const board = r.verbs.take(graphicCue('k1', 'Board'));
+  await settle();
+  const out = r.verbs.takeOff('Board');
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').map((e) => e[1]), ['Board:stop+Board:cue'], 'the Out goes at once');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await out;
+  boot.answer({ Board: 'k0' });
+  await board;
+  assert.equal(r.sends.length, 1, 'the earlier Take does not follow the Out');
+  assert.equal(r.liveCue().Board, undefined, 'the Out stands');
+  boot.end();
+});
+
 test('a Take on a shared layer whose wait for a reloaded page\'s resolve runs out is not sent (#2223)', async () => {
   const r = rig({ liveCue: {} });
   r.page.graphics = [{ name: 'Bug' }, { name: 'Board' }];
