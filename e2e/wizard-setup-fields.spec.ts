@@ -269,3 +269,71 @@ test('the viewing target and size floors are off the template path', async ({ pa
   await expect(page.getByTestId('wz-viewing')).toHaveCount(0);
   await expect(page.getByTestId('wz-floors')).toHaveCount(0);
 });
+
+// THE LOCK IS A SETUP CHOICE on the catalog answer boards (#783 step 3), as it is on the imported
+// quiz: one checkbox adds the arrow from the pick to the reveal. On is the default, and a board
+// built with it on is byte for byte the board it always was.
+
+/** Does the created graphic's machine draw the reveal straight from the pick, and how is the
+ *  pick section headed? */
+async function lockShape(page: Page) {
+  return page.evaluate(async () => {
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const { parseAnimData } = await __noacgImport('/src/blocks/animData.ts');
+    const machine = parseAnimData(useTemplateStore.getState().template.js)?.machine;
+    const main = machine?.groups[0];
+    return {
+      judgeFromPick: main?.transitions.some((t) => t.from === 'selected' && t.event === 'judge') ?? false,
+      lockFromPick: main?.transitions.some((t) => t.from === 'selected' && t.event === 'lock') ?? false,
+      pickSection: machine?.controls?.find((c) => c.event === 'select')?.section,
+    };
+  });
+}
+
+test('an answer board\'s lock is a setup checkbox: on by default, and off reveals straight from the pick', async ({ page }) => {
+  await toFieldsStep(page, 'Quiz', 'House Quiz');
+  const lock = page.getByTestId('wz-setup').getByTestId('wz-setup-option-lock');
+  await expect(lock).toBeChecked();
+  await createThroughExport(page);
+  expect(await lockShape(page)).toEqual({ judgeFromPick: false, lockFromPick: true, pickSection: 'Pick, then lock' });
+
+  await toFieldsStep(page, 'Quiz', 'House Quiz');
+  await page.getByTestId('wz-setup-option-lock').uncheck();
+  await createThroughExport(page);
+  // The lock stays a beat a show can still press; it is no longer the only way to the reveal.
+  expect(await lockShape(page)).toEqual({ judgeFromPick: true, lockFromPick: true, pickSection: 'Pick, lock optional' });
+});
+
+test('every answer board built with the lock on is exactly the board it was, and off adds only the reveal from the pick', async ({ page }) => {
+  await page.goto('/app');
+  const report = await page.evaluate(async () => {
+    const { TYPES } = await __noacgImport('/src/templates/types/registry.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { parseAnimData } = await __noacgImport('/src/blocks/animData.ts');
+    const fromPick = (js: string) =>
+      (parseAnimData(js)?.machine?.groups[0].transitions ?? []).filter((t) => t.from === 'selected').map((t) => t.event).sort();
+    const bad: string[] = [];
+    const designs: string[] = [];
+    for (const type of TYPES) {
+      if (!type.options?.some((o) => o.key === 'lock')) continue;
+      for (const design of type.designs) {
+        const variant = variantById(design.id)!;
+        designs.push(design.id);
+        const plain = variant.create({});
+        const on = variant.create({ typeOptions: { lock: true } });
+        if (on.html !== plain.html || on.js !== plain.js || JSON.stringify(on.fields) !== JSON.stringify(plain.fields)) {
+          bad.push(`${design.id}: lock on is not the plain board`);
+        }
+        const off = variant.create({ typeOptions: { lock: false } });
+        if (JSON.stringify(off.fields) !== JSON.stringify(plain.fields)) bad.push(`${design.id}: lock off moved a field`);
+        const before = fromPick(plain.js).join(',');
+        const after = fromPick(off.js).join(',');
+        if (before !== 'lock,select' || after !== 'judge,lock,select') bad.push(`${design.id}: from the pick ${before} -> ${after}`);
+      }
+    }
+    return { bad, designs };
+  });
+  expect(report.bad).toEqual([]);
+  // The two-, three- and four-answer boards, four designs each; the show boards have no lock.
+  expect(report.designs).toHaveLength(12);
+});
