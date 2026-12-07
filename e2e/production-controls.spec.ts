@@ -1247,6 +1247,109 @@ test('a GOAL on the EXPORTED controller carries the new score as the event\'s pa
   await air.close();
 });
 
+test('the EXPORTED controller editor presses through the live-press rule: counted from air, kept only when the relay takes them, held in order (#1727)', async ({ page, context }) => {
+  test.setTimeout(180_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const b64 = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const tpl = variantById('sb03')!.create({});
+    const { doc } = createGraphic(tpl, { name: 'House Score' });
+    const show = shows.createShowNamed('Derby Rule');
+    shows.addGraphicToShow(show.id, tpl, { graphicId: doc!.id });
+    const fresh0 = shows.loadShows().find((s) => s.id === show.id)!;
+    shows.updateShowCue(show.id, fresh0.cues![0].id, { label: 'Kick-off' });
+    const fresh = shows.loadShows().find((s) => s.id === show.id)!;
+    return (await buildShowZipFor(fresh, 'html-overlay')).generateAsync({ type: 'base64' });
+  });
+  const zip = await JSZip.loadAsync(b64, { base64: true });
+  const files = new Map<string, string>();
+  for (const n of Object.keys(zip.files)) {
+    if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files.set(n.replace(/^[^/]+\//, ''), await zip.file(n)!.async('string'));
+  }
+  const { serve, rows } = relayServe(files);
+  const origin = 'http://derby-rule.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+  const program = (from = 0) => rows.slice(from).filter((r) => r.stream === 'program');
+  const goalA = ctl.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' });
+  const f1 = ctl.locator('.field', { hasText: /^F1 · / }).locator('input[type="number"]');
+  const f3Row = ctl.locator('.field', { hasText: /^F3 · / });
+
+  // Off air, the editor's ⚡ has no cue to act on: nothing goes to whatever the layer holds.
+  await ctl.locator('.cue', { hasText: 'Kick-off' }).click();
+  await ctl.locator('#v-preview').click();
+  await expect.poll(() => rows.length).toBeGreaterThan(0);
+  let before = rows.length;
+  await goalA.click();
+  await ctl.waitForTimeout(400);
+  expect(program(before), 'an editor ⚡ on a cue that is not on air sends nothing').toEqual([]);
+
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
+
+  // ITEM 2: a correction typed and not aired is never the base of a press; air (0) is.
+  await f1.fill('20');
+  await f3Row.locator('input[type="number"]').fill('9');
+  before = rows.length;
+  await goalA.click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '1' } });
+  await expect(f1).toHaveValue('1');
+  await f3Row.locator('button.step', { hasText: '+' }).click();
+  await expect.poll(() => program(before).length).toBe(2);
+  expect(program(before)[1].msg).toEqual({ t: 'update', data: { f3: '1' } });
+  await expect(f3Row.locator('input[type="number"]')).toHaveValue('1');
+
+  // ITEM 3: a press whose send fails writes nothing into the cue: its box keeps the aired figure,
+  // and ✎ Update sends that, not the figure that never aired.
+  await ctl.route(`${origin}/relay/send`, (route) => route.abort(), { times: 1 });
+  let failures = 0;
+  ctl.on('requestfailed', (r) => void (r.url().endsWith('/relay/send') && failures++));
+  await goalA.click();
+  await expect.poll(() => failures).toBe(1);
+  await ctl.waitForTimeout(300);
+  await expect(f1).toHaveValue('1');
+  before = rows.length;
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect((program(before)[0].msg as { data: Record<string, string> }).data.f1).toBe('1');
+
+  // ITEM 4: presses held during a second controller's boot read each count from the figure the one
+  // before it sends. That page boots at the log's head, its walk of the log held open; it learns the
+  // cue on air from its poll once this page takes it again.
+  await ctl.locator('#v-out').click();
+  await expect(ctl.locator('.cue', { hasText: 'Kick-off' })).not.toHaveClass(/on-air/, { timeout: 10_000 });
+  const late = await context.newPage();
+  await routeOrigin(late, origin, serve);
+  const walks: Route[] = [];
+  await late.route(
+    (url) => url.pathname === '/relay/log' && url.searchParams.get('after') === '0',
+    (route) => void walks.push(route),
+  );
+  await late.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(late.locator('#mode')).toContainText('SHOW');
+  await expect.poll(() => walks.length).toBe(1);
+  await ctl.locator('#v-take').click();
+  await expect(late.locator('.cue', { hasText: 'Kick-off' })).toHaveClass(/on-air/, { timeout: 10_000 });
+  before = rows.length;
+  const lateGoal = late.locator('#editor-events').getByRole('button', { name: '⚡ Goal A' });
+  await lateGoal.click();
+  await lateGoal.click();
+  expect(program(before), 'held until the boot read is done').toEqual([]);
+  for (const walk of walks) await serve(walk);
+  await expect.poll(() => program(before).length).toBe(2);
+  expect(program(before).map((r) => (r.msg as { payload?: Record<string, string> }).payload)).toEqual([{ f1: '2' }, { f1: '3' }]);
+
+  await late.close();
+  await ctl.close();
+});
+
 // ── THE MATCH CLOCK ACROSS A RENDERER RELOAD (docs/SPORTS_PACK.md) ────────────────────────────
 // A clock is the one value that keeps moving with nobody commanding it, so a log of what was
 // SENT cannot rebuild it. The hosted /output renderer has attached a time origin since
