@@ -34,9 +34,9 @@ export type LivePressIo = {
   /** How long a press waits for the one before it before going anyway. */
   waitMs: number;
   /** A page whose commands carry no id (the exported controller, whose relay rows are pinned as
-   *  sent): a row heard back is its own when its figures are those of one of its sends still in the
-   *  ledger, the newest such. Another screen's row of the same figures then reads as its own, which
-   *  only ends that send's hold early: the base is air's figure, which is the same figure. */
+   *  sent): a row heard back is its own when its figures are those of its oldest send still due
+   *  (`sameFigures`). Another screen's row of the same figures then reads as its own, which only
+   *  ends that send's hold early: the base is air's figure, which is the same figure. */
   byValue?: boolean;
 };
 
@@ -131,7 +131,7 @@ export function createLivePress(io: LivePressIo): LivePress {
       (e, i) =>
         !e.landed ||
         list.slice(0, i).some((o) => !o.landed) ||
-        Object.keys(e.figures).some((key) => !e.past.has(key) && !list.slice(i + 1).some((n) => n.landed && key in n.figures)),
+        Object.keys(e.figures).some((key) => !e.past.has(key) && !list.slice(i + 1).some((n) => n.landed && has(n.figures, key))),
     );
   const book = (graphic: string, stamp: number, figures: Record<string, string>) => {
     account(graphic);
@@ -147,12 +147,15 @@ export function createLivePress(io: LivePressIo): LivePress {
     ownFigures.set(oid, { graphic, stamp });
     for (const old of ownFigures.keys()) if (ownFigures.size > 1024) ownFigures.delete(old);
   };
-  /** The newest send in the ledger whose figures include all of these, by press number. */
+  /** The press a row of these figures answers, when rows carry no id: own rows come back in press
+   *  order, so it is the oldest send still due for these fields when that send's figures are these;
+   *  when they are not, the row answers an older send the ledger already let go, and takes nothing
+   *  still due past. With none due, it is another screen's. */
   const sameFigures = (graphic: string, fields: Record<string, string>) => {
-    const list = entries(graphic);
-    for (let i = list.length - 1; i >= 0; i--) {
-      const e = list[i];
-      if (Object.keys(fields).every((k) => has(e.figures, k) && e.figures[k] === String(fields[k]))) return e.stamp;
+    const keys = Object.keys(fields);
+    for (const e of entries(graphic)) {
+      if (!keys.every((k) => has(e.figures, k)) || keys.every((k) => e.past.has(k))) continue;
+      return keys.every((k) => e.figures[k] === String(fields[k])) ? e.stamp : e.stamp - 1;
     }
     return null;
   };
@@ -180,7 +183,7 @@ export function createLivePress(io: LivePressIo): LivePress {
       for (const t of taken) {
         const was = seen.get(t.graphic) as AirNow;
         const aired = t.fields ? copy(was.aired) : {};
-        if (t.fields) for (const k in t.fields) if (has(t.fields, k)) aired[k] = t.fields[k];
+        if (t.fields) for (const k in t.fields) if (has(t.fields, k)) aired[k] = String(t.fields[k]);
         seen.set(t.graphic, { aired, cue: was.cue });
       }
     };
@@ -191,7 +194,7 @@ export function createLivePress(io: LivePressIo): LivePress {
   };
   const base = (graphic: string, key: string, fallback: string | undefined) => {
     account(graphic);
-    const carrying = entries(graphic).filter((e) => key in e.figures);
+    const carrying = entries(graphic).filter((e) => has(e.figures, key));
     const last = carrying[carrying.length - 1];
     if (last && !(last.landed && last.past.has(key))) return last.figures[key];
     const aired = io.air(graphic).aired;
@@ -200,7 +203,7 @@ export function createLivePress(io: LivePressIo): LivePress {
   const unreplaced = (graphic: string, figures: Record<string, string>, stamp: number) => {
     const newer = entries(graphic).filter((e) => e.landed && e.stamp > stamp);
     const out: Record<string, string> = {};
-    for (const key in figures) if (has(figures, key) && !newer.some((e) => key in e.figures)) out[key] = figures[key];
+    for (const key in figures) if (has(figures, key) && !newer.some((e) => has(e.figures, key))) out[key] = figures[key];
     return out;
   };
 

@@ -770,7 +770,8 @@ function noteAired(row) {
 function noteCue(row) {
   var cue = row.msg.cue || null;
   var mine = ownCues[row.graphic] || [];
-  for (var i = mine.length - 1; i >= 0; i--) if (mine[i].cue === cue) { ownCues[row.graphic] = mine.slice(i + 1); break; }
+  // Back in send order: the row is the oldest of this page's own still due with that cue.
+  for (var i = 0; i < mine.length; i++) if (mine[i].cue === cue) { ownCues[row.graphic] = mine.slice(i + 1); break; }
   rule.heardCue(row.graphic, cue);
 }
 // A cue's values as prepared, without the editor's unsent typing.
@@ -785,8 +786,21 @@ function airBase(cue, key) {
   return rule.base(cue.graphic, key, preparedValue(cue, key));
 }
 // A pinned block's press: the cue on its graphic's layer, held to it after any wait.
+// A press refused after its wait (one held for the boot read) takes back what it staged into the
+// cue's draft, so a later Take never airs a figure that never aired.
 function pressOn(g, cue) {
-  return rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); });
+  var staged = drafts[cue.id] ? JSON.parse(JSON.stringify(drafts[cue.id])) : null;
+  var check = rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); });
+  var asked = false;
+  return function () {
+    var ok = check();
+    if (!ok && asked) {
+      if (staged) drafts[cue.id] = staged; else delete drafts[cue.id];
+      if (editorCueId === cue.id) paintEditor();
+    }
+    asked = true;
+    return ok;
+  };
 }
 
 // ── ONE ⚡ PRESS, from the editor or a pinned block: the event on the cue's graphic, on program.

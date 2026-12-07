@@ -208,6 +208,37 @@ for (const [name, create] of builds) {
     assert.equal(rule.base('Score', 'a', undefined), '7');
   });
 
+  test(`${name}: with no ids, own rows back in press order are matched oldest first`, () => {
+    const { rule, air, hear, send } = page(create, { byValue: true });
+    air.Score = { aired: { a: '5' }, cue: 'q1' };
+    // +1, -1, +1 in one round trip: 6, 5, 6. The first row back is the first send, not the third.
+    for (const a of ['6', '5', '6']) rule.settle('Score', send('Score', { a }).entry, true);
+    hear('Score', { t: 'update', data: { a: '6' } });
+    hear('Score', { t: 'update', data: { a: '5' } });
+    assert.equal(rule.base('Score', 'a', undefined), '6', 'the third send is still due');
+  });
+
+  test(`${name}: a figure heard as a number is the same figure as its text`, () => {
+    const { rule, air, hear, send } = page(create);
+    air.Score = { aired: { a: '5' }, cue: 'q1' };
+    rule.account('Score');
+    rule.settle('Score', send('Score', { a: '6' }, 'o1').entry, true);
+    // Another sender's row with a number, applied by a page that keeps text: no reseed follows.
+    const commit = rule.hear([{ graphic: 'Score', msg: { t: 'update', data: { b: 5 } } }]);
+    air.Score = { aired: { a: '5', b: '5' }, cue: 'q1' };
+    commit();
+    assert.equal(rule.base('Score', 'a', undefined), '6');
+    void hear;
+  });
+
+  test(`${name}: a field named like an object's own property is a field`, () => {
+    const { rule, air } = page(create);
+    air.Score = { aired: { a: '1' }, cue: 'q1' };
+    rule.book('Score', rule.stamp(), { a: '2' });
+    assert.equal(rule.base('Score', 'constructor', '0'), '0');
+    assert.deepEqual({ ...rule.unreplaced('Score', { toString: '3' }, 0) }, { toString: '3' });
+  });
+
   test(`${name}: an Out, a new cue or a reseed ends what was sent before`, () => {
     const { rule, air, hear, send } = page(create);
     air.Score = { aired: { a: '1' }, cue: 'q1' };
