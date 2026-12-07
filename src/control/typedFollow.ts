@@ -222,8 +222,8 @@ const LOCK_ID = /^[a-z0-9]{8,32}$/;
  * them; a page going takes its mark with it (a reload too). So a page that finds the mark is a copy
  * of a page still open: it drops the memory, which its tab never aired, and takes a fresh lock id,
  * so its own reload later finds its own lock free. Any other page keeps the tab's id. Storage that
- * throws keeps nothing: an id for this page alone (one that reads but cannot write keeps the copied
- * id, and the lock decides as before #3098).
+ * throws keeps nothing: an id for this page alone. A copy whose storage reads but cannot write
+ * keeps the copied id, and the lock decides between the two pages as before #3098.
  */
 export function openTabPage(showId: string, tab: TabStorage | null = browserTab()): TabPage {
   const key = memoryKey(showId);
@@ -234,8 +234,9 @@ export function openTabPage(showId: string, tab: TabStorage | null = browserTab(
   const mark = () => tryIt(() => tab.storage.setItem(open, '1'), undefined);
   const unmark = () => tryIt(() => tab.storage.removeItem(open), undefined);
   const copy = tryIt(() => tab.storage.getItem(open) === '1', false);
-  if (copy) tryIt(() => tab.storage.removeItem(key), undefined);
-  let id = copy ? null : tryIt(() => tab.storage.getItem(lockKey), null);
+  // A copy that could not drop the memory keeps the copied id: the lock still refuses it.
+  const dropped = copy && tryIt(() => (tab.storage.removeItem(key), true), false);
+  let id = dropped ? null : tryIt(() => tab.storage.getItem(lockKey), null);
   if (!id || !LOCK_ID.test(id)) {
     id = freshLockId();
     const fresh = id;

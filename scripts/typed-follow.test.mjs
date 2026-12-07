@@ -330,6 +330,12 @@ test('a duplicated tab takes its own follow lock, and keeps it through its own r
   original = reload(tab, original);
   assert.equal(original.lock, first, 'the original keeps its lock');
   assert.deepEqual(tabMemory('s1', tab).kept(), { Results: 10 });
+  // A copy whose storage cannot remove: it keeps the memory, so it keeps the copied lock too.
+  const stuck = page(new Map(storage));
+  stuck.storage.removeItem = () => {
+    throw new Error('denied');
+  };
+  assert.equal(openTabPage('s1', stuck).lock, first, 'a copy that kept the memory shares the lock');
   // No storage to keep it in: a lock for this page alone.
   const bare = openTabPage('s1', null);
   assert.match(bare.lock, /^noacg-typed-follow:s1:[a-z0-9]{8,32}$/);
