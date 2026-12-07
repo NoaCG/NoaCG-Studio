@@ -227,6 +227,8 @@ test('AC-1: /status reports the version, edition, overlay channels and inputs, a
       assert.equal(r.ok, true);
       assert.equal(r.version, '29.0.0.49');
       assert.deepEqual(r.vmix, { version: '29.0.0.49', edition: 'Trial', overlays: 8, inputs: 1 });
+      // Trim, fades, the ending and level work in this Bridge, but stay out of vMix's capabilities
+      // until NoaCG Studio's cue editor sends them for vMix: nothing half-built reaches an operator.
       assert.deepEqual(r.capabilities, ['state']);
       // Connect is the same reading, and Try again on the page.
       const c = await post('/connect', { target: { adapter: 'vmix' } });
@@ -2269,7 +2271,7 @@ test('AC-7: unsupported player actions, ambiguous slots and output-keyed tokens 
     { verb: 'next', slot: player() },
     { verb: 'take', slot: player(), item: { kind: 'template', name: 'x' } },
     { verb: 'take', slot: player(), item: { kind: 'media', name: 'clip A.mp4' }, imageFit: 'fit' },
-    { verb: 'take', slot: player(), item: { kind: 'media', name: 'clip A.mp4' }, playback: { gain: 0.5 } },
+    { verb: 'take', slot: player(), item: { kind: 'media', name: 'clip A.mp4' }, playback: { gain: 1e-10 } },
     { verb: 'take', slot: player(), item: { kind: 'media', name: '../clip A.mp4' } },
   ]) assert.equal((await adapter.act(target, action)).ok, false);
   assert.equal((await adapter.thumbnail(target, 'clip A.mp4')).ok, false);
@@ -3321,4 +3323,296 @@ test('AC-8: an acknowledged populated Loop no-op never selects or plays the repl
   assert.equal(input.state, 'Running');
   assert.equal(input.loop, false);
   assert.deepEqual(fake.functions.slice(-3).map(fn => fn.name), ['ListAdd', 'LoopOn', 'SetAlpha']);
+});
+
+// ── Timed clips: trim, fades, the ending and level (#3150) ───────────────────────────────────
+// vMix has no in or out point, fade or Clear at the end for a Video List item, so the Bridge runs
+// them against vMix's reported position, on a clock these tests move by hand.
+
+function manualClock() {
+  let now = 0;
+  const waiters = [];
+  return {
+    now: () => now,
+    wait: ms => new Promise(resolve => waiters.push({ at: now + ms, resolve })),
+    async advance(ms, adapter) {
+      const end = now + ms;
+      for (;;) {
+        for (let i = 0; i < 3; i += 1) {
+          await new Promise(resolve => setImmediate(resolve));
+          await adapter.settled();
+        }
+        waiters.sort((a, b) => a.at - b.at);
+        if (!waiters.length || waiters[0].at > end) break;
+        const next = waiters.shift();
+        now = Math.max(now, next.at);
+        next.resolve();
+      }
+      now = end;
+    },
+  };
+}
+
+async function timedFixture(t, fakeOptions = {}) {
+  const clock = manualClock();
+  const logs = [];
+  const fixture = await playerFixture(t, { now: clock.now, durations: { 'clip A.mp4': 10_000 }, ...fakeOptions }, { clock, log: line => logs.push(line) });
+  const clips = () => fixture.fake.inputs.find(input => input.title === 'NoaCG Clips');
+  let mark = 0;
+  /** The functions sent since the last call, with their values (a file's path left out). */
+  const sent = () => {
+    const names = fixture.fake.functions.slice(mark).map(fn => fn.name + (fn.params.Value !== undefined && fn.name !== 'ListAdd' && fn.name !== 'SetInputName' ? ' ' + fn.params.Value : ''));
+    mark = fixture.fake.functions.length;
+    return names;
+  };
+  const advance = ms => clock.advance(ms, fixture.adapter);
+  const state = async () => (await fixture.adapter.overlays(fixture.target)).value.players.find(row => row.player === 'clips');
+  return { ...fixture, clock, logs, clips, sent, advance, state };
+}
+
+/** A first Take sets the player up; everything from its file onward is the Take itself. */
+const fromListAdd = names => names.slice(names.indexOf('ListAdd'));
+
+test('vMix trim: hidden and paused to the in point, then held at the out point', async t => {
+  const f = await timedFixture(t);
+  const taken = await f.take('clip A.mp4', { playback: { trim: { in: 2, out: 5 } } });
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  assert.deepEqual(fromListAdd(f.sent()), [
+    'ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SelectIndex 1', 'SetPosition 2000', 'SetAlpha 255', 'Play',
+  ]);
+  let row = await f.state();
+  assert.deepEqual([row.position, row.segment], [0, { start: 2, length: 3 }]);
+  await f.advance(2_900);
+  assert.deepEqual(f.sent(), []);
+  await f.advance(100);
+  assert.deepEqual(f.sent(), ['Pause']);
+  assert.equal(f.clips().state, 'Paused');
+  assert.ok(f.clips().position >= 4_960 && f.clips().position <= 5_000, String(f.clips().position));
+  row = await f.state();
+  assert.equal(row.instance, taken.instance);
+  const resumed = await f.adapter.act(f.target, { verb: 'resume', slot: f.player() });
+  assert.equal(resumed.ok, false);
+  assert.match(resumed.error.detail, /held at the out point/);
+  await f.advance(5_000);
+  assert.deepEqual(f.sent(), []);
+});
+
+test('vMix Clear at the end fades out to the out point, then empties the player', async t => {
+  const f = await timedFixture(t);
+  const taken = await f.take('clip A.mp4', { playback: { trim: { out: 4 }, end: 'clear', fadeOut: 1 } });
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  assert.deepEqual(fromListAdd(f.sent()), ['ListAdd', 'LoopOff', 'SetAlpha 255', 'SelectIndex 1', 'Play']);
+  await f.advance(2_900);
+  assert.deepEqual(f.sent(), []);
+  await f.advance(1_200);
+  // The fade starts one frame before out point minus fade, at 2960 ms, and ends on the out point.
+  assert.deepEqual(f.sent(), [
+    'SetVolumeFade 0,1040',
+    ...[235, 216, 196, 177, 157, 137, 118, 98, 78, 59, 39, 20, 0].map(alpha => 'SetAlpha ' + alpha),
+    // A faded player goes back to vMix's unity once it is empty.
+    'Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0',
+  ]);
+  assert.deepEqual(f.clips().alphas.at(-1), { at: 4_000, alpha: 0 });
+  assert.equal(f.clips().list.length, 0);
+  assert.equal((await f.state()).producer, 'empty');
+});
+
+test('vMix trimmed loop goes back to its in point through the Bridge and keeps its instance', async t => {
+  const f = await timedFixture(t);
+  const taken = await f.take('clip A.mp4', { playback: { trim: { in: 1, out: 3 }, end: 'loop' } });
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  // vMix's own Loop would go back to the file's start, so it stays off.
+  assert.deepEqual(fromListAdd(f.sent()), ['ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SelectIndex 1', 'SetPosition 1000', 'SetAlpha 255', 'Play']);
+  await f.advance(2_000);
+  assert.deepEqual(f.sent(), ['SetPosition 1000']);
+  await f.advance(2_000);
+  assert.deepEqual(f.sent(), ['SetPosition 1000']);
+  const row = await f.state();
+  assert.equal(row.instance, taken.instance);
+  assert.equal(row.loop, true);
+  assert.deepEqual(row.segment, { start: 1, length: 2 });
+  const out = await f.adapter.act(f.target, { verb: 'out', slot: f.player() });
+  assert.equal(out.ok, true);
+  assert.deepEqual(f.sent(), ['Pause', 'ListRemoveAll']);
+  await f.advance(5_000);
+  assert.deepEqual(f.sent(), []);
+});
+
+test('vMix fade in starts hidden and silent, rises in alpha steps and a volume fade, at its level', async t => {
+  const f = await timedFixture(t);
+  // -6 dB: fader 84, as amplitude (84/100)^4 = -6.06 dB.
+  const taken = await f.take('clip A.mp4', { playback: { fadeIn: 0.4, gain: 10 ** (-6 / 20) } });
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  assert.deepEqual(fromListAdd(f.sent()), [
+    'ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SelectIndex 1', 'SetVolume 0', 'SetGain 0', 'Play', 'SetVolumeFade 84,400',
+  ]);
+  await f.advance(400);
+  assert.deepEqual(f.sent(), ['SetAlpha 51', 'SetAlpha 102', 'SetAlpha 153', 'SetAlpha 204', 'SetAlpha 255']);
+  assert.equal(f.clips().volume, 84);
+  // The next Take without a level puts the player back to vMix's unity, once.
+  assert.equal((await f.take('clip B.mp4')).ok, true);
+  assert.deepEqual(f.sent(), ['AutoPlayNextOff', 'ListAdd', 'LoopOff', 'SetAlpha 255', 'SelectIndex 2', 'SetVolume 100', 'SetGain 0', 'Play', 'ListRemove 1']);
+  assert.equal((await f.take('clip A.mp4')).ok, true);
+  assert.deepEqual(f.sent(), ['AutoPlayNextOff', 'ListAdd', 'LoopOff', 'SetAlpha 255', 'SelectIndex 2', 'Play', 'ListRemove 1']);
+});
+
+test('vMix level above 0 dB is the full fader with whole dB of gain', async t => {
+  const f = await timedFixture(t);
+  assert.equal((await f.take('clip A.mp4', { playback: { gain: 10 ** (6 / 20) } })).ok, true);
+  assert.deepEqual(fromListAdd(f.sent()), ['ListAdd', 'LoopOff', 'SetAlpha 255', 'SelectIndex 1', 'SetVolume 100', 'SetGain 6', 'Play']);
+  assert.deepEqual([f.clips().volume, f.clips().gain], [100, 6]);
+  // -46 dB: the nearest fader position, 27, plays -45.5 dB. One fader point is 1.6 dB down there.
+  assert.equal((await f.take('clip A.mp4', { playback: { gain: 10 ** (-46 / 20) } })).ok, true);
+  assert.deepEqual(f.sent().filter(name => /^Set(Volume|Gain) /.test(name)), ['SetVolume 27', 'SetGain 0']);
+});
+
+test('vMix refuses each clip setting it cannot honour by name, before sending anything', async t => {
+  const f = await timedFixture(t);
+  const media = { kind: 'media', name: 'clip A.mp4' };
+  for (const [playback, named, extra = {}] of [
+    [{ gain: 10 ** (30 / 20) }, 'a level of 30.0 dB'],
+    [{ gain: 1e-10 }, 'a level of -200.0 dB'],
+    [{ fadeOut: 1 }, 'a fade out without Clear at the end'],
+    [{ trim: { in: 3, out: 2 } }, 'a trim out point at or before its in point'],
+    [{ trim: { in: 1, out: 2 }, fadeIn: 2 }, 'a fade in longer than the trimmed clip'],
+    [{ trim: { out: 1 }, end: 'clear', fadeOut: 2 }, 'a fade out longer than the trimmed clip'],
+    [{ end: 'hold' }, 'conflicting endings', { loop: true }],
+  ]) {
+    const reply = await f.adapter.act(f.target, { verb: 'take', slot: f.player(), item: media, playback, ...extra });
+    assert.equal(reply.ok, false);
+    assert.equal(reply.error.detail, `This vMix Bridge cannot honour ${named}, so nothing was sent.`);
+  }
+  const still = await f.adapter.act(f.target, { verb: 'take', slot: f.player(), item: { kind: 'media', name: 'still.png' }, playback: { trim: { in: 1 } } });
+  assert.match(still.error.detail, /trim, fades, level or Clear at the end on a still/);
+  const then = await f.adapter.act(f.target, { verb: 'ending', slot: f.player(), item: media, then: [] });
+  assert.match(then.error.detail, /cannot honour a sequence/);
+  assert.deepEqual(f.fake.lines, []);
+});
+
+test('vMix refuses an in point past the file and a refused seek, leaving the file paused and hidden', async t => {
+  let refuseSeek = false;
+  const f = await timedFixture(t, {
+    hook(line, socket) {
+      if (!refuseSeek || !line.startsWith('FUNCTION SetPosition ')) return false;
+      socket.write('FUNCTION ER Seek refused\r\n');
+      return true;
+    },
+  });
+  const past = await f.take('clip A.mp4', { playback: { trim: { in: 20 } } });
+  assert.equal(past.ok, false);
+  assert.equal(past.error.detail, 'The trim in point is at or past the end of clip A.mp4. The file is selected on NoaCG Clips. NoaCG Clips is paused and hidden.');
+  assert.deepEqual(fromListAdd(f.sent()), ['ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SelectIndex 1']);
+  refuseSeek = true;
+  const refused = await f.take('clip A.mp4', { playback: { trim: { in: 2 } } });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error.code, 'refused');
+  assert.equal(refused.error.detail, 'vMix refused SetPosition: FUNCTION ER Seek refused. NoaCG Clips is paused and hidden.');
+  // The hook answered the seek itself, so the fake recorded only the line.
+  assert.deepEqual(f.sent(), ['AutoPlayNextOff', 'ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SelectIndex 2']);
+  assert.equal(f.fake.lines.filter(line => line.startsWith('FUNCTION SetPosition ')).length, 1);
+  assert.equal(f.fake.lines.some(line => line.startsWith('FUNCTION Play ')), false);
+  assert.deepEqual([f.clips().alpha, f.clips().state], [0, 'Paused']);
+  await f.advance(10_000);
+  assert.deepEqual(f.sent(), []);
+});
+
+test('vMix connection dropped mid fade: the fade stops, nothing is sent again, and it is logged', async t => {
+  let drop = false;
+  const f = await timedFixture(t, {
+    afterFunction(name, params, socket) {
+      if (!drop || name !== 'SetAlpha' || params.Value !== '102') return false;
+      socket.destroy();
+      return true;
+    },
+  });
+  drop = true;
+  assert.equal((await f.take('clip A.mp4', { playback: { fadeIn: 0.4 } })).ok, true);
+  f.sent();
+  await f.advance(1_000);
+  assert.deepEqual(f.sent(), ['SetAlpha 51', 'SetAlpha 102']);
+  assert.equal(f.logs.length, 1);
+  assert.match(f.logs[0], /^NoaCG Clips: vMix was sent SetAlpha and gave no answer .* Bridge stopped timing clip A\.mp4\.$/);
+  // The clip plays on; Out still works on a new connection.
+  assert.equal(f.clips().state, 'Running');
+  assert.equal((await f.adapter.act(f.target, { verb: 'out', slot: f.player() })).ok, true);
+  assert.deepEqual(f.sent(), ['Pause', 'ListRemoveAll']);
+});
+
+test('vMix Out with a fade fades from now and empties the player at its end; Pause does not stop it', async t => {
+  const f = await timedFixture(t);
+  const taken = await f.take('clip A.mp4');
+  f.sent();
+  const out = await f.adapter.act(f.target, { verb: 'out', slot: f.player(), fadeOut: 0.24 });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.equal(out.instance, taken.instance);
+  assert.deepEqual(f.sent(), ['SetVolumeFade 0,240']);
+  assert.equal((await f.adapter.act(f.target, { verb: 'pause', slot: f.player() })).ok, true);
+  assert.deepEqual(f.sent(), ['Pause']);
+  await f.advance(240);
+  assert.deepEqual(f.sent(), ['SetAlpha 170', 'SetAlpha 85', 'SetAlpha 0', 'Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0']);
+  assert.equal((await f.state()).producer, 'empty');
+});
+
+test('vMix a new Take of the same file ends the timing of the one before it', async t => {
+  const f = await timedFixture(t);
+  assert.equal((await f.take('clip A.mp4', { playback: { trim: { out: 2 }, end: 'clear' } })).ok, true);
+  const again = await f.take('clip A.mp4');
+  assert.equal(again.ok, true);
+  f.sent();
+  await f.advance(5_000);
+  assert.deepEqual(f.sent(), []);
+  assert.equal(f.clips().list.length, 1);
+  assert.equal((await f.state()).instance, again.instance);
+});
+
+test('vMix ending: Clear with a fade on a playing clip, and Loop on a trimmed one stays with the Bridge', async t => {
+  const f = await timedFixture(t);
+  const media = { kind: 'media', name: 'clip A.mp4' };
+  assert.equal((await f.take('clip A.mp4', { playback: { trim: { in: 1, out: 3 } } })).ok, true);
+  f.sent();
+  const looped = await f.adapter.act(f.target, { verb: 'ending', slot: f.player(), item: media, playback: { end: 'loop' } });
+  assert.equal(looped.ok, true, JSON.stringify(looped));
+  assert.deepEqual(f.sent(), ['LoopOff']);
+  await f.advance(2_000);
+  assert.deepEqual(f.sent(), ['SetPosition 1000']);
+  const cleared = await f.adapter.act(f.target, { verb: 'ending', slot: f.player(), item: media, playback: { end: 'clear', fadeOut: 0.16 } });
+  assert.equal(cleared.ok, true, JSON.stringify(cleared));
+  assert.deepEqual(f.sent(), ['LoopOff']);
+  await f.advance(2_000);
+  // Read at 2810 ms, within a frame of the fade's start: the fade runs the 190 ms left to the out point.
+  assert.deepEqual(f.sent(), ['SetVolumeFade 0,190', 'SetAlpha 148', 'SetAlpha 40', 'SetAlpha 0', 'Pause', 'ListRemoveAll', 'SetVolume 100', 'SetGain 0']);
+});
+
+test('vMix a faded Out stops when the operator replaces the clip in vMix, and clears nothing', async t => {
+  const f = await timedFixture(t);
+  assert.equal((await f.take('clip A.mp4')).ok, true);
+  assert.equal((await f.adapter.act(f.target, { verb: 'out', slot: f.player(), fadeOut: 0.24 })).ok, true);
+  f.sent();
+  await f.advance(80);
+  assert.deepEqual(f.sent(), ['SetAlpha 170']);
+  // The operator selects another file in vMix itself, mid-fade.
+  const clips = f.clips();
+  clips.list = [join(f.root, 'clip B.mp4')];
+  clips.selectedIndex = 1;
+  await f.advance(400);
+  assert.deepEqual(f.sent(), []);
+  assert.deepEqual(clips.list, [join(f.root, 'clip B.mp4')]);
+});
+
+test('vMix a refused SetGain still leaves the level to be reset by the next Take', async t => {
+  let refuseGain = true;
+  const f = await timedFixture(t, {
+    hook(line, socket) {
+      if (!refuseGain || !line.startsWith('FUNCTION SetGain ')) return false;
+      refuseGain = false;
+      socket.write('FUNCTION ER Gain refused\r\n');
+      return true;
+    },
+  });
+  const faded = await f.take('clip A.mp4', { playback: { fadeIn: 0.4 } });
+  assert.equal(faded.ok, false);
+  assert.equal(f.clips().volume, 0);
+  f.sent();
+  assert.equal((await f.take('clip B.mp4')).ok, true);
+  assert.deepEqual(f.sent().filter(name => /^Set(Volume|Gain) /.test(name)), ['SetVolume 100', 'SetGain 0']);
 });

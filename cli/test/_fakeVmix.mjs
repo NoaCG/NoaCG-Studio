@@ -12,6 +12,16 @@
 // the address's port, with the address's Host, never following the redirect. `navigate: false`
 // leaves it unopened, a function opens it instead, and `navigateDelayMs` opens it late. Port 8899,
 // the Bridge's default, is never opened over HTTP: that may be a real Bridge on this computer.
+//
+// Timed playback, for the clip settings (cli/src/playout/vmixClipTimer.ts). With `now` (a clock in
+// ms) a Running list's position moves with that clock, stops at the file's end as Completed, or
+// wraps when Loop is on. The functions, from vMix's shortcut function reference
+// (https://www.vmix.com/help29/ShortcutFunctionReference.html): `SetPosition` "Set Position of
+// selected Input according to Value in Milliseconds"; `SetVolume` "Volume 0-100"; `SetVolumeFade`
+// "Set volume gradually over x milliseconds", Value "Volume 0-100,Milliseconds"; `SetGain` "Gain dB
+// 0-24"; `SetAlpha` "0 is transparent, 255 is opaque". `alphas` keeps every alpha set, in order,
+// with the clock's time. What is NOT known without a real vMix, and is assumed here: a seek lands
+// exactly, SelectIndex keeps a paused list paused, and SetVolume during a volume fade replaces it.
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -25,7 +35,7 @@ export async function startFakeVmix(options = {}) {
   const version = options.version ?? '29.0.0.49';
   const edition = options.edition ?? 'Trial';
   /** Inputs in order (a number is a position); overlays hold KEYS, rendered as numbers. */
-  const makeInput = (i) => ({ key: randomUUID(), ...(i.type === 'VideoList' ? { list: [], selectedIndex: 1, state: 'Completed', position: 0, duration: 0, loop: false, autoPlay: true, autoPause: true, autoRestart: true, autoPlayNext: true, audioAuto: true, muted: true, alpha: 255 } : {}), ...i });
+  const makeInput = (i) => ({ key: randomUUID(), ...(i.type === 'VideoList' ? { list: [], selectedIndex: 1, state: 'Completed', position: 0, duration: 0, loop: false, autoPlay: true, autoPause: true, autoRestart: true, autoPlayNext: true, audioAuto: true, muted: true, alpha: 255, volume: 100, gain: 0, alphas: [], clockAt: options.now?.() } : {}), ...i });
   const inputs = (options.inputs ?? []).map(makeInput);
   const overlays = new Map();
   const lines = [];
@@ -55,6 +65,34 @@ export async function startFakeVmix(options = {}) {
     if (options.navigateDelayMs) later(options.navigateDelayMs, open);
     else open();
   }
+
+  /** A file's length in ms: by full path in `files`, by file name in `durations`, else 4 s. */
+  const durationOf = (file) => options.files?.[file] ?? options.durations?.[path.basename(file)] ?? 4000;
+
+  /** Move a list on to the clock's time. */
+  function tick(input) {
+    if (!input.list || !options.now) return;
+    const now = options.now();
+    const since = now - (input.clockAt ?? now);
+    input.clockAt = now;
+    if (input.state === 'Running' && input.duration > 0 && since > 0) {
+      input.position += since;
+      if (input.position >= input.duration) {
+        if (input.loop) input.position %= input.duration;
+        else {
+          input.position = input.duration;
+          input.state = 'Completed';
+        }
+      }
+    }
+    const ramp = input.volumeRamp;
+    if (ramp) {
+      const progress = ramp.duration > 0 ? Math.min(1, (now - ramp.at) / ramp.duration) : 1;
+      input.volume = ramp.from + (ramp.to - ramp.from) * progress;
+      if (progress === 1) delete input.volumeRamp;
+    }
+  }
+  const tickAll = () => inputs.forEach(tick);
 
   const numberOf = (key) => inputs.findIndex((i) => i.key === key) + 1;
   const xml = () =>
@@ -91,6 +129,7 @@ export async function startFakeVmix(options = {}) {
       else add();
     } else if (inputs.find(i => i.key === key)?.list && name !== 'SetInputName' && name !== 'RemoveInput') {
       const input = inputs.find(i => i.key === key);
+      tick(input);
       if (options.ignore?.includes(name)) return;
       const value = Number(params.Value);
       if (name === 'ListAdd') {
@@ -100,13 +139,13 @@ export async function startFakeVmix(options = {}) {
           input.selectedIndex = 1;
           input.state = 'Paused';
           input.position = 0;
-          input.duration = options.files?.[params.Value] ?? 4000;
+          input.duration = durationOf(params.Value);
         }
       } else if (name === 'SelectIndex') {
         const choose = () => {
           input.selectedIndex = value;
           input.position = 0;
-          input.duration = options.files?.[input.list[value - 1]] ?? 4000;
+          input.duration = durationOf(input.list[value - 1]);
         };
         if (options.selectDelayMs) setTimeout(choose, options.selectDelayMs);
         else choose();
@@ -129,7 +168,21 @@ export async function startFakeVmix(options = {}) {
         input.state = 'Completed';
         input.position = 0;
         input.duration = 0;
-      } else if (name === 'SetAlpha') input.alpha = value;
+      } else if (name === 'SetAlpha') {
+        input.alpha = value;
+        input.alphas.push({ at: options.now?.(), alpha: value });
+      } else if (name === 'SetPosition') {
+        if (input.list.length) {
+          input.position = Math.min(value, input.duration);
+          if (input.state === 'Completed' && input.position < input.duration) input.state = 'Paused';
+        }
+      } else if (name === 'SetVolume') {
+        delete input.volumeRamp;
+        input.volume = value;
+      } else if (name === 'SetVolumeFade') {
+        const [to, duration] = params.Value.split(',').map(Number);
+        input.volumeRamp = { at: options.now?.() ?? 0, from: input.volume, to, duration };
+      } else if (name === 'SetGain') input.gain = value;
       else {
         const flags = { AutoPlayOff: ['autoPlay', false], AutoPauseOff: ['autoPause', false], AutoRestartOff: ['autoRestart', false], AutoPlayNextOff: ['autoPlayNext', false], AudioAutoOff: ['audioAuto', false], AudioOn: ['muted', false] };
         const setting = flags[name];
@@ -188,6 +241,7 @@ export async function startFakeVmix(options = {}) {
         lines.push(line);
         if (options.hook?.(line, sock)) continue;
         if (line === 'XML') {
+          tickAll();
           const body = options.transformXml ? options.transformXml(xml()) : xml();
           const send = () => sock.write(`XML ${Buffer.byteLength(body, 'utf8')}\r\n${body}`);
           if (options.xmlDelayMs) setTimeout(send, options.xmlDelayMs);
