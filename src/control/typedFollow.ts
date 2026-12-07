@@ -23,7 +23,7 @@
 //
 // Pure: scripts/typed-follow.test.mjs drives it.
 
-import type { TypedSend, TypedValues } from '../model/ografTyped.ts';
+import { canonicalJson, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 
 /** What one pass reads, all of it from the page's newest state. */
 export interface TypedFollowFacts {
@@ -43,20 +43,6 @@ export interface TypedFollowIo {
   send: (graphic: string, typed: TypedValues) => void;
   /** A follow the send refused (an invalid value, an output that cannot read typed data). */
   refused: (graphic: string, reason: string) => void;
-}
-
-/** JSON with sorted keys, so two equal values read equal whatever their key order. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value && typeof value === 'object') {
-    const o = value as Record<string, unknown>;
-    return `{${Object.keys(o)
-      .filter((k) => o[k] !== undefined)
-      .sort()
-      .map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`)
-      .join(',')}}`;
-  }
-  return value === undefined ? 'null' : JSON.stringify(value);
 }
 
 export interface TypedFollow {
@@ -86,7 +72,7 @@ export function createTypedFollow(): TypedFollow {
         if (!facts.unpublished && !own.has(graphic)) continue;
         const send = facts.decide(graphic, aired);
         // Nothing moved: nothing to send, and nothing to refuse.
-        if (send.status === 'none' || (send.status === 'ok' && canonical(send.typed.values) === canonical(aired.values))) {
+        if (send.status === 'none' || (send.status === 'ok' && canonicalJson(send.typed.values) === canonicalJson(aired.values))) {
           said.delete(graphic);
           continue;
         }
