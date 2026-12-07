@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
+  <!-- A quiz board set in Oswald, a bundled face (#3023). Layer 7 starts just right of row A's
+       words as Oswald draws them and inside them in any wider face, so where it lands says which
+       face the mapping measured in: in Oswald it is the one drawing left and fills the lock, in
+       a fallback it reaches across row A and fills that row's Selected. -->
+  <g id="Board"><rect x="0" y="500" width="1920" height="580" fill="#111"/></g>
+  <text id="Question" data-name="Question" x="120" y="600" font-family="Oswald" font-size="48" fill="#fff">Which river is the longest?</text>
+  <text id="Answer_x20_A" data-name="Answer A" x="120" y="720" font-family="Oswald" font-size="64" fill="#fff">Tornionjoki</text>
+  <text id="Answer_x20_B" data-name="Answer B" x="120" y="840" font-family="Oswald" font-size="64" fill="#fff">Kemijoki</text>
+  <text id="Answer_x20_C" data-name="Answer C" x="120" y="960" font-family="Oswald" font-size="64" fill="#fff">Oulujoki</text>
+  <text id="Answer_x20_D" data-name="Answer D" x="120" y="1060" font-family="Oswald" font-size="64" fill="#fff">Iijoki</text>
+  <g id="Layer_x20_7" data-name="Layer 7" display="none"><rect x="406" y="672" width="400" height="56" fill="#f6a623"/></g>
+  <g id="Layer_x20_8" data-name="Layer 8" display="none"><rect x="100" y="792" width="600" height="56" fill="#2f9e5b"/></g>
+</svg>
