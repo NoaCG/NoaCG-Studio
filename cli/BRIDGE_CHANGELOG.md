@@ -19,8 +19,9 @@ usernames, no internal names, nothing about how the program is built.
 
 The Bridge can now drive OBS on the same computer, through OBS's own WebSocket server. It reads
 the server's port and password from OBS's settings, so there is nothing to type. A portable OBS
-keeps its settings in its own folder: start the Bridge with `--obs-config` and that folder. The
-NoaCG page does not offer OBS yet.
+keeps its settings in its own folder: start the Bridge with `--obs-config` and that folder. After
+pairing, the NoaCG page connects to OBS by itself, Settings > Playout has an OBS section, and a
+production's Playout panel can put its output on air in an OBS scene and take it off.
 
 The first Load to vMix could show a moment of black over Program while vMix started the new
 Browser input. Load now waits until that Browser has started opening the NoaCG output, and gives

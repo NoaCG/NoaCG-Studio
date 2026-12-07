@@ -29,6 +29,44 @@ export interface OnAirGuideOptions {
   spxNotes?: string;
 }
 
+// The overlay flavour's graphics also carry the OBS EVENT block (control/obsEventReceiver.ts) and
+// the `noacg-graphic` meta, written only by targets/htmlOverlay.ts, which is also the only target
+// that bundles the launcher. So this section rides with `localController`: no other package's
+// graphics answer the event. The payload is docs/BRIDGE.md §3a's "The `noacg` payload".
+const OBS_EVENT_SECTION = `## OBS: Bitfocus Companion
+
+Inside OBS every graphic in this package also answers a command sent through OBS itself, with no
+launcher running. It works with **Local file** ticked as well as on an http address. Companion
+reaches OBS through OBS's WebSocket server: in OBS, tick **Tools → WebSocket Server Settings →
+Enable WebSocket server**.
+
+In Companion's **OBS Studio** module add the action
+**Custom - Send Vendor Request** and fill it in:
+
+- **vendorName:** \`obs-browser\`
+- **requestType:** \`emit_event\`
+- **requestData:**
+
+      {"event_name": "noacg", "event_data": {"v": 1, "graphic": "<graphic name>", "msgs": [{"t": "update", "data": {"f0": "Anna Virtanen"}}, {"t": "play"}]}}
+
+Replace \`<graphic name>\` with the graphic's name exactly as NoaCG shows it. Its .html file states
+it near the top, in \`<meta name="noacg-graphic" content="...">\`, where \`&amp;\` stands for
+\`&\`. The field ids (\`f0\`, \`f1\`, ...) are in **FIELDS.md**. \`msgs\` run in order:
+
+| Message | Does |
+|---|---|
+| \`{"t": "update", "data": {"f0": "..."}}\` | Sets fields |
+| \`{"t": "play"}\` | Plays the entrance |
+| \`{"t": "next"}\` | Goes to the next step |
+| \`{"t": "stop"}\` | Plays the exit |
+
+Add \`"stream": "preview"\` beside \`"v"\` to drive a source loaded with \`?stream=preview\`
+instead of the program one.
+
+Once a command plays or stops a graphic, OBS's cuts no longer move it. Leave **Shutdown source
+when not visible** off on these sources: a hidden source with it ticked has no page, so a command
+sent then is lost.`;
+
 export function onAirGuideMd(opts?: OnAirGuideOptions): string {
   const localController = opts?.localController ?? false;
   const panel = opts?.controlPanel ?? '';
@@ -105,6 +143,8 @@ are in charge: cuts no longer move it.
 
 macOS note: the .command file may need one-time permission (System Settings → Privacy &
 Security), and python3 comes with the OS developer tools.
+
+${OBS_EVENT_SECTION}
 
 ${panel ? `## The bundled control panel without the launcher
 
