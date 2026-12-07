@@ -10,6 +10,7 @@
 //   SENT 14:02:31    the Bridge handed the datagram to the network (UDP has no receipt)
 //   NOT SENT         refused before or by the Bridge; the reason is the tag's title
 //   UNCERTAIN        no answer came after the request left; check the desk
+//   FAILED           an HTTP cue's device received the request and answered an error status
 //   OUT WAITING      sent, and its On Out message goes at Out or All out
 //
 // Marks live for the page's lifetime only: a reload starts clean, as the send ids do. No React, so
@@ -17,7 +18,7 @@
 
 import { storePart, type StorePart } from './storePart.ts';
 
-export type OscMarkState = 'sending' | 'sent' | 'refused' | 'uncertain';
+export type OscMarkState = 'sending' | 'sent' | 'refused' | 'uncertain' | 'failed';
 
 export interface OscMark {
   which: 'take' | 'out';
@@ -36,6 +37,10 @@ export interface OscSendDone {
   ok: boolean;
   note: string;
   uncertain?: true;
+  /** The device received it and answered an error (an HTTP cue's non-2xx status). */
+  failed?: true;
+  /** What a sent mark's title says about the answer; absent, the OSC wording (no reply). */
+  receipt?: string;
 }
 
 export interface OscMarks {
@@ -65,8 +70,9 @@ export function createOscMarks(now: () => number = Date.now, later: (run: () => 
         land(cueId, n, { which, state: 'refused', at: now(), seq: n, note: e instanceof Error ? e.message : String(e) });
         throw e;
       }
-      const state: OscMarkState = done.ok ? 'sent' : done.uncertain ? 'uncertain' : 'refused';
-      land(cueId, n, { which, state, at: now(), seq: n, ...(done.ok ? {} : { note: done.note }) });
+      const state: OscMarkState = done.ok ? 'sent' : done.uncertain ? 'uncertain' : done.failed ? 'failed' : 'refused';
+      const note = done.ok ? done.receipt : done.note;
+      land(cueId, n, { which, state, at: now(), seq: n, ...(note ? { note } : {}) });
       return done;
     },
   };
@@ -109,11 +115,13 @@ export function oscTags(mark: OscMark | undefined, owesOut: boolean): OscTag[] {
       tags.push({
         text: `${out}SENT ${time}`,
         tone: 'sent',
-        title: `Sent at ${time}. OSC has no reply: if the device did nothing, check its address, port and network.`,
+        title: `Sent at ${time}. ${mark.note ?? 'OSC has no reply: if the device did nothing, check its address, port and network.'}`,
         testid: 'cue-osc-sent',
       });
     } else if (mark.state === 'uncertain') {
       tags.push({ text: `${out}UNCERTAIN`, tone: 'warn', title: `${time}: ${mark.note ?? 'Send uncertain. Check the desk.'}`, testid: 'cue-osc-uncertain' });
+    } else if (mark.state === 'failed') {
+      tags.push({ text: `${out}FAILED`, tone: 'warn', title: `${time}: ${mark.note ?? 'The device answered with an error.'}`, testid: 'cue-osc-failed' });
     } else tags.push({ text: `${out}NOT SENT`, tone: 'warn', title: `${time}: ${mark.note ?? 'Not sent.'}`, testid: 'cue-osc-refused' });
   }
   if (owesOut) tags.push({ text: 'OUT WAITING', tone: 'owed', title: 'Its On Out message is sent at Out or All out.', testid: 'cue-osc-owed' });

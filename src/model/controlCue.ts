@@ -49,7 +49,23 @@ export interface OscControlV1 extends OscMessage {
   out?: OscMessage;
 }
 
-export type ControlRecord = OscControlV1;
+/** The methods an HTTP cue sends. */
+export const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
+export type HttpMethod = (typeof HTTP_METHODS)[number];
+
+/** Version 1 of an HTTP cue's control record (issue #3151): one request, sent by NoaCG Bridge's
+ *  `/http`. The URL names the device, so there is no destination list. A build older than this
+ *  one reads `kind: 'http'` as a cue it cannot read, and keeps it unchanged (`controlReadOnly`). */
+export interface HttpControlV1 {
+  v: 1;
+  kind: 'http';
+  method: HttpMethod;
+  url: string;
+  /** Sent as the request body; absent or empty sends none. Never sent with GET. */
+  body?: string;
+}
+
+export type ControlRecord = OscControlV1 | HttpControlV1;
 
 /** One device an OSC cue can send to, saved with the production and shared by its team. */
 export interface OscDestination {
@@ -71,6 +87,11 @@ function isArg(raw: unknown): raw is OscArg {
 export function readControl(raw: unknown): ControlRecord | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as Record<string, unknown>;
+  if (c.v === 1 && c.kind === 'http') {
+    if (typeof c.method !== 'string' || !(HTTP_METHODS as readonly string[]).includes(c.method) || typeof c.url !== 'string') return null;
+    if (c.body !== undefined && typeof c.body !== 'string') return null;
+    return c as unknown as HttpControlV1;
+  }
   if (c.v !== 1 || c.kind !== 'osc') return null;
   if (typeof c.destinationId !== 'string' || typeof c.address !== 'string') return null;
   if (!Array.isArray(c.args) || !c.args.every(isArg)) return null;
@@ -84,9 +105,10 @@ function isMessage(raw: unknown): raw is OscMessage {
   return typeof m.address === 'string' && Array.isArray(m.args) && m.args.every(isArg);
 }
 
-/** The message this OSC cue sends when its folder goes out, or null when it has none. */
-export function oscOutMessage(control: Pick<OscControlV1, 'out'>): OscMessage | null {
-  return control.out && control.out.address.trim() ? control.out : null;
+/** The message this OSC cue sends when its folder goes out, or null when it has none. An HTTP cue
+ *  has no On Out request. */
+export function oscOutMessage(control: ControlRecord): OscMessage | null {
+  return control.kind === 'osc' && control.out && control.out.address.trim() ? control.out : null;
 }
 
 /** Whether a control cue is one this build cannot read: the whole cue is then read-only and never
@@ -112,7 +134,7 @@ export function isControlCue<T extends { source?: unknown }>(cue: T | null | und
 
 /** Why this build refuses to send a control cue (rollout release 1, spec D4): it reads, keeps and
  *  shows OSC cues but cannot send them yet. */
-export const OSC_NOT_YET = (label: string): string => `${label} is an OSC cue, which this version of NoaCG cannot send yet.`;
+export const OSC_NOT_YET = (label: string): string => `${label} is a device cue, which this version of NoaCG cannot send yet.`;
 
 // ── The write gate ───────────────────────────────────────────────────────────────────────────
 
@@ -188,6 +210,43 @@ export function destinationProblem(d: Pick<OscDestination, 'name' | 'host' | 'po
   if (/\s/.test(host) || host.includes('/') || host.length > 253) return 'Enter only the IP address or name, for example 192.168.1.40.';
   if (!Number.isInteger(d.port) || d.port < 1 || d.port > 65535) return 'The port is a whole number from 1 to 65535.';
   return null;
+}
+
+/** A new HTTP cue's request: a POST with no URL yet. */
+export function emptyHttpControl(): HttpControlV1 {
+  return { v: 1, kind: 'http', method: 'POST', url: '' };
+}
+
+/** The longest URL and the largest body an HTTP cue sends: NoaCG Bridge's own limits
+ *  (cli/src/playout/httpCue.ts). */
+export const HTTP_MAX_URL = 2048;
+export const HTTP_MAX_BODY_BYTES = 8192;
+
+/** Why this HTTP request would be refused by NoaCG Bridge, or null - checked before a Take so a
+ *  folder never sends its graphics and then fails on its HTTP cue. The same rules as
+ *  cli/src/playout/httpCue.ts `httpRequestProblem`. */
+export function httpControlProblem(control: Pick<HttpControlV1, 'method' | 'url' | 'body'>): string | null {
+  const url = control.url.trim();
+  if (!url) return 'Enter the URL the device listens on.';
+  if (url.length > HTTP_MAX_URL) return `The URL is longer than ${HTTP_MAX_URL} characters.`;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return 'The URL starts with http:// or https://, for example http://192.168.1.50/api/go.';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return 'The URL starts with http:// or https://.';
+  if (parsed.username || parsed.password) return 'The URL may not hold a user name or password.';
+  if (!parsed.hostname) return 'The URL names no device.';
+  if (parsed.hostname.startsWith('[')) return 'The URL names an IPv6 address. NoaCG Bridge sends HTTP cues over IPv4: use the device’s IPv4 address or name.';
+  const body = httpBody(control);
+  if (body !== undefined && new TextEncoder().encode(body).length > HTTP_MAX_BODY_BYTES) return `The body is longer than ${HTTP_MAX_BODY_BYTES} bytes.`;
+  return null;
+}
+
+/** The body a request sends: none for GET or an empty body. */
+export function httpBody(control: Pick<HttpControlV1, 'method' | 'body'>): string | undefined {
+  return control.method !== 'GET' && control.body ? control.body : undefined;
 }
 
 /** A new OSC cue's message: to `destinationId`, no address yet, no arguments. */

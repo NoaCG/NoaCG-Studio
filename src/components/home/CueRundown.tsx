@@ -4,6 +4,7 @@ import { startNewGraphic } from '../NewGraphicButton';
 import {
   addPlayoutItems,
   addShowCue,
+  addHttpCue,
   addOscCue,
   graphicLayer,
   type PlayoutItem,
@@ -59,7 +60,8 @@ import { useDataProblems } from './SourcesLine';
 import type { SourceStatusStore } from '../../control/sheetSource';
 import { commitDurableWrites } from '../../model/durableStore';
 import { isControlCue, isGraphicCue } from '../../model/controlCue.ts';
-import { oscRowSummary } from '../../control/oscSend';
+import { httpControlOf } from '../../control/httpSend';
+import { controlRowSummary } from '../../control/controlSend';
 import { oscFlash, oscTags, type OscMark } from '../../control/oscMarks';
 
 /** "A, B and C" — a warning an operator reads under pressure has to be a sentence. */
@@ -562,6 +564,12 @@ export default function CueRundown({
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
+    { id: 'add-http', label: 'HTTP cue', help: 'Sends one web request to a device or show controller on Take.', disabled: false, footer: false, run: () => {
+      const result = addHttpCue(show.id, selectedCue?.id);
+      setShows(result.shows);
+      setRundownNote(result.error);
+      if (result.cueId) selectCue(result.cueId);
+    } },
     { id: 'add-folder', label: 'Folder from selected cues', help: undefined, disabled: !folderCueIds.length, footer: false, run: () => void newFolder(folderCueIds) },
   ];
   /** Some cue of the selection is in a folder: its menu offers to take them out. */
@@ -753,7 +761,7 @@ export default function CueRundown({
           const oscCue = isControlCue(cue);
           const oscFlashTone = oscCue ? oscFlash(oscMarks[cue.id]) : null;
           const kind = oscCue
-            ? { glyph: '⇢', tone: 'control', name: 'OSC cue' }
+            ? { glyph: '⇢', tone: 'control', name: httpControlOf(cue) ? 'HTTP cue' : 'OSC cue' }
             : poolEntry
             ? poolEntry.type === 'picture' ? { glyph: '▧', tone: 'image', name: 'NoaCG image' } : { glyph: 'T', tone: 'graphic', name: 'Graphic' }
             : playoutItem?.kind === 'media'
@@ -775,7 +783,7 @@ export default function CueRundown({
           const shown = { ...view.values, ...candidateValues?.(cue) };
           const typedWords = poolEntry ? typedSummaryOf?.(cue) : null;
           const summary = oscCue
-            ? oscRowSummary(cue, show.oscDestinations)
+            ? controlRowSummary(cue, show.oscDestinations)
             : poolEntry
             ? typedWords != null
               ? typedWords || cueGraphic || ''

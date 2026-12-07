@@ -2,6 +2,7 @@
 // covers: src/model/{shows,showFolders,rundownRows}.ts
 // covers: src/control/{folderAir,serverPlayout,serverState,cuePlayback,playoutLink}.ts
 // covers: src/components/home/OscCueEditor.tsx, src/control/oscSend.ts, src/model/controlCue.ts
+// covers: src/components/home/HttpCueEditor.tsx, src/control/httpSend.ts, src/control/controlSend.ts
 // covers: src/components/playoutKeys.ts, src/styles/playout-dashboard.css
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts, src/components/home/useStorePart.ts
 // covers: src/control/liveCue.ts, src/control/cueItems.ts
@@ -2180,6 +2181,57 @@ test('an OSC cue is made from + Add, sends once per Take and Send test, and noth
   await selectCue(page, 'Lights: winner');
   await page.waitForTimeout(300);
   expect(fake.osc).toHaveLength(5);
+});
+
+test('an HTTP cue is made from + Add, sends the exact request on Take, and a device error is shown, not swallowed', async ({ page }) => {
+  // Issue #3151: method, URL and body reach the Bridge exactly; the device's answer is on the row.
+  await seedSettings(page);
+  const fake = await fakeBridge(page, { features: ['state', 'playback', 'sequence', 'osc', 'http'] });
+  await production(page);
+
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-http').click();
+  const editor = page.getByTestId('http-cue-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor.getByTestId('http-bridge-status')).toHaveText('NoaCG Bridge ready');
+  await expect(editor.getByTestId('http-take-blocked')).toContainText('Enter the URL');
+
+  await editor.getByTestId('cue-label').fill('Scene: goal');
+  await editor.getByTestId('cue-label').press('Tab');
+  await editor.getByTestId('http-url').fill('http://192.168.1.50:8080/api/scene?id=goal');
+  await editor.getByTestId('http-url').press('Tab');
+  await editor.getByTestId('http-body').fill('{"go":true}');
+  await editor.getByTestId('http-body').press('Tab');
+  await expect(editor.getByTestId('http-take-blocked')).toHaveCount(0);
+  const row = cue(page, 'Scene: goal');
+  await expect(row).toContainText('POST 192.168.1.50:8080/api/scene?id=goal');
+  expect(fake.http, 'editing sends nothing').toHaveLength(0);
+
+  await page.getByTestId('verb-take').click();
+  await expect.poll(() => fake.http.length).toBe(1);
+  expect(fake.http[0]).toEqual({ sendId: expect.any(String), method: 'POST', url: 'http://192.168.1.50:8080/api/scene?id=goal', body: '{"go":true}' });
+  await expect(row.getByTestId('cue-osc-sent')).toHaveText(/^SENT \d\d:\d\d:\d\d$/);
+  await expect(row.getByTestId('cue-osc-sent')).toHaveAttribute('title', /192\.168\.1\.50:8080 answered 200/);
+
+  // A GET sends no body; the device answers an error, and the operator reads it.
+  fake.httpStatus = () => 404;
+  await editor.getByTestId('http-method').selectOption('GET');
+  await expect(editor.getByTestId('http-body')).toHaveCount(0);
+  await editor.getByTestId('http-send-test').click();
+  await expect.poll(() => fake.http.length).toBe(2);
+  expect(fake.http[1]).toEqual({ sendId: expect.any(String), method: 'GET', url: 'http://192.168.1.50:8080/api/scene?id=goal' });
+  expect(fake.http[1].sendId, 'each press is its own send').not.toBe(fake.http[0].sendId);
+  await expect(row.getByTestId('cue-osc-failed')).toHaveText('FAILED');
+  await expect(row.getByTestId('cue-osc-failed')).toHaveAttribute('title', /answered 404/);
+  await expect(page.getByText('Scene: goal: 192.168.1.50:8080 answered 404.')).toBeVisible();
+
+  // Selecting, reloading and selecting again send nothing.
+  await settleDurableWrites(page);
+  await page.reload();
+  await expect(cue(page, 'Scene: goal')).toContainText('GET 192.168.1.50:8080/api/scene?id=goal');
+  await selectCue(page, 'Scene: goal');
+  await page.waitForTimeout(300);
+  expect(fake.http).toHaveLength(2);
 });
 
 test('a winner graphic and a lighting cue go together on one folder Take, with no playout server', async ({ page }) => {

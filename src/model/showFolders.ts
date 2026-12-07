@@ -15,7 +15,7 @@
 // ES2020 (tsconfig `lib`).
 
 import type { PlayoutItem, ShowCue, ShowFolder } from './shows';
-import { isControlCue, isGraphicCue, isServerCue } from './controlCue.ts';
+import { isControlCue, isGraphicCue, isServerCue, readControl } from './controlCue.ts';
 
 /** What these rules need of a cue: its id and the folder it names. */
 export type FolderMember = Pick<ShowCue, 'id' | 'folderId'>;
@@ -160,10 +160,10 @@ export function throughRefusal(
 
 /** What a cue is that keeps it out of a Play-through folder, in words (`a graphic`), or null. */
 export function throughMisfit(
-  cue: Pick<ShowCue, 'source' | 'sourceId'>,
+  cue: Pick<ShowCue, 'source' | 'sourceId' | 'control'>,
   items: readonly Pick<PlayoutItem, 'id' | 'kind' | 'mediaKind'>[],
 ): string | null {
-  if (isControlCue(cue)) return 'an OSC cue';
+  if (isControlCue(cue)) return readControl(cue.control)?.kind === 'http' ? 'an HTTP cue' : 'an OSC cue';
   if (isGraphicCue(cue)) return 'a graphic';
   const item = items.find((i) => i.id === cue.sourceId);
   if (!item) return 'a server file this production no longer lists';
