@@ -21,7 +21,14 @@
 --
 -- SECURITY DEFINER because a client cannot read control_events itself (0066): the slug is the
 -- capability, the audience is control_tail's (anon and authenticated), and the answer is that
--- production's rows only. Both reads are one range of control_events_show_idx (show_id, id).
+-- production's rows only. Both reads walk control_events_show_idx (show_id, id); a graphic is a
+-- filter on that walk, as in control_tail.
+--
+-- The head is the production's newest id the read could see, a lower bound and not a promise in
+-- commit order: an id is taken at insert, so a row below it can still commit later (0071). The
+-- id road's follower re-reads its late-commit window for that (src/control/logFollow.ts); the
+-- numbered road (control_tail_seq) is the one ordered by commit. With a graphic, the head is still
+-- the production's, and a short page is the end of that graphic's rows.
 --
 -- control_tail stays as it is: open pages and older builds call it. The pages move to this
 -- function in their own change, which lands after this file (the surface legs run a branch's
@@ -70,7 +77,9 @@ grant execute on function public.control_log_read(text, text, bigint, integer) t
 -- ── Prove it, or refuse to apply ──────────────────────────────────────────────────────────────
 -- Privileges, then CALLED (supabase/AGENTS.md: a self-check proves shape, never behaviour) on two
 -- throwaway productions whose rows interleave: B writes after A, so a window of ids behind the
--- head would hold B's rows and miss A's.
+-- head would hold B's rows and miss A's. The behaviour half runs in a block that is always rolled
+-- back (0088's shape), so nothing it writes stays, the identity record 0040 keeps per production
+-- included.
 do $$
 declare
   v_owner uuid;
@@ -78,6 +87,7 @@ declare
   v_b     uuid := gen_random_uuid();
   v_slug  text;
   v_a1    bigint;
+  v_a2    bigint;
   v_a3    bigint;
   v_ans   jsonb;
   v_ids   bigint[];
@@ -99,51 +109,56 @@ begin
     raise notice '0136 self-check skipped the call: no account on this instance to own a throwaway production';
     return;
   end if;
-  insert into public.control_shows (id, owner_id, title) values (v_a, v_owner, '0136 self-check A');
-  insert into public.control_shows (id, owner_id, title) values (v_b, v_owner, '0136 self-check B');
-  insert into public.control_events (show_id, graphic, msg) values (v_a, 'Bug', '{"t":"update","data":{"n":1}}') returning id into v_a1;
-  insert into public.control_events (show_id, graphic, msg) values (v_b, 'Bug', '{"t":"play"}');
-  insert into public.control_events (show_id, graphic, msg) values (v_a, 'Card', '{"t":"play"}');
-  insert into public.control_events (show_id, graphic, msg) values (v_a, 'Bug', '{"t":"stop"}') returning id into v_a3;
-  insert into public.control_events (show_id, graphic, msg) values (v_b, 'Bug', '{"t":"stop"}');
-  insert into public.control_events (show_id, graphic, msg) values (v_b, 'Card', '{"t":"stop"}');
-  select s.slug into v_slug from public.control_shows s where s.id = v_a;
 
-  -- The newest two of A: A's own, in id order, past B's later rows; the head is A's.
-  v_ans := public.control_log_read(v_slug, null, null, 2);
-  select array_agg((r->>'id')::bigint order by o) into v_ids from jsonb_array_elements(v_ans->'rows') with ordinality t(r, o);
-  if (v_ans->>'head')::bigint is distinct from v_a3
-     or v_ids is distinct from array[v_a3 - 1, v_a3]
-     or v_ans->'rows'->0->>'graphic' is distinct from 'Card' then
-    raise exception '0136 self-check failed: the newest rows of A answered %', v_ans;
-  end if;
+  begin
+    insert into public.control_shows (id, owner_id, title) values (v_a, v_owner, '0136 self-check A');
+    insert into public.control_shows (id, owner_id, title) values (v_b, v_owner, '0136 self-check B');
+    insert into public.control_events (show_id, graphic, msg) values (v_a, 'Bug', '{"t":"update","data":{"n":1}}') returning id into v_a1;
+    insert into public.control_events (show_id, graphic, msg) values (v_b, 'Bug', '{"t":"play"}');
+    insert into public.control_events (show_id, graphic, msg) values (v_a, 'Card', '{"t":"play"}') returning id into v_a2;
+    insert into public.control_events (show_id, graphic, msg) values (v_a, 'Bug', '{"t":"stop"}') returning id into v_a3;
+    insert into public.control_events (show_id, graphic, msg) values (v_b, 'Bug', '{"t":"stop"}');
+    insert into public.control_events (show_id, graphic, msg) values (v_b, 'Card', '{"t":"stop"}');
+    select s.slug into v_slug from public.control_shows s where s.id = v_a;
 
-  -- After A's first row: A's other two, never B's.
-  v_ans := public.control_log_read(v_slug, null, v_a1, null);
-  select array_agg((r->>'id')::bigint order by o) into v_ids from jsonb_array_elements(v_ans->'rows') with ordinality t(r, o);
-  if v_ids is distinct from array[v_a3 - 1, v_a3] then
-    raise exception '0136 self-check failed: the rows of A after its first answered %', v_ans;
-  end if;
+    -- The newest two of A: A's own, in id order, past B's later rows; the head is A's.
+    v_ans := public.control_log_read(v_slug, null, null, 2);
+    select array_agg((r->>'id')::bigint order by o) into v_ids from jsonb_array_elements(v_ans->'rows') with ordinality t(r, o);
+    if (v_ans->>'head')::bigint is distinct from v_a3
+       or v_ids is distinct from array[v_a2, v_a3]
+       or v_ans->'rows'->0->>'graphic' is distinct from 'Card' then
+      raise exception '0136 self-check failed: the newest rows of A answered %', v_ans;
+    end if;
 
-  -- One graphic, and a limit below 1 read as 1.
-  v_ans := public.control_log_read(v_slug, 'Bug', 0, 0);
-  select array_agg((r->>'id')::bigint order by o) into v_ids from jsonb_array_elements(v_ans->'rows') with ordinality t(r, o);
-  if v_ids is distinct from array[v_a1] then
-    raise exception '0136 self-check failed: one row of A''s Bug answered %', v_ans;
-  end if;
+    -- After A's first row: A's other two, never B's.
+    v_ans := public.control_log_read(v_slug, null, v_a1, null);
+    select array_agg((r->>'id')::bigint order by o) into v_ids from jsonb_array_elements(v_ans->'rows') with ordinality t(r, o);
+    if v_ids is distinct from array[v_a2, v_a3] then
+      raise exception '0136 self-check failed: the rows of A after its first answered %', v_ans;
+    end if;
 
-  -- At the head: no rows, the head still named.
-  v_ans := public.control_log_read(v_slug, null, v_a3, null);
-  if jsonb_array_length(v_ans->'rows') <> 0 or (v_ans->>'head')::bigint is distinct from v_a3 then
-    raise exception '0136 self-check failed: the read at A''s head answered %', v_ans;
-  end if;
+    -- One graphic, and a limit below 1 read as 1.
+    v_ans := public.control_log_read(v_slug, 'Bug', 0, 0);
+    select array_agg((r->>'id')::bigint order by o) into v_ids from jsonb_array_elements(v_ans->'rows') with ordinality t(r, o);
+    if v_ids is distinct from array[v_a1] then
+      raise exception '0136 self-check failed: one row of A''s Bug answered %', v_ans;
+    end if;
 
-  -- No production with that slug: null, not an empty log.
-  if public.control_log_read(v_slug || '-gone', null, 0, null) is not null then
-    raise exception '0136 self-check failed: an unknown slug did not answer null';
-  end if;
+    -- At the head: no rows, the head still named.
+    v_ans := public.control_log_read(v_slug, null, v_a3, null);
+    if jsonb_array_length(v_ans->'rows') <> 0 or (v_ans->>'head')::bigint is distinct from v_a3 then
+      raise exception '0136 self-check failed: the read at A''s head answered %', v_ans;
+    end if;
 
-  delete from public.control_shows where id in (v_a, v_b);
+    -- No production with that slug: null, not an empty log.
+    if public.control_log_read(v_slug || '-gone', null, 0, null) is not null then
+      raise exception '0136 self-check failed: an unknown slug did not answer null';
+    end if;
+
+    raise exception '0136 self-check passed';
+  exception when others then
+    if sqlerrm <> '0136 self-check passed' then raise; end if;
+  end;
 end $$;
 
 -- The CLI's ledger insert runs under the last setting.
