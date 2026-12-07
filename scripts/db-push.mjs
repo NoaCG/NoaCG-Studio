@@ -732,7 +732,7 @@ export function liveFunctionLockFloor(texts) {
   let floor = Infinity;
   for (const text of texts) {
     for (const { raw } of splitStatements(text)) {
-      if (!/^\s*(?:--[^\n]*\n\s*|\/\*[\s\S]*?\*\/\s*)*(?:create\s+(?:or\s+replace\s+)?|alter\s+)(?:function|procedure)\b/i.test(raw)) continue;
+      if (!/^(?:create (?:or replace )?|alter )(?:function|procedure)\b/.test(normalize(raw).code)) continue;
       const values = [
         ...raw.matchAll(/set_config\s*\(\s*'lock_timeout'\s*,\s*'([^']*)'/gi),
         ...raw.matchAll(/\bset\s+(?:local\s+)?lock_timeout\s*(?:=|to)\s*(?:'([^']*)'|([\w.]+))/gi),
