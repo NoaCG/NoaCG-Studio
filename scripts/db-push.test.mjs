@@ -577,7 +577,7 @@ test('a statement that changes or locks a named live-path object is live-path', 
 
 test('an unrelated statement, or one that only calls or mentions the contract, is not live-path', () => {
   assert.equal(isLive('create table public.agent_packages (id uuid primary key)'), false);
-  assert.equal(isLive('alter table public.documents add column note text'), false);
+  assert.equal(isLive('alter table public.billing add column note text'), false);
   // A new table's own trigger CALLS set_updated_at; only redefining it changes control_shows.
   assert.equal(isLive('create trigger t_updated_at before update on public.t for each row execute function public.set_updated_at()'), false);
   // A policy elsewhere that calls a live predicate.
@@ -855,7 +855,7 @@ test('a file going in below a version the project holds must touch none of the l
   assert.deepEqual(outOfOrder([before], [held, unrelated, toucher]), []);
 });
 
-test('L7 on the real files: with 0132 held, 0133 to 0135 wait with it, and a file touching none of them applies', async () => {
+test('L7 on the real files: with 0132 held, 0133 to 0135 wait, and a file touching none of them applies', async () => {
   const catalog = objectCatalog(files.map((f) => texts.get(f)));
   const real = ['0132', '0133', '0134', '0135'].map((v) => {
     const file = files.find((f) => f.startsWith(`${v}_`));
@@ -866,8 +866,11 @@ test('L7 on the real files: with 0132 held, 0133 to 0135 wait with it, and a fil
   const hold = liveHold(list, { window: await onAir() });
   assert.deepEqual(versions(hold.held), ['0132', '0133', '0134', '0135']);
   assert.deepEqual(versions(hold.apply), ['9999']);
-  assert.ok(!real[3].livePath.is, '0135 is not live-path');
-  assert.deepEqual(hold.why.get('0135'), { behind: '0132', via: ['system_settings'] }, "0132's self-check writes the setting 0135's function reads");
+  // 0135's header says auto_publish_state is read by editor pages only, but the production page
+  // calls it every 30 s (src/components/home/useAutoPublish.ts): the derived surface makes 0135
+  // live-path in its own right. It waited with 0132 before; it waits for quiet now.
+  assert.ok(real[3].livePath.is, '0135 is live-path: the production page calls auto_publish_state');
+  assert.equal(hold.why.get('0135').live, true);
   assert.equal(hold.why.get('0133').live, true);
 });
 
@@ -1397,4 +1400,20 @@ test('every shipped live-path migration from 0136 declares a kind that fits it',
     const refused = classifyMigration(file.slice(0, 4), file, sql).findings.filter((f) => f.reasons[0].id === 'live-path-kind');
     assert.deepEqual(refused.map((f) => `${file}:${f.line} ${f.reasons[0].why}`), []);
   }
+});
+
+test('AC-1: a migration replacing panel_press without a header fails the build, and with one is a change', () => {
+  // panel_press has no control_ prefix: it is surface because the Companion module calls it
+  // (scripts/live-surface.mjs derives it from companion-module/src/relay.ts).
+  assert.ok(LIVE_PATH_FUNCTIONS.includes('panel_press'));
+  const body = "create or replace function public.panel_press(p_key text, p_press jsonb) returns jsonb language sql as $$ select '{}'::jsonb $$;";
+  const bare = classifyMigration(GATED, 'x', `${KIND_HEAD}${body}`);
+  assert.ok(bare.livePath.is);
+  assert.match(livePathProblem(bare), /changes the live-path contract \(panel_press at line 3\)/);
+  // A file before the client half was derived answers for the server half only: 0073 defined
+  // panel_press without a header and stays as it is.
+  assert.equal(livePathProblem(classifyMigration('0100', 'x', `${KIND_HEAD}${body}`)), null);
+  // A client table counts where the statement acts on it, not where a policy merely reads it.
+  assert.ok(isLive('alter table public.team_productions add column note text'));
+  assert.equal(isLive('create policy "p" on public.t for select using (exists (select 1 from public.teams))'), false);
 });

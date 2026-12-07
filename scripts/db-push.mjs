@@ -85,6 +85,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { liveSurface } from './live-surface.mjs';
 import { RETRY_TITLE, SETTLED_TITLE } from './migration-notices.mjs';
 import { ambientEnv } from './read-dotenv.mjs';
 import { productionRef } from './supabase-projects.mjs';
@@ -639,10 +640,22 @@ function missingTimeouts(version, statements) {
  *   and two others call). These
  *   are named everywhere else too, so only a statement ABOUT them counts (defining, dropping,
  *   altering, granting or revoking the function), not every policy that calls one.
+ *
+ * That is the SERVER HALF. The CLIENT HALF is derived (scripts/live-surface.mjs, spec L1): every
+ * function, table and topic the live pages call, now or anywhere in main's history, joins with no
+ * edit here. A client function counts like the server functions above, by a statement about it; a
+ * client table only in an object position (`alter table`, `on`, `into`, `update`, `delete from`,
+ * `references`, `truncate`), since policies and bodies everywhere read tables such as `teams`.
+ * Files before FIRST_LIVE_SAFE_MIGRATION were written before the client half: for them the header
+ * rule counts the server half only (livePathProblem), while the hold counts both.
  */
 export const LIVE_PATH_PREFIX = 'control_';
-export const LIVE_PATH_TABLES = ['realtime.messages'];
-export const LIVE_PATH_FUNCTIONS = ['is_suspended', 'feature_denied', 'is_team_member', 'set_updated_at', 'production_authoring_guard'];
+export const LIVE_PATH_SERVER_TABLES = ['realtime.messages'];
+export const LIVE_PATH_SERVER_FUNCTIONS = ['is_suspended', 'feature_denied', 'is_team_member', 'set_updated_at', 'production_authoring_guard'];
+/** The client half in force (scripts/live-surface.mjs), and the server and client halves together. */
+export let LIVE_PATH_CLIENT = { functions: [], tables: [], columns: {}, topics: [] };
+export let LIVE_PATH_TABLES = LIVE_PATH_SERVER_TABLES;
+export let LIVE_PATH_FUNCTIONS = LIVE_PATH_SERVER_FUNCTIONS;
 /** Files from this version on must declare the class; older ones are applied everywhere already. */
 export const FIRST_LIVE_PATH_MIGRATION = '0068';
 /** How recent a renderer heartbeat or an operator command must be to count (QUIET_WINDOW_SQL). */
@@ -654,19 +667,17 @@ export const HOLD_ALARM_HOURS = 24;
  *  `comment` do neither; a `do` block's body is not scanned here (dynamic DDL is not a shape this
  *  repository writes). */
 const LIVE_PATH_VERBS = /^(?:create|alter|drop|grant|revoke|insert|update|delete|truncate)\b/;
-const LIVE_PATH_NAME = new RegExp(
-  `(?<![\\w.$])(?:public\\.)?(${LIVE_PATH_PREFIX}\\w+)` +
-    `|\\b(${LIVE_PATH_TABLES.map((t) => t.replace('.', '\\.')).join('|')})\\b` +
-    // `execute function public.set_updated_at()` in a trigger on another table only CALLS it.
-    `|(?<!execute )\\bfunction\\s+(?:if\\s+exists\\s+)?(?:public\\.)?(${LIVE_PATH_FUNCTIONS.join('|')})\\b`,
-  'g',
-);
+const alternation = (names) => (names.length ? names.map((n) => n.replace('.', '\\.')).join('|') : '(?!)');
+let LIVE_PATH_NAME;
+
+/** Is this name in the server half (an old file's header rule counts only these)? */
+export const isServerLiveName = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_SERVER_TABLES.includes(name) || LIVE_PATH_SERVER_FUNCTIONS.includes(name);
 
 /** The live-path objects one normalized statement changes or locks, or [] when it touches none. */
 export function livePathNames(code) {
   if (!LIVE_PATH_VERBS.test(code)) return [];
   const names = new Set();
-  for (const m of code.matchAll(LIVE_PATH_NAME)) names.add(m[1] || m[2] || m[3]);
+  for (const m of code.matchAll(LIVE_PATH_NAME)) names.add(m.slice(1).find(Boolean));
   return [...names];
 }
 
@@ -681,8 +692,10 @@ export function livePathHeader(text) {
 export function livePathProblem(migration) {
   const { version, livePath } = migration;
   if (!/^[0-9]+$/.test(version) || version < FIRST_LIVE_PATH_MIGRATION) return null;
-  if (livePath.statements.length && !livePath.declared) {
-    const first = livePath.statements[0];
+  // A file written before the client half was derived answers for the server half only.
+  const owed = version < FIRST_LIVE_SAFE_MIGRATION ? livePath.statements.filter((s) => s.names.some(isServerLiveName)) : livePath.statements;
+  if (owed.length && !livePath.declared) {
+    const first = owed[0];
     return (
       `changes the live-path contract (${first.names.join(', ')} at line ${first.line}) but does not ` +
       `say so: add \`-- live-path${version >= FIRST_LIVE_SAFE_MIGRATION ? ' add|change|cleanup' : ''}: <what it changes on the live path>\` to its header comment ` +
@@ -755,9 +768,9 @@ const MODE_RANK = {
 /** SHARE and stronger conflict with a client's ROW EXCLUSIVE write, so they start the tail. */
 const TAIL_RANK = MODE_RANK.share;
 
-/** Any live-path object named in normalized SQL, built from LIVE_PATH_PREFIX and LIVE_PATH_TABLES. */
-const LIVE_OBJECT = `${LIVE_PATH_PREFIX}\\w+|${LIVE_PATH_TABLES.map((t) => t.replace('.', '\\.')).join('|')}`;
-const LIVE_OBJECT_NAMED = new RegExp(`\\b(${LIVE_OBJECT})\\b`);
+/** Any live-path object named in normalized SQL, built from LIVE_PATH_PREFIX and LIVE_PATH_TABLES
+ *  (setLiveSurface). */
+let LIVE_OBJECT_NAMED;
 
 /** Is this bare (schema-less unless `realtime.`) name a live-path table? */
 const isLiveTable = (name) => name.startsWith(LIVE_PATH_PREFIX) || LIVE_PATH_TABLES.includes(name);
@@ -913,14 +926,42 @@ const plainInserts = (code) =>
     .filter((m) => /^\s*(?:as \w+\s*)?(?:\([^)]*\)\s*)?(?:default\s+)?values\b/.test(m[2]) && !/\bon conflict\b/.test(m[2]))
     .map((m) => ({ table: bareName(m[1]), at: m.index }));
 
-/** A call of a live function, and the table references to take out before looking for one. */
-const LIVE_CALL = new RegExp(`(?<![\\w.])(?:public\\.)?(${LIVE_PATH_PREFIX}\\w+)\\s*\\(`);
-const LIVE_TABLE_REFERENCE = new RegExp(
-  `\\b(?:(?:insert into|update|delete from|into|table)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+` +
-    // After FROM or JOIN a name followed by an argument list is a function called there.
-    `|(?:from|join)\\s+(?:only\\s+)?(?:public\\.)?${LIVE_PATH_PREFIX}\\w+(?!\\w|\\s*\\())`,
-  'g',
-);
+/** A call of a live function, and the table references to take out before looking for one
+ *  (setLiveSurface). */
+let LIVE_CALL;
+let LIVE_TABLE_REFERENCE;
+
+/**
+ * Put a client half in force: the derived one at load, a fixture's in a test. Every matcher that
+ * names live objects is rebuilt from the server half and this.
+ */
+export function setLiveSurface(client) {
+  LIVE_PATH_CLIENT = client;
+  const clientTables = client.tables.filter((t) => !isServerLiveName(t));
+  const clientFunctions = client.functions.filter((f) => !isServerLiveName(f));
+  LIVE_PATH_TABLES = [...LIVE_PATH_SERVER_TABLES, ...clientTables];
+  LIVE_PATH_FUNCTIONS = [...LIVE_PATH_SERVER_FUNCTIONS, ...clientFunctions];
+  const prefixed = `${LIVE_PATH_PREFIX}\\w+`;
+  LIVE_PATH_NAME = new RegExp(
+    `(?<![\\w.$])(?:public\\.)?(${prefixed})` +
+      `|\\b(${alternation(LIVE_PATH_SERVER_TABLES)})\\b` +
+      `|\\b(?:table|into|update|delete from|on|references|truncate|view)\\s+(?:only\\s+)?(?:if\\s+(?:not\\s+)?exists\\s+)?(?:public\\.)?(${alternation(clientTables)})\\b` +
+      // `execute function public.set_updated_at()` in a trigger on another table only CALLS it.
+      `|(?<!execute )\\bfunction\\s+(?:if\\s+exists\\s+)?(?:public\\.)?(${alternation(LIVE_PATH_FUNCTIONS)})\\b`,
+    'g',
+  );
+  const objects = `${prefixed}|${alternation(LIVE_PATH_TABLES)}`;
+  LIVE_OBJECT_NAMED = new RegExp(`\\b(${objects})\\b`);
+  LIVE_CALL = new RegExp(`(?<![\\w.])(?:public\\.)?(${prefixed}|${alternation(clientFunctions)})\\s*\\(`);
+  const tables = `(?:${prefixed}|${alternation(clientTables)})`;
+  LIVE_TABLE_REFERENCE = new RegExp(
+    `\\b(?:(?:insert into|update|delete from|into|table)\\s+(?:only\\s+)?(?:public\\.)?${tables}\\b` +
+      // After FROM or JOIN a name followed by an argument list is a function called there.
+      `|(?:from|join)\\s+(?:only\\s+)?(?:public\\.)?${tables}(?!\\w|\\s*\\())`,
+    'g',
+  );
+}
+setLiveSurface(liveSurface());
 
 /** Statements that may stand in a tail: catalog changes and settings, nothing that reads or writes
  *  rows or runs code now. */

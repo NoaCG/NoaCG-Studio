@@ -317,7 +317,21 @@ changed signature fails every send from an open page, and 0066 revoked a read re
 - `realtime.messages`, whose policies admit the `cmd-`, `log-`, `live-` and `seq-` topics;
 - the functions the policies and triggers on those tables call: `is_suspended`, `feature_denied`,
   `is_team_member`, `set_updated_at`, and the guard `production_authoring_guard` (0115). These count only when a statement is about them (defining,
-  altering, dropping, granting or revoking), not when a policy elsewhere calls one.
+  altering, dropping, granting or revoking), not when a policy elsewhere calls one;
+- **what the live clients call, derived** (`scripts/live-surface.mjs`): every function, table,
+  column and Realtime topic the output renderer, the production page, the hosted control page,
+  `/bridge` and the Companion module call, now or ever on `main` (`panel_press`, `team_production_store`,
+  `auto_publish_state`, `pnp-`, ...). A new `rpc('x')` in one of them makes `x` live-path with no
+  edit to `db-push`. A client function counts like the functions above; a client table only where
+  the statement acts on it (`alter table`, `on`, `into`, `update`, `delete from`, `references`).
+  `npm run check:live-surface` prints the whole surface. Files before `FIRST_LIVE_SAFE_MIGRATION`
+  answer the header rule for the server half only; the hold counts both.
+
+**The record.** `scripts/live-surface.json` lists every client name `main` has called, so a call a
+later build deletes stays live while old pages may still make it. The build fails when a live
+client calls a name the record lacks: run `npm run check:live-surface -- --write` and commit the
+file. It also fails when the record lost a name `origin/main` records. A name leaves only through
+a cleanup migration's dependency proof (L5), which is not built yet, so for now none leaves.
 
 A `create`, `alter`, `drop`, `grant`, `revoke`, `insert`, `update`, `delete` or `truncate` that
 names one of these makes the migration live-path. That includes a foreign key to `control_shows`,
