@@ -1,8 +1,8 @@
 # NoaCG Lite - the plan to the student release
 
-**Status: written 2026-08-08 against a deadline that has passed.** Students went live and the
-student release closed on 2026-08-22 (`docs/GOALS_ARCHIVE.md`); AI work is postponed behind the
-2026-09-12 production, so nothing here is in flight. The doctrine and the four owner decisions in
+**Status: written 2026-08-08 against a deadline that has passed.** The first live production ran and
+the Student release closed on 2026-08-22 (`docs/GOALS_ARCHIVE.md`); AI work is postponed behind
+later production work, so nothing here is in flight. The doctrine and the four owner decisions in
 §2 still stand and exist in no other file - read it for those, not for a schedule. This file is
 the forward plan only - what must be true by that date, in what order, and how it is judged. Nothing
 historical lives here: the OpenRouter-era rounds and route tables are `docs/AI_LITE_BENCHMARK.md`
@@ -98,7 +98,7 @@ matters:
   almost nothing about parity for a quiz.
 - **Failure in these categories is invisible until air.** A strap that is slightly wrong is visibly
   slightly wrong on the Finish step. A quiz whose reveal event never reaches the control page looks
-  perfect in preview and fails in front of an audience. Test the ones that can embarrass a student
+  perfect in preview and fails in front of an audience. Test the ones that can embarrass an operator
   live, first.
 
 Static categories (`info-card`, `corner-bug`, `ticker`, `infographic`, `end-credits`, `frame`,

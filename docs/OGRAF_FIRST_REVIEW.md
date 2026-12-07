@@ -327,8 +327,7 @@ To claim compatibility rather than assert it, add - in rough order of value per 
    payloads pinned. (`e2e/ograf-contract.spec.ts`'s hand-written fixture grows into this.)
 3. **GDD coverage table**: every standard `gddType` asserted to produce the right control, and
    the degradation ladder (`image-path` -> `file-path` -> `string`) exercised.
-4. **`ograf.dev/ecosystem` listing** - the public, third-party-visible claim
-   (`docs/IBC_LISTING_CHECKLIST.md` is written).
+4. **`ograf.dev/ecosystem` listing** - the public, third-party-visible claim.
 5. **ograf-devtool compliance run** - blocked once on a Service Worker registration issue; retry.
 6. **Server API contract tests** against the `/output` facade once it exists, straight off the
    published OpenAPI (`server-api.yaml`).

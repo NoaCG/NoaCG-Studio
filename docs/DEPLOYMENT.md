@@ -307,7 +307,7 @@ the email + password path needs no working mail at all, and Google needs none ev
 remaining mail dependency is **password reset** (`resetPasswordForEmail`).
 
 **Email confirmation is off** - decided and verified live on 2026-08-24
-(`GET /auth/v1/settings` returns `"mailer_autoconfirm": true`). During the student push the point is that
+(`GET /auth/v1/settings` returns `"mailer_autoconfirm": true`). During the first-user push the point is that
 someone can make an account and start working, and we do not need to prove they own the
 address. What that costs, so it is a decision and not an accident:
 
@@ -371,7 +371,7 @@ Step by step, when the time comes:
 1. **Google Cloud Console** -> create or pick a project for NoaCG.
 2. **OAuth consent screen**: type External; app name, our support email, the logo; scopes
    `email`, `profile`, `openid`. While it is in Testing only listed test accounts can sign in
-   - publish it before a class, or every student bounces.
+   - publish it before a live production, or every new user bounces.
 3. **Credentials -> Create credentials -> OAuth client ID -> Web application.**
 4. **Authorized JavaScript origins**: `https://noacg.studio`.
 5. **Authorized redirect URI**: `https://kprolrchuldgfrzspthy.supabase.co/auth/v1/callback` -
@@ -420,7 +420,7 @@ changed in the **dashboard**; the toml is kept in step by hand, as a record of i
    fonts, /api, IndexedDB, the sandboxed preview frame, third-party internet). The same
    inline script is the boot watchdog: a boot that never mounts paints a plain-HTML
    diagnosis pointing there instead of a white screen. Pinned by
-   `e2e/network-resilience.spec.ts`; born from a demo failing inside the wizard on a
+   `e2e/network-resilience.spec.ts`; born from a session failing inside the wizard on a
    restricted broadcaster network with nothing recorded anywhere.
 
 ## Two things never to do while outputs may be on air

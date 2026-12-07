@@ -54,7 +54,7 @@ between the two is exactly the expertise the surface was supposed to make unnece
 that this is the load-bearing cause, not a taste guess: the one behaviour-authoring flow that DID
 land with the target audience - the SVG import behaviour step (`GRAPHIC_BEHAVIOUR_PLAN.md`
 §10-§11) - never shows the machine at all. Pick a named behaviour, point at layers, done in about
-fifteen clicks by hand on a student's own Illustrator file. The machine and the buttons were
+fifteen clicks by hand on a user's own Illustrator file. The machine and the buttons were
 "free" (the plan's own words); the graph was never part of what made it work. Externally the same
 split shows everywhere `EDITOR_RESEARCH.md` §2 looked: Rive's community names the state machine
 as the product's learning cliff even for motivated designers, and Unreal - with a full broadcast
@@ -408,7 +408,7 @@ where the graph escape hatch is reached. Recorded per brief in this document. A 
 cannot express six of the eight without falling through to the graph does not go to user testing.
 
 **The proxy protocol.** Per candidate, three tasks with a non-programmer proxy (someone who did
-not build it - the owner counts; a student proxy if one is available before the class):
+not build it - the owner counts; a first-time user proxy if one is available before a live production):
 
 1. **AUTHOR** - build C2 (auction) and one more brief from its one-paragraph story, unaided.
 2. **CHANGE** - remove the lock from a quiz someone else made (claim (b), verbatim).

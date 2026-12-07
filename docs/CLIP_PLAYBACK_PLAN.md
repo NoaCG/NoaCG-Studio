@@ -31,7 +31,7 @@ effect on air (§6.6).
 ## 1. Why
 
 A show is graphics and clips. The moment a clip has to roll, the operator leaves NoaCG for the
-CasparCG Client, and the owner named that as "one reason I can't use it in my productions". Outcome
+CasparCG Client, and the owner named that as one reason NoaCG could not yet run a whole production. Outcome
 5 in `GOALS.md` asks for "clips and audio play reliably from the rundown through CasparCG, with
 volume, loop and the other attributes a production genuinely needs".
 
@@ -86,7 +86,7 @@ carried out by the playout server itself, and a countdown the operator can trust
 - **The production page is 4,165 lines in one component**, and a split is already planned
   ([issue #766](https://github.com/NoaCG/NoaCG-Studio/issues/766)), with the rule that `liveCue` and `selectedCueId` never move.
 - **The layout has an owner-set contract** (`PLAYOUT_DASHBOARD.md`, 2026-08-21): the minimum
-  supported window is 1366×768, the class laptops' size. The verb bar sits beside PROGRAM down to
+  supported window is 1366×768, a common small-laptop size. The verb bar sits beside PROGRAM down to
   that width, the monitors never change size with the selected cue, only the control area scrolls,
   and a phone (≤900px) stacks everything in one scrolling column with the verbs pinned to the bottom.
 - **The hosted Control page** ("Operate from a phone or tablet") lists server cues as disabled,

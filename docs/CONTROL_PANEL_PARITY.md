@@ -335,7 +335,7 @@ What genuinely has to change to widen Lite into these categories, in order:
 
 1. ~~**Widen the field-paint drive past one state** (§6).~~ **DONE** — it asks the whole machine now.
 2. **Fix §5.1 before any interactive category ships.** A Lite quiz is exactly a graphic nobody has
-   built entries for yet, so the first thing a student would press is the button that wipes the
+   built entries for yet, so the first thing a first-time operator would press is the button that wipes the
    pick.
 3. **`maxLines` truncates a typed design's content on the AI path only.** `specToTemplate` does
    `lines.slice(0, variant.maxLines)`, and a compiled quiz variant carries `maxLines: 1` (the type's
