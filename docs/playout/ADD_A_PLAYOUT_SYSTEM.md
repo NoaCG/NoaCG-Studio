@@ -44,7 +44,9 @@ one target can do is `TargetCapability`. The page offers a control only when bot
 
 The HTTP routes (`/health`, `/status`, `/list`, `/act`, `/state` and the rest) are in
 `cli/src/playout/server.ts` and described in `docs/BRIDGE.md` §3a. An adapter does not add routes;
-the server hands each adapter the requests whose target names it.
+the server reads the target and slot of each request (`readTarget`, `readSlot`) and hands it to the
+adapter the target names. Those two functions know each adapter's shapes, so a new adapter adds its
+own branch there; without one its target is read as a CasparCG host and port.
 
 ## 3. The interface to implement
 
@@ -138,7 +140,8 @@ A first pull request for a new system is done when:
 
 1. **The adapter.** `cli/src/playout/adapters/<system>.ts` implements `PlayoutAdapter`, with its
    `Target` and `Slot` shapes added to `cli/src/playout/protocol.ts` and copied to
-   `src/control/playoutProtocol.ts`, its id added to `AdapterId`, and the adapter registered in
+   `src/control/playoutProtocol.ts`, its id added to `AdapterId`, its target and slot read in `readTarget`, `readSlot` and
+   `targetLabel` (`cli/src/playout/server.ts`), and the adapter registered in
    `cli/src/commands/bridge.ts`. Any new `BridgeFeature` word goes in `BRIDGE_FEATURES` (`cli/src/playout/server.ts`), which `/health` reports.
 2. **Tests against a fake.** A fake in `cli/test/` and a test file beside it that covers
    `status` (found, not running, wrong program answering), `take` and `out` of the output URL,
