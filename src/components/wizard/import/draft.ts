@@ -38,7 +38,7 @@ import {
   SVG_RECIPE_ROLES,
   type SvgRowAnswer,
 } from '../../../ai/svgInterpretation/apply';
-import { boxPicksOf, recipeIdOf, withBoxPicks } from './fieldAutoMap';
+import { boxPicksOf, pickersOf, recipeIdOf, withBoxPicks, type FillLayer, type FillPicker } from './fieldAutoMap';
 import { canonical } from '../../../model/publishedRecord';
 import { parseAnimData, spliceAnimData } from '../../../blocks/animData';
 import { allOperatorEvents } from '../../../blocks/animMachine';
@@ -1238,7 +1238,7 @@ function proposeSvgExtras(svg: SvgImportResult): SvgExtraDraft[] {
  *  second unnamed import used to be called "Imported SVG design" like the first and replace it
  *  in the production by name (row E's walk, 2026-09-21); the file's own name is the one thing the
  *  student already chose. Blank when the file has no name to give. */
-function graphicNameFromFile(fileName: string): string {
+export function graphicNameFromFile(fileName: string): string {
   const stem = fileName.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
   return stem ? stem.charAt(0).toUpperCase() + stem.slice(1) : '';
 }
@@ -1601,6 +1601,44 @@ function svgBehaviourOption(draft: SvgImportDraft): DesignSvgBehaviour | null {
  */
 export function scoreDrawnPool(svg: Pick<SvgImportResult, 'groups' | 'shapes'>): { id: string; label: string; hidden?: boolean }[] {
   return [...svg.groups, ...svg.shapes];
+}
+
+/** The text layers a behaviour may bind: every one the file draws but those the author took off
+ *  the artwork (#784), since the vote would write into a layer nobody can see. */
+export function svgBehaviourTextLayers(
+  draft: Pick<SvgImportDraft, 'designSvg' | 'svgFields' | 'svgBehaviour'>,
+): SvgImportResult['candidates'] {
+  const written = pollDrivenLayers(draft.svgBehaviour);
+  const gone = new Set(draft.svgFields.filter((f) => takenOff(f, written)).map((f) => f.candidateId));
+  return (draft.designSvg?.candidates ?? []).filter((c) => !gone.has(c.id));
+}
+
+/**
+ * WHAT THE FILL MAY DRAW ON (fieldAutoMap.ts), read by the mapping step and by `noacg scaffold
+ * --svg` alike so the two cannot offer different layers. EXACTLY what the step's pickers offer,
+ * for the reason `scoreDrawnPool` gives: a guess that picks something a box cannot show is a
+ * binding the reader cannot correct. The quiz's and the score board's text is the ticked rows; the
+ * vote's and any generic recipe's is every text layer; the quiz's drawings are groups only. A
+ * hidden group already declared a switch or a choice is in use (`taken`), whatever the pickers say.
+ */
+export function svgFillInventory(
+  draft: Pick<SvgImportDraft, 'designSvg' | 'svgFields' | 'svgBehaviour' | 'svgExtras'>,
+  textLayers: SvgImportResult['candidates'],
+): { text: FillLayer[]; drawn: FillLayer[]; taken: string[]; pickers: FillPicker[] } {
+  const behaviour = draft.svgBehaviour;
+  const rowsAreFields = behaviour?.kind === 'quiz' || behaviour?.kind === 'score';
+  const text: FillLayer[] = rowsAreFields
+    ? draft.svgFields.filter((f) => f.on).map((f) => ({ id: f.candidateId, label: f.title, numeric: f.numeric }))
+    : textLayers.map((c) => ({ id: c.id, label: c.label, numeric: c.numeric }));
+  const drawn: FillLayer[] = (
+    behaviour?.kind === 'quiz' ? (draft.designSvg?.groups ?? []) : scoreDrawnPool(draft.designSvg ?? { groups: [], shapes: [] })
+  ).map((g) => ({ id: g.id, label: g.label, hidden: g.hidden }));
+  const taken = draft.svgExtras.map((e) => e.candidateId);
+  // The credits' box is the roll's own frame, never a picker (BehaviourSection `genericRoles`).
+  const pickers = behaviour
+    ? pickersOf(behaviour, text).filter((p) => recipeIdOf(behaviour) !== 'credits' || p.role !== 'box')
+    : [];
+  return { text, drawn, taken, pickers };
 }
 
 /**
