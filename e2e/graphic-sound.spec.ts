@@ -11,6 +11,7 @@
 import { test, expect } from '@playwright/test';
 import { installGraphicBody } from './_graphicBody';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
+import { relayServe, routeOrigin } from './_relay';
 
 test.use({ launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] } });
 
@@ -346,4 +347,50 @@ test('carried Out sound waits for the exit motion; interruption cancels it and t
     b.w.noacgSoundDispose();b.f.remove();return {onPress,canceled,delay,replaySilent};
   })()`);
   expect(r.onPress).toEqual([]);expect(r.canceled).toBe(true);expect(r.replaySilent).toBe(true);expect(r.delay).toBeGreaterThan(130);expect(r.delay).toBeLessThan(300);
+});
+
+// #3068: one sound that will not load must not cost a page its commands. A failed prepare used to
+// leave the relay block without its probe and the plain file without its autoplay, both for the
+// whole show, with nothing on screen saying so; the hosted receiver never booted either.
+test('an exported page whose sound fails still autoplays, joins the relay and boots the hosted receiver (#3068)', async ({ page, context }) => {
+  await page.goto('/app');
+  const built = await page.evaluate(`(async()=>{ ${HARNESS}
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const t=tpl(linear());t.assets[0].data='data:audio/wav;base64,AAAA';
+    const zip=await htmlOverlayTarget.build(t);
+    const html=await zip.file(/\\.html$/).find(f=>!/controlpanel/.test(f.name)).async('string');
+    const {hostedReceiverBlock}=await __noacgImport('/src/control/hostedReceiver.ts');
+    const f=document.createElement('iframe');document.body.append(f);
+    await new Promise(resolve=>{f.onload=resolve;f.srcdoc=composeDocument(t,{liveControl:true,sound:'program'});});
+    const w=f.contentWindow,calls=[];
+    w.fetch=(url)=>{calls.push(String(url).split('/').pop());return Promise.resolve({ok:true,json:()=>Promise.resolve([])});};
+    w.WebSocket=class{send(){}close(){}};
+    w.eval(hostedReceiverBlock({ref:'proof',key:'proof',slug:'proof',graphic:'Sound proof'}));
+    await new Promise(resolve=>setTimeout(resolve,1500));
+    w.noacgSoundDispose();f.remove();
+    return {html,hosted:calls};
+  })()`) as { html: string; hosted: string[] };
+  expect(built.hosted, 'the hosted receiver boots past a failed sound').toContain('control_show_by_slug');
+
+  const { serve } = relayServe(new Map([['sound-proof.html', built.html]]));
+  const origin = 'http://sound-fails.local';
+
+  const plain = await context.newPage();
+  const errors: string[] = [];
+  plain.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await routeOrigin(plain, origin, serve);
+  await plain.goto(`${origin}/sound-proof.html`, { waitUntil: 'load' });
+  await expect.poll(() => plain.evaluate(() => (window as unknown as { noacgStepsPlayed: number }).noacgStepsPlayed), { message: 'the plain file autoplays past a failed sound' }).toBe(1);
+  expect(errors.join('\n'), 'the sound error is logged').toContain('decode');
+  await plain.close();
+
+  const air = await context.newPage();
+  const pings: string[] = [];
+  air.on('request', (r) => { if (r.url().endsWith('/relay/ping')) pings.push(r.url()); });
+  await routeOrigin(air, origin, serve);
+  await air.goto(`${origin}/sound-proof.html?stream=program`, { waitUntil: 'load' });
+  await expect.poll(() => pings.length, { message: 'the relay block probes past a failed sound' }).toBeGreaterThan(0);
+  await air.evaluate(() => fetch('/relay/send', { method: 'POST', body: JSON.stringify({ graphic: 'Sound proof', stream: 'program', msg: { t: 'play' } }) }));
+  await expect.poll(() => air.evaluate(() => (window as unknown as { noacgStepsPlayed: number }).noacgStepsPlayed), { message: 'a relay command lands', timeout: 10_000 }).toBe(1);
+  await air.close();
 });
