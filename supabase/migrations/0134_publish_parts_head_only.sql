@@ -208,7 +208,9 @@ grant execute on function public.control_publish_parts(uuid, bigint, text, jsonb
 -- throwaway production undone by a sentinel the block catches: a publish in parts leaves `output`
 -- as the last whole publication wrote it while every reader answers the head; with partial_writes
 -- off every reader still answers that head; a whole publish after it is answered from `output`; a
--- head naming a part that is not stored answers missing_parts and writes nothing.
+-- head naming a part that is not stored answers missing_parts and writes nothing. Every reader
+-- here includes the OGraf package route's two, so this check stands in for 0133's, whose own
+-- publish-in-parts assertion (output written whole) no longer holds after this file.
 do $$
 declare
   v_owner uuid;
@@ -223,7 +225,9 @@ declare
   v_head  jsonb := jsonb_build_object('whole', jsonb_build_object('v', 1, 'cues', '[{"id":"c","label":"one"}]'::jsonb,
                      'graphics', '[{"key":"A","p":"pA","g":"gA"}]'::jsonb),
                      'units', '{"f":1,"m":{"v":"d1","cues":{"by":"id","order":["c"],"d":{"c":"dc"}},"graphics":{"by":"key","order":["A"],"d":{"A":"dA"}}}}'::jsonb);
-  v_parts jsonb := '[{"d":"pA","body":{"key":"A","html":"<p>A</p>"},"assets":[]}]';
+  v_rev   text := repeat('ab', 32);
+  v_parts jsonb := jsonb_build_array(jsonb_build_object('d', 'pA', 'assets', '[]'::jsonb, 'body', jsonb_build_object('key', 'A', 'html', '<p>A</p>',
+                     'ograf', jsonb_build_object('revision', repeat('ab', 32)), 'assets', '[{"path":"a.txt","data":"data:text/plain;base64,QQ=="}]'::jsonb)));
 begin
   foreach v_name in array array['control_publish_parts(uuid, bigint, text, jsonb, jsonb, jsonb, jsonb, jsonb)',
                                 'control_publish_parts(uuid, bigint, jsonb, jsonb, jsonb, jsonb, jsonb)',
@@ -282,7 +286,10 @@ begin
          or (select b.output from public.control_show_by_slug(v_slug) b) is distinct from v_got
          or (select d.cues from public.control_data_resolve(v_key) d) is distinct from v_got->'cues'
          or public.control_output_audio_manifest(v_oslug, 'p3') is null
-         or public.control_output_head(v_oslug)->'head'->'ver'->>'h' is distinct from 'p3' then
+         or public.control_output_head(v_oslug)->'head'->'ver'->>'h' is distinct from 'p3'
+         or public.control_output_ograf_show(v_oslug, 'p3', v_rev) is distinct from v_show
+         or public.control_output_ograf_show(v_oslug, 'w1', v_rev) is not null
+         or public.control_output_ograf_file(v_show, v_oslug, v_rev, 'a.txt') is distinct from 'data:text/plain;base64,QQ==' then
         raise exception '0134: with partial_writes % a reader did not answer the head: %', v_name, v_got;
       end if;
     end loop;
