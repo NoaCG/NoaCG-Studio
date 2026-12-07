@@ -2607,6 +2607,87 @@ test('the EXPORTED controller draws a pinned graphic above the editor and presse
   await ctl.close();
 });
 
+// ONE ⚡ BUTTON MODEL (#1727 item 1): the exported controller draws its ⚡ buttons and pick groups
+// from control/actionButtons.ts, the module the production page's CueActions draws from, so the
+// two pages show the same hover, greying and pick options for the same cue state. The model's own
+// cases run on the module and on the controller's page script in scripts/action-buttons.test.mjs.
+
+test('the EXPORTED controller draws ⚡ buttons and pick options from the production page\'s model (#1727)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const exported = await page.evaluate(async () => {
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const { withPinnedGraphic } = await __noacgImport('/src/model/profile.ts');
+    const show = shows.createShowNamed('Button Night');
+    shows.addGraphicToShow(show.id, { ...variantById('sb03')!.create({}), name: 'House Score' });
+    shows.addGraphicToShow(show.id, { ...variantById('qz05')!.create({}), name: 'Quiz' });
+    const added = shows.loadShows().find((s) => s.id === show.id)!;
+    shows.setShowGraphicLayer(show.id, added.graphics[0].id, 20);
+    shows.setShowGraphicLayer(show.id, added.graphics[1].id, 21);
+    const [scoreCue, quizCue] = added.cues!;
+    shows.updateShowCue(show.id, scoreCue.id, { label: 'Score up' });
+    shows.updateShowCue(show.id, quizCue.id, { label: 'Question 1' });
+    shows.addShowCue(show.id, added.graphics[1].id, { label: 'Question 2' }, quizCue.id);
+    shows.setShowProfile(show.id, withPinnedGraphic(undefined, 'House Score', true, added.graphics.map((g) => g.name)));
+    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+    const files: Record<string, string> = {};
+    for (const n of Object.keys(zip.files)) {
+      if (!zip.files[n].dir && /\.(html|json)$/.test(n)) files[n.replace(/^[^/]+\//, '')] = await zip.file(n)!.async('string');
+    }
+    return files;
+  });
+  const { serve } = relayServe(new Map(Object.entries(exported)));
+  const origin = 'http://buttons-host.local';
+  const ctl = await context.newPage();
+  await routeOrigin(ctl, origin, serve);
+  await ctl.goto(`${origin}/controller.html`, { waitUntil: 'load' });
+  await expect(ctl.locator('#mode')).toContainText('SHOW');
+  const drawn = () =>
+    ctl.evaluate(() =>
+      Array.from(document.querySelectorAll('#live-stack button:not(.step), #editor-events button')).map((b) => {
+        const el = b as HTMLButtonElement;
+        return [el.textContent, el.disabled, el.title, el.getAttribute('aria-pressed')].join(' | ');
+      }),
+    );
+  const offAir = 'The graphic is not on air. Take the cue first.';
+  const pinnedOff = ['⚡ Goal A', '⚡ Goal B', '⚡ Clear flag', '⚡ Full time'].map((t) => `${t} | true | ${offAir} | `);
+  const quizPressable = (pressed: [string, string]) => [
+    `A | false | Fires Pick, then lock Select answer on the live graphic with A. | ${pressed[0]}`,
+    `B | false | Fires Pick, then lock Select answer on the live graphic with B. | ${pressed[1]}`,
+    '⚡ Lock it in | false | Fires Pick, then lock Lock it in on the live graphic. | ',
+    '⚡ Reveal choice | false | Fires Pick, then lock Reveal choice on the live graphic. | ',
+    "⚡ Reveal correct | false | Fires Reveal correct on the live graphic, carrying this cue's Correct answer. | ",
+    "⚡ Audience result | false | Fires Reveal Audience result on the live graphic, carrying this cue's Audience results. | ",
+  ];
+
+  // Nothing on air: the pinned block is greyed and says why; the editor's cue still presses with
+  // its layer empty (#2117), each control named under its section heading as the production page
+  // names it.
+  await ctl.locator('.cue', { hasText: 'Question 1' }).click();
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quizPressable(['false', 'false'])]);
+
+  // The cue on air: a pick press reads its option active once the relay has it.
+  await ctl.locator('#v-take').click();
+  await expect(ctl.locator('.cue', { hasText: 'Question 1' })).toHaveClass(/on-air/, { timeout: 10_000 });
+  await ctl.locator('#editor-events .pick-option', { hasText: 'B' }).click();
+  await expect.poll(drawn).toEqual([...pinnedOff, ...quizPressable(['false', 'true'])]);
+
+  // Another cue of the graphic selected while this one holds its layer: a press there would be
+  // refused, so every control is greyed and says so; the pick still reads the option on air.
+  await ctl.locator('.cue', { hasText: 'Question 2' }).click();
+  const other = 'Another cue of this graphic is on air. Take this cue first.';
+  await expect.poll(drawn).toEqual([
+    ...pinnedOff,
+    `A | true | ${other} | false`,
+    `B | true | ${other} | true`,
+    ...['⚡ Lock it in', '⚡ Reveal choice', '⚡ Reveal correct', '⚡ Audience result'].map((t) => `${t} | true | ${other} | `),
+  ]);
+  await ctl.close();
+});
+
 // ── PINNED LIVE CONTROLS (docs/work-specs/pinned-live-controls/spec.md) ───────────────────────────
 // A quiz board and a score in one production, as the 2026-10-23 game show ran them: the score's
 // block is pinned, so its controls stay on screen and act on ITS on-air cue whatever is selected.
