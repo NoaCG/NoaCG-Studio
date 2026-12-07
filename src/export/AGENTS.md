@@ -135,7 +135,7 @@ export-time reflow, stretching, or cropping.
   **NoaCG Bridge in OBS** (docs/work-specs/bridge-obs-adapter/spec.md, AC-4): the file also carries
   the OBS EVENT block (control/obsEventReceiver.ts, script id `noacg-obs-event`, after the
   autoplay) and, right after `<head>`, the `noacg-graphic` meta (common.ts `injectGraphicMeta`)
-  the Bridge reads from the first 64 KB to know the page answers. Only this target writes the
+  the Bridge reads from the top of the page to know it answers. Only this target writes the
   meta: a page without the block must not promise it. The block applies obs-browser's `noacg`
   CustomEvent `msgs` for its own name and `?stream=` through the relay's command path, also over
   file://, and holds commands until fonts and sounds are ready so the autoplay's baked values
