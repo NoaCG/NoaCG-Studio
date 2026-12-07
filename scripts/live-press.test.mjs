@@ -219,7 +219,7 @@ for (const [name, create] of builds) {
   });
 
   test(`${name}: a figure heard as a number is the same figure as its text`, () => {
-    const { rule, air, hear, send } = page(create);
+    const { rule, air, send } = page(create);
     air.Score = { aired: { a: '5' }, cue: 'q1' };
     rule.account('Score');
     rule.settle('Score', send('Score', { a: '6' }, 'o1').entry, true);
@@ -228,7 +228,6 @@ for (const [name, create] of builds) {
     air.Score = { aired: { a: '5', b: '5' }, cue: 'q1' };
     commit();
     assert.equal(rule.base('Score', 'a', undefined), '6');
-    void hear;
   });
 
   test(`${name}: a field named like an object's own property is a field`, () => {
