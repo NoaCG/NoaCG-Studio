@@ -32,6 +32,7 @@ import {
 } from '../../preview/previewProtocol';
 import { createShowNamedChecked } from '../../model/shows';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
+import { dropsOnAdd } from '../../control/addAgainDrops';
 import { raiseStorageAlert } from '../../store/storageAlert';
 import { openGraphicById, useSaveUi } from '../../store/saveActions';
 import { isForeignGraphic } from '../../model/foreignPackage';
@@ -666,6 +667,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
           newSubmitTestid="control-new-production"
           onAdd={addToProduction}
           onCreate={addToNewProduction}
+          drops={(showId) => dropsOnAdd(showId, [{ template: doc.template, graphicId: doc.id }])}
         />
         {/* A stranger's OGraf package has no code here to edit and no NoaCG panel to bake. */}
         {!locked && !isForeignGraphic(doc.template) && <button
