@@ -2091,7 +2091,7 @@ OGraf sequencing argument and the dashed-card device, and the parking lot's prov
 > and neither landed as a way a non-programmer authors logic: the **canvas editor** and the **node
 > editor**. The question stays open, it gets attacked from several angles rather than one, and it has
 > no hard date. It is also the thing that decides whether NoaCG is usable by productions bigger than
-> a first small one, so nothing here is a side quest. It is programme **P2**, a standing research thread.
+> a single small one, so nothing here is a side quest. It is programme **P2**, a standing research thread.
 >
 > The first-named user is a **student or non-technical operator** who runs a real production without
 > ever seeing code; organizations, channels, streamers and universities follow. A **professional**

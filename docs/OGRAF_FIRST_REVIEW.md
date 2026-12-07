@@ -413,7 +413,7 @@ publish decision stay the priorities the prompt restates.
 
 **Soon after - bounded, high leverage, in order:**
 
-1. **`ograf.dev/ecosystem` listing** - checklist written, ~45 minutes of owner time.
+1. **`ograf.dev/ecosystem` listing** - about 45 minutes of owner time.
    Cheapest credibility per minute in this document.
 2. **CasparCG Stage 1 hardware acceptance** - the shipped AMCP client against a real CasparCG rig
    (open owner-queue item). Closes "our client proves the complete production workflow".
