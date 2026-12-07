@@ -41,6 +41,7 @@ export function runUndoWalks(open, { seeds, steps, only }) {
     const saved = () => JSON.stringify(session.port.read());
     const depth = () => session.commandState().history;
     const base = depth().undo, states = [saved()], trace = [], bad = [];
+    if (base + count > 30) throw new Error(`The session opens ${base} undo steps deep: a ${count}-step walk would pass the 30-step history cap.`);
     const fail = (check, text) => bad.push({ check, text: `${text} (after ${trace.length} trace lines)` });
     const travel = (direction, to, check) => {
       if (direction === 'undo') session.undo(); else session.redo();
@@ -90,7 +91,7 @@ export function runUndoWalks(open, { seeds, steps, only }) {
     while (top < states.length - 1) travel('redo', top += 1, 'redo');
     if (depth().redo !== 0) fail('redo', 'something is left to redo at the newest edit');
     while (top > 0) travel('undo', top -= 1, 'undo');
-    return { bad, trace, edits, refused, unchanged };
+    return { bad, trace, edits, refused, unchanged, restored: saved() === states[0] };
   };
   const result = { walks: 0, edits: 0, refused: 0, unchanged: 0, kinds: {}, failing: [] };
   for (let seed = only ?? 1; seed <= (only ?? seeds); seed += 1) {
@@ -98,9 +99,12 @@ export function runUndoWalks(open, { seeds, steps, only }) {
     result.walks += 1; result.edits += run.edits; result.refused += run.refused; result.unchanged += run.unchanged;
     for (const line of run.trace) if (line.startsWith('{')) { const { kind } = JSON.parse(line); result.kinds[kind] = (result.kinds[kind] ?? 0) + 1; }
     if (!run.bad.length) continue;
+    // A walk that did not end on the starting graphic leaves no clean start for another: report
+    // it as it is and stop. On a fresh document per walk it never happens.
     let shortest = steps;
-    for (let n = 1; n < steps; n += 1) { const prefix = walk(seed, n); if (prefix.bad.length) { shortest = n; run = prefix; break; } }
+    for (let n = 1; run.restored && n < steps; n += 1) { const prefix = walk(seed, n); if (prefix.bad.length) { shortest = n; run = prefix; break; } }
     result.failing.push({ seed, steps: shortest, bad: run.bad, trace: run.trace });
+    if (!run.restored) break;
   }
   return result;
 }
