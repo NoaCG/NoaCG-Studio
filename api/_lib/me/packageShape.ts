@@ -304,7 +304,13 @@ function shapeBrand(raw: unknown): ShapedBrand | string {
   if (look.customFont !== undefined && look.customFont !== null) {
     const f = look.customFont;
     if (!isRecord(f) || typeof f.family !== 'string' || f.family.length > SHAPE_LIMITS.name || typeof f.format !== 'string' || f.format.length > 20 || !isDataAsset(f.asset)) return bad;
-    customFont = { family: f.family, format: f.format, asset: { path: f.asset.path, data: f.asset.data }, ...(typeof f.tabularFigures === 'boolean' ? { tabularFigures: f.tabularFigures } : {}) };
+    // A Google face's licence (src/model/googleFontLicence.ts) travels with the look, or applying
+    // a saved look would write the face without it (issue #3080). Dropped, not refused, when malformed.
+    const l = f.licence;
+    const licence = isRecord(l) && typeof l.family === 'string' && l.family.length <= SHAPE_LIMITS.name && typeof l.name === 'string' && l.name.length <= 80 &&
+      typeof l.copyright === 'string' && l.copyright.length <= 2000 && typeof l.text === 'string' && l.text.length <= 40_000
+      ? { family: l.family, name: l.name, copyright: l.copyright, text: l.text } : null;
+    customFont = { family: f.family, format: f.format, asset: { path: f.asset.path, data: f.asset.data }, ...(typeof f.tabularFigures === 'boolean' ? { tabularFigures: f.tabularFigures } : {}), ...(licence ? { licence } : {}) };
     bytes += f.asset.data.length;
   }
   if (look.logo !== undefined && !isDataAsset(look.logo)) return bad;

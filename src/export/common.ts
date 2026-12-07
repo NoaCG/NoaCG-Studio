@@ -8,7 +8,7 @@ import { FLEX_GAP_SHIM_FILE, flexGapShimSource } from '../assets/flexGapSupport'
 import { isFontAsset, parseDataUrl } from '../assets/assetUtils';
 import { templateUsesLottie } from '../assets/lottieSupport';
 import { fetchBundledFont, referencedFontFiles } from './bundledFonts';
-import { FONT_LICENSE_NOTE } from '../model/fonts';
+import { fontLicenseNote } from '../model/fonts';
 import type { SpxTemplate } from '../model/types';
 import type { ControlEntry } from '../model/library';
 import { controlChannelName } from '../control/controlModel';
@@ -83,7 +83,9 @@ export async function addReferencedFonts(zip: JSZip, template: SpxTemplate): Pro
   // takes its licence with it. It is also where tooling looks: the ograf.dev package checker's
   // S-07/A-03 both scan for a `fonts/**/*license*` path and cannot see a root file at all, so a
   // package with a perfectly good root FONT_LICENSES.md read as an unlicensed font drop.
-  zip.file('fonts/FONT_LICENSES.md', FONT_LICENSE_NOTE);
+  // An imported Google font's licence rides in its @font-face rule (model/fonts.ts
+  // fontLicenceCss); it is copied here too, so fonts/ carries the licence of every file in it.
+  zip.file('fonts/FONT_LICENSES.md', fontLicenseNote(template.css));
 }
 
 /** Write the bundled GSAP, fonts, and any template assets into the zip (relative paths). */
