@@ -671,13 +671,14 @@ function untyped(cue, was, key) {
   var now = (drafts[cue.id] || {})[key];
   return now === was[key] || now === (pressWrote[cue.id] || {})[key];
 }
-// The figures of a cue's presses still out that no typing replaced, newest last, and what the
-// draft held for each at its press.
+// The figures of a cue's presses still out that no typing and no newer accepted send replaced,
+// newest last, and what the draft held for each at its press.
 function pressedOut(cue) {
   var figures = {};
   var was = {};
   (pressesOut[cue.id] || []).forEach(function (p) {
-    for (var k in p.moved) if (has(p.moved, k) && untyped(cue, p.was, k)) { figures[k] = p.moved[k]; was[k] = p.was[k]; }
+    var kept = rule.unreplaced(cue.graphic, p.moved, p.stamp);
+    for (var k in kept) if (has(kept, k) && untyped(cue, p.was, k)) { figures[k] = kept[k]; was[k] = p.was[k]; }
   });
   return { figures: figures, was: was };
 }
@@ -866,16 +867,23 @@ function pressLive(g, cue, build, offAir) {
   var press = function () {
     var still = live ? rule.instance(g.name, cue.id, undefined, function () { feed('Nothing sent: the cue on ' + g.name + ' changed.'); }) : null;
     var go = function () {
-      if (still && !still()) return;
+      if (!relayOk || (still && !still())) return;
       var made = build(at, baseOf);
-      var entry = { moved: made.moved, was: atPress };
+      // The press number its send takes, which it takes at once.
+      var entry = { moved: made.moved, was: atPress, stamp: rule.nextStamp() };
       (pressesOut[cue.id] || (pressesOut[cue.id] = [])).push(entry);
       if (editorCueId === cue.id) repaintFields(cue, made.moved);
+      // Out of the cue's values once answered, or once its window ends with no answer, as the
+      // ledger lets it go then; a success that comes later still keeps its figures (keepPressed).
+      var settle = function () {
+        var left = (pressesOut[cue.id] || []).filter(function (p) { return p !== entry; });
+        if (left.length) pressesOut[cue.id] = left; else delete pressesOut[cue.id];
+        if (editorCueId === cue.id) repaintFields(cue, made.moved);
+      };
+      setTimeout(settle, SENT_HOLD_MS);
       send(made.items, at, function (ok, stamp) {
-        pressesOut[cue.id] = (pressesOut[cue.id] || []).filter(function (p) { return p !== entry; });
-        if (pressesOut[cue.id].length === 0) delete pressesOut[cue.id];
         if (ok) keepPressed(cue, made.moved, stamp, atPress);
-        else if (editorCueId === cue.id) repaintFields(cue, made.moved);
+        settle();
       });
       feed(made.said);
     };

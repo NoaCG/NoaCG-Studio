@@ -1328,6 +1328,39 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   await expect.poll(() => failures).toBe(2);
   await expect(f1).toHaveValue('2');
 
+  // An older press still out never stands over a newer one the relay took: +1 held (3), +1 taken
+  // (4), and ✎ Update sends 4.
+  const older: Route[] = [];
+  await ctl.route(`${origin}/relay/send`, (route) => void older.push(route), { times: 1 });
+  await goalA.click();
+  await expect.poll(() => older.length).toBe(1);
+  before = rows.length;
+  await goalA.click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect(program(before)[0].msg).toEqual({ t: 'event', event: 'goalA', payload: { f1: '4' } });
+  await expect(f1).toHaveValue('4');
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(2);
+  expect((program(before)[1].msg as { data: Record<string, string> }).data.f1).toBe('4');
+  await older[0].abort();
+  await expect.poll(() => failures).toBe(3);
+  await expect(f1).toHaveValue('4');
+
+  // A press with no answer in its send window (7 s, as the ledger lets it go) leaves the cue's
+  // values with it: ✎ Update then sends what aired (4), not the figure still unanswered.
+  const silent: Route[] = [];
+  await ctl.route(`${origin}/relay/send`, (route) => void silent.push(route), { times: 1 });
+  await goalA.click();
+  await expect.poll(() => silent.length).toBe(1);
+  await expect(f1).toHaveValue('5');
+  await expect(f1).toHaveValue('4', { timeout: 10_000 });
+  before = rows.length;
+  await ctl.locator('#v-update').click();
+  await expect.poll(() => program(before).length).toBe(1);
+  expect((program(before)[0].msg as { data: Record<string, string> }).data.f1).toBe('4');
+  await silent[0].abort();
+  await expect.poll(() => failures).toBe(4);
+
   // Presses held during a second controller's boot read each count from the figure the one
   // before it sends. That page boots at the log's head, its walk of the log held open; it learns the
   // cue on air from its poll once this page takes it again.
@@ -1359,7 +1392,7 @@ test('the EXPORTED controller editor presses through the live-press rule: counte
   expect(program(before), 'held until the boot read is done').toEqual([]);
   for (const walk of walks) await serve(walk);
   await expect.poll(() => program(before).length).toBe(2);
-  expect(program(before).map((r) => (r.msg as { payload?: Record<string, string> }).payload)).toEqual([{ f1: '3' }, { f1: '4' }]);
+  expect(program(before).map((r) => (r.msg as { payload?: Record<string, string> }).payload)).toEqual([{ f1: '5' }, { f1: '6' }]);
 
   await late.close();
   await ctl.close();
