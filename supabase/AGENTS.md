@@ -349,6 +349,8 @@ policies and cascading foreign keys, and rows a self-check writes (`migrationObj
 `scripts/db-push.mjs`). A file that waits joins the hold, so a file touching it waits too. Every
 other later file applies past the hold, and the held file applies later out of number order
 (`db push --include-all`). Two files that only read the same thing do not wait for each other.
+A pending file below a version the project already holds is refused (`out-of-order`, `--allow`
+overrides) if it touches one of those later files, so a late-landing branch cannot reorder them.
 The report, `--dry-run` included, lists each file held and why, and the files applied past it.
 Both alarms fire only when post-land runs, which is on a landing; the quiet window cannot see an
 operator page that is open but idle, which is why the change must stay backwards compatible anyway.

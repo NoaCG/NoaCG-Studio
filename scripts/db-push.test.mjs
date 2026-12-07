@@ -34,6 +34,7 @@ import {
   reportHold,
   migrationObjects,
   objectCatalog,
+  outOfOrder,
   touching,
   classifyMigration,
   classifyStatement,
@@ -805,8 +806,38 @@ create table public.lines (id uuid primary key, bill uuid references public.bill
   const insertNote = migrationObjects("insert into public.notes (id) values ('00000000-0000-0000-0000-000000000001');", catalog);
   assert.ok(insertNote.reads.has('notes_stamp') && insertNote.reads.has('billing'), 'its trigger runs, and the trigger writes billing');
   const billingChange = migrationObjects('alter table public.billing add column x int;', catalog);
-  assert.deepEqual(touching(billingChange, insertNote), ['billing']);
-  assert.ok(migrationObjects('delete from public.billing;', catalog).reads.has('lines'), 'a delete cascades to the referencing table');
+  assert.deepEqual(touching(billingChange, insertNote), ['billing', 'lines'], 'its trigger writes billing, whose delete cascades to lines');
+  assert.ok(migrationObjects('delete from public.billing;', catalog).writes.has('lines'), 'a delete cascades to the referencing table');
+  // A write through a trigger is a write: a held reader of billing waits for an insert into notes.
+  const readsBilling = migrationObjects('do $$ begin if (select count(*) from public.billing) > 0 then raise notice $m$x$m$; end if; end $$;', catalog);
+  assert.ok(insertNote.writes.has('billing'));
+  assert.deepEqual(touching(readsBilling, insertNote), ['billing', 'lines']);
+});
+
+test('L7: a schema change inside a do block, a rename and an E-string do not slip past the check', () => {
+  const catalog = objectCatalog([L7_BASE, 'alter table public.notes rename to memos;']);
+  assert.match(migrationObjects('do $$ begin alter table public.control_x add column z int; end $$;', catalog).unreadable, /cannot read/);
+  assert.match(migrationObjects('do $$ begin revoke select on public.billing from anon; end $$;', catalog).unreadable, /cannot read/);
+  assert.equal(migrationObjects("do $$ begin raise notice 'we never drop table x'; end $$;", catalog).unreadable, null, 'prose in a literal is not DDL');
+  const ddlFn = objectCatalog([L7_BASE, 'create function public.grow() returns void language plpgsql as $$ begin alter table public.notes add column y int; end $$;']);
+  assert.match(migrationObjects('select public.grow();', ddlFn).unreadable, /reaches grow, which changes the schema/);
+  const rename = migrationObjects('alter table public.notes rename to memos;', catalog);
+  const usesNew = migrationObjects('create function public.f() returns bigint language sql as $$ select count(*) from public.memos $$;', catalog);
+  assert.deepEqual(touching(rename, usesNew), ['memos']);
+  const escaped = "do $$ declare s text := 'x'; begin raise notice E'it\\'s'; execute s; raise notice 'done'; end $$;";
+  assert.match(migrationObjects(escaped, catalog).unreadable, /dynamic SQL/);
+});
+
+test('a file going in below a version the project holds must touch none of the later applied files', () => {
+  const [held, unrelated, toucher, before] = l7(
+    ['0136', true, 'alter table public.control_x add column m int;'],
+    ['0137', false, 'alter table public.billing add column amount int;'],
+    ['0138', false, 'update public.control_x set n = 0 where false;'],
+    ['0135', false, 'alter table public.notes add column t text;'],
+  );
+  assert.deepEqual(outOfOrder([held], [unrelated]), [], 'what L7 applied past it does not touch it');
+  assert.deepEqual(outOfOrder([held], [unrelated, toucher]), [{ version: '0136', after: [{ version: '0138', why: 'control_x' }] }]);
+  assert.deepEqual(outOfOrder([before], [held, unrelated, toucher]), []);
 });
 
 test('L7 on the real files: with 0132 held, 0133 to 0135 wait with it, and a file touching none of them applies', async () => {

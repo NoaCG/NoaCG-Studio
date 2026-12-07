@@ -1700,8 +1700,10 @@ export function objectText(raw) {
       continue;
     }
     if (ch === "'") {
+      const escaped = /(?:^|[^\w$])[eE]$/.test(raw.slice(Math.max(0, i - 2), i));
       let j = i + 1;
       while (j < raw.length) {
+        if (escaped && raw[j] === '\\') { j += 2; continue; }
         if (raw[j] === "'" && raw[j + 1] === "'") { j += 2; continue; }
         if (raw[j] === "'") break;
         j++;
@@ -1742,6 +1744,9 @@ function* tokens(text) {
 }
 
 const CREATED_OBJECT = /\bcreate\s+(?:or\s+replace\s+)?(?:unique\s+|unlogged\s+|constraint\s+)?(?:materialized\s+)?(?:table|function|procedure|view|index|sequence|type|domain|schema|trigger)\s+(?:concurrently\s+)?(?:if\s+not\s+exists\s+)?([\w.]+)/g;
+const RENAMED_TO = /\brename\s+to\s+([\w.]+)/g;
+/** A change to the schema inside code that runs: a `do` block, or a function a statement calls. */
+const RUNS_DDL = /\b(?:(?:create|alter|drop)\s+(?:or\s+replace\s+)?(?:unique\s+|unlogged\s+|temp\s+|temporary\s+)?(?:materialized\s+)?(?:table|function|procedure|view|index|sequence|type|domain|schema|trigger|policy|extension|publication|rule)\b|(?:grant|revoke)\s+[\w\s,]+?\s+on\b|comment\s+on\b)/;
 const FUNCTION_DEFINITION = /^\s*create\s+(?:or\s+replace\s+)?(?:function|procedure)\s+([\w.]+)/;
 const TRIGGER_DEFINITION = /^\s*create\s+(?:or\s+replace\s+)?(?:constraint\s+)?trigger\s+\w+\s[\s\S]*?\bon\s+([\w.]+)[\s\S]*?\bexecute\s+(?:function|procedure)\s+([\w.]+)/;
 const POLICY_DEFINITION = /^\s*(?:create|alter)\s+policy\s+.+?\s+on\s+([\w.]+)/;
@@ -1765,33 +1770,40 @@ const rowWrites = (text) => ROW_WRITES.flatMap((re) => [...text.matchAll(re)].ma
  * live tables, which none does) and, per object, what using it reaches: a function's every
  * definition (its body's names, and the rows it writes), a table's trigger functions, the names its
  * policies use (a check under `set local role` runs them) and the tables whose foreign keys point
- * at it (a delete there cascades). `dynamic` holds the functions whose bodies run dynamic SQL.
+ * at it (a delete there cascades). `fires` maps a table to what a write to it also writes through:
+ * its trigger functions and the tables whose foreign keys point at it. `opaque` maps a function
+ * whose body runs dynamic SQL or changes the schema to why its effect cannot be read.
  */
 export function objectCatalog(texts) {
   const universe = new Set(LIVE_PATH_TABLES);
-  for (const raw of texts) for (const m of objectText(raw).text.matchAll(CREATED_OBJECT)) universe.add(bareName(m[1]));
+  for (const raw of texts) {
+    const { text } = objectText(raw);
+    for (const re of [CREATED_OBJECT, RENAMED_TO]) for (const m of text.matchAll(re)) universe.add(bareName(m[1]));
+  }
   const reaches = new Map(); // object -> names using it reads
   const writes = new Map(); // function -> rows its body writes
-  const dynamic = new Set();
+  const fires = new Map(); // table -> trigger functions and referencing tables
+  const opaque = new Map(); // function -> why running it cannot be read
   for (const raw of texts) {
     for (const { raw: statement } of splitStatements(raw)) {
       const { text, literals } = objectText(statement);
       const named = [...tokens(text)].map(([t]) => t).filter((t) => universe.has(t));
       const trigger = TRIGGER_DEFINITION.exec(text);
-      if (trigger) add(reaches, bareName(trigger[1]), [bareName(trigger[2])]);
+      if (trigger) for (const map of [reaches, fires]) add(map, bareName(trigger[1]), [bareName(trigger[2])]);
       const policy = POLICY_DEFINITION.exec(text);
       if (policy) add(reaches, bareName(policy[1]), named);
       const table = /^\s*(?:create|alter)\s+(?:unlogged\s+)?table\s+(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?([\w.]+)/.exec(text);
-      if (table) for (const r of text.matchAll(REFERENCES)) add(reaches, bareName(r[1]), [bareName(table[1])]);
+      if (table) for (const r of text.matchAll(REFERENCES)) for (const map of [reaches, fires]) add(map, bareName(r[1]), [bareName(table[1])]);
       const fn = FUNCTION_DEFINITION.exec(text);
       if (!fn) continue;
       const name = bareName(fn[1]);
       add(reaches, name, named.filter((t) => t !== name));
       add(writes, name, rowWrites(text));
-      if (DYNAMIC_SQL.test(literals)) dynamic.add(name);
+      if (DYNAMIC_SQL.test(literals)) opaque.set(name, 'runs dynamic SQL');
+      else if (RUNS_DDL.test(literals.replace(/^\s*create\s+(?:or\s+replace\s+)?(?:function|procedure)\b/, ''))) opaque.set(name, 'changes the schema when it runs');
     }
   }
-  return { universe, reaches, writes, dynamic };
+  return { universe, reaches, writes, fires, opaque };
 }
 
 /**
@@ -1800,47 +1812,52 @@ export function objectCatalog(texts) {
  * which it gives triggers), and the rows any statement writes, its called functions' writes
  * included. null when the statement's form is not read here, so the file is unreadable.
  */
-function statementWrites(text, catalog) {
+function statementWrites(text, literals, catalog) {
   if (REACHES_ALL.test(text)) return null;
   const out = new Set();
   const named = (list) => { for (const o of splitObjects(list)) out.add(o); };
   let m;
-  if ((m = /^\s*(?:create|alter|drop)\s+(?:or\s+replace\s+)?(?:unique\s+|unlogged\s+|constraint\s+|temporary\s+|temp\s+)?(?:materialized\s+)?(function|procedure|routine|table|view|index|sequence|type|domain|schema|trigger|policy|extension|publication|rule|aggregate|operator)\s+(?:concurrently\s+)?(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?(.+)$/.exec(text))) {
-    const [, kind, rest] = m;
-    const head = /^[\w.]+/.exec(rest)?.[0] ?? '';
-    if (kind === 'drop') return null;
-    if (/^(?:function|procedure|routine|aggregate)$/.test(kind) && /^\s*drop/.test(text)) named(rest.replace(/\s+(?:cascade|restrict)\s*$/, ''));
-    else if (/^\s*drop/.test(text) && !/^(?:trigger|policy|rule)$/.test(kind)) named(rest.replace(/\s+(?:cascade|restrict)\s*$/, ''));
-    else out.add(bareName(head));
-    // An index, trigger, policy or rule changes the table it is on.
+  if ((m = /^\s*(create|alter|drop)\s+(?:or\s+replace\s+)?(?:unique\s+|unlogged\s+|constraint\s+|temporary\s+|temp\s+)?(?:materialized\s+)?(function|procedure|routine|table|view|index|sequence|type|domain|schema|trigger|policy|extension|publication|rule|aggregate|operator)\s+(?:concurrently\s+)?(?:if\s+(?:not\s+)?exists\s+)?(?:only\s+)?(.+)$/.exec(text))) {
+    const [, verb, kind, rest] = m;
+    // A drop names a list; a trigger, policy or rule is named with the table it is on.
+    if (verb === 'drop' && !/^(?:trigger|policy|rule)$/.test(kind)) named(rest.replace(/\s+(?:cascade|restrict)\s*$/, ''));
+    else out.add(bareName(/^[\w.]+/.exec(rest)?.[0] ?? ''));
     const on = /^(?:index|trigger|policy|rule)$/.test(kind) && /\bon\s+(?:only\s+)?([\w.]+)/.exec(rest);
     if (on) out.add(bareName(on[1]));
+    for (const r of text.matchAll(RENAMED_TO)) out.add(bareName(r[1]));
     if (kind === 'publication') for (const t of rest.matchAll(/\btable\s+([\w.,\s]+?)(?:;|$|\bwhere\b)/g)) named(t[1]);
     if (kind === 'table' || kind === 'publication') for (const r of text.matchAll(REFERENCES)) out.add(bareName(r[1]));
     // A definition's body runs later, not now; anything else may run what it calls.
-    if (/^(?:function|procedure)$/.test(kind) && !/^\s*drop/.test(text)) return out;
+    if (verb !== 'drop' && /^(?:function|procedure)$/.test(kind)) return out;
   } else if ((m = /^\s*(?:grant|revoke)\s+.+?\s+on\s+(?:(?:function|procedure|routine|table|sequence|type|schema|domain)\s+)?(.+?)\s+(?:to|from)\s+[\w\s,]+$/.exec(text))) {
     named(m[1]);
   } else if ((m = /^\s*comment\s+on\s+(?:column\s+([\w]+(?:\.[\w]+)?)\.\w+|\w+(?:\s+view)?\s+([\w.]+(?:\s*\([^)]*\))?)(?:\s+on\s+([\w.]+))?)/.exec(text))) {
-    if (m[1]) out.add(bareName(m[1]));
-    if (m[2]) out.add(bareName(m[2]));
-    if (m[3]) out.add(bareName(m[3]));
+    for (const o of m.slice(1)) if (o) out.add(bareName(o));
   } else if (/^\s*(?:set|reset|begin|commit|start\s+transaction|notify|analyze|vacuum)\b/.test(text)) {
     return out;
-  } else if (!/^\s*(?:select|do|with|insert|update|delete|truncate|merge|call|perform|refresh|alter\s+publication)\b/.test(text)) {
+  } else if (/^\s*(?:select|do|with|insert|update|delete|truncate|merge|call|perform|refresh|alter\s+publication)\b/.test(text)) {
+    // Code that runs here may change the schema anywhere inside it, which is not read statement by
+    // statement.
+    if (RUNS_DDL.test(literals)) return null;
+  } else {
     return null;
   }
   if ((m = /^\s*alter\s+publication\s+\w+\s+(?:add|drop)\s+table\s+(.+)$/.exec(text))) named(m[1]);
   for (const t of rowWrites(text)) out.add(t);
-  // What it calls runs now: its writes are this statement's.
+  // What it calls runs now, and a write runs the table's triggers and cascades: their writes are
+  // this statement's.
   const seen = new Set();
-  const queue = [...tokens(text)].filter(([t, called]) => called && catalog.writes.has(t)).map(([t]) => t);
+  const queue = [...[...tokens(text)].filter(([t, called]) => called && catalog.writes.has(t)).map(([t]) => t), ...out];
   while (queue.length) {
-    const f = queue.pop();
-    if (seen.has(f)) continue;
-    seen.add(f);
-    for (const t of catalog.writes.get(f) ?? []) out.add(t);
-    for (const g of catalog.reaches.get(f) ?? []) if (catalog.writes.has(g)) queue.push(g);
+    const o = queue.pop();
+    if (seen.has(o)) continue;
+    seen.add(o);
+    for (const t of catalog.writes.get(o) ?? []) { out.add(t); queue.push(t); }
+    for (const g of catalog.reaches.get(o) ?? []) if (catalog.writes.has(g)) queue.push(g);
+    for (const f of catalog.fires.get(o) ?? []) {
+      if (!catalog.writes.has(f)) out.add(f); // a referencing table
+      queue.push(f);
+    }
   }
   return out;
 }
@@ -1851,7 +1868,8 @@ function statementWrites(text, catalog) {
  * schema-qualified name that is not a call (`auth.users`), with its writes, closed over what using
  * each one reaches (objectCatalog), so a file that calls a function reads what that function reads.
  * `unreadable` says why what it touches cannot be read (dynamic SQL here or in a function it
- * reaches, a statement form this does not read, one that reaches every object), or is null. Pure.
+ * reaches, a schema change in code that runs, a statement form this does not read, one that
+ * reaches every object), or is null. Pure.
  *
  * Two files commute when neither writes what the other reads or writes (L7): a file that only reads
  * what a held file also only reads does not wait for it.
@@ -1863,7 +1881,8 @@ export function migrationObjects(raw, catalog) {
     const { text, literals } = objectText(statement);
     if (!text.trim()) continue;
     if (DYNAMIC_SQL.test(literals)) unreadable ??= `it runs dynamic SQL at line ${line}`;
-    const w = statementWrites(text.replace(/\s+/g, ' ').trim().replace(/;$/, ''), catalog);
+    const flat = (t) => t.replace(/\s+/g, ' ').trim().replace(/;$/, '');
+    const w = statementWrites(flat(text), flat(literals), catalog);
     if (w) for (const o of w) writes.add(o);
     else unreadable ??= `the check cannot read what line ${line} touches`;
   }
@@ -1874,8 +1893,8 @@ export function migrationObjects(raw, catalog) {
   while (queue.length) {
     for (const next of catalog.reaches.get(queue.pop()) ?? []) if (!reads.has(next)) { reads.add(next); queue.push(next); }
   }
-  const reached = [...reads].find((n) => catalog.dynamic.has(n));
-  if (reached) unreadable ??= `it reaches ${reached}, which runs dynamic SQL`;
+  const reached = [...reads].find((n) => catalog.opaque.has(n));
+  if (reached) unreadable ??= `it reaches ${reached}, which ${catalog.opaque.get(reached)}`;
   return { reads, writes, unreadable };
 }
 
@@ -1922,6 +1941,26 @@ export function liveHold(migrations, { live = new Set(), window = null } = {}) {
   return { apply, held, why };
 }
 
+/**
+ * A pending file below a version the project already holds applies out of number order: a file
+ * held earlier (L7), or one that landed late. That is safe only when it touches none of the later
+ * files already applied, the same rule that let them apply past it. Returns, per such file, the
+ * applied versions it touches and why, as `{ version, after: [{ version, why }] }`. Pure.
+ */
+export function outOfOrder(pending, applied) {
+  const out = [];
+  for (const m of pending) {
+    const after = [];
+    for (const a of applied.filter((x) => x.version > m.version)) {
+      const why = [m, a].map((x) => x.objects?.unreadable && `${x.version} cannot be read: ${x.objects.unreadable}`).find(Boolean)
+        || touching(m.objects ?? UNREAD, a.objects ?? UNREAD).join(', ');
+      if (why) after.push({ version: a.version, why });
+    }
+    if (after.length) out.push({ version: m.version, after });
+  }
+  return out;
+}
+
 /** One line on why a held migration waits, for the report. */
 export function holdReason(reason) {
   if (reason.live) return 'live-path, waiting for a quiet window';
@@ -1944,7 +1983,7 @@ export function holdAlarms(held, since, now = Date.now()) {
   const alarms = [];
   if (holdOverdue(since, now)) alarms.push(`held for more than ${HOLD_ALARM_HOURS} hours`);
   const ordinary = held.filter((m) => !m.livePath?.is).length;
-  if (ordinary) alarms.push(`${ordinary} ordinary migration(s) wait behind it, which the app that landed them may need`);
+  if (ordinary) alarms.push(`${ordinary} ordinary migration(s) wait with it, which the app that landed them may need`);
   return alarms;
 }
 
@@ -2283,6 +2322,17 @@ export async function plan({ ref, token, allow = new Set() }) {
     const text = readFileSync(resolve(MIGRATIONS, m.file), 'utf8');
     return { ...classifyMigration(m.version, m.name, text), file: m.file, objects: migrationObjects(text, catalog) };
   });
+  // A file going in below the project's last version must commute with the later ones there.
+  const later = local.filter((m) => applied.has(m.version) && m.version > pending[0].version)
+    .map((m) => ({ version: m.version, objects: migrationObjects(readFileSync(resolve(MIGRATIONS, m.file), 'utf8'), catalog) }));
+  for (const { version, after } of outOfOrder(migrations, later)) {
+    const m = migrations.find((x) => x.version === version);
+    m.blocked = true;
+    m.findings.push({
+      verdict: 'dangerous', line: 1, index: 0, excerpt: '',
+      reasons: [{ id: 'out-of-order', why: `the project already holds ${after.map((a) => `${a.version} (${a.why})`).join('; ')}, which this file touches, so applying it now could give a different result than number order. supabase/AGENTS.md, "What waits with it"` }],
+    });
+  }
   const blocked = migrations.filter((m) => m.blocked && !allow.has(m.version));
   return {
     status: blocked.length ? 'refused' : 'ready',
