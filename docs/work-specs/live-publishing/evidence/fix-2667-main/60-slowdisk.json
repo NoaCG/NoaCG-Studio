@@ -1,0 +1,1476 @@
+{
+ "n": 60,
+ "id": "111032e9-6b48-41be-b6f0-d10735613065",
+ "size": "2313165|4863505|734|14584\n",
+ "presses": [
+  {
+   "press": 1,
+   "kind": "first (insert)",
+   "ms": 27755,
+   "stmts": [
+    {
+     "calls": 1,
+     "ms": 4100.8,
+     "max_ms": 4100.8,
+     "wal_bytes": 2300561,
+     "q": "WITH pgrst_source AS (INSERT INTO \"public\".\"documents\"(\"body\", \"deleted\", \"id\", \"kind\", \"name\", \"user_id\") SELECT \"pgrst_body\".\"body\", \"pgrst_body\".\"deleted\", \""
+    },
+    {
+     "calls": 12,
+     "ms": 2595.5,
+     "max_ms": 501.9,
+     "wal_bytes": 2327272,
+     "q": "WITH pgrst_source AS (SELECT pgrst_call.pgrst_scalar FROM (SELECT $1 AS json_data) pgrst_payload, LATERAL (SELECT \"p_id\", \"p_bodies\" FROM json_to_record(pgrst_p"
+    },
+    {
+     "calls": 1,
+     "ms": 1199,
+     "max_ms": 1199,
+     "wal_bytes": 2599664,
+     "q": "WITH pgrst_source AS (INSERT INTO \"public\".\"control_shows\"(\"bindings\", \"collections\", \"id\", \"output\", \"panel\", \"profile\", \"sources\", \"team_id\", \"title\") SELECT "
+    },
+    {
+     "calls": 1,
+     "ms": 1121.4,
+     "max_ms": 1121.4,
+     "wal_bytes": 0,
+     "q": "WITH pgrst_source AS (SELECT pgrst_call.pgrst_scalar FROM (SELECT $1 AS json_data) pgrst_payload, LATERAL (SELECT \"p_slug\" FROM json_to_record(pgrst_payload.jso"
+    },
+    {
+     "calls": 1,
+     "ms": 297.8,
+     "max_ms": 297.8,
+     "wal_bytes": 64740,
+     "q": "WITH pgrst_source AS (UPDATE \"public\".\"documents\" SET \"body\" = \"pgrst_body\".\"body\", \"deleted\" = \"pgrst_body\".\"deleted\", \"kind\" = \"pgrst_body\".\"kind\", \"name\" = \""
+    },
+    {
+     "calls": 1,
+     "ms": 218.7,
+     "max_ms": 218.7,
+     "wal_bytes": 0,
+     "q": "select extensions.pg_stat_statements_reset()"
+    },
+    {
+     "calls": 1,
+     "ms": 101.3,
+     "max_ms": 101.3,
+     "wal_bytes": 2150,
+     "q": "WITH pgrst_source AS (SELECT pgrst_call.pgrst_scalar FROM (SELECT $1 AS json_data) pgrst_payload, LATERAL (SELECT \"p_slug\", \"p_id\" FROM json_to_record(pgrst_pay"
+    },
+    {
+     "calls": 6,
+     "ms": 94.3,
+     "max_ms": 94,
+     "wal_bytes": 0,
+     "q": "WITH pgrst_source AS ( SELECT \"public\".\"documents\".\"id\", \"public\".\"documents\".\"deleted\", \"public\".\"documents\".\"body_updated_at\" AS \"updatedAt\" FROM \"public\".\"do"
+    },
+    {
+     "calls": 2,
+     "ms": 15.6,
+     "max_ms": 8.5,
+     "wal_bytes": 88369,
+     "q": "WITH pgrst_source AS (SELECT pgrst_call.pgrst_scalar FROM (SELECT $1 AS json_data) pgrst_payload, LATERAL (SELECT \"p_id\", \"p_expected\", \"p_doc\" FROM json_to_rec"
+    },
+    {
+     "calls": 6,
+     "ms": 8.3,
+     "max_ms": 1.8,
+     "wal_bytes": 0,
+     "q": "select public.control_heads_announce()"
+    }
+   ]
+  },
+  {
+   "press": 2,
+   "kind": "republish (whole update)",
+   "ms": 14561,
+   "failed": 0,
+   "stmts": [
+    {
+     "calls": 1,
+     "ms": 995.2,
+     "max_ms": 995.2,
+     "wal_bytes": 2621659,
+     "q": "WITH pgrst_source AS (UPDATE \"public\".\"control_shows\" SET \"bindings\" = \"pgrst_body\".\"bindings\", \"collections\" = \"pgrst_body\".\"collections\", \"output\" = \"pgrst_bo"
+    },
+    {
+     "calls": 1,
+     "ms": 7.1,
+     "max_ms": 7.1,
+     "wal_bytes": 0,
+     "q": "WITH pgrst_source AS ( SELECT \"public\".\"control_shows\".\"published_ver\" AS \"ver\", \"public\".\"control_shows\".\"published_head\"->$1 AS \"hver\", \"public\".\"control_show"
+    },
+    {
+     "calls": 3,
+     "ms": 6.8,
+     "max_ms": 3.7,
+     "wal_bytes": 523,
+     "q": "select public.control_heads_announce()"
+    }
+   ]
+  },
+  {
+   "press": 3,
+   "kind": "republish (whole update)",
+   "ms": 14458,
+   "failed": 0,
+   "stmts": [
+    {
+     "calls": 1,
+     "ms": 1599.7,
+     "max_ms": 1599.7,
+     "wal_bytes": 2577982,
+     "q": "WITH pgrst_source AS (UPDATE \"public\".\"control_shows\" SET \"bindings\" = \"pgrst_body\".\"bindings\", \"collections\" = \"pgrst_body\".\"collections\", \"output\" = \"pgrst_bo"
+    },
+    {
+     "calls": 3,
+     "ms": 6.1,
+     "max_ms": 3,
+     "wal_bytes": 523,
+     "q": "select public.control_heads_announce()"
+    }
+   ]
+  },
+  {
+   "press": 4,
+   "kind": "republish (whole update)",
+   "ms": 6019,
+   "failed": 0,
+   "stmts": [
+    {
+     "calls": 1,
+     "ms": 1202.3,
+     "max_ms": 1202.3,
+     "wal_bytes": 2534981,
+     "q": "WITH pgrst_source AS (UPDATE \"public\".\"control_shows\" SET \"bindings\" = \"pgrst_body\".\"bindings\", \"collections\" = \"pgrst_body\".\"collections\", \"output\" = \"pgrst_bo"
+    },
+    {
+     "calls": 1,
+     "ms": 35,
+     "max_ms": 35,
+     "wal_bytes": 1903,
+     "q": "WITH pgrst_source AS (SELECT pgrst_call.pgrst_scalar FROM (SELECT $1 AS json_data) pgrst_payload, LATERAL (SELECT \"p_slug\", \"p_id\" FROM json_to_record(pgrst_pay"
+    },
+    {
+     "calls": 1,
+     "ms": 8.1,
+     "max_ms": 8.1,
+     "wal_bytes": 14604,
+     "q": "WITH pgrst_source AS (SELECT pgrst_call.pgrst_scalar FROM (SELECT $1 AS json_data) pgrst_payload, LATERAL (SELECT \"p_id\", \"p_expected\", \"p_doc\" FROM json_to_rec"
+    },
+    {
+     "calls": 1,
+     "ms": 7.1,
+     "max_ms": 7.1,
+     "wal_bytes": 0,
+     "q": "WITH pgrst_source AS ( SELECT \"public\".\"control_shows\".\"published_ver\" AS \"ver\", \"public\".\"control_shows\".\"published_head\"->$1 AS \"hver\", \"public\".\"control_show"
+    },
+    {
+     "calls": 2,
+     "ms": 5.7,
+     "max_ms": 2.9,
+     "wal_bytes": 1046,
+     "q": "select public.control_heads_announce()"
+    }
+   ]
+  }
+ ],
+ "requests": [
+  {
+   "url": "rpc/partial_writes_state",
+   "method": "POST",
+   "ms": 110,
+   "bytes": 2,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.show",
+   "method": "GET",
+   "ms": 533,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.project",
+   "method": "GET",
+   "ms": 536,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.look",
+   "method": "GET",
+   "ms": 647,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 64,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.brand",
+   "method": "GET",
+   "ms": 834,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 163,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.video",
+   "method": "GET",
+   "ms": 934,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 261,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.graphic",
+   "method": "GET",
+   "ms": 1031,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_state",
+   "method": "POST",
+   "ms": 7,
+   "bytes": 2,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Ckind%2Cname%2Cbody%2Cdeleted&kind=eq.show&id=in.%28a5a3369a-c72b-4f86-8064-f1e4e55671f3%2C7e8a600d",
+   "method": "GET",
+   "ms": 6,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by%2Cdoc%2Cdoc_form&id=in.%28a5a3369a-c72b-4f86-8064-f1e4e55",
+   "method": "GET",
+   "ms": 8,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "agent_packages?select=id%2Cname%2Cdescription%2Cgraphic_count%2Corigin%2Ccreated_at&order=created_at.desc",
+   "method": "GET",
+   "ms": 168,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 463,
+   "bytes": 394,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 761,
+   "bytes": 260,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 861,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 1165,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 1170,
+   "bytes": 461,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?deleted=eq.true&updated_at=lt.2026-09-08T04%3A54%3A41.728Z&select=id",
+   "method": "DELETE",
+   "ms": 1159,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 1170,
+   "bytes": 461,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 296,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 1262,
+   "bytes": 461,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.look",
+   "method": "GET",
+   "ms": 50,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.project",
+   "method": "GET",
+   "ms": 49,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.graphic",
+   "method": "GET",
+   "ms": 52,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.show",
+   "method": "GET",
+   "ms": 148,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.brand",
+   "method": "GET",
+   "ms": 148,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.video",
+   "method": "GET",
+   "ms": 148,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "agent_packages?select=id%2Cname%2Cdescription%2Cgraphic_count%2Corigin%2Ccreated_at&order=created_at.desc",
+   "method": "GET",
+   "ms": 120,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.project",
+   "method": "GET",
+   "ms": 82,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.show",
+   "method": "GET",
+   "ms": 82,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.brand",
+   "method": "GET",
+   "ms": 82,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 284,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.video",
+   "method": "GET",
+   "ms": 86,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.graphic",
+   "method": "GET",
+   "ms": 87,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.look",
+   "method": "GET",
+   "ms": 182,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 445,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 391,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 269,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 186,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 488,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 192,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 155,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 216,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 248,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 163,
+   "bytes": 126,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 66,
+   "bytes": 595,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_designs_read",
+   "method": "POST",
+   "ms": 9,
+   "bytes": 126,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at",
+   "method": "POST",
+   "ms": 9,
+   "bytes": 36,
+   "status": 201,
+   "press": 0
+  },
+  {
+   "url": "rpc/team_join",
+   "method": "POST",
+   "ms": 99,
+   "bytes": 49,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.look",
+   "method": "GET",
+   "ms": 9,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.brand",
+   "method": "GET",
+   "ms": 10,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.video",
+   "method": "GET",
+   "ms": 26,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.graphic",
+   "method": "GET",
+   "ms": 27,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.show",
+   "method": "GET",
+   "ms": 29,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.project",
+   "method": "GET",
+   "ms": 30,
+   "bytes": 0,
+   "status": 200,
+   "press": 0
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by",
+   "method": "POST",
+   "ms": 5016,
+   "bytes": 5132889,
+   "status": 201,
+   "press": 0
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 13,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 13,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 106,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 105,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 106,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 201,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 30,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 130,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 130,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 6518,
+   "bytes": 420760,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "documents?on_conflict=id&select=body",
+   "method": "POST",
+   "ms": 13756,
+   "bytes": 5132897,
+   "status": 201,
+   "press": 1
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.look",
+   "method": "GET",
+   "ms": 11,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.project",
+   "method": "GET",
+   "ms": 12,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.brand",
+   "method": "GET",
+   "ms": 105,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.graphic",
+   "method": "GET",
+   "ms": 106,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.show",
+   "method": "GET",
+   "ms": 107,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "documents?select=id%2Cdeleted%2CupdatedAt%3Abody_updated_at&kind=eq.video",
+   "method": "GET",
+   "ms": 206,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 496,
+   "bytes": 420761,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "documents?id=eq.111032e9-6b48-41be-b6f0-d10735613065&body-%3E%3EupdatedAt=in.%282026-12-07T04%3A54%3A46.857Z%2C2026-12-0",
+   "method": "PATCH",
+   "ms": 348,
+   "bytes": 10931,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 395,
+   "bytes": 420765,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 283,
+   "bytes": 420765,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 321,
+   "bytes": 420765,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 168,
+   "bytes": 420765,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 287,
+   "bytes": 420765,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 193,
+   "bytes": 420765,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 311,
+   "bytes": 420765,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 77,
+   "bytes": 420765,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 291,
+   "bytes": 420765,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_put",
+   "method": "POST",
+   "ms": 291,
+   "bytes": 483115,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_production_store",
+   "method": "POST",
+   "ms": 14,
+   "bytes": 26167,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "team_productions?select=rev%2Cidentity%3Aupdated_at&id=eq.111032e9-6b48-41be-b6f0-d10735613065",
+   "method": "GET",
+   "ms": 6,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 11,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 12,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 13,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/partial_writes_state",
+   "method": "POST",
+   "ms": 7,
+   "bytes": 2,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "control_shows?select=ver%3Apublished_ver%2Chver%3Apublished_head-%3Ever%2Ch_scenes%3Apublished_head-%3Escenes%2Cscenes%3",
+   "method": "GET",
+   "ms": 7,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "control_shows",
+   "method": "POST",
+   "ms": 2830,
+   "bytes": 5119853,
+   "status": 201,
+   "press": 1
+  },
+  {
+   "url": "control_shows?select=slug%2CoutputSlug%3Aoutput_slug%2CjoinSlug%3Ajoin_slug%2CpresenterSlug%3Apresenter_slug%2Caudience_",
+   "method": "GET",
+   "ms": 8,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "control_events?show_id=eq.111032e9-6b48-41be-b6f0-d10735613065&created_at=lt.2026-11-30T04%3A55%3A18.559Z",
+   "method": "DELETE",
+   "ms": 8,
+   "bytes": 0,
+   "status": 204,
+   "press": 1
+  },
+  {
+   "url": "rpc/audience_set_join",
+   "method": "POST",
+   "ms": 8,
+   "bytes": 38,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "control_shows?id=eq.111032e9-6b48-41be-b6f0-d10735613065",
+   "method": "PATCH",
+   "ms": 159,
+   "bytes": 35,
+   "status": 204,
+   "press": 1
+  },
+  {
+   "url": "rpc/auto_publish_state",
+   "method": "POST",
+   "ms": 10,
+   "bytes": 2,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "control_shows?select=data_key&id=eq.111032e9-6b48-41be-b6f0-d10735613065",
+   "method": "GET",
+   "ms": 14,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "team_productions?select=rev%2Cidentity%3Aupdated_at&id=eq.111032e9-6b48-41be-b6f0-d10735613065",
+   "method": "GET",
+   "ms": 15,
+   "bytes": 0,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/panel_list",
+   "method": "POST",
+   "ms": 126,
+   "bytes": 25,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/audience_list",
+   "method": "POST",
+   "ms": 18,
+   "bytes": 25,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/control_ping_seq",
+   "method": "POST",
+   "ms": 143,
+   "bytes": 47,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_designs_state",
+   "method": "POST",
+   "ms": 37,
+   "bytes": 2,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/control_show_resolve",
+   "method": "POST",
+   "ms": 1499,
+   "bytes": 25,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_production_store",
+   "method": "POST",
+   "ms": 217,
+   "bytes": 26364,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/control_cue_arms_for",
+   "method": "POST",
+   "ms": 50,
+   "bytes": 25,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/control_tail",
+   "method": "POST",
+   "ms": 51,
+   "bytes": 54,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "rpc/team_production_store",
+   "method": "POST",
+   "ms": 187,
+   "bytes": 25932,
+   "status": 200,
+   "press": 1
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 9,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 9,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 10,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 5,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 8,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 9,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "team_productions?select=rev%2Cidentity%3Aupdated_at&id=eq.111032e9-6b48-41be-b6f0-d10735613065",
+   "method": "GET",
+   "ms": 5,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "rpc/audience_list",
+   "method": "POST",
+   "ms": 9,
+   "bytes": 25,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "control_shows?select=ver%3Apublished_ver%2Chver%3Apublished_head-%3Ever%2Ch_scenes%3Apublished_head-%3Escenes%2Cscenes%3",
+   "method": "GET",
+   "ms": 13,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "control_shows?id=eq.111032e9-6b48-41be-b6f0-d10735613065&published_ver-%3E%3En=eq.1&published_ver-%3E%3Eat=eq.2026-12-07",
+   "method": "PATCH",
+   "ms": 2402,
+   "bytes": 5038626,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "control_shows?select=slug%2CoutputSlug%3Aoutput_slug%2CjoinSlug%3Ajoin_slug%2CpresenterSlug%3Apresenter_slug%2Caudience_",
+   "method": "GET",
+   "ms": 7,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "control_events?show_id=eq.111032e9-6b48-41be-b6f0-d10735613065&created_at=lt.2026-11-30T04%3A55%3A38.850Z",
+   "method": "DELETE",
+   "ms": 8,
+   "bytes": 0,
+   "status": 204,
+   "press": 2
+  },
+  {
+   "url": "rpc/audience_set_join",
+   "method": "POST",
+   "ms": 7,
+   "bytes": 38,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "rpc/control_ping_seq",
+   "method": "POST",
+   "ms": 21,
+   "bytes": 47,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "rpc/team_production_store",
+   "method": "POST",
+   "ms": 12,
+   "bytes": 25933,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 6,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 8,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 8,
+   "bytes": 0,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "rpc/team_production_store",
+   "method": "POST",
+   "ms": 19,
+   "bytes": 25501,
+   "status": 200,
+   "press": 2
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 5,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 6,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 6,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/audience_list",
+   "method": "POST",
+   "ms": 9,
+   "bytes": 25,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "team_productions?select=rev%2Cidentity%3Aupdated_at&id=eq.111032e9-6b48-41be-b6f0-d10735613065",
+   "method": "GET",
+   "ms": 8,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/auto_publish_state",
+   "method": "POST",
+   "ms": 7,
+   "bytes": 2,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "control_shows?select=output_seen_at&id=eq.111032e9-6b48-41be-b6f0-d10735613065",
+   "method": "GET",
+   "ms": 5,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/partial_writes_state",
+   "method": "POST",
+   "ms": 6,
+   "bytes": 2,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/panel_list",
+   "method": "POST",
+   "ms": 14,
+   "bytes": 25,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/control_tail_seq",
+   "method": "POST",
+   "ms": 20,
+   "bytes": 52,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "control_shows?select=ver%3Apublished_ver%2Chver%3Apublished_head-%3Ever%2Ch_scenes%3Apublished_head-%3Escenes%2Cscenes%3",
+   "method": "GET",
+   "ms": 14,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 9,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 10,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 10,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "control_shows?id=eq.111032e9-6b48-41be-b6f0-d10735613065&published_ver-%3E%3En=eq.2&published_ver-%3E%3Eat=eq.2026-12-07",
+   "method": "PATCH",
+   "ms": 3330,
+   "bytes": 4956819,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "control_events?show_id=eq.111032e9-6b48-41be-b6f0-d10735613065&created_at=lt.2026-11-30T04%3A55%3A57.058Z",
+   "method": "DELETE",
+   "ms": 5,
+   "bytes": 0,
+   "status": 204,
+   "press": 3
+  },
+  {
+   "url": "control_shows?select=slug%2CoutputSlug%3Aoutput_slug%2CjoinSlug%3Ajoin_slug%2CpresenterSlug%3Apresenter_slug%2Caudience_",
+   "method": "GET",
+   "ms": 5,
+   "bytes": 0,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/audience_set_join",
+   "method": "POST",
+   "ms": 8,
+   "bytes": 38,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/control_ping_seq",
+   "method": "POST",
+   "ms": 67,
+   "bytes": 47,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/team_designs_state",
+   "method": "POST",
+   "ms": 184,
+   "bytes": 2,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/team_production_store",
+   "method": "POST",
+   "ms": 11,
+   "bytes": 25502,
+   "status": 200,
+   "press": 3
+  },
+  {
+   "url": "rpc/audience_list",
+   "method": "POST",
+   "ms": 7,
+   "bytes": 25,
+   "status": 200,
+   "press": 4
+  },
+  {
+   "url": "team_members?select=team_id%2Cuser_id%2Cdisplay_name%2Crole%2Cjoined_at&order=joined_at.asc",
+   "method": "GET",
+   "ms": 12,
+   "bytes": 0,
+   "status": 200,
+   "press": 4
+  },
+  {
+   "url": "team_productions?select=id%2Cteam_id%2Cupdated_at%2Cupdated_by&order=created_at.asc",
+   "method": "GET",
+   "ms": 12,
+   "bytes": 0,
+   "status": 200,
+   "press": 4
+  },
+  {
+   "url": "teams?select=id%2Cname%2Cjoin_code%2Cowner_id%2Ccreated_at&order=created_at.asc",
+   "method": "GET",
+   "ms": 13,
+   "bytes": 0,
+   "status": 200,
+   "press": 4
+  },
+  {
+   "url": "rpc/team_production_store",
+   "method": "POST",
+   "ms": 20,
+   "bytes": 25071,
+   "status": 200,
+   "press": 4
+  },
+  {
+   "url": "team_productions?select=rev%2Cidentity%3Aupdated_at&id=eq.111032e9-6b48-41be-b6f0-d10735613065",
+   "method": "GET",
+   "ms": 6,
+   "bytes": 0,
+   "status": 200,
+   "press": 4
+  },
+  {
+   "url": "control_shows?select=ver%3Apublished_ver%2Chver%3Apublished_head-%3Ever%2Ch_scenes%3Apublished_head-%3Escenes%2Cscenes%3",
+   "method": "GET",
+   "ms": 14,
+   "bytes": 0,
+   "status": 200,
+   "press": 4
+  },
+  {
+   "url": "control_shows?id=eq.111032e9-6b48-41be-b6f0-d10735613065&published_ver-%3E%3En=eq.3&published_ver-%3E%3Eat=eq.2026-12-07",
+   "method": "PATCH",
+   "ms": 2706,
+   "bytes": 4872438,
+   "status": 200,
+   "press": 4
+  },
+  {
+   "url": "control_events?show_id=eq.111032e9-6b48-41be-b6f0-d10735613065&created_at=lt.2026-11-30T04%3A56%3A06.114Z",
+   "method": "DELETE",
+   "ms": 9,
+   "bytes": 0,
+   "status": 204,
+   "press": 4
+  },
+  {
+   "url": "control_shows?select=slug%2CoutputSlug%3Aoutput_slug%2CjoinSlug%3Ajoin_slug%2CpresenterSlug%3Apresenter_slug%2Caudience_",
+   "method": "GET",
+   "ms": 9,
+   "bytes": 0,
+   "status": 200,
+   "press": 4
+  },
+  {
+   "url": "rpc/audience_set_join",
+   "method": "POST",
+   "ms": 8,
+   "bytes": 38,
+   "status": 200,
+   "press": 4
+  }
+ ]
+}

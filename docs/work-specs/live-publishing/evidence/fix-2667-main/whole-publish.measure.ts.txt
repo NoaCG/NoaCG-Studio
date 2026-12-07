@@ -1,0 +1,102 @@
+// WHOLE PUBLISH OF AN N-GRAPHIC TEAM PRODUCTION, timed per press and per statement (#2667,
+// fix-2667.md "On main after 0135"). Local stack only: copy to e2e/configured/measure/ as a
+// .measure.ts and run through run.sh.txt. Each later press removes one graphic, the smallest edit
+// that makes Publish changes due (a cue's text and a graphic's adjustment reach air without it).
+import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { dismissWizard, E2E_EMAIL, E2E_PASSWORD, signInAs, wipeMyGraphics, clearPublishedShows } from '../_helpers';
+import { publishProduction } from '../../_publish';
+import { shutStatusPanel } from '../_panel';
+
+const DB = process.env.AC_DB!;
+const N = Number(process.env.AC_N ?? 6);
+const PRESSES = Number(process.env.AC_PRESSES ?? 3);
+const OUT = process.env.AC_OUT!;
+const sql = (q: string) => execFileSync('psql', ['-qAtX', DB, '-c', q], { encoding: 'utf8' });
+
+const top = () =>
+  sql(`select json_agg(t) from (select calls, round(total_exec_time::numeric,1) ms, round(max_exec_time::numeric,1) max_ms, wal_bytes, left(regexp_replace(query, '\\s+', ' ', 'g'), 160) q from extensions.pg_stat_statements where total_exec_time > 5 order by total_exec_time desc limit 12) t`);
+
+test('whole publish timing', async ({ page }) => {
+  test.setTimeout(30 * 60_000);
+  const requests: { url: string; method: string; ms: number; bytes: number; status?: number; press: number }[] = [];
+  let press = 0;
+  page.on('requestfinished', async (r) => {
+    const t = r.timing();
+    const url = r.url();
+    if (!url.includes('/rest/v1/')) return;
+    const res = await r.response();
+    requests.push({ url: url.replace(/^.*\/rest\/v1\//, '').slice(0, 120), method: r.method(), ms: Math.round(t.responseEnd), bytes: r.postDataBuffer()?.length ?? 0, status: res?.status(), press });
+  });
+  await signInAs(page, E2E_EMAIL, E2E_PASSWORD);
+  await dismissWizard(page).catch(() => undefined);
+  await clearPublishedShows(page);
+  await wipeMyGraphics(page);
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible({ timeout: 30_000 });
+  const made = await page.evaluate(async ({ n }) => {
+    const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
+    const { initialDraft, mergeDraft, buildDraftTemplate } = await __noacgImport('/src/components/wizard/draft.ts');
+    const { formatTemplate } = await __noacgImport('/src/format/formatCode.ts');
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const all = Object.values(CATALOG).flat();
+    const template = async (variantName: string, name: string) => {
+      const pick = all.find((v) => v.name === variantName)!;
+      const draft = mergeDraft(initialDraft(), { variantId: pick.id, lines: pick.suggestedLines.map((l) => ({ ...l })), zone: null, logoEnabled: null, animation: { presetId: null, outPresetId: null }, paletteId: null, customPalette: null, fontId: null });
+      return { ...(await formatTemplate(buildDraftTemplate(pick, draft))), name };
+    };
+    const { show, error } = m.createShowNamedChecked(`AC ${n} ${Date.now()}`);
+    if (error) throw new Error(error);
+    for (let i = 1; i < n; i++) {
+      const r = m.addGraphicToShow(show.id, await template('Hairline', `AC strap ${i}`), {});
+      if (r.error) throw new Error(r.error);
+    }
+    m.addGraphicToShow(show.id, await template('House Score', 'AC score'), {});
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+    return { id: show.id };
+  }, { n: N });
+  await page.evaluate(async ({ id }) => {
+    const { createTeam } = await __noacgImport('/src/backend/teams.ts');
+    const { moveProductionToTeam } = await __noacgImport('/src/backend/teamProductions.ts');
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { team, error } = await createTeam(`E2E team ac ${Date.now()}`, 'AC owner');
+    if (!team) throw new Error(`team: ${error}`);
+    const moved = await moveProductionToTeam(loadShows().find((s) => s.id === id)!, team.id);
+    if (moved.error) throw new Error(`move: ${moved.error}`);
+  }, made);
+  await page.goto(`/app#/production/${made.id}`);
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+  const presses: unknown[] = [];
+  sql('select extensions.pg_stat_statements_reset()');
+  press = 1;
+  let t0 = Date.now();
+  await publishProduction(page);
+  await shutStatusPanel(page);
+  presses.push({ press: 1, kind: 'first (insert)', ms: Date.now() - t0, stmts: JSON.parse(top().trim() || 'null') });
+  for (let k = 2; k <= PRESSES + 1; k++) {
+    await page.evaluate(async ({ id, k }) => {
+      const m = await __noacgImport('/src/model/shows.ts');
+      const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+      const s = m.loadShows().find((x) => x.id === id)!;
+      m.removeShowGraphic(id, s.graphics[s.graphics.length - 2].id);
+      const failure = await commitDurableWrites();
+      if (failure) throw new Error(failure);
+    }, { id: made.id, k });
+    const button = page.getByTestId('production-publish-changes');
+    await expect(button).toBeVisible({ timeout: 60_000 });
+    await page.waitForTimeout(1500);
+    sql('select extensions.pg_stat_statements_reset()');
+    press = k;
+    t0 = Date.now();
+    await button.click();
+    const failed = page.getByTestId('production-note').filter({ hasText: /Publish failed|Publishing needs/ });
+    await expect(button.or(failed)).toBeHidden({ timeout: 120_000 }).catch(() => undefined);
+    await expect.poll(async () => Number(sql(`select coalesce((published_ver->>'n')::int,0) from public.control_shows where id = '${made.id}'`).trim()), { timeout: 120_000 }).toBeGreaterThanOrEqual(k);
+    presses.push({ press: k, kind: 'republish (whole update)', ms: Date.now() - t0, failed: await failed.count(), stmts: JSON.parse(top().trim() || 'null') });
+  }
+  const size = sql(`select pg_column_size(output), octet_length(output::text), pg_column_size(panel), octet_length(panel::text) from public.control_shows where id = '${made.id}'`);
+  writeFileSync(OUT, JSON.stringify({ n: N, id: made.id, size, presses, requests }, null, 1));
+});
