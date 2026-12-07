@@ -220,3 +220,47 @@ export function createAppliedOnce(): AppliedOnce {
     },
   };
 }
+
+// ── A PAGE THAT BOOTS HOLDS ITS OWN FAST ROAD (#3140) ──────────────────────────────────────────
+//
+// From a reloaded page's resolve answer until its follow has read the log after it, the follow will
+// replay rows older than anything this page presses now, another screen's included. A press applied
+// here at once would have them land over it on this page's monitor, and its own echo, already
+// claimed, could not put it right. So the boot holds the fast road for its production
+// (./sessionWire.ts), as `recovering` does during a follow's walk (./hostedControl.ts): the press
+// takes the durable road, and once its row has landed the boot reads the rows after the resolve into
+// the page, in log order, its own last. Kept here rather than in hostedControl.ts so a Node test
+// drives the same registry the send reads.
+
+/** Per production, each boot's "a held press landed". */
+const bootHolds = new Map<string, Set<() => void>>();
+
+/** Hold this production's fast road; `landed` is told each time a press it held has landed. The
+ *  returned release can be called any number of times. */
+export function holdFastRoad(showId: string, landed: () => void): () => void {
+  const hold = () => landed();
+  const holds = bootHolds.get(showId) ?? new Set();
+  holds.add(hold);
+  bootHolds.set(showId, holds);
+  return () => {
+    holds.delete(hold);
+    if (holds.size === 0 && bootHolds.get(showId) === holds) bootHolds.delete(showId);
+  };
+}
+
+/** Whether a booting page holds this production's fast road. */
+export function fastRoadHeld(showId: string): boolean {
+  return bootHolds.has(showId);
+}
+
+/** A press the hold kept off the fast road has landed: its row exists. */
+export function heldPressLanded(showId: string): void {
+  for (const landed of [...(bootHolds.get(showId) ?? [])]) {
+    // A landed press stays landed whatever its read does.
+    try {
+      landed();
+    } catch {
+      /* the follow's replay still brings the row */
+    }
+  }
+}

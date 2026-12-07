@@ -36,7 +36,7 @@ import { lookImportedFace, withLookFaceIn } from './productionLook';
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
 import { isForeignGraphic, verifyForeignPackage } from '../model/foreignPackage';
 import { joinNameCandidates, joinShortUrl } from './joinName';
-import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, logTopic, oidOf, readCommandFrame, seqTopic, withOid } from './commandRoads';
+import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, logTopic, oidOf, readCommandFrame, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { noteSend, withSender } from './livePath';
@@ -1944,8 +1944,10 @@ async function sendControlVerbOnce(opts: {
   if (stop.aborted && !opts.allOut) throw notSentError();
   // A follower that is catching up takes NOTHING fast, its own presses included (see `recovering`
   // above): the walk is fetching rows older than this press and a frame applied now would land
-  // ahead of them.
-  const fastRoad = !!showId && !recovering.has(showId);
+  // ahead of them. Nor does a page that boots (./commandRoads.ts `holdFastRoad`, #3140): its follow
+  // will replay older rows, and its press, once landed, is read into it after them.
+  const bootHeld = !!showId && fastRoadHeld(showId);
+  const fastRoad = !!showId && !recovering.has(showId) && !bootHeld;
   // The hold-back runs on the clock as the send leaves, after any wait for the road; the press's own
   // time still stamps it and bounds its resends.
   const sentAt = Date.now();
@@ -1997,7 +1999,9 @@ async function sendControlVerbOnce(opts: {
     // behind it would ride the broadcast at about 90 ms while its own row was still in the
     // fan-out's 650 ms slow mode, and a renderer would apply the two in the wrong order. A row
     // stamped by its own instant holds it back the same way.
-    if ((isEvent || stampedByRow) && !rides) {
+    // A press the boot held (#3140) holds its graphic back the same way: should the hold end while it
+    // is still on its way, a later press must not move this monitor before its row is heard here.
+    if ((isEvent || stampedByRow || bootHeld) && !rides) {
       heldBack.push(key);
       slowUntil.set(key, sentAt + SLOW_AFTER_EVENT_MS);
     }
@@ -2083,6 +2087,7 @@ async function sendControlVerbOnce(opts: {
       await sendWithResend((signal) => sendHostedControlBatch(opts.slug, wire, signal), { ...resend, ...(opts.allOut ? {} : { stop }) });
     }
     noteSend(true);
+    if (bootHeld && showId) heldPressLanded(showId);
   } catch (e) {
     // ABANDONED, AND LANDED ANYWAY. Every attempt gave up without an answer, but the server
     // committed one of them and its row is already back: the send landed, and saying it had not
@@ -2090,6 +2095,7 @@ async function sendControlVerbOnce(opts: {
     // comes back only after this is settled by the page (failedSends.ts `heard`).
     if (wire.some((item) => heard.has(item.msg))) {
       noteSend(true);
+      if (bootHeld && showId) heldPressLanded(showId);
       if (session && sender) sent.pressedAgain = presses.since(opts.slug, sender);
       return sent;
     }
