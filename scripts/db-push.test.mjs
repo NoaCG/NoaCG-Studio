@@ -28,7 +28,13 @@ import {
   LIVE_PATH_FUNCTIONS,
   LIVE_PATH_PREFIX,
   LOCK_RETRY_WAITS_MS,
+  DRY_RUN_ARGS,
   PUSH_ARGS,
+  holdReason,
+  reportHold,
+  migrationObjects,
+  objectCatalog,
+  touching,
   classifyMigration,
   classifyStatement,
   holdAlarms,
@@ -468,6 +474,7 @@ test('a lock timeout is retried a bounded number of times', () => {
 
 const dir = new URL('../supabase/migrations/', import.meta.url);
 const files = (await readdir(dir)).filter((f) => /^[0-9]+_.*\.sql$/.test(f)).sort();
+const texts = new Map(await Promise.all(files.map(async (f) => [f, await readFile(new URL(f, dir), 'utf8')])));
 
 test('every shipped migration parses into statements this guard can judge', async () => {
   const unrecognised = [];
@@ -696,7 +703,7 @@ test('quiet: every pending migration applies, live-path included', async () => {
   assert.deepEqual(hold.held, []);
 });
 
-test('live: the files before the first live-path one apply; it and everything after it are held', async () => {
+test('live: the files before the first live-path one apply; it is held, and so is every later file whose objects were not read', async () => {
   const list = pending(['0068', false], ['0069', true], ['0070', false], ['0071', true]);
   const hold = liveHold(list, { window: await readQuietWindow(answering([{ id: 'show-1' }])) });
   assert.deepEqual(versions(hold.apply), ['0068']);
@@ -719,6 +726,132 @@ test('--live names a file to apply now; the next unnamed live-path file still wa
   assert.deepEqual(versions(hold.apply), ['0068', '0069']);
   assert.deepEqual(versions(hold.held), ['0070']);
   assert.deepEqual(versions(liveHold(list, { live: new Set(['0068', '0070']), window }).apply), ['0068', '0069', '0070']);
+});
+
+// ── L7: a held file holds only the later files that touch its objects ───────────────────────────
+
+const L7_BASE = `
+create table public.control_x (id uuid primary key, n int);
+create function public.control_read(p uuid) returns int language sql as $$ select n from public.control_x where id = p $$;
+create table public.billing (id uuid primary key);
+create table public.notes (id uuid primary key, body text);
+create function public.billing_count() returns bigint language sql as $$ select count(*) from public.billing $$;`;
+/** Fixture files after L7_BASE, as [version, live-path?, text], read against one catalog. */
+function l7(...files) {
+  const catalog = objectCatalog([L7_BASE, ...files.map(([, , text]) => text)]);
+  return files.map(([version, live, text]) => ({ version, name: `m${version}`, file: `${version}_m.sql`, livePath: { is: live }, objects: migrationObjects(text, catalog) }));
+}
+const onAir = () => readQuietWindow(answering([{ id: 'show-1' }]));
+
+test('L7: with a live-path file held, a later file touching none of its objects applies past it, in order', async () => {
+  const list = l7(
+    ['0136', true, 'alter table public.control_x add column m int;'],
+    ['0137', false, 'alter table public.billing add column amount int;'],
+    ['0138', false, 'create function public.report() returns int language sql as $$ select 1 $$;\nupdate public.control_x set n = 0 where false;'],
+    ['0139', false, 'grant execute on function public.report() to authenticated;'],
+    ['0140', false, 'create function public.summary() returns int language sql as $$ select public.control_read(gen_random_uuid()) $$;'],
+    ['0141', false, "alter table public.notes add column t text;\ndo $$ begin if not has_function_privilege('anon', 'public.billing_count()', 'EXECUTE') then raise notice 'may execute later'; end if; end $$;"],
+  );
+  const hold = liveHold(list, { window: await onAir() });
+  assert.deepEqual(versions(hold.apply), ['0137', '0141'], 'billing and notes are not what 0136 touches; an EXECUTE in a literal is not dynamic SQL');
+  assert.deepEqual(versions(hold.held), ['0136', '0138', '0139', '0140']);
+  assert.deepEqual(hold.why.get('0136'), { live: true });
+  assert.deepEqual(hold.why.get('0138'), { behind: '0136', via: ['control_x'] }, 'it writes what 0136 changes');
+  assert.deepEqual(hold.why.get('0139'), { behind: '0138', via: ['report'] }, 'a chained hold: it touches only what held 0138 creates');
+  assert.deepEqual(hold.why.get('0140').via, ['control_x'], 'a function it calls reads what 0136 changes');
+  assert.match(holdReason(hold.why.get('0139')), /held with 0138: one changes what the other uses \(report\)/);
+  // The quiet window, unchanged: everything applies in order.
+  assert.deepEqual(versions(liveHold(list, { window: await readQuietWindow(answering([])) }).apply), ['0136', '0137', '0138', '0139', '0140', '0141']);
+});
+
+test('L7: reading what a held file only reads is not touching it; writing it is', async () => {
+  const list = l7(
+    ['0136', true, 'create function public.control_bill() returns bigint language sql as $$ select count(*) from public.billing $$;'],
+    ['0137', false, 'create function public.bill_total() returns bigint language sql as $$ select count(*) from public.billing $$;'],
+    ['0138', false, "insert into public.billing (id) values ('00000000-0000-0000-0000-000000000001');"],
+    ['0139', false, 'create index billing_id on public.billing (id);'],
+  );
+  const hold = liveHold(list, { window: await onAir() });
+  assert.deepEqual(versions(hold.apply), ['0137']);
+  assert.deepEqual(versions(hold.held), ['0136', '0138', '0139']);
+  assert.deepEqual(hold.why.get('0138').via, ['billing']);
+});
+
+test('L7: a form the check cannot read counts as touching, in a later file or in the held one', async () => {
+  const dynamic = "do $$ begin execute 'drop table ' || 'public.notes'; end $$;";
+  const later = l7(['0136', true, 'alter table public.control_x add column m int;'], ['0137', false, 'alter table public.billing add column a int;'], ['0138', false, dynamic]);
+  const hold = liveHold(later, { window: await onAir() });
+  assert.deepEqual(versions(hold.apply), ['0137']);
+  assert.match(hold.why.get('0138').unreadable, /dynamic SQL/);
+  assert.match(holdReason(hold.why.get('0138')), /counts as touching it/);
+  // An unreadable held file holds every file after it.
+  const first = l7(['0136', true, `alter table public.control_x add column m int;\n${dynamic}`], ['0137', false, 'alter table public.billing add column a int;']);
+  assert.deepEqual(versions(liveHold(first, { window: await onAir() }).held), ['0136', '0137']);
+  // So do statements that reach every object, and a function whose body runs built SQL.
+  for (const text of ['alter default privileges in schema public grant select on tables to anon;', 'grant select on all tables in schema public to anon;']) {
+    assert.ok(migrationObjects(text, objectCatalog([L7_BASE])).unreadable, text);
+  }
+  const catalog = objectCatalog([L7_BASE, "create function public.wipe(t text) returns void language plpgsql as $$ begin execute format('truncate %I', t); end $$;"]);
+  assert.match(migrationObjects("select public.wipe('notes');", catalog).unreadable, /reaches wipe/);
+  assert.equal(migrationObjects("create function public.as_role(r text) returns void language plpgsql as $$ begin execute format('set local role %I', r); end $$;", catalog).unreadable, null, 'a built `set` reaches no object');
+});
+
+test('L7: a trigger, a policy and a cascading foreign key carry what touching a table reaches', () => {
+  const catalog = objectCatalog([L7_BASE, `
+create function public.notes_stamp() returns trigger language plpgsql as $$ begin update public.billing set id = id where false; return new; end $$;
+create trigger notes_stamp after insert on public.notes for each row execute function public.notes_stamp();
+create policy notes_read on public.notes for select using (public.billing_count() > 0);
+create table public.lines (id uuid primary key, bill uuid references public.billing on delete cascade);`]);
+  const insertNote = migrationObjects("insert into public.notes (id) values ('00000000-0000-0000-0000-000000000001');", catalog);
+  assert.ok(insertNote.reads.has('notes_stamp') && insertNote.reads.has('billing'), 'its trigger runs, and the trigger writes billing');
+  const billingChange = migrationObjects('alter table public.billing add column x int;', catalog);
+  assert.deepEqual(touching(billingChange, insertNote), ['billing']);
+  assert.ok(migrationObjects('delete from public.billing;', catalog).reads.has('lines'), 'a delete cascades to the referencing table');
+});
+
+test('L7 on the real files: with 0132 held, 0133 to 0135 wait with it, and a file touching none of them applies', async () => {
+  const catalog = objectCatalog(files.map((f) => texts.get(f)));
+  const real = ['0132', '0133', '0134', '0135'].map((v) => {
+    const file = files.find((f) => f.startsWith(`${v}_`));
+    return { ...classifyMigration(v, file, texts.get(file)), file, objects: migrationObjects(texts.get(file), catalog) };
+  });
+  const probe = 'create table public.l7_probe (id uuid primary key);';
+  const list = [...real, { version: '9999', name: 'probe', file: '9999_probe.sql', livePath: { is: false }, objects: migrationObjects(probe, catalog) }];
+  const hold = liveHold(list, { window: await onAir() });
+  assert.deepEqual(versions(hold.held), ['0132', '0133', '0134', '0135']);
+  assert.deepEqual(versions(hold.apply), ['9999']);
+  assert.ok(!real[3].livePath.is, '0135 is not live-path');
+  assert.deepEqual(hold.why.get('0135'), { behind: '0132', via: ['system_settings'] }, "0132's self-check writes the setting 0135's function reads");
+  assert.equal(hold.why.get('0133').live, true);
+});
+
+test('a dry run says which files a hold holds back, why, and which apply past it', async () => {
+  const list = l7(
+    ['0136', true, 'alter table public.control_x add column m int;'],
+    ['0137', false, 'alter table public.billing add column amount int;'],
+    ['0138', false, 'update public.control_x set n = 0 where false;'],
+  );
+  for (const m of list) m.livePath.declared = 'fixture';
+  const hold = liveHold(list, { window: await onAir() });
+  const said = [];
+  const [error, log] = [console.error, console.log];
+  console.error = (line) => said.push(line);
+  console.log = (line) => said.push(line);
+  try {
+    assert.equal(reportHold(hold, { quiet: await onAir(), ref: 'prod', target: '', dryRun: true }), 0, 'a dry run never fails');
+  } finally {
+    [console.error, console.log] = [error, log];
+  }
+  const text = said.join('\n');
+  assert.match(text, /HELD: 0136_m\.sql is a live-path migration \(fixture\) and productions were live on prod/);
+  assert.match(text, /0138_m\.sql: held with 0136: one changes what the other uses \(control_x\)/);
+  assert.match(text, /Applied past the hold, touching nothing held: 0137_m\.sql/);
+  assert.match(text, /--live 0136\b/);
+});
+
+test('a held file can apply after later ones: the push includes every pending file the staged copy holds', () => {
+  assert.ok(PUSH_ARGS.includes('--include-all'));
+  assert.deepEqual(DRY_RUN_ARGS, ['db', 'push', '--linked', '--dry-run', '--include-all']);
 });
 
 test('with no live-path file pending, nothing is held and no window is needed', () => {
