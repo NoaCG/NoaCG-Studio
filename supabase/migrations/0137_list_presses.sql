@@ -11,17 +11,22 @@
 --   {id, path, remove: 'B7'}   the LAST line equal to it comes off; a line not held leaves the list
 --
 -- folded under the row lock in press order with the other presses, as `addedValue` and
--- `removedValue` (src/control/controlModel.ts) fold them on the page: the list read as its lines
+-- `removedValue` (src/control/listValue.ts) fold them on the page: the list read as its lines
 -- (production_data_format, 0048), each trimmed, blanks dropped; the result in the type the leaf
 -- had (production_data_set_text, 0125), and a list where there was none. A press that changes
 -- nothing (an add of a line held, a remove of one not held) lands, its id recorded, and writes
 -- nothing. A leaf that is not a list of plain values (an object, a list of objects) refuses the
--- press. When a press carries both an operation and a `text`, the operation is what is applied.
+-- press, and so does a list press with no place in the tree, each as "not a list: <path>". When a
+-- press carries both an operation and a `text`, the operation is what is applied.
 --
--- What does not change: the signature, the answer, the grants, the press ids and their 24 hours,
+-- The answer gains `lists: true`, which is how the page knows this function from 0125's. 0125
+-- refuses a list press (sent with `by` and `text` null) alone as "not a press", in an answer with no
+-- `lists`; the page then writes that press as before #2631, and goes back to the operation once an
+-- answer says `lists`.
+--
+-- What does not change: the signature, the rest of the answer, the grants, the press ids and their 24 hours,
 -- the batch and rate limits, the door every write goes through (control_data_patch_by_slug), and
--- what every 0125 press does. The page tells this function from 0125's by 0125's answer: 0125
--- refuses an `add` or `remove` as "not a press", and the page then writes that press as before.
+-- what every 0125 press does.
 --
 -- Revert: restore 0125's control_data_adjust_by_slug (copy it from 0125 section 3), then drop
 -- production_data_pressed and production_data_listed.
@@ -64,7 +69,10 @@ begin
     end loop;
   end if;
   if v_out = v_lines then return coalesce(p_old, 'null'::jsonb); end if;
-  if p_old is null or jsonb_typeof(p_old) = 'null' then return to_jsonb(v_out); end if;
+  -- A new list takes the lines as the page's retypeLeaf does: a line holding a newline is two.
+  if p_old is null or jsonb_typeof(p_old) = 'null' then
+    return to_jsonb(string_to_array(array_to_string(v_out, E'\n'), E'\n'));
+  end if;
   return public.production_data_set_text(p_old, array_to_string(v_out, E'\n'));
 end $$;
 revoke execute on function public.production_data_listed(jsonb, text, boolean) from public, anon, authenticated;
@@ -163,7 +171,9 @@ begin
     v_list := coalesce(jsonb_typeof(v_press->'add'), '') = 'string' or coalesce(jsonb_typeof(v_press->'remove'), '') = 'string';
     if jsonb_typeof(v_press->'path') <> 'string' or v_path !~ '^[^.]+(\.[^.]+)*$'
        or not (v_list or jsonb_typeof(v_press->'by') = 'number' or jsonb_typeof(v_press->'text') = 'string') then
-      v_refused := v_refused || jsonb_build_object('id', v_id, 'reason', 'not a press');
+      -- A list press is never refused as "not a press": the page reads that as 0125's answer.
+      v_refused := v_refused || jsonb_build_object('id', v_id, 'reason',
+        case when v_list then 'not a list: ' || coalesce(v_path, '') else 'not a press' end);
       continue;
     end if;
     v_at := string_to_array(v_path, '.');
@@ -180,7 +190,8 @@ begin
     end if;
     -- A press with no place in the tree (a list index past 1000) is refused on its own.
     if public.production_data_set_path(v_tree, v_at, v_new) #> v_at is distinct from v_new then
-      v_refused := v_refused || jsonb_build_object('id', v_id, 'reason', 'not a press');
+      v_refused := v_refused || jsonb_build_object('id', v_id, 'reason',
+        case when v_list then 'not a list: ' || v_path else 'not a press' end);
       continue;
     end if;
     v_tree := public.production_data_set_path(v_tree, v_at, v_new);
@@ -265,7 +276,7 @@ begin
       from public.control_shows s where s.id = v_show;
   end if;
   return jsonb_build_object('data', v_result->'data', 'writes', coalesce(v_result->'writes', '[]'::jsonb),
-    'landed', v_landed, 'refused', v_refused);
+    'landed', v_landed, 'refused', v_refused, 'lists', true);
 end $$;
 revoke execute on function public.control_data_adjust_by_slug(text, jsonb) from public;
 grant execute on function public.control_data_adjust_by_slug(text, jsonb) to anon, authenticated, service_role;
@@ -314,7 +325,7 @@ begin
       jsonb_build_object('id', gen_random_uuid(), 'path', 'called', 'add', ' G5 '),
       jsonb_build_object('id', gen_random_uuid(), 'path', 'called', 'add', 'B1')));
     if v_ans->'data'->'called' <> '["B1","G5"]'::jsonb or jsonb_array_length(v_ans->'landed') <> 3
-       or v_ans->'refused' <> '[]'::jsonb then
+       or v_ans->'refused' <> '[]'::jsonb or v_ans->'lists' <> 'true'::jsonb then
       raise exception '0137 self-check failed: an add (%)', v_ans;
     end if;
     -- The same id again: landed, applied once (a resend never adds twice, even after a remove).
@@ -344,9 +355,11 @@ begin
     -- A leaf that is not a list refuses its own press only.
     v_ans := public.control_data_adjust_by_slug(v_slug, jsonb_build_array(
       jsonb_build_object('id', gen_random_uuid(), 'path', 'note', 'add', 'x'),
+      jsonb_build_object('id', gen_random_uuid(), 'path', 'nums.5000', 'add', 'x'),
       jsonb_build_object('id', gen_random_uuid(), 'path', 'called', 'add', 'D')));
     if v_ans->'data'->'note' <> '{"a":1}'::jsonb or v_ans->'data'->'called' <> '["B1","D"]'::jsonb
-       or jsonb_array_length(v_ans->'refused') <> 1 or v_ans->'refused'->0->>'reason' <> 'not a list: note' then
+       or jsonb_array_length(v_ans->'refused') <> 2 or v_ans->'refused'->0->>'reason' <> 'not a list: note'
+       or v_ans->'refused'->1->>'reason' <> 'not a list: nums.5000' then
       raise exception '0137 self-check failed: a leaf that is not a list (%)', v_ans;
     end if;
 

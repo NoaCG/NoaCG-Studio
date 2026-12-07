@@ -26,8 +26,10 @@ test('control_data_adjust_by_slug is 0125\'s, line for line, but for the list op
   const now = definition(sql, 'control_data_adjust_by_slug').split('\n');
   const old = definition(before, 'control_data_adjust_by_slug').split('\n');
   const removed = old.filter((line) => !now.includes(line)).map((line) => line.trim());
-  // Only 0125's two folds and its refusal sentence are replaced, each now read through
-  // production_data_pressed; its validation takes an add or a remove beside a by or a text.
+  // Only 0125's two folds, its refusal sentences and its answer are replaced: each fold now reads
+  // production_data_pressed, its validation takes an add or a remove beside a by or a text, a list
+  // press is never refused as "not a press" (the page reads that as 0125's answer), and the answer
+  // says `lists`.
   assert.deepEqual(removed, [
     "or not (jsonb_typeof(v_press->'by') = 'number' or jsonb_typeof(v_press->'text') = 'string') then",
     "v_new := case when jsonb_typeof(v_press->'by') = 'number'",
@@ -37,10 +39,17 @@ test('control_data_adjust_by_slug is 0125\'s, line for line, but for the list op
     "v_new := case when jsonb_typeof(v_press->'by') = 'number'",
     "then public.production_data_adjusted(v_tree #> v_at, (v_press->>'by')::numeric)",
     "else public.production_data_set_text(v_tree #> v_at, v_press->>'text') end;",
+    "'landed', v_landed, 'refused', v_refused);",
   ]);
   const body = now.join('\n');
   assert.equal(body.split('public.production_data_pressed(v_tree #> v_at, v_press)').length - 1, 2, 'both folds read one rule');
   assert.equal(body.split("v_new is not distinct from coalesce(v_tree #> v_at, 'null'::jsonb)").length - 1, 2, 'a list press that changes nothing takes no patch unit in either fold');
+});
+
+test('a list press is refused as "not a list", never "not a press", and the answer says lists', () => {
+  const body = definition(sql, 'control_data_adjust_by_slug');
+  assert.equal(body.split("case when v_list then 'not a list: '").length - 1, 3);
+  assert.match(body, /'landed', v_landed, 'refused', v_refused, 'lists', true\);/);
 });
 
 test('the operation is read before a by or a text, so a list press is never a figure', () => {

@@ -145,6 +145,8 @@ export interface BoundPressAnswer {
   /** Ids applied now or already held: each counted exactly once. */
   landed: string[];
   refused: { id: string; reason: string }[];
+  /** The door has the list operation (migration 0137). */
+  lists: boolean;
 }
 
 export async function adjustProductionDataBySlug(slug: string, presses: BoundPressWire[], signal?: AbortSignal): Promise<BoundPressAnswer> {
@@ -154,7 +156,7 @@ export async function adjustProductionDataBySlug(slug: string, presses: BoundPre
   const { data, error, status } = await (signal ? call.abortSignal(signal) : call);
   if (error) throw boundPressFailure(error, status);
   const answer = (data ?? {}) as Partial<BoundPressAnswer>;
-  return { data: answer.data ?? {}, landed: answer.landed ?? [], refused: answer.refused ?? [] };
+  return { data: answer.data ?? {}, landed: answer.landed ?? [], refused: answer.refused ?? [], lists: answer.lists === true };
 }
 
 // ── Another system's Pause and receipt (data-sources C5, migration 0100) ─────
