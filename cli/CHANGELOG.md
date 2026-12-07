@@ -12,6 +12,13 @@ internal names.
 
 ## Unreleased
 
+`noacg docs` and the MCP docs tool no longer point at files you do not have: where the skill names
+one of its references, the printed text names the `noacg docs` topic that prints it, and repository
+paths are gone. The contract now explains the text-fit runtime some scaffolds carry (the inline
+`font-size` and `height` it writes, and how to work with it rather than against it), says that
+`:root` variables of your own are fine, and the validator notes say which text field validate's
+stress check gives a long name.
+
 `noacg fonts` lists the typefaces NoaCG ships with every graphic: the id `scaffold --font` takes,
 the weights, and whether the digits hold one width for live numbers. `noacg fonts add "<family>"
 <dir>` puts a Google font into a graphic: it downloads the files into `fonts/`, writes the font's

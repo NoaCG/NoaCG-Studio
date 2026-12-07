@@ -4,7 +4,7 @@ Only when the host you work for saves the graphic itself and asks you to hand in
 container, a bench). The host names the folders; this file says how. Never run `noacg save` or
 `noacg login` there.
 
-1. Make the graphic with the loop (steps 1 to 4 of SKILL.md) until `noacg validate` reports no
+1. Make the graphic with the loop (steps 1 to 4 of the skill) until `noacg validate` reports no
    errors and you would air it.
 2. `noacg coverage <graphic> --out <coverage folder>` writes every frame worth looking at, `coverage.json` (what each frame shows) and `review.json` (every frame, each with an empty
    verdict). A `-strip` frame is one timeline (the Take, an action, Next, the update, Out): its

@@ -50,7 +50,7 @@ The result is an improved package and the frames that show why.
 
 **Operability**
 
-9. Read `noacg inspect` against SKILL.md's "Fields and behaviour": can the operator do every
+9. Read `noacg inspect` against the skill's "Fields and behaviour": can the operator do every
    live action with a press, without typing a label, and is anything set once still sitting on
    the operator page?
 
