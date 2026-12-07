@@ -532,8 +532,8 @@ test('the graphic editor separates a local save from a delayed cloud confirmatio
   await page.setViewportSize({ width: 1366, height: 768 });
   await seek(page, 0);
   // The clock stops here: the held write must stay inside the client's limit on an unanswered
-  // request however long this machine takes over the checks below (#3128). Nothing below waits
-  // on an animation frame, which a stopped clock withholds.
+  // request however long this machine takes over the checks below (#3128). Until it resumes,
+  // nothing may wait on an animation frame, which a stopped clock withholds.
   await page.clock.pauseAt(await page.evaluate(() => Date.now()) + A_MINUTE);
   const timeline = page.getByTestId('foundation-timeline');
   await timeline.getByRole('button', { name: 'Play', exact: true }).click();
