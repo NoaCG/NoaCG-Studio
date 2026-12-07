@@ -91,7 +91,7 @@ The primary checkout still contains a `ci-morning-report.local.md` claiming an o
 
 - `one-noacg-ai-harness-not-lite-and-pro` (0d): candidate CF; held for the comparison-first slice described above.
 
-- `public-copy-should-read-finnish-plain` (0d): candidate CE; it serves the owner's voice ruling but is not more urgent than the 12 September format guard or the already-wrong deck.
+- `public-copy-should-read-finnish-plain` (0d): candidate CE; it serves the owner's voice ruling but is not more urgent than the format guard or the already-wrong deck.
 
 - `space-sends-to-preview-then-to-program` (0d): a large dashboard interaction change with keyboard, preview, program, and multi-layer edge cases; held for a dedicated browser wave.
 
@@ -171,7 +171,7 @@ MODEL  codex / gpt-5.6-sol high - reproduce first, then implement against a narr
 START  now
 TOUCHES src/model/projectFormat.ts; src/model/project.ts; src/store/templateStore.ts; src/store/saveActions.ts; e2e/project-format.spec.ts; scripts/e2e-affected.mjs only if mapping is incomplete; [docs/backlog/editor-canvas-1920x1880.md](https://github.com/NoaCG/NoaCG-Studio/blob/745c6f2dcd9ce5e82cc6655c652e08f0568800fd/docs/backlog/editor-canvas-1920x1880.md); docs/acceptance/owner-queue/2026-09-10-cc-unsupported-format-is-stated.md; [docs/handoffs/2026-09-10-cc-validate-project-format.md](https://github.com/NoaCG/NoaCG-Studio/blob/285c936ebb0b8b7ab0761501e64e434d27c1876e/docs/handoffs/2026-09-10-cc-validate-project-format.md)   MINTS the project-format E2E mapping
 GOAL   A template carrying an unsupported resolution or frame rate cannot silently become the open or saved graphic; the app states the exact problem, preserves the record, and valid catalog formats still load, autosave, reopen, and save normally.
-WHY    `validateProjectFormat()` already identifies the owner's 1920x1880 value and has no caller, so a room of students on 12 September can load and persist an unsupported canvas without one warning.
+WHY    `validateProjectFormat()` already identifies the owner's 1920x1880 value and has no caller, so users at a first rehearsal can load and persist an unsupported canvas without one warning.
 READ   [docs/backlog/editor-canvas-1920x1880.md](https://github.com/NoaCG/NoaCG-Studio/blob/745c6f2dcd9ce5e82cc6655c652e08f0568800fd/docs/backlog/editor-canvas-1920x1880.md); [docs/handoffs/2026-09-10-owner-walk-and-the-because-gate.md](https://github.com/NoaCG/NoaCG-Studio/blob/ffe867c267960a551f8540be438f4126ea982b9b/docs/handoffs/2026-09-10-owner-walk-and-the-because-gate.md); src/model/AGENTS.md; src/store/AGENTS.md; src/model/projectFormat.ts; src/model/project.ts; src/store/templateStore.ts; src/store/saveActions.ts; e2e/project-format.spec.ts; scripts/e2e-affected.mjs.
 DELEGATE Resolve the owning worktree's absolute path, reproduce with a synthetic saved project whose template is 1920x1880, and write exact acceptance assertions before invoking the Codex rescue workflow. Give Codex literal absolute paths to the files above and permission only to edit those paths. The owning session reviews the data-loss boundary, runs the browser proof, records the outcome, and lands. If Codex is unavailable, continue on opus high.
 DO     1. Rename the branch to `claude/cc-validate-project-format` and confirm it. 2. Reproduce the silent load and save on current main; record the observed result before diagnosis. 3. Put one reusable validation boundary at the narrowest load/save seam so autosave, library save, Save As, reopen, and cloud upsert cannot disagree; use the existing validator and keep an invalid record recoverable rather than normalizing or deleting it. 4. Add a visible, plain-language error path and Playwright coverage in the existing project-format spec for invalid load and invalid save, plus regression coverage for valid formats. Update the affected mapping only if the current mapping does not select the spec. 5. Add the under-a-minute acceptance route and advance the finding receipt with exactly what is and is not explained.
@@ -187,7 +187,7 @@ Launch status for this measurement: not launched. The hard constraint forbids Ag
 
 No open question passes the ask-test. The machine has enough information to choose the work, the delegate pools, the non-destructive invalid-format behavior, and the presentation's truthful wording. Real hardware, hosted-origin Local Network Access, and owner taste remain recorded for later, but none blocks CA-C.
 
-Pick: DELEGATE-FIRST - CA fixes the teaching artifact through Antigravity, CB drains machine work from the owner's list through Codex, and CC protects the rehearsal's saved graphics through Codex.
+Pick: DELEGATE-FIRST - CA fixes the deck through Antigravity, CB drains machine work from the owner's list through Codex, and CC protects the rehearsal's saved graphics through Codex.
 
 ## The morning report
 

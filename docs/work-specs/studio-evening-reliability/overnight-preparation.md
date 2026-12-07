@@ -169,7 +169,7 @@ Do not cancel another checkout's jobs or reclaim its processes. No new agent del
 Automated verification of the corrected product is complete. Physical gates require the original three clips,
 recorded ATEM audio, actual receiving-host rehearsal and two devices. Supply an isolated test
 build before the operator follows the rehearsal checklist; these controls are not deployed.
-The historical home-edit incident still needs the student's account/time/home-browser evidence.
+The historical home-edit incident still needs the affected user's account/time/home-browser evidence.
 Keep release verification failing until the physical acceptance gates pass; this is an evidence
 boundary, not a request for another permission mark.
 

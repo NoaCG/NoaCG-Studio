@@ -9,7 +9,7 @@ delivered.
 ## Bottom line
 
 - **Proven:** OGraf export (machine-verified across the catalog, plays in SuperFly's ograf-server and
-  SPX 1.4.1), and the CasparCG + NoaCG Bridge path, production-proven in school and student studio
+  SPX 1.4.1), and the CasparCG + NoaCG Bridge path, production-proven in small studio
   productions since August 2026.
 - **Strong design, never used in a show:** the Production Data API, which is the right foundation for
   live results.
@@ -37,7 +37,7 @@ ordinary users, and those are the ones worth doing.
 | Lists of parties, candidates, regions | Line lists (`label \| value` per line) joined into line fields | machine-verified | No row binding of objects (deferred on purpose, `PRODUCTION_DATA_PLAN.md` §10.7) | fine for now |
 | Operator control | One dashboard on three surfaces, PVW/PGM, keyboard Take/Update/Next/Out, live actions from each graphic's states, multi-operator hosted page | production-proven for Take/Out via Bridge | No operator identity or cue locking; a shared 50 commands / 5 s cap per production | small |
 | Newsroom and automation (MOS, Sofie, Mosart, iNews, OpenMedia, Octopus) | None | - | Not built | major |
-| Output to the studio chain | `/output` in CasparCG through the Bridge, 720p to 4K at 25/30/50/60 | production-proven at school scale | SDI fill and key through a DeckLink never tested; no 59.94/29.97; no video-wall canvases; no ATEM | small (test) to medium |
+| Output to the studio chain | `/output` in CasparCG through the Bridge, 720p to 4K at 25/30/50/60 | production-proven at small-studio scale | SDI fill and key through a DeckLink never tested; no 59.94/29.97; no video-wall canvases; no ATEM | small (test) to medium |
 | Surviving faults on air | Output and operator-page reload recovery, real CasparCG restart recovery, 30 s catch-up floor, stale-press refusal, offline All out through the Bridge | machine-verified; restart scenario-proven | Every take runs through one cloud database, with a recorded three-minute outage (`docs/PLAYOUT_ISOLATION_RESEARCH.md`); no local runtime, no main/backup, no as-run export, no alerting, no load or show-length test | major |
 | Hosting, security, data protection | Vercel and Supabase; AGPL self-hosting of the database documented | - | Hosting region undocumented; no production recipe for the API outside Vercel; no SSO or MFA; no named sub-processor list or DPA; no penetration test | medium |
 | Support | GitHub issues, one maintainer | - | No support organisation, SLA, or continuity beyond one person | not a product gap |
@@ -76,7 +76,7 @@ an as-run export, and the OGraf Server API in both directions.
 
 In order of how much it would change what NoaCG can honestly claim:
 
-1. **Production evidence at broadcast scale.** A real broadcast show, not a school studio, run on
+1. **Production evidence at broadcast scale.** A real broadcast show, not a small studio, run on
    NoaCG and recorded. No amount of code substitutes for this.
 2. **A playout path that does not need the cloud on air.** Cloud for preparation, sync and control;
    a local runtime that keeps the show going. Then main/backup.

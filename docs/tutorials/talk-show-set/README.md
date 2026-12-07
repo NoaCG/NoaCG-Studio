@@ -2,7 +2,7 @@
 
 Five graphics for a 50-minute talk show with a quiz. One host, two contestants, a score between
 them, and a quiz question with four answers. Everything is drawn from plain rectangles and one
-font, on purpose: you can build every file in this folder yourself in a lesson.
+font, on purpose: you can build every file in this folder yourself in one sitting.
 
 Use the set to walk the whole road once:
 
