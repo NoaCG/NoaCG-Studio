@@ -330,8 +330,8 @@ changed signature fails every send from an open page, and 0066 revoked a read re
   where the statement acts on it: after `table`, `into`, `update`, `delete from`, `references`,
   `truncate` or `view`, or the `on` of a policy, trigger, index, rule, grant or revoke, not where a
   policy or view only reads it. Any client name in a `drop`, `grant` or `revoke` list counts.
-  `NOT_LIVE_CALLS` names the one call a live page holds but never makes (`audience_vote`), with its
-  evidence. `npm run check:live-surface` prints the whole surface. Files before
+  Nothing reached is left out by name: a call only the join page makes (`audience_vote`) lives in
+  `src/audience/joinClient.ts`, which no live page imports. `npm run check:live-surface` prints the whole surface. Files before
   `FIRST_LIVE_SAFE_MIGRATION` answer the header rule for the server half only; the hold counts both.
 
 **The record.** `scripts/live-surface.json` lists every client name `main` has called, so a call a

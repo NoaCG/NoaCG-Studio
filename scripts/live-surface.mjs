@@ -20,8 +20,9 @@
 //   reaches the declaration `a` and what it names, plus the module's load-time code. The
 //   production page imports src/templates through shared modules, and per file every editor and
 //   library call would be surface. A module this cannot read with confidence (JSX text, a name it
-//   did not find) is reached whole, which only ever adds. NOT_LIVE_CALLS names the one call left
-//   out with its proof.
+//   did not find) is reached whole, which only ever adds. Nothing reached is left out by name: a
+//   call only another page makes lives in a module only that page imports (the join page's vote,
+//   src/audience/joinClient.ts).
 // - A CALL is a string in reached code naming a function a migration creates (`rpc('x')`, a
 //   wrapper's `call('x')`, a `/rest/v1/rpc/x` URL, or a template such as `${name}_v2` matched
 //   against those functions), a table or view read through `.from('x')`, a REST path or a Realtime
@@ -63,17 +64,6 @@ export const NOT_LIVE = [
   // AI generation is the editor's (import analysis, consent): its routes are not the live surface.
   'api/ai/',
 ];
-/**
- * Calls the live pages' reached code holds but never makes, each with its evidence. Reach is per
- * declaration, so a shared factory brings all its methods: the production page builds the
- * audience client (src/audience/audienceData.ts) for the operator, and that client's `vote` is
- * the join page's. The production page shows the join page only as a preview whose vote is
- * refused (src/components/home/InteractionQuestions.tsx). An entry here can only hide a call, so
- * each needs that proof.
- */
-export const NOT_LIVE_CALLS = {
-  audience_vote: "the join page's vote; the production page's preview of it refuses votes",
-};
 /** Where the record of every client name main has called lives. */
 export const RECORD = 'scripts/live-surface.json';
 const MIGRATIONS = 'supabase/migrations';
@@ -477,7 +467,6 @@ export function clientSurface({ read, list }, entries = LIVE_CLIENTS) {
     if (prefix) built.add(prefix);
   }
   for (const re of fnPatterns) for (const f of db.functions.keys()) if (re.test(f)) functions.add(f);
-  for (const f of Object.keys(NOT_LIVE_CALLS)) functions.delete(f);
   // A table: `.from('x')`, a REST path `/rest/v1/x`, or a Realtime `table: 'x'`, and only in that
   // position: the bare string 'shows' or 'teams' is copy as often as a table.
   const text = reach.texts.join('\n');

@@ -68,7 +68,7 @@ export interface AudienceCapabilities {
 
 /** One refusal, in one voice. A backend that explains precisely why it said no is an oracle,
  *  and the server keeps its answers generic for that reason — so does this. */
-const REFUSED = 'That could not be sent right now.';
+export const REFUSED = 'That could not be sent right now.';
 
 interface JoinRow {
   production_name: string;
@@ -222,7 +222,7 @@ function refusalOf(message: string): SubmitResult {
  * option buttons stayed greyed with no message: the vote was simply lost (studio session,
  * 2026-11-23). A plain request has no file to fetch, and every outcome is an answer, never a throw.
  */
-async function joinWrite(fn: 'audience_vote' | 'audience_submit', args: Record<string, unknown>): Promise<SubmitResult> {
+export async function joinWrite(fn: 'audience_vote' | 'audience_submit', args: Record<string, unknown>): Promise<SubmitResult> {
   const cfg = loadBackendConfig();
   if (!isBackendConfigured(cfg)) return { ok: false, error: REFUSED };
   let res: Response;
@@ -368,17 +368,12 @@ export function createSupabaseAudience(caps: AudienceCapabilities): ObservableAu
       return result;
     },
 
-    async vote(deviceToken, roundId, option, revision): Promise<SubmitResult> {
-      const result = await joinWrite('audience_vote', {
-        p_join_slug: join(),
-        p_device: deviceToken,
-        p_round: roundId,
-        p_option: option,
-        p_revision: revision,
-      });
-      if (result.ok) changed();
-      // Every refusal that says what it is passes through; the rest read as a vote.
-      return result.error === REFUSED ? { ok: false, error: 'That vote could not be counted.' } : result;
+    // A phone's vote is not on this client: the join page votes through src/audience/joinClient.ts,
+    // which only it imports. The production page builds this client for its operator calls and its
+    // preview of the join page, so a vote here would be a call the live pages carry
+    // (scripts/live-surface.mjs). This one refuses without a request.
+    async vote(): Promise<SubmitResult> {
+      return { ok: false, error: 'This audience client does not vote.' };
     },
 
     // ── The operator's half ─────────────────────────────────────────────────────────────────
