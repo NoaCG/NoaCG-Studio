@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import RunIntegrity, { DISK_FLOOR_BYTES, mentionsEnospc, runProblems } from './e2e-run-integrity.mjs';
+import RunIntegrity, { DISK_FLOOR_BYTES, busyPortHint, mentionsEnospc, runProblems } from './e2e-run-integrity.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const roomy = () => ({ bavail: 50 * 1024 ** 2, bsize: 4096 }); // 200 GB free
@@ -73,6 +73,17 @@ test('an unreadable disk is not a problem by itself, and the floor is a real num
   assert.equal(mentionsEnospc({ message: 'Timed out 5000ms' }), false);
   // Linux's inotify limit borrows the code; the disk is fine.
   assert.equal(mentionsEnospc('Error: ENOSPC: System limit for number of file watchers reached'), false);
+});
+
+test('a busy e2e port is answered with what to do, never with adopting the server (#2511)', () => {
+  // Playwright's own wording, as its runner throws it when reuseExistingServer is false.
+  const hint = busyPortHint(new Error('http://127.0.0.1:5174 is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.'));
+  assert.match(hint, /http:\/\/127\.0\.0\.1:5174 is this checkout's e2e port/);
+  assert.match(hint, /dev:worktree/);
+  assert.match(hint, /e2e-runs\.mjs --orphans/);
+  assert.match(hint, /Do not set reuseExistingServer/);
+  assert.equal(busyPortHint(new Error('Timed out waiting 60000ms from config.webServer.')), null);
+  assert.equal(busyPortHint(undefined), null);
 });
 
 test('every Playwright config wires the reporter in', () => {

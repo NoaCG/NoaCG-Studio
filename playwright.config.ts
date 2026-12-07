@@ -88,7 +88,13 @@ const appServer = {
     ? `npm run build:e2e && npx vite preview --outDir dist-e2e --host 127.0.0.1 --port ${devPort()} --strictPort`
     : `npm run dev -- --host 127.0.0.1 --port ${devPort()} --strictPort`,
   url: base,
-  reuseExistingServer: !onBuild,
+  // NEVER ADOPT A SERVER (issue #2511). A server already on this port carries the environment of
+  // whoever started it, and the api/ handlers it mounts read SUPABASE_URL and an admin key from
+  // that environment, where no probe inside a page can see them. Reproduced: an adopted
+  // `npm run dev:worktree` server with a clean browser half passed the offline guard while
+  // `e2e/admin.spec.ts` made it read `system_settings` with the admin key. So the suite always
+  // starts its own pinned server, as the configured suite does; a busy port fails the run first.
+  reuseExistingServer: false,
   timeout: onBuild ? 240_000 : 60_000,
   // Pin the suite to OFFLINE mode regardless of the developer's local .env (which may hold real
   // Supabase creds for live testing). Env vars set here take priority over .env files in Vite,
@@ -99,8 +105,8 @@ const appServer = {
   // Render specs stub /api/render/* with page.route, so no real render runs in CI.
   // Every managed AI key is pinned EMPTY so AI-adjacent specs exercise the offline
   // stub providers deterministically. Gateway-backed specs mock /api/ai/generate.
-  // NOTE: none of this applies when reuseExistingServer adopts a server someone else
-  // already started - that path is guarded by globalSetup above, not by this env block.
+  // The suite never adopts a server someone else started (reuseExistingServer above), so this
+  // env block is what every run's server holds; globalSetup reads it back to prove it.
   // The preview's rebuild debounce is 350 ms for authoring (it stops a rebuild per keystroke
   // in the code editor) and 50 ms here. Every spec waits on the iframe's `data-doc-rev`
   // stamp rather than sleeping, so this shortens the WAIT without changing what any spec
@@ -182,9 +188,8 @@ export default defineConfig({
     ...(process.env.NOACG_E2E_TRACE ? [['./scripts/e2e-trace-reporter.mjs']] : []),
     ['./scripts/e2e-run-integrity.mjs'],
   ] as ReporterDescription[],
-  // Refuses to run against an already-running dev server that is not offline-pinned. The
-  // webServer.env below only applies when Playwright STARTS the server; reuseExistingServer
-  // adopts an existing one as-is, silently skipping every pin. See e2e/_offline-guard.ts.
+  // Reads the started server's pins back out of a page and refuses a run they did not reach.
+  // See e2e/_offline-guard.ts.
   globalSetup: './e2e/_offline-guard.ts',
   use: {
     baseURL: base,

@@ -272,8 +272,9 @@ are in `e2e/AGENTS.md`.
   start, trust Vite's own banner in `preview_logs` over any reported port. A measurement against
   someone else's source is not a measurement.
 - **A dev server on this checkout's port blocks this checkout's e2e runs** until it is stopped.
-  The guard's port check refuses them on purpose, because Playwright would otherwise adopt that
-  server and its env instead of starting one with the offline-pinned vars. So a sweep session and
+  The guard's port check refuses them early, because the suites never adopt a server they did not
+  start (its api/ handlers could hold a real backend and admin key, #2511) and would fail on the
+  busy port anyway. So a sweep session and
   a suite session in the same worktree are mutually exclusive: stop the server before running
   specs.
 

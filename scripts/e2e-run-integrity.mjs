@@ -26,6 +26,26 @@
 // stubbed disk.
 import { statfsSync } from 'node:fs';
 
+const BUSY_PORT = /^(?:Error: )?(\S+) is already used, make sure that nothing is running on the port/m;
+
+/**
+ * What to do when Playwright refuses a busy port, or null for any other error. No suite adopts a
+ * server it did not start (issue #2511): one started by hand holds whoever started it's backend
+ * and admin key in its api/ handlers, where no check can read them. Playwright's own message ends
+ * "or set reuseExistingServer:true", which is that hole, so the run says what to do instead.
+ */
+export function busyPortHint(error) {
+  const match = BUSY_PORT.exec(String(error?.message ?? error ?? ''));
+  if (!match) return null;
+  return (
+    `\n${match[1]} is this checkout's e2e port and something is already serving it. The suite starts ` +
+    `its own server with the backend and AI keys pinned empty, and never adopts one it did not start ` +
+    `(issue #2511): a server started by hand can hold a real backend and admin key. Stop that server ` +
+    `(a \`npm run dev:worktree\` you started, or preview_stop), or run \`node scripts/e2e-runs.mjs ` +
+    `--orphans\` to find one a killed run left behind, then re-run. Do not set reuseExistingServer.\n`
+  );
+}
+
 /** Below this much free space at the end of a run, the run is about the disk, not the product. */
 export const DISK_FLOOR_BYTES = 1024 ** 3;
 
@@ -134,6 +154,8 @@ export default class RunIntegrity {
 
   onError(error) {
     if (mentionsEnospc(error)) this.enospc = true;
+    const hint = busyPortHint(error);
+    if (hint) console.error(hint);
   }
 
   onEnd(result) {

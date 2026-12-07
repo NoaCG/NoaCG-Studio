@@ -1,22 +1,20 @@
 // globalSetup for the offline e2e suite: refuse to run against a dev server that is not
 // pinned to offline mode.
 //
-// THE HOLE THIS CLOSES. playwright.config.ts pins the suite offline through `webServer.env`
-// (empty Supabase creds, empty AI key and proxy). That env is only applied when PLAYWRIGHT
-// STARTS the server. With `reuseExistingServer: true` a server someone already started on
-// this checkout's port is adopted as-is and every pin is silently skipped - so a developer's
-// real .env decides what the suite runs against, while the config still reads as if it had
-// pinned it. The failure is quiet and confusing: backend-sensitive specs fail because the
-// visitor is signed out, and AI specs stop exercising the offline stub providers the video
-// specs depend on. The config comment already says a real key "must never leak into the
-// suite"; a reused server is exactly how it does.
+// WHAT IT GUARDS NOW. playwright.config.ts pins the suite offline through `webServer.env` (empty
+// Supabase creds on both halves, empty AI keys and proxy). Until issue #2511 both offline configs
+// ran with `reuseExistingServer: true`, so a server someone had already started on this checkout's
+// port was adopted as-is and every pin was skipped. This guard was the answer to that, and it can
+// only judge what a page can read: the browser's `VITE_` half and the AI config the api answers.
+// The api/ handlers' own SUPABASE_URL and admin key live in the server process and are invisible
+// from here - reproduced on 2026-12-07, an adopted `npm run dev:worktree` server with a clean
+// browser half passed this guard while `e2e/admin.spec.ts` made it read `system_settings` with
+// the admin key. So the configs no longer adopt at all: every run drives a server Playwright
+// started with the pins, and a busy port fails the run before this file runs.
 //
-// WHAT IT ACTUALLY DOES, AND WHEN. Measured, not assumed: globalSetup runs AFTER webServer,
-// so in a normal run the server IS already listening by the time this executes - Playwright
-// started it moments earlier. The guard therefore probes on every run and cannot tell "the
-// one Playwright just started" from "a foreign one it reused". It does not need to: it reads
-// the env the server actually serves, which is pinned in the first case and whatever the
-// developer's .env said in the second. Correct either way.
+// It still reads the pins back on every run, because the server Playwright starts is not
+// pinned by the config alone: vite.config.ts fills in anything missing from the environment
+// files, so a pin someone drops from the config would be filled from there without a sound.
 //
 // The early return covers only the case where nothing is listening at all (webServer failed,
 // or a future Playwright reorders the phases); it is not the common path.
@@ -38,7 +36,7 @@ const MUST_BE_EMPTY = [
 
 /**
  * Keys playwright.config.ts pins ON. Checking only MUST_BE_EMPTY left the guard blind in one
- * direction: an adopted server started as a plain `npm run dev` has every pinned-empty key
+ * direction: a server started as a plain `npm run dev` (adopted, before #2511) has every pinned-empty key
  * empty already, so it passes - while VITE_RENDER_API, which the config pins to '1', is unset.
  * `ExportSurface` then renders no RenderPanel AT ALL (src/render/config.ts is the one feature
  * detection point), so twelve specs fail with "element(s) not found" against a DOM that never
@@ -128,8 +126,11 @@ export default async function offlineGuard(): Promise<void> {
 
 async function guardServer(base: string): Promise<void> {
 
+  // ANSWERED AT ALL, not answered 2xx (#2511, as e2e/_configured-guard.ts): Playwright admits a
+  // `webServer` on any status from 200 to 403, so reading a 401 at `/` as "no server" would skip
+  // every check on the server the run is about to drive. Only a connection error means none.
   const alreadyRunning = await fetch(base, { method: 'GET', signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) })
-    .then((r) => r.ok)
+    .then(() => true)
     .catch((error: unknown) => {
       if (error instanceof Error && error.name === 'TimeoutError') {
         throw new Error(`Offline guard readiness probe timed out after ${PROBE_TIMEOUT_MS}ms at ${base}.`, { cause: error });
@@ -186,11 +187,9 @@ async function guardServer(base: string): Promise<void> {
     : '';
   throw new Error(
     `Refusing to run the offline e2e suite against a server that is not offline-pinned.\n\n` +
-      `A dev server is already listening on ${base}, so Playwright reused it ` +
-      `(reuseExistingServer) and webServer.env was never applied. Its env does not match the ` +
-      `pins:\n\n${detail}${managed}\n\n` +
-      `Stop that server and re-run, so Playwright starts its own pinned one.\n` +
-      `(Started via the preview tools? Stop it there. This checkout's port comes from ` +
-      `scripts/dev-port.mjs.)`,
+      `The server at ${base} does not hold the pins the config gives the server it starts:\n\n` +
+      `${detail}${managed}\n\n` +
+      `They are pinned in webServer.env (playwright.config.ts, playwright.catalog.config.ts). A pin ` +
+      `dropped there is filled in by vite.config.ts from the environment files; restore it and re-run.`,
   );
 }

@@ -54,7 +54,9 @@ export default defineConfig({
     // The port is passed so the server reserves exactly the number this config waits on.
     command: `npm run dev -- --host 127.0.0.1 --port ${devPort()} --strictPort`,
     url: base,
-    reuseExistingServer: true,
+    // Never adopts a server someone else started: its api/ handlers would hold that person's
+    // backend and admin key, which the offline guard cannot see (issue #2511, playwright.config.ts).
+    reuseExistingServer: false,
     timeout: 60_000,
     // The SAME offline pin as playwright.config.ts, including the managed AI keys - the
     // offline guard reads the server's real env, so a checkout with a local .env fails the
