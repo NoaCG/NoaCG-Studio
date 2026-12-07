@@ -284,7 +284,8 @@ export async function stageMessage(
     let made: { shows: Show[]; cueId: string | null; error: string | null };
     let failure: string | null;
     if (sample && sampleCue && sameCue(d.storedCue(show.id, sample), sampleCue)) {
-      // Checked again where it is written: refused when its text moved, then it is a new cue.
+      // Checked again where it is written: refused when its text (label, note, values) moved, then
+      // it is a new cue. A non-text edit only the stored record has yet is not seen there.
       made = write(sample, cueFieldsKey(sampleCue));
       failure = made.error === RUNDOWN_CHANGED ? RUNDOWN_CHANGED : await save(made);
       // The refusal a commit reports may be another write's: the sample holding this receipt landed.
