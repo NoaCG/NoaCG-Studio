@@ -23,6 +23,11 @@
 // THE ACCOUNT QUESTION WHEN A PRODUCTION OPENS (#2128): the chip's panel opening by itself, once,
 // and an empty production following a sign-in into the account. Offline the chip renders nothing.
 // covers: src/components/home/{signInAtOpen,useSignInCarry}.ts
+//
+// READS ONLY ACCOUNTS MAY MAKE (#2800): a signed-out production page and its OBS dock take the
+// signed-out answer themselves; only a real project refuses the read, so only it can show none is made.
+// covers: src/backend/{supabase,partialWrites}.ts, src/components/home/useAutoPublish.ts
+// covers: src/control/productionDataApi.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -31,6 +36,7 @@ import { bootstrapGraphic, openWorkingGraphicInEditor } from '../_create';
 import { chooseType, pickDesign } from '../_browse';
 import { chooseNoacgAgent } from '../_ai-step';
 import { ACCOUNT_IS_FOR, NO_ACCOUNT_NEEDED } from '../../src/components/auth/accountCopy';
+import { awaitDurableReady, settleDurableWrites } from '../_durable';
 
 // Era 5.6 — the open editor. With a backend CONFIGURED, an anonymous visitor can still do the whole
 // core workflow (create → preview → export) with no account; only the account features (cloud sync,
@@ -302,6 +308,36 @@ test.describe('anonymous visitor (open editor)', () => {
     await lookup.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page.locator('.auth-card')).toBeVisible();
     await expect(page.locator('.auth-card').getByTestId('auth-reason')).toContainText('control panel');
+  });
+
+  test('signed out, a published production page and its OBS dock ask nothing only accounts may read', async ({ page }) => {
+    // #2800: each of these was refused (permission denied) and logged as a database ERROR on every
+    // load of a signed-out page, the OBS dock among them, burying real errors in a show's logs.
+    const accountsOnly = /\/rest\/v1\/(rpc\/(partial_writes_state|auto_publish_state)|documents|control_shows|team_productions|teams|team_members)\b/;
+    await page.goto('/app');
+    await dismissWizard(page);
+    await awaitDurableReady(page);
+    const id = await page.evaluate(async () => {
+      const { createShowNamed, upsertShow } = await __noacgImport('/src/model/shows.ts');
+      const show = createShowNamed('Published Show');
+      upsertShow({ ...show, hostedSlug: 'signed-out-probe' });
+      return show.id as string;
+    });
+    await settleDurableWrites(page);
+    for (const [view, shown] of [['production', 'production-page'], ['dock', 'live-dock']] as const) {
+      const asked: string[] = [];
+      const record = (request: { url: () => string }) => { if (accountsOnly.test(request.url())) asked.push(request.url()); };
+      page.on('request', record);
+      // The page's own reads open to signed-out pages (the panel list) say it has asked what it asks
+      // at open, so a page that had not loaded yet cannot pass for a quiet one.
+      const opened = page.waitForRequest(/\/rest\/v1\/rpc\/panel_list/);
+      await page.goto(`/app#/${view}/${id}`);
+      await expect(page.getByTestId(shown)).toBeVisible();
+      await opened;
+      await page.waitForLoadState('networkidle');
+      page.off('request', record);
+      expect(asked, `${view}: reads granted to accounts only`).toEqual([]);
+    }
   });
 
   test('a dead reset link says so, and offers a new one', async ({ page }) => {

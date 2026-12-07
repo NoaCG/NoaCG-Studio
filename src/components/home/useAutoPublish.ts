@@ -7,7 +7,7 @@
 // changes). Decides nothing about air; it hands the publisher the browser and reports its view.
 
 import { useEffect, useRef, useState } from 'react';
-import { getSupabase } from '../../backend/supabase';
+import { getSupabase, hasSession } from '../../backend/supabase';
 import { catchUpRecord, confirmedRevision, storedRevision } from '../../backend/savedRevision';
 import { onSyncState } from '../../backend/syncController';
 import { subscribeTeamState, getTeamState } from '../../backend/teamProductions';
@@ -34,7 +34,8 @@ async function readSwitch(): Promise<boolean> {
  *  the function (no guard installed) is off, and so is `partial_writes` off (#2670 step 4). */
 async function readSwitchKnown(): Promise<boolean | null> {
   const sb = await getSupabase();
-  if (!sb) return false;
+  // Signed out it is off: the server grants the read to accounts only (#2800).
+  if (!sb || !(await hasSession(sb))) return false;
   const { data, error } = await sb.rpc('auto_publish_state');
   if (error) return error.code === 'PGRST202' ? false : null;
   return automaticUpdatesOn(data, () => partialWritesKnown());
@@ -43,7 +44,8 @@ async function readSwitchKnown(): Promise<boolean | null> {
 /** The record's revision and the published one, or null when either cannot be read. */
 async function readRevisions(show: Pick<Show, 'id' | 'teamId'>): Promise<{ rev: number; published: number | null } | null> {
   const sb = await getSupabase();
-  if (!sb) return null;
+  // Signed out neither can be read: both are granted to accounts only (#2800).
+  if (!sb || !(await hasSession(sb))) return null;
   // The publisher's 30 s check (a fixed-period read, live-publishing G4 section 11): a personal
   // record's revision alone, in a shape of its own; a team record's as `storedRevision` reads it.
   const revisionOnly = async () => {

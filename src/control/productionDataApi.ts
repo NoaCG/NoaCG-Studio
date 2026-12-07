@@ -24,7 +24,7 @@
 // slug the very same page already holds, which can play, stop and clear graphics. It grants no
 // capability the operator does not already have.
 
-import { getSupabase } from '../backend/supabase';
+import { getSupabase, hasSession } from '../backend/supabase';
 import { boundPressFailure, rpcFailure, type BoundPressFailure } from './failedSends';
 
 export type { BoundPressFailure };
@@ -32,7 +32,8 @@ export type { BoundPressFailure };
 /** The owner's own data key for a production, or null (not published, no backend, not owner). */
 export async function productionDataKey(showId: string): Promise<string | null> {
   const sb = await getSupabase();
-  if (!sb) return null;
+  // Signed out there is no owner to read it (#2800).
+  if (!sb || !(await hasSession(sb))) return null;
   const { data, error } = await sb.from('control_shows').select('data_key').eq('id', showId).maybeSingle();
   if (error || !data) return null;
   return ((data as { data_key: string | null }).data_key ?? null) || null;
