@@ -15,7 +15,6 @@ import { parseAnimData } from '../blocks/animData';
 import { detectPrefix } from '../model/structure';
 import type { SpxTemplate } from '../model/types';
 import { DATA_SOURCE_CLASS } from '../templates/shared/base';
-import { startTimeField } from '../control/liveDock';
 
 /** The field types whose value becomes VISIBLE TEXT, so driving them can be observed on the
  *  screen. A `filelist` points at a picture that does not exist here, and a colour or a
@@ -63,7 +62,7 @@ export const TEXT_FTYPES = new Set(['textfield', 'textarea', 'number', 'hidden']
  * declaration is an ordinary invisible field, which is the defect this whole check exists for.
  *
  * The THIRD shape is the text holder a countdown reads its start time from (shared/clock.ts
- * `clockTargetSeconds`, found by src/control/liveDock.ts `startTimeField`), for the numeric one's
+ * `clockTargetSeconds`, found by `startTimeField` below), for the numeric one's
  * reason. "19:30" is painted as the hours, minutes and seconds left until then, and the catalog default is EMPTY ("count the duration instead"), so no value of
  * it is ever on screen. It is a text field only because a time is not a number. All six
  * starting-soon designs with a start time were told it "reaches no pixels" (#929).
@@ -71,6 +70,15 @@ export const TEXT_FTYPES = new Set(['textfield', 'textarea', 'number', 'hidden']
 function declaredInputOnly(doc: Document, startTime: string | null, field: SpxTemplate['fields'][number]): boolean {
   if (!doc.getElementById(field.field)?.classList.contains(DATA_SOURCE_CLASS)) return false;
   return field.ftype === 'number' || field.ftype === 'hidden' || field.field === startTime;
+}
+
+/**
+ * The start-time field a countdown reads (shared/clock.ts `clockTargetSeconds`), from the code it
+ * emits. The same reading as src/control/liveDock.ts `startTimeField`, which validation may not
+ * import (.dependency-cruiser.cjs); a change to what clock.ts emits changes both.
+ */
+function startTimeField(js: string): string | null {
+  return /function clockTargetSeconds\(\)\s*\{\s*var text = clockFieldText\('([A-Za-z0-9_-]+)'\)/.exec(js)?.[1] ?? null;
 }
 
 /** A cell a runtime reads as a figure: one `parseFloat` takes ("42", "-3.5", "12 %", "1,234"). */
