@@ -104,7 +104,7 @@ npx @noacg/cli save ./football-scoreboard
 
 | Command | What it does |
 |---|---|
-| `doctor` | Which browser and which NoaCG deployment (`NOACG_URL`) this tool will use, the bridge version it found, and whether a key is held - plus a line for an installed plugin whose skill is behind this CLI, and one for a CLI behind npm's `latest`. Both silent when there is nothing to update. |
+| `doctor` | Which browser and which NoaCG deployment (`NOACG_URL`) this tool will use, the bridge version it found, and whether a key is held - plus a line for each folder copy of the skill a session started here loads, one for an installed plugin whose skill is behind this CLI, and one for a CLI behind npm's `latest`. Both silent when there is nothing to update. |
 | `types` | The graphic types the deployment knows: fields, operator events, designs, neutral scaffold. |
 | `scaffold --type <id> [--design <id>\|neutral] [--name N] [--set key=value]... --out <dir>` | A complete, valid package from a type: a catalog chassis or the NEUTRAL scaffold (fields, machine, controls and runtime on a plain spine). |
 | `scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>` | A typeless graphic with exactly the fields you declare. |

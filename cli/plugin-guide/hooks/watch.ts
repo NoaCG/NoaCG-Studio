@@ -264,7 +264,9 @@ function invocationsIn(line: string, cwd: string, escapes: boolean): Invocation[
 }
 
 const HEADER = /^(OK|FAIL) - \d+ error\(s\)/
-const REGENERATED = /^Regenerated the package in (.+?)(?: \(the generated half was stale[^)]*\))?\.\s*$/
+// The suffix is the note a CLI adds when it rewrote generated files from edited sources: today's
+// wording, and the parenthesis CLIs before it printed.
+const REGENERATED = /^Regenerated the package in (.+?)(?:: the OGraf files now match your edited sources| \(the generated half was stale[^)]*\))?\.\s*$/
 const SCREENSHOTS = /^Screenshots: (.+?)(?:, |$)/
 const SHOT_FAILED = /^Screenshots stopped part way:/
 const STATE_FRAME = /^(off|onair|stress):$/

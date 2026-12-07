@@ -201,3 +201,98 @@ export function installedPlugins(): InstalledPlugin[] {
   }
   return out;
 }
+
+/** A copy of the NoaCG skill sitting in a skills FOLDER rather than in a plugin: the way the
+ *  setup and the cold-start trials hand an agent the skill (`.claude/skills/noacg-graphic/`,
+ *  Codex's `.agents/skills/noacg-graphic/`). */
+export interface FolderSkill {
+  /** The harness that loads a skill from this folder. */
+  harness: string;
+  /** `project` for a folder a session started in or under this directory loads; `personal` for
+   *  the one every session of that harness loads. */
+  scope: 'project' | 'personal';
+  /** The CLI version the copy pins (`@noacg/cli@X.Y.Z` in its text), or null when it pins none. */
+  version: string | null;
+  /** The skill folder on disk. */
+  path: string;
+}
+
+/** Where each harness reads skill folders, project-relative and personal. */
+const SKILL_FOLDERS: { harness: string; project: string; personal: () => string[] }[] = [
+  {
+    harness: 'Claude Code',
+    project: path.join('.claude', 'skills'),
+    personal: () => [path.join(process.env.CLAUDE_CONFIG_DIR?.trim() || path.join(homedir(), '.claude'), 'skills')],
+  },
+  {
+    harness: 'Codex',
+    project: path.join('.agents', 'skills'),
+    personal: () => [
+      path.join(homedir(), '.agents', 'skills'),
+      path.join(process.env.CODEX_HOME?.trim() || path.join(homedir(), '.codex'), 'skills'),
+    ],
+  },
+];
+
+const PIN = /@noacg\/cli@(\d+\.\d+\.\d+)/;
+
+/** The pinned version when `dir` holds the NoaCG skill (its frontmatter names it `graphic` or
+ *  `noacg-graphic` and its text names the CLI), `undefined` when it holds another skill. */
+function folderSkillVersion(dir: string): string | null | undefined {
+  let text: string;
+  try {
+    text = readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
+  } catch {
+    return undefined;
+  }
+  const name = /^---[\s\S]*?^name:\s*["']?([\w-]+)/m.exec(text)?.[1];
+  if ((name !== 'graphic' && name !== 'noacg-graphic') || !/\bnoacg\b/i.test(text)) return undefined;
+  const pin = PIN.exec(text)?.[1];
+  if (pin) return pin;
+  try {
+    return PIN.exec(readFileSync(path.join(dir, 'references', 'setup.md'), 'utf8'))?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every NoaCG skill copy in a skills folder that a session started in `cwd` would load: the
+ * project folders of `cwd` and each directory above it, then the personal ones. This is the
+ * answer to "which skill is this session following" that the plugin list alone cannot give: three
+ * trial agents were handed a current project copy, read `doctor` call their stale PLUGIN out of
+ * date, and took it to mean their own instructions were (issue #769).
+ */
+export function folderSkills(cwd = process.cwd()): FolderSkill[] {
+  const out: FolderSkill[] = [];
+  const seen = new Set<string>();
+  const look = (harness: string, scope: FolderSkill['scope'], skillsDir: string) => {
+    for (const name of dirNames(skillsDir)) {
+      const dir = path.join(skillsDir, name);
+      if (seen.has(dir)) continue;
+      const version = folderSkillVersion(dir);
+      if (version === undefined) continue;
+      seen.add(dir);
+      out.push({ harness, scope, version, path: dir });
+    }
+  };
+  // No home directory to speak of (a service account) leaves only the project folders.
+  const personalOf = (f: (typeof SKILL_FOLDERS)[number]): string[] => {
+    try {
+      return f.personal().map((dir) => path.resolve(dir));
+    } catch {
+      return [];
+    }
+  };
+  const personal = new Set(SKILL_FOLDERS.flatMap(personalOf));
+  for (const f of SKILL_FOLDERS) {
+    for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+      const skillsDir = path.join(dir, f.project);
+      // A home directory's `.claude/skills` is the personal folder, reported as that below.
+      if (!personal.has(skillsDir)) look(f.harness, 'project', skillsDir);
+      if (path.dirname(dir) === dir) break;
+    }
+  }
+  for (const f of SKILL_FOLDERS) for (const dir of personalOf(f)) look(f.harness, 'personal', dir);
+  return out;
+}

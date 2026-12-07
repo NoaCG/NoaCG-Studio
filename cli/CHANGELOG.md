@@ -34,6 +34,15 @@ A first session is smoother:
   delete the word.
 - `noacg types` never prints a line wider than the terminal. A narrow one gets one block per type.
 - When `noacg doctor` fails, its last line starts `NOT READY:` and names the fix.
+- `noacg doctor` lists each copy of the skill in a skills folder that a session started there
+  loads (`.claude/skills`, `.agents/skills`, or your personal one) with its version, and labels
+  the installed plugin's row `skill plugin`. An old plugin no longer reads as if the skill you
+  are following were out of date.
+- After you edit a package's sources, `noacg validate` says the OGraf files now match them. It
+  used to call the generated half stale, which read as a fault.
+- A name field with a short default (`ALEX`) is stressed with a long real name in the stress
+  frame, where doubling it stressed nothing. `scaffold --name` also renames the comments at the
+  top of the CSS and JS files. Both need a NoaCG deployment that has this change.
 
 ## 0.12.4 - 2026-10-30
 

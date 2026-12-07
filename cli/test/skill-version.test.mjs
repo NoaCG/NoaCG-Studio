@@ -21,7 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { installedPlugins } from '../dist/skillVersion.js';
+import { folderSkills, installedPlugins } from '../dist/skillVersion.js';
 import { isBehind } from '../dist/npmLatest.mjs';
 
 const DIST = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
@@ -145,11 +145,15 @@ test('isBehind orders releases and refuses everything it cannot order', () => {
 /** `noacg doctor` against the fake config directories under `home` and the planted `latest` in
  *  `cache`. Its browser cannot exist: doctor reports it as missing and never opens one, so a run
  *  costs no browser launch and no network. */
-function runDoctor(home, cache) {
+function runDoctor(home, cache, cwd = home) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [path.join(DIST, 'index.js'), 'doctor'], {
+      cwd,
       env: {
         ...process.env,
+        // The personal skill folders live under the home directory: never this machine's own.
+        HOME: home,
+        USERPROFILE: home,
         CLAUDE_CONFIG_DIR: home,
         CODEX_HOME: path.join(home, 'no-codex'),
         NOACG_CLI_LATEST_CACHE_FILE: cache,
@@ -176,14 +180,14 @@ test('doctor names the stale install and the command that fixes it', async (t) =
   const run = () => runDoctor(home, cache);
 
   const stale = await run();
-  assert.match(stale.stdout, /skill {8}0\.2\.0 in Claude Code, but this CLI ships /);
+  assert.match(stale.stdout, /skill plugin 0\.2\.0 in Claude Code, but this CLI ships /);
   assert.match(stale.stdout, /run: claude plugin marketplace update noacg-studio && claude plugin update noacg@noacg-studio/);
   assert.doesNotMatch(stale.stdout, /^update /m, 'the CLI matches the planted latest, so it says nothing about itself');
 
   // The same run with the version the CLI ships: no row at all.
   await fs.writeFile(path.join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'noacg', version }));
   const current = await run();
-  assert.doesNotMatch(current.stdout, /^skill /m, 'matching versions print nothing');
+  assert.doesNotMatch(current.stdout, /^skill/m, 'matching versions print nothing');
   assert.equal(current.code, stale.code, 'a version row never changes the exit code');
 
   // The ordinary machine: the CLI and the plugin were installed on the same day and are equally
@@ -193,7 +197,7 @@ test('doctor names the stale install and the command that fixes it', async (t) =
   // The CLI itself is not told to move to npm's latest: it already runs what the plugin runs, and a
   // newer CLI is what the plugin's launcher would skip. Updating the plugin comes first.
   const bothOld = await run();
-  assert.match(bothOld.stdout, new RegExp(`^skill {8}${version.replace(/\./g, '\\.')} in Claude Code, but npm's latest is 9\\.9\\.9`, 'm'));
+  assert.match(bothOld.stdout, new RegExp(`^skill plugin ${version.replace(/\./g, '\\.')} in Claude Code, but npm's latest is 9\\.9\\.9`, 'm'));
   assert.doesNotMatch(bothOld.stdout, /^update /m, 'the CLI matches the plugin, so it is not told to move');
   assert.doesNotMatch(bothOld.stdout, /@latest/);
 });
@@ -258,4 +262,58 @@ test('a doctor that is not ready ends with one line naming what failed and the f
   const last = stdout.trimEnd().split('\n').pop();
   // runDoctor points NOACG_BROWSER at a file that does not exist, so the line names that setting.
   assert.match(last, /^NOT READY: NOACG_BROWSER \(.*no-such-browser\) does not start a browser\. Point it at a Chromium executable, or unset it/);
+});
+
+/** A skill folder as the setup and the trials hand it over: SKILL.md with its front matter, and
+ *  the CLI pin in its text, the way cli/scripts/build-skill.mjs stamps every copy. */
+async function plantFolderSkill(skillsDir, { folder = 'noacg-graphic', name = 'graphic', pin } = {}) {
+  const dir = path.join(skillsDir, folder);
+  await fs.mkdir(dir, { recursive: true });
+  const pinLine = pin ? `Run \`npx -y @noacg/cli@${pin} <command>\` when nothing is installed.\n` : '';
+  await fs.writeFile(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: Make a NoaCG graphic.\n---\n\n# Make a NoaCG graphic\n\n${pinLine}`);
+  return dir;
+}
+
+test('folder copies of the skill: project ones up the tree, personal ones, never another skill', async (t) => {
+  const home = await tempDir(t, 'folders');
+  const project = path.join(home, 'work', 'show');
+  const nested = path.join(project, 'graphics');
+  await fs.mkdir(nested, { recursive: true });
+  const claudeCopy = await plantFolderSkill(path.join(project, '.claude', 'skills'), { pin: '0.12.4' });
+  const codexCopy = await plantFolderSkill(path.join(project, '.agents', 'skills'), { name: 'noacg-graphic', pin: '0.11.0' });
+  const personal = await plantFolderSkill(path.join(home, 'claude', 'skills'), { folder: 'mine' });
+  // Another skill in the same folder, and one that only borrows the name, are not the NoaCG skill.
+  await plantFolderSkill(path.join(project, '.claude', 'skills'), { folder: 'other', name: 'other', pin: '1.0.0' });
+
+  const before = { h: process.env.HOME };
+  process.env.HOME = home;
+  t.after(() => { if (before.h === undefined) delete process.env.HOME; else process.env.HOME = before.h; });
+  const copies = await withHomes(path.join(home, 'claude'), path.join(home, 'codex'), () => folderSkills(nested));
+  assert.deepEqual(copies, [
+    { harness: 'Claude Code', scope: 'project', version: '0.12.4', path: claudeCopy },
+    { harness: 'Codex', scope: 'project', version: '0.11.0', path: codexCopy },
+    { harness: 'Claude Code', scope: 'personal', version: null, path: personal },
+  ]);
+});
+
+test('doctor names the skill copy a session started here follows, beside the plugin (#769)', async (t) => {
+  // The trial's confusion, planted: a current project copy, and an old plugin on the machine.
+  const home = await tempDir(t, 'doctor-folder');
+  const { version } = JSON.parse(await fs.readFile(path.join(DIST, '..', 'package.json'), 'utf8'));
+  const root = await plantPlugin(home, { dir: '0.2.0', manifest: '.claude-plugin', manifestVersion: '0.2.0' });
+  await plantIndex(home, { 'noacg@noacg-studio': [{ scope: 'user', installPath: root }] });
+  const project = path.join(home, 'show');
+  const copy = await plantFolderSkill(path.join(project, '.claude', 'skills'), { pin: version });
+  const cache = path.join(home, 'latest.json');
+  await fs.writeFile(cache, JSON.stringify({ latest: version, checkedAt: Date.now() }));
+
+  const current = await runDoctor(home, cache, project);
+  assert.ok(current.stdout.includes(`skill folder ${version} for Claude Code sessions started here: ${copy}\n`), current.stdout);
+  assert.match(current.stdout, /^skill plugin 0\.2\.0 in Claude Code, but this CLI ships /m, 'the plugin row says it is the plugin');
+
+  // An old folder copy says so, and where the current one is.
+  await plantFolderSkill(path.join(project, '.claude', 'skills'), { pin: '0.1.0' });
+  const old = await runDoctor(home, cache, project);
+  assert.match(old.stdout, new RegExp(`^skill folder 0\\.1\\.0 for Claude Code sessions started here: .+ - older than this CLI's ${version.replace(/\./g, '\\.')}; replace that folder with .+noacg-graphic$`, 'm'));
+  assert.equal(old.code, current.code, 'a skill row never changes the exit code');
 });
