@@ -268,7 +268,9 @@ per object, before and after the file, replayed from the earlier migrations, so 
 re-create, or a revoke the file grants back as it was (0134's shape), counts as what it nets to.
 
 **What it does not see**: what a replaced function body now answers (that is the old-build leg,
-L4); privileges per overload (they are kept per function name); grants on objects no migration
+L4: a pull request adding a live-path file runs `scripts/surface-legs.mjs` on a local stack, which
+compares the real catalog diff with the kind and proves production's build and the released
+Companion module still work against it); privileges per overload (they are kept per function name); grants on objects no migration
 created, other than what earlier migrations granted. Today the kind is declared and checked only:
 every live-path file still waits for the quiet window ("Live-path migrations wait for a quiet
 window").

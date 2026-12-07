@@ -229,7 +229,7 @@ test('C1: the CI gate passes a repay verdict and prints one fixed annotation per
   for (const l of lines.slice(runAt + 1)) { if (l.trim() !== '' && l.length - l.trimStart().length <= indent) break; body.push(l); }
   const pad = Math.min(...body.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length));
   const script = body.map((l) => l.slice(pad)).join('\n');
-  const green = { BUILD_RESULT: 'success', PLAN_RESULT: 'success', E2E_RESULT: 'skipped', RETRY_RESULT: 'skipped', CATALOG_RESULT: 'skipped', FACTORY_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', EVENT: 'merge_group', CONFIGURED_FLAG: 'false', CONFIGURED_RESULT: 'skipped', CONFIGURED_VERDICT: 'skipped', CAPACITY_REASON: 'r' };
+  const green = { BUILD_RESULT: 'success', PLAN_RESULT: 'success', E2E_RESULT: 'skipped', RETRY_RESULT: 'skipped', CATALOG_RESULT: 'skipped', FACTORY_RESULT: 'success', GUIDED_MOD_RESULT: 'skipped', SURFACE_FLAG: 'false', SURFACE_RESULT: 'skipped', EVENT: 'merge_group', CONFIGURED_FLAG: 'false', CONFIGURED_RESULT: 'skipped', CONFIGURED_VERDICT: 'skipped', CAPACITY_REASON: 'r' };
   const run = (env) => {
     const dir = mkdtempSync(join(tmpdir(), 'repay-gate-'));
     try {
