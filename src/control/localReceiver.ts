@@ -16,6 +16,38 @@ export function hasLocalReceiver(js: string): boolean {
   return js.includes(OPEN);
 }
 
+/** A string as a JS literal that is safe inside an inline <script> (no `</script>` in a name). */
+export function scriptLiteral(value: string): string {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+/** The relay's command path, as text: `function apply(m)` taking one message of the shared
+ *  update/play/stop/next/event/snap vocabulary. The relay block and the OBS event block
+ *  (control/obsEventReceiver.ts) apply a message the same way. With `looks`, an update's appearance
+ *  is applied too, through helpers the relay block defines around it. */
+export function applyMessageJs(looks: boolean): string {
+  return `  function apply(m) {
+    if (!m) return;
+    if (m.t === 'play' && typeof play === 'function') play();
+    else if (m.t === 'stop' && typeof stop === 'function') {
+      var priorQuiet = typeof noacgSoundQuiet !== 'undefined' && noacgSoundQuiet;
+      if (m.sound === false && typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
+      stop();
+      if (m.sound === false && typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(priorQuiet);
+    }
+    else if (m.t === 'next' && typeof next === 'function') next();
+    else if (m.t === 'update' && typeof update === 'function') ${looks ? `{
+      var typeBefore = typeHere();
+      noacgApplyAppearance(m.appearance);
+      given(m.data);
+      update(JSON.stringify(m.data || {}));
+      if (typeHere() !== typeBefore) refit();
+    }` : 'update(JSON.stringify(m.data || {}));'}
+    else if (m.t === 'event' && typeof noacgDispatch === 'function') ${looks ? '{ keepPayloads(); noacgDispatch(m.event, m.payload); }' : 'noacgDispatch(m.event, m.payload);'}
+    else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null);
+  }`;
+}
+
 /** The raw JS block — what the single-file composer appends as an extra body script.
  *  `appearance`: the production holds place and size, so the block applies the appearance a
  *  relay row carries and restores it (docs/work-specs/playout-adjustments/spec.md, phase 1b).
@@ -29,7 +61,7 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
 // applies rows addressed to this graphic — the same update/play/stop/next/event/snap
 // vocabulary every NoaCG control surface speaks. Delete the whole block to opt out.
 (function () {
-  var GRAPHIC = ${JSON.stringify(graphicName)};
+  var GRAPHIC = ${scriptLiteral(graphicName)};
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return; // file:// — no relay
   // Which stream this instance follows: /graphic.html?stream=preview renders the PREVIEW
   // feed; the default is the program feed that goes to air.
@@ -50,26 +82,7 @@ ${looks ? `
     return m && m.t === 'update' && noacgApplyAppearance.readable(m.appearance) ? m.appearance : undefined;
   }
 ` : ''}
-  function apply(m) {
-    if (!m) return;
-    if (m.t === 'play' && typeof play === 'function') play();
-    else if (m.t === 'stop' && typeof stop === 'function') {
-      var priorQuiet = typeof noacgSoundQuiet !== 'undefined' && noacgSoundQuiet;
-      if (m.sound === false && typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(true);
-      stop();
-      if (m.sound === false && typeof noacgSoundSetQuiet === 'function') noacgSoundSetQuiet(priorQuiet);
-    }
-    else if (m.t === 'next' && typeof next === 'function') next();
-    else if (m.t === 'update' && typeof update === 'function') ${looks ? `{
-      var typeBefore = typeHere();
-      noacgApplyAppearance(m.appearance);
-      given(m.data);
-      update(JSON.stringify(m.data || {}));
-      if (typeHere() !== typeBefore) refit();
-    }` : 'update(JSON.stringify(m.data || {}));'}
-    else if (m.t === 'event' && typeof noacgDispatch === 'function') ${looks ? '{ keepPayloads(); noacgDispatch(m.event, m.payload); }' : 'noacgDispatch(m.event, m.payload);'}
-    else if (m.t === 'snap' && typeof noacgSnap === 'function') noacgSnap(m.snap || null);
-  }
+${applyMessageJs(looks)}
 
   var cursor = null;
   var polling = false;

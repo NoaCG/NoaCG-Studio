@@ -30,6 +30,26 @@ export function injectProjectFormatMeta(html: string, template: SpxTemplate): st
   return /<\/head>/i.test(html) ? html.replace(/<\/head>/i, `  ${tag}\n</head>`) : `${tag}\n${html}`;
 }
 
+/** The marker NoaCG Bridge's OBS adapter reads to know a browser source page is a NoaCG graphic
+ *  that answers the `noacg` event, and which one (docs/work-specs/bridge-obs-adapter/spec.md,
+ *  "Reading the marker"). Only a page that carries the event block (control/obsEventReceiver.ts)
+ *  may carry it, or the Bridge would drive a page that cannot answer. It goes right after <head>:
+ *  the Bridge reads at most the first 64 KB, and a self-contained export inlines GSAP and its fonts
+ *  in the head after it. */
+export function injectGraphicMeta(html: string, graphicName: string): string {
+  const value = graphicName
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+  const tag = `<meta name="noacg-graphic" content="${value}" />`;
+  const rest = html.replace(/[ \t]*<meta\b(?=[^>]*\bname=["']noacg-graphic["'])[^>]*>\n?/gi, '');
+  // After <head>; with none, after <html> or the doctype, never before a doctype (quirks mode).
+  const after = [/<head\b[^>]*>/i, /<html\b[^>]*>/i, /<!doctype\b[^>]*>/i].find((re) => re.test(rest));
+  return after ? rest.replace(after, (open) => `${open}\n  ${tag}`) : `${tag}\n${rest}`;
+}
+
 export function projectFormatReadme(template: SpxTemplate): string {
   return `${template.resolution.width}×${template.resolution.height} at ${template.fps} fps`;
 }

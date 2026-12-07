@@ -16,6 +16,8 @@ import JSZip from 'jszip';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import nodePath from 'node:path';
 import { installDoor } from './_door';
+import { pathToFileURL } from 'node:url';
+import { graphicMarker, readPageHead } from '../cli/src/playout/adapters/obs.ts';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -150,8 +152,10 @@ test('a single file imported and exported again carries its target scripts once'
   const marks = {
     casparcg: ['CasparCG data shim'],
     h2r: ['H2R on/off toggle'],
-    'html-overlay': ['LOCAL RELAY (NoaCG)', 'Autoplay for browser sources'],
+    'html-overlay': ['LOCAL RELAY (NoaCG)', 'Autoplay for browser sources', 'OBS EVENT (NoaCG)', 'name="noacg-graphic"'],
   } as const;
+  // Only the overlay answers the OBS event, so only it carries the Bridge's marker.
+  for (const id of ['casparcg', 'h2r']) expect(files[id].again, id).not.toContain('noacg-graphic"');
   for (const [id, texts] of Object.entries(marks)) {
     for (const text of texts) {
       expect(files[id].imported, `${id}: ${text} in the imported graphic`).not.toContain(text);
@@ -308,6 +312,155 @@ Object.defineProperty(document, 'visibilityState', { configurable: true, get: fu
   await plain.setContent(html, { waitUntil: 'load' });
   await expect.poll(() => opacity(plain)).toBe('1');
   await plain.close();
+});
+
+test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears it, for its own name and stream only (bridge-obs-adapter AC-4)", async ({ page }, testInfo) => {
+  // The Bridge drives a NoaCG graphic inside OBS through obs-browser's emit_event, which reaches
+  // every browser source page as a CustomEvent on window (docs/work-specs/bridge-obs-adapter/spec.md).
+  await page.goto('/app');
+  await page.keyboard.press('Escape');
+  const built = await page.evaluate(async () => {
+    const { variantById, variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { htmlOverlayTarget } = await __noacgImport('/src/export/targets/htmlOverlay.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const shows = await __noacgImport('/src/model/shows.ts');
+    const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
+    const file = async (zip: Awaited<ReturnType<typeof htmlOverlayTarget.build>>, path: string) => zip.file(path)!.async('string');
+    const single = await file(await htmlOverlayTarget.build(variantById('lt01')!.create({})), 'hairline/hairline.html');
+    const settled = await file(await htmlOverlayTarget.build(variantById('lt01')!.create({}), { settled: true }), 'hairline/hairline.html');
+    const tpl = variantsFor('lower-third')[0].create({});
+    const { doc } = createGraphic(tpl, { name: 'Strap' });
+    const show = shows.createShowNamed('Obs Event Show');
+    shows.addGraphicToShow(show.id, tpl, { graphicId: doc!.id });
+    const zip = await buildShowZipFor(shows.loadShows().find((s) => s.id === show.id)!, 'html-overlay');
+    const manifest = JSON.parse(await zip.file('obs_event_show/payload.json')!.async('string')) as { graphics: { file: string; name: string }[] };
+    const showGraphic = await file(zip, `obs_event_show/${manifest.graphics[0].file}`);
+    return { single, settled, showGraphic, showName: manifest.graphics[0].name };
+  });
+
+  // OBS's Local file source: the file on disk, read by the Bridge's own marker reader.
+  const onDisk = (name: string, html: string) => {
+    const path = testInfo.outputPath(name);
+    mkdirSync(nodePath.dirname(path), { recursive: true });
+    writeFileSync(path, html);
+    return path;
+  };
+  const singlePath = onDisk('hairline.html', built.single);
+  const settledPath = onDisk('settled/hairline.html', built.settled);
+  const showPath = onDisk('show/strap.html', built.showGraphic);
+  expect(graphicMarker(await readPageHead(singlePath, true, 1000))).toBe('Hairline');
+  expect(graphicMarker(await readPageHead(showPath, true, 1000))).toBe(built.showName);
+  
+  type Envelope = { v: number; graphic: string; stream?: string; msgs: unknown[] };
+  const emit = (view: Page, detail: Envelope) =>
+    view.evaluate((d) => window.dispatchEvent(new CustomEvent('noacg', { detail: d })), detail);
+  const active = (view: Page, on: boolean) =>
+    view.evaluate((on) => window.dispatchEvent(new CustomEvent('obsSourceActiveChanged', { detail: { active: on } })), on);
+  const opacity = (view: Page) => view.locator('.lower-third').evaluate((el) => getComputedStyle(el).opacity);
+  const text = (view: Page) => view.locator('#f0').textContent();
+  // A stand-in for obs-browser: window.obsstudio, and a source that is not shown.
+  const obsPage = async (early?: Envelope) => {
+    const view = await page.context().newPage();
+    await view.addInitScript((early) => {
+      (window as unknown as { obsstudio: unknown }).obsstudio = { pluginVersion: '2.26.9' };
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      // A take that lands while the page is still starting (after its scripts, before load).
+      if (early) document.addEventListener('DOMContentLoaded', () => window.dispatchEvent(new CustomEvent('noacg', { detail: early })));
+    }, early ?? null);
+    return view;
+  };
+  const send = (graphic: string, ...msgs: unknown[]): Envelope => ({ v: 1, graphic, msgs });
+  const take = (graphic: string, f0: string, stream?: string): Envelope => ({ v: 1, graphic, stream, msgs: [{ t: 'update', data: { f0 } }, { t: 'play' }] });
+
+  // The single overlay, hidden in OBS: the take plays it with the Bridge's value.
+  const view = await obsPage();
+  await view.goto(pathToFileURL(singlePath).href, { waitUntil: 'load' });
+  await view.evaluate(() => {
+    const w = window as unknown as { play(): void; next(): void; plays: number; nexts: number };
+    const play = w.play;
+    const next = w.next;
+    w.plays = 0;
+    w.nexts = 0;
+    w.play = function () { w.plays++; play(); };
+    w.next = function () { w.nexts++; if (typeof next === 'function') next(); };
+  });
+  const count = (key: 'plays' | 'nexts') => view.evaluate((k) => (window as unknown as Record<string, number>)[k], key);
+  await view.waitForTimeout(400);
+  expect(await opacity(view)).not.toBe('1');
+  await emit(view, take('Hairline', 'From OBS'));
+  await expect.poll(() => text(view)).toBe('From OBS');
+  await expect.poll(() => opacity(view)).toBe('1');
+  expect(await count('plays')).toBe(1);
+  // Another graphic's message, or the preview stream's, changes nothing here.
+  await emit(view, send('Other', { t: 'update', data: { f0: 'Wrong graphic' } }, { t: 'stop' }));
+  await emit(view, { v: 1, graphic: 'Hairline', stream: 'preview', msgs: [{ t: 'update', data: { f0: 'Wrong stream' } }, { t: 'stop' }] });
+  await emit(view, { v: 2, graphic: 'Hairline', msgs: [{ t: 'stop' }] });
+  expect(await text(view)).toBe('From OBS');
+  expect(await opacity(view)).toBe('1');
+  // The take handed it to the operator: OBS showing the source does not play it again.
+  await active(view, true);
+  expect(await count('plays')).toBe(1);
+  // Update and next.
+  await emit(view, send('Hairline', { t: 'update', data: { f0: 'Updated' } }));
+  await expect.poll(() => text(view)).toBe('Updated');
+  await emit(view, send('Hairline', { t: 'next' }));
+  expect(await count('nexts')).toBe(1);
+  // Out (and clear, which sends the same stop before hiding the source): it leaves, and OBS's cuts
+  // no longer bring it back.
+  await emit(view, send('Hairline', { t: 'stop' }));
+  await expect.poll(() => opacity(view)).toBe('0');
+  await active(view, false);
+  await active(view, true);
+  await view.waitForTimeout(400);
+  expect(await opacity(view)).toBe('0');
+  expect(await count('plays')).toBe(1);
+  // Taken again after the clear: the entrance runs from rest, with the new value.
+  await emit(view, take('Hairline', 'Again'));
+  await expect.poll(() => text(view)).toBe('Again');
+  await expect.poll(() => opacity(view)).toBe('1');
+  expect(await count('plays')).toBe(2);
+  await view.close();
+
+  // A take that arrives while the page starts is held until the baked values are in, so the
+  // Bridge's value wins, and it is the operator's from then on. The same for the settled variant.
+  for (const path of [singlePath, settledPath]) {
+    const early = await obsPage(take('Hairline', 'Early'));
+    await early.goto(pathToFileURL(path).href, { waitUntil: 'load' });
+    await expect.poll(() => text(early), path).toBe('Early');
+    await expect.poll(() => opacity(early), path).toBe('1');
+    await active(early, true);
+    await early.waitForTimeout(400);
+    expect(await text(early), path).toBe('Early');
+    await early.close();
+  }
+
+  // A production package's graphic, addressed by stream: each instance takes its own stream only.
+  const program = await obsPage();
+  await program.goto(`${pathToFileURL(showPath).href}?stream=program`, { waitUntil: 'load' });
+  const preview = await obsPage();
+  await preview.goto(`${pathToFileURL(showPath).href}?stream=preview`, { waitUntil: 'load' });
+  await program.waitForTimeout(400);
+  expect(await opacity(program)).toBe('0'); // managed: it waits for commands
+  await emit(program, take(built.showName, 'Ann', 'preview'));
+  await emit(program, take('Hairline', 'Ann'));
+  await program.waitForTimeout(200);
+  expect(await opacity(program)).toBe('0');
+  await emit(program, take(built.showName, 'Ann'));
+  await expect.poll(() => text(program)).toBe('Ann');
+  await expect.poll(() => opacity(program)).toBe('1');
+  await emit(preview, take(built.showName, 'Ann'));
+  await preview.waitForTimeout(200);
+  expect(await opacity(preview)).toBe('0');
+  // A preview instance is silent, also from a local file where the relay block does not run.
+  expect(await preview.evaluate(() => (window as unknown as { noacgSoundMode?: string }).noacgSoundMode)).toBe('silent');
+  expect(await program.evaluate(() => (window as unknown as { noacgSoundMode?: string }).noacgSoundMode)).not.toBe('silent');
+  await emit(preview, take(built.showName, 'Ben', 'preview'));
+  await expect.poll(() => text(preview)).toBe('Ben');
+  await expect.poll(() => opacity(preview)).toBe('1');
+  await emit(program, send(built.showName, { t: 'stop' }));
+  await expect.poll(() => opacity(program)).toBe('0');
+  await program.close();
+  await preview.close();
 });
 
 test('html overlay, settled (OBS scene fallback): at rest from load, no entrance, no automatic Out, deaf to OBS (obs-scenes OS3 AC-12)', async ({ page }) => {
