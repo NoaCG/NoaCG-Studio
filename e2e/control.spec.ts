@@ -260,6 +260,9 @@ test('the exported panel says so when no graphic is answering (file:// and cross
   await expect(lone.locator('#nolisten')).toBeVisible({ timeout: 6000 });
   await expect(lone.locator('#nolisten')).toContainText('No graphic is answering');
   await expect(lone.locator('#nolisten')).toContainText('file://');
+  // OBS is the exception (OBS_ON_A_REAL_HOST.md §5): a dock on the source's address pairs.
+  await expect(lone.locator('#nolisten')).toContainText('Docks → Custom Browser Docks');
+  await expect(lone.locator('#nolisten')).toContainText('same http address as the browser source');
   await lone.close();
 });
 
