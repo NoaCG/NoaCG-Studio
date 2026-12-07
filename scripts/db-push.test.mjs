@@ -19,6 +19,7 @@ import test from 'node:test';
 
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   SUPABASE_CLI,
@@ -1465,8 +1466,9 @@ test('a hand-run push uses the CLI build CI pins, and every pin names the same b
       }
     }
   };
-  walk('.github');
-  pins.push(['scripts/connector-oauth-spike.mjs', readFileSync('scripts/connector-oauth-spike.mjs', 'utf8').match(/PINNED_CLI = '([^']+)'/)[1]]);
+  const root = new URL('../', import.meta.url);
+  walk(fileURLToPath(new URL('.github', root)));
+  pins.push(['scripts/connector-oauth-spike.mjs', readFileSync(new URL('scripts/connector-oauth-spike.mjs', root), 'utf8').match(/PINNED_CLI = '([^']+)'/)[1]]);
   assert.ok(pins.length >= 5, `found only ${pins.length} pins`);
   for (const [file, version] of pins) assert.equal(version, SUPABASE_CLI, `${file} pins the Supabase CLI at ${version}`);
   assert.ok(isPinnedCli(`${SUPABASE_CLI}\n`));
