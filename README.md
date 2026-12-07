@@ -141,7 +141,9 @@ of the app as a network service, publish your changes under the same licence.
 
 The bundled fonts are under the SIL Open Font License (`src/assets/OFL.txt`, copied into every
 export). GSAP and the Lottie player are bundled too, so an export never fetches anything from a
-CDN.
+CDN. GSAP is a separately licensed third-party component under the
+[GSAP Standard License](https://gsap.com/standard-license), not AGPL-3.0 or Apache-2.0. GSAP has
+confirmed in writing that NoaCG's broadcast use, including bundling it in exports, is covered.
 
 The `cli/` package is **Apache-2.0**, so it can be installed into anyone's toolchain. It is a
 client for any NoaCG deployment; [`docs/AGENT_CLI.md`](docs/AGENT_CLI.md) gives the reasoning.
