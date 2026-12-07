@@ -482,10 +482,12 @@ function idbWrite(target: IDBDatabase, entries: [string, string | null][], libra
           }
           cursor.continue();
         };
-      } else {
-        // Commit NOW rather than when the event loop next goes idle: a save made while the page
-        // is closing (a box's last edit on `pagehide`) never reaches that idle moment, and the
-        // browser drops a transaction that has not asked to commit (#792).
+      } else if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        // A HIDDEN page may be closing (the document is hidden before `pagehide` fires): commit
+        // now rather than when the event loop next goes idle, which a closing page never reaches,
+        // and the browser drops a transaction that has not asked to commit - a box's last edit,
+        // saved on `pagehide`, was lost that way (#792). A visible page keeps the auto-commit,
+        // so a write can still be joined by later requests in its transaction.
         tx.commit?.();
       }
     } catch (e) {
