@@ -123,14 +123,19 @@ export async function fetchGoogleFont(family: string, weight?: number): Promise<
   const w = weight ?? 400;
   // The licence is asked for beside the stylesheet, and both must answer: every export
   // redistributes the file, and OFL 1.1 §2 wants its licence in each copy (issue #3080).
-  const [checked, css] = await Promise.all([
-    fetchGoogleFontLicence(family),
+  const [sheet, licence] = await Promise.allSettled([
     fetch(cssUrl(family, w)).then((r) => {
       if (r.status === 400) throw new Error(`Google Fonts has no family called “${family}”.`);
       if (!r.ok) throw new Error(`Google Fonts answered ${r.status}.`);
       return r.text();
     }),
+    fetchGoogleFontLicence(family),
   ]);
+  // Google's own answer first: a family it does not have has no licence to find either.
+  if (sheet.status === 'rejected') throw sheet.reason;
+  if (licence.status === 'rejected') throw licence.reason;
+  const css = sheet.value;
+  const checked = licence.value;
   const url = pickGoogleFontFile(parseGoogleFontCss(css))?.url;
   if (!url) throw new Error(`No downloadable file was offered for “${family}”.`);
   const blob = await fetch(url).then((r) => {
