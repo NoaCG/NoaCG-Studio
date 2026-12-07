@@ -12,20 +12,10 @@
       "count": 2,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47750810442"
     },
-    "e2e/editor-arrangement.spec.ts": {
-      "since": "2026-12-07",
-      "count": 4,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47719100454"
-    },
     "e2e/editor-canvas-short-height.spec.ts": {
       "since": "2026-12-06",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47670223059"
-    },
-    "e2e/editor-out-step.spec.ts": {
-      "since": "2026-12-07",
-      "count": 2,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47723314812"
     },
     "e2e/imported-credits-live-data.spec.ts": {
       "since": "2026-12-07",
@@ -134,6 +124,10 @@
       "count": 1,
       "last": "2026-10-03"
     },
+    "e2e/editor-arrangement.spec.ts": {
+      "count": 4,
+      "last": "2026-12-07"
+    },
     "e2e/editor-base-edits.spec.ts": {
       "count": 2,
       "last": "2026-10-11"
@@ -157,6 +151,10 @@
     "e2e/editor-keys.spec.ts": {
       "count": 3,
       "last": "2026-10-19"
+    },
+    "e2e/editor-out-step.spec.ts": {
+      "count": 2,
+      "last": "2026-12-07"
     },
     "e2e/editor-pen.spec.ts": {
       "count": 1,
