@@ -22,8 +22,9 @@ let referenceNames: Promise<string[]> | undefined;
 
 /** The text as a reader of `noacg docs` or the MCP docs tool gets it (issue #769). The skill's texts
  *  name each other as files (`references/<name>.md`), which a plugin install has beside them and
- *  this reader does not, so each becomes the command that prints it. HTML comments go: they are
- *  notes for whoever maintains the file (a generated block's source), invisible when rendered. */
+ *  this reader does not, so each becomes the command that prints it. A line that is only an HTML
+ *  comment goes: it is a note for whoever maintains the file (a generated block's source), invisible
+ *  when rendered. */
 async function forCliReader(text: string): Promise<string> {
   referenceNames ??= fs.readdir(path.join(skillDir(), 'references')).then((files) => files.filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)));
   const names = await referenceNames;
@@ -35,7 +36,9 @@ async function forCliReader(text: string): Promise<string> {
       i % 2
         ? part
         : part
-            .replace(/<!--[\s\S]*?-->\r?\n?/g, '')
+            .split('\n')
+            .filter((line) => !/^\s*<!--.*-->\s*$/.test(line))
+            .join('\n')
             .replace(/`(?:references\/)?([a-z][a-z-]*)\.md`/g, (whole, name: string) => (names.includes(name) ? `\`noacg docs ${name}\`` : whole)),
     )
     .join('');
