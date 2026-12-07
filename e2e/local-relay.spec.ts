@@ -861,7 +861,66 @@ test('a Bridge take that lands while the relay is recovering stays on air after 
   await air.close();
 });
 
-test('a Bridge take on the relay address with no relay answering, or plain static hosting, applies at once (#3054)', async ({ page, context }) => {
+/** Air the Cup Tie board at 89 over the relay, then hold the reloaded source's pings until released. */
+async function airedThenPingsHeld(page: Page, context: BrowserContext, origin: string) {
+  const { air, ctl } = await cupTiePackage(page, context, origin);
+  await ctl.locator('.cue', { hasText: 'Kick-off' }).click();
+  await ctl.locator('#v-take').click();
+  await expect(air.locator('#f5')).toHaveText('10:00', { timeout: 10_000 });
+  await ctl.locator('.field', { hasText: /^F1 · / }).locator('button.step', { hasText: '+' }).click();
+  await expect(air.locator('#f1')).toHaveText('89', { timeout: 10_000 });
+  const graphic = await air.evaluate(() => document.querySelector('meta[name="noacg-graphic"]')?.getAttribute('content') ?? '');
+  let failing = true;
+  let failed = 0;
+  let answered = 0;
+  await air.route(`${origin}/relay/ping`, (route) => (failing ? (failed++, route.abort('failed')) : (answered++, route.fallback())));
+  await air.reload({ waitUntil: 'load' });
+  await expect.poll(() => failed, { message: 'the reloaded source pinged' }).toBeGreaterThan(0);
+  await pageStarted(air);
+  return { air, ctl, graphic, answer: () => { failing = false; }, answered: () => answered };
+}
+
+test('one lost ping at reload does not hand the page to the Bridge: the recovery still runs, under the Bridge\'s value (#3054)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const { air, ctl, graphic, answer } = await airedThenPingsHeld(page, context, 'http://relay-bridge-blip.local');
+  // During the probe's backoff, well inside the gate's ceiling.
+  await bridge(air, { v: 1, graphic, msgs: [{ t: 'update', data: { f1: '60' } }] });
+  answer();
+  await expect.poll(() => airState(air).then((s) => s.opacity), { timeout: 10_000, message: 'the recovery ran' }).toBe('0');
+  await expect.poll(() => airState(air), { timeout: 15_000 }).toMatchObject({ opacity: '1', score: '60' });
+  await air.waitForTimeout(1500);
+  expect((await airState(air)).score).toBe('60');
+  await ctl.close();
+  await air.close();
+});
+
+test('a relay that answers only after the Bridge has driven the page does not replay over it (#3054)', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const { air, ctl, graphic, answer, answered } = await airedThenPingsHeld(page, context, 'http://relay-bridge-late.local');
+  // Past the gate's ceiling with no relay answering: the Bridge drives the page at once.
+  await air.waitForTimeout(4500);
+  await bridge(air, { v: 1, graphic, msgs: [{ t: 'update', data: { f1: '70' } }, { t: 'play' }] });
+  await expect(air.locator('#f1')).toHaveText('70', { timeout: 2000 });
+  answer();
+  await expect.poll(answered, { timeout: 15_000, message: 'the relay answered' }).toBeGreaterThan(0);
+  // The relay joins; it never hides the page to replay its older airing over the Bridge's.
+  const seen: string[] = [];
+  for (let i = 0; i < 25; i++) {
+    const s = await airState(air);
+    seen.push(`${s.opacity}/${s.score}`);
+    await air.waitForTimeout(100);
+  }
+  expect(seen.every((x) => x === '1/70'), seen.join(' ')).toBe(true);
+  // And it follows live from there.
+  await ctl.evaluate(async (graphic) => {
+    await fetch('/relay/send', { method: 'POST', body: JSON.stringify({ graphic, stream: 'program', msg: { t: 'update', data: { f1: '71' } } }) });
+  }, graphic);
+  await expect(air.locator('#f1')).toHaveText('71', { timeout: 10_000 });
+  await ctl.close();
+  await air.close();
+});
+
+test('a Bridge take on plain static hosting applies at once, and with no relay answering within the gate\'s ceiling (#3054)', async ({ page, context }) => {
   test.setTimeout(120_000);
   const { air, ctl, files } = await cupTiePackage(page, context, 'http://relay-bridge-none.local');
   const graphic = await air.evaluate(() => document.querySelector('meta[name="noacg-graphic"]')?.getAttribute('content') ?? '');
@@ -879,7 +938,8 @@ test('a Bridge take on the relay address with no relay answering, or plain stati
     await pageStarted(view);
     await view.waitForTimeout(300);
     await bridge(view, { v: 1, graphic, msgs: [{ t: 'update', data: { f1: '42' } }, { t: 'play' }] });
-    await expect(view.locator('#f1'), `${origin}: the Bridge is not held`).toHaveText('42', { timeout: 2000 });
+    // Static hosting answers "no relay" at once; a silent relay is waited for up to 4 s.
+    await expect(view.locator('#f1'), `${origin}: the Bridge is not held for long`).toHaveText('42', { timeout: relay ? 2000 : 6000 });
     await view.close();
   }
 });

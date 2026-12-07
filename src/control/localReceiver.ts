@@ -73,15 +73,18 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
   if (STREAM === 'preview') window.noacgSoundMode = 'silent';
 
   // ── ONE PICTURE WITH THE OBS EVENT BLOCK (issue #3054) ────────────────────────────────────
-  // NoaCG Bridge can drive this same page through the OBS event block further down. While this
-  // block starts and recovers, the Bridge's messages wait here: the recovery's replay puts the
-  // relay's values back, and would put them over a Bridge take that landed meanwhile. They run,
-  // in order, as soon as the replay is in, so they land on the recovered picture. The gate opens
-  // at every way out of the start (no relay here, no answer yet, nothing to recover) and after
-  // GATE_MAX_MS whatever happens, so a slow relay never holds the Bridge for long; a recovery that
-  // finds the Bridge has driven the page by then does not replay over it.
+  // NoaCG Bridge can drive this same page through the OBS event block further down. The relay's
+  // recovery replays older values, so while this block starts and recovers the Bridge's messages
+  // wait here, and run in order once the replay is in: they land on the recovered picture.
+  //   - The gate opens when there is no relay here, when the replay is in or nothing is on air,
+  //     and after GATE_MAX_MS whatever happens, so a slow or absent relay never holds the Bridge
+  //     for long. A failed ping keeps it shut: one lost request is not a missing relay.
+  //   - A Bridge message that ran during a recovery because the ceiling opened the gate (RAN) runs
+  //     again after the replay, so the replay never ends on top of it.
+  //   - A Bridge message that ran before the relay first answered (EARLY): the relay was out of
+  //     reach and the Bridge's picture is newer than its log, so the recovery replays nothing.
   var GATE_MAX_MS = 4000;
-  var gate = { open: false, held: [], drove: false, timer: null };
+  var gate = { open: false, held: [], ran: null, early: false, answered: false, timer: null };
   function openGate() {
     clearTimeout(gate.timer);
     if (gate.open) return;
@@ -90,22 +93,21 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
     gate.held = [];
     for (var i = 0; i < held.length; i++) held[i]();
   }
-  function shutGate() {
-    gate.open = false;
-    clearTimeout(gate.timer);
-    gate.timer = setTimeout(openGate, GATE_MAX_MS);
-  }
+  gate.timer = setTimeout(openGate, GATE_MAX_MS);
   window.noacgRelay = {
-    // true: held, and fn runs when the gate opens; false: run it now.
-    wait: function (fn) { if (gate.open) return false; gate.held.push(fn); return true; },
+    // true: held, and fn runs when the gate opens; false: the caller runs it now.
+    wait: function (fn) {
+      if (!gate.open) { gate.held.push(fn); return true; }
+      if (gate.ran) gate.ran.push(fn);
+      return false;
+    },
     // A Bridge message about to be applied: what it writes is part of the picture a refit sends.
     took: function (m) {
-      gate.drove = true;${looks ? `
+      if (!gate.answered) gate.early = true;${looks ? `
       if (m && m.t === 'update') given(m.data);
       else if (m && m.t === 'event') keepPayloads();` : ''}
     }
   };
-  shutGate();
 ${looks ? `
   // PLACE AND SIZE: an update carrying an appearance puts it on this document's root and replaces
   // the one applied (a baked default included); an update without one keeps it. LOOK is the last
@@ -271,7 +273,7 @@ ${applyMessageJs(looks)}
         // whole block exists to prevent. Try the read again; following from the head is the
         // last resort, taken only once retrying is hopeless.
         if (tries < 5) { setTimeout(function () { recoverFrom(base, head, tries + 1); }, backoff(tries)); return; }
-        cursor = head; openGate(); setInterval(poll, 400); return;
+        cursor = head; gate.ran = null; openGate(); setInterval(poll, 400); return;
       }
       // THE BASELINE HAS TO DESCRIBE THIS LOG, and row numbers alone do not say that. A relay
       // whose relay-log.jsonl was deleted starts counting from 1 again, and once the new show
@@ -314,17 +316,18 @@ ${applyMessageJs(looks)}
       if (airFrom === 0) {          // never played, or stopped since: blank is the right picture
         cursor = head;
         saveBaseline();
+        gate.ran = null;
         openGate();
         setInterval(poll, 400);
         return;
       }
-      if (gate.drove) {
-        // NoaCG Bridge drove this page while the relay was out of reach (no answer yet, or the
-        // gate's ceiling): what it put up is newer than anything read here, so nothing is
-        // replayed over it. Follow live from the last row read.${looks ? `
+      if (gate.early) {
+        // The Bridge drove this page before the relay answered: its picture is newer than this
+        // log, so nothing is replayed over it. Rows after the head arrive through the poll.${looks ? `
         if (typeHere() !== bootType) refit();` : ''}
-        cursor = all.length > 0 ? all[all.length - 1].id : head;
+        cursor = head;
         saveBaseline();
+        openGate();
         setInterval(poll, 400);
         return;
       }
@@ -347,8 +350,13 @@ ${applyMessageJs(looks)}
       // and re-delivering those rows would run the play a second time, on air, as a re-entrance.
       cursor = all.length > 0 ? all[all.length - 1].id : head;
       saveBaseline();
-      // The Bridge's held messages now, before the relay's live rows, so the two keep the order
-      // they arrived in. They run hidden and quiet like the replay, and show at the reveal.
+      // The Bridge's messages now, before the relay's live rows, so the two keep the order they
+      // arrived in: those that already ran during the recovery again, then those held. They run
+      // hidden and quiet like the replay, and show at the reveal.
+      var again = gate.ran || [];
+      gate.ran = null;
+      gate.held = again.concat(gate.held);
+      gate.open = false;
       openGate();
       setInterval(poll, 400);
       setTimeout(function () {
@@ -369,10 +377,11 @@ ${applyMessageJs(looks)}
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d || !d.ok) { openGate(); return; } // plain static hosting — stay quiet
-        shutGate();
+        gate.answered = true;
+        if (!gate.early) gate.ran = [];
         recover(d.head || 0, 0);
       })
-      .catch(function () { openGate(); setTimeout(function () { probe(tries + 1); }, backoff(tries)); });
+      .catch(function () { setTimeout(function () { probe(tries + 1); }, backoff(tries)); });
   }
   if (typeof noacgSoundPrepare === 'function') noacgSoundPrepare().then(function () { probe(0); }, openGate);
   else probe(0);
