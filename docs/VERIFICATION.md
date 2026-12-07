@@ -974,7 +974,7 @@ and, by the time this was checked, had produced **zero** runs. All 16 were `work
 several of them green, so the suite read as thoroughly exercised while the nightly signal it
 exists to BE had never fired once. The surfaces with no nightly verdict for those two days were
 the authenticated ones - account, community, moderation, the Pro wizard and the four
-hosted-playout walks the 2026-09-12 production is judged on.
+hosted-playout walks the first live production is judged on.
 
 ```bash
 gh run list --workflow=configured-suite.yml --event=schedule --limit 30   # empty

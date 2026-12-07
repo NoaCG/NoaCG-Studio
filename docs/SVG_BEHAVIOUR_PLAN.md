@@ -7,7 +7,7 @@ quiz, the score tracker, the live vote and the countdown compile from declaratio
 them; an undrawn quiz moment wears NoaCG's own look; the quiz's lock is an option; a meter and an
 alert joined; the proposal reads one word list and the designer-facing tables are generated from
 it. §13 records what building it changed in the design and what phase 5 left for later. Phases 6
-and 7 remain. Nothing here changes what the two graphics the 2026-09-12 production is judged on do
+and 7 remain. Nothing here changes what the two graphics the first live production is judged on do
 on air with a bound quiz - only what an UNBOUND moment shows.
 
 **The question this answers.** Five behaviours now attach to imported artwork - the quiz, the
