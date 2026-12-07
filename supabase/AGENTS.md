@@ -321,8 +321,9 @@ changed signature fails every send from an open page, and 0066 revoked a read re
 - **what the live clients call, derived** (`scripts/live-surface.mjs`): every function, table,
   column and Realtime topic the output renderer, the production page, the hosted control page,
   `/bridge` and the Companion module call, now or ever on `main` (`panel_press`, `team_production_store`,
-  `auto_publish_state`, `pnp-`, ...), and what those functions' bodies read, write and call
-  (`panel_keys`, `system_settings`). A new `rpc('x')` in one of them makes `x` live-path with no
+  `auto_publish_state`, `pnp-`, ...), what the `/api` routes they call use (`/api/data/*`, not
+  the editor's `/api/ai/*`), and what those functions' bodies read, write and call
+  (`panel_keys`, `panel_room_live`, `system_settings`). A new `rpc('x')` in one of them makes `x` live-path with no
   edit to `db-push`. A client function counts like the functions above. A client table counts
   where the statement acts on it: after `table`, `into`, `update`, `delete from`, `references`,
   `truncate` or `view`, or the `on` of a policy, trigger, index, rule, grant or revoke, not where a

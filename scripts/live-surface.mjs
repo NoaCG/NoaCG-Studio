@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // gate: build
 // measures: none - it reports the surface it derived, and refuses an empty client half itself (a live page that calls nothing means the reach broke).
-// guards: src/**, companion-module/src/**, supabase/migrations/**, scripts/live-surface.json, scripts/db-push.mjs
+// guards: src/**, companion-module/src/**, api/**, supabase/migrations/**, scripts/live-surface.json, scripts/db-push.mjs
 //
 // THE LIVE SURFACE, DERIVED FROM WHAT LIVE CLIENTS CALL (docs/work-specs/live-safe-migrations/spec.md,
 // L1 and AC-1; #756 step 4).
@@ -60,6 +60,8 @@ export const LIVE_CLIENTS = [
 export const NOT_LIVE = [
   'src/community/',
   'src/components/community/',
+  // AI generation is the editor's (import analysis, consent): its routes are not the live surface.
+  'api/ai/',
 ];
 /**
  * Calls the live pages' reached code holds but never makes, each with its evidence. Reach is per
@@ -456,7 +458,20 @@ const sorted = (s) => ({
 export function deriveClientSurface({ read, list }) {
   const db = databaseObjects(migrationTexts({ read, list }));
   const missing = LIVE_CLIENTS.filter((e) => read(e) === null);
-  const reach = liveReach(LIVE_CLIENTS.filter((e) => read(e) !== null), read);
+  const pages = liveReach(LIVE_CLIENTS.filter((e) => read(e) !== null), read);
+  // The /api routes reached code calls, followed into their handlers, which run for the page.
+  const handlers = new Set();
+  for (const s of pages.strings) for (const m of s.value.matchAll(/\/api\/([\w-]+(?:\/[\w-]+)*)/g)) {
+    const handler = apiHandler(m[1], read);
+    if (handler) handlers.add(handler);
+  }
+  const api = liveReach([...handlers], read);
+  const reach = {
+    files: [...pages.files, ...api.files],
+    texts: [...pages.texts, ...api.texts],
+    strings: [...pages.strings, ...api.strings],
+    words: new Set([...pages.words, ...api.words]),
+  };
   const functions = new Set();
   const tables = new Set();
   const built = new Set(); // topic prefixes reached code or a called function's body builds
@@ -484,6 +499,18 @@ export function deriveClientSurface({ read, list }) {
   return { ...sorted({ functions, tables: [...tables], columns, topics: [...db.topics].filter((p) => built.has(p)) }), missing };
 }
 
+/** The file that answers `/api/<route>` (Vercel's file routing): the route's own file or index,
+ *  or the nearest `[...path].ts` catch-all above it; null when none does. */
+function apiHandler(route, read) {
+  const parts = route.split('/');
+  for (const f of [`api/${route}.ts`, `api/${route}/index.ts`]) if (read(f) !== null) return f;
+  for (let n = parts.length - 1; n >= 0; n--) {
+    const f = `api/${[...parts.slice(0, n), '[...path].ts'].join('/')}`;
+    if (read(f) !== null) return f;
+  }
+  return null;
+}
+
 const migrationTexts = ({ read, list }) => list(MIGRATIONS).filter((f) => f.endsWith('.sql')).sort().map(read);
 
 /**
@@ -504,7 +531,7 @@ export function withServerReach(surface, texts) {
       if (db.tables.has(m[1])) tables.add(m[1]);
     }
   }
-  return { ...surface, tables: [...tables].sort(), topics: [...topics].sort() };
+  return { ...surface, functions: [...called].sort(), tables: [...tables].sort(), topics: [...topics].sort() };
 }
 
 /** The checkout's files, for deriveClientSurface. */
@@ -518,7 +545,7 @@ export function checkoutTree(root = ROOT) {
 /** A commit's files, read in one `git cat-file --batch`, for the history seed. */
 export function gitTree(rev, root = ROOT) {
   const git = (args, input) => spawnSync('git', args, { cwd: root, input, maxBuffer: 1 << 30, windowsHide: true });
-  const listing = git(['ls-tree', '-r', rev, '--', 'src', 'companion-module/src', MIGRATIONS]).stdout.toString();
+  const listing = git(['ls-tree', '-r', rev, '--', 'src', 'companion-module/src', 'api', MIGRATIONS]).stdout.toString();
   const blobs = new Map();
   for (const line of listing.split('\n')) {
     const m = /^\d+ blob ([0-9a-f]+)\t(.+)$/.exec(line);

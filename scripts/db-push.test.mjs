@@ -1440,3 +1440,9 @@ test('a throwaway row in a client table does not let a file call a live function
 test('a server-half function later in a drop list counts too', () => {
   assert.deepEqual(livePathNames(normalize('drop function if exists public.zzz(), public.set_updated_at()').code), ['set_updated_at']);
 });
+
+test('a helper a live RPC calls, and a table a live /api route uses, are surface', () => {
+  // panel_press calls panel_room_live (0081); the data route reads production_source_snapshots.
+  assert.ok(isLive('create or replace function public.panel_room_live(p_room uuid) returns boolean language sql as $$ select true $$'));
+  assert.ok(isLive('alter table public.production_source_snapshots add column z text'));
+});

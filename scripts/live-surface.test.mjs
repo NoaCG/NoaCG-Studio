@@ -1,4 +1,4 @@
-// guards: src/**, companion-module/src/**, supabase/migrations/**, scripts/live-surface.json
+// guards: src/**, companion-module/src/**, api/**, supabase/migrations/**, scripts/live-surface.json
 //
 // AC-1 of docs/work-specs/live-safe-migrations/spec.md: the live surface is what live clients call.
 // The real checkout's surface holds what the live pages call and not what only the join page or
@@ -167,8 +167,20 @@ test("a called function's body brings the tables it reads and writes, and the fu
     ].join('\n'),
     'src/output/main.ts': "void sb.rpc('pressed');\n",
   });
-  assert.deepEqual(s.functions, ['pressed']);
+  // The helper it calls is surface too: replacing it changes what a press does.
+  assert.deepEqual(s.functions, ['helper', 'pressed']);
   assert.deepEqual(s.tables, ['keys', 'rooms']);
+});
+
+test('an /api route a live page calls brings what its handler uses; the AI routes stay out', () => {
+  const s = surfaceOf({
+    ...MIGRATION,
+    'supabase/migrations/0002_a.sql': 'create table public.snapshots (id uuid primary key);\ncreate table public.ai_runs (id uuid primary key);',
+    'src/output/main.ts': "void fetch(`${base}/api/data/source`);\nvoid fetch('/api/ai/tasks/run');\n",
+    'api/data/[...path].ts': "export default async function handler() {\n  return sb.from('snapshots').select('id');\n}\n",
+    'api/ai/tasks/[...path].ts': "export default async function handler() {\n  return sb.from('ai_runs').select('id');\n}\n",
+  });
+  assert.deepEqual(s.tables, ['snapshots']);
 });
 
 test('wrappers, templates, REST paths, .js imports, Realtime tables and topics all count', () => {
