@@ -286,14 +286,22 @@ test.describe('a field that reaches the screen without being echoed (#929)', () 
   });
 
   /** The ids of the fields `bench-field-unpainted` names on one catalog design, CSS/JS appended. */
-  async function unpaintedOn(page: Page, id: string, extra: { css?: string; js?: string } = {}): Promise<string[]> {
+  async function unpaintedOn(
+    page: Page,
+    id: string,
+    extra: { css?: string; js?: string; cssReplace?: [string, string] } = {},
+  ): Promise<string[]> {
     return page.evaluate(
       async ([variantId, add]) => {
         const { variantById } = await __noacgImport('/src/templates/catalog.ts');
         const bench = await __noacgImport('/src/validation/runtimeBench.ts');
         const template = variantById(variantId)!.create({});
         const result = await bench.benchTemplateRuntime(
-          { ...template, css: `${template.css}\n${add.css ?? ''}`, js: `${template.js}\n${add.js ?? ''}` },
+          {
+            ...template,
+            css: `${add.cssReplace ? template.css.split(add.cssReplace[0]).join(add.cssReplace[1]) : template.css}\n${add.css ?? ''}`,
+            js: `${template.js}\n${add.js ?? ''}`,
+          },
           { fieldPaints: true },
         );
         return result.warnings
@@ -326,6 +334,8 @@ test.describe('a field that reaches the screen without being echoed (#929)', () 
     expect(await unpaintedOn(page, 'jc02', { css: '.audience-join-qr { display: none !important; }' })).toContain('f0');
     expect(await unpaintedOn(page, 'ss05', { css: '#f0 { display: none !important; }' })).toContain('f0');
     expect(await unpaintedOn(page, 'br01', { js: 'applyRound = function () {}; compRepaint = function () {};' })).toContain('f2');
+    // The cursor's class still moves here, but no rule paints it any more: a class is not a pixel.
+    expect(await unpaintedOn(page, 'br01', { cssReplace: ['-round-on', '-round-unstyled'] })).toContain('f2');
     expect(
       await unpaintedOn(page, 'lt11', {
         css: '#f1 { display: none !important; }',

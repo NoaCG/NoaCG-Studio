@@ -169,11 +169,11 @@ export function visibleText(doc: Document, win: Window): string {
 }
 
 /** Visit every element that is not `display: none` or `visibility: hidden`, nor inside one. */
-function walkVisible(doc: Document, win: Window, visit: (el: Element) => void): void {
+function walkVisible(doc: Document, win: Window, visit: (el: Element, cs: CSSStyleDeclaration) => void): void {
   const walk = (el: Element) => {
     const cs = win.getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden') return;
-    visit(el);
+    visit(el, cs);
     for (const child of Array.from(el.children)) walk(child);
   };
   if (doc.body) walk(doc.body);
@@ -364,7 +364,7 @@ export async function unreachableFields(
       if (!(await drive(probing(missing)))) break;
       const painted = visibleText(doc, win);
       missing = missing.filter((d) => !shows(d.sentinel, painted));
-      // The second proof: the field is DRAWN rather than written - a cursor's class, a QR code's
+      // The second proof: the field is DRAWN rather than written - a cursor's colour, a QR code's
       // path. It is driven with a `lookalike` of its own value, so only what the value draws can
       // move. A field with an empty default cannot give it: that would only ask whether the field
       // is empty, which a divider that appears for any value answers without drawing it.
@@ -395,24 +395,31 @@ export async function unreachableFields(
     .map((d) => `${d.field.title || d.field.field} (${d.field.field})`);
 }
 
+/** The painted properties the mark proof compares: colour, weight and size. Not opacity or
+ *  transform, which a breathing loop or a marquee moves on its own. */
+const MARK_PROPERTIES = [
+  'color', 'background-color', 'background-image', 'border-top-color', 'border-left-color',
+  'box-shadow', 'outline-color', 'font-weight', 'width', 'height', 'fill', 'stroke',
+] as const;
+
 /**
- * The marks the frame draws, as one comparable string: every visible element's class, and an
- * SVG shape's geometry. Deliberately NOT its text (`visibleText` is that question), its inline
- * style (a tween still settling after an update moves it) or its other attributes (an update may
- * write a `data-*` or an `aria-label` that nobody sees).
+ * The marks the frame draws, as one comparable string: every visible element's painted colour,
+ * weight and size, and an SVG shape's geometry. What is PAINTED, never the class or an attribute
+ * an update writes: a class with no rule behind it, a `data-*` or an `aria-label` changes nothing
+ * anybody sees. Not its text either (`visibleText` is that question).
  */
 function visibleMarks(doc: Document, win: Window): string {
   const out: string[] = [];
-  walkVisible(doc, win, (el) => {
+  walkVisible(doc, win, (el, cs) => {
     const shape = ['d', 'points'].map((a) => el.getAttribute(a) ?? '').join(' ');
-    out.push(`${el.tagName}.${el.getAttribute('class') ?? ''} ${shape}`);
+    out.push(`${el.tagName} ${MARK_PROPERTIES.map((p) => cs.getPropertyValue(p)).join(';')} ${shape}`);
   });
   return out.join('\n');
 }
 
 /**
  * The value the mark proof drives a field with: its default with every letter and digit
- * changed, so it is the SAME LENGTH and shape. A class a runtime sets from a value's length (a
+ * changed, so it is the SAME LENGTH and shape. A look a runtime sets from a value's length (a
  * fit or a long-text class) then stays put, and only what the value itself draws can move.
  */
 function lookalike(value: string): string {
