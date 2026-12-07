@@ -9,7 +9,8 @@
 // its row has landed the boot reads the rows after the resolve into the page, its own last. Before,
 // the press moved this page's PROGRAM monitor as it left. So what the hold adds is the time from the
 // press's send leaving to the monitor playing it: `extra` below. `settled` is the same Take after the
-// boot, on the fast road as before, for comparison.
+// boot, on the fast road as before, for comparison. `air` is when the real /output page (what OBS
+// loads) played the same press, on the same machine's clock: the monitor against air.
 //
 // The boot is kept open by holding the action log's history read (the one read with no `after`),
 // which the follow waits for; nothing on the press's own road is held. For the wire a studio sees,
@@ -17,7 +18,7 @@
 // printed: median (the lower one for an even count), p95 and the slowest.
 
 import { test, expect, type Page } from '@playwright/test';
-import { haveCreds, SUPABASE_URL } from '../configured/_helpers';
+import { haveCreds, readyOf, SUPABASE_URL } from '../configured/_helpers';
 import { ANON_KEY, productionIdOf, publishTwoCues, shutStatusPanel } from '../configured/_panel';
 
 test.skip(!haveCreds || !SUPABASE_URL || !ANON_KEY, 'E2E_EMAIL / E2E_PASSWORD and the Supabase pair unset - configured-mode spec');
@@ -65,29 +66,64 @@ function stats(xs: number[]) {
   return { n: s.length, p50: s[Math.floor((s.length - 1) / 2)], p95: s[Math.max(0, Math.ceil(0.95 * s.length) - 1)], max: s[s.length - 1], all: xs };
 }
 
-test('a Take pressed while the production page boots: what the hold adds before its monitor plays it', async ({ page }) => {
+/** On the output: each entrance it plays, stamped. */
+function stampAir() {
+  if (window.top !== window) return;
+  const w = window as unknown as { __air: number[] };
+  w.__air = [];
+  let plays: string | null = null;
+  const watch = () =>
+    new MutationObserver(() => {
+      const now = document.body.getAttribute('data-plays');
+      if (now === plays) return;
+      plays = now;
+      w.__air.push(Date.now());
+    }).observe(document.body, { attributes: true, attributeFilter: ['data-plays'] });
+  if (document.body) watch();
+  else document.addEventListener('DOMContentLoaded', watch);
+}
+
+test('a Take pressed while the production page boots: what the hold adds before its monitor plays it', async ({ page, browser }) => {
   const ROUNDS = Number(process.env.BOOT_PRESS_ROUNDS ?? 12);
   test.setTimeout(150_000 + ROUNDS * 40_000);
   await page.addInitScript(stampPresses);
   await publishTwoCues(page, `Boot Press ${Date.now()}`);
   const showId = await productionIdOf(page);
   await shutStatusPanel(page);
+  const outputSlug = await page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().find((x) => x.id === id)?.outputSlug ?? null;
+  }, showId);
+  expect(outputSlug, 'publishing must mint an output slug').toBeTruthy();
+  const outCtx = await browser.newContext();
+  const air = await outCtx.newPage();
+  await air.addInitScript(stampAir);
+  await air.goto(`/output?production=${encodeURIComponent(outputSlug!)}`);
+  await expect.poll(async () => { const r = await readyOf(air); return r ? r.n === r.of : false; }, { timeout: 60_000 }).toBe(true);
+  const airStamps = () => air.evaluate(() => (window as unknown as { __air?: number[] }).__air?.splice(0) ?? []);
+  // The page's own wire booted at the publish: settled once its follow caught up.
+  await expect.poll(() => heldNow(page, showId), { timeout: 30_000 }).toBe(false);
   const stage = page.getByTestId('program-stage');
   const anna = page.getByTestId('select-cue').filter({ hasText: 'Anna' }).first();
 
   /** One Take: its click, send and the entrance it plays here. */
   const take = async () => {
     await stampsOf(page);
+    await airStamps();
     const plays = Number(await stage.getAttribute('data-plays'));
     await anna.click();
     await page.getByTestId('verb-take').click();
     await expect(stage).toHaveAttribute('data-plays', String(plays + 1), { timeout: 20_000 });
+    // The send's answer can come after the monitor played (the fast road plays first).
+    await expect.poll(async () => (await page.evaluate(() => (window as unknown as { __boot?: Stamp[] }).__boot?.some((x) => x.kind === 'sent') ?? false)), { timeout: 20_000 }).toBe(true);
+    let onAir: number[] = [];
+    await expect.poll(async () => (onAir = [...onAir, ...(await airStamps())]).length, { timeout: 20_000 }).toBeGreaterThan(0);
     const s = await stampsOf(page);
     const click = s.find((x) => x.kind === 'click');
     const send = s.find((x) => x.kind === 'send' && x.at >= (click?.at ?? 0));
     const sent = s.find((x) => x.kind === 'sent' && x.at >= (send?.at ?? 0));
     const played = s.find((x) => x.kind === 'played' && x.at >= (click?.at ?? 0));
-    return click && send && sent && played ? { click: click.at, send: send.at, sent: sent.at, played: played.at } : null;
+    return click && send && sent && played ? { click: click.at, send: send.at, sent: sent.at, played: played.at, air: onAir[0] } : null;
   };
   const out = async () => {
     await page.getByTestId('verb-out').click();
@@ -95,8 +131,8 @@ test('a Take pressed while the production page boots: what the hold adds before 
     await page.waitForTimeout(800);
   };
 
-  const settled = { pressToMonitor: [] as number[], sendToMonitor: [] as number[] };
-  const boot = { pressToMonitor: [] as number[], extra: [] as number[], sendRpc: [] as number[] };
+  const settled = { pressToMonitor: [] as number[], sendToMonitor: [] as number[], pressToAir: [] as number[] };
+  const boot = { pressToMonitor: [] as number[], extra: [] as number[], sendRpc: [] as number[], pressToAir: [] as number[], monitorAfterAir: [] as number[] };
   for (let round = 0; round < ROUNDS; round++) {
     // ── SETTLED: the fast road, as before. ──
     expect(await heldNow(page, showId), 'settled: nothing holds the fast road').toBe(false);
@@ -104,7 +140,8 @@ test('a Take pressed while the production page boots: what the hold adds before 
     if (fast) {
       settled.pressToMonitor.push(fast.played - fast.click);
       settled.sendToMonitor.push(fast.played - fast.send);
-    }
+      settled.pressToAir.push(fast.air - fast.click);
+    } else console.log(`round ${round}: a settled stamp is missing`);
     await out();
 
     // ── DURING THE BOOT: reloaded, the history read held so the follow has not caught up. ──
@@ -129,6 +166,8 @@ test('a Take pressed while the production page boots: what the hold adds before 
       boot.pressToMonitor.push(held.played - held.click);
       boot.extra.push(held.played - held.send);
       boot.sendRpc.push(held.sent - held.send);
+      boot.pressToAir.push(held.air - held.click);
+      boot.monitorAfterAir.push(held.played - held.air);
     } else console.log(`round ${round}: a stamp is missing`);
     release();
     await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -138,9 +177,16 @@ test('a Take pressed while the production page boots: what the hold adds before 
     await out();
   }
   const report = {
-    settled: { pressToMonitor: stats(settled.pressToMonitor), sendToMonitor: stats(settled.sendToMonitor) },
-    boot: { pressToMonitor: stats(boot.pressToMonitor), extra: stats(boot.extra), sendRpc: stats(boot.sendRpc) },
+    settled: { pressToMonitor: stats(settled.pressToMonitor), sendToMonitor: stats(settled.sendToMonitor), pressToAir: stats(settled.pressToAir) },
+    boot: {
+      pressToMonitor: stats(boot.pressToMonitor),
+      extra: stats(boot.extra),
+      sendRpc: stats(boot.sendRpc),
+      pressToAir: stats(boot.pressToAir),
+      monitorAfterAir: stats(boot.monitorAfterAir),
+    },
   };
   console.log(`BOOT PRESS (ms)\n${JSON.stringify(report, null, 2)}`);
   await test.info().attach('boot-press.json', { body: JSON.stringify(report, null, 2), contentType: 'application/json' });
+  await outCtx.close();
 });
