@@ -34,8 +34,19 @@ function client() {
     },
   };
   const { hasSession } = load('backend/supabase.ts', {});
-  const supabase = { getSupabase: async () => sb, hasSession };
-  return { sb, asked, supabase };
+  const signedOut = [];
+  const supabase = {
+    getSupabase: async () => sb,
+    hasSession,
+    getSignedInSupabase: async () => ((await hasSession(sb)) ? sb : null),
+    onSignedOut: (listener) => signedOut.push(listener),
+  };
+  /** The client reports it holds no session, as supabase-js does on a sign-out. */
+  const signOut = () => {
+    sb.session = null;
+    for (const listener of signedOut) listener();
+  };
+  return { sb, asked, supabase, signOut };
 }
 
 const live = () => ({ user: { id: 'me' } });
@@ -52,11 +63,11 @@ test('signed out, partial writes are off without asking; a sign-in asks at once'
 });
 
 test('a sign-out takes effect at once: nothing kept from the signed-in reads, not even a failed one', async () => {
-  const { sb, asked, supabase } = client();
+  const { sb, asked, supabase, signOut } = client();
   const pw = load('backend/partialWrites.ts', { './supabase': supabase });
   sb.session = live();
   assert.equal(await pw.partialWritesOn(), true);
-  sb.session = null;
+  signOut();
   assert.equal(await pw.partialWritesOn(), false, 'not the answer read while signed in, inside its 30 s');
   sb.session = live();
   sb.rpc = async (name) => {
@@ -64,7 +75,7 @@ test('a sign-out takes effect at once: nothing kept from the signed-in reads, no
     return { data: null, error: { code: '08006', message: 'connection failure' } };
   };
   assert.equal(await pw.partialWritesKnown(), null, 'a failed read is unknown');
-  sb.session = null;
+  signOut();
   assert.equal(await pw.partialWritesKnown(), false, 'signed out is "off", whatever the last read was');
   assert.deepEqual(asked, ['rpc partial_writes_state', 'rpc partial_writes_state']);
 });

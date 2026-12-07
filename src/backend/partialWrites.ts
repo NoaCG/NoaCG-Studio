@@ -5,7 +5,7 @@
 // as before phase 7. Read at most every 30 s, so turning the switch off reaches every open page
 // within that.
 
-import { getSupabase, hasSession } from './supabase';
+import { getSupabase, hasSession, onSignedOut } from './supabase';
 
 const READ_EVERY_MS = 30_000;
 
@@ -14,32 +14,28 @@ let known: { on: boolean; at: number; failed?: boolean } | null = null;
 let asking: Promise<boolean> | null = null;
 /** The server has no such function (an instance before 0119): never asked again in this page load. */
 let absent = false;
+// A sign-out drops the answer read while signed in, so the page stops reading in parts at once.
+onSignedOut(() => {
+  known = null;
+});
 
 export async function partialWritesOn(now: number = Date.now()): Promise<boolean> {
   if (absent) return false;
   // Units and images are named by SHA-256 (Web Crypto); a page without it writes whole (G4 R24).
   if (!(globalThis as { crypto?: { subtle?: unknown } }).crypto?.subtle) return false;
-  let sb: Awaited<ReturnType<typeof getSupabase>>;
-  try {
-    sb = await getSupabase();
-  } catch {
-    known = { on: false, at: Date.now(), failed: true };
-    return false;
-  }
-  if (!sb) return false;
-  const client = sb;
-  // Signed out the answer is "off" without asking, and so are the reads in parts it would lead to:
-  // the server grants them to accounts only (#2800). Nothing is kept, so a sign-in, and a sign-out
-  // inside the 30 s, take effect at once.
-  if (!(await hasSession(sb))) {
-    known = null;
-    return false;
-  }
   if (known && now - known.at < READ_EVERY_MS) return known.on;
   if (asking) return asking;
   asking = (async () => {
     try {
-      const { data, error } = await client.rpc('partial_writes_state');
+      const sb = await getSupabase();
+      if (!sb) return false;
+      // Signed out the answer is "off" without asking, and so are the reads in parts it would lead
+      // to: the server grants them to accounts only (#2800). Not kept, so a sign-in reads at once.
+      if (!(await hasSession(sb))) {
+        known = null;
+        return false;
+      }
+      const { data, error } = await sb.rpc('partial_writes_state');
       if (error) {
         if (error.code === 'PGRST202') absent = true;
         known = { on: false, at: Date.now(), failed: !absent };
