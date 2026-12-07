@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/NoaCG/NoaCG-Studio/blob/main/SECURITY.md
+    about: Please report security problems privately, not in a public issue.
+  - name: User guides
+    url: https://noacg.studio/docs
+    about: How to make, play and export graphics.

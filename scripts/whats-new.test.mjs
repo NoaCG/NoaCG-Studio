@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { buildRoadmap, GOALS_FILE, renderNowHtml, renderRoadmapHtml, WORDING_FILE } from './roadmap.mjs';
+import { buildRoadmap, GOALS_FILE, renderNowHtml, renderRoadmapHtml, renderRoadmapMarkdown, WORDING_FILE } from './roadmap.mjs';
 import {
   bulletProblems,
   dateOfFile,
@@ -166,6 +166,18 @@ test('the roadmap is in step with GOALS today, every outcome placed', () => {
   assert.match(renderRoadmapHtml(roadmap), /<section class="up-row rm-col" id="now"/);
 });
 
+test('ROADMAP.md carries every item of every stage', () => {
+  const roadmap = buildRoadmap(GOALS, WORDING);
+  const md = renderRoadmapMarkdown(roadmap);
+  assert.deepEqual([...md.matchAll(/^## (Now|Next|Later)$/gm)].map((m) => m[1]), ['Now', 'Next', 'Later']);
+  for (const bucket of ['now', 'next', 'later']) {
+    for (const item of roadmap.columns[bucket]) {
+      assert.ok(md.includes(`### ${item.title}\n`), item.title);
+      for (const b of item.bullets) assert.ok(md.includes(`- ${b}\n`), b);
+    }
+  }
+});
+
 test('the landing shows the roadmap\'s Now items alone, each with its first bullet', () => {
   const roadmap = buildRoadmap(GOALS, WORDING);
   const html = renderNowHtml(roadmap);
@@ -193,6 +205,7 @@ test('the build fails when GOALS drops a priority the wording still places an it
   const { problems } = buildRoadmap(noNext, WORDING);
   assert.ok(problems.some((p) => /marked next, but GOALS gives outcome 6 only now/.test(p)), problems.join('\n'));
   assert.throws(() => renderRoadmapHtml(buildRoadmap(noNext, WORDING)), /out of step/);
+  assert.throws(() => renderRoadmapMarkdown(buildRoadmap(noNext, WORDING)), /out of step/);
 });
 
 test('a roadmap item is one capability in a line or two, never a task list', () => {
