@@ -128,6 +128,15 @@ test('an armed row or column delete still deletes on the second click after focu
   await cell.press('Escape');
   await expect(tableDelete).toHaveText('✕');
   await expect(dataset).toHaveCount(1);
+
+  // Working in ANOTHER table takes the arm back: two pending confirms never sit on screen at once.
+  await data.getByTestId('add-dataset').click();
+  const tables = data.locator('.pd-dataset');
+  await expect(tables).toHaveCount(2);
+  await tableDelete.first().click();
+  await expect(tableDelete.first()).toHaveText('Delete table?');
+  await tables.nth(1).locator('tbody td input').first().click();
+  await expect(tableDelete.first()).toHaveText('✕');
 });
 
 test('a cell edit still pending when its row is deleted neither returns the row nor breaks the table (#792)', async ({ page }) => {

@@ -225,7 +225,8 @@ Phase 1 is built - manual, local, no API.
   ("Delete table?"); the column's and the row's swap ✕ for ✓ and carry the meaning in the amber
   and the tooltip, because both sit in tracks sized by that button and a word would widen the
   table under them (docs/PLAYOUT_DASHBOARD.md §2d, one surface over). An arm survives focus
-  moving away (#792); Escape or arming another takes it back. Its text boxes are DEFERRED too
+  moving within its table (#792); Escape, arming another, or focus going to another table's
+  control takes it back. Its text boxes are DEFERRED too
   (`home/useDeferredEdits`): each one rewrites the whole production record.
 - **ProductionPage is split, and its playout behaviour lives in `src/control/`** (the compiled rule
   `components/playout-behaviour-production-page-lands-verb`; the plan and its evidence are

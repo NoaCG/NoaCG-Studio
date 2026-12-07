@@ -524,9 +524,19 @@ function DatasetCard({
   const users = show.graphics.filter((g) => datasetMatches(fieldDescriptors(g.template.fields ?? []), ds)).map((g) => g.name);
 
   return (
-    // An armed delete stays armed when focus moves (#792), so Escape anywhere in the card takes it
-    // back, as arming another does.
-    <div className="pd-dataset" data-testid={`dataset-${ds.id}`} onKeyDown={(e) => e.key === 'Escape' && setArmed(null)}>
+    // An armed delete stays armed while focus moves WITHIN its table (#792): Escape anywhere in the
+    // card, arming another, or focus going to a control outside the card takes it back, so two
+    // tables never hold a pending confirm at once. Focus dropping to nothing (a click on a bare
+    // part of the page) keeps it: that is the slip the arm has to survive.
+    <div
+      className="pd-dataset"
+      data-testid={`dataset-${ds.id}`}
+      onKeyDown={(e) => e.key === 'Escape' && setArmed(null)}
+      onBlur={(e) => {
+        const to = e.relatedTarget;
+        if (to instanceof Node && !e.currentTarget.contains(to)) setArmed(null);
+      }}
+    >
       <div className="pd-dataset-head">
         <input
           className="pd-dataset-name"
