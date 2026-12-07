@@ -45,6 +45,7 @@ import {
 import type { PresetConfig } from '../lowerThirds/animPresets';
 import type { AnimData } from '../../blocks/animData';
 import { convertToDataRegion } from '../shared/standard';
+import { lateFaceRefitJs } from '../shared/lateFace';
 import { SPEED_FIELD_TITLES } from '../meta';
 import { creditsPresetById } from './creditsPresets';
 import { creditsMotionJs } from './creditsMotion';
@@ -545,6 +546,8 @@ if (document.readyState === 'loading') {
 // A DOM-ready measurement measures the FALLBACK typeface; re-fit once the real one swaps in,
 // or a board sized against Arial overflows the moment its own face arrives.
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitBoardToFrame);
+// …and whenever a face lands after that, because a value needs it.
+${lateFaceRefitJs('fitBoardToFrame();')}
 
 ${animationBlock}
 `;

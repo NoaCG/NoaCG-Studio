@@ -14,6 +14,7 @@ import { bootstrapGraphic, finishIntoNewEditor } from './_create';
 import { toApp } from './_bench';
 import { mountWorkingDocument, updateWorkingDocument } from './_frame';
 import { chooseType, pickDesign } from './_browse';
+import { expectLateFaceMatches, lateFaceRoute } from './_lateFace';
 
 // END CREDITS - the promise is that a credit roll is ONE field (docs/END_CREDITS.md). A show
 // with five camera operators must not add five fields to the template: the whole list is pasted
@@ -468,3 +469,14 @@ for (const design of [
     expect(measured.atNonsense).toBe(measured.at100);
   });
 }
+
+// A board shrinks its whole list to the frame (fitBoardToFrame). A face that lands after the page
+// settled, because the pasted list needs it (#3020), refits it too: the board ends at the scale
+// it gets when its face was there from the start.
+test('a board whose face lands late ends at the scale its face gives it', async ({ page }) => {
+  test.setTimeout(90_000);
+  await lateFaceRoute(page);
+  await toApp(page);
+  const long = Array.from({ length: 6 }, (_, i) => PASTE.replace('# CREW', `# CREW ${i + 1}`)).join('\n\n');
+  await expectLateFaceMatches(page, 'cr05', { f0: long });
+});
