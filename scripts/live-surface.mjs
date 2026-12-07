@@ -455,10 +455,15 @@ const sorted = (s) => ({
  * What the live clients in a tree call. `read(file)` gives a repo-relative file's text or null;
  * `list(dir)` the repo-relative files under a directory.
  */
-export function deriveClientSurface({ read, list }) {
+export function deriveClientSurface(tree) {
+  return clientSurface(tree).surface;
+}
+
+/** deriveClientSurface for the clients at `entries`, with the reach it read them through. */
+export function clientSurface({ read, list }, entries = LIVE_CLIENTS) {
   const db = databaseObjects(migrationTexts({ read, list }));
-  const missing = LIVE_CLIENTS.filter((e) => read(e) === null);
-  const reach = clientReach({ read });
+  const missing = entries.filter((e) => read(e) === null);
+  const reach = clientReach({ read }, entries);
   const functions = new Set();
   const tables = new Set();
   const built = new Set(); // topic prefixes reached code or a called function's body builds
@@ -483,7 +488,7 @@ export function deriveClientSurface({ read, list }) {
   }
   const columns = {};
   for (const t of tables) columns[t] = [...(db.tables.get(t) ?? [])].filter((c) => reach.words.has(c));
-  return { ...sorted({ functions, tables: [...tables], columns, topics: [...db.topics].filter((p) => built.has(p)) }), missing };
+  return { surface: { ...sorted({ functions, tables: [...tables], columns, topics: [...db.topics].filter((p) => built.has(p)) }), missing }, reach };
 }
 
 /**

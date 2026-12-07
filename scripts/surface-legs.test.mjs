@@ -122,7 +122,7 @@ test('joins: a prefix that admitted the old client and refuses it now', () => {
 });
 
 test('the legs refuse any database that is not on this machine', () => {
-  assert.throws(() => assertLocal('postgresql://postgres:x@db.example.supabase.co:5432/postgres'), /local stack only/);
+  assert.throws(() => assertLocal('postgresql://postgres:x@db.example.supabase.co:5432/postgres'), /not this machine/);
   assert.equal(assertLocal('http://127.0.0.1:54321'), 'http://127.0.0.1:54321');
 });
 

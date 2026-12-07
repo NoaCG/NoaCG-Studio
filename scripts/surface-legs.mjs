@@ -35,11 +35,12 @@
 
 import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, renameSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyMigration, livePathKind, LIVE_PATH_FUNCTIONS, LIVE_PATH_PREFIX, LIVE_PATH_TABLES } from './db-push.mjs';
-import { clientReach, deriveClientSurface, gitTree, LIVE_CLIENTS, ROOT, scanSource } from './live-surface.mjs';
+import { clientSurface, gitTree, LIVE_CLIENTS, ROOT, scanSource } from './live-surface.mjs';
+import { assertLocal } from './live-path-stall.mjs';
 
 const MIGRATIONS = 'supabase/migrations';
 const MIGRATION_FILE = /^(\d+)_(.+)\.sql$/;
@@ -102,22 +103,21 @@ export function decide(base, root = ROOT) {
 
 // ── The database ──────────────────────────────────────────────────────────────────────────────
 
-/** Refuse any URL that does not name this machine: the legs drop and replace live functions. */
-export function assertLocal(url) {
-  const host = new URL(url).hostname;
-  if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host)) throw new Error(`surface legs run on a local stack only, not ${host}`);
-  return url;
+export { assertLocal };
+
+/** Run psql on the local database with `steps` (each `['-c', sql]` or `['-f', file]`) in order;
+ *  returns stdout. */
+function runPsql(dbUrl, steps, single = false) {
+  const args = [assertLocal(dbUrl), '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', ...(single ? ['--single-transaction'] : []), ...steps.flat()];
+  const out = spawnSync('psql', args, { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
+  if (out.status !== 0) throw new Error(`psql failed: ${(out.stderr || out.stdout).trim()}`);
+  return out.stdout;
 }
 
 /** Run SQL through psql; returns stdout. `file` applies a file in one transaction with `then`. */
 export function psql(dbUrl, { sql, file, then } = {}) {
-  const args = [assertLocal(dbUrl), '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1'];
-  if (file) args.push('--single-transaction', '-f', file);
-  if (sql) args.push('-c', sql);
-  if (then) args.push('-c', then);
-  const out = spawnSync('psql', args, { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
-  if (out.status !== 0) throw new Error(`psql failed: ${(out.stderr || out.stdout).trim()}`);
-  return out.stdout;
+  const steps = [file && ['-f', file], sql && ['-c', sql], then && ['-c', then]].filter(Boolean);
+  return runPsql(dbUrl, steps, Boolean(file));
 }
 
 /** The catalog the legs compare: every public function and table, and realtime.messages. */
@@ -162,10 +162,8 @@ export function snapshot(dbUrl) {
 /** The snapshot with `file` applied inside a transaction that is rolled back: what the catalog
  *  would be, with nothing left behind. */
 export function snapshotWith(dbUrl, file) {
-  const args = [assertLocal(dbUrl), '-X', '-q', '-t', '-A', '-v', 'ON_ERROR_STOP=1', '-c', 'begin', '-f', file, '-c', SNAPSHOT_SQL, '-c', 'rollback'];
-  const out = spawnSync('psql', args, { encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true });
-  if (out.status !== 0) throw new Error(`psql failed: ${(out.stderr || out.stdout).trim()}`);
-  return JSON.parse(out.stdout.trim().split('\n').at(-1));
+  const out = runPsql(dbUrl, [['-c', 'begin'], ['-f', file], ['-c', SNAPSHOT_SQL], ['-c', 'rollback']]);
+  return JSON.parse(out.trim().split('\n').at(-1));
 }
 
 // ── Reading a snapshot ────────────────────────────────────────────────────────────────────────
@@ -329,10 +327,8 @@ export function kindProblems(file, text, changes) {
  * argument names each of its `rpc('name', { ... })` calls passes (where the object is literal).
  */
 export function buildCalls(tree, entries = LIVE_CLIENTS) {
-  const present = entries.filter((e) => tree.read(e) !== null);
-  if (!present.length) throw new Error(`none of ${entries.join(', ')} is in this build: nothing to check it by`);
-  const surface = deriveClientSurface(tree);
-  const reach = clientReach(tree, entries);
+  if (!entries.some((e) => tree.read(e) !== null)) throw new Error(`none of ${entries.join(', ')} is in this build: nothing to check it by`);
+  const { surface, reach } = clientSurface(tree, entries);
   const args = new Map();
   for (const text of reach.texts) {
     const { masked } = scanSource(text);
@@ -341,12 +337,7 @@ export function buildCalls(tree, entries = LIVE_CLIENTS) {
       if (names) args.set(m[1], [...(args.get(m[1]) ?? []), names]);
     }
   }
-  if (entries !== LIVE_CLIENTS) {
-    // A single client: only the functions its own reach names.
-    surface.functions = surface.functions.filter((f) => reach.words.has(f) || reach.strings.some((s) => s.value === f));
-    surface.tables = surface.tables.filter((t) => reach.strings.some((s) => s.value === t));
-  }
-  return { surface, missing: entries.filter((e) => !present.includes(e)), words: reach.words, strings: new Set(reach.strings.map((s) => s.value)), args };
+  return { surface, words: reach.words, strings: new Set(reach.strings.map((s) => s.value)), args };
 }
 
 /** The keys of an object literal whose body starts at `from` in masked source (strings blanked),
@@ -497,7 +488,6 @@ export async function companionAnswers(stack) {
       values ('${owner}', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'surface-legs-${owner}@noacg.local', now(), now());
     insert into public.control_shows (id, owner_id, title, output) values ('${showId}', '${owner}', 'Surface legs', '{"v":1,"graphics":[],"cues":[]}')
       returning slug` }).trim();
-  const show = { id: showId, slug };
   const call = async (c, name, args) => {
     const { data, error: e } = await c.rpc(name, args);
     return e ? { error: `${e.code ?? ''} ${e.message}`.trim() } : { data };
@@ -505,8 +495,8 @@ export async function companionAnswers(stack) {
   const page = createClient(stack.url, stack.anon, opts);
   const module = createClient(stack.url, stack.anon, opts);
   const out = {};
-  out.panel_pair_start = await call(page, 'panel_pair_start', { p_slug: show.slug });
-  out.panel_claim = await call(page, 'panel_claim', { p_slug: show.slug, p_page: 'surfacelegspage1', p_where: 'control', p_label: 'Surface legs' });
+  out.panel_pair_start = await call(page, 'panel_pair_start', { p_slug: slug });
+  out.panel_claim = await call(page, 'panel_claim', { p_slug: slug, p_page: 'surfacelegspage1', p_where: 'control', p_label: 'Surface legs' });
   out.panel_pair_finish = await call(module, 'panel_pair_finish', { p_code: out.panel_pair_start.data?.code ?? '', p_label: 'Surface legs deck' });
   const key = out.panel_pair_finish.data?.key ?? '';
   out.panel_hello = await call(module, 'panel_hello', { p_key: key });
@@ -523,23 +513,20 @@ const topicShapes = (prefix) => [`${prefix}${randomUUID()}`, `${prefix}${randomB
  *  (Realtime keeps a join's answer for its connection). */
 export async function joins(stack, prefixes) {
   const createClient = await supabase();
-  const out = {};
-  for (const prefix of prefixes) {
-    out[prefix] = false;
-    for (const topic of topicShapes(prefix)) {
-      const c = createClient(stack.url, stack.anon, { auth: { persistSession: false, autoRefreshToken: false } });
-      const status = await new Promise((done) => {
-        const timer = setTimeout(() => done('NO ANSWER'), 8000);
-        c.channel(topic, { config: { private: true } }).subscribe((s) => {
-          if (s === 'SUBSCRIBED' || s === 'CHANNEL_ERROR' || s === 'CLOSED') { clearTimeout(timer); done(s); }
-        });
+  const joinOnce = async (topic) => {
+    const c = createClient(stack.url, stack.anon, { auth: { persistSession: false, autoRefreshToken: false } });
+    const status = await new Promise((done) => {
+      const timer = setTimeout(() => done('NO ANSWER'), 8000);
+      c.channel(topic, { config: { private: true } }).subscribe((s) => {
+        if (s === 'SUBSCRIBED' || s === 'CHANNEL_ERROR' || s === 'CLOSED') { clearTimeout(timer); done(s); }
       });
-      await c.removeAllChannels();
-      c.realtime.disconnect();
-      if (status === 'SUBSCRIBED') { out[prefix] = true; break; }
-    }
-  }
-  return out;
+    });
+    await c.removeAllChannels();
+    c.realtime.disconnect();
+    return status === 'SUBSCRIBED';
+  };
+  const joined = await Promise.all(prefixes.map(async (p) => (await Promise.all(topicShapes(p).map(joinOnce))).some(Boolean)));
+  return Object.fromEntries(prefixes.map((p, i) => [p, joined[i]]));
 }
 
 /** Topic prefixes the old schema's realtime.messages policies admit. */
@@ -598,23 +585,23 @@ export async function runLegs({ stack, held, branch, builds, companion, say = ()
     applyMigration(stack.db, file);
     const after = snapshot(stack.db);
     const changes = surfaceChanges(before, after);
-    legs.snapshot.push(...kindProblems(basename(file), readFileSync(file, 'utf8'), changes));
-    say(`snapshot: ${basename(file)} declares ${livePathKind(readFileSync(file, 'utf8'))?.kind ?? 'no kind'}; its diff: ${changes.map((c) => `${c.kind} (${c.why})`).join('; ') || 'nothing on the surface'}`);
+    const text = readFileSync(file, 'utf8');
+    legs.snapshot.push(...kindProblems(basename(file), text, changes));
+    say(`snapshot: ${basename(file)} declares ${livePathKind(text)?.kind ?? 'no kind'}; its diff: ${changes.map((c) => `${c.kind} (${c.why})`).join('; ') || 'nothing on the surface'}`);
     before = after;
   }
-  const s1 = before;
   await reloadApi(stack);
 
-  for (const b of builds) legs['old build'].push(...callProblems(buildCalls(b.tree), s0, s1, { label: `the ${b.label} build` }));
+  for (const b of builds) legs['old build'].push(...callProblems(buildCalls(b.tree), s0, before, { label: `the ${b.label} build` }));
   say(`old build (${builds.map((b) => b.label).join(', ')}): ${legs['old build'].length ? 'FAILED' : 'passed'}`);
   if (companion) {
-    legs.companion.push(...callProblems(moduleCalls, s0, s1, { label: `Companion ${companion.label}` }));
+    legs.companion.push(...callProblems(moduleCalls, s0, before, { label: `Companion ${companion.label}` }));
     legs.companion.push(...answerProblems(a0, await companionAnswers(stack), moduleCalls.words, `Companion ${companion.label}`));
     say(`companion (${companion.label}): ${legs.companion.length ? 'FAILED' : 'passed'}`);
   }
   legs.join = joinProblems(j0, await joins(stack, prefixes));
   say(`join (${prefixes.map((p) => `${p}*`).join(', ')}): ${legs.join.length ? 'FAILED' : 'passed'}`);
-  return { legs, s0, s1 };
+  return { legs };
 }
 
 function arg(argv, name) {
@@ -653,7 +640,7 @@ async function main(argv) {
       return 1;
     }
     const heldDir = arg(argv, '--held');
-    const held = heldDir ? spawnSync('ls', [heldDir], { encoding: 'utf8', windowsHide: true }).stdout.split('\n').filter((f) => MIGRATION_FILE.test(f)).sort().map((f) => join(heldDir, f)) : [];
+    const held = heldDir && existsSync(heldDir) ? readdirSync(heldDir).filter((f) => MIGRATION_FILE.test(f)).sort().map((f) => join(heldDir, f)) : [];
     if (!held.length) {
       console.log('surface legs: no surface migration on this branch, so the legs are skipped.');
       return 0;
