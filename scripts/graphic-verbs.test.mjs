@@ -147,11 +147,8 @@ function rig({ seed = true, fast = false, published = 'slug-1', flushHeld = fals
     airedCandidateFields: (graphic) => airedFields[graphic] ?? [],
     boundNow: (graphic) => ({ ...(tree[graphic] ?? {}) }),
     boundReady: () => true,
-    patchBound: async (writes) => {
-      log.push(['patch', writes.map((w) => `${w.path}=${w.text}`).join(',')]);
-    },
     pressBound: async (presses) => {
-      log.push(['press', presses.map((q) => ('by' in q ? `${q.path}+${q.by}` : `${q.path}=${q.text}`)).join(',')]);
+      log.push(['press', presses.map((q) => ('add' in q ? `${q.path} add ${q.add}` : 'remove' in q ? `${q.path} remove ${q.remove}` : 'by' in q ? `${q.path}+${q.by}` : `${q.path}=${q.text}`)).join(',')]);
       return true;
     },
     writeCue: (cueId, values) => log.push(['writeCue', cueId, JSON.stringify(values)]),
@@ -1557,6 +1554,43 @@ test('a bound event moves the tree once it went or its outcome is unknown, and n
     // A bound field is not a cue value: nothing is written into the cue.
     assert.equal(r.log.filter(([k]) => k === 'writeLive').length, 0);
   }
+});
+
+test('a bound add or remove goes after the event as the list operation with its source line, never a list counted here; an empty source moves nothing (#2631)', async () => {
+  const tree = { Board: { called: 'A1', guess: ' B2 ' } };
+  const r = rig({ bound: { Board: { called: 'board.called', guess: 'board.guess' } }, tree });
+  const at = sel({ selectedGraphic: 'Board', selectedLayerLive: true });
+  const call = { event: 'call', add: { called: 'guess' } };
+  const undo = { event: 'undo', remove: { called: 'guess' } };
+  const pressing = r.verbs.event(at, call);
+  await settle();
+  assert.equal(r.log.filter(([k]) => k === 'press').length, 0, 'not before the event went');
+  r.sends[0].answer.resolve({ ...noneLeft });
+  const done = await pressing;
+  assert.equal(done.outcome ?? done.done?.outcome, 'accepted');
+  // A line this page does not see on the list is still sent: the server decides on the stored list.
+  tree.Board.guess = 'Z9';
+  const removing = r.verbs.event(at, undo);
+  await settle();
+  r.sends[1].answer.resolve({ ...noneLeft });
+  await removing;
+  tree.Board.guess = '  ';
+  const empty = r.verbs.event(at, call);
+  await settle();
+  r.sends[2].answer.resolve({ ...noneLeft });
+  await empty;
+  assert.deepEqual(r.log.filter(([k]) => k === 'press'), [['press', 'board.called add B2'], ['press', 'board.called remove Z9']]);
+  assert.equal(r.log.filter(([k]) => k === 'writeLive').length, 0, 'a bound field is not a cue value');
+});
+
+test('a bound add reads its source as the press showed it, before the send books a figure the same button moves (#2631, Codex on #3172)', async () => {
+  const airCue = graphicCue('b1', 'Board', { guess: '0' });
+  const r = rig({ aired: { Board: { guess: '7' } }, bound: { Board: { called: 'board.called' } }, tree: { Board: { called: 'A1' } } });
+  const pressing = r.verbs.event(sel({ selectedGraphic: 'Board', selectedLayerLive: true, airCue }), { event: 'call', adjust: { guess: 1 }, add: { called: 'guess' } });
+  await settle();
+  r.sends[0].answer.resolve({ ...noneLeft });
+  await pressing;
+  assert.deepEqual(r.log.filter(([k]) => k === 'press'), [['press', 'board.called add 7']]);
 });
 
 test('every live press on a graphic waits for the one before it on that graphic, bound or not; another graphic does not wait (F2)', async () => {

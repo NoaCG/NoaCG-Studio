@@ -127,18 +127,26 @@ export async function patchProductionDataBySlug(
 
 // ── A bound press as a relative operation (#2617, migration 0125) ────────────
 //
-// "Add N to this path" or "make this path this text", each with a press id, which the server folds
+// "Add N to this path", "make this path this text", or (0137) "add this line to the list at this
+// path" and "take it off", each with a press id, which the server folds
 // onto the stored tree under the row lock and writes through the operator's door above, recording
 // the id so a resend never counts twice (docs/work-specs/live-publishing/evidence/fix-2617.md).
 
-/** One press as the server takes it. */
-export type BoundPressWire = { id: string; path: string; by: number } | { id: string; path: string; text: string };
+/** One press as the server takes it. A list press (migration 0137) carries `by` and `text` as null,
+ *  so a database with only 0125 refuses it alone as "not a press". */
+export type BoundPressWire =
+  | { id: string; path: string; by: number }
+  | { id: string; path: string; text: string }
+  | { id: string; path: string; add: string; by: null; text: null }
+  | { id: string; path: string; remove: string; by: null; text: null };
 
 export interface BoundPressAnswer {
   data: Record<string, unknown>;
   /** Ids applied now or already held: each counted exactly once. */
   landed: string[];
   refused: { id: string; reason: string }[];
+  /** The door has the list operation (migration 0137). */
+  lists: boolean;
 }
 
 export async function adjustProductionDataBySlug(slug: string, presses: BoundPressWire[], signal?: AbortSignal): Promise<BoundPressAnswer> {
@@ -148,7 +156,7 @@ export async function adjustProductionDataBySlug(slug: string, presses: BoundPre
   const { data, error, status } = await (signal ? call.abortSignal(signal) : call);
   if (error) throw boundPressFailure(error, status);
   const answer = (data ?? {}) as Partial<BoundPressAnswer>;
-  return { data: answer.data ?? {}, landed: answer.landed ?? [], refused: answer.refused ?? [] };
+  return { data: answer.data ?? {}, landed: answer.landed ?? [], refused: answer.refused ?? [], lists: answer.lists === true };
 }
 
 // ── Another system's Pause and receipt (data-sources C5, migration 0100) ─────

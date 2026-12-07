@@ -1,4 +1,4 @@
-// guards: src/control/productionDataSession.ts
+// guards: src/control/productionDataSession.ts, src/control/listValue.ts
 //
 // The production's live tree on the page (production-page refactor phase 7, spec §2, §5.3 "published
 // data: no local dispatch; the key resolves before any dispatch"): the dataKey gate (a key not yet
@@ -240,43 +240,34 @@ test('the key road: a refused PATCH says so and re-reads the server', async () =
   assert.deepEqual(t.session.data.get().liveData, { home: 1 });
 });
 
-test('the slug road: a bound press patches by slug, counts from its own optimistic tree, and holds the answer', async () => {
-  const t = setup();
-  t.data.published('slug-1');
-  t.answers.keys[0].resolve(null); // the slug decides the road, not the key
+test('the old list road (a database without the list door): a list press is one absolute write by slug, optimistic, and the answer is held', async () => {
+  const t = await publishedWith({ board: ['A1'] }, { relative: false });
+  const first = t.data.pressBound([{ path: 'board', add: 'B2' }]);
   await flush();
-  t.session.apply((parts) => ({ ...parts, data: { ...parts.data, liveData: { home: 1 } } }));
-
-  const first = t.data.patchBoundValues([{ path: 'home', text: '2', verb: 'adjust' }]);
-  assert.deepEqual(t.session.data.get().liveData, { home: 2 }, 'the next press counts from this');
-  assert.deepEqual(t.calls.slugPatched, [['slug-1', { home: 2 }]]);
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A1', 'B2'] }, 'the next press counts from this');
+  assert.deepEqual(t.calls.slugPatched, [['slug-1', { board: ['A1', 'B2'] }]]);
   assert.deepEqual(t.calls.saved, [], 'a published tree never lands in localStorage');
-  t.answers.slugPatches[0].resolve({ home: 2, away: 7 });
-  await first;
-  assert.deepEqual(t.session.data.get().liveData, { home: 2, away: 7 });
+  t.answers.slugPatches[0].resolve({ board: ['A1', 'B2'], away: 7 });
+  assert.equal(await first, true);
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A1', 'B2'], away: 7 });
 
-  await t.data.patchBoundValues([]);
-  await t.data.patchBoundValues([{ path: 'home', text: '2', verb: 'adjust' }]);
-  assert.equal(t.calls.slugPatched.length, 1, 'no writes, or no change, is no call');
+  assert.equal(await t.data.pressBound([{ path: 'board', add: 'A1' }]), true);
+  assert.equal(t.calls.slugPatched.length, 1, 'no change is no call');
 });
 
-test('the slug road: a refused press says so and re-reads; unpublished, a press saves locally', async () => {
-  const t = setup();
-  t.data.published('slug-1');
-  t.answers.keys[0].resolve('key-1');
+test('the old list road: a refused write says so and re-reads; unpublished, a list press saves locally', async () => {
+  const t = await publishedWith({ board: ['A1'] }, { relative: false });
+  const press = t.data.pressBound([{ path: 'board', add: 'B2' }]);
   await flush();
-  t.answers.fetches[0].resolve({ data: { home: 1 } });
-  await flush();
-  const press = t.data.patchBoundValues([{ path: 'home', text: '2', verb: 'adjust' }]);
   t.answers.slugPatches[0].reject(new Error('no backend'));
-  await press;
+  assert.equal(await press, false);
   assert.deepEqual(t.calls.notes, ['The shared value did not move: no backend']);
   assert.equal(t.calls.fetched.length, 2);
 
-  const local = setup({ local: { 'prod-1': { home: 1 } } });
+  const local = setup({ local: { 'prod-1': { board: ['A1'] } } });
   local.data.published(null);
-  await local.data.patchBoundValues([{ path: 'home', text: '2', verb: 'adjust' }]);
-  assert.deepEqual(local.calls.saved, [['prod-1', { home: 2 }]]);
+  assert.equal(await local.data.pressBound([{ path: 'board', add: 'B2' }]), true);
+  assert.deepEqual(local.calls.saved, [['prod-1', { board: ['A1', 'B2'] }]]);
   assert.deepEqual(local.calls.slugPatched, []);
 });
 
@@ -313,20 +304,16 @@ test('dispose: late answers change nothing, nothing more is sent, and the listen
   assert.equal(typeof t.data.published('slug-1'), 'function');
   assert.deepEqual(t.calls.keyReads, [], 'a disposed session enters no mode');
 
-  const p = setup();
-  p.data.published('slug-1');
-  p.answers.keys[0].resolve('key-1');
-  await flush();
-  p.answers.fetches[0].resolve({ data: { home: 1 } });
-  await flush();
+  const p = await publishedWith({ home: 1 }, { relative: false });
   p.data.setLiveData({ home: 2 });
-  const press = p.data.patchBoundValues([{ path: 'home', text: '3', verb: 'adjust' }]);
+  const press = p.data.pressBound([{ path: 'board', add: 'B2' }]);
+  await flush();
   p.session.dispose();
   p.answers.patches[0].resolve({ home: 20 });
   p.answers.slugPatches[0].reject(new Error('late'));
   await press;
   await flush();
-  assert.deepEqual(p.session.data.get().liveData, { home: 3 }, 'the answers that came back after disposal are ignored');
+  assert.deepEqual(p.session.data.get().liveData, { home: 2, board: ['B2'] }, 'the answers that came back after disposal are ignored');
   assert.deepEqual(p.calls.notes, [], 'and say nothing');
   assert.equal(p.calls.fetched.length, 1, 'nor re-read');
 });
@@ -481,8 +468,8 @@ test('published: a read that started earlier and answers later never puts the ol
 });
 
 /** Published with a key and a first tree held, the way a press or an owner edit finds the page. */
-async function publishedWith(tree) {
-  const t = setup();
+async function publishedWith(tree, opts) {
+  const t = setup(opts);
   t.data.published('slug-1');
   t.answers.keys[0].resolve('key-1');
   await flush();
@@ -492,20 +479,24 @@ async function publishedWith(tree) {
 }
 
 test('published: a press answer older than a read already held is passed over, and a later press still lands (#1572)', async () => {
-  const t = await publishedWith({ home: 1 });
-  const press = t.data.patchBoundValues([{ path: 'home', text: '2', verb: 'adjust' }]);
-  void t.data.refresh(); // a feed row arrived after the press left
-  t.answers.fetches[1].resolve({ data: { home: 2, away: 3 } });
+  const t = await publishedWith({ board: ['A'] }, { relative: false });
+  const press = t.data.pressBound([{ path: 'board', add: 'B' }]);
   await flush();
-  assert.deepEqual(t.session.data.get().liveData, { home: 2, away: 3 });
-  t.answers.slugPatches[0].resolve({ home: 2, away: 0 });
+  void t.data.refresh(); // a feed row arrived after the press left
+  t.answers.fetches[1].resolve({ data: { board: ['A', 'B'], away: 3 } });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A', 'B'], away: 3 });
+  t.answers.slugPatches[0].resolve({ board: ['A', 'B'], away: 0 });
   assert.equal(await press, true, 'the press itself landed');
-  assert.deepEqual(t.session.data.get().liveData, { home: 2, away: 3 }, 'the press answer is older than the read held');
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A', 'B'], away: 3 }, 'the press answer is older than the read held');
   assert.equal(t.calls.fetched.length, 3, 'a write answer passed over is followed by a fresh read');
-  const next = t.data.patchBoundValues([{ path: 'home', text: '3', verb: 'adjust' }]);
-  t.answers.slugPatches[1].resolve({ home: 3, away: 3 });
-  await next;
-  assert.deepEqual(t.session.data.get().liveData, { home: 3, away: 3 });
+  t.answers.fetches[2].resolve({ data: { board: ['A', 'B'], away: 3 } });
+  await flush();
+  const next = t.data.pressBound([{ path: 'board', add: 'C' }]);
+  await flush();
+  t.answers.slugPatches[1].resolve({ board: ['A', 'B', 'C'], away: 3 });
+  assert.equal(await next, true);
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A', 'B', 'C'], away: 3 });
 });
 
 test('published: an owner edit answer older than a read already held is passed over (#1572)', async () => {
@@ -547,16 +538,20 @@ test('published: an edit that changes nothing sends nothing and never passes ove
   assert.deepEqual(t.session.data.get(), { liveData: { home: 1 }, dataKey: 'key-1', treeRead: true, unsent: 0 });
 });
 
-test('published: a read that left before a press cannot undo the press on screen (#1572)', async () => {
-  const t = await publishedWith({ home: 1 });
+test('published: a list press on the old road waits for a read already out and counts from it, so the read cannot undo it on screen (#1572)', async () => {
+  const t = await publishedWith({ board: ['A'] }, { relative: false });
   void t.data.refresh();
-  const press = t.data.patchBoundValues([{ path: 'home', text: '2', verb: 'adjust' }]);
-  t.answers.fetches[1].resolve({ data: { home: 1 } });
+  const press = t.data.pressBound([{ path: 'board', add: 'B' }]);
   await flush();
-  assert.deepEqual(t.session.data.get().liveData, { home: 2 }, 'the next press counts from 2, not 1');
-  t.answers.slugPatches[0].resolve({ home: 2 });
-  await press;
-  assert.deepEqual(t.session.data.get().liveData, { home: 2 });
+  assert.equal(t.calls.slugPatched.length, 0, 'never counted from a tree a read is about to replace');
+  t.answers.fetches[1].resolve({ data: { board: ['A', 'X'] } });
+  await flush();
+  await t.tick(500);
+  assert.deepEqual(t.calls.slugPatched.at(-1)[1], { board: ['A', 'X', 'B'] }, 'counted from the read');
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A', 'X', 'B'] });
+  t.answers.slugPatches[0].resolve({ board: ['A', 'X', 'B'] });
+  assert.equal(await press, true);
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A', 'X', 'B'] });
 });
 
 test('published: a read that left before a lease write\'s tree arrived cannot put the older tree back (#1572)', async () => {
@@ -614,7 +609,8 @@ test('published, a poll reads the tree on its cadence until stopped; unpublished
 // ── A BOUND PRESS IS A RELATIVE OPERATION, LANDED ONCE (#2617; evidence/fix-2617.md) ──────────────
 
 /** What the server took from one call: `path+by` or `path=text`, each with its id. */
-const wire = (call) => call[1].map((q) => `${q.id.slice(-2)}:${q.path}${'by' in q ? `+${q.by}` : `=${q.text}`}`);
+const wire = (call) =>
+  call[1].map((q) => `${q.id.slice(-2)}:${q.path}${'add' in q ? ` add ${q.add}` : 'remove' in q ? ` remove ${q.remove}` : 'by' in q ? `+${q.by}` : `=${q.text}`}`);
 const idsOf = (call) => call[1].map((q) => q.id);
 const retryError = () => Object.assign(new Error('canceling statement due to statement timeout'), { press: 'retry' });
 
@@ -792,24 +788,148 @@ test('a database without the relative door: each figure is computed once and res
   assert.equal(t.calls.adjusted.length, 1, 'the relative door is not asked again');
 });
 
-test('a list write is refused while a press of this page is queued inside that list, and goes once none is (R1, Codex on #2630)', async () => {
+test('a list press queued behind a press inside that list goes after it, as the list operation, and nothing is refused (#2631, was R1)', async () => {
   const t = await publishedWith({ board: { called: ['A1'], n: 0 } });
   const pressing = t.data.pressBound([{ path: 'board.n', by: 1 }]);
   await flush();
-  // Its value was computed from the tree before the press landed: written later, it would undo it.
-  assert.equal(await t.data.patchBoundValues([{ path: 'board', text: 'A1\nB2', verb: 'list' }]), false);
-  assert.equal(t.calls.slugPatched.length, 0, 'never written over a press still sending');
-  assert.match(t.calls.notes.at(-1), /presses on that list are still sending/);
-  t.answers.adjusts[0].resolve({ data: { board: { called: ['A1'], n: 1 } }, landed: idsOf(t.calls.adjusted[0]), refused: [] });
-  assert.equal(await pressing, true);
-  // A press elsewhere does not hold a list write back.
-  void t.data.pressBound([{ path: 'other', by: 1 }]);
+  const listing = t.data.pressBound([{ path: 'board.called', add: 'B2' }]);
   await flush();
-  const listing = t.data.patchBoundValues([{ path: 'board', text: 'A1\nB2', verb: 'list' }]);
+  assert.equal(t.calls.slugPatched.length, 0, 'never an absolute write');
+  assert.deepEqual(t.calls.notes, []);
+  t.answers.adjusts[0].resolve({ data: { board: { called: ['A1'], n: 1 } }, landed: idsOf(t.calls.adjusted[0]), refused: [] });
+  await flush();
+  assert.deepEqual(t.calls.adjusted[1][1], [{ id: '00000000-0000-4000-8000-000000000002', path: 'board.called', add: 'B2', by: null, text: null }]);
+  t.answers.adjusts[1].resolve({ data: { board: { called: ['A1', 'B2'], n: 1 } }, landed: idsOf(t.calls.adjusted[1]), refused: [] });
+  assert.deepEqual(await Promise.all([pressing, listing]), [true, true]);
+  assert.deepEqual(t.session.data.get().liveData, { board: { called: ['A1', 'B2'], n: 1 } });
+});
+
+test('a list press is sent as the operation with a press id, resent with the same id until it lands, and never recomputed from the tree (#2631)', async () => {
+  const t = await publishedWith({ board: ['A'] });
+  const pressing = t.data.pressBound([{ path: 'board', remove: 'A' }]);
+  await flush();
+  assert.deepEqual(wire(t.calls.adjusted[0]), ['01:board remove A']);
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A'] }, 'a queued press is never in the tree');
+  t.answers.adjusts[0].reject(retryError());
+  await flush();
+  // The tree moves meanwhile: the press still says only what it does.
+  void t.data.refresh();
+  t.answers.fetches[1].resolve({ data: { board: ['B', 'A', 'A'] } });
+  await flush();
+  await t.tick(500);
+  assert.deepEqual(t.calls.adjusted[1][1], [{ id: '00000000-0000-4000-8000-000000000001', path: 'board', remove: 'A', by: null, text: null }]);
+  t.answers.adjusts[1].resolve({ data: { board: ['B', 'A'] }, landed: idsOf(t.calls.adjusted[1]), refused: [] });
+  assert.equal(await pressing, true);
+  assert.deepEqual(t.session.data.get().liveData, { board: ['B', 'A'] }, 'the server\'s answer is the tree');
+  assert.equal(t.calls.slugPatched.length, 0);
+  assert.deepEqual(t.calls.notes, []);
+});
+
+test('a database with 0125 and not 0137: a list press asks alone, and refused as "not a press" goes once as the absolute write, in its turn; other presses stay relative (#2631)', async () => {
+  const t = await publishedWith({ board: ['A'], n: 0 });
+  const pressing = t.data.pressBound([{ path: 'n', by: 1 }, { path: 'board', add: 'B' }, { path: 'board', text: '' }]);
+  await flush();
+  // Until an answer says the door has lists, the batch stops before a list press.
+  assert.deepEqual(wire(t.calls.adjusted[0]), ['01:n+1']);
+  t.answers.adjusts[0].resolve({ data: { board: ['A'], n: 1 }, landed: idsOf(t.calls.adjusted[0]), refused: [], lists: false });
+  await flush();
+  assert.deepEqual(wire(t.calls.adjusted[1]), ['02:board add B'], 'the list press asks alone');
+  t.answers.adjusts[1].resolve({ data: { board: ['A'], n: 1 }, landed: [], refused: [{ id: idsOf(t.calls.adjusted[1])[0], reason: 'not a press' }], lists: false });
+  await flush();
+  assert.deepEqual(t.calls.notes, [], 'not said as a refusal');
+  assert.deepEqual(t.calls.slugPatched, [['slug-1', { board: ['A', 'B'] }]], 'at once, counted from the server\'s answer');
+  assert.equal(t.calls.adjusted.length, 2, 'the reset after it waits its turn');
+  t.answers.slugPatches[0].resolve({ board: ['A', 'B'], n: 1 });
+  await flush();
+  assert.deepEqual(wire(t.calls.adjusted[2]), ['03:board='], 'then the reset, after the add');
+  t.answers.adjusts[2].resolve({ data: { board: [], n: 1 }, landed: idsOf(t.calls.adjusted[2]), refused: [], lists: false });
+  assert.equal(await pressing, true);
+
+  const removing = t.data.pressBound([{ path: 'board', add: 'C' }]);
+  await flush();
+  assert.equal(t.calls.adjusted.length, 3, 'the relative door is not asked for a list again');
+  assert.deepEqual(t.calls.slugPatched.at(-1)[1], { board: ['C'] });
+  t.answers.slugPatches[1].resolve({ board: ['C'], n: 1 });
+  assert.equal(await removing, true);
+});
+
+test('once an answer says the door has lists (0137 applied meanwhile), list presses go as the operation again (#2631)', async () => {
+  const t = await publishedWith({ board: ['A'], n: 0 });
+  void t.data.pressBound([{ path: 'board', add: 'B' }]);
+  await flush();
+  t.answers.adjusts[0].resolve({ data: { board: ['A'], n: 0 }, landed: [], refused: [{ id: idsOf(t.calls.adjusted[0])[0], reason: 'not a press' }], lists: false });
+  await flush();
+  t.answers.slugPatches[0].resolve({ board: ['A', 'B'], n: 0 });
+  await flush();
+  void t.data.pressBound([{ path: 'n', by: 1 }]);
+  await flush();
+  t.answers.adjusts[1].resolve({ data: { board: ['A', 'B'], n: 1 }, landed: idsOf(t.calls.adjusted[1]), refused: [], lists: true });
+  await flush();
+  void t.data.pressBound([{ path: 'n', by: 1 }, { path: 'board', remove: 'A' }]);
+  await flush();
+  assert.deepEqual(wire(t.calls.adjusted[2]), ['03:n+1', '04:board remove A'], 'one call, the list press with the rest');
+  assert.equal(t.calls.slugPatched.length, 1);
+});
+
+test('with the list door, a list press the server refuses as "not a list" is dropped and said, and never switches the page to the old road (#2631)', async () => {
+  const t = await publishedWith({ note: { a: 1 }, board: [] });
+  const pressing = t.data.pressBound([{ path: 'note', add: 'x' }]);
+  await flush();
+  t.answers.adjusts[0].resolve({ data: { note: { a: 1 }, board: [] }, landed: [], refused: [{ id: idsOf(t.calls.adjusted[0])[0], reason: 'not a list: note' }], lists: true });
+  assert.equal(await pressing, false);
+  assert.deepEqual(t.calls.notes, ['1 press not moved: not a list: note']);
+  void t.data.pressBound([{ path: 'board', add: 'B' }]);
+  await flush();
+  assert.equal(t.calls.adjusted.length, 2, 'the next list press goes as the operation');
+  assert.equal(t.calls.slugPatched.length, 0);
+});
+
+test('the old list road gives up after the attempt\'s time, says so, and holds the next absolute write until that one settles (#2631 review)', async () => {
+  const t = await publishedWith({ board: ['A'], n: 0 }, { relative: false });
+  const hung = t.data.pressBound([{ path: 'board', add: 'B' }]);
   await flush();
   assert.equal(t.calls.slugPatched.length, 1);
-  t.answers.slugPatches[0].resolve({ board: { called: ['A1', 'B2'], n: 1 } });
-  assert.equal(await listing, true);
+  await t.tick(15_000);
+  assert.equal(await hung, false);
+  assert.match(t.calls.notes.at(-1), /^The shared value did not move: no answer, so it may still have moved/);
+  // The read every failure makes answers; the next press still waits for the hung write to settle.
+  t.answers.fetches.at(-1).resolve({ data: { board: ['A'], n: 0 } });
+  await flush();
+  const next = t.data.pressBound([{ path: 'n', by: 1 }]);
+  await flush();
+  assert.equal(t.calls.slugPatched.length, 1, 'never a new figure while the hung one may land');
+  t.answers.slugPatches[0].resolve({ board: ['A', 'B'], n: 0 });
+  await flush();
+  await t.tick(8_000);
+  assert.deepEqual(t.calls.slugPatched.at(-1)[1], { n: 1 });
+  t.answers.slugPatches.at(-1).resolve({ board: ['A', 'B'], n: 1 });
+  assert.equal(await next, true);
+});
+
+test('the old list road: a press that changes nothing writes nothing, and a leaf that is not a list is said, not overwritten (#2631 review)', async () => {
+  const t = await publishedWith({ board: ['A'], note: { a: 1 } }, { relative: false });
+  assert.equal(await t.data.pressBound([{ path: 'board', remove: 'Z' }, { path: 'fresh', remove: 'Z' }, { path: 'board', add: ' A ' }]), true);
+  assert.equal(t.calls.slugPatched.length, 0);
+  assert.equal(await t.data.pressBound([{ path: 'note', add: 'x' }]), false);
+  assert.deepEqual(t.calls.notes, ['1 press not moved: not a list: note']);
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A'], note: { a: 1 } });
+});
+
+test('unpublished, a list press folds as the panel and the server fold it: no duplicate line, the last equal line removed, the list keeps its type', async () => {
+  const t = setup({ local: { 'prod-1': { board: ['A', 'B', 'A'], nums: [7], note: { a: 1 } } } });
+  t.data.published(null);
+  const presses = [
+    { path: 'board', remove: 'A' },
+    { path: 'board', add: 'C' },
+    { path: 'board', add: ' C ' },
+    { path: 'board', remove: 'Z' },
+    { path: 'nums', add: '9' },
+    { path: 'fresh', add: 'K1' },
+    { path: 'gone', remove: 'K1' },
+    { path: 'note', add: 'x' },
+  ];
+  assert.equal(await t.data.pressBound(presses), true);
+  assert.deepEqual(t.session.data.get().liveData, { board: ['A', 'B', 'C'], nums: [7, 9], fresh: ['K1'], note: { a: 1 } }, 'a remove on a missing leaf makes nothing, an object is left alone');
 });
 
 test('R10\'s figure is counted only from a tree read from the server, never from the {} a republish holds before its read (review of #2617)', async () => {

@@ -607,7 +607,6 @@ function surface({ bound = {}, tree = {}, patchOk = true } = {}) {
     selectionAired: () => ({ landed: () => {}, undo: () => {} }), selectionStale: () => {},
     candidateFields: () => [], airedCandidate: () => null, airedCandidateFields: () => [],
     boundNow: () => ({ ...tree }), boundReady: () => true,
-    patchBound: async (writes) => { log.push(['patch', writes.map((w) => `${w.path}=${w.text}`).join(',')]); return patchOk ? undefined : false; },
     pressBound: async (presses) => { log.push(['press', presses.map((q) => ('by' in q ? `${q.path}+${q.by}` : `${q.path}=${q.text}`)).join(',')]); return patchOk; },
     writeCue: (id, values) => log.push(['writeCue', id, values]), savedValues: () => undefined,
     writeLive: (id, values) => log.push(['writeLive', id, values]),
