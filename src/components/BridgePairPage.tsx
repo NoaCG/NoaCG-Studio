@@ -6,6 +6,7 @@ import RecentServers from './RecentServers';
 import {
   connectObs,
   connectServer,
+  forgetObs,
   isFirefox,
   loadPlayoutSettings,
   localNetworkGateApplies,
@@ -188,6 +189,7 @@ function ConnectStep() {
     try {
       const reply = await connectObs(asked, press);
       if (reply.info) rememberObs(asked, reply.info);
+      else if (!reply.supported && !reply.result) forgetObs(asked);
       setObs(reply);
     } finally {
       setObsBusy(false);

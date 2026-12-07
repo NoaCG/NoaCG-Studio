@@ -498,9 +498,9 @@ export function ObsRows({ settings, url, outputSlug }: { settings: PlayoutSettin
   const paired = bridgePaired(settings);
   const { agentUrl, agentToken } = settings;
   const key = JSON.stringify([agentUrl, agentToken, scene, source, url]);
-  const [read, setRead] = useState<{ key: string; result: PlayoutResult; reading?: ObsSceneReading }>();
+  const [read, setRead] = useState<{ key: string; at: number; result: PlayoutResult; reading?: ObsSceneReading }>();
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState<{ key: string; result: PlayoutResult }>();
+  const [sent, setSent] = useState<{ key: string; at: number; result: PlayoutResult }>();
   const [tick, setTick] = useState(0);
   const readNow = useEffectEvent(() => (scene && source ? readObsScene(settings, scene, source) : null));
   useEffect(() => {
@@ -510,7 +510,7 @@ export function ObsRows({ settings, url, outputSlug }: { settings: PlayoutSettin
     const run = async () => {
       const reply = await readNow();
       if (!alive || !reply) return;
-      setRead({ key, ...reply });
+      setRead({ key, at: Date.now(), ...reply });
       timer = setTimeout(() => void run(), OBS_READ_MS);
     };
     void run();
@@ -526,14 +526,18 @@ export function ObsRows({ settings, url, outputSlug }: { settings: PlayoutSettin
   const shown = ours && slot.shown;
   const onAir = shown && !!current?.reading?.onProgram;
   const state = !current ? '…' : current.result.state !== 'ok' ? 'Not answering' : !slot ? 'Off' : !ours ? 'Another page' : !slot.shown ? 'Off' : onAir ? 'On air' : 'Scene not on program';
-  const problem = (sent?.key === key && sent.result.state !== 'ok' ? sent.result.detail : undefined) ??
+  // A refused press stays said until the next one. An unanswered one is said only until a reading
+  // after it shows what OBS has.
+  const unanswered = sent?.result.uncertain && current && current.result.state === 'ok' && (read?.at ?? 0) > sent.at;
+  const problem = (sent?.key === key && sent.result.state !== 'ok' && !unanswered ? sent.result.detail : undefined) ??
     (current && current.result.state !== 'ok' ? current.result.detail : undefined);
   const tone: ReadyTone = problem ? 'bad' : onAir ? 'ok' : shown || (slot && !ours) ? 'warn' : 'idle';
   const press = async (verb: 'take' | 'out') => {
     if (!url || !source) return;
     setBusy(true);
     try {
-      setSent({ key, result: await actObs(settings, { adapter: 'obs', scene, source }, verb, url) });
+      const result = await actObs(settings, { adapter: 'obs', scene, source }, verb, url);
+      setSent({ key, at: Date.now(), result });
     } finally {
       setBusy(false);
       setTick(n => n + 1);

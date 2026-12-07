@@ -1911,8 +1911,15 @@ export async function connectObs(settings: PlayoutSettings, press = false): Prom
  *  studio already chose one. A reply for a pairing that has since changed saves nothing. */
 export function rememberObs(asked: PlayoutSettings, info: ObsInfo): void {
   const now = loadPlayoutSettings();
-  if (vmixPairing(now) !== vmixPairing(asked) || now.obs) return;
+  if (vmixPairing(now) !== vmixPairing(asked) || (now.obs && info.scenes.includes(now.obs.scene))) return;
+  // A scene this OBS does not have was chosen for another one (a Bridge paired before): start over.
   savePlayoutSettings({ obs: { scene: info.programScene } });
+}
+
+/** A paired Bridge without the OBS adapter: an OBS set up for an earlier pairing is not this one's. */
+export function forgetObs(asked: PlayoutSettings): void {
+  const now = loadPlayoutSettings();
+  if (vmixPairing(now) === vmixPairing(asked) && now.obs) savePlayoutSettings({ obs: undefined });
 }
 
 /** The production's browser source in OBS: the studio's name for it, else `NoaCG <output slug>`. */

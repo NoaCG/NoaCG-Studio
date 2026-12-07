@@ -316,6 +316,8 @@ interface FakeObsRequest {
  *  Bridge's 4011 latch does. Every route and action asked of it is recorded. */
 interface FakeObs {
   setup?: 'server-off' | 'kicked' | 'not-running';
+  /** The next /act is carried out and answered with a reply the page cannot read. */
+  garbleAct?: boolean;
   program: string;
   scenes: string[];
   sources: { source: string; scene: string; page: string; shown: boolean }[];
@@ -364,6 +366,10 @@ function fakeObs(init: Partial<Pick<FakeObs, 'setup' | 'program' | 'scenes' | 's
           if (held) Object.assign(held, { page: item.name, shown: true });
           else obs.sources.push({ source: slot.source, scene: slot.scene, page: item.name, shown: true });
         } else if (held) held.shown = false;
+        if (obs.garbleAct) {
+          obs.garbleAct = false;
+          return { ok: true, v: 2 };
+        }
         return { ok: true, v: 2, raw: 'SetSceneItemEnabled 100', generation: obs.actions.length, session: 's1' };
       }
       return { ok: false, v: 2, error: { hop: 'agent', code: 'unsupported', detail: `The fake OBS has no ${path}.` } };
@@ -2045,23 +2051,24 @@ test('AC-2: with its server off, pairing says the one sentence and connects on T
   expect(obs.actions).toEqual([]);
 });
 
-test('a Bridge without the OBS adapter offers nothing about OBS, and a stored OBS that is not one is dropped', async ({ page }) => {
-  await seedSettings(page, { obs: { scene: '' } });
+test('a Bridge without the OBS adapter offers nothing about OBS, and drops an OBS set up for an earlier pairing', async ({ page }) => {
+  await seedSettings(page, { obs: { scene: 'Game' } });
   await fakeBridge(page, { pairCode: CODE });
   await pair(page);
   await expect(page.getByTestId('bridge-connect-line')).toBeVisible();
   await expect(page.getByTestId('bridge-obs-connected')).toHaveCount(0);
   await expect(page.getByTestId('bridge-obs-problem')).toHaveCount(0);
+  await expect.poll(() => storedObs(page)).toBeUndefined();
+  // (The seed is written again on every load, so Settings below opens with an OBS set up.)
   await page.getByTestId('bridge-pair-open').click();
   await reopenPlayoutSettings(page);
   await expect(page.getByTestId('settings-vmix')).toHaveCount(0);
   await expect(page.getByTestId('settings-obs')).toHaveCount(0);
-  const read = await page.evaluate(async () => (await __noacgImport('/src/control/playoutLink.ts')).loadPlayoutSettings().obs);
-  expect(read).toBeUndefined();
 });
 
 test('Settings: after OBS disconnected the Bridge, Connect reconnects it', async ({ page }) => {
-  await seedSettings(page, { obs: { scene: 'Scene' } });
+  // A blank source name is no name: the default stands.
+  await seedSettings(page, { obs: { scene: 'Scene', source: '  ' } });
   const obs = fakeObs({ setup: 'kicked' });
   await fakeBridge(page, { obs });
   await openPlayoutSettings(page);
@@ -2073,6 +2080,8 @@ test('Settings: after OBS disconnected the Bridge, Connect reconnects it', async
   expect(obs.routes.filter(r => r !== '/status')).toEqual(['/connect']);
   expect(obs.routes.at(-1)).toBe('/connect');
   expect(obs.actions).toEqual([]);
+  const read = await page.evaluate(async () => (await __noacgImport('/src/control/playoutLink.ts')).loadPlayoutSettings().obs);
+  expect(read).toEqual({ scene: 'Scene' });
 });
 
 test('Put on air makes the production a browser source in the OBS scene, and Take off hides it', async ({ page }) => {
@@ -2129,4 +2138,18 @@ test('a Put on air OBS refuses says why, and changes nothing', async ({ page }) 
   await expect(row).toHaveAttribute('data-tone', 'bad');
   await expect(row.getByTestId('obs-output-state')).toHaveText('Off');
   expect(obs.sources).toEqual([]);
+});
+
+test('a Put on air with no clear answer says to look at OBS, is not sent again, and the next reading tells', async ({ page }) => {
+  await seedSettings(page, { obs: { scene: 'Scene' } });
+  const obs = fakeObs();
+  obs.garbleAct = true;
+  await fakeBridge(page, { obs });
+  await publishedProduction(page);
+  const row = page.getByTestId('production-status-panel').getByTestId('obs-output');
+  await row.getByTestId('obs-put-on-air').click();
+  await expect(row.getByTestId('obs-output-state')).toHaveText('On air');
+  await expect(row.getByTestId('obs-output-problem')).toHaveCount(0);
+  await expect(row).toHaveAttribute('data-tone', 'ok');
+  expect(obs.actions).toHaveLength(1);
 });

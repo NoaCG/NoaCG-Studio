@@ -755,19 +755,23 @@ function ObsSettingsForPairing() {
     const asked = loadPlayoutSettings();
     const current = ++request.current;
     setBusy(true);
-    const reply = await connectObs(asked, press);
-    // A reply for a pairing changed meanwhile, or overtaken by a newer press, is dropped.
-    if (request.current !== current || vmixPairing(asked) !== vmixPairing(loadPlayoutSettings())) return;
-    if (reply.info) rememberObs(asked, reply.info);
-    setSaved(loadPlayoutSettings().obs);
-    setConnection(reply);
-    setBusy(false);
+    try {
+      const reply = await connectObs(asked, press);
+      // A reply for a pairing changed meanwhile, or overtaken by a newer press, is dropped.
+      if (request.current !== current || vmixPairing(asked) !== vmixPairing(loadPlayoutSettings())) return;
+      if (reply.info) rememberObs(asked, reply.info);
+      setSaved(loadPlayoutSettings().obs);
+      setConnection(reply);
+    } finally {
+      if (request.current === current) setBusy(false);
+    }
   }, []);
   useEffect(() => {
     void ask(false);
     return () => { request.current += 1; };
   }, [ask]);
-  if (!connection?.supported) return null;
+  // A Bridge that did not answer is said here once OBS is set up, so Connect stays reachable.
+  if (!connection || (!connection.supported && !(saved && connection.result))) return null;
   const info = connection.info;
   const save = (obs: { scene: string; source?: string }) => {
     savePlayoutSettings({ obs });
