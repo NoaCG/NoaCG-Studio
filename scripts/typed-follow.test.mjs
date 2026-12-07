@@ -164,63 +164,105 @@ test('published: a command heard again on its second road does not undo a newer 
   assert.deepEqual(p.sent, [], 'the other page follows it now');
 });
 
-// A RELOAD KEEPS THE FOLLOW (#3085). A reloaded page's boot reads the log's last rows (`restore`):
-// a typed command stamped with this tab's instance id (`snd.i`) is this page's again, once the tab's
-// lock (`alone`) proves no duplicated tab holds the same id.
-const typedRow = (oid, i, round) => ({ graphic: 'Results', msg: { t: 'update', data: {}, oid, ...(i ? { snd: { i, b: 'dev', p: 1, at: 1 } } : {}), typed: envelope({ title: 'Final', round }) } });
-const thisTab = (msg) => msg.snd?.i === 'tab1';
-const notHere = () => false;
+// A RELOAD KEEPS THE FOLLOW (#3085). The tab keeps the log id of its own last typed command per
+// graphic (`TabMemory`, session storage in the page); a reloaded page reads that graphic's rows from
+// there (`restoreTab`) and follows it again unless a newer typed command came from elsewhere, once
+// the tab's lock (`alone`) proves no duplicated tab holds the same memory.
+const { restoreTab } = await import('../src/control/typedFollow.ts');
+const typedRow = (id, oid, round) => ({ graphic: 'Results', id, msg: { t: 'update', data: {}, oid, typed: envelope({ title: 'Final', round }) } });
+const memoryOf = (kept = {}) => ({ kept: () => ({ ...kept }), keep: (graphic, id) => (kept[graphic] = id) });
 
-test('reload: the page whose tab last aired the graphic follows it again once its lock is held, and not before', () => {
-  // Before the fix a reloaded page learned nothing from the log: no `restore`, so nothing followed.
+/** A page that aired the graphic, then a reload of it: a fresh follow over the same tab memory. */
+async function reloaded(log, { kept = { Results: 10 }, upTo = 20 } = {}) {
+  const memory = memoryOf(kept);
   const p = page({ published: true });
-  p.follow.restore([typedRow('a1', 'tab1', 2)], notHere, thisTab);
+  const follow = createTypedFollow(memory);
+  p.follow.heard = follow.heard;
+  const reads = [];
+  await restoreTab(follow, memory, upTo, async (graphic, after) => {
+    reads.push(`${graphic}>${after}`);
+    return log.filter((row) => row.graphic === graphic && row.id > after);
+  });
+  return { p, follow, reads, memory };
+}
+const passWith = (p, follow) =>
+  follow.pass(
+    {
+      typedAired: p.state.typedAired,
+      unpublished: false,
+      readable: true,
+      decide: (graphic, aired) => typedSendFor({ typed: aired }, { declared, bindings: bindings[graphic], tree: p.state.tree, treeRead: true, published: false, presence: joined, showId: 's1' }),
+      outputs: () => typedOutputsFor({ published: true, presence: joined, showId: 's1' }),
+    },
+    { send: async (graphic, typed) => (p.sent.push({ graphic, typed }), true), refused: () => {} },
+  );
+
+test('a page keeps the log id of its own typed command heard back on the durable row, never another page\'s', () => {
+  const memory = memoryOf();
+  const follow = createTypedFollow(memory);
+  const mine = typedRow(10, 'a1', 2);
+  follow.heard([{ graphic: 'Results', msg: mine.msg }], () => true); // the broadcast: no id yet
+  follow.heard([mine], () => true);
+  follow.heard([typedRow(11, 'b1', 2)], () => false);
+  assert.deepEqual(memory.kept(), { Results: 10 });
+});
+
+test('reload: the page whose tab last aired the graphic follows it again once its lock is held, and not before', async () => {
+  // Before the fix a reloaded page learned nothing from the log, so nothing followed.
+  const { p, follow, reads } = await reloaded([typedRow(10, 'a1', 2), { graphic: 'Results', id: 12, msg: { t: 'play' } }]);
+  assert.deepEqual(reads, ['Results>9'], 'one read, from the kept row');
   p.state.tree = { match: { round: 5 } };
-  p.pass();
-  assert.deepEqual(p.sent, [], 'not before the lock says this page alone holds the id');
-  p.follow.alone(true);
-  p.pass();
+  passWith(p, follow);
+  assert.deepEqual(p.sent, [], 'not before the lock says this page alone holds the memory');
+  follow.alone(true);
+  passWith(p, follow);
   assert.deepEqual(p.sent.map((s) => s.typed.values), [{ title: 'Final', round: 5 }]);
 });
 
-test('reload: a lock held before the restore counts at once', () => {
-  const p = page({ published: true });
-  p.follow.alone(true);
-  p.follow.restore([typedRow('a1', 'tab1', 2)], notHere, thisTab);
+test('reload: a duplicated tab (the lock held elsewhere) follows nothing the tab it copied aired', async () => {
+  const { p, follow } = await reloaded([typedRow(10, 'a1', 2)]);
+  follow.alone(false);
   p.state.tree = { match: { round: 5 } };
-  p.pass();
-  assert.equal(p.sent.length, 1);
-});
-
-test('reload: a duplicated tab (the lock held elsewhere) follows nothing its original aired', () => {
-  const p = page({ published: true });
-  p.follow.restore([typedRow('a1', 'tab1', 2)], notHere, thisTab);
-  p.follow.alone(false);
-  p.state.tree = { match: { round: 5 } };
-  p.pass();
+  passWith(p, follow);
   assert.deepEqual(p.sent, []);
 });
 
-test('reload: a newer typed command from another tab or a data road in the log hands the graphic over', () => {
-  for (const later of [typedRow('b1', 'tab2', 3), typedRow('b1', null, 3)]) {
-    const p = page({ published: true });
-    p.follow.alone(true);
-    p.follow.restore([typedRow('a1', 'tab1', 2), later], notHere, thisTab);
+test('reload: a newer typed command from another page or a data road after the kept row hands the graphic over', async () => {
+  const { p, follow } = await reloaded([typedRow(10, 'a1', 2), typedRow(15, 'b1', 3)]);
+  follow.alone(true);
+  p.state.tree = { match: { round: 5 } };
+  passWith(p, follow);
+  assert.deepEqual(p.sent, []);
+});
+
+test('reload: a read that failed, does not start at the kept row, or stops short of the head restores nothing', async () => {
+  for (const [why, log, upTo] of [
+    ['failed (an empty answer)', [], 20],
+    ['another production\'s row at that id', [typedRow(11, 'x1', 2)], 20],
+    ['a full page short of the head', Array.from({ length: 500 }, (_, i) => (i === 0 ? typedRow(10, 'a1', 2) : { graphic: 'Results', id: 10 + i, msg: { t: 'next' } })), 5000],
+  ]) {
+    const { p, follow } = await reloaded(log, { upTo });
+    follow.alone(true);
     p.state.tree = { match: { round: 5 } };
-    p.pass();
-    assert.deepEqual(p.sent, [], `${later.msg.snd ? 'another tab' : 'a data road'} aired it last`);
+    passWith(p, follow);
+    assert.deepEqual(p.sent, [], why);
   }
 });
 
-test('reload: a live command from another page while the lock is unanswered wins; a restore after anything was heard is ignored', () => {
+test('reload: a typed command heard live before the boot read lands stands; a lock held first counts at once', async () => {
+  const memory = memoryOf({ Results: 10 });
   const p = page({ published: true });
-  p.follow.restore([typedRow('a1', 'tab1', 2)], notHere, thisTab);
-  p.follow.heard([typedRow('b1', 'tab2', 2)], notHere);
-  p.follow.alone(true);
+  const follow = createTypedFollow(memory);
+  follow.alone(true);
+  follow.heard([typedRow(30, 'c1', 2)], () => false);
+  await restoreTab(follow, memory, 20, async () => [typedRow(10, 'a1', 2)]);
   p.state.tree = { match: { round: 5 } };
-  p.pass();
-  assert.deepEqual(p.sent, [], 'the newer command handed it over');
-  p.follow.restore([typedRow('c1', 'tab1', 2)], notHere, thisTab);
-  p.pass();
-  assert.deepEqual(p.sent, [], 'a second restore never brings it back');
+  passWith(p, follow);
+  assert.deepEqual(p.sent, [], 'the live command is newer than anything the boot read');
+
+  const again = await reloaded([typedRow(10, 'a1', 2)]);
+  again.follow.alone(true);
+  again.p.state.tree = { match: { round: 6 } };
+  passWith(again.p, again.follow);
+  assert.equal(again.p.sent.length, 1);
 });

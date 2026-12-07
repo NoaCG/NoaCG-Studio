@@ -195,16 +195,6 @@ test('the lifetime in order: resolve, reports, replay, seed, history, then the f
   stop();
 });
 
-test('the boot\'s read of the log goes to the page before the follow starts, for the typed follow (#3085)', async () => {
-  const wire = scriptedWire();
-  const page = fakePage({ history: (rows) => page.said.push(`history ${rows.map((r) => r.id).join(',')}`) });
-  const { stop } = start(wire, page);
-  await boot(wire);
-  assert.deepEqual(page.said.slice(-1), ['history 990']);
-  assert.equal(wire.calls.at(-1), 'follow prod-1 1000', 'the follow starts after it, so nothing live is heard first');
-  stop();
-});
-
 test('an off-air clock is rebuilt from its report and the rows after it, read after the seed and never holding it up (#1906)', async () => {
   const DURATION = { field: 'f2', countsDown: true, seed: '0:30', resetTo: '0:30', events: { start: 'clock_start', stop: 'clock_pause', reset: 'clock_reset' }, startsOnTake: true };
   const resolved = { ...RESOLVED, live: { ...RESOLVED.live, bug: { event: 900, data: { f2: '0:30@1800000000000/0:30/0:30' } } } };

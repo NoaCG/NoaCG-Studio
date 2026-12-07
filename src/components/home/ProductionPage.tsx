@@ -128,7 +128,7 @@ import { actionArgsOf, nativeOf, readOgrafDeclared, typedReadOnly, typedSendRefu
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
-import { createTypedFollow, holdTabAlone } from '../../control/typedFollow';
+import { createTypedFollow, holdTabAlone, restoreTab, tabMemory } from '../../control/typedFollow';
 import { getPath, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -173,7 +173,7 @@ import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../mod
 import { measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
-import { LIVE_BUILD, liveInstanceId, senderOf } from '../../control/livePath';
+import { LIVE_BUILD, liveInstanceId } from '../../control/livePath';
 import { createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type MeasureJob } from '../../control/adjustGeometry';
 import { lightPanel, lookExceptions, lookFaceUnpublished, lookFontRef, lookImportedFace, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, withLookAssets } from '../../control/productionLook';
 import { asDesignedPatch, assetDataIn, facePickPatch, facesCss, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
@@ -1650,9 +1650,10 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    *  `foreignSelection`); set below, once the layers' io exists. */
   const heardFromOthers = useRef<(items: { graphic: string; msg: ControlEventRow['msg'] }[]) => void>(() => {});
   /** Which typed graphics this page follows (control/typedFollow.ts, #1760): the commands heard back say. */
-  const [typedFollow] = useState(createTypedFollow);
-  /** When the follow last learned something outside its pass's inputs: a restore, or the tab's lock. */
-  const [typedFollowAt, setTypedFollowAt] = useState(0);
+  const [typedMemory] = useState(() => tabMemory(id));
+  const [typedFollow] = useState(() => createTypedFollow(typedMemory));
+  /** Counts what the follow learned outside its pass's inputs: a restore, or the tab's lock. */
+  const [typedFollowTurn, setTypedFollowTurn] = useState(0);
   /** What the sender makes of commands heard back (control/graphicVerbs.ts `heard`): a marker press
    *  that got no answer landing after all, and this page's own markers left to it. Set below, once
    *  the verbs exist. */
@@ -2605,6 +2606,13 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     recovered: (resolved) => {
       // What air holds is now known here: the wire's own answer and the rows after it.
       setLiveRecovered(true);
+      // A reloaded page follows again the typed graphics its tab aired (control/typedFollow.ts, #3085).
+      const slug = hostedSlugRef.current;
+      if (slug) {
+        void restoreTab(typedFollow, typedMemory, resolved.lastEventId, (graphic, after) => hostedControlTail(slug, after, graphic)).then(() =>
+          setTypedFollowTurn((n) => n + 1),
+        );
+      }
       // Seed each graphic's machine state from its last published report — the page may be
       // opening onto a production another operator drove mid-sequence.
       for (const [graphic, report] of Object.entries(resolved.live)) {
@@ -2661,11 +2669,6 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     // time. Any `src`, not `api` alone: this page's own `withBoundValues` airs the tree on the next
     // Take, so missing a hosted press would put its figure back the moment somebody took a cue.
     refreshData: () => void dataSession.refresh(),
-    // A reloaded page follows again what its tab aired (control/typedFollow.ts, #3085).
-    history: (rows) => {
-      typedFollow.restore(rows, sentHere, (msg) => senderOf(msg)?.i === liveInstanceId());
-      setTypedFollowAt(wallClock());
-    },
     describe: (row) => describeLogRow(row, cueLabel, eventLabel),
     seenAt: setOutputSeenAt,
     tick: () => setNow(wallClock()),
@@ -3217,13 +3220,13 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   useEffect(() => {
     if (!hostedSlug) return;
     const open = new AbortController();
-    void holdTabAlone(`noacg-typed-follow:${hostedSlug}:${liveInstanceId()}`, open.signal).then((alone) => {
+    void holdTabAlone(`noacg-typed-follow:${id}:${liveInstanceId()}`, open.signal).then((alone) => {
       if (open.signal.aborted) return;
       typedFollow.alone(alone);
-      setTypedFollowAt(wallClock());
+      setTypedFollowTurn((n) => n + 1);
     });
     return () => open.abort();
-  }, [typedFollow, hostedSlug]);
+  }, [typedFollow, hostedSlug, id]);
   useEffect(() => {
     const published = !!hostedSlug;
     typedFollow.pass(
@@ -3241,7 +3244,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         refused: (graphic, reason) => setNote(`${graphic}: ${reason}`),
       },
     );
-  }, [typedFollow, typedFollowAt, typedAired, liveData, treeRead, treeOptimistic, bindings, declaredOf, hostedSlug, id, runVerb, livePresence]);
+  }, [typedFollow, typedFollowTurn, typedAired, liveData, treeRead, treeOptimistic, bindings, declaredOf, hostedSlug, id, runVerb, livePresence]);
 
   /** LIVE CANDIDATES ON AIR follow their captured selector (control/selectionAir.ts): a newer
    *  revision goes out as one update of every mapped field, anything else holds the picture. An

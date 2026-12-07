@@ -17,15 +17,14 @@
 // page. So a tree move costs one row however many pages are open, and a page whose tree is a moment
 // older than another's never sends its older value back.
 //
-// A RELOAD KEEPS IT (#3085). Every command carries its tab's instance id (control/livePath.ts
-// `snd.i`, kept in session storage), and the boot reads the log's last rows (`restore`): a graphic
-// whose newest typed command came from this tab is this page's again. A duplicated tab copies that
-// id, so the page first proves it is the only one holding it: it holds a Web Lock named for the
-// production and the id while it is open (`holdTabAlone`), and a graphic restored by the id alone
-// follows only once that lock is this page's. The page that duplicated keeps the lock, so the copy
-// follows nothing it did not air itself. A page opened in another tab, or after the Take's row left
-// the boot's read (`LOG_HISTORY_SPAN`), follows nothing until its own next Take or Update; nor does
-// any page once the following page is closed (a plan for that is on #3085).
+// A RELOAD KEEPS IT (#3085). The tab keeps, in session storage, the log id of its own last typed
+// command per graphic (`tabMemory`), and the boot reads that graphic's rows from there to the head it
+// resolved (`restoreTab`): the graphic is this page's again unless a newer typed command from
+// elsewhere follows it. A duplicated tab copies that storage, so a page restores only while it holds a
+// Web Lock named for the production and the tab's instance id (`holdTabAlone`): the page it copied
+// keeps the lock, so the copy follows nothing it did not air itself. A reload frees the lock as the
+// old page goes. A page opened in another tab follows nothing until its own next Take or Update, nor
+// does any page once the following page is closed (a plan for that is on #3085).
 //
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
@@ -33,9 +32,10 @@
 // The follow asks again at every pass: a refusal (an output that cannot read typed data yet, a
 // value the schema refuses) is said once per reason and tried again when anything changes.
 //
-// The follow is pure: scripts/typed-follow.test.mjs drives it.
+// The follow is pure, and so is the restore given its read: scripts/typed-follow.test.mjs drives them.
 
 import { canonicalJson, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
+import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 
 /** What one pass reads, all of it from the page's newest state. */
 export interface TypedFollowFacts {
@@ -58,20 +58,27 @@ export interface TypedFollowIo {
   refused: (graphic: string, reason: string) => void;
 }
 
-type Heard = readonly { graphic: string; msg: unknown }[];
+type Heard = readonly { graphic: string; msg: unknown; id?: number }[];
+
+/** Where a tab keeps the log id of its own last typed command per graphic, across a reload. */
+export interface TabMemory {
+  kept: () => Record<string, number>;
+  keep: (graphic: string, id: number) => void;
+}
 
 export interface TypedFollow {
   /** Commands heard back on the log: a typed update says which page aired that graphic's data. */
   heard: (items: Heard, mine: (msg: unknown) => boolean) => void;
-  /** The boot's read of the log, once, before anything is heard: `tab` says a command came from this
-   *  tab before a reload, which counts once `alone` says no other page holds the tab's id. */
-  restore: (items: Heard, mine: (msg: unknown) => boolean, tab: (msg: unknown) => boolean) => void;
-  /** Whether this page alone holds its tab's id (`holdTabAlone`). */
+  /** The boot's read of one graphic's rows from this tab's own last typed command, oldest first:
+   *  that row is this page's again, a newer one from elsewhere hands it over. Anything heard live
+   *  for that graphic is newer and stands. */
+  restore: (graphic: string, rows: Heard) => void;
+  /** Whether this page alone holds its tab's lock (`holdTabAlone`). */
   alone: (alone: boolean) => void;
   pass: (facts: TypedFollowFacts, io: TypedFollowIo) => void;
 }
 
-export function createTypedFollow(): TypedFollow {
+export function createTypedFollow(memory: TabMemory | null = null): TypedFollow {
   /** The graphics whose typed data this page's own command last aired (published). */
   const own = new Set<string>();
   /** The commands already heard, by id: a command arrives on two roads (the broadcast and the
@@ -82,15 +89,16 @@ export function createTypedFollow(): TypedFollow {
   /** Per graphic, the values a send of this page carries that air does not show yet (a published
    *  send can air here only at its echo): the same values are not sent twice meanwhile. */
   const pending = new Map<string, string>();
-  /** The graphics owned by the tab's id alone, waiting for `alone` to say whether they count. */
+  /** The graphics a typed command was heard for live: a restore never overrides those. */
+  const heardLive = new Set<string>();
+  /** The graphics owned by a restore, waiting for `alone` to say whether they count. */
   const unproven = new Set<string>();
-  /** Whether this page alone holds its tab's id; null until the lock answers. */
+  /** Whether this page alone holds its tab's lock; null until the lock answers. */
   let holdsTab: boolean | null = null;
-  /** A restore after anything was heard would bring back what a newer command handed over. */
-  let started = false;
   /** Each typed update once, in log order, the newest deciding who aired it. */
-  const decide = (items: Heard, who: (msg: unknown) => 'own' | 'tab' | 'other') => {
-    for (const { graphic, msg } of items) {
+  const decide = (items: Heard, who: (item: Heard[number]) => 'own' | 'tab' | 'other') => {
+    for (const item of items) {
+      const { graphic, msg } = item;
       const m = msg as { t?: unknown; typed?: unknown; oid?: unknown } | null;
       if (m?.t !== 'update' || m.typed === undefined) continue;
       if (typeof m.oid === 'string') {
@@ -98,7 +106,7 @@ export function createTypedFollow(): TypedFollow {
         heardIds.add(m.oid);
         if (heardIds.size > 400) heardIds.delete(heardIds.values().next().value as string);
       }
-      const by = who(msg);
+      const by = who(item);
       unproven.delete(graphic);
       if (by === 'other' || (by === 'tab' && holdsTab === false)) own.delete(graphic);
       else own.add(graphic);
@@ -107,13 +115,20 @@ export function createTypedFollow(): TypedFollow {
   };
   return {
     heard: (items, mine) => {
-      started = true;
-      decide(items, (msg) => (mine(msg) ? 'own' : 'other'));
+      // The durable row's id, even when its broadcast copy came first and decided already.
+      for (const { graphic, msg, id } of items) {
+        const m = msg as { t?: unknown; typed?: unknown } | null;
+        if (m?.t === 'update' && m.typed !== undefined && typeof id === 'number' && mine(msg)) memory?.keep(graphic, id);
+      }
+      decide(items, ({ graphic, msg }) => {
+        heardLive.add(graphic);
+        return mine(msg) ? 'own' : 'other';
+      });
     },
-    restore: (items, mine, tab) => {
-      if (started) return;
-      started = true;
-      decide(items, (msg) => (mine(msg) ? 'own' : tab(msg) ? 'tab' : 'other'));
+    restore: (graphic, rows) => {
+      if (heardLive.has(graphic)) return;
+      const kept = memory?.kept()[graphic];
+      decide(rows, ({ graphic: g, id }) => (g === graphic && id === kept ? 'tab' : 'other'));
     },
     alone: (alone) => {
       holdsTab = alone;
@@ -150,6 +165,58 @@ export function createTypedFollow(): TypedFollow {
       }
     },
   };
+}
+
+/** The tab's memory for one production, in session storage: it survives a reload of the tab, and a
+ *  duplicated tab starts with a copy (which `holdTabAlone` keeps from counting). Storage that throws
+ *  keeps nothing. */
+export function tabMemory(showId: string): TabMemory {
+  const key = `noacg-typed-follow:${showId}`;
+  const kept = (): Record<string, number> => {
+    try {
+      const read: unknown = JSON.parse(window.sessionStorage.getItem(key) ?? '{}');
+      if (!read || typeof read !== 'object') return {};
+      return Object.fromEntries(Object.entries(read).filter((e): e is [string, number] => typeof e[1] === 'number'));
+    } catch {
+      return {};
+    }
+  };
+  return {
+    kept,
+    keep: (graphic, id) => {
+      const next = { ...kept() };
+      delete next[graphic];
+      next[graphic] = id;
+      const entries = Object.entries(next).slice(-32);
+      try {
+        window.sessionStorage.setItem(key, JSON.stringify(Object.fromEntries(entries)));
+      } catch {
+        // nothing to keep it in: a reload follows nothing, as before #3085
+      }
+    },
+  };
+}
+
+/**
+ * The boot's restore: each graphic the tab's memory names, read from its kept row to `upTo` (the
+ * head the boot resolved; the live follow starts there). A read that failed, that does not start at
+ * the kept row, or that stopped short of `upTo` restores nothing for that graphic.
+ */
+export async function restoreTab(
+  follow: TypedFollow,
+  memory: TabMemory,
+  upTo: number,
+  read: (graphic: string, after: number) => Promise<readonly { graphic: string; msg: unknown; id: number }[]>,
+): Promise<void> {
+  await Promise.all(
+    Object.entries(memory.kept()).map(async ([graphic, id]) => {
+      if (id > upTo) return;
+      const rows = await read(graphic, id - 1);
+      if (rows[0]?.id !== id) return;
+      if (rows.length >= CONTROL_TAIL_PAGE && rows[rows.length - 1].id < upTo) return;
+      follow.restore(graphic, rows.filter((row) => row.id <= upTo));
+    }),
+  );
 }
 
 /**
