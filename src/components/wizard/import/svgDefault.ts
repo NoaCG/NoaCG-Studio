@@ -84,9 +84,9 @@ async function stageFontsLoaded(doc: Document, stage: HTMLElement): Promise<void
     if (cs) asks.add(`${cs.fontStyle} ${cs.fontWeight} 16px ${cs.fontFamily}`);
   }
   const chars = stage.textContent ?? '';
-  // A family nothing declares resolves to no faces, and a face that fails to load measures in
-  // its fallback exactly as the step would: neither stops the import.
-  await Promise.all([...asks].map((font) => doc.fonts.load(font, chars || undefined).catch(() => [])));
+  // A family nothing declares resolves to no faces, and a face that fails to load (or a name the
+  // font shorthand refuses) measures in its fallback exactly as the step would: none stops the import.
+  await Promise.all([...asks].map((font) => Promise.resolve().then(() => doc.fonts.load(font, chars || undefined)).catch(() => [])));
   await doc.fonts.ready;
 }
 

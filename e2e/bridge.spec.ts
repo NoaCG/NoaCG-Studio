@@ -130,7 +130,8 @@ test('an SVG scaffold says its mapping, and --fill fills what the names left emp
   // pickers, so the mapping step's three answers come back as data - what each box is bound to, the
   // name that would fill an empty one, and with `fill` the step's own Fill them in. The board is
   // the one import-svg-behaviour.spec.ts presses Fill on; the two must agree pick for pick. This
-  // page loads none of the studio's CSS, so it also proves the measurement brings its own stage.
+  // page loads none of the studio's layout CSS (only its faces), so it also proves the measurement
+  // brings its own stage.
   await toBridge(page);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080">
   <g id="Board"><rect x="0" y="600" width="1920" height="480" fill="#111"/></g>
