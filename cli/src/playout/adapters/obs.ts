@@ -27,8 +27,11 @@ export interface ObsSceneReading {
   link: number;
   onProgram: boolean;
   onPreview: boolean;
-  slots: Pick<ObsSlotState, 'source' | 'shown' | 'producer' | 'page'>[];
+  slots: ObsSourceReading[];
 }
+
+/** One browser source as OBS shows it. */
+export type ObsSourceReading = Pick<ObsSlotState, 'source' | 'shown' | 'producer' | 'page'>;
 
 export interface ObsAdapter extends PlayoutAdapter<ObsTarget> {
   readonly id: 'obs';
@@ -372,13 +375,18 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
         const run = new Run(connection, now, t.verbMs);
         const list = await requireScene(run, scene);
         const items = asArray((await run.must('GetSceneItemList', { sceneName: scene }, false, `OBS has no scene "${scene}".`)).sceneItems);
-        const slots: ObsSceneReading['slots'] = [];
-        for (const item of items.filter((i) => i.inputKind === 'browser_source')) {
-          const source = asString(item.sourceName);
-          const settings = asRecord((await run.must('GetInputSettings', { inputName: source }, false, `OBS has no source "${source}".`)).inputSettings);
+        // Polled twice a second: every source's settings asked at once, answered by request id.
+        const sources = items.filter((i) => i.inputKind === 'browser_source');
+        const reads = await Promise.all(sources.map((item) => run.send('GetInputSettings', { inputName: asString(item.sourceName) })));
+        const slots: ObsSourceReading[] = [];
+        sources.forEach((item, i) => {
+          const read = reads[i];
+          // A source removed between the two reads is gone from the scene, not a failed reading.
+          if (!read.ok && read.code === 600) return;
+          if (!read.ok) throw new ObsFailure({ hop: 'target', code: 'refused', detail: 'OBS refused GetInputSettings.', raw: rawOf(read) });
           const shown = item.sceneItemEnabled === true;
-          slots.push({ source, shown, producer: shown ? 'html' : 'empty', page: pageOfSettings(settings).page });
-        }
+          slots.push({ source: asString(item.sourceName), shown, producer: shown ? 'html' : 'empty', page: pageOfSettings(asRecord(read.data.inputSettings)).page });
+        });
         return {
           ok: true,
           value: { scene, link: connection.opened, onProgram: list.currentProgramSceneName === scene, onPreview: list.currentPreviewSceneName === scene, slots },

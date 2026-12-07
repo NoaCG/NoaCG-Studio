@@ -28,6 +28,7 @@
 
 import { randomBytes } from 'node:crypto';
 import type { ActResult } from './adapters/casparcg.js';
+import type { ObsSourceReading } from './adapters/obs.js';
 import type { ItemRef, ObsSlot, ObsSlotState, ObsTarget, PlayoutAction, SequenceEntry, Slot, SlotState, Target } from './protocol.js';
 
 /** One INFO layer as the adapter read it, before the Bridge adds what only it knows. `starting` is
@@ -175,6 +176,9 @@ function owned(m: SlotMemory): Pick<SlotState, 'instance' | 'cueId' | 'sequence'
     ...(next.length ? { sequence: { next: next as SequenceEntry[], ...(seq?.loop ? { loop: true } : {}) } } : {}),
   };
 }
+
+/** Each OBS slot's generation, and the one a reading reports, when a scene reading began. */
+export type ObsBefore = Map<string, { generation: number; reading: number }>;
 
 export class SlotMemoryBank {
   /** This process. An instance id starts with it, so a page can tell a restart from a takeover. */
@@ -480,8 +484,8 @@ export class SlotMemoryBank {
    * and an action can be sent, answered and settled between them, so whether the reading is from
    * before an action is told by this, not by what is in flight when it comes back.
    */
-  obsBefore(target: ObsTarget, scene: string): Map<string, { generation: number; reading: number }> {
-    const out = new Map<string, { generation: number; reading: number }>();
+  obsBefore(target: ObsTarget, scene: string): ObsBefore {
+    const out: ObsBefore = new Map();
     for (const m of this.obsSlots(target, scene)) out.set((m.slot as ObsSlot).source, { generation: m.generation, reading: this.readingGeneration(m) });
     return out;
   }
@@ -496,15 +500,20 @@ export class SlotMemoryBank {
    * instance while it is shown with the page it was taken with: hidden by hand, or pointed at
    * another page, it is no longer this Bridge's take. A reading that began before an action on the
    * slot (`before`, from `obsBefore`), or while one is in flight, judges nothing and carries the
-   * generation from before it, so it can never undo a Take or an Out. A source this Bridge acted on
-   * in the scene that the reading no longer lists (removed in OBS) is reported hidden, so the page
-   * still receives its generation.
+   * generation from before it, so it can never undo a Take or an Out. A source this Bridge never
+   * acted on is read as OBS shows it and remembered for nothing. One it did act on that the reading
+   * no longer lists (removed or renamed in OBS) is reported hidden while its take or an action on it
+   * is still to be settled, so the page receives its generation, and not after.
    */
-  annotateObs(target: ObsTarget, scene: string, readings: Pick<ObsSlotState, 'source' | 'shown' | 'producer' | 'page'>[], before: Map<string, { generation: number; reading: number }>): ObsSlotState[] {
+  annotateObs(target: ObsTarget, scene: string, readings: ObsSourceReading[], before: ObsBefore): ObsSlotState[] {
     const seen = new Set<string>();
     const out: ObsSlotState[] = [];
-    const judge = (m: SlotMemory, r: Pick<ObsSlotState, 'source' | 'shown' | 'producer' | 'page'>) => {
+    const judge = (m: SlotMemory | undefined, r: ObsSourceReading) => {
       const then = before.get(r.source) ?? { generation: 0, reading: 0 };
+      if (!m) {
+        out.push({ ...r, generation: 0 });
+        return;
+      }
       const stale = m.generation !== then.generation;
       const inst = m.instance;
       if (!stale && !m.inFlight && inst) {
@@ -516,11 +525,11 @@ export class SlotMemoryBank {
     for (const r of readings) {
       if (seen.has(r.source)) continue;
       seen.add(r.source);
-      judge(this.memory(target, { adapter: 'obs', scene, source: r.source }), r);
+      judge(this.slots.get(`${targetKey(target)} ${slotKey({ adapter: 'obs', scene, source: r.source })}`), r);
     }
     for (const m of this.obsSlots(target, scene)) {
       const source = (m.slot as ObsSlot).source;
-      if (!seen.has(source)) judge(m, { source, shown: false, producer: 'empty', page: '' });
+      if (!seen.has(source) && (m.instance || m.inFlight || before.get(source)?.generation !== m.generation)) judge(m, { source, shown: false, producer: 'empty', page: '' });
     }
     return out;
   }

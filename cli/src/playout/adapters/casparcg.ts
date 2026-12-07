@@ -21,6 +21,7 @@ import {
 import { parseInfo, parseInitialPath, type InfoLayer } from '../info.js';
 import { pictureCanvas, pictureFilter, pictureUrl } from '../picture.js';
 import { playsItem, type Follower, type SlotReading } from '../slots.js';
+import type { ObsSceneReading } from './obs.js';
 import type {
   AgentError,
   CasparSlot,
@@ -94,6 +95,11 @@ export interface PlayoutAdapter<T extends Target = Target> {
   state?(target: T, channel: number): Promise<AdapterResult<SlotReading[]>>;
   /** What each overlay channel holds, for a target that has them (vMix's `/state`). */
   overlays?(target: T, outputUrl?: string, context?: Pick<ActContext, 'receivedAt' | 'vmixBridgePort'>): Promise<AdapterResult<Pick<VmixStateReply, 'vmix' | 'overlays' | 'loadProblem'>>>;
+  /** The page's Connect, for a target with a session of its own to open again (OBS clears its 4011
+   *  latch here). Without it, `/connect` is `status`. */
+  connect?(target: T): Promise<AdapterResult<{ version: string; vmix?: VmixInfo; obs?: ObsInfo }>>;
+  /** What each browser source of one scene shows, for a target that has scenes (OBS's `/state`). */
+  scene?(target: T, scene: string): Promise<AdapterResult<ObsSceneReading>>;
   /** Queue what plays when the clip on the slot ends, for a target that runs sequences. */
   follow?(target: T, slot: Slot, next: FollowWith): Promise<ActResult>;
 }

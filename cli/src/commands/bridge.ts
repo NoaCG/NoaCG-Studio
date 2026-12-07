@@ -17,12 +17,13 @@
 import path from 'node:path';
 import { bridgeVersion, configDir, noacgUrl } from '../config.js';
 import { launchUrl } from '../openUrl.js';
-import { EXIT_OK, flagBool, flagList, flagNumber, flagString, refuseStray, UsageError, type Out, type ParsedArgs } from '../output.js';
+import { EXIT_OK, flagBool, flagList, flagNumber, flagString, refuseBareFlags, refuseStray, UsageError, type Out, type ParsedArgs } from '../output.js';
 import { casparcgAdapter } from '../playout/adapters/casparcg.js';
 import { ografAdapter } from '../playout/adapters/ograf.js';
 import { createObsAdapter } from '../playout/adapters/obs.js';
 import { fileVmixOutputStore } from '../playout/vmixOutputs.js';
-import { allowedOrigins, createBridgeServer, DEFAULT_BRIDGE_PORT, isLoopbackHost } from '../playout/server.js';
+import { allowedOrigins, createBridgeServer, DEFAULT_BRIDGE_PORT } from '../playout/server.js';
+import { isLoopbackHost } from '../playout/loopback.js';
 import { PLAYOUT_V } from '../playout/protocol.js';
 import { PairingCodes, resolveToken } from '../playout/token.js';
 
@@ -50,9 +51,10 @@ export async function runBridge(args: ParsedArgs, out: Out): Promise<number> {
   const vmix = createVmixAdapter({ port: vmixPort, outputs: vmixStorage.outputs, ownershipProblem: vmixStorage.ownershipProblem, mediaFile: path.join(configDir(), 'vmix-setup.json') });
   // OBS on this computer, its settings read from OBS's own config at every connect. A portable OBS
   // keeps that config in its own folder, named here (docs/work-specs/bridge-obs-adapter).
-  const obsConfig = args.flags['obs-config'];
-  if (obsConfig !== undefined && (typeof obsConfig !== 'string' || !obsConfig.trim())) throw new UsageError("--obs-config names a portable OBS's config folder.");
-  const obs = createObsAdapter({ configDir: flagString(args, 'obs-config') });
+  refuseBareFlags(args, ['obs-config']);
+  const obsConfig = flagString(args, 'obs-config');
+  if (obsConfig !== undefined && !obsConfig.trim()) throw new UsageError("--obs-config names a portable OBS's config folder.");
+  const obs = createObsAdapter({ configDir: obsConfig });
   const token = await resolveToken(flagString(args, 'token'), args.flags['new-token'] === true);
   const origins = allowedOrigins(flagList(args, 'origin'));
   const quiet = args.flags.quiet === true;

@@ -687,3 +687,28 @@ test('after OBS disconnects the Bridge (4011), /status names it and /connect rec
     assert.equal(obs.connections, 2);
   });
 });
+
+test('a source renamed or removed in OBS is not reported again once nothing of this Bridge is on it', async () => {
+  const { SlotMemoryBank } = await import('../dist/playout/slots.js');
+  const memory = new SlotMemoryBank('s');
+  const read = (rows) => memory.annotateObs(target, 'Scene', rows, memory.obsBefore(target, 'Scene'));
+  assert.deepEqual(read([{ source: 'Ticker', shown: true, producer: 'html', page: PAGE }]), [{ source: 'Ticker', shown: true, producer: 'html', page: PAGE, generation: 0 }]);
+  assert.deepEqual(read([{ source: 'Ticker2', shown: true, producer: 'html', page: PAGE }]).map((s) => s.source), ['Ticker2'], 'never acted on: no ghost');
+
+  const done = { ok: true, value: {}, raw: '' };
+  memory.advance(target, slot('Out'));
+  memory.acted(target, slot('Out'), { verb: 'take', item: { kind: 'url', name: OUTPUT }, slot: slot('Out') }, done);
+  memory.settled(target, slot('Out'));
+  const gone = read([]);
+  assert.deepEqual(gone, [{ source: 'Out', shown: false, producer: 'empty', page: '', generation: 1 }], 'removed with a take on it: reported once, hidden');
+  assert.deepEqual(read([]), [], 'and not after');
+});
+
+test('a source removed in the middle of a scene reading is left out, not a failed reading', async () => {
+  await withObs({ inputs: { A: { settings: { url: OUTPUT } }, B: { settings: { url: PAGE } } }, scenes: [{ name: 'Scene', items: [{ source: 'A', enabled: true }, { source: 'B', enabled: true }] }] }, async (obs, adapter) => {
+    obs.setHook((q) => (q.type === 'GetInputSettings' && q.data.inputName === 'A' ? { code: 600, comment: 'No source was found by the name of `A`.' } : null));
+    const r = await adapter.scene(target, 'Scene');
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.deepEqual(r.value.slots.map((s) => s.source), ['B']);
+  });
+});

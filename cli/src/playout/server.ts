@@ -26,7 +26,6 @@ import { amcpSend } from './amcp.js';
 import type { ActResult, PlayoutAdapter } from './adapters/casparcg.js';
 import { ografApiBase } from './adapters/ograf.js';
 import type { VmixAdapter } from './adapters/vmix.js';
-import type { ObsAdapter } from './adapters/obs.js';
 import { VmixDeadline, VmixPublicationUncertain } from './vmixMedia.js';
 import type { VmixAction } from './vmixPlayers.js';
 import {
@@ -69,9 +68,6 @@ import { UsageError } from '../output.js';
 export const DEFAULT_BRIDGE_PORT = 8899;
 /** CasparCG's AMCP port since forever. */
 export const DEFAULT_AMCP_PORT = 5250;
-
-/** `noacg bridge` checks its own bind address with it. */
-export { isLoopbackHost };
 
 /** What this build understands beyond the routes every v2 Bridge answers (`/health`). */
 export const BRIDGE_FEATURES: readonly BridgeFeature[] = ['state', 'playback', 'sequence', 'sequence-loop', 'servers', 'studio', 'pair-link', 'ending', 'channels', 'image-fit', 'gain-20', 'media-folder', 'osc'];
@@ -187,6 +183,12 @@ function stringMap(v: unknown): Record<string, string> | undefined {
   return out;
 }
 
+/** The port a vmix or obs target names on this computer. */
+function readLocalPort(port: unknown, adapter: 'vmix' | 'obs'): number {
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) throw new UsageError(`A${adapter === 'obs' ? 'n' : ''} ${adapter} target's port is a whole number from 1 to 65535.`);
+  return port;
+}
+
 /** The target from a body. Every request names one; the Bridge stores nothing. */
 export function readTarget(body: Record<string, unknown>, adapters: PlayoutAdapter[]): Target {
   const t = body.target;
@@ -197,15 +199,12 @@ export function readTarget(body: Record<string, unknown>, adapters: PlayoutAdapt
     // Always this computer: only the port can be named, and none means the Bridge's own, filled in
     // here so the slots of one vMix are one target however a page names it.
     if (t.port === undefined) return { adapter: 'vmix', port: adapters.find((a): a is VmixAdapter => a.id === 'vmix')!.port };
-    if (typeof t.port !== 'number' || !Number.isInteger(t.port) || t.port < 1 || t.port > 65535) throw new UsageError("A vmix target's port is a whole number from 1 to 65535.");
-    return { adapter: 'vmix', port: t.port };
+    return { adapter: 'vmix', port: readLocalPort(t.port, 'vmix') };
   }
   if (adapter === 'obs') {
     // Always this computer. No port means the one in OBS's own settings, read at every connect, so
     // it is left out rather than filled in: the slots of that OBS are one target however it moves.
-    if (t.port === undefined) return { adapter: 'obs' };
-    if (typeof t.port !== 'number' || !Number.isInteger(t.port) || t.port < 1 || t.port > 65535) throw new UsageError("An obs target's port is a whole number from 1 to 65535.");
-    return { adapter: 'obs', port: t.port };
+    return t.port === undefined ? { adapter: 'obs' } : { adapter: 'obs', port: readLocalPort(t.port, 'obs') };
   }
   if (adapter === 'ograf') {
     const baseUrl = typeof t.baseUrl === 'string' ? t.baseUrl.trim() : '';
@@ -509,7 +508,6 @@ function readAudioJob(v: unknown): AudioJobRequest {
 export function createBridgeServer(options: BridgeOptions, log: (line: string) => void): Server {
   const byId = new Map(options.adapters.map((a) => [a.id, a]));
   const vmix = options.adapters.find((a): a is VmixAdapter => a.id === 'vmix');
-  const obs = options.adapters.find((a): a is ObsAdapter => a.id === 'obs');
   const memory = options.memory ?? new SlotMemoryBank();
   const servers = options.servers ?? fileServerMemory();
   const pairings = options.pairings ?? new PairingCodes();
@@ -812,7 +810,7 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           const connect = url === '/connect';
           if (connect && target.adapter === 'ograf') throw new UsageError('An OGraf server is not connected to: name it in each request.');
           // OBS's Connect (the page's Try again) is the one request that clears a 4011 latch.
-          const r: Awaited<ReturnType<typeof adapter.status>> = connect && target.adapter === 'obs' && obs ? await obs.connect(target) : await adapter.status(target, receivedAt);
+          const r = connect && adapter.connect ? await adapter.connect(target) : await adapter.status(target, receivedAt);
           log(`${at} ${connect ? 'connect' : 'status'} -> ${r.ok ? r.raw : r.error.code}`);
           if (!r.ok) {
             send(200, { ok: false, v: PLAYOUT_V, error: r.error }, true);
@@ -858,13 +856,13 @@ export function createBridgeServer(options: BridgeOptions, log: (line: string) =
           );
           return;
         }
-        if (url === '/state' && target.adapter === 'obs' && obs) {
+        if (url === '/state' && target.adapter === 'obs' && adapter.scene) {
           // Each browser source in one scene (docs/work-specs/bridge-obs-adapter, "Target, slot and
           // item"), with the generation and instance per source. Polled like a channel: not logged.
           const scene = body.scene;
-          if (typeof scene !== 'string' || !scene) throw new UsageError('An OBS state reading names a scene.');
+          if (typeof scene !== 'string' || !scene || scene.length > OBS_NAME_MAX) throw new UsageError(`An OBS state reading names a scene of up to ${OBS_NAME_MAX} characters.`);
           const before = memory.obsBefore(target, scene);
-          const r = await obs.scene(target, scene);
+          const r = await adapter.scene(target, scene);
           send(
             200,
             r.ok
