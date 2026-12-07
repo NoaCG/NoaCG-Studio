@@ -42,8 +42,13 @@ export function validate(dir: string, ok: boolean, shots?: string): string {
   return [...(ok ? passed() : failed()), ...frames, `Regenerated the package in ${dir}.`].join('\n')
 }
 
-/** The same report when the package's generated half was stale. */
+/** The same report when the sources were edited since the package was generated. */
 export function validateStale(dir: string, ok: boolean): string {
+  return [...(ok ? passed() : failed()), `Regenerated the package in ${dir}: the OGraf files now match your edited sources.`].join('\n')
+}
+
+/** That report as earlier CLIs worded it. */
+export function validateStaleOld(dir: string, ok: boolean): string {
   return [...(ok ? passed() : failed()), `Regenerated the package in ${dir} (the generated half was stale - written from other sources than the ones on disk).`].join('\n')
 }
 

@@ -19,7 +19,10 @@ const bash = (command: string, outcome: Outcome, cwd = ROOT) => terminalReports(
 describe('terminal runs', () => {
   test('a passing validate checks the package it regenerated', () => {
     expect(bash('noacg validate evening', ok(cli.validate(EVENING, true)))).toEqual([{ kind: 'check', target: at('evening'), ok: true }])
-    expect(bash('npx -y @noacg/cli@0.10.1 validate ./evening', ok(cli.validateStale(EVENING, true)))).toEqual([
+    expect(bash('noacg validate ./evening', ok(cli.validateStale(EVENING, true)))).toEqual([
+      { kind: 'check', target: at('evening'), ok: true },
+    ])
+    expect(bash('npx -y @noacg/cli@0.10.1 validate ./evening', ok(cli.validateStaleOld(EVENING, true)))).toEqual([
       { kind: 'check', target: at('evening'), ok: true },
     ])
   })

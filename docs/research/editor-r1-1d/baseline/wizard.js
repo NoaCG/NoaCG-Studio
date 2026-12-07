@@ -2294,7 +2294,10 @@ function measureSvgRoom() {
       var pad = room.penned || inset < 0 ? gap : inset;
       room.width = Math.max(svgFitWidths[el.id], (edge - pad - box.left) * scale);
       if (room.penned) penNear[el.id] = bound.near;
-      measured[el.id] = { box: box, scale: scale, gap: gap };
+      // A centred line's anchor, where the gap it shares with a line to its right is spent from.
+      var mine = align.h === 'middle' ? el.getBBox() : null;
+      var centre = mine ? (box.left + box.right) / 2 + (align.anchor != null ? (align.anchor - (mine.x + mine.width / 2)) / scale : 0) : null;
+      measured[el.id] = { box: box, scale: scale, gap: gap, at: centre };
       // A line anchored to the middle or the right of its box fills BOTH ways, so its room is
       // the box's own inside rather than the distance from where it was drawn to the far margin.
       // Not for a PENNED line: something else drawn beside it is the real bound, and the box
@@ -2506,7 +2509,10 @@ function measureSvgRoom() {
     // twice the room an end-anchored one needs.
     var middle = (l.box.right + pair.at - (pair.centred ? r.box.width / 2 : r.box.width)) / 2;
     var meet = Math.max(middle, pair.reach);
-    leftRoom.width = Math.max(svgFitWidths[left.id], Math.min(leftRoom.width, (meet - l.gap - l.box.left) * l.scale));
+    // A centred left line reaches the meeting point with half its width, so it has twice the room
+    // from its anchor; one growing rightwards has the run from its drawn left edge.
+    var leftReach = l.at != null ? 2 * (meet - l.gap - l.at) : meet - l.gap - l.box.left;
+    leftRoom.width = Math.max(svgFitWidths[left.id], Math.min(leftRoom.width, leftReach * l.scale));
     if (pair.reach < middle) {
       var rightRoom = svgFitRoom[pair.right.id];
       rightRoom.width = Math.max(svgFitWidths[pair.right.id], Math.min(rightRoom.width, (pair.at - r.gap - middle) * (pair.centred ? 2 : 1) * r.scale));
