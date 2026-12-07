@@ -267,6 +267,10 @@ export async function startFakeObs(options = {}) {
     kick() {
       for (const p of peers) p.close(4011, 'You have been disconnected by the server.');
     },
+    /** Only the ExitStarted event: the Bridge must end the session itself. */
+    exitStarted() {
+      for (const p of peers) p.send({ op: 5, d: { eventType: 'ExitStarted', eventIntent: 1 } });
+    },
     /** OBS closing: ExitStarted, then the connection goes. */
     exit() {
       for (const p of peers) {

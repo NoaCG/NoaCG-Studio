@@ -54,6 +54,9 @@ export interface ObsSlotState {
 export interface ObsStateReply {
   ok: true;
   scene: string;
+  /** Changes when the Bridge opened a new session with OBS: a reading from another session is not
+   *  comparable with this one. */
+  session: number;
   observedAt: number;
   onProgram: boolean;
   onPreview: boolean;
@@ -121,7 +124,18 @@ export const readPageHead: PageReader = async (where, isLocalFile, timeoutMs) =>
     const u = new URL(where);
     if (!(u.protocol === 'http:' || u.protocol === 'https:') || !LOOPBACK.has(u.hostname)) return null;
     const r = await fetch(u, { signal: AbortSignal.timeout(timeoutMs), redirect: 'manual' });
-    return r.ok ? (await r.text()).slice(0, PAGE_HEAD_BYTES) : null;
+    if (!r.ok || !r.body) return null;
+    // Stop at 64 KB or at </head>: a self-contained export is megabytes of inlined fonts after it.
+    const reader = r.body.getReader();
+    const decoder = new TextDecoder();
+    let text = '';
+    while (text.length < PAGE_HEAD_BYTES && !/<\/head>/i.test(text)) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      text += decoder.decode(value, { stream: true });
+    }
+    await reader.cancel().catch(() => {});
+    return text.slice(0, PAGE_HEAD_BYTES);
   } catch {
     return null;
   }
@@ -247,8 +261,11 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
     const { page, isLocalFile } = pageOfSettings(asRecord(r.data.inputSettings));
     const cached = markers.get(page);
     if (cached && cached.session === connection.opened) return { page, graphic: cached.graphic };
-    const graphic = page ? graphicMarker(await readPage(page, isLocalFile, t.pageMs)) : null;
-    markers.set(page, { session: connection.opened, graphic });
+    const html = page ? await readPage(page, isLocalFile, t.pageMs) : null;
+    const graphic = graphicMarker(html);
+    // Only a page that was read is remembered: a slow or failed read is tried again next time,
+    // never taken as "not a graphic" for the whole session.
+    if (html !== null) markers.set(page, { session: connection.opened, graphic });
     return { page, graphic };
   }
 
@@ -357,7 +374,11 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
     act: (target, action) => {
       // Refused before anything is sent.
       if (action.verb === 'pause' || action.verb === 'resume' || action.verb === 'sequence' || action.verb === 'ending') return Promise.resolve(unsupported(action.verb));
-      if (action.verb === 'take' && !isObsItem(action.item)) return Promise.resolve(unsupported(`a ${action.item.kind} item`));
+      if (action.verb === 'take') {
+        const item = action.item as ItemRef | undefined;
+        if (!item || typeof item.name !== 'string' || !item.name) return Promise.resolve(fail({ hop: 'agent', code: 'usage', detail: 'A take names an item.' }));
+        if (item.kind !== 'url' && item.kind !== 'template') return Promise.resolve(unsupported(`a ${item.kind} item`));
+      }
       const slot = action.slot;
       if (!slot || typeof slot.scene !== 'string' || !slot.scene || typeof slot.source !== 'string' || !slot.source) {
         return Promise.resolve(fail({ hop: 'agent', code: 'usage', detail: 'An OBS slot names a scene and a source.' }));
@@ -387,7 +408,7 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
         }
         return {
           ok: true,
-          value: { ok: true, scene, observedAt: now(), onProgram: list.currentProgramSceneName === scene, onPreview: list.currentPreviewSceneName === scene, slots },
+          value: { ok: true, scene, session: connection.opened, observedAt: now(), onProgram: list.currentProgramSceneName === scene, onPreview: list.currentPreviewSceneName === scene, slots },
           raw: `${slots.length} browser sources`,
         };
       }),
@@ -397,8 +418,4 @@ export function createObsAdapter(options: ObsAdapterOptions = {}): ObsAdapter {
       connections.clear();
     },
   };
-}
-
-function isObsItem(item: ItemRef): boolean {
-  return (item.kind === 'url' || item.kind === 'template') && typeof item.name === 'string' && item.name.length > 0;
 }

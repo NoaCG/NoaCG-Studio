@@ -44,16 +44,20 @@ export function obsConfigDirs(
  *  `plugin_config/obs-websocket/config.json`; OBS 28's 5.0.x kept them in `global.ini` under
  *  `[OBSWebSocket]`, which the current build migrates from (its Config.cpp). */
 export function readObsSettings(dirs: string[]): ObsSettingsRead {
+  // A broken config in one folder (a native OBS left behind) must not hide a good one in the next
+  // (the Flatpak's): remember it and say so only when no folder has usable settings.
+  let unreadable = false;
   for (const dir of dirs) {
     const file = join(dir, 'plugin_config', 'obs-websocket', 'config.json');
     if (existsSync(file)) {
       let c: Record<string, unknown>;
       try {
         const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'));
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { found: false, reason: 'unreadable' };
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
         c = parsed as Record<string, unknown>;
       } catch {
-        return { found: false, reason: 'unreadable' };
+        unreadable = true;
+        continue;
       }
       return {
         found: true,
@@ -93,7 +97,7 @@ export function readObsSettings(dirs: string[]): ObsSettingsRead {
       };
     }
   }
-  return { found: false, reason: 'missing' };
+  return { found: false, reason: unreadable ? 'unreadable' : 'missing' };
 }
 
 function validPort(v: unknown): number | undefined {

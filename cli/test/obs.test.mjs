@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createObsAdapter, graphicMarker } from '../dist/playout/adapters/obs.js';
+import { createServer } from 'node:http';
+import { createObsAdapter, graphicMarker, readPageHead } from '../dist/playout/adapters/obs.js';
 import { obsConfigDirs, readObsSettings } from '../dist/playout/obsSettings.js';
 import { startFakeObs } from './_fakeObs.mjs';
 
@@ -22,9 +23,11 @@ const target = { adapter: 'obs' };
 const MUTATING = new Set(['CreateInput', 'SetInputSettings', 'CreateSceneItem', 'SetSceneItemEnabled', 'CallVendorRequest']);
 const NEVER = /^(SetCurrentProgramScene|SetCurrentPreviewScene|TriggerStudioModeTransition|SetCurrentSceneTransition|SetCurrentSceneCollection|SetCurrentProfile|StartStream|StopStream|StartRecord|StopRecord|RemoveInput|RemoveScene|RemoveSceneItem|PressInputPropertiesButton)$/;
 
+let lastObs = null;
 async function withObs(options, run) {
   const obs = await startFakeObs({ password: PASSWORD, ...options });
-  const adapter = createObsAdapter({ readSettings: settingsFor(obs.port), timings: FAST, readPage: options.readPage });
+  lastObs = obs;
+  const adapter = createObsAdapter({ readSettings: settingsFor(obs.port), timings: { ...FAST, ...options.timings }, readPage: options.readPage, now: options.now });
   try {
     await run(obs, adapter);
   } finally {
@@ -34,9 +37,10 @@ async function withObs(options, run) {
   for (const r of obs.requests) assert.doesNotMatch(r.type, NEVER, `the adapter never sends ${r.type}`);
 }
 
-const leaks = (value) => {
+/** The password, or an authentication string derived from it, anywhere in a reply. */
+const leaks = (value, obs = lastObs) => {
   const text = JSON.stringify(value);
-  return text.includes(PASSWORD);
+  return text.includes(PASSWORD) || (obs?.identifies ?? []).some((i) => i.authentication && text.includes(i.authentication));
 };
 
 // ── AC-1: settings ──────────────────────────────────────────────────────────────────────────
@@ -71,6 +75,8 @@ test('OBS settings are read from config.json, global.ini or nowhere, with obs-we
     assert.equal(i.settings.password, 'y');
 
     assert.deepEqual(readObsSettings([join(root, 'none')]), { found: false, reason: 'missing' });
+    assert.equal(readObsSettings([bad, json]).settings?.port, 4460, 'a broken config does not hide a good one in the next folder');
+    assert.deepEqual(readObsSettings([bad, join(root, 'none')]), { found: false, reason: 'unreadable' });
   } finally {
     await rm(root, { recursive: true, force: true });
   }
@@ -112,7 +118,8 @@ test('each setup state is named in its own sentence, and none carries the passwo
   const wrong = createObsAdapter({ readSettings: settingsFor(obs.port), timings: FAST });
   const pw = await wrong.status(target);
   assert.equal(pw.error.setup, 'password');
-  assert.equal(leaks(pw), false);
+  assert.equal(leaks(pw, obs), false);
+  assert.equal(obs.identifies.length, 1);
   obs.closeOnIdentify(4010);
   const old = await createObsAdapter({ readSettings: settingsFor(obs.port), timings: FAST }).status(target);
   assert.equal(old.error.setup, 'old');
@@ -177,11 +184,38 @@ test('after OBS disconnects the Bridge (4011) nothing reconnects until connect',
 test('ExitStarted ends the session; the next request opens a new one', async () => {
   await withObs({}, async (obs, adapter) => {
     await adapter.status(target);
+    obs.exitStarted();
+    await sleep(100);
+    assert.equal(obs.openPeers, 0, 'the Bridge closed the session on ExitStarted');
+    assert.equal((await adapter.status(target)).ok, true);
     obs.exit();
     await sleep(100);
     assert.equal(obs.openPeers, 0);
     assert.equal((await adapter.status(target)).ok, true);
+    assert.equal(obs.connections, 3);
+  });
+});
+
+test('a lost session is reopened at most once per gap, and close() discards an open still in flight', async () => {
+  let clock = 0;
+  await withObs({ now: () => clock, timings: { reopenGapMs: 1000 } }, async (obs, adapter) => {
+    assert.equal((await adapter.status(target)).ok, true);
+    obs.setHook((q) => (q.type === 'GetSceneList' ? 'drop' : undefined));
+    assert.equal((await adapter.state(target, 'Scene')).error.code, 'unreachable');
+    obs.setHook(null);
+    clock += 500;
+    assert.equal((await adapter.status(target)).error.code, 'unreachable', 'too soon after the last open');
+    assert.equal(obs.connections, 1);
+    clock += 600;
+    assert.equal((await adapter.status(target)).ok, true);
     assert.equal(obs.connections, 2);
+  });
+  await withObs({}, async (obs, adapter) => {
+    const pending = adapter.status(target);
+    adapter.close();
+    await pending;
+    await sleep(100);
+    assert.equal(obs.openPeers, 0, 'no session is left attached to a closed adapter');
   });
 });
 
@@ -207,6 +241,8 @@ test('pause, resume, sequence, media and thumbnails are refused before anything 
       assert.equal(r.error.code, 'unsupported', action.verb);
     }
     assert.equal((await adapter.list(target, 'media')).error.code, 'unsupported');
+    assert.equal((await adapter.act(target, { verb: 'take', slot: slot('x') })).error.code, 'usage', 'a take with no item');
+    assert.equal((await adapter.act(target, { verb: 'take', item: { kind: 'url', name: '' }, slot: slot('x') })).error.code, 'usage');
     assert.equal(adapter.capabilities().thumbnails, false);
     assert.equal(obs.connections, 0, 'nothing reached OBS');
   });
@@ -318,12 +354,54 @@ test('update, next and a bare out on a template slot emit; clear stops and hides
 
 test('list finds NoaCG graphics by their marker, and the marker is read once per page per session', async () => {
   let reads = 0;
-  await withObs({ ...templateObs(true), readPage: async (where) => (reads++, pages[where] ?? null) }, async (_obs, adapter) => {
+  await withObs({ ...templateObs(true), readPage: async (where) => (where === PAGE && reads++, pages[where] ?? null) }, async (_obs, adapter) => {
     const r = await adapter.list(target, 'template');
     assert.deepEqual(r.value, [{ name: 'House & strap', label: 'Strap', kind: 'template' }]);
     await adapter.list(target, 'template');
-    assert.equal(reads, 2, 'one read per page, cached for the session');
+    assert.equal(reads, 1, 'a page that was read is cached for the session');
   });
+});
+
+test('a page that could not be read is tried again, not remembered as a plain page', async () => {
+  let up = false;
+  await withObs({ ...templateObs(true), readPage: async (where) => (up ? pages[where] ?? null : null) }, async (_obs, adapter) => {
+    assert.deepEqual((await adapter.list(target, 'template')).value, []);
+    up = true;
+    assert.deepEqual((await adapter.list(target, 'template')).value, [{ name: 'House & strap', label: 'Strap', kind: 'template' }]);
+  });
+});
+
+test('a page head is read from a loopback address up to </head> without the rest, from a local file, and never from elsewhere', async () => {
+  const head = '<html><head><meta name="noacg-graphic" content="Big"></head>';
+  let sentAll = false;
+  const server = createServer((_req, res) => {
+    res.write(head);
+    // Megabytes of inlined fonts follow in a real export; the reader must not wait for them.
+    const timer = setTimeout(() => {
+      sentAll = true;
+      res.end('x'.repeat(4_000_000));
+    }, 800);
+    res.on('close', () => clearTimeout(timer));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const text = await readPageHead(`http://127.0.0.1:${server.address().port}/g.html`, false, 500);
+    assert.equal(graphicMarker(text), 'Big');
+    assert.equal(sentAll, false);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+  const root = await mkdtemp(join(tmpdir(), 'noacg-obs-page-'));
+  try {
+    await writeFile(join(root, 'g.html'), head + 'y'.repeat(200_000));
+    const local = await readPageHead(join(root, 'g.html'), true, 500);
+    assert.equal(local.length, 64 * 1024);
+    assert.equal(graphicMarker(local), 'Big');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+  assert.equal(await readPageHead('https://example.com/g.html', false, 500), null);
 });
 
 test('the marker is read from the head only and its entities decoded', () => {

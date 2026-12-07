@@ -115,6 +115,8 @@ export class ObsConnection {
   private lastOpenAt = -Infinity;
   private lastOpenError: ObsError | null = null;
   private nextId = 1;
+  /** Bumped by `close()` and `connect()`, so an open still in flight when they ran is discarded. */
+  private epoch = 0;
   /** Counts opened sessions, so what is cached "for the session" can tell a new one. */
   opened = 0;
   private readonly now: () => number;
@@ -131,6 +133,9 @@ export class ObsConnection {
   async connect(): Promise<ObsHello> {
     this.kicked = false;
     this.lastOpenAt = -Infinity;
+    this.lastOpenError = null;
+    this.epoch++;
+    this.opening = null;
     this.drop();
     return (await this.ensure()).hello;
   }
@@ -163,6 +168,8 @@ export class ObsConnection {
 
   /** Close the session, for a Bridge that stops. */
   close(): void {
+    this.epoch++;
+    this.opening = null;
     this.drop();
   }
 
@@ -192,28 +199,32 @@ export class ObsConnection {
     if (this.kicked) throw new ObsFailure(setupError('kicked', this.options.port ?? DEFAULT_OBS_PORT));
     if (this.session) return this.session;
     if (this.opening) return this.opening;
-    if (this.lastOpenError && this.now() - this.lastOpenAt < this.reopenGapMs) throw new ObsFailure(this.lastOpenError);
+    if (this.now() - this.lastOpenAt < this.reopenGapMs) {
+      throw new ObsFailure(this.lastOpenError ?? { hop: 'target', code: 'unreachable', detail: 'The connection to OBS was just lost. Try again in a moment.' });
+    }
     this.lastOpenAt = this.now();
-    this.opening = this.open().then(
+    const epoch = this.epoch;
+    const opening = this.open(epoch).then(
       (s) => {
-        this.opening = null;
+        if (this.opening === opening) this.opening = null;
         this.lastOpenError = null;
         return s;
       },
       (e: unknown) => {
-        this.opening = null;
+        if (this.opening === opening) this.opening = null;
         const error = e instanceof ObsFailure ? e.error : { hop: 'target' as const, code: 'unreachable' as const, detail: 'OBS could not be reached.' };
         this.lastOpenError = error;
         if (error.setup === 'kicked') this.kicked = true;
         throw new ObsFailure(error);
       },
     );
-    return this.opening;
+    this.opening = opening;
+    return opening;
   }
 
   /** Try the socket first; the settings only explain a failure, so an OBS started with
    *  `--websocket_port` given as the target's port still connects. */
-  private async open(): Promise<Session> {
+  private async open(epoch: number): Promise<Session> {
     const read = this.options.readSettings();
     const settings = read.found ? read.settings : null;
     const port = this.options.port ?? settings?.port ?? DEFAULT_OBS_PORT;
@@ -240,16 +251,16 @@ export class ObsConnection {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        if (!('session' in r)) {
+          try {
+            ws.close();
+          } catch {
+            // closing
+          }
+        }
         resolve(r);
       };
-      const timer = setTimeout(() => {
-        try {
-          ws.close();
-        } catch {
-          // closing
-        }
-        finish({ setup: 'not-obs' });
-      }, this.requestTimeoutMs);
+      const timer = setTimeout(() => finish({ setup: 'not-obs' }), this.requestTimeoutMs);
       // A refused port fires `error` and no `close` in Node's WebSocket: the settings explain it.
       ws.addEventListener('error', () => {
         if (!helloSeen) finish({ unknown: true });
@@ -285,6 +296,11 @@ export class ObsConnection {
     });
 
     if ('session' in result) {
+      if (epoch !== this.epoch) {
+        // Closed (or reconnected) while this handshake ran: never attach a session nobody holds.
+        result.session.ws.close(1000);
+        throw new ObsFailure({ hop: 'target', code: 'unreachable', detail: 'The connection to OBS was closed while it was opening.' });
+      }
       this.attach(result.session);
       return result.session;
     }
@@ -328,7 +344,7 @@ export class ObsConnection {
       if (this.session === s) this.session = null;
       const state = CLOSE_STATES[c.code];
       if (state === 'kicked') this.kicked = true;
-      this.failPending(s, state === 'kicked' ? setupSentence('kicked', s.port) : 'the connection to OBS dropped', state);
+      this.failPending(s, state === 'kicked' ? 'OBS disconnected the Bridge' : 'the connection to OBS dropped', state);
     });
   }
 }
