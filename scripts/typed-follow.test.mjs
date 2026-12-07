@@ -291,3 +291,47 @@ test('a duplicated tab drops the memory it copied from a page still open; a relo
   fire('pageshow');
   assert.equal(storage.get('noacg-typed-follow:s1:open'), '1');
 });
+
+test('a duplicated tab takes its own follow lock, and keeps it through its own reload (#3098)', async () => {
+  const { tabMemory, openTabPage } = await import('../src/control/typedFollow.ts');
+  const page = (storage) => {
+    const listeners = { pagehide: new Set(), pageshow: new Set() };
+    return {
+      storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v)), removeItem: (k) => storage.delete(k) },
+      on: (event, listener) => (listeners[event].add(listener), () => listeners[event].delete(listener)),
+      fire: (event) => [...listeners[event]].forEach((l) => l()),
+    };
+  };
+  // A reload: the old page goes (pagehide, then its listeners with it), the new one opens.
+  const reload = (tab, open) => {
+    tab.fire('pagehide');
+    open.close();
+    return openTabPage('s1', tab);
+  };
+  const storage = new Map();
+  const tab = page(storage);
+  let original = openTabPage('s1', tab);
+  tabMemory('s1', tab).keep('Results', 10);
+  const first = original.lock;
+  assert.match(first, /^noacg-typed-follow:s1:[a-z0-9]{8,32}$/);
+  original = reload(tab, original);
+  assert.equal(original.lock, first, 'a reload keeps its lock');
+  // A duplicate of the page still open: a copy of its storage.
+  const copyStorage = new Map(storage);
+  const copyTab = page(copyStorage);
+  let copy = openTabPage('s1', copyTab);
+  assert.notEqual(copy.lock, first, 'the copy takes its own lock');
+  assert.deepEqual(tabMemory('s1', copyTab).kept(), {}, 'and drops what its tab never aired');
+  const copyLock = copy.lock;
+  tabMemory('s1', copyTab).keep('Results', 20);
+  copy = reload(copyTab, copy);
+  assert.equal(copy.lock, copyLock, 'a reload of the copy keeps its own lock');
+  assert.deepEqual(tabMemory('s1', copyTab).kept(), { Results: 20 }, 'and its own memory');
+  original = reload(tab, original);
+  assert.equal(original.lock, first, 'the original keeps its lock');
+  assert.deepEqual(tabMemory('s1', tab).kept(), { Results: 10 });
+  // No storage to keep it in: a lock for this page alone.
+  const bare = openTabPage('s1', null);
+  assert.match(bare.lock, /^noacg-typed-follow:s1:[a-z0-9]{8,32}$/);
+  bare.close();
+});

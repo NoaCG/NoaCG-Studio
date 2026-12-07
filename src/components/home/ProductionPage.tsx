@@ -173,7 +173,7 @@ import { captureLookFromTemplate, loadLooks, type SavedGraphic } from '../../mod
 import { measureId, placedAppearance, withAnchor, type AppliedLooks, type Measurement } from '../../control/cueAdjust';
 import { keepGeometry, publishBox } from '../../control/keptGeometry';
 import { stampKey, storedBoxes } from '../../control/publishParts';
-import { LIVE_BUILD, liveInstanceId } from '../../control/livePath';
+import { LIVE_BUILD } from '../../control/livePath';
 import { createMeasurer, cueAdjustState, lookAppearance, measured, pendingWrites, placeWaiting, takeAppearance, updateAppearance, type MeasureJob } from '../../control/adjustGeometry';
 import { lightPanel, lookExceptions, lookFaceUnpublished, lookFontRef, lookImportedFace, lookPanelImported, lookReach, lookStyleContext, lookSentWords, lookToActivate, withLookAssets } from '../../control/productionLook';
 import { asDesignedPatch, assetDataIn, facePickPatch, facesCss, styleContextFor, styleReach, weightsFor, COLOUR_VARS } from '../../control/cueStyle';
@@ -3215,17 +3215,21 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   // moved bound value sends the envelope the graphic airs again with the new typed values. Published,
   // only from the page whose own command last aired that graphic's typed data.
   const typedFollowMemo = useRef(createTypedSendMemo());
-  // A duplicated tab never follows what the tab it copied aired: the open page's mark, then the lock.
-  useEffect(() => openTabPage(id), [id]);
+  // A duplicated tab never follows what the tab it copied aired: the open page's mark, then the lock,
+  // named for the id that same open chose.
   useEffect(() => {
-    if (!hostedSlug) return;
+    const page = openTabPage(id);
+    if (!hostedSlug) return page.close;
     const open = new AbortController();
-    void holdTabAlone(`noacg-typed-follow:${id}:${liveInstanceId()}`, open.signal).then((alone) => {
+    void holdTabAlone(page.lock, open.signal).then((alone) => {
       if (open.signal.aborted) return;
       typedFollow.alone(alone);
       setTypedFollowTurn((n) => n + 1);
     });
-    return () => open.abort();
+    return () => {
+      open.abort();
+      page.close();
+    };
   }, [typedFollow, hostedSlug, id]);
   useEffect(() => {
     const published = !!hostedSlug;

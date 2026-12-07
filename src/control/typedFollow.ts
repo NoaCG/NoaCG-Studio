@@ -21,10 +21,11 @@
 // command per graphic (`tabMemory`), and the boot reads that graphic's rows from there to the head it
 // resolved (`restoreTab`): the graphic is this page's again unless a newer typed command from
 // elsewhere follows it. A duplicated tab copies that storage, so the copy drops it when it finds the
-// mark an open page keeps there (`openTabPage`), and restores only while it holds a Web Lock named
-// for the production and the tab's instance id (`holdTabAlone`), which the page it copied keeps: it
-// follows nothing it did not air itself. A reload clears the mark and frees the lock as the old page
-// goes. A page opened in another tab follows nothing until its own next Take or Update, nor
+// mark an open page keeps there (`openTabPage`), and takes a follow-lock id of its own (#3098). A
+// page restores only while it holds a Web Lock named for the production and that id
+// (`holdTabAlone`): a copy made while the mark was gone (the page it copied in the back-forward
+// cache) keeps both, and the lock decides between the two pages. A reload clears the mark and frees
+// the lock as the old page goes, and the new page keeps the id. A page opened in another tab follows nothing until its own next Take or Update, nor
 // does any page once the following page is closed (a plan for that is on #3085).
 //
 // A published tree that holds an operator's write the server has not answered yet is not followed
@@ -36,6 +37,7 @@
 // The follow is pure, and so is the restore given its read: scripts/typed-follow.test.mjs drives them.
 
 import { canonicalJson, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
+import { mintOid } from './commandRoads.ts';
 import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 
 /** What one pass reads, all of it from the page's newest state. */
@@ -205,25 +207,49 @@ export function tabMemory(showId: string, tab: TabStorage | null = browserTab())
   };
 }
 
+/** A production page open in its tab: the Web Lock its follow holds (`holdTabAlone`), and its close. */
+export interface TabPage {
+  lock: string;
+  close: () => void;
+}
+
+const freshLockId = () => mintOid().replace(/[^a-z0-9]/g, '').slice(0, 16);
+const LOCK_ID = /^[a-z0-9]{8,32}$/;
+
 /**
  * A production page opens in its tab: before the boot restores anything. A duplicated tab starts
- * with a copy of the tab's memory, and of the mark an open page keeps beside it; a page going takes
- * its mark with it (a reload too). So a page that finds the mark is a copy of a page still open, and
- * drops the memory, which its tab never aired. `holdTabAlone` guards it again. Answers the close.
+ * with a copy of the tab's memory, of its follow-lock id, and of the mark an open page keeps beside
+ * them; a page going takes its mark with it (a reload too). So a page that finds the mark is a copy
+ * of a page still open: it drops the memory, which its tab never aired, and takes a fresh lock id,
+ * so its own reload later finds its own lock free. Any other page keeps the tab's id. Storage that
+ * throws keeps nothing: an id for this page alone (one that reads but cannot write keeps the copied
+ * id, and the lock decides as before #3098).
  */
-export function openTabPage(showId: string, tab: TabStorage | null = browserTab()): () => void {
-  if (!tab) return () => {};
+export function openTabPage(showId: string, tab: TabStorage | null = browserTab()): TabPage {
   const key = memoryKey(showId);
+  const name = (id: string) => `${key}:${id}`;
+  if (!tab) return { lock: name(freshLockId()), close: () => {} };
   const open = `${key}:open`;
+  const lockKey = `${key}:lock`;
   const mark = () => tryIt(() => tab.storage.setItem(open, '1'), undefined);
   const unmark = () => tryIt(() => tab.storage.removeItem(open), undefined);
-  if (tryIt(() => tab.storage.getItem(open) === '1', false)) tryIt(() => tab.storage.removeItem(key), undefined);
+  const copy = tryIt(() => tab.storage.getItem(open) === '1', false);
+  if (copy) tryIt(() => tab.storage.removeItem(key), undefined);
+  let id = copy ? null : tryIt(() => tab.storage.getItem(lockKey), null);
+  if (!id || !LOCK_ID.test(id)) {
+    id = freshLockId();
+    const fresh = id;
+    tryIt(() => tab.storage.setItem(lockKey, fresh), undefined);
+  }
   mark();
   // Into the back-forward cache and out again: the same page, open again.
   const offs = [tab.on('pagehide', unmark), tab.on('pageshow', mark)];
-  return () => {
-    for (const off of offs) off();
-    unmark();
+  return {
+    lock: name(id),
+    close: () => {
+      for (const off of offs) off();
+      unmark();
+    },
   };
 }
 
@@ -267,7 +293,7 @@ export async function restoreTab(
 /**
  * Holds a Web Lock named `name` while `until` is not aborted, and answers whether it got it within
  * `waitMs`. A reloaded page gets it once the page it replaces has gone (the wait covers the moment
- * between); a duplicated tab finds it held by the page it copied. No Locks API proves nothing: false.
+ * between); a duplicated tab that kept the copied id (`openTabPage`) finds it held by the page it copied. No Locks API proves nothing: false.
  */
 export function holdTabAlone(name: string, until: AbortSignal, waitMs = 2000): Promise<boolean> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
