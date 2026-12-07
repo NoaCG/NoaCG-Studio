@@ -91,7 +91,10 @@ function autoplayScript(baked: Record<string, string>, outMs: number | null): st
       var fn = window[name];
       if (typeof fn !== 'function') return;
       window[name] = function () {
-        if (!own) operated = true;
+        if (!own) {
+          operated = true;
+          clearTimeout(outTimer); // the operator's take is not ended by the baked auto-out
+        }
         return fn.apply(this, arguments);
       };
     }

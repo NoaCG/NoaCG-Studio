@@ -41,6 +41,31 @@ export function obsEventReceiverJs(graphicName: string): string {
   } catch (e) { /* very old engine — program feed */ }
 ${applyMessageJs(false)}
 
+  // A clear stops the graphic and hides the source at once, and a hidden page may not animate,
+  // so its exit can be left part-way. A play after a stop first finishes whatever is still running
+  // (an endless loop, which GSAP reports as 1e10 s, has no end and play() rebuilds it), so the
+  // next entrance starts from rest rather than on top of a frozen exit.
+  var stopped = false;
+  function finishRunning() {
+    if (!window.gsap) return;
+    var running = window.gsap.globalTimeline.getChildren(false, true, true);
+    for (var i = 0; i < running.length; i++) {
+      var end = running[i].totalDuration();
+      if (end < 1e9) running[i].totalTime(end);
+    }
+  }
+  // One message that throws (a template's update() on a value it cannot take) must not drop the
+  // rest of the envelope: a take's play still runs.
+  function run(m) {
+    try {
+      if (m && m.t === 'play' && stopped) finishRunning();
+      if (m && (m.t === 'play' || m.t === 'stop')) stopped = m.t === 'stop';
+      apply(m);
+    } catch (err) {
+      console.error('NoaCG OBS event: ' + String((err && err.message) || err));
+    }
+  }
+
   // Commands that arrive while the page is still starting are held until the autoplay above has
   // drawn its baked values (fonts and sounds ready), so a take is never overwritten by them. Its
   // play then goes through the autoplay's hand-over, so OBS's own cuts stop moving the graphic.
@@ -49,7 +74,7 @@ ${applyMessageJs(false)}
   function begin() {
     if (ready) return;
     ready = true;
-    for (var i = 0; i < held.length; i++) apply(held[i]);
+    for (var i = 0; i < held.length; i++) run(held[i]);
     held = null;
   }
   window.addEventListener(${scriptLiteral(OBS_EVENT_NAME)}, function (e) {
@@ -57,7 +82,7 @@ ${applyMessageJs(false)}
     if (!d || d.v !== 1 || d.graphic !== GRAPHIC || (d.stream || 'program') !== STREAM) return;
     if (!d.msgs || typeof d.msgs.length !== 'number') return;
     for (var i = 0; i < d.msgs.length; i++) {
-      if (ready) apply(d.msgs[i]);
+      if (ready) run(d.msgs[i]);
       else held.push(d.msgs[i]);
     }
   });

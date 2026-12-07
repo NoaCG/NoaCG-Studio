@@ -56,7 +56,7 @@ export function localReceiverJs(graphicName: string, opts: { appearance?: boolea
 // applies rows addressed to this graphic — the same update/play/stop/next/event/snap
 // vocabulary every NoaCG control surface speaks. Delete the whole block to opt out.
 (function () {
-  var GRAPHIC = ${JSON.stringify(graphicName)};
+  var GRAPHIC = ${JSON.stringify(graphicName).replace(/</g, '\\u003c')};
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return; // file:// — no relay
   // Which stream this instance follows: /graphic.html?stream=preview renders the PREVIEW
   // feed; the default is the program feed that goes to air.

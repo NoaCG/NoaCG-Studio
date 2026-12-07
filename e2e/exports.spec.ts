@@ -388,7 +388,7 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
   await view.waitForTimeout(400);
   expect(await opacity(view)).not.toBe('1');
   await emit(view, take('Hairline', 'From OBS'));
-  expect(await text(view)).toBe('From OBS');
+  await expect.poll(() => text(view)).toBe('From OBS');
   await expect.poll(() => opacity(view)).toBe('1');
   expect(await count('plays')).toBe(1);
   // Another graphic's message, or the preview stream's, changes nothing here.
@@ -402,7 +402,7 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
   expect(await count('plays')).toBe(1);
   // Update and next.
   await emit(view, { v: 1, graphic: 'Hairline', msgs: [{ t: 'update', data: { f0: 'Updated' } }] });
-  expect(await text(view)).toBe('Updated');
+  await expect.poll(() => text(view)).toBe('Updated');
   await emit(view, { v: 1, graphic: 'Hairline', msgs: [{ t: 'next' }] });
   expect(await count('nexts')).toBe(1);
   // Out (and clear, which sends the same stop before hiding the source): it leaves, and OBS's cuts
@@ -414,6 +414,11 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
   await view.waitForTimeout(400);
   expect(await opacity(view)).toBe('0');
   expect(await count('plays')).toBe(1);
+  // Taken again after the clear: the entrance runs from rest, with the new value.
+  await emit(view, take('Hairline', 'Again'));
+  await expect.poll(() => text(view)).toBe('Again');
+  await expect.poll(() => opacity(view)).toBe('1');
+  expect(await count('plays')).toBe(2);
   await view.close();
 
   // A take that arrives while the page starts is held until the baked values are in, so the
@@ -441,13 +446,13 @@ test("html overlay in OBS: NoaCG Bridge's noacg event takes, updates and clears 
   await program.waitForTimeout(200);
   expect(await opacity(program)).toBe('0');
   await emit(program, take(strap, 'Ann'));
-  expect(await text(program)).toBe('Ann');
+  await expect.poll(() => text(program)).toBe('Ann');
   await expect.poll(() => opacity(program)).toBe('1');
   await emit(preview, take(strap, 'Ann'));
   await preview.waitForTimeout(200);
   expect(await opacity(preview)).toBe('0');
   await emit(preview, take(strap, 'Ben', 'preview'));
-  expect(await text(preview)).toBe('Ben');
+  await expect.poll(() => text(preview)).toBe('Ben');
   await expect.poll(() => opacity(preview)).toBe('1');
   await emit(program, { v: 1, graphic: strap, msgs: [{ t: 'stop' }] });
   await expect.poll(() => opacity(program)).toBe('0');

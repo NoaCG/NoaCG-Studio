@@ -45,7 +45,9 @@ export function injectGraphicMeta(html: string, graphicName: string): string {
     .replace(/>/g, '&gt;');
   const tag = `<meta name="noacg-graphic" content="${value}" />`;
   const rest = html.replace(/[ \t]*<meta\b(?=[^>]*\bname=["']noacg-graphic["'])[^>]*>\n?/gi, '');
-  return /<head\b[^>]*>/i.test(rest) ? rest.replace(/<head\b[^>]*>/i, (open) => `${open}\n  ${tag}`) : `${tag}\n${rest}`;
+  // After <head>; with none, after <html> or the doctype, never before a doctype (quirks mode).
+  const after = [/<head\b[^>]*>/i, /<html\b[^>]*>/i, /<!doctype\b[^>]*>/i].find((re) => re.test(rest));
+  return after ? rest.replace(after, (open) => `${open}\n  ${tag}`) : `${tag}\n${rest}`;
 }
 
 export function projectFormatReadme(template: SpxTemplate): string {
