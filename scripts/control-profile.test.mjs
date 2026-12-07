@@ -57,7 +57,7 @@ function goodProfile() {
     v: 1,
     arrange: {
       'Totals board': {
-        plus_katri: { order: 0, section: 'Points', name: '+1 Katri', pinned: true },
+        plus_katri: { order: 0, section: 'Points', name: '+1 Alex', pinned: true },
         new_game: { hidden: true },
       },
     },
@@ -129,7 +129,7 @@ test('serializing is canonical: key order and written defaults cannot change the
     arrange: {
       'Totals board': {
         new_game: { hidden: true, pinned: false },
-        plus_katri: { pinned: true, name: '+1 Katri', section: 'Points', order: 0, hidden: false },
+        plus_katri: { pinned: true, name: '+1 Alex', section: 'Points', order: 0, hidden: false },
       },
     },
     v: 1,
@@ -166,7 +166,7 @@ test('reading DROPS what it cannot use rather than refusing it', () => {
     v: 1,
     arrange: {
       'Totals board': {
-        plus_katri: { order: 'first', section: '', name: '+1 Katri', hidden: false, when: 'ignored' },
+        plus_katri: { order: 'first', section: '', name: '+1 Alex', hidden: false, when: 'ignored' },
         new_game: {},
       },
       'Gone board': 'not an object',
@@ -175,7 +175,7 @@ test('reading DROPS what it cannot use rather than refusing it', () => {
   };
   const { profile } = readShowProfile(messy);
   // A wrongly typed `order`, an empty `section` and an unknown key all go; the name survives.
-  assert.deepEqual(profile, { v: 1, arrange: { 'Totals board': { plus_katri: { name: '+1 Katri' } } } });
+  assert.deepEqual(profile, { v: 1, arrange: { 'Totals board': { plus_katri: { name: '+1 Alex' } } } });
 });
 
 test('every shape the PUBLISHED column can hand back reads correctly', () => {

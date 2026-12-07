@@ -9,7 +9,7 @@
 // WHAT IT IS FOR, in the owner's words: the operator should understand the show, not the
 // software. A graphic may declare twelve controls and a production may press four of them; this
 // is where the four come to the top, the eight go behind "More", and "plus_katri" becomes
-// "Katri +1". Nothing here changes what a press DOES: the declaration decides that, the machine
+// "Alex +1". Nothing here changes what a press DOES: the declaration decides that, the machine
 // still guards it, and clearing the arrangement leaves the generated panel exactly as it was.
 //
 // WHAT IT DELIBERATELY DOES NOT AUTHOR:

@@ -36,8 +36,8 @@ is now executed on three databases rather than on none.
 `configured-suite` run `35062005497` on `claude/hk-hosted-half-configured`: **43 passed, 0 skipped.**
 
 The production binds three fields across the two proof-case boards: the votes board's
-"Panelist 1" (f5) and the totals board's "Name 1" (f0) to `panel.katri.name`, and the totals
-board's "Points 1" (f5) to `panel.katri.points`, seeded to `Katri` and `0` through the owner's own
+"Panelist 1" (f5) and the totals board's "Name 1" (f0) to `panel.alex.name`, and the totals
+board's "Points 1" (f5) to `panel.alex.points`, seeded to `Alex` and `0` through the owner's own
 data key.
 
 - **A bound field has no box to type into.** `hosted-bound-f5` renders as a read-out wearing its
@@ -46,15 +46,15 @@ data key.
   command row: an `update` on `Totals board` carrying `f5: "1"`. Nothing was written to the field
   and nothing was mirrored into the cue.
 - **The tree moved, and stayed a number.** `control_data_by_slug` read back
-  `panel.katri.points === 1` as a JSON number, so a feed writing the same path does not find a
+  `panel.alex.points === 1` as a JSON number, so a feed writing the same path does not find a
   string there.
-- **Every graphic bound to a value follows it.** Moving `panel.katri.name` through the same
+- **Every graphic bound to a value follows it.** Moving `panel.alex.name` through the same
   operator door produced exactly two rows, one per bound graphic: `Votes board` with
-  `f5: "Katri V."` and `Totals board` with `f0: "Katri V."`.
+  `f5: "Alex V."` and `Totals board` with `f0: "Alex V."`.
 
 ## Why the criterion's own scenario is proved on two leaves rather than one
 
-The spec's scenario is "two graphics bound to `panel.katri.points`, a `+1` on one, both showing the
+The spec's scenario is "two graphics bound to `panel.alex.points`, a `+1` on one, both showing the
 new figure". The proof-case fixture cannot offer that honestly: **the votes board declares no
 number field at all** (sixteen inputs, all text, dropdown or hidden), so the only leaf both boards
 can carry is the panelist's NAME and the only leaf a ± stepper can move is the POINTS the totals

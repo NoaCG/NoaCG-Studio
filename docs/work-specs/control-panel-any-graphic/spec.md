@@ -105,7 +105,7 @@ numbers is, on both pages; the cancel; the drop.
 On the in-app and hosted pages, a `+1` (`adjust`) press or a ± press on a field bound to
 production data writes the tree through the existing patch road, and every graphic bound to that
 value follows; an unbound field keeps the field stepper unchanged; the exported controller, which
-carries no tree, is unchanged. Scenario: two graphics bound to `panel.katri.points`, a `+1` on
+carries no tree, is unchanged. Scenario: two graphics bound to `panel.alex.points`, a `+1` on
 one, both showing the new figure, read off the wire.
 
 ### AC-8: Bind all by title accepts every unambiguous suggestion in one press

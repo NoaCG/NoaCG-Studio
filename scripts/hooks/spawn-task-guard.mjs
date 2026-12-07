@@ -3,7 +3,7 @@
 // a question.
 //
 // WHY THIS IS A HOOK AND NOT A SENTENCE SOMEWHERE. The rule already existed three times over -
-// the owner said it on 2026-08-30 ("Autonomous work less Mirko!"), `launch.md` says a chip is
+// the owner asked for more autonomous work and fewer hand-backs, `launch.md` says a chip is
 // minted only when starting the work is genuinely his call, and `collisions.md` says work a wave
 // surfaces becomes a backlog item and never a chip. It still did not fire, because it
 // fires at a MOMENT: the instant a session reaches for the chip tool. `docs/MISTAKE_TRIGGERS.md`
@@ -71,8 +71,8 @@ function isStatedReason(reason) {
 }
 
 const REFUSAL = `A background-task chip hands work back to the owner as a question, and this repo does not do
-that: a defect you noticed is STARTED, not offered (owner, 2026-08-30 - "Autonomous work less
-Mirko!"). Drop the chip and take one of these two routes instead.
+that: a defect you noticed is STARTED, not offered (the owner asked for autonomous work, not
+hand-backs). Drop the chip and take one of these two routes instead.
 
   IN SCOPE      Fix it now, on this branch. Mention it in the commit message.
 

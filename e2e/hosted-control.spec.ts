@@ -816,14 +816,14 @@ test('a bound field in the published panel reads the tree, and a press moves the
 
     // ONE VALUE, TWO GRAPHICS. The totals board shows panelist 1's points as a number (`plus1`
     // declares `adjust: { f5: 1 }`); the votes board carries the same panelist's slot.
-    const PATH = 'panel.katri.points';
+    const PATH = 'panel.alex.points';
     const bindings = { [TOTALS]: { f5: PATH }, [VOTES]: { f5: PATH } };
-    const tree = { panel: { katri: { points: 4 } } };
+    const tree = { panel: { alex: { points: 4 } } };
     const resolved = resolveBindings(tree, bindings);
 
     // What the page's editor reads a press from: the cue with the shared buffer and the tree over
     // it. A second operator has staged 7 into the bound field, which must not count.
-    const values = hostedCueValues(cueOf(TOTALS), { [TOTALS]: { f5: '7', f0: 'Katri' } }, resolved);
+    const values = hostedCueValues(cueOf(TOTALS), { [TOTALS]: { f5: '7', f0: 'Alex' } }, resolved);
     const valueOf = (key: string) => values[key];
     const boundPress = pressSend(button('plus1'), bindings[TOTALS], valueOf);
     const unboundPress = pressSend(button('plus1'), {}, (key) => cueOf(TOTALS).values[key]);
@@ -851,7 +851,7 @@ test('a bound field in the published panel reads the tree, and a press moves the
   // not this graphic's to carry; it is a TREE write counted from the tree (4), never from the
   // staged 7 or the cue's 0.
   expect(measured.boundPayload).toBe(null);
-  expect(measured.boundTree).toEqual([{ path: 'panel.katri.points', text: '5', verb: 'adjust' }]);
+  expect(measured.boundTree).toEqual([{ path: 'panel.alex.points', text: '5', verb: 'adjust' }]);
 
   // AN UNBOUND FIELD IS UNCHANGED: the figure rides as the event's payload.
   expect(measured.cueF5).toBe('0');
@@ -865,7 +865,7 @@ test('a bound field in the published panel reads the tree, and a press moves the
   // AND THE TAKE CANNOT REGRESS IT. The cue says 0 and a second operator has staged 7; the tree
   // says 4, and that is what a Take sends - while staging still wins for every unbound field.
   expect(measured.takeValues).toBe('4');
-  expect(measured.takeStaged).toBe('Katri');
+  expect(measured.takeStaged).toBe('Alex');
 });
 
 test('the SPACE mode is one device preference: one key per browser, the default when unset', async ({
