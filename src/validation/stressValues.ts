@@ -95,8 +95,9 @@ function stressLines(value: string): string {
     .split('\n')
     .map((line) => {
       if (!line.trim()) return line;
-      const [, mark, text] = /^(#\s*)?(.*)$/.exec(line)!;
-      return `${mark ?? ''}${text} ${text}`;
+      const mark = /^#\s*/.exec(line)?.[0] ?? '';
+      const text = line.slice(mark.length);
+      return `${mark}${text} ${text}`;
     })
     .join('\n');
 }

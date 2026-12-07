@@ -36,7 +36,7 @@ test('both doors take the recipe from this module, not a copy of their own', () 
   const bench = readFileSync(new URL('../src/validation/runtimeBench.ts', import.meta.url), 'utf8');
   const bridge = readFileSync(new URL('../src/bridge/bridgeApi.ts', import.meta.url), 'utf8');
   assert.match(bench, /benchValues\(template, 'stress'\)/);
-  assert.match(bridge, /import \{ defaultData, stressData \} from '\.\.\/validation\/stressValues'/);
+  assert.match(bridge, /\bstressData\b[^;]*from '\.\.\/validation\/stressValues'/);
   assert.doesNotMatch(bridge, /function stressData/);
 });
 
@@ -61,4 +61,9 @@ test('the other bench passes keep their values; controls are left out of the fra
   assert.deepEqual(benchValues(scorebug, 'marker').f0, 'Bench f0 marker');
   assert.equal(benchValues(scorebug, 'default').f3, '0');
   assert.equal('f4' in defaultData(scorebug), false);
+});
+
+test('a list with Windows line breaks is stressed, not thrown on', () => {
+  const v = stressData(template([{ field: 'r', ftype: 'textarea', title: 'Rows', value: '# Cast\r\nOne\r\nTwo' }]));
+  assert.equal(v.r, '# Cast\r Cast\r\nOne\r One\r\nTwo Two');
 });
