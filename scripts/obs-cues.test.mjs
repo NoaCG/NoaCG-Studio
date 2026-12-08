@@ -284,3 +284,15 @@ test('a Take OBS may have done without an answer is held as up, so Out and All o
   assert.deepEqual(requests.at(-1).body.action, { verb: 'out', slot: { adapter: 'obs', scene: 'Game', source: 'Lower' }, item: { kind: 'template', name: 'Lower third' } });
   assert.deepEqual(store.ownership.get().onAir, {});
 });
+
+test('an OBS verb that never reached a Bridge that is not running is said as not sent, and held as nothing', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('fetch failed'); });
+  // The page's origin, which the unreachable sentence reads: a local page needs no permission.
+  const before = globalThis.window;
+  globalThis.window = { location: { origin: 'http://127.0.0.1:5174', host: '127.0.0.1:5174' } };
+  t.after(() => { globalThis.window = before; });
+  const result = await actObsCue(SETTINGS, { verb: 'take', item: { kind: 'template', name: 'Lower third' }, slot: { adapter: 'obs', scene: 'Game', source: 'Lower' } }, () => true);
+  assert.equal(result.state, 'bridge');
+  assert.match(result.detail, /Start NoaCG Bridge/);
+  assert.equal(result.uncertain, undefined);
+});

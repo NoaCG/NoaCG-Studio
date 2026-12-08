@@ -3540,6 +3540,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     return g ? { name: g.name, layer: graphicLayer(g), foreignRefusal: foreignTakeRefusal(g.template, g.name) } : null;
   };
   const bridgeDown = bridgeStatus !== null && bridgeStatus.state !== 'ok';
+  /** NoaCG Bridge itself answered, and what is down is its server: an OBS cue is not held by it. */
+  const bridgeAnswers = bridgeStatus?.state === 'server' || bridgeStatus?.state === 'scanner';
   /** OBS is set up: an OBS cue may go (control/obsCues.ts). */
   const obsOn = obsSetUp(playoutSettings);
   /** This render's facts for the Take refusals (control/takeBlockers.ts). */
@@ -3555,6 +3557,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     casparOn,
     vmixOn,
     bridgeDown,
+    bridgeAnswers,
     obsOn,
     itemOf: playoutItemFor,
     graphicOf: graphicOfCue,
@@ -3616,7 +3619,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     previewCueId: previewCue?.id ?? null,
     casparOn,
     bridgeDown,
-    obsOnly: obsOnly(selectedFolder ? enabledHeldMembers : selectedCue ? [selectedCue] : [], playoutItemFor),
+    obsOnly: bridgeAnswers && obsOnly(selectedFolder ? enabledHeldMembers : selectedCue ? [selectedCue] : [], playoutItemFor),
     takeBlocked: selectedTakeBlocked,
     selectedTaking,
     advances,
@@ -4465,7 +4468,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       onAirNow: cueOnAirNow,
       stepBlocked: stepBlocker,
       directBlocked: directBlocker,
-      playsOnObs: (cue: ShowCue) => playsOnObs(cue, playoutItemFor),
+      playsOnObs: (cue: ShowCue) => bridgeAnswers && playsOnObs(cue, playoutItemFor),
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,

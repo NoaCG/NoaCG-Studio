@@ -49,6 +49,9 @@ export interface TakeContext {
   /** OBS is set up for this studio (a paired Bridge and an OBS scene): an OBS cue may go. Absent
    *  reads as set up, and the send itself says when it is not. */
   obsOn?: boolean;
+  /** NoaCG Bridge itself answers, and `bridgeDown` is its server's trouble: an OBS cue, which the
+   *  Bridge sends to OBS, is not held by it. */
+  bridgeAnswers?: boolean;
   itemOf: (cue: ShowCue) => PlayoutItem | null;
   /** A graphic cue's pool graphic, null when the production no longer has it. `foreignRefusal`:
    *  why its stranger's OGraf package is not taken here (model/foreignPackage.ts
@@ -200,7 +203,7 @@ export const stepBlocker = (next: ShowCue, ctx: TakeContext): string | null =>
     ? !ctx.itemOf(next)
       ? `${next.label} plays a file this production no longer lists.`
       // The Bridge status is the CasparCG or vMix server's: an OBS cue's send says its own trouble.
-      : serverCueAdapterMismatch(next, ctx) ?? (ctx.bridgeDown && ctx.itemOf(next)?.adapter !== 'obs'
+      : serverCueAdapterMismatch(next, ctx) ?? (ctx.bridgeDown && !(ctx.bridgeAnswers && ctx.itemOf(next)?.adapter === 'obs')
         ? `${next.label} plays on the playout server, and NoaCG Bridge is not connected.`
         : takeBlockerFor(next, ctx))
     : !ctx.graphicOf(next)?.name

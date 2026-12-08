@@ -221,7 +221,9 @@ test('a disabled adapter occupies no slot in an All-together plan', () => {
 
 test('a One-by-one step onto an OBS cue is not held up by the CasparCG server being down', () => {
   const obsItem = { id: 'o', adapter: 'obs', kind: 'template', name: 'Lower third', layer: 0, obs: { scene: 'Game', source: 'Lower' } };
-  const down = context({ cues: [cue('o', 'o'), cue('a', 'a')], items: [obsItem, vt('a')], bridgeDown: true });
+  const down = { ...context({ cues: [cue('o', 'o'), cue('a', 'a')], items: [obsItem, vt('a')], bridgeDown: true }), bridgeAnswers: true };
   assert.equal(stepBlocker(down.cues[0], down), null);
   assert.match(stepBlocker(down.cues[1], down), /NoaCG Bridge is not connected/);
+  // The Bridge itself not answering holds an OBS cue too: OBS is reached through it.
+  assert.match(stepBlocker(down.cues[0], { ...down, bridgeAnswers: false }), /NoaCG Bridge is not connected/);
 });

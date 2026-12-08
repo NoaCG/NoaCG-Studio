@@ -1221,3 +1221,12 @@ test('On Out: a lone OSC Take still on its way when All out comes sends its On O
   r.fp.oweOut(lights, r.fp.allOuts());
   assert.equal(r.fp.owedOuts.get().get('lights'), true);
 });
+
+test('an All-together folder whose server cues all play on OBS waits on no CasparCG or vMix server', () => {
+  const obsItem = { id: 'o', adapter: 'obs', kind: 'template', name: 'Lower third', layer: 0, obs: { scene: 'Game', source: 'Lower' } };
+  const r = (ability) => rundown({ items: [obsItem, vt('vt', 60)], addressOf: (i) => (i.adapter === 'obs' ? 'Game / Lower' : address(i)), ability });
+  assert.equal(togetherPlan([cue('o', 'o'), graphic('strap')], r({ state: 'server' })).ok, true);
+  assert.equal(togetherPlan([cue('o', 'o')], r(null)).ok, true);
+  // With a CasparCG cue in it, it waits as before, named by that cue.
+  assert.equal(togetherPlan([cue('o', 'o'), cue('vt', 'vt')], r({ state: 'server' })).reason, 'VT plays on the playout server, and NoaCG Bridge is not connected.');
+});

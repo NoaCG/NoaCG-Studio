@@ -2068,6 +2068,12 @@ export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction
   const answered = noteSendStarted();
   try {
     const call = await callBridge(settings.agentUrl, '/act', { target: obsTarget, action }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
+    // No answer may mean it is still working on it, unless the Bridge no longer answers at all:
+    // then it is said as not reached, as a CasparCG action is (`throughBridge`).
+    if (!('http' in call)) {
+      const { unreachable } = await probeHealth(settings.agentUrl);
+      if (unreachable) return unreachable;
+    }
     return readObsReply(settings, call, '/act').result;
   } finally {
     answered();

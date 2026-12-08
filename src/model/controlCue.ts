@@ -122,13 +122,13 @@ export function isGraphicCue<T extends { source?: unknown }>(cue: T | null | und
   return !!cue && cueKind(cue) === 'graphic';
 }
 
-/** A server cue (and not missing). Use where the code means "a cue over a playout server item". */
 /** A server item CasparCG plays, on a channel and layer: not a vMix player's or an OBS source's,
  *  which name their own slot. An item saved before `adapter` existed is CasparCG's. */
 export function casparRouted(item: { adapter?: string }): boolean {
   return item.adapter !== 'vmix' && item.adapter !== 'obs';
 }
 
+/** A server cue (and not missing). Use where the code means "a cue over a playout server item". */
 export function isServerCue<T extends { source?: unknown }>(cue: T | null | undefined): cue is T & { source: 'playout' } {
   return !!cue && cueKind(cue) === 'server';
 }

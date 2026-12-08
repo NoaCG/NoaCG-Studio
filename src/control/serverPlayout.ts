@@ -602,7 +602,8 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
     const [a, b] = sameLayer.map((i) => graphics[i]);
     return { ok: false, reason: `${a.cue.label} and ${b.cue.label} both air on layer ${a.layer}. Give one of their graphics another layer to take this folder.` };
   }
-  const gate = bridgeGate(enabled[0]?.cue, r.ability);
+  // An OBS cue answers for itself when it is sent: the server's ability is asked of the others.
+  const gate = bridgeGate(enabled.find((m) => m.item.adapter !== 'obs')?.cue, r.ability);
   if (gate) return { ok: false, reason: gate };
   for (const m of enabled) {
     const blocked = r.blockerOf(m.cue);
