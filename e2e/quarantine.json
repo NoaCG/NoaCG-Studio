@@ -11,6 +11,11 @@
       "since": "2026-12-07",
       "count": 2,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/47829991862"
+    },
+    "e2e/svg-templates.spec.ts": {
+      "since": "2026-12-08",
+      "count": 1,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/48034035345"
     }
   },
   "released": {
