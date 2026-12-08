@@ -86,8 +86,9 @@ export interface SeqTail<R> extends SeqFrame<R> {
 /** The tail RPCs' page size (0071: at most 500 rows) - a full page means "there is more". */
 export const SEQ_TAIL_PAGE = 500;
 /** Runaway guard on one refill walk, as the id follower has. */
-const MAX_TAIL_PAGES = 40;
-/** How soon a read is tried again while rows are still held after one failed. */
+export const MAX_TAIL_PAGES = 40;
+/** How soon a read is tried again after one that did not reach the end of the log: it failed, or
+ *  stopped at the page ceiling, or rows are still held behind a gap after it. */
 export const HELD_RETRY_MS = 1_000;
 /** Heads kept waiting for their rows; beyond this the oldest go (a newer head supersedes them). */
 const MAX_WAITING_HEADS = 64;
@@ -159,6 +160,9 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
   let again = false;
   /** The highest head an announcement named in this epoch: rows up to it exist, framed or not. */
   let announced = 0;
+  /** The last walk did not reach the end of the log (it failed, or stopped at MAX_TAIL_PAGES):
+   *  rows past the cursor may exist that no frame or announcement will name (#3318). */
+  let behind = false;
 
   const noteBusy = () => {
     const now = !stopped && (walk !== null || held.size > 0);
@@ -175,6 +179,7 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
     epoch = next;
     cursor = 0;
     announced = 0;
+    behind = false;
     held.clear();
     heads = [];
     clearHole();
@@ -212,16 +217,18 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
     for (const seq of held.keys()) if (seq <= cursor) held.delete(seq);
     if (ready.length > 0) opts.onRows(ready, false);
     flushHeads();
-    if (held.size === 0 && announced <= cursor) clearHole();
+    if (held.size === 0 && announced <= cursor && !behind) clearHole();
   };
   /** Once `ms` has passed, apply what has arrived since, and read the tail for what still has not.
-   *  `hole`: a gap is being given its reorder window (a retry after a failed read is not a new one). */
+   *  `hole`: a gap is being given its reorder window (a retry after a short or failed read is not a
+   *  new one). One timer at most, so a lasting outage reads once per HELD_RETRY_MS, never faster. */
   const armHole = (ms: number, hole: boolean) => {
     holeTimer ??= setTimeout(() => {
       holeTimer = null;
       drain();
-      if (held.size > 0 || announced > cursor) {
-        if (hole) opts.onHole?.();
+      const gap = held.size > 0 || announced > cursor;
+      if (gap || behind) {
+        if (hole && gap) opts.onHole?.();
         void refill();
       }
       noteBusy();
@@ -234,13 +241,12 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
       again = true;
       return walk;
     }
-    let failed = false;
+    let reached = false;
     walk = (async () => {
       try {
         for (let page = 0; page < MAX_TAIL_PAGES && !stopped; page += 1) {
           const asked = epoch;
           const answer = await opts.tail(cursor, asked);
-          failed = !answer;
           if (stopped || !answer) return;
           // A frame moved this follower to another epoch while the read was out: the answer
           // describes a log it has left.
@@ -258,19 +264,25 @@ export function createSeqFollower<R extends SeqRowLike>(opts: {
           }
           drain();
           if (answer.rows.length < SEQ_TAIL_PAGE) {
+            reached = true;
             opts.onLevel?.();
             return;
           }
         }
       } finally {
         walk = null;
+        if (!stopped) behind = !reached;
         if (again && !stopped) {
           again = false;
           void refill();
-        } else if (!stopped && (held.size > 0 || (failed && announced > cursor))) {
-          // The read failed or fell short while rows wait behind a gap, or failed while an
-          // announced head is still ahead (no frame may ever come for it): try again soon.
+        } else if (!stopped && (held.size > 0 || behind)) {
+          // The read failed or stopped at the page ceiling, so rows past the cursor may be unread
+          // with no frame or announcement to name them, or it fell short while rows wait behind
+          // a gap: try again soon rather than at the 30 s poll.
           armHole(HELD_RETRY_MS, false);
+        } else if (announced <= cursor) {
+          // Level: a retry armed after an earlier short walk has nothing left to read.
+          clearHole();
         }
         noteBusy();
       }
