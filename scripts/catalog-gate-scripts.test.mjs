@@ -1,4 +1,4 @@
-// guards: .github/workflows/ci.yml, .github/actions/node-modules/action.yml, .github/actions/playwright-chromium/action.yml, package.json, e2e/catalog-baseline.json
+// guards: .github/workflows/ci.yml, .github/actions/node-modules/action.yml, .github/actions/playwright-chromium/action.yml, package.json, e2e/catalog-baseline.json, vite.config.ts
 // Every file a catalog job in CI runs must raise the catalog run when it changes (#3280), and so
 // must an edit of the job itself or of a composite action it uses (#3300).
 //
@@ -19,6 +19,10 @@
 // The offline setup modules (e2e-workers, jobs-store, command-match, ...) are loaded by the catalog
 // config too, but a fault in one breaks every offline spec at setup, so the planner runs the
 // critical journeys for them instead (#1334). They are held to that: selected, not `none`.
+//
+// The composite actions the job uses are followed too (#3308): `.github/actions/node-modules` runs
+// `npm run postinstall` before any step, so the scripts that chain runs must raise the run as well.
+// The dev server the config starts is checked below against the planner's exemptions (#3303).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +32,7 @@ import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { CI_WORKFLOW, catalogJobActions, catalogJobs, importClosure, planFor, suiteSetupModules, workflowContext } from './e2e-affected.mjs';
+import { CI_WORKFLOW, DEV_SERVER_OUTSIDE_CATALOG, catalogJobActions, catalogJobs, devServerModules, filesRun, importClosure, planFor, runCommands, suiteSetupModules, workflowContext } from './e2e-affected.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const texts = new Map();
@@ -46,36 +50,11 @@ const read = (file) => {
 const workflow = read('.github/workflows/ci.yml');
 const scripts = JSON.parse(read('package.json')).scripts;
 
-/** The `run:` commands of every job that reads the plan's catalog flag. */
+/** The `run:` commands of every job that reads the plan's catalog flag, and of the composite actions those jobs use (#3308). */
 function catalogJobCommands(workflow) {
-  const commands = [];
   // The planner's own reading of the jobs, so this test and its rule cannot disagree on which they are.
-  for (const body of catalogJobs(workflow)) {
-    for (let i = 0; i < body.length; i++) {
-      const run = /^(\s*)(?:- )?run:\s*(.*)$/.exec(body[i]);
-      if (!run) continue;
-      if (!/^[|>]/.test(run[2])) {
-        commands.push(run[2]);
-        continue;
-      }
-      // A block scalar: every following line indented deeper than `run:` belongs to it.
-      const indent = run[1].length;
-      while (i + 1 < body.length && (body[i + 1].trim() === '' || /^\s*/.exec(body[i + 1])[0].length > indent)) commands.push(body[++i]);
-    }
-  }
-  return commands;
-}
-
-/** The repo files a command runs: `npm run <name>` through package.json, then every script or config path. */
-function filesRun(command, scripts, seen = new Set()) {
-  const files = new Set();
-  for (const m of command.matchAll(/\bnpm run (?:-s |--silent )?([\w:.-]+)/g)) {
-    if (seen.has(m[1]) || !scripts[m[1]]) continue;
-    seen.add(m[1]);
-    for (const f of filesRun(scripts[m[1]], scripts, seen)) files.add(f);
-  }
-  for (const m of command.matchAll(/(?:^|[\s='"])(?:\.\/)?((?:scripts|e2e)\/[\w./-]+\.(?:mjs|cjs|js|ts)|playwright[\w.-]*\.config\.ts)\b/g)) files.add(m[1]);
-  return files;
+  const actions = [...catalogJobActions(workflow, read)].map((dir) => read(`${dir}/action.yml`) ?? read(`${dir}/action.yaml`) ?? '');
+  return [...catalogJobs(workflow), ...actions.map((text) => text.split('\n'))].flatMap(runCommands);
 }
 
 /** Every repo file the catalog jobs' commands run directly. */
@@ -136,6 +115,26 @@ test('the catalog job in ci.yml is found, with both of its steps', () => {
   const files = catalogJobRoots(workflow);
   assert.ok(files.has('scripts/check-catalog-emit.mjs'), [...files].join(', '));
   assert.ok(files.has('playwright.catalog.config.ts'), [...files].join(', '));
+});
+
+test('the setup scripts the catalog job\'s actions run are followed (#3308)', () => {
+  // `npm run postinstall` in .github/actions/node-modules, run before the catalog job's first step.
+  const files = catalogJobRoots(workflow);
+  for (const file of ['scripts/dev-port.mjs', 'scripts/gen-video-font-css.mjs', 'scripts/build-player-host.mjs']) assert.ok(files.has(file), file);
+});
+
+test('every module the dev server loads raises the catalog run, or is exempt by name (#3303)', () => {
+  // The catalog config starts `npm run dev` as its webServer, which loads vite.config.ts and these.
+  const devServer = devServerModules();
+  const missing = [...devServer].filter((f) => !DEV_SERVER_OUTSIDE_CATALOG.has(f) && !planOf(f).catalog);
+  assert.deepEqual(missing, [], `a change to these plans no catalog run and is not exempt: ${missing.join(', ')}`);
+  // An exemption names a module the dev server still loads, and nothing else raises the run for it.
+  for (const f of DEV_SERVER_OUTSIDE_CATALOG) {
+    assert.ok(devServer.has(f), `${f} is exempt but the dev server no longer loads it`);
+    assert.equal(planOf(f).catalog, false, `${f} is exempt and still raises the catalog run`);
+  }
+  // The two whose output the catalog specs read, by name: which file `/app` is, and its HTML transform.
+  for (const f of ['scripts/app-clean-url.mjs', 'scripts/site-nav.mjs']) assert.equal(planOf(f).catalog, true, f);
 });
 
 test('every file a catalog job runs raises the catalog run when it changes', () => {

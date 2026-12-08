@@ -33,6 +33,7 @@ import {
   checkoutRawImporters,
   devServerModules,
   suiteSetupModules,
+  setupActionScripts,
   checkoutSuiteSetup,
   helperReach,
   importClosure,
@@ -542,6 +543,65 @@ test('the setup closure roots at the config, its imports and the paths it names,
   assert.equal(planFor(['scripts/c.mjs'], { ...opts, critical: [] }).mode, 'none');
   // Outside the closure, still ignored.
   assert.equal(planFor(['scripts/t.mjs'], opts).mode, 'none');
+});
+
+// THE SCRIPTS A SPEC JOB'S SETUP ACTION RUNS (#3308): `npm ci` or `npm run postinstall` in the
+// node-modules action, before any spec. Read off ci.yml, the action and package.json.
+test('a script the spec jobs\' setup action runs plans the smoke set and the catalog run', () => {
+  const files = new Map([
+    ['.github/workflows/ci.yml', [
+      'jobs:',
+      '  e2e:',
+      '    strategy:',
+      '      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}',
+      '    steps:',
+      '      - uses: ./.github/actions/install',
+      '  e2e-catalog:',
+      "    if: ${{ needs.plan.outputs.catalog == 'true' }}",
+      '    steps:',
+      '      - uses: ./.github/actions/install',
+      '  build:',
+      '    steps:',
+      '      - uses: ./.github/actions/build-only',
+      '',
+    ].join('\n')],
+    ['.github/actions/install/action.yml', 'runs:\n  steps:\n    - run: npm ci\n    - run: |\n        npm run postinstall\n'],
+    ['.github/actions/build-only/action.yml', 'runs:\n  steps:\n    - run: node scripts/build-only.mjs\n'],
+    ['package.json', JSON.stringify({ scripts: { postinstall: 'node scripts/gen.mjs && node scripts/host.mjs', prepare: 'node scripts/prep.mjs' } })],
+    ['scripts/gen.mjs', "import { x } from './gen-lib.mjs';\n"],
+    ['scripts/gen-lib.mjs', 'export const x = 1;\n'],
+    ['scripts/host.mjs', 'export {};\n'],
+    ['scripts/prep.mjs', 'export {};\n'],
+    ['scripts/build-only.mjs', 'export {};\n'],
+  ]);
+  const read = (f) => files.get(f) ?? null;
+  // `npm ci` runs the install lifecycle (postinstall, prepare); a job no plan output gates is not followed.
+  assert.deepEqual([...setupActionScripts(read)].sort(), ['scripts/gen-lib.mjs', 'scripts/gen.mjs', 'scripts/host.mjs', 'scripts/prep.mjs']);
+  const setup = suiteSetupModules(read);
+  const opts = { suiteSetup: setup, devServer: new Set(), critical: ['smoke.spec.ts'], quarantined: [], readers: null, traced: null };
+  for (const file of ['scripts/gen.mjs', 'scripts/gen-lib.mjs']) {
+    const plan = planFor([file], opts);
+    assert.deepEqual([plan.mode, plan.specs, plan.catalog, plan.setupPlanned], ['subset', ['smoke.spec.ts'], true, [file]], file);
+  }
+  // With every journey quarantined it escalates rather than plan an empty run.
+  assert.equal(planFor(['scripts/gen.mjs'], { ...opts, quarantined: ['e2e/smoke.spec.ts'] }).mode, 'full');
+  assert.equal(planFor(['scripts/build-only.mjs'], opts).mode, 'none');
+});
+
+test('the node-modules action\'s postinstall scripts plan the smoke set and the catalog run (#3308)', () => {
+  const installs = checkoutSuiteSetup().install;
+  for (const file of ['scripts/dev-port.mjs', 'scripts/gen-video-font-css.mjs', 'scripts/build-player-host.mjs']) assert.ok(installs.has(file), file);
+  // No header names it, so its plan is the smoke set alone: the critical journeys.
+  const smoke = planFor(['scripts/gen-video-font-css.mjs']);
+  assert.equal(smoke.mode, 'subset');
+  assert.ok(smoke.specs.length > 0);
+  for (const file of installs) {
+    const plan = planFor([file]);
+    assert.equal(plan.catalog, true, file);
+    if (plan.mode !== 'full') for (const s of smoke.specs) assert.ok(plan.specs.includes(s), `${file} misses ${s}`);
+  }
+  // Past IGNORE (a spec header names it), and still the smoke set beside its own specs.
+  assert.ok(planFor(['scripts/build-player-host.mjs']).setupPlanned.includes('scripts/build-player-host.mjs'));
 });
 
 // A `?raw` FILE PLANS ITS IMPORTER (#1138). The SVG runtime is ES5 that svg.ts reads `?raw` and
