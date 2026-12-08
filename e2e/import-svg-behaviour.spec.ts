@@ -1638,7 +1638,6 @@ test('imported countdown can wait for Start: the Take shows the full length, Sta
   // group in `armed`, so the Take lands the board at its full length and nothing counts until the
   // operator presses Start. Read off the renderer, held for over a second, because a clock that
   // restarted would also read 5:00 for one frame.
-  test.slow();
   await openImportDoor(page, TIMER_SVG);
   await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('timer');
   const manual = page.getByTestId('map-svg-timer-manual');
