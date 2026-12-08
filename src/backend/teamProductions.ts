@@ -33,7 +33,7 @@ import {
 import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
 import { canAuthorAccount, commitDurableWrites, libraryInUse } from '../model/durableStore';
-import { acknowledgeTeamEdit, forgetTeamEdit, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
+import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownSlice, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
 import { backoffDelay } from './pacing';
@@ -628,6 +628,76 @@ export function subscribeTeamState(listener: () => void): () => void {
 /** A tick while the tab is in view. Short, because the promise is "immediately"; cheap, because a
  *  tick reads heads only (see the header). */
 const POLL_MS = 15_000;
+/** Where a closing tab says it left a team save owed (#3092). */
+const LEAVING_CHANNEL = 'noacg-team-saves';
+
+// WHOSE OUTBOX EDIT IT IS (#3092). The outbox is one per browser, and every tab of the account
+// reads it. A tab that restored an edit another open tab was still sending sent it twice, and its
+// confirmation cleared the one slot, newer edit and all: the Interaction window's last cue never
+// reached the record. So each tab holds a lock named for it while its controller runs, every edit
+// it keeps carries its name (teamOutbox.ts), and an edit is restored only once its tab is gone.
+const tabLock = (tab: string) => `noacg-team-tab-${tab}`;
+function webLocks(): LockManager | null {
+  return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null;
+}
+/** Held while this tab's controller runs, so an edit it can no longer send is restorable elsewhere.
+ *  The browser lets go of it too when the page ends, however it ended. Returns the release. */
+function holdTabLock(): () => void {
+  const locks = webLocks();
+  if (!locks) return () => {};
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  void locks.request(tabLock(outboxTab()), () => held).catch(() => undefined);
+  return release;
+}
+/** Tabs this tab is waiting on to close, and the waits a stop cancels. */
+const awaitedTabs = new Set<string>();
+let lockWaits: AbortController | null = null;
+/**
+ * Read again once `tab` has let go of its lock (it closed, reloaded or stopped), so the edits it
+ * left count as left behind and are restored here. Asked for by its closing message, and by a read
+ * that skipped its edit because it still looked open: a reloaded page's old document may let go a
+ * moment after the new one first reads. One tab takes them over (the first to take the second
+ * lock) and names them its own at once; the rest leave them to it. A tab whose reads are backing
+ * off tries when its wait is over.
+ */
+function takeOverWhenGone(tab: string): void {
+  const locks = webLocks();
+  const owner = running;
+  if (!locks || !owner || awaitedTabs.has(tab)) return;
+  awaitedTabs.add(tab);
+  lockWaits ??= new AbortController();
+  const { signal } = lockWaits;
+  const takeOver = (): Promise<void> | void => {
+    if (running !== owner || signal.aborted) return;
+    // Backing off: try again when reads may go, as a background tab would not read before then.
+    const wait = readsResumeAt - Date.now();
+    if (wait > 0) {
+      setTimeout(() => void takeOver(), wait);
+      return;
+    }
+    return locks.request(`noacg-team-heir-${tab}`, { ifAvailable: true }, async (heir) => {
+      if (heir && running === owner) await refreshTeams();
+    }).then(() => undefined);
+  };
+  void locks.request(tabLock(tab), { signal }, () => undefined)
+    .then(() => {
+      awaitedTabs.delete(tab);
+      return takeOver();
+    })
+    .catch(() => { awaitedTabs.delete(tab); });
+}
+/** The tabs still open, or null where the browser cannot say (every edit is then restorable, as before). */
+async function openTabs(): Promise<Set<string> | null> {
+  const locks = webLocks();
+  if (!locks) return null;
+  try {
+    const { held = [] } = await locks.query();
+    return new Set(held.map((lock) => lock.name ?? '').filter((name) => name.startsWith(tabLock(''))).map((name) => name.slice(tabLock('').length)));
+  } catch {
+    return null;
+  }
+}
 /** A burst of edits (typing a cue's text) becomes one save. */
 const SAVE_DEBOUNCE_MS = 600;
 /** Refused saves re-merge and retry this many times before reporting instead of looping. */
@@ -724,10 +794,29 @@ export function startTeamSync(userId: string): void {
     resumeSaves();
     void refreshTeams();
   };
+  // A tab that closes with a team save still owed (#3092: the Interaction window closed a second
+  // after preparing a cue) leaves that edit in the shared outbox, and the save it had out dies with
+  // it. It says so as it goes, and every other tab of this account reads at once, which restores
+  // the outbox edit and sends it. Without this the edit waited for the next poll, and for as long
+  // as the production page was in a background tab. One tab alone posts to nobody.
+  const leaving = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(LEAVING_CHANNEL);
+  if (leaving) {
+    leaving.onmessage = (event: MessageEvent<{ left?: unknown; tab?: unknown }>) => {
+      const tab = event.data?.tab;
+      if (running?.userId === userId && event.data?.left === userId && typeof tab === 'string') takeOverWhenGone(tab);
+    };
+  }
+  const onPageHide = (event: PageTransitionEvent) => {
+    // A page kept for back and forward may come back: it is not leaving its edits behind.
+    if (event.persisted || !leaving) return;
+    if (dirty.size > 0 || inflight.size > 0 || timers.size > 0) leaving.postMessage({ left: userId, tab: outboxTab() });
+  };
+  const releaseTabLock = holdTabLock();
   const tick = setInterval(onVisible, POLL_MS);
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('focus', onVisible);
   window.addEventListener('online', onOnline);
+  window.addEventListener('pagehide', onPageHide);
   running = {
     userId,
     stop: () => {
@@ -736,6 +825,9 @@ export function startTeamSync(userId: string): void {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('pagehide', onPageHide);
+      leaving?.close();
+      releaseTabLock();
     },
   };
   void refreshTeams();
@@ -759,6 +851,9 @@ export function stopTeamSync(): void {
   refusedAssets.clear();
   teamReads.clear();
   deletedHere.clear();
+  awaitedTabs.clear();
+  lockWaits?.abort();
+  lockWaits = null;
   noteRead(false);
   noteSave(false);
   saveRetries.clear();
@@ -863,10 +958,17 @@ async function refreshOnce(): Promise<void> {
   const heads = headsAnswer.heads;
   // Restore only after fresh RLS-filtered membership and heads. Revoked/deleted drafts are
   // retained for recovery, never uploaded into a different team.
+  const open = await openTabs();
+  if (running !== owner) return;
   try {
     for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId))) {
       // #2568: an edit of a production this tab deleted can never save, wherever the outbox got it.
       if (dirty.has(id) || inflight.has(id) || deletedHere.has(id)) continue;
+      // #3092: another open tab is sending it. Once it goes, it is this tab's to restore.
+      if (edit.tab && edit.tab !== outboxTab() && open?.has(edit.tab)) {
+        takeOverWhenGone(edit.tab);
+        continue;
+      }
       if (!heads.some(h => h.id === id && h.teamId === edit.teamId)) {
         setSaving(id, 'failed');
         setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });
@@ -881,6 +983,11 @@ async function refreshOnce(): Promise<void> {
         return { ...proof, lineage };
       });
       rememberCueDrafts(id, edit.local, drafts);
+      // Another tab's edit is this tab's from now on, before anything else reads the outbox: a
+      // third tab then leaves it here. The save retains it again; a failed write here waits for that.
+      if (edit.tab !== outboxTab()) {
+        try { retainTeamEdit(owner.userId, id, edit); } catch { /* the save's own retain says so */ }
+      }
       applyServerTeamShow(edit.local);
       dirty.add(id);
       setSaving(id, 'pending');
