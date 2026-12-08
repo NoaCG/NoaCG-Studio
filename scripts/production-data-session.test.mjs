@@ -388,9 +388,21 @@ test('a published production whose key reads as none starts from the stored loca
   await flush();
   assert.deepEqual(t.session.data.get().liveData, { home: 9, away: 2 }, 'the screen shows the stored tree');
   assert.deepEqual(t.calls.saved, [], 'reading the key saves nothing');
+  dispatchNow(t, bindings);
+  assert.equal(t.sent.length, 1, 'the stored tree goes to air once, as an unpublished open does');
   t.data.setLiveData({ ...t.session.data.get().liveData, home: 4 });
   assert.deepEqual(t.calls.saved, [['prod-1', { home: 4, away: 2 }]]);
   assert.deepEqual(t.session.data.get().liveData, { home: 4, away: 2 });
+});
+
+test('a server tree already held when the key reads as none stays on screen, and nothing is saved (#3238)', async () => {
+  const t = setup({ local: { 'prod-1': { home: 9, away: 2 } } });
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { home: 7 });
+  t.answers.keys[0].resolve(null);
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { home: 7 });
+  assert.deepEqual(t.calls.saved, []);
 });
 
 test('the key read waits at most 30 s between tries, and disposal stops it (#3186)', async () => {
