@@ -712,8 +712,14 @@ export const durable = {
     return mirror.get(key) ?? null;
   },
 
-  setItem(key: string, value: string): void {
+  /** With `rebase`, the write re-applies its change to what the database holds when it lands, as
+   *  `rebasedDurableSet` does: for a record every tab writes a part of (the team outbox, #3198). */
+  setItem(key: string, value: string, rebase?: (current: string | null) => { value: string } | { refused: string }): void {
     if (durableKeySet.has(key) && key !== 'spx-gfx-team-outbox') assertAccountAuthoring();
+    if (rebase && durableKeySet.has(key)) {
+      rebasedDurableSet(key as DurableKey, value, rebase);
+      return;
+    }
     conditionalWrites.get(key)?.();
     if (!durableKeySet.has(key)) {
       lsSet(key, value);
@@ -831,7 +837,8 @@ export function rebasedDurableSet(
   rebase: (current: string | null, previousCommit?: DraftCommit) => { value: string } | { refused: string },
   options?: { validateStored?: boolean; cueCommit?: CueCommitWrite },
 ): void {
-  assertAccountAuthoring();
+  // The team outbox keeps unsaved team work while account editing is paused, as `setItem` does.
+  if (key !== 'spx-gfx-team-outbox') assertAccountAuthoring();
   conditionalWrites.get(key)?.();
   if (!hydrated || !usingIndexedDb) {
     // localStorage is shared and synchronous, so the stored value is already the fresh one.
@@ -922,7 +929,9 @@ export function rebasedDurableSet(
       committed = stored;
       if (current() && stored !== null) {
         mirror.set(key, stored);
-        if (stored !== value && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('spx-data-changed'));
+        if (stored !== value && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('spx-data-changed', { detail: { teamOnly: key === 'spx-gfx-team-outbox' } }));
+        }
       }
       resolve(null);
     };

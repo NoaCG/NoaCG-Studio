@@ -442,6 +442,29 @@ programme and nobody reloads them. Deploying every landing is safe for them; the
   self-check that calls the function and asserts what it must still do catches a behaviour that
   was removed (`supabase/AGENTS.md`, "A self-check proves SHAPE, never behaviour").
 
+## A migration while outputs are open: the procedure
+
+The mechanism is `supabase/AGENTS.md`; this is the order to follow it in.
+
+1. **Look first.** The owner's private live dashboard has a migration check: who is on air, who
+   is only testing, and which outputs are parked. `npm run db:push -- --dry-run` prints the same
+   quiet window and what it would hold.
+2. **Additive only.** An open output or panel runs the page code it loaded, for days. A migration
+   adds new names (a function, a table, a nullable column) and never renames, removes or changes
+   the signature or answer of anything they call. The old name stays; a cleanup is a later file.
+3. **A short `lock_timeout` in every file, and a retry.** 2 s for an ordinary file, 100 ms at most
+   for a live-path one, each with a `statement_timeout`. A migration that cannot get its lock gives
+   up, so a Take never queues behind it for longer than that; `db:push` retries twice (10 s, 30 s)
+   and the next landing or `held-retry.yml` tries again. Measured on a local stack on 2026-12-08:
+   while a file with a 100 ms `lock_timeout` waited behind a 3 s reader and was retried five
+   times, 28 of 28 Takes succeeded, the slowest in 153 ms.
+4. **Let the landing apply it.** A live-path file waits for the quiet window by itself. Apply one
+   by hand (`npm run db:push -- --live NNNN`) only at a moment step 1 shows nobody on air, and
+   never with the Supabase MCP `apply_migration` tool.
+5. **A parked output holds live-path files.** An output left open with a graphic on screen counts
+   as on air for as long as it checks in, so the hold does not lift on its own. That is the case
+   step 1 is for: decide it is parked, then apply by hand.
+
 ## Known limits (deliberate, revisit when they hurt)
 
 - Vercel deploys `main` without waiting for CI: a bad merge can be live for the minutes

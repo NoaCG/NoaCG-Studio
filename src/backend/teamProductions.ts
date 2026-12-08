@@ -698,6 +698,11 @@ async function openTabs(): Promise<Set<string> | null> {
     return null;
   }
 }
+async function sendLeftBehind(tab: string | undefined): Promise<void> {
+  const open = await openTabs();
+  if (tab && open?.has(tab)) takeOverWhenGone(tab);
+  else if (Date.now() >= readsResumeAt) await refreshTeams(false);
+}
 /** A burst of edits (typing a cue's text) becomes one save. */
 const SAVE_DEBOUNCE_MS = 600;
 /** Refused saves re-merge and retry this many times before reporting instead of looping. */
@@ -961,7 +966,8 @@ async function refreshOnce(): Promise<void> {
   const open = await openTabs();
   if (running !== owner) return;
   try {
-    for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId))) {
+    // One edit per production a pass (#3198): a second tab's edit of it waits for this one's save.
+    for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId, open))) {
       // #2568: an edit of a production this tab deleted can never save, wherever the outbox got it.
       if (dirty.has(id) || inflight.has(id) || deletedHere.has(id)) continue;
       // #3092: another open tab is sending it. Once it goes, it is this tab's to restore.
@@ -1201,12 +1207,17 @@ async function pushSave(id: string): Promise<void> {
         const proofs = remainingCueDrafts(localCueDrafts.get(id) ?? [], base, doc);
         if (dirty.has(id) && current) {
           const cueDrafts = rememberCueDrafts(id, current, proofs);
-          if (newer?.token === token && JSON.stringify(current) === JSON.stringify(newer.local)) {
+          if (newer?.tab === outboxTab() && newer.token === token && JSON.stringify(current) === JSON.stringify(newer.local)) {
             retainTeamEdit(owner.userId, id, {
               ...newer, token: answer.updatedAt, base: doc, updatedBy: answer.updatedBy, cueDrafts,
             });
           }
-        } else localCueDrafts.delete(id);
+        } else {
+          localCueDrafts.delete(id);
+          // Another tab's edit of this production waited for this save (#3198). One a closed tab
+          // left is read and sent next; one an open tab holds is that tab's until it closes.
+          if (newer && newer.tab !== outboxTab()) void sendLeftBehind(newer.tab);
+        }
         setState({
           heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } },
         });

@@ -699,3 +699,99 @@ test('a second tab returns to Synced when the tab that made the change confirms 
   expect(flicker).not.toContain('Syncing');
   await expect(a.locator('.sync-status')).toHaveText('Synced');
 });
+
+// TWO TABS EDITING ONE TEAM PRODUCTION (#3198). The production page and a workspace window of one
+// account both edit it. The page's save is still out when the workspace's edit is kept, and the
+// page then closes. Both edits reach the record, the page's exactly once, and the workspace never
+// sends the page's edit while the page is still open (#3092).
+test('a tab that closes mid-save keeps its team edit when another tab edits the same production', async ({ context }) => {
+  const owner = '00000000-0000-4000-8000-000000000001', team = '00000000-0000-4000-8000-000000000010';
+  const user = { id: owner, aud: 'authenticated', role: 'authenticated', email: 'two-tabs@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
+  const expires = Math.floor(Date.now() / 1000) + 3600;
+  const token = `eyJhbGciOiJIUzI1NiJ9.${Buffer.from(JSON.stringify({ sub: owner, exp: expires, role: 'authenticated' })).toString('base64url')}.test`;
+  type Doc = { id: string; name: string; cues?: { label?: string }[] };
+  const state = { doc: null as Doc | null, token: '2026-10-06T00:00:00.000Z', revision: 0, holdFrom: null as Page | null, held: 0, sent: [] as { from: Page | null; doc: Doc; landed: boolean }[] };
+  await context.route('**/src/backend/config.ts*', route => route.fulfill({ contentType: 'text/javascript', body: "export function loadBackendConfig(){return {url:'https://cloudmock.invalid',anonKey:'test-public-key'}};export function isBackendConfigured(){return true}" }));
+  await context.addInitScript(({ owner, user, token, expires }) => {
+    if (window.top !== window) return;
+    localStorage.setItem('spx-gfx-account', owner);
+    if (!localStorage.getItem('sb-cloudmock-auth-token')) localStorage.setItem('sb-cloudmock-auth-token', JSON.stringify({ access_token: token, refresh_token: 'test-refresh', expires_in: 3600, expires_at: expires, token_type: 'bearer', user }));
+  }, { owner, user, token, expires });
+  await context.route('https://cloudmock.invalid/**', async route => {
+    const request = route.request(), url = new URL(request.url());
+    const respond = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) }).catch(() => {});
+    if (url.pathname === '/auth/v1/user') return respond(user);
+    if (url.pathname === '/rest/v1/teams') return respond(state.doc ? [{ id: team, name: 'Two tabs', join_code: 'testcode', owner_id: owner, created_at: state.token }] : []);
+    if (url.pathname === '/rest/v1/team_members') return respond(state.doc ? [{ team_id: team, user_id: owner, display_name: 'Operator', role: 'owner', joined_at: state.token }] : []);
+    if (url.pathname === '/rest/v1/team_productions') return respond(state.doc ? [{ id: state.doc.id, team_id: team, updated_at: state.token, updated_by: owner, doc: state.doc }] : []);
+    if (url.pathname === '/rest/v1/rpc/team_designs_state') return respond({ code: 'PGRST202', message: 'Could not find the function' }, 404);
+    if (/\/rpc\/team_production_save(_v2)?$/.test(url.pathname)) {
+      const from = request.frame().page();
+      const { p_expected, p_doc } = request.postDataJSON();
+      const sent = { from, doc: p_doc as Doc, landed: false };
+      state.sent.push(sent);
+      // The page's save never comes back: it is still out when the page closes.
+      if (from === state.holdFrom) { state.held++; return new Promise<void>(() => {}); }
+      if (p_expected !== state.token) return respond({ saved: false, updated_at: state.token, updated_by: owner, doc: state.doc });
+      state.doc = p_doc;
+      sent.landed = true;
+      state.token = new Date(Date.parse('2026-10-06T00:00:00Z') + ++state.revision).toISOString();
+      return respond({ saved: true, updated_at: state.token, updated_by: owner, doc: state.doc });
+    }
+    return respond([]);
+  });
+  // The app starts team sync itself once its session is confirmed, stopping any earlier start and
+  // emptying the team records while it does. An edit made then would land on the personal record
+  // this fixture made the team production from. So wait for the app's own start, then read.
+  const startTeam = async (page: Page) => {
+    await expect.poll(() => page.evaluate(async () => (await __noacgImport('/src/model/teamShows.ts')).teamShowsStatus())).toBe('ready');
+    await page.evaluate(async () => { await (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams(); });
+  };
+  const teamOf = (page: Page, id: string) => page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)?.teamId, id);
+  const saving = (page: Page, id: string) => page.evaluate(async id => (await __noacgImport('/src/backend/teamProductions.ts')).getTeamState().saving[id] ?? null, id);
+
+  const productionPage = await context.newPage();
+  await productionPage.goto('/app#/home');
+  await awaitDurableReady(productionPage);
+  const id = await productionPage.evaluate(async () => {
+    const m = await __noacgImport('/src/model/shows.ts'), { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const show = m.createShowNamedChecked('Studio run').show;
+    m.addGraphicToShow(show.id, { ...variantsFor('lower-third')[0].create({}), name: 'Guests' });
+    return show.id;
+  });
+  await settleDurableWrites(productionPage);
+  state.doc = await productionPage.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)!, id);
+  await startTeam(productionPage);
+  await expect.poll(() => teamOf(productionPage, id)).toBe(team);
+  const workspace = await context.newPage();
+  await workspace.goto('/app#/home');
+  await awaitDurableReady(workspace);
+  await startTeam(workspace);
+  await expect.poll(() => teamOf(workspace, id)).toBe(team);
+
+  // The production page renames the cue; its save goes and is never answered.
+  state.holdFrom = productionPage;
+  await productionPage.evaluate(async id => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    m.updateShowCue(id, m.loadShows().find(s => s.id === id)!.cues![0].id, { label: 'From the page' });
+  }, id);
+  await expect.poll(() => state.held).toBe(1);
+  // The workspace renames the production; its save lands.
+  await workspace.evaluate(async id => { (await __noacgImport('/src/model/shows.ts')).renameShowChecked(id, 'Renamed in the workspace'); }, id);
+  await expect.poll(() => state.doc?.name).toBe('Renamed in the workspace');
+  await expect.poll(() => saving(workspace, id)).toBeNull();
+  await workspace.evaluate(async () => { await (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams(); });
+  const fromPage = (doc: Doc) => doc.cues?.[0]?.label === 'From the page';
+  expect(state.sent.filter(s => s.from === workspace && fromPage(s.doc)), 'the workspace leaves the open page its own edit').toEqual([]);
+
+  // The page closes with its save still out. Its edit is the workspace's to send now.
+  await productionPage.close({ runBeforeUnload: true });
+  await expect.poll(() => state.doc?.cues?.[0]?.label).toBe('From the page');
+  expect(state.doc?.name, "the workspace's own edit stands").toBe('Renamed in the workspace');
+  await expect.poll(() => saving(workspace, id)).toBeNull();
+  await workspace.evaluate(async () => { await (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams(); });
+  await settleDurableWrites(workspace);
+  expect(state.sent.filter(s => s.landed && fromPage(s.doc)).length, "the page's edit lands exactly once").toBe(1);
+  expect(await workspace.evaluate(async owner => Object.keys((await __noacgImport('/src/model/teamOutbox.ts')).pendingTeamEdits(owner)), owner), 'nothing is left to send again').toEqual([]);
+  await workspace.unrouteAll({ behavior: 'ignoreErrors' });
+});
