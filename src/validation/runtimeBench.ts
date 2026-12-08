@@ -109,6 +109,8 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const TIME_SCALE = 20;
 /** Real-time wait that equals TIME_SCALE× that much animation time. */
 const SETTLE_MS = 300;
+/** How long the second Take has to show again what the first showed (bench-replay-state). */
+const REPLAY_STATE_BUDGET_MS = 1000;
 /** How long the on-air check keeps looking before calling a graphic invisible. Generous on
  *  purpose: it costs nothing when the graphic is already up (the poll returns immediately),
  *  and it is what keeps a starved rAF from being reported as a broken entrance. */
@@ -313,9 +315,10 @@ export function collectLeaves(win: Window): Element[] {
 }
 
 /** The visible leaves as what a viewer reads: each text leaf's own words, each image's source. */
-function leafSignatures(win: Window, moving: Element[]): string[] {
-  return collectLeaves(win).filter((el) => !isExempt(el, moving)).map((el) =>
-    el.tagName === 'IMG'
+function visibleLeaves(win: Window, moving: Element[]): { el: Element; sig: string }[] {
+  return collectLeaves(win).filter((el) => !isExempt(el, moving)).map((el) => ({
+    el,
+    sig: el.tagName === 'IMG'
       ? `image ${(el as HTMLImageElement).getAttribute('src') ?? ''}`
       : [...el.childNodes]
           .filter((n) => n.nodeType === Node.TEXT_NODE)
@@ -323,7 +326,16 @@ function leafSignatures(win: Window, moving: Element[]): string[] {
           .join(' ')
           .replace(/\s+/g, ' ')
           .trim(),
-  );
+  }));
+}
+
+/** What the first Take showed that is gone now: a leaf whose own element is no longer visible
+ *  and whose words are nowhere on screen. The element keeps a clock whose time moved on; the
+ *  words keep a runtime that rebuilt its rows. */
+function goneSince(before: { el: Element; sig: string }[], now: { el: Element; sig: string }[]): string[] {
+  const els = new Set(now.map((l) => l.el));
+  const sigs = new Set(now.map((l) => l.sig));
+  return [...new Set(before.filter((l) => !els.has(l.el) && !sigs.has(l.sig)).map((l) => l.sig))];
 }
 
 /** An element that owns text (a non-empty direct text node) or is a content image. */
@@ -1264,12 +1276,11 @@ export async function benchTemplateRuntime(
     }
     await wait(SETTLE_MS);
     // What the first Take shows, before any Next: the replay check below holds the second Take
-    // to it. Read as words and pictures rather than elements, so a runtime that rebuilds its
-    // rows is not reported for having new nodes.
+    // to it (goneSince says what counts as gone).
     // Layers that move or change on their own (a crawl, a roll, a looping blink) are left out:
     // they show something else at any later moment by design.
     const moving = [...exempt, ...loopRoots(template, win)];
-    const firstTake = leafSignatures(win, moving);
+    const firstTake = visibleLeaves(win, moving);
 
     const presses = Math.max(0, (parseInt(template.settings.steps, 10) || 1) - 1);
     phase = 'next';
@@ -1464,9 +1475,10 @@ export async function benchTemplateRuntime(
       // score slots (#3212). Only a graphic with steps: with no Next there is no step to leave
       // anything behind, and what a one-step graphic changes on its own (a ticker turning to
       // its next item) is its design.
-      await wait(SETTLE_MS);
-      const again = leafSignatures(win, moving);
-      const missing = [...new Set(firstTake.filter((sig) => !again.includes(sig)))];
+      // Polled, not sampled once: a staggered entrance on a starved frame clock is still drawing
+      // its later rows at any fixed moment, and a correct graphic answers on the first read.
+      let missing: string[] = [];
+      await waitFor(() => (missing = goneSince(firstTake, visibleLeaves(win, moving))).length === 0, REPLAY_STATE_BUDGET_MS);
       if (missing.length > 0) {
         warnings.push(
           issue(

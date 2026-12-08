@@ -410,10 +410,14 @@ test.describe('runtime bench detection fixtures', () => {
         '<div style="position:absolute;left:200px;top:400px;font-size:40px;color:#fff;">Score</div></div>');
       const hide = "window.next = function () { document.getElementById('wait').style.opacity = '0'; };";
       const leakJs = FIXTURE_JS.replace('window.next = function () {};', hide);
-      const resetJs = leakJs.replace("window.play = function () {", "window.play = function () { document.getElementById('wait').style.opacity = '1';");
+      // The twin also carries a clock that ticks between the two Takes: changed words on an
+      // element still on screen are not gone.
+      const resetJs = leakJs.replace("window.play = function () {", "window.play = function () { document.getElementById('wait').style.opacity = '1';") +
+        "setInterval(function () { document.getElementById('clock').textContent = String(Date.now()); }, 50);";
+      const clocked = html.replace('</div></body>', '<div id="clock" style="position:absolute;left:200px;top:600px;font-size:40px;color:#fff;">0</div></div></body>');
       return [
         await bench(fixture({ html, js: leakJs, settings: { steps: '2' } }), { houseContract: false }),
-        await bench(fixture({ html, js: resetJs, settings: { steps: '2' } }), { houseContract: false }),
+        await bench(fixture({ html: clocked, js: resetJs, settings: { steps: '2' } }), { houseContract: false }),
       ];
     })()`)) as { errors: { rule: string }[]; warnings: { rule: string; message: string }[] }[];
     expect(rules(leaks.errors)).not.toContain('bench-replay');
