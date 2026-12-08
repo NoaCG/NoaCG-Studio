@@ -26,7 +26,7 @@ import { promisify } from 'node:util';
 import { test } from 'node:test';
 
 import { canonicalJson, sourceDigest } from '../dist/digest.js';
-import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MOST_ITEMS, mapStress, settlesOwnState, sidesOf, STRIP_MS } from '../dist/coverage.js';
+import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MOST_ITEMS, mapStress, settlesOwnState, SETTLED_MS, sidesOf, STRIP_MS } from '../dist/coverage.js';
 import { zipPathFor } from '../dist/commands/record.js';
 import { earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
 
@@ -125,11 +125,12 @@ test('the plan covers every value set on both grounds, every event, step, update
   assert.equal(empty.f0, 'Lions', 'the first text keeps its value');
   assert.equal(empty.f2, '', 'every other text is empty');
   assert.equal(empty.f4, '', 'an image is empty too');
+  assert.equal(empty.f1, '', 'a number nobody has entered is empty too (#3213)');
   assert.equal(plan.valueSets['long-side-1'].f0, long.f0);
   assert.equal(plan.valueSets['long-side-1'].f2, 'Tigers', 'one side at a time');
   const names = plan.renders.map((r) => r.name);
   for (const set of Object.keys(plan.valueSets)) for (const g of plan.grounds) assert.ok(names.includes(`${set}-${g}`), `${set} on ${g}`);
-  assert.deepEqual(names.slice(15), ['take', 'event-goalhome', 'event-final', 'next-2', 'next-3', 'update', 'out']);
+  assert.deepEqual(names.slice(15), ['take', 'event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'out', 'out-end', 'take-2']);
   const take = plan.renders.find((r) => r.name === 'take');
   assert.deepEqual(take.offsets, [...STRIP_MS, LATER_MS], 'the entrance strip, settled, and a frame after time has passed');
   assert.deepEqual(plan.renders.find((r) => r.name === 'event-final').ops, [{ kind: 'event', event: 'final' }]);
@@ -138,7 +139,7 @@ test('the plan covers every value set on both grounds, every event, step, update
   assert.equal(frameFile(take, 20, 'jpg'), 'take-00020ms.jpg');
   assert.equal(frameFile(plan.renders[0], 1500, 'jpg'), 'sample-video.jpg');
   const ownState = plan.renders.slice(15).filter(settlesOwnState).map((r) => r.name);
-  assert.deepEqual(ownState, ['event-goalhome', 'event-final', 'next-2', 'next-3', 'update'], 'a strip keeps these settled states as full frames: the Take settles in the sample frame, Out in nothing');
+  assert.deepEqual(ownState, ['event-goalhome', 'event-final', 'next-2', 'next-3', 'long-end', 'empty-end', 'update', 'take-2'], 'a strip keeps these settled states as full frames: the Take settles in the sample frame, Out in nothing');
 });
 
 test('the brief logo goes into the first image field it gave no picture of, or is said not drawn', () => {
@@ -196,11 +197,26 @@ test('a list is shot at its most items too, a decimal leader first (#1251)', () 
   assert.ok(!('most' in coveragePlan({ fields: single, defaults: defaultsOf(single), buttons: [], stepCount: 1 }).valueSets));
 });
 
+test('a reveal graphic is shot at the end of its path: long and empty values, Out from there and a second Take (#3213)', () => {
+  const plan = coveragePlan({ fields: SCOREBOARD_FIELDS, defaults: defaultsOf(SCOREBOARD_FIELDS), buttons: [], stepCount: 4 });
+  const by = (name) => plan.renders.find((r) => r.name === name);
+  const path = [{ kind: 'next' }, { kind: 'next' }, { kind: 'next' }];
+  assert.deepEqual(by('long-end').ops, path, 'the long values after the last reveal');
+  assert.equal(by('long-end').values, 'long');
+  assert.deepEqual(by('long-end').offsets, [SETTLED_MS]);
+  assert.deepEqual(by('empty-end').ops, path, 'the empty values, numbers included, after the last reveal');
+  assert.equal(plan.valueSets[by('empty-end').values].f3, '');
+  assert.deepEqual(by('out-end').ops, [...path, { kind: 'out' }], 'Out from the last state the operator reaches');
+  assert.deepEqual(by('take-2').ops, [...path, { kind: 'out' }, { kind: 'take' }], 'a second Take after that Out');
+  assert.deepEqual(by('take-2').offsets, [...STRIP_MS]);
+  assert.equal(SETTLED_MS, STRIP_MS[STRIP_MS.length - 1]);
+});
+
 test('a graphic with no events, no steps and no busy brief still gets both grounds and every lifecycle strip', () => {
   const fields = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Anna' }];
   const plan = coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1 });
   assert.deepEqual(plan.grounds, ['video', 'light']);
-  assert.deepEqual(plan.renders.map((r) => r.name), ['sample-video', 'sample-light', 'long-video', 'long-light', 'empty-video', 'empty-light', 'take', 'update', 'out']);
+  assert.deepEqual(plan.renders.map((r) => r.name), ['sample-video', 'sample-light', 'long-video', 'long-light', 'empty-video', 'empty-light', 'take', 'update', 'out', 'take-2']);
   assert.deepEqual(coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: -1 }).renders.filter((r) => r.name.startsWith('next-')).length, 2, 'dynamic steps walk two Nexts');
 });
 

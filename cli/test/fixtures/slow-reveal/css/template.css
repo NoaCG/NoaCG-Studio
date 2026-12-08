@@ -1,0 +1,4 @@
+body { margin: 0; width: 1920px; height: 1080px; background: transparent; font-family: sans-serif; }
+.graphic { position: absolute; left: 160px; bottom: 140px; width: 900px; height: 180px; background: #0b1f3a; color: #fff; opacity: 0; }
+.title { position: absolute; left: 40px; top: 30px; font-size: 48px; }
+.score { position: absolute; right: 40px; top: 30px; font-size: 96px; opacity: 0; }

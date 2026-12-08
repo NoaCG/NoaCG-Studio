@@ -1,17 +1,21 @@
-// The coverage matrix: every frame a reviewer needs before a graphic is handed in, from the
+// The coverage matrix: the frames a reviewer looks at before a graphic is handed in, from the
 // package's own contract (its fields, events and steps) and a brief's stress values
 // (docs/work-specs/noacg-harness/spec.md section 3.2). `noacg coverage` renders it; the plan
 // below is pure, so what the matrix holds is tested without a browser (cli/test/coverage.test.mjs).
 //
 //   values   the sample values; every text at the brief's long value or 1.7x its sample; every
-//            field but the first text empty; on a two-sided board the long values on one side
+//            field but the first text empty, numbers included; on a two-sided board the long values on one side
 //            at a time; a list (a `lines` field) at the most items a brief allows, a decimal
 //            leader first
 //   grounds  the video plate and a light plate (and a busy plate when the brief's background is
 //            `busy:`), so dark and bright backgrounds are both seen
 //   states   off; the Take as a strip (0, 120, 300, 600 ms, settled, and 10 s later for a clock);
 //            every declared event from the settled Take, as the same strip; every extra step
-//            through Next; an update of a text value; Out
+//            through Next; the long and the empty values at the end of the default path; an
+//            update of a text value; Out from the Take and from the end of the path; a second
+//            Take after that Out. Settled is 1.5 s or the end of the timeline the last press
+//            started, whichever is later, and each press before the last waits for its own
+//            timeline (screenshot.ts `settleAt`)
 //   crops    every field element of the long-value frame at native pixels, because a full-HD
 //            frame is read downscaled
 //
@@ -23,6 +27,8 @@ import { safe, type FrameOp } from './screenshot.js';
 
 /** The strip's times after the op that starts it: the entrance or transition, then settled. */
 export const STRIP_MS = [0, 120, 300, 600, 1500] as const;
+/** The strip's settled moment: never earlier than this, and later when the timeline runs longer. */
+export const SETTLED_MS = STRIP_MS[STRIP_MS.length - 1];
 /** The frame after time has passed, for a graphic with a clock (and harmless for one without). */
 export const LATER_MS = 10_000;
 /** How much longer than its sample a text is in the long-value frames, when the brief names none. */
@@ -77,6 +83,7 @@ export interface CoverageInput {
 }
 
 const TEXT = new Set(['textfield', 'textarea']);
+const NUMBER = 'number';
 const IMAGE = 'filelist';
 
 /** A test picture for a brief's `bright:` or `dark:` logo: a crest on a transparent ground. */
@@ -229,8 +236,11 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
     if (long[key] || stress[key] !== undefined || !holdsPictures(byKey.get(key)?.extension)) continue;
     long[key] = fixturePhoto();
   }
+  // A number nobody has entered (a judge who has not scored) is empty too: a design that must
+  // not air it as 0 is shown doing so (#3213).
+  const numberKeys = dataKeys.filter((k) => byKey.get(k)?.ftype === NUMBER);
   const empty = { ...sample };
-  for (const key of [...textKeys.slice(1), ...imageKeys]) empty[key] = '';
+  for (const key of [...textKeys.slice(1), ...numberKeys, ...imageKeys]) empty[key] = '';
   const valueSets: Record<string, Record<string, string>> = { sample, long, empty };
   // A list at its most items: the sample's own lines, so this frame shows the count and nothing
   // else the long frame already shows.
@@ -254,7 +264,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   const grounds: Ground[] = ['video', 'light'];
   if (/^busy\s*:/i.test(input.stress?.background ?? '')) grounds.push('busy');
 
-  const settled = [STRIP_MS[STRIP_MS.length - 1]];
+  const settled = [SETTLED_MS];
   const strip = [...STRIP_MS];
   const renders: CoverageRender[] = [];
   for (const values of Object.keys(valueSets)) {
@@ -279,17 +289,27 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   for (let k = 1; k < steps; k++) {
     renders.push({ name: `next-${k + 1}`, values: 'sample', ground: 'video', state: `step ${k + 1} through Next`, ops: Array.from({ length: k }, () => ({ kind: 'next' }) as FrameOp), offsets: strip });
   }
+  // The end of the default path: a reveal graphic shows its values only there, so the long and
+  // the empty values are shot there too, and Out and a second Take start from it (#3213).
+  const path: FrameOp[] = Array.from({ length: steps - 1 }, () => ({ kind: 'next' }) as FrameOp);
+  const end = `step ${steps}${steps > 1 ? ', the end of the path through Next' : ''}`;
+  if (steps > 1) {
+    renders.push({ name: 'long-end', values: 'long', ground: 'video', state: `long values at ${end}, settled`, ops: path, offsets: settled, crops: [...textKeys, ...numberKeys, ...imageKeys] });
+    renders.push({ name: 'empty-end', values: 'empty', ground: 'video', state: `empty values at ${end}, settled`, ops: path, offsets: settled });
+  }
   const first = textKeys[0];
   if (first) renders.push({ name: 'update', values: 'sample', ground: 'video', state: `an Update of ${byKey.get(first)?.title || first} to its long value`, ops: [{ kind: 'set', key: first, value: long[first] }], offsets: strip });
   renders.push({ name: 'out', values: 'sample', ground: 'video', state: 'Out', ops: [{ kind: 'out' }], offsets: strip });
+  if (steps > 1) renders.push({ name: 'out-end', values: 'sample', ground: 'video', state: `Out from ${end}`, ops: [...path, { kind: 'out' }], offsets: strip });
+  renders.push({ name: 'take-2', values: 'sample', ground: 'video', state: `a second Take, after Out from ${end}`, ops: [...path, { kind: 'out' }, { kind: 'take' }], offsets: strip });
   return { valueSets, grounds, renders, notes };
 }
 
-/** Whether a render settles in a state no other frame shows: after an action, a step or the
- *  update. A strip keeps that last moment as a full frame beside it; the Take settles
- *  in the sample frame and Out in nothing. */
+/** Whether a render settles in a state no other frame shows: after an action, a step, the
+ *  update or a second Take. A strip keeps that last moment as a full frame beside it; the first
+ *  Take settles in the sample frame and Out in nothing. */
 export function settlesOwnState(render: Pick<CoverageRender, 'ops'>): boolean {
-  return render.ops.length > 0 && !render.ops.some((op) => op.kind === 'out');
+  return render.ops.length > 0 && render.ops[render.ops.length - 1].kind !== 'out';
 }
 
 /** The file name of a render's timeline drawn as one picture. */

@@ -317,6 +317,10 @@ export interface SequenceOptions extends ShotOptions {
   /** Field ids to crop at native pixels from the last frame, where the element can be found and
    *  has a size (`noacg coverage`'s detail crops). */
   crops?: string[];
+  /** The offset that means SETTLED (`noacg coverage`'s 1.5 s): it waits at least until the
+   *  timelines the last op started have ended, and each op before the last waits for its own,
+   *  as an operator does before the next press. Without it every wait is fixed. */
+  settleAt?: number;
 }
 
 export interface SequenceShot {
@@ -380,6 +384,54 @@ async function advance(page: Page, ms: number): Promise<void> {
   await hold(ms);
 }
 
+/** The longest a settled frame waits for a timeline: under coverage's 10 s frame, and a bound on
+ *  a timeline that only looks finite. */
+const SETTLE_CAP_MS = 9000;
+
+/**
+ * How long until every finite timeline now running in the page has ended, in ms: GSAP's (an
+ * endless loop's finite parts only, as the OBS overlay finishes them) and the CSS animations,
+ * which `advance` holds paused. A step that runs 1.8 s is not settled at 1.5 s (#3213).
+ */
+async function timelinesEndIn(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    type Tl = {
+      totalDuration(): number; totalTime(): number; time(): number; startTime(): number; timeScale(): number;
+      paused(): boolean; reversed(): boolean; getChildren?(nested: boolean, tweens: boolean, timelines: boolean): Tl[];
+    };
+    const w = window as unknown as { gsap?: { globalTimeline?: Tl }; __noacgHeld?: WeakSet<Animation> };
+    let end = 0;
+    try {
+      const root = w.gsap?.globalTimeline;
+      for (const kid of root?.getChildren?.(false, true, true) ?? []) {
+        const scale = Math.abs(kid.timeScale());
+        const total = kid.totalDuration();
+        // A paused or frozen timeline is not running, and a delayed call (no length of its own) is
+        // a timer, such as an auto-out: waiting for it would shoot what comes after it.
+        if (kid.paused() || !scale || total === 0) continue;
+        const delay = Math.max(0, kid.startTime() - root!.time());
+        // An Out written as reverse() runs back to its start.
+        if (Number.isFinite(total) && total < 1e9) end = Math.max(end, delay + (kid.reversed() ? kid.totalTime() : total - kid.totalTime()) / scale);
+        else for (const part of kid.getChildren?.(false, true, true) ?? []) {
+          const length = part.totalDuration();
+          if (Number.isFinite(length) && length < 1e9) end = Math.max(end, delay + (part.startTime() + length - kid.time()) / scale);
+        }
+      }
+    } catch {
+      /* a page without GSAP, or one that broke it: the CSS half still answers */
+    }
+    end *= 1000;
+    const held = w.__noacgHeld;
+    for (const a of document.getAnimations?.() ?? []) {
+      if (a.playState !== 'running' && !(a.playState === 'paused' && held?.has(a))) continue;
+      const timing = a.effect?.getComputedTiming();
+      const stop = Number(timing?.endTime);
+      if (Number.isFinite(stop) && typeof a.currentTime === 'number') end = Math.max(end, stop - a.currentTime);
+    }
+    return end;
+  });
+}
+
 /** Drive the bare document through `ops` and shoot `atMs` after the last one. */
 export async function shootSequence(appOrigin: string, html: string, outPath: string | undefined, opts: SequenceOptions): Promise<SequenceShot> {
   // A contained context of its own: Playwright's clock belongs to a CONTEXT, and pausing the
@@ -412,8 +464,9 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
   const data = { ...opts.data };
   const ops: FrameOp[] = opts.ops[0]?.kind === 'take' ? opts.ops : [{ kind: 'take' }, ...opts.ops];
   // At least a frame, even for --at 0: a dispatched event lands a frame later.
-  const offsets = [...new Set((opts.offsets?.length ? opts.offsets : [opts.atMs ?? STEP_MS]).map((ms) => Math.max(ms, 20)))].sort((a, b) => a - b);
-  const atMs = offsets[0];
+  const shutters = (list: number[]) => [...new Set(list.map((ms) => Math.max(ms, 20)))].sort((a, b) => a - b);
+  let offsets = shutters(opts.offsets?.length ? opts.offsets : [opts.atMs ?? STEP_MS]);
+  let atMs = offsets[0];
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i];
     const last = i === ops.length - 1;
@@ -461,7 +514,12 @@ async function runSequence(own: BenchContext, appOrigin: string, html: string, o
       { op, data, payload },
     );
     for (const message of threw) notes.push(`${describeOp(op)}: ${message}`);
-    await advance(page, last ? atMs : STEP_MS);
+    const endsIn = opts.settleAt === undefined ? 0 : Math.min(Math.ceil(await timelinesEndIn(page)) + 40, SETTLE_CAP_MS);
+    if (last && opts.settleAt !== undefined) {
+      offsets = shutters(offsets.map((ms) => (ms === opts.settleAt ? Math.max(ms, endsIn) : ms)));
+      atMs = offsets[0];
+    }
+    await advance(page, last ? atMs : Math.max(STEP_MS, endsIn));
     if (op.kind === 'event' && !payload) {
       const after = await machineState(page);
       if (before && after && JSON.stringify(before.groups) === JSON.stringify(after.groups)) {
