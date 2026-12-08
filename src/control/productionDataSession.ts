@@ -158,16 +158,17 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   let unbound = new Map<string, number>();
   /** Which of them the operator has been told about, so the note is said once a mode. */
   let noted = new Set<string>();
-  /** THE OWNER'S EDITS WHILE A PUBLISHED PRODUCTION'S KEY IS UNKNOWN (#3186): one merge patch of
-   *  every edit made since the mode began, sent once the key reads, saved locally only on a real "no
-   *  key". A patch, not a tree, so a server tree that arrives meanwhile keeps its own paths and
-   *  only the operator's go out. */
-  let heldEdit: JsonObject | null = null;
+  /** THE OWNER'S EDITS WHILE A PUBLISHED PRODUCTION'S KEY IS UNKNOWN (#3186): merge patches, sent
+   *  in order once the key reads, saved locally only on a real "no key". Patches, not a tree, so a
+   *  server tree that arrives meanwhile keeps its own paths and only the operator's go out. Edits
+   *  fold into one patch unless folding would change their meaning (`foldsInto`). */
+  let heldEdits: JsonObject[] = [];
+  const withHeld = (tree: JsonObject) => heldEdits.reduce(applyPatch, tree);
   /** Why the key read could not tell, once it has failed this mode; and whether that was said. */
   let keyTrouble: string | null = null;
   let heldNoted = false;
   const noteHeld = () => {
-    if (!heldEdit || keyTrouble === null || heldNoted || !session.alive()) return;
+    if (heldEdits.length === 0 || keyTrouble === null || heldNoted || !session.alive()) return;
     heldNoted = true;
     io.note(`Production data not saved yet: ${keyTrouble}`);
   };
@@ -200,8 +201,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   const hold = (from: number, n: number, patch: Partial<DataPart>) => {
     if (from !== mode || n < held) return;
     held = n;
-    // A server tree that arrives while an edit is held keeps the edit on screen (#3186).
-    write(from, heldEdit && patch.liveData ? { ...patch, liveData: applyPatch(patch.liveData, heldEdit), optimistic: true } : patch);
+    // A server tree that arrives while an edit is held keeps the edit on screen (#3186), and is no
+    // longer the server's tree: nothing may count a figure from it.
+    write(from, heldEdits.length > 0 && patch.liveData ? { ...patch, liveData: withHeld(patch.liveData), optimistic: true, treeRead: false } : patch);
   };
   /** A write's answer: held when it is the newest, else read again (see above). */
   const answered = (from: number, n: number, tree: JsonObject) => {
@@ -224,18 +226,31 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     }
   };
 
-  /** The owner's edit on the key road: optimistic, the answer held, a failure said and re-read. */
-  const ownerPatch = (from: number, key: string, patch: JsonObject, shown: JsonObject) => {
+  /** The owner's edit on the key road: optimistic, the answer held, a failure said and re-read.
+   *  Answers whether it landed. */
+  const ownerPatch = (from: number, key: string, patch: JsonObject, shown: JsonObject): Promise<boolean> => {
     const n = ++asked;
     hold(from, n, { liveData: shown, optimistic: true });
-    void io
+    return io
       .patchProductionData(key, patch, session.key)
-      .then((server) => answered(from, n, server as JsonObject))
+      .then((server) => {
+        answered(from, n, server as JsonObject);
+        return true;
+      })
       .catch((error: Error) => {
-        if (!session.alive()) return;
-        io.note(`Production data not saved: ${error.message}`);
-        void refresh();
+        if (session.alive()) {
+          io.note(`Production data not saved: ${error.message}`);
+          void refresh();
+        }
+        return false;
       });
+  };
+  /** The held edits, in order, each once the one before it has landed. */
+  const sendHeld = async (from: number, key: string, edits: readonly JsonObject[]) => {
+    for (const [i, edit] of edits.entries()) {
+      if (from !== mode || !session.alive()) return;
+      if (!(await ownerPatch(from, key, edit, edits.slice(i).reduce(applyPatch, part.get().liveData)))) return;
+    }
   };
 
   /** An unpublished production's tree change: this page's tree and localStorage, at once. */
@@ -498,7 +513,8 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       lastResolved = {};
       unbound = new Map();
       noted = new Set();
-      heldEdit = null;
+      if (heldEdits.length > 0) io.note('Production data not saved: the production changed before its data key was read.');
+      heldEdits = [];
       keyTrouble = null;
       heldNoted = false;
       write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
@@ -518,16 +534,16 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
         io.productionDataKey(id).then(
           (key) => {
             if (from !== mode) return;
-            const edit = heldEdit;
-            heldEdit = null;
+            const edits = heldEdits;
+            heldEdits = [];
             write(from, { dataKey: key });
             if (key) {
-              if (edit) ownerPatch(from, key, edit, part.get().liveData);
+              if (edits.length > 0) void sendHeld(from, key, edits);
               void refresh();
-            } else if (edit) {
-              // A real "no key": the edit is the local write it always was.
+            } else if (edits.length > 0) {
+              // A real "no key": the edits are the local write they always were, onto the stored tree.
               write(from, { optimistic: false });
-              io.saveLiveData(id, part.get().liveData);
+              io.saveLiveData(id, edits.reduce(applyPatch, io.loadLiveData(id)));
             }
           },
           (error: Error) => {
@@ -566,8 +582,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // Published with the key not yet known (#3186): held, on screen, and sent once the key reads.
       if (dataKey === undefined && slug !== null && io.backendConfigured) {
         const patch = replacementPatch(before, next);
-        if (Object.keys(patch).length > 0) heldEdit = composePatch(heldEdit ?? {}, patch);
-        write(from, { liveData: next, optimistic: heldEdit !== null });
+        const last = heldEdits[heldEdits.length - 1];
+        if (Object.keys(patch).length > 0) heldEdits = last && foldsInto(last, patch) ? [...heldEdits.slice(0, -1), composePatch(last, patch)] : [...heldEdits, patch];
+        write(from, heldEdits.length > 0 ? { liveData: next, optimistic: true, treeRead: false } : { liveData: next });
         noteHeld();
         return;
       }
@@ -706,9 +723,17 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   };
 }
 
-/** Two merge patches as one: `later` applied after `earlier`. */
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+/** Whether `later` can fold into `earlier` as one merge patch. Not when `earlier` set a path to a
+ *  value or removed it and `later` writes an object there: in order, that object replaces the path
+ *  whole; folded, it would merge into the server's object and keep keys the operator removed. */
+function foldsInto(earlier: JsonObject, later: JsonObject): boolean {
+  return Object.entries(later).every(([key, value]) => !isObject(value) || !(key in earlier) || (isObject(earlier[key]) && foldsInto(earlier[key], value)));
+}
+
+/** Two merge patches as one: `later` applied after `earlier` (when `foldsInto` allows it). */
 function composePatch(earlier: JsonObject, later: JsonObject): JsonObject {
-  const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
   const out = { ...earlier };
   for (const [key, value] of Object.entries(later)) {
     const prior = out[key];

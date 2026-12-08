@@ -160,10 +160,11 @@ test('dataKey undefined: while the key is being read nothing dispatches, whateve
   assert.deepEqual(t.session.data.get().liveData, {}, 'published, the local tree does not seed');
   assert.equal(t.storage.size, 0, 'published, no other tab is listened to');
 
-  // An edit on the Data workspace while the key is unread moves this tab's tree (and its local
-  // copy); it still must not reach the wire.
+  // An edit on the Data workspace while the key is unread moves this tab's tree; it is held, never
+  // saved locally (#3186), and it still must not reach the wire.
   t.data.setLiveData({ home: 3, away: 1 });
   assert.deepEqual(t.session.data.get().liveData, { home: 3, away: 1 });
+  assert.deepEqual(t.calls.saved, []);
   dispatchNow(t, bindings);
   assert.deepEqual(t.sent, [], 'an unread key is not "unpublished"');
 
@@ -272,6 +273,37 @@ test('a real "no key" keeps the held edit local as today; a mode change drops it
   assert.deepEqual(u.calls.keyReads, ['prod-1'], 'an ended mode reads no more');
   assert.deepEqual(u.calls.patched, []);
   assert.deepEqual(u.calls.saved, [], 'a held edit from the ended mode is not saved anywhere');
+});
+
+test('held edits that cannot fold keep their order: a branch removed and written again replaces it, sent one after the other (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { team: { name: 'A', color: 'red' } });
+  t.data.setLiveData({});
+  t.data.setLiveData({ team: { name: 'B' } });
+  t.data.setLiveData({ team: { name: 'B' }, home: 1 });
+  assert.equal(t.session.data.get().treeRead, false, 'a tree holding unsent edits is not the server\'s');
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { team: null }, 'prod-1']], 'the removal goes first, alone');
+  t.answers.patches[0].resolve({ score: 0 });
+  await flush();
+  assert.deepEqual(t.calls.patched[1], ['key-1', { team: { name: 'B' }, home: 1 }, 'prod-1'], 'then the rest, folded');
+  t.answers.patches[1].resolve({ score: 0, team: { name: 'B' }, home: 1 });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { score: 0, team: { name: 'B' }, home: 1 });
+});
+
+test('a mode change before the key reads drops the held edit and says so (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 1 });
+  t.data.published('slug-2');
+  assert.deepEqual(t.calls.notes, ['Production data not saved: the production changed before its data key was read.']);
+  t.answers.keys[1].resolve('key-2');
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, []);
 });
 
 test('no backend: a published production reads no key and is local', () => {

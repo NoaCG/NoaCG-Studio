@@ -102,6 +102,35 @@ test('signed out, a production has no data key to read; signed in, the owner rea
   assert.deepEqual(asked, ['from control_shows']);
 });
 
+// #3186: "could not read the key" is unknown, never "no key": a published production would put its
+// Data edits in this browser only. Only a real answer (no row for this account, no key) is null.
+test('a production\'s data key read that cannot tell throws; a real "no key" is null', async () => {
+  const { sb, asked, supabase } = client();
+  const api = load('control/productionDataApi.ts', { '../backend/supabase': supabase, './failedSends': {} });
+  sb.refreshError = { name: 'AuthRetryableFetchError', message: 'Failed to fetch' };
+  await assert.rejects(api.productionDataKey('show-1'), { message: supabase.NO_SESSION }, 'a lost session is unknown');
+  assert.deepEqual(asked, [], 'and asks nothing as anonymous');
+  sb.refreshError = null;
+  sb.session = live();
+  const answer = (result) => {
+    sb.from = (table) => {
+      asked.push(`from ${table}`);
+      const b = { select: () => b, eq: () => b, maybeSingle: async () => result };
+      return b;
+    };
+  };
+  answer({ data: null, error: { code: '', message: 'TypeError: Failed to fetch' }, status: 0 });
+  await assert.rejects(api.productionDataKey('show-1'), /Failed to fetch/, 'no answer is unknown');
+  answer({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' }, status: 500 });
+  await assert.rejects(api.productionDataKey('show-1'), /statement timeout/, 'the server\'s own failure is unknown');
+  answer({ data: null, error: { code: '42501', message: 'permission denied' }, status: 403 });
+  assert.equal(await api.productionDataKey('show-1'), null, 'a refusal is the server\'s answer');
+  answer({ data: null, error: null, status: 200 });
+  assert.equal(await api.productionDataKey('show-1'), null, 'not the owner: no row');
+  answer({ data: { data_key: null }, error: null, status: 200 });
+  assert.equal(await api.productionDataKey('show-1'), null, 'not published');
+});
+
 // #3130: a signed-in page whose access token ran out while the refresh failed (a network blip)
 // stays signed in, but the library holds no session to send and sends the read as anonymous. The
 // server refused each of those and logged it. The page now asks nothing and says it could not read,

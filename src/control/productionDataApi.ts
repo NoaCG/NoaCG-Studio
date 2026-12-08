@@ -42,8 +42,13 @@ export async function productionDataKey(showId: string): Promise<string | null> 
   // Signed out there is no owner to read it (#2800).
   if (state === 'none') return null;
   if (state === 'lost') throw new Error(NO_SESSION);
-  const { data, error } = await sb.from('control_shows').select('data_key').eq('id', showId).maybeSingle();
-  if (error) throw new Error(error.message || 'The data key could not be read.');
+  const { data, error, status } = await sb.from('control_shows').select('data_key').eq('id', showId).maybeSingle();
+  if (error) {
+    // No answer, the server's own failure, a token it would not take or a busy server: ask again.
+    // Any other refusal is the server's answer, and it says there is no key for this page.
+    if (status === 0 || status === 401 || status === 408 || status === 429 || status >= 500) throw new Error(error.message || 'The data key could not be read.');
+    return null;
+  }
   if (!data) return null;
   return ((data as { data_key: string | null }).data_key ?? null) || null;
 }
