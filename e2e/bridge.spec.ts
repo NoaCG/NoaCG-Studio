@@ -17,6 +17,11 @@
 // (bridgeApi.normalize) - and the `src/blocks/**` covers line selects no bridge spec, so the one
 // test that pins the wording would otherwise only ever run at night.
 // covers: src/blocks/animationRegion.ts
+//
+// The contract's §5e behaviour patterns run here from their fixture's parts. A contract edit selects
+// no spec (every .md is prose to the selector); cli/test/unit.test.mjs fails until the parts match
+// it, and the parts' change selects this file.
+// covers: cli/test/fixtures/contract-5e/**
 
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
@@ -486,3 +491,140 @@ test('the operator surface of a scaffold is derived from its fields and machine'
   expect(result.buttons.length).toBeGreaterThan(0); // the scoreboard type's flag/result events
 });
 
+
+// CONTRACT §5e, RUN. The contract says each of its five behaviour patterns "ran in one package that
+// validates clean (0 errors, 0 warnings, the bench walking every arrow) and was then driven press by
+// press". cli/test/fixtures/contract-5e holds that package's hand-written parts, and
+// cli/test/unit.test.mjs holds the contract's code blocks to them line for line. This test builds
+// the package the way an agent would - a fresh typeless scaffold with the parts written in, so the
+// generated runtime is always today's - then the validator passes it with the bench on, and each
+// pattern does in a browser what the contract says it does.
+test('the contract §5e behaviour patterns validate clean and behave as the contract says (#770)', async ({ page }) => {
+  test.setTimeout(90_000);
+  const read = (file: string) => readFileSync(new URL(`../cli/test/fixtures/contract-5e/${file}`, import.meta.url), 'utf8');
+  const parts = { html: read('parts.html'), css: read('parts.css'), js: read('parts.js'), anim: JSON.parse(read('machine.json')) };
+
+  await toBridge(page);
+  const checked = await page.evaluate(async (p) => {
+    const b = window.noacgBridge;
+    // `noacg scaffold --fields "Title:text=Match point,Place:text=,Points:number=0,Seconds:hidden=30,Result word:hidden=FINAL"`
+    const { template: scaffold } = await b.scaffold({
+      name: 'Behaviour patterns',
+      fields: [
+        { label: 'Title', kind: 'text', value: 'Match point' },
+        { label: 'Place', kind: 'text', value: '' },
+        { label: 'Points', kind: 'number', value: '0' },
+        { label: 'Seconds', kind: 'hidden', value: '30' },
+        { label: 'Result word', kind: 'hidden', value: 'FINAL' },
+      ],
+    });
+    const swap = (text: string, from: string | RegExp, to: string) => {
+      const out = text.replace(from, to);
+      if (out === text) throw new Error(`the scaffold no longer has ${String(from)}`);
+      return out;
+    };
+    // The markup: the scaffold's graphic root, from its opening tag to the close after the last holder.
+    const open = scaffold.html.lastIndexOf('\n', scaffold.html.indexOf('<div class="graphic">')) + 1;
+    const close = scaffold.html.indexOf('</div>', scaffold.html.indexOf('FINAL</div>') + 'FINAL</div>'.length) + '</div>\n'.length;
+    if (open <= 0 || close <= open) throw new Error('the scaffold no longer has its graphic root');
+    const html = scaffold.html.slice(0, open) + p.html + scaffold.html.slice(close);
+    const css = swap(scaffold.css, '.graphic-logo {', `${p.css}.graphic-logo {`);
+    // The runtime: update() ends by collapsing and repainting, the parts go after the marked
+    // region, and the machine and the two lifecycle calls go into the animation data.
+    let js = swap(scaffold.js, /(if \(typeof fitPlacedText === 'function'\) fitPlacedText\(\);\n)\}/, "$1  collapseEmptyLines();\n  paintResultWord();\n}");
+    const at = /var NOACG_ANIM = (\{[\s\S]*?\n\});\n/.exec(js);
+    if (!at) throw new Error('the scaffold no longer has a NOACG_ANIM block');
+    const anim = JSON.parse(at[1]);
+    anim.steps[0].calls = p.anim.enterCalls;
+    anim.steps[anim.steps.length - 1].calls = p.anim.outCalls;
+    anim.machine = p.anim.machine;
+    js = `${js.slice(0, at.index)}var NOACG_ANIM = ${JSON.stringify(anim, null, 2)};\n${js.slice(at.index + at[0].length)}`;
+    js = `${js.replace(/\n*$/, '\n\n')}${p.js}`;
+    const template = b.normalize({ ...scaffold, html, css, js }).template;
+
+    const v = await b.validate(template, { bench: true });
+    const i = b.inspect({ template }) as { buttons: { event: string; adjust?: Record<string, number> }[] };
+    // The run: the composed document in a frame on this page, driven through its own globals.
+    const frame = document.createElement('iframe');
+    frame.id = 'contract-5e';
+    frame.style.cssText = 'width:1920px;height:1080px;border:0';
+    const loaded = new Promise((r) => frame.addEventListener('load', r, { once: true }));
+    frame.srcdoc = (b as unknown as { compose(t: Template, s: string): string }).compose(template, 'off');
+    document.body.appendChild(frame);
+    await loaded;
+    return {
+      ok: v.ok,
+      errors: v.merged.errors.map((e) => `${e.rule}: ${e.message}`),
+      warnings: v.merged.warnings.map((w) => w.rule),
+      benchSkipped: v.benchSkipped,
+      readiness: v.readiness.filter((r) => r.state !== 'pass').map((r) => `${r.id}: ${r.state}`),
+      goal: i.buttons.find((button) => button.event === 'goal')?.adjust,
+    };
+  }, parts);
+  expect(checked.errors).toEqual([]);
+  expect(checked.warnings).toEqual([]);
+  expect(checked.benchSkipped).toBeNull();
+  expect(checked.readiness).toEqual([]);
+  expect(checked.ok).toBe(true);
+  expect(checked.goal).toEqual({ f2: 1 });
+
+  const g = page.frameLocator('#contract-5e');
+  // One call into the graphic's own globals: play, stop, update, noacgDispatch, noacgMachineState.
+  const call = (name: string, ...args: unknown[]) =>
+    page.evaluate(([fn, list]) => {
+      const w = (document.getElementById('contract-5e') as HTMLIFrameElement).contentWindow as unknown as Record<string, (...a: unknown[]) => unknown>;
+      const out = w[fn as string](...(list as unknown[]));
+      return fn === 'noacgMachineState' ? out : null;
+    }, [name, args] as const);
+  const update = (data: Record<string, string>) => call('update', JSON.stringify(data));
+  const groups = async () => ((await call('noacgMachineState')) as { groups: Record<string, string> }).groups;
+  const place = g.locator('#f1');
+  const status = g.locator('.graphic-status');
+  const timer = g.locator('.graphic-timer');
+
+  await call('play');
+  // 1. An optional line collapses while its field is empty, and returns when it is filled.
+  await expect(place).toBeHidden();
+  await update({ f1: 'Centre Court' });
+  await expect(place).toBeVisible();
+  await update({ f1: '' });
+  await expect(place).toBeHidden();
+
+  // 2. A state shows a word from its hidden source, blank in the other state; a new word shows at once.
+  await expect(status).toHaveText('');
+  await call('noacgDispatch', 'finish');
+  await expect(status).toHaveText('FINAL');
+  await update({ f4: 'FULL TIME' });
+  await expect(status).toHaveText('FULL TIME');
+  await call('noacgDispatch', 'resume');
+  await expect(status).toHaveText('');
+
+  // 3. A second group beside the lifecycle: the timer runs from its hidden length.
+  await call('noacgDispatch', 'timerStart');
+  await expect(g.locator('.graphic-timer-left')).toHaveText('30');
+  await expect(timer).toHaveCSS('opacity', '1');
+  expect((await groups()).timer).toBe('running');
+
+  // 5. An action pressable in every state: the goal fires with the other groups anywhere and moves
+  //    none of them. Its payload (the panel sends f2 moved by the control's adjust) lands only
+  //    when some group's current state has an arrow for the event: a dropped press writes nothing.
+  await call('noacgDispatch', 'finish');
+  await call('noacgDispatch', 'goal', { f2: '1' });
+  await expect(g.locator('#f2')).toHaveText('1');
+  expect(await groups()).toEqual({ main: 'onair', result: 'final', timer: 'running', score: 'idle' });
+
+  // Take puts every group back to its initial, and the first step's call clears what they left.
+  await call('stop');
+  await call('play');
+  await expect(timer).toHaveCSS('opacity', '0');
+  await expect(status).toHaveText('');
+  expect(await groups()).toEqual({ main: 'onair', result: 'live', timer: 'idle', score: 'idle' });
+
+  // 4. The graphic ends its own timed state: at zero its code sends timerEnd, and the timer arrow
+  //    then takes the group back to idle.
+  await update({ f3: '1' });
+  await call('noacgDispatch', 'timerStart');
+  await expect.poll(async () => (await groups()).timer).toBe('done');
+  await expect(g.locator('.graphic-timer-left')).toHaveText('0');
+  await expect.poll(async () => (await groups()).timer).toBe('idle');
+});

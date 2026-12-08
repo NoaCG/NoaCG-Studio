@@ -4,6 +4,7 @@ import { managedAiKey } from '../aiCredentials.js';
 import {
   executeGatewayRequest,
   GatewayError,
+  storedFailureReason,
   sumUsage,
   usageCostUsd,
   withTokenCost,
@@ -549,7 +550,7 @@ export default {
       accountedResult = withServedRepair(accountedResult, error, profile);
       await failRecord(
         record,
-        error instanceof GatewayError ? error.code : internalFailureCode(error),
+        error instanceof GatewayError ? storedFailureReason(error) : internalFailureCode(error),
         accountedResult,
         accountedResult ? undefined : profile.maxProviderCostUsd,
         accountedResult ? undefined : profile.primary,

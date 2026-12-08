@@ -330,7 +330,7 @@ test('Settings: "Use CasparCG in new productions" is one checkbox on the account
   await box.check();await expect(box).toBeEnabled();await expect.poll(()=>b.defaults[A]).toEqual(choice('browser',true));
   await box.uncheck();await expect(box).toBeEnabled();await expect.poll(()=>b.defaults[A]).toEqual(choice('browser'));
   // A refused save puts the box back.
-  b.failDefault=true;await box.check();await expect(box).not.toBeChecked();await expect(page.getByTestId('default-output-preference').getByRole('alert')).toBeVisible();
+  b.failDefault=true;await box.click();await expect(box).not.toBeChecked();await expect(page.getByTestId('default-output-preference').getByRole('alert')).toBeVisible();
 });
 
 test('shared route confirmation, highlights and palette remain independent of playback and folder routing',async({page})=>{

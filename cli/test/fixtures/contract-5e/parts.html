@@ -1,0 +1,22 @@
+  <div class="graphic">
+    <!-- NEUTRAL SPINE: a valid graphic with the fields you declared. The structure is the
+         contract (the box, one mask per line, the ids); how it looks is yours. -->
+    <div class="graphic-box">
+      <div class="graphic-stack">
+        <!-- Title (f0) — SPX writes this field's value straight into the element. -->
+        <div class="graphic-mask"><span id="f0" class="graphic-name">Match point</span></div>
+        <!-- Place (f1) — SPX writes this field's value straight into the element. -->
+        <div class="graphic-mask graphic-empty"><span id="f1" class="graphic-title"></span></div>
+        <!-- Points (f2) — SPX writes this field's value straight into the element. -->
+        <div class="graphic-mask"><span id="f2" class="graphic-data">0</span></div>
+        <!-- The result word (f4) while the result group is in "final"; blank in "live". -->
+        <div class="graphic-mask"><span class="graphic-status"></span></div>
+      </div>
+      <!-- The timer: shown by the timer group, counted down from Seconds (f3). -->
+      <div class="graphic-timer"><span class="graphic-timer-left"></span></div>
+    </div>
+    <!-- Seconds (f3): input only. SPX writes it here and the runtime reads it. -->
+    <div id="f3" class="noacg-data-source">30</div>
+    <!-- Result word (f4): input only. SPX writes it here and the runtime reads it. -->
+    <div id="f4" class="noacg-data-source">FINAL</div>
+  </div>
