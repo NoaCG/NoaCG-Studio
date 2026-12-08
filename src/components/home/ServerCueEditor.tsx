@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { casparRouted } from '../../model/controlCue';
 import {
   loadShows,
   MAX_PLAYOUT_LAYER,
@@ -133,6 +134,7 @@ export default function ServerCueEditor({
   const media = item.kind === 'media';
   const vmix = item.adapter === 'vmix';
   // vMix and OBS name their own slot: no CasparCG channel or layer to pick.
+  const caspar = casparRouted(item);
   const obs = item.adapter === 'obs';
   const references = () => loadShows().find(s => s.id === showId)?.cues?.filter(c => isServerCue(c) && c.sourceId === item.id) ?? [];
   const [routeChange, setRouteChange] = useState<{ field: 'channel' | 'layer'; value: number; cues: ShowCue[] } | null>(null);
@@ -306,9 +308,9 @@ export default function ServerCueEditor({
             data-testid="cue-note"
           />
         </label>
-        {!vmix && !obs && <>{channelPick}{layerBox}</>}
+        {caspar && <>{channelPick}{layerBox}</>}
       </div>
-      {!vmix && !obs && <details className="pd-shared-route" data-testid="shared-file-route">
+      {caspar && <details className="pd-shared-route" data-testid="shared-file-route">
         <summary>Shared file route: {sharedCues.length} {sharedCues.length === 1 ? 'cue' : 'cues'}</summary>
         <ul>{sharedCues.map(c => <li key={c.id}>{c.label}{c.folderId ? ' (folder may override route)' : ''}</li>)}</ul>
         <p className="hint">Channel and layer belong to this file. All its cues share them. Play-through folders retain their own route.</p>

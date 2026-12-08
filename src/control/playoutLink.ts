@@ -2025,10 +2025,13 @@ export interface ObsGraphic {
 export async function listObsGraphics(settings: PlayoutSettings): Promise<{ result: PlayoutResult; graphics?: ObsGraphic[] }> {
   const scene = settings.obs?.scene;
   if (!bridgePaired(settings) || !scene) return { result: { state: 'config', detail: 'Set up OBS in Settings > Playout first.' } };
-  const call = await callBridge(settings.agentUrl, '/list', { target: obsTarget, kind: 'template' }, LIST_TIMEOUT_MS, settings.agentToken, 'obs');
+  // Neither read needs the other: both go at once.
+  const [call, { result, reading }] = await Promise.all([
+    callBridge(settings.agentUrl, '/list', { target: obsTarget, kind: 'template' }, LIST_TIMEOUT_MS, settings.agentToken, 'obs'),
+    readObsSceneSources(settings, scene),
+  ]);
   const listed = readObsList(settings, call);
   if (!listed.items) return { result: listed.result };
-  const { result, reading } = await readObsSceneSources(settings, scene);
   if (!reading) return { result };
   return { result, graphics: listed.items.filter(item => reading.has(item.source)).map(item => ({ ...item, scene })) };
 }

@@ -35,8 +35,8 @@ import {
   vmixPairing,
   slotAddress,
   type PlayoutSettings,
-  bridgePaired,
 } from '../../control/playoutLink';
+import { obsSetUp } from '../../control/obsCues';
 import type { LiveCueMap } from '../../control/hostedControl';
 import { serverCueOffRefusal } from '../../control/takeBlockers';
 import { serverCueLive, THROUGH_END, type ThroughRole } from '../../control/serverPlayout';
@@ -352,7 +352,7 @@ export default function CueRundown({
   const [pickerOpen, setPickerOpen] = useState(false);
   /** From OBS... (docs/work-specs/bridge-obs-adapter, Setup step 5): offered once OBS is set up. */
   const [obsPickerOpen, setObsPickerOpen] = useState(false);
-  const obsReady = bridgePaired(playoutSettings) && !!playoutSettings.obs;
+  const obsReady = obsSetUp(playoutSettings);
   const [pickerMedia, setPickerMedia] = useState<'movie' | 'audio' | undefined>();
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */

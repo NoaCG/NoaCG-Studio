@@ -117,7 +117,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
-import { obsCueRefusal, sameObsItem } from '../../control/obsCues';
+import { obsCueRefusal, obsSetUp, sameObsItem } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { createMarkWaits } from '../../control/markWaits';
@@ -3541,7 +3541,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   };
   const bridgeDown = bridgeStatus !== null && bridgeStatus.state !== 'ok';
   /** OBS is set up: an OBS cue may go (control/obsCues.ts). */
-  const obsOn = bridgePaired(playoutSettings) && !!playoutSettings.obs;
+  const obsOn = obsSetUp(playoutSettings);
   /** This render's facts for the Take refusals (control/takeBlockers.ts). */
   const takeContext: TakeContext = {
     cues,

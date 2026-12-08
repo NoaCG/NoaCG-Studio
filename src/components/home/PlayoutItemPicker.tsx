@@ -89,21 +89,23 @@ function ObsPicker({ open, onClose, library, onAdd, triggerRef }: PickerProps) {
     return () => { request.current += 1; };
   }, [open]);
 
-  /** The library graphic the page in OBS names: the marker is the graphic's own name. */
-  const fieldsFor = (graphic: string): PlayoutField[] | undefined => {
-    const doc = library.find(g => g.template.name === graphic) ?? library.find(g => g.name === graphic);
-    return doc?.template.fields.map((f) => ({ field: f.field, title: f.title, value: f.value }));
-  };
+  /** Each source in name order, with the fields of the library graphic its page names (the marker
+   *  is the graphic's own name). */
+  const rows = useMemo(() => [...(graphics ?? [])]
+    .sort((a, b) => a.source.localeCompare(b.source, undefined, { numeric: true, sensitivity: 'base' }))
+    .map(row => {
+      const doc = library.find(g => g.template.name === row.graphic) ?? library.find(g => g.name === row.graphic);
+      return { ...row, fields: doc?.template.fields.map((f) => ({ field: f.field, title: f.title, value: f.value })) };
+    }), [graphics, library]);
 
-  const add = async (row: ObsGraphic) => {
+  const add = async (row: (typeof rows)[number]) => {
     if (adding) return;
     setAdding(true);
     try {
-      if (await onAdd([{ kind: 'template', name: row.graphic, source: row.source, scene: row.scene, fields: fieldsFor(row.graphic) ?? [] }])) setAdded('Added 1 cue');
+      if (await onAdd([{ kind: 'template', name: row.graphic, source: row.source, scene: row.scene, fields: row.fields ?? [] }])) setAdded('Added 1 cue');
     } finally { setAdding(false); }
   };
 
-  const rows = [...(graphics ?? [])].sort((a, b) => a.source.localeCompare(b.source, undefined, { numeric: true, sensitivity: 'base' }));
   return (
     <LibMenu open={open} onClose={onClose} triggerRef={triggerRef} surface="pd-picker" role="none" testid="playout-picker">
       <div className="pd-picker-head">
@@ -128,7 +130,7 @@ function ObsPicker({ open, onClose, library, onAdd, triggerRef }: PickerProps) {
             <li key={row.source} className="pd-picker-row" data-testid="picker-row" data-name={row.graphic} data-source={row.source}>
               <span className="pd-picker-name" title={row.graphic}>
                 <strong>{row.source}</strong>
-                <span className="muted">{row.graphic}{fieldsFor(row.graphic) ? ' · fields known from your library' : ''}</span>
+                <span className="muted">{row.graphic}{row.fields ? ' · fields known from your library' : ''}</span>
               </span>
               <button onClick={() => void add(row)} disabled={adding} title={`Add ${row.source}`} data-testid="picker-add">
                 ＋ Add

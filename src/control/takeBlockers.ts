@@ -19,7 +19,8 @@ import { folderRun, sequenceMembers, takeBlocker, type ThroughRole } from './ser
 import { airClash } from './serverState.ts';
 import { outputSlotRefusal, slotAddress } from './playoutSlots.ts';
 import { effectiveEnd } from './cuePlayback.ts';
-import { isControlCue, isGraphicCue, isServerCue, OSC_NOT_YET } from '../model/controlCue.ts';
+import { casparRouted, isControlCue, isGraphicCue, isServerCue, OSC_NOT_YET } from '../model/controlCue.ts';
+import { OBS_NOT_SET_UP } from './obsCues.ts';
 
 /** Where an item, and a Play-through folder, play by the settings given (control/playoutLink.ts). */
 export interface SlotRules {
@@ -83,7 +84,7 @@ const addressOf = (ctx: TakeContext) => (i: PlayoutItem) => slotAddress(ctx.slot
 export function serverCueOffRefusal(cue: ShowCue, casparOn: boolean, vmixOn = false, item?: PlayoutItem | null, obsOn = true): string | null {
   if (!isServerCue(cue)) return null;
   // An OBS cue plays beside either server: only OBS being set up decides it.
-  if (item?.adapter === 'obs') return obsOn ? null : 'Set up OBS in Settings > Playout to take this cue.';
+  if (item?.adapter === 'obs') return obsOn ? null : OBS_NOT_SET_UP;
   if (item?.adapter === 'vmix') {
     return vmixOn ? null : casparOn ? 'This cue plays on vMix. This production uses CasparCG.' : 'Choose vMix in the Playout panel to take this cue.';
   }
@@ -93,7 +94,7 @@ export function serverCueOffRefusal(cue: ShowCue, casparOn: boolean, vmixOn = fa
 /** Adapter mismatches in a mixed rundown. A CasparCG-only rundown keeps its existing folder rules. */
 export function serverCueAdapterMismatch(cue: ShowCue, ctx: Pick<TakeContext, 'itemOf' | 'casparOn' | 'vmixOn' | 'obsOn'>): string | null {
   const item = ctx.itemOf(cue);
-  return ctx.vmixOn || item?.adapter === 'vmix' || item?.adapter === 'obs' ? serverCueOffRefusal(cue, ctx.casparOn, ctx.vmixOn, item, ctx.obsOn) : null;
+  return ctx.vmixOn || (!!item && !casparRouted(item)) ? serverCueOffRefusal(cue, ctx.casparOn, ctx.vmixOn, item, ctx.obsOn) : null;
 }
 
 /**

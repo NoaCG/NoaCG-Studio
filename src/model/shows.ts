@@ -72,7 +72,7 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
 
 /**
  * One prepared, orderable data row of a production — "what airs next", not a graphic.
@@ -1590,9 +1590,9 @@ export function addPlayoutItems(
       if (!entry) {
         // The output's layer is taken only on the output's own channel; no channel means that one.
         const avoid = output && (item.channel ?? output.channel) === output.channel ? output.layer : undefined;
-        const ownSlot = item.adapter === 'vmix' || item.adapter === 'obs';
-        entry = { ...item, id: uuid(), layer: ownSlot ? 0 : item.layer ?? defaultItemLayer(item, show, items, avoid) };
-        if (ownSlot) delete entry.channel;
+        const caspar = casparRouted(item);
+        entry = { ...item, id: uuid(), layer: caspar ? item.layer ?? defaultItemLayer(item, show, items, avoid) : 0 };
+        if (!caspar) delete entry.channel;
         show.playoutItems = [...items, entry];
       } else {
         if (item.fields && !entry.fields?.length) entry.fields = item.fields;
@@ -1625,7 +1625,7 @@ export const MAX_PLAYOUT_CHANNEL = 99;
 export function setPlayoutItemChannel(showId: string, itemId: string, channel: number): Show[] {
   return patchShow(showId, (show) => {
     const item = show.playoutItems?.find((i) => i.id === itemId);
-    if (!item || item.adapter === 'vmix' || item.adapter === 'obs' || !Number.isInteger(channel) || channel < MIN_PLAYOUT_CHANNEL || channel > MAX_PLAYOUT_CHANNEL) return false;
+    if (!item || !casparRouted(item) || !Number.isInteger(channel) || channel < MIN_PLAYOUT_CHANNEL || channel > MAX_PLAYOUT_CHANNEL) return false;
     item.channel = channel;
     return true;
   });
@@ -1743,7 +1743,7 @@ export function setCueAuto(showId: string, cueId: string, auto: CueAuto | null):
 export function setPlayoutItemLayer(showId: string, itemId: string, layer: number): Show[] {
   return patchShow(showId, (show) => {
     const item = show.playoutItems?.find((i) => i.id === itemId);
-    if (!item || item.adapter === 'vmix' || item.adapter === 'obs') return false;
+    if (!item || !casparRouted(item)) return false;
     item.layer = Math.min(MAX_PLAYOUT_LAYER, Math.max(MIN_PLAYOUT_LAYER, Math.round(layer) || PLAYOUT_CLIP_LAYER));
     return true;
   });

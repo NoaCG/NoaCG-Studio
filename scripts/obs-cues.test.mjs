@@ -78,19 +78,23 @@ test('the picker lists the NoaCG graphics of the studio scene, one per source, a
 });
 
 test('a list that is not whole is said, never shown in part; with OBS not set up nothing is asked', async (t) => {
-  const requests = fakeBridge(t, { '/list': { ok: true, v: 2, items: [{ name: 'Lower third', kind: 'template' }] } });
+  const requests = fakeBridge(t, {
+    '/list': { ok: true, v: 2, items: [{ name: 'Lower third', kind: 'template' }] },
+    '/state': { ok: true, v: 2, scene: 'Game', session: 'b1', observedAt: 1, onProgram: true, onPreview: false, slots: [slotRow('Lower')] },
+  });
   const bad = await listObsGraphics(SETTINGS);
   assert.equal(bad.graphics, undefined);
   assert.equal(bad.result.detail, 'NoaCG Bridge did not return a valid OBS list. Try again.');
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
 
   const unset = await listObsGraphics({ ...SETTINGS, obs: undefined });
   assert.equal(unset.result.state, 'config');
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, 2);
 });
 
 test('a refusal from OBS reaches the picker as the Bridge said it', async (t) => {
-  fakeBridge(t, { '/list': { ok: false, v: 2, error: { hop: 'target', code: 'unreachable', detail: 'OBS is not answering on port 4455. Start OBS.', setup: 'not-running' } } });
+  const refused = { ok: false, v: 2, error: { hop: 'target', code: 'unreachable', detail: 'OBS is not answering on port 4455. Start OBS.', setup: 'not-running' } };
+  fakeBridge(t, { '/list': refused, '/state': refused });
   const { result, graphics } = await listObsGraphics(SETTINGS);
   assert.equal(graphics, undefined);
   assert.equal(result.detail, 'OBS is not answering on port 4455. Start OBS.');

@@ -5,6 +5,15 @@
 // runs in Node, with no browser.
 
 import type { PlayoutItem } from '../model/shows';
+import type { PlayoutSettings } from './playoutLink';
+
+/** What an OBS cue's Take says while OBS is not set up. */
+export const OBS_NOT_SET_UP = 'Set up OBS in Settings > Playout to take this cue.';
+
+/** OBS is set up: a paired Bridge and Settings > Playout's OBS scene. */
+export function obsSetUp(settings: Pick<PlayoutSettings, 'agentUrl' | 'agentToken' | 'obs'>): boolean {
+  return Boolean(settings.agentUrl.trim() && settings.agentToken.trim()) && !!settings.obs;
+}
 
 /** Why this verb of an OBS cue may not be sent now, or null. `outputSource` is the production
  *  output's browser source in OBS (playoutLink.ts `obsSourceName`), or null when the production has
@@ -20,7 +29,7 @@ export function obsCueRefusal(
   if (item.adapter !== 'obs') return null;
   if (!item.obs?.scene || !item.obs.source) return 'This cue has no OBS source. Add it again From OBS...';
   if (!paired) return 'Pair NoaCG Bridge first (Playout settings).';
-  if (!obs && verb === 'take') return 'Set up OBS in Settings > Playout to take this cue.';
+  if (!obs && verb === 'take') return OBS_NOT_SET_UP;
   // Out on a source that shows a page rather than a graphic hides it: never the production output.
   if (obs && outputSource && item.obs.scene === obs.scene && item.obs.source === outputSource) {
     return `"${outputSource}" is the production output in OBS. Use Put on air and Take off for it.`;

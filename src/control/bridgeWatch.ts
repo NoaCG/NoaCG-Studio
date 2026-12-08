@@ -72,7 +72,7 @@ import { slotHolds } from './prepareLive.ts';
 import { casparOutputTarget, vmixPairing } from './playoutStatus.ts';
 import { applyReading, applyVmixReading } from './serverState.ts';
 import { pollServerState } from './serverStatePoll.ts';
-import { isServerCue } from '../model/controlCue.ts';
+import { casparRouted, isServerCue } from '../model/controlCue.ts';
 
 /** How often the output's slot is read while it may be read. */
 export const SLOT_READ_MS = 10_000;
@@ -216,16 +216,15 @@ export interface BridgeInputs {
 
 type FileReference = Pick<PlayoutItem, 'id' | 'kind' | 'name' | 'adapter'>;
 
-/** An item CasparCG plays: neither a vMix player's nor an OBS source's. */
-const onCaspar = (item: PlayoutItem) => item.adapter !== 'vmix' && item.adapter !== 'obs';
-
 export function serverFileReferences(
   cues: readonly ShowCue[], items: readonly PlayoutItem[], vmix: boolean,
 ): { items: FileReference[]; refs: string[] } {
   const byId = new Map(items.map(item => [item.id, item]));
   // An OBS cue's graphic is a browser source in OBS, not a file either server lists.
-  const refs = cues.filter(cue => isServerCue(cue) && byId.get(cue.sourceId)?.adapter !== 'obs' && (byId.get(cue.sourceId)?.adapter === 'vmix') === vmix)
-    .map(cue => cue.sourceId);
+  const refs = cues.filter(cue => {
+    const adapter = isServerCue(cue) ? byId.get(cue.sourceId)?.adapter : 'obs';
+    return adapter !== 'obs' && (adapter === 'vmix') === vmix;
+  }).map(cue => cue.sourceId);
   const files = new Set(refs);
   return { refs, items: items.filter(item => files.has(item.id)).map(({ id, kind, name, adapter }) => ({ id, kind, name, adapter })) };
 }
@@ -860,7 +859,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         const settings = io.loadSettings();
         const { cues, playoutItems: items } = adapters.rundown();
         adapters.serverPlayout.apply((parts) =>
-          applyReading(parts, reply, { channel, now: receivedAt, cues, items: items.filter(onCaspar), slotOf: (i) => adapters.slots.itemSlot(settings, i), alsoSlots: folderSlots(settings) }),
+          applyReading(parts, reply, { channel, now: receivedAt, cues, items: items.filter(casparRouted), slotOf: (i) => adapters.slots.itemSlot(settings, i), alsoSlots: folderSlots(settings) }),
         );
       },
     });
@@ -943,7 +942,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       const contract = now.features.includes('vmix-player-transport-guard') ? 'current' : 'staged';
       state.run(JSON.stringify(['vmix', production, i.vmixPairing, i.mediaRev, contract]), () => startVmixState(i, production, contract));
     } else {
-      const reads = readable && i.playoutItems.some(onCaspar);
+      const reads = readable && i.playoutItems.some(casparRouted);
       state.run(JSON.stringify([reads, i.settingsRev]), () => (reads ? startState() : undefined));
     }
   };
