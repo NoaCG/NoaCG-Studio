@@ -16,7 +16,7 @@ import { getSignedInSupabase, getSupabase } from '../backend/supabase';
 import { isBackendConfigured, loadBackendConfig } from '../backend/config';
 import { publishAudio } from '../backend/productionAudio';
 import { graphicLayer, loadShows, type CueAuto, type CueEnd, type Show, type ShowCue } from '../model/shows';
-import { channelName, channelOf, loadPlayoutSettings } from './playoutLink';
+import { channelName, channelOf, itemSlot, loadPlayoutSettings, slotAddress } from './playoutLink';
 import { profileForPublish, readPublishedProfile, type ShowProfile } from '../model/profile';
 import { designEditedAt, loadGraphics, entriesForSavedGraphic, newerLibraryDesign, resolveSavedGraphicDoc, templateForSavedGraphic, type GraphicDoc } from '../model/library';
 import { publishedRecordDigest } from '../model/publishedRecord';
@@ -238,6 +238,11 @@ export interface OutputPlayoutCue {
    *  payload published before 2026-09-23 has neither and the page shows the layer alone. */
   channel?: number;
   channelName?: string;
+  /** ADDITIVE OPTIONAL (#3195). Written only for a cue that does not play on CasparCG: its adapter
+   *  and the address the production page prints for it (`Game / NoaCG`, `NoaCG Clips`). Its
+   *  `channel` and `layer` then name no real slot. A CasparCG cue has neither field. */
+  adapter?: 'obs' | 'vmix';
+  address?: string;
   note?: string;
 }
 
@@ -466,8 +471,7 @@ export function readOutputPayload(output: unknown): OutputPayload | null {
     resolution: o.resolution ?? DEFAULT_GRAPHICS_RESOLUTION,
     graphics: o.graphics.map((g) => ({ ...g, assets: Array.isArray(g.assets) ? g.assets : [] })),
     cues: Array.isArray(o.cues) ? o.cues : [],
-    // Carried through, not dropped: the hosted page lists these beside the graphics' cues.
-    // Before 2026-09-23 this reader left them out and the list was never shown.
+    // Carried through, not dropped: a reader of the published payload sees the server cues.
     ...(Array.isArray(o.playoutCues) && o.playoutCues.length ? { playoutCues: o.playoutCues } : {}),
     ...(scenes ? { scenes } : {}),
     // The version stamp, when the publish wrote one (READY's guarantee 2).
@@ -599,6 +603,7 @@ export async function buildOutputPayload(
         layer: item.layer,
         channel,
         ...(name ? { channelName: name } : {}),
+        ...(item.adapter === 'obs' || item.adapter === 'vmix' ? { adapter: item.adapter, address: slotAddress(itemSlot(playout, item)) } : {}),
         ...(c.note ? { note: c.note } : {}),
       };
     });

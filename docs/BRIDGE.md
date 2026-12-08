@@ -919,9 +919,10 @@ the server, and the machine that owns the file plays it. Nothing is uploaded, ev
   nothing renders a server item, the `/output` page would have nothing to do with it, and a
   phone cannot reach the operator's Bridge. The published payload still carries the playout cues
   (`OutputPayload.playoutCues`, additive, each with the channel and channel name the operator's
-  studio resolved at publish) so the hosted control page lists them with the same `2-10`
-  address - honestly disabled, with the sentence that says why. Until 2026-09-23 the payload
-  reader dropped the list, so the hosted page never showed it.
+  studio resolved at publish). An OBS or vMix cue also carries its `adapter` and the `address`
+  the production page prints for it (`Game / NoaCG`, `NoaCG Clips`), since its channel and layer
+  name no real slot. The hosted control page that listed them is retired; no page in this
+  repository reads the list now.
 - **Where a verb goes.** A take goes to the slot the cue is set to now; the page remembers that
   slot, and Update, Next, Pause, Resume and Out go where the take WENT, so a channel changed while
   a cue is on air never strands it. A take onto a slot another cue of the rundown holds replaces
