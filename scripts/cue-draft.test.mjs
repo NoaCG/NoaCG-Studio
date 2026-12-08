@@ -1146,7 +1146,7 @@ test('#2593 D9: a failed save with a later save of its typing is answered by tha
   stop();
 });
 
-test('#2593: a save the history threw on synchronously takes no place, so the save before it answers its own failure', async () => {
+test('#2593: a save the history threw on synchronously takes no place and stays owed, and the save before it answers its own failure', async () => {
   const h = harness();
   const stop = h.draft.listen(h.adapters);
   h.draft.edit(OPENER, { values: { f0: '#1' } });
@@ -1158,6 +1158,8 @@ test('#2593: a save the history threw on synchronously takes no place, so the sa
   assert.equal(h.writes[0].laterSaves(), 0, 'the thrown save is not counted as a later one');
   h.writes[0].answer(false);
   assert.equal(await first, false);
+  void h.draft.flush();
+  assert.deepEqual(h.writes.map(w => w.fields.values.f0), ['#1', '#2'], 'the text it never handed over is still owed');
   stop();
 });
 

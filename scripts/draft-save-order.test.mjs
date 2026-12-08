@@ -1,7 +1,20 @@
-// guards: src/model/draftSaveOrder.ts, src/components/home/useRundownHistory.ts
+// guards: src/model/draftSaveOrder.ts, src/components/home/useRundownHistory.ts, src/control/cueDraft.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { draftSaveOrder } from '../src/model/draftSaveOrder.ts';
+import { draftSaveOrder, draftSaveOvertaken } from '../src/model/draftSaveOrder.ts';
+
+test('a typed save is skipped only when later saves of its typing follow it with nothing between (#2589, D9)', () => {
+  // Saves at 5, 6, 7 of one typing, nothing else queued: 5 and 6 are carried by 7.
+  assert.equal(draftSaveOvertaken(5, 2, 7), true);
+  assert.equal(draftSaveOvertaken(6, 1, 7), true);
+  assert.equal(draftSaveOvertaken(7, 0, 7), false, 'the newest always writes');
+  // A group close, a move or an Undo queued at 7, the next save at 8: 5 and 6 must write first.
+  assert.equal(draftSaveOvertaken(5, 2, 8), false);
+  assert.equal(draftSaveOvertaken(6, 1, 8), false);
+  // The later save never reached the queue (its typing was dropped): this one stays as it is.
+  assert.equal(draftSaveOvertaken(5, 1, 5), false);
+  assert.equal(draftSaveOvertaken(5, 1, undefined), false);
+});
 
 /** One typing as `flush` (control/cueDraft.ts) hands its saves over and `writeDraft`
  *  (useRundownHistory.ts) queues them: the save takes its place, then its check is taken. */

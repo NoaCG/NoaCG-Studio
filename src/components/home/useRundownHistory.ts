@@ -74,7 +74,7 @@ export function useRundownHistory(
   const group = useRef<Group | null>(null);
   const pendingTeam = useRef<PendingTeamEdit | null>(null);
   const epoch = useRef({ value: 0 });
-  /** Every operation queued so far, in order: where a typed save stands among them (#2589). */
+  /** Where each typed save stands among the operations queued so far, in order (#2589). */
   const [saveOrder] = useState(draftSaveOrder);
   const queue = useRef({ identity, count: 0, tail: Promise.resolve() as Promise<unknown> });
   if (queue.current.identity !== identity) queue.current = { identity, count: 0, tail: Promise.resolve() };

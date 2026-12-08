@@ -378,11 +378,21 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     const typing = startedFrom?.cueId === d.cueId ? startedFrom : null;
     const turn = typing ? typing.sends + 1 : 0;
     let confirmedByReceipt = false;
-    const result = io.writeCue(d.cueId, fieldsOf(d), undefined, cue => {
-      confirmedByReceipt = true;
-      confirmed(write, cue);
-      forgetCommitted(commit);
-    }, commit?.id, typing ? () => typing.sends - turn : undefined).then((saved) => {
+    let handedOver: Promise<boolean>;
+    try {
+      handedOver = io.writeCue(d.cueId, fieldsOf(d), undefined, cue => {
+        confirmedByReceipt = true;
+        confirmed(write, cue);
+        forgetCommitted(commit);
+      }, commit?.id, typing ? () => typing.sends - turn : undefined);
+    } catch (error) {
+      // Never handed over: the text stays owed, and its stream does not count this save.
+      if (out === d) out = null;
+      pending = true;
+      finish();
+      throw error;
+    }
+    const result = handedOver.then((saved) => {
       if (out === d) out = null;
       // Typing went on during the save, or the session ended: the newer draft is still owed.
       if (part.get() === d && session.alive()) {
@@ -399,8 +409,8 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       return saved;
     }).finally(finish);
     if (!typing) return result;
-    // Counted once handed over: a save `writeCue` threw on never took a place, so an earlier
-    // save's answer never waits on it (or on itself).
+    // Counted once handed over, so an earlier save's answer never waits on a save that never
+    // took a place (or on itself).
     // `writeCue` never calls `flush` back, so no other save took this turn meanwhile.
     typing.sends = turn;
     // Whoever waits on a save that fails or is overtaken is answered by the latest save of its

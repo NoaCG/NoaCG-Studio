@@ -1,4 +1,11 @@
-import { draftSaveOvertaken } from './rundownHistory.ts';
+/** Whether a queued save of the typed cue may write nothing (#2589, D9): `later` saves of the same
+ *  typing were handed over after the one at `position`, and they follow it in the queue with nothing
+ *  else between them (the latest at `latestAt`), so the newest carries the text and no operation
+ *  queued meanwhile, a group close, a move or an Undo, needed this one written first. Positions
+ *  count every operation the history queued, in order. */
+export function draftSaveOvertaken(position: number, later: number, latestAt: number | undefined): boolean {
+  return later > 0 && latestAt === position + later;
+}
 
 /** Where the typed cue's saves stand among the operations the rundown history queues
  *  (`useRundownHistory`), so a save that later saves of its typing overtook in the queue may write
