@@ -961,7 +961,8 @@ async function refreshOnce(): Promise<void> {
   const open = await openTabs();
   if (running !== owner) return;
   try {
-    for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId))) {
+    // One edit per production a pass (#3198): a second tab's edit of it waits for this one's save.
+    for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId, open))) {
       // #2568: an edit of a production this tab deleted can never save, wherever the outbox got it.
       if (dirty.has(id) || inflight.has(id) || deletedHere.has(id)) continue;
       // #3092: another open tab is sending it. Once it goes, it is this tab's to restore.
@@ -1201,12 +1202,17 @@ async function pushSave(id: string): Promise<void> {
         const proofs = remainingCueDrafts(localCueDrafts.get(id) ?? [], base, doc);
         if (dirty.has(id) && current) {
           const cueDrafts = rememberCueDrafts(id, current, proofs);
-          if (newer?.token === token && JSON.stringify(current) === JSON.stringify(newer.local)) {
+          if (newer?.tab === outboxTab() && newer.token === token && JSON.stringify(current) === JSON.stringify(newer.local)) {
             retainTeamEdit(owner.userId, id, {
               ...newer, token: answer.updatedAt, base: doc, updatedBy: answer.updatedBy, cueDrafts,
             });
           }
-        } else localCueDrafts.delete(id);
+        } else {
+          localCueDrafts.delete(id);
+          // Another tab's edit of this production waited for this save (#3198): read now, so one a
+          // closed tab left goes next, and one an open tab holds is watched for its closing.
+          if (newer && newer.tab !== outboxTab() && Date.now() >= readsResumeAt) void refreshTeams(false);
+        }
         setState({
           heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } },
         });

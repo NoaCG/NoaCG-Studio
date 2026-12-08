@@ -10,7 +10,7 @@ export interface PendingTeamEdit {
   updatedBy: string | null;
   cueDrafts?: TeamCueDraftText[];
   /** The tab that wrote it (#3092). While that tab is open the edit is its own to send; another
-   *  tab restores it only once it has gone. Absent on edits an older build wrote. */
+   *  tab restores it only once it has gone. Empty on an edit a build that named no tab wrote. */
   tab?: string;
 }
 /** This tab, for as long as the page lives. A reload is a new tab. */
@@ -20,53 +20,122 @@ export function outboxTab(): string {
   return TAB;
 }
 const KEY = 'spx-gfx-team-outbox';
-interface Outbox { v: 1; owner: string; edits: Record<string, PendingTeamEdit> }
+// ONE ENTRY PER PRODUCTION AND TAB (#3198). Two tabs of one account editing one production each
+// keep their own pending edit in `tabs`, so neither overwrites the other's, and each confirms only
+// its own. `edits` is the single slot per production that builds before #3198 wrote, and still
+// write while one of them stays open: it is read as an entry of the tab it names ('' when it names
+// none) and is left where it is until a tab takes it over, which moves it into `tabs`.
+interface Outbox { v: 1; owner: string; edits: Record<string, PendingTeamEdit>; tabs?: Record<string, Record<string, PendingTeamEdit>> }
+
+function check(id: string, edit: PendingTeamEdit): void {
+  if (!edit || typeof edit.token !== 'string' || typeof edit.teamId !== 'string' || edit.base?.id !== id || edit.local?.id !== id || edit.local.teamId !== edit.teamId || !Array.isArray(edit.local.graphics) || !Array.isArray(edit.base.graphics)) {
+    throw new Error('Pending team work has an unreadable record. Its saved data is preserved; export it before attempting recovery.');
+  }
+  if (edit.cueDrafts !== undefined && (!Array.isArray(edit.cueDrafts) || edit.cueDrafts.some(draft =>
+    !draft || typeof draft.cueId !== 'string' || typeof draft.before !== 'string' || typeof draft.after !== 'string'
+  ))) {
+    throw new Error('Pending cue drafts cannot be read safely; export pending work before attempting recovery.');
+  }
+}
 
 function read(owner: string): Outbox {
   if (owner !== libraryInUse()) throw new Error('Pending team work belongs to another account.');
-  const raw = durable.getItem(KEY);
-  if (!raw) return { v: 1, owner, edits: {} };
+  return parse(durable.getItem(KEY), owner);
+}
+function parse(raw: string | null, owner: string): Outbox {
+  if (!raw) return { v: 1, owner, edits: {}, tabs: {} };
   const parsed = JSON.parse(raw) as Outbox;
-  if (parsed.v !== 1 || parsed.owner !== owner || !parsed.edits || typeof parsed.edits !== 'object') {
+  if (parsed.v !== 1 || parsed.owner !== owner || !parsed.edits || typeof parsed.edits !== 'object'
+    || (parsed.tabs !== undefined && (!parsed.tabs || typeof parsed.tabs !== 'object'))) {
     throw new Error('Pending team work cannot be read by this build. Its saved data is preserved.');
   }
-  for (const [id, edit] of Object.entries(parsed.edits)) {
-    if (!edit || typeof edit.token !== 'string' || typeof edit.teamId !== 'string' || edit.base?.id !== id || edit.local?.id !== id || edit.local.teamId !== edit.teamId || !Array.isArray(edit.local.graphics) || !Array.isArray(edit.base.graphics)) {
-      throw new Error('Pending team work has an unreadable record. Its saved data is preserved; export it before attempting recovery.');
-    }
-    if (edit.cueDrafts !== undefined && (!Array.isArray(edit.cueDrafts) || edit.cueDrafts.some(draft =>
-      !draft || typeof draft.cueId !== 'string' || typeof draft.before !== 'string' || typeof draft.after !== 'string'
-    ))) {
-      throw new Error('Pending cue drafts cannot be read safely; export pending work before attempting recovery.');
+  for (const [id, edit] of Object.entries(parsed.edits)) check(id, edit);
+  parsed.tabs ??= {};
+  for (const [id, byTab] of Object.entries(parsed.tabs)) {
+    if (!byTab || typeof byTab !== 'object') throw new Error('Pending team work has an unreadable record. Its saved data is preserved; export it before attempting recovery.');
+    for (const [tab, edit] of Object.entries(byTab)) {
+      check(id, edit);
+      if (edit.tab !== tab) throw new Error('Pending team work has an unreadable record. Its saved data is preserved; export it before attempting recovery.');
     }
   }
   return parsed;
 }
-export function pendingTeamEdits(owner: string): Record<string, PendingTeamEdit> {
-  return read(owner).edits;
+function serialize(box: Outbox): string {
+  for (const [id, byTab] of Object.entries(box.tabs ?? {})) if (Object.keys(byTab).length === 0) delete box.tabs![id];
+  return JSON.stringify(box);
+}
+/** Apply one tab's change of its own entries. Every tab writes this one record, and a tab's copy
+ *  may be a moment behind another tab's write, so the change is applied again to what the store
+ *  holds when the write lands: no tab puts back an entry another tab removed, or drops one it added. */
+function change(owner: string, apply: (box: Outbox) => boolean): void {
+  const box = read(owner);
+  if (!apply(box)) return;
+  durable.setItem(KEY, serialize(box), (current) => {
+    const stored = parse(current, owner);
+    apply(stored);
+    return { value: serialize(stored) };
+  });
+}
+/** Every pending edit of one production: this tab's first, then the others as they were written. */
+function entries(box: Outbox, id: string): PendingTeamEdit[] {
+  const legacy = box.edits[id] ? [{ ...box.edits[id], tab: box.edits[id].tab ?? '' }] : [];
+  const all = [...Object.values(box.tabs?.[id] ?? {}), ...legacy];
+  return [...all.filter(edit => edit.tab === TAB), ...all.filter(edit => edit.tab !== TAB)];
+}
+/**
+ * One pending edit per production, the one to act on next: this tab's own, else one a closed tab
+ * left (a tab not in `open`), else another open tab's. The rest wait for a later read, after this
+ * one has saved. Without `open` the earliest other edit comes first.
+ */
+export function pendingTeamEdits(owner: string, open?: ReadonlySet<string> | null): Record<string, PendingTeamEdit> {
+  const box = read(owner);
+  const next: Record<string, PendingTeamEdit> = {};
+  for (const id of new Set([...Object.keys(box.tabs ?? {}), ...Object.keys(box.edits)])) {
+    const all = entries(box, id);
+    const pick = all.find(edit => edit.tab === TAB) ?? all.find(edit => !edit.tab || !open?.has(edit.tab)) ?? all[0];
+    if (pick) next[id] = pick;
+  }
+  return next;
+}
+/** This tab's own pending edit of one production, read from the outbox's stored bytes. */
+export function ownTeamEditIn(stored: unknown, id: string): PendingTeamEdit | undefined {
+  const box = stored as Partial<Outbox> | null;
+  return box?.tabs?.[id]?.[TAB];
 }
 /** Recovery stays available even if a newer or damaged outbox cannot be interpreted. */
 export function exportPendingTeamWork(owner: string): string | null {
   if (owner !== libraryInUse()) throw new Error('Pending team work belongs to another account.');
   return durable.getItem(KEY);
 }
+/** Keep this tab's pending edit. Handed another tab's edit (`tab` names it), this tab takes it
+ *  over: it moves to this tab, and that tab's entry goes, so no third tab restores it twice. */
 export function retainTeamEdit(owner: string, id: string, edit: PendingTeamEdit): void {
-  const box = read(owner);
+  const from = edit.tab;
   const mine = { ...edit, tab: TAB };
-  box.edits[id] = mine.cueDrafts?.length ? mine : { ...mine, cueDrafts: undefined };
-  durable.setItem(KEY, JSON.stringify(box));
+  const kept = mine.cueDrafts?.length ? mine : { ...mine, cueDrafts: undefined };
+  change(owner, (box) => {
+    if (from !== undefined && from !== TAB) {
+      if (box.tabs?.[id]) delete box.tabs[id][from];
+      if (box.edits[id] && (box.edits[id].tab ?? '') === from) delete box.edits[id];
+    }
+    (box.tabs![id] ??= {})[TAB] = kept;
+    return true;
+  });
 }
-/** A late acknowledgement may remove only the revision it actually saved. */
+/** A late acknowledgement may remove only the revision it actually saved, and only this tab's. */
 export function acknowledgeTeamEdit(owner: string, id: string, local: Show): void {
-  const box = read(owner);
-  if (JSON.stringify(box.edits[id]?.local) !== JSON.stringify(local)) return;
-  delete box.edits[id];
-  durable.setItem(KEY, JSON.stringify(box));
+  change(owner, (box) => {
+    if (JSON.stringify(box.tabs?.[id]?.[TAB]?.local) !== JSON.stringify(local)) return false;
+    delete box.tabs![id][TAB];
+    return true;
+  });
 }
-/** The production itself was deleted by this account: its held edit goes with it. */
+/** The production itself was deleted by this account: every edit held for it goes with it. */
 export function forgetTeamEdit(owner: string, id: string): void {
-  const box = read(owner);
-  if (!(id in box.edits)) return;
-  delete box.edits[id];
-  durable.setItem(KEY, JSON.stringify(box));
+  change(owner, (box) => {
+    if (!(id in box.edits) && !box.tabs?.[id]) return false;
+    delete box.edits[id];
+    delete box.tabs![id];
+    return true;
+  });
 }

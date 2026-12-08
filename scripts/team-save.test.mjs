@@ -1229,3 +1229,105 @@ test('a tab that takes over a closed tab\'s edit names it its own at once, so a 
   assert.equal(h.outboxEntry().tab, 'this-tab', 'before its save goes, the outbox names this tab, which a third tab sees open');
   assert.equal(h.outboxEntry().local.name, 'Left behind');
 });
+
+// #3198: two tabs of one account editing one production shared one outbox slot, so the second
+// tab's edit replaced the first's, and the first's was lost if it closed before its save landed.
+// Each tab now keeps its own entry; an outbox an older build wrote is read and moved without loss.
+/** `stale`: each tab reads its own copy, which hears nothing of another tab's writes. */
+function outboxTabs(store = new Map(), { stale = false } = {}) {
+  const compiled = ts.transpileModule(readFileSync(new URL('../src/model/teamOutbox.ts', import.meta.url), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const tab = (name) => {
+    const outbox = {};
+    const copy = new Map(store);
+    const durable = stale ? {
+      getItem: key => copy.get(key) ?? null,
+      // As the browser store does: a rebase is applied to what the database holds when it lands.
+      setItem: (key, value, rebase) => {
+        const stored = rebase ? rebase(store.get(key) ?? null).value : value;
+        store.set(key, stored);
+        copy.set(key, stored);
+      },
+    } : { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
+    vm.runInNewContext(compiled, { exports: outbox, crypto: { randomUUID: () => name }, require: () => ({ libraryInUse: () => 'owner', durable }) });
+    return outbox;
+  };
+  return { store, tab };
+}
+const outboxDoc = (name) => ({ id: 'show', teamId: 'team', name, graphics: [] });
+const outboxEdit = (name, extra = {}) => ({ token: 't', base: outboxDoc('Base'), local: outboxDoc(name), teamId: 'team', updatedBy: null, ...extra });
+
+test('two tabs editing one production each keep their own pending edit, and each confirms only its own (#3198)', () => {
+  const { tab } = outboxTabs();
+  const page = tab('page'), workspace = tab('workspace');
+  page.retainTeamEdit('owner', 'show', outboxEdit('From the page'));
+  workspace.retainTeamEdit('owner', 'show', outboxEdit('From the workspace'));
+  assert.equal(page.pendingTeamEdits('owner').show.local.name, 'From the page', 'the second tab did not replace the first');
+  assert.equal(workspace.pendingTeamEdits('owner').show.local.name, 'From the workspace');
+  workspace.acknowledgeTeamEdit('owner', 'show', outboxDoc('From the page'));
+  assert.equal(page.pendingTeamEdits('owner').show.local.name, 'From the page', "a tab cannot confirm another tab's edit");
+  workspace.acknowledgeTeamEdit('owner', 'show', outboxDoc('From the workspace'));
+  assert.equal(workspace.pendingTeamEdits('owner').show.local.name, 'From the page', 'its own gone, the other tab\'s is what remains');
+  // The page closed: a tab opened next takes its edit over, and it is no longer the page's.
+  const next = tab('next');
+  assert.equal(next.pendingTeamEdits('owner', new Set(['workspace'])).show.tab, 'page');
+  next.retainTeamEdit('owner', 'show', next.pendingTeamEdits('owner').show);
+  assert.equal(workspace.pendingTeamEdits('owner').show.tab, 'next', 'moved, not copied');
+  next.acknowledgeTeamEdit('owner', 'show', outboxDoc('From the page'));
+  assert.deepEqual(Object.keys(workspace.pendingTeamEdits('owner')), [], 'confirmed once, nothing left to send again');
+});
+
+test('a read prefers an edit a closed tab left over one an open tab is still sending (#3198)', () => {
+  const { tab } = outboxTabs();
+  tab('open').retainTeamEdit('owner', 'show', outboxEdit('Still sending'));
+  tab('closed').retainTeamEdit('owner', 'show', outboxEdit('Left behind'));
+  const reader = tab('reader');
+  assert.equal(reader.pendingTeamEdits('owner', new Set(['open'])).show.local.name, 'Left behind');
+  assert.equal(reader.pendingTeamEdits('owner', new Set(['open', 'closed'])).show.tab, 'open', 'with every writer open, it is left to them');
+});
+
+test('an outbox an older build wrote as one slot per production is read and moved without loss (#3198)', () => {
+  for (const tabName of ['old-tab', undefined]) {
+    const { store, tab } = outboxTabs();
+    const legacy = outboxEdit('Written by an older build', tabName ? { tab: tabName } : {});
+    store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: legacy } }));
+    const reader = tab('reader');
+    const found = reader.pendingTeamEdits('owner').show;
+    assert.equal(found.local.name, 'Written by an older build');
+    assert.equal(found.tab, tabName ?? '', 'an edit that named no tab is restorable: it names no open tab');
+    // This tab's own edit of the same production does not touch the older build's slot.
+    const own = tab('own');
+    own.retainTeamEdit('owner', 'show', outboxEdit('Own edit'));
+    assert.equal(JSON.parse(store.get('spx-gfx-team-outbox')).edits.show.local.name, 'Written by an older build',
+      'the slot an older build still reads stays where it reads it');
+    own.acknowledgeTeamEdit('owner', 'show', outboxDoc('Own edit'));
+    // Taking it over moves it.
+    reader.retainTeamEdit('owner', 'show', reader.pendingTeamEdits('owner').show);
+    const stored = JSON.parse(store.get('spx-gfx-team-outbox'));
+    assert.deepEqual(Object.keys(stored.edits), [], `moved out of the old slot (${tabName ?? 'no tab'})`);
+    assert.equal(stored.tabs.show.reader.local.name, 'Written by an older build', 'into this tab\'s entry, intact');
+    assert.equal(stored.v, 1, 'still readable by an older build');
+  }
+});
+
+test('deleting a production forgets every tab\'s edit of it (#3198)', () => {
+  const { store, tab } = outboxTabs();
+  tab('a').retainTeamEdit('owner', 'show', outboxEdit('A'));
+  tab('b').retainTeamEdit('owner', 'show', outboxEdit('B'));
+  const raw = JSON.parse(store.get('spx-gfx-team-outbox'));
+  store.set('spx-gfx-team-outbox', JSON.stringify({ ...raw, edits: { show: outboxEdit('Old slot') } }));
+  tab('a').forgetTeamEdit('owner', 'show');
+  assert.deepEqual(Object.keys(tab('c').pendingTeamEdits('owner')), []);
+});
+
+test('a tab whose copy of the outbox is behind another tab\'s write neither drops nor brings back that tab\'s entry (#3198)', () => {
+  const { store, tab } = outboxTabs(new Map(), { stale: true });
+  const page = tab('page'), workspace = tab('workspace');
+  page.retainTeamEdit('owner', 'show', outboxEdit('From the page'));
+  workspace.retainTeamEdit('owner', 'show', outboxEdit('From the workspace'));
+  const names = () => Object.values(JSON.parse(store.get('spx-gfx-team-outbox')).tabs.show ?? {}).map(edit => edit.local.name).sort();
+  assert.deepEqual(names(), ['From the page', 'From the workspace'], "the workspace's write kept the page's entry it had not read");
+  page.acknowledgeTeamEdit('owner', 'show', outboxDoc('From the page'));
+  workspace.retainTeamEdit('owner', 'show', outboxEdit('From the workspace, again'));
+  assert.deepEqual(names(), ['From the workspace, again'], "and did not bring back the page's confirmed entry");
+});

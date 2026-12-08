@@ -410,7 +410,8 @@ test('an ordinary team save in flight keeps the checked draft that follows it (#
     // The draft must remain recoverable from the outbox before the earlier request is answered.
     await expect.poll(() => page.evaluate(async ({ show, cues }) => {
       const { durable } = await __noacgImport('/src/model/durableStore.ts');
-      const pending = JSON.parse(durable.getItem('spx-gfx-team-outbox') ?? '{}').edits?.[show];
+      const { ownTeamEditIn } = await __noacgImport('/src/model/teamOutbox.ts');
+      const pending = ownTeamEditIn(JSON.parse(durable.getItem('spx-gfx-team-outbox') ?? '{}'), show);
       return (pending?.cueDrafts ?? []).some((proof: { cueId: string; before: string; after: string }) =>
         proof.cueId === cues[0] && JSON.parse(proof.before).label === 'Ordinary update' && JSON.parse(proof.after).label === 'Checked draft');
     }, ids)).toBe(true);
@@ -893,7 +894,8 @@ test('an ordinary team edit cannot inherit another tab’s draft proof (#2572, D
       [ids.show]: { token, base, local, teamId: base.teamId, updatedBy: null, cueDrafts },
     } }));
     shows.updateShowCueChecked(ids.show, cueId, { label: 'Same bytes' });
-    const edit = JSON.parse(durable.getItem(key)!).edits[ids.show];
+    const { ownTeamEditIn } = await __noacgImport('/src/model/teamOutbox.ts');
+    const edit = ownTeamEditIn(JSON.parse(durable.getItem(key)!), ids.show)!;
     return edit.cueDrafts ?? [];
   }, { ids, token: state.token });
   expect(proofs).toEqual([]);
