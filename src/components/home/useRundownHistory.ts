@@ -5,7 +5,7 @@ import { loadEditableShow, loadShows, recoverPersonalCueDraft, restorePersonalRu
 import { ownTeamEditIn } from '../../model/teamOutbox';
 import type { CueFields, CueRecord, OwedEdit } from '../../control/cueDraft';
 import type { DraftCommitId } from '../../model/cueDraftCommit';
-import { RundownHistory, cueFieldsKey, draftSaveOvertaken, cueTextKey, landedReplacement, rundownSlice, rundownView, sameRundown, sliceKey, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
+import { RundownHistory, cueFieldsKey, draftSaveOvertaken, cueTextKey, landedReplacement, rundownSlice, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 
 type WriteResult = { shows: Show[]; error: string | null; refused?: string | null };
 /** `ready`: the snapshot was taken in queue order, after every write queued before the group (#2394). */
@@ -84,13 +84,6 @@ export function useRundownHistory(
   const [, redraw] = useState(0);
   const changed = () => redraw(n => n + 1);
   const fresh = () => (show ? loadEditableShow(show.id, show.teamId) : undefined);
-  /** Comparison keys of the slices `reconcile` judges against, built once per slice (#3189). */
-  const keys = useRef(new WeakMap<RundownSlice, string>());
-  const keyOf = (slice: RundownSlice) => {
-    let key = keys.current.get(slice);
-    if (key === undefined) keys.current.set(slice, key = sliceKey(slice));
-    return key;
-  };
   /** The cue being typed and its text as this page last knew it (#2572): taken when typing starts
    *  on a cue, moved by every write of this page (gone with the cue), and kept through every change
    *  made elsewhere that leaves that text alone. Cleared when the typing is discarded. */
@@ -135,8 +128,7 @@ export function useRundownHistory(
     // A fresh read owned here, so it is judged and kept without the copy (#3189).
     const current = fresh();
     const now = current ? rundownView(current) : null;
-    const nowKey = now ? sliceKey(now) : null;
-    const same = (slice: RundownSlice) => nowKey !== null && nowKey === keyOf(slice);
+    const same = (slice: RundownSlice) => !!now && sameRundown(now, slice);
     if (pending) {
       if (!current || !now || (!same(pending.after) && !same(pending.before))) { changedElsewhere(now); return; }
       if (same(pending.before)) pendingTeam.current = null;
@@ -453,7 +445,7 @@ export function useRundownHistory(
       const expected = direction === 'undo' ? entry.after : entry.before;
       const replacement = direction === 'undo' ? entry.before : entry.after;
       const current = fresh();
-      if (!current || !sameRundown(rundownSlice(current), expected)) { invalidate(); return false; }
+      if (!current || !sameRundown(rundownView(current), expected)) { invalidate(); return false; }
       const refused = callbacks.current.safety(expected, replacement);
       if (refused) { callbacks.current.note(refused); return false; }
       discardDraft();
@@ -466,14 +458,14 @@ export function useRundownHistory(
       callbacks.current.update(loadShows());
       const accepted = fresh();
       if (result.status !== 'saved') {
-        if (!accepted || !sameRundown(rundownSlice(accepted), expected) || result.error === RUNDOWN_CHANGED) invalidate();
+        if (!accepted || !sameRundown(rundownView(accepted), expected) || result.error === RUNDOWN_CHANGED) invalidate();
         else callbacks.current.note(result.error);
         return false;
       }
       // What the restore lands as: the replacement less any hidden word (W11, `replaceRundown`). The
       // history keeps that, so the next step compares against what is stored.
       const landed = landedReplacement(current, replacement);
-      if (!accepted || !sameRundown(rundownSlice(accepted), landed)) { invalidate(); return false; }
+      if (!accepted || !sameRundown(rundownView(accepted), landed)) { invalidate(); return false; }
       history.current.accepted(direction, entry, landed); callbacks.current.note(`✓ ${direction === 'undo' ? 'Undid' : 'Redid'}: ${entry.label}`); changed(); return true;
     }, false);
   };
