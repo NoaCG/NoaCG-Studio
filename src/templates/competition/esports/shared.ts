@@ -615,7 +615,6 @@ export function defineEsportsVariant(
   return defineCompetitionVariant(ESPORTS_CATEGORY, spec, meta, buildDesign, refine);
 }
 
-
 /**
  * Hold the series label to the width of an ordinary format line ("BEST OF 5"), wrapping at its
  * spaces past that, so a long label stacks in the center instead of taking the team names' room
