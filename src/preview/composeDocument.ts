@@ -719,8 +719,9 @@ window.addEventListener('unhandledrejection', function (ev) {
     drain();
   });
   function run(msg) {
-    if (msg.cmd === 'play' || msg.cmd === 'stop' || msg.cmd === 'next' || msg.cmd === 'dispatch' || msg.cmd === 'settle') stopEndWatch();
-    if (msg.cmd === 'play' || msg.cmd === 'stop' || msg.cmd === 'next' || msg.cmd === 'dispatch') releaseStill();
+    var moves = msg.cmd === 'play' || msg.cmd === 'stop' || msg.cmd === 'next' || msg.cmd === 'dispatch';
+    if (moves || msg.cmd === 'settle') stopEndWatch();
+    if (moves) releaseStill();
     /* The rest a later Take returns to is the graphic before ANYTHING animated it, not only before
        a Take: an output that reloads mid-show snaps a graphic straight back on air, and the Out and
        Take after that must still come back to rest. */

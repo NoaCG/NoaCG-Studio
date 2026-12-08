@@ -599,8 +599,8 @@ export default function WizardPreview({
     clearDemo();
     // A still preview goes still again once the motion asked for is over: the document itself
     // says when, since a motion measured from the content (a credit roll) runs longer than the
-    // authored duration this side can read (#3337).
-    // Never sooner than the authored entrance, so one that starts late is not read as over.
+    // authored duration this side can read (#3337). Never sooner than the authored entrance, so
+    // one that starts late is not read as over.
     const { stopAt, replayAt } = demoCycleRef.current;
     const ends = still ? { still: { after: stopAt - DEMO_HOLD_MS, within: STILL_PLAY_BOUND_MS } } : {};
     postCmd({ cmd: 'play', data: JSON.stringify(pushValues(templateRef.current)), ...(demoOut ? {} : ends) });
