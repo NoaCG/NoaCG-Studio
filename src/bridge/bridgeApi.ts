@@ -40,7 +40,7 @@ import { convertToDataRegion } from '../templates/shared/standard';
 import { typeFieldsToSpx, variantFromType, variantsFromType, type GraphicType } from '../templates/types/graphicType';
 import { designValueOptions, nameTemplate } from '../templates/types/recipeTemplate';
 import { hasNeutralDesign, neutralDesignFor, neutralSpineFor, type NeutralFieldSpec } from '../templates/types/neutralDesign';
-import { engineHeadline, engineReports, scanEngineSupport, type EngineReport } from '../validation/engineSupport';
+import { engineHeadline, engineReports, scanPackagedEngineSupport, type EngineReport } from '../validation/engineSupport';
 import { readinessRows, unclaimedFindings, type ReadinessRow } from '../validation/readiness';
 import { benchTemplateRuntime, mergeResults } from '../validation/runtimeBench';
 import { defaultData, stressData } from '../validation/stressValues';
@@ -509,7 +509,8 @@ export async function validate(template: SpxTemplate, opts: BridgeValidateOption
   // the contract by design.
   const unpainted = styleContractUnpainted(template);
   const merged = unpainted ? { ...benched, warnings: [...benched.warnings, unpainted] } : benched;
-  const support = scanEngineSupport(template);
+  // The package regeneration writes, not the source it read (#3199).
+  const support = scanPackagedEngineSupport(template);
   const lines = [
     ...merged.errors.map((e) => `- ERROR ${e.rule}: ${e.message}`),
     ...merged.warnings.map((w) => `- WARN ${w.rule}: ${w.message}`),

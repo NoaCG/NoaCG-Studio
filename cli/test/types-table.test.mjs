@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { typesTable } from '../dist/commands/types.js';
+import { typeDetail, typesTable } from '../dist/commands/types.js';
 
 function summary(id, fields, events, designs, neutral = true) {
   return {
@@ -164,4 +164,26 @@ test('no width means no elision - a pipe gets every id in full', () => {
   }
   // And it is exactly the table this command printed before it learned about terminals.
   assert.ok(typesTable(fixture).split('\n').some((l) => l.length > 200), 'the full table is wider than any clamp');
+});
+
+// #3201: the full table is over 30 KB, more than an agent reads in one go; `noacg types <id>`
+// prints one type with nothing elided.
+test('one type in full: every field, event and design, and the scaffold command', () => {
+  const text = typeDetail(fixture[1]);
+  for (const f of fixture[1].fields) assert.match(text, new RegExp(`^  ${f.key}  ${f.kind}`, 'm'));
+  for (const e of fixture[1].events) assert.match(text, new RegExp(`^  ${e.event}  "`, 'm'));
+  for (const d of fixture[1].designs) assert.match(text, new RegExp(`^  ${d.id}  `, 'm'));
+  assert.match(text, /^  clock  text \(clock\)/m);
+  assert.match(text, /noacg scaffold --type match-scoreboard --design neutral --out <dir>/);
+  const none = typeDetail(fixture[3]);
+  assert.match(none, /neutral scaffold: no/);
+  assert.doesNotMatch(none, /--design neutral/);
+  assert.doesNotMatch(none, /Scaffold it:/, 'no heading over no command');
+  assert.match(none, /none beyond Take, Update, Next and Out/);
+});
+
+test('the usage names the one-type form', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../src/index.ts', import.meta.url), 'utf8');
+  assert.match(source, /^  types \[<id>\] /m);
 });

@@ -61,10 +61,15 @@ window.SPXGCTemplateDefinition = {
 </script>
 ```
 
-- Fields are `f0, f1, …` in order. `title` is what the operator reads; `value` is the default.
+- Fields are named `f0, f1, …`; the list's order is the operator's, and the numbers need not
+  follow it (`scaffold --fields` numbers its text lines first), so read the ids a scaffold wrote.
+  `title` is what the operator reads; `value` is the default.
 - `ftype`: `textfield` (one line), `textarea` (a LIST - one item per line, for rows/credits/
   items; the runtime renders it), `number` (gets +/- steppers), `filelist` (an image path; with
-  `assetfolder`/`extension`), `dropdown` (with `items: [{text, value}]`), `checkbox`, `color`,
+  `assetfolder`/`extension`: SPX offers each file whose extension contains `extension`, so
+  `"png"` offers PNGs only and `""` offers every file in the folder, JPG photos included; a
+  list such as `"png,jpg"` offers nothing. An empty image is hidden: any placeholder is yours
+  to draw behind it), `dropdown` (with `items: [{text, value}]`), `checkbox`, `color`,
   `hidden` (input-only: set in the studio's Data panel, off the operator page, and never drawn
   as itself - a duration, a word source the runtime copies into a visible element).
 - **Every field `fN` maps to exactly one element `id="fN"`** that `update()` writes into. An

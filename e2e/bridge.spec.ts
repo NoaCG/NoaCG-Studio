@@ -94,7 +94,10 @@ test('the three scaffold paths validate clean with every field id in the markup'
       const dataFields = definition ? (JSON.parse(definition) as { DataFields: { field: string; value?: string }[] }).DataFields : [];
       const written = dataFields.map((f) => f.field);
       const values = dataFields.map((f) => f.value ?? '');
-      return { ok: v.ok, type: template.type, written, values, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js), drivesAccent: /machine keeps driving/.test(template.css) };
+      // #3200: what a file field lets an operator pick (SPX matches the extension as a substring).
+      const pictures = (dataFields as { ftype?: string; extension?: string }[]).filter((f) => f.ftype === 'filelist').map((f) => f.extension);
+      const saysNoPlaceholder = /no placeholder/.test(template.html);
+      return { ok: v.ok, type: template.type, written, values, pictures, saysNoPlaceholder, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js), drivesAccent: /machine keeps driving/.test(template.css) };
     };
     return {
       chassis: await run({ type: 'scoreboard', design: 'sb01', name: 'Chassis' }),
@@ -129,6 +132,10 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.neutralScorebug.drivesAccent).toBe(false);
   expect(result.typeless.type).toBe('blank');
   expect(result.typeless.fields).toEqual(['f0:textfield', 'f1:textfield', 'f2:filelist', 'f3:number']);
+  // A picture field offers JPG photos too: "" is SPX's every-file filter, and the markup says an
+  // empty picture is hidden rather than promising a placeholder the scaffold does not draw (#3200).
+  expect(result.typeless.pictures).toEqual(['']);
+  expect(result.typeless.saysNoPlaceholder).toBe(true);
   expect(result.interleaved.fields).toEqual(['f0:textfield', 'f2:number', 'f1:textfield', 'f3:number', 'f4:hidden', 'f5:dropdown']);
   expect(result.interleaved.written, 'the definition in the markup keeps the declared order too').toEqual(['f0', 'f2', 'f1', 'f3', 'f4', 'f5']);
   expect(result.repeated.written).toEqual(['f0', 'f1', 'f2']);

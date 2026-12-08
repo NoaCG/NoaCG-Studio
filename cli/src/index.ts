@@ -41,7 +41,8 @@ terminal (the optional noacg-mcp plugin adds the server). Same package either wa
 Usage: noacg <command> [options]   (add --json to any command for machine-readable output)
 
   doctor                         What browser and which NoaCG deployment (NOACG_URL) will be used.
-  types                          The graphic types NoaCG knows: fields, events, designs, neutral scaffold.
+  types [<id>]                   The graphic types NoaCG knows: fields, events, designs, neutral scaffold.
+                                 With an id, that one type in full.
   fonts                          The bundled faces: id for --font, weights, whether digits hold one width.
   fonts add "<family>" <dir>     Download a Google Fonts family into the package's fonts/ with its licence
                                  text, and add its @font-face rules to template.css. A family whose open
