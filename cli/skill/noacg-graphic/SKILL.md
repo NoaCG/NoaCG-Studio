@@ -142,7 +142,8 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
   full-frame backgrounds first and bugs and tickers last), or give each one: `--layer 10,12,20`.
 - `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
   that player (every route without it), and `--json` carries them as `nextSteps`.
-- As the MCP tool: `{ "command": "save", "paths": [ … ], "production": "…", "rundown": [ … ], "player": "obs" }`.
+- As the MCP tool: `{ "command": "save", "paths": [ … ], "production": "…", "rundown": [ … ] }`.
+  It takes no player: its steps name every route, and your report keeps the user's.
 
 ## What the save answered, and what you report
 
