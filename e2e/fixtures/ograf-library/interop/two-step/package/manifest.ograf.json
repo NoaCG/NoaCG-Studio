@@ -1,0 +1,26 @@
+{
+  "$schema": "https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json",
+  "id": "interop-two-step",
+  "version": "0.3.1",
+  "name": "Headline then detail (interop)",
+  "description": "Written for NoaCG's interop matrix in the shape of the community template packs: a manifest named manifest.ograf.json, a .js main that is not named after it, a helper module in lib/, two steps, and a refusal past the last one.",
+  "author": { "name": "NoaCG interop matrix" },
+  "main": "two-step.js",
+  "supportsRealTime": true,
+  "supportsNonRealTime": true,
+  "stepCount": 2,
+  "renderRequirements": [
+    {
+      "resolution": { "width": { "ideal": 1920 }, "height": { "ideal": 1080 } },
+      "frameRate": { "ideal": 50 },
+      "accessToPublicInternet": { "ideal": false }
+    }
+  ],
+  "schema": {
+    "type": "object",
+    "properties": {
+      "headline": { "type": "string", "title": "Headline", "default": "Results are in", "gddType": "single-line" },
+      "detail": { "type": "string", "title": "Detail", "default": "Turnout up four points", "gddType": "multi-line" }
+    }
+  }
+}

@@ -1,4 +1,4 @@
-// guards: src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/output/foreignOgraf.ts, src/export/targets/ografImport.ts, e2e/fixtures/ograf-library/**
+// guards: src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/output/foreignOgraf.ts, src/export/targets/ografImport.ts, src/control/ografOutcome.ts, src/control/ografContract.ts, e2e/fixtures/ograf-library/**
 //
 // A STRANGER'S OGRAF PACKAGE AS A LIBRARY ENTRY (docs/work-specs/playout-ograf-rundown/spec.md, E3.1,
 // AC-1): the two committed packages by two other authors import as foreign entries with their bytes
@@ -608,4 +608,45 @@ test('#791: a package laid out at 1080p fits a 720p layer whole, and is an "OGra
   assert.deepEqual(stageOf([]), [1920, 1080]);
   assert.deepEqual(stageOf([fourK]), [1920, 1080]);
   assert.deepEqual(stageOf([fourK, { resolution: fourK.resolution }]), [3840, 2160]);
+});
+
+// THE INTEROP MATRIX (#3220): packages written here in the shapes other OGraf tools produce, each
+// recorded in interop/matrix.json. Their bytes are what it pins, and the importer and the control
+// contract make of each what it records; a variant that breaks the standard is refused in its words.
+const { ografLoadData } = await load(path.join(root, 'src/control/ografOutcome.ts'));
+const MATRIX = JSON.parse(readFileSync(path.join(FIXTURES, 'interop/matrix.json'), 'utf8'));
+
+test('#3220: each interop package is the bytes the matrix pins and imports with the capabilities it records', async () => {
+  assert.deepEqual(MATRIX.packages.map((p) => p.name), ['font-lower-third', 'two-step', 'step-loop', 'nested-table', 'lottie']);
+  for (const p of MATRIX.packages) {
+    const files = fixture(`interop/${p.name}`);
+    assert.deepEqual(Object.fromEntries([...files].map(([f, b]) => [f, sha(b)]).sort()), Object.fromEntries(Object.entries(p.files).sort()), p.name);
+    assert.equal(p.origin, 'original, written here', p.name);
+    const read = await importForeignOgraf(`${p.name}.zip`, await zipOf(files, `${p.name}/`));
+    assert.ok(read?.ok, `${p.name}: ${read && read.reason}`);
+    const text = files.get(read.record.manifest).toString('utf8');
+    const manifest = JSON.parse(text);
+    const surface = contract.ografContract(manifest);
+    assert.deepEqual(
+      {
+        id: read.record.id,
+        manifest: read.record.manifest,
+        main: read.record.main,
+        fields: surface.descriptors.map((d) => [d.key, d.kind, d.label]),
+        steps: surface.steps,
+        notes: surface.notes,
+        loadData: ografLoadData(manifest),
+      },
+      p.import,
+      p.name,
+    );
+    for (const v of p.variants ?? []) {
+      const [from, to] = v.replace;
+      assert.ok(text.includes(from), `${p.name}: ${v.cell}`);
+      const changed = new Map(files).set(read.record.manifest, Buffer.from(text.replace(from, to)));
+      const refused = await importForeignOgraf(`${p.name}.zip`, await zipOf(changed, `${p.name}/`));
+      assert.equal(refused?.ok, false, `${p.name}: ${v.cell}`);
+      assert.equal(refused.reason, v.refused, `${p.name}: ${v.cell}`);
+    }
+  }
 });

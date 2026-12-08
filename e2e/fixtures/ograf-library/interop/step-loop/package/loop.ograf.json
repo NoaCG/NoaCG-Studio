@@ -1,0 +1,28 @@
+{
+  "$schema": "https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json",
+  "id": "interop-step-loop",
+  "version": "1.0.0",
+  "name": "Live bug with a looping pulse (interop)",
+  "description": "Written for NoaCG's interop matrix in the shape of marker-driven exporters: a generated graphic.mjs, a runtime in lib/, a timeline file whose markers (start, loop, next, stop) are the whole behaviour, and vendor keys for another controller beside the standard's.",
+  "author": { "name": "NoaCG interop matrix" },
+  "main": "graphic.mjs",
+  "supportsRealTime": true,
+  "supportsNonRealTime": false,
+  "stepCount": 2,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "_label": { "type": "string", "title": "Label", "default": "LIVE", "gddType": "single-line" }
+    }
+  },
+  "v_spx": {
+    "description": "Live bug (interop)",
+    "playserver": "OVERLAY",
+    "playchannel": "1",
+    "playlayer": "7",
+    "webplayout": "7",
+    "steps": "2",
+    "out": "manual",
+    "DataFields": [{ "field": "_label", "ftype": "textfield", "title": "Label", "value": "LIVE" }]
+  }
+}

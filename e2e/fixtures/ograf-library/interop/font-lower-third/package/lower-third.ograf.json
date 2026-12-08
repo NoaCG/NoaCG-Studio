@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json",
+  "id": "interop-font-lower-third",
+  "version": "1.0.0",
+  "name": "Name strap with its own font (interop)",
+  "description": "Written for NoaCG's interop matrix in the shape of the EBU example graphics: one graphic.mjs, an open shadow root, a font file beside it loaded with FontFace from import.meta.url.",
+  "author": { "name": "NoaCG interop matrix" },
+  "main": "graphic.mjs",
+  "supportsRealTime": true,
+  "supportsNonRealTime": false,
+  "stepCount": 1,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string", "title": "Name", "default": "ADA LOVELACE", "gddType": "single-line" },
+      "role": { "type": "string", "title": "Role", "default": "ANALYST", "gddType": "single-line" }
+    }
+  },
+  "renderRequirements": [{ "resolution": { "width": { "ideal": 1920 }, "height": { "ideal": 1080 } }, "frameRate": { "ideal": 50 } }]
+}

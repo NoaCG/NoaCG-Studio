@@ -1,0 +1,20 @@
+{
+  "$schema": "https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json",
+  "id": "interop-lottie",
+  "version": "1.0.0",
+  "name": "Lottie title (interop)",
+  "description": "Written for NoaCG's interop matrix in the shape of Lottie-to-OGraf exporters: a Bodymovin JSON beside a player in lib/, fields named after the animation's underscore layers, comp markers for in and out.",
+  "author": { "name": "NoaCG interop matrix" },
+  "main": "graphic.mjs",
+  "supportsRealTime": true,
+  "supportsNonRealTime": false,
+  "stepCount": 1,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "_headline": { "type": "string", "title": "_headline", "default": "Breaking", "gddType": "single-line" }
+    }
+  },
+  "renderRequirements": [{ "resolution": { "width": { "ideal": 1920 }, "height": { "ideal": 1080 } }, "frameRate": { "ideal": 25 } }],
+  "v_spx": { "playserver": "OVERLAY", "playlayer": "8", "out": "manual", "steps": "1" }
+}
