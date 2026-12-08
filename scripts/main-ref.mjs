@@ -28,7 +28,8 @@
 /**
  * @param {(args: string[]) => {ok: boolean}} run  a git runner bound to the checkout to ask in
  * @param {string} [local='main']
- * @returns {Promise<string>|string} `origin/<local>` when it exists and contains `<local>`, else `<local>`
+ * @returns {Promise<string>|string} `origin/<local>` when it exists and contains `<local>` or shares no
+ *   history with it, else `<local>`
  *
  * Falls back to the local name when there is no remote-tracking ref at all - a fresh `git init`,
  * a clone with a different remote name - because a ref that does not exist answers nothing.
@@ -45,13 +46,18 @@
 export function mainRef(run, local = 'main') {
   const remote = `origin/${local}`;
   // The runner may be sync or async and the answer follows it, so each step is chained through
-  // this rather than written twice. Three questions, in order, and the first `no` ends it.
+  // this rather than written twice. Each answer either decides or asks the next question.
   const then = (value, next) => (value instanceof Promise ? value.then(next) : next(value));
   return then(run(['rev-parse', '--verify', '--quiet', remote]), (hasRemote) => {
     if (!hasRemote.ok) return local;
     return then(run(['rev-parse', '--verify', '--quiet', local]), (hasLocal) => {
       if (!hasLocal.ok) return remote;
-      return then(run(['merge-base', '--is-ancestor', local, remote]), (behind) => (behind.ok ? remote : local));
+      return then(run(['merge-base', '--is-ancestor', local, remote]), (behind) => {
+        if (behind.ok) return remote;
+        // No shared history at all (an old copy from before the remote history restarted, or a
+        // shallow clone): the local branch says nothing about what landed (#2324).
+        return then(run(['merge-base', local, remote]), (shared) => (shared.ok ? local : remote));
+      });
     });
   });
 }

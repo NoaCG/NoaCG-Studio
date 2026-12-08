@@ -22,8 +22,21 @@ test('the local branch wins when it is not behind, so nothing changes for a chec
     'rev-parse --verify --quiet origin/main': true,
     'rev-parse --verify --quiet main': true,
     'merge-base --is-ancestor main origin/main': false,
+    'merge-base main origin/main': true,
   });
   assert.equal(mainRef(run), 'main');
+});
+
+test('a local branch with no history in common with origin/main answers origin/main (#2324)', () => {
+  // An old copy from before the remote history restarted, or a shallow clone: it can say nothing
+  // about what has landed, and answering it made review-request and stamp refuse.
+  const run = runner({
+    'rev-parse --verify --quiet origin/main': true,
+    'rev-parse --verify --quiet main': true,
+    'merge-base --is-ancestor main origin/main': false,
+    'merge-base main origin/main': false,
+  });
+  assert.equal(mainRef(run), 'origin/main');
 });
 
 test('no local branch answers origin/main, because a CI checkout of a feature branch has none', () => {

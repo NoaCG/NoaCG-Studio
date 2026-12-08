@@ -16,6 +16,7 @@ import { writeCliCredentialsEnv } from './cli-credentials-env.mjs';
 import { readHookInput } from './lib.mjs';
 import { HOME_RELATIVE_PATH } from '../orchestrator-home.mjs';
 import { reattachMainIfSafe } from '../reattach-main.mjs';
+import { realignStaleMain } from '../stale-main.mjs';
 import { formatActivity, formatBranches, scanActivity } from '../worktree-activity.mjs';
 import { cleanupStateDir, sweepEmptyLeftoverFolders, triggerUnattendedSweep, worktreeRoots } from '../worktree-cleanup-lib.mjs';
 
@@ -50,6 +51,14 @@ const { removed } = sweepEmptyLeftoverFolders({
 });
 for (const dir of removed) {
   console.log(`Cleaned up an empty leftover worktree folder: ${dir}`);
+}
+
+// A cloud container can carry a local `main` with no history in common with origin/main, or one
+// behind it (#2324). Realign it first, in this process, so the reattach below never races it.
+// Cloud only: locally the primary checkout is where landings and sweeps work. Never throws.
+if (process.env.CLAUDE_CODE_REMOTE === 'true') {
+  const line = realignStaleMain(roots[0], { source: input?.source ?? 'startup' });
+  if (line) console.log(line);
 }
 
 // Keep the primary checkout on `main` - it is our canonical main worktree. The client parks
