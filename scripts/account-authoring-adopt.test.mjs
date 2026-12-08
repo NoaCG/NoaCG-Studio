@@ -23,9 +23,67 @@ const bundle = await rolldown({ input: entry, platform: 'node', plugins: [rawSuf
 const { output } = await bundle.generate({ format: 'esm', codeSplitting: false });
 await bundle.close();
 const code = output[0].code;
+// Node's own BroadcastChannel would keep the test process alive; one tab needs none.
+globalThis.BroadcastChannel = undefined;
 
-/** A fresh page with a signed-out library in localStorage (no IndexedDB), and its own store. */
-async function page(name) {
+/**
+ * Just enough IndexedDB for the durable store: one object store, transactions that complete on a
+ * later task, and a switch that makes the next library move's transaction abort.
+ */
+function fakeIndexedDb() {
+  const data = new Map();
+  const control = { failNextMove: false, data };
+  const later = (fn) => setTimeout(fn, 0);
+  const db = {
+    objectStoreNames: { contains: () => true },
+    createObjectStore: () => {},
+    close: () => {},
+    transaction: () => {
+      const writes = [];
+      let aborted = false, cursorRequested = false;
+      const tx = {
+        error: null,
+        abort: () => { aborted = true; },
+        objectStore: () => ({
+          get: (key) => {
+            const request = { result: undefined };
+            later(() => { request.result = data.get(key); request.onsuccess?.(); });
+            return request;
+          },
+          put: (value, key) => { writes.push([key, value]); },
+          delete: (key) => { writes.push([key, undefined]); },
+          openCursor: () => {
+            cursorRequested = true;
+            const request = { result: null };
+            later(() => request.onsuccess?.());
+            return request;
+          },
+        }),
+      };
+      later(() => later(() => {
+        if (cursorRequested && control.failNextMove) {
+          control.failNextMove = false;
+          aborted = true;
+        }
+        if (aborted) { tx.error = new Error('aborted'); tx.onabort?.(); return; }
+        for (const [key, value] of writes) value === undefined ? data.delete(key) : data.set(key, value);
+        tx.oncomplete?.();
+      }));
+      return tx;
+    },
+  };
+  const indexedDB = {
+    open: () => {
+      const request = { result: db };
+      later(() => { request.onupgradeneeded?.(); request.onsuccess?.(); });
+      return request;
+    },
+  };
+  return { indexedDB, control };
+}
+
+/** A fresh page with a signed-out library and its own store, over IndexedDB when given one. */
+async function page(name, idb) {
   const window = new EventTarget();
   const kept = new Map([['spx-gfx-shows', '[]']]);
   globalThis.window = window;
@@ -38,7 +96,13 @@ async function page(name) {
   };
   const file = path.join(dir, `${name}.mjs`);
   writeFileSync(file, code);
+  if (idb) globalThis.indexedDB = idb.indexedDB;
+  else delete globalThis.indexedDB;
   const store = await import(pathToFileURL(file).href);
+  if (idb) {
+    await store.hydrateDurableStore();
+    assert.equal(store.isDurableStoreActive(), true, 'the store runs on the IndexedDB stand-in');
+  }
   const heard = [];
   window.addEventListener('noacg-account-authoring', () => heard.push(store.canAuthorAccount()));
   return { store, heard, kept };
@@ -63,4 +127,33 @@ test('adopting while editing is allowed sends no authoring event', async () => {
   assert.equal(await store.adoptSignedOutLibrary('acct'), true);
   assert.equal(store.canAuthorAccount(), true);
   assert.deepEqual(heard, []);
+});
+
+test('over IndexedDB, the move tells the readers as it starts', async () => {
+  const idb = fakeIndexedDb();
+  const { store, heard } = await page('idb-paused', idb);
+  store.setAccountAuthoringEnabled(false);
+  heard.length = 0;
+
+  const adopted = store.adoptSignedOutLibrary('acct');
+  assert.deepEqual(heard, [false], 'told as the move starts, before it lands');
+  assert.equal(await adopted, true);
+  assert.deepEqual(heard, [false]);
+  assert.equal(idb.control.data.get('spx-gfx-shows@acct'), '[]');
+  assert.equal(idb.control.data.has('spx-gfx-shows'), false);
+});
+
+test('over IndexedDB, a failed move back to the signed-out library tells the readers again', async () => {
+  const idb = fakeIndexedDb();
+  const { store, heard } = await page('idb-failed', idb);
+  store.setAccountAuthoringEnabled(false);
+  heard.length = 0;
+
+  idb.control.failNextMove = true;
+  assert.equal(await store.adoptSignedOutLibrary('acct'), false);
+  assert.equal(store.libraryInUse(), null);
+  assert.equal(store.canAuthorAccount(), true);
+  assert.deepEqual(heard, [false, true], 'the pause, then the signed-out library open again');
+  assert.equal(idb.control.data.get('spx-gfx-shows'), '[]');
+  assert.equal(idb.control.data.has('spx-gfx-shows@acct'), false);
 });
