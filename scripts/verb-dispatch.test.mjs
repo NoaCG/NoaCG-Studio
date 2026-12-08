@@ -302,3 +302,8 @@ test("a panel's Play now on a cue on air whose Take is still out is refused, as 
   assert.equal(judgePress(pressOf('trigger-cue'), settled, settled, RUNS), null);
   assert.equal(decideVerb('trigger-cue', press({ cue: 'v1' }), view()).do, 'trigger');
 });
+
+test('Play now on an OBS cue goes while the CasparCG or vMix server is down', () => {
+  const obs = view({ bridgeDown: true }, { playsOnObs: (c) => c.id === 'v1' });
+  assert.equal(decideVerb('trigger-cue', press({ cue: 'v1' }), obs).refused, null);
+});

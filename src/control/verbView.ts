@@ -56,6 +56,9 @@ export interface VerbInputs {
   selectedVmix?: boolean;
   /** The Bridge has answered, and not with ok. */
   bridgeDown: boolean;
+  /** Every server cue of the selection plays on OBS (control/obsCues.ts `obsOnly`): the CasparCG or
+   *  vMix server's status does not hold its Take, since OBS answers for itself when it is sent. */
+  obsOnly?: boolean;
   /** Why the selected cue's Take would not go, or null. */
   takeBlocked: string | null;
   /** A graphic is selected and its machine can advance from where it reports. */
@@ -127,7 +130,8 @@ export function verbView(input: VerbInputs): VerbView {
   const spaceNext = spaceAction(input.spaceMode, { live: selectedCueIsLive, previewed: selectedCueStaged });
   /** A server cue cannot be taken while the server is off or the Bridge says it is not there. */
   const serverCueOn = input.serverCueOn ?? (selectedCue ? !serverCueOffRefusal(selectedCue, input.casparOn) : true);
-  const canTake = !!selectedCue && serverCueOn && !(isServerCue(selectedCue) && input.bridgeDown);
+  const serverDown = input.bridgeDown && !input.obsOnly;
+  const canTake = !!selectedCue && serverCueOn && !(isServerCue(selectedCue) && serverDown);
   const nextMoves = input.advances || (selectedPlayoutLive && input.selectedItemKind === 'template');
 
   const folderUp = !!folder && folder.up;
@@ -147,7 +151,7 @@ export function verbView(input: VerbInputs): VerbView {
   const folderSpace = spaceAction(input.spaceMode, { live: folderUp, previewed: true });
   /** A folder with a server cue in it waits while the Bridge says the server is not there; a
    *  One-by-one folder's step asks it of the cue it takes. */
-  const folderCanTake = !!step || !folder?.serverMembers || !input.bridgeDown;
+  const folderCanTake = !!step || !folder?.serverMembers || !serverDown;
 
   let take: TakeButton;
   if (folder && step) {

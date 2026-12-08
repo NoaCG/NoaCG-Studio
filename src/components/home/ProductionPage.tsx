@@ -117,7 +117,7 @@ import { offlineServerItems, serverFilesCheck, serverFilesKey, startBridgeWatch,
 import { trimBreaks } from '../../control/trimEffects';
 import NormalizeAllDialog from './NormalizeAllDialog';
 import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlocker as directBlockerOf, stepBlocker as stepBlockerOf, takeBlockerFor as takeBlockerOf, type SlotRules, type TakeContext } from '../../control/takeBlockers';
-import { obsCueRefusal, obsSetUp, sameObsItem } from '../../control/obsCues';
+import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
 import { createMarkWaits } from '../../control/markWaits';
@@ -3615,8 +3615,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     editTarget,
     previewCueId: previewCue?.id ?? null,
     casparOn,
-    // The Bridge status is the CasparCG or vMix server's; an OBS cue's send says its own trouble.
-    bridgeDown: bridgeDown && selectedPlayoutItem?.adapter !== 'obs',
+    bridgeDown,
+    obsOnly: obsOnly(selectedFolder ? enabledHeldMembers : selectedCue ? [selectedCue] : [], playoutItemFor),
     takeBlocked: selectedTakeBlocked,
     selectedTaking,
     advances,
@@ -3743,8 +3743,12 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       : serverCueAdapterMismatch(cue, takeContext);
     if (mismatch) return { ok: false, note: `${label} was not sent: ${mismatch}`, accepted: [] };
     const vmix = item.adapter === 'vmix';
-    const canSendObs = () => pageCanDispatch() &&
-      sameObsItem(loadShows().find(s => s.id === id)?.playoutItems?.find(i => i.id === item.id), item);
+    const canSendObs = () => obsCueMaySend({
+      pageAlive: pageCanDispatch(),
+      acceptedAllOut,
+      saved: loadShows().find(s => s.id === id)?.playoutItems?.find(i => i.id === item.id),
+      pressed: item,
+    });
     const { vmixCut } = options;
     const vmixSettings = vmix ? vmixCut?.settings ?? loadPlayoutSettings() : null;
     const pairing = vmixCut?.pairing ?? serverPlayout.vmixBinding();
@@ -4461,6 +4465,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       onAirNow: cueOnAirNow,
       stepBlocked: stepBlocker,
       directBlocked: directBlocker,
+      playsOnObs: (cue: ShowCue) => playsOnObs(cue, playoutItemFor),
       ownership: serverPlayout.ownership.get,
       timing: serverPlayout.timing.get,
       justTook: bounce.justTook,

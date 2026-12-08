@@ -263,3 +263,11 @@ test('a held One-by-one folder part way through: the panel is told the cue a pre
   // At its end: no next cue.
   assert.deepEqual(step({ stepped: true, up: true, step: { kind: 'top', off: ['c2'] } }), { next: null, started: true, up: true });
 });
+
+test('a selection whose server cues all play on OBS is not held up by the CasparCG or vMix server being down', () => {
+  // OBS has its own connection: its send says its own trouble (control/obsCues.ts).
+  assert.equal(verbView(inputs({ selectedCue: v1, selectedGraphic: null, bridgeDown: true, obsOnly: true })).take.disabled, false);
+  assert.equal(verbView(held(folder({ serverMembers: true }), { bridgeDown: true, obsOnly: true })).take.disabled, false);
+  // The view still says the server is down, for whatever reads the status.
+  assert.equal(verbView(inputs({ selectedCue: v1, selectedGraphic: null, bridgeDown: true, obsOnly: true })).bridgeDown, true);
+});

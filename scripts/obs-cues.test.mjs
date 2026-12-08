@@ -1,4 +1,4 @@
-// guards: src/control/obsCues.ts, src/model/shows.ts, src/control/playoutLink.ts, src/control/takeBlockers.ts, src/control/bridgeWatch.ts, src/control/serverVerbs.ts
+// guards: src/control/obsCues.ts, src/control/serverPlayout.ts, src/model/shows.ts, src/control/playoutLink.ts, src/control/takeBlockers.ts, src/control/bridgeWatch.ts, src/control/serverVerbs.ts
 //
 // OBS CUES (docs/work-specs/bridge-obs-adapter/spec.md, Setup step 5; issue #3064): a NoaCG graphic
 // already in OBS, picked From OBS... and cued in the rundown. Pinned here, against a faked Bridge:
@@ -11,7 +11,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { obsCueRefusal, sameObsItem } = await import('../src/control/obsCues.ts');
+const obsCues = await import('../src/control/obsCues.ts');
+const { obsCueRefusal, sameObsItem } = obsCues;
 const { addPlayoutItems, loadShows, productionPlayoutSystem, setPlayoutItemChannel, setPlayoutItemLayer } = await import('../src/model/shows.ts');
 const { actObsCue, itemSlot, listObsGraphics, MIN_PLAYOUT_V, PLAYOUT_DEFAULTS } = await import('../src/control/playoutLink.ts');
 const { serverCueOffRefusal, serverCueAdapterMismatch } = await import('../src/control/takeBlockers.ts');
@@ -248,3 +249,38 @@ test('a saved production without OBS items loads and saves byte for byte as befo
   assert.equal(JSON.stringify(p1.playoutItems), JSON.stringify(before[0].playoutItems));
   assert.equal(p1.cues.length, 4);
 }));
+
+test('an All out accepted before the page went away still cuts its OBS cues; nothing else sends from a gone page', () => {
+  const maySend = obsCues.obsCueMaySend;
+  assert.equal(typeof maySend, 'function');
+  assert.equal(maySend({ pageAlive: true, acceptedAllOut: false, saved: lower, pressed: lower }), true);
+  assert.equal(maySend({ pageAlive: false, acceptedAllOut: false, saved: lower, pressed: lower }), false);
+  assert.equal(maySend({ pageAlive: false, acceptedAllOut: true, saved: lower, pressed: lower }), true);
+  // Even then, only to the source the cue still names.
+  assert.equal(maySend({ pageAlive: false, acceptedAllOut: true, saved: { ...lower, obs: { scene: 'Game', source: 'Lower 2' } }, pressed: lower }), false);
+});
+
+test('a Take OBS may have done without an answer is held as up, so Out and All out still reach its source', async (t) => {
+  let answer = { ok: true, v: 2, raw: 'sent', generation: 1, session: 'b1', instance: 'b1.1' };
+  const requests = fakeBridge(t, { '/act': () => answer });
+  const cues = [cue('c1', 'o1')];
+  const items = [lower];
+  const { members } = rundownView({ cues, folders: [] });
+  const rundown = { cues, items, folders: [], members, places: throughPlaces(cues, items, []), itemOf: (c) => items.find((i) => i.id === c.sourceId) ?? null, slots: { itemSlot, folderSlot: () => ({ adapter: 'casparcg', channel: 1, layer: 10 }) } };
+  const store = createServerPlayoutStore();
+  store.apply((parts) => ({ ...parts, ownership: NO_OWNERSHIP }));
+  const io = { act: async (s, action) => (await actObsCue(s, action, () => true)) ?? { state: 'config', detail: 'x' }, loadSettings: () => SETTINGS, now: () => 1, wake: () => {}, flush: async () => {}, cueView: () => ({ values: {} }) };
+  const run = (verb) => runAndRecord(store, io, { cue: cues[0], item: lower, verb, label: verb, blocked: null, readable: false, rundown });
+
+  answer = { ok: true, v: 2 }; // an answer that says nothing clear
+  const take = await run('take');
+  assert.equal(take.ok, false);
+  assert.equal(take.uncertain, true);
+  assert.match(take.note, /sent but not confirmed/);
+  assert.deepEqual(store.ownership.get().onAir.o1?.slot, { adapter: 'obs', scene: 'Game', source: 'Lower' });
+
+  answer = { ok: true, v: 2, raw: 'sent', generation: 2, session: 'b1' };
+  assert.equal((await run('out')).ok, true);
+  assert.deepEqual(requests.at(-1).body.action, { verb: 'out', slot: { adapter: 'obs', scene: 'Game', source: 'Lower' }, item: { kind: 'template', name: 'Lower third' } });
+  assert.deepEqual(store.ownership.get().onAir, {});
+});
