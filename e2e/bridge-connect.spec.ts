@@ -1380,7 +1380,7 @@ test('a slot that cannot be read is never loaded over, and a double press loads 
   // The header offers no Load for a slot it cannot read, and the panel's Load sends nothing.
   await expect(page.getByTestId('playout-action-slot').getByTestId('caspar-load')).toHaveCount(0);
   await slot.getByTestId('caspar-put-on-air').click();
-  await expect(page.getByTestId('production-note')).toContainText('Load on 2-30 was not sent: cannot read 2-30');
+  await expect(page.getByTestId('production-note')).toContainText('Load on CasparCG was not sent: cannot read 2-30');
   expect(bridge.actions).toEqual([]);
   // Readable again: two quick presses put the output on the slot once.
   bridge.refuseState = false;
@@ -1543,7 +1543,7 @@ test('a failure to air is reported, and never as a success', async ({ page }) =>
   await publishedProduction(page);
   const slot = page.getByTestId('production-status-panel').getByTestId('caspar-slot');
   await slot.getByTestId('caspar-put-on-air').click();
-  await expect(page.getByTestId('production-note')).toContainText('Load on 1-20 failed: CasparCG could not open the NoaCG output page on 1-20 (404 PLAY FAILED).');
+  await expect(page.getByTestId('production-note')).toContainText('Load on CasparCG failed: CasparCG could not open the NoaCG output page on 1-20 (404 PLAY FAILED).');
   expect(bridge.actions).toHaveLength(1);
   await expect(slot).toContainText('Empty');
   await expect(slot).not.toContainText(/Loaded|Loading/);

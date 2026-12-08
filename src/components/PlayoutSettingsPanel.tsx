@@ -280,12 +280,14 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
   // The fold opens by itself when the setup leaves the defaults or needs attention, including
   // when NoaCG Bridge hands this browser a studio's setup after the dialog opened; the operator
   // may still close it.
-  const needsChannels = !sameStudio(studioOf(settings), DEFAULT_STUDIO) || duplicateChannels.length > 0 || notOnServer.length > 0;
-  const [moreOpen, setMoreOpen] = useState(needsChannels);
-  const [neededBefore, setNeededBefore] = useState(needsChannels);
-  if (needsChannels !== neededBefore) {
-    setNeededBefore(needsChannels);
-    if (needsChannels) setMoreOpen(true);
+  // A warning opens it again even after the operator closed it, so it is never read folded away.
+  const customised = !sameStudio(studioOf(settings), DEFAULT_STUDIO);
+  const warned = duplicateChannels.length > 0 || notOnServer.length > 0;
+  const [moreOpen, setMoreOpen] = useState(customised || warned);
+  const [seen, setSeen] = useState({ customised, warned });
+  if (customised !== seen.customised || warned !== seen.warned) {
+    setSeen({ customised, warned });
+    if ((customised && !seen.customised) || (warned && !seen.warned)) setMoreOpen(true);
   }
   const channelOptions = [...new Map(settings.channels.map((row) => [row.channel, row] as const)).values()];
 

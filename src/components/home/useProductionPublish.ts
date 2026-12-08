@@ -321,7 +321,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
       // A Bridge that reads slots but could not read this one cannot say whether another
       // production is there, so nothing is replaced on a guess.
       if (!reading.reply && slotReadable) {
-        setNote(`Load on ${where} was not sent: cannot read ${where}. ${reading.result.detail}`.trim());
+        setNote(`Load on CasparCG was not sent: cannot read ${where}. ${reading.result.detail}`.trim());
         return;
       }
       const slug = new URL(url).searchParams.get('production');
@@ -334,7 +334,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
     }
     setReplaceAsk(false);
     const result = await sendLoad(settings, url);
-    if (result && result.state !== 'ok') setNote(`Load on ${where} failed: ${playoutTrouble(result, slotOf(settings), { kind: 'output' })}`);
+    if (result && result.state !== 'ok') setNote(`Load on CasparCG failed: ${playoutTrouble(result, slotOf(settings), { kind: 'output' })}`);
   });
   /** LOAD THE LOST OUTPUT AGAIN (control/bridgeWatch.ts decides when, issue #1657): the load alone,
    *  under Load's own guard, so it never goes beside the operator's Load or Unload. No note: the
@@ -595,12 +595,12 @@ export function publishFacts(state: ProductionPublishState, io: {
   /** The CasparCG slot is this page's to show and act on: published, switched on, and the Bridge
    *  paired and answering. The header's Load and the panel's slot row read the same gate. */
   const slotInPlay = started && casparOn && playoutIsConfigured && bridgeOk;
-  /** THE ONE ACTION SLOT (D1): Publish before the first publish, then whichever is due first -
-   *  loading this production on its CasparCG slot, then publishing changes that renderers draw. The
-   *  panel lists every due action. */
   /** Where the output plays, for a tooltip: the main path names CasparCG, not a channel and
    *  layer (#2125). Those are a Playout settings detail, defaulted to 1-20. */
   const slotTitle = `On ${channelTitle(playoutSettings, playoutSettings.channel)}, layer ${playoutSettings.layer}`;
+  /** THE ONE ACTION SLOT (D1): Publish before the first publish, then whichever is due first -
+   *  loading this production on its CasparCG slot, then publishing changes that renderers draw. The
+   *  panel lists every due action. */
   const loadDue = slotInPlay && !!outputSlot && outputSlot.holds !== 'ours' && outputSlot.holds !== 'unreadable' && outputSlot.holds !== 'failed' && !replaceAsk;
   const headerAction: { label: string; testId: string; run: () => void; primary?: boolean; title?: string; unavailable?: boolean } | null = !started
     ? {
