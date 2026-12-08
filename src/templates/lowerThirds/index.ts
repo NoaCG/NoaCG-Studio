@@ -94,6 +94,8 @@ import { lt67 } from './lt67';
 import { lt68 } from './lt68';
 import { lt69 } from './lt69';
 import { lt70 } from './lt70';
+import { lt71 } from './lt71';
+import { lt72 } from './lt72';
 
 
 /** The matrix above, in browse order: the generalist straps, grouped by style family. */
@@ -120,6 +122,7 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   lt24, // Credential Strap — five inputs: two headlines over a ruled meta band
   lt18, // Line Handle — compact minimal social mark (social-handle type, minimal)
   lt60, // Lowercase Quiet - no capitals, no accent bar: weight and a hairline carry it
+  lt72, // Hanging Badge - an event name badge on a clip: event header band, centred name, swings in
   // Editorial (the magazine / newsroom voice: rules, kickers, printed hierarchy)
   lt25, // Masthead — a rule across the top, name, tracked accent kicker
   lt26, // Byline — publication kicker printed above the name and role
@@ -167,6 +170,7 @@ const GENERAL_LOWER_THIRDS: TemplateVariant[] = [
   lt49, // Glass Board — logo well + four lines, the remote-guest board
   lt16, // Frost Handle — compact glass social mark (social-handle type, glass)
   lt64, // Portrait Column - the tall side panel: a standing column with the name stacked down it
+  lt71, // Leader Callout - a ring over the person, a leader line down to a compact label
   lt56, // Frost Call — frosted call-to-action pill (call-to-action type, glass)
 ];
 
