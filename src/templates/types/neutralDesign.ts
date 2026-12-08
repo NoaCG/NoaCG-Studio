@@ -352,10 +352,12 @@ function neutralScoreboardVariant(type: GraphicType): TemplateVariant {
  * colours, an event card) and the assembler lets a design own its fields (`SbDesign.fields`) -
  * so the neutral design declares exactly the type's fields, pairs its line fields into rows of
  * two (team + score reads naturally; an odd count just ends with a single), draws a visible
- * element for every `data` field, a hidden source for every `hidden` one, an image for a logo,
- * and an empty node for every other part the type requires (`.scoreboard-clock`,
- * `.scoreboard-pip`, `#scoreboard-periods` - the runtime hooks the type's machine and the
- * match-clock wire expect to find).
+ * element for every text `data` field, an image for a logo or image field, a hidden source for
+ * every `hidden` one and for what a runtime reads rather than airs (club colours, the period
+ * breakdown), and an empty node for every other part the type requires (`.scoreboard-pip`,
+ * `#scoreboard-periods` - the runtime hooks the type's machine and the match-clock wire expect
+ * to find). The clock FIELD is itself the `.scoreboard-clock` element, so the time on air is the
+ * one the match clock ticks (#3196).
  */
 function neutralScoreboardDesign(type: GraphicType): SbDesign {
   const p = type.structure.prefix; // 'scoreboard'
