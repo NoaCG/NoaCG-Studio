@@ -44,10 +44,9 @@
 // for an envelope made for another schema than the published one, as this page refuses it
 // ("made for another version", `typedValuesFault`) and says so. Neither writes until a new Take.
 // So a Take is marked only when the published panel names this page's declared schema for that
-// graphic (`schemaPublished`, #3287). The page holds each graphic's published `typedSchema` from the
-// boot read and reads the panel again once it knows of a newer publish, its own or another page's
-// (that page's announced version, an output's). A Take made between a re-import and its publish, or
-// before that read lands, is this page's to follow; its next send after it hands it over.
+// graphic (`schemaPublished`, #3287; control/publishedSchemas.ts holds the panel the page knows). A
+// Take made between a re-import and its publish, or before the page has read the newest publication,
+// is this page's to follow; its next send after that hands it over.
 //
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
@@ -181,38 +180,6 @@ export interface TypedMarkFacts {
  *  to the server at its next send. */
 export function serverFollowMark(facts: TypedMarkFacts): TypedFollowMark | null {
   return facts.published && facts.serverFollows && !facts.optimistic && facts.schemaPublished ? typedFollowMark(facts.declared) : null;
-}
-
-/** What this page knows of the published panel's typed schemas (#3287): each graphic's entry, read
- *  at publication `n`. An entry without `typedSchema` came from a build before 0143. */
-export interface PublishedSchemas {
-  n: number;
-  entries: ReadonlyMap<string, { typedSchema?: string | null }>;
-}
-
-/** The published schemas a panel read at publication `n` holds (its first entry per graphic, as
- *  the server reads it). */
-export function readPublishedSchemas(n: number, panel: readonly { name: string; typedSchema?: string | null }[]): PublishedSchemas {
-  const entries = new Map<string, { typedSchema?: string | null }>();
-  for (const g of panel) if (!entries.has(g.name)) entries.set(g.name, g);
-  return { n, entries };
-}
-
-/** The newer of two reads: a read that lands after a newer one never puts an older panel back. */
-export function newerSchemas(held: PublishedSchemas | null, read: PublishedSchemas): PublishedSchemas {
-  return held && held.n > read.n ? held : read;
-}
-
-/** Whether the server would follow this declaration of `graphic` (migration 0143): the panel read is
- *  of the newest publication the page knows (`newest`), and its entry for the graphic carries this
- *  declaration's schema, or no `typedSchema` at all (published by an older build, followed as
- *  before). Anything unknown is false: the page then follows the graphic itself. */
-export function schemaPublished(known: PublishedSchemas | null, newest: number | null, graphic: string, declared: DeclaredRead): boolean {
-  if (!known || (newest !== null && newest > known.n)) return false;
-  const entry = known.entries.get(graphic);
-  if (!entry) return false;
-  if (!Object.prototype.hasOwnProperty.call(entry, 'typedSchema')) return true;
-  return declared.status === 'ok' && !!declared.fields && entry.typedSchema === declared.description.schema;
 }
 
 /** A Take's or an Update's typed send with the server's mark when the server takes its follow, or
