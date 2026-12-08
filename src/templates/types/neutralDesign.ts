@@ -752,7 +752,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
           return [];
         }
         if (f.kind === 'image') {
-          return `        <!-- ${f.label} (${id}) — an image path; empty hides the element (no placeholder). -->\n` +
+          return `        <!-- ${f.label} (${id}): an image path. Empty hides the element; there is no placeholder. -->\n` +
             `        <img id="${id}" class="${p}-logo" alt="" />`;
         }
         return `        <!-- ${f.label} (${id}) — SPX writes this field's value straight into the element. -->\n` +
