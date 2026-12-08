@@ -43,7 +43,9 @@ const near = (a, b, tolerance = 1e-3) => a === b || Math.abs(a - b) <= tolerance
 
 test('only a recognized generated interpreter upgrades when its first anchor track is written', () => {
   const original = fixture();
-  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), '8ba07fa2bb063', 'unkeyed emission keeps the shared interpreter bytes');
+  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), 'a17c365443f79', 'unkeyed emission keeps the shared interpreter bytes');
+  // The publish gate reads any http URL in a graphic's script as a dependency on the network.
+  assert.doesNotMatch(ANIM_INTERPRETER_JS, /\bhttps?:\/\//i, 'the shared interpreter names no URL');
   const generated = `var outside = 'keep';\n${emitAnimRegion(original)}\nvar tail = 'keep';`;
   assert.equal(runtime.canWriteAnchorData(generated), true);
   assert.equal(writeOutData(generated, original), generated, 'unrelated source retains the original body');

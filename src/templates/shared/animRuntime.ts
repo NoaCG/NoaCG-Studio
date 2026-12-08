@@ -1002,7 +1002,9 @@ function noacgCanonicalPath(group, targetId) {
 // element, and the attribute as it stands where none did, since a design's own code may place a
 // layer through it too.
 function noacgNoteDrawn(element) {
-  if (element.namespaceURI !== 'http://www.w3.org/2000/svg') return false;
+  // Inside an <svg>: the elements GSAP moves through the attribute. The outermost <svg> it moves
+  // through CSS, as it does HTML.
+  if (!element.ownerSVGElement) return false;
   // GSAP's own record: it has read or written this transform since the element was last cleared.
   var cache = element._gsap;
   if (!cache || !('x' in cache) || cache.uncache) element.__noacgDrawn = element.getAttribute('transform');

@@ -121,7 +121,7 @@ export function resetGraphicInline(w: SimWindow): void {
   // is the same rule on the same note, so the two resets agree on one document.
   for (const el of [root, ...root.querySelectorAll('*')]) {
     const noted = el as Element & { _gsap?: { uncache?: number }; __noacgDrawn?: string | null; style?: CSSStyleDeclaration };
-    const svg = el.namespaceURI === 'http://www.w3.org/2000/svg';
+    const svg = !!(el as Partial<SVGElement>).ownerSVGElement;
     const cache = noted._gsap;
     if (svg && (!cache || !('x' in cache) || cache.uncache)) noted.__noacgDrawn = el.getAttribute('transform');
     w.gsap.set(el, { clearProps: 'all' });
