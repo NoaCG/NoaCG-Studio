@@ -34,13 +34,12 @@ const PITCH = round((1464 / 4920) * 100);
 const LEAD = 0.75;
 
 /** The pull-down, added to the preset's Enter and Out. The preset's window and plate tracks are
- *  replaced; its stage tracks keep their own clock and its line tracks wait for the strip. */
+ *  replaced; its stage's Enter tracks keep their own clock and its line tracks wait for the strip. */
 function pullDown(data: AnimData): AnimData {
   const edit = editableSteps(data);
   if (!edit) return data;
   const { steps, enter, out } = edit;
   const stage = enter.layers['.frame-box'];
-  const stageOut = out.layers['.frame-box'];
 
   enter.layers = delayed(enter, LEAD);
   delete enter.layers['.frame-window'];
@@ -58,7 +57,9 @@ function pullDown(data: AnimData): AnimData {
   };
   enter.duration = round(Math.max(enter.duration + LEAD, 0.95));
 
-  out.layers = stageOut ? { '.frame-box': stageOut } : {};
+  // The preset's stage exit is dropped: a stage that fades by itself would hide the design's
+  // own exit, which is the part that says what shape this is.
+  out.layers = {};
   out.layers['.frame-plate'] = {
     opacity: [{ time: 0, value: 1 }, { time: 0.14, value: 0 }],
   };

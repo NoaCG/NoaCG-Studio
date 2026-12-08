@@ -4,8 +4,9 @@
 // WINDOW GEOMETRY, in 1920 x 1080 design pixels - put the camera source here:
 //   x 360 - y 96 - width 1200 - height 675  (a 16:9 window inside the safe area)
 // The interior is transparent. The bubble's rim, its ink outline and its tail sit OUTSIDE that
-// rectangle except a 4px inner ink line that overlaps the picture's edge; the name label
-// overlays the window's lower-left corner, the way any nameplate does.
+// rectangle except a 4px inner ink line that overlaps the picture's edge. The name label sits
+// under the bubble at the tail's tip (its bottom edge 80 px up from the frame's foot), and a
+// long name wraps upward over the bubble's lower-left corner.
 //
 // The gap it answers: every other frame is a rectangle with a nameplate, either surrounded by
 // brackets and keylines or cut into a matte. None says WHO IS TALKING by its shape. A bubble
@@ -31,8 +32,8 @@ import { defineFrameVariant } from './shared';
 const LEAD = 0.5;
 
 /** The pop, added to the preset's Enter and Out. The preset's window and plate tracks are
- *  replaced (this design moves them itself); its stage and line tracks are kept, the lines
- *  delayed until the label has been stuck on. */
+ *  replaced (this design moves them itself). The stage's Enter tracks and the line tracks are
+ *  kept, the lines delayed until the label has been stuck on. */
 function popMotion(data: AnimData): AnimData {
   const edit = editableSteps(data);
   if (!edit) return data;
@@ -40,7 +41,6 @@ function popMotion(data: AnimData): AnimData {
   // A slide preset's stage travel stays on its own clock: it carries the whole bubble while it
   // pops, rather than holding it hidden until the lines start.
   const stage = enter.layers['.frame-box'];
-  const stageOut = out.layers['.frame-box'];
 
   enter.layers = delayed(enter, LEAD);
   delete enter.layers['.frame-window'];
@@ -59,9 +59,11 @@ function popMotion(data: AnimData): AnimData {
     scale: [{ time: 0.3, value: 1.18 }, { time: 0.5, value: 1, ease: 'power3.out' }],
     opacity: [{ time: 0.3, value: 0 }, { time: 0.34, value: 1 }],
   };
-  enter.duration = round(Math.max(enter.duration + LEAD - 0.2, 0.5));
+  enter.duration = round(Math.max(enter.duration + LEAD, 0.5));
 
-  out.layers = stageOut ? { '.frame-box': stageOut } : {};
+  // The preset's stage exit is dropped: a stage that fades by itself would hide the design's
+  // own exit, which is the part that says what shape this is.
+  out.layers = {};
   out.layers['.frame-plate'] = {
     rotation: [{ time: 0, value: 0 }, { time: 0.16, value: -6, ease: 'power2.in' }],
     opacity: [{ time: 0, value: 1 }, { time: 0.16, value: 0, ease: 'power1.in' }],
@@ -73,7 +75,7 @@ function popMotion(data: AnimData): AnimData {
   out.layers['.frame-tail'] = {
     scale: [{ time: 0.3, value: 1 }, { time: 0.42, value: 0, ease: 'power2.in' }],
   };
-  out.duration = 0.42;
+  out.duration = round(Math.max(out.duration, 0.42));
   return { ...data, steps };
 }
 

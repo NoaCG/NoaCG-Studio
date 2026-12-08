@@ -15,9 +15,9 @@
 // draw one that a switcher can actually fill: the plate is what lets a plain square source
 // read as round.
 //
-// Its motion follows the shape. The plate lands closed, then its aperture IRISES OPEN from the
-// centre like a lens, the ring of bulbs turns into place round it, and the nameplate draws out
-// from under the plate. The exit closes the iris first. The iris is a clip-path on the plate,
+// Its motion follows the shape. The plate appears closed, whole and at full size (so the square
+// source never shows past it), then its aperture IRISES OPEN from the centre like a lens, the ring of bulbs turns into place round it, and the nameplate draws out
+// from under the plate. The exit closes the iris, then the closed plate goes. The iris is a clip-path on the plate,
 // a polygon with the aperture cut out of it (even-odd), whose radius the motion changes; the
 // window's edge is the ring, a separate element, so `.frame-window` itself is never filled.
 // The calm `frame-fade` preset is left as it is (no refine). At rest every part is fully open
@@ -49,40 +49,49 @@ function irisClip(r: number): string {
   return `polygon(evenodd, ${pts.join(', ')})`;
 }
 
+/** The nameplate's clip while hidden (cut back to its right edge) and when drawn out. The
+ *  drawn-out clip reaches past the pill on every side, by more than the family's shadow
+ *  (0 12px 34px at 1080p), so the held plate keeps its lift. */
+const PLATE_HIDDEN = 'inset(-40% 0% -80% 100%)';
+const PLATE_SHOWN = 'inset(-40% -12% -80% -12%)';
+
 /** When the name's lines start: once the iris is open and the nameplate is out. */
 const LEAD = 0.8;
 
 /** The iris, added to the preset's Enter and Out. The preset's window and plate tracks are
- *  replaced; its stage tracks keep their own clock and its line tracks wait for the plate. */
+ *  replaced; its stage's Enter tracks keep their own clock and its line tracks wait for the plate. */
 function irisMotion(data: AnimData): AnimData {
   const edit = editableSteps(data);
   if (!edit) return data;
   const { steps, enter, out } = edit;
   const stage = enter.layers['.frame-box'];
-  const stageOut = out.layers['.frame-box'];
 
   enter.layers = delayed(enter, LEAD);
   delete enter.layers['.frame-window'];
   delete enter.layers['.frame-plate'];
   if (stage) enter.layers['.frame-box'] = stage;
+  // The plate is whole and full size from its first frame, so the square source never shows
+  // past it: only the aperture moves.
   enter.layers['.frame-iris'] = {
-    scale: [{ time: 0, value: 0.82 }, { time: 0.34, value: 1, ease: 'back.out(1.4)' }],
-    opacity: [{ time: 0, value: 0 }, { time: 0.16, value: 1 }],
-    clipPath: [{ time: 0.22, value: irisClip(SHUT) }, { time: 0.72, value: irisClip(OPEN), ease: 'power3.inOut' }],
+    opacity: [{ time: 0, value: 0 }, { time: 0.08, value: 1 }],
+    clipPath: [{ time: 0.12, value: irisClip(SHUT) }, { time: 0.62, value: irisClip(OPEN), ease: 'power3.inOut' }],
   };
   enter.layers['.frame-window'] = {
     rotation: [{ time: 0.42, value: -60 }, { time: 0.9, value: 0, ease: 'power2.out' }],
     opacity: [{ time: 0.42, value: 0 }, { time: 0.62, value: 1 }],
   };
   enter.layers['.frame-plate'] = {
+    // It ends on a clip wider than the pill's shadow, so the held plate keeps its lift.
     clipPath: [
-      { time: 0.6, value: 'inset(0% 0% 0% 100% round 999px)' },
-      { time: 0.95, value: 'inset(0% 0% 0% 0% round 999px)', ease: 'power3.out' },
+      { time: 0.6, value: PLATE_HIDDEN },
+      { time: 0.95, value: PLATE_SHOWN, ease: 'power3.out' },
     ],
   };
   enter.duration = round(Math.max(enter.duration + LEAD, 0.95));
 
-  out.layers = stageOut ? { '.frame-box': stageOut } : {};
+  // The preset's stage exit is dropped: a stage that fades by itself would hide the design's
+  // own exit, which is the part that says what shape this is.
+  out.layers = {};
   out.layers['.frame-plate'] = {
     opacity: [{ time: 0, value: 1 }, { time: 0.16, value: 0 }],
   };
@@ -91,11 +100,10 @@ function irisMotion(data: AnimData): AnimData {
     opacity: [{ time: 0, value: 1 }, { time: 0.22, value: 0 }],
   };
   out.layers['.frame-iris'] = {
-    clipPath: [{ time: 0.04, value: irisClip(OPEN) }, { time: 0.3, value: irisClip(SHUT), ease: 'power2.in' }],
-    scale: [{ time: 0.26, value: 1 }, { time: 0.46, value: 0.86, ease: 'power2.in' }],
-    opacity: [{ time: 0.3, value: 1 }, { time: 0.46, value: 0 }],
+    clipPath: [{ time: 0.04, value: irisClip(OPEN) }, { time: 0.34, value: irisClip(SHUT), ease: 'power2.in' }],
+    opacity: [{ time: 0.38, value: 1 }, { time: 0.44, value: 0 }],
   };
-  out.duration = round(Math.max(out.duration, 0.46));
+  out.duration = round(Math.max(out.duration, 0.44));
   return { ...data, steps };
 }
 

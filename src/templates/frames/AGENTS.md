@@ -15,7 +15,8 @@ window is not a registry part (root, stage and every text line are).
 fr16 "Speech Bubble", fr17 "Film Strip" and fr18 "Round Cam" carry their OWN motion on top of the
 preset bank through `defineFrameVariant`'s refine, using `lowerThirds/designMotion.ts` the way
 lt71 and lt72 do: the refine replaces the preset's `.frame-window` and `.frame-plate` tracks,
-keeps its `.frame-box` tracks on their own clock and delays its line tracks. It is skipped for
+keeps the stage's (`.frame-box`) Enter tracks on their own clock, drops its Out track so a
+fading stage never hides the design's own exit, and delays its line tracks. It is skipped for
 `frame-fade`, whose promise is a dissolve with nothing moving. Every part a refine animates rests
 visible in CSS, so a preset swapped later leaves a correct still frame. A window that is not a
 rectangle keeps the switcher's rectangular source covered: fr16's square-cut rim sits outside
