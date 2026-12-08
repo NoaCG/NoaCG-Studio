@@ -20,16 +20,17 @@ html, body {
  * A field value can come from a feed or another person, so a picture field accepts only the
  * addresses a picture needs: a path inside the package (relative, the SPX file-list case),
  * http(s), a data:image payload, a blob, or a file: URL (a CasparCG server loads templates and
- * their pictures from disk, and an operator may type a local picture's address). Any other scheme (javascript:, a data: document,
- * vbscript:) returns '', which the caller treats as an empty field. Spaces and control
- * characters are ignored while the scheme is read, as a browser ignores them.
+ * their pictures from disk, and an operator may type a local picture's address). Any other
+ * scheme (javascript:, a data: document, vbscript:) returns '', which the caller treats as an
+ * empty field. The scheme is read the way a browser's URL parser reads it: spaces and control
+ * characters at either end are dropped, and so are tabs and line breaks inside.
  */
 export const pictureAddressJs = `// pictureAddress(): the only addresses a picture field may set - a path in the package,
-// http(s), a data:image payload, a blob or a local file. Anything else (a javascript: URL) comes back
-// empty, so a value from a feed is never run or loaded as something other than a picture.
+// http(s), a data:image payload, a blob or a local file. Anything else (a javascript: URL)
+// comes back empty, so a value from a feed is never run or loaded as anything but a picture.
 function pictureAddress(value) {
-  var url = value == null ? '' : String(value).trim();
-  var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\\u0000-\\u0020\\u007f]+/g, ''));
+  var url = value == null ? '' : String(value).replace(/^[\\u0000-\\u0020]+|[\\u0000-\\u0020]+$/g, '');
+  var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\\t\\n\\r]/g, ''));
   if (!scheme) return url;
   var name = scheme[1].toLowerCase();
   if (name === 'http' || name === 'https' || name === 'blob' || name === 'file') return url;

@@ -28,6 +28,8 @@ const HOSTILE_URLS = [
   'javascript:alert(1)',
   ' JavaScript:alert(1)',
   'java\tscript:alert(1)',
+  'java\nscript:alert(1)',
+  '\u0001javascript:alert(1)',
   'data:text/html,<script>alert(1)</script>',
   'vbscript:msgbox(1)',
 ];
@@ -67,7 +69,7 @@ const { pictureAddress } = run(pictureAddressJs, ['pictureAddress']);
 
 test('pictureAddress keeps the addresses a picture needs and refuses every other scheme', () => {
   for (const ok of ['images/logo.png', 'logo.png', '../x.png', '//cdn.example/x.png', 'https://x/y.png',
-    'HTTP://x/y.png', 'data:image/png;base64,AAAA', 'data:image/svg+xml,%3Csvg%3E', 'blob:https://x/1', 'file:///D:/logos/logo.png', 'images/a:b.png']) {
+    'HTTP://x/y.png', 'data:image/png;base64,AAAA', 'data:image/svg+xml,%3Csvg%3E', 'blob:https://x/1', 'file:///D:/logos/logo.png', 'images/a:b.png', 'Logo 2024: final.png']) {
     assert.equal(pictureAddress(ok), ok, ok);
   }
   for (const bad of HOSTILE_URLS) assert.equal(pictureAddress(bad), '', JSON.stringify(bad));
