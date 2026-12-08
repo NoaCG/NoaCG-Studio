@@ -702,17 +702,19 @@ test('packages in the shapes other OGraf tools write import and play on the outp
       if (op.probe) await probe('a', op.probe, what);
     }
     await probe('b', p.other.probe, `${p.name} b after a's sequence`);
-    // Removal (matrix.json `removal`): a's frame goes without its dispose() being called; b still
-    // answers on its own.
+    // Removal (matrix.json `removal`): a's dispose() is called once and its frame goes on the answer;
+    // b still answers on its own.
     await page.evaluate(() => (window as unknown as InteropWindow).__stage.remove('a'));
     await expect(page.locator('iframe[title="a"]')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => (window as unknown as InteropWindow).__disposed), { message: `${p.name} dispose() calls` }).toBe(1);
+    await expect(page.locator('iframe[data-ograf="disposing"]'), `${p.name} a's frame gone on its answer`).toHaveCount(0);
     expect(await act('b', { do: 'take' })).toMatchObject({ call: 'play', status: 'done', on: true });
-    expect(await page.evaluate(() => (window as unknown as InteropWindow).__disposed), `${p.name} dispose() calls`).toBe(0);
+    expect(await page.evaluate(() => (window as unknown as InteropWindow).__disposed), `${p.name} b not disposed`).toBe(1);
     // Relative resources: its own files, and nothing it does not have.
     expect([...(fetched.get(p.name) ?? [])].sort(), p.name).toEqual([...p.fetches].sort());
   }
   expect(unserved).toEqual([]);
-  // The named removal result holds only while the bridge has no dispose call to send.
-  expect(MATRIX.removal.result).toMatch(/^frame-removed-without-dispose/);
-  expect(OGRAF_CALLS).not.toContain('dispose');
+  // The named removal result holds only while the bridge has a dispose call to send.
+  expect(MATRIX.removal.result).toMatch(/^disposed-then-removed/);
+  expect(OGRAF_CALLS).toContain('dispose');
 });
