@@ -8,14 +8,17 @@
 //                       by a user agent that says so or by `&name=vMix` on the output URL.
 //   streaming, recording   what OBS answers `getStatus` (obs-browser; needs the source's page
 //                          permission at "Read access to OBS status information", its default).
-//   active, visible     OBS's `obsSourceActiveChanged` and `obsSourceVisibleChanged` events; before
-//                       the first one, visible is the document's own visibility and active is unknown.
+//   active, visible     OBS's `obsSourceActiveChanged` and `obsSourceVisibleChanged` events. OBS sends
+//                       none for the state a page loads in (docs/OBS_ON_A_REAL_HOST.md section 3), so
+//                       before the first one visible is the document's own visibility, and active is
+//                       what this page last heard before its reload, false while hidden, else unknown.
 //
 // NOTHING HERE MAY REACH THE PICTURE. Every read of the host is guarded, an OBS that does not
 // answer is given OBS_ANSWER_MS and then reported as unknown, and a beat never throws. On a server
 // without the new function the page calls control_output_seen as before and asks for the new one
 // again once an hour, so a page that loaded before the migration finds it without a reload; when
-// the new call fails for another reason, that one beat falls back to the old heartbeat.
+// the new call fails for another reason, the old heartbeat stands in for five beats, so a server
+// in trouble is not asked twice a minute.
 //
 // Pure: the host, the timers and the calls come in through arguments (scripts/output-checkin.test.mjs).
 // Old CEF: CasparCG 2.3 runs this in Chromium 71, which has no crypto.randomUUID.
@@ -37,6 +40,7 @@ export interface CheckinInfo {
 /** How long OBS has to answer `getStatus` before a beat goes without it. */
 export const OBS_ANSWER_MS = 1500;
 const SESSION_KEY = 'noacg-output-session';
+const ACTIVE_KEY = 'noacg-output-active';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 /** Sixteen random bytes: the browser's generator, or Math.random where there is none. */
@@ -61,13 +65,32 @@ export function uuidFrom(bytes: number[]): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+type Kept = Pick<Storage, 'getItem' | 'setItem'>;
+
+/**
+ * WHETHER THIS DOCUMENT IS A RELOAD of the one before it. Only a reload carries the session on: a
+ * duplicated tab and a window opened from this one both start with a COPY of sessionStorage, and
+ * two pages under one id would be one row. Where the browser cannot say, it is taken as a reload.
+ */
+export function pageReloaded(perf: unknown = typeof performance === 'undefined' ? null : performance): boolean {
+  try {
+    const p = perf as { getEntriesByType?: (kind: string) => Array<{ type?: unknown }>; navigation?: { type?: unknown } } | null;
+    const entry = p && typeof p.getEntriesByType === 'function' ? p.getEntriesByType('navigation')[0] : undefined;
+    if (entry && typeof entry.type === 'string') return entry.type === 'reload';
+    if (p && p.navigation && typeof p.navigation.type === 'number') return p.navigation.type === 1;
+  } catch {
+    // a browser that will not say
+  }
+  return true;
+}
+
 /**
  * THIS OUTPUT PAGE'S SESSION ID: one per browser source or tab, kept across the page's own reload
  * (a new build, a manual refresh of the same source) so that stays one session.
  */
-export function outputSessionId(storage: Pick<Storage, 'getItem' | 'setItem'> | null = sessionStore()): string {
+export function outputSessionId(storage: Kept | null = sessionStore(), reloaded: boolean = pageReloaded()): string {
   try {
-    const kept = storage ? storage.getItem(SESSION_KEY) : null;
+    const kept = storage && reloaded ? storage.getItem(SESSION_KEY) : null;
     if (kept && UUID.test(kept)) return kept;
   } catch {
     // no storage here: a fresh id below
@@ -103,8 +126,10 @@ export function outputProgram(
   }
   const chromium = / · (.+)$/.exec(engine);
   const clean = (value: string | null) => (value ? value.replace(/[^0-9A-Za-z .+_-]/g, '').slice(0, 32) || null : null);
-  if (engine.indexOf('OBS') === 0) {
-    const obs = /\bOBS\/([\d.]+)( SLD\b)?/.exec(ua);
+  // OBS names itself in the user agent too, which is all there is where its object cannot be
+  // reached: the output embed is a cross-origin frame inside the page OBS loaded.
+  const obs = /\bOBS\/([\d.]+)( SLD\b)?/.exec(ua);
+  if (engine.indexOf('OBS') === 0 || obs) {
     return { program: 'obs', version: clean(obs ? obs[1] + (obs[2] || '') : chromium ? chromium[1] : null) };
   }
   if (engine.indexOf('CasparCG') === 0) return { program: 'casparcg', version: clean(chromium ? chromium[1] : null) };
@@ -136,12 +161,12 @@ interface HostWindow {
   document?: { visibilityState?: string };
 }
 
-/** OBS's object on this page, or on the top frame when this page is embedded in the one OBS loaded. */
-function obsOf(win: HostWindow): ObsStudio | null {
+/** The window OBS marked: this page, or the top frame when this page is embedded in the one OBS loaded. */
+function obsWindow(win: HostWindow): HostWindow | null {
   try {
-    if (win.obsstudio) return win.obsstudio;
+    if (win.obsstudio) return win;
     const top = win.top as HostWindow | undefined;
-    if (top && top !== win && top.obsstudio) return top.obsstudio;
+    if (top && top !== win && top.obsstudio) return top;
   } catch {
     // cross-origin top frame
   }
@@ -155,22 +180,38 @@ export interface HostWatch {
 
 /**
  * WATCH THE HOST. Called once at boot, so OBS's first active and visible events are heard.
- * `setTimer` bounds the wait for OBS's answer.
+ * `setTimer` bounds the wait for OBS's answer; `storage` carries the last active state over this
+ * page's own reload, because OBS says it again only when it changes.
  */
 export function watchHost(
   win: HostWindow = typeof window === 'undefined' ? {} : (window as unknown as HostWindow),
   setTimer: (ms: number, run: () => void) => void = (ms, run) => { setTimeout(run, ms); },
+  storage: Kept | null = sessionStore(),
+  reloaded: boolean = pageReloaded(),
 ): HostWatch {
   let active: boolean | null = null;
   let shown: boolean | null = null;
   let obs: ObsStudio | null = null;
   try {
-    obs = obsOf(win);
-    if (obs && win.addEventListener) {
-      win.addEventListener('obsSourceActiveChanged', (event) => {
-        if (event && event.detail && typeof event.detail.active === 'boolean') active = event.detail.active;
+    const marked = obsWindow(win);
+    obs = marked && marked.obsstudio ? marked.obsstudio : null;
+    try {
+      const kept = obs && storage && reloaded ? storage.getItem(ACTIVE_KEY) : null;
+      active = kept === '1' ? true : kept === '0' ? false : null;
+    } catch {
+      // storage that refuses costs the memory, nothing else
+    }
+    if (marked && obs && marked.addEventListener) {
+      marked.addEventListener('obsSourceActiveChanged', (event) => {
+        if (!event || !event.detail || typeof event.detail.active !== 'boolean') return;
+        active = event.detail.active;
+        try {
+          if (storage) storage.setItem(ACTIVE_KEY, active ? '1' : '0');
+        } catch {
+          // nothing to keep it in; it is heard again at the next change
+        }
       });
-      win.addEventListener('obsSourceVisibleChanged', (event) => {
+      marked.addEventListener('obsSourceVisibleChanged', (event) => {
         if (event && event.detail && typeof event.detail.visible === 'boolean') shown = event.detail.visible;
       });
     }
@@ -208,10 +249,16 @@ export function watchHost(
         settle(none);
       }
     });
+  // On program is a kind of shown (OBS_ON_A_REAL_HOST.md section 3), so a source OBS is not showing
+  // is not active, whatever was heard last. Outside OBS nothing is known about active at all.
+  const seen = () => {
+    const v = visible();
+    return { active: obs && v === false ? false : active, visible: v };
+  };
   return {
     read: () => status().then(
-      (s) => ({ streaming: s.streaming, recording: s.recording, active, visible: visible() }),
-      () => ({ streaming: null, recording: null, active, visible: visible() }),
+      (s) => ({ streaming: s.streaming, recording: s.recording, ...seen() }),
+      () => ({ streaming: null, recording: null, ...seen() }),
     ),
   };
 }
@@ -227,6 +274,8 @@ export interface CheckinIo {
 
 /** Beats between two tries of the new call on a server that has no such function: an hour. */
 export const ABSENT_RETRY_BEATS = 60;
+/** Beats between two tries after the new call failed for any other reason. */
+export const FAILED_RETRY_BEATS = 5;
 
 /** One beat: the check-in, or the old heartbeat where the server has none. Never throws. */
 export function createCheckin(io: CheckinIo): () => Promise<void> {
@@ -240,7 +289,7 @@ export function createCheckin(io: CheckinIo): () => Promise<void> {
       }
       const answer = await io.checkin(await io.info());
       if (answer === 'ok') return;
-      if (answer === 'absent') oldBeats = ABSENT_RETRY_BEATS - 1;
+      oldBeats = (answer === 'absent' ? ABSENT_RETRY_BEATS : FAILED_RETRY_BEATS) - 1;
       await io.seen();
     } catch {
       // a beat that fails is a beat missed, as it always was

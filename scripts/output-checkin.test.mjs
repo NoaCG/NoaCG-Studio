@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { ABSENT_RETRY_BEATS, OBS_ANSWER_MS, createCheckin, outputProgram, outputSessionId, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
+const { ABSENT_RETRY_BEATS, FAILED_RETRY_BEATS, OBS_ANSWER_MS, createCheckin, outputProgram, outputSessionId, pageReloaded, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const OBS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.287 OBS/33.0.3 Safari/537.36';
@@ -23,6 +23,9 @@ test('the program is read off the host: OBS, CasparCG, a named vMix, a browser t
   // OBS without a version in its user agent: its Chromium is what is known.
   assert.deepEqual(outputProgram(CHROME_UA, { obsstudio: {} }, ''), { program: 'obs', version: 'Chromium 140' });
   assert.deepEqual(outputProgram(CEF71_UA, { caspar: {} }, ''), { program: 'casparcg', version: 'Chromium 71' });
+  // The output embed is a cross-origin frame in the page OBS loaded: OBS's object is out of reach
+  // there, and its user agent still says so.
+  assert.deepEqual(outputProgram(OBS_UA, {}, ''), { program: 'obs', version: '33.0.3' });
   // vMix puts no marker on the page: only the name on the output URL says so.
   assert.deepEqual(outputProgram(VMIX_UA, {}, '?production=x&name=vMix'), { program: 'vmix', version: 'Chromium 115' });
   assert.deepEqual(outputProgram(VMIX_UA, {}, '?production=x'), { program: 'browser', version: 'Chrome 115' });
@@ -41,15 +44,37 @@ test('a session id is a version 4 UUID, kept across a reload of the same page', 
   assert.equal(uuidFrom(new Array(16).fill(255)), 'ffffffff-ffff-4fff-bfff-ffffffffffff');
   const kept = new Map();
   const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
-  const first = outputSessionId(storage);
+  const first = outputSessionId(storage, true);
   assert.match(first, UUID);
-  assert.equal(outputSessionId(storage), first);
+  assert.equal(outputSessionId(storage, true), first);
+  // A duplicated tab starts with a copy of this storage and is not a reload: its own session,
+  // which its own reload then keeps.
+  const copy = new Map(kept);
+  const copied = { getItem: (k) => copy.get(k) ?? null, setItem: (k, v) => { copy.set(k, v); } };
+  const second = outputSessionId(copied, false);
+  assert.match(second, UUID);
+  assert.notEqual(second, first);
+  assert.equal(outputSessionId(copied, true), second);
+  assert.equal(outputSessionId(storage, true), first);
   // Another tab or browser source has its own storage, so its own session.
   assert.notEqual(outputSessionId({ getItem: () => null, setItem() {} }), first);
   // Storage that throws, holds rubbish, or is not there at all still gives an id.
   assert.match(outputSessionId({ getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } }), UUID);
   assert.match(outputSessionId({ getItem: () => 'not-a-uuid', setItem() {} }), UUID);
   assert.match(outputSessionId(null), UUID);
+});
+
+test('only a reload carries the session on, and a browser that cannot say is taken as one', () => {
+  assert.equal(pageReloaded({ getEntriesByType: () => [{ type: 'reload' }] }), true);
+  assert.equal(pageReloaded({ getEntriesByType: () => [{ type: 'navigate' }] }), false);
+  // A duplicated tab is restored from history.
+  assert.equal(pageReloaded({ getEntriesByType: () => [{ type: 'back_forward' }] }), false);
+  // Old Chromium: no navigation entry, the numbered field instead.
+  assert.equal(pageReloaded({ getEntriesByType: () => [], navigation: { type: 1 } }), true);
+  assert.equal(pageReloaded({ navigation: { type: 0 } }), false);
+  assert.equal(pageReloaded({}), true);
+  assert.equal(pageReloaded(null), true);
+  assert.equal(pageReloaded({ getEntriesByType() { throw new Error('refused'); } }), true);
 });
 
 function obsWindow(getStatus) {
@@ -75,13 +100,51 @@ test('OBS answers getStatus: streaming and recording are reported, and flip with
 test('OBS says whether the source is active and visible through its events', async () => {
   const win = obsWindow((cb) => cb({ streaming: true, recording: false }));
   const watch = watchHost(win, noTimer);
+  // OBS sends nothing for the state a page loads in: shown is the document's, active is unknown.
+  assert.deepEqual(await watch.read(), { streaming: true, recording: false, active: null, visible: true });
   win.fire('obsSourceActiveChanged', { active: true });
-  win.fire('obsSourceVisibleChanged', { visible: false });
-  assert.deepEqual(await watch.read(), { streaming: true, recording: false, active: true, visible: false });
+  assert.deepEqual(await watch.read(), { streaming: true, recording: false, active: true, visible: true });
+  // Studio mode, program elsewhere and this scene on preview: shown, not active.
   win.fire('obsSourceActiveChanged', { active: false });
   win.fire('obsSourceVisibleChanged', {});
   win.fire('obsSourceActiveChanged', null);
+  assert.deepEqual(await watch.read(), { streaming: true, recording: false, active: false, visible: true });
+  // A source OBS is not showing is not on program, whatever was heard last.
+  win.fire('obsSourceActiveChanged', { active: true });
+  win.fire('obsSourceVisibleChanged', { visible: false });
   assert.deepEqual(await watch.read(), { streaming: true, recording: false, active: false, visible: false });
+});
+
+test('what OBS last said about active is kept across this page\'s reload, and only then', async () => {
+  const kept = new Map();
+  const storage = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => { kept.set(k, v); } };
+  const status = (cb) => cb({ streaming: false, recording: false });
+  const first = obsWindow(status);
+  watchHost(first, noTimer, storage, false);
+  first.fire('obsSourceActiveChanged', { active: true });
+  // The reload: OBS sends no event, and the page still knows.
+  assert.equal((await watchHost(obsWindow(status), noTimer, storage, true).read()).active, true);
+  // A fresh load with a copy of that storage knows nothing.
+  assert.equal((await watchHost(obsWindow(status), noTimer, storage, false).read()).active, null);
+  // A source that reloads while hidden is not active, whatever was kept.
+  const hidden = obsWindow(status);
+  hidden.document.visibilityState = 'hidden';
+  assert.deepEqual(await watchHost(hidden, noTimer, storage, true).read(), { streaming: false, recording: false, active: false, visible: false });
+  // Storage that throws costs the memory, never the read.
+  const denied = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
+  const win = obsWindow(status);
+  const watch = watchHost(win, noTimer, denied, true);
+  assert.deepEqual(await watch.read(), { streaming: false, recording: false, active: null, visible: true });
+  win.fire('obsSourceActiveChanged', { active: true });
+  assert.equal((await watch.read()).active, true);
+});
+
+test('framed in the page OBS loaded, the page listens where OBS speaks: on the top window', async () => {
+  const top = obsWindow((cb) => cb({ streaming: true, recording: true }));
+  const frame = { top, addEventListener() { throw new Error('the frame hears nothing'); }, document: { visibilityState: 'visible' } };
+  const watch = watchHost(frame, noTimer, null, false);
+  top.fire('obsSourceActiveChanged', { active: true });
+  assert.deepEqual(await watch.read(), { streaming: true, recording: true, active: true, visible: true });
 });
 
 test('an OBS that never answers is given OBS_ANSWER_MS, then reported as unknown', async () => {
@@ -161,17 +224,20 @@ test('a server without the function gets the old heartbeat, and is asked again o
   assert.deepEqual(calls, ['checkin', 'checkin']);
 });
 
-test('a check-in that fails falls back for that beat and is tried again on the next', async () => {
+test('a check-in that fails falls back to the old heartbeat, and is tried again five beats on', async () => {
   const calls = [];
   const answers = ['failed', 'ok'];
   const beat = createCheckin({
     info: async () => INFO,
-    checkin: async () => { calls.push('checkin'); return answers.shift(); },
+    checkin: async () => { calls.push('checkin'); return answers.shift() ?? 'ok'; },
     seen: async () => { calls.push('seen'); },
   });
+  // A server in trouble is not asked twice a minute: one request a beat until the next try.
+  for (let i = 0; i < FAILED_RETRY_BEATS; i++) await beat();
+  assert.deepEqual(calls, ['checkin', ...new Array(FAILED_RETRY_BEATS).fill('seen')]);
   await beat();
   await beat();
-  assert.deepEqual(calls, ['checkin', 'seen', 'checkin']);
+  assert.deepEqual(calls.slice(-2), ['checkin', 'checkin']);
 });
 
 test('a beat never throws, whatever fails under it', async () => {
