@@ -460,6 +460,15 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     // the follow stands the fast road down itself (./hostedControl.ts `followControlLog`).
     let levelSinceJoin = false;
     let subscribed = false;
+    // A REJOIN ON THE ID ROAD (#3292): its walk starts after a spread of up to 5 s
+    // (./logFollow.ts `REJOIN_REFILL_SPREAD_MS`), and the follow stands the fast road down only
+    // once it starts. From the edge until that walk has levelled, this page's own presses take the
+    // durable road, as a boot's do (`holdFastRoad`): applied here at once, the walk's replay of an
+    // older missed row would land over them. Their rows come back after the missed ones, in id
+    // order. Only that walk's level reopens the gate above: one that started before the edge may
+    // have read the log before the missed rows were there.
+    let rejoining = false;
+    let releaseRejoin = () => {};
     const described = history.map((row) => page().describe(row)).filter((e): e is LogEntry => !!e);
     session.apply((parts) => ({ ...parts, log: logged(parts.log, described, io.appendLog) }));
     const off = await io.followControlLog({
@@ -489,9 +498,21 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
         if (live()) level();
         handOver();
       },
+      onRejoin: (now) => {
+        // A hold taken after the stop would never be released.
+        if (now && !live()) return;
+        if (now) {
+          levelSinceJoin = false;
+          if (!rejoining) releaseRejoin = holdFastRoad(showId, () => {});
+        } else {
+          levelSinceJoin = true;
+          releaseRejoin();
+        }
+        rejoining = now;
+      },
       onLevel: () => {
         walked = true;
-        levelSinceJoin = true;
+        if (!rejoining) levelSinceJoin = true;
         if (live()) level();
         handOver();
       },
@@ -533,8 +554,14 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     });
     following = true;
     // A follow that answers after the stop is ended at once, never left running.
-    if (stopped) off();
-    else unsubscribe = off;
+    if (stopped) {
+      off();
+      releaseRejoin();
+    } else
+      unsubscribe = () => {
+        off();
+        releaseRejoin();
+      };
   };
 
   const seen = io.setInterval(() => {

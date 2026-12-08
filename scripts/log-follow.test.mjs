@@ -179,6 +179,44 @@ test('the first join refills at once; a rejoin waits a random spread, and rejoin
   assert.equal(r.reads.length, 2);
 });
 
+test('a rejoin is over only once a walk that started after its edge, and re-read behind, levels (#3292)', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settle = async () => {
+    for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve));
+  };
+  let gate = null;
+  const rejoins = [];
+  const follower = createLogFollower({
+    from: 0,
+    tail: async () => {
+      if (gate) await gate.promise;
+      return [];
+    },
+    onRow: () => {},
+    onRejoin: (now) => rejoins.push(now),
+    random: () => 0.5,
+  });
+  follower.joined();
+  await settle();
+  assert.deepEqual(rejoins, [], 'the first join is no rejoin');
+  // A poll's walk is in flight as the channel rejoins.
+  let open;
+  gate = { promise: new Promise((resolve) => (open = resolve)) };
+  const poll = follower.refill('behind');
+  gate = null;
+  follower.joined();
+  assert.deepEqual(rejoins, [true]);
+  open();
+  await poll;
+  assert.deepEqual(rejoins, [true], 'a walk that started before the edge does not end it');
+  await follower.refill('ahead');
+  assert.deepEqual(rejoins, [true], 'a hole\'s walk reads only ahead of the cursor: it does not end it');
+  t.mock.timers.tick(REJOIN_REFILL_SPREAD_MS);
+  await settle();
+  assert.deepEqual(rejoins, [true, false], 'the rejoin\'s own walk levelled');
+  follower.stop();
+});
+
 test('ten followers that rejoin together do not all read in the same second', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   // A fixed spread of draws, so the test says what the spread does rather than what a seed did.

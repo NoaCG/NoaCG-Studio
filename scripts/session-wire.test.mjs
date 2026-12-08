@@ -791,6 +791,73 @@ test('A BROADCAST HEARD BEFORE THE JOIN\'S WALK (#3181, id road): not applied un
   }
 });
 
+test('THIS PAGE\'S OWN PRESS BETWEEN A REJOIN AND ITS WALK (#3292, id road): it takes the durable road from the rejoin edge until that walk has levelled, so the walk\'s replay of an older missed row never lands over it', async () => {
+  const wire = scriptedWire();
+  const { stop } = start(wire, fakePage());
+  try {
+    await boot(wire);
+    const follow = wire.follows[0];
+    follow.answer.resolve(() => {});
+    await flush();
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    follow.opts.onLevel();
+    assert.equal(fastRoadHeld('prod-1'), false, 'caught up: a press rides the fast road');
+    follow.opts.onStatus({ status: 'CHANNEL_ERROR', everJoined: true });
+    assert.equal(fastRoadHeld('prod-1'), false, 'the drop alone changes nothing here (#3292 item 1)');
+    // The rejoin: its walk waits a spread of up to 5 s before it starts.
+    follow.opts.onRejoin(true);
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    assert.equal(fastRoadHeld('prod-1'), true, 'from the rejoin edge, this page\'s press takes the durable road');
+    follow.opts.onRejoin(true);
+    follow.opts.onRejoin(false);
+    assert.equal(fastRoadHeld('prod-1'), false, 'the rejoin\'s walk levelled: the fast road is back');
+    follow.opts.onRejoin(true);
+  } finally {
+    stop();
+  }
+  assert.equal(fastRoadHeld('prod-1'), false, 'stopped mid-rejoin: nothing held');
+});
+
+test('A WALK THAT STARTED BEFORE A REJOIN (#3292, id road): its level does not reopen the gate on other screens\' broadcasts; only the rejoin\'s own walk does', async () => {
+  const wire = scriptedWire();
+  const session = createPlayoutSession('prod-1');
+  const { monitor, apply } = boardAndLog(session);
+  const { stop } = start(wire, fakePage({ hear: (items) => apply(items) }), session);
+  try {
+    await boot(wire);
+    const follow = wire.follows[0];
+    follow.answer.resolve(() => {});
+    await flush();
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    follow.opts.onLevel();
+    // A poll's walk is in flight as the channel drops and joins again.
+    follow.opts.onBusy(true);
+    follow.opts.onStatus({ status: 'CHANNEL_ERROR', everJoined: true });
+    follow.opts.onRejoin(true);
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    // That older walk levels: it may have read before the missed rows were there.
+    follow.opts.onLevel();
+    follow.opts.onBusy(false);
+    const missed = { id: 1004, graphic: 'Score', msg: { t: 'update', data: { f0: 'MISSED' }, oid: 'peer-4' } };
+    const latest = { id: 1005, graphic: 'Score', msg: { t: 'update', data: { f0: 'LATEST' }, oid: 'peer-5' } };
+    follow.opts.onCommand([{ graphic: latest.graphic, msg: latest.msg }]);
+    assert.notEqual(monitor.Score, 'LATEST', 'held: the rejoin\'s walk has not read what the channel missed');
+    // The rejoin's own walk.
+    follow.opts.onBusy(true);
+    follow.opts.onRow(missed);
+    follow.opts.onRow(latest);
+    follow.opts.onLevel();
+    follow.opts.onRejoin(false);
+    follow.opts.onBusy(false);
+    assert.equal(monitor.Score, 'LATEST', 'the missed row did not land over the broadcast');
+    const fast = { id: 1006, graphic: 'Score', msg: { t: 'update', data: { f0: 'FAST' }, oid: 'peer-6' } };
+    follow.opts.onCommand([{ graphic: fast.graphic, msg: fast.msg }]);
+    assert.equal(monitor.Score, 'FAST', 'levelled: a broadcast is applied at once again');
+  } finally {
+    stop();
+  }
+});
+
 test('a resolve that fails is asked again, and the header says so until it answers', async () => {
   const wire = scriptedWire();
   const page = fakePage();

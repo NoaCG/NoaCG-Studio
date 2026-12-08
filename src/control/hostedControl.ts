@@ -2672,6 +2672,9 @@ export async function followControlLog(opts: {
   /** A read of the follow reached the end of the log, on either road. Not called for a read that
    *  failed: being not busy is not the same as having read (#1698). */
   onLevel?: () => void;
+  /** Id road only: a log-channel rejoin's edge (true), then the level of the walk that reads what
+   *  it missed (false; ./logFollow.ts `onRejoin`). The renderer does not ask (#3292). */
+  onRejoin?: (rejoining: boolean) => void;
 }): Promise<() => void> {
   if (opts.seq) {
     const plan = opts.seq;
@@ -2734,6 +2737,7 @@ export async function followControlLog(opts: {
     },
     onHole: opts.onHole,
     onLevel: opts.onLevel,
+    onRejoin: opts.onRejoin,
   });
   const { onCommand } = opts;
   let everJoined = false;
