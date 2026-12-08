@@ -245,11 +245,14 @@ test.describe('username', () => {
     await edit('no spaces');
     await expect(page.getByTestId('username-error')).toContainText('3 to 20 letters, digits or _');
 
-    // Change: it holds across a reload, because the server has it.
+    // Change: it holds across a reload, because the server has it. The reload is of Home, as
+    // signInOnHome loads it: a signed-in load there opens no wizard, so there is nothing to dismiss.
+    // (A hash-only goto would not reload the page, so the reload is explicit.)
     await edit(`Second_${run}`);
     await expect(page.getByTestId('menu-username')).toContainText(`Second_${run}`);
+    await page.goto('/app#/home');
     await page.reload();
-    await dismissWizard(page);
+    await expect(page.getByTestId('home-page')).toBeVisible();
     await expect(page.getByTestId('auth-state')).toHaveText(`Second_${run}`);
   });
 });
