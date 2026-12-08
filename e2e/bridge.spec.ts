@@ -18,8 +18,10 @@
 // test that pins the wording would otherwise only ever run at night.
 // covers: src/blocks/animationRegion.ts
 //
-// The contract's §5e behaviour patterns run here from their fixture, so a change to either runs them.
-// covers: cli/test/fixtures/contract-5e/**, cli/skill/noacg-graphic/references/contract.md
+// The contract's §5e behaviour patterns run here from their fixture. A contract edit selects no spec
+// (every .md is prose to the selector); cli/test/unit.test.mjs fails until the fixture matches it,
+// and the fixture's change selects this file.
+// covers: cli/test/fixtures/contract-5e/**
 
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
