@@ -1980,6 +1980,7 @@ describe('the selection writer (E7.2a)', () => {
     test('a pick, a move to another person and a detach pass with their own bytes', () => {
       assert.equal(frozen(show([p]), show([{ ...p, selection: b }]), write({ p: JSON.stringify(b) })), null, 'a cue gains one');
       assert.equal(frozen(show([a]), show([{ ...a, selection: b }]), write({ a: JSON.stringify(b) })), null, 'a move');
+      assert.equal(frozen(show([a]), show([{ ...a, selection: b, label: 'Leo Example · D2 7' }]), write({ a: JSON.stringify(b) })), null, 'a move that renames the cue (#1726)');
       const detached = { ...a, values: { f0: 'Aino Aalto' } };
       delete detached.selection;
       assert.equal(frozen(show([a]), show([detached]), write({ a: 'null' })), null, 'Fill detaches');
