@@ -56,8 +56,9 @@ set lock_timeout = '100ms';
 set statement_timeout = '10s';
 
 -- ── 1. A JSON number as the page reads it ──────────────────────────────────────────────────────
--- The nearest float8, as JSON.parse rounds it: past the largest float (from halfway to 2^1024) it
--- is +-Infinity, at or below half the smallest denormal it is 0. Postgres raises on both where
+-- The nearest float8, as JSON.parse rounds it: from 2^1024 - 2^970 (halfway from the largest float
+-- to 2^1024) it is +-Infinity, at or below 2^-1075 (half the smallest denormal) it is 0. Both
+-- literals below are those two numbers exactly (scripts/typed-follow-retry-migration.test.mjs). Postgres raises on both where
 -- JSON.parse does not, so they are settled before the cast, and this never raises.
 create or replace function public.production_typed_float(p_value jsonb)
 returns double precision language sql immutable set search_path = '' as $$
@@ -83,14 +84,13 @@ declare
   v_num double precision;
   v_bound double precision;
   v_q double precision;
+  v_exact numeric;
   v_len integer;
   v_prop jsonb;
   v_key text;
 begin
   if p_value is null or p_depth > 16 or jsonb_typeof(p_node) is distinct from 'object' then return false; end if;
-  if jsonb_typeof(p_value) = 'number' then
-    v_num := public.production_typed_float(p_value);
-  end if;
+  v_num := public.production_typed_float(p_value);
   case v_type
     when 'string' then if jsonb_typeof(p_value) <> 'string' then return false; end if;
     -- `isFiniteNumber`, and `Number.isInteger` for a whole number.
@@ -117,23 +117,20 @@ begin
     end if;
   end if;
   if jsonb_typeof(p_value) = 'number' then
-    v_bound := public.production_typed_float(p_node->'minimum');
-    if v_bound is not null and v_num < v_bound then return false; end if;
-    v_bound := public.production_typed_float(p_node->'maximum');
-    if v_bound is not null and v_num > v_bound then return false; end if;
-    v_bound := public.production_typed_float(p_node->'exclusiveMinimum');
-    if v_bound is not null and v_num <= v_bound then return false; end if;
-    v_bound := public.production_typed_float(p_node->'exclusiveMaximum');
-    if v_bound is not null and v_num >= v_bound then return false; end if;
+    -- A bound that is not a number is not declared (the page's manifest read keeps numbers only).
+    if jsonb_typeof(p_node->'minimum') = 'number' and v_num < public.production_typed_float(p_node->'minimum') then return false; end if;
+    if jsonb_typeof(p_node->'maximum') = 'number' and v_num > public.production_typed_float(p_node->'maximum') then return false; end if;
+    if jsonb_typeof(p_node->'exclusiveMinimum') = 'number' and v_num <= public.production_typed_float(p_node->'exclusiveMinimum') then return false; end if;
+    if jsonb_typeof(p_node->'exclusiveMaximum') = 'number' and v_num >= public.production_typed_float(p_node->'exclusiveMaximum') then return false; end if;
     v_bound := public.production_typed_float(p_node->'multipleOf');
     if v_bound is not null and v_bound > 0 and v_bound <> 'Infinity' then
       -- The page's `multipleOf`. A quotient that rounds past the largest float is Infinity there
       -- and never fits (a finite one that large is whole and fits); one that would underflow is 0
       -- there and always fits. Both are settled on the exact quotient first, so the float
       -- division neither overflows nor underflows (Postgres raises on both).
-      v_q := public.production_typed_float(to_jsonb(v_num::numeric / v_bound::numeric));
-      if v_q in ('Infinity', '-Infinity') then return false; end if;
-      if abs(v_num::numeric / v_bound::numeric) >= 1e-300 then
+      v_exact := v_num::numeric / v_bound::numeric;
+      if public.production_typed_float(to_jsonb(v_exact)) in ('Infinity', '-Infinity') then return false; end if;
+      if abs(v_exact) >= 1e-300 then
         v_q := v_num / v_bound;
         if abs(v_q - round(v_q)) > 4 * 2.220446049250313e-16 * greatest(1, abs(v_q)) then return false; end if;
       end if;
@@ -207,8 +204,7 @@ begin
       v_n := length(v_parts[1]);
     else
       v_digits := ltrim(v_parts[2], '0');
-      v_n := length(v_parts[2]) - length(v_digits);
-      v_n := -v_n;
+      v_n := length(v_digits) - length(v_parts[2]);
     end if;
   end if;
   v_digits := rtrim(v_digits, '0');
