@@ -127,14 +127,13 @@ export function bootOnAir(session: PlayoutSession): LiveCueMap | Promise<LiveCue
   return read.catchUp ? rows() : read.seeded ? null : read.heard;
 }
 
-/** A press the boot held off the fast road has landed (#3140), or was abandoned unanswered and may
- *  have (#3182): `rows` reads the rows after the resolve into the page once the seed is in, its own
- *  among them, while the follow has not caught up. Outside the Takes' press order (`bootOnAir`):
+/** A press the boot held off the fast road has landed (#3140): read the rows after the resolve into
+ *  the page once the seed is in, its own among them. Outside the Takes' press order (`bootOnAir`):
  *  hearing needs no release, and a slow read here must not hold a Take back. */
-function bootCatchUp<T>(session: PlayoutSession, rows: () => Promise<T>): Promise<T | undefined> {
+function bootCatchUp(session: PlayoutSession): Promise<unknown> {
   const read = bootReads.get(session);
-  if (!read) return Promise.resolve(undefined);
-  return read.seed.then(() => (read.catchUp ? rows() : undefined));
+  if (!read) return Promise.resolve();
+  return read.seed.then(() => read.catchUp?.());
 }
 
 /** A wire's boot, from its start: `answer` when the resolve answered (with the read of the rows
@@ -302,13 +301,12 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     if (!resolved) return;
     // Before any await from the answer: a press that waited for it resumes on a timer task
     // (./hostedControl.ts `roadDecided`), after this, and is held.
-    // Each read gives back the commands of the rows it read: an abandoned press is told whether its
-    // own row is among them (./hostedControl.ts, #3182).
-    releaseFastRoad = holdFastRoad(showId, () =>
-      bootCatchUp(session, readAfter).then(
-        (rows) => rows?.map((row) => row.msg),
-        () => undefined,
-      ),
+    // A press it held that went unanswered asks whether its row is after the resolve (#3182): one
+    // read that hands nothing to the page and waits for no seed (./commandRoads.ts `heldRowsHave`).
+    releaseFastRoad = holdFastRoad(
+      showId,
+      () => void bootCatchUp(session).catch(() => {}),
+      async () => (live() ? (await after()).map((row) => row.msg) : []),
     );
     answered();
     // The rows the follow will replay, read for a Take on a shared layer until it has (#3132).
@@ -341,10 +339,9 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       }
       return rows;
     };
-    /** The rows after the resolve, each command one handed to the page once. */
-    const readAfter = async (): Promise<ControlEventRow[]> => {
+    boot.answer(resolved.liveCue, async () => {
       const rows = await after().catch(() => []);
-      if (!live()) return [];
+      if (!live()) return {};
       // Each row once, by its log id: the door's own memory of command ids is bounded, and a long
       // catch-up read again by the next Take, or replayed by the follow, would outrun it.
       // A row with no command id is not handed (the follow replays it, and the door could not
@@ -354,9 +351,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       const once = (firstBare < 0 ? rows : rows.slice(0, firstBare)).filter((row) => !handed.has(row.id));
       for (const row of once) handed.add(row.id);
       if (once.length > 0) page().hear(once.map((row) => ({ graphic: row.graphic, msg: row.msg, id: row.id })));
-      return rows;
-    };
-    boot.answer(resolved.liveCue, async () => markerMoves(await readAfter()));
+      return markerMoves(rows);
+    });
     page().resolved(resolved);
     // The reports must be in hand before the seed commits and the boot recovery fires.
     session.apply((parts) => ({ ...parts, air: withReports(parts.air, resolved.live) }));

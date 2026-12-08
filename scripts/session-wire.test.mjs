@@ -15,7 +15,7 @@ import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_S
 import { createSeqFollower } from '../src/control/seqFollow.ts';
 import { answersPing } from '../src/control/prepareLive.ts';
 import { REORDER_WINDOW_MS } from '../src/control/logFollow.ts';
-import { fastRoadHeld, heldPressLanded, heldRowsRead, resolvedOrAfter, resolving } from '../src/control/commandRoads.ts';
+import { fastRoadHeld, heldPressLanded, heldRowsHave, resolvedOrAfter, resolving } from '../src/control/commandRoads.ts';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -570,7 +570,7 @@ test('A PRESS MADE WHILE THE PAGE BOOTS (#3140): another screen\'s older row on 
   }
 });
 
-test('A BOOT-TIME PRESS ABANDONED UNANSWERED (#3182): the boot reads the rows after the resolve into the page and gives back their commands; once caught up it reads nothing', async () => {
+test('A BOOT-TIME PRESS ABANDONED UNANSWERED (#3182): the boot finds its row after the resolve without waiting for the seed or handing anything to the page; once caught up it reads nothing', async () => {
   const wire = scriptedWire();
   const session = createPlayoutSession('prod-1');
   const { monitor, apply, log, commit } = boardAndLog(session);
@@ -581,12 +581,15 @@ test('A BOOT-TIME PRESS ABANDONED UNANSWERED (#3182): the boot reads the rows af
   await flush();
   // Every attempt of this page's press went unanswered; the server committed one all the same.
   commit('Score', { t: 'update', data: { f0: 'MINE' }, oid: 'mine-1' });
-  const read = heldRowsRead('prod-1', 60_000);
-  // The read waits for the seed, as a landed press's does.
+  const mine = (msg) => msg.oid === 'mine-1';
+  assert.equal(await heldRowsHave('prod-1', mine, 60_000), true, 'its own row is found, the seed still out');
+  assert.equal(await heldRowsHave('prod-1', (msg) => msg.oid === 'never-sent', 60_000), false);
+  assert.equal(monitor.Score, undefined, 'only looked: the landed path reads it into the page, in order');
+  heldPressLanded('prod-1');
   wire.replays[0].resolve([]);
-  const msgs = await read;
-  assert.ok(msgs.some((msg) => msg.oid === 'mine-1'), 'its own row is among the commands read');
-  assert.equal(monitor.Score, 'MINE', 'and on this monitor, as a landed press would be');
+  await flush();
+  await flush();
+  assert.equal(monitor.Score, 'MINE', 'landed, it is on this monitor once the seed is in');
   // Caught up: the follow hears the log, and nothing is held or read.
   wire.tails[0].resolve([]);
   await flush();
@@ -595,7 +598,7 @@ test('A BOOT-TIME PRESS ABANDONED UNANSWERED (#3182): the boot reads the rows af
   follow.opts.onLevel?.();
   follow.opts.onBusy?.(false);
   assert.equal(fastRoadHeld('prod-1'), false);
-  assert.deepEqual(await heldRowsRead('prod-1', 60_000), []);
+  assert.equal(await heldRowsHave('prod-1', mine, 60_000), false);
   stop();
 });
 

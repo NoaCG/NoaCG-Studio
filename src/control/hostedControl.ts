@@ -36,7 +36,7 @@ import { lookImportedFace, withLookFaceIn } from './productionLook';
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
 import { isForeignGraphic, productionStage, verifyForeignPackage } from '../model/foreignPackage';
 import { joinNameCandidates, joinShortUrl } from './joinName';
-import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, heldRowsRead, logTopic, oidOf, readCommandFrame, resolvedOrAfter, resolving, seqTopic, withOid } from './commandRoads';
+import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, heldRowsHave, logTopic, oidOf, readCommandFrame, resolvedOrAfter, resolving, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { noteSend, withSender } from './livePath';
@@ -2153,20 +2153,19 @@ async function sendControlVerbOnce(opts: {
     // committed one of them and its row is already back: the send landed, and saying it had not
     // would tell the operator a Take that is on air is on their monitor only (#917). A row that
     // comes back only after this is settled by the page (failedSends.ts `heard`).
-    // WHILE THE PAGE BOOTS (#3182) its follow has not joined, so nothing hears that row in time: a
-    // press the boot held, that left and is still held, has the rows after the resolve read into the
-    // page once, as a landed one would, before it is told it failed. Bounded by one attempt's
-    // deadline; past it, or once the follow has caught up, the page settles it as above. A press the
-    // operator stopped is answered at once, as before.
-    let readNow = false;
-    if (!(e as { stopped?: boolean }).stopped && bootHeld && showId && fastRoadHeld(showId) && !wire.some((item) => heard.has(item.msg))) {
-      const mine = new Set(wire.map((item) => oidOf(item.msg)).filter((oid) => oid !== null));
-      readNow = (await heldRowsRead(showId, ATTEMPT_TIMEOUT_MS)).some((msg) => mine.has(oidOf(msg) ?? ''));
-    }
-    if (readNow || wire.some((item) => heard.has(item.msg))) {
+    // WHILE THE PAGE BOOTS (#3182) its follow has not caught up, so nothing hears that row in time:
+    // a press the boot held that went unanswered, while the boot still holds, asks the boot whether
+    // its row is in the log after the resolve before it is told it failed. Bounded by one attempt's
+    // deadline; past it, or once the follow has caught up, the page settles it as above. A refusal,
+    // a press stopped by the operator and one that never left are answered at once, as before.
+    const unsure = isUncertain(e) && !(e as { stopped?: boolean }).stopped && !waitRanOut;
+    const mine = new Set(wire.map((item) => oidOf(item.msg)).filter((oid) => oid !== null));
+    const landedAnyway =
+      wire.some((item) => heard.has(item.msg)) ||
+      (unsure && bootHeld && !!showId && fastRoadHeld(showId) && (await heldRowsHave(showId, (msg) => mine.has(oidOf(msg) ?? ''), ATTEMPT_TIMEOUT_MS)));
+    if (landedAnyway) {
       noteSend(true);
-      // Read just now, its rows are in the page already.
-      if (bootHeld && showId && !readNow) heldPressLanded(showId);
+      if (bootHeld && showId) heldPressLanded(showId);
       if (session && sender) sent.pressedAgain = presses.since(opts.slug, sender);
       return sent;
     }
