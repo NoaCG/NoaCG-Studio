@@ -1858,10 +1858,11 @@ ${
   })();
 }
 
-const NOT_CONNECTED = {
+// A fresh payload per answer, so a caller that annotates one cannot change the next.
+const notConnected = () => ({
   statusCode: 409,
-  statusMessage: 'A non-real-time render needs the Graphic in the document: add the element to the page before load().',
-};
+  statusMessage: 'A non-real-time render needs the Graphic in the document: the Renderer calls load() once the element is on the page.',
+});
 
 class Graphic extends HTMLElement {
   constructor() {
@@ -1902,7 +1903,7 @@ class Graphic extends HTMLElement {
     if (this._disposed) return { statusCode: 409, statusMessage: 'This Graphic has been disposed.' };
     // The offline path holds no runtime. It renders in a frame, which loads only while the
     // element is in the document.
-    if (this._renderType === 'non-realtime') return this.isConnected ? null : NOT_CONNECTED;
+    if (this._renderType === 'non-realtime') return this.isConnected ? null : notConnected();
     if (!this._runtime) return { statusCode: 409, statusMessage: 'load() has not completed yet.' };
     return null;
   }
@@ -2015,7 +2016,7 @@ class Graphic extends HTMLElement {
   async _load(params) {
     // The Renderer calls load() once the Graphic is in the DOM. A non-real-time render frame
     // in a detached element never loads, so such a call is refused at once, changing nothing.
-    if (params.renderType === 'non-realtime' && !this.isConnected) return NOT_CONNECTED;
+    if (params.renderType === 'non-realtime' && !this.isConnected) return notConnected();
     if (this._runtime || this._frame) await this._dispose();
     this._disposed = false;
     this._renderType = params.renderType || 'realtime';
