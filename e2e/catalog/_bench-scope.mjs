@@ -207,14 +207,22 @@ function emptySummary() {
   return { mode: 'scoped', selected: 0, expected: 0, measured: 0, categories: 0, unitsRun: 0, emptyUnits: [], notBenched: [], results: {} };
 }
 
-/** One line for the log: what the run measured, against what it was asked to. */
+/**
+ * One line for the log: what the run measured, against what it was asked to. A full run names the
+ * catalog's size and how many of its designs are declared not benched, with the reason, so "measured
+ * N of N" can never be read as coverage of designs the bench does not measure.
+ */
 export function describe(summary) {
+  const byReason = new Map();
+  for (const d of summary.notBenched) byReason.set(d.reason, [...(byReason.get(d.reason) ?? []), d.id]);
+  const reasons = [...byReason].map(([reason, ids]) => `${ids.join(', ')} (${reason})`).join('; ');
+  const from = summary.mode === 'full' ? `the catalog's ${summary.selected}` : `${summary.selected} selected`;
   const declared = summary.notBenched.length
-    ? `; ${summary.notBenched.length} selected design(s) declared not benched (${summary.notBenched.map((d) => d.id).join(', ')})`
-    : '';
+    ? `; ${summary.notBenched.length} of the ${summary.selected} not benched, by declaration: ${reasons}`
+    : summary.mode === 'full' ? '; none declared not benched' : '';
   const empty = summary.emptyUnits.length ? `; ${summary.emptyUnits.length} unit(s) held none of them` : '';
   return `catalog bench scope (${summary.mode}): measured ${summary.measured} of ${summary.expected} expected design(s) ` +
-    `in ${summary.categories} categor(y|ies) over ${summary.unitsRun} unit(s), from ${summary.selected} selected${declared}${empty}`;
+    `in ${summary.categories} categor(y|ies) over ${summary.unitsRun} unit(s), from ${from}${declared}${empty}`;
 }
 
 /** A unit's report as attached, or null when it is missing or not a list. */
