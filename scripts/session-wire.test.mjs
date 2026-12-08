@@ -15,7 +15,7 @@ import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_S
 import { createSeqFollower } from '../src/control/seqFollow.ts';
 import { answersPing } from '../src/control/prepareLive.ts';
 import { REORDER_WINDOW_MS } from '../src/control/logFollow.ts';
-import { fastRoadHeld, heldPressLanded, resolving } from '../src/control/commandRoads.ts';
+import { fastRoadHeld, heldPressLanded, resolvedOrAfter, resolving } from '../src/control/commandRoads.ts';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -697,14 +697,19 @@ test('A PRESS MADE BEFORE THE RESOLVE ANSWERS, ON A PAGE WHOSE ROAD IS KNOWN (#3
     // from the wire before, presses its own update. As `roadDecided` does, the press waits while the
     // resolve is out, then leaves.
     commit('Score', { t: 'update', data: { f0: 'OLDER' }, oid: 'peer-1' });
+    let woke = 0;
     const pressed = (async () => {
-      while (resolving('ctl-1')) await flush();
+      // hostedControl.ts `roadDecided`'s wait: the answer wakes it, never its 100 ms poll here.
+      while (resolving('ctl-1')) await resolvedOrAfter('ctl-1', 60_000);
+      woke = Date.now();
       press('Score', { t: 'update', data: { f0: 'MINE' }, oid: 'mine-1' });
     })();
     await flush();
     assert.equal(monitor.Score, undefined, 'not applied while the resolve is out');
+    const answeredAt = Date.now();
     wire.resolves[0].resolve({ ok: true, value: RESOLVED });
     await pressed;
+    assert.ok(woke - answeredAt < 1_000, 'the answer woke the press');
     await flush();
     assert.equal(resolving('ctl-1'), false, 'answered');
     wire.replays[0].resolve([]);

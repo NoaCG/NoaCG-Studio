@@ -476,10 +476,12 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       onStatus: (s) => {
         if (!live()) return;
         page().follow(s);
-        // A (re)join reads what the channel missed: until that read is in, no broadcast.
-        if (s.status === 'SUBSCRIBED' && !subscribed) levelSinceJoin = false;
+        if (s.status === 'SUBSCRIBED') {
+          // A (re)join reads what the channel missed: until that read is in, no broadcast.
+          if (!subscribed) levelSinceJoin = false;
+          joined = true;
+        }
         subscribed = s.status === 'SUBSCRIBED';
-        if (s.status === 'SUBSCRIBED') joined = true;
         handOver();
       },
       onBusy: (now) => {

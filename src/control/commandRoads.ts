@@ -263,6 +263,8 @@ export function fastRoadHeld(showId: string): boolean {
  * wire's resolve is out.
  */
 const resolvesOut = new Map<string, number>();
+/** Per control slug, who waits for its resolves to be over. */
+const resolveWaiters = new Map<string, Set<() => void>>();
 
 /** A wire's resolve for this control slug is out; the returned call (any number of times) says it
  *  answered or ended. */
@@ -273,9 +275,31 @@ export function resolveOut(slug: string): () => void {
     if (done) return;
     done = true;
     const left = (resolvesOut.get(slug) ?? 1) - 1;
-    if (left > 0) resolvesOut.set(slug, left);
-    else resolvesOut.delete(slug);
+    if (left > 0) {
+      resolvesOut.set(slug, left);
+      return;
+    }
+    resolvesOut.delete(slug);
+    const waiting = resolveWaiters.get(slug);
+    resolveWaiters.delete(slug);
+    for (const wake of waiting ?? []) wake();
   };
+}
+
+/** Once no wire's resolve for this slug is out, or after `ms`, whichever is first. */
+export function resolvedOrAfter(slug: string, ms: number): Promise<void> {
+  if (!resolvesOut.has(slug)) return new Promise((resolve) => setTimeout(resolve, ms));
+  return new Promise((resolve) => {
+    const waiting = resolveWaiters.get(slug) ?? new Set();
+    resolveWaiters.set(slug, waiting);
+    const wake = () => {
+      clearTimeout(timer);
+      waiting.delete(wake);
+      resolve();
+    };
+    const timer = setTimeout(wake, ms);
+    waiting.add(wake);
+  });
 }
 
 /** Whether a wire's resolve for this control slug is out. */
