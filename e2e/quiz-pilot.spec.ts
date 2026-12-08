@@ -173,7 +173,7 @@ test('a spreadsheet of questions becomes one cue per question, a wrong row is re
     await page.getByTestId('cue-menu').first().click();
     const item = page.getByTestId('cue-import-questions');
     // The no-header rule, where the item is chosen.
-    await expect(item).toHaveAttribute('title', 'One row per question: Question, the answers, Correct. A header row is optional.');
+    await expect(item).toHaveAttribute('title', 'One row per question: Question, the answers, the correct letter. A header row is optional.');
     const chooser = page.waitForEvent('filechooser');
     await item.click();
     await (await chooser).setFiles({ name, mimeType: 'application/octet-stream', buffer });
@@ -209,18 +209,23 @@ test('a spreadsheet of questions becomes one cue per question, a wrong row is re
   await expect(note).toHaveText('Row 1 has 5 answers. This graphic shows at most 4.');
   expect(await labels()).toHaveLength(3);
 
-  // An Excel workbook with no header: question, answers, then the correct answer, here in words.
+  // An Excel workbook with no header: question, answers, then the correct letter. Excel pads the
+  // shorter row to the wider one's width, and each still reads its own key.
   const zip = new JSZip();
   zip.file('xl/workbook.xml', '<workbook xmlns:r="r"><sheets><sheet name="Quiz" sheetId="1" r:id="rId1"/></sheets></workbook>');
   zip.file('xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');
-  zip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1">'
-    + ['Yes or no?', 'Yes', 'No', 'No'].map((t, i) => `<c r="${'ABCD'[i]}1" t="inlineStr"><is><t>${t}</t></is></c>`).join('')
-    + '</row></sheetData></worksheet>');
+  const sheetRow = (r: number, cells: string[]) => `<row r="${r}">`
+    + cells.map((t, i) => `<c r="${'ABCDEF'[i]}${r}" t="inlineStr"><is><t>${t}</t></is></c>`).join('') + '</row>';
+  zip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData>'
+    + sheetRow(1, ['Yes or no?', 'Yes', 'No', 'B']) + sheetRow(2, ['Primary colour?', 'Pink', 'Grey', 'Blue', 'Teal', 'C'])
+    + '</sheetData></worksheet>');
   await page.getByTestId('cue-list').locator('.pd-cue').first().click();
   await importFile('quiz.xlsx', await zip.generateAsync({ type: 'nodebuffer' }));
-  await expect(note).toHaveText('✓ 1 question added.');
-  await expect.poll(labels).toEqual([source, '1. Yes or no?', '1. Which planet, by colour, is red?', '2. Largest ocean?']);
-  expect((await stored())[1].values[fields['Correct answer']]).toBe('B');
+  await expect(note).toHaveText('✓ 2 questions added.');
+  await expect.poll(labels).toEqual([source, '1. Yes or no?', '2. Primary colour?', '1. Which planet, by colour, is red?', '2. Largest ocean?']);
+  const [, yes, colour] = await stored();
+  expect([yes.values[fields['Correct answer']], yes.values[fields['Answers shown']]]).toEqual(['B', '2']);
+  expect([colour.values[fields['Correct answer']], colour.values[fields['Answers shown']]]).toEqual(['C', '4']);
 
   // One undo takes the whole import back, one redo brings it again.
   await settleDurableWrites(page);

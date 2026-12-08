@@ -94,7 +94,7 @@ const lettersText = (n: number) => {
  * A HEADER is a first row with a cell named "Question"; its other columns are named Answer A (or
  * just A) and so on, and Correct (or Correct answer), in any order, and any other column is
  * ignored and reported. With NO header each row is the question, then its answers, then the
- * correct letter last, so a fixed-width export and a ragged one read alike.
+ * correct letter in its last filled cell, so a fixed-width export and a ragged one read alike.
  *
  * `rows[i]` is spreadsheet row i + 1; blank rows are skipped and keep the numbering.
  */
@@ -102,7 +102,8 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
   const max = fields.answers.length;
   const min = fields.count ? 2 : max;
   const filled = rows.map((cells, i) => ({ row: i + 1, cells: cells.map((c) => c.trim()) })).filter((r) => r.cells.some((c) => c !== ''));
-  const columns = (filled[0]?.cells ?? []).map((cell) => columnOf(cell, max));
+  const first = filled[0]?.cells ?? [];
+  const columns = first.map((cell) => columnOf(cell, max));
   const header = columns.some((c) => c.kind === 'question');
   const ignored: string[] = [];
   if (header) {
@@ -112,6 +113,14 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
     const answerAt = new Set(columns.flatMap((c) => (c.kind === 'answer' ? [c.index] : [])));
     const gap = Array.from({ length: Math.max(...answerAt) }, (_, i) => i).find((i) => !answerAt.has(i));
     if (gap !== undefined) return { ok: false, error: `The header row skips Answer ${LETTERS[gap]}.` };
+    const seen = new Set<string>();
+    for (const [i, c] of columns.entries()) {
+      if (c.kind === 'other') continue;
+      const key = c.kind === 'answer' ? `answer ${c.index}` : c.kind;
+      // Two columns for one field would leave one of them unread, silently.
+      if (seen.has(key)) return { ok: false, error: `The header row has ${first[i].trim()} twice.` };
+      seen.add(key);
+    }
     for (const c of columns) if (c.kind === 'other' && c.name) ignored.push(c.name);
   }
   const body = header ? filled.slice(1) : filled;
@@ -131,11 +140,16 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
       });
       slots = Array.from(slots, (v) => v ?? '');
     } else {
-      // The last cell is the correct answer, by position: a blank there is a missing answer key,
-      // never the last answer moved into its place.
+      // The row's last filled cell is the correct answer, as a LETTER. Each row's own extent, not
+      // the file's: an .xlsx pads every row to the widest. A letter only, so a row whose key was
+      // left out (its last answer now in the key's place) is refused rather than read.
+      const end = cells.reduce((at, c, i) => (c !== '' ? i + 1 : at), 0);
       question = cells[0];
-      correct = cells.length > 1 ? cells[cells.length - 1] : '';
-      slots = cells.slice(1, -1);
+      correct = end > 1 ? cells[end - 1] : '';
+      slots = cells.slice(1, Math.max(1, end - 1));
+      if (correct && !/^[a-z]$/i.test(correct)) {
+        return { ok: false, error: `Row ${row}: without a header row the last cell is the correct answer, as a letter ${lettersText(Math.max(2, Math.min(slots.length, max)))}.` };
+      }
     }
     while (slots.length && slots[slots.length - 1] === '') slots.pop();
     if (!question) return { ok: false, error: `Row ${row} has no question.` };

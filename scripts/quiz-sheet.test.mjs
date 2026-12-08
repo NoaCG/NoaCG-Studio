@@ -68,10 +68,10 @@ test('without a header each row is the question, its answers, then the correct a
   const sheet = readQuizSheet([
     ['Which planet is red?', 'Venus', 'Mars', 'Pluto', 'Titan', 'B'],
     ['Three answers, fixed width', 'One', 'Two', 'Three', '', 'C'],
-    ['Ragged row', 'Yes', 'No', 'Yes'],
+    ['Ragged row', 'Yes', 'No', 'a'],
   ], show);
   assert.equal(sheet.ok, true);
-  assert.deepEqual(sheet.questions.map((q) => [q.row, q.answers.length, q.correct]), [[1, 4, 'B'], [2, 3, 'C'], [3, 2, 'A']], 'the correct answer may be written as its own words');
+  assert.deepEqual(sheet.questions.map((q) => [q.row, q.answers.length, q.correct]), [[1, 4, 'B'], [2, 3, 'C'], [3, 2, 'A']]);
 });
 
 test('a malformed file is refused whole, naming the row', () => {
@@ -88,7 +88,7 @@ test('a malformed file is refused whole, naming the row', () => {
   refuse([['Q1', 'a', 'b', 'A']], three, 'Row 1 has 2 answers. This graphic shows 3.');
   refuse([['Question', 'A', 'B', 'Correct'], ['Q1', 'x', 'y', '']], show, 'Row 2 has no correct answer.');
   refuse([['Q1', 'a', 'b', 'c', 'D']], show, 'Row 1: the correct answer must be A, B or C.');
-  refuse([['Q1', 'a', 'b', 'c', 'Nowhere']], show, 'Row 1: the correct answer must be A, B or C.');
+  refuse([['Q1', 'a', 'b', 'c', 'Nowhere']], show, 'Row 1: without a header row the last cell is the correct answer, as a letter A, B or C.');
   const many = Array.from({ length: QUIZ_MAX_QUESTIONS + 1 }, (_, i) => [`Q${i}`, 'a', 'b', 'A']);
   refuse(many, show, `That file has ${QUIZ_MAX_QUESTIONS + 1} questions. Import at most ${QUIZ_MAX_QUESTIONS} at a time.`);
 });
@@ -101,10 +101,28 @@ test('header columns: a bare letter past the board is another column, a gap is r
     { ok: false, error: 'The header row skips Answer D.' });
 });
 
-test('the correct answer: a blank last cell is a missing key, and a letter that is also another answer\'s words is refused', () => {
-  assert.deepEqual(readQuizSheet([['Capital of France?', 'Paris', 'Rome', 'Paris', '']], show), { ok: false, error: 'Row 1 has no correct answer.' });
-  assert.deepEqual(readQuizSheet([['Which vitamin?', 'D', 'K', 'C', 'A', 'A']], show), { ok: false, error: 'Row 1: "A" names answer A by its letter and answer D by its words.' });
-  assert.equal(readQuizSheet([['Which vitamin?', 'D', 'K', 'C', 'A', 'C']], show).questions[0].correct, 'C', 'the letter and the words agree');
+test('the correct answer: a key left out is refused, and a letter that is also another answer\'s words is refused', () => {
+  // Without a header the key is the row's last filled cell, as a letter: a key left out puts an
+  // answer's words there, which is refused, never read as the key.
+  const noKey = 'Row 1: without a header row the last cell is the correct answer, as a letter A or B.';
+  assert.deepEqual(readQuizSheet([['Capital of France?', 'Paris', 'Rome', 'Lyon', '']], show), { ok: false, error: 'Row 1: without a header row the last cell is the correct answer, as a letter A or B.' });
+  assert.deepEqual(readQuizSheet([['Capital of France?', 'Paris', 'Rome', 'Paris', '']], show), { ok: false, error: noKey });
+  // With a header, the words are a key too, and a letter that is also another answer's words is refused.
+  const header = ['Question', 'A', 'B', 'C', 'D', 'Correct'];
+  assert.deepEqual(readQuizSheet([header, ['Which vitamin?', 'D', 'K', 'C', 'A', 'A']], show), { ok: false, error: 'Row 2: "A" names answer A by its letter and answer D by its words.' });
+  assert.equal(readQuizSheet([header, ['Which vitamin?', 'D', 'K', 'C', 'A', 'C']], show).questions[0].correct, 'C', 'the letter and the words agree');
+  assert.equal(readQuizSheet([header, ['Capital?', 'Rome', 'Paris', '', '', 'paris']], show).questions[0].correct, 'B', 'the answer\'s own words');
+});
+
+test('rows padded to the widest, as an .xlsx is, keep each row\'s own key', () => {
+  const sheet = readQuizSheet([['Q1', 'x', 'y', 'B', '', ''], ['Q2', 'a', 'b', 'c', 'd', 'D']], show);
+  assert.deepEqual(sheet.questions.map((q) => [q.answers.length, q.correct]), [[2, 'B'], [4, 'D']]);
+});
+
+test('a header naming one column twice is refused, naming it', () => {
+  assert.deepEqual(readQuizSheet([['Question', 'A', 'B', 'A', 'Correct'], ['Q', 'x', 'y', 'z', 'A']], show), { ok: false, error: 'The header row has A twice.' });
+  assert.deepEqual(readQuizSheet([['Question', 'A', 'Answer B', 'B', 'Correct'], ['Q', 'x', 'y', 'z', 'A']], show), { ok: false, error: 'The header row has B twice.' });
+  assert.deepEqual(readQuizSheet([['Question', 'A', 'B', 'Correct', 'correct answer'], ['Q', 'x', 'y', 'A', 'B']], show), { ok: false, error: 'The header row has correct answer twice.' });
 });
 
 test('a fixed board takes a four-answer header whose fourth column is empty, and refuses a row that fills it', () => {

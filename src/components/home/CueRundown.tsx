@@ -1164,7 +1164,7 @@ export default function CueRundown({
                   {menuRowId === rowMenuId && poolEntry && quizFields(poolEntry.template) && (
                     <button
                       role="menuitem"
-                      title="One row per question: Question, the answers, Correct. A header row is optional."
+                      title="One row per question: Question, the answers, the correct letter. A header row is optional."
                       onClick={() => {
                         setMenuRowId(null);
                         questionsFor.current = cue;
