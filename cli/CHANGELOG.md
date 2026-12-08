@@ -12,6 +12,25 @@ internal names.
 
 ## Unreleased
 
+`noacg types <id>` prints one type in full: every field with its kind and default, every operator
+event, every design, and the scaffold command to start from it. The whole list runs to more than
+30 KB, more than an agent reads in one go; over MCP, `types` takes the same `type` argument.
+
+`noacg validate` no longer warns that an animation layer keyed by a descendant or compound selector
+(`.goal .word`, `.goal.big`) targets something missing when every class it names is in the markup.
+A selector naming a class that is not there still warns.
+
+The engine line `noacg validate` prints now describes the package it writes. Validate rewrites
+`inset: 0` into `top`, `right`, `bottom` and `left`, which every engine reads, so a first run no
+longer reports a Chromium 87 requirement for a line the same run replaced.
+
+An image field made with `scaffold --fields "Photo:image"`, and a photo field of a type, now lets an
+SPX operator pick JPG photos as well as PNG. SPX matches a field's `extension` as part of each file's
+extension, so a list such as `"png,jpg"` offers nothing; the field now writes `""`, which offers
+every file in its folder, and the OGraf manifest lists png, jpg, jpeg and webp. A logo field stays
+PNG. The scaffold's comments no longer promise a placeholder for an empty picture: an empty picture
+is hidden, and `noacg docs contract` says so.
+
 `noacg screenshot --at` and `wait:` now ask for a unit. A bare number used to mean milliseconds,
 so `--at 75` shot a frame 75 ms after the press when you meant 75 seconds. Write `75s`, `800ms`,
 `2m` or `1:15`; a bare number is refused with the two readings to pick from, and `screenshot

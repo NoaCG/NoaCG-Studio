@@ -1,7 +1,7 @@
 // `noacg types` - the graphic types the deployment knows, with what each brings.
 
 import { BridgeClient, type BridgeTypeSummary } from '../bridgeClient.js';
-import { EXIT_OK, refuseStrayArgs, table, type Out, type ParsedArgs } from '../output.js';
+import { EXIT_OK, refuseStrayArgs, table, UsageError, type Out, type ParsedArgs } from '../output.js';
 
 /** Keep whole list items: a partial field or design id cannot be used to scaffold anything. */
 function elideItems(cell: string, width: number): string {
@@ -99,11 +99,55 @@ function typesStacked(rows: string[][], width: number): string {
   }).join('\n');
 }
 
+/**
+ * One type in full, for `noacg types <id>` (#3201): everything the table elides, one item per
+ * line, and the scaffold command that starts from it. The full listing is over 30 KB, more than
+ * an agent's output window holds in one read.
+ */
+export function typeDetail(t: BridgeTypeSummary): string {
+  const lines = [`${t.id} - ${t.name} (${t.category})`];
+  if (t.description) lines.push(t.description);
+  lines.push('', `fields (${t.fields.length}):`);
+  for (const f of t.fields) {
+    const options = f.options?.length ? `, options ${f.options.map((o) => o.value).join('|')}` : '';
+    const value = f.value ? `, default "${f.value}"` : '';
+    lines.push(`  ${f.key}  ${f.kind}${f.role === 'line' ? '' : ` (${f.role})`}  "${f.label}"${value}${options}`);
+  }
+  lines.push('', `events (${t.events.length}): the operator's buttons, from the type's state machine`);
+  for (const e of t.events) {
+    const payload = e.payload?.length ? `, carries ${e.payload.join(' ')}` : '';
+    lines.push(`  ${e.event}  "${e.label}"${payload}`);
+  }
+  if (!t.events.length) lines.push('  none beyond Take, Next and Out');
+  lines.push('', `designs (${t.designs.length}):`);
+  for (const d of t.designs) lines.push(`  ${d.id}  ${d.name}${d.description ? ` - ${d.description}` : ''}`);
+  lines.push('', `neutral scaffold: ${t.neutral ? 'yes' : 'no, start from one of its designs'}`);
+  lines.push('', 'Scaffold it:');
+  if (t.neutral) lines.push(`  noacg scaffold --type ${t.id} --design neutral --out <dir>`);
+  if (t.designs[0]) lines.push(`  noacg scaffold --type ${t.id} --design ${t.designs[0].id} --out <dir>`);
+  return lines.join('\n');
+}
+
+/** The ids closest to a mistyped one: those sharing a word with it, else every id. */
+function nearIds(types: BridgeTypeSummary[], id: string): string[] {
+  const words = id.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+  const near = types.filter((t) => words.some((w) => t.id.includes(w))).map((t) => t.id);
+  return near.length ? near : types.map((t) => t.id);
+}
+
 export async function runTypes(args: ParsedArgs, out: Out): Promise<number> {
-  refuseStrayArgs(args, 0);
+  refuseStrayArgs(args, 1);
+  const id = args._[1];
   const bridge = await BridgeClient.connect();
   try {
     const types = await bridge.types();
+    if (id !== undefined) {
+      const type = types.find((t) => t.id === id);
+      if (!type) throw new UsageError(`No type "${id}". Types like it: ${nearIds(types, id).join(', ')}.`);
+      out.result({ ok: true, type });
+      if (!out.json) out.say(typeDetail(type));
+      return EXIT_OK;
+    }
     out.result({ ok: true, types });
     if (out.json) return EXIT_OK;
     out.say(`${types.length} graphic types. A type brings its FIELDS, its state machine's operator EVENTS (buttons) and its runtime;`);
@@ -111,7 +155,7 @@ export async function runTypes(args: ParsedArgs, out: Out): Promise<number> {
     out.say('');
     // A pipe has no width, so it gets the full table - see typesTable's note.
     out.say(typesTable(types, process.stdout.columns));
-    out.say('--json carries every field, event and design in full.');
+    out.say('`noacg types <id>` shows one type in full; --json carries every field, event and design.');
     return EXIT_OK;
   } finally {
     await bridge.close();

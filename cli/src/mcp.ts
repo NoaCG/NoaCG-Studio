@@ -50,7 +50,7 @@ const ARGUMENTS = {
   path: arg(z.string(), 'package dir or .zip'),
   paths: arg(z.array(z.string()), 'package dirs or .zips, in order'),
   out: arg(z.string(), 'new dir (scaffold) or .noacgpack.json (pack)'),
-  type: arg(z.string(), 'a type id (see types)'),
+  type: arg(z.string(), 'a type id'),
   design: arg(z.string(), 'a design id, or "neutral"'),
   fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select as Label:select=a|b|c; comma in a value: \\,'),
   name: arg(z.string(), 'graphic/production name'),
@@ -78,7 +78,7 @@ type ArgName = keyof typeof ARGUMENTS;
 
 /** Which verb reads which argument - the one source for the descriptions and the refusals. */
 const READS: Record<McpCommand, readonly ArgName[]> = {
-  types: [],
+  types: ['type'],
   scaffold: ['out', 'type', 'design', 'fields', 'name', 'values', 'palette', 'font', 'zone'],
   validate: ['path', 'bench', 'houseContract', 'screenshots', 'background'],
   inspect: ['path'],
@@ -172,9 +172,14 @@ function refuseUnreadArgs(input: Input): void {
   if (stray.length) throw new UsageError(`noacg ${input.command} does not take ${stray.map((k) => `"${k}"`).join(', ')}.`);
 }
 
-async function types(): Promise<Result> {
+async function types(input: Input): Promise<Result> {
   const b = await bridge();
-  return { content: text(JSON.stringify(await b.types(), null, 2)) };
+  const all = await b.types();
+  if (input.type === undefined) return { content: text(JSON.stringify(all, null, 2)) };
+  // One type (#3201): the whole list is over 30 KB.
+  const one = all.find((t) => t.id === input.type);
+  if (!one) throw new UsageError(`No type "${input.type}". Call types without "type" for the list.`);
+  return { content: text(JSON.stringify(one, null, 2)) };
 }
 
 async function scaffold(input: Input): Promise<Result> {

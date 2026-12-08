@@ -42,6 +42,7 @@
 //    run on real hardware here.
 
 import type { SpxTemplate } from '../model/types';
+import { expandInset } from '../assets/cssCompat';
 
 /** One thing a template can use that an older engine does not have. */
 export interface EngineFeature {
@@ -338,6 +339,16 @@ export function scanEngineSupport(template: SpxTemplate): EngineSupport {
     minChromium: unique.reduce((max, f) => (raisesTheBar(f.feature.effect) ? Math.max(max, f.feature.since) : max), 0),
     findings: unique,
   };
+}
+
+/**
+ * Measure the template as its package is written. Both halves of the package rewrite the
+ * stylesheet's `inset` into longhands (the SPX half in spxStarter.ts, the OGraf half in
+ * ograf.ts), so `noacg validate` reports on that text and not on a line its own regeneration
+ * replaces (#3199). Inline `<style>` blocks are written as they are, so they are still scanned.
+ */
+export function scanPackagedEngineSupport(template: SpxTemplate): EngineSupport {
+  return scanEngineSupport({ ...template, css: expandInset(template.css) });
 }
 
 /**

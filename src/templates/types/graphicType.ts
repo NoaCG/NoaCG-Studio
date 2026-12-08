@@ -20,7 +20,7 @@
 import type { AnimData, AnimGroup, AnimMachine, AnimState, AnimStep, AnimTransition, AnimLayerTracks, MachineControl } from '../../blocks/animData';
 import { isAnimData, parseAnimData } from '../../blocks/animData';
 import { allOperatorEvents, deriveMachine, MAIN_GROUP_ID, spxSteps } from '../../blocks/animMachine';
-import { replaceDefinitionInHtml } from '../../model/spxDefinition';
+import { ANY_PICTURE, replaceDefinitionInHtml } from '../../model/spxDefinition';
 import { writeAnimData } from '../shared/animRuntime';
 import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField, SpxTemplate } from '../../model/types';
@@ -150,7 +150,8 @@ export function typeFieldsToSpx(fields: TypeField[]): SpxField[] {
     const spx: SpxField = { field: `f${i}`, ftype: ftypeFor(field), title: field.label, value: field.value };
     if (field.kind === 'image') {
       spx.assetfolder = './images/';
-      spx.extension = 'png';
+      // A logo is a PNG with its transparency; any other picture may be a JPG photo (#3200).
+      spx.extension = field.role === 'logo' ? 'png' : ANY_PICTURE;
     }
     if (field.options) spx.items = field.options.map((o) => ({ text: o.label, value: String(o.value) }));
     return spx;
