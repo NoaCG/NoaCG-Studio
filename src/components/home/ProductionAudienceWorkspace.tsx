@@ -52,6 +52,7 @@ import { publishJoinLogo } from '../../control/joinLogo';
 import { syncJoinPage } from '../../control/joinPageSync';
 import { useMessagesBackend } from './useAudienceInbox';
 import { teamShowIds } from '../../model/teamShows';
+import { flushTeamProduction } from '../../backend/teamProductions';
 import { rehearsalPageUrl } from '../../audience/localAudience';
 import { useAuthState } from '../auth/useAuthState';
 import SignInPrompt from '../auth/SignInPrompt';
@@ -391,7 +392,8 @@ export function CueMessageFill({
         show,
         { id: candidate.id, usedAt: candidate.usedAt, air: broadcastValues(candidate) },
         { graphicId, cueId },
-        stagingDeps(backend, setShows),
+        // Used only once the team confirmed the fill landed on this cue (#3176).
+        { ...stagingDeps(backend, setShows), teamSave: (id: string) => (teamOwned(id) ? flushTeamProduction(id) : null) },
       );
       if (!result.ok) return setNote(result.message);
       setOpen(false);

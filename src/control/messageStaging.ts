@@ -215,6 +215,10 @@ export interface StageDeps {
   storedCue: (showId: string, cueId: string) => ShowCue | undefined;
   /** Resolves to a failure message, or null once the write is durable. */
   commit: () => Promise<string | null>;
+  /** A team production's save to the server, for the cue editor's Fill: null when the production
+   *  is not a team's, else a promise of a failure message, or null once the server confirmed it
+   *  (backend/teamProductions.ts `flushTeamProduction`, which gives up after a wait). */
+  teamSave?: (showId: string) => Promise<string | null> | null;
   /** Mark the candidate used, after the cue has landed. */
   markUsed: (candidateId: string, at: string) => Promise<void>;
   setShows: (shows: Show[]) => void;
@@ -303,6 +307,22 @@ export async function stageMessage(
     const cueId = made.cueId;
     if (failure || !cueId) {
       return { ok: false, reason: 'save', message: `No cue was prepared on “${dest.name}”: ${failure}` };
+    }
+    // The cue editor's Fill on a team production (#3176): the team save takes no compare, and a
+    // teammate's edit of this cue that reaches the server first wins the merge whole, so the
+    // message would be on no cue. It is used only once the server confirmed the save and the
+    // stored cue still carries this receipt; an unconfirmed save counts as not landed.
+    const filling = target.cueId && !target.sample ? d.teamSave?.(show.id) : null;
+    if (filling) {
+      const named = `“${show.cues?.find((c) => c.id === cueId)?.label ?? dest.name}”`;
+      const unsaved = await filling;
+      if (unsaved) {
+        return { ok: false, reason: 'save', message: `The team has not confirmed the fill of ${named}, so the message is still unused: ${unsaved}` };
+      }
+      const held = d.storedCue(show.id, cueId)?.stagedFrom;
+      if (held?.candidateId !== candidate.id || held.at !== at) {
+        return { ok: false, reason: 'save', message: `A teammate changed ${named} first, so the message is not in it and is still unused.` };
+      }
     }
     try {
       await d.markUsed(candidate.id, at);
