@@ -650,28 +650,40 @@ function holdTabLock(): () => void {
   void locks.request(tabLock(outboxTab()), () => held).catch(() => undefined);
   return release;
 }
-/** Tabs this tab is waiting on to close. */
+/** Tabs this tab is waiting on to close, and the waits a stop cancels. */
 const awaitedTabs = new Set<string>();
+let lockWaits: AbortController | null = null;
 /**
  * Read again once `tab` has let go of its lock (it closed, reloaded or stopped), so the edits it
  * left count as left behind and are restored here. Asked for by its closing message, and by a read
  * that skipped its edit because it still looked open: a reloaded page's old document may let go a
  * moment after the new one first reads. One tab takes them over (the first to take the second
- * lock); the rest leave them to it, as its edits now. A tab whose reads are backing off leaves the
- * takeover to another, and restores on its own next read if none did.
+ * lock) and names them its own at once; the rest leave them to it. A tab whose reads are backing
+ * off tries when its wait is over.
  */
 function takeOverWhenGone(tab: string): void {
   const locks = webLocks();
   const owner = running;
   if (!locks || !owner || awaitedTabs.has(tab)) return;
   awaitedTabs.add(tab);
-  void locks.request(tabLock(tab), () => undefined)
+  lockWaits ??= new AbortController();
+  const { signal } = lockWaits;
+  const takeOver = (): Promise<void> | void => {
+    if (running !== owner || signal.aborted) return;
+    // Backing off: try again when reads may go, as a background tab would not read before then.
+    const wait = readsResumeAt - Date.now();
+    if (wait > 0) {
+      setTimeout(() => void takeOver(), wait);
+      return;
+    }
+    return locks.request(`noacg-team-heir-${tab}`, { ifAvailable: true }, async (heir) => {
+      if (heir && running === owner) await refreshTeams();
+    }).then(() => undefined);
+  };
+  void locks.request(tabLock(tab), { signal }, () => undefined)
     .then(() => {
       awaitedTabs.delete(tab);
-      if (running !== owner || Date.now() < readsResumeAt) return;
-      return locks.request(`noacg-team-heir-${tab}`, { ifAvailable: true }, async (heir) => {
-        if (heir && running === owner) await refreshTeams();
-      });
+      return takeOver();
     })
     .catch(() => { awaitedTabs.delete(tab); });
 }
@@ -840,6 +852,8 @@ export function stopTeamSync(): void {
   teamReads.clear();
   deletedHere.clear();
   awaitedTabs.clear();
+  lockWaits?.abort();
+  lockWaits = null;
   noteRead(false);
   noteSave(false);
   saveRetries.clear();
@@ -969,6 +983,11 @@ async function refreshOnce(): Promise<void> {
         return { ...proof, lineage };
       });
       rememberCueDrafts(id, edit.local, drafts);
+      // Another tab's edit is this tab's from now on, before anything else reads the outbox: a
+      // third tab then leaves it here. The save retains it again; a failed write here waits for that.
+      if (edit.tab !== outboxTab()) {
+        try { retainTeamEdit(owner.userId, id, edit); } catch { /* the save's own retain says so */ }
+      }
       applyServerTeamShow(edit.local);
       dirty.add(id);
       setSaving(id, 'pending');

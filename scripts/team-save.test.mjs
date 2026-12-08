@@ -517,7 +517,7 @@ function refreshHarness() {
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (graphics) => ({ graphics, changed: false }) },
     '../model/durableStore': { canAuthorAccount: () => true, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
-    '../model/teamOutbox': { retainTeamEdit: () => {}, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox, forgetTeamEdit: (_owner, id) => { delete outbox[id]; } },
+    '../model/teamOutbox': { retainTeamEdit: () => {}, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox, forgetTeamEdit: (_owner, id) => { delete outbox[id]; }, outboxTab: () => 'this-tab' },
   };
   const setup = `
     export function seedForTest(doc: Show) {
@@ -1043,6 +1043,7 @@ function twoTabs({ visibility = 'hidden' } = {}) {
     setInterval: () => 0,
     clearInterval: () => {},
     BroadcastChannel: FakeChannel,
+    AbortController,
     navigator: { locks },
     window: { addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener: (name) => { delete listeners[name]; } },
     document: { visibilityState: visibility, addEventListener: () => {}, removeEventListener: () => {} },
@@ -1159,14 +1160,24 @@ test('of two tabs left open, one takes over a closed tab\'s edit; the other leav
   assert.equal(reads(), before, 'no second read, so no second send');
 });
 
-test('a closing tab does not make this tab read while its reads are backing off (#3092)', async () => {
-  const { h, channels, reads, settle } = twoTabs();
+test('a closing tab does not make this tab read while its reads are backing off, only once the wait is over (#3092)', async () => {
+  const { h, channels, reads, settle, waiting } = twoTabs();
   await settle();
+  const base = h.local();
+  h.leaveInOutbox({ token: 'base', base, local: { ...base, name: 'Left behind' }, teamId: 'team', updatedBy: 'owner', tab: 'window' });
   h.controller.noteReadForTest(true);
   const before = reads();
   channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
   await settle();
-  assert.equal(reads(), before, 'the next allowed read restores it');
+  assert.equal(reads(), before, 'no read inside the wait');
+  const retry = waiting().filter(t => t.ms > 0);
+  assert.equal(retry.length, 1, 'a try is set for when the wait is over, even in a background tab');
+  h.controller.noteReadForTest(false);
+  retry[0].live = false;
+  retry[0].run();
+  await settle();
+  assert.equal(reads(), before + 1);
+  assert.equal(h.controller.getTeamState().saving.show, 'pending', 'the left-behind edit is taken over');
 });
 
 test('every edit the outbox keeps names the tab that wrote it, with or without cue drafts (#3092)', () => {
