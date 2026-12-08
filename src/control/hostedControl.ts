@@ -2966,6 +2966,18 @@ export async function hostedControlTail(slug: string, afterId: number, graphic?:
 }
 
 /**
+ * Whether this backend follows a typed graphic whose command is marked (migration 0139,
+ * control/typedFollow.ts): it answers 1 then. Anything else, an error included (the migration not
+ * applied yet), is false, and the page follows its own typed commands as before.
+ */
+export async function hostedTypedFollowReady(): Promise<boolean> {
+  const sb = await getSupabase();
+  if (!sb) return false;
+  const { data, error } = await sb.rpc('control_typed_follow_ready');
+  return !error && data === 1;
+}
+
+/**
  * The action log's history at boot: this production's newest `rows` rows. Before #1698 it read the
  * rows after `lastEventId - 400`, and ids are shared by every production, so on a busy instance
  * other productions' rows filled that window. A server without 0136 still gets that read. Rows past
