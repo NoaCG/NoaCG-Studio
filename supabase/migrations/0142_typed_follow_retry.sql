@@ -1,4 +1,4 @@
--- live-path change: a new trigger control_shows_typed_follow_beat (after an output's once-a-minute stamp on control_shows) retries the typed follow; production_typed_fits and control_typed_follow_values replaced with the same signatures and grants; new functions control_typed_follow_beat, production_typed_float, production_typed_number_length and production_typed_json_length
+-- live-path change: a new trigger control_shows_typed_follow_beat (after an output's once-a-minute stamp on control_shows) retries the typed follow; production_typed_fits, production_typed_bounded and control_typed_follow_values replaced with the same signatures and grants; new functions control_typed_follow_beat, production_typed_float, production_typed_number_length and production_typed_json_length
 --
 -- THE TYPED FOLLOW RETRIES, AND ITS VALUE CHECK TAKES WHAT THE PAGE TAKES (#3278, items 1 and 2).
 --
@@ -20,10 +20,11 @@
 --    ends on the cap is usually reported inside the same 5 s, so it is the beat that lands it.
 --    A production with nothing listed pays one index lookup per beat, as a tree write does.
 --
---    The beat takes the command head with NOWAIT before following: the check-in holds the
---    production's row while it runs, and a Take that holds the head at that moment retries the
---    follow itself (its statement runs the commands trigger), so the beat never waits. The order is
---    0071's, the production's row and then the head, as every tree write already takes them.
+--    The beat takes the command head with NOWAIT before following, and that NOWAIT is what makes
+--    it safe: the check-in holds the production's row while it runs, and a send takes the two the
+--    other way round (0071: the head, then the row for its live_cue write), so a beat that waited
+--    on the head could deadlock with a Take. A Take holding the head at that moment retries the
+--    follow itself (its statement runs the commands trigger), so skipping loses nothing.
 --
 --    Not retried, as before: a value its node refuses (the same value is refused again until the
 --    tree moves), and a graphic whose output read the command without taking typed data (until
@@ -42,13 +43,14 @@
 --       it refused envelopes the page sends (9000 list items carry about 9 KB of spaces).
 --       production_typed_json_length counts the page's way: compact separators, the same string
 --       escapes, numbers as JavaScript writes them. jsonb's text is never shorter, so an envelope
---       whose text fits needs no count; one whose text is over 1 MiB is refused without one.
+--       whose text fits needs no count. The reader's bounds now come first, with a walk that stops
+--       past 10000 values (production_typed_bounded), so the count never walks more than that.
 --
 -- Not here: item 3 of #3278 (a graphic re-imported with a new schema while on air) needs the page
 -- to carry the schema in the mark, and waits for that page change.
 --
 -- Revert: drop the trigger control_shows_typed_follow_beat and the four new functions, and put back
--- 0139's production_typed_fits and control_typed_follow_values.
+-- 0139's production_typed_fits, production_typed_bounded and control_typed_follow_values.
 
 set lock_timeout = '100ms';
 set statement_timeout = '10s';
@@ -125,10 +127,12 @@ begin
     if v_bound is not null and v_num >= v_bound then return false; end if;
     v_bound := public.production_typed_float(p_node->'multipleOf');
     if v_bound is not null and v_bound > 0 and v_bound <> 'Infinity' then
-      -- The page's `multipleOf`. A quotient past the largest float is Infinity there and never
-      -- fits; one that would underflow is 0 there and always fits. Both are settled in numeric
-      -- first, so the float division neither overflows nor underflows (Postgres raises on both).
-      if abs(v_num::numeric / v_bound::numeric) > 1e308 then return false; end if;
+      -- The page's `multipleOf`. A quotient that rounds past the largest float is Infinity there
+      -- and never fits (a finite one that large is whole and fits); one that would underflow is 0
+      -- there and always fits. Both are settled on the exact quotient first, so the float
+      -- division neither overflows nor underflows (Postgres raises on both).
+      v_q := public.production_typed_float(to_jsonb(v_num::numeric / v_bound::numeric));
+      if v_q in ('Infinity', '-Infinity') then return false; end if;
       if abs(v_num::numeric / v_bound::numeric) >= 1e-300 then
         v_q := v_num / v_bound;
         if abs(v_q - round(v_q)) > 4 * 2.220446049250313e-16 * greatest(1, abs(v_q)) then return false; end if;
@@ -222,8 +226,9 @@ grant execute on function public.production_typed_number_length(double precision
 
 -- The UTF-8 bytes of JSON.stringify of a value read by JSON.parse: compact ':' and ',', strings
 -- and keys escaped as jsonb escapes them (the same short forms and \u00xx as JavaScript), numbers
--- as above. Walks every node, so it is called only on a value within the reader's bounds.
-create or replace function public.production_typed_json_length(p_value jsonb)
+-- as above, or with p_exact false as jsonb writes them (a cheap count never below the page's).
+-- Walks every node, so it is called only on a value within the reader's bounds.
+create or replace function public.production_typed_json_length(p_value jsonb, p_exact boolean)
 returns bigint language sql immutable set search_path = '' as $$
   with recursive walk(v) as (
     select p_value
@@ -240,13 +245,36 @@ returns bigint language sql immutable set search_path = '' as $$
            when 'object' then 2 + (select coalesce(sum(octet_length(to_jsonb(k.key)::text) + 2), 0) - least(count(*), 1)
                                      from jsonb_object_keys(walk.v) k(key))
            when 'array' then 2 + greatest(jsonb_array_length(walk.v) - 1, 0)
-           when 'number' then public.production_typed_number_length(public.production_typed_float(walk.v))
+           when 'number' then case when p_exact then public.production_typed_number_length(public.production_typed_float(walk.v))
+                                   else octet_length(walk.v::text) end
            else octet_length(walk.v::text)
          end), 0)::bigint
     from walk;
 $$;
-revoke execute on function public.production_typed_json_length(jsonb) from public, anon, authenticated;
-grant execute on function public.production_typed_json_length(jsonb) to service_role;
+revoke execute on function public.production_typed_json_length(jsonb, boolean) from public, anon, authenticated;
+grant execute on function public.production_typed_json_length(jsonb, boolean) to service_role;
+
+-- The reader's bounds (`readJson`): 0139's, with a walk that stops once it has seen 10001 values,
+-- so a long list costs no more than the bound. 0139 ran it only on text under 64 KiB.
+create or replace function public.production_typed_bounded(p_value jsonb)
+returns boolean language sql immutable set search_path = '' as $$
+  with recursive walk(v, d) as (
+    select p_value, 0
+    union all
+    select c.value, w.d + 1
+      from walk w
+      cross join lateral (
+        select e.value from jsonb_each(case when jsonb_typeof(w.v) = 'object' then w.v end) e
+        union all
+        select a.value from jsonb_array_elements(case when jsonb_typeof(w.v) = 'array' then w.v end) a
+      ) c
+     where w.d < 16
+  )
+  select count(*) <= 10000 and not coalesce(bool_or(jsonb_typeof(seen.v) in ('object', 'array') and seen.d >= 16), false)
+    from (select walk.v, walk.d from walk limit 10001) seen;
+$$;
+revoke execute on function public.production_typed_bounded(jsonb) from public, anon, authenticated;
+grant execute on function public.production_typed_bounded(jsonb) to service_role;
 
 -- ── 4. The envelope a follow sends, or null: 0139's, with the page's size measure ──────────────
 create or replace function public.control_typed_follow_values(p_msg jsonb, p_tree jsonb, p_bound jsonb)
@@ -259,7 +287,7 @@ declare
   v_node jsonb;
   v_path text;
   v_value jsonb;
-  v_text integer;
+  v_page jsonb;
 begin
   if p_msg->>'t' is distinct from 'update' or jsonb_typeof(v_env) is distinct from 'object'
      or v_env->'v' is distinct from '1'::jsonb or v_env->>'kind' is distinct from 'values'
@@ -279,14 +307,19 @@ begin
   end loop;
   if v_values = v_env->'values' then return null; end if;
   v_env := jsonb_set(v_env, '{values}', v_values);
-  -- The page's TYPED_MAX_SEND_BYTES over the five members it sends. jsonb's text is never shorter
-  -- than that count, so text that fits needs no count; text over 1 MiB is refused uncounted.
-  v_text := octet_length(v_env::text);
-  if v_text > 1048576 then return null; end if;
+  -- The reader's bounds first: its walk stops past 10000 values, so what follows walks no more.
   if not public.production_typed_bounded(v_values) then return null; end if;
-  if v_text > 65536 and public.production_typed_json_length(jsonb_build_object(
-       'v', v_env->'v', 'kind', v_env->'kind', 'standard', v_env->'standard', 'schema', v_env->'schema', 'values', v_values)) > 65536 then
-    return null;
+  -- The page's TYPED_MAX_SEND_BYTES over the five members it sends. jsonb's text is never shorter
+  -- than that count, so text that fits needs no count. Past it, the separators are counted first
+  -- with numbers as jsonb writes them (never shorter than JavaScript's), and each number is
+  -- written JavaScript's way only when that is still over.
+  if octet_length(v_env::text) > 65536 then
+    v_page := jsonb_build_object('v', v_env->'v', 'kind', v_env->'kind', 'standard', v_env->'standard',
+                                 'schema', v_env->'schema', 'values', v_values);
+    if public.production_typed_json_length(v_page, false) > 65536
+       and public.production_typed_json_length(v_page, true) > 65536 then
+      return null;
+    end if;
   end if;
   return v_env;
 end $$;
@@ -342,13 +375,16 @@ begin
           and public.production_typed_fits('{"type":"number","minimum":0}', '1e-400')
           and public.production_typed_fits('{"type":"number","maximum":0}', '2e-324')
           and public.production_typed_fits('{"type":"number","exclusiveMinimum":0}', '3e-324')
-          and public.production_typed_fits('{"type":"number"}', '1.7976931348623158e308')) then
+          and public.production_typed_fits('{"type":"number"}', '1.7976931348623158e308')
+          and public.production_typed_fits('{"type":"number","multipleOf":1}', '1.5e308')
+          and public.production_typed_fits('{"type":"number","multipleOf":2}', '1.7976931348623157e308')) then
     raise exception '0142 self-check failed: a number the page takes was refused';
   end if;
   -- These do not.
   if public.production_typed_fits('{"type":"number","multipleOf":0.1}', '0.31')
      or public.production_typed_fits('{"type":"number","multipleOf":1}', '2.5')
      or public.production_typed_fits('{"type":"number","multipleOf":1e-10}', '1e300')
+     or public.production_typed_fits('{"type":"number","multipleOf":0.25}', '1.7976931348623157e308')
      or public.production_typed_fits('{"type":"number"}', '1e400')
      or public.production_typed_fits('{"type":"number"}', '1.7976931348623159e308')
      or public.production_typed_fits('{"type":"number","exclusiveMinimum":0}', '2e-324')
@@ -360,15 +396,15 @@ begin
   end if;
 
   -- (b) The page's size measure, against JSON.stringify of JSON.parse of each.
-  if public.production_typed_json_length('[1.50, 1e21, 1e-7, 0.000001, 123456789012345678901234567890, -0.5, 100, 5e-324, 1e15, 1e-5, 123e18, -0.0, 1e400, 1e-400]') <> 120
-     or public.production_typed_json_length('{"a\u0001\n": "x\"\\\t\u001f/é€😀", "": [], "e": {}, "t": [true, false, null]}') <> 74
-     or public.production_typed_json_length('{"k": {"a": [1, {"b": "c"}], "d": 2.25}}') <> 34 then
+  if public.production_typed_json_length('[1.50, 1e21, 1e-7, 0.000001, 123456789012345678901234567890, -0.5, 100, 5e-324, 1e15, 1e-5, 123e18, -0.0, 1e400, 1e-400]', true) <> 120
+     or public.production_typed_json_length('{"a\u0001\n": "x\"\\\t\u001f/é€😀", "": [], "e": {}, "t": [true, false, null]}', true) <> 74
+     or public.production_typed_json_length('{"k": {"a": [1, {"b": "c"}], "d": 2.25}}', true) <> 34 then
     raise exception '0142 self-check failed: the size measure is not the page''s';
   end if;
 
   -- (c) The grants: none of the new functions is a client's.
   if has_function_privilege('anon', 'public.production_typed_float(jsonb)', 'execute')
-     or has_function_privilege('authenticated', 'public.production_typed_json_length(jsonb)', 'execute')
+     or has_function_privilege('authenticated', 'public.production_typed_json_length(jsonb, boolean)', 'execute')
      or has_function_privilege('anon', 'public.production_typed_number_length(double precision)', 'execute')
      or has_function_privilege('authenticated', 'public.control_typed_follow_beat()', 'execute')
      or has_function_privilege('anon', 'public.production_typed_fits(jsonb,jsonb,integer)', 'execute') then
@@ -396,6 +432,11 @@ begin
     v_tree := jsonb_build_object('a', (select jsonb_agg(0) from generate_series(1, 9000)), 'b', repeat('x', 47462));
     if public.control_typed_follow_values(v_big, v_tree, '{"a":"a","b":"b"}') is not null then
       raise exception '0142 self-check failed: an envelope of 65537 bytes by the page''s measure was taken';
+    end if;
+    -- Numbers jsonb writes long and the page short: over 1 MB of jsonb text, about 22 KB sent.
+    v_tree := jsonb_build_object('a', (select jsonb_agg(1e300) from generate_series(1, 3600)), 'b', 'x');
+    if public.control_typed_follow_values(v_big, v_tree, '{"a":"a","b":"b"}') is null then
+      raise exception '0142 self-check failed: an envelope the page sends was refused for its numbers'' digits';
     end if;
     insert into pg_temp.typed_follow_beat_check values (v_show, null);
     -- The marked Take: 0139's commands trigger lists its graphic.

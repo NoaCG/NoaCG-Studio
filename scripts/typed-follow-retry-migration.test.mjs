@@ -62,7 +62,7 @@ test('JSON.parse\'s rounding edges: past the largest float is Infinity, half the
 });
 
 test('every size case answers as the page\'s measure: UTF-8 bytes of JSON.stringify of JSON.parse', () => {
-  const found = [...sql.matchAll(/production_typed_json_length\('((?:[^']|'')*)'\) <> (\d+)/g)];
+  const found = [...sql.matchAll(/production_typed_json_length\('((?:[^']|'')*)', true\) <> (\d+)/g)];
   assert.ok(found.length >= 3);
   for (const [, text, bytes] of found) assert.equal(pageBytes(JSON.parse(unquote(text))), Number(bytes), unquote(text));
 });
@@ -79,7 +79,12 @@ test('the 64 KiB fixture is the page\'s limit to the byte, and over it by jsonb\
   const jsonbText = JSON.stringify(envelope('x'.repeat(Number(fill)))).replace(/,/g, ', ').replace(/":/g, '": ');
   assert.ok(jsonbText.length > TYPED_MAX_SEND_BYTES);
   // It measures the five members the page sends, never the row's other members.
-  assert.match(definition('control_typed_follow_values'), /production_typed_json_length\(jsonb_build_object\(\n\s+'v', v_env->'v', 'kind', v_env->'kind', 'standard', v_env->'standard', 'schema', v_env->'schema', 'values', v_values\)\) > 65536/);
+  const values = definition('control_typed_follow_values');
+  assert.match(values, /v_page := jsonb_build_object\('v', v_env->'v', 'kind', v_env->'kind', 'standard', v_env->'standard',\s+'schema', v_env->'schema', 'values', v_values\);/);
+  assert.match(values, /if public\.production_typed_json_length\(v_page, false\) > 65536\s+and public\.production_typed_json_length\(v_page, true\) > 65536 then\s+return null;/);
+  // The reader's bounds come first, and their walk stops past the bound.
+  assert.ok(values.indexOf('production_typed_bounded(v_values)') < values.indexOf('octet_length(v_env::text) > 65536'));
+  assert.match(definition('production_typed_bounded'), /from \(select walk\.v, walk\.d from walk limit 10001\) seen;/);
   assert.match(pageSource, /const typed: TypedValues = \{ v: TYPED_VERSION, kind: 'values', standard: OGRAF_STANDARD\.commit, schema: envelope\.schema, values \};/);
 });
 
@@ -99,7 +104,7 @@ test('the retry: an output\'s beat follows again, never waiting on the head, and
 });
 
 test('no new function is a client\'s', () => {
-  for (const fn of ['production_typed_float(jsonb)', 'production_typed_fits(jsonb, jsonb, integer)', 'production_typed_number_length(double precision)', 'production_typed_json_length(jsonb)', 'control_typed_follow_values(jsonb, jsonb, jsonb)', 'control_typed_follow_beat()']) {
+  for (const fn of ['production_typed_float(jsonb)', 'production_typed_fits(jsonb, jsonb, integer)', 'production_typed_number_length(double precision)', 'production_typed_json_length(jsonb, boolean)', 'production_typed_bounded(jsonb)', 'control_typed_follow_values(jsonb, jsonb, jsonb)', 'control_typed_follow_beat()']) {
     assert.ok(sql.includes(`revoke execute on function public.${fn} from public, anon, authenticated;`), fn);
   }
   assert.doesNotMatch(sql, /to anon|to authenticated/);
