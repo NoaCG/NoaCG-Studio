@@ -25,6 +25,7 @@
     "typescript": "5.9.3"
   },
   "overrides": {
+    "ws": "8.23.0",
     "@remotion/studio": {
       "zod": "4.6.7"
     }
