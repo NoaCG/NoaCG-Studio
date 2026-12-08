@@ -18,10 +18,10 @@ import { emitCatalog, hash } from './catalog-emit.mjs';
 
 /** id, the name before, the name now, and the emitted fingerprints recorded before the rename. */
 const RENAMED = [
-  { id: 'cr01', before: 'Classic Roll', now: 'Classic Roll Credits', html: '7b9255c5f53ae8ac', css: '644040b80b29b801', js: '3234d0be6ac27aab' },
-  { id: 'cr02', before: 'Column Roll', now: 'Column Roll Credits', html: 'e7df2f94b7974f6a', css: '31f1dea41cfd3cd7', js: '267e533674314774' },
-  { id: 'cr11', before: 'Roll of Remembrance', now: 'Remembrance Credits', html: '962a139c96f0be76', css: 'c79dd13e54bc0776', js: 'e606f3b3a9a4cd41' },
-  { id: 'cr13', before: 'Programme Roll', now: 'Programme Roll Credits', html: '8bfa4fa004415e65', css: 'd34a1b7c934dcf11', js: 'a6ee80a11b103470' },
+  { id: 'cr01', before: 'Classic Roll', now: 'Classic Roll Credits', html: '7b9255c5f53ae8ac', css: '644040b80b29b801', js: '540b74e3bd5efcb8' },
+  { id: 'cr02', before: 'Column Roll', now: 'Column Roll Credits', html: 'e7df2f94b7974f6a', css: '31f1dea41cfd3cd7', js: '8dcd79517bc7c89e' },
+  { id: 'cr11', before: 'Roll of Remembrance', now: 'Remembrance Credits', html: '962a139c96f0be76', css: 'c79dd13e54bc0776', js: '7ca1f55142216664' },
+  { id: 'cr13', before: 'Programme Roll', now: 'Programme Roll Credits', html: '8bfa4fa004415e65', css: 'd34a1b7c934dcf11', js: '40c18fc9a0ca680c' },
 ];
 
 const emitted = await emitCatalog({ only: RENAMED.map((r) => r.id) });

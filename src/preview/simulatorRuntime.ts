@@ -115,7 +115,22 @@ export function resetGraphicInline(w: SimWindow): void {
   if (!w.gsap) return;
   const root = w.document.body?.querySelector('div');
   if (!root) return;
-  w.gsap.set([root, ...root.querySelectorAll('*')], { clearProps: 'all' });
+  // GSAP writes an SVG element's transform into its transform attribute, and clearing the element
+  // takes the attribute its markup placed it with. The emitted runtime notes that attribute while
+  // GSAP is not holding it and puts it back after its own reset (animRuntime.ts noacgClear); this
+  // is the same rule on the same note, so the two resets agree on one document.
+  for (const el of [root, ...root.querySelectorAll('*')]) {
+    const noted = el as Element & { _gsap?: { uncache?: number }; __noacgDrawn?: string | null; style?: CSSStyleDeclaration };
+    const svg = !!(el as Partial<SVGElement>).ownerSVGElement;
+    const cache = noted._gsap;
+    if (svg && (!cache || !('x' in cache) || cache.uncache)) noted.__noacgDrawn = el.getAttribute('transform');
+    w.gsap.set(el, { clearProps: 'all' });
+    if (!svg || noted.__noacgDrawn === undefined) continue;
+    if (noted.__noacgDrawn === null) el.removeAttribute('transform');
+    else el.setAttribute('transform', noted.__noacgDrawn);
+    noted.style?.removeProperty('transform-origin');
+    el.removeAttribute('data-svg-origin');
+  }
   // clearProps wipes every inline style, and one of them belongs to the DATA layer rather than
   // to the motion: an image field with no picture hides itself inline (setFieldValue removes the
   // src and sets display:none). Left cleared, an empty logo slot draws as a broken-image box on
