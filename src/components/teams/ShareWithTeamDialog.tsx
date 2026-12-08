@@ -23,7 +23,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { routeHash, useRouter } from '../../app/router';
 import { useAuthState } from '../auth/useAuthState';
-import { useMyUsername } from '../../backend/username';
+import { useMyUsername, withUsernames } from '../../backend/username';
 import { shownName } from '../../backend/usernameRules';
 import { useModalGate } from '../spaceKey';
 import { copyLink } from '../home/copyLink';
@@ -133,8 +133,8 @@ function Dialog() {
   // rotated its code or joined since this tab last looked, and a stale code is the one thing
   // this screen must never show.
   const refreshMembers = useCallback(() => {
-    void listMyTeamMembers().then(({ members: rows, error: err }) => {
-      setMembers(rows);
+    void listMyTeamMembers().then(async ({ members: rows, error: err }) => {
+      setMembers(await withUsernames(rows));
       setLoadError((was) => err ?? was);
     });
   }, []);
@@ -268,7 +268,8 @@ function Dialog() {
       }
       setRenaming(null);
       // The list was read a moment ago, so the new name is applied to it rather than fetched again.
-      setMembers(rows.map((m) => (mine(m) ? { ...m, joinName: name, displayName: shownName(m.username, name) } : m)));
+      const named = await withUsernames(rows);
+      setMembers(named.map((m) => (mine(m) ? { ...m, joinName: name, displayName: shownName(m.username, name) } : m)));
       // "Edited by" on every card reads the member list the team store holds, so it follows too.
       void refreshTeams();
     } finally {

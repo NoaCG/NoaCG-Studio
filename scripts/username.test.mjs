@@ -4,7 +4,7 @@
 // database is the authority (0141's check constraint and case-insensitive unique index, called in
 // its own self-check and walked as two accounts in e2e/configured/account.spec.ts). Here the two
 // copies of the alphabet are held equal, the fallback order is pinned, and the file is held to the
-// migration gate: a live-path add (the production page reads the member list).
+// migration gate: additive and off the live path (no live page reads the table yet).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -42,8 +42,8 @@ test('the username is shown first, then the name given to that surface', () => {
   assert.equal(shownName('  ', 'Ana'), 'Ana');
 });
 
-test('the migration passes the live-path gate as an add', () => {
+test('the migration is additive and off the live path', () => {
   const verdict = classifyMigration('0141', 'usernames', sql);
   assert.deepEqual(verdict.findings, []);
-  assert.equal(verdict.livePath.kind, 'add');
+  assert.equal(verdict.livePath.is, false);
 });

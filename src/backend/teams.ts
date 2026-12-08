@@ -31,8 +31,6 @@
 // is the authority on every one of these refusals; the messages below are the readable half.
 
 import { getSupabase, hasSession, NO_SESSION } from './supabase';
-import { usernamesOf } from './username';
-import { shownName } from './usernameRules';
 
 /** `teams.name` is `check (length(btrim(name)) between 1 and 80)` in migration 0053. Checked
  *  here too, because the database's refusal arrives as raw PostgREST text - "new row for
@@ -60,8 +58,8 @@ export interface Team {
 export interface TeamMember {
   teamId: string;
   userId: string;
-  /** The name to show: the member's username when they chose one (#798), else the name they
-   *  gave at join. Teammate emails are never shown, here or anywhere. */
+  /** The name to show: the name the member gave at join, or their username once `withUsernames`
+   *  (src/backend/username.ts) has read it (#798). Teammate emails are never shown, anywhere. */
   displayName: string;
   /** The member's username, or null. */
   username: string | null;
@@ -97,11 +95,13 @@ function toTeam(row: TeamRow): Team {
   };
 }
 
-function toMember(row: MemberRow): Omit<TeamMember, 'username' | 'joinName'> {
+function toMember(row: MemberRow): TeamMember {
   return {
     teamId: row.team_id,
     userId: row.user_id,
     displayName: row.display_name,
+    username: null,
+    joinName: row.display_name,
     // The label is only ever a label: `teams.owner_id` is the authority (0053, "ROLES"), so a
     // row whose label somehow disagreed still reads as a plain member here.
     role: row.role === 'owner' ? 'owner' : 'member',
@@ -180,16 +180,7 @@ export async function listMyTeamMembers(): Promise<{ members: TeamMember[]; erro
     .order('joined_at', { ascending: true });
   if (error) return { members: [], error: error.message };
   if (!Array.isArray(data)) return { members: [], error: 'The member list could not be loaded.' };
-  const rows = data as MemberRow[];
-  // The username is read first wherever a person is shown. A failed read keeps the join names.
-  const usernames = await usernamesOf(rows.map((r) => r.user_id));
-  return {
-    members: rows.map((r) => {
-      const username = usernames.get(r.user_id) ?? null;
-      return { ...toMember(r), displayName: shownName(username, r.display_name), username, joinName: r.display_name };
-    }),
-    error: null,
-  };
+  return { members: (data as MemberRow[]).map(toMember), error: null };
 }
 
 /**

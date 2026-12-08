@@ -6,7 +6,7 @@
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { getSupabase, hasSession } from './supabase';
-import { usernameProblem } from './usernameRules';
+import { shownName, usernameProblem } from './usernameRules';
 
 /** PostgREST and Postgres codes for a table that is not there yet. */
 const MISSING = new Set(['PGRST205', '42P01']);
@@ -112,4 +112,22 @@ export async function usernamesOf(userIds: string[]): Promise<Map<string, string
   }
   for (const row of (data ?? []) as { user_id: string; username: string }[]) out.set(row.user_id, row.username);
   return out;
+}
+
+/**
+ * Members with their usernames read first (#798): each shows as its username when it has one.
+ *
+ * Kept OUT of `listMyTeamMembers` on purpose. That list is read by the production page, a live page
+ * that stays open through a show, and 0141 is a live-path migration applied only in a quiet window:
+ * a live page must not call a table production may not have yet (expand, then use:
+ * docs/work-specs/live-safe-migrations/spec.md, L4). Surfaces off the live path call this.
+ */
+export async function withUsernames<M extends { userId: string; joinName: string; displayName: string; username: string | null }>(
+  members: M[],
+): Promise<M[]> {
+  const usernames = await usernamesOf(members.map((m) => m.userId));
+  return members.map((m) => {
+    const username = usernames.get(m.userId) ?? null;
+    return { ...m, username, displayName: shownName(username, m.joinName) };
+  });
 }

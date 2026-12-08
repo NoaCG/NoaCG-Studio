@@ -1,4 +1,3 @@
--- live-path add: a new table usernames, read by the team member list the production page shows
 set lock_timeout = '100ms';
 set statement_timeout = '30s';
 
@@ -24,9 +23,10 @@ set statement_timeout = '30s';
 -- A pack keeps the maker name it was approved under: community_packs.author_name is stored per
 -- pack and nothing here rewrites it.
 --
--- LIVE PATH. The production page reads the member list ("edited by"), so this table is on the live
--- surface. The file only adds: a new table with its index, policies and trigger. No existing table
--- is locked or rewritten. The grants go last, under short timeouts, as the live-path gate asks.
+-- NOT LIVE PATH. No live page reads this table: the production page's member list ("edited by")
+-- keeps the join names until this file is applied everywhere (expand, then use; L4 of
+-- docs/work-specs/live-safe-migrations/spec.md). The file only adds: a new table with its index,
+-- policies and trigger. No existing table is locked or rewritten.
 
 create table if not exists public.usernames (
   user_id    uuid primary key references auth.users (id) on delete cascade,
@@ -120,7 +120,7 @@ begin
   delete from public.usernames where user_id = v_user;
 end $$;
 
--- The grants, last: the live-path gate counts them as locking, so they run under a short budget.
+-- The grants, last, under short timeouts: the table is new and empty, so nothing waits on them.
 set lock_timeout = '50ms';
 set statement_timeout = '55ms';
 revoke all on table public.usernames from public, anon, authenticated;

@@ -103,8 +103,7 @@
     "system_settings",
     "team_members",
     "team_productions",
-    "teams",
-    "usernames"
+    "teams"
   ],
   "columns": {
     "control_events": [
@@ -224,11 +223,6 @@
       "join_code",
       "name",
       "owner_id"
-    ],
-    "usernames": [
-      "updated_at",
-      "user_id",
-      "username"
     ]
   },
   "topics": [
