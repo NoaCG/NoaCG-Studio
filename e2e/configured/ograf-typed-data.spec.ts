@@ -7,13 +7,14 @@
 // with its envelope on the real command log (types as declared, native `data` empty), connects an
 // E5 source whose number reaches the tree as a number (migration 0104) and the next Update as one,
 // keeps going after the output reconnects, and keeps following after the page that aired it
-// reloads (#3085). An output that does not say it reads typed data is
+// reloads, and with no page open, where the server follows the Update's mark (#3085, 0139). An
+// output that does not say it reads typed data is
 // sent none, and the page says so in one line. Off gives the values back as text. E1.2b: the
 // output banks the typed values in its report on the real backend, and its reload airs them from
 // it (the offline walks are e2e/output-typed-recovery.spec.ts).
 // covers: src/model/ografTyped.ts, src/components/home/CueEditor.tsx, src/control/graphicVerbs.ts
 // covers: src/output/main.ts, src/output/stage.ts, src/control/livePath.ts
-// covers: supabase/migrations/0104_typed_source_values.sql, api/data/?...path?.ts, api/_lib/dataIngest.ts, src/control/typedFollow.ts, src/control/sessionWire.ts
+// covers: supabase/migrations/0104_typed_source_values.sql, supabase/migrations/0139_typed_follow.sql, src/control/cueItems.ts, api/data/?...path?.ts, api/_lib/dataIngest.ts, src/control/typedFollow.ts, src/control/sessionWire.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { createClient } from '@supabase/supabase-js';
@@ -41,7 +42,7 @@ const MANIFEST = {
   schema: { type: 'object', required: ['f0'], properties: { f0: { type: 'string', maxLength: 40 }, f1: { type: 'integer', minimum: 0 } } },
 };
 
-type Row = { id: number; graphic: string; msg: { t: string; data?: Record<string, unknown>; typed?: { v: number; kind: string; values: Record<string, unknown> }; src?: string } };
+type Row = { id: number; graphic: string; msg: { t: string; data?: Record<string, unknown>; typed?: { v: number; kind: string; values: Record<string, unknown> }; follow?: unknown; src?: string } };
 
 async function updates(showId: string): Promise<Row[]> {
   const { data, error } = await admin().from('control_events').select('id, graphic, msg').eq('show_id', showId).order('id');
@@ -185,6 +186,29 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
   expect(next.status()).toBe(200);
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('6', { timeout: 20_000 });
   await expect.poll(async () => (await updates(showId)).slice(reloaded).filter((r) => r.msg.typed).map((r) => r.msg.typed?.values), { timeout: 10_000 }).toEqual([{ f0: 'Anna', f1: 6 }]);
+
+  // A CLOSED PAGE KEEPS IT TOO (#3085, migration 0139): the Update carried the mark that hands the
+  // follow to the server, so with no production page open the agent's 7 still airs typed, once.
+  expect((await updates(showId)).slice(afterReload).find((r) => r.msg.typed)?.msg.follow).toEqual({ v: 1, nodes: { f1: { type: 'integer', minimum: 0 } } });
+  const productionUrl = page.url();
+  await page.goto('about:blank');
+  const closed = (await updates(showId)).length;
+  const reportSeven = () =>
+    agent({
+      op: 'report',
+      claim: claimed.claim,
+      acquisition: { v: 1, sourceId: 'e1', configRevision: 1, ownerEpoch: claimed.ownerEpoch, acceptedRevision: claimed.acceptedRevision + 3, checkedAt: new Date().toISOString(), status: 'changed', payload: { home: { score: 7 } } },
+    });
+  let seven = await reportSeven();
+  if (seven.status() === 429) {
+    expect((await seven.json()).refused).toBe('too_soon');
+    await page.waitForTimeout(Number(seven.headers()['retry-after']) * 1000);
+    seven = await reportSeven();
+  }
+  expect(seven.status()).toBe(200);
+  await expect.poll(async () => (await updates(showId)).slice(closed).filter((r) => r.msg.typed).map((r) => r.msg.typed?.values), { timeout: 10_000 }).toEqual([{ f0: 'Anna', f1: 7 }]);
+  await page.goto(productionUrl);
+  await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('7', { timeout: 30_000 });
 
   // AN OLDER OUTPUT on the live topic (no `typed` in its entry): nothing typed is sent, one line says why.
   const old = createClient(SUPABASE_URL, ANON_KEY, { auth: { persistSession: false } });
