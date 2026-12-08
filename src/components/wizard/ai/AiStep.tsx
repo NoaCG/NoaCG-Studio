@@ -358,17 +358,18 @@ export default function AiStep({
   // the reader chooses it. Local state, never stored: the step stays mounted across Finish
   // (CreationWizard), so a chosen generator survives the round trip, and every fresh opening
   // shows the agent route first again.
-  const [noacgChosen, setNoacgChosen] = useState(false);
+  // A brief taken back after a sign-in (briefCarry.ts): the visitor had chosen the NoaCG agent.
+  const [resumed] = useState(takeResumedBrief);
+  const [noacgChosen, setNoacgChosen] = useState(() => resumed !== null);
   const noacgHeadRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
-  const chooseNoacg = (focusBox = false) => {
+  const chooseNoacg = () => {
     setNoacgChosen(true);
     // After the commit that mounts the section: the button that had focus is gone, so focus
-    // moves to the section it opened rather than falling to the document body. A carried brief
-    // focuses the box instead, so the visitor is back where they were typing.
+    // moves to the section it opened rather than falling to the document body.
     requestAnimationFrame(() => {
       const head = noacgHeadRef.current;
-      (focusBox ? composerRef.current : head)?.focus({ preventScroll: true });
+      head?.focus({ preventScroll: true });
       head?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
   };
@@ -386,23 +387,22 @@ export default function AiStep({
   // first. Back from the sign-in, the wizard brought the visitor here and the NoaCG agent they
   // had chosen opens with the brief in it and the cursor in the box. An example brief is not
   // theirs, so it is not noted, and leaving the step without signing in forgets the note.
-  const [resumed] = useState(takeResumedBrief);
   const [prompt, setPrompt] = useState(() => resumed ?? carriedBrief() ?? '');
+  const examples = briefsForTier(liteMode, proMode);
+  const promptIsExample = examples.some((e) => e.prompt === prompt);
   useEffect(() => {
-    if (!needsSignIn) return;
-    const example = briefsForTier(liteMode, proMode).some((e) => e.prompt === prompt);
-    noteBrief(example ? '' : prompt);
-  }, [needsSignIn, prompt, liteMode, proMode]);
+    if (needsSignIn) noteBrief(promptIsExample ? '' : prompt);
+  }, [needsSignIn, prompt, promptIsExample]);
   const signedOutNow = useRef(needsSignIn);
   signedOutNow.current = needsSignIn;
   useEffect(() => () => {
     if (signedOutNow.current) dropCarriedBrief();
   }, []);
   useEffect(() => {
-    if (resumed) chooseNoacg(true);
-    // On mount only: the resumed brief is handed over once.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!resumed) return;
+    composerRef.current?.focus({ preventScroll: true });
+    noacgHeadRef.current?.scrollIntoView({ block: 'start' });
+  }, [resumed]);
   // ONE list of uploads, each carrying what it is FOR (model/imagePurpose.ts). The step used
   // to keep two: everything dropped here became a bundled asset, and the only way to say
   // "this is a reference" was a second uploader buried in the More-control accordion. Two
@@ -897,7 +897,7 @@ export default function AiStep({
         // leads, in body text rather than a muted hint, so it reads as a statement and not as
         // the "still testing" whisper it replaced. No tag, no ⓘ, no amber.
         <div className="ai-noacg-door" data-testid="ai-noacg-door">
-          <button type="button" data-testid="ai-noacg-choose" onClick={() => chooseNoacg()}>
+          <button type="button" data-testid="ai-noacg-choose" onClick={chooseNoacg}>
             No, I want to try the NoaCG agent
           </button>
           <p className="ai-noacg-warning" data-testid="ai-noacg-warning">{NOACG_AGENT_WARNING}</p>
@@ -1032,10 +1032,9 @@ export default function AiStep({
             strap, where a Pro brief has to describe a look a whole channel is built in.
             The banks live together in one file so a tier's examples cannot drift from
             what its engine is measured against. */}
-        {briefsForTier(liteMode, proMode).map((ex) => {
+        {examples.map((ex) => {
           // A brief the user wrote themselves is real work; replacing it takes two clicks.
-          const examples = briefsForTier(liteMode, proMode);
-          const dirty = Boolean(prompt.trim()) && !examples.some((e) => e.prompt === prompt);
+          const dirty = Boolean(prompt.trim()) && !promptIsExample;
           const armed = armedExample === ex.label;
           return (
             <button

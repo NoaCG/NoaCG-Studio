@@ -7,7 +7,7 @@
 // backend (the e2e/sync-dot.spec.ts pattern): the account need is on screen before typing, and a
 // brief typed signed out is back in the box after the sign-in's reload.
 import { test, expect, type Page } from '@playwright/test';
-import { chooseNoacgAgent } from './_ai-step';
+import { chooseNoacgAgent, firstControlAfterHead } from './_ai-step';
 
 const ACCOUNT = '00000000-0000-4000-8000-0000000000a5';
 const USER = { id: ACCOUNT, aud: 'authenticated', role: 'authenticated', email: 'brief@example.invalid', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' };
@@ -56,11 +56,7 @@ test('signed out, the box still comes first, says it needs a free account, and k
   await expect(box).toBeInViewport();
   await expect(prompt.getByTestId('signin-prompt-signup')).toBeInViewport();
   // The box is the first control after the section head, signed out too.
-  const first = await page.evaluate(() => {
-    const head = document.querySelector('[data-testid="ai-builtin"]')!;
-    const controls = [...document.querySelectorAll('.wz-step :is(button, input, select, textarea, [role="button"])')];
-    return controls.find((el) => !head.contains(el) && head.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)?.tagName.toLowerCase() ?? null;
-  });
+  const first = await firstControlAfterHead(page);
   expect(first).toBe('textarea');
   // The import half stays outside the gate.
   await expect(page.locator('.wz-drop')).toBeVisible();

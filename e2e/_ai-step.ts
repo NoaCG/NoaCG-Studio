@@ -22,3 +22,12 @@ export async function openAiSetup(page: Page): Promise<void> {
   if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
   await expect(page.getByTestId('ai-format-resolution')).toBeVisible();
 }
+
+/** The tag of the first control after the NoaCG agent's section head, whose own ⓘ is part of the heading. */
+export async function firstControlAfterHead(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const head = document.querySelector('[data-testid="ai-builtin"]')!;
+    const controls = [...document.querySelectorAll('.wz-step :is(button, input, select, textarea, [role="button"])')];
+    return controls.find((el) => !head.contains(el) && head.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)?.tagName.toLowerCase() ?? null;
+  });
+}

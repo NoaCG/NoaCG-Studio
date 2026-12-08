@@ -17,7 +17,7 @@
 // covers: src/entitlements/**
 
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { chooseNoacgAgent, openAiSetup } from './_ai-step';
+import { chooseNoacgAgent, firstControlAfterHead, openAiSetup } from './_ai-step';
 import { addToProductionFromFinish } from './_create';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 
@@ -368,12 +368,7 @@ test('describing comes first: the box leads, and format and legibility wait behi
 
   // The first control after the section head is the description box. The head's own ⓘ is part
   // of the heading, so the count starts after the head.
-  const first = await page.evaluate(() => {
-    const head = document.querySelector('[data-testid="ai-builtin"]')!;
-    const controls = [...document.querySelectorAll('.wz-step :is(button, input, select, textarea, [role="button"])')];
-    const after = controls.filter((el) => !head.contains(el) && head.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
-    return after[0]?.tagName.toLowerCase() ?? null;
-  });
+  const first = await firstControlAfterHead(page);
   expect(first, 'the first control after the NoaCG agent head').toBe('textarea');
 
   // The setup is one line of the values in force, closed.

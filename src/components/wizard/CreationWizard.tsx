@@ -20,6 +20,7 @@ import { BetaFeedbackButton } from '../feedback/BetaFeedback';
 import AuthStatus from '../auth/AuthStatus';
 import { useAuthState } from '../auth/useAuthState';
 import { decideResume } from './ai/briefCarry';
+import { libraryAccount } from '../../model/accountScope';
 import EntryStep from './steps/EntryStep';
 import {
   ImportStep,
@@ -173,18 +174,17 @@ export default function CreationWizard() {
   // visitor never goes back to. The page that loads signed in decides once (ai/briefCarry.ts):
   // standing fresh on Entry, it takes the wizard back to Create with AI and the step restores the
   // text; opened for a design link or a production, it leaves the walk alone. A page that was
-  // signed out never decides: its in-page sign-in is followed by the reload that does.
+  // signed out never decides: its in-page sign-in runs on the signed-out library, and the reload
+  // onto the account's library that follows does. `decideResume` holds it to once per page.
   const auth = useAuthState();
-  const wasSignedOut = useRef(false);
-  if (auth.status === 'signed-out') wasSignedOut.current = true;
-  const sessionKnown = auth.backendConfigured && auth.signedIn && !wasSignedOut.current;
+  const sessionKnown = auth.backendConfigured && auth.signedIn && libraryAccount() !== null;
+  const freshOnEntry = open && step === 0 && mode === 'template' && !contextProductionId;
   useEffect(() => {
     if (!sessionKnown) return;
-    const fresh = open && step === 0 && mode === 'template' && !contextProductionId && !useTemplateStore.getState().pendingDesignId;
-    if (decideResume(fresh)) dispatch({ type: 'walk', mode: 'ai', step: 1 });
-    // Decided once per page, at the moment the session is known.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionKnown]);
+    if (decideResume(freshOnEntry && !useTemplateStore.getState().pendingDesignId)) {
+      dispatch({ type: 'walk', mode: 'ai', step: 1 });
+    }
+  }, [sessionKnown, freshOnEntry]);
   const [replayKey, setReplayKey] = useState(0);
   const acceptedAiGeneration = useRef<string | null>(null);
   // A generation answers only into the walk it started in (#1165): an intent that resets the

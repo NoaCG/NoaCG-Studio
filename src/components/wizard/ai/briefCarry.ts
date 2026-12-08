@@ -12,19 +12,15 @@ import { libraryAccount } from '../../../model/accountScope';
 const KEY = 'spx-gfx-ai-brief-carry';
 const KEEP_MS = 60 * 60 * 1000;
 
-interface Note {
-  brief: string;
-  at: number;
-}
-
-function readNote(now: number): Note | null {
+/** The noted brief, if one was noted within the hour. Reading does not spend it. */
+export function carriedBrief(now = Date.now()): string | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const note = JSON.parse(raw) as { brief?: unknown; at?: unknown };
     if (typeof note.brief !== 'string' || !note.brief.trim()) return null;
     if (typeof note.at !== 'number' || now - note.at > KEEP_MS || now < note.at) return null;
-    return { brief: note.brief, at: note.at };
+    return note.brief;
   } catch {
     return null;
   }
@@ -35,19 +31,14 @@ function readNote(now: number): Note | null {
  * notes: a signed-in visitor whose session lapsed signs back in without a reload, and their brief
  * never left the box. Re-noting the same text keeps its time, so the hour is real.
  */
-export function noteBrief(brief: string, now = Date.now()): void {
+export function noteBrief(brief: string): void {
   if (libraryAccount() !== null) return;
   try {
     if (!brief.trim()) localStorage.removeItem(KEY);
-    else if (readNote(now)?.brief !== brief) localStorage.setItem(KEY, JSON.stringify({ brief, at: now }));
+    else if (carriedBrief() !== brief) localStorage.setItem(KEY, JSON.stringify({ brief, at: Date.now() }));
   } catch {
     // This browser cannot remember it; the sign-in still works.
   }
-}
-
-/** The noted brief, if one was noted within the hour. Reading does not spend it. */
-export function carriedBrief(now = Date.now()): string | null {
-  return readNote(now)?.brief ?? null;
 }
 
 /** Forget the note: the visitor left the step without signing in, or it was taken back. */
