@@ -1,0 +1,44 @@
+{
+  "$schema": "https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json",
+  "id": "interop-nested-table",
+  "version": "2.0.0",
+  "name": "Standings table (interop)",
+  "description": "Written for NoaCG's interop matrix in the shape of data-driven chart and table exporters: a table of rows that each hold a list of cells, standard GDD types on every leaf, and a dynamic step count, one step per page of rows.",
+  "author": { "name": "NoaCG interop matrix" },
+  "main": "graphic.mjs",
+  "supportsRealTime": true,
+  "supportsNonRealTime": false,
+  "stepCount": -1,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "title": { "type": "string", "title": "Title", "default": "Standings", "gddType": "single-line" },
+      "rows": {
+        "type": "array",
+        "title": "Rows",
+        "items": {
+          "type": "object",
+          "properties": {
+            "team": { "type": "string", "title": "Team", "default": "Team", "gddType": "single-line" },
+            "cells": {
+              "type": "array",
+              "title": "Cells",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "value": { "type": "number", "title": "Value", "default": 0 },
+                  "colour": { "type": "string", "title": "Colour", "default": "#ffffff", "gddType": "color-rrggbb", "pattern": "^#[0-9a-f]{6}$" }
+                }
+              }
+            }
+          }
+        },
+        "default": [
+          { "team": "North", "cells": [{ "value": 12, "colour": "#2a9d8f" }, { "value": 30, "colour": "#ffffff" }] },
+          { "team": "South", "cells": [{ "value": 11, "colour": "#e9c46a" }, { "value": 27, "colour": "#ffffff" }] },
+          { "team": "East", "cells": [{ "value": 9, "colour": "#e76f51" }, { "value": 21, "colour": "#ffffff" }] }
+        ]
+      }
+    }
+  }
+}
