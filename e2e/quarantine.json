@@ -11,11 +11,6 @@
       "since": "2026-12-08",
       "count": 3,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/48071543054"
-    },
-    "e2e/editor-canvas-short-height.spec.ts": {
-      "since": "2026-12-08",
-      "count": 3,
-      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/48046790523"
     }
   },
   "released": {
@@ -126,6 +121,10 @@
     "e2e/editor-base-edits.spec.ts": {
       "count": 2,
       "last": "2026-10-11"
+    },
+    "e2e/editor-canvas-short-height.spec.ts": {
+      "count": 3,
+      "last": "2026-12-08"
     },
     "e2e/editor-canvas-transforms.spec.ts": {
       "count": 3,
