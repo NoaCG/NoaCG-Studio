@@ -17,7 +17,7 @@
 // ES2020 library surface, no DOM; `api/` imports it as `../../src/control/sourceMapping.js`.
 // scripts/source-mapping.test.mjs drives it.
 
-import { fillList, valueFor } from './contentFormats.js';
+import { cellText, fillList, valueFor } from './contentFormats.js';
 import { atPath, isObject, PATH, SEGMENT, type JsonValue, type SourceListAdapter } from './externalSource.js';
 import {
   MAX_RECIPE_OUTPUTS,
@@ -118,7 +118,7 @@ function leafText(value: unknown, adapter: SourceListAdapter | undefined): Cell 
     // ("SPORT<TAB>United win", "20:00 | News"), as a document line is (contentFormats `fillList`).
     if (row.length > 1) {
       for (const cell of row) {
-        const split = splitBy(adapter, cell.trim());
+        const split = splitBy(adapter, cellText(cell));
         if (split) return { problem: `item ${i + 1} holds ${split}, which the list reads as a new cell` };
       }
     }

@@ -193,7 +193,7 @@ export interface ListFill {
 /** A cell as one line of text: a line break inside a cell would split one row into two. */
 // Split and trimmed, not `replace(/\s*\n\s*/g, ' ')`: that regex retries every start of a long
 // whitespace run, so 200 KB of spaces took 47 s (hostile input reaches here from a source, E4.2).
-const cellText = (cell: string): string =>
+export const cellText = (cell: string): string =>
   cell
     .split('\n')
     .map((line) => line.trim())

@@ -91,6 +91,10 @@ describe('the identity projection', () => {
 
   test('a tab in a ticker cell holds the leaf, as a recipe\'s does: it would move the kicker/story split on air', () => {
     assert.deepEqual(held({ parties: [['KOK', 1], { party: 'a\tb', votes: 2 }] }), [{}, ['parties'], { parties: 'item 2 holds a tab, which the list reads as a new cell' }]);
+    // A tab the cell fold removes (the indent of a cell's next line) is no separator: the line goes out.
+    assert.deepEqual(project({ parties: [['SPORT', 'United win\n\tFinal score 2-1']] }, listBindings, { lists }).writes, {
+      'external.e1.parties': 'SPORT\tUnited win Final score 2-1',
+    });
   });
 
   test('a | in a schedule or credits cell holds the leaf; the other list\'s separator and a lone line are kept', () => {
