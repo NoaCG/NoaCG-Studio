@@ -92,7 +92,12 @@ const ACCEPTED_CLASSES = {
     'privilege revoked and the absence asserted by 0101\'s self-check. ' +
     'control_data_presses (0125, #2617) holds the ids of the operator presses control_data_adjust_by_slug ' +
     'applied, so a resend counts once; only that function reads or writes it, with every client ' +
-    'privilege revoked and the absence asserted by 0125\'s self-check.',
+    'privilege revoked and the absence asserted by 0125\'s self-check. ' +
+    'control_output_sessions (0140, one row per connection of an output page) is written only by ' +
+    'control_output_checkin and usage_daily (0140, per-day usage counts) only by the nightly counts; ' +
+    'both are read by the service role and the owner\'s own SQL, with every client privilege revoked. ' +
+    '0140\'s self-check asserts row level security with no policy on both and the absent grants on ' +
+    'usage_daily; the sessions table\'s revoke is in the file\'s timed tail, where no check may run.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
@@ -134,6 +139,10 @@ const ACCEPTED_CLASSES = {
     'only that key\'s own panel_keys row with when it was seen and the version and status the ' +
     'module sent (each checked against a fixed shape, else stored as unknown), at most once per key ' +
     'in 2 s, and answers only ok or the refusal hello would. It reaches no page, topic or log. ' +
+    'control_output_checkin (0140) is control_output_seen grown: by the output slug it stamps the ' +
+    'same output_seen_at and writes only that page\'s own session row, each value checked against a ' +
+    'fixed shape (else stored as unknown), at most 100 new rows a production a day. It reaches ' +
+    'no page, topic or log and answers only ok, or null for an unknown slug. ' +
     'control_log_read (0136, #1698) is control_tail\'s read again: one production\'s rows by its ' +
     'slug, answered with that production\'s newest id, or null when no production has the slug. It ' +
     'writes nothing and answers nothing control_tail did not already answer to the same slug. ' +
@@ -183,6 +192,7 @@ const ACCEPTED_CLASSES = {
     'auth.uid() or is_moderator() inside. ' +
     'The panel_* RPCs (0073, 0081, 0128) are the anon slug and panel-key doors reached by a signed-in caller. ' +
     'control_log_read (0136) is the anon slug read of the same name, reached by a signed-in caller. ' +
+    'control_output_checkin (0140) is the anon output-slug heartbeat of the same name, reached by a signed-in caller. ' +
     'audience_operator_add (0095) and audience_operator_settle (0098) are the anon control-slug ' +
     'doors above, reached by a signed-in operator, and so is control_data_pause_by_slug (0100). ' +
     'control_data_owner_patch (0100, the owner\'s Data view on a published production) is granted to ' +
