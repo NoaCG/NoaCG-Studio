@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { beginTeamRundownEdit, bindTeamCueDraft, commitTeamRundownEdit, restoreTeamRundown, subscribeTeamState, getTeamState, confirmedTeamCueText, type TeamRundownReceipt } from '../../backend/teamProductions';
 import { canAuthorAccount, commitDurableReceipt, captureDurableWrites, libraryInUse, isDurableStoreActive, unsettledWrites, type DurableWriteReceipt } from '../../model/durableStore';
 import { loadShows, recoverPersonalCueDraft, restorePersonalRundown, type CueDraftWriteOptions, type Show } from '../../model/shows';
+import { ownTeamEditIn } from '../../model/teamOutbox';
 import type { CueFields, CueRecord, OwedEdit } from '../../control/cueDraft';
 import type { DraftCommitId } from '../../model/cueDraftCommit';
 import { RundownHistory, cueFieldsKey, draftSaveOvertaken, cueTextKey, landedReplacement, rundownSlice, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
@@ -27,7 +28,7 @@ function receiptCue(bytes: string | null, show: Show, cueId: string): CueRecord 
   try {
     const value = JSON.parse(bytes ?? 'null');
     const stored: Show | undefined = show.teamId
-      ? value?.edits?.[show.id]?.local : value?.find((candidate: Show) => candidate.id === show.id);
+      ? ownTeamEditIn(value, show.id)?.local : value?.find((candidate: Show) => candidate.id === show.id);
     if (stored?.id === show.id && stored.teamId === show.teamId) return stored.cues?.find(cue => cue.id === cueId);
   } catch { /* An unreadable snapshot cannot confirm a draft. */ }
 }
