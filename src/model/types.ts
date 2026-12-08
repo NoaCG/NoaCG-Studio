@@ -266,6 +266,10 @@ export interface SpxTemplate {
    *  paths. Read only through ./foreignPackage.ts `readForeignPackage` (shaped here for the same
    *  reason as `ograf`). Its `html`, `css` and `js` stay empty: no native scene is made from it. */
   foreign?: { v?: unknown; [key: string]: unknown };
+  /** ADDITIVE OPTIONAL: the design's TemplateVariant.posterAt, stamped by the design's own
+   *  create() so a saved graphic's Home thumbnail can park where its Browse card does. Read only
+   *  by that thumbnail; no export, the operator preview or playout reads it. Absent = settled. */
+  posterAt?: number;
 }
 
 /** A proposed change to the template (from AI or building blocks). */

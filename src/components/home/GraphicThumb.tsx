@@ -6,7 +6,8 @@ import type { SpxTemplate } from '../../model/types';
 
 /**
  * A Home card's THUMBNAIL: the real graphic, rendered small and parked at its settled on-air
- * state (docs/SAVED_CONTENT_MODEL.md §3).
+ * state (docs/SAVED_CONTENT_MODEL.md §3), or at its design's poster frame when the built template
+ * carries one (`SpxTemplate.posterAt`: a credit roll settles on a closing mark every roll shares).
  *
  * It is a LIVE render, not a stored picture. A thumbnail baked onto the GraphicDoc would be a
  * persisted-format change (with its migration) that also rides every cloud sync as a second
@@ -158,7 +159,7 @@ export default function GraphicThumb({
   // (composeDocument's settleWithData, the shared recipe) and reports its box back over
   // postMessage instead of being reached into from here.
   const doc = useMemo(
-    () => (visible ? composeDocument(template, { settleWithData: data }) : ''),
+    () => (visible ? composeDocument(template, { settleWithData: data, posterAt: template.posterAt }) : ''),
     [visible, template, data],
   );
 
