@@ -129,7 +129,7 @@ test('a payload that is not JSON reaches the template untouched', () => {
 });
 
 test('a template without the contract\'s text writer is left as it was', () => {
-  // An imported SPX template sets values as HTML, the way SPX expects:
+  // The blank starter and an imported SPX template set values as HTML, the way SPX expects:
   // SPX's entities and <br> render there, and decoding would turn text into markup.
   const templateJs = `function update(data) {
     var fields = (typeof data === 'string') ? JSON.parse(data) : data;

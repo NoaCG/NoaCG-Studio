@@ -11,9 +11,9 @@
 // copy (an infographic's count-up target, a scoreboard's changed-value test, the match clocks).
 // It decodes every value in a template that has the contract's `setFieldValue` writer: the NoaCG
 // contract writes field values as text and escapes anything it builds with innerHTML, so a decoded
-// value still goes in as text. A template without that writer (an imported SPX template) sets
-// values as HTML the way SPX expects, and its text values are left exactly as they were. A
-// filelist value is decoded in every template: it is a file's path, never markup, and SPX
+// value still goes in as text. A template without that writer (the blank starter, an imported SPX
+// template) sets values as HTML the way SPX expects, and its text values are left exactly as they
+// were. A filelist value is decoded in every template: it is a file's path, never markup, and SPX
 // escapes it all the same. The Picture graphic (templates/picture.ts) sets its path as the src
 // attribute without that writer, so a picked `Q&A.jpg` arrived as `Q&amp;A.jpg` and the picture
 // was blank on air (issue #888). The exporter names the filelist fields from the template's
