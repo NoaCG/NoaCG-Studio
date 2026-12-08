@@ -20,7 +20,7 @@
 // THE INTEROP MATRIX (#3220), the fifth test: packages written in the shapes other OGraf tools
 // produce (fixtures/ograf-library/interop/matrix.json) go through the importer and the output.
 
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import JSZip from 'jszip';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -272,16 +272,28 @@ const TYPES: Record<string, string> = { '.mjs': 'text/javascript', '.js': 'text/
 /** Serve the real /output shell under /<prefix>/output with its boot module swapped for `harness`,
  *  a stage the test builds. Answers whether the swap took. */
 async function outputWithBoot(page: Page, prefix: string, harness: string): Promise<() => boolean> {
-  let swapped = false;
+  let html: string | null = null;
   await page.route(`**/${prefix}/boot.js*`, (route) => route.fulfill({ contentType: 'text/javascript', body: harness }));
   await page.route(`**/${prefix}/output*`, async (route) => {
-    const real = await route.fetch({ url: new URL('/output?production=probe', route.request().url()).toString() });
-    const html = (await real.text()).replace(/<script type="module" src="\/src\/output\/main\.ts[^"]*"><\/script>/, `<script type="module" src="/${prefix}/boot.js"></script>`);
-    swapped = html.includes(`/${prefix}/boot.js`);
+    if (html === null) {
+      const real = await route.fetch({ url: new URL('/output?production=probe', route.request().url()).toString() });
+      html = (await real.text()).replace(/<script type="module" src="\/src\/output\/main\.ts[^"]*"><\/script>/, `<script type="module" src="/${prefix}/boot.js"></script>`);
+    }
     await route.fulfill({ contentType: 'text/html', body: html });
   });
-  return () => swapped;
+  return () => !!html?.includes(`/${prefix}/boot.js`);
 }
+
+/** One file of a package, as its scope serves it: CORS open (the frame's origin is opaque), its
+ *  type by extension, and a 404 for anything the package does not have. */
+function fulfilPackageFile(route: Route, path: string, body: Buffer | undefined) {
+  const headers = { 'access-control-allow-origin': '*' };
+  if (!body) return route.fulfill({ status: 404, headers, body: 'not in package' });
+  return route.fulfill({ status: 200, headers, contentType: TYPES[path.slice(path.lastIndexOf('.'))] ?? 'application/octet-stream', body });
+}
+
+/** Wait for a harness to say its stage is built. */
+const stageReady = (page: Page) => page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady === true, undefined, { timeout: 20_000 });
 
 /** The real /output shell with its boot module swapped for a stage that mounts the given packages
  *  (as foreign-ograf-sandbox.spec.ts does), each served under /__ograf-library/<key>/ from the bytes
@@ -360,16 +372,14 @@ test('a hostile package held by the library is mounted from its verified bytes, 
     if (path === '/__ograf-library/controller-secret.json') return route.fulfill({ status: 200, contentType: 'application/json', headers: open, body: JSON.stringify({ credential: CREDENTIAL }) });
     if (path.startsWith('/__ograf-library/peer/')) return route.fulfill({ status: 200, contentType: TYPES[path.slice(path.lastIndexOf('.'))] ?? 'text/plain', headers: open, body: 'export const peer = 1;' });
     const m = /^\/__ograf-library\/(a|b|benign)\/(.+)$/.exec(path);
-    const body = m ? (m[1] === 'benign' ? benign : files).get(decodeURIComponent(m[2])) : undefined;
-    if (!body) return route.fulfill({ status: 404, headers: open, body: 'not in package' });
-    return route.fulfill({ status: 200, contentType: TYPES[path.slice(path.lastIndexOf('.'))] ?? 'application/octet-stream', headers: open, body });
+    return fulfilPackageFile(route, path, m ? (m[1] === 'benign' ? benign : files).get(decodeURIComponent(m[2])) : undefined);
   });
   await page.route(`${EXFIL}/**`, (route) => {
     exfil.push(route.request().url());
     return route.fulfill({ status: 200, contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>' });
   });
   await page.goto(`/ograf-library/output?production=${CREDENTIAL}&keys=a,b,benign`);
-  await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady === true, undefined, { timeout: 20_000 });
+  await stageReady(page);
   expect(swapped()).toBe(true);
 
   for (const key of ['a', 'b']) {
@@ -468,13 +478,10 @@ test('from Home a stranger\'s 1080p package is an OGraf package in the library a
   await outputWithBoot(page, 'ograf-fit', FIT_HARNESS);
   await page.route('**/__ograf-fit/**', (route) => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.slice('/__ograf-fit/'.length));
-    const body = served.get(path);
-    const headers = { 'access-control-allow-origin': '*' };
-    if (!body) return route.fulfill({ status: 404, headers, body: 'not in package' });
-    return route.fulfill({ status: 200, headers, contentType: TYPES[path.slice(path.lastIndexOf('.'))] ?? 'application/octet-stream', body });
+    return fulfilPackageFile(route, path, served.get(path));
   });
   await page.goto('/ograf-fit/output?w=1280&h=720&manifest=frame.ograf.json');
-  await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady === true, undefined, { timeout: 20_000 });
+  await stageReady(page);
 
   // Inside, the package lays out on the canvas it states and was told that canvas.
   const inner = page.frameLocator('iframe[title="fit"]');
@@ -558,23 +565,36 @@ interface MatrixOp {
 }
 interface MatrixPackage {
   name: string;
+  files: Record<string, string>;
   fetches: string[];
   loaded: Record<string, string>;
   sequence: MatrixOp[];
   other: { update: MatrixOp; probe: Record<string, string> };
-  removal: string;
 }
-const MATRIX = JSON.parse(readFileSync(join(FIXTURES, 'interop/matrix.json'), 'utf8')) as { packages: MatrixPackage[] };
+const MATRIX = JSON.parse(readFileSync(join(FIXTURES, 'interop/matrix.json'), 'utf8')) as { removal: { result: string }; packages: MatrixPackage[] };
+
+/** The stage handle as this test drives it (src/output/stage.ts `OutputStage`, in part). */
+type InteropStage = {
+  apply(g: string, m: unknown): void;
+  remove(g: string): void;
+  foreignLayer(k: string): { step(o: unknown): Promise<{ status: string; reason?: string }> } | undefined;
+  ografSettled(): Promise<void>;
+  ografOutcomes: Map<string, Record<string, unknown>>;
+};
+type InteropWindow = { __stage: InteropStage; __typed: { standard: string; schema: string }; __disposed: number };
 
 /** Two instances of one package, published as a production publishes it (hostedControl.ts
  *  `foreignSpec`): a payload graphic with its record, mounted from the base the output is given. */
 const MATRIX_HARNESS = `
 import { createOutputStage } from '/src/output/stage.ts';
+import { describeOgraf, OGRAF_STANDARD } from '/src/model/ografTyped.ts';
 const name = new URLSearchParams(location.search).get('pkg');
 const { manifest, revision } = await (await fetch('/__ograf-interop/' + name + '.json')).json();
 const resolution = { width: 1920, height: 1080 };
 const pkg = (key, layer) => ({ key, html: '', css: '', js: '', assets: [], resolution, fps: 50, layer, ograf: { revision, manifest } });
 const base = location.origin + '/__ograf-interop/' + name + '/';
+// What a typed update names, as a cue's typed form sends it.
+window.__typed = { standard: OGRAF_STANDARD.commit, schema: describeOgraf(manifest).schema };
 window.__stage = createOutputStage(document.body, { v: 1, resolution, graphics: [pkg('a', 20), pkg('b', 21)], cues: [] }, { ografBase: () => Promise.resolve(base) });
 // Every fixture's dispose() posts this: how often a Graphic was disposed here.
 window.__disposed = 0;
@@ -585,126 +605,114 @@ window.__stageReady = true;
 test('packages in the shapes other OGraf tools write import and play on the output as the matrix records', async ({ page }) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 480, height: 270 });
-  await page.goto('/app');
-  await awaitDurableReady(page);
-  // In through the importer, and out of the bytes it verified: what the output is served.
-  const imported = new Map<string, { manifest: unknown; revision: string; files: Map<string, Buffer> }>();
-  for (const p of MATRIX.packages) {
-    const zip = await zipOf(packageFiles(`interop/${p.name}`), `${p.name}/`);
-    const read = await page.evaluate(
-      async ({ name, bytes }) => {
-        const { importForeignOgraf } = await __noacgImport('/src/export/targets/ografForeign.ts');
-        const { verifyForeignPackage } = await __noacgImport('/src/model/foreignPackage.ts');
-        const r = await importForeignOgraf(`${name}.zip`, new Uint8Array(bytes));
-        if (!r?.ok) throw new Error(`${name}: ${r ? r.reason : 'not foreign'}`);
-        const check = await verifyForeignPackage(r.template);
-        if (!check.ok) throw new Error(`${name}: ${check.reason}`);
-        return { manifest: r.template.ograf!.manifest, revision: check.record.revision, files: [...check.files].map(([f, b]) => [f, [...b]] as [string, number[]]) };
-      },
-      { name: p.name, bytes: [...zip] },
-    );
-    imported.set(p.name, { ...read, files: new Map(read.files.map(([f, b]) => [f, Buffer.from(b)])) });
-  }
+  // In through the importer, on a blank page (the door needs no app boot): each package's record,
+  // and a hash of every file it kept, which must be the bytes the matrix pins and the output gets.
+  await page.route('**/ograf-interop/blank', (route) => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }));
+  await page.goto('/ograf-interop/blank');
+  const zips = await Promise.all(MATRIX.packages.map(async (p) => ({ name: p.name, zip: (await zipOf(packageFiles(`interop/${p.name}`), `${p.name}/`)).toString('base64') })));
+  const records = await page.evaluate(async (zips) => {
+    const { importForeignOgraf } = await __noacgImport('/src/export/targets/ografForeign.ts');
+    const { verifyForeignPackage } = await __noacgImport('/src/model/foreignPackage.ts');
+    const hex = async (b: Uint8Array) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', b))].map((x) => x.toString(16).padStart(2, '0')).join('');
+    const out: Record<string, { manifest: unknown; revision: string; hashes: Record<string, string> }> = {};
+    for (const { name, zip } of zips) {
+      const r = await importForeignOgraf(`${name}.zip`, Uint8Array.from(atob(zip), (c) => c.charCodeAt(0)));
+      if (!r?.ok) throw new Error(`${name}: ${r ? r.reason : 'not foreign'}`);
+      const check = await verifyForeignPackage(r.template);
+      if (!check.ok) throw new Error(`${name}: ${check.reason}`);
+      const hashes: Record<string, string> = {};
+      for (const [f, b] of check.files) hashes[f] = await hex(b);
+      out[name] = { manifest: r.template.ograf!.manifest, revision: check.record.revision, hashes };
+    }
+    return out;
+  }, zips);
+  for (const p of MATRIX.packages) expect(records[p.name].hashes, p.name).toEqual(p.files);
 
   const fetched = new Map<string, Set<string>>();
   const unserved: string[] = [];
   await page.route('**/__ograf-interop/**', (route) => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.slice('/__ograf-interop/'.length));
-    const headers = { 'access-control-allow-origin': '*' };
     const record = /^([a-z-]+)\.json$/.exec(path);
     if (record) {
-      const { manifest, revision } = imported.get(record[1])!;
-      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: JSON.stringify({ manifest, revision }) });
+      const { manifest, revision } = records[record[1]];
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ manifest, revision }) });
     }
     const [name, ...rest] = path.split('/');
     const file = rest.join('/');
-    const body = imported.get(name)?.files.get(file);
-    if (!body) {
-      unserved.push(path);
-      return route.fulfill({ status: 404, headers, body: 'not in package' });
-    }
-    if (!fetched.has(name)) fetched.set(name, new Set());
-    fetched.get(name)!.add(file);
-    return route.fulfill({ status: 200, headers, contentType: TYPES[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream', body });
+    const body = records[name] ? packageFiles(`interop/${name}`).get(file) : undefined;
+    if (body) fetched.set(name, (fetched.get(name) ?? new Set()).add(file));
+    else unserved.push(path);
+    return fulfilPackageFile(route, file, body);
   });
   const swapped = await outputWithBoot(page, 'ograf-interop', MATRIX_HARNESS);
 
-  type Said = Record<string, unknown> & { refused?: string };
   const act = (key: string, op: MatrixOp) =>
     page.evaluate(
       async ({ key, op }) => {
-        type Stage = {
-          apply(g: string, m: unknown): void;
-          foreignLayer(k: string): { step(o: unknown): Promise<{ status: string; reason?: string }> } | undefined;
-          ografSettled(): Promise<void>;
-          ografOutcomes: Map<string, Record<string, unknown>>;
-        };
-        const stage = (window as unknown as { __stage: Stage }).__stage;
+        const w = window as unknown as InteropWindow;
+        const stage = w.__stage;
         let refused: string | undefined;
-        const typed = async (values: unknown) => {
-          const { describeOgraf, OGRAF_STANDARD } = await __noacgImport('/src/model/ografTyped.ts');
-          const { manifest } = await (await fetch(`/__ograf-interop/${new URLSearchParams(location.search).get('pkg')}.json`)).json();
-          return { v: 1, kind: 'values', standard: OGRAF_STANDARD.commit, schema: describeOgraf(manifest).schema, values };
-        };
-        const update = async (data: unknown) => (op.typed ? { t: 'update', data: {}, typed: await typed(data) } : { t: 'update', data });
+        const update = (data: unknown) => (op.typed ? { t: 'update', data: {}, typed: { v: 1, kind: 'values', ...w.__typed, values: data } } : { t: 'update', data });
         if (op.do === 'step') {
           const answer = await stage.foreignLayer(key)!.step(op.goto !== undefined ? { goto: op.goto, skipAnimation: op.skip } : { delta: op.delta, skipAnimation: op.skip });
           if (answer.status === 'refused') refused = answer.reason;
         } else if (op.do === 'rapid') {
           // Back to back in one task, then the Out: nothing waits for an answer in between.
-          const msgs = await Promise.all((op.data as unknown[]).map(update));
-          for (const m of msgs) stage.apply(key, m);
+          for (const data of op.data as unknown[]) stage.apply(key, update(data));
           stage.apply(key, { t: 'stop' });
         } else if (op.do === 'update') {
-          stage.apply(key, await update(op.data));
+          stage.apply(key, update(op.data));
         } else {
           stage.apply(key, op.do === 'take' ? { t: 'play', ...(op.skip ? { settled: true } : {}) } : { t: op.do });
         }
         await stage.ografSettled();
         const { call, status, code, msg, step, on } = stage.ografOutcomes.get(key) ?? {};
-        return { call, status, code, msg, step, on, ...(refused ? { refused } : {}) };
+        return { call, status, code, msg, step, on, ...(refused ? { refused } : {}) } as Record<string, unknown>;
       },
       { key, op },
-    ) as Promise<Said>;
-  const probe = async (key: string, want: Record<string, string>, what: string) => {
+    );
+  /** The probe element's attributes, read whole, until they are what `want` says. */
+  const probe = (key: string, want: Record<string, string>, what: string) => {
+    const expected = Object.fromEntries(Object.entries(want).map(([k, v]) => {
+      const pattern = /^\/(.*)\/$/.exec(v);
+      return [k, pattern ? expect.stringMatching(pattern[1]) : v];
+    }));
     const el = page.frameLocator(`iframe[title="${key}"]`).locator('[data-probe]');
-    for (const [attr, value] of Object.entries(want)) {
-      const pattern = /^\/(.*)\/$/.exec(value);
-      await expect(el, `${what}: ${attr}`).toHaveAttribute(attr, pattern ? new RegExp(pattern[1]) : value);
-    }
+    return expect
+      .poll(() => el.evaluate((node, names) => Object.fromEntries(names.map((n) => [n, node.getAttribute(n)])), Object.keys(want)), { message: what })
+      .toEqual(expected);
   };
 
   for (const p of MATRIX.packages) {
     await page.goto(`/ograf-interop/output?pkg=${p.name}`);
-    await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady === true, undefined, { timeout: 20_000 });
+    await stageReady(page);
     expect(swapped()).toBe(true);
     // Load: both instances answer their load() with the schema's defaults.
-    await expect.poll(() => page.evaluate(() => [...(window as unknown as { __stage: { ografOutcomes: Map<string, { call: string; status: string }> } }).__stage.ografOutcomes.values()].map((o) => `${o.call}:${o.status}`))).toEqual(['mount:done', 'mount:done']);
-    await probe('a', p.loaded, `${p.name} a loaded`);
-    await probe('b', p.loaded, `${p.name} b loaded`);
+    await expect.poll(() => page.evaluate(() => [...(window as unknown as InteropWindow).__stage.ografOutcomes.values()].map((o) => `${o.call}:${o.status}`))).toEqual(['mount:done', 'mount:done']);
+    await Promise.all([probe('a', p.loaded, `${p.name} a loaded`), probe('b', p.loaded, `${p.name} b loaded`)]);
     // Two at once: b takes its own values and keeps them while a walks the whole sequence.
     await act('b', p.other.update);
     await probe('b', p.other.probe, `${p.name} b updated`);
     for (const [i, op] of p.sequence.entries()) {
       const said = await act('a', op);
       const what = `${p.name} #${i + 1} ${op.do}`;
-      if (op.refused) expect(said.refused, what).toBe(op.refused);
-      else expect(said.refused, what).toBeUndefined();
+      expect(said.refused, what).toBe(op.refused);
       if (op.said) expect(Object.fromEntries(Object.keys(op.said).map((k) => [k, said[k]])), what).toEqual(op.said);
       if (op.probe) await probe('a', op.probe, what);
     }
     await probe('b', p.other.probe, `${p.name} b after a's sequence`);
-    // Removal: a's frame goes (matrix.json `removal`); b still answers on its own.
-    expect(p.removal).toBe('frame-removed-without-dispose');
-    await page.evaluate(() => (window as unknown as { __stage: { remove(g: string): void } }).__stage.remove('a'));
+    // Removal (matrix.json `removal`): a's frame goes without its dispose() being called; b still
+    // answers on its own.
+    await page.evaluate(() => (window as unknown as InteropWindow).__stage.remove('a'));
     await expect(page.locator('iframe[title="a"]')).toHaveCount(0);
     expect(await act('b', { do: 'take' })).toMatchObject({ call: 'play', status: 'done', on: true });
-    expect(await page.evaluate(() => (window as unknown as { __disposed: number }).__disposed), `${p.name} dispose() calls`).toBe(0);
+    expect(await page.evaluate(() => (window as unknown as InteropWindow).__disposed), `${p.name} dispose() calls`).toBe(0);
     // Relative resources: its own files, and nothing it does not have.
     expect([...(fetched.get(p.name) ?? [])].sort(), p.name).toEqual([...p.fetches].sort());
   }
   expect(unserved).toEqual([]);
   // The named removal result holds only while the bridge has no dispose call to send.
+  expect(MATRIX.removal.result).toMatch(/^frame-removed-without-dispose/);
   const calls = await page.evaluate(async () => (await __noacgImport('/src/control/ografHost.ts')).OGRAF_CALLS);
   expect(calls).not.toContain('dispose');
 });

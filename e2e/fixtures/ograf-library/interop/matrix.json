@@ -1,5 +1,9 @@
 {
-  "about": "The OGraf interop matrix (#3220). Each package is ORIGINAL, written here for these tests in the shape another OGraf tool produces; none is copied from that tool, and no third party's artwork, font or runtime is in them. `files` pins every byte. `import` is what NoaCG's importer and control contract make of it (scripts/ograf-foreign.test.mjs). `loaded`, `other`, `sequence`, `fetches` and `removal` are its run on the output (e2e/ograf-library.spec.ts): a published production's stage with two instances, a and b. `expected` names every result that is not a plain success, so a known mismatch is a recorded result, never a skipped cell.",
+  "about": "The OGraf interop matrix (#3220). Each package is ORIGINAL, written here for these tests in the shape another OGraf tool produces; none is copied from that tool, and no third party's artwork, font or runtime is in them. `files` pins every byte. `import` is what NoaCG's importer and control contract make of it (scripts/ograf-foreign.test.mjs). `loaded`, `other`, `sequence`, and `fetches` are its run on the output (e2e/ograf-library.spec.ts): a published production's stage with two instances, a and b. `removal` is the same for every package. `expected` names every result that is not a plain success, so a known mismatch is a recorded result, never a skipped cell.",
+  "removal": {
+    "result": "frame-removed-without-dispose: the output removes a package's frame and never calls its dispose(), for every package here",
+    "issue": 3244
+  },
   "packages": [
     {
       "name": "font-lower-third",
@@ -142,16 +146,10 @@
           }
         }
       ],
-      "removal": "frame-removed-without-dispose",
       "expected": [
         {
           "cell": "next past the end",
           "result": "NoaCG's judged step refuses it; a raw Next is sent and the Graphic plays out, answering no step. The output then says step \"end\" with on still true."
-        },
-        {
-          "cell": "removal",
-          "result": "frame-removed-without-dispose: the output removes the frame and never calls dispose()",
-          "issue": 3244
         }
       ]
     },
@@ -321,16 +319,10 @@
           }
         }
       ],
-      "removal": "frame-removed-without-dispose",
       "expected": [
         {
           "cell": "next past the end",
           "result": "a raw Next reaches the Graphic, which refuses it with 400 \"no step 2\"; the output keeps it on step 1"
-        },
-        {
-          "cell": "removal",
-          "result": "frame-removed-without-dispose: the output removes the frame and never calls dispose()",
-          "issue": 3244
         }
       ]
     },
@@ -487,16 +479,10 @@
           }
         }
       ],
-      "removal": "frame-removed-without-dispose",
       "expected": [
         {
           "cell": "next past the end",
           "result": "a raw Next reaches the Graphic, which plays its stop marker and answers no step; the output says step \"end\" with on still true"
-        },
-        {
-          "cell": "removal",
-          "result": "frame-removed-without-dispose: the output removes the frame and never calls dispose()",
-          "issue": 3244
         }
       ]
     },
@@ -781,7 +767,6 @@
           }
         }
       ],
-      "removal": "frame-removed-without-dispose",
       "expected": [
         {
           "cell": "import variant",
@@ -790,11 +775,6 @@
         {
           "cell": "step past the end",
           "result": "with a dynamic count NoaCG sends it; the Graphic plays out and answers no step, and the output says step \"end\" with on still true; a further relative step is refused until a Goto"
-        },
-        {
-          "cell": "removal",
-          "result": "frame-removed-without-dispose: the output removes the frame and never calls dispose()",
-          "issue": 3244
         }
       ]
     },
@@ -933,16 +913,10 @@
           }
         }
       ],
-      "removal": "frame-removed-without-dispose",
       "expected": [
         {
           "cell": "next past the end",
           "result": "a raw Next reaches the Graphic, which plays its in again and answers step 0, as such exporters do"
-        },
-        {
-          "cell": "removal",
-          "result": "frame-removed-without-dispose: the output removes the frame and never calls dispose()",
-          "issue": 3244
         }
       ]
     }

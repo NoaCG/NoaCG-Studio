@@ -621,10 +621,11 @@ test('#3220: each interop package is the bytes the matrix pins and imports with 
   for (const p of MATRIX.packages) {
     const files = fixture(`interop/${p.name}`);
     assert.deepEqual(Object.fromEntries([...files].map(([f, b]) => [f, sha(b)]).sort()), Object.fromEntries(Object.entries(p.files).sort()), p.name);
-    assert.match(p.origin, /^original, written here$/, p.name);
+    assert.equal(p.origin, 'original, written here', p.name);
     const read = await importForeignOgraf(`${p.name}.zip`, await zipOf(files, `${p.name}/`));
     assert.ok(read?.ok, `${p.name}: ${read && read.reason}`);
-    const manifest = JSON.parse(files.get(read.record.manifest).toString('utf8'));
+    const text = files.get(read.record.manifest).toString('utf8');
+    const manifest = JSON.parse(text);
     const surface = contract.ografContract(manifest);
     assert.deepEqual(
       {
@@ -641,10 +642,8 @@ test('#3220: each interop package is the bytes the matrix pins and imports with 
     );
     for (const v of p.variants ?? []) {
       const [from, to] = v.replace;
-      const changed = new Map(files);
-      const at = read.record.manifest;
-      assert.ok(changed.get(at).toString('utf8').includes(from), `${p.name}: ${v.cell}`);
-      changed.set(at, Buffer.from(changed.get(at).toString('utf8').replace(from, to)));
+      assert.ok(text.includes(from), `${p.name}: ${v.cell}`);
+      const changed = new Map(files).set(read.record.manifest, Buffer.from(text.replace(from, to)));
       const refused = await importForeignOgraf(`${p.name}.zip`, await zipOf(changed, `${p.name}/`));
       assert.equal(refused?.ok, false, `${p.name}: ${v.cell}`);
       assert.equal(refused.reason, v.refused, `${p.name}: ${v.cell}`);
