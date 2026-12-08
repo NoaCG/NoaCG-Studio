@@ -925,9 +925,9 @@ export function typedPublishedFields<F extends { field: string }>(fields: F[], o
  * A graphic's declared data schema as its published panel carries it (`typedSchema`,
  * control/hostedControl.ts `buildPanelSpec`): the content hash a typed envelope made for this
  * declaration carries (`TypedValues.schema`), null when the graphic takes no typed data, and
- * undefined (no key) for a declaration this build cannot read. The
- * server's follow (migration 0143) writes nothing for an envelope made for another schema, as the
- * page refuses it (`typedValuesFault`).
+ * undefined (no key) for a declaration this build cannot read. The server's follow (migration 0143)
+ * writes nothing for an envelope made for another schema, as the page refuses it
+ * (`typedValuesFault`).
  */
 export function typedPublishedSchema(ograf: unknown): string | null | undefined {
   const declared = readOgrafDeclared(ograf);

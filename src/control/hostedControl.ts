@@ -388,6 +388,12 @@ export interface ControlEventRow {
     | { t: 'ping'; id: string; at: number };
 }
 
+/** A panel entry's `typedSchema`, or nothing for a declaration this build cannot read. */
+const typedSchemaOf = (ograf: unknown): Pick<PanelGraphicSpec, 'typedSchema'> => {
+  const typedSchema = typedPublishedSchema(ograf);
+  return typedSchema === undefined ? {} : { typedSchema };
+};
+
 /** The stored operator spec for a show — one entry per graphic, no template payload and no
  *  script (the payload carries both; an OGraf graphic's in its package). The
  *  entries come from the library via the shared resolver (model/library.ts), by `graphicId`
@@ -397,12 +403,6 @@ export interface ControlEventRow {
  *  keeps the entries `published` carries for it (issue #779): entries live only in their author's
  *  library, so reading them from this one would drop the author's saved entries on every
  *  teammate's republish. */
-/** A panel entry's `typedSchema`, or nothing for a declaration this build cannot read. */
-const typedSchemaOf = (ograf: unknown): Pick<PanelGraphicSpec, 'typedSchema'> => {
-  const typedSchema = typedPublishedSchema(ograf);
-  return typedSchema === undefined ? {} : { typedSchema };
-};
-
 export function buildPanelSpec(show: Show, library: GraphicDoc[] = loadGraphics(), published: readonly PanelGraphicSpec[] = []): PanelGraphicSpec[] {
   const publishedEntries = new Map(published.map((g) => [g.name, g.entries] as const));
   return show.graphics.map((g) => {
