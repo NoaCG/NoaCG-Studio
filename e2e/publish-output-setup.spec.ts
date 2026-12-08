@@ -1,7 +1,7 @@
 // runs on: dev server - swaps src/backend/config.ts over the network to stand in a backend
 // covers: src/model/{outputSetup,shows,cueClipboard}.ts, src/backend/auth.ts
 // covers: src/components/{DefaultOutputPreference,SettingsDialog,PlayoutSettingsDialog}.tsx, src/components/control/PrepareForLive.tsx
-// covers: src/components/home/{RundownColors,ProductionPage,ProductionLinks,PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu,ServerCueEditor,CueRundown,sections/ProductionsSection}.tsx
+// covers: src/components/home/{RundownColors,ProductionPage,ProductionShell,ProductionLinks,PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu,ServerCueEditor,CueRundown,sections/ProductionsSection}.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/control/{playoutStatus,livePath,hostedControl,prepareBridge,prepareLive}.ts, src/output/main.ts, src/packs/graphicsPack.ts
 // covers: e2e/_publish.ts
@@ -20,7 +20,7 @@
 // production's switch; the switch changes no playback; the browser source and its template file sit
 // in the panel; the people links are under Setup › Links…; nothing in the UI unpublishes.
 import { publishProduction, setCasparSwitch } from './_publish';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type Route } from '@playwright/test';
 import { awaitDurableReady } from './_durable';
 import { fakeBridge, fakeVmix, seedSettings } from './_fakeBridge';
 
@@ -262,6 +262,63 @@ test('Setup and All out keep their place while the status and its action change'
     // Back to a never-published copy for the next width.
     await page.evaluate(async key=>{const S=await __noacgImport('/src/model/shows.ts');S.setShowHostedSlug(key,undefined);S.setShowOutputSlug(key,undefined);await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();},id);
     await page.reload();await expect(page.getByTestId('production-page')).toBeVisible();
+  }
+});
+
+test('the Playout tab keeps its place while the header fills',async({page})=>{
+  // #765: operators press Playout by habit, so nothing that changes during a show may move it. The
+  // tabs sit before the name, after controls of fixed width; the statuses that come and go sit
+  // right of the spacer. Measured against the quiet header at each width, through a long name,
+  // publishing, the follow never joining and the server not answering. The fake backend's library
+  // sync fails, so the sync chip reads "Not synced" throughout.
+  const b=backend();await account(page,b);const id=await seed(page);
+  await page.evaluate(async key=>{const S=await __noacgImport('/src/model/shows.ts');S.setShowSeedData(key,{score:1});await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();},id);
+  await page.reload();await expect(page.getByTestId('tab-playout')).toBeVisible();
+  const widths=[1920,1366,1280];
+  const tab=()=>page.evaluate(()=>{const r=document.querySelector('[data-testid="tab-playout"]')!.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round);});
+  const allOutRight=()=>page.evaluate(()=>Math.round(document.querySelector('[data-testid="verb-out-all"]')!.getBoundingClientRect().right));
+  const quiet:Record<number,number[]>={};
+  // The quiet header is read with the wordmark in another face, the way a cold first load draws
+  // it before its own faces land (CI read 389 against 390 that way), so a logo whose face can move
+  // the tab fails here on every run rather than only on a cold runner.
+  const cold=await page.addStyleTag({content:'.brand-lockup__type, .brand-lockup__type * { font-family: serif !important; }'});
+  for(const width of widths){await page.setViewportSize({width,height:800});quiet[width]=await tab();}
+  await cold.evaluate(el=>el.remove());
+  const holds=async(state:string)=>{for(const width of widths){
+    await page.setViewportSize({width,height:800});
+    expect(await tab(),`${width}: ${state} moved the Playout tab`).toEqual(quiet[width]);
+    expect(await allOutRight(),`${width}: All out off screen ${state}`).toBeLessThanOrEqual(width);
+  }};
+  await page.evaluate(async key=>{const S=await __noacgImport('/src/model/shows.ts');S.renameShowChecked(key,'Saturday evening quiz night with the long running title');await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();},id);
+  await expect(page.getByTestId('production-name')).toContainText('long running title');
+  await holds('a long name');
+  await publishProduction(page);
+  await expect(page.getByTestId('sync-status')).toContainText('Not synced');
+  await holds('publishing');
+  // The follow resolves but its live channel never joins (there is no realtime server here).
+  const RESOLVE=/\/rest\/v1\/rpc\/control_show_(by_slug|resolve)/;
+  const resolves=(r:Route)=>r.fulfill({status:200,contentType:'application/json',body:JSON.stringify({id,title:'Output proof',last_event_id:0})});
+  await page.route(RESOLVE,resolves);
+  await page.reload();await expect(page.getByTestId('production-follow')).toContainText('not joined, polling');
+  await holds('the live connection not joining');
+  // The server stops answering: the page says so and keeps asking.
+  await page.unroute(RESOLVE,resolves);
+  await page.route(RESOLVE,r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({code:'PGRST002',message:'Could not query the database for the schema cache. Retrying.'})}));
+  await page.reload();await expect(page.getByTestId('production-follow')).toContainText('server not answering, retrying',{timeout:30_000});
+  await holds('the server not answering');
+});
+
+test('signed in, Home keeps one top-bar row with the studio nav in it',async({page})=>{
+  // #765: the account control is the tallest thing on Home's bar (34px, a 36px pill above 1480)
+  // and grew the row, so every centred control sat a pixel below the studio nav, which is pinned
+  // where every studio bar puts it. Measured as e2e/configured/signed-in-ux.spec.ts measures it
+  // (one band of centres), on this file's stand-in account, so it runs without a local backend.
+  const b=backend();await account(page,b);
+  await page.goto('/app#/home');await expect(page.getByTestId('account-button')).toBeVisible({timeout:30_000});
+  for(const width of [1920,1520,1481,1440,1366,1280,1100]){
+    await page.setViewportSize({width,height:900});
+    const bands=await page.locator('.topbar').evaluate(bar=>new Set([...bar.children].map(c=>c.getBoundingClientRect()).filter(r=>r.width>0).map(r=>Math.round((r.top+r.bottom)/12))).size);
+    expect(bands,`${width}: the signed-in top bar is one row`).toBe(1);
   }
 });
 

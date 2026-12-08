@@ -1,6 +1,5 @@
 /* ══ Home (routed dashboard) + the per-graphic control panel page ═════════════════════════ */
 
-.home-page .topbar .home-btn { font-weight: 600; }
 .home-body { display: grid; grid-template-columns: 190px 1fr; gap: 0; flex: 1; min-height: 0; }
 .home-nav {
   border-right: 1px solid var(--hairline);

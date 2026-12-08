@@ -76,7 +76,10 @@
   gap: 10px;
   flex: none;
   height: var(--pd-header-h, 50px);
-  padding: 0 14px;
+  /* 16px on the left and 10px down (no vertical padding), where the studio nav sits on every
+     studio bar (app-shell.css, #765). */
+  padding: 0 14px 0 16px;
+  --shell-nav-drop: 10px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-2, #14161c);
   /* Not sticky: nothing scrolls under it any more. ■ All out, the panic control, stays one
@@ -113,15 +116,15 @@
 .pd-header > :not(h1):not(.spacer) { flex-shrink: 0; }
 .pd-header > button { white-space: nowrap; }
 .pd-header .spacer { flex: 1; }
-/* Back and Home: two plain, labelled navigation buttons, never primary - navigation must not
-   compete with the playout status beside them. */
-.pd-back,
-.pd-home { padding: 4px 9px; white-space: nowrap; flex: none; }
+/* Back: a plain, labelled navigation button after the studio nav, never primary - navigation must
+   not compete with the playout status. */
+.pd-back { padding: 4px 9px; white-space: nowrap; flex: none; }
 
 /* THE ONE PLAYOUT STATUS (home/PlayoutStatusControl.tsx, docs/work-specs/playout-workflow-
    simplification AC-2): a colour AND a short text - grey quiet, amber attention, green connected,
    red broken - beside the production's name. Its WIDTH IS FIXED, so a state that changes during a show
-   ("Ready · on air 1-20" to "Behind: showing v12") never moves the tabs to its right; a longer
+   ("Ready · on air 1-20" to "Behind: showing v12") never moves the action slot beside it (the
+   tabs sit before the name, #765); a longer
    text ends in an ellipsis, and the tooltip and the panel say it whole. Red is FILLED: it is the
    one state that has to be seen from across the room. */
 .pd-status-host { flex: none; }
@@ -207,7 +210,8 @@
    Share, the row was 1412px wide at both, so the name was gone AND ■ All out sat past the right
    edge of the screen. The lower-priority things give way first, in this order: the tabs' and the
    row's spare padding, then - only under 1366 - the brand's wordmark (the
-   mark stays, as the link to the site root) and a little more padding. Measured after, the
+   mark stays, as the link to the site root; app-shell.css drops it on every studio bar) and a
+   little more padding on the right. Measured after, the
    widest header (published, output taken, Share) fits 1280 with 34px to spare and the name
    whole. The name is still what shrinks if a state this does not foresee overflows (the
    `.pd-header h1` rule above), because ■ All out is never what gives way. Pinned by
@@ -218,8 +222,7 @@
   .pd-header .pd-tabs > * { padding: 5px 10px; }
 }
 @media (max-width: 1365px) {
-  .pd-header { gap: 6px; padding: 0 10px; }
-  .pd-header .brand-lockup__type { display: none; }
+  .pd-header { gap: 6px; padding: 0 10px 0 16px; }
 }
 .pd-mode {
   font-size: 11px;
@@ -230,6 +233,9 @@
   white-space: nowrap;
 }
 .pd-mode-idle { color: var(--text-dim); border: 1px solid var(--border); }
+/* The follow's "server not answering" and "not joined" line gives way with the name when the
+   header is full (at 1280 it was pushing ■ All out off the screen); its title says it whole. */
+.pd-header > .pd-mode.pd-follow { flex-shrink: 1; min-width: 4em; overflow: hidden; text-overflow: ellipsis; }
 .pd-status { font-family: var(--mono, monospace); font-size: 12px; color: var(--text-dim); white-space: nowrap; }
 .pd-status.ok { color: #4ade80; }
 /* A header status host (the playout status, the data chip) anchors its panel and gives way
@@ -2630,6 +2636,10 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   /* The header is the operator's, not the author's: identity, mode, and the panic control.
      Export and the wizard door are AUTHORING actions and stand down at this width. */
   .pd-header { height: 46px; padding: 0 8px; gap: 6px; }
+  /* The nav centres again in the phone's shorter header, and its Home takes the phone size the
+     header's other buttons take below (it sits inside the nav, so that rule cannot reach it). */
+  .pd-header .shell-nav { align-self: center; margin-top: 0; gap: 6px; }
+  .pd-header .shell-nav > .shell-door { padding: 6px 9px; font-size: 12.5px; line-height: normal; }
   .pd-header h1 { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
   /* The name's icon stands down: squeezed by a due action, the name gave way and left the icon
      alone in the row. */
@@ -2644,6 +2654,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   .pd-header .pd-data-host[data-tone='ok'],
   .pd-header .pd-data-host[data-tone='waiting'],
   .pd-header .brand-home,
+  .pd-header .shell-nav .divider-dot,
   .pd-header [data-testid='new-graphic'],
   /* The workspace tabs stand down with them. Data and Audience are authoring surfaces that open
      in a browser tab of their own, and Playout is where you already are. Measured 2026-09-22 at

@@ -192,6 +192,15 @@ export function guardNavigation(guard: NavigationGuard): () => void {
   return () => { if (navigationGuard === guard) navigationGuard = null; };
 }
 
+/** Leaving the app by a link (the studio nav's logo, a full page load) asks the same guard a route
+ *  change does, so a surface holding unsaved work gets its say first. False when no guard is set,
+ *  and the link is left to do what a link does (#765). */
+export function guardLeaving(proceed: () => void): boolean {
+  if (!navigationGuard) return false;
+  navigationGuard(proceed);
+  return true;
+}
+
 function requestNavigation(route: Route, proceed: () => void): void {
   if (navigationGuard && routeHash(route) !== routeHash(useRouter.getState().route)) navigationGuard(proceed);
   else proceed();

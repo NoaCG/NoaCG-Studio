@@ -12,8 +12,8 @@ import { useDocKindStore } from '../../store/docKindStore';
 import { getSyncState, onSyncState, syncNow, type IncomingCounts, type SyncState } from '../../backend/syncController';
 import { graphicKindLabel } from '../../model/types';
 import { DOWNLOADS_URL } from '../../downloads/links';
-import BrandLogo from '../BrandLogo';
-import NewGraphicButton, { startNewGraphic } from '../NewGraphicButton';
+import StudioNav from '../StudioNav';
+import { startNewGraphic } from '../NewGraphicButton';
 import AuthStatus from '../auth/AuthStatus';
 import { useAuthState } from '../auth/useAuthState';
 import SyncStatus from '../SyncStatus';
@@ -273,27 +273,12 @@ export default function HomePage({ route }: { route: Route }) {
             + New graphic sits in the SHARED LEFT ORDER (owner walk, 2026-08-29) and is not
             `primary`: "I like the blue one, it doesn't need to be yellow" - amber is the on-air
             accent (Brand §3), and creating a graphic is not an on-air act. */}
-        <nav className="shell-nav" aria-label="Studio">
-          <a className="brand brand-home" href="/" title="NoaCG Studio front page">
-            <BrandLogo size={24} />
-          </a>
-          <span className="divider-dot" aria-hidden="true">·</span>
-          {section === null ? (
-            <span className="shell-door" data-testid="home-door" aria-current="page">
-              Home
-            </span>
-          ) : (
-            <button
-              className="shell-door"
-              data-testid="home-door"
-              title="Home: your productions, recent graphics and videos"
-              onClick={() => navigate({ view: 'home', section: null })}
-            >
-              Home
-            </button>
-          )}
-          <NewGraphicButton className="shell-door" testid="home-new-project" />
-        </nav>
+        <StudioNav
+          homeTestid="home-door"
+          onHome={section === null ? undefined : () => navigate({ view: 'home', section: null })}
+          homeTitle="Home: your productions, recent graphics and videos"
+          newGraphic={{ testid: 'home-new-project' }}
+        />
         <div className="spacer" />
         {/* Settings must be reachable WITHOUT an account - offline builds have no account at
             all. Signed in, the PROFILE button carries it

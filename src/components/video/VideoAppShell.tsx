@@ -6,8 +6,7 @@
 
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { useVideoProjectStore, type VideoPanelTab } from '../../store/videoProjectStore';
-import BrandLogo from '../BrandLogo';
-import NewGraphicButton from '../NewGraphicButton';
+import StudioNav from '../StudioNav';
 import AuthStatus from '../auth/AuthStatus';
 import SyncStatus from '../SyncStatus';
 import { useIsMobile } from '../useIsMobile';
@@ -155,11 +154,13 @@ export default function VideoAppShell() {
   return (
     <div className="app" data-testid="video-shell">
       <header className="topbar">
-        {/* The site root, exactly as on the SPX shell's topbar - the two editor shells cannot
-            disagree about what their logo means. `.home-btn` further along this bar is Home. */}
-        <a className="brand brand-home" href="/" title="NoaCG Studio — the front page">
-          <BrandLogo size={24} />
-        </a>
+        {/* The studio nav (StudioNav) first, in the places every studio bar puts it; what is
+            being made follows it. */}
+        <StudioNav
+          homeTestid="open-home"
+          onHome={() => useRouter.getState().navigate({ view: 'home', section: null })}
+          homeTitle="Home: your graphics, productions, control panels and videos"
+        />
         <span className="video-workspace-badge" title="The Video workspace makes standalone videos — separate from live broadcast graphics">
           🎬 Video <span className="wz-beta-tag">Beta</span>
         </span>
@@ -179,19 +180,6 @@ export default function VideoAppShell() {
             ⚠ autosave failing
           </span>
         )}
-        {/* The navigation pair, on the LEFT after the identity lockup, exactly as on the SPX
-            shell (owner walk, 2026-08-29): logo · what you are working on · its save state,
-            then Home, then ＋ New graphic. The two editor shells cannot disagree about where the
-            door is any more than about what the logo means. */}
-        <button
-          className="home-btn"
-          onClick={() => useRouter.getState().navigate({ view: 'home', section: null })}
-          data-testid="open-home"
-          title="Home — your graphics, productions, control panels, and videos"
-        >
-          Home
-        </button>
-        <NewGraphicButton />
         <div className="spacer" />
         {!isMobile && (
           <button

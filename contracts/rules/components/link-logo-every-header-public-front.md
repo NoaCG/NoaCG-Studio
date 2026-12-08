@@ -1,6 +1,6 @@
 ---
 v: 1
-scope: src/components/video/VideoAppShell.tsx, src/components/home/GraphicControlPage.tsx, src/components/home/HomePage.tsx, src/components/home/ProductionPage.tsx
+scope: src/components/StudioNav.tsx, src/components/video/VideoAppShell.tsx, src/components/home/GraphicControlPage.tsx, src/components/home/HomePage.tsx, src/components/home/ProductionPage.tsx, src/components/home/ProductionShell.tsx, src/components/editorFoundation/EditorFoundation.tsx
 kind: invariant
 fires: test:e2e/project.spec.ts
 status: active

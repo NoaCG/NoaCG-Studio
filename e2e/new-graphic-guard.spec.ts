@@ -1,6 +1,6 @@
 // covers: src/store/saveActions.ts, src/components/NewGraphicButton.tsx, src/components/save/SaveDialogs.tsx
 // covers: src/components/wizard/{CreationWizard,steps/FinishStep}.tsx, src/components/wizard/shell/{walkState,useWalkLifecycle}.ts
-// covers: src/app/router.ts, src/components/editorFoundation/EditorFoundation.tsx
+// covers: src/app/router.ts, src/components/editorFoundation/EditorFoundation.tsx, src/components/StudioNav.tsx
 //
 // + NEW GRAPHIC FROM HOME, ACROSS THE WHOLE HOME -> WIZARD FLOW: the unsaved-changes dialog
 // speaks only when something the user did could be lost.
@@ -182,6 +182,10 @@ test('discard restores the saved copy and never retains a discarded experiment a
   await page.locator('[data-entry="template"]').click(); await pickDesign(page, 'Hairline');
   await page.getByTestId('wz-skip-to-finish').click(); await page.getByTestId('wz-finish-edit-artwork').click(); await ready(page);
   await draw(page, .3); const experiment = await source(page);
+  // The studio nav's logo leaves the app for the front page, and asks first like Home does (#765).
+  await page.locator('.ef-header .brand-home').click(); await expect(page.getByTestId('confirm-switch')).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(page.getByTestId('confirm-switch')).toHaveCount(0);
+  await expect(page.getByTestId('editor-foundation')).toBeVisible(); expect(await source(page)).toEqual(experiment);
   await page.getByTestId('open-home').click(); await page.getByTestId('switch-discard').click(); await expect(page.getByTestId('home-page')).toBeVisible();
   await settleDurableWrites(page); await page.reload(); await expect(page.getByTestId('home-page')).toBeVisible();
   expect(await source(page)).not.toEqual(experiment);

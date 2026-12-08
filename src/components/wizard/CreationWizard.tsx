@@ -15,7 +15,7 @@ import { formatTemplate } from '../../format/formatCode';
 import { SVG_CANDIDATE_ATTR } from '../../assets/svgImport';
 import { useSvgMapPreview } from './svgMapPreview';
 import WizardPreview, { type PreviewGrowCap } from './WizardPreview';
-import BrandLogo from '../BrandLogo';
+import StudioNav from '../StudioNav';
 import { BetaFeedbackButton } from '../feedback/BetaFeedback';
 import AuthStatus from '../auth/AuthStatus';
 import EntryStep from './steps/EntryStep';
@@ -59,7 +59,6 @@ import { useIsMobile } from '../useIsMobile';
 import { useRouter, type Route } from '../../app/router';
 import { useBlankGraphic } from '../editorFoundation/startBlankGraphic';
 import { openNewEditor } from '../editorFoundation/openNewEditor';
-import NewGraphicButton from '../NewGraphicButton';
 import { walkLibrary } from './shell/walkLibrary';
 import { graphicNameIndex, type LibraryNameEntry } from '../../model/library';
 import WizardConfirm, { wizardConfirmOpen } from './WizardConfirm';
@@ -830,31 +829,22 @@ export default function CreationWizard() {
               page). Mid-walk + New graphic is a guarded START-OVER - `#/new` through
               requestSwitch rewinds to the front page with the draft kept, so Back returns to the
               step; ✕ stays the door that discards. */}
-          <nav className="shell-nav" aria-label="Studio">
-            <a className="brand brand-home" href="/" title="NoaCG Studio front page">
-              <BrandLogo size={24} />
-            </a>
-            <span className="divider-dot" aria-hidden="true">·</span>
-            <button
-              className="shell-door wz-home"
-              data-testid="wz-home"
-              disabled={blank.pending}
-              title="Home: your graphics, productions, control panels and videos"
-              onClick={() => {
-                if (!blank.canLeave()) return;
-                leaveGallery();
-                useRouter.getState().navigate({ view: 'home', section: null });
-              }}
-            >
-              Home
-            </button>
-            <NewGraphicButton
-              className="shell-door wz-new"
-              testid="wz-new-graphic"
-              title="Start a new graphic - back to the wizard's front page"
-              current={step === 0}
-            />
-          </nav>
+          <StudioNav
+            homeTestid="wz-home"
+            homeClassName="wz-home"
+            homeDisabled={blank.pending}
+            homeTitle="Home: your graphics, productions, control panels and videos"
+            onHome={() => {
+              if (!blank.canLeave()) return;
+              leaveGallery();
+              useRouter.getState().navigate({ view: 'home', section: null });
+            }}
+            newGraphic={{
+              testid: 'wz-new-graphic',
+              title: "Start a new graphic - back to the wizard's front page",
+              current: step === 0,
+            }}
+          />
           {/* WHAT IS BEING MADE, once a card has said: the crumb continues from the current
               door (+ New graphic › Create with AI › the design). On Entry nothing is chosen
               yet and the current door already says "New graphic", so the crumb stands down. */}

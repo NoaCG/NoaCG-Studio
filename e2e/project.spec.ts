@@ -1,4 +1,4 @@
-// covers: src/components/NewGraphicButton.tsx
+// covers: src/components/NewGraphicButton.tsx, src/components/StudioNav.tsx
 // covers: src/components/wizard/**, !src/components/wizard/import/**
 // focus
 // critical: site-entry
@@ -116,6 +116,7 @@ test('the wizard door is on every /app surface, beside Home', async ({ page }) =
     { hash: `#/control/${ids.graphicId}`, door: 'control-new-project', afterSelector: '[data-testid="control-home"]' },
     { hash: `#/production/${ids.showId}`, door: 'new-graphic', afterSelector: '[data-testid="production-home"]' },
     { hash: '#/video', door: 'new-graphic', afterSelector: '[data-testid="open-home"]' },
+    { hash: '?editor=foundation#/editor-foundation', door: 'new-graphic', afterSelector: '[data-testid="open-home"]' },
   ];
   for (const surface of orderOnEverySurface) {
     await page.goto(`/app${surface.hash}`);
@@ -128,7 +129,7 @@ test('the wizard door is on every /app surface, beside Home', async ({ page }) =
       ([doorId, after]) => {
         const el = document.querySelector(`header [data-testid="${doorId}"]`)!;
         const header = el.closest('header')!;
-        const spacer = header.querySelector('.spacer');
+        const spacer = header.querySelector('.spacer, .ef-spacer');
         const home = header.querySelector(after);
         return {
           // `home &&` is not redundant: without it, a header that lost its Home control would

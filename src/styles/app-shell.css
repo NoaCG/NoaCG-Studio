@@ -19,6 +19,13 @@
 /* One row, always (>=1100px): no control shrinks or wraps mid-label — only the project name
    gives way, ellipsizing. The spacer keeps its flex:1 (higher specificity below). */
 .topbar > * { flex: 0 0 auto; }
+/* ONE ROW OF 32px, whoever is signed in (#765): the bar is 53px tall from the laptop width where
+   it stops wrapping. The signed-in account control is taller (34px, the 36px pill above 1480) and
+   used to grow the row, which moved every centred control a pixel down against the studio nav;
+   now it is centred into the padding instead. */
+@media (min-width: 1100px) {
+  .topbar { height: 53px; }
+}
 .topbar button { white-space: nowrap; }
 .topbar .tpl-name {
   color: var(--text-dim);
@@ -44,7 +51,36 @@
    bar - amber marks "you are here" on the Home rail's current section too. It is not a button, so it has no
    hover and no pointer. Same weight in both states, so marking a door current never moves the
    one after it. e2e/wizard-shell.spec.ts measures all of this against both bars. */
-.shell-nav { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+/* THE SAME PIXELS ON EVERY STUDIO BAR (#765, src/components/StudioNav.tsx): Home, the wizard, a
+   production, the control page, the video shell and the editor. Each bar starts the nav 16px in
+   and 10px down from its own top edge. Down is ANCHORED rather than centred, because the bars are
+   not one height (the editor's grid row is 48px, a production's header 50px, Home's topbar 53px),
+   and a centred nav would sit lower on each taller bar. The nav is one 32px row with or without
+   the wordmark, starting 10px down: Home's topbar and the wizard's header pad 10px, and a bar
+   with other padding sets `--shell-nav-drop` beside it (10px less its padding-top). A phone's
+   bars wrap and centre it again (mobile.css). e2e/studio-top-bars.spec.ts measures all six bars
+   against Home's. */
+.shell-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  height: 32px;
+  align-self: flex-start;
+  margin-top: var(--shell-nav-drop, 0px);
+}
+/* The wordmark keeps ONE width whatever its faces are doing. "NoaCG" and "STUDIO" are in their own
+   faces, which load lazily: until they land the text is drawn in a fallback a fraction of a pixel
+   wider or narrower, and every door after the logo, the production's Playout tab included, moved
+   with it (#765, a 389 against 390 on CI). 51px is the lockup's width in its own faces at the
+   nav's 24px mark. */
+.shell-nav .brand-lockup__type { flex: none; width: 51px; }
+/* Under 1366 the wordmark stands down on every studio bar, the mark stays as the link to the site
+   root. The production header needed the room first (its laptop tier keeps ■ All out on screen);
+   doing it on every bar keeps the doors after the logo in the same places there too. */
+@media (max-width: 1365px) {
+  .shell-nav .brand-lockup__type { display: none; }
+}
 .shell-nav > .shell-door {
   position: relative;
   display: inline-flex;

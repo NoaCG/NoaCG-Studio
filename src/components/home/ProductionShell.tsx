@@ -14,8 +14,7 @@ import {
 } from '../playoutKeys';
 import { ProductionSetupMenu } from './ProductionSetupMenu';
 import RailResizer, { useRailWidth } from './RailResizer';
-import BrandLogo from '../BrandLogo';
-import NewGraphicButton from '../NewGraphicButton';
+import StudioNav from '../StudioNav';
 import { IconTv } from '../icons';
 import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
 import { useTeamsUi } from '../teams/teamsUi';
@@ -154,30 +153,82 @@ export default function ProductionShell({
   return (
     <div className="app playout-dashboard" data-testid="production-page" data-renders={renders}>
       <header className="pd-header">
-        <a className="brand brand-home" href="/" title="NoaCG Studio front page">
-          <BrandLogo size={22} />
-        </a>
-        {/* BACK AND HOME, two separate promises (owner, 2026-09-23). Back returns to wherever
-            you came from - the dashboard, the list, the graphic being made - and falls back to
-            the list only when this page was opened cold. Home always goes to the dashboard. Both are labelled
-            words rather than a bare arrow, so neither is mistaken for the other, and Home is
-            the word alone like every Home door (src/components/AGENTS.md). The logo before them
-            is the site root, as on every surface, so Home is the word and not the logo. */}
+        {/* THE STUDIO NAV (StudioNav): logo, Home, + New graphic, in the places every studio bar
+            puts them (#765), so a hand that learned them on Home finds them here. The logo is the
+            site root and Home always goes to the dashboard. + New graphic carries this production,
+            so a graphic made from here joins the show you are standing in, and the width of the
+            whole header lies between it and ■ All out: a hand reaching for the panic control must
+            never land on navigation.
+            BACK follows the nav: it returns to wherever you came from (the dashboard, the list,
+            the graphic being made) and falls back to the list only when this page was opened
+            cold. A labelled word, so it is never mistaken for Home (owner, 2026-09-23). */}
+        <StudioNav
+          homeTestid="production-home"
+          onHome={onHome}
+          newGraphic={{ productionId: show.id }}
+        />
         <button className="pd-back" onClick={onBack} data-testid="production-back">
           ← Back
         </button>
-        <button className="pd-home" onClick={onHome} data-testid="production-home">
-          Home
-        </button>
-        {/* The wizard door, in the SHARED LEFT ORDER every shell uses (owner walk, 2026-08-29:
-            "it should be in the same place on every page") - logo, Home, ＋ New graphic, so it
-            is the first thing after Home rather than adrift in the right cluster, where the
-            owner found it. It is the SAME door as the rail's "＋ New graphic for this
-            production…" - both carry this production, so a graphic made from here joins the
-            show you are standing in. Keeping it left also puts the width of the whole header
-            between it and ■ All out: a hand reaching for the panic control must never land on
-            navigation. */}
-        <NewGraphicButton productionId={show.id} />
+        {/* The workspaces (docs/INTERACTIVE_PLAYOUT_PLAN.md D6): Playout is the operating
+            surface, Data the production's own tables. One shared record underneath — a row
+            typed on the Data tab is loadable into a cue the moment you switch back.
+
+            THEY OPEN IN THEIR OWN BROWSER TAB, so Playout never leaves the screen. Owner,
+            2026-08-21: "the buttons that we have and the side pages we have feel a bit
+            dangerous to swap between. I think the playout should always be open." Data and
+            Audience are AUTHORING surfaces, and authoring while the thing you are steering is
+            off-screen is how a live mistake happens. (The Audience view is called Interaction now,
+            docs/work-specs/interaction/spec.md; its route stays `audience`.)
+            This needed the durable store's CROSS-TAB INVALIDATION first (model/durableStore.ts):
+            two tabs on one production used to overwrite each other, so shipping this before that
+            would have made the losing path the default rather than an unlucky one.
+            They are real routes with real history, so these are real links - middle-click and
+            Ctrl-click start working, which they never did as buttons. The one already open is a
+            plain marker rather than a link to itself, and Playout stays a button because it
+            returns IN THIS TAB, where the monitors already are.
+
+            ONLY THE VIEWS THIS PRODUCTION USES (owner, 2026-10-03). A plain production has no
+            switcher at all; Setup always lists Data and Interaction. The view you are standing
+            on is always listed, so nothing disappears under the operator. Interaction carries the
+            count of messages waiting in its inbox.
+
+            THE TABS COME BEFORE THE NAME (#765): everything left of them has a fixed width (the
+            nav, Back), so a long name, a name squeezed by a full header, or any status changing
+            during a show never moves Playout from under an operator's hand. */}
+        {tabs.length > 0 && (
+          <nav className="pd-tabs" aria-label="Production workspaces">
+            <button className={sub === null ? 'on' : undefined} onClick={onTab} data-testid="tab-playout">
+              Playout
+            </button>
+            {tabs.map((tab) => {
+              const label = tab === 'data' ? 'Data' : 'Interaction';
+              const count =
+                tab === 'audience' && views.waiting > 0 ? (
+                  <span className="pd-tab-count" title={`${views.waiting} waiting in the inbox`} data-testid="tab-audience-count">
+                    {views.waiting > 99 ? '99+' : views.waiting}
+                  </span>
+                ) : null;
+              return sub === tab ? (
+                <span key={tab} className="on" aria-current="page" data-testid={`tab-${tab}`}>
+                  {label}
+                  {count}
+                </span>
+              ) : (
+                <a
+                  key={tab}
+                  href={routeHash({ view: 'production', id: show.id, sub: tab })}
+                  target="_blank"
+                  rel="noopener"
+                  data-testid={`tab-${tab}`}
+                >
+                  {label}
+                  {count}
+                </a>
+              );
+            })}
+          </nav>
+        )}
         <h1 title={show.name}>
           <IconTv />{' '}
           {renaming ? (
@@ -214,84 +265,6 @@ export default function ProductionShell({
             slot after it (Publish, Load or Publish changes) keeps its own width too. */}
         {status}
         {shortcuts.conflicts.length > 0 && <span role="status">Conflicting cue shortcuts disabled: {shortcuts.conflicts.join(', ')}</span>}
-        {/* NOT JOINED, AND ONLY THEN. A healthy production says nothing new here: the line
-            appears when the log's channel has never joined, which is the state that used to
-            be invisible. Commands do still arrive - the durable road polls every 30 s - so
-            this says SLOW rather than broken, and it is deliberately not an error colour. */}
-        {/* THE SERVER IS NOT ANSWERING. The follow cannot start without the resolve, so this is
-            said instead of nothing, and it goes away by itself when the server answers. */}
-        {resolveWaiting ? (
-          <span
-            className="pd-mode pd-mode-idle"
-            data-testid="production-follow"
-            title="The server is not answering. Retrying."
-          >
-            ○ server not answering, retrying
-          </span>
-        ) : follow && !follow.everJoined && (
-          <span
-            className="pd-mode pd-mode-idle"
-            data-testid="production-follow"
-            title={`Live connection not joined (${follow.status || 'none'}). Commands arrive about every 30 s.`}
-          >
-            ○ not joined, polling
-          </span>
-        )}
-        {/* The workspaces (docs/INTERACTIVE_PLAYOUT_PLAN.md D6): Playout is the operating
-            surface, Data the production's own tables. One shared record underneath — a row
-            typed on the Data tab is loadable into a cue the moment you switch back.
-
-            THEY OPEN IN THEIR OWN BROWSER TAB, so Playout never leaves the screen. Owner,
-            2026-08-21: "the buttons that we have and the side pages we have feel a bit
-            dangerous to swap between. I think the playout should always be open." Data and
-            Audience are AUTHORING surfaces, and authoring while the thing you are steering is
-            off-screen is how a live mistake happens. (The Audience view is called Interaction now,
-            docs/work-specs/interaction/spec.md; its route stays `audience`.)
-            This needed the durable store's CROSS-TAB INVALIDATION first (model/durableStore.ts):
-            two tabs on one production used to overwrite each other, so shipping this before that
-            would have made the losing path the default rather than an unlucky one.
-            They are real routes with real history, so these are real links - middle-click and
-            Ctrl-click start working, which they never did as buttons. The one already open is a
-            plain marker rather than a link to itself, and Playout stays a button because it
-            returns IN THIS TAB, where the monitors already are.
-
-            ONLY THE VIEWS THIS PRODUCTION USES (owner, 2026-10-03). A plain production has no
-            switcher at all; Setup always lists Data and Interaction. The view you are standing
-            on is always listed, so nothing disappears under the operator. Interaction carries the
-            count of messages waiting in its inbox. */}
-        {tabs.length > 0 && (
-          <nav className="pd-tabs" aria-label="Production workspaces">
-            <button className={sub === null ? 'on' : undefined} onClick={onTab} data-testid="tab-playout">
-              Playout
-            </button>
-            {tabs.map((tab) => {
-              const label = tab === 'data' ? 'Data' : 'Interaction';
-              const count =
-                tab === 'audience' && views.waiting > 0 ? (
-                  <span className="pd-tab-count" title={`${views.waiting} waiting in the inbox`} data-testid="tab-audience-count">
-                    {views.waiting > 99 ? '99+' : views.waiting}
-                  </span>
-                ) : null;
-              return sub === tab ? (
-                <span key={tab} className="on" aria-current="page" data-testid={`tab-${tab}`}>
-                  {label}
-                  {count}
-                </span>
-              ) : (
-                <a
-                  key={tab}
-                  href={routeHash({ view: 'production', id: show.id, sub: tab })}
-                  target="_blank"
-                  rel="noopener"
-                  data-testid={`tab-${tab}`}
-                >
-                  {label}
-                  {count}
-                </a>
-              );
-            })}
-          </nav>
-        )}
         <div className="spacer" />
         {/* THE LIVE STATUSES, then SETUP, then ■ All out (owner, 2026-10-03: "share, panel,
             export, at least could be under its own settings tab"). The header keeps what is
@@ -303,6 +276,33 @@ export default function ProductionShell({
             2026-10-01: operators build muscle memory).
             Team identity and its door live inside Setup, gated by useTeamsAvailable.
             The cloud chip stays visible: an operator must not miss a save that is late or failed. */}
+        {/* NOT JOINED, AND ONLY THEN. A healthy production says nothing new here: the line
+            appears when the log's channel has never joined, which is the state that used to
+            be invisible. Commands do still arrive - the durable road polls every 30 s - so
+            this says SLOW rather than broken, and it is deliberately not an error colour.
+            Both sit right of the spacer with the other statuses that change width during a
+            show, so they move neither the tabs nor Setup and ■ All out (#765). On a laptop the
+            words end in an ellipsis before ■ All out is pushed off the screen; the tooltip says
+            them whole. */}
+        {/* THE SERVER IS NOT ANSWERING. The follow cannot start without the resolve, so this is
+            said instead of nothing, and it goes away by itself when the server answers. */}
+        {resolveWaiting ? (
+          <span
+            className="pd-mode pd-mode-idle pd-follow"
+            data-testid="production-follow"
+            title="The server is not answering. Retrying."
+          >
+            ○ server not answering, retrying
+          </span>
+        ) : follow && !follow.everJoined && (
+          <span
+            className="pd-mode pd-mode-idle pd-follow"
+            data-testid="production-follow"
+            title={`Live connection not joined (${follow.status || 'none'}). Commands arrive about every 30 s.`}
+          >
+            ○ not joined, polling
+          </span>
+        )}
         {/* One chip for both kinds of production (playout-workflow-simplification AC-12): a team
             production reads its own save, in the same words. */}
         {data}

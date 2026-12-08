@@ -109,7 +109,7 @@
 .wz-header > .fb-open ~ .auth-status,
 .wz-header > .auth-anon ~ .gallery-close,
 .wz-header > .auth-status ~ .gallery-close { margin-left: 0; }
-/* Sized so the header's row height is still the brand lockup's 30px (see .wz-home below): the
+/* Sized so the header's row height is still the brand lockup's 30px (the shell nav, app-shell.css): the
    topbar's 34px avatar and 36px pill would have spent the Entry step's measured budget. */
 .wz-wizard .wz-header .auth-signin { padding: 4px 12px; font-size: 13px; }
 .wz-wizard .wz-header .avatar-btn { width: 30px; height: 30px; }
