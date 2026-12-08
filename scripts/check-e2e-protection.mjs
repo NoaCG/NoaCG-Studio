@@ -366,15 +366,24 @@ export function linkModules(target, at, { platform = process.platform, link = sy
 
 /**
  * The base tree of a diff as a temporary worktree sharing the checkout's node_modules; returns its
- * path and a cleanup. A setup failure removes what it made before it throws. The cleanup unlinks
- * node_modules first, so removing the worktree never walks into the checkout's own modules.
+ * path and a cleanup that never throws. A setup failure removes what it made before it throws. The
+ * cleanup unlinks node_modules first, so removing the worktree never walks into the checkout's own
+ * modules, and leaves the worktree in place when the link will not unlink.
  */
 export function baseTree(root, git, mergeBase, linkOptions) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'e2e-protection-base-'));
   const modules = path.join(dir, 'node_modules');
   const remove = () => {
-    try { unlinkSync(modules); } catch { /* not linked yet */ }
-    try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); git('worktree', 'prune'); }
+    try {
+      unlinkSync(modules);
+    } catch (e) {
+      // Removing the worktree with the link still in place could delete the shared modules through it.
+      if (e?.code !== 'ENOENT') {
+        console.warn(`check-e2e-protection: left ${dir} in place, its node_modules link would not unlink (${e?.code ?? e}).`);
+        return;
+      }
+    }
+    try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); try { git('worktree', 'prune'); } catch { /* the next prune */ } }
   };
   try {
     git('worktree', 'add', '--detach', '--force', dir, mergeBase);

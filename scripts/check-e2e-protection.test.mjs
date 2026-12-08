@@ -169,11 +169,13 @@ test('the check on Windows, where a dir symlink is refused, gives the Linux resu
   const repo = mkdtempSync(path.join(os.tmpdir(), 'e2e-protection-windows-'));
   t.after(() => rmSync(repo, { recursive: true, force: true }));
   const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
-  const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   mkdirSync(path.join(repo, 'scripts'));
   mkdirSync(path.join(repo, 'e2e'));
   writeFileSync(path.join(repo, 'scripts', 'growth-ceilings.json'), readFileSync(path.join(ROOT, 'scripts', 'growth-ceilings.json')));
-  symlinkSync(path.join(ROOT, 'node_modules'), path.join(repo, 'node_modules'), 'dir');
+  // A junction on Windows, so the test runs there without symlink rights; elsewhere the type is ignored.
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  symlinkSync(path.join(ROOT, 'node_modules'), path.join(repo, 'node_modules'), linkType);
   writeFileSync(path.join(repo, '.gitignore'), 'node_modules\n');
   writeFileSync(path.join(repo, 'playwright.config.ts'), "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: './e2e' });\n");
   const spec = (cases) => `import { test } from '@playwright/test';\nfor (const c of ${JSON.stringify(cases)}) test(c, () => {});\n`;
@@ -186,11 +188,11 @@ test('the check on Windows, where a dir symlink is refused, gives the Linux resu
   git('commit', '-qam', 'drop a case');
 
   const linked = [];
-  // Windows without Developer Mode: a dir symlink is refused, a junction is made (a symlink here).
+  // Windows without Developer Mode: a dir symlink is refused, a junction is made.
   const windows = (target, at, type) => {
     if (type !== 'junction') throw eperm(type);
     linked.push(at);
-    symlinkSync(target, at, 'dir');
+    symlinkSync(target, at, linkType);
   };
   const run = (linkOptions) => check({ root: repo, base, today: TODAY, entries: [], linkOptions });
   const linux = await run(undefined);

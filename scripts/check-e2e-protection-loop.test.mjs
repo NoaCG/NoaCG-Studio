@@ -31,7 +31,7 @@ test('removing one looped case fails the check, and a current entry lets it thro
   // The checker, and the selection planner whose import walk it borrows for changes outside e2e/.
   const planner = [...importClosure('scripts/e2e-affected.mjs', (f) => { try { return readFileSync(path.join(ROOT, f), 'utf8'); } catch { return null; } })];
   for (const f of ['scripts/check-e2e-protection.mjs', 'scripts/alarm-owner.mjs', 'scripts/measured.mjs', 'scripts/measured-receipt.mjs', 'scripts/growth-ceilings.json', ...planner]) copyFileSync(path.join(ROOT, f), path.join(repo, f));
-  symlinkSync(path.join(ROOT, 'node_modules'), path.join(repo, 'node_modules'), 'dir');
+  symlinkSync(path.join(ROOT, 'node_modules'), path.join(repo, 'node_modules'), process.platform === 'win32' ? 'junction' : 'dir');
   writeFileSync(path.join(repo, '.gitignore'), 'node_modules\n');
   writeFileSync(path.join(repo, 'playwright.config.ts'), "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: './e2e' });\n");
   // Long enough that git sees a move with an edit as a rename, as it does for a real spec.
