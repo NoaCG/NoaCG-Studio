@@ -43,7 +43,7 @@ const near = (a, b, tolerance = 1e-3) => a === b || Math.abs(a - b) <= tolerance
 
 test('only a recognized generated interpreter upgrades when its first anchor track is written', () => {
   const original = fixture();
-  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), 'a17c365443f79', 'unkeyed emission keeps the shared interpreter bytes');
+  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), 'd13cafae631c7', 'unkeyed emission keeps the shared interpreter bytes');
   // The publish gate reads any http URL in a graphic's script as a dependency on the network.
   assert.doesNotMatch(ANIM_INTERPRETER_JS, /\bhttps?:\/\//i, 'the shared interpreter names no URL');
   const generated = `var outside = 'keep';\n${emitAnimRegion(original)}\nvar tail = 'keep';`;
@@ -386,12 +386,15 @@ test('a graphic saved before the entrance undid the exit\'s writes upgrades once
   assert.equal(writeOutData(saved.replace('var noacgStepsPlayed = 0;', 'var noacgStepsPlayed = 0; window.customTail = true;'), data), null, 'custom source still refuses');
 });
 
-test('a graphic saved before a reset kept drawn SVG transforms upgrades once, with the capabilities it had', () => {
+for (const [what, file, hash, loopsHash, added] of [
+  ['a reset kept drawn SVG transforms', 'interpreter-before-drawn-transform', legacy.ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, legacy.ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, 'noacgNoteDrawn'],
+  ['a Take put back what a later step left (#3212)', 'interpreter-before-take-rearm', legacy.ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, legacy.ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, 'noacgRestoreRest'],
+]) test(`a graphic saved before ${what} upgrades once, with the capabilities it had`, () => {
   const recorded = name => readFileSync(path.join(root, 'e2e/fixtures', name), 'utf8').replace(/\r\n/g, '\n').trim();
-  const before = recorded('interpreter-before-drawn-transform.js'), beforeLoops = recorded('interpreter-before-drawn-transform-loops.js');
-  assert.equal(contentHash(before), legacy.ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, 'the fixture is the recorded body');
-  assert.equal(contentHash(beforeLoops), legacy.ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, 'the loops fixture is the recorded body');
-  assert.ok(!before.includes('noacgNoteDrawn') && ANIM_INTERPRETER_JS.includes('noacgNoteDrawn'));
+  const before = recorded(`${file}.js`), beforeLoops = recorded(`${file}-loops.js`);
+  assert.equal(contentHash(before), hash, 'the fixture is the recorded body');
+  assert.equal(contentHash(beforeLoops), loopsHash, 'the loops fixture is the recorded body');
+  assert.ok(!before.includes(added) && ANIM_INTERPRETER_JS.includes(added));
   const data = fixture(), current = emitAnimRegion(data), saved = current.replace(ANIM_INTERPRETER_JS.trim(), () => before);
   assert.notEqual(saved, current);
   assert.equal(runtime.canWriteAnchorData(saved), true, 'the editor still owns it');

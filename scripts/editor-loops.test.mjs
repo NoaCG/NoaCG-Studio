@@ -635,7 +635,7 @@ test('a shared operator event stops processing groups after the main Out', () =>
 
 test('known runtime upgrades preserve source, compose with E1 capabilities and keep unrelated legacy bytes', () => {
   assert.equal(createHash('sha256').update(runtime.ANIM_INTERPRETER_JS.replace(/\r\n/g, '\n')).digest('hex'),
-    'cf38e57a33d20e32ec6ea3b763b895d15051041105f0540f838cf0035c764090');
+    'db4dcae89f75927cfaa180b9fc401d8ea6b4fbb9043f5cb1604e11271f65245c');
   const legacy = '/* user before */\n' + runtime.emitAnimRegion(addLoop(baseline(), { repeat: -1, yoyo: true })) + '\n/* user after */';
   assert.equal(migration.prepareOutRuntime(legacy), legacy);
   const withPivot = runtime.withAnchorRuntime(runtime.withSvgGroupRuntime(legacy));

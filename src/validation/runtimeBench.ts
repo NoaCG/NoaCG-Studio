@@ -1461,9 +1461,9 @@ export async function benchTemplateRuntime(
         ),
       );
     } else if (presses > 0) {
-      // On air is not the same on-air state. The walk above pressed every Next before Out, so a
-      // layer a step hid is still hidden here unless the Take puts it back, and Take does not
-      // undo what a step left (contract 5e). Until 2026-12 this phase only asked whether
+      // On air is not the same on-air state. The walk above pressed every Next before Out. Take
+      // puts back what a step's keyframes, hides and spans changed (take-rearm-v1), but not what a
+      // call or a dynamics builder changed (contract 5e). Until 2026-12 this phase only asked whether
       // anything was visible, and passed a judging graphic whose second Take aired empty
       // score slots (#3212). Only a graphic with steps: with no Next there is no step to leave
       // anything behind, and what a one-step graphic changes on its own (a ticker turning to
@@ -1478,8 +1478,8 @@ export async function benchTemplateRuntime(
             'bench-replay-state',
             'After every step, Out and a second Take, the graphic no longer shows what the first '
               + `Take showed: ${missing.slice(0, 4).map((sig) => `"${sig}"`).join(', ')}${missing.length > 4 ? ', ...' : ''}. `
-              + 'Take does not undo what a step left. Put each layer back at the start of the first '
-              + 'step (a keyframe at time 0, or a call that resets it).',
+              + 'Take puts back what a step\'s keyframes and hides changed, not what a call or a dynamics '
+              + 'builder changed. Undo those at the start of the first step (a call at time 0).',
           ),
         );
       }

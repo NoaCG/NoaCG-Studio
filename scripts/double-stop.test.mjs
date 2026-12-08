@@ -221,6 +221,60 @@ const DRAWN_TRANSFORM_PROBE = async () => {
   return results;
 };
 
+/** A Take re-arms what a step after the entrance left (#3212). A judging graphic fades a "waiting"
+ *  placeholder out as each score lands; after the reveals, Out and a second Take its slots aired
+ *  empty. Here a step hides one layer, turns a second the entrance only slides, fades a third
+ *  through autoAlpha and moves an SVG group its markup places; a machine state hides a fourth.
+ *  Each road is taken, walked, and taken again, with and without an Out between. Runs in the
+ *  browser. */
+const STEP_REST_PROBE = async () => {
+  const fade = [{ time: 0, value: 1 }, { time: 0.3, value: 0 }];
+  const steps = [
+    { name: 'In', duration: 0.3, ease: 'none', layers: { '#chip': { x: [{ time: 0, value: -40 }, { time: 0.3, value: 0 }] } } },
+    { name: 'Reveal', duration: 0.3, ease: 'none', hides: ['#wait'], layers: {
+      '#wait': { opacity: fade },
+      '#chip': { rotation: [{ time: 0, value: 0 }, { time: 0.3, value: 30 }] },
+      '#flag': { autoAlpha: fade },
+      '#mark': { y: [{ time: 0, value: 30 }, { time: 0.3, value: 90 }] },
+    } },
+    { name: 'Out', duration: 0.3, ease: 'none', layers: {} },
+  ];
+  const machine = { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'reveal', 'out'],
+    states: [{ id: 'off' }, { id: 'in' }, { id: 'reveal' }, { id: 'out' },
+      { id: 'scored', timeline: { name: 'Scored', duration: 0.3, ease: 'none', layers: { '#wait2': { opacity: fade } } } }],
+    transitions: [{ from: 'in', to: 'scored', trigger: 'operator', event: 'score' }] }] };
+  const template = (data) => ({
+    html: '<div class="probe"><div id="wait">W</div><div id="wait2">V</div><div id="chip">C</div><div id="flag">F</div>'
+      + '<svg width="200" height="200"><g id="mark" transform="translate(40,30)"><rect width="20" height="20" fill="#fff"/></g></svg></div>',
+    css: '.probe { opacity: 0; } #chip { transform: translateY(5px); }', fields: [], assets: [], fps: 25, settings: {}, resolution: { width: 400, height: 300 },
+    js: window.NOACG_ANIM_RUNTIME.emitAnimRegion(data) + '\nfunction play() { return buildInTimeline(); }\nfunction next() { return revealNextStep(); }\nfunction stop() { return buildOutTimeline(); }\n',
+  });
+  const read = (w) => {
+    const css = (id) => w.getComputedStyle(w.document.getElementById(id));
+    return { wait: css('wait').opacity, wait2: css('wait2').opacity, chip: css('chip').transform, flag: `${css('flag').opacity} ${css('flag').visibility}`,
+      mark: w.document.getElementById('mark').getAttribute('transform') };
+  };
+  const run = async (data, walk, out) => {
+    const w = await window.__mountDesign(template(data));
+    w.play(); w.__advance(1000);
+    const first = read(w);
+    walk(w); w.__advance(1000);
+    const walked = read(w);
+    if (out) { w.stop(); w.__advance(1000); }
+    w.play(); w.__advance(1000);
+    return { first, walked, again: read(w) };
+  };
+  const results = {};
+  for (const out of [true, false]) {
+    const tag = out ? 'Out then Take' : 'Take on air';
+    results[`linear, ${tag}`] = await run({ version: 2, root: '.probe', speed: 1, steps }, (w) => w.next(), out);
+    results[`machine path, ${tag}`] = await run({ version: 2, root: '.probe', speed: 1, steps, machine }, (w) => w.next(), out);
+    results[`machine state, ${tag}`] = await run({ version: 2, root: '.probe', speed: 1, steps, machine }, (w) => w.noacgDispatch('score'), out);
+  }
+  document.getElementById('fx')?.remove();
+  return results;
+};
+
 const { ids: only } = parseOnly(process.argv.slice(2));
 
 const started = Date.now();
@@ -240,7 +294,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   for (const id of SAVED_BEFORE_FIX) {
     if (ids.includes(id)) saved.push({ ...(await run(id, { source: GUARD_LINE.source, flags: GUARD_LINE.flags })), id: `${id} saved before the fix` });
   }
-  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE) };
+  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE), stepRest: await page.evaluate(STEP_REST_PROBE) };
 });
 const results = [...runs.current, ...runs.saved];
 
@@ -299,6 +353,13 @@ test('a Take after the Out undoes what the Out wrote, and leaves an SVG group wh
   assert.equal(runs.probe.mark, '1', 'the group the Out faded is back');
   assert.match(String(runs.probe.transform), /^matrix\(1,0,0,1,40,/, 'the group keeps the x its transform attribute gave it');
 });
+
+for (const [road, { first, walked, again }] of Object.entries(runs.stepRest ?? {})) {
+  test(`a Take re-arms what a step left: ${road} (#3212)`, () => {
+    assert.notDeepEqual(walked, first, 'the walk changed the graphic (the comparison below is not vacuous)');
+    assert.deepEqual(again, first, 'the second Take looks as the first did');
+  });
+}
 
 // GSAP writes an SVG element's transform into its transform ATTRIBUTE and, from the second time
 // it clears the element, removes that attribute: a frame's decorations, each a group placed by

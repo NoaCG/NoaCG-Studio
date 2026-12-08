@@ -405,9 +405,10 @@ first group has one; the lifecycle verbs walk only that). An operator event fire
 whose current state has an arrow for it. Three things the interpreter does that you design
 around: a state's `calls` fire on its timeline's first tick, not at the press; snapping to a
 state (the panel's recovery picker) fires that state's calls, so a call must be safe to run
-twice; and Take puts every group back to its `initial` WITHOUT playing that state's timeline or
-undoing what other timelines left. So a group's resting look is the stylesheet's, and the first
-waypoint's step carries a `call` that clears what the other groups left behind
+twice; and Take puts every group back to its `initial` WITHOUT playing that state's timeline.
+Take does put back what other timelines' keyframes, hides and spans changed, but not what a `call`
+changed (text, classes, a design's own variables). So a group's resting look is the stylesheet's,
+and when a state's call changes the look, the first waypoint's step carries a `call` that undoes it
 (`"calls": [ { "time": 0, "call": "resetOnTake" } ]`).
 
 ```jsonc
