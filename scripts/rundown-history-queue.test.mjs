@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 import * as history from '../src/model/rundownHistory.ts';
+import * as draftSaveOrderModule from '../src/model/draftSaveOrder.ts';
 
 const source = readFileSync(new URL('../src/components/home/useRundownHistory.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
@@ -35,7 +36,7 @@ function harness() {
     for (const observe of observers) observe(receipt);
   };
   const stubs = {
-    react: { useRef: value => ({ current: value }), useState: value => [value, () => {}], useEffect: run => { run(); } },
+    react: { useRef: value => ({ current: value }), useState: value => [typeof value === 'function' ? value() : value, () => {}], useEffect: run => { run(); } },
     '../../backend/teamProductions': { subscribeTeamState: () => () => {}, getTeamState: () => ({ saving: {}, heads: {} }) },
     '../../model/durableStore': {
       canAuthorAccount: () => true, isDurableStoreActive: () => true, libraryInUse: () => 'me', unsettledWrites: () => [...unsettled],
@@ -57,6 +58,7 @@ function harness() {
       },
     },
     '../../model/rundownHistory': history,
+    '../../model/draftSaveOrder': draftSaveOrderModule,
   };
   const module = { exports: {} }, events = {};
   vm.runInNewContext(outputText, {
