@@ -443,12 +443,13 @@ window.addEventListener('unhandledrejection', function (ev) {
     }
     thaw();
   }
-  /* A PLAY THAT ENDS STILL (previewProtocol.ts 'play' with still, the phone's Replay, #3337). The
-     motion's length is read from what is running, never from the authored duration, which the
-     interpreter treats as a floor: a credit roll measures its travel from the list and runs on.
-     The play goes still once nothing with an end is left to run, so the endless loops a graphic
-     keeps after its entrance never hold it open. A motion that keeps finding more to run (a
-     template that chains its own tweens) is settled and held at the bound. */
+  /* A MOTION THAT ENDS STILL (previewProtocol.ts 'play' and 'stop' with still, the phone's Replay
+     and Out, #3337). The motion's length is read from what is running, never from the authored
+     duration, which the interpreter treats as a floor: a credit roll measures its travel from the
+     list and runs on. The motion goes still once nothing with an end is left to run, so the
+     endless loops a graphic keeps after its entrance never hold it open; never before its after,
+     so an entrance that starts late is not read as over. A motion that keeps finding more to run
+     (a template that chains its own tweens) is settled and held at its within. */
   var endWatch = null;
   var endBound = null;
   function stopEndWatch() {
@@ -462,15 +463,30 @@ window.addEventListener('unhandledrejection', function (ev) {
     beginStill();
     holdStill();
   }
-  function watchEnd(bound) {
+  function watchEnd(ends) {
     stopEndWatch();
-    endWatch = setInterval(function () { if (!motionRunning()) endsStill(); }, 100);
-    endBound = setTimeout(function () { settleOnAir(); endsStill(); }, bound);
+    var from = Date.now() + (Number(ends.after) || 0);
+    endWatch = setInterval(function () { if (Date.now() >= from && !motionRunning()) endsStill(); }, 100);
+    endBound = setTimeout(function () { settleOnAir(); endsStill(); }, Number(ends.within) || 0);
+  }
+  /* The latest finite end inside a timeline that reports GSAP's endless sentinel, at any depth:
+     a part that is an endless loop of its own adds nothing. */
+  function finiteEnd(tl) {
+    var end = 0;
+    var parts = tl.getChildren ? tl.getChildren(false, true, true) : [];
+    for (var j = 0; j < parts.length; j++) {
+      var part = parts[j];
+      var total = part.totalDuration();
+      if (isFinite(total) && total < 1e9) end = Math.max(end, part.startTime() + total);
+      else if (part.repeat && part.repeat() === 0) end = Math.max(end, part.startTime() + finiteEnd(part));
+    }
+    return end;
   }
   /* Whether anything with an end is still running. GSAP reports a timeline holding an endless
      child at its 1e10 s sentinel (settleOnAir below): such a timeline runs until its finite parts
      have, and an endless loop of its own never counts. A machine's timer (gsap.delayedCall) is a
-     wait for the next cue, not motion. A parked timeline is paused and does not count either. */
+     wait for the next cue, not motion. A parked timeline is paused and does not count either. A
+     reading that throws counts as running, and the bound ends it. */
   function motionRunning() {
     try {
       var g = window.gsap;
@@ -483,27 +499,21 @@ window.addEventListener('unhandledrejection', function (ev) {
         var total = kid.totalDuration();
         if (isFinite(total) && total < 1e9) {
           if (kid.totalTime() < total) return true;
-        } else if (kid.repeat && kid.repeat() === 0 && kid.getChildren) {
-          var end = 0;
-          var parts = kid.getChildren(false, true, true);
-          for (var j = 0; j < parts.length; j++) {
-            var part = parts[j].totalDuration();
-            if (isFinite(part) && part < 1e9) end = Math.max(end, parts[j].startTime() + part);
-          }
-          if (kid.time() < end) return true;
+        } else if (kid.repeat && kid.repeat() === 0) {
+          if (kid.time() < finiteEnd(kid)) return true;
         }
       }
-    } catch (e) {}
+    } catch (e) { return true; }
     try {
       if (document.getAnimations) {
         var anims = document.getAnimations();
         for (var k = 0; k < anims.length; k++) {
           var a = anims[k];
-          var ends = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : Infinity;
-          if (isFinite(ends) && a.playState === 'running') return true;
+          var endTime = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : Infinity;
+          if (isFinite(endTime) && a.playState === 'running') return true;
         }
       }
-    } catch (e) {}
+    } catch (e) { return true; }
     return false;
   }
   /* A SETTLED TAKE (obs-scenes OS1a R9), run in the same task as play(), so no frame of the entrance
@@ -750,7 +760,7 @@ window.addEventListener('unhandledrejection', function (ev) {
           window.play && window.play();
           if (msg.settled) settleOnAir();
         } catch (e) {}
-        if (typeof msg.still === 'number') watchEnd(msg.still);
+        if (msg.still) watchEnd(msg.still);
         report(window);
       });
     } else if (msg.cmd === 'settle') {
@@ -772,6 +782,7 @@ window.addEventListener('unhandledrejection', function (ev) {
       if (msg.sound === false && window.noacgSoundSetQuiet) window.noacgSoundSetQuiet(true);
       try { window.stop && window.stop(); } catch (e) {}
       if (msg.sound === false && window.noacgSoundSetQuiet) window.noacgSoundSetQuiet(priorQuiet);
+      if (msg.still) watchEnd(msg.still);
     } else if (msg.cmd === 'next') {
       try { window.next && window.next(); } catch (e) {}
     } else if (msg.cmd === 'dispatch') {

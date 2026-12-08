@@ -600,12 +600,13 @@ export default function WizardPreview({
     // A still preview goes still again once the motion asked for is over: the document itself
     // says when, since a motion measured from the content (a credit roll) runs longer than the
     // authored duration this side can read (#3337).
-    const ends = still ? { still: STILL_PLAY_BOUND_MS } : {};
+    // Never sooner than the authored entrance, so one that starts late is not read as over.
+    const { stopAt, replayAt } = demoCycleRef.current;
+    const ends = still ? { still: { after: stopAt - DEMO_HOLD_MS, within: STILL_PLAY_BOUND_MS } } : {};
     postCmd({ cmd: 'play', data: JSON.stringify(pushValues(templateRef.current)), ...(demoOut ? {} : ends) });
     if (demoOut) {
       // Show the exit too, then come back on air so the preview isn't left empty. The two
       // moments follow the graphic's OWN clock (demoCycleRef), never a fixed pair of numbers.
-      const { stopAt, replayAt } = demoCycleRef.current;
       demoTimers.current.push(
         window.setTimeout(() => postCmd({ cmd: 'stop' }), stopAt),
         window.setTimeout(() => postCmd({ cmd: 'play', ...ends }), replayAt),
@@ -1322,7 +1323,13 @@ export default function WizardPreview({
             {zoomed ? '▭ Whole canvas' : '⌖ Zoom to graphic'}
           </button>
           <button onClick={playIn} title={demoOut ? 'Replay the animation (in, then out)' : 'Replay the entrance animation'}>▶ Replay</button>
-          <button onClick={() => { clearDemo(); postCmd({ cmd: 'stop' }); }} title="Play the exit animation">■ Out</button>
+          <button
+            onClick={() => {
+              clearDemo();
+              postCmd({ cmd: 'stop', ...(still ? { still: { after: 0, within: STILL_PLAY_BOUND_MS } } : {}) });
+            }}
+            title="Play the exit animation"
+          >■ Out</button>
         </div>
       </div>
     </div>

@@ -95,6 +95,10 @@ test('the Fields step on a phone shows one still preview, and Replay is what mov
   await expect.poll(() => framesOver(previewFrames(page)[0], 1000), { timeout: 15_000 }).toBe(0);
   expect(previewFrames(page)).toHaveLength(1);
 
+  // Out is motion too: the exit runs, then the clock stops again rather than the loops running on.
+  await page.getByRole('button', { name: '■ Out' }).click();
+  await expect.poll(() => framesOver(previewFrames(page)[0], 1000), { timeout: 15_000 }).toBe(0);
+
   // The Animation step is about the motion: there the preview plays it once, then goes still.
   await page.getByRole('button', { name: 'Next →' }).click(); // Style
   await page.getByRole('button', { name: 'Next →' }).click(); // Animation
@@ -107,6 +111,8 @@ test('the Fields step on a phone shows one still preview, and Replay is what mov
 // of its step, which the interpreter treats as a floor (#3337). Replay on a phone shows all of it:
 // the preview goes still when the roll has run, not after the authored duration.
 test('Replay on a phone runs a credit roll to its end before the preview goes still', async ({ page }) => {
+  // The roll alone runs over twenty seconds, which is the point of the test.
+  test.slow();
   await countFrames(page);
   await toFieldsStep(page, 'Credits', 'Classic Roll Credits');
   await expect.poll(() => previewFrames(page).length).toBe(1);
@@ -156,7 +162,7 @@ test('a still play whose motion never ends goes still at its bound', async ({ pa
   });
   const sentAt = await frame.evaluate(() => performance.now());
   await page.locator('.wz-side iframe').evaluate((el) => {
-    (el as HTMLIFrameElement).contentWindow!.postMessage({ type: 'spx-preview-cmd', cmd: 'play', still: 2000 }, '*');
+    (el as HTMLIFrameElement).contentWindow!.postMessage({ type: 'spx-preview-cmd', cmd: 'play', still: { after: 0, within: 2000 } }, '*');
   });
   expect(await framesOver(frame, 300)).toBeGreaterThan(0);
   await expect.poll(() => framesOver(frame, 1000), { timeout: 10_000 }).toBe(0);
