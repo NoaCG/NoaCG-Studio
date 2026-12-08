@@ -1011,7 +1011,7 @@ test('without a session, team reads and saves ask nothing and the edit stays pen
 // on its reads while the window was still sending it, sent it too, and its confirmation cleared the
 // one outbox slot, newer edit and all. Now an edit is restored only once the tab that wrote it is
 // gone, and a tab that closes owing a save says so, so the others read as soon as it has.
-function twoTabs({ visibility = 'hidden' } = {}) {
+function twoTabs({ visibility = 'hidden', retainFails = { left: 0 } } = {}) {
   const timers = [];
   const listeners = {};
   const channels = [];
@@ -1058,7 +1058,7 @@ function twoTabs({ visibility = 'hidden' } = {}) {
   const heads = [{ id: 'show', team_id: 'team', updated_at: 'base', updated_by: 'owner' }];
   let reads = 0;
   const from = () => ({ select: () => ({ order: async () => { reads += 1; return { data: heads, error: null }; } }) });
-  const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { start: true, globals, teams, from, outbox: null });
+  const h = harness(false, [], undefined, undefined, retainFails, undefined, {}, { start: true, globals, teams, from, outbox: null });
   h.disk.resolve(null);
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
   return { h, heads, timers, listeners, channels, held, otherTab, reads: () => reads, settle, waiting: () => timers.filter(t => t.live) };
@@ -1219,6 +1219,24 @@ test('a restored edit is merged onto the newer head this tab saved earlier, thou
   assert.equal(sent.p_expected, '2026-12-08T10:00:01.000Z', 'saved against the head this tab holds');
   assert.equal(sent.p_doc.name, 'Renamed here');
   assert.deepEqual(sent.p_doc.cues.map(c => c.id), ['message']);
+});
+
+test('a restored edit stays owed when keeping its merged copy in the outbox fails (#3221)', async () => {
+  const retainFails = { left: 0 };
+  const { h, heads, channels, settle } = twoTabs({ retainFails });
+  await settle();
+  const base = h.local();
+  h.edit('Renamed here');
+  h.answers.push({ data: { saved: true, updated_at: 'mine', updated_by: 'owner' }, error: null });
+  await h.controller.pushForTest('show');
+  heads[0].updated_at = 'mine';
+  const cue = { id: 'message', sourceId: 'g', label: 'Prepared in the window', values: {} };
+  h.leaveInOutbox({ token: 'base', base, local: { ...base, cues: [cue] }, teamId: 'team', updatedBy: 'owner', tab: 'window' });
+  retainFails.left = 1;
+  channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
+  await settle();
+  assert.equal(retainFails.left, 0, 'the merge tried to keep its copy and the write failed');
+  assert.equal(h.controller.getTeamState().saving.show, 'pending', 'the restored edit is still owed, not read as saved');
 });
 
 test('a restored edit newer than the head this tab holds is shown as it was left (#3221)', async () => {

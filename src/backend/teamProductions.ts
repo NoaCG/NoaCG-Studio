@@ -985,14 +985,16 @@ async function refreshOnce(): Promise<void> {
       return { ...proof, lineage };
     });
     const cueDrafts = rememberCueDrafts(id, edit.local, drafts);
+    // Pending before the merge: it keeps the merged copy in the outbox, and a write that throws
+    // there must still leave this edit owed rather than read as saved.
+    dirty.add(id);
+    setSaving(id, 'pending');
     if (newer) {
       mergeOntoHead(owner.userId, id, newer,
         { base: edit.base, doc: teamDoc(edit.local), sent: edit.local, cueDrafts, normalizedNoops: [] }, edit.local, true);
     } else {
       applyServerTeamShow(edit.local);
     }
-    dirty.add(id);
-    setSaving(id, 'pending');
   };
   try {
     // Edits other tabs left, each restored only once this tab holds it (#3228).
