@@ -1,7 +1,8 @@
 // gate: build
-// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts, src/ai/spec/specValidate.ts, src/control/cueStyle.ts, src/control/productionLook.ts, src/export/showExport.ts
+// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts, src/ai/spec/specValidate.ts, src/control/cueStyle.ts, src/control/productionLook.ts, src/export/showExport.ts, src/export/googleFontLicences.ts, src/export/registry.ts, src/export/noacgPackage.ts, src/components/ExportSurface.tsx, src/components/home/ProductionExportDialog.tsx, src/model/googleFonts.ts
 //
-// A GOOGLE FONT PICKED IN THE STUDIO CARRIES ITS LICENCE (issue #3080). Every export
+// A GOOGLE FONT PICKED IN THE STUDIO CARRIES ITS LICENCE (issue #3080), and one picked before
+// that gains it at export (issue #3104, at the end of this file). Every export
 // redistributes an embedded face, and OFL 1.1 §2 wants each copy to contain the copyright notice
 // and the licence. The picker checks the licence against google/fonts before it embeds anything
 // (src/model/googleFontLicence.ts), writes it into the face's @font-face rule
@@ -233,4 +234,173 @@ test("a look's licence counts even when a pool graphic already holds its file wi
   assert.deepEqual(F.fontLicencesInCss(out.css).map((l) => l.family), ['Montserrat']);
   // The bytes are not duplicated: the entry that brings the licence brings no file.
   assert.equal(pool.flatMap((t) => t.assets).filter((a) => a.path === own.asset.path).length, 1);
+});
+
+// ── A graphic saved before #3080 (issue #3104) ─────────────────────────────────────────────
+// The picker used to write a plain `Imported font` rule with no licence. The export adds it
+// (src/export/googleFontLicences.ts) when the face is a Google family at the picker's file path;
+// every other face, an upload above all, leaves exactly as it came.
+const { readFileSync } = await import('node:fs');
+const { rolldown } = await import('rolldown');
+const { rawSuffix } = await import('./rolldown-raw.mjs');
+
+/** The export registry and the licence module as ONE bundle, so both share the module's answers. */
+async function loadExport(entries) {
+  const bundle = await rolldown({ input: entries.map((e) => path.resolve(e)), platform: 'neutral', external: ['jszip', 'file-saver'], plugins: [rawSuffix], logLevel: 'silent' });
+  const { output } = await bundle.generate({ format: 'esm', codeSplitting: true });
+  await bundle.close();
+  // The Google index is imported lazily, so the bundle has chunks: write them beside each other.
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(path.join(tmpdir(), 'google-font-licence-'));
+  for (const chunk of output) {
+    let code = chunk.code ?? '';
+    code = code.replace(/import \{ saveAs \} from "file-saver";/, 'const saveAs = () => {};');
+    code = code.replaceAll('from "jszip"', `from ${JSON.stringify(import.meta.resolve('jszip'))}`);
+    writeFileSync(path.join(dir, chunk.fileName), code);
+  }
+  return Promise.all(entries.map((e) => import(path.join(dir, output.find((c) => c.isEntry && c.facadeModuleId === path.resolve(e)).fileName))));
+}
+
+const [R, G] = await loadExport(['src/export/registry.ts', 'src/export/googleFontLicences.ts']);
+const spx = R.EXPORT_TARGETS.find((t) => t.id === 'spx');
+const { show } = JSON.parse(readFileSync(path.resolve('scripts/fixtures/show-saved-before-c1a.json'), 'utf8'));
+const saved = show.graphics.find((g) => g.name === 'Hairline').template;
+
+/** A saved graphic with one face as the pre-#3080 picker (or an upload) wrote it. */
+const withFace = (face) => ({ ...saved, css: `${F.customFontFaceCss(face)}\n\n${saved.css}`, assets: [...saved.assets, face.asset] });
+
+/** Run `fn` with `globalThis.fetch` answering google/fonts from `files`, counting the requests. */
+async function withRepo(files, fn) {
+  const real = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (url) => {
+    asked.push(String(url));
+    if (files === 'down') throw new TypeError('fetch failed');
+    if (files === 'rate-limited') return { ok: false, status: 429, text: async () => '' };
+    if (files === 'cut-off') return { ok: true, status: 200, text: async () => { throw new TypeError('network error'); } };
+    return repo(files)(String(url));
+  };
+  G.resetGoogleFontLicenceAnswers();
+  try {
+    return { result: await fn(), asked };
+  } finally {
+    globalThis.fetch = real;
+  }
+}
+
+const exportedLicences = async (template, onNotice) => {
+  const zip = await spx.build(template, { onNotice });
+  const name = Object.keys(zip.files).find((p) => p.endsWith('fonts/FONT_LICENSES.md'));
+  const css = Object.keys(zip.files).find((p) => p.endsWith('css/template.css'));
+  // The stylesheet sits in css/, so its font paths gain `../`; read it back as the rule was written.
+  const sheet = (await zip.file(css).async('string')).replaceAll('url("../fonts/', 'url("fonts/');
+  return { note: await zip.file(name).async('string'), css: sheet };
+};
+
+test('a graphic whose Google face was picked before #3080 exports with its licence', async () => {
+  const notices = [];
+  const { result } = await withRepo(CASES['an OFL family'], () => exportedLicences(withFace(font), (l) => notices.push(l)));
+  assert.match(result.note, /## Montserrat \(SIL Open Font License 1\.1\)/);
+  assert.ok(result.note.includes(COPYRIGHT), 'the copyright line ships in fonts/FONT_LICENSES.md');
+  // In the rule as the picker writes it now, so the shipped stylesheet carries it too.
+  assert.ok(result.css.includes(F.customFontFaceCss({ ...font, licence: { family: 'Montserrat', name: 'SIL Open Font License 1.1', copyright: COPYRIGHT, text: OFL.trim() } })));
+  assert.deepEqual(notices, []);
+});
+
+test('the same face renamed by a name clash on its file is still found', async () => {
+  const clashed = { ...font, asset: { ...font.asset, path: 'fonts/montserrat-400-1.woff2' } };
+  const { result } = await withRepo(CASES['an OFL family'], () => exportedLicences(withFace(clashed)));
+  assert.match(result.note, /## Montserrat \(SIL Open Font License 1\.1\)/);
+});
+
+test('an uploaded face that is not a Google family exports exactly as before and asks nothing', async () => {
+  const upload = { family: 'My Brand Face', format: 'woff2', asset: { path: 'fonts/my-brand-face-400.woff2', data: 'data:font/woff2;base64,AA==' } };
+  const template = withFace(upload);
+  const { result, asked } = await withRepo(CASES['an OFL family'], async () => ({ fixed: await G.withGoogleFontLicences(template), exported: await exportedLicences(template) }));
+  assert.equal(result.fixed, template, 'the template is handed back untouched');
+  assert.equal(result.exported.note, F.FONT_LICENSE_NOTE);
+  assert.ok(result.exported.css.includes(F.customFontFaceCss(upload)));
+  assert.deepEqual(asked.filter((u) => u.includes('google/fonts')), []);
+});
+
+test('a Google family uploaded under its own file name is not taken for a picked one', async () => {
+  const upload = { ...font, asset: { ...font.asset, path: 'fonts/Montserrat-Regular.woff2' } };
+  const template = withFace(upload);
+  const { result, asked } = await withRepo(CASES['an OFL family'], () => G.withGoogleFontLicences(template));
+  assert.equal(result, template);
+  assert.deepEqual(asked, []);
+});
+
+test('with Google Fonts unreachable the export completes and says so in one short line', async () => {
+  const notices = [];
+  const { result } = await withRepo('down', () => exportedLicences(withFace(font), (l) => notices.push(l)));
+  assert.equal(result.note, F.FONT_LICENSE_NOTE);
+  assert.equal(notices.length, 1);
+  assert.equal(notices[0], 'The licence for “Montserrat” was not added because Google Fonts could not be reached. Export again when you are online.');
+  assert.ok(!notices[0].includes('\n'));
+});
+
+test('offline, the export asks nothing at all', async () => {
+  const notices = [];
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
+  try {
+    const { result, asked } = await withRepo(CASES['an OFL family'], () => exportedLicences(withFace(font), (l) => notices.push(l)));
+    assert.equal(result.note, F.FONT_LICENSE_NOTE);
+    assert.deepEqual(asked.filter((u) => u.includes('google/fonts')), []);
+    assert.equal(notices.length, 1);
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'navigator', had);
+    else delete globalThis.navigator;
+  }
+});
+
+test('a family google/fonts answers but does not confirm is left as it is, with no line about the network', async () => {
+  const notices = [];
+  const template = withFace(font);
+  const { result } = await withRepo(CASES['a family filed under another name'], () => G.withGoogleFontLicences(template, (l) => notices.push(l)));
+  assert.equal(result, template);
+  assert.deepEqual(notices, []);
+});
+
+test('a rate-limited answer is the network failing, not a refusal: the line shows and a later export asks again', async () => {
+  const notices = [];
+  const { result } = await withRepo('rate-limited', () => exportedLicences(withFace(font), (l) => notices.push(l)));
+  assert.equal(result.note, F.FONT_LICENSE_NOTE);
+  assert.equal(notices.length, 1);
+});
+
+test('an upload of the same family beside the picked face keeps its own rule exactly', async () => {
+  const upload = { ...font, asset: { path: 'fonts/Montserrat-BoldItalic.woff2', data: 'data:font/woff2;base64,AA==' } };
+  const template = { ...withFace(font), css: `${F.customFontFaceCss(upload)}\n\n${withFace(font).css}` };
+  const { result } = await withRepo(CASES['an OFL family'], () => G.withGoogleFontLicences(template));
+  assert.ok(result.css.startsWith(`${F.customFontFaceCss(upload)}\n\n`), 'the upload rule is untouched');
+  assert.equal(F.fontLicencesInCss(result.css).length, 1);
+  assert.match(result.css, /montserrat-400\.woff2[\s\S]*: font licence \(SIL Open Font License 1\.1\)/);
+});
+
+test('a body cut off after the headers is the network failing too: the line shows and the next export asks again', async () => {
+  const notices = [];
+  const template = withFace(font);
+  const first = await withRepo('cut-off', () => G.withGoogleFontLicences(template, (f) => notices.push(f)));
+  assert.equal(first.result, template);
+  assert.deepEqual(notices, [['Montserrat']]);
+  // Not remembered as a refusal: once the minute has passed, google/fonts is asked again.
+  const real = Date.now;
+  Date.now = () => real() + 61_000;
+  try {
+    const real2 = globalThis.fetch;
+    const asked = [];
+    globalThis.fetch = async (url) => (asked.push(String(url)), repo(CASES['an OFL family'])(String(url)));
+    try {
+      const again = await G.withGoogleFontLicences(template);
+      assert.ok(asked.length > 0, 'google/fonts is asked again');
+      assert.equal(F.fontLicencesInCss(again.css).length, 1);
+    } finally {
+      globalThis.fetch = real2;
+    }
+  } finally {
+    Date.now = real;
+  }
 });

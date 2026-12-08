@@ -532,7 +532,7 @@ const IMPORTED_NOTE =
      their own files and font-weight for true weights. */`;
 
 /** The family an `@font-face` rule declares. */
-function ruleFamily(rule: string): string | undefined {
+export function ruleFamily(rule: string): string | undefined {
   const m = /font-family:\s*(?:"([^"]+)"|'([^']+)')/.exec(rule);
   return m?.[1] ?? m?.[2];
 }
