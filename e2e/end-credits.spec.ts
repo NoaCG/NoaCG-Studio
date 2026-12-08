@@ -48,7 +48,7 @@ async function pasteCredits(page: Page, text: string): Promise<FrameLocator> {
 }
 
 test('the whole credit roll is one field, and one role can credit five people', async ({ page }) => {
-  await bootstrapGraphic(page, 'Classic Roll');
+  await bootstrapGraphic(page, 'Classic Roll Credits');
 
   // ONE field for the list. Three more exist and none of them is per-person: the year line,
   // the logo, and the operator's speed (owner walk 2026-08-28 - a roll has to fit whatever is
@@ -82,7 +82,7 @@ test('the whole credit roll is one field, and one role can credit five people', 
 });
 
 test('a list pasted with no marks at all still reads as names', async ({ page }) => {
-  await bootstrapGraphic(page, 'Classic Roll');
+  await bootstrapGraphic(page, 'Classic Roll Credits');
   const frame = await pasteCredits(page, 'Anna Lind\nBengt Ohlsson\nCecilia Ruiz');
   await expect(frame.locator('.credits-entry')).toHaveText(['Anna Lind', 'Bengt Ohlsson', 'Cecilia Ruiz']);
   await expect(frame.locator('.credits-heading')).toHaveCount(0);
@@ -91,7 +91,7 @@ test('a list pasted with no marks at all still reads as names', async ({ page })
 test('the same text lays out as columns in the column design', async ({ page }) => {
   // The format says what the content IS, never how it is arranged - so switching design never
   // means retyping the credits. cr02 puts the role beside its names instead of above them.
-  await bootstrapGraphic(page, 'Column Roll');
+  await bootstrapGraphic(page, 'Column Roll Credits');
   const frame = await pasteCredits(page, PASTE);
   const row = frame.locator('.credits-row', { hasText: 'Camera Operators' });
   await expect(row.locator('.credits-role')).toHaveText('Camera Operators');
@@ -113,7 +113,7 @@ test('the Fields step is one paste box, not a field per person', async ({ page }
   await expect(page.locator('.wz-modal')).toBeVisible();
   await page.locator('[data-entry="template"]').click();
   await chooseType(page, 'Credits & thanks');
-  await pickDesign(page, 'Classic Roll');
+  await pickDesign(page, 'Classic Roll Credits');
   await page.getByRole('button', { name: 'Next →' }).click(); // Fields
 
   const paste = page.getByTestId('list-paste-editor');
@@ -164,7 +164,7 @@ test('the closing logo is a default, not a requirement', async ({ page }) => {
   await expect(page.locator('.wz-modal')).toBeVisible();
   await page.locator('[data-entry="template"]').click();
   await chooseType(page, 'Credits & thanks');
-  await pickDesign(page, 'Classic Roll');
+  await pickDesign(page, 'Classic Roll Credits');
   await page.getByRole('button', { name: 'Next →' }).click(); // Fields
 
   const logo = page.getByRole('checkbox').first();
@@ -207,7 +207,7 @@ test('the Style step picks which line of a credit is the loud one', async ({ pag
   await expect(page.locator('.wz-modal')).toBeVisible();
   await page.locator('[data-entry="template"]').click();
   await chooseType(page, 'Credits & thanks');
-  await pickDesign(page, 'Classic Roll');
+  await pickDesign(page, 'Classic Roll Credits');
   await page.getByRole('button', { name: 'Next →' }).click(); // Fields
   await page.getByRole('button', { name: 'Next →' }).click(); // Style
 

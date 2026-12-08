@@ -1,7 +1,7 @@
 // covers: src/export/**, src/components/{ExportSurface.tsx,PlayoutCompatibility.tsx}
 // focus
 //
-// This spec CREATES catalog variants and asserts on the markup they emit (Classic Roll's parsed
+// This spec CREATES catalog variants and asserts on the markup they emit (Classic Roll Credits's parsed
 // roll), so a design's markup changing under it is a real templates dependency; unmapped, a renamed
 // credits row got past a local affected run and red-mained CI on 2026-08-26.
 // covers: src/templates/**
@@ -160,7 +160,7 @@ test('info card: creates, binds, and plays', async ({ page }) => {
 });
 
 test('end credits: text field drives the parsed roll', async ({ page }) => {
-  await toVariantStep(page, 'Credits', 'Classic Roll');
+  await toVariantStep(page, 'Credits', 'Classic Roll Credits');
   const doc = await create(page);
   const track = doc.locator('#credits-track');
   // A role and the people credited with it is ONE block (docs/END_CREDITS.md) - this design

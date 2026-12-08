@@ -14,6 +14,7 @@ import type {
   FieldSemantic,
   GraphicCategoryId,
   OccasionId,
+  PurposeId,
   StructureId,
 } from '../model/taxonomy';
 
@@ -706,6 +707,75 @@ export const VARIANT_OCCASIONS: Record<string, OccasionId[]> = {
   // as well mid-telethon as at the end), cr08 / cr09 / cr12 (sponsor acknowledgement runs
   // whenever the contract says), cr11 (a memorial roll — the `memorial` programme format is
   // what gathers it, not a moment). A design nobody can place stays unplaced.
+};
+
+// ── Facet J: the JOB a design does (model/taxonomy.ts PURPOSES) ──────────────
+//
+// Resolved like facet I, on its own and apart from `DeclaredTemplateMeta`: the variant's list,
+// else its shelf-and-subtype's, else its shelf's. Unlike a moment, a job DOES follow from the
+// form, so the shelf table is total and every design has at least one purpose by construction.
+// The subtype table is where a job crosses shelves (a breaking-news strap and a news ticker are
+// both news), and the variant table is for a design whose job its shelf does not say.
+
+/** The job every design on a shelf does, unless a narrower table says otherwise. */
+export const CATEGORY_PURPOSES: Record<GraphicCategoryId, PurposeId[]> = {
+  'lower-third': ['introduce-someone'],
+  'bug': ['show-a-logo'],
+  'title': ['open-a-segment'],
+  'topic': ['open-a-segment'],
+  'info': ['explain'],
+  'question': ['involve-the-audience'],
+  'quote': ['explain'],
+  'scoreboard': ['scores-and-results'],
+  'results': ['scores-and-results'],
+  'stats': ['explain'],
+  'timer': ['time-it'],
+  'ticker': ['news-and-alerts'],
+  'alert': ['news-and-alerts'],
+  'list': ['whats-on'],
+  'poll-quiz': ['involve-the-audience'],
+  'progress': ['raise-money'],
+  'product': ['sell'],
+  'cta': ['send-people-somewhere'],
+  'sponsor': ['thank-sponsors'],
+  'frame': ['frame-the-shot'],
+  'holding': ['hold-the-screen'],
+  'credits': ['credit-people'],
+  'caption': ['captions'],
+  'reveal': ['scores-and-results'],
+  'map': ['show-a-place'],
+  'transition': ['frame-the-shot'],
+  'notification': ['involve-the-audience'],
+};
+
+/** Jobs by `category/subtype`, where a subtype does a different job from the rest of its shelf. */
+export const SUBTYPE_PURPOSES: Record<string, PurposeId[]> = {
+  'lower-third/locator': ['show-a-place'],
+  'lower-third/live-tag': ['show-a-logo'],
+  'bug/sponsor': ['thank-sponsors', 'show-a-logo'],
+  'bug/location': ['show-a-place'],
+  'bug/social-handle': ['send-people-somewhere'],
+  'topic/now-playing': ['whats-on'],
+  'topic/coming-up': ['whats-on'],
+  'quote/headline': ['news-and-alerts'],
+  'quote/fact-check': ['news-and-alerts', 'explain'],
+  'reveal/nominee': ['introduce-someone', 'scores-and-results'],
+  'reveal/before-after': ['explain'],
+  'reveal/sold': ['sell'],
+  'results/vote-result': ['involve-the-audience', 'scores-and-results'],
+  'cta/donate': ['raise-money', 'send-people-somewhere'],
+  'cta/buy': ['sell', 'send-people-somewhere'],
+  'credits/donor-wall': ['raise-money', 'credit-people'],
+};
+
+/** Jobs per design, for one its shelf and subtype do not describe. */
+export const VARIANT_PURPOSES: Record<string, PurposeId[]> = {
+  // The sponsor boards on the credits shelf thank sponsors first and credit people second.
+  cr08: ['raise-money', 'credit-people'], // Donor Wall
+  cr09: ['thank-sponsors', 'credit-people'], // Sponsor Board
+  cr12: ['thank-sponsors', 'credit-people'], // Sponsor Crawl
+  // A running order held as a board says what is on, though it is built on the credits assembler.
+  cr05: ['whats-on'],
 };
 
 /** Field ids that are hidden CONFIG inputs, excluded from the visible-field buckets

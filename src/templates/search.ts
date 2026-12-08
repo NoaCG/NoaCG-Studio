@@ -21,6 +21,7 @@ import {
   type GraphicCategoryId,
   type MotionIntensity,
   type OccasionId,
+  type PurposeId,
   type ProgrammeFamilyId,
   type ProgrammeFormatId,
   type StructureId,
@@ -198,6 +199,7 @@ interface ParsedQuery {
   boostCategories: Set<GraphicCategoryId>;
   boostSubtypes: Set<string>;
   boostOccasions: Set<OccasionId>;
+  boostPurposes: Set<PurposeId>;
   boostStructures: Set<StructureId>;
   boostFormats: Set<ProgrammeFormatId>;
   boostFamilies: Set<ProgrammeFamilyId>;
@@ -227,11 +229,12 @@ interface ParsedQuery {
   spentWords: Set<string>;
 }
 
-/** Is this alias entry ONE an occasion minted, and nothing else? Those are the non-consuming
- *  keys (see the loop below); an entry that also carries a category, subtype or format meant
- *  something before facet I existed and keeps its old behaviour. */
-function occasionOnly(targets: AliasTargets): boolean {
-  return Boolean(targets.occasions?.length) && Object.values(targets).filter(Boolean).length === 1;
+/** Is this alias entry one an occasion or a purpose minted, and nothing else? Those are the
+ *  non-consuming keys (see the loop below); an entry that also carries a category, subtype or
+ *  format meant something before facets I and J existed and keeps its old behaviour. */
+function facetOnly(targets: AliasTargets): boolean {
+  const set = Object.entries(targets).filter(([, v]) => Array.isArray(v) && v.length > 0).map(([k]) => k);
+  return set.length > 0 && set.every((k) => k === 'occasions' || k === 'purposes');
 }
 
 function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
@@ -241,6 +244,7 @@ function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
     boostCategories: new Set(),
     boostSubtypes: new Set(),
     boostOccasions: new Set(),
+    boostPurposes: new Set(),
     boostStructures: new Set(),
     boostFormats: new Set(),
     boostFamilies: new Set(),
@@ -252,6 +256,7 @@ function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
     t.categories?.forEach((c) => parsed.boostCategories.add(c));
     t.subtypes?.forEach((s) => parsed.boostSubtypes.add(s));
     t.occasions?.forEach((o) => parsed.boostOccasions.add(o));
+    t.purposes?.forEach((p) => parsed.boostPurposes.add(p));
     t.structures?.forEach((s) => parsed.boostStructures.add(s));
     t.formats?.forEach((f) => parsed.boostFormats.add(f));
     t.families?.forEach((f) => parsed.boostFamilies.add(f));
@@ -279,7 +284,7 @@ function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
     // is boosted AND the word still matches whatever carries it. A key that already meant
     // something before facet I ("intermission", the holding category) keeps consuming exactly as
     // it did, so no query that worked yesterday answers differently today.
-    if (occasionOnly(ALIASES[alias])) {
+    if (facetOnly(ALIASES[alias])) {
       for (const word of alias.split(/\s+/)) parsed.spentWords.add(word);
       continue;
     }
@@ -302,7 +307,7 @@ function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
       // from. That is how "halftime" still lost ig20 after the phrase loop was fixed — the word
       // reaches no design EXACTLY, which is exactly when a forgiving mid-word match is the only
       // thing that can find it, and the token has to survive to get one.
-      if (occasionOnly(ALIASES[near])) {
+      if (facetOnly(ALIASES[near])) {
         parsed.spentWords.add(token);
         return true;
       }
@@ -377,6 +382,10 @@ function aliasScore(meta: TemplateMeta, q: ParsedQuery): number {
   // plus its category. It sits above the subtype's 25 deliberately: a subtype is one form's
   // internal filing, and the moment is the thing the reader actually asked about.
   if (meta.occasions.some((o) => q.boostOccasions.has(o))) score += 35;
+  // THE JOB (facet J) sits just under the moment and above the subtype, for the same reason: it
+  // is what the reader asked about. A purpose phrase is a new key no other facet answers, so in
+  // practice this is what admits and orders its designs.
+  if (meta.purposes.some((p) => q.boostPurposes.has(p))) score += 30;
   // A precise word ranks its SUBTYPE above the rest of the boosted category.
   if (meta.subtype && q.boostSubtypes.has(meta.subtype)) score += 25;
   if (meta.structures.some((s) => q.boostStructures.has(s))) score += 20;

@@ -18,7 +18,9 @@ import {
   graphicCategoryById,
   normalizeSearchText,
   OCCASIONS,
+  PRE_PURPOSE_ALIAS_KEYS,
   PRESET_MOTION,
+  PURPOSES,
   type CapabilityId,
   type CategoryGroupId,
   type Complexity,
@@ -29,17 +31,21 @@ import {
   type MotionStyleId,
   type OccasionId,
   type PlacementId,
+  type PurposeId,
   type ProgrammeFamilyId,
   type ProgrammeFormatId,
 } from '../model/taxonomy';
 import {
   CATEGORY_DEFAULT_META,
+  CATEGORY_PURPOSES,
   HIDDEN_CONFIG_FIELDS,
   SPEED_FIELD_TITLE_SET,
+  SUBTYPE_PURPOSES,
   TYPE_META,
   TYPE_OCCASIONS,
   VARIANT_META,
   VARIANT_OCCASIONS,
+  VARIANT_PURPOSES,
   type DeclaredTemplateMeta,
 } from './meta';
 import { PACKS } from './packs';
@@ -75,6 +81,8 @@ export interface TemplateMeta {
   /** The moments this design is FOR (facet I). Empty for anything undeclared, which is most of
    *  the catalog and is not a defect — see the tables in meta.ts. */
   occasions: OccasionId[];
+  /** The jobs this design does (facet J). Never empty: the gate in `validateTaxonomy` says so. */
+  purposes: PurposeId[];
   fieldSchema: SpxField[];
   fieldSemantics: FieldSemantic[];
   fieldCounts: FieldCounts;
@@ -102,6 +110,20 @@ function declaredFor(variant: TemplateVariant): DeclaredTemplateMeta | null {
 function occasionsFor(variant: TemplateVariant): OccasionId[] {
   return VARIANT_OCCASIONS[variant.id] ?? (variant.typeId ? TYPE_OCCASIONS[variant.typeId] : undefined) ?? [];
 }
+
+/** Facet J's resolution: the variant's declaration, else its subtype's, else its shelf's. */
+function purposesFor(variant: TemplateVariant, category: GraphicCategoryId, subtype: string | undefined): PurposeId[] {
+  return (
+    VARIANT_PURPOSES[variant.id] ??
+    (subtype ? SUBTYPE_PURPOSES[`${category}/${subtype}`] : undefined) ??
+    CATEGORY_PURPOSES[category] ??
+    []
+  );
+}
+
+/** Facet J's ceiling and floor, the same two halves of an admission rule as facet I's. */
+const MAX_PURPOSES = 20;
+const MIN_DESIGNS_PER_PURPOSE = 3;
 
 /** Facet I's ceiling and floor — the two halves of its admission rule a gate can check.
  *  The reasoning behind both numbers is with OCCASIONS in model/taxonomy.ts. */
@@ -285,6 +307,7 @@ export function templateMeta(variant: TemplateVariant): TemplateMeta | null {
     programmeFormats: formats,
     programmeFamilies: families,
     occasions: occasionsFor(variant),
+    purposes: purposesFor(variant, declared.category, declared.subtype),
     fieldSchema: fields,
     fieldSemantics: semantics,
     fieldCounts,
@@ -398,6 +421,45 @@ export function validateTaxonomy(): string[] {
       const key = normalizeSearchText(phrase);
       if (!ALIASES[key]?.occasions?.includes(occasion.id)) {
         problems.push(`occasion "${occasion.id}": phrase "${phrase}" does not resolve to it through ALIASES`);
+      }
+    }
+  }
+
+  // Facet J's rule: every design does at least one job from the closed list, every job is done
+  // by at least three designs, and every phrase is a NEW search key that reaches its job.
+  if (PURPOSES.length > MAX_PURPOSES) {
+    problems.push(`${PURPOSES.length} purposes declared; the ceiling is ${MAX_PURPOSES} (see PURPOSES)`);
+  }
+  const knownPurposes = new Set<string>(PURPOSES.map((p) => p.id));
+  const purposeUse = new Map<string, number>(PURPOSES.map((p) => [p.id, 0]));
+  for (const { variant, meta } of entries) {
+    if (meta.purposes.length === 0) problems.push(`${variant.id}: declares no purpose (see PURPOSES)`);
+    for (const id of meta.purposes) {
+      if (!knownPurposes.has(id)) problems.push(`${variant.id}: purpose "${id}" is not in the PURPOSES vocabulary`);
+      else purposeUse.set(id, (purposeUse.get(id) ?? 0) + 1);
+    }
+  }
+  for (const [id, count] of purposeUse) {
+    if (count < MIN_DESIGNS_PER_PURPOSE) {
+      problems.push(`purpose "${id}" is done by ${count} design(s); the floor is ${MIN_DESIGNS_PER_PURPOSE}`);
+    }
+  }
+  for (const id of Object.keys(VARIANT_PURPOSES)) {
+    if (!browsableIds.has(id)) problems.push(`VARIANT_PURPOSES declares "${id}", which is not a browsable variant`);
+  }
+  for (const [key, list] of Object.entries(SUBTYPE_PURPOSES)) {
+    const [categoryId, subtype] = key.split('/');
+    const category = GRAPHIC_CATEGORIES.find((c) => c.id === categoryId);
+    if (!category?.subtypes.includes(subtype)) problems.push(`SUBTYPE_PURPOSES declares "${key}", which is not a category/subtype`);
+    if (list.length === 0) problems.push(`SUBTYPE_PURPOSES "${key}" declares no purpose`);
+  }
+  for (const purpose of PURPOSES) {
+    for (const phrase of purpose.phrases) {
+      const key = normalizeSearchText(phrase);
+      if (PRE_PURPOSE_ALIAS_KEYS.has(key)) {
+        problems.push(`purpose "${purpose.id}": phrase "${phrase}" is already a search alias; a purpose phrase must be a new key`);
+      } else if (!ALIASES[key]?.purposes?.includes(purpose.id)) {
+        problems.push(`purpose "${purpose.id}": phrase "${phrase}" does not resolve to it through ALIASES`);
       }
     }
   }

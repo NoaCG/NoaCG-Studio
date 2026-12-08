@@ -1,4 +1,4 @@
-// cr02 "Column Roll" — a down-the-page credits roll on a frosted glass panel, sibling of
+// cr02 "Column Roll Credits" — a down-the-page credits roll on a frosted glass panel, sibling of
 // lt10 "Soft Stack" (docs/DESIGN_LANGUAGE.md §8, glass family). Each credit is a two-column
 // grid — role right-aligned and dimmed on the left column, name left-aligned and semibold on
 // the right — so the gutter forms a calm central axis the eye can rest on. Section headings
@@ -12,7 +12,7 @@ export const cr02: TemplateVariant = defineCreditsVariant(
   {
     id: 'cr02',
     category: 'end-credits',
-    name: 'Column Roll',
+    name: 'Column Roll Credits',
     styleTag: 'glass',
     description:
       'Two-column end credits on frosted glass — roles right-aligned left, names left-aligned right.',
@@ -46,7 +46,7 @@ export const cr02: TemplateVariant = defineCreditsVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Column Roll',
+    name: 'Column Roll Credits',
     description:
       'The glass-family end credits, sibling of lt10 Soft Stack: a frosted panel (blur 18, ' +
       '16 px radius, one soft wide shadow) carrying a two-column grid — dimmed roles ' +

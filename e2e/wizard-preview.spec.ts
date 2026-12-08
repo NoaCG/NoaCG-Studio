@@ -337,7 +337,7 @@ test('a credit roll is SETTLED in the preview, and Replay is what plays it', asy
   await expect(page.locator('.wz-modal')).toBeVisible();
   await page.locator('[data-entry="template"]').click();
   await chooseType(page, 'Credits & thanks');
-  await pickDesign(page, 'Classic Roll');
+  await pickDesign(page, 'Classic Roll Credits');
   await page.getByRole('button', { name: 'Next →' }).click(); // Fields
 
   // Settled: the names are ON SCREEN as soon as the step renders, not on their way there.

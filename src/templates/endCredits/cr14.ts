@@ -3,7 +3,7 @@
 // the last name and stops in the middle of the frame. Two different pictures at one size, and
 // nothing else: no year line (a year that belongs on the roll is the list's last line).
 //
-// Two things set it apart from cr01 Classic Roll. A team and its people are one size, told apart
+// Two things set it apart from cr01 Classic Roll Credits. A team and its people are one size, told apart
 // by weight alone, so the roll reads as one even column. And both marks belong to the list: the
 // opening logo leaves with the first teams, and the closing one arrives at the list's own pace
 // rather than as a separate beat (creditsRoll's ride-end, creditsMotion.ts).

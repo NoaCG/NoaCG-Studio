@@ -1,6 +1,6 @@
 // cr05 "Schedule Hold" - the running order as a holding screen: a conference track, a
 // festival stage, a church programme, a telethon's hour-by-hour. Minimal family, sibling of
-// cr01 (Classic Roll) and lt01 (Hairline).
+// cr01 (Classic Roll Credits) and lt01 (Hairline).
 //
 // It is built on the credits list because a schedule IS a credit list with different nouns:
 // one line per item, "19:30 | Doors open", sections separated by blank lines. Everything the

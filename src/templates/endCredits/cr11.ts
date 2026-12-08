@@ -1,4 +1,4 @@
-// cr11 "Roll of Remembrance" - the names read at a memorial, a remembrance service, an
+// cr11 "Remembrance Credits" - the names read at a memorial, a remembrance service, an
 // in-memoriam segment or an awards show's obituary sequence. Glass family, sibling of cr02
 // (Column Roll) and lt08 (Frosted Card).
 //
@@ -29,7 +29,7 @@ export const cr11: TemplateVariant = defineCreditsVariant(
   {
     id: 'cr11',
     category: 'end-credits',
-    name: 'Roll of Remembrance',
+    name: 'Remembrance Credits',
     styleTag: 'glass',
     description: 'A memorial name roll — large quiet names, no accent, no badge, nothing competing.',
     maxLines: 2,
@@ -44,7 +44,7 @@ export const cr11: TemplateVariant = defineCreditsVariant(
     defaultZone: 'mid-center',
   },
   {
-    name: 'Roll of Remembrance',
+    name: 'Remembrance Credits',
     description:
       'A memorial roll stripped of every decoration the other credit formats carry: names ' +
       'set large and light, dates beside them in the secondary voice, headings smaller than ' +
