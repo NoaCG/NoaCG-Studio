@@ -117,15 +117,15 @@
 /* The studio nav 11px below the header's top, where every studio bar puts it (app-shell.css,
    #765); the header has no vertical padding, so the offset is the whole 11px. */
 .pd-header > .shell-nav { align-self: flex-start; margin-top: 11px; }
-/* Back and Home: two plain, labelled navigation buttons, never primary - navigation must not
-   compete with the playout status beside them. */
-.pd-back,
-.pd-home { padding: 4px 9px; white-space: nowrap; flex: none; }
+/* Back: a plain, labelled navigation button after the studio nav, never primary - navigation must
+   not compete with the playout status. */
+.pd-back { padding: 4px 9px; white-space: nowrap; flex: none; }
 
 /* THE ONE PLAYOUT STATUS (home/PlayoutStatusControl.tsx, docs/work-specs/playout-workflow-
    simplification AC-2): a colour AND a short text - grey quiet, amber attention, green connected,
    red broken - beside the production's name. Its WIDTH IS FIXED, so a state that changes during a show
-   ("Ready · on air 1-20" to "Behind: showing v12") never moves the tabs to its right; a longer
+   ("Ready · on air 1-20" to "Behind: showing v12") never moves the action slot beside it (the
+   tabs sit before the name, #765); a longer
    text ends in an ellipsis, and the tooltip and the panel say it whole. Red is FILLED: it is the
    one state that has to be seen from across the room. */
 .pd-status-host { flex: none; }

@@ -1,3 +1,4 @@
+import { guardLeaving } from '../app/router';
 import BrandLogo from './BrandLogo';
 import NewGraphicButton from './NewGraphicButton';
 
@@ -10,8 +11,11 @@ import NewGraphicButton from './NewGraphicButton';
  * Its spacing is its own (`.shell-nav`, app-shell.css), never the bar's gap, and a bar may put
  * nothing before it: anything there moves every door after it.
  *
- * The LOGO is the site root on every surface, a real <a>. HOME is the word alone; on the page
- * it names (Home's dashboard) it is the marked current item rather than a button, the same box.
+ * The LOGO is the site root on every surface, a real <a>. A plain click on it asks the router's
+ * navigation guard first, as a route change does, so the editor's unsaved work is offered a save
+ * before the page is left; a modified click opens a new tab as any link does.
+ * HOME is the word alone; on the page it names (Home's dashboard) it is the marked current item
+ * rather than a button, the same box.
  * + NEW GRAPHIC is `NewGraphicButton`, the one routed and guarded wizard door.
  */
 export default function StudioNav({
@@ -33,7 +37,16 @@ export default function StudioNav({
   const homeClass = `shell-door${homeClassName ? ` ${homeClassName}` : ''}`;
   return (
     <nav className="shell-nav" aria-label="Studio">
-      <a className="brand brand-home" href="/" title="NoaCG Studio front page">
+      <a
+        className="brand brand-home"
+        href="/"
+        title="NoaCG Studio front page"
+        onClick={(event) => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          const href = event.currentTarget.href;
+          if (guardLeaving(() => window.location.assign(href))) event.preventDefault();
+        }}
+      >
         <BrandLogo size={24} />
       </a>
       <span className="divider-dot" aria-hidden="true">·</span>

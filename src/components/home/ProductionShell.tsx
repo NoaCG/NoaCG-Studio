@@ -164,7 +164,6 @@ export default function ProductionShell({
             cold. A labelled word, so it is never mistaken for Home (owner, 2026-09-23). */}
         <StudioNav
           homeTestid="production-home"
-          homeClassName="pd-home"
           onHome={onHome}
           homeTitle="Home: your productions, graphics and videos"
           newGraphic={{ productionId: show.id }}

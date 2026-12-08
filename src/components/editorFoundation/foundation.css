@@ -142,6 +142,7 @@
   .ef-shell { height: auto; min-height: 100dvh; grid-template-rows: auto 36px auto 6px var(--ef-timeline-height, 280px) auto; }
   .ef-header { flex-wrap: wrap; gap: 6px; }
   .ef-header > .ef-spacer { display: none; }
+  .ef-header > .shell-nav { align-self: center; margin-top: 0; }
   .ef-document-tab { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; min-width: 0; }
   .ef-document-strip > .ef-muted { display: none; }
   .ef-workspace { display: flex; flex-direction: column; }

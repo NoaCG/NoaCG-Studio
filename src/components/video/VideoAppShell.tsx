@@ -158,7 +158,6 @@ export default function VideoAppShell() {
             being made follows it. */}
         <StudioNav
           homeTestid="open-home"
-          homeClassName="home-btn"
           onHome={() => useRouter.getState().navigate({ view: 'home', section: null })}
           homeTitle="Home: your graphics, productions, control panels and videos"
         />
