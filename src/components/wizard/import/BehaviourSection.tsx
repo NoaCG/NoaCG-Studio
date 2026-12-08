@@ -14,6 +14,7 @@ import type {
 import {
   armTimerClock,
   behaviourBindingGaps,
+  behaviourVerbs,
   disarmTimerClock,
   emptyPollRow,
   emptyRecipeRow,
@@ -357,7 +358,7 @@ function CreditsPreviewItem({ item, beside, first, title }: { item: CreditsListI
 
 function behaviourSummaryLine(b: SvgBehaviourDraft): string {
   const words = BEHAVIOUR_WORDS[recipeIdOf(b)];
-  return words ? `${behaviourNoun(b)}: ${words.verbs}` : recipeIdOf(b);
+  return words ? `${behaviourNoun(b)}: ${behaviourVerbs(b, words.verbs)}` : recipeIdOf(b);
 }
 
 /** A recipe's OPTIONS as checkboxes - the first customization rung (docs/SVG_BEHAVIOUR_PLAN.md

@@ -1645,6 +1645,7 @@ test('imported countdown can wait for Start: the Take shows the full length, Sta
   await expect(manual).not.toBeChecked();
   await manual.check();
   await expect(page.getByTestId('map-svg-timer-how')).toContainText('the count starts when you press Start');
+  await expect(page.getByTestId('map-svg-why-behaviour')).toContainText('it waits for Start, and you hold it');
   await intoProduction(page, 'Held timer', 'Quiz night');
   await settleDurableWrites(page);
 
