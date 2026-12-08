@@ -189,6 +189,16 @@ test('the run list matches the plan - and an empty spec list never reaches Playw
   assert.deepEqual(runsFor({ mode: 'none', specs: [], catalog: false }), []);
 });
 
+test('a subset run names its files for the run-integrity check; a full run names none (issue #1868)', () => {
+  const seen = [];
+  runPlan(SUBSET_WITH_CATALOG, (r) => { seen.push([r.name, r.env]); return 0; });
+  assert.deepEqual(seen, [['suite', { NOACG_E2E_EXPECTED_SPECS: 'sports.spec.ts' }], ['catalog gate', undefined]],
+    'the catalog gate is another config and must not inherit the suite list');
+  const full = [];
+  runPlan({ mode: 'full', specs: [], catalog: false }, (r) => { full.push(r.env); return 0; });
+  assert.deepEqual(full, [undefined], 'a full run has no list: every spec is expected');
+});
+
 test('nothing to run is a pass, and spawns nothing', () => {
   const run = fakeRunner();
   const { status, runs } = runPlan({ mode: 'none', specs: [], catalog: false }, run);
@@ -1935,7 +1945,7 @@ test('off CI a whole-suite plan is refused, and a one- or two-spec plan runs', (
     const here = localRunPolicy(plan);
     assert.equal(here.refusal, null);
     assert.deepEqual(runsFor({ ...plan, catalog: here.catalog }), [
-      { name: 'suite', args: ['playwright', 'test', ...plan.specs] },
+      { name: 'suite', args: ['playwright', 'test', ...plan.specs], env: { NOACG_E2E_EXPECTED_SPECS: plan.specs.join(' ') } },
     ]);
   }
   // The whole suite, and the focus set an escalation collapses to, go to GitHub Actions.

@@ -102,10 +102,11 @@ const located = (file, results = [{ status: 'passed' }]) => ({ results, location
 
 test('ci05: a spec the plan selected that planned no test fails a passing run, and says which', () => {
   assert.deepEqual(expectedSpecs(' a.spec.ts\nb.spec.ts,./c.spec.ts '), ['a.spec.ts', 'b.spec.ts', 'c.spec.ts']);
-  assert.deepEqual(missingSpecs(['a.spec.ts', 'foo.spec.ts'], [path.join(root, 'e2e/a.spec.ts'), path.join(root, 'e2e/other-foo.spec.ts')]), ['foo.spec.ts'],
+  const dirs = [root, path.join(root, 'e2e')];
+  assert.deepEqual(missingSpecs(['a.spec.ts', 'foo.spec.ts'], [path.join(root, 'e2e/a.spec.ts'), path.join(root, 'e2e/other-foo.spec.ts')], dirs), ['foo.spec.ts'],
     'a name matches whole trailing segments, not a suffix of another file');
   const reporter = new RunIntegrity({ _mode: 'test', statfs: roomy, expected: 'a.spec.ts b.spec.ts' });
-  reporter.onBegin({ rootDir: root }, { allTests: () => [located('a.spec.ts')] });
+  reporter.onBegin({ rootDir: path.join(root, 'e2e') }, { allTests: () => [located('a.spec.ts')] });
   const errors = [];
   const original = console.error;
   console.error = (line) => errors.push(String(line));
@@ -117,16 +118,37 @@ test('ci05: a spec the plan selected that planned no test fails a passing run, a
   assert.match(errors.join('\n'), /1 selected spec file\(s\) planned no test, so they never ran: b\.spec\.ts[\s\S]*test\.only/);
   // Every expected file present (one only skipped) keeps the run's own status; no list is no check.
   const complete = new RunIntegrity({ _mode: 'test', statfs: roomy, expected: 'a.spec.ts b.spec.ts' });
-  complete.onBegin({ rootDir: root }, { allTests: () => [located('a.spec.ts'), located('b.spec.ts', [{ status: 'skipped' }])] });
+  complete.onBegin({ rootDir: path.join(root, 'e2e') }, { allTests: () => [located('a.spec.ts'), located('b.spec.ts', [{ status: 'skipped' }])] });
   assert.equal(complete.onEnd({ status: 'passed' }), undefined);
   assert.equal(run({ tests: [located('a.spec.ts')] }).verdict, undefined);
+});
+
+test('issue #1868: an expected name is the exact file, never a same-named spec in a subfolder', () => {
+  const nested = [path.join(root, 'e2e', 'sub', 'foo.spec.ts')];
+  assert.deepEqual(missingSpecs(['foo.spec.ts', 'e2e/foo.spec.ts'], nested, [root, path.join(root, 'e2e')]), ['foo.spec.ts', 'e2e/foo.spec.ts']);
+  // Both ways a run names a file reach it: from the test directory, and from the config's (CI's shard list).
+  const flat = [path.join(root, 'e2e', 'foo.spec.ts'), path.join(root, 'e2e', 'sub', 'bar.spec.ts')];
+  assert.deepEqual(missingSpecs(['foo.spec.ts', 'e2e/foo.spec.ts', 'sub/bar.spec.ts'], flat, [root, path.join(root, 'e2e')]), []);
+  // Through the reporter, with what Playwright passes: rootDir is the test directory, configFile its config.
+  const reporter = new RunIntegrity({ _mode: 'test', statfs: roomy, expected: 'foo.spec.ts e2e/bar.spec.ts' });
+  reporter.onBegin({ rootDir: path.join(root, 'e2e'), configFile: path.join(root, 'playwright.config.ts'), projects: [{ testDir: path.join(root, 'e2e') }] },
+    { allTests: () => [located('sub/foo.spec.ts'), located('bar.spec.ts')] });
+  const errors = [];
+  const original = console.error;
+  console.error = (line) => errors.push(String(line));
+  try {
+    assert.deepEqual(reporter.onEnd({ status: 'passed' }), { status: 'failed' });
+  } finally {
+    console.error = original;
+  }
+  assert.match(errors.join('\n'), /planned no test, so they never ran: foo\.spec\.ts$/m);
 });
 
 test('ci05: a test declared by a helper counts for the spec file that loaded it', () => {
   const fileSuite = { type: () => 'file', location: { file: path.join(root, 'e2e', 'suite-user.spec.ts') } };
   const declared = { results: [{ status: 'passed' }], location: { file: path.join(root, 'e2e', '_suite.ts') }, parent: { type: () => 'describe', parent: fileSuite } };
   const reporter = new RunIntegrity({ _mode: 'test', statfs: roomy, expected: 'suite-user.spec.ts' });
-  reporter.onBegin({ rootDir: root }, { allTests: () => [declared] });
+  reporter.onBegin({ rootDir: path.join(root, 'e2e') }, { allTests: () => [declared] });
   assert.equal(reporter.onEnd({ status: 'passed' }), undefined);
 });
 
@@ -193,8 +215,8 @@ test('ci05: discovery and verdict probes - a focused or vanished selected spec c
 test('ci05: the lint rule refuses a focused test in any e2e file before it is committed', async () => {
   const { ESLint } = await import('eslint');
   const eslint = new ESLint({ cwd: root });
-  const code = "import { test } from '@playwright/test';\ntest.only('a', () => {});\ntest.describe.only('b', () => {});\ntest('c', () => {});\n";
+  const code = "import { test } from '@playwright/test';\ntest.only('a', () => {});\ntest.describe.only('b', () => {});\ntest('c', () => {});\ntest['only']('d', () => {});\ntest.describe['only']('e', () => {});\n";
   const [result] = await eslint.lintText(code, { filePath: path.join(root, 'e2e', 'probe-focused.spec.ts') });
   const focused = result.messages.filter((m) => m.ruleId === 'no-restricted-syntax' && /No focused tests/.test(m.message));
-  assert.deepEqual(focused.map((m) => m.line), [2, 3]);
+  assert.deepEqual(focused.map((m) => m.line), [2, 3, 5, 6], 'the computed form is caught too (issue #1868)');
 });

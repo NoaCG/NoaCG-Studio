@@ -1620,14 +1620,17 @@ export function packShards(specs, shardCount, table = readTable()) {
  * SEPARATE config and therefore a separate process.
  *
  * @param {{ mode: 'none'|'subset'|'full', specs: string[], catalog: boolean }} plan
- * @returns {{ name: string, args: string[] }[]}
+ * @returns {{ name: string, args: string[], env?: Record<string, string> }[]}
  */
 export function runsFor({ mode, specs, catalog }) {
   const runs = [];
   // An empty spec list handed to Playwright is not "no tests", it is EVERY test - which is why
   // `full` names the suite with no arguments and `subset` only ever runs with a non-empty list.
-  if (mode === 'full' || specs.length > 0) {
-    runs.push({ name: 'suite', args: ['playwright', 'test', ...specs] });
+  // A subset also names its files for the run-integrity reporter, as a CI shard does, so a selected
+  // spec that plans no test fails the run instead of passing without it (issue #1868).
+  if (mode === 'full') runs.push({ name: 'suite', args: ['playwright', 'test'] });
+  else if (specs.length > 0) {
+    runs.push({ name: 'suite', args: ['playwright', 'test', ...specs], env: { NOACG_E2E_EXPECTED_SPECS: specs.join(' ') } });
   }
   if (catalog) {
     runs.push({ name: 'catalog gate', args: ['playwright', 'test', '--config=playwright.catalog.config.ts'] });
@@ -2441,7 +2444,7 @@ function main() {
   if (admissionProblem) { console.error(admissionProblem); return 2; }
   const { status, runs } = runPlan(
     { ...local, catalog: here.catalog },
-    ({ args }) => spawnSync('npx', here.boundMinutes ? [...args, `--workers=${here.workers}`, `--global-timeout=${here.boundMinutes * 60_000}`] : args, { stdio: 'inherit', shell: true, windowsHide: true }).status,
+    ({ args, env }) => spawnSync('npx', here.boundMinutes ? [...args, `--workers=${here.workers}`, `--global-timeout=${here.boundMinutes * 60_000}`] : args, { stdio: 'inherit', shell: true, windowsHide: true, env: { ...process.env, ...env } }).status,
   );
   if (runs.length > 1 || status !== 0) log(summariseRuns(runs, status));
   return status;
