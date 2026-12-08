@@ -126,3 +126,30 @@ export async function graphicTemplate(page: Page, source: GraphicSource): Promis
     };
   }, { source, lottieJson: LOTTIE_JSON });
 }
+
+/**
+ * A NoaCG export as the OGraf interop matrix names one (fixtures/ograf-library/interop/matrix.json
+ * `exports`): what it is built from, through which door, with which intent. `ograf` is the export
+ * dialog's OGraf target; `package` is the dual graphic package the CLI and the bridge write
+ * (src/export/noacgPackage.ts), with a thumbnail as the bridge passes one.
+ */
+export interface ExportBuild {
+  source: GraphicSource;
+  door: 'ograf' | 'package';
+  usage?: GraphicUsage;
+}
+
+/** A 1x1 PNG, the dual package's thumbnail: its declared resolution is its real one. */
+const THUMBNAIL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+
+/** `build`'s package files, made in the app page by the real exporter; throws what stopped it. */
+export async function exportFiles(page: Page, build: ExportBuild): Promise<Map<string, Buffer>> {
+  const template = await graphicTemplate(page, build.source);
+  if (build.door === 'ograf') return unzip(await ografZipBase64(page, template, build.usage ?? 'live'));
+  const b64 = await page.evaluate(async ({ template, png }) => {
+    const { buildGraphicPackage } = await __noacgImport('/src/export/noacgPackage.ts');
+    const zip = await buildGraphicPackage(template as never, { thumbnail: { file: 'thumbnail.png', data: png, width: 1, height: 1 } });
+    return zip.generateAsync({ type: 'base64' });
+  }, { template, png: THUMBNAIL_PNG });
+  return unzip(b64);
+}

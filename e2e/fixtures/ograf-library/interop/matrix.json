@@ -4,6 +4,403 @@
     "result": "frame-removed-without-dispose: the output removes a package's frame and never calls its dispose(), for every package here",
     "issue": 3244
   },
+  "schema": {
+    "about": "The EBU's published OGraf v1 schema files, vendored in ebu-schema/ so NoaCG's exports are checked against the standard's own files with no network (e2e/ograf-conformance.spec.ts). scripts/check-ograf-schema.mjs compares the published files with the baseline every week; scripts/ograf-foreign.test.mjs holds these to the same hashes.",
+    "source": "https://github.com/ebu/ograf at 4e28f1eecec8b78e720128035bc95dfbe3808d67 (2026-12-02), v1/specification/json-schemas; byte-identical to what https://ograf.ebu.io/v1/specification/json-schemas/ served on 2026-12-08",
+    "licence": "MIT, European Broadcasting Union; ebu-schema/LICENSE",
+    "files": {
+      "graphics/schema.json": "69d2ec159df9227dac2715cf3b9e950cd42fd3221385f9797116e7bf085ce216",
+      "lib/action.json": "f83db0ad6aadfb5ca590ef89bf6f64f04f9e55ec5a1b0e8c7e96271e470942fa",
+      "lib/constraints/number.json": "9478cd10295099a96dd4db8f89cb320c2396b9e7c9f7154c547fb7e926f9303f",
+      "lib/constraints/boolean.json": "bf8c11ac37d051ce2eb191698c24ebfbb3913ba45b5691fd76bcdc8eca2c87a6",
+      "gdd/object.json": "58b42a14ead4c4147f9e8dd4bfe304f0ba4210272963383a28ea9ea83f491689",
+      "gdd/basic-types.json": "f8e30b149b33d3d1d697654dcc873fa21a7b45a98bc99ee7bcbf00a1f06c5663",
+      "gdd/gdd-types.json": "a8efad17c0a05b6443d229242cbe642b40aa3ab89b56b52d1c9352546e1978c6"
+    }
+  },
+  "tools": {
+    "ograf-devtool": {
+      "repo": "https://github.com/SuperFlyTV/ograf-devtool",
+      "commit": "7d3cb37cc1d70f01c7d098af58fc1eb41e2b26f9",
+      "licence": "MIT, SuperFly.tv; not committed here",
+      "run": "scripts/ograf-devtool-check.mjs: its own schema check, rules, module check and automated Graphic test, per package, compared with each devtool cell"
+    },
+    "ograf-server": {
+      "repo": "https://github.com/SuperFlyTV/ograf-server",
+      "commit": "7a5bc8876d434df1cc3d05624c865aa8dfab39d2",
+      "licence": "MIT, SuperFly.tv; not committed here",
+      "run": "not run for this matrix: installing its dependencies (yarn 4 through corepack) was refused in the container this matrix was recorded in. scripts/ograf-external-walk.mjs drives a NoaCG package in it where it can be built; docs/OGRAF.md records those walks"
+    }
+  },
+  "exports": [
+    {
+      "name": "hairline-live",
+      "why": "the plainest shape: one step, text fields, a bundled font, real time only",
+      "build": {
+        "source": {
+          "kind": "design",
+          "id": "lt01"
+        },
+        "door": "ograf",
+        "usage": "live"
+      },
+      "shape": {
+        "realTime": true,
+        "nonRealTime": false,
+        "stepCount": 1,
+        "customActions": 0,
+        "types": ["single-line"],
+        "vendor": ["v_spx"],
+        "thumbnails": 0,
+        "code": [
+          "graphic.mjs",
+          "hairline.ograf.json",
+          "lib/flex-gap-shim.js",
+          "lib/gsap.min.js"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "passed",
+        "said": []
+      },
+      "server": "not run: tools.ograf-server says why"
+    },
+    {
+      "name": "hairline-post-production",
+      "why": "non-real-time alone, the manifest half a video renderer reads",
+      "build": {
+        "source": {
+          "kind": "design",
+          "id": "lt01"
+        },
+        "door": "ograf",
+        "usage": "post-production"
+      },
+      "shape": {
+        "realTime": false,
+        "nonRealTime": true,
+        "stepCount": 1,
+        "customActions": 0,
+        "types": ["single-line"],
+        "vendor": ["v_spx"],
+        "thumbnails": 0,
+        "code": [
+          "graphic.mjs",
+          "hairline.ograf.json",
+          "lib/flex-gap-shim.js",
+          "lib/gsap.min.js"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "failed",
+        "said": [
+          "Calling load({ renderType, data }): Error thrown: Error: Timeout, the Promise didn't resolve after 3000 ms"
+        ]
+      },
+      "expected": [
+        {
+          "cell": "devtool non-real-time test",
+          "result": "the devtool calls load() on an element it never adds to the page; the spec has the Renderer call load() once the Graphic is in the DOM. NoaCG's non-real-time load renders in a frame, which never loads in a detached element, so load() never answers (#3251); real time passes"
+        }
+      ],
+      "server": "not run: tools.ograf-server says why"
+    },
+    {
+      "name": "hairline-both",
+      "why": "both render modes declared at once",
+      "build": {
+        "source": {
+          "kind": "design",
+          "id": "lt01"
+        },
+        "door": "ograf",
+        "usage": "both"
+      },
+      "shape": {
+        "realTime": true,
+        "nonRealTime": true,
+        "stepCount": 1,
+        "customActions": 0,
+        "types": ["single-line"],
+        "vendor": ["v_spx"],
+        "thumbnails": 0,
+        "code": [
+          "graphic.mjs",
+          "hairline.ograf.json",
+          "lib/flex-gap-shim.js",
+          "lib/gsap.min.js"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "failed",
+        "said": [
+          "Calling load({ renderType, data }): Error thrown: Error: Timeout, the Promise didn't resolve after 3000 ms"
+        ]
+      },
+      "expected": [
+        {
+          "cell": "devtool non-real-time test",
+          "result": "the devtool calls load() on an element it never adds to the page; the spec has the Renderer call load() once the Graphic is in the DOM. NoaCG's non-real-time load renders in a frame, which never loads in a detached element, so load() never answers (#3251); real time passes"
+        }
+      ],
+      "server": "not run: tools.ograf-server says why"
+    },
+    {
+      "name": "match-board",
+      "why": "most GDD types the catalog writes at once (number, colour, image, multi-line) and six custom actions, which also ship spx-custom-actions.js",
+      "build": {
+        "source": {
+          "kind": "design",
+          "id": "sb09"
+        },
+        "door": "ograf",
+        "usage": "live"
+      },
+      "shape": {
+        "realTime": true,
+        "nonRealTime": false,
+        "stepCount": 1,
+        "customActions": 6,
+        "types": [
+          "color-rrggbb",
+          "file-path/image-path",
+          "multi-line",
+          "number",
+          "single-line"
+        ],
+        "vendor": ["v_spx"],
+        "thumbnails": 0,
+        "code": [
+          "graphic.mjs",
+          "house_match_board.ograf.json",
+          "lib/flex-gap-shim.js",
+          "lib/gsap.min.js",
+          "spx-custom-actions.js"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "passed",
+        "said": []
+      },
+      "server": "not run: tools.ograf-server says why"
+    },
+    {
+      "name": "arena-quiz",
+      "why": "two steps, a select field (an enum) and five custom actions",
+      "build": {
+        "source": {
+          "kind": "design",
+          "id": "qz01"
+        },
+        "door": "ograf",
+        "usage": "live"
+      },
+      "shape": {
+        "realTime": true,
+        "nonRealTime": false,
+        "stepCount": 2,
+        "customActions": 5,
+        "types": ["select", "single-line"],
+        "vendor": ["v_spx"],
+        "thumbnails": 0,
+        "code": [
+          "arena_quiz.ograf.json",
+          "graphic.mjs",
+          "lib/flex-gap-shim.js",
+          "lib/gsap.min.js",
+          "spx-custom-actions.js"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "failed",
+        "said": [
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 2): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)",
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 2): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)",
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 2): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)"
+        ]
+      },
+      "expected": [
+        {
+          "cell": "devtool step test",
+          "result": "the devtool refuses currentStep in what playAction answers, which the OGraf v1 spec defines (PlayActionReturnPayload); the devtool is wrong here, the Graphic is not"
+        }
+      ],
+      "server": "not run: tools.ograf-server says why"
+    },
+    {
+      "name": "clean-steps",
+      "why": "five steps, the longest step table in the catalog",
+      "build": {
+        "source": {
+          "kind": "design",
+          "id": "card26"
+        },
+        "door": "ograf",
+        "usage": "live"
+      },
+      "shape": {
+        "realTime": true,
+        "nonRealTime": false,
+        "stepCount": 5,
+        "customActions": 0,
+        "types": ["single-line"],
+        "vendor": ["v_spx"],
+        "thumbnails": 0,
+        "code": [
+          "clean_steps.ograf.json",
+          "graphic.mjs",
+          "lib/flex-gap-shim.js",
+          "lib/gsap.min.js"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "failed",
+        "said": [
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 5): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)",
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 5): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)",
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 5): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)"
+        ]
+      },
+      "expected": [
+        {
+          "cell": "devtool step test",
+          "result": "the devtool refuses currentStep in what playAction answers, which the OGraf v1 spec defines (PlayActionReturnPayload); the devtool is wrong here, the Graphic is not"
+        }
+      ],
+      "server": "not run: tools.ograf-server says why"
+    },
+    {
+      "name": "lottie-probe",
+      "why": "a placed Lottie animation, so the package carries the player in lib/",
+      "build": {
+        "source": {
+          "kind": "lottie"
+        },
+        "door": "ograf",
+        "usage": "live"
+      },
+      "shape": {
+        "realTime": true,
+        "nonRealTime": false,
+        "stepCount": 1,
+        "customActions": 0,
+        "types": ["single-line"],
+        "vendor": ["v_spx"],
+        "thumbnails": 0,
+        "code": [
+          "graphic.mjs",
+          "lib/flex-gap-shim.js",
+          "lib/gsap.min.js",
+          "lib/lottie.min.js",
+          "lottie/burst.json",
+          "lottie_probe.ograf.json"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "passed",
+        "said": []
+      },
+      "server": "not run: tools.ograf-server says why"
+    },
+    {
+      "name": "imported-svg",
+      "why": "the imported-design shape, here with no fields, so an empty schema",
+      "build": {
+        "source": {
+          "kind": "design",
+          "id": "svg01"
+        },
+        "door": "ograf",
+        "usage": "live"
+      },
+      "shape": {
+        "realTime": true,
+        "nonRealTime": false,
+        "stepCount": 1,
+        "customActions": 0,
+        "types": [],
+        "vendor": ["v_spx"],
+        "thumbnails": 0,
+        "code": [
+          "graphic.mjs",
+          "imported_svg_design.ograf.json",
+          "lib/flex-gap-shim.js",
+          "lib/gsap.min.js"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "passed",
+        "said": []
+      },
+      "server": "not run: tools.ograf-server says why"
+    },
+    {
+      "name": "hairline-package",
+      "why": "the dual package the CLI and the bridge write: v_noacg with its sources, a thumbnail, the libraries under js/",
+      "build": {
+        "source": {
+          "kind": "design",
+          "id": "lt01"
+        },
+        "door": "package"
+      },
+      "shape": {
+        "realTime": true,
+        "nonRealTime": false,
+        "stepCount": 1,
+        "customActions": 0,
+        "types": ["single-line"],
+        "vendor": ["v_noacg", "v_spx"],
+        "thumbnails": 1,
+        "code": [
+          "graphic.mjs",
+          "hairline.ograf.json",
+          "js/flex-gap-shim.js",
+          "js/gsap.min.js",
+          "js/template.js"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [],
+        "test": "passed",
+        "said": []
+      },
+      "server": "not run: tools.ograf-server says why"
+    }
+  ],
   "packages": [
     {
       "name": "font-lower-third",
@@ -150,8 +547,23 @@
         {
           "cell": "next past the end",
           "result": "NoaCG's judged step refuses it; a raw Next is sent and the Graphic plays out, answering no step. The output then says step \"end\" with on still true."
+        },
+        {
+          "cell": "devtool concurrent calls",
+          "result": "the Graphic throws on play, update and stop sent before load() finished; the devtool counts them as handled"
         }
-      ]
+      ],
+      "devtool": {
+        "issues": [
+          "info T1.4: No actionDurations defined in manifest. Adding actionDurations helps controllers predict animation timing.",
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "passed",
+        "said": [
+          "Mounting new element to test back-to-back unawaited invocations...: ⚠️ Notice: 3 concurrent calls rejected (handled): TypeError: Cannot read properties of undefined (reading 'style'), TypeError: Cannot read properties of undefined (reading 'querySelector'), TypeError: Cannot read properties of undefined (reading 'style')"
+        ]
+      },
+      "server": "not run: tools.ograf-server says why"
     },
     {
       "name": "two-step",
@@ -323,8 +735,31 @@
         {
           "cell": "next past the end",
           "result": "a raw Next reaches the Graphic, which refuses it with 400 \"no step 2\"; the output keeps it on step 1"
+        },
+        {
+          "cell": "devtool step test",
+          "result": "the devtool refuses currentStep in what playAction answers, which the OGraf v1 spec defines (PlayActionReturnPayload); the devtool is wrong here, the Graphic is not"
+        },
+        {
+          "cell": "devtool module check",
+          "result": "the manifest says supportsNonRealTime, as such packs often do, but the Graphic has no goToTime() or setActionsSchedule(): an error in the devtool, and its non-real-time test stops there"
         }
-      ]
+      ],
+      "devtool": {
+        "issues": [
+          "info T1.4: No actionDurations defined in manifest. Adding actionDurations helps controllers predict animation timing.",
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs.",
+          "error T1.7: Graphic does not have a goToTime() method",
+          "error T1.7: Graphic does not have a setActionsSchedule() method"
+        ],
+        "test": "failed",
+        "said": [
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 2): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)",
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 2): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)",
+          "Call setActionsSchedule(): Error thrown: TypeError: element.setActionsSchedule is not a function"
+        ]
+      },
+      "server": "not run: tools.ograf-server says why"
     },
     {
       "name": "step-loop",
@@ -483,8 +918,29 @@
         {
           "cell": "next past the end",
           "result": "a raw Next reaches the Graphic, which plays its stop marker and answers no step; the output says step \"end\" with on still true"
+        },
+        {
+          "cell": "devtool step test",
+          "result": "the devtool refuses currentStep in what playAction answers, which the OGraf v1 spec defines (PlayActionReturnPayload); the devtool is wrong here, the Graphic is not"
+        },
+        {
+          "cell": "devtool concurrent calls",
+          "result": "the Graphic throws on play, update and stop sent before load() finished; the devtool counts them as handled"
         }
-      ]
+      ],
+      "devtool": {
+        "issues": [
+          "info T1.4: No actionDurations defined in manifest. Adding actionDurations helps controllers predict animation timing.",
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "failed",
+        "said": [
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 2): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)",
+          "Testing Step Navigation & goto/delta calculation (T3.2, stepCount: 2): Error: Bad return payload! Payload contains key \"currentStep\" which is not allowed. (Use \"v_\" prefix for vendor-specific properties!)",
+          "Mounting new element to test back-to-back unawaited invocations...: ⚠️ Notice: 3 concurrent calls rejected (handled): TypeError: Cannot read properties of undefined (reading 'dataset'), TypeError: Cannot set properties of null (setting 'textContent'), TypeError: Cannot read properties of undefined (reading 'play')"
+        ]
+      },
+      "server": "not run: tools.ograf-server says why"
     },
     {
       "name": "nested-table",
@@ -776,7 +1232,16 @@
           "cell": "step past the end",
           "result": "with a dynamic count NoaCG sends it; the Graphic plays out and answers no step, and the output says step \"end\" with on still true; a further relative step is refused until a Goto"
         }
-      ]
+      ],
+      "devtool": {
+        "issues": [
+          "info T1.4: No actionDurations defined in manifest. Adding actionDurations helps controllers predict animation timing.",
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "passed",
+        "said": []
+      },
+      "server": "not run: tools.ograf-server says why"
     },
     {
       "name": "lottie",
@@ -917,8 +1382,23 @@
         {
           "cell": "next past the end",
           "result": "a raw Next reaches the Graphic, which plays its in again and answers step 0, as such exporters do"
+        },
+        {
+          "cell": "devtool concurrent calls",
+          "result": "the Graphic throws on play, update and stop sent before load() finished; the devtool counts them as handled"
         }
-      ]
+      ],
+      "devtool": {
+        "issues": [
+          "info T1.4: No actionDurations defined in manifest. Adding actionDurations helps controllers predict animation timing.",
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "passed",
+        "said": [
+          "Mounting new element to test back-to-back unawaited invocations...: ⚠️ Notice: 3 concurrent calls rejected (handled): TypeError: Cannot read properties of undefined (reading 'dataset'), TypeError: Cannot read properties of undefined (reading 'setText'), TypeError: Cannot read properties of undefined (reading 'dataset')"
+        ]
+      },
+      "server": "not run: tools.ograf-server says why"
     }
   ]
 }
