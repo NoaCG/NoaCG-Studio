@@ -55,14 +55,16 @@ function harness(commitStore) {
       groups.push(group);
       freshCues.push(freshCue);
     },
-    writeCue: (cueId, fields, _recoveredFrom, confirm, commit, laterSaves) =>
-      new Promise(resolve => writes.push(Object.defineProperty({
+    writeCue: (cueId, fields, _recoveredFrom, confirm, commit, laterSaves) => {
+      if (h.writeThrows) throw new Error(h.writeThrows);
+      return new Promise(resolve => writes.push(Object.defineProperty({
         cueId, fields: structuredClone(fields), ...(commit && { commit }),
         answer: (saved, record) => {
           if (record) confirm?.(record);
           resolve(saved);
         },
-      }, 'laterSaves', { value: laterSaves }))),
+      }, 'laterSaves', { value: laterSaves })));
+    },
     retainCue: (cueId, fields) => {
       retained.push({ cueId, fields: structuredClone(fields) });
       return h.retainOk;
@@ -1127,6 +1129,37 @@ test('#2589 D9: an overtaken save that the later save fails to carry answers tha
   h.writes[0].answer(false);
   h.writes[1].answer(false);
   assert.equal(await first, false);
+  stop();
+});
+
+test('#2593 D9: a failed save with a later save of its typing is answered by that save', async () => {
+  // Not skipped: the history tried it and the store refused. The later save carries its text.
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: '#1' } });
+  const first = h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: '#2' } });
+  void h.draft.flush();
+  h.writes[0].answer(false);
+  h.writes[1].answer(true);
+  assert.equal(await first, true, 'its text is in the store');
+  stop();
+});
+
+test('#2593: a save the history threw on synchronously takes no place and stays owed, and the save before it answers its own failure', async () => {
+  const h = harness();
+  const stop = h.draft.listen(h.adapters);
+  h.draft.edit(OPENER, { values: { f0: '#1' } });
+  const first = h.draft.flush();
+  h.draft.edit(OPENER, { values: { f0: '#2' } });
+  h.writeThrows = 'refused at once';
+  assert.throws(() => h.draft.flush(), /refused at once/);
+  h.writeThrows = null;
+  assert.equal(h.writes[0].laterSaves(), 0, 'the thrown save is not counted as a later one');
+  h.writes[0].answer(false);
+  assert.equal(await first, false);
+  void h.draft.flush();
+  assert.deepEqual(h.writes.map(w => w.fields.values.f0), ['#1', '#2'], 'the text it never handed over is still owed');
   stop();
 });
 

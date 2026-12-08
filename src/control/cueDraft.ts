@@ -376,13 +376,23 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
     // One save per typed text queued behind a slow team save put the record dozens of texts
     // behind; a save a newer one of this typing overtook in the queue may write nothing (#2589).
     const typing = startedFrom?.cueId === d.cueId ? startedFrom : null;
-    const turn = typing ? ++typing.sends : 0;
+    const turn = typing ? typing.sends + 1 : 0;
     let confirmedByReceipt = false;
-    const result = io.writeCue(d.cueId, fieldsOf(d), undefined, cue => {
-      confirmedByReceipt = true;
-      confirmed(write, cue);
-      forgetCommitted(commit);
-    }, commit?.id, typing ? () => typing.sends - turn : undefined).then((saved) => {
+    let handedOver: Promise<boolean>;
+    try {
+      handedOver = io.writeCue(d.cueId, fieldsOf(d), undefined, cue => {
+        confirmedByReceipt = true;
+        confirmed(write, cue);
+        forgetCommitted(commit);
+      }, commit?.id, typing ? () => typing.sends - turn : undefined);
+    } catch (error) {
+      // Never handed over: the text stays owed, and its stream does not count this save.
+      if (out === d) out = null;
+      pending = true;
+      finish();
+      throw error;
+    }
+    const result = handedOver.then((saved) => {
       if (out === d) out = null;
       // Typing went on during the save, or the session ended: the newer draft is still owed.
       if (part.get() === d && session.alive()) {
@@ -399,7 +409,11 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       return saved;
     }).finally(finish);
     if (!typing) return result;
-    // Whoever waits on an overtaken save is answered by the save that carries its text.
+    // Counted once handed over, so an earlier save's answer never waits on a save that never took
+    // a place, or on itself. `writeCue` never calls `flush` back, so no other save took this turn.
+    typing.sends = turn;
+    // Whoever waits on a save that fails or is overtaken is answered by the latest save of its
+    // typing, which carries its text (#2589, D9).
     const answer = result.then(saved => !saved && typing.sends !== turn && typing.latest ? typing.latest : saved);
     typing.latest = answer;
     return answer;
