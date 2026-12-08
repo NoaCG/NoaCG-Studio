@@ -61,7 +61,9 @@ window.SPXGCTemplateDefinition = {
 </script>
 ```
 
-- Fields are `f0, f1, …` in order. `title` is what the operator reads; `value` is the default.
+- Fields are named `f0, f1, …`; the list's order is the operator's, and the numbers need not
+  follow it (`scaffold --fields` numbers its text lines first), so read the ids a scaffold wrote.
+  `title` is what the operator reads; `value` is the default.
 - `ftype`: `textfield` (one line), `textarea` (a LIST - one item per line, for rows/credits/
   items; the runtime renders it), `number` (gets +/- steppers), `filelist` (an image path; with
   `assetfolder`/`extension`: SPX offers each file whose extension contains `extension`, so
