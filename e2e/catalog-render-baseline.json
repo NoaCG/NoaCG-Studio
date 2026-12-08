@@ -1,7 +1,7 @@
 {
   "$comment": "Computed-style and geometry fingerprints of every catalog variant, settled and on air. Substituting a token for the literal it was given must not move these. Re-record with UPDATE_RENDER_BASELINE=1 only when the look changed ON PURPOSE. Platform-bound: compared only on the platform that recorded it (font rasterization). `recorded` is the day it was taken - the failure message prints it, because the commonest drift is a markup change landed after that day.",
   "platform": "win32",
-  "recorded": "2026-09-19",
+  "recorded": "2026-12-08",
   "variants": {
     "al01": {
       "#count": "17",
@@ -2094,7 +2094,7 @@
       "body>div.info-card[1]>div.info-card-box[1]>div.info-card-mask[1]": "148435992752bdbf",
       "body>div.info-card[1]>div.info-card-box[1]>div.info-card-mask[1]>span.info-card-name[1]": "533e88ae85f66576",
       "body>div.info-card[1]>div.info-card-box[1]>div.info-card-mask[2]": "6fc50fa031af15de",
-      "body>div.info-card[1]>div.info-card-box[1]>div.info-card-mask[2]>span.info-card-title[1]": "02e3503eb8b62ae3",
+      "body>div.info-card[1]>div.info-card-box[1]>div.info-card-mask[2]>span.info-card-title[1]": "8bac07b73f219489",
       "body>div.info-card[1]>div.info-card-box[1]>div.info-card-mask[3]": "cc48b6f8cfe5101a",
       "body>div.info-card[1]>div.info-card-box[1]>div.info-card-mask[3]>span.info-card-extra[1]": "1aa28e2a0ecc8bea",
       "body>script[1]": "82d7438e5a12ea26",
@@ -6896,12 +6896,13 @@
       "body>script[2]": "0956f78db471b4af"
     },
     "lt60": {
-      "#count": "12",
+      "#count": "13",
       "body": "25e2e71922a8dbab",
       "body>div.lower-third[1]": "9aedf7aa12c763bc",
       "body>div.lower-third[1]>div.lower-third-box[1]": "c3d44618c24b397d",
-      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-mask[1]": "f7ea053081272f30",
-      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-mask[1]>span.lower-third-quiet-name[1]": "e33f0acc41dd5ef3",
+      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-name-column[1]": "f7ea053081272f30",
+      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-name-column[1]>div.lower-third-mask[1]": "f7ea053081272f30",
+      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-name-column[1]>div.lower-third-mask[1]>span.lower-third-quiet-name[1]": "e33f0acc41dd5ef3",
       "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-aside[1]": "280661cc0095ac2f",
       "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-aside[1]>div.lower-third-mask[1]": "dd7ede26643bd95b",
       "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-aside[1]>div.lower-third-mask[1]>span.lower-third-role[1]": "bf2010dd6e1bb7a7",
@@ -7047,6 +7048,42 @@
       "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-mask[2]>span.lower-third-title[1]": "414c7eb2af154f80",
       "body>script[1]": "d54908c4c2823f50",
       "body>script[2]": "d54908c4c2823f50"
+    },
+    "lt71": {
+      "#count": "13",
+      "body": "845868dc90b2ec6d",
+      "body>div.lower-third[1]": "488d7b08f0aecff7",
+      "body>div.lower-third[1]>div.lower-third-pin[1]": "f4eaff1718c44489",
+      "body>div.lower-third[1]>div.lower-third-accent[1]": "389e4697ccbb77a7",
+      "body>div.lower-third[1]>div.lower-third-box[1]": "9713f987cf6f6897",
+      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-mask[1]": "37e7a7adfa479219",
+      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-mask[1]>span.lower-third-name[1]": "4140fa06c0e55231",
+      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-mask[2]": "c28aec64e96f2506",
+      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-mask[2]>span.lower-third-role[1]": "84879d1fb2711da7",
+      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-mask[3]": "a382a81240cf49cc",
+      "body>div.lower-third[1]>div.lower-third-box[1]>div.lower-third-mask[3]>span.lower-third-org[1]": "3465d50944c8c9d6",
+      "body>script[1]": "81212b95c8640f3f",
+      "body>script[2]": "81212b95c8640f3f"
+    },
+    "lt72": {
+      "#count": "17",
+      "body": "70dd1221354bd4ba",
+      "body>div.lower-third[1]": "d4861406de7ebbc7",
+      "body>div.lower-third[1]>div.lower-third-hang[1]": "d4861406de7ebbc7",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-clip[1]": "e5289119c6eef904",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]": "d6a900698e2dfd2e",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-accent[1]": "8f1a8afe505f01be",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-accent[1]>div.lower-third-mask[1]": "e8532a494f295dfd",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-accent[1]>div.lower-third-mask[1]>span.lower-third-event[1]": "bdf5d276dc163fec",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-card[1]": "346970644e76ce08",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-card[1]>div.lower-third-mask[1]": "9d1db08553af8a2d",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-card[1]>div.lower-third-mask[1]>span.lower-third-name[1]": "526b4ef8ed752550",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-card[1]>div.lower-third-mask[2]": "ced400af004d8ff0",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-card[1]>div.lower-third-mask[2]>span.lower-third-role[1]": "45b944c83cf28825",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-card[1]>div.lower-third-mask[3]": "109c0a810a2b0eff",
+      "body>div.lower-third[1]>div.lower-third-hang[1]>div.lower-third-box[1]>div.lower-third-card[1]>div.lower-third-mask[3]>span.lower-third-org[1]": "da58c45177de28b1",
+      "body>script[1]": "7dbb203b7e87bd10",
+      "body>script[2]": "7dbb203b7e87bd10"
     },
     "mr01": {
       "#count": "34",
