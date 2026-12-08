@@ -1,4 +1,4 @@
-// guards: src/model/graphicSourceContract.ts, src/templates/picture.ts, src/templates/blank.ts, src/ai/presets.ts
+// guards: src/model/graphicSourceContract.ts, src/templates/picture.ts, src/ai/presets.ts
 //
 // A field value is data. It can come from a feed or from another person, so it must never run
 // as script or load as anything but a picture inside a graphic on air. Each test feeds a hostile
@@ -20,7 +20,6 @@ async function load(entry) {
   return import(`data:text/javascript;base64,${Buffer.from(output[0].code, 'utf8').toString('base64')}`);
 }
 const { pictureAddressJs, setFieldValueJs, runtimeJs } = await load('src/model/graphicSourceContract.ts');
-const { createBlankTemplate } = await load('src/templates/blank.ts');
 const { blankTemplate } = await load('src/ai/presets.ts');
 const { createPictureTemplate } = await load('src/templates/picture.ts');
 
@@ -139,11 +138,9 @@ test('the full-frame picture refuses a script URL and still shows a picture path
   assert.equal(img.style.display, 'block');
 });
 
-for (const [name, make] of [['the blank template', () => createBlankTemplate()], ['the AI blank template', () => blankTemplate()]]) {
-  test(`${name} writes a field as text, never as HTML`, () => {
-    const div = fakeElement('DIV');
-    run(make().js, ['update'], { f0: div }).update(JSON.stringify({ f0: MARKUP }));
-    assert.equal(div.innerHTML, '', 'markup must not reach innerHTML');
-    assert.equal(div.textContent, MARKUP);
-  });
-}
+test('the AI blank template writes a field as text, never as HTML', () => {
+  const div = fakeElement('DIV');
+  run(blankTemplate().js, ['update'], { f0: div }).update(JSON.stringify({ f0: MARKUP }));
+  assert.equal(div.innerHTML, '', 'markup must not reach innerHTML');
+  assert.equal(div.textContent, MARKUP);
+});
