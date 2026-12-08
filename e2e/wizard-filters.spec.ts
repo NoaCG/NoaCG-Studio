@@ -201,6 +201,28 @@ test('a word no design carries is set aside instead of emptying the result', asy
   expect(await resultTotal(page)).toBe(0);
 });
 
+// A PURPOSE IS SEARCHABLE (model/taxonomy.ts PURPOSES). A person who does not know the word
+// "lower third" types what they need it for. Measured before purposes existed: "introduce a
+// guest" answered with four designs and told the reader it had ignored "introduce".
+test('a purpose typed in plain words finds the designs that do that job', async ({ page }) => {
+  await toBrowseStep(page);
+  const doers = await page.evaluate(async () => {
+    const { allTemplateMeta } = await __noacgImport('/src/templates/templateMeta.ts');
+    return allTemplateMeta()
+      .filter(({ meta }) => meta.purposes.includes('introduce-someone'))
+      .map(({ meta }) => meta.name);
+  });
+  expect(doers.length).toBeGreaterThan(3);
+
+  await page.locator('.wz-browse-search').fill('introduce a guest');
+  expect(await resultTotal(page)).toBeGreaterThanOrEqual(doers.length);
+  await expect(page.getByTestId('wz-browse-ignored')).toHaveCount(0);
+  // The whole first page is designs that do the job.
+  const captions = await page.locator('.wz-variant .wz-variant-cap').allInnerTexts();
+  expect(captions.length).toBeGreaterThan(0);
+  for (const caption of captions) expect(doers, `"${caption}" leads a search for introducing a guest`).toContain(caption.trim());
+});
+
 test('Swedish and Finnish terms reach the same designs the English ones do', async ({ page }) => {
   await toBrowseStep(page);
   const search = page.locator('.wz-browse-search');

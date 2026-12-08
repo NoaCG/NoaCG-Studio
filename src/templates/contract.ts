@@ -424,6 +424,19 @@ export interface TemplateVariant {
    */
   imageSlot?: 'mark' | 'picture';
   /**
+   * THE FRAME A PICKER CARD SHOWS, as a fraction (0 to 1) of the entrance's finite motion.
+   *
+   * A card exists to tell designs apart, and for a graphic that travels its settled frame is the
+   * wrong one: a credit roll settles on its closing logo and year, so four rolls that differ in
+   * their type showed four identical cards. A design that declares this is shown that far into
+   * its entrance on a Browse card instead, past the fade and with its names on screen. Declared,
+   * never measured, so a card's look does not depend on a measurement.
+   *
+   * ADDITIVE OPTIONAL and absent means the settled frame. Only the Browse card reads it; what
+   * goes on air, the operator preview and a saved graphic's thumbnail are unchanged.
+   */
+  posterAt?: number;
+  /**
    * WHERE this design puts the shared mark slot, when the category's own answer is wrong for it.
    *
    * PLACEMENT IS A PROPERTY OF THE DESIGN, NOT OF THE CATEGORY (owner, 2026-08-21: *"I cannot

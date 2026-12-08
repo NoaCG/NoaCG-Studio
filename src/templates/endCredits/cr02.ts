@@ -44,6 +44,9 @@ export const cr02: TemplateVariant = defineCreditsVariant(
     defaultPalette: paletteById('mint'),
     defaultFontId: 'space-grotesk',
     defaultZone: 'mid-center',
+    // The Browse card shows the roll in flight, names on screen, not its closing mark: the
+    // closing frame is the one all four credit rolls share (TemplateVariant.posterAt).
+    posterAt: 0.4,
   },
   {
     name: 'Column Roll Credits',

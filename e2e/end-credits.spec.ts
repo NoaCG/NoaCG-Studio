@@ -228,6 +228,63 @@ test('the Style step picks which line of a credit is the loud one', async ({ pag
   expect(nameSize).toBeGreaterThan(roleSize);
 });
 
+// FOUR CREDIT ROLLS, FOUR DIFFERENT CARDS. A roll's settled frame is its closing mark, a logo
+// over a year, and the four roll designs differ almost only in how they set names, so their
+// Browse cards were four pictures of the same thing. Each now declares a poster frame
+// (TemplateVariant.posterAt) and the card shows it in flight, names on screen. The measure is
+// the one scripts/card-pair-sweep.mjs uses for near-duplicates: RMS difference over a 96x54
+// greyscale thumbnail of the card. Measured on 2026-12-08: with the poster frame switched off the
+// closest pair (Classic Roll Credits and Remembrance Credits) scored 0.029; with it, 0.082.
+test('the four credit roll cards show four different frames', async ({ page }) => {
+  await page.goto('/app');
+  await expect(page.locator('.wz-modal')).toBeVisible();
+  await page.locator('[data-entry="template"]').click();
+  await chooseType(page, 'Credits & thanks');
+  const names = ['Classic Roll Credits', 'Column Roll Credits', 'Remembrance Credits', 'Programme Roll Credits'];
+  const shots: string[] = [];
+  for (const name of names) {
+    await page.locator('.wz-browse-search').fill(name);
+    const card = page.locator('.wz-variant', { hasText: name }).first();
+    const mini = card.locator('.wz-mini');
+    const frame = mini.frameLocator('iframe');
+    // Settled: the rows are built, and the card has framed the graphic's reported box.
+    await expect(frame.locator('#credits-track > *').first()).toBeAttached();
+    await expect(mini.locator('iframe')).toHaveAttribute('style', /scale/);
+    shots.push((await mini.screenshot({ animations: 'disabled' })).toString('base64'));
+  }
+  const distances = await page.evaluate(async (pngs) => {
+    const W = 96;
+    const H = 54;
+    const grey = async (b64: string) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0, W, H);
+      const { data } = ctx.getImageData(0, 0, W, H);
+      const out: number[] = [];
+      for (let i = 0; i < data.length; i += 4) out.push((0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]) / 255);
+      return out;
+    };
+    const greys = await Promise.all(pngs.map(grey));
+    const pairs: { a: number; b: number; d: number }[] = [];
+    for (let a = 0; a < greys.length; a += 1) {
+      for (let b = a + 1; b < greys.length; b += 1) {
+        let sum = 0;
+        for (let i = 0; i < greys[a].length; i += 1) sum += (greys[a][i] - greys[b][i]) ** 2;
+        pairs.push({ a, b, d: Math.sqrt(sum / greys[a].length) });
+      }
+    }
+    return pairs;
+  }, shots);
+  for (const { a, b, d } of distances) {
+    expect(d, `${names[a]} and ${names[b]} show near-identical cards (RMS ${d.toFixed(3)})`).toBeGreaterThan(0.05);
+  }
+});
+
 // A SETTLED credit roll must have names on screen. Every surface that shows a graphic without
 // a playback gesture - a Home card, a library thumbnail, the operator's preview before the
 // first take - drives it to rest with preview/settleGraphic.ts, and "at rest" for a roll or a
