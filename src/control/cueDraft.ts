@@ -409,9 +409,8 @@ export function createCueDraft(session: PlayoutSession, io: CueDraftIo): CueDraf
       return saved;
     }).finally(finish);
     if (!typing) return result;
-    // Counted once handed over, so an earlier save's answer never waits on a save that never
-    // took a place (or on itself).
-    // `writeCue` never calls `flush` back, so no other save took this turn meanwhile.
+    // Counted once handed over, so an earlier save's answer never waits on a save that never took
+    // a place, or on itself. `writeCue` never calls `flush` back, so no other save took this turn.
     typing.sends = turn;
     // Whoever waits on a save that fails or is overtaken is answered by the latest save of its
     // typing, which carries its text (#2589, D9).
