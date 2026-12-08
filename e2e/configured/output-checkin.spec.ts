@@ -26,7 +26,8 @@ async function obsSource(browser: Browser, url: string, answers: boolean): Promi
       pluginVersion: '2.24.0',
       // The second source is an OBS that takes the question and never calls back.
       getStatus: (answer: (status: object) => void) => {
-        if (answersStatus) answer({ streaming: true, recording: false, recordingPaused: false, replaybuffer: false, virtualcam: false });
+        const streaming = sessionStorage.getItem('test-obs-stream-stopped') === null;
+        if (answersStatus) answer({ streaming, recording: false, recordingPaused: false, replaybuffer: false, virtualcam: false });
       },
     };
     document.addEventListener('DOMContentLoaded', () => {
@@ -107,6 +108,14 @@ test('each open output is its own session, an OBS that never answers still airs,
       { timeout: 30_000 },
     )
     .toBeGreaterThan(0.9);
+
+  // ── The stream stops and the source is refreshed: the same session says so, and no fourth row. ──
+  await obs.evaluate(() => sessionStorage.setItem('test-obs-stream-stopped', '1'));
+  await obs.reload();
+  await expect
+    .poll(async () => (await sessions()).filter((r) => r.program === 'obs').map((r) => r.obs_streaming).sort(), { timeout: 30_000 })
+    .toEqual([false, null]);
+  expect(await sessions()).toHaveLength(3);
 
   // ── A server without the new function: the page sends the old heartbeat instead. ──
   const { error: cleared } = await admin.from('control_shows').update({ output_seen_at: null }).eq('id', show!.id);
