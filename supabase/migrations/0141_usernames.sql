@@ -101,11 +101,15 @@ begin
   end if;
 
   insert into public.usernames (user_id, username) values (v_user, v_name);
+  -- The probe's account does not exist: the unique index refuses the row before the foreign key
+  -- is checked at the end of the statement, so reaching the foreign key means the index let it by.
   begin
     insert into public.usernames (user_id, username) values (gen_random_uuid(), upper(v_name));
     raise exception '0141 self-check failed: a second spelling of a name was accepted';
-  exception when unique_violation then
-    null;
+  exception
+    when unique_violation then null;
+    when foreign_key_violation then
+      raise exception '0141 self-check failed: a second spelling of a name was accepted';
   end;
   begin
     update public.usernames set username = 'no spaces' where user_id = v_user;

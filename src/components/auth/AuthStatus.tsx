@@ -39,12 +39,12 @@ export default function AuthStatus() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
   const userId = status === 'signed-in' ? user?.id ?? null : null;
-  const username = useMyUsername((s) => (userId && s.userId === userId ? s.username : null));
+  const username = useMyUsername(userId);
 
-  // The account's username (#798) is read once per account; signed out it is forgotten.
+  // Signed out, the last account's username (#798) is forgotten.
   useEffect(() => {
-    if (backendConfigured && status !== 'loading') void loadMyUsername(userId);
-  }, [backendConfigured, status, userId]);
+    if (backendConfigured && status === 'signed-out') void loadMyUsername(null);
+  }, [backendConfigured, status]);
 
   // The dropdown closes on an outside click or Escape (standard menu behavior).
   useEffect(() => {

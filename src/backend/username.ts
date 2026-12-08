@@ -3,6 +3,7 @@
 // null). Until 0141 is applied the table is missing: every read then answers "no username", once
 // per page, so the app looks as it did before.
 
+import { useEffect } from 'react';
 import { create } from 'zustand';
 import { getSupabase, hasSession } from './supabase';
 import { usernameProblem } from './usernameRules';
@@ -24,23 +25,25 @@ interface MyUsername {
   username: string | null;
 }
 
-/** The signed-in account's username, for the surfaces that show or prefill it. */
-export const useMyUsername = create<MyUsername>(() => ({ userId: null, username: null }));
+const store = create<MyUsername>(() => ({ userId: null, username: null }));
 
-/** The account a read was last started for: every surface that mounts the account control asks,
- *  and one read per account is enough. */
+/** The account a read is held for: a read already made or under way for it is not repeated. */
 let readFor: string | null = null;
+/** Bumped by every save, so a read that started before a save never overwrites what it saved. */
+let saves = 0;
 
-/** Read the account's username into the store. A failed read leaves "none chosen". */
+/** Read the account's username into the store. A failed read leaves "none chosen" and is asked
+ *  again by the next surface that wants the name. */
 export async function loadMyUsername(userId: string | null): Promise<void> {
   if (!userId) {
     readFor = null;
-    useMyUsername.setState({ userId: null, username: null });
+    store.setState({ userId: null, username: null });
     return;
   }
   if (readFor === userId) return;
   readFor = userId;
-  if (useMyUsername.getState().userId !== userId) useMyUsername.setState({ userId, username: null });
+  if (store.getState().userId !== userId) store.setState({ userId, username: null });
+  const started = saves;
   const sb = await getSupabase();
   if (!sb || missing) return;
   if (!(await hasSession(sb))) {
@@ -49,22 +52,31 @@ export async function loadMyUsername(userId: string | null): Promise<void> {
   }
   const { data, error } = await sb.from('usernames').select('username').eq('user_id', userId).maybeSingle();
   if (error) {
-    // A missing table stays missing for this page; any other failure may be asked again.
     if (!noteMissing(error)) readFor = null;
     return;
   }
-  if (useMyUsername.getState().userId === userId) {
-    useMyUsername.setState({ username: (data as { username: string } | null)?.username ?? null });
+  if (store.getState().userId === userId && saves === started) {
+    store.setState({ username: (data as { username: string } | null)?.username ?? null });
   }
+}
+
+/**
+ * The signed-in account's username, or null while none is chosen or known. Every surface that
+ * shows or prefills it asks through here, so a read that failed is tried again where it is needed.
+ */
+export function useMyUsername(userId: string | null | undefined): string | null {
+  useEffect(() => {
+    if (userId) void loadMyUsername(userId);
+  }, [userId]);
+  return store((s) => (userId && s.userId === userId ? s.username : null));
 }
 
 /** The refusal for a save, in the words the menu shows. */
 function saveFailure(error: Failure): string {
-  if (!error) return 'The username was not saved.';
-  if (error.code === '23505') return 'That name is taken.';
-  if (error.code === '23514') return usernameProblem('') ?? 'That name cannot be used.';
+  if (error?.code === '23505') return 'That name is taken.';
+  if (error?.code === '23514') return usernameProblem('') ?? 'That name cannot be used.';
   if (noteMissing(error)) return 'Usernames are not available yet.';
-  return error.message;
+  return 'The username could not be saved.';
 }
 
 /** Set, change or (with an empty text) clear the account's username. Answers the refusal or null. */
@@ -75,13 +87,14 @@ export async function setMyUsername(text: string): Promise<{ error: string | nul
     if (problem) return { error: problem };
   }
   const sb = await getSupabase();
-  const userId = useMyUsername.getState().userId;
+  const userId = store.getState().userId;
   if (!sb || !userId) return { error: 'Sign in to choose a username.' };
   const { error } = name
     ? await sb.from('usernames').upsert({ user_id: userId, username: name }, { onConflict: 'user_id' })
     : await sb.from('usernames').delete().eq('user_id', userId);
   if (error) return { error: saveFailure(error) };
-  if (useMyUsername.getState().userId === userId) useMyUsername.setState({ username: name || null });
+  saves += 1;
+  if (store.getState().userId === userId) store.setState({ username: name || null });
   return { error: null };
 }
 

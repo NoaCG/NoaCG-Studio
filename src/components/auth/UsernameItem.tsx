@@ -6,7 +6,7 @@ import { setMyUsername, useMyUsername } from '../../backend/username';
  * and nowhere else. Closed, it is one menu item; open, a field with Save and the server's refusal.
  */
 export default function UsernameItem({ userId }: { userId: string }) {
-  const username = useMyUsername((s) => (s.userId === userId ? s.username : null));
+  const username = useMyUsername(userId);
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,7 +33,6 @@ export default function UsernameItem({ userId }: { userId: string }) {
       <input
         autoFocus
         value={draft}
-        maxLength={20}
         aria-label="Username"
         placeholder="Username"
         spellCheck={false}

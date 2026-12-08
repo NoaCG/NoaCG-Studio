@@ -60,9 +60,11 @@ export interface Team {
 export interface TeamMember {
   teamId: string;
   userId: string;
-  /** The member's username when they chose one (#798), else the name they gave at join.
-   *  Teammate emails are never shown, here or anywhere. */
+  /** The name to show: the member's username when they chose one (#798), else the name they
+   *  gave at join. Teammate emails are never shown, here or anywhere. */
   displayName: string;
+  /** The member's username, or null: with one, the join name is not shown, so not renamed. */
+  username: string | null;
   role: 'owner' | 'member';
   joinedAt: string;
 }
@@ -93,7 +95,7 @@ function toTeam(row: TeamRow): Team {
   };
 }
 
-function toMember(row: MemberRow): TeamMember {
+function toMember(row: MemberRow): Omit<TeamMember, 'username'> {
   return {
     teamId: row.team_id,
     userId: row.user_id,
@@ -180,7 +182,10 @@ export async function listMyTeamMembers(): Promise<{ members: TeamMember[]; erro
   // The username is read first wherever a person is shown. A failed read keeps the join names.
   const usernames = await usernamesOf(rows.map((r) => r.user_id));
   return {
-    members: rows.map((r) => ({ ...toMember(r), displayName: shownName(usernames.get(r.user_id), r.display_name) })),
+    members: rows.map((r) => {
+      const username = usernames.get(r.user_id) ?? null;
+      return { ...toMember(r), displayName: shownName(username, r.display_name), username };
+    }),
     error: null,
   };
 }

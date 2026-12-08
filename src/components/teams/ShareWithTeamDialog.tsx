@@ -104,10 +104,10 @@ function Dialog() {
 
   const [newTeamName, setNewTeamName] = useState('');
   const [displayName, setDisplayName] = useState('');
-  // An account with a username is shown by it in every team (#798): it is not asked for a name,
-  // and its own row offers no per-team rename. Without one the field starts empty, never the email.
-  const username = useMyUsername((s) => (user && s.userId === user.id ? s.username : null));
-  const myName = username ?? displayName;
+  // Left empty, your name in a new team is your username (#798), shown as the field's placeholder.
+  // It is never guessed from the email.
+  const username = useMyUsername(user?.id);
+  const myName = displayName.trim() || username || '';
 
   const selected = teams?.find((t) => t.id === selectedId) ?? null;
   const iAmOwner = Boolean(selected && user && selected.ownerId === user.id);
@@ -379,21 +379,19 @@ function Dialog() {
                 />
                 <span className="team-field-hint">What everyone in it sees the team called, such as a class, a crew or a channel.</span>
               </label>
-              {!username && (
-                <label className="team-field">
-                  <span>Your name, as teammates see it</span>
-                  <input
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="e.g. Ben Karlsson"
-                    data-testid="new-team-display-name"
-                  />
-                  <span className="team-field-hint">
-                    YOUR name, not the team’s: what teammates see beside your edits instead of your
-                    email. You can change it later in the member list.
-                  </span>
-                </label>
-              )}
+              <label className="team-field">
+                <span>Your name, as teammates see it</span>
+                <input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder={username ?? 'e.g. Ben Karlsson'}
+                  data-testid="new-team-display-name"
+                />
+                <span className="team-field-hint">
+                  YOUR name, not the team’s: what teammates see beside your edits instead of your
+                  email. You can change it later in the member list.
+                </span>
+              </label>
               <p className="hint" data-testid="new-team-explainer">
                 Next you get a link to send your teammates. As the team’s owner, the productions
                 it holds count toward your storage.
@@ -471,7 +469,8 @@ function Dialog() {
                 ) : (
                   <div className="team-member" key={m.userId}>
                     <span className="team-member-name">{m.displayName}</span>
-                    {m.userId === user?.id && !username && (
+                    {/* With a username the join name is not shown, so there is nothing to rename. */}
+                    {m.userId === user?.id && !m.username && (
                       <button
                         className="link-inline"
                         disabled={busy}
@@ -555,7 +554,7 @@ function Dialog() {
               <div className="spacer" />
               <button
                 className="primary"
-                disabled={busy || !newTeamName.trim() || !myName.trim()}
+                disabled={busy || !newTeamName.trim() || !myName}
                 onClick={() => void create()}
                 data-testid="create-team"
               >
