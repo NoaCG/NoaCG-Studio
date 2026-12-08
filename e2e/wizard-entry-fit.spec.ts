@@ -701,7 +701,8 @@ test('the Import card names the file types its own drop zone takes', async ({ pa
   // image/*, .svg, .html, .htm and .zip). It was named only on the AI card, so the one user who
   // arrives holding a finished graphic had to guess that the AI door - the door they have
   // every reason to avoid - was the way in.
-  await expect(page.locator('[data-entry="import-graphic"] .hint')).toContainText('.html or .zip');
+  // A stranger's OGraf package (a .zip) comes in by the same door, so the card names it too (#791).
+  await expect(page.locator('[data-entry="import-graphic"] .hint')).toContainText('.html, .zip and OGraf');
   // And SVG is named FIRST, because it is the import the Design step calls the best one - its
   // text layers arrive as fields on their own - and it is how artwork gets in for the September
   // goal. A card that says only "image" reads as the raster road to anyone holding a drawing.

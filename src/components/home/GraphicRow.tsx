@@ -4,6 +4,7 @@ import { syncSampleData } from '../../store/templateStore';
 import { useExportUi } from '../ExportWindow';
 import { deleteGraphic, duplicateGraphic, updateGraphic, type GraphicDoc } from '../../model/library';
 import { graphicKindLabel } from '../../model/types';
+import { libraryKind } from '../../model/foreignPackage';
 import { createShowNamedChecked } from '../../model/shows';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
 import { dropsOnAdd } from '../../control/addAgainDrops';
@@ -288,7 +289,7 @@ export default function GraphicRow({
             column, so repeating them here would print every value twice. */}
         {view === 'grid' && (
           <span className="muted">
-            {graphicKindLabel(g.type)}
+            {graphicKindLabel(libraryKind(g))}
             {' · '}
             {new Date(g.updatedAt).toLocaleDateString()}
           </span>
@@ -312,7 +313,7 @@ export default function GraphicRow({
       </div>
       {view === 'list' && (
         <>
-          <span className="lib-cell lib-cell-mono" data-testid="row-type">{graphicKindLabel(g.type)}</span>
+          <span className="lib-cell lib-cell-mono" data-testid="row-type">{graphicKindLabel(libraryKind(g))}</span>
           <span className="lib-cell lib-cell-mono" data-testid="row-edited">
             {new Date(g.updatedAt).toLocaleDateString()}
           </span>

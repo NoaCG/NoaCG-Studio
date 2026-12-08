@@ -41,8 +41,7 @@ import {
   type PlayoutSettings,
 } from '../../control/playoutLink';
 import { changeVmixOutput, type VmixOutputCommand, type VmixReplace } from '../../control/vmixSetup';
-import type { Resolution } from '../../model/types';
-import { DEFAULT_GRAPHICS_RESOLUTION } from '../../model/projectFormat';
+import { productionStage } from '../../model/foreignPackage';
 import { outputEmbedFileName, outputEmbedHtml } from '../../export/outputEmbed';
 import { loadGraphics, templateForSavedGraphic } from '../../model/library';
 import type { SavedGraphic } from '../../model/packets';
@@ -251,10 +250,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
   const downloadEmbed = () => {
     if (!outputUrl) return;
     const library = loadGraphics();
-    const resolution = show.graphics.reduce<Resolution>((r, g) => {
-      const res = templateForSavedGraphic(g, library).resolution;
-      return { width: Math.max(r.width, res.width), height: Math.max(r.height, res.height), label: r.label };
-    }, DEFAULT_GRAPHICS_RESOLUTION);
+    const resolution = productionStage(show.graphics.map((g) => templateForSavedGraphic(g, library)));
     const html = outputEmbedHtml({ production: show.name, outputUrl: browserOutputUrl ?? outputUrl, resolution });
     saveAs(new Blob([html], { type: 'text/html' }), outputEmbedFileName(show.name));
     // The file IS the output URL, so downloading it sets an output up exactly as copying the

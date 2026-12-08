@@ -192,8 +192,8 @@ export default function EntryStep({
               .html / .zip are named because the same drop zone takes a finished template
               (ImportDesignStep's `accept`), and this card is where its owner looks. */}
           <span className="hint">
-            SVG from Illustrator, no AI. Its text layers become fields. PNG, JPEG, .html or .zip
-            work too.
+            SVG from Illustrator, no AI. Its text layers become fields. PNG, JPEG, .html, .zip and
+            OGraf work too.
           </span>
         </button>
         <button className="wz-entry-card" disabled={pendingBlank} onClick={() => run(onAi)} data-entry="ai">

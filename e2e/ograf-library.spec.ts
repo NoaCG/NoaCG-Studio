@@ -8,6 +8,13 @@
 // covers: src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/export/registry.ts
 // covers: src/components/wizard/import/{ImportDesignStep.tsx,drop.ts}, src/components/ExportSurface.tsx
 // covers: e2e/fixtures/ograf-library/**
+// covers: src/output/foreignOgraf.ts, src/output/stage.ts, src/components/home/{GraphicRow.tsx,CueRundown.tsx}, src/components/home/sections/GraphicsSection.tsx
+// covers: src/components/wizard/steps/EntryStep.tsx
+//
+// FROM HOME TO A 720P OUTPUT (#791), the fourth test: a package written for the test in a third
+// party's shape (fixed 1920x1080 pixels) comes in through Home's "+ New graphic", is an "OGraf
+// package" in the library and the rundown, and on a 1280x720 output takes and leaves its layer with
+// its whole canvas on it, read from the picture's four corners.
 
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
@@ -52,7 +59,7 @@ async function dropZip(page: Page, name: string, buffer: Buffer) {
   await page.goto('/app#/new');
   await expect(page.locator('.wz-modal')).toBeVisible();
   await page.locator('[data-entry="import-graphic"]').click();
-  await page.locator('.wz-drop input[type="file"]').setInputFiles({ name, mimeType: 'application/zip', buffer });
+  await page.locator('.wz-drop input[type="file"]').setInputFiles({ name, mimeType: name.endsWith('.zip') ? 'application/zip' : 'text/plain', buffer });
 }
 
 /** Through the Export door: the window offers OGraf alone and the download is the package. */
@@ -229,6 +236,10 @@ test('malformed archives and escaping references are refused on the card with th
   const bomb = new Map<string, Buffer | string>(ok);
   bomb.set('data.bin', Buffer.alloc(17 * 1024 * 1024));
   cases.push(['bomb.zip', await zipOf(bomb, ''), /"data\.bin" is larger than 16 MB unpacked/]);
+  // A manifest that is not JSON: an OGraf package by its name, refused for what is wrong with it.
+  const broken = new Map<string, Buffer | string>(ok);
+  broken.set('manifest.ograf.json', '{ "id": "news-live-poll", ');
+  cases.push(['broken.zip', await zipOf(broken, ''), /manifest\.ograf\.json is not readable JSON/]);
   for (const [name, buffer, expected] of cases) {
     await dropZip(page, name, buffer);
     await expect(page.getByTestId('import-drop-error')).toContainText('This OGraf package cannot be imported.');
@@ -244,6 +255,10 @@ test('malformed archives and escaping references are refused on the card with th
   const evil = Buffer.from(bytes.toString('latin1').split('Q7z').join('../'), 'latin1');
   await dropZip(page, 'traversal.zip', evil);
   await expect(page.getByTestId('import-drop-error')).toContainText(/climbs out of the archive with "\.\."/);
+  // Not a graphic at all: refused in plain words, with nothing kept.
+  await dropZip(page, 'notes.txt', Buffer.from('running order, not a graphic'));
+  await expect(page.getByTestId('import-drop-error')).toContainText(/neither an image nor a template file/);
+  await expect(page.getByTestId('import-template-card')).toHaveCount(0);
 });
 
 const CREDENTIAL = `cap-e2e-${Math.random().toString(36).slice(2, 12)}`;
@@ -365,4 +380,147 @@ test('a hostile package held by the library is mounted from its verified bytes, 
   expect(returns).toEqual({ a: [{ call: 'mount', statusCode: 200 }], b: [{ call: 'mount', statusCode: 200 }], benign: [{ call: 'mount', statusCode: 200 }] });
   // The neighbour never obeyed the port and the play the hostile instances offered it: still off.
   await expect(page.frameLocator('iframe[title="benign"]').locator('.board')).toHaveAttribute('data-on', 'false');
+});
+
+/** The real /output shell with a stage of the given size that mounts one package from the bytes
+ *  the library verified, served under /__ograf-fit/ (the hostile test's harness, sized). */
+const FIT_HARNESS = `
+import { createOutputStage } from '/src/output/stage.ts';
+const q = new URLSearchParams(location.search);
+const packageBase = location.origin + '/__ograf-fit/';
+const manifest = await (await fetch(packageBase + q.get('manifest'))).json();
+const resolution = { width: Number(q.get('w')), height: Number(q.get('h')) };
+const stage = createOutputStage(document.body, { v: 1, resolution, graphics: [], cues: [] }, { foreign: [{ key: 'fit', layer: 20, packageBase, manifest, data: {} }] });
+window.__stage = stage;
+await stage.whenLoaded();
+window.__stageReady = true;
+`;
+
+test('from Home a stranger\'s 1080p package is an OGraf package in the library and rundown, and fills a 720p output whole', async ({ page }) => {
+  // In through Home's own door: + New graphic, then the import card, which names the format.
+  await page.goto('/app#/home');
+  await page.getByRole('button', { name: '+ New graphic', exact: true }).first().click();
+  await expect(page.locator('.wz-modal')).toBeVisible();
+  await expect(page.locator('[data-entry="import-graphic"]')).toContainText('.zip and OGraf work too');
+  await page.locator('[data-entry="import-graphic"]').click();
+  const files = packageFiles('stranger-1080');
+  await page.locator('.wz-drop input[type="file"]').setInputFiles({ name: 'full-frame.zip', mimeType: 'application/zip', buffer: await zipOf(files, 'full-frame/') });
+  await expect(page.getByTestId('import-template-package')).toHaveText('OGraf stranger-full-frame 1.0.0');
+  await expect(page.getByTestId('import-template-fields')).toContainText('Caption');
+  await page.locator('.wz-next').click();
+  await page.getByTestId('wz-finish-production').selectOption('new');
+  await page.getByTestId('wz-finish-production-name').fill('Fit walk');
+  await addToProductionFromFinish(page);
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });
+
+  // The rundown names its kind, not the placeholder type it is stored under.
+  await expect(page.getByTestId('cue-kind').first()).toHaveAttribute('aria-label', 'OGraf package · Full frame (third party)');
+
+  // The library: its row and its filter chip say what it is, beside a graphic of another kind.
+  await awaitDurableReady(page);
+  await page.evaluate(async () => {
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { error } = createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Own one', packageId: null });
+    if (error) throw new Error(error);
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+    await new Promise((r) => setTimeout(r));
+  });
+  await page.goto('/app#/home/graphics');
+  const row = page.locator('[data-testid^="graphic-row-"]', { hasText: 'Full frame (third party)' });
+  await expect(row).toContainText('OGraf package');
+  await expect(page.locator('.lib-type-chip', { hasText: 'OGraf packages' })).toBeVisible();
+  await page.locator('.lib-type-chip', { hasText: 'OGraf packages' }).click();
+  await expect(page.locator('[data-testid^="graphic-row-"]')).toHaveCount(1);
+  await expect(row).toBeVisible();
+
+  // Its stored bytes, verified, are what the output mounts.
+  const stored = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { verifyForeignPackage } = await __noacgImport('/src/model/foreignPackage.ts');
+    const g = loadShows().find((s) => s.name === 'Fit walk')!.graphics[0];
+    const check = await verifyForeignPackage(g.template);
+    if (!check.ok) throw new Error(check.reason);
+    return { resolution: g.template.resolution, files: [...check.files].map(([p, b]) => [p, [...b]] as [string, number[]]) };
+  });
+  expect([stored.resolution.width, stored.resolution.height]).toEqual([1920, 1080]);
+  const served = new Map(stored.files.map(([p, b]) => [p, Buffer.from(b)]));
+
+  // A 1280x720 output in a 1280x720 window: the stage is unscaled, so page pixels are output pixels.
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.route('**/ograf-fit/boot.js*', (route) => route.fulfill({ contentType: 'text/javascript', body: FIT_HARNESS }));
+  await page.route('**/ograf-fit/output*', async (route) => {
+    const real = await route.fetch({ url: new URL('/output?production=probe', route.request().url()).toString() });
+    const html = (await real.text()).replace(/<script type="module" src="\/src\/output\/main\.ts[^"]*"><\/script>/, '<script type="module" src="/ograf-fit/boot.js"></script>');
+    await route.fulfill({ contentType: 'text/html', body: html });
+  });
+  await page.route('**/__ograf-fit/**', (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname.slice('/__ograf-fit/'.length));
+    const body = served.get(path);
+    const headers = { 'access-control-allow-origin': '*' };
+    if (!body) return route.fulfill({ status: 404, headers, body: 'not in package' });
+    return route.fulfill({ status: 200, headers, contentType: TYPES[path.slice(path.lastIndexOf('.'))] ?? 'application/octet-stream', body });
+  });
+  await page.goto('/ograf-fit/output?w=1280&h=720&manifest=frame.ograf.json');
+  await page.waitForFunction(() => (window as unknown as { __stageReady?: boolean }).__stageReady === true, undefined, { timeout: 20_000 });
+
+  // Inside, the package lays out on the canvas it states and was told that canvas.
+  const inner = page.frameLocator('iframe[title="fit"]');
+  await expect(inner.locator('.frame')).toHaveAttribute('data-on', 'false', { timeout: 20_000 });
+  const laidOut = await page.frames().find((f) => f !== page.mainFrame())!.evaluate(() => {
+    const r = document.querySelector('.frame')!.getBoundingClientRect();
+    return { w: innerWidth, h: innerHeight, frame: [r.left, r.top, r.width, r.height] };
+  });
+  expect(laidOut).toEqual({ w: 1920, h: 1080, frame: [0, 0, 1920, 1080] });
+  // Outside, that canvas covers the 1280x720 layer exactly.
+  const frameBox = () => page.locator('iframe[title="fit"]').evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return [r.left, r.top, r.width, r.height];
+  });
+  expect(await frameBox()).toEqual([0, 0, 1280, 720]);
+
+  // Take: every corner of the picture shows its own colour, 80px squares at the output's corners.
+  const CORNERS = ['255,0,0', '0,255,0', '0,0,255', '255,255,0'];
+  const take = (msg: unknown) => page.evaluate((m) => (window as unknown as { __stage: { apply(g: string, m: unknown): void } }).__stage.apply('fit', m), msg);
+  await take({ t: 'play' });
+  await expect(inner.locator('.frame')).toHaveAttribute('data-on', 'true');
+  const corners = async () => {
+    const shot = await page.screenshot({ type: 'png' });
+    return page.evaluate(async (b64) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${b64}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const at = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data.slice(0, 3)).join(',');
+      // Just inside each square (it ends at 80px), and just outside it.
+      return {
+        size: [img.width, img.height],
+        inside: [at(76, 76), at(1203, 76), at(76, 643), at(1203, 643)],
+        outside: [at(84, 84), at(1195, 84), at(84, 635), at(1195, 635)],
+      };
+    }, shot.toString('base64'));
+  };
+  const on = await corners();
+  expect(on.size).toEqual([1280, 720]);
+  expect(on.inside).toEqual(CORNERS);
+  for (const c of on.outside) expect(CORNERS).not.toContain(c);
+
+  // The operator's size over the fit: half size about the canvas centre stays centred on the
+  // output, and taking the adjustment away puts the plain fit back, not the unfitted frame.
+  await take({ t: 'update', data: {}, appearance: { v: 1, frame: { dx: 0, dy: 0, s: 0.5, ox: 960, oy: 540 } } });
+  await expect.poll(frameBox).toEqual([320, 180, 640, 360]);
+  await take({ t: 'update', data: {}, appearance: { v: 1 } });
+  await expect.poll(frameBox).toEqual([0, 0, 1280, 720]);
+
+  // Out: the package leaves, and nothing of it stays in the picture.
+  await take({ t: 'stop' });
+  await expect(inner.locator('.frame')).toHaveAttribute('data-on', 'false');
+  const off = await corners();
+  for (const c of off.inside) expect(CORNERS).not.toContain(c);
 });

@@ -97,6 +97,8 @@ const PREFIX_KIND_LABELS: Record<string, string> = {
   'credits': 'End credits',
   'corner-bug': 'Bug',
   'versus': 'Versus',
+  // Not a TemplateType: an imported package's derived kind (model/foreignPackage.ts libraryKind).
+  'ograf-package': 'OGraf package',
 };
 
 /** The kind word for a TemplateType OR a detected code prefix; an unknown id humanises

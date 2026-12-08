@@ -37,7 +37,7 @@ import type { ControlMessage } from '../control/controlModel';
 import { frameCss, isIdentity, MEASURE_QUALIFY, readAppearance, styleKey, type AppliedAppearance } from '../control/cueAdjust';
 import { facesCss } from '../control/cueStyle';
 import { readTypedWire, typedValuesOf } from '../model/ografTyped';
-import { mountForeignOgraf, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
+import { fittedTransform, mountForeignOgraf, type ForeignFit, type ForeignOgrafLayer, type ForeignOgrafOptions, type ForeignOgrafSpec, type OgrafReturn } from './foreignOgraf';
 import { ografLoadData, type OgrafOutcome } from '../control/ografOutcome';
 import { UNKNOWN_REMOUNTED } from '../control/ografRecovery';
 import { heldList } from '../control/outputRecovery';
@@ -354,9 +354,10 @@ export function createOutputStage(
   /** THE FRAME TRANSFORM (playout adjustments): place and size live on the frame NoaCG owns, never
    *  in the document, so no template code, reset or snap can undo them. The applied record is
    *  written on the frame as `data-appearance`, what a test reads; the identity writes nothing. */
-  const paintAppearance = (iframe: HTMLIFrameElement, graphic: string) => {
+  const paintAppearance = (iframe: HTMLIFrameElement, graphic: string, fit: ForeignFit | null = null) => {
     const look = appearances.get(graphic);
-    const css = frameCss(look);
+    // A fitted package (foreignOgraf.ts) keeps its fit under any adjustment, and with none.
+    const css = fit ? { transform: fittedTransform(fit, look?.frame), origin: '0 0' } : frameCss(look);
     iframe.style.transform = css.transform;
     iframe.style.transformOrigin = css.origin;
     if (look) iframe.dataset.appearance = JSON.stringify(look);
@@ -711,12 +712,12 @@ export function createOutputStage(
   const attach = (key: string, layer: number, spec: OutputGraphicSpec, base: string, was: string | undefined, again = false): boolean => {
     // `load()` starts from the defaults its schema declares, so a Graphic that builds itself from
     // its data in `load()` has what its manifest says it starts with; a cue's values follow on Take.
-    if (!mountSpec({ key, layer, packageBase: base, manifest: spec.ograf?.manifest, data: ografLoadData(spec.ograf?.manifest) }, again)) return false;
+    if (!mountSpec({ key, layer, packageBase: base, manifest: spec.ograf?.manifest, data: ografLoadData(spec.ograf?.manifest), canvas: spec.resolution }, again)) return false;
     servedFrom.set(key, { layer, spec, base });
     lost.delete(key);
     sentCall.delete(key);
     const layerNow = foreign.get(key)!;
-    paintAppearance(layerNow.frame, key);
+    paintAppearance(layerNow.frame, key, layerNow.fit);
     let on = false;
     acts.set(key, 0);
     // Nothing is said until the Graphic answers its `load()`: a frame built is not a package loaded.
@@ -1019,7 +1020,7 @@ export function createOutputStage(
         if (look) {
           if (look.frame) appearances.set(graphic, { v: 1, frame: look.frame });
           else appearances.delete(graphic);
-          if (foreignLayer) paintAppearance(foreignLayer.frame, graphic);
+          if (foreignLayer) paintAppearance(foreignLayer.frame, graphic, foreignLayer.fit);
         }
       }
       if (msg.t === 'update') {

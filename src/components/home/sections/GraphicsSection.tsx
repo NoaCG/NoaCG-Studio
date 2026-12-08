@@ -13,6 +13,7 @@ import { raiseStorageAlert } from '../../../store/storageAlert';
 import { loadPrefs, savePrefs } from '../../../model/prefs';
 import { commitDurableWrites } from '../../../model/durableStore';
 import { graphicKindLabel, type TemplateType } from '../../../model/types';
+import { libraryKind } from '../../../model/foreignPackage';
 import { ownGraphic, ownLibrarySource, type LibrarySource } from '../../../community/librarySource';
 import { useAuthState } from '../../auth/useAuthState';
 import SubmitPackSheet from '../../community/SubmitPackSheet';
@@ -38,8 +39,8 @@ const TYPE_PLURAL: Partial<Record<TemplateType, string>> = {
 /** The filter chip's word: the SAME kind vocabulary the rows show (model/types.ts
  *  graphicKindLabel), pluralised — a chip saying "Countdowns" over rows saying "Timer"
  *  would be two words for one kind on one screen. */
-function typeLabel(type: TemplateType): string {
-  const named = TYPE_PLURAL[type];
+function typeLabel(type: string): string {
+  const named = TYPE_PLURAL[type as TemplateType];
   if (named) return named;
   const label = graphicKindLabel(type);
   const last = label.split(' ').pop() ?? label;
@@ -119,7 +120,7 @@ export default function GraphicsSection({
   const [folderFilter, setFolderFilter] = useState<string | null>(null);
   /** null = every type. The chips are DERIVED from the library, so only types someone
    *  actually has appear - a fixed strip would offer 24 filters, most of them empty. */
-  const [typeFilter, setTypeFilter] = useState<TemplateType | null>(null);
+  const [typeFilter, setTypeFilter] = useState<string | null>(null);
   const [sort, setSort] = useState<SortKey>('newest');
   /** A search is a question about the WHOLE library, so it dissolves the grouping for as long
    *  as it stands — otherwise the answer to "where is Strap B" is "not here" whenever Strap B
@@ -130,8 +131,12 @@ export default function GraphicsSection({
    *  for exactly as long as it stands, and every row then says which folder it came from. */
   const flat = searching || productionFilter !== null;
   const types = useMemo(() => {
-    const counts = new Map<TemplateType, number>();
-    for (const g of graphics) counts.set(g.type, (counts.get(g.type) ?? 0) + 1);
+    // Kinds, not raw types: an imported OGraf package is its own chip (model/foreignPackage.ts).
+    const counts = new Map<string, number>();
+    for (const g of graphics) {
+      const kind = libraryKind(g);
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
     return [...counts].sort((a, b) => b[1] - a[1] || typeLabel(a[0]).localeCompare(typeLabel(b[0])));
   }, [graphics]);
   // A TYPE CHIP CANNOT OUTLIVE ITS OWN STRIP. The chips are derived from what is left after the
@@ -150,7 +155,7 @@ export default function GraphicsSection({
   /** Everything the TYPE chips leave standing. Both the folder counts and the list read this
    *  one set, so a folder can never advertise more graphics than opening it shows. */
   const typed = useMemo(
-    () => (typeFilter ? graphics.filter((g) => g.type === typeFilter) : graphics),
+    () => (typeFilter ? graphics.filter((g) => libraryKind(g) === typeFilter) : graphics),
     [graphics, typeFilter],
   );
   /** What the item area lists: the current folder's graphics, or — at the root — only the

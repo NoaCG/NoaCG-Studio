@@ -33,8 +33,7 @@ import type { Movable, Place } from '../../model/showFolders';
 import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRows';
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
 import { canAuthorAccount, commitDurableWrites } from '../../model/durableStore';
-import type { Resolution } from '../../model/types';
-import { DEFAULT_GRAPHICS_RESOLUTION } from '../../model/projectFormat';
+import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
 import { serverCueLive, type ServerOnAir } from '../../control/serverPlayout';
 import { addReadyGraphicToShow as addGraphicToShow } from '../../control/productionAdmission';
@@ -185,10 +184,7 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     const { existing, name } = pictureUploadTarget(show.graphics, library.map((d) => d.name), PICTURE_GRAPHIC_NAME);
     // The stage the pictures are drawn on, derived the way the output payload derives it, so an
     // upload into a 4K production keeps 4K pixels instead of being capped at 1080.
-    const stage = show.graphics.reduce<Resolution>((r, g) => {
-      const res = templateForSavedGraphic(g, library).resolution;
-      return { width: Math.max(r.width, res.width), height: Math.max(r.height, res.height), label: r.label };
-    }, DEFAULT_GRAPHICS_RESOLUTION);
+    const stage = productionStage(show.graphics.map((g) => templateForSavedGraphic(g, library)));
     let template = existing ? existing.template : { ...createPictureTemplate('', stage), name };
     const room = MAX_PICTURES - template.assets.length;
     if (room <= 0) {
