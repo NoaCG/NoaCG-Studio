@@ -24,18 +24,27 @@
 // slug the very same page already holds, which can play, stop and clear graphics. It grants no
 // capability the operator does not already have.
 
-import { getSignedInSupabase, getSupabase } from '../backend/supabase';
+import { getSupabase, NO_SESSION, sessionState } from '../backend/supabase';
 import { boundPressFailure, rpcFailure, type BoundPressFailure } from './failedSends';
 
 export type { BoundPressFailure };
 
-/** The owner's own data key for a production, or null (not published, no backend, not owner). */
+/**
+ * The owner's own data key for a production, or null when there is none: no backend, signed out,
+ * not the owner (the row is not visible), or not published. THROWS when it could not tell (#3186):
+ * a session the library could not refresh (#3130) or a read that failed. That answer is unknown,
+ * not "no key", and a published production must not go local on it.
+ */
 export async function productionDataKey(showId: string): Promise<string | null> {
-  const sb = await getSignedInSupabase();
-  // Signed out there is no owner to read it (#2800).
+  const sb = await getSupabase();
   if (!sb) return null;
+  const state = await sessionState(sb);
+  // Signed out there is no owner to read it (#2800).
+  if (state === 'none') return null;
+  if (state === 'lost') throw new Error(NO_SESSION);
   const { data, error } = await sb.from('control_shows').select('data_key').eq('id', showId).maybeSingle();
-  if (error || !data) return null;
+  if (error) throw new Error(error.message || 'The data key could not be read.');
+  if (!data) return null;
   return ((data as { data_key: string | null }).data_key ?? null) || null;
 }
 

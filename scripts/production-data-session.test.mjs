@@ -193,6 +193,87 @@ test('a published production whose key read finds none is dispatched here', asyn
   assert.equal(t.sent.length, 1);
 });
 
+test('an edit made before the key answers reaches the server tree once it does, and never the local copy (#3186)', async () => {
+  const t = setup({ local: { 'prod-1': { home: 9 } } });
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 3 });
+  t.data.setLiveData({ home: 3, away: 1 });
+  assert.deepEqual(t.session.data.get().liveData, { home: 3, away: 1 }, 'the edit is on screen at once');
+  assert.deepEqual(t.calls.saved, [], 'a published production\'s edit is not saved locally');
+  assert.deepEqual(t.calls.patched, [], 'nothing is sent before the key is known');
+  dispatchNow(t, bindings);
+  assert.deepEqual(t.sent, []);
+
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { home: 3, away: 1 }, 'prod-1']], 'both edits go as one PATCH once the key reads');
+  t.answers.fetches[0].resolve({ data: { home: 3, away: 1, clock: '12:00' } });
+  t.answers.patches[0].resolve({ home: 3, away: 1, clock: '12:00' });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { home: 3, away: 1, clock: '12:00' });
+  assert.deepEqual(t.calls.saved, []);
+  assert.deepEqual(t.calls.notes, [], 'a key that answers in time says nothing');
+});
+
+test('a key read that cannot tell is read again, the key stays unknown meanwhile, and the held edit goes once it reads (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 2 });
+  t.answers.keys[0].reject(new Error('Reconnecting to the account. This retries by itself.'));
+  await flush();
+  assert.equal(t.session.data.get().dataKey, undefined, 'could not read is unknown, never "no key"');
+  assert.deepEqual(t.calls.notes, ['Production data not saved yet: Reconnecting to the account. This retries by itself.']);
+  assert.deepEqual(t.calls.keyReads, ['prod-1']);
+
+  // A lease write's tree while the edit is held keeps the edit on screen and the server's paths.
+  t.data.holdServerTree('slug-1', { home: 0, clock: '11:00' });
+  assert.deepEqual(t.session.data.get().liveData, { home: 2, clock: '11:00' });
+  t.data.setLiveData({ home: 2, clock: '11:00', away: 5 });
+
+  await t.tick(1_000);
+  assert.deepEqual(t.calls.keyReads, ['prod-1', 'prod-1'], 'read again after a second');
+  t.answers.keys[1].reject(new Error('network'));
+  await flush();
+  await t.tick(1_999);
+  assert.equal(t.calls.keyReads.length, 2, 'the wait doubles');
+  await t.tick(1);
+  assert.equal(t.calls.keyReads.length, 3);
+  assert.equal(t.calls.notes.length, 1, 'said once');
+  assert.deepEqual(t.calls.patched, []);
+  assert.deepEqual(t.calls.saved, []);
+
+  t.answers.keys[2].resolve('key-1');
+  await flush();
+  assert.equal(t.session.data.get().dataKey, 'key-1');
+  assert.deepEqual(t.calls.patched, [['key-1', { home: 2, away: 5 }, 'prod-1']], 'only the operator\'s paths go, never the server\'s clock');
+  await t.tick(60_000);
+  assert.equal(t.calls.keyReads.length, 3, 'a key that read is not read again');
+});
+
+test('a real "no key" keeps the held edit local as today; a mode change drops it and stops the reads (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 4 });
+  t.answers.keys[0].resolve(null);
+  await flush();
+  assert.equal(t.session.data.get().dataKey, null);
+  assert.deepEqual(t.calls.saved, [['prod-1', { home: 4 }]], 'the edit is saved locally');
+  assert.deepEqual(t.calls.patched, []);
+  dispatchNow(t, { Score: { f0: 'home' } });
+  assert.deepEqual(t.sent[0].batches, [[{ graphic: 'Score', msg: { t: 'update', data: { f0: '4' } } }]]);
+
+  const u = setup();
+  u.data.published('slug-1');
+  u.data.setLiveData({ home: 1 });
+  u.answers.keys[0].reject(new Error('network'));
+  await flush();
+  u.data.published(null);
+  await u.tick(60_000);
+  assert.deepEqual(u.calls.keyReads, ['prod-1'], 'an ended mode reads no more');
+  assert.deepEqual(u.calls.patched, []);
+  assert.deepEqual(u.calls.saved, [], 'a held edit from the ended mode is not saved anywhere');
+});
+
 test('no backend: a published production reads no key and is local', () => {
   const t = setup({ backendConfigured: false });
   t.data.published('slug-1');

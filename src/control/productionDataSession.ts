@@ -26,6 +26,10 @@ import type { DataPart, PlayoutSession } from './playoutSession';
  *  again: a minute, so a republish that binds it resumes it without a reload. */
 const UNBOUND_RETRY_MS = 60_000;
 
+/** A key read that could not tell is read again after this wait, doubling up to the ceiling. */
+export const KEY_RETRY_MS = 1_000;
+export const KEY_RETRY_MAX_MS = 30_000;
+
 /** THE BOUND-PRESS QUEUE (#2617; docs/work-specs/live-publishing/evidence/fix-2617.md R1 to R11).
  *  At most this many presses ride one call. */
 export const PRESS_BATCH = 50;
@@ -154,6 +158,19 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   let unbound = new Map<string, number>();
   /** Which of them the operator has been told about, so the note is said once a mode. */
   let noted = new Set<string>();
+  /** THE OWNER'S EDITS WHILE A PUBLISHED PRODUCTION'S KEY IS UNKNOWN (#3186): one merge patch of
+   *  every edit made since the mode began, sent once the key reads, saved locally only on a real "no
+   *  key". A patch, not a tree, so a server tree that arrives meanwhile keeps its own paths and
+   *  only the operator's go out. */
+  let heldEdit: JsonObject | null = null;
+  /** Why the key read could not tell, once it has failed this mode; and whether that was said. */
+  let keyTrouble: string | null = null;
+  let heldNoted = false;
+  const noteHeld = () => {
+    if (!heldEdit || keyTrouble === null || heldNoted || !session.alive()) return;
+    heldNoted = true;
+    io.note(`Production data not saved yet: ${keyTrouble}`);
+  };
 
   const write = (from: number, given: Partial<DataPart>) => {
     if (from !== mode) return;
@@ -183,7 +200,8 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   const hold = (from: number, n: number, patch: Partial<DataPart>) => {
     if (from !== mode || n < held) return;
     held = n;
-    write(from, patch);
+    // A server tree that arrives while an edit is held keeps the edit on screen (#3186).
+    write(from, heldEdit && patch.liveData ? { ...patch, liveData: applyPatch(patch.liveData, heldEdit), optimistic: true } : patch);
   };
   /** A write's answer: held when it is the newest, else read again (see above). */
   const answered = (from: number, n: number, tree: JsonObject) => {
@@ -204,6 +222,20 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     } finally {
       reading -= 1;
     }
+  };
+
+  /** The owner's edit on the key road: optimistic, the answer held, a failure said and re-read. */
+  const ownerPatch = (from: number, key: string, patch: JsonObject, shown: JsonObject) => {
+    const n = ++asked;
+    hold(from, n, { liveData: shown, optimistic: true });
+    void io
+      .patchProductionData(key, patch, session.key)
+      .then((server) => answered(from, n, server as JsonObject))
+      .catch((error: Error) => {
+        if (!session.alive()) return;
+        io.note(`Production data not saved: ${error.message}`);
+        void refresh();
+      });
   };
 
   /** An unpublished production's tree change: this page's tree and localStorage, at once. */
@@ -466,6 +498,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       lastResolved = {};
       unbound = new Map();
       noted = new Set();
+      heldEdit = null;
+      keyTrouble = null;
+      heldNoted = false;
       write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
 
       // THE LIVE TREE, WRITTEN IN ANOTHER TAB. The Data workspace opens in its own browser tab, and
@@ -474,13 +509,39 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // exactly the ones that need telling. Published, the server's copy is the authority and the
       // API answer is what this page holds.
       const stopStorage = local ? io.onStorage(() => write(from, { liveData: io.loadLiveData(id) })) : () => {};
-      if (readsKey) {
-        void io.productionDataKey(id).then((key) => {
-          write(from, { dataKey: key });
-          if (from === mode && key) void refresh();
-        });
-      }
+      // A read that could not tell (#3186: a session that did not refresh, a failed request) leaves
+      // the key unknown and reads again; only a real answer, a key or none, settles the mode.
+      let retry = () => {};
+      let wait = 0;
+      const readKey = () => {
+        if (from !== mode || !session.alive()) return;
+        io.productionDataKey(id).then(
+          (key) => {
+            if (from !== mode) return;
+            const edit = heldEdit;
+            heldEdit = null;
+            write(from, { dataKey: key });
+            if (key) {
+              if (edit) ownerPatch(from, key, edit, part.get().liveData);
+              void refresh();
+            } else if (edit) {
+              // A real "no key": the edit is the local write it always was.
+              write(from, { optimistic: false });
+              io.saveLiveData(id, part.get().liveData);
+            }
+          },
+          (error: Error) => {
+            if (from !== mode || !session.alive()) return;
+            keyTrouble = error?.message || 'the data key could not be read.';
+            noteHeld();
+            wait = wait ? Math.min(wait * 2, KEY_RETRY_MAX_MS) : KEY_RETRY_MS;
+            retry = after(wait, readKey);
+          },
+        );
+      };
+      if (readsKey) readKey();
       const end = () => {
+        retry();
         stopStorage();
         if (from === mode) mode += 1;
       };
@@ -502,6 +563,14 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     setLiveData: (next) => {
       const from = mode;
       const { liveData: before, dataKey } = part.get();
+      // Published with the key not yet known (#3186): held, on screen, and sent once the key reads.
+      if (dataKey === undefined && slug !== null && io.backendConfigured) {
+        const patch = replacementPatch(before, next);
+        if (Object.keys(patch).length > 0) heldEdit = composePatch(heldEdit ?? {}, patch);
+        write(from, { liveData: next, optimistic: heldEdit !== null });
+        noteHeld();
+        return;
+      }
       if (!dataKey) {
         write(from, { liveData: next });
         io.saveLiveData(session.key, next);
@@ -516,16 +585,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
         write(from, { liveData: next });
         return;
       }
-      const n = ++asked;
-      hold(from, n, { liveData: next, optimistic: true });
-      void io
-        .patchProductionData(dataKey, patch, session.key)
-        .then((server) => answered(from, n, server as JsonObject))
-        .catch((error: Error) => {
-          if (!session.alive()) return;
-          io.note(`Production data not saved: ${error.message}`);
-          void refresh();
-        });
+      ownerPatch(from, dataKey, patch, next);
     },
 
     /**
@@ -644,6 +704,17 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       void send([graphics.map((graphic) => ({ graphic, msg: { t: 'update' as const, data: changes[graphic] } }))], 'Data');
     },
   };
+}
+
+/** Two merge patches as one: `later` applied after `earlier`. */
+function composePatch(earlier: JsonObject, later: JsonObject): JsonObject {
+  const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+  const out = { ...earlier };
+  for (const [key, value] of Object.entries(later)) {
+    const prior = out[key];
+    out[key] = isObject(value) && isObject(prior) ? composePatch(prior, value) : value;
+  }
+  return out;
 }
 
 /** A merge patch without one of its paths, and without the branches that leaves empty: an empty
