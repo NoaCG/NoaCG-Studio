@@ -1633,6 +1633,44 @@ test('imported countdown: the take starts it, and the operator holds, resumes an
   await dark('expired');
 });
 
+test('imported countdown can wait for Start: the Take shows the full length, Start begins the count, and a new Take waits again (#785)', async ({ page }) => {
+  // The owner's walk asked for "a countdown with an optional manual start". The box arms the clock
+  // group in `armed`, so the Take lands the board at its full length and nothing counts until the
+  // operator presses Start. Read off the renderer, held for over a second, because a clock that
+  // restarted would also read 5:00 for one frame.
+  await openImportDoor(page, TIMER_SVG);
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('timer');
+  const manual = page.getByTestId('map-svg-timer-manual');
+  await expect(manual).not.toBeChecked();
+  await manual.check();
+  await expect(page.getByTestId('map-svg-timer-how')).toContainText('the count starts when you press Start');
+  await expect(page.locator('.wz-sec-head', { has: page.getByTestId('map-svg-why-behaviour') })).toContainText('it waits for Start, and you hold it');
+  await intoProduction(page, 'Held timer', 'Quiz night');
+  await settleDurableWrites(page);
+
+  const air = page.frameLocator('[data-testid="program-stage"] iframe');
+  const readout = air.locator('.imported-design-clock');
+  const held = async () => {
+    await expect(readout).toHaveText('5:00');
+    await page.waitForTimeout(1500);
+    await expect(readout).toHaveText('5:00');
+  };
+
+  await page.getByTestId('verb-take').click();
+  await expect(page.getByTestId('action-log')).toContainText('Took');
+  await held();
+  await page.getByTestId('cue-action-start').click();
+  await expect(readout).not.toHaveText('5:00', { timeout: 4000 });
+
+  // Out and a new Take: the board waits again rather than carrying the last run's count.
+  await page.getByTestId('verb-out').click();
+  await expect(page.getByTestId('action-log')).toContainText('Out');
+  await page.getByTestId('verb-take').click();
+  await held();
+  await page.getByTestId('cue-action-start').click();
+  await expect(readout).not.toHaveText('5:00', { timeout: 4000 });
+});
+
 test('imported countdown: changing your mind puts the clock layer back to plain text', async ({ page }) => {
   // THE ARMING HAS TO BE SYMMETRIC OR IT IS A TRAP, and nothing downstream would catch it: whether
   // a layer ticks is read off the ROW, never off the behaviour (`draftToOptions`, then

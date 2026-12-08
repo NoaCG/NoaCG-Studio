@@ -170,6 +170,9 @@ export interface RecipePath {
   steps?: RecipePathStep[];
   /** Calls the exit runs at time 0 (the speaking timer's engine stops its clocks off air). */
   exitCalls?: string[];
+  /** The entrance does NOT start the clock (a countdown that waits for Start): the `startClock`
+   *  the assembler appends to the entrance is dropped. */
+  holdClock?: boolean;
 }
 
 /** What a recipe's declaration functions are handed. */

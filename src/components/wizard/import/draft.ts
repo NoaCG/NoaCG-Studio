@@ -454,6 +454,8 @@ export interface SvgTimerDraft {
   paused: string;
   /** Group candidate id of the plate for the moment it runs out. */
   expired: string;
+  /** The Take shows the full length and Start begins the count. Absent: it starts on the Take. */
+  manualStart?: boolean;
 }
 
 /** An empty timer binding — one place, so the step's seed and the proposal agree. */
@@ -1433,6 +1435,12 @@ export function svgClockWithFold(clock: SvgClockDraft, at: number, now: number):
   return r.kind === 'resolved' && !r.expired ? { ...clock, target: formatClockTarget(r), targetProposed: r.proposed } : null;
 }
 
+/** What a behaviour does, in the words the summaries print: the recipe's own verbs, except a
+ *  countdown that waits for Start, whose Take does not start it. */
+export function behaviourVerbs(behaviour: SvgBehaviourDraft, verbs: string): string {
+  return behaviour.kind === 'timer' && behaviour.manualStart ? 'it waits for Start, and you hold it' : verbs;
+}
+
 /** One line saying what the graphic DOES, for the Finish step and the mapping step's summary. */
 export function behaviourSummary(draft: SvgImportDraft): string {
   const parts: string[] = [];
@@ -1440,7 +1448,7 @@ export function behaviourSummary(draft: SvgImportDraft): string {
   if (behaviour) {
     const recipeId = behaviour.kind === 'poll' ? 'vote' : behaviour.kind === 'timer' ? 'countdown' : behaviour.kind === 'recipe' ? behaviour.recipe : behaviour.kind;
     const words = BEHAVIOUR_WORDS[recipeId];
-    parts.push(words ? `${words.name.toLowerCase()}: ${words.verbs}` : behaviour.kind);
+    parts.push(words ? `${words.name.toLowerCase()}: ${behaviourVerbs(behaviour, words.verbs)}` : behaviour.kind);
     if (behaviour.kind === 'quiz') {
       // The moments a quiz can show, and how many the designer drew - the rest wear NoaCG's own
       // look (docs/SVG_STATES_FROM_ARTWORK.md §5.2 asked for exactly this row).
@@ -1500,6 +1508,7 @@ function svgBehaviourOption(draft: SvgImportDraft): DesignSvgBehaviour | null {
       warning: behaviour.warning || undefined,
       paused: behaviour.paused || undefined,
       expired: behaviour.expired || undefined,
+      ...(behaviour.manualStart ? { options: { manualStart: true } } : {}),
     };
   }
   // The SAME list `svgDesignOptions` mints field ids from: ticked, less the layers the behaviour

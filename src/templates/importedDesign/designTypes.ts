@@ -378,6 +378,9 @@ export interface DesignSvgTimerBehaviour {
   paused?: string;
   /** The drawn TIME UP plate, shown once the count reaches zero. */
   expired?: string;
+  /** `manualStart`: the Take shows the full length and Start begins the count. Absent on every
+   *  countdown made before, which starts on the Take as it always did. */
+  options?: { manualStart?: boolean };
 }
 
 /** A switch or a choice on the artwork's own hidden layers (docs/SVG_BEHAVIOUR_PLAN.md §7c). */

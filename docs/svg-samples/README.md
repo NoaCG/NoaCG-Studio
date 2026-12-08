@@ -48,7 +48,7 @@ correct on purpose, they are pretty on purpose, and a reader is meant to open on
 | `esports-score.svg` | Esports scorebug | repeated drawn states that name their row arrive already bound |
 | `results-board.svg` | Results board | many rows mean systematic names, plus one drawn state for the leader |
 | `reveal.svg` | Reveal | the reveal is a state the designer draws, not a colour the software invents |
-| `poll.svg` | Live vote | percentages are number fields and the bars are artwork |
+| `poll.svg` | Live vote | each bar is drawn at full length and named `Bar 1` to `Bar 4`, so the room's votes move it |
 | `audience.svg` | Audience question | the question is ONE layer with a break in it, and there is vertical room for NoaCG to re-wrap it into |
 | `stream-notification.svg` | Stream notification | an event toast is a floating object, and its event kind is a field too |
 
@@ -85,7 +85,7 @@ infographic          pass     1920x1080       10    4      0     0     0       3
 lower-third          pass     1920x1080        3    0      0     0     0       2       2
 matchup              pass     1920x1080        4    0      0     0     0       4       4
 outlined-title       pass     1920x1080        1    0      0     0     1       1       2
-poll                 pass     1920x1080        9    4      0     0     0       5      12
+poll                 pass     1920x1080       10    4      0     0     0       5      14
 public-info          pass     1920x1080        4    0      0     0     0       2       3
 quiz-board           pass     1920x1080        5    0      0     0     0      19       6
 results-board        pass     1920x1080       21   12      0     0     0       4      10

@@ -14,6 +14,7 @@ import type {
 import {
   armTimerClock,
   behaviourBindingGaps,
+  behaviourVerbs,
   disarmTimerClock,
   emptyPollRow,
   emptyRecipeRow,
@@ -357,7 +358,7 @@ function CreditsPreviewItem({ item, beside, first, title }: { item: CreditsListI
 
 function behaviourSummaryLine(b: SvgBehaviourDraft): string {
   const words = BEHAVIOUR_WORDS[recipeIdOf(b)];
-  return words ? `${behaviourNoun(b)}: ${words.verbs}` : recipeIdOf(b);
+  return words ? `${behaviourNoun(b)}: ${behaviourVerbs(b, words.verbs)}` : recipeIdOf(b);
 }
 
 /** A recipe's OPTIONS as checkboxes - the first customization rung (docs/SVG_BEHAVIOUR_PLAN.md
@@ -1372,10 +1373,25 @@ export default function BehaviourSection({
                   (docs/BEHAVIOUR_SURVEY.md); "starts on air" is the owner ruling this behaviour
                   was built to (the retired owner rulings, operator-stories-2026-08-27). */}
               <p className="hint" data-testid="map-svg-timer-how">
-                The count starts when you Take the graphic, and holds at 0:00 until you take it
-                out. The control page gets Start, Pause and Reset, and the length in minutes is a
-                field you can correct on air.
+                {timer.manualStart
+                  ? 'The Take shows the full length, and the count starts when you press Start. A playout that can only Take and Out never starts it.'
+                  : 'The count starts when you Take the graphic.'}{' '}
+                It holds at 0:00 until you take it out. The control page gets Start, Pause and
+                Reset, and the length in minutes is a field you can correct on air.
               </p>
+              <label className="save-field">
+                <input
+                  type="checkbox"
+                  checked={timer.manualStart === true}
+                  onChange={(e) => {
+                    const { manualStart: _manualStart, ...rest } = timer;
+                    void _manualStart;
+                    onDraft({ svgBehaviour: e.target.checked ? { ...rest, manualStart: true } : rest });
+                  }}
+                  data-testid="map-svg-timer-manual"
+                />
+                <span>Wait for Start</span>
+              </label>
               <p className="hint">
                 Every layer below is optional. Leave one out and nothing extra shows, and the
                 clock still starts, holds and resets.
