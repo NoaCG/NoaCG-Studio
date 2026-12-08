@@ -1,6 +1,6 @@
 // gate: factory
 // needs: browser
-// guards: src/templates/**, src/preview/composeDocument.ts, src/blocks/animMigration.ts
+// guards: src/templates/**, src/preview/composeDocument.ts, src/preview/simulatorRuntime.ts, src/blocks/animMigration.ts
 //
 // A SECOND STOP NEVER FREEZES A GRAPHIC ON AIR (issue #759).
 //
@@ -27,6 +27,11 @@
 // (blocks/animMigration.ts), so a few designs also run with the guard taken back out of their code,
 // the way a saved one reads, and must still exit cleanly.
 //
+// A REST BETWEEN TAKES KEEPS DRAWN SVG TRANSFORMS. A host rests a graphic between cues through its
+// snap, and the editor's monitor through its own reset; both clear every element with GSAP, which
+// from the second clear on removes an SVG element's transform attribute. A small graphic no catalog
+// design is like is taken three times with a rest after each Out, through both resets.
+//
 // Text is not compared: a time-of-day readout reads `new Date()`, which the driven clock leaves
 // real, and a frozen exit shows in opacity, visibility and transforms anyway.
 import test from 'node:test';
@@ -41,6 +46,7 @@ const SPECS = [
   { entry: fileURLToPath(new URL('../src/templates/catalog.ts', import.meta.url)), globalName: 'NOACG_CATALOG' },
   { entry: fileURLToPath(new URL('../src/preview/composeDocument.ts', import.meta.url)), globalName: 'NOACG_COMPOSE' },
   { entry: fileURLToPath(new URL('../src/templates/shared/animRuntime.ts', import.meta.url)), globalName: 'NOACG_ANIM_RUNTIME' },
+  { entry: fileURLToPath(new URL('../src/preview/simulatorRuntime.ts', import.meta.url)), globalName: 'NOACG_SIM' },
 ];
 
 /** Long enough for every catalog entrance to land and every exit to finish. */
@@ -167,6 +173,54 @@ const OUT_RESIDUE_PROBE = async () => {
   return read;
 };
 
+/** Artwork whose markup places its groups with transform attributes: two no cue touches, one the
+ *  entrance moves, one drawn turned about an origin its stylesheet gives it, one a cue turns about
+ *  such an origin, and one the design's own code places between Takes. Taken three times with a reset after each Out, the way a host rests
+ *  a graphic: once through the graphic's own snap, once through the preview's reset. Runs in the
+ *  browser. */
+const DRAWN_TRANSFORM_PROBE = async () => {
+  const ids = ['still', 'twin', 'moved', 'spun', 'turned', 'placed'];
+  const data = { version: 2, root: '.probe', speed: 1, steps: [
+    { name: 'In', duration: 0.4, ease: 'none', layers: { '#moved': { x: [{ time: 0, value: -50 }, { time: 0.4, value: 20 }], rotation: [{ time: 0, value: 0 }, { time: 0.4, value: 20 }] }, '#turned': { rotation: [{ time: 0, value: 0 }, { time: 0.4, value: 45 }] } } },
+    { name: 'Out', duration: 0.4, ease: 'none', layers: {} },
+  ] };
+  const square = '<rect width="40" height="40" fill="#fff"/>';
+  const template = {
+    html: '<div class="probe"><svg width="800" height="400">'
+      + `<g id="still" transform="translate(400 200) scale(0.8)">${square}</g>`
+      + `<g id="twin" transform="translate(400 200) scale(0.8)"><rect x="60" width="40" height="40" fill="#fff"/></g>`
+      + `<g id="moved" transform="translate(100 40) scale(0.5)">${square}</g>`
+      + `<g id="spun" transform="rotate(30)"><rect x="600" y="100" width="40" height="40" fill="#fff"/></g>`
+      + `<g id="turned" transform="translate(0 200)"><rect x="200" y="0" width="60" height="20" fill="#fff"/></g>`
+      + `<g id="placed" transform="translate(20 300)">${square}</g>`
+      + '</svg></div>',
+    css: '.probe { opacity: 0; } #spun { transform-origin: 620px 120px; } #turned { transform-origin: 230px 10px; }', fields: [], assets: [], fps: 25, settings: {}, resolution: { width: 800, height: 400 },
+    js: window.NOACG_ANIM_RUNTIME.emitAnimRegion(data) + '\nfunction play() { return buildInTimeline(); }\nfunction stop() { return buildOutTimeline(); }\n',
+  };
+  const read = (w) => Object.fromEntries(ids.map((id) => {
+    const el = w.document.getElementById(id), r = el.getBoundingClientRect();
+    return [id, { transform: el.getAttribute('transform'), box: [r.x, r.y, r.width, r.height].map(Math.round).join(' ') }];
+  }));
+  const session = async (rest) => {
+    const w = await window.__mountDesign(template);
+    const drawn = read(w), takes = [];
+    for (let take = 0; take < 3; take++) {
+      w.play(); w.__advance(1000);
+      takes.push(read(w));
+      w.stop(); w.__advance(1000);
+      if (take === 1) w.document.getElementById('placed').setAttribute('transform', 'translate(300 250)');
+      rest(w);
+    }
+    return { drawn, takes, rested: read(w) };
+  };
+  const results = {
+    snap: await session((w) => w.noacgSnap(null)),
+    preview: await session((w) => { window.NOACG_SIM.killAllTimelines(w); window.NOACG_SIM.resetGraphicInline(w); }),
+  };
+  document.getElementById('fx')?.remove();
+  return results;
+};
+
 const { ids: only } = parseOnly(process.argv.slice(2));
 
 const started = Date.now();
@@ -186,7 +240,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   for (const id of SAVED_BEFORE_FIX) {
     if (ids.includes(id)) saved.push({ ...(await run(id, { source: GUARD_LINE.source, flags: GUARD_LINE.flags })), id: `${id} saved before the fix` });
   }
-  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE) };
+  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE) };
 });
 const results = [...runs.current, ...runs.saved];
 
@@ -245,6 +299,23 @@ test('a Take after the Out undoes what the Out wrote, and leaves an SVG group wh
   assert.equal(runs.probe.mark, '1', 'the group the Out faded is back');
   assert.match(String(runs.probe.transform), /^matrix\(1,0,0,1,40,/, 'the group keeps the x its transform attribute gave it');
 });
+
+// GSAP writes an SVG element's transform into its transform ATTRIBUTE and, from the second time
+// it clears the element, removes that attribute: a frame's decorations, each a group placed by
+// translate() and scale(), all landed on the artwork's corner the second time the graphic was
+// rested. One reset keeps the attribute, so only a third Take shows it.
+for (const [road, name] of [['snap', "the graphic's own snap"], ['preview', "the preview's reset"]]) {
+  test(`${name} leaves an SVG group where its markup drew it, and puts back the one a cue moved`, () => {
+    const { drawn, takes, rested } = runs.drawn[road];
+    assert.notEqual(takes[0].moved.transform, drawn.moved.transform, 'the entrance moved the group (the comparison below is not vacuous)');
+    for (const id of ['still', 'twin', 'moved', 'spun', 'turned']) {
+      assert.equal(rested[id].transform, drawn[id].transform, `${id}: at rest after three resets, the transform its markup gave it`);
+      assert.equal(rested[id].box, drawn[id].box, `${id}: at rest, drawn where it was at load`);
+      for (const take of [1, 2]) assert.equal(takes[take][id].box, takes[0][id].box, `${id}: Take ${take + 1} looks as the first did`);
+    }
+    assert.equal(rested.placed.transform, 'translate(300 250)', 'a group the design placed itself stays where that put it');
+  });
+}
 
 test('nothing a viewer could see is left on air after Stop', () => {
   const left = [];

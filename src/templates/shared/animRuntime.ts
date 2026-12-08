@@ -10,7 +10,7 @@ import { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } from '../lowerThirds/animPr
 import { ANIM_DECLARATION, animSounds, isAnimData, locateAnimData, serializeAnimData, spliceAnimData, type AnimData } from '../../blocks/animData';
 import { SOUND_RUNTIME_V1_JS } from '../../assets/graphicSoundRuntimeV1';
 import { SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
+import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
 import { NOACG_EASE_JS, needsEaseRuntime, needsHoldRuntime } from './easeRuntime';
 import { contentHash } from '../../model/contentHash';
 import { usesAuthoredLoops } from '../../model/animLoopClock';
@@ -97,6 +97,7 @@ function noacgWholeEase(text) {
   return parsed && parsed.kind === 'slice' ? parsed.base.text : text;
 }
 function noacgBuildExit(step, interrupted, silent, early) {
+  noacgNoteAllDrawn();
   var speed = NOACG_ANIM.speed || 1;
   // Out's first "carried" seconds finish the motion of the cue before it, which Set Out cut
   // mid-motion; the exit proper starts after them. Out pressed at an earlier step never reached
@@ -192,6 +193,7 @@ function noacgSpanVisible(spans, time, duration) {
 // the familiar keyframe convention); later keyframes tween from the previous one.
 // Takes a step index — or a state's inline timeline object, which plays the same way.
 function buildStepTimeline(index) {
+  noacgNoteAllDrawn();
   var step = typeof index === 'number' ? NOACG_ANIM.steps[index] : index;
   var speed = NOACG_ANIM.speed || 1;
   var tl = gsap.timeline(${loopCode("step.loops ? { smoothChildTiming: true } : undefined")});
@@ -992,6 +994,37 @@ function noacgCanonicalPath(group, targetId) {
   return null;
 }
 
+// Capability: drawn-transform-v1. GSAP moves an SVG element by writing its transform ATTRIBUTE,
+// the one its markup places it with, and clearing the element takes the attribute too: a group
+// drawn at translate(400 200) fell back to the artwork's corner the second time its graphic was
+// reset. So the attribute is noted whenever GSAP is not holding it, before each cue is built and
+// at a reset, and the reset puts the note back: the drawn transform where a cue moved the
+// element, and the attribute as it stands where none did, since a design's own code may place a
+// layer through it too.
+function noacgNoteDrawn(element) {
+  if (element.namespaceURI !== 'http://www.w3.org/2000/svg') return false;
+  // GSAP's own record: it has read or written this transform since the element was last cleared.
+  var cache = element._gsap;
+  if (!cache || !('x' in cache) || cache.uncache) element.__noacgDrawn = element.getAttribute('transform');
+  return true;
+}
+function noacgNoteAllDrawn() {
+  var all = document.querySelectorAll(NOACG_ANIM.root + ' svg *');
+  for (var i = 0; i < all.length; i++) noacgNoteDrawn(all[i]);
+}
+function noacgClear(element) {
+  var svg = noacgNoteDrawn(element);
+  gsap.set(element, { clearProps: 'all' });
+  // Unnoted, GSAP moved it before any cue was built: the clear is all there is to put back.
+  if (!svg || element.__noacgDrawn === undefined) return;
+  if (element.__noacgDrawn === null) element.removeAttribute('transform');
+  else element.setAttribute('transform', element.__noacgDrawn);
+  // The clear ends with GSAP reading the transform again, which leaves its own zero origin
+  // inline, over the origin a stylesheet gives the element.
+  element.style.removeProperty('transform-origin');
+  element.removeAttribute('data-svg-origin');
+}
+
 // Return the graphic to its CSS rest: clear every inline style the animations wrote.
 // Self-contained (no editor needed), so snap works identically in exports.
 function noacgResetGraphic() {${loopCode(`
@@ -1001,9 +1034,9 @@ function noacgResetGraphic() {${loopCode(`
   noacgLiveTimeline = null;
   var root = document.querySelector(NOACG_ANIM.root);
   if (root) {
-    gsap.set(root, { clearProps: 'all' });
+    noacgClear(root);
     var all = root.querySelectorAll('*');
-    for (var i = 0; i < all.length; i++) gsap.set(all[i], { clearProps: 'all' });
+    for (var i = 0; i < all.length; i++) noacgClear(all[i]);
   }
   // clearProps wipes INLINE styles, and one of them is not the animation's to wipe: an image
   // field with no picture is hidden inline (setFieldValue removes the src and sets
@@ -1018,7 +1051,7 @@ function noacgResetGraphic() {${loopCode(`
     var reveals = NOACG_ANIM.steps[s].reveals || [];
     for (var r = 0; r < reveals.length; r++) {
       var el = document.querySelector(reveals[r]);
-      if (el) gsap.set(el, { clearProps: 'all' });
+      if (el) noacgClear(el);
     }
   }
 }
@@ -1429,9 +1462,33 @@ const suffixes = [
 const interpreters = [currentInterpreter, loopInterpreter].flatMap(base =>
   suffixes.map(suffix => ({ ...suffix, body: base + suffix.text, loops: base === loopInterpreter })));
 
+/** A body emitted before a reset kept drawn SVG transforms, with whichever capabilities it had
+ *  taken. It is owned as the current body is, and preview, save and export bring it up to date. */
+function beforeDrawnTransform(body: string) {
+  for (const suffix of suffixes) {
+    if (!body.endsWith(suffix.text)) continue;
+    const hash = contentHash(body.slice(0, body.length - suffix.text.length));
+    if (hash === ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH) return { ...suffix, loops: false };
+    if (hash === ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH) return { ...suffix, loops: true };
+  }
+  return undefined;
+}
+
 function ownedInterpreter(js: string) {
   const body = interpreterBody(js);
-  return interpreters.find(variant => variant.body === body);
+  if (body === null) return undefined;
+  return interpreters.find(variant => variant.body === body) ?? beforeDrawnTransform(body);
+}
+
+/** The same source with another interpreter body, in the source's own line endings. */
+function withInterpreterBody(js: string, body: string): string {
+  const literal = locateAnimData(js)!;
+  const close = js.indexOf(ANIMATION_MARK_CLOSE, literal.end);
+  const region = js.slice(literal.end, close);
+  const start = region.search(/[^;\s]/);
+  const end = region.trimEnd().length;
+  const line = region.includes('\r\n') ? '\r\n' : '\n';
+  return js.slice(0, literal.end + start) + body.replace(/\n/g, line) + js.slice(literal.end + end);
 }
 
 export function hasSvgGroupRuntime(js: string): boolean {
@@ -1477,16 +1534,10 @@ export function writeOutData(js: string, data: AnimData): string | null {
   const known = interpreters.find(variant => variant.body === body);
   if (known) {
     if (!loops || known.loops) return spliceAnimData(js, data);
-    const literal = locateAnimData(js)!;
-    const close = js.indexOf(ANIMATION_MARK_CLOSE, literal.end);
-    const region = js.slice(literal.end, close);
-    const start = region.search(/[^;\s]/);
-    const end = region.trimEnd().length;
-    const line = region.includes('\r\n') ? '\r\n' : '\n';
-    const body = (loopInterpreter + known.text).replace(/\n/g, line);
-    const upgraded = js.slice(0, literal.end + start) + body + js.slice(literal.end + end);
-    return spliceAnimData(upgraded, data);
+    return spliceAnimData(withInterpreterBody(js, loopInterpreter + known.text), data);
   }
+  const earlier = beforeDrawnTransform(body);
+  if (earlier) return spliceAnimData(withInterpreterBody(js, (loops || earlier.loops ? loopInterpreter : currentInterpreter) + earlier.text), data);
   const hash = contentHash(body);
   if (body === ANIM_INTERPRETER_JS.replace(SOUND_RUNTIME_JS, SOUND_RUNTIME_V1_JS).replace(/\r\n/g, '\n').trim()) return replaceRegionWithAnimData(js, data);
   const beforeSpans = ANIM_INTERPRETER_PRE_OUT_JS

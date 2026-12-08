@@ -1,4 +1,4 @@
-// guards: src/components/editorFoundation/keySelection.ts, src/blocks/presetApply.ts, src/blocks/animEdit.ts, src/blocks/editorOut.ts, src/blocks/editorAnimation.ts, src/blocks/animEval.ts, src/blocks/animData.ts, src/blocks/animMigration.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animRuntimeLegacy.ts, src/templates/shared/easeRuntime.ts, src/model/contentHash.ts, src/assets/gsap.min.js, e2e/fixtures/cross-cue.json, e2e/fixtures/interpreter-one-key-hold-v1.js, e2e/fixtures/interpreter-before-exit-rest.js
+// guards: src/components/editorFoundation/keySelection.ts, src/blocks/presetApply.ts, src/blocks/animEdit.ts, src/blocks/editorOut.ts, src/blocks/editorAnimation.ts, src/blocks/animEval.ts, src/blocks/animData.ts, src/blocks/animMigration.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animRuntimeLegacy.ts, src/templates/shared/easeRuntime.ts, src/model/contentHash.ts, src/assets/gsap.min.js, e2e/fixtures/cross-cue.json, e2e/fixtures/interpreter-one-key-hold-v1.js, e2e/fixtures/interpreter-before-exit-rest.js, e2e/fixtures/interpreter-before-drawn-transform.js, e2e/fixtures/interpreter-before-drawn-transform-loops.js, e2e/fixtures/editor-loops.json
 //
 // R1.2a.5 CROSS-CUE MOVES AND THE OUT FLAG (docs/research/editor-r1-2a-5/README.md). The owner's
 // 2026-09-30 decision: the exit belongs to the Out flag, keeping its own timing from where it starts,
@@ -43,7 +43,7 @@ const near = (a, b, tolerance = 1e-3) => a === b || Math.abs(a - b) <= tolerance
 
 test('only a recognized generated interpreter upgrades when its first anchor track is written', () => {
   const original = fixture();
-  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), 'f3e2ab963d995', 'unkeyed emission keeps the shared interpreter bytes');
+  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), '8ba07fa2bb063', 'unkeyed emission keeps the shared interpreter bytes');
   const generated = `var outside = 'keep';\n${emitAnimRegion(original)}\nvar tail = 'keep';`;
   assert.equal(runtime.canWriteAnchorData(generated), true);
   assert.equal(writeOutData(generated, original), generated, 'unrelated source retains the original body');
@@ -381,6 +381,37 @@ test('a graphic saved before the entrance undid the exit\'s writes upgrades once
   const upgraded = prepareOutRuntime(saved);
   assert.equal(upgraded, current, 'preview, save and export re-emit the known body');
   assert.equal(prepareOutRuntime(upgraded), upgraded, 'once');
+  assert.equal(writeOutData(saved.replace('var noacgStepsPlayed = 0;', 'var noacgStepsPlayed = 0; window.customTail = true;'), data), null, 'custom source still refuses');
+});
+
+test('a graphic saved before a reset kept drawn SVG transforms upgrades once, with the capabilities it had', () => {
+  const recorded = name => readFileSync(path.join(root, 'e2e/fixtures', name), 'utf8').replace(/\r\n/g, '\n').trim();
+  const before = recorded('interpreter-before-drawn-transform.js'), beforeLoops = recorded('interpreter-before-drawn-transform-loops.js');
+  assert.equal(contentHash(before), legacy.ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, 'the fixture is the recorded body');
+  assert.equal(contentHash(beforeLoops), legacy.ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, 'the loops fixture is the recorded body');
+  assert.ok(!before.includes('noacgNoteDrawn') && ANIM_INTERPRETER_JS.includes('noacgNoteDrawn'));
+  const data = fixture(), current = emitAnimRegion(data), saved = current.replace(ANIM_INTERPRETER_JS.trim(), () => before);
+  assert.notEqual(saved, current);
+  assert.equal(runtime.canWriteAnchorData(saved), true, 'the editor still owns it');
+  assert.equal(prepareOutRuntime(saved), current, 'preview, save and export re-emit the known body');
+  assert.equal(prepareOutRuntime(current), current, 'once');
+  // A capability taken on the earlier body is recognized there and stays behind the current one.
+  for (const [take, has] of [[runtime.withSvgGroupRuntime, runtime.hasSvgGroupRuntime], [runtime.withAnchorRuntime, runtime.hasAnchorRuntime]]) {
+    const taken = take(saved);
+    assert.ok(taken !== saved && has(taken));
+    assert.equal(prepareOutRuntime(taken), take(current));
+  }
+  const both = runtime.withAnchorRuntime(runtime.withSvgGroupRuntime(saved));
+  assert.equal(prepareOutRuntime(both), runtime.withAnchorRuntime(runtime.withSvgGroupRuntime(current)), 'both, in the order they were taken');
+  // A graphic with authored loops carried the loop body: it is recognized and keeps one.
+  const looped = JSON.parse(readFileSync(path.join(root, 'e2e/fixtures/editor-loops.json'), 'utf8'));
+  looped.steps[0].loops = { '#box': { x: { repeat: -1, yoyo: true, repeatDelay: .25, range: [.1, 1.1], phase: .25 } } };
+  const loopsNow = emitAnimRegion(looped), literal = animData.locateAnimData(loopsNow);
+  const loopBody = loopsNow.slice(literal.end, loopsNow.indexOf('/* == END ANIMATION == */')).replace(/^;\s*/, '').trim();
+  assert.notEqual(loopBody, ANIM_INTERPRETER_JS.trim(), 'authored loops emit their own body');
+  const savedLoops = loopsNow.replace(loopBody, () => beforeLoops);
+  assert.ok(savedLoops !== loopsNow && runtime.hasLoopRuntime(savedLoops), 'the earlier loop body still plays its loops');
+  assert.equal(prepareOutRuntime(savedLoops), loopsNow);
   assert.equal(writeOutData(saved.replace('var noacgStepsPlayed = 0;', 'var noacgStepsPlayed = 0; window.customTail = true;'), data), null, 'custom source still refuses');
 });
 
