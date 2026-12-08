@@ -650,6 +650,31 @@ function holdTabLock(): () => void {
   void locks.request(tabLock(outboxTab()), () => held).catch(() => undefined);
   return release;
 }
+/** Tabs this tab is waiting on to close. */
+const awaitedTabs = new Set<string>();
+/**
+ * Read again once `tab` has let go of its lock (it closed, reloaded or stopped), so the edits it
+ * left count as left behind and are restored here. Asked for by its closing message, and by a read
+ * that skipped its edit because it still looked open: a reloaded page's old document may let go a
+ * moment after the new one first reads. One tab takes them over (the first to take the second
+ * lock); the rest leave them to it, as its edits now. A tab whose reads are backing off leaves the
+ * takeover to another, and restores on its own next read if none did.
+ */
+function takeOverWhenGone(tab: string): void {
+  const locks = webLocks();
+  const owner = running;
+  if (!locks || !owner || awaitedTabs.has(tab)) return;
+  awaitedTabs.add(tab);
+  void locks.request(tabLock(tab), () => undefined)
+    .then(() => {
+      awaitedTabs.delete(tab);
+      if (running !== owner || Date.now() < readsResumeAt) return;
+      return locks.request(`noacg-team-heir-${tab}`, { ifAvailable: true }, async (heir) => {
+        if (heir && running === owner) await refreshTeams();
+      });
+    })
+    .catch(() => { awaitedTabs.delete(tab); });
+}
 /** The tabs still open, or null where the browser cannot say (every edit is then restorable, as before). */
 async function openTabs(): Promise<Set<string> | null> {
   const locks = webLocks();
@@ -766,16 +791,7 @@ export function startTeamSync(userId: string): void {
   if (leaving) {
     leaving.onmessage = (event: MessageEvent<{ left?: unknown; tab?: unknown }>) => {
       const tab = event.data?.tab;
-      const locks = webLocks();
-      if (running?.userId !== userId || event.data?.left !== userId || typeof tab !== 'string' || !locks) return;
-      // The closing tab still holds its lock while it says so: read once it has let go, so its
-      // edits count as left behind. One tab takes them over (the first to try the second lock);
-      // the rest leave them to it, as its edits now. A read that is backing off waits its turn.
-      void locks.request(tabLock(tab), () => undefined)
-        .then(() => locks.request(`noacg-team-heir-${tab}`, { ifAvailable: true }, async (heir) => {
-          if (heir && running?.userId === userId && Date.now() >= readsResumeAt) await refreshTeams();
-        }))
-        .catch(() => undefined);
+      if (running?.userId === userId && event.data?.left === userId && typeof tab === 'string') takeOverWhenGone(tab);
     };
   }
   const onPageHide = (event: PageTransitionEvent) => {
@@ -823,6 +839,7 @@ export function stopTeamSync(): void {
   refusedAssets.clear();
   teamReads.clear();
   deletedHere.clear();
+  awaitedTabs.clear();
   noteRead(false);
   noteSave(false);
   saveRetries.clear();
@@ -933,8 +950,11 @@ async function refreshOnce(): Promise<void> {
     for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId))) {
       // #2568: an edit of a production this tab deleted can never save, wherever the outbox got it.
       if (dirty.has(id) || inflight.has(id) || deletedHere.has(id)) continue;
-      // #3092: another open tab is sending it.
-      if (edit.tab && edit.tab !== outboxTab() && open?.has(edit.tab)) continue;
+      // #3092: another open tab is sending it. Once it goes, it is this tab's to restore.
+      if (edit.tab && edit.tab !== outboxTab() && open?.has(edit.tab)) {
+        takeOverWhenGone(edit.tab);
+        continue;
+      }
       if (!heads.some(h => h.id === id && h.teamId === edit.teamId)) {
         setSaving(id, 'failed');
         setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });

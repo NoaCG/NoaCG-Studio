@@ -1185,3 +1185,21 @@ test('every edit the outbox keeps names the tab that wrote it, with or without c
   assert.equal(outbox.pendingTeamEdits('owner').show.tab, 'tab-1');
   assert.equal(outbox.outboxTab(), 'tab-1');
 });
+
+test('after a reload, an edit the old page owed is restored once the old page lets go of its lock (#3092 /so)', async () => {
+  const { h, otherTab, settle, waiting } = twoTabs();
+  await settle();
+  const base = h.local();
+  // The reloaded page's first read comes while the old document still holds its lock; its closing
+  // message went before this page was listening.
+  const oldPage = otherTab('old-page');
+  h.leaveInOutbox({ token: 'base', base, local: { ...base, name: 'Owed before the reload' }, teamId: 'team', updatedBy: 'owner', tab: 'old-page' });
+  await h.controller.refreshTeams();
+  await settle();
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'while the old page looks open, its edit is its own');
+  oldPage.close();
+  await settle();
+  assert.equal(h.controller.getTeamState().saving.show, 'pending', 'once it is gone, the edit is restored here, without waiting for a poll');
+  assert.equal(h.local().name, 'Owed before the reload');
+  assert.ok(waiting().some(t => t.ms <= 600), 'and its save is set to go');
+});
