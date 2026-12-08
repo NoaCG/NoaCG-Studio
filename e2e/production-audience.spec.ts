@@ -865,6 +865,84 @@ test('a Word question takes one word per phone, lists words by frequency, and ai
   await expect.poll(onAir).toEqual(['Brilliant', 'Exciting', 'Fun', 'Proud']);
 });
 
+test('a word cloud press before the round\'s words are read writes nothing, and a hide that changes an unmapped cue says so (#2354)', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'House Q&A' });
+  const showId = await productionFor(page, 'Word Reload');
+  const ws = await openWorkspace(page, 'audience');
+  const note = ws.getByTestId('audience-note');
+  const q = 'One word for the night';
+  await addQuestion(ws, 'word', q);
+  await goLive(ws, q);
+  await ws.getByTestId('word-simulate').click(); // Exciting, Tense, Exciting, Loud
+  await expect(ws.getByTestId('word-text')).toHaveText(['Exciting', 'Loud', 'Tense']);
+  await ws.getByTestId('word-stage').click();
+  await ws.getByTestId('word-choose-board').filter({ hasText: 'House Word Cloud' }).click();
+  await expect(note).toContainText('✓ Added a word cloud cue on “House Word Cloud” with 3 words');
+  const cues = async () =>
+    ws.evaluate(async () => {
+      const { loadShows } = await __noacgImport('/src/model/shows.ts');
+      return (loadShows()[0].cues ?? []).filter((c) => c.label.startsWith('Words:')).map((c) => c.values.f2 ?? '');
+    });
+  await expect.poll(cues).toEqual(['Exciting | 2\nLoud | 1\nTense | 1']);
+  await stopLive(ws, q);
+
+  // A second Word question whose round the panel has not read, as after a reload during the round:
+  // it is pointed at the same cue, every read the panel makes fails, then the provider answers again.
+  const failReads = (fail: boolean) =>
+    ws.evaluate(
+      async ([id, on]) => {
+        const { localAudienceFor } = await __noacgImport('/src/audience/localAudience.ts');
+        const backend = localAudienceFor(id, '') as { wordCounts: (r: string) => Promise<unknown>; realWordCounts?: (r: string) => Promise<unknown> };
+        backend.realWordCounts ??= backend.wordCounts;
+        backend.wordCounts = on ? () => Promise.reject(new Error('read failed')) : backend.realWordCounts;
+      },
+      [showId, fail] as const,
+    );
+  const q2 = 'One word for the band';
+  await addQuestion(ws, 'word', q2);
+  await ws.evaluate(async (text) => {
+    const { loadShows, upsertShow, showQuestions } = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = loadShows()[0];
+    const cue = (show.cues ?? []).find((c) => c.label.startsWith('Words:'))!;
+    const id = showQuestions(show).find((x) => x.text === text)!.id;
+    upsertShow({ ...show, resultCues: { [id]: cue.id } });
+    await commitDurableWrites();
+    await new Promise((res) => setTimeout(res));
+  }, q2);
+  await failReads(true);
+  await goLive(ws, q2);
+  await ws.getByTestId('word-simulate').click();
+  await expect(ws.getByTestId('word-empty')).toHaveText('No words yet.');
+  await failReads(false);
+
+  // The press reads and lists the words and leaves the cue as it was; the next press stages them.
+  await ws.getByTestId('word-stage').click();
+  await expect(note).toHaveText('The words are listed now and nothing was written. Press again to add them.');
+  await expect(ws.getByTestId('word-text').first()).toBeVisible();
+  await settleDurableWrites(ws);
+  expect(await cues()).toEqual(['Exciting | 2\nLoud | 1\nTense | 1']);
+  await ws.getByTestId('word-stage').click();
+  await expect(note).toContainText('✓ Updated the word cloud cue on “House Word Cloud”');
+  const listed = await ws.getByTestId('word-text').allTextContents();
+  await expect.poll(async () => (await cues())[0].split('\n').map((l) => l.split(' | ')[0])).toEqual(listed);
+
+  // A cue the question does not map (put in the rundown by hand) still loses a hidden word, and
+  // the note says Update is needed for air.
+  await ws.evaluate(async () => {
+    const { loadShows, upsertShow } = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const show = loadShows()[0];
+    upsertShow({ ...show, resultCues: {} });
+    await commitDurableWrites();
+    await new Promise((res) => setTimeout(res));
+  });
+  await ws.getByTestId('word-row').filter({ hasText: listed[0] }).getByTestId('word-hide').click();
+  await expect.poll(async () => (await cues())[0].split('\n').map((l) => l.split(' | ')[0])).toEqual(listed.slice(1));
+  await expect(note).toContainText('Hidden, and taken off the word cloud cue. If the cloud is on air, press Update');
+  await stopLive(ws, q2);
+});
+
 test('a stale phone keeps its words, sees the new question, and files nothing until it sends again (AC-4, AC-7)', async ({ page, context }) => {
   await bootstrapGraphic(page, { name: 'House Q&A' });
   const showId = await productionFor(page, 'Phone Night');
