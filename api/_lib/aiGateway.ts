@@ -45,6 +45,8 @@ export class GatewayError extends Error {
    *  deadlines (#2092, #2114), summed with each fee once just as on success. The ceiling is
    *  conservative booking, not a claim to know an aborted attempt's exact bill or tokens. */
   servedUsage?: ModelUsage;
+  /** The HTTP status the provider answered with, when the failure was its answer. `status` is ours. */
+  providerStatus?: number;
 
   constructor(
     code: AiGatewayErrorCode,
@@ -918,6 +920,23 @@ function modelUnavailableForKey(body: string): boolean {
 }
 
 export function providerFailure(status: number, body = ''): GatewayError {
+  const error = classifyProviderFailure(status, body);
+  error.providerStatus = status;
+  return error;
+}
+
+/**
+ * The reason a failed generation's row keeps. `provider_rejected` covers an unknown model, a refused
+ * credential and any other 4xx, so the row adds the provider's status to tell them apart (#3224).
+ * A number only: the provider's words are never stored.
+ */
+export function storedFailureReason(error: GatewayError): string {
+  return error.code === 'provider_rejected' && error.providerStatus !== undefined
+    ? `${error.code}:${error.providerStatus}`
+    : error.code;
+}
+
+function classifyProviderFailure(status: number, body: string): GatewayError {
   if (status === 408) return new GatewayError('timeout', 'The AI provider timed out.', 504, true);
   if (status === 404 || (status === 400 && modelUnavailableForKey(body))) {
     if (modelUnavailableForKey(body)) {
