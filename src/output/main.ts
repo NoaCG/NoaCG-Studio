@@ -60,6 +60,7 @@ import { outputReadiness, outputStateWords, type ChangePrep, type GraphicCheck, 
 import {
   alreadyInSnapshot,
   heldFirst,
+  MAX_CATCH_UP_PAGES,
   planOutputRecovery,
   reportedSnap,
   reportedTyped,
@@ -99,9 +100,6 @@ import { installE2eModules } from '../app/e2eModules';
 
 // Browser specs reach this page's modules through window.__noacgImport (src/app/e2eModules.ts).
 installE2eModules();
-
-/** Runaway guard on the boot catch-up walk (the same ceiling followControlLog's refill uses). */
-const MAX_CATCH_UP_PAGES = 40;
 
 const params = new URLSearchParams(window.location.search);
 const outputSlug = params.get('production');

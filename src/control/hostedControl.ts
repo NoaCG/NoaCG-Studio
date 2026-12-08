@@ -20,7 +20,7 @@ import { channelName, channelOf, itemSlot, loadPlayoutSettings, slotAddress } fr
 import { profileForPublish, readPublishedProfile, type ShowProfile } from '../model/profile';
 import { designEditedAt, loadGraphics, entriesForSavedGraphic, newerLibraryDesign, resolveSavedGraphicDoc, templateForSavedGraphic, type GraphicDoc } from '../model/library';
 import { publishedRecordDigest } from '../model/publishedRecord';
-import { monitorReplay, planOutputRecovery, type ReplayItem } from './outputRecovery';
+import { MAX_CATCH_UP_PAGES, monitorBelowPages, monitorRecovery, monitorReplay, planOutputRecovery, type ReplayItem } from './outputRecovery';
 import type { Resolution, SpxField, SpxTemplate, SoundAssetRef } from '../model/types';
 import { DEFAULT_GRAPHICS_RESOLUTION } from '../model/projectFormat';
 import { fileToDataUrl, isImageAsset } from '../assets/assetUtils';
@@ -3028,15 +3028,28 @@ export async function hostedControlHistory(slug: string, lastEventId: number, ro
 
 /**
  * The rows a PROGRAM monitor replays over the reports when its page opens (control/outputRecovery.ts
- * `monitorReplay`): the log after the oldest on-air report baseline, read once. A read that does
- * not reach the head replays nothing, and the reports stand. The production page boots through
- * this.
+ * `monitorRecovery`): the log after the oldest on-air report baseline, read once, and, as the output
+ * reads it on the numbered log, each on-air graphic's own rows below that when no report banks it
+ * (#1769). A read that does not reach the head replays nothing, and the reports stand; a read below
+ * that does not reach `followFrom` replays nothing below, as on the output. The production page
+ * boots through this.
  */
-export async function bootMonitorReplay(slug: string, resolved: Pick<ResolvedControlShow, 'liveCue' | 'live' | 'lastEventId'>): Promise<ReplayItem[]> {
+export async function bootMonitorReplay(slug: string, resolved: Pick<ResolvedControlShow, 'liveCue' | 'live' | 'lastEventId' | 'seq'>): Promise<ReplayItem[]> {
   const onAir = Object.keys(resolved.liveCue).filter((graphic) => resolved.liveCue[graphic]);
-  const { followFrom, snapshotAt } = planOutputRecovery(onAir, resolved.live);
-  if (onAir.length === 0 || followFrom >= resolved.lastEventId) return [];
-  return monitorReplay(onAir, snapshotAt, (await hostedControlRange(slug, followFrom, resolved.lastEventId)) ?? []);
+  if (onAir.length === 0) return [];
+  const { followFrom } = planOutputRecovery(onAir, resolved.live);
+  // Only where the output reads below the reports, and no more pages than it reads
+  // (`monitorBelowPages`). A control resolve does not say `legacy`: on a production whose output
+  // follows by id this page reads below and the output does not.
+  const pages = followFrom > 0 ? monitorBelowPages(resolved.live, !!resolved.seq, CONTROL_TAIL_PAGE, MAX_CATCH_UP_PAGES) : 0;
+  const unreported = pages > 0 ? onAir.filter((graphic) => !resolved.live[graphic]) : [];
+  const [belowRead, above] = await Promise.all([
+    Promise.all(unreported.map((graphic) => graphicRows(slug, graphic, 0, followFrom, pages).catch(() => null))),
+    followFrom < resolved.lastEventId ? hostedControlRange(slug, followFrom, resolved.lastEventId) : Promise.resolve([]),
+  ]);
+  if (above === null) return [];
+  const below = belowRead.some((rows) => rows === null) ? [] : belowRead.flatMap((rows) => rows ?? []).sort((a, b) => a.id - b.id);
+  return monitorRecovery(onAir, resolved.live, below, above);
 }
 
 /** The rows after each named graphic's own report, and the graphics they are complete for. */
