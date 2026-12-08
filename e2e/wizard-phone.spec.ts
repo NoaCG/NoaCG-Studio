@@ -111,8 +111,9 @@ test('the Fields step on a phone shows one still preview, and Replay is what mov
 // of its step, which the interpreter treats as a floor (#3337). Replay on a phone shows all of it:
 // the preview goes still when the roll has run, not after the authored duration.
 test('Replay on a phone runs a credit roll to its end before the preview goes still', async ({ page }) => {
-  // The roll alone runs over twenty seconds, which is the point of the test.
-  test.slow();
+  // The roll alone runs over twenty seconds, which is the point of the test: room for it and the
+  // setup, inside the gate's per-test ceiling.
+  test.setTimeout(90_000);
   await countFrames(page);
   await toFieldsStep(page, 'Credits', 'Classic Roll Credits');
   await expect.poll(() => previewFrames(page).length).toBe(1);
