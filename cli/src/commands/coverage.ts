@@ -200,11 +200,10 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     };
     const drawsNothing = async (button: (typeof inspection.buttons)[number], first: CoverageRender, shot: SequenceShot, unpressed: SequenceShot) => {
       let moves = !stillAfter(shot, button.event);
-      // The matrix's strip waited for the press's timeline, so its settled moment can be later
-      // than the unpressed one's: the comparison is shot again at the same moments.
-      const atMoments = (x: SequenceShot) => x.strip.map((f) => f.atMs).join();
-      const same = atMoments(shot) === atMoments(unpressed) ? shot : await renderOne({ ...first, crops: undefined }, false).catch(() => null);
-      if (moves && same && (await shows(unpressed, same))) return false;
+      // The matrix's strip waited for the Take's and the press's timelines, the unpressed one did
+      // not: the comparison is shot again the way the unpressed one was.
+      const same = moves ? await renderOne({ ...first, crops: undefined, offsets: moments }, false).catch(() => null) : null;
+      if (same && (await shows(unpressed, same))) return false;
       for (const other of moved.filter((b) => b.event !== button.event)) {
         const prefix: FrameOp[] = [{ kind: 'event', event: other.event }];
         const pressed = await renderOne({ ...first, crops: undefined, ops: [...prefix, { kind: 'event', event: button.event }], offsets: moments }, false).catch(() => null);

@@ -64,11 +64,13 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   coverage <dir|zip> --out <dir> [--stress <brief.json>] [--frames]
                                  The frames to look at before handing in: each value set on dark
                                  and light grounds; the Take, every event and step, an update, Out
-                                 from the Take and from the last step, and a second Take as timed
-                                 strips (one picture of its moments, plus the state each settles
-                                 in as a frame); long and empty values at the last step; field
-                                 crops. Settled is when the step's own timeline has ended. Events
-                                 are pressed from the settled Take only, up to 5 Nexts are walked.
+                                 and a second Take after Out as timed strips (one picture of its
+                                 moments, plus the state each settles in as a frame); field crops.
+                                 A graphic with steps is also shot at its last step with long and
+                                 empty values, and Out and the second Take start there. Settled is
+                                 1.5 s, or later when the GSAP or CSS animation the press started
+                                 runs longer (up to 9 s); timers are not waited for. Events are
+                                 pressed from the settled Take; up to 5 Nexts are walked.
                                  Writes coverage.json beside them, and review.json: one verdict to
                                  set per frame. --frames writes a frame per moment instead.
   record <dir|zip> --out <record.json> [--review <review.json>] [--name N] [--folder F]

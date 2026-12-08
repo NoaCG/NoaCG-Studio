@@ -397,18 +397,21 @@ async function timelinesEndIn(page: Page): Promise<number> {
   return page.evaluate(() => {
     type Tl = {
       totalDuration(): number; totalTime(): number; time(): number; startTime(): number; timeScale(): number;
-      paused(): boolean; getChildren?(nested: boolean, tweens: boolean, timelines: boolean): Tl[];
+      paused(): boolean; reversed(): boolean; getChildren?(nested: boolean, tweens: boolean, timelines: boolean): Tl[];
     };
     const w = window as unknown as { gsap?: { globalTimeline?: Tl }; __noacgHeld?: WeakSet<Animation> };
     let end = 0;
     try {
       const root = w.gsap?.globalTimeline;
       for (const kid of root?.getChildren?.(false, true, true) ?? []) {
-        if (kid.paused()) continue;
-        const scale = Math.abs(kid.timeScale()) || 1;
-        const delay = Math.max(0, kid.startTime() - root!.time());
+        const scale = Math.abs(kid.timeScale());
         const total = kid.totalDuration();
-        if (Number.isFinite(total) && total < 1e9) end = Math.max(end, delay + (total - kid.totalTime()) / scale);
+        // A paused or frozen timeline is not running, and a delayed call (no length of its own) is
+        // a timer, such as an auto-out: waiting for it would shoot what comes after it.
+        if (kid.paused() || !scale || total === 0) continue;
+        const delay = Math.max(0, kid.startTime() - root!.time());
+        // An Out written as reverse() runs back to its start.
+        if (Number.isFinite(total) && total < 1e9) end = Math.max(end, delay + (kid.reversed() ? kid.totalTime() : total - kid.totalTime()) / scale);
         else for (const part of kid.getChildren?.(false, true, true) ?? []) {
           const length = part.totalDuration();
           if (Number.isFinite(length) && length < 1e9) end = Math.max(end, delay + (part.startTime() + length - kid.time()) / scale);
