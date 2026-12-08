@@ -354,13 +354,14 @@ test.describe('a number field whose design checks its range (#3211)', () => {
    *  air an unscored judge as 0 asks: the six-digit sentinel is never drawn, a real score is. */
   const RANGE_CHECK = `(function () { var u = window.update; window.update = function (d) { u(d); var v = Number(JSON.parse(d).f1); if (!(v >= 0 && v <= 99)) document.getElementById('f1').textContent = '-'; }; })();`;
 
-  async function unpainted(page: Page, extra: { css?: string; js?: string }): Promise<string[]> {
+  async function unpainted(page: Page, extra: { css?: string; js?: string; scoreDefault?: string }): Promise<string[]> {
     return page.evaluate(async (add) => {
       const { variantById } = await __noacgImport('/src/templates/catalog.ts');
       const bench = await __noacgImport('/src/validation/runtimeBench.ts');
       const template = variantById('sb01')!.create({});
+      const fields = template.fields.map((f) => (f.field === 'f1' && add.scoreDefault !== undefined ? { ...f, value: add.scoreDefault } : f));
       const result = await bench.benchTemplateRuntime(
-        { ...template, css: `${template.css}\n${add.css ?? ''}`, js: `${template.js}\n${add.js ?? ''}` },
+        { ...template, fields, css: `${template.css}\n${add.css ?? ''}`, js: `${template.js}\n${add.js ?? ''}` },
         { fieldPaints: true },
       );
       return result.warnings
@@ -372,6 +373,12 @@ test.describe('a number field whose design checks its range (#3211)', () => {
   test('a range-checked score passes, and the same score drawn nowhere still warns', async ({ page }) => {
     expect(await unpainted(page, { js: RANGE_CHECK })).toEqual([]);
     expect(await unpainted(page, { js: RANGE_CHECK, css: '#f1 { display: none !important; }' })).toContain('f1');
+  });
+
+  test('a score whose default is the top of its range passes too', async ({ page }) => {
+    // Default 99 in a 0 to 99 range: a probe above the default is refused, so both go below it.
+    expect(await unpainted(page, { js: RANGE_CHECK, scoreDefault: '99' })).toEqual([]);
+    expect(await unpainted(page, { js: RANGE_CHECK, scoreDefault: '99', css: '#f1 { display: none !important; }' })).toContain('f1');
   });
 });
 
