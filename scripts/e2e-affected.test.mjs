@@ -33,6 +33,7 @@ import {
   checkoutRawImporters,
   devServerModules,
   suiteSetupModules,
+  setupActionScripts,
   checkoutSuiteSetup,
   helperReach,
   importClosure,
@@ -542,6 +543,81 @@ test('the setup closure roots at the config, its imports and the paths it names,
   assert.equal(planFor(['scripts/c.mjs'], { ...opts, critical: [] }).mode, 'none');
   // Outside the closure, still ignored.
   assert.equal(planFor(['scripts/t.mjs'], opts).mode, 'none');
+});
+
+// THE SCRIPTS A SPEC JOB'S SETUP ACTION RUNS (#3308): `npm ci` or `npm run postinstall` in the
+// node-modules action, before any spec. Read off ci.yml, the action and package.json.
+test('a script the spec jobs\' setup action runs plans the smoke set and the catalog run', () => {
+  const files = new Map([
+    ['.github/workflows/ci.yml', [
+      'jobs:',
+      '  e2e:',
+      '    strategy:',
+      '      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}',
+      '    steps:',
+      '      - uses: ./.github/actions/install',
+      '  e2e-catalog:',
+      "    if: ${{ needs.plan.outputs.catalog == 'true' }}",
+      '    steps:',
+      '      - uses: ./.github/actions/install',
+      '  build:',
+      '    steps:',
+      '      - uses: ./.github/actions/build-only',
+      '',
+    ].join('\n')],
+    ['.github/actions/install/action.yml', 'runs:\n  steps:\n    - run: npm ci\n    - run: |\n        npm run postinstall\n'],
+    ['.github/actions/build-only/action.yml', 'runs:\n  steps:\n    - run: node scripts/build-only.mjs\n'],
+    ['package.json', JSON.stringify({ scripts: { postinstall: 'node scripts/gen.mjs && node scripts/host.mjs', prepare: 'node scripts/prep.mjs', preprepare: 'node scripts/pre.mjs' } })],
+    ['scripts/gen.mjs', "import { x } from './gen-lib.mjs';\nconst root = resolve(dirname(fileURLToPath(import.meta.url)), '..');\nawait import(pathToFileURL(join(root, 'src', 'fonts.ts')).href);\nconst hostDir = join(root, 'host');\n"],
+    ['src/fonts.ts', "import { y } from './fonts-lib';\n"],
+    ['src/fonts-lib.ts', 'export const y = 1;\n'],
+    ['scripts/pre.mjs', 'export {};\n'],
+    ['scripts/gen-lib.mjs', 'export const x = 1;\n'],
+    ['scripts/host.mjs', 'export {};\n'],
+    ['scripts/prep.mjs', 'export {};\n'],
+    ['scripts/build-only.mjs', 'export {};\n'],
+  ]);
+  const read = (f) => files.get(f) ?? null;
+  // `npm ci` runs the install lifecycle (postinstall, prepare); a job no plan output gates is not followed.
+  // A path joined onto the script's repo root is followed: a file through its imports, a directory as a tree.
+  assert.deepEqual([...setupActionScripts(read)].sort(), ['host/', 'scripts/gen-lib.mjs', 'scripts/gen.mjs', 'scripts/host.mjs', 'scripts/pre.mjs', 'scripts/prep.mjs', 'src/fonts-lib.ts', 'src/fonts.ts']);
+  const setup = suiteSetupModules(read);
+  const opts = { suiteSetup: setup, devServer: new Set(), critical: ['smoke.spec.ts'], quarantined: [], readers: null, traced: null };
+  for (const file of ['scripts/gen.mjs', 'scripts/gen-lib.mjs']) {
+    const plan = planFor([file], opts);
+    assert.deepEqual([plan.mode, plan.specs, plan.catalog, plan.setupPlanned], ['subset', ['smoke.spec.ts'], true, [file]], file);
+  }
+  // Outside scripts/ the file's own rules still apply (an unmapped one escalates), with the flag beside them.
+  for (const file of ['src/fonts-lib.ts', 'host/package.json']) {
+    const plan = planFor([file], { ...opts, appGraph: null, catalogReach: null, rawImporters: new Map() });
+    assert.deepEqual([plan.catalog, plan.setupPlanned], [true, [file]], file);
+    assert.ok(plan.mode === 'full' || plan.specs.includes('smoke.spec.ts'), file);
+  }
+  // With every journey quarantined it escalates rather than plan an empty run.
+  assert.equal(planFor(['scripts/gen.mjs'], { ...opts, quarantined: ['e2e/smoke.spec.ts'] }).mode, 'full');
+  assert.equal(planFor(['scripts/build-only.mjs'], opts).mode, 'none');
+});
+
+test('the node-modules action\'s postinstall scripts plan the smoke set and the catalog run (#3308)', () => {
+  const installs = checkoutSuiteSetup().install;
+  for (const file of ['scripts/dev-port.mjs', 'scripts/gen-video-font-css.mjs', 'scripts/build-player-host.mjs', 'src/video/videoFonts.ts', 'player-host/']) assert.ok(installs.has(file), file);
+  // What they load by a computed path or build, though no import shows it.
+  for (const file of ['src/video/videoFonts.ts', 'src/video/textChecks.js', 'player-host/package.json', 'player-host/src/main.tsx']) {
+    const plan = planFor([file]);
+    assert.equal(plan.catalog, true, file);
+    assert.ok(plan.setupPlanned.includes(file), file);
+  }
+  // No header names it, so its plan is the smoke set alone: the critical journeys.
+  const smoke = planFor(['scripts/gen-video-font-css.mjs']);
+  assert.equal(smoke.mode, 'subset');
+  assert.ok(smoke.specs.length > 0);
+  for (const file of installs) {
+    const plan = planFor([file]);
+    assert.equal(plan.catalog, true, file);
+    if (plan.mode !== 'full') for (const s of smoke.specs) assert.ok(plan.specs.includes(s), `${file} misses ${s}`);
+  }
+  // Past IGNORE (a spec header names it), and still the smoke set beside its own specs.
+  assert.ok(planFor(['scripts/build-player-host.mjs']).setupPlanned.includes('scripts/build-player-host.mjs'));
 });
 
 // A `?raw` FILE PLANS ITS IMPORTER (#1138). The SVG runtime is ES5 that svg.ts reads `?raw` and

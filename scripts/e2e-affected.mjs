@@ -404,6 +404,29 @@ const CATALOG_TRIGGERS = [
 ];
 
 /**
+ * THE DEV-SERVER MODULES WHOSE OUTPUT THE CATALOG RUN DOES NOT READ (#3303). The catalog tripwire
+ * (playwright.catalog.config.ts) starts `npm run dev`, so every module vite.config.ts loads runs
+ * under it, and `planFor` raises the catalog run for each one not named here: a new plugin is
+ * measured until someone decides otherwise. What the catalog run reads of that server is the
+ * `/app` page (e2e/_bench.ts `toApp`), the src/ modules the specs import into it, which the catalog
+ * reach answers, and `/api/ai/config`, which its globalSetup (e2e/_offline-guard.ts) fetches. So
+ * `app-clean-url.mjs` (which file `/app` is), `site-nav.mjs` (its `transformIndexHtml` runs on
+ * app.html too), `aiDevPlugin.mjs` and `apiRouteTable.mjs` raise the run. These do not; each still
+ * plans the specs its own rules select.
+ */
+export const DEV_SERVER_OUTSIDE_CATALOG = new Set([
+  // /api/me and /api/data. No catalog spec or setup calls them.
+  'scripts/meDevPlugin.mjs',
+  'scripts/dataDevPlugin.mjs',
+  // Generated lists on public pages (marker comments app.html does not hold) and their files.
+  'scripts/catalog-pages.mjs', // /templates; reads the catalog, the specs do not read its page
+  'scripts/svg-files.mjs', // /svg-templates and /downloads/
+  'scripts/whats-new.mjs',
+  'scripts/roadmap.mjs',
+  'scripts/agent-prompt.mjs',
+]);
+
+/**
  * WHICH SPECS AN E2E HELPER CAN REACH, read off the imports rather than assumed.
  *
  * A helper (`e2e/_*.ts`) is Node code a spec imports, so a change to it can move only the specs
@@ -571,10 +594,11 @@ export function devServerModules() {
  * Read off the configs, so a module added to the setup is covered with no edit here.
  *
  * `offline` is what playwright.config.ts loads; `catalog` what playwright.catalog.config.ts loads
- * that the offline setup does not, which only the catalog gate can exercise.
+ * that the offline setup does not, which only the catalog gate can exercise; `install` what the
+ * spec jobs' setup actions run before either (`setupActionScripts`, #3308).
  *
  * @param {(file: string) => string | null} read a repo-relative path's text, or null when absent
- * @returns {{ offline: Set<string>, catalog: Set<string> }}
+ * @returns {{ offline: Set<string>, catalog: Set<string>, install: Set<string> }}
  */
 export function suiteSetupModules(read) {
   const closureOf = (config) => {
@@ -586,7 +610,11 @@ export function suiteSetupModules(read) {
     return new Set([config, ...named].flatMap((root) => (read(root) === null ? [] : [...importClosure(root, read)])));
   };
   const offline = closureOf('playwright.config.ts');
-  return { offline, catalog: new Set([...closureOf('playwright.catalog.config.ts')].filter((f) => !offline.has(f))) };
+  return {
+    offline,
+    catalog: new Set([...closureOf('playwright.catalog.config.ts')].filter((f) => !offline.has(f))),
+    install: setupActionScripts(read),
+  };
 }
 
 /** `suiteSetupModules` over this checkout, read once per process. */
@@ -911,8 +939,8 @@ export function checkoutCatalogReach() {
  */
 export const CI_WORKFLOW = '.github/workflows/ci.yml';
 
-/** Each job of a workflow gated on the plan's catalog flag, as its lines (the `  <id>:` line first). */
-export function catalogJobs(workflow) {
+/** Each job of a workflow that reads one of the plan's `outputs`, as its lines (the `  <id>:` line first). */
+function jobsReading(workflow, outputs) {
   const lines = (workflow ?? '').split('\n');
   const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
   if (start < 0) return [];
@@ -923,8 +951,12 @@ export function catalogJobs(workflow) {
     else jobs.at(-1)?.push(line);
   }
   // Anywhere in the job, so a block-scalar `if:` or a step-level one counts too.
-  return jobs.filter((job) => job.some((l) => /needs\.plan\.outputs\.catalog\b/.test(l)));
+  const read = new RegExp(String.raw`needs\.plan\.outputs\.(?:${outputs.join('|')})\b`);
+  return jobs.filter((job) => job.some((l) => read.test(l)));
 }
+
+/** Each job of a workflow gated on the plan's catalog flag, as its lines (the `  <id>:` line first). */
+export const catalogJobs = (workflow) => jobsReading(workflow, ['catalog']);
 
 /** The workflow's top-level keys that reach what every job runs: `on`, `name` and `concurrency` do not. */
 const JOB_REACHING_KEYS = new Set(['env', 'defaults', 'permissions']);
@@ -973,17 +1005,121 @@ export function catalogJobView(workflow) {
 export const catalogJobEdited = (before, after) => catalogJobView(before) !== catalogJobView(after);
 
 /** The `.github/actions/<name>` directories the catalog jobs use, followed through each action's own `uses:`. */
-export function catalogJobActions(workflow, readFile = readCheckout) {
+export const catalogJobActions = (workflow, readFile = readCheckout) => actionsUsedBy(catalogJobs(workflow), readFile);
+
+/** The `.github/actions/<name>` directories some jobs use, followed through each action's own `uses:`. */
+function actionsUsedBy(jobs, readFile) {
   const usesOf = (text) => [...(text ?? '').matchAll(/^\s*(?:- )?uses:\s*['"]?\.\/(\.github\/actions\/[\w.-]+)/gm)].map((m) => m[1]);
   const found = new Set();
-  const queue = usesOf(catalogJobs(workflow).flat().join('\n'));
+  const queue = usesOf(jobs.flat().join('\n'));
   while (queue.length) {
     const dir = queue.pop();
     if (found.has(dir)) continue;
     found.add(dir);
-    queue.push(...usesOf(readFile(`${dir}/action.yml`) ?? readFile(`${dir}/action.yaml`)));
+    queue.push(...usesOf(actionText(dir, readFile)));
   }
   return found;
+}
+
+const actionText = (dir, readFile) => readFile(`${dir}/action.yml`) ?? readFile(`${dir}/action.yaml`);
+
+/** The `run:` commands among some YAML lines: one per single-line `run:`, one per line of a block scalar. */
+export function runCommands(lines) {
+  const commands = [];
+  for (let i = 0; i < lines.length; i++) {
+    const run = /^(\s*)(?:- )?run:\s*(.*)$/.exec(lines[i]);
+    if (!run) continue;
+    if (!/^[|>]/.test(run[2])) {
+      commands.push(run[2]);
+      continue;
+    }
+    // A block scalar: every following line indented deeper than `run:` belongs to it.
+    const indent = run[1].length;
+    while (i + 1 < lines.length && (lines[i + 1].trim() === '' || /^\s*/.exec(lines[i + 1])[0].length > indent)) commands.push(lines[++i]);
+  }
+  return commands;
+}
+
+/** What `npm ci` and `npm install` run of the package's own scripts, in npm's lifecycle order. */
+const INSTALL_LIFECYCLE = ['preinstall', 'install', 'postinstall', 'dependencies', 'preprepare', 'prepare', 'postprepare'];
+
+/**
+ * The repo files a shell command runs: `npm run <name>` (and the install lifecycle of `npm ci` or
+ * `npm install`) followed through package.json's `scripts`, then every script or config path it names.
+ *
+ * @param {string} command
+ * @param {Record<string, string>} scripts package.json's `scripts`
+ * @returns {Set<string>}
+ */
+export function filesRun(command, scripts, seen = new Set()) {
+  const files = new Set();
+  // `npm run x` runs `prex` and `postx` around it.
+  const names = [...command.matchAll(/\bnpm run (?:-s |--silent )?([\w:.-]+)/g)].flatMap((m) => [`pre${m[1]}`, m[1], `post${m[1]}`]);
+  // The root package's install lifecycle, unless the command installs elsewhere or runs no scripts.
+  if (/\bnpm (?:ci|install|i)\b/.test(command) && !/(?:^|\s)(?:-g|--global|--ignore-scripts|--prefix)\b|\bcd\s/.test(command)) names.push(...INSTALL_LIFECYCLE);
+  for (const name of names) {
+    if (seen.has(name) || !scripts[name]) continue;
+    seen.add(name);
+    for (const f of filesRun(scripts[name], scripts, seen)) files.add(f);
+  }
+  for (const m of command.matchAll(/(?:^|[\s='"])(?:\.\/)?((?:scripts|e2e)\/[\w./-]+\.(?:mjs|cjs|js|ts)|playwright[\w.-]*\.config\.ts)\b/g)) files.add(m[1]);
+  return files;
+}
+
+/**
+ * THE SCRIPTS THE SPEC JOBS' SETUP ACTIONS RUN (#3308). The offline shards and the catalog job each
+ * install dependencies through a composite action (`.github/actions/node-modules`), and that action
+ * runs `npm ci` or `npm run postinstall`: scripts/dev-port.mjs, scripts/gen-video-font-css.mjs and
+ * scripts/build-player-host.mjs today. A fault in one fails every such job before its first spec,
+ * like a Playwright setup module (#1334), so `planFor` treats it like one: the critical journeys as a
+ * smoke set, and the catalog run. Read off ci.yml (the jobs that read the plan's spec or catalog
+ * outputs), the actions they use and package.json, so a script added to the chain is covered with no
+ * edit here; each file found brings its relative imports.
+ *
+ * @param {(file: string) => string | null} read a repo-relative path's text, or null when absent
+ * @returns {Set<string>}
+ */
+export function setupActionScripts(read) {
+  let scripts;
+  try {
+    scripts = JSON.parse(read('package.json') ?? '{}').scripts ?? {};
+  } catch {
+    scripts = {};
+  }
+  const jobs = jobsReading(read(CI_WORKFLOW), ['catalog', 'matrix']);
+  const commands = [...actionsUsedBy(jobs, read)].flatMap((dir) => runCommands((actionText(dir, read) ?? '').split('\n')));
+  const found = new Set();
+  const queue = commands.flatMap((c) => [...filesRun(c, scripts)]);
+  while (queue.length) {
+    const root = queue.pop();
+    if (found.has(root) || read(root) === null) continue;
+    for (const f of importClosure(root, read)) {
+      found.add(f);
+      for (const path of repoPathsJoined(read(f) ?? '')) {
+        if (path.endsWith('/')) found.add(path);
+        else queue.push(path);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The repo paths a script names as `join(<root>, 'a', 'b.ts')`, where `<root>` is its own repo-root
+ * constant (`resolve(dirname(fileURLToPath(import.meta.url)), '..')`): a computed `import()` or a
+ * file it reads (src/video/videoFonts.ts for both postinstall scripts), or a directory it builds
+ * from (player-host/), returned with a trailing slash when the last segment has no extension.
+ */
+function repoPathsJoined(text) {
+  const roots = [...text.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*resolve\(\s*dirname\(\s*fileURLToPath\(\s*import\.meta\.url\s*\)\s*\)\s*,\s*['"]\.\.['"]\s*\)/g)].map((m) => m[1]);
+  const paths = [];
+  for (const root of roots) {
+    for (const m of text.matchAll(new RegExp(String.raw`\bjoin\(\s*${root}\s*((?:,\s*'[\w.-]+'\s*)+)\)`, 'g'))) {
+      const path = [...m[1].matchAll(/'([\w.-]+)'/g)].map((p) => p[1]).join('/');
+      paths.push(/\.\w+$/.test(path) ? path : `${path}/`);
+    }
+  }
+  return paths;
 }
 
 let catalogActionsCache;
@@ -1218,7 +1354,7 @@ export function reachesBackend(file, graph) {
  *           traced?: { files: Map<string, string[]>, broad: Set<string>, problem: string | null } | null,
  *           helpers?: ReturnType<typeof helperReach> | null,
  *           devServer?: Set<string>, rawImporters?: Map<string, string[]>,
- *           suiteSetup?: { offline: Set<string>, catalog: Set<string> }, quarantined?: string[] }} [opts]
+ *           suiteSetup?: { offline: Set<string>, catalog: Set<string>, install?: Set<string> }, quarantined?: string[] }} [opts]
  *   `suiteSetup` (`suiteSetupModules`) is what the Playwright setup loads; `quarantined` the store
  *   identities its smoke set leaves out (read from e2e/quarantine.json when omitted).
  *   `traced` is the nightly's map (`readTracedMap`); null leaves it out, which only tests do.
@@ -1304,8 +1440,12 @@ export function planFor(
     setupSmoke = critical.filter((s) => !out.has(s) && (!onDisk || onDisk.has(s)));
     return setupSmoke;
   };
-  const setup = suiteSetup ?? (changed.some((f) => f.startsWith('scripts/')) ? checkoutSuiteSetup() : { offline: new Set(), catalog: new Set() });
-  const inSetup = (file) => setup.offline.has(file) || setup.catalog.has(file);
+  // Read for every change: the setup actions' scripts load src/ and build player-host/ too (#3308).
+  const setup = suiteSetup ?? checkoutSuiteSetup();
+  const installSet = setup.install ?? new Set();
+  const installDirs = [...installSet].filter((f) => f.endsWith('/'));
+  const installs = { has: (file) => installSet.has(file) || installDirs.some((dir) => file.startsWith(dir)) };
+  const inSetup = (file) => setup.offline.has(file) || setup.catalog.has(file) || installs.has(file);
   const viaRaw = new Set(rawPlanned.flatMap((f) => rawEdges.get(f)));
 
   for (const file of new Set([...changed, ...viaRaw])) {
@@ -1341,6 +1481,18 @@ export function planFor(
     if (file === CI_WORKFLOW && (!ciWorkflow || catalogJobEdited(ciWorkflow.before, ciWorkflow.after))) catalog = true;
     const action = /^(\.github\/actions\/[^/]+)\//.exec(file)?.[1];
     if (action && (catalogActions ??= checkoutCatalogJobActions()).has(action)) catalog = true;
+    // A script a spec job's setup action runs (#3308) fails every shard and the catalog job before
+    // their first spec, so any one spec and the catalog run detect it: the smoke set and the flag,
+    // asked before IGNORE (scripts/build-player-host.mjs is past it; gen-video-font-css.mjs is not).
+    if (installs.has(file)) {
+      catalog = true;
+      if (!setupPlanned.includes(file)) setupPlanned.push(file);
+      if (critical.length > 0 && smokeSet().length === 0) escalate(file);
+      else for (const s of smokeSet()) specs.add(s);
+    }
+    // A dev-server module raises the catalog run unless it is exempt by name (#3303): the catalog
+    // tripwire starts `npm run dev`, and only it measures what that server hands the catalog specs.
+    if (devServer.has(file) && !DEV_SERVER_OUTSIDE_CATALOG.has(file)) catalog = true;
     // The specs that read this file by path or open it by route (`readerIndex`), asked before
     // IGNORE too: a fixture under the ignored `scripts/` is still something a spec reads. They join
     // the plan wherever a header's specs would, and never stand in for an escalation.
@@ -1357,10 +1509,10 @@ export function planFor(
     // block on it escalates, so the run is never empty; a caller that passes `critical: []` asks for
     // covering specs only (collision-check) and gets its readers.
     if (ignored && !devServer.has(file) && !CORE.some((r) => r.test(file))) {
-      setupPlanned.push(file);
+      if (!setupPlanned.includes(file)) setupPlanned.push(file);
       addReaders(file);
       for (const c of coverage) if (c.test(file)) specs.add(c.spec);
-      if (setup.catalog.has(file)) catalog = true;
+      if (setup.catalog.has(file) || installs.has(file)) catalog = true;
       else if (critical.length > 0 && smokeSet().length === 0) escalate(file);
       else if (setup.offline.has(file)) for (const s of smokeSet()) specs.add(s);
       continue;
@@ -2363,7 +2515,7 @@ function narratePlan(log, { mode, specs: plan, catalog: catalogAffected, configu
     for (const f of readPlanned) log('  -', f);
   }
   if (setupPlanned.length > 0) {
-    log(`e2e-affected: ${setupPlanned.length} module(s) the Playwright setup loads before every spec - the critical journeys run as a smoke set (suiteSetupModules):`);
+    log(`e2e-affected: ${setupPlanned.length} module(s) the Playwright setup loads, or a spec job's setup action runs, before every spec - the critical journeys run as a smoke set (suiteSetupModules):`);
     for (const f of setupPlanned) log('  -', f);
   }
   if (helperPlanned.length > 0) {
