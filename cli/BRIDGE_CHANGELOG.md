@@ -45,8 +45,8 @@ with its name, for example an in point past the end of the file.
 The Bridge can now play a list of vMix clips or audio files one after another, and loop back to
 the first after the last: Play next. At each file's out point, or its end, the Bridge selects the
 next file in NoaCG Clips or NoaCG Audio and plays it. If vMix refuses the next file or the
-connection drops between files, the list stops there, the file on air holds where it ended, and
-the Bridge logs why. NoaCG Studio does not offer Play next for vMix yet, so nothing changes in
+connection drops between files, the list stops there, nothing is sent again, and the Bridge logs
+what vMix shows: usually the file that ended, holding where it ended. NoaCG Studio does not offer Play next for vMix yet, so nothing changes in
 your vMix rundown with this version.
 
 ## 0.14.0 - 2026-12-04
