@@ -36,7 +36,7 @@ import { lookImportedFace, withLookFaceIn } from './productionLook';
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
 import { isForeignGraphic, verifyForeignPackage } from '../model/foreignPackage';
 import { joinNameCandidates, joinShortUrl } from './joinName';
-import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, logTopic, oidOf, readCommandFrame, seqTopic, withOid } from './commandRoads';
+import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, logTopic, oidOf, readCommandFrame, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { noteSend, withSender } from './livePath';
@@ -1750,6 +1750,11 @@ export async function controlOutputSeen(outputSlug: string): Promise<void> {
  * still arrives on the durable road, in log order, which is what the walk is fetching.
  */
 const recovering = new Set<string>();
+/** Graphics held back behind a press a booting page kept off the fast road (#3140)… */
+const bootSlow = new Set<string>();
+/** …and how many such presses of each are still on their way: held back for as long as they are,
+ *  however long that takes, and for the hold-back window after (the `finally` below). */
+const bootSending = new Map<string, number>();
 
 /**
  * HOW LONG A GRAPHIC STAYS ON THE SLOW ROAD AFTER AN EVENT, and why events take it at all.
@@ -1961,8 +1966,10 @@ async function sendControlVerbOnce(opts: {
   if (stop.aborted && !opts.allOut) throw notSentError();
   // A follower that is catching up takes NOTHING fast, its own presses included (see `recovering`
   // above): the walk is fetching rows older than this press and a frame applied now would land
-  // ahead of them.
-  const fastRoad = !!showId && !recovering.has(showId);
+  // ahead of them. Nor does a page that boots (./commandRoads.ts `holdFastRoad`, #3140): its follow
+  // will replay older rows, and its press, once landed, is read into it after them.
+  const bootHeld = !!showId && fastRoadHeld(showId);
+  const fastRoad = !!showId && !recovering.has(showId) && !bootHeld;
   // The hold-back runs on the clock as the send leaves, after any wait for the road; the press's own
   // time still stamps it and bounds its resends.
   const sentAt = Date.now();
@@ -1994,6 +2001,8 @@ async function sendControlVerbOnce(opts: {
   const wire: WireItem[] = [];
   const fast: ControlSendItem[] = [];
   const heldBack: string[] = [];
+  /** This press's graphics counted in `bootSending` until it settles. */
+  const bootSent: string[] = [];
   for (const item of opts.items) {
     // Who pressed, and when, ride beside the id (livePath.ts `withSender`), so an output can time
     // the command from the press to its screen.
@@ -2008,13 +2017,23 @@ async function sendControlVerbOnce(opts: {
     // A clock's Take or correction that the row's own instant stamps is slow like a clock's event.
     const stampedByRow = !isEvent && !!opts.serverInstant?.(item);
     const mayBeFast = isEvent ? !!opts.fastEvents?.(item.graphic) : !stampedByRow;
-    const rides = mayBeFast && fastRoad && (slowUntil.get(key) ?? 0) <= sentAt;
+    const rides = mayBeFast && fastRoad && (slowUntil.get(key) ?? 0) <= sentAt && !bootSending.has(key);
     // AN EVENT THAT DID NOT RIDE STILL HOLDS ITS GRAPHIC BACK, whichever reason kept it off: a
     // clock, a follower mid-catch-up, an unknown show, or an earlier hold. Otherwise the Take
     // behind it would ride the broadcast at about 90 ms while its own row was still in the
     // fan-out's 650 ms slow mode, and a renderer would apply the two in the wrong order. A row
     // stamped by its own instant holds it back the same way.
-    if ((isEvent || stampedByRow) && !rides) {
+    // A press the boot held (#3140) holds its graphic back the same way: should the hold end while it
+    // is still on its way, a later press must not move this monitor before its row is heard here.
+    // So does a press that waited behind one: a later press must not ride past its row either.
+    const behindBoot = bootSending.has(key) || (bootSlow.has(key) && (slowUntil.get(key) ?? 0) > sentAt);
+    if (rides) bootSlow.delete(key);
+    else if (bootHeld || behindBoot) {
+      bootSlow.add(key);
+      bootSending.set(key, (bootSending.get(key) ?? 0) + 1);
+      bootSent.push(key);
+    }
+    if ((isEvent || stampedByRow || bootHeld || behindBoot) && !rides) {
       heldBack.push(key);
       slowUntil.set(key, sentAt + SLOW_AFTER_EVENT_MS);
     }
@@ -2100,6 +2119,7 @@ async function sendControlVerbOnce(opts: {
       await sendWithResend((signal) => sendHostedControlBatch(opts.slug, wire, signal), { ...resend, ...(opts.allOut ? {} : { stop }) });
     }
     noteSend(true);
+    if (bootHeld && showId) heldPressLanded(showId);
   } catch (e) {
     // ABANDONED, AND LANDED ANYWAY. Every attempt gave up without an answer, but the server
     // committed one of them and its row is already back: the send landed, and saying it had not
@@ -2107,6 +2127,7 @@ async function sendControlVerbOnce(opts: {
     // comes back only after this is settled by the page (failedSends.ts `heard`).
     if (wire.some((item) => heard.has(item.msg))) {
       noteSend(true);
+      if (bootHeld && showId) heldPressLanded(showId);
       if (session && sender) sent.pressedAgain = presses.since(opts.slug, sender);
       return sent;
     }
@@ -2130,6 +2151,11 @@ async function sendControlVerbOnce(opts: {
     // refuses it as superseded by this page's later press (migration 0071).
     const landed = Date.now() + SLOW_AFTER_EVENT_MS;
     for (const key of heldBack) slowUntil.set(key, landed);
+    for (const key of bootSent) {
+      const left = (bootSending.get(key) ?? 1) - 1;
+      if (left > 0) bootSending.set(key, left);
+      else bootSending.delete(key);
+    }
     for (const key of keys) if (newestSend.get(key) === send) newestSend.delete(key);
     for (const key of keys) {
       const enders = laneEnders.get(key);

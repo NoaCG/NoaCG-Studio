@@ -48,7 +48,7 @@ import type { LiveCueMap } from './liveCue';
 import { airAtRequest, forgetBootReplay, logged, offAirClockGraphics, seedFromResolve, seedOffAirClocks, withReports, type AirAtRequest, type AppendLog, type ClockSpecs } from './airState.ts';
 import { writeArms } from './cueArmEngine.ts';
 import { handoverPingId } from './prepareLive.ts';
-import { oidOf } from './commandRoads.ts';
+import { holdFastRoad, oidOf } from './commandRoads.ts';
 import { withLiveCue } from './liveCue.ts';
 import { CONTROL_TAIL_PAGE, MAX_TAIL_PAGES } from './logFollow.ts';
 import { SEQ_TAIL_PAGE } from './seqFollow.ts';
@@ -125,6 +125,15 @@ export function bootOnAir(session: PlayoutSession): LiveCueMap | Promise<LiveCue
   if (read.heard === undefined) return read.answered.then((live) => (live === null ? null : rows()));
   if (read.heard === null) return null;
   return read.catchUp ? rows() : read.seeded ? null : read.heard;
+}
+
+/** A press the boot held off the fast road has landed (#3140): read the rows after the resolve into
+ *  the page once the seed is in, its own among them. Outside the Takes' press order (`bootOnAir`):
+ *  hearing needs no release, and a slow read here must not hold a Take back. */
+function bootCatchUp(session: PlayoutSession): Promise<unknown> {
+  const read = bootReads.get(session);
+  if (!read) return Promise.resolve();
+  return read.seed.then(() => read.catchUp?.());
 }
 
 /** A wire's boot, from its start: `answer` when the resolve answered (with the read of the rows
@@ -260,6 +269,14 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   const boot = beginBootRead(session);
   /** The follow was asked for: from then on, its catch-up ends the boot's rows read. */
   let following = false;
+  // THIS PAGE'S OWN PRESSES take the durable road from the answer until the follow caught up (#3140,
+  // ./commandRoads.ts `holdFastRoad`): each, once landed, reads the rows after the resolve into the
+  // page, so the older rows the follow will replay are on this monitor before it, never after.
+  let releaseFastRoad = () => {};
+  const caughtUp = () => {
+    boot.caughtUp();
+    releaseFastRoad();
+  };
 
   const run = async () => {
     // Before the await: the previous answer must not decide this one's road while it is in flight.
@@ -314,11 +331,18 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       if (!live()) return {};
       // Each row once, by its log id: the door's own memory of command ids is bounded, and a long
       // catch-up read again by the next Take, or replayed by the follow, would outrun it.
-      const once = rows.filter((row) => oidOf(row.msg) !== null && !handed.has(row.id));
+      // A row with no command id is not handed (the follow replays it, and the door could not
+      // drop that copy), and nothing after it is: a later row heard now would land under it (#3140).
+      // Where all the rows leave the marker is told back all the same.
+      const firstBare = rows.findIndex((row) => oidOf(row.msg) === null);
+      const once = (firstBare < 0 ? rows : rows.slice(0, firstBare)).filter((row) => !handed.has(row.id));
       for (const row of once) handed.add(row.id);
       if (once.length > 0) page().hear(once.map((row) => ({ graphic: row.graphic, msg: row.msg, id: row.id })));
       return markerMoves(rows);
     });
+    // Taken before any await from the answer: a press that waited for the road (a fresh page on the
+    // numbered road) resumes on a timer task (./hostedControl.ts `roadDecided`), after this.
+    if (live()) releaseFastRoad = holdFastRoad(showId, () => void bootCatchUp(session).catch(() => {}));
     page().resolved(resolved);
     // The reports must be in hand before the seed commits and the boot recovery fires.
     session.apply((parts) => ({ ...parts, air: withReports(parts.air, resolved.live) }));
@@ -422,8 +446,8 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     // has brought the log after the resolve in (#3132): a read that REACHED the end (`onLevel`). A
     // read that failed ends a walk too, and then nothing was read (#1698).
     let walked = false;
-    const caughtUp = () => {
-      if (walked && !busy) boot.caughtUp();
+    const level = () => {
+      if (walked && !busy) caughtUp();
     };
     const described = history.map((row) => page().describe(row)).filter((e): e is LogEntry => !!e);
     session.apply((parts) => ({ ...parts, log: logged(parts.log, described, io.appendLog) }));
@@ -446,12 +470,12 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       },
       onBusy: (now) => {
         busy = now;
-        if (live()) caughtUp();
+        if (live()) level();
         handOver();
       },
       onLevel: () => {
         walked = true;
-        if (live()) caughtUp();
+        if (live()) level();
         handOver();
       },
       onCommandStatus: (s) => {
@@ -508,7 +532,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     if (stopped) return;
     stopped = true;
     boot.end();
-    boot.caughtUp();
+    caughtUp();
     unregister();
     page().resolveWaiting(false);
     unsubscribe?.();
@@ -525,11 +549,11 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   if (!stopped)
     void run().finally(() => {
       boot.end();
-      if (!following) boot.caughtUp();
+      if (!following) caughtUp();
     });
   else {
     boot.end();
-    boot.caughtUp();
+    caughtUp();
   }
   return stop;
 }

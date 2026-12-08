@@ -15,6 +15,7 @@ import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_S
 import { createSeqFollower } from '../src/control/seqFollow.ts';
 import { answersPing } from '../src/control/prepareLive.ts';
 import { REORDER_WINDOW_MS } from '../src/control/logFollow.ts';
+import { fastRoadHeld, heldPressLanded } from '../src/control/commandRoads.ts';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -468,6 +469,218 @@ test('THE BOOT\'S CATCH-UP (#3132): Takes are released in press order, every pag
     follow.opts.onBusy(false);
     assert.equal(bootOnAir(session), null, 'a read that reached the end: caught up');
     stop();
+  }
+});
+
+/** A production page's PROGRAM monitor and the server's log, for the boot-time press tests (#3140).
+ *  `press` decides the road as ./hostedControl.ts `sendControlVerbOnce` does with the same registry
+ *  (./commandRoads.ts): applied here at once on the fast road; held by the boot, it goes on the
+ *  durable road, holds its graphic back while it is on its way, and says when its row has landed. */
+function boardAndLog(session) {
+  const NO_CLOCKS = { clocks: new Map(), pairs: new Map() };
+  /** What this page's PROGRAM monitor shows of each graphic's field, from every command it applied. */
+  const monitor = {};
+  const apply = (items) => {
+    const { air, out } = claimAndApply(session.air.get(), items, session.applied, NO_CLOCKS, 0);
+    session.apply((parts) => ({ ...parts, air }));
+    for (const item of out) if (item.msg.t === 'update') monitor[item.graphic] = item.msg.data.f0;
+  };
+  const log = [];
+  let nextId = 1001;
+  const commit = (graphic, msg) => {
+    const row = { id: nextId, seq: nextId - 993, graphic, msg };
+    nextId += 1;
+    log.push(row);
+    return row;
+  };
+  /** Graphics held back behind a held press: for as long as such presses are on their way
+   *  (hostedControl.ts `bootSending`), and for the hold-back window after (`slow`, cleared by hand
+   *  where a test lets that window run out). */
+  const slow = new Set();
+  const sending = new Map();
+  /** One press; `land` commits its row, now unless `later`. */
+  const press = (graphic, msg, { later = false } = {}) => {
+    const held = fastRoadHeld('prod-1');
+    const behind = sending.has(graphic) || slow.has(graphic);
+    if (!held && !behind) apply([{ graphic, msg }]);
+    else {
+      slow.add(graphic);
+      sending.set(graphic, (sending.get(graphic) ?? 0) + 1);
+    }
+    const land = () => {
+      const row = commit(graphic, msg);
+      if (held || behind) {
+        const left = sending.get(graphic) - 1;
+        if (left > 0) sending.set(graphic, left);
+        else sending.delete(graphic);
+      }
+      if (held) heldPressLanded('prod-1');
+      return row;
+    };
+    return later ? land : land();
+  };
+  return { monitor, apply, log, commit, press, slow };
+}
+
+test('A PRESS MADE WHILE THE PAGE BOOTS (#3140): another screen\'s older row on the same graphic never lands over it on this monitor; outside the boot the fast road is as before', async () => {
+  for (const road of ['id', 'seq']) {
+    const wire = scriptedWire();
+    const session = createPlayoutSession('prod-1');
+    const { monitor, apply, log, commit, press, slow } = boardAndLog(session);
+    const page = fakePage({ hear: (items) => apply(items) });
+    // The log read on either road as a real stack answers it.
+    wire.io.hostedControlTail = async (_slug, after) => log.filter((row) => row.id > after);
+    const seqTail = async (after, epoch) => ({ epoch, rows: log.filter((row) => row.seq > after) });
+    const resolved = road === 'seq' ? { ...RESOLVED, seq: { epoch: 'e1', from: 7, tail: seqTail } } : RESOLVED;
+    const { stop } = start(wire, page, session);
+    assert.equal(fastRoadHeld('prod-1'), false, `${road}: before the resolve answers, the fast road is as before`);
+    await flush();
+    wire.resolves[0].resolve({ ok: true, value: resolved });
+    await flush();
+    // Another screen updates Score after the resolve; this page, booting, presses its own update.
+    commit('Score', { t: 'update', data: { f0: 'OLDER' }, oid: 'peer-1' });
+    press('Score', { t: 'update', data: { f0: 'MINE' }, oid: 'mine-1' });
+    await flush();
+    // The seed, then the history, then the follow's join, which replays every row after the resolve.
+    wire.replays[0].resolve([]);
+    await flush();
+    await flush();
+    assert.equal(monitor.Score, 'MINE', `${road}: the press is on this monitor once the rows before it are, without waiting for the follow`);
+    wire.tails[0].resolve([]);
+    await flush();
+    const follow = wire.follows.at(-1);
+    follow.opts.onBusy?.(true);
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    for (const row of log) follow.opts.onRow(row);
+    assert.equal(monitor.Score, 'MINE', `${road}: the other screen's older row did not land over this page's press`);
+    assert.equal(fastRoadHeld('prod-1'), true, `${road}: joined, its read not done: the boot still holds the fast road`);
+    follow.opts.onLevel?.();
+    follow.opts.onBusy?.(false);
+    // OUTSIDE THE BOOT: caught up, the fast road is as before. A press applies here at once,
+    // before any row of it exists, and its echo is dropped.
+    assert.equal(fastRoadHeld('prod-1'), false, `${road}: caught up, the hold is gone`);
+    // (Score's own hold-back from the held press, 1200 ms after it landed, has run out.)
+    slow.clear();
+    const after = press('Score', { t: 'update', data: { f0: 'FAST' }, oid: 'mine-2' });
+    assert.equal(monitor.Score, 'FAST', `${road}: applied at the press`);
+    follow.opts.onRow(after);
+    assert.equal(monitor.Score, 'FAST');
+    stop();
+    assert.equal(fastRoadHeld('prod-1'), false, `${road}: stopped, nothing held`);
+  }
+});
+
+test('A BOOT-TIME PRESS STILL ON ITS WAY AS THE BOOT ENDS (#3140): a later press of its graphic waits for its row; a failed read loses nothing; the hold ends with the wire', async () => {
+  const booted = async (io = {}) => {
+    const wire = scriptedWire();
+    const session = createPlayoutSession('prod-1');
+    const board = boardAndLog(session);
+    Object.assign(wire.io, { hostedControlTail: async (_slug, after) => board.log.filter((row) => row.id > after) }, io);
+    const { stop } = start(wire, fakePage({ hear: (items) => board.apply(items) }), session);
+    await flush();
+    wire.resolves[0].resolve({ ok: true, value: RESOLVED });
+    await flush();
+    return { wire, session, stop, ...board };
+  };
+  const caughtUp = async (wire) => {
+    wire.replays[0].resolve([]);
+    await flush();
+    wire.tails[0].resolve([]);
+    await flush();
+    const follow = wire.follows.at(-1);
+    follow.opts.onBusy?.(true);
+    follow.opts.onLevel?.();
+    follow.opts.onBusy?.(false);
+    return follow;
+  };
+  // Pressed during the boot, its send slow; the follow catches up; the operator presses again.
+  {
+    const { wire, stop, monitor, press, slow } = await booted();
+    const land = press('Score', { t: 'update', data: { f0: 'FIRST' }, oid: 'm1' }, { later: true });
+    const follow = await caughtUp(wire);
+    assert.equal(fastRoadHeld('prod-1'), false);
+    const second = press('Score', { t: 'update', data: { f0: 'SECOND' }, oid: 'm2' }, { later: true });
+    const first = land();
+    slow.delete('Score');
+    await flush();
+    follow.opts.onRow(first);
+    follow.opts.onRow(second());
+    assert.equal(monitor.Score, 'SECOND', 'the later press stands here, as on air');
+    stop();
+  }
+  // Slower still: the held press is on its way past the hold-back window, and a press waits behind
+  // the one that waited behind it. Neither later press moves this monitor before the rows before it.
+  {
+    const { wire, stop, monitor, press, slow } = await booted();
+    const landFirst = press('Score', { t: 'update', data: { f0: 'FIRST' }, oid: 'm1' }, { later: true });
+    const follow = await caughtUp(wire);
+    slow.clear(); // the window from its press has run out; it is still on its way
+    const landSecond = press('Score', { t: 'update', data: { f0: 'SECOND' }, oid: 'm2' }, { later: true });
+    follow.opts.onRow(landFirst());
+    slow.clear();
+    const landThird = press('Score', { t: 'update', data: { f0: 'THIRD' }, oid: 'm3' }, { later: true });
+    follow.opts.onRow(landSecond());
+    assert.equal(monitor.Score, 'SECOND', 'the first press\'s row did not land over the second');
+    follow.opts.onRow(landThird());
+    assert.equal(monitor.Score, 'THIRD', 'the newest press stands here, as on air');
+    stop();
+  }
+  // An older row with no command id (a feed's, written by the server): the read hands nothing from
+  // it on, and the follow's replay brings both in log order.
+  {
+    const { wire, stop, monitor, press, log, commit } = await booted();
+    commit('Score', { t: 'update', data: { f0: 'FEED' }, src: 'api' });
+    press('Score', { t: 'update', data: { f0: 'MINE' }, oid: 'm1' });
+    wire.replays[0].resolve([]);
+    await flush();
+    await flush();
+    assert.notEqual(monitor.Score, 'MINE', 'not ahead of the feed\'s older row');
+    wire.tails[0].resolve([]);
+    await flush();
+    for (const row of log) wire.follows.at(-1).opts.onRow(row);
+    assert.equal(monitor.Score, 'MINE', 'after it, as on air');
+    stop();
+  }
+  // The read after a held press fails: the follow's replay brings the press.
+  {
+    const { wire, stop, monitor, press, log } = await booted({ hostedControlTail: async () => null });
+    press('Score', { t: 'update', data: { f0: 'MINE' }, oid: 'm1' });
+    wire.replays[0].resolve([]);
+    await flush();
+    await flush();
+    assert.equal(monitor.Score, undefined, 'the read failed: nothing yet');
+    wire.tails[0].resolve([]);
+    await flush();
+    for (const row of log) wire.follows.at(-1).opts.onRow(row);
+    assert.equal(monitor.Score, 'MINE', 'not lost');
+    stop();
+  }
+  // A production that is no longer published holds nothing; a wire stopped mid-boot neither.
+  {
+    const wire = scriptedWire();
+    const { stop } = start(wire, fakePage());
+    await flush();
+    wire.resolves[0].resolve({ ok: true, value: null });
+    await flush();
+    assert.equal(fastRoadHeld('prod-1'), false, 'no production: no boot to hold for');
+    stop();
+  }
+  // Two wires of one production (a switch away and back): the old one's stop leaves the new hold.
+  {
+    const a = scriptedWire();
+    const { stop: stopA } = start(a, fakePage());
+    await flush();
+    a.resolves[0].resolve({ ok: true, value: RESOLVED });
+    await flush();
+    const b = scriptedWire();
+    const { stop: stopB } = start(b, fakePage());
+    await flush();
+    b.resolves[0].resolve({ ok: true, value: RESOLVED });
+    await flush();
+    stopA();
+    assert.equal(fastRoadHeld('prod-1'), true, 'the new boot still holds');
+    stopB();
+    assert.equal(fastRoadHeld('prod-1'), false, 'stopped mid-boot');
   }
 });
 
