@@ -1,6 +1,6 @@
 // cr11 "Remembrance Credits" - the names read at a memorial, a remembrance service, an
 // in-memoriam segment or an awards show's obituary sequence. Glass family, sibling of cr02
-// (Column Roll) and lt08 (Frosted Card).
+// (Column Roll Credits) and lt08 (Frosted Card).
 //
 // Everything about this one is a subtraction. There is no accent bar, no keyline chip, no
 // logo badge, and the section headings are set smaller than the names rather than louder.

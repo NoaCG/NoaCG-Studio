@@ -695,7 +695,7 @@ export const PURPOSES: Purpose[] = [
     name: 'Introduce someone',
     phrases: [
       'introduce someone', 'introduce a guest', 'introduce a speaker', 'introduce the speaker',
-      'speakers name', 'speaker name', 'guest name', 'who is speaking', 'name and title',
+      'speakers name', "speaker's name", 'speaker name', 'guest name', 'who is speaking', 'name and title',
     ],
   },
   {
@@ -741,7 +741,7 @@ export const PURPOSES: Purpose[] = [
   {
     id: 'whats-on',
     name: 'Show what is on',
-    phrases: ['whats on', 'what is on', 'on tonight', 'tonight on', 'order of events'],
+    phrases: ['whats on', "what's on", 'what is on', 'on tonight', 'tonight on', 'order of events'],
   },
   {
     id: 'time-it',

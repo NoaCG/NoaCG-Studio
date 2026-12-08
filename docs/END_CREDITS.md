@@ -105,10 +105,10 @@ runs the list off and ends empty.
 The format is deliberately **layout-independent**: it says what the content IS, never how it is
 arranged. The same pasted list is:
 
-- **cr01 Classic Roll** - centred blocks, the role over its names.
-- **cr02 Column Roll** - the role right-aligned in a left column, its names stacked in the right,
+- **cr01 Classic Roll Credits** - centred blocks, the role over its names.
+- **cr02 Column Roll Credits** - the role right-aligned in a left column, its names stacked in the right,
   meeting at a central gutter.
-- **cr13 Programme Roll** - serif leader rows on paper.
+- **cr13 Programme Roll Credits** - serif leader rows on paper.
 - **cr14 Team Roll** - the show's logo above the list, teams in bold capitals over their people
   at one size, and the production company's logo, just as big, rolling up behind the last name
   to stop in the middle of the frame instead of arriving as its own beat. The wizard asks for

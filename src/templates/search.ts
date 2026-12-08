@@ -299,7 +299,10 @@ function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
   if (forgiving) {
     tokens = tokens.filter((token) => {
       if (token.length < FUZZY_MIN || tokenReaches(token, false)) return true;
-      const near = aliasKeys.find((k) => !k.includes(' ') && withinOneEdit(token, k));
+      // A key that meant something before the purpose facet wins over a purpose-only one, so
+      // "donatons" still lands on "donation" rather than on the newer "donations".
+      const close = aliasKeys.filter((k) => !k.includes(' ') && withinOneEdit(token, k));
+      const near = close.find((k) => !ALIASES[k].purposes?.length) ?? close[0];
       if (!near) return true;
       addTargets(ALIASES[near]);
       // The same rule as the phrase loop above, and it bites here too: a one-word occasion key
