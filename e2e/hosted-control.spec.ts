@@ -771,7 +771,7 @@ test('the published panel spec arranges from the PUBLISHED bytes, by the one rul
   // Pinned and hidden are LIFTED out of their section rather than drawn twice, and the sections
   // that were not touched arrive exactly as the author declared them.
   expect(arranged.sections).toEqual([
-    ['Goal', ['goalA:Goal {f0|A}', 'goalB:Goal {f2|B}']],
+    ['Goal', ['goalA:Goal A', 'goalB:Goal B']],
     ['Clock', ['clockReset:Reset clock']],
     ['Match', ['interval:Interval', 'resumePlay:Resume play', 'final:Full time']],
   ]);
@@ -781,7 +781,7 @@ test('the published panel spec arranges from the PUBLISHED bytes, by the one rul
   // on this surface too.
   expect(arranged.generatedExtras).toBe(0);
   expect(arranged.generatedSections).toEqual([
-    ['Goal', ['goalA:Goal {f0|A}', 'goalB:Goal {f2|B}']],
+    ['Goal', ['goalA:Goal A', 'goalB:Goal B']],
     ['Clock', ['clockStart:Start clock', 'clockStop:Stop clock', 'clockReset:Reset clock']],
     ['Match', ['interval:Interval', 'resumePlay:Resume play', 'final:Full time']],
   ]);
