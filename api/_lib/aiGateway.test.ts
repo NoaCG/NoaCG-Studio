@@ -1397,6 +1397,36 @@ test('an error object a caller reuses never carries an earlier request\'s served
   assert.equal(refusal.servedUsage, undefined, 'the second request served nothing');
 });
 
+test('a served reply cut off by the token limit refuses as before and books its usage (#2554)', async () => {
+  const truncated = () => Response.json({ choices: [{ message: { content: '{' }, finish_reason: 'length' }],
+    usage: { prompt_tokens: 10, completion_tokens: 5, cost: 0.001 } });
+  const error = await failing(async () => truncated(), { maxAttempts: 1, gateway: undefined });
+  assert.equal(error.code, 'malformed_response');
+  assert.equal(error.status, 502);
+  assert.equal(error.retryable, false);
+  assert.match(error.message, /cut off by the output token limit/);
+  assert.equal(error.servedUsage?.inputTokens, 10);
+  assert.equal(error.servedUsage?.outputTokens, 5);
+  assert.equal(error.servedUsage?.totalTokens, 15);
+  near(usageCostUsd(error.servedUsage), 0.001);
+
+  // Tagged route: the fee is added once to the one served attempt, and not retried.
+  let calls = 0;
+  const tagged = await failing(async () => { calls++; return truncated(); });
+  assert.equal(calls, 1, 'not retryable: a second attempt truncates in the same place');
+  assert.equal(tagged.retryable, false);
+  near(tagged.servedUsage?.requestFeeUsd, GATEWAY_TAG_WRITE_USD);
+  near(usageCostUsd(tagged.servedUsage), 0.001 + GATEWAY_TAG_WRITE_USD);
+
+  // A truncated reply with no usage block still refuses the same way.
+  const bare = await failing(async () => Response.json({ choices: [{ message: { content: '{' }, finish_reason: 'length' }] }),
+    { maxAttempts: 1, gateway: undefined });
+  assert.equal(bare.code, 'malformed_response');
+  assert.equal(bare.status, 502);
+  assert.equal(bare.retryable, false);
+  assert.match(bare.message, /cut off by the output token limit/);
+});
+
 const hangUntilDeadline: typeof fetch = async (_url, init) => new Promise((_resolve, reject) => {
   init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
 });
