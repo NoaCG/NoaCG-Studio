@@ -15,13 +15,15 @@
 // draw one that a switcher can actually fill: the plate is what lets a plain square source
 // read as round.
 //
-// Its motion follows the shape. The plate appears closed, whole and at full size (so the square
-// source never shows past it), then its aperture IRISES OPEN from the centre like a lens, the ring of bulbs turns into place round it, and the nameplate draws out
-// from under the plate. The exit closes the iris, then the closed plate goes. The iris is a clip-path on the plate,
+// Its motion follows the shape. The plate is there closed, opaque, whole and in place from the
+// first frame to the last (so the square source never shows past it), and its aperture IRISES OPEN from the centre like a lens, the ring of bulbs turns into place round it, and the nameplate draws out
+// from under the plate. The exit closes the iris, and the closed plate goes with the graphic. The iris is a clip-path on the plate,
 // a polygon with the aperture cut out of it (even-odd), whose radius the motion changes; the
 // window's edge is the ring, a separate element, so `.frame-window` itself is never filled.
-// The calm `frame-fade` preset is left as it is (no refine). At rest every part is fully open
-// and visible in this CSS, so a preset swapped later leaves a correct still camera.
+// Unlike fr16 and fr17 this runs for `frame-fade` too, because a plate that dissolves shows the
+// source's square corners on air; under fade the ring and nameplate still fade. At rest every
+// part is fully open and visible in this CSS, so a preset swapped later leaves a correct still
+// camera, though a swapped preset's own stage fade then moves the plate again.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
 import { fontById, labelFontFaceCss } from '../../model/fonts';
@@ -64,17 +66,16 @@ function irisMotion(data: AnimData): AnimData {
   const edit = editableSteps(data);
   if (!edit) return data;
   const { steps, enter, out } = edit;
-  const stage = enter.layers['.frame-box'];
 
   enter.layers = delayed(enter, LEAD);
   delete enter.layers['.frame-window'];
   delete enter.layers['.frame-plate'];
-  if (stage) enter.layers['.frame-box'] = stage;
-  // The plate is whole and full size from its first frame, so the square source never shows
-  // past it: only the aperture moves.
+  // The plate masks a LIVE square source, so nothing that carries it may fade or move: the
+  // preset's stage tracks (a fade, a rise) are dropped, and the plate itself is opaque and in
+  // place from its first frame to its last. Only the aperture, the ring and the nameplate move.
+  delete enter.layers['.frame-box'];
   enter.layers['.frame-iris'] = {
-    opacity: [{ time: 0, value: 0 }, { time: 0.08, value: 1 }],
-    clipPath: [{ time: 0.12, value: irisClip(SHUT) }, { time: 0.62, value: irisClip(OPEN), ease: 'power3.inOut' }],
+    clipPath: [{ time: 0, value: irisClip(SHUT) }, { time: 0.5, value: irisClip(OPEN), ease: 'power3.inOut' }],
   };
   enter.layers['.frame-window'] = {
     rotation: [{ time: 0.42, value: -60 }, { time: 0.9, value: 0, ease: 'power2.out' }],
@@ -101,9 +102,8 @@ function irisMotion(data: AnimData): AnimData {
   };
   out.layers['.frame-iris'] = {
     clipPath: [{ time: 0.04, value: irisClip(OPEN) }, { time: 0.34, value: irisClip(SHUT), ease: 'power2.in' }],
-    opacity: [{ time: 0.38, value: 1 }, { time: 0.44, value: 0 }],
   };
-  out.duration = round(Math.max(out.duration, 0.44));
+  out.duration = round(Math.max(out.duration, 0.36));
   return { ...data, steps };
 }
 
@@ -241,5 +241,6 @@ export const fr18: TemplateVariant = defineFrameVariant(
       ],
     };
   },
-  (o) => (o.animation.presetId === 'frame-fade' ? undefined : irisMotion),
+  // Unlike its siblings, it runs for frame-fade too: a fading plate would show the source's corners.
+  () => irisMotion,
 );

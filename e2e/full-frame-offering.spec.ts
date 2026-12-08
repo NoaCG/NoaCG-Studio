@@ -186,6 +186,67 @@ test('hand-drawn frames leave the centre of every window clear at rest', async (
   expect(blocked).toEqual([]);
 });
 
+// fr18 "Round Cam" paints a plate over a SQUARE camera source and shows it only through a round
+// aperture. If that plate ever fades or moves while the source is live, the square's corners show
+// on air. So the plate's corner is sampled mid-entrance and mid-exit, for every preset the design
+// offers, by seeking the template's own timelines (GSAP does not tick headless, a seek renders).
+test('Round Cam keeps the square source covered through its entrance and exit', async ({ page, context }) => {
+  const docs = await page.evaluate(async () => {
+    const [{ CATALOG }, { composeDocument }] = await Promise.all([
+      __noacgImport('/src/templates/catalog.ts'),
+      __noacgImport('/src/preview/composeDocument.ts'),
+    ]);
+    const variant = (CATALOG.frame ?? []).find((v) => v.id === 'fr18')!;
+    return (variant.animationPresets ?? []).map((presetId) => ({
+      presetId,
+      html: composeDocument(variant.create({ animation: { presetId } })),
+    }));
+  });
+  expect(docs.length).toBeGreaterThan(0);
+
+  const probe = await context.newPage();
+  await probe.setViewportSize({ width: 1920, height: 1080 });
+  const exposed: string[] = [];
+  for (const { presetId, html } of docs) {
+    let rest: number[] | null = null;
+    for (const [phase, at] of [['rest', 0], ['in', 0.01], ['in', 0.04], ['in', 0.3], ['out', 0.2], ['out', 0.33]] as const) {
+      await probe.setContent(html, { waitUntil: 'load' });
+      await probe.addStyleTag({ content: 'html, body { background: #ff00ff !important; }' });
+      await probe.evaluate(({ phase, at }) => {
+        const w = window as unknown as Record<string, () => { pause: () => void; time: (t: number) => void; duration: () => number }>;
+        const full = w.buildInTimeline();
+        full.pause();
+        full.time(full.duration());
+        if (phase === 'rest') return;
+        const tl = phase === 'in' ? w.buildInTimeline() : w.buildOutTimeline();
+        tl.pause();
+        tl.time(at);
+      }, { phase, at });
+      // The plate's top-left corner, 8 design px inside it: the square source's corner is under it.
+      const png = await probe.screenshot({ clip: { x: 1384, y: 448, width: 4, height: 4 } });
+      const pixel = await probe.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        return Array.from(ctx.getImageData(1, 1, 1, 1).data.slice(0, 3));
+      }, png.toString('base64'));
+      // The plate's own colour at rest is the reference: any shift toward the magenta behind it
+      // means the plate faded or moved, and the source would show there.
+      if (phase === 'rest') { rest = pixel; continue; }
+      if (pixel.some((c, i) => Math.abs(c - rest![i]) > 6)) {
+        exposed.push(`${presetId} ${phase} ${at}s: rgb(${pixel.join(',')}) against rest rgb(${rest!.join(',')})`);
+      }
+    }
+  }
+  await probe.close();
+  expect(exposed).toEqual([]);
+});
+
 test('premium transitions cover every edge, self-clear, replay, and recover by snap', async ({ page }) => {
   const report = await page.evaluate(async (ids) => {
     const [{ variantById }, { composeDocument }, { parseAnimData }, { validateMachine }] = await Promise.all([
