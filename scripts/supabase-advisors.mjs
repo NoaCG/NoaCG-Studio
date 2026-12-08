@@ -97,7 +97,10 @@ const ACCEPTED_CLASSES = {
     'control_output_checkin and usage_daily (0140, per-day usage counts) only by the nightly counts; ' +
     'both are read by the service role and the owner\'s own SQL, with every client privilege revoked. ' +
     '0140\'s self-check asserts row level security with no policy on both and the absent grants on ' +
-    'usage_daily; the sessions table\'s revoke is in the file\'s timed tail, where no check may run.',
+    'usage_daily; the sessions table\'s revoke is in the file\'s timed tail, where no check may run. ' +
+    'production_typed_follows (0139, which typed graphics the server is following for a show) is ' +
+    'read and written only by 0139\'s control_typed_follow_* functions, with every client ' +
+    'privilege revoked.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
