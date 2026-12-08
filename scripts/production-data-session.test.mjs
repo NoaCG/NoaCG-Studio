@@ -294,6 +294,38 @@ test('held edits that cannot fold keep their order: a branch removed and written
   assert.deepEqual(t.session.data.get().liveData, { score: 0, team: { name: 'B' }, home: 1 });
 });
 
+test('a held edit that fails holds back the ones after it, and they go in order once it lands (#3186 review)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { team: { name: 'A', color: 'red' } });
+  t.data.setLiveData({});
+  t.data.setLiveData({ team: { name: 'B' } });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { team: null }, 'prod-1']]);
+  t.answers.patches[0].reject(new Error('Too many requests'));
+  await flush();
+  assert.deepEqual(t.calls.notes, ['Production data not saved: Too many requests']);
+  assert.equal(t.calls.patched.length, 1, 'the edit after a refused one is not sent ahead of it');
+  t.answers.fetches[0].resolve({ data: { team: { name: 'A', color: 'red' } } });
+  t.answers.fetches[1].resolve({ data: { team: { name: 'A', color: 'red' } } });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { team: { name: 'B' } }, 'both edits stay on screen');
+  t.data.setLiveData({ team: { name: 'B' }, home: 1 });
+  assert.equal(t.calls.patched.length, 1, 'a new edit waits behind them too');
+
+  await t.tick(1_000);
+  assert.deepEqual(t.calls.patched[1], ['key-1', { team: null }, 'prod-1'], 'the refused one goes again first');
+  t.answers.patches[1].resolve({});
+  await flush();
+  assert.deepEqual(t.calls.patched[2], ['key-1', { team: { name: 'B' }, home: 1 }, 'prod-1'], 'then the rest, in order');
+  t.answers.patches[2].resolve({ team: { name: 'B' }, home: 1 });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { team: { name: 'B' }, home: 1 });
+  t.data.setLiveData({ team: { name: 'C' }, home: 1 });
+  assert.deepEqual(t.calls.patched[3], ['key-1', { team: { name: 'C' } }, 'prod-1'], 'once they have landed, an edit goes at once');
+});
+
 test('an edit made while the held edits are still going waits behind them (#3186)', async () => {
   const t = setup();
   t.data.published('slug-1');

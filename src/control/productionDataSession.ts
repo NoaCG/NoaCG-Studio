@@ -248,19 +248,29 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   /** Whether the held edits are being sent: an edit made meanwhile joins them, so it cannot pass
    *  one still to go. */
   let draining = false;
-  /** The held edits, in order, each once the one before it has answered. */
+  /** The next try after a held edit failed, and its wait (doubling, like the key read's). */
+  let drainRetry = () => {};
+  let drainWait = 0;
+  /** The held edits, in order, each once the one before it has landed. One that fails goes back to
+   *  the front and the rest wait behind it, since a later edit can depend on it (a branch removed,
+   *  then written again); the drain tries again after a wait, and edits made meanwhile join. */
   const sendHeld = async (from: number, key: string) => {
     draining = true;
-    try {
-      while (heldEdits.length > 0 && from === mode && session.alive()) {
-        const shown = withHeld(part.get().liveData);
-        const [edit, ...rest] = heldEdits;
-        heldEdits = rest;
-        await ownerPatch(from, key, edit, shown);
+    while (heldEdits.length > 0 && from === mode && session.alive()) {
+      const shown = withHeld(part.get().liveData);
+      const [edit, ...rest] = heldEdits;
+      heldEdits = rest;
+      if (await ownerPatch(from, key, edit, shown)) {
+        drainWait = 0;
+        continue;
       }
-    } finally {
-      if (from === mode) draining = false;
+      if (from !== mode || !session.alive()) return;
+      heldEdits = [edit, ...heldEdits];
+      drainWait = drainWait ? Math.min(drainWait * 2, KEY_RETRY_MAX_MS) : KEY_RETRY_MS;
+      drainRetry = after(drainWait, () => void sendHeld(from, key));
+      return;
     }
+    if (from === mode) draining = false;
   };
 
   /** An unpublished production's tree change: this page's tree and localStorage, at once. */
@@ -489,6 +499,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   };
 
   session.onDispose(() => {
+    drainRetry();
     waiting?.();
     waiting = null;
     settle(new Set(queue.map((q) => q.id)), false);
@@ -526,6 +537,8 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       if (heldEdits.length > 0) io.note('Production data not saved: the production changed before its data key was read.');
       heldEdits = [];
       draining = false;
+      drainRetry();
+      drainWait = 0;
       keyTrouble = null;
       heldNoted = false;
       write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
