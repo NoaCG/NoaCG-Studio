@@ -278,7 +278,12 @@ test('the Playout tab keeps its place while the header fills',async({page})=>{
   const tab=()=>page.evaluate(()=>{const r=document.querySelector('[data-testid="tab-playout"]')!.getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round);});
   const allOutRight=()=>page.evaluate(()=>Math.round(document.querySelector('[data-testid="verb-out-all"]')!.getBoundingClientRect().right));
   const quiet:Record<number,number[]>={};
+  // The quiet header is read with the wordmark in another face, the way a cold first load draws
+  // it before its own faces land (CI read 389 against 390 that way), so a logo whose face can move
+  // the tab fails here on every run rather than only on a cold runner.
+  const cold=await page.addStyleTag({content:'.brand-lockup__type, .brand-lockup__type * { font-family: serif !important; }'});
   for(const width of widths){await page.setViewportSize({width,height:800});quiet[width]=await tab();}
+  await cold.evaluate(el=>el.remove());
   const holds=async(state:string)=>{for(const width of widths){
     await page.setViewportSize({width,height:800});
     expect(await tab(),`${width}: ${state} moved the Playout tab`).toEqual(quiet[width]);
