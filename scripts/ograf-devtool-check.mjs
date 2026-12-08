@@ -48,7 +48,7 @@ const record = has('--record');
 
 const head = (() => {
   try {
-    return execFileSync('git', ['-C', devtool, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+    return execFileSync('git', ['-C', devtool, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).trim();
   } catch {
     return '';
   }
