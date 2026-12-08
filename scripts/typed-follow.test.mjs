@@ -348,7 +348,7 @@ test('a duplicated tab takes its own follow lock, and keeps it through its own r
 // and server never both write for one command. An unmarked one stays its page's, as above. What
 // the server writes is supabase/migrations/0139_typed_follow.sql's, proven by its own self-check;
 // scripts/typed-follow-migration.test.mjs holds its text to the page's rule.
-const { typedFollowMark, TYPED_FOLLOW_MAX_BYTES, withServerFollow, serverFollowMark, watchServerFollow } = await import('../src/control/typedFollow.ts');
+const { typedFollowMark, TYPED_FOLLOW_MAX_BYTES, withServerFollow, serverFollowMark, watchServerFollow, restoreServed } = await import('../src/control/typedFollow.ts');
 const mark = { v: 1, nodes: { round: { type: 'integer', minimum: 0 } } };
 
 test('server follow: a marked command of this page is not followed here, an unmarked one is', () => {
@@ -495,4 +495,32 @@ test('server follow: a mark the server cannot write for (no nodes) is the page\'
   p.state.tree = { match: { round: 3 } };
   p.pass();
   assert.equal(p.sent.length, 1);
+});
+
+test('server follow: a reloaded page with nothing in its tab memory still learns the server follows a graphic, and says why the tree cannot go', async () => {
+  const p = page({ published: true });
+  const rows = [
+    { id: 7, graphic: 'Results', msg: { t: 'update', data: {}, oid: 'other-take', typed: envelope({ title: 'Final', round: 1 }) } },
+    { id: 9, graphic: 'Results', msg: { t: 'update', data: {}, oid: 'marked-take', typed: envelope({ title: 'Final', round: 2 }), follow: mark } },
+  ];
+  const asked = [];
+  await restoreServed(p.follow, null, ['Results'], 9, async (graphic) => (asked.push(graphic), rows));
+  assert.deepEqual(asked, ['Results']);
+  p.state.presence = { showId: 's1', status: 'joined', peers: [{ kind: 'output', name: 'Old', typed: 0 }] };
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.deepEqual(p.refused, ['Results: Reload Old: it cannot read typed data yet.']);
+  assert.deepEqual(p.sent, [], 'the server sends it, never this page');
+});
+
+test('server follow: the boot read never makes a reloaded page a writer, and skips what the tab memory restores', async () => {
+  const p = page({ published: true });
+  const unmarked = [{ id: 7, graphic: 'Results', msg: { t: 'update', data: {}, oid: 'someone', typed: envelope({ title: 'Final', round: 2 }) } }];
+  await restoreServed(p.follow, null, ['Results'], 9, async () => unmarked);
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.deepEqual(p.sent, []);
+  const asked = [];
+  await restoreServed(p.follow, { kept: () => ({ Results: 7 }), keep: () => {} }, ['Results'], 9, async (graphic) => (asked.push(graphic), unmarked));
+  assert.deepEqual(asked, [], 'a graphic in the tab memory is restoreTab\'s');
 });

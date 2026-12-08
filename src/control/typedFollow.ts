@@ -404,6 +404,32 @@ export async function restoreTab(
 }
 
 /**
+ * A reloaded page learns which typed graphics on air the server follows: the tab memory never
+ * keeps a marked command (`heard`), so `restoreTab` reads nothing for them, and without this the
+ * page would not say why the newest tree cannot go to such a graphic. For each graphic in `onAir`
+ * the memory does not hold, its newest rows (`read`) are decided as another screen's: a marked
+ * command hands the graphic to the server, any other leaves it to nobody on this page, as before.
+ * It never makes this page a writer. A read that failed (null) learns nothing.
+ */
+export async function restoreServed(
+  follow: TypedFollow,
+  memory: TabMemory | null,
+  onAir: readonly string[],
+  upTo: number,
+  read: (graphic: string) => Promise<readonly { graphic: string; msg: unknown; id: number }[] | null>,
+): Promise<void> {
+  const kept = memory?.kept() ?? {};
+  await Promise.all(
+    onAir
+      .filter((graphic) => !(graphic in kept))
+      .map(async (graphic) => {
+        const rows = await read(graphic);
+        if (rows) follow.restore(graphic, rows.filter((row) => row.graphic === graphic && row.id <= upTo).sort((a, b) => a.id - b.id));
+      }),
+  );
+}
+
+/**
  * Holds a Web Lock named `name` while `until` is not aborted, and answers whether it got it within
  * `waitMs`. A reloaded page gets it once the page it replaces has gone (the wait covers the moment
  * between); a duplicated tab that kept the copied id (`openTabPage`) finds it held by the page it
