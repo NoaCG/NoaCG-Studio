@@ -133,8 +133,9 @@ test('every module the dev server loads raises the catalog run, or is exempt by 
     assert.ok(devServer.has(f), `${f} is exempt but the dev server no longer loads it`);
     assert.equal(planOf(f).catalog, false, `${f} is exempt and still raises the catalog run`);
   }
-  // The two whose output the catalog specs read, by name: which file `/app` is, and its HTML transform.
-  for (const f of ['scripts/app-clean-url.mjs', 'scripts/site-nav.mjs']) assert.equal(planOf(f).catalog, true, f);
+  // The ones whose output the catalog run reads, by name: which file `/app` is, its HTML transform,
+  // and the /api/ai/config answer the offline guard fetches in the catalog run's globalSetup.
+  for (const f of ['scripts/app-clean-url.mjs', 'scripts/site-nav.mjs', 'scripts/aiDevPlugin.mjs', 'scripts/apiRouteTable.mjs']) assert.equal(planOf(f).catalog, true, f);
 });
 
 test('every file a catalog job runs raises the catalog run when it changes', () => {

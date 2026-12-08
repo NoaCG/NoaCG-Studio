@@ -404,22 +404,20 @@ const CATALOG_TRIGGERS = [
 ];
 
 /**
- * THE DEV-SERVER MODULES WHOSE OUTPUT NO CATALOG SPEC READS (#3303). The catalog tripwire
+ * THE DEV-SERVER MODULES WHOSE OUTPUT THE CATALOG RUN DOES NOT READ (#3303). The catalog tripwire
  * (playwright.catalog.config.ts) starts `npm run dev`, so every module vite.config.ts loads runs
  * under it, and `planFor` raises the catalog run for each one not named here: a new plugin is
- * measured until someone decides otherwise. What the catalog specs read of that server is the
- * `/app` page (e2e/_bench.ts `toApp`, and a page of their own for OGraf parity) and the src/
- * modules they import into it; the catalog reach answers the modules. So `app-clean-url.mjs`
- * (which file `/app` serves) and `site-nav.mjs` (its `transformIndexHtml` runs on app.html too)
- * raise the run. These do not, and each still plans its own specs and the critical journeys:
- * a startup crash in any of them is caught by the offline suite, which boots the same server.
+ * measured until someone decides otherwise. What the catalog run reads of that server is the
+ * `/app` page (e2e/_bench.ts `toApp`), the src/ modules the specs import into it, which the catalog
+ * reach answers, and `/api/ai/config`, which its globalSetup (e2e/_offline-guard.ts) fetches. So
+ * `app-clean-url.mjs` (which file `/app` is), `site-nav.mjs` (its `transformIndexHtml` runs on
+ * app.html too), `aiDevPlugin.mjs` and `apiRouteTable.mjs` raise the run. These do not; each still
+ * plans the specs its own rules select.
  */
 export const DEV_SERVER_OUTSIDE_CATALOG = new Set([
-  // The api/ routes the dev server mounts. The catalog specs call no /api route.
-  'scripts/aiDevPlugin.mjs',
+  // /api/me and /api/data. No catalog spec or setup calls them.
   'scripts/meDevPlugin.mjs',
   'scripts/dataDevPlugin.mjs',
-  'scripts/apiRouteTable.mjs',
   // Generated lists on public pages (marker comments app.html does not hold) and their files.
   'scripts/catalog-pages.mjs', // /templates; reads the catalog, the specs do not read its page
   'scripts/svg-files.mjs', // /svg-templates and /downloads/
@@ -1043,7 +1041,7 @@ export function runCommands(lines) {
 }
 
 /** What `npm ci` and `npm install` run of the package's own scripts, in npm's lifecycle order. */
-const INSTALL_LIFECYCLE = ['preinstall', 'install', 'postinstall', 'prepare'];
+const INSTALL_LIFECYCLE = ['preinstall', 'install', 'postinstall', 'dependencies', 'preprepare', 'prepare', 'postprepare'];
 
 /**
  * The repo files a shell command runs: `npm run <name>` (and the install lifecycle of `npm ci` or
@@ -1055,8 +1053,10 @@ const INSTALL_LIFECYCLE = ['preinstall', 'install', 'postinstall', 'prepare'];
  */
 export function filesRun(command, scripts, seen = new Set()) {
   const files = new Set();
-  const names = [...command.matchAll(/\bnpm run (?:-s |--silent )?([\w:.-]+)/g)].map((m) => m[1]);
-  if (/\bnpm (?:ci|install|i)\b/.test(command)) names.push(...INSTALL_LIFECYCLE);
+  // `npm run x` runs `prex` and `postx` around it.
+  const names = [...command.matchAll(/\bnpm run (?:-s |--silent )?([\w:.-]+)/g)].flatMap((m) => [`pre${m[1]}`, m[1], `post${m[1]}`]);
+  // The root package's install lifecycle, unless the command installs elsewhere or runs no scripts.
+  if (/\bnpm (?:ci|install|i)\b/.test(command) && !/(?:^|\s)(?:-g|--global|--ignore-scripts|--prefix)\b|\bcd\s/.test(command)) names.push(...INSTALL_LIFECYCLE);
   for (const name of names) {
     if (seen.has(name) || !scripts[name]) continue;
     seen.add(name);
@@ -1088,8 +1088,38 @@ export function setupActionScripts(read) {
   }
   const jobs = jobsReading(read(CI_WORKFLOW), ['catalog', 'matrix']);
   const commands = [...actionsUsedBy(jobs, read)].flatMap((dir) => runCommands((actionText(dir, read) ?? '').split('\n')));
-  const roots = new Set(commands.flatMap((c) => [...filesRun(c, scripts)]));
-  return new Set([...roots].flatMap((root) => (read(root) === null ? [] : [...importClosure(root, read)])));
+  const found = new Set();
+  const queue = commands.flatMap((c) => [...filesRun(c, scripts)]);
+  while (queue.length) {
+    const root = queue.pop();
+    if (found.has(root) || read(root) === null) continue;
+    for (const f of importClosure(root, read)) {
+      found.add(f);
+      for (const path of repoPathsJoined(read(f) ?? '')) {
+        if (path.endsWith('/')) found.add(path);
+        else queue.push(path);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The repo paths a script names as `join(<root>, 'a', 'b.ts')`, where `<root>` is its own repo-root
+ * constant (`resolve(dirname(fileURLToPath(import.meta.url)), '..')`): a computed `import()` or a
+ * file it reads (src/video/videoFonts.ts for both postinstall scripts), or a directory it builds
+ * from (player-host/), returned with a trailing slash when the last segment has no extension.
+ */
+function repoPathsJoined(text) {
+  const roots = [...text.matchAll(/\b(?:const|let)\s+(\w+)\s*=\s*resolve\(\s*dirname\(\s*fileURLToPath\(\s*import\.meta\.url\s*\)\s*\)\s*,\s*['"]\.\.['"]\s*\)/g)].map((m) => m[1]);
+  const paths = [];
+  for (const root of roots) {
+    for (const m of text.matchAll(new RegExp(String.raw`\bjoin\(\s*${root}\s*((?:,\s*'[\w.-]+'\s*)+)\)`, 'g'))) {
+      const path = [...m[1].matchAll(/'([\w.-]+)'/g)].map((p) => p[1]).join('/');
+      paths.push(/\.\w+$/.test(path) ? path : `${path}/`);
+    }
+  }
+  return paths;
 }
 
 let catalogActionsCache;
@@ -1410,8 +1440,11 @@ export function planFor(
     setupSmoke = critical.filter((s) => !out.has(s) && (!onDisk || onDisk.has(s)));
     return setupSmoke;
   };
-  const setup = suiteSetup ?? (changed.some((f) => f.startsWith('scripts/')) ? checkoutSuiteSetup() : { offline: new Set(), catalog: new Set() });
-  const installs = setup.install ?? new Set();
+  // Read for every change: the setup actions' scripts load src/ and build player-host/ too (#3308).
+  const setup = suiteSetup ?? checkoutSuiteSetup();
+  const installSet = setup.install ?? new Set();
+  const installDirs = [...installSet].filter((f) => f.endsWith('/'));
+  const installs = { has: (file) => installSet.has(file) || installDirs.some((dir) => file.startsWith(dir)) };
   const inSetup = (file) => setup.offline.has(file) || setup.catalog.has(file) || installs.has(file);
   const viaRaw = new Set(rawPlanned.flatMap((f) => rawEdges.get(f)));
 
@@ -1448,9 +1481,6 @@ export function planFor(
     if (file === CI_WORKFLOW && (!ciWorkflow || catalogJobEdited(ciWorkflow.before, ciWorkflow.after))) catalog = true;
     const action = /^(\.github\/actions\/[^/]+)\//.exec(file)?.[1];
     if (action && (catalogActions ??= checkoutCatalogJobActions()).has(action)) catalog = true;
-    // The specs that read this file by path or open it by route (`readerIndex`), asked before
-    // IGNORE too: a fixture under the ignored `scripts/` is still something a spec reads. They join
-    // the plan wherever a header's specs would, and never stand in for an escalation.
     // A script a spec job's setup action runs (#3308) fails every shard and the catalog job before
     // their first spec, so any one spec and the catalog run detect it: the smoke set and the flag,
     // asked before IGNORE (scripts/build-player-host.mjs is past it; gen-video-font-css.mjs is not).
@@ -1463,6 +1493,9 @@ export function planFor(
     // A dev-server module raises the catalog run unless it is exempt by name (#3303): the catalog
     // tripwire starts `npm run dev`, and only it measures what that server hands the catalog specs.
     if (devServer.has(file) && !DEV_SERVER_OUTSIDE_CATALOG.has(file)) catalog = true;
+    // The specs that read this file by path or open it by route (`readerIndex`), asked before
+    // IGNORE too: a fixture under the ignored `scripts/` is still something a spec reads. They join
+    // the plan wherever a header's specs would, and never stand in for an escalation.
     const ignored = IGNORE.some((r) => r.test(file));
     if (ignored && !devServer.has(file) && !inSetup(file) && !CORE.some((r) => r.test(file))) {
       addReaders(file);

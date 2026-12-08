@@ -567,8 +567,11 @@ test('a script the spec jobs\' setup action runs plans the smoke set and the cat
     ].join('\n')],
     ['.github/actions/install/action.yml', 'runs:\n  steps:\n    - run: npm ci\n    - run: |\n        npm run postinstall\n'],
     ['.github/actions/build-only/action.yml', 'runs:\n  steps:\n    - run: node scripts/build-only.mjs\n'],
-    ['package.json', JSON.stringify({ scripts: { postinstall: 'node scripts/gen.mjs && node scripts/host.mjs', prepare: 'node scripts/prep.mjs' } })],
-    ['scripts/gen.mjs', "import { x } from './gen-lib.mjs';\n"],
+    ['package.json', JSON.stringify({ scripts: { postinstall: 'node scripts/gen.mjs && node scripts/host.mjs', prepare: 'node scripts/prep.mjs', preprepare: 'node scripts/pre.mjs' } })],
+    ['scripts/gen.mjs', "import { x } from './gen-lib.mjs';\nconst root = resolve(dirname(fileURLToPath(import.meta.url)), '..');\nawait import(pathToFileURL(join(root, 'src', 'fonts.ts')).href);\nconst hostDir = join(root, 'host');\n"],
+    ['src/fonts.ts', "import { y } from './fonts-lib';\n"],
+    ['src/fonts-lib.ts', 'export const y = 1;\n'],
+    ['scripts/pre.mjs', 'export {};\n'],
     ['scripts/gen-lib.mjs', 'export const x = 1;\n'],
     ['scripts/host.mjs', 'export {};\n'],
     ['scripts/prep.mjs', 'export {};\n'],
@@ -576,12 +579,19 @@ test('a script the spec jobs\' setup action runs plans the smoke set and the cat
   ]);
   const read = (f) => files.get(f) ?? null;
   // `npm ci` runs the install lifecycle (postinstall, prepare); a job no plan output gates is not followed.
-  assert.deepEqual([...setupActionScripts(read)].sort(), ['scripts/gen-lib.mjs', 'scripts/gen.mjs', 'scripts/host.mjs', 'scripts/prep.mjs']);
+  // A path joined onto the script's repo root is followed: a file through its imports, a directory as a tree.
+  assert.deepEqual([...setupActionScripts(read)].sort(), ['host/', 'scripts/gen-lib.mjs', 'scripts/gen.mjs', 'scripts/host.mjs', 'scripts/pre.mjs', 'scripts/prep.mjs', 'src/fonts-lib.ts', 'src/fonts.ts']);
   const setup = suiteSetupModules(read);
   const opts = { suiteSetup: setup, devServer: new Set(), critical: ['smoke.spec.ts'], quarantined: [], readers: null, traced: null };
   for (const file of ['scripts/gen.mjs', 'scripts/gen-lib.mjs']) {
     const plan = planFor([file], opts);
     assert.deepEqual([plan.mode, plan.specs, plan.catalog, plan.setupPlanned], ['subset', ['smoke.spec.ts'], true, [file]], file);
+  }
+  // Outside scripts/ the file's own rules still apply (an unmapped one escalates), with the flag beside them.
+  for (const file of ['src/fonts-lib.ts', 'host/package.json']) {
+    const plan = planFor([file], { ...opts, appGraph: null, catalogReach: null, rawImporters: new Map() });
+    assert.deepEqual([plan.catalog, plan.setupPlanned], [true, [file]], file);
+    assert.ok(plan.mode === 'full' || plan.specs.includes('smoke.spec.ts'), file);
   }
   // With every journey quarantined it escalates rather than plan an empty run.
   assert.equal(planFor(['scripts/gen.mjs'], { ...opts, quarantined: ['e2e/smoke.spec.ts'] }).mode, 'full');
@@ -590,7 +600,13 @@ test('a script the spec jobs\' setup action runs plans the smoke set and the cat
 
 test('the node-modules action\'s postinstall scripts plan the smoke set and the catalog run (#3308)', () => {
   const installs = checkoutSuiteSetup().install;
-  for (const file of ['scripts/dev-port.mjs', 'scripts/gen-video-font-css.mjs', 'scripts/build-player-host.mjs']) assert.ok(installs.has(file), file);
+  for (const file of ['scripts/dev-port.mjs', 'scripts/gen-video-font-css.mjs', 'scripts/build-player-host.mjs', 'src/video/videoFonts.ts', 'player-host/']) assert.ok(installs.has(file), file);
+  // What they load by a computed path or build, though no import shows it.
+  for (const file of ['src/video/videoFonts.ts', 'src/video/textChecks.js', 'player-host/package.json', 'player-host/src/main.tsx']) {
+    const plan = planFor([file]);
+    assert.equal(plan.catalog, true, file);
+    assert.ok(plan.setupPlanned.includes(file), file);
+  }
   // No header names it, so its plan is the smoke set alone: the critical journeys.
   const smoke = planFor(['scripts/gen-video-font-css.mjs']);
   assert.equal(smoke.mode, 'subset');
