@@ -33,7 +33,7 @@ import {
 import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
 import { canAuthorAccount, commitDurableWrites, libraryInUse } from '../model/durableStore';
-import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
+import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, returnTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
 import { backoffDelay } from './pacing';
@@ -966,7 +966,23 @@ async function refreshOnce(): Promise<void> {
   // retained for recovery, never uploaded into a different team.
   const open = await openTabs();
   if (running !== owner) return;
+  const restore = (id: string, edit: PendingTeamEdit) => {
+    server.set(id, { token: edit.token, doc: edit.base, teamId: edit.teamId, updatedBy: edit.updatedBy });
+    before.set(id, server.get(id)!); // the pass's own restore is not a change made meanwhile
+    const lineages = new Map<string, symbol>();
+    const drafts = (edit.cueDrafts ?? []).map(proof => {
+      const lineage = lineages.get(proof.cueId) ?? Symbol();
+      lineages.set(proof.cueId, lineage);
+      return { ...proof, lineage };
+    });
+    rememberCueDrafts(id, edit.local, drafts);
+    applyServerTeamShow(edit.local);
+    dirty.add(id);
+    setSaving(id, 'pending');
+  };
   try {
+    // Edits other tabs left, each restored only once this tab holds it (#3228).
+    const takeovers: { id: string; edit: PendingTeamEdit; held: Promise<boolean> }[] = [];
     // One edit per production a pass (#3198): a second tab's edit of it waits for this one's save.
     for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId, open))) {
       // #2568: an edit of a production this tab deleted can never save, wherever the outbox got it.
@@ -981,23 +997,24 @@ async function refreshOnce(): Promise<void> {
         setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });
         continue;
       }
-      server.set(id, { token: edit.token, doc: edit.base, teamId: edit.teamId, updatedBy: edit.updatedBy });
-      before.set(id, server.get(id)!); // the pass's own restore is not a change made meanwhile
-      const lineages = new Map<string, symbol>();
-      const drafts = (edit.cueDrafts ?? []).map(proof => {
-        const lineage = lineages.get(proof.cueId) ?? Symbol();
-        lineages.set(proof.cueId, lineage);
-        return { ...proof, lineage };
-      });
-      rememberCueDrafts(id, edit.local, drafts);
-      // Another tab's edit is this tab's from now on, before anything else reads the outbox: a
-      // third tab then leaves it here. The save retains it again; a failed write here waits for that.
-      if (edit.tab !== outboxTab()) {
-        try { retainTeamEdit(owner.userId, id, edit); } catch { /* the save's own retain says so */ }
+      if (edit.tab === outboxTab()) restore(id, edit);
+      // Another tab's edit is named this tab's before anything else reads the outbox, so a third
+      // tab leaves it here. Two tabs reading at once both try, and the store keeps the first: the
+      // other is told so and leaves the edit alone, so one tab sends it (#3228).
+      else {
+        let held: Promise<boolean>;
+        try { held = takeOverTeamEdit(owner.userId, id, edit); } catch { held = Promise.resolve(true); /* the save's own retain says so */ }
+        takeovers.push({ id, edit, held });
       }
-      applyServerTeamShow(edit.local);
-      dirty.add(id);
-      setSaving(id, 'pending');
+    }
+    const held = await Promise.all(takeovers.map(takeover => takeover.held));
+    if (running !== owner) return; // Taken over, it is restored after this tab has gone.
+    for (const [i, { id, edit }] of takeovers.entries()) {
+      if (!held[i] || deletedHere.has(id)) continue;
+      // Edited here while the takeover was landing: that edit took this tab's entry, so the one
+      // taken over goes back to wait for a later read.
+      if (dirty.has(id) || inflight.has(id)) returnTeamEdit(owner.userId, id, edit);
+      else restore(id, edit);
     }
   } catch (error) {
     setState({ loadError: error instanceof Error ? error.message : String(error) });

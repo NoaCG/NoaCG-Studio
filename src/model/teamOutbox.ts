@@ -1,4 +1,4 @@
-import { durable, libraryInUse } from './durableStore';
+import { durable, lastDurableWrite, libraryInUse } from './durableStore';
 import type { Show } from './shows';
 import type { TeamCueDraftText } from './teamShowMerge';
 
@@ -67,13 +67,15 @@ function serialize(box: Outbox): string {
 /** Apply one tab's change of its own entries. Every tab writes this one record, and a tab's copy
  *  may be a moment behind another tab's write, so the change is applied again to what the store
  *  holds when the write lands: no tab puts back an entry another tab removed, or drops one it added. */
-function change(owner: string, apply: (box: Outbox) => boolean): void {
+function change(owner: string, apply: (box: Outbox) => boolean): Promise<unknown> {
   const box = read(owner);
-  if (!apply(box)) return;
+  if (!apply(box)) return Promise.resolve();
   durable.setItem(KEY, serialize(box), (current) => {
     const stored = parse(current, owner);
     return { value: apply(stored) ? serialize(stored) : current ?? serialize(stored) };
   });
+  // Settled once the write has landed or failed, so the last `apply` is the one the store kept.
+  return lastDurableWrite(KEY)?.settled ?? Promise.resolve();
 }
 /**
  * Every pending edit of one production: this tab's first, then the others newest first, the older
@@ -114,30 +116,53 @@ export function exportPendingTeamWork(owner: string): string | null {
 /** Keep this tab's pending edit. Handed another tab's edit (`tab` names it), this tab takes it
  *  over: it moves to this tab, and that tab's entry goes, so no third tab restores it twice. */
 export function retainTeamEdit(owner: string, id: string, edit: PendingTeamEdit): void {
+  void keep(owner, id, edit);
+}
+/**
+ * Take over the edit a closed tab left (#3228). Resolves false when another tab took it over
+ * first: that tab sends it, so this one must not. Resolves true once this tab holds it, and also
+ * when the write failed, as a retain's failure is said where the save retains it again.
+ */
+export function takeOverTeamEdit(owner: string, id: string, edit: PendingTeamEdit): Promise<boolean> {
+  return keep(owner, id, edit);
+}
+/** Put back an edit this tab took over and can no longer send: this tab was edited meanwhile, and
+ *  its own edit took the one entry it keeps. The edit is then restorable as before it was taken. */
+export function returnTeamEdit(owner: string, id: string, edit: PendingTeamEdit): void {
+  const tab = edit.tab ?? '';
+  void change(owner, (box) => {
+    if (tab === TAB || box.tabs?.[id]?.[tab] !== undefined) return false;
+    (box.tabs![id] ??= {})[tab] = { ...edit, tab };
+    return true;
+  });
+}
+function keep(owner: string, id: string, edit: PendingTeamEdit): Promise<boolean> {
   const from = edit.tab;
   const mine = { ...edit, tab: TAB };
   const kept = mine.cueDrafts?.length ? mine : { ...mine, cueDrafts: undefined };
   let seen: boolean | undefined;
-  change(owner, (box) => {
+  let held = true;
+  const settled = change(owner, (box) => {
     if (from !== undefined && from !== TAB) {
       const inTabs = box.tabs?.[id]?.[from] !== undefined;
       const inSlot = box.edits[id] !== undefined && (box.edits[id].tab ?? '') === from;
       // Seen in this tab's copy but gone when the write lands: another tab took it over first,
       // so it is that tab's to send, and this tab keeps no copy for a later tab to send again.
       if (seen === undefined) seen = inTabs || inSlot;
-      else if (seen && !inTabs && !inSlot) return false;
+      else if (seen && !inTabs && !inSlot) return (held = false);
       if (inTabs) delete box.tabs![id][from];
       if (inSlot) delete box.edits[id];
     }
     const byTab = (box.tabs![id] ??= {});
     delete byTab[TAB];
     byTab[TAB] = kept;
-    return true;
+    return (held = true);
   });
+  return settled.then(() => held, () => held);
 }
 /** A late acknowledgement may remove only the revision it actually saved, and only this tab's. */
 export function acknowledgeTeamEdit(owner: string, id: string, local: Show): void {
-  change(owner, (box) => {
+  void change(owner, (box) => {
     if (JSON.stringify(box.tabs?.[id]?.[TAB]?.local) !== JSON.stringify(local)) return false;
     delete box.tabs![id][TAB];
     return true;
@@ -145,7 +170,7 @@ export function acknowledgeTeamEdit(owner: string, id: string, local: Show): voi
 }
 /** The production itself was deleted by this account: every edit held for it goes with it. */
 export function forgetTeamEdit(owner: string, id: string): void {
-  change(owner, (box) => {
+  void change(owner, (box) => {
     if (!(id in box.edits) && !box.tabs?.[id]) return false;
     delete box.edits[id];
     delete box.tabs![id];
