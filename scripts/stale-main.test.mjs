@@ -45,11 +45,13 @@ function clone({ onBranch = false } = {}) {
 
 const backups = (primary) => run(primary, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/backup/');
 
-test('behind: a main no checkout holds is moved to origin/main, with no backup', () => {
+test('behind: a main no checkout holds is moved to origin/main at startup, with no backup', () => {
   const { base, primary, tip } = clone({ onBranch: true });
   try {
     const was = run(primary, 'rev-parse', 'main');
-    const line = realignStaleMain(primary, { source: 'resume' });
+    for (const source of ['resume', 'compact', undefined]) assert.equal(realignStaleMain(primary, { source }), '', 'only a fresh startup acts');
+    assert.equal(run(primary, 'rev-parse', 'main'), was);
+    const line = realignStaleMain(primary, { source: 'startup' });
     assert.equal(run(primary, 'rev-parse', 'main'), tip);
     assert.equal(run(primary, 'symbolic-ref', '--short', 'HEAD'), 'claude/row', 'the checkout itself is untouched');
     assert.equal(line, `Main: local main was behind origin/main at ${was.slice(0, 8)} and was moved to ${tip.slice(0, 8)}.`);
@@ -104,13 +106,13 @@ test('unrelated history in the clean primary checkout (the #2324 case): saved un
   }
 });
 
-test('unrelated history on a main no checkout holds is saved and moved on any start', () => {
+test('unrelated history on a main no checkout holds is saved and moved', () => {
   const { base, primary, tip } = clone({ onBranch: true });
   try {
     const tree = run(primary, 'rev-parse', 'main^{tree}');
     const old = run(primary, 'commit-tree', tree, '-m', 'unrelated root');
     run(primary, 'update-ref', 'refs/heads/main', old);
-    const line = realignStaleMain(primary, { source: 'compact' });
+    const line = realignStaleMain(primary, { source: 'startup' });
     assert.equal(run(primary, 'rev-parse', 'main'), tip);
     assert.match(backups(primary), new RegExp(`stale-main-\\d{4}-\\d\\d-\\d\\d-${old.slice(0, 8)} ${old}$`));
     assert.match(line, /shared no history with origin\/main, so it was saved as refs\/backup\//);
@@ -176,6 +178,38 @@ test('a dirty checkout holding main is never touched, and neither is a held main
   }
 });
 
+test('a main held by a linked worktree, or with a merge in progress in the primary, is left alone', () => {
+  const { base, primary } = clone({ onBranch: true });
+  try {
+    const was = run(primary, 'rev-parse', 'main');
+    const linked = join(base, 'linked');
+    run(primary, 'worktree', 'add', '-q', linked, 'main');
+    assert.match(realignStaleMain(primary, { source: 'startup' }), /the checkout holding it \(.*linked\) is not the primary checkout, so it was left as it is/);
+    assert.equal(run(linked, 'rev-parse', 'HEAD'), was);
+    run(primary, 'worktree', 'remove', '--force', linked);
+
+    run(primary, 'checkout', '-q', 'main');
+    const gitDir = run(primary, 'rev-parse', '--absolute-git-dir');
+    writeFileSync(join(gitDir, 'MERGE_HEAD'), `${was}\n`);
+    assert.match(realignStaleMain(primary, { source: 'startup' }), /has MERGE_HEAD in progress, so it was left as it is/);
+    assert.equal(run(primary, 'rev-parse', 'HEAD'), was);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a detached primary at the old main is told its lockfile will change once it is reattached', () => {
+  const { base, origin, primary } = clone();
+  try {
+    writeFileSync(join(origin, 'package-lock.json'), '{"v":2}\n');
+    run(origin, 'commit', '-q', '-am', 'three');
+    run(primary, 'checkout', '-q', '--detach');
+    assert.match(realignStaleMain(primary, { source: 'startup' }), /was moved to \w{8}\. package-lock\.json changed: run npm ci before building\.$/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test('already current: silent, even when origin cannot be reached', () => {
   const { base, primary } = clone();
   try {
@@ -197,8 +231,8 @@ test('a git failure moves nothing and never throws', () => {
     run(primary, 'update-ref', 'refs/heads/main', old);
     assert.equal(realignStaleMain(primary, { source: 'startup' }), 'Main: could not fetch origin/main, so local main was left as it is. Compare against origin/main, not main.');
     assert.equal(run(primary, 'rev-parse', 'main'), old);
-    assert.match(realignStaleMain(primary, { git: () => { throw new Error('spawn git ENOENT'); } }), /^Main: could not run git/);
-    assert.equal(realignStaleMain(join(base, 'not-a-repo')), '', 'no repository means no main to move');
+    assert.match(realignStaleMain(primary, { source: 'startup', git: () => { throw new Error('spawn git ENOENT'); } }), /^Main: could not run git/);
+    assert.equal(realignStaleMain(join(base, 'not-a-repo'), { source: 'startup' }), '', 'no repository means no main to move');
     assert.equal(backups(primary), '', 'nothing was saved either');
   } finally {
     rmSync(base, { recursive: true, force: true });

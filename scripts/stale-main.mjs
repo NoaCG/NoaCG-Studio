@@ -12,11 +12,11 @@
 // `refs/backup/stale-main-<date>-<sha8>`, because its commits are in no other ref. A main that holds
 // commits on shared history (ahead or diverged) may be someone's work: one warning, nothing moved.
 //
-// WHO MAY BE MOVED. A main no checkout holds moves by ref alone, with a compare-and-swap, on any
-// start. A main a checkout holds moves only at a fresh `startup` (a resumed session is mid-work),
-// only when that checkout has no tracked changes and nothing in progress, and with
-// `--no-overwrite-ignore`; untracked files git protects on its own. When the move changes
-// package-lock.json the line says to run `npm ci`.
+// WHEN AND WHAT. Only at a fresh `startup`: a resumed session is mid-work. A main no checkout holds
+// moves by ref alone, with a compare-and-swap. A main checked out in the primary checkout moves
+// only when that checkout has no tracked changes and nothing in progress, with
+// `--no-overwrite-ignore`; untracked files git protects on its own. When that move changes a
+// lockfile the line says to run `npm ci`. A main held by a linked worktree is left alone.
 //
 // The SessionStart hook (scripts/hooks/session-start.mjs) runs this before it reattaches the primary
 // checkout to main, in the same process, so the two never race. Cloud sessions only: locally the
@@ -25,8 +25,9 @@
 import { spawnSync } from 'node:child_process';
 import { operationInProgress } from './worktree-cleanup-lib.mjs';
 
-export const MAIN_FETCH_TIMEOUT_MS = 30000;
+export const MAIN_FETCH_TIMEOUT_MS = 10000;
 const LOCAL = 'refs/heads/main';
+const LOCKFILES = ['package-lock.json', 'cli/package-lock.json'];
 
 /** One git command in `root`, prompts off and killed at the cap; a non-zero exit is returned, not thrown. */
 function runGit(root, args, timeout = MAIN_FETCH_TIMEOUT_MS) {
@@ -46,9 +47,11 @@ function runGit(root, args, timeout = MAIN_FETCH_TIMEOUT_MS) {
  * empty when there was nothing to do. Never throws.
  * @param {string} root any checkout of the repository
  * @param {{ source?: string, git?: (root: string, args: string[]) => { status: number | null, stdout?: string } }} [options]
- *   `source` is the SessionStart source; a checkout holding main is moved only at `startup`.
+ *   `source` is the SessionStart source. Only a fresh `startup` acts: a resumed or compacted session
+ *   is mid-work, and the reattach that follows would carry a moved ref into its tree.
  */
-export function realignStaleMain(root, { source = 'startup', git = runGit } = {}) {
+export function realignStaleMain(root, { source, git = runGit } = {}) {
+  if (source !== 'startup') return '';
   const leave = 'so it was left as it is. Compare against origin/main, not main.';
   const couldNot = (what) => `Main: could not ${what}, so local main was left as it is. Compare against origin/main, not main.`;
   try {
@@ -58,7 +61,6 @@ export function realignStaleMain(root, { source = 'startup', git = runGit } = {}
     };
     const was = read('rev-parse', '--verify', '--quiet', `${LOCAL}^{commit}`);
     if (!was) return ''; // no local main: nothing to be stale
-    const contains = (older, newer) => git(root, ['merge-base', '--is-ancestor', older, newer]).status;
 
     // Fetch first, so `behind` is measured against what has landed. Offline, the copy on disk still
     // answers: origin/main only moves forward, so what it already shows is true, just not complete.
@@ -67,12 +69,12 @@ export function realignStaleMain(root, { source = 'startup', git = runGit } = {}
     const target = read('rev-parse', '--verify', '--quiet', 'refs/remotes/origin/main^{commit}');
     if (target === was) return '';
     if (!target) return couldNot(fetched ? 'read origin/main' : 'fetch origin/main');
-    const ancestor = contains(was, target);
+    const ancestor = git(root, ['merge-base', '--is-ancestor', was, target]).status;
     if (ancestor !== 0 && ancestor !== 1) return couldNot('compare main with origin/main');
     const behind = ancestor === 0;
-    // Anything but a plain behind decides on a fact the fetch was needed for.
-    if (!behind && !fetched) return couldNot('fetch origin/main');
     if (!behind) {
+      // Anything but a plain behind decides on a fact the fetch was needed for.
+      if (!fetched) return couldNot('fetch origin/main');
       // `merge-base` exits 1 with no output when the two share no commit.
       const shared = git(root, ['merge-base', was, target]);
       if (shared.status === 0) return `Main: local main at ${was.slice(0, 8)} holds commits origin/main does not, so it was left as it is. Move that work to a branch; compare against origin/main, not main.`;
@@ -81,13 +83,16 @@ export function realignStaleMain(root, { source = 'startup', git = runGit } = {}
 
     const worktrees = read('worktree', 'list', '--porcelain');
     if (worktrees === null) return couldNot('list the worktrees');
-    const holder = holderOf(worktrees);
+    const { primary, holder } = holderOf(worktrees);
     if (holder) {
-      if (source !== 'startup') return ''; // mid-work: mainRef already answers origin/main for both shapes
+      const state = `local main at ${was.slice(0, 8)} is ${behind ? 'behind origin/main' : 'unrelated to origin/main'}, but the checkout holding it (${holder})`;
+      // A linked worktree on main is someone's own setup; only the primary checkout is this hook's.
+      if (holder !== primary) return `Main: ${state} is not the primary checkout, ${leave}`;
       const status = git(holder, ['status', '--porcelain', '--untracked-files=no']);
-      if (status.status !== 0 || (status.stdout ?? '').trim() !== '' || operationInProgress(holder)) {
-        return `Main: local main at ${was.slice(0, 8)} is ${behind ? 'behind origin/main' : 'unrelated to origin/main'}, but the checkout holding it (${holder}) has uncommitted changes, ${leave}`;
-      }
+      if (status.status !== 0 || git(holder, ['rev-parse', '--absolute-git-dir']).status !== 0) return couldNot(`read the state of ${holder}`);
+      if ((status.stdout ?? '').trim() !== '') return `Main: ${state} has uncommitted changes, ${leave}`;
+      const busy = operationInProgress(holder);
+      if (busy) return `Main: ${state} has ${busy} in progress, ${leave}`;
     }
 
     let saved = '';
@@ -99,21 +104,24 @@ export function realignStaleMain(root, { source = 'startup', git = runGit } = {}
       }
     }
 
-    let lockNote = '';
     if (holder) {
       // The checkout must still be at the commit judged above, or this is not the move that was checked.
       if ((git(holder, ['rev-parse', 'HEAD']).stdout ?? '').trim() !== was) return couldNot('confirm the checkout holding main had not moved');
       if (git(holder, ['checkout', '--quiet', '--no-overwrite-ignore', '-B', 'main', target]).status !== 0) {
         return couldNot('check out origin/main in the checkout holding main');
       }
-      if (read('rev-parse', `${was}:package-lock.json`) !== read('rev-parse', `${target}:package-lock.json`)) {
-        lockNote = ' package-lock.json changed: run npm ci before building.';
-      }
     } else if (git(root, ['update-ref', '-m', 'session start: realign stale main to origin/main', LOCAL, target, was]).status !== 0) {
       // update-ref checks the old value itself, so a concurrent move is refused rather than overwritten.
       return couldNot('move main');
     }
 
+    // The primary checkout moves with main when it held it, or sits detached at the old tip, which
+    // the reattach that follows this step in session-start.mjs carries to the new one.
+    let lockNote = '';
+    if (holder || (git(primary, ['rev-parse', 'HEAD']).stdout ?? '').trim() === was) {
+      const changed = LOCKFILES.filter((file) => read('rev-parse', `${was}:${file}`) !== read('rev-parse', `${target}:${file}`));
+      if (changed.length) lockNote = ` ${changed.join(' and ')} changed: run npm ci${changed.length > 1 ? ' in each folder' : ''} before building.`;
+    }
     const how = behind ? `was behind origin/main at ${was.slice(0, 8)} and was moved` : `at ${was.slice(0, 8)} shared no history with origin/main, so it was saved as ${saved} and moved`;
     return `Main: local main ${how} to ${target.slice(0, 8)}.${lockNote}`;
   } catch {
@@ -121,12 +129,15 @@ export function realignStaleMain(root, { source = 'startup', git = runGit } = {}
   }
 }
 
-/** The checkout that has `main` checked out, from `git worktree list --porcelain`, or null. */
+/** The primary checkout (listed first) and the checkout that has `main` checked out, if any. */
 function holderOf(porcelain) {
   let path = null;
+  let primary = null;
   for (const line of porcelain.split('\n')) {
-    if (line.startsWith('worktree ')) path = line.slice('worktree '.length).trim();
-    else if (line.trim() === `branch ${LOCAL}`) return path;
+    if (line.startsWith('worktree ')) {
+      path = line.slice('worktree '.length).trim();
+      primary ??= path;
+    } else if (line.trim() === `branch ${LOCAL}`) return { primary, holder: path };
   }
-  return null;
+  return { primary, holder: null };
 }

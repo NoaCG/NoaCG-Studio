@@ -57,7 +57,7 @@ for (const dir of removed) {
 // behind it (#2324). Realign it first, in this process, so the reattach below never races it.
 // Cloud only: locally the primary checkout is where landings and sweeps work. Never throws.
 if (process.env.CLAUDE_CODE_REMOTE === 'true') {
-  const line = realignStaleMain(roots[0], { source: input?.source ?? 'startup' });
+  const line = realignStaleMain(roots[0], { source: input?.source });
   if (line) console.log(line);
 }
 
