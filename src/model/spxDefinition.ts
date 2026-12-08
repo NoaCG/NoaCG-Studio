@@ -15,13 +15,15 @@ export interface ParsedDefinition {
 const DEFINITION_SCRIPT_ID = 'spx-template-definition';
 
 /**
- * A file field's `extension` that offers any picture (#3200). SPX lists a file when its own
+ * A file field's `extension` that lets a photo be a JPG (#3200). SPX lists a file when its own
  * extension CONTAINS the declared one (SPX-GC `spx.getFileList`: `path.extname(file)
  * .toUpperCase().includes(EXTENSION.toUpperCase())`), so `"png,jpg"` matches no file at all and
- * the empty string matches every file in the field's folder. OGraf takes a list, so the OGraf
- * export writes the empty one as `PICTURE_EXTENSIONS`.
+ * the empty string matches EVERY file in the field's folder, pictures or not: SPX has no way to
+ * name only the picture formats. OGraf takes a list, so the OGraf export writes the empty one as
+ * `PICTURE_EXTENSIONS`.
  */
-export const ANY_PICTURE = '';
+export const EVERY_FILE = '';
+/** The photo formats an OGraf host offers for that field: a photo, not a vector mark or an animation. */
 export const PICTURE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp'];
 
 /** Brace-match the `{ ... }` object literal starting at `start`. */

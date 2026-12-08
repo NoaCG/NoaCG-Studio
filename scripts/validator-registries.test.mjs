@@ -1,4 +1,4 @@
-// guards: src/assets/cssCompat.ts, src/bridge/bridgeApi.ts, src/export/targets/ograf.ts, src/assets/animationLiteral.ts, src/blocks/animData.ts, src/templates/shared/animRuntime.ts, src/validation/validateTemplate.ts, src/validation/runtimeBench.ts, src/validation/engineSupport.ts, src/validation/templateBench.ts, src/validation/designRulesWarnings.ts, src/validation/readiness.ts
+// guards: src/assets/cssCompat.ts, src/bridge/bridgeApi.ts, src/export/targets/ograf.ts, src/export/targets/spxStarter.ts, src/components/PlayoutCompatibility.tsx, src/assets/animationLiteral.ts, src/blocks/animData.ts, src/templates/shared/animRuntime.ts, src/validation/validateTemplate.ts, src/validation/runtimeBench.ts, src/validation/engineSupport.ts, src/validation/templateBench.ts, src/validation/designRulesWarnings.ts, src/validation/readiness.ts
 //
 // The graphic validators decide WHETHER to check from a marker or a registry, and an empty answer
 // there reads exactly like a clean graphic: no findings. These pin the three cheapest guards
@@ -65,6 +65,8 @@ test('an animation selector naming several classes passes when each is in the ma
   assert.deepEqual(keyed('.goal-word.big', '<span class="goal-word big"></span>'), [], 'compound');
   assert.equal(keyed('.goal-a .goal-gone', html).length, 1, 'a missing class still warns');
   assert.equal(keyed('#f0 #f9', html).length, 1, 'a missing id still warns');
+  // A selector led by a tag stays the author's: a runtime may build its elements with classList.
+  assert.deepEqual(keyed('svg .bar', html), [], 'tag-led');
 });
 
 // #3199: validate regenerates the package, and both halves write `inset` as longhands, so the
@@ -78,6 +80,7 @@ test('the engine report reads the stylesheet as the package writes it', () => {
   assert.equal(scanPackagedEngineSupport(inline).minChromium, 87);
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
   assert.match(read('src/bridge/bridgeApi.ts'), /const support = scanPackagedEngineSupport\(template\)/, 'validate reports on the packaged text');
+  assert.match(read('src/components/PlayoutCompatibility.tsx'), /scanPackagedEngineSupport\(template\)/, 'and so does the studio panel');
   assert.match(read('src/export/targets/spxStarter.ts'), /expandInset\(template\.css\)/, 'the SPX half writes longhands');
   assert.match(read('src/export/targets/ograf.ts'), /renameUrlRefs\(expandInset\(template\.css\)/, 'the OGraf half writes longhands');
 });

@@ -352,9 +352,9 @@ export function validateTemplate(template: SpxTemplate, options: ValidateOptions
       const declares = (re: RegExp) => re.test(template.html) || re.test(runtime);
       for (const sel of selectors) {
         // Every class and id the selector names has to be declared somewhere: `.a .b` and `.a.b`
-        // name two classes, each of which may sit on its own element (#3197). A selector naming
-        // none (a bare tag, an attribute match) is exotic - leave it to the author.
-        const exists = selectorNames(sel).every(({ kind, name }) => kind === '#'
+        // name two classes, each of which may sit on its own element (#3197). A selector that
+        // starts with anything else (a tag, an attribute match) is exotic - leave it to the author.
+        const exists = !/^[.#]/.test(sel) || selectorNames(sel).every(({ kind, name }) => kind === '#'
           ? declares(new RegExp(`id="${name}"`))
           : declares(new RegExp(`class="[^"]*\\b${name}\\b[^"]*"`)));
         if (!exists) {

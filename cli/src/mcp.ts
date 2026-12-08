@@ -30,6 +30,7 @@ import { docTopics, readDoc } from './commands/docs.js';
 import { fieldListNotes, scaffoldRequestFrom } from './commands/scaffold.js';
 import { describePack, makePack, rundownFrom, shareProblem } from './commands/pack.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
+import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } from './commands/validate.js';
 import { ografBench } from './ografBench.js';
 import { EXIT_OK, parseArgs, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from './output.js';
@@ -177,9 +178,7 @@ async function types(input: Input): Promise<Result> {
   const all = await b.types();
   if (input.type === undefined) return { content: text(JSON.stringify(all, null, 2)) };
   // One type (#3201): the whole list is over 30 KB.
-  const one = all.find((t) => t.id === input.type);
-  if (!one) throw new UsageError(`No type "${input.type}". Call types without "type" for the list.`);
-  return { content: text(JSON.stringify(one, null, 2)) };
+  return { content: text(JSON.stringify(findType(all, input.type), null, 2)) };
 }
 
 async function scaffold(input: Input): Promise<Result> {

@@ -27,7 +27,7 @@ longer reports a Chromium 87 requirement for a line the same run replaced.
 An image field made with `scaffold --fields "Photo:image"`, and a photo field of a type, now lets an
 SPX operator pick JPG photos as well as PNG. SPX matches a field's `extension` as part of each file's
 extension, so a list such as `"png,jpg"` offers nothing; the field now writes `""`, which offers
-every file in its folder, and the OGraf manifest lists png, jpg, jpeg and webp. A logo field stays
+every file in its folder, and the OGraf manifest lists png, jpg, jpeg and webp. A logo or crest field stays
 PNG. The scaffold's comments no longer promise a placeholder for an empty picture: an empty picture
 is hidden, and `noacg docs contract` says so.
 

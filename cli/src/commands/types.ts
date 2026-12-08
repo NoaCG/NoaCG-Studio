@@ -118,21 +118,25 @@ export function typeDetail(t: BridgeTypeSummary): string {
     const payload = e.payload?.length ? `, carries ${e.payload.join(' ')}` : '';
     lines.push(`  ${e.event}  "${e.label}"${payload}`);
   }
-  if (!t.events.length) lines.push('  none beyond Take, Next and Out');
+  if (!t.events.length) lines.push('  none beyond Take, Update, Next and Out');
   lines.push('', `designs (${t.designs.length}):`);
   for (const d of t.designs) lines.push(`  ${d.id}  ${d.name}${d.description ? ` - ${d.description}` : ''}`);
   lines.push('', `neutral scaffold: ${t.neutral ? 'yes' : 'no, start from one of its designs'}`);
-  lines.push('', 'Scaffold it:');
-  if (t.neutral) lines.push(`  noacg scaffold --type ${t.id} --design neutral --out <dir>`);
-  if (t.designs[0]) lines.push(`  noacg scaffold --type ${t.id} --design ${t.designs[0].id} --out <dir>`);
+  const commands = [
+    ...(t.neutral ? [`  noacg scaffold --type ${t.id} --design neutral --out <dir>`] : []),
+    ...(t.designs[0] ? [`  noacg scaffold --type ${t.id} --design ${t.designs[0].id} --out <dir>`] : []),
+  ];
+  if (commands.length) lines.push('', 'Scaffold it:', ...commands);
   return lines.join('\n');
 }
 
-/** The ids closest to a mistyped one: those sharing a word with it, else every id. */
-function nearIds(types: BridgeTypeSummary[], id: string): string[] {
+/** The type with this id; an unknown one is refused with the ids that share a word with it. */
+export function findType(types: BridgeTypeSummary[], id: string): BridgeTypeSummary {
+  const type = types.find((t) => t.id === id);
+  if (type) return type;
   const words = id.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
   const near = types.filter((t) => words.some((w) => t.id.includes(w))).map((t) => t.id);
-  return near.length ? near : types.map((t) => t.id);
+  throw new UsageError(`No type "${id}". Types like it: ${(near.length ? near : types.map((t) => t.id)).join(', ')}.`);
 }
 
 export async function runTypes(args: ParsedArgs, out: Out): Promise<number> {
@@ -142,8 +146,7 @@ export async function runTypes(args: ParsedArgs, out: Out): Promise<number> {
   try {
     const types = await bridge.types();
     if (id !== undefined) {
-      const type = types.find((t) => t.id === id);
-      if (!type) throw new UsageError(`No type "${id}". Types like it: ${nearIds(types, id).join(', ')}.`);
+      const type = findType(types, id);
       out.result({ ok: true, type });
       if (!out.json) out.say(typeDetail(type));
       return EXIT_OK;

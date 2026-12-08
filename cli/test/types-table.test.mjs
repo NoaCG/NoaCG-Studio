@@ -178,6 +178,8 @@ test('one type in full: every field, event and design, and the scaffold command'
   const none = typeDetail(fixture[3]);
   assert.match(none, /neutral scaffold: no/);
   assert.doesNotMatch(none, /--design neutral/);
+  assert.doesNotMatch(none, /Scaffold it:/, 'no heading over no command');
+  assert.match(none, /none beyond Take, Update, Next and Out/);
 });
 
 test('the usage names the one-type form', async () => {

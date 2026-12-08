@@ -15,7 +15,7 @@ import JSZip from 'jszip';
 import gsapSource from '../../assets/gsap.min.js?raw';
 import { flexGapShimSource } from '../../assets/flexGapSupport';
 import { expandInset } from '../../assets/cssCompat';
-import { ANY_PICTURE, PICTURE_EXTENSIONS } from '../../model/spxDefinition';
+import { EVERY_FILE, PICTURE_EXTENSIONS } from '../../model/spxDefinition';
 import lottieSource from '../../assets/lottie.min.js?raw';
 import { inlineAssetRefs, isLottieAsset, parseDataUrl } from '../../assets/assetUtils';
 import { templateUsesLottie } from '../../assets/lottieSupport';
@@ -85,12 +85,12 @@ function gddFor(f: SpxField): Record<string, unknown> | null {
             gddOptions: { labels: Object.fromEntries(f.items.map((i) => [i.value, i.text])) },
           }
         : null;
-    case 'filelist':
-      return {
-        gddType: 'file-path/image-path',
-        // An empty extension is SPX's "any file" (model/spxDefinition.ts ANY_PICTURE); OGraf wants the list.
-        gddOptions: { extensions: f.extension === ANY_PICTURE ? [...PICTURE_EXTENSIONS] : (f.extension || 'png').split(',').map((e) => e.trim().replace(/^\./, '')).filter(Boolean) },
-      };
+    case 'filelist': {
+      // An empty extension is SPX's "every file" (model/spxDefinition.ts EVERY_FILE); OGraf names the pictures.
+      const extension = f.extension ?? 'png';
+      const extensions = extension === EVERY_FILE ? [...PICTURE_EXTENSIONS] : extension.split(',').map((e) => e.trim().replace(/^\./, '')).filter(Boolean);
+      return { gddType: 'file-path/image-path', gddOptions: { extensions } };
+    }
     case 'color': {
       const hex = hexColor(f.value);
       if (!hex) return null;

@@ -30,7 +30,7 @@
 
 import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField } from '../../model/types';
-import { ANY_PICTURE, replaceDefinitionInHtml } from '../../model/spxDefinition';
+import { EVERY_FILE, replaceDefinitionInHtml } from '../../model/spxDefinition';
 import { paletteById, type ResolvedOptions, type TemplateVariant, type WizardOptions } from '../../model/wizard';
 import { DATA_SOURCE_CLASS, dataSourceCss } from '../shared/base';
 import { lineMasksFor, makeDefineVariant, type CategorySpec, type StandardDesign } from '../shared/standard';
@@ -738,7 +738,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
         ftype: ftypeForKind(f.kind),
         title: f.label,
         value: f.value ?? '',
-        ...(f.kind === 'image' ? { assetfolder: './images/', extension: ANY_PICTURE } : {}),
+        ...(f.kind === 'image' ? { assetfolder: './images/', extension: EVERY_FILE } : {}),
         ...(f.kind === 'select' && f.options?.length
           ? { items: f.options.map((opt) => ({ text: opt.label, value: String(opt.value) })) }
           : {}),

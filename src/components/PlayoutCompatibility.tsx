@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { SpxTemplate } from '../model/types';
-import { engineReports, scanEngineSupport, type EngineFeature, type EngineVerdict } from '../validation/engineSupport';
+import { engineReports, scanPackagedEngineSupport, type EngineFeature, type EngineVerdict } from '../validation/engineSupport';
 
 /**
  * WILL THIS GRAPHIC RENDER WHERE YOU ARE TAKING IT?
@@ -22,7 +22,7 @@ import { engineReports, scanEngineSupport, type EngineFeature, type EngineVerdic
  * surface reports on whatever the user has actually made, including their own edits.
  */
 export default function PlayoutCompatibility({ template }: { template: SpxTemplate }) {
-  const support = useMemo(() => scanEngineSupport(template), [template]);
+  const support = useMemo(() => scanPackagedEngineSupport(template), [template]);
   const reports = useMemo(() => engineReports(support), [support]);
   const [showDetail, setShowDetail] = useState(false);
 

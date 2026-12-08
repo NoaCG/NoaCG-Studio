@@ -1,9 +1,10 @@
-// guards: src/templates/types/graphicType.ts, src/model/spxDefinition.ts, src/model/graphicSourceContract.ts, src/export/targets/ograf.ts
+// guards: src/templates/types/graphicType.ts, src/templates/types/commerce.ts, src/model/spxDefinition.ts, src/model/graphicSourceContract.ts, src/export/targets/ograf.ts
 //
 // A scaffolded picture field offers the photos people have (#3200). SPX lists a file when its
 // extension CONTAINS the field's `extension`, so "png" hid every JPG head-shot from the operator,
-// and a list ("png,jpg") would hide everything. The empty string offers every file in the folder;
-// the OGraf manifest, which takes a list, names the picture formats. A logo stays PNG.
+// and a list ("png,jpg") would hide everything. The empty string offers every file in the folder
+// (SPX cannot name only pictures); the OGraf manifest, which takes a list, names the picture
+// formats. A mark (a logo, a crest) stays PNG.
 //
 // Run: node --test scripts/scaffold-image-field.test.mjs
 import test from 'node:test';
@@ -46,12 +47,14 @@ test('an empty extension reaches OGraf as the picture formats, and SPX unchanged
   assert.equal(properties.f1.v_spx.extension, 'png');
 });
 
-test('a typed picture offers every picture, a typed logo stays PNG', () => {
-  const [photo, logo] = typeFieldsToSpx([
-    { key: 'photo', label: 'Photo', kind: 'image', value: '', role: 'data' },
+test('a typed photo offers every file, a typed mark stays PNG', () => {
+  const [photo, crest, logo] = typeFieldsToSpx([
+    { key: 'photo', label: 'Photo', kind: 'image', value: '', role: 'data', photo: true },
+    { key: 'crest', label: 'Team A logo', kind: 'image', value: '', role: 'data' },
     { key: 'logo', label: 'Logo', kind: 'image', value: '', role: 'logo' },
   ]);
   assert.equal(photo.extension, '');
+  assert.equal(crest.extension, 'png', 'a mark in a data role keeps its transparency');
   assert.equal(logo.extension, 'png');
 });
 

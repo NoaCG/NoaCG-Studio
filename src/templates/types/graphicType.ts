@@ -20,7 +20,7 @@
 import type { AnimData, AnimGroup, AnimMachine, AnimState, AnimStep, AnimTransition, AnimLayerTracks, MachineControl } from '../../blocks/animData';
 import { isAnimData, parseAnimData } from '../../blocks/animData';
 import { allOperatorEvents, deriveMachine, MAIN_GROUP_ID, spxSteps } from '../../blocks/animMachine';
-import { ANY_PICTURE, replaceDefinitionInHtml } from '../../model/spxDefinition';
+import { EVERY_FILE, replaceDefinitionInHtml } from '../../model/spxDefinition';
 import { writeAnimData } from '../shared/animRuntime';
 import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField, SpxTemplate } from '../../model/types';
@@ -106,6 +106,10 @@ export interface TypeField {
   value: string;
   role: 'line' | 'data' | 'hidden' | 'logo';
   options?: FieldOption[];
+  /** `image` only: the picture is a PHOTO (a product shot, a head-shot), so the operator may pick
+   *  any file and a JPG among them. Every other picture is a mark and stays PNG, for its
+   *  transparency (#3200). */
+  photo?: true;
 }
 
 /**
@@ -150,8 +154,7 @@ export function typeFieldsToSpx(fields: TypeField[]): SpxField[] {
     const spx: SpxField = { field: `f${i}`, ftype: ftypeFor(field), title: field.label, value: field.value };
     if (field.kind === 'image') {
       spx.assetfolder = './images/';
-      // A logo is a PNG with its transparency; any other picture may be a JPG photo (#3200).
-      spx.extension = field.role === 'logo' ? 'png' : ANY_PICTURE;
+      spx.extension = field.photo ? EVERY_FILE : 'png';
     }
     if (field.options) spx.items = field.options.map((o) => ({ text: o.label, value: String(o.value) }));
     return spx;
