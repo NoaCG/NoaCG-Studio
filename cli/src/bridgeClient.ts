@@ -41,7 +41,9 @@ export interface BridgeValidation {
   merged: ValidationResult;
   readiness: ReadinessRow[];
   unclaimed: ValidationIssue[];
-  engines: Array<{ id: string; name: string; verdict: string; findings?: unknown[] }>;
+  /** Per playout engine (src/validation/engineSupport.ts EngineReport): `missing` is what that
+   *  engine cannot render, each with the line it was found on. */
+  engines: Array<{ engine: { label: string }; verdict: string; missing?: Array<{ feature: { label: string; since: number; where: string }; line: number; source: string }> }>;
   engineHeadline: string;
   text: string;
 }

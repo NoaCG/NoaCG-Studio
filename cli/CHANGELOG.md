@@ -31,6 +31,10 @@ when the field's own words doubled are still shorter than that name.
 its long frames. Before, a field nobody had filled stayed empty in every frame, so the look with a
 picture was never on the review sheet unless a stress brief named one.
 
+When validate says a graphic needs a newer browser engine than some playout servers have, it now
+names what raised the bar and where, for example `the inset shorthand (Chromium 87), css line 110`,
+so you no longer have to guess which line to change.
+
 `noacg docs` and the MCP docs tool no longer point at files you do not have: where the skill names
 one of its references, the printed text names the `noacg docs` topic that prints it, and repository
 paths are gone. The contract now explains the text-fit runtime some scaffolds carry (the inline

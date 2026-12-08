@@ -2002,3 +2002,25 @@ test('the skill says when the stress frame uses a long real name, not that it al
   const skill = (await readDoc('skill')).replace(/\s+/g, ' ');
   assert.match(skill, /when its doubled default is still shorter than that name/);
 });
+
+test('validate names the line behind an engine requirement, not only the engines (#769)', async () => {
+  // "Needs a browser engine of Chromium 87 or newer" left the agent guessing that `inset` raised it.
+  const { describeValidation } = await import('../dist/commands/validate.js');
+  const inset = { feature: { label: 'inset', since: 87, where: 'css' }, line: 42, source: 'inset: 0;' };
+  const text = describeValidation({
+    ok: true,
+    merged: { errors: [], warnings: [] },
+    text: '',
+    readiness: [],
+    unclaimed: [],
+    benchSkipped: null,
+    engineHeadline: 'Needs a browser engine of Chromium 87 or newer - CasparCG 2.3.x will not render it as designed.',
+    engines: [
+      { engine: { label: 'CasparCG 2.3.x' }, verdict: 'degraded', missing: [inset] },
+      { engine: { label: 'CasparCG 2.2' }, verdict: 'degraded', missing: [inset] },
+      { engine: { label: 'OBS' }, verdict: 'fine', missing: [] },
+    ],
+  });
+  const why = text.split('\n').filter((l) => l.includes('inset'));
+  assert.deepEqual(why, ['           inset (Chromium 87), css line 42: inset: 0;'], 'each cause once, under the headline');
+});
