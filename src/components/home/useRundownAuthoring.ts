@@ -21,6 +21,7 @@ import {
   removePlayoutItemChecked,
   removeShowCuesChecked,
   removeShowGraphicChecked,
+  seedValues,
   setFolderCollapsed,
   takeCuesOutOfFolders,
   updateShowCue,
@@ -32,6 +33,7 @@ import {
 import type { Movable, Place } from '../../model/showFolders';
 import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRows';
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
+import { boundQuizFields, quizCueValues, quizFields, readQuizSheet, readSheetFile } from '../../control/quizSheet';
 import { canAuthorAccount, commitDurableWrites } from '../../model/durableStore';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
@@ -305,18 +307,50 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   /** Where a paste lands: after the cursor's cue, joining its folder; last in a held folder; at the end. */
   const pastePlace = (): Place => (selectedFolder ? { into: selectedFolder.id } : selectedCue ? { after: selectedCue.id } : { end: true });
   /** Paste a clip at a place, one write; what landed becomes the selection. */
-  const pasteAt = async (what: CueClip, place: Place, failed: string, selectSingle = false) => {
+  const pasteAt = async (what: CueClip, place: Place, failed: string, selectSingle = false): Promise<boolean> => {
     let landed: string[] = [];
     const ok = await writeRundown(() => {
       const r = pasteInRundown(show.id, what, place);
       landed = r.cueIds;
       return r;
     }, failed);
-    if (!ok) return;
+    if (!ok) return false;
     if (what.kind === 'cut') setClip(null);
     if (selectSingle && landed.length === 1) selectCue(landed[0]);
     else setRangeIds(landed);
     setRangeEnd(null);
+    return true;
+  };
+  /** QUESTIONS FROM A SPREADSHEET (issue #764, control/quizSheet.ts): one cue per row of the file,
+   *  right after this quiz cue, in file order, as ONE paste, so one undo takes them all back. The
+   *  file is read and checked whole first: a wrong row refuses it and nothing is written. */
+  const importQuestions = async (cue: ShowCue, file: File) => {
+    const entry = graphicByPoolId.get(cue.sourceId);
+    const fields = entry ? quizFields(entry.template) : null;
+    if (!entry || !fields) return;
+    if (boundQuizFields(fields, show.bindings?.[entry.name]).length) {
+      setRundownNote(`${entry.name} takes its question from production data, so imported questions would not air. Unbind its fields first.`);
+      return;
+    }
+    const read = await readSheetFile(file);
+    const sheet = read.ok ? readQuizSheet(read.rows, fields) : read;
+    if (!sheet.ok) { setRundownNote(sheet.error); return; }
+    const defaults = seedValues(entry.template.fields);
+    const clip: CueClip = {
+      kind: 'copy',
+      showId: show.id,
+      folders: [],
+      cues: sheet.questions.map((q, i) => ({
+        sourceId: cue.sourceId,
+        label: `${i + 1}. ${q.question}`,
+        values: quizCueValues(defaults, fields, q),
+        // A timed quiz cue's timing goes with its questions, as a duplicate's does.
+        ...(cue.auto ? { auto: { ...cue.auto } } : {}),
+      })),
+    };
+    if (!(await pasteAt(clip, { after: cue.id }, 'Import questions'))) return;
+    const n = sheet.questions.length;
+    setRundownNote(`✓ ${n} question${n === 1 ? '' : 's'} added.${sheet.ignored.length ? ` Ignored column${sheet.ignored.length === 1 ? '' : 's'}: ${sheet.ignored.join(', ')}.` : ''}`);
   };
   const duplicateCues = async (ids: readonly string[]) => {
     const copies = copyClip(await freshShow(), ids, (label) => `${label} copy`);
@@ -420,6 +454,6 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
 
   return {
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, editIds,
-    duplicateCues, takeOutOfFolders, removeCues, cutIds, newFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
+    duplicateCues, importQuestions, takeOutOfFolders, removeCues, cutIds, newFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
   };
 }
