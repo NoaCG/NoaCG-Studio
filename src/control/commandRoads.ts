@@ -253,6 +253,36 @@ export function fastRoadHeld(showId: string): boolean {
   return bootHolds.has(showId);
 }
 
+/**
+ * A RESTARTED WIRE'S PRESS WAITS FOR ITS RESOLVE (#3181). A fresh page's press waits for the
+ * resolve because its road is not known yet (./hostedControl.ts `roadDecided`), so it leaves after
+ * the answer, held as above, and its row lands after the head. A wire started again on the same
+ * page (unpublish and publish again, a switch back) keeps its slug's road from before, so without
+ * this its press would leave before the answer and ride the fast road, and the follow's replay of
+ * another screen's older row on that graphic would land over it here. Per control slug, while a
+ * wire's resolve is out.
+ */
+const resolvesOut = new Map<string, number>();
+
+/** A wire's resolve for this control slug is out; the returned call (any number of times) says it
+ *  answered or ended. */
+export function resolveOut(slug: string): () => void {
+  resolvesOut.set(slug, (resolvesOut.get(slug) ?? 0) + 1);
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    const left = (resolvesOut.get(slug) ?? 1) - 1;
+    if (left > 0) resolvesOut.set(slug, left);
+    else resolvesOut.delete(slug);
+  };
+}
+
+/** Whether a wire's resolve for this control slug is out. */
+export function resolving(slug: string): boolean {
+  return resolvesOut.has(slug);
+}
+
 /** A press the hold kept off the fast road has landed: its row exists. */
 export function heldPressLanded(showId: string): void {
   for (const landed of [...(bootHolds.get(showId) ?? [])]) {

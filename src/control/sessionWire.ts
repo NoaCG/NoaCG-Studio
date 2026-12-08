@@ -48,7 +48,7 @@ import type { LiveCueMap } from './liveCue';
 import { airAtRequest, forgetBootReplay, logged, offAirClockGraphics, seedFromResolve, seedOffAirClocks, withReports, type AirAtRequest, type AppendLog, type ClockSpecs } from './airState.ts';
 import { writeArms } from './cueArmEngine.ts';
 import { handoverPingId } from './prepareLive.ts';
-import { holdFastRoad, oidOf } from './commandRoads.ts';
+import { holdFastRoad, oidOf, resolveOut } from './commandRoads.ts';
 import { withLiveCue } from './liveCue.ts';
 import { CONTROL_TAIL_PAGE, MAX_TAIL_PAGES } from './logFollow.ts';
 import { SEQ_TAIL_PAGE } from './seqFollow.ts';
@@ -271,9 +271,12 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   let following = false;
   // THIS PAGE'S OWN PRESSES take the durable road from the answer until the follow caught up (#3140,
   // ./commandRoads.ts `holdFastRoad`): each, once landed, reads the rows after the resolve into the
-  // page, so the older rows the follow will replay are on this monitor before it, never after.
+  // page, so the older rows the follow will replay are on this monitor before it, never after. A
+  // press made before the answer waits for it (`resolveOut`, #3181), even where the road is known.
   let releaseFastRoad = () => {};
+  let answered = () => {};
   const caughtUp = () => {
+    answered();
     boot.caughtUp();
     releaseFastRoad();
   };
@@ -296,6 +299,10 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     page().resolveWaiting(false);
     const resolved = answer.ok ? answer.value : null;
     if (!resolved) return;
+    // Before any await from the answer: a press that waited for it resumes on a timer task
+    // (./hostedControl.ts `roadDecided`), after this, and is held.
+    releaseFastRoad = holdFastRoad(showId, () => void bootCatchUp(session).catch(() => {}));
+    answered();
     // The rows the follow will replay, read for a Take on a shared layer until it has (#3132).
     // Only what the read needs: the closure lives on the boot's record until the follow caught up.
     const { seq: seqPlan, lastEventId } = resolved;
@@ -340,9 +347,6 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       if (once.length > 0) page().hear(once.map((row) => ({ graphic: row.graphic, msg: row.msg, id: row.id })));
       return markerMoves(rows);
     });
-    // Taken before any await from the answer: a press that waited for the road (a fresh page on the
-    // numbered road) resumes on a timer task (./hostedControl.ts `roadDecided`), after this.
-    if (live()) releaseFastRoad = holdFastRoad(showId, () => void bootCatchUp(session).catch(() => {}));
     page().resolved(resolved);
     // The reports must be in hand before the seed commits and the boot recovery fires.
     session.apply((parts) => ({ ...parts, air: withReports(parts.air, resolved.live) }));
@@ -449,6 +453,13 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     const level = () => {
       if (walked && !busy) caughtUp();
     };
+    // ANOTHER SCREEN'S BROADCAST is applied only once a read of the follow's has reached the end
+    // since the channel last joined (#3181): heard before the join's walk, the walk's replay of an
+    // older row on its graphic would land over it, and its own row would be dropped as its echo.
+    // Not applied, it is not claimed, so its row brings it in log order. While a walk is in flight
+    // the follow stands the fast road down itself (./hostedControl.ts `followControlLog`).
+    let levelSinceJoin = false;
+    let subscribed = false;
     const described = history.map((row) => page().describe(row)).filter((e): e is LogEntry => !!e);
     session.apply((parts) => ({ ...parts, log: logged(parts.log, described, io.appendLog) }));
     const off = await io.followControlLog({
@@ -465,6 +476,9 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       onStatus: (s) => {
         if (!live()) return;
         page().follow(s);
+        // A (re)join reads what the channel missed: until that read is in, no broadcast.
+        if (s.status === 'SUBSCRIBED' && !subscribed) levelSinceJoin = false;
+        subscribed = s.status === 'SUBSCRIBED';
         if (s.status === 'SUBSCRIBED') joined = true;
         handOver();
       },
@@ -475,6 +489,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       },
       onLevel: () => {
         walked = true;
+        levelSinceJoin = true;
         if (live()) level();
         handOver();
       },
@@ -483,7 +498,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       },
       // THE FAST ROAD: the same verbs, broadcast before their rows.
       onCommand: (items) => {
-        if (live()) page().hear(items);
+        if (live() && levelSinceJoin) page().hear(items);
       },
       onRow: (row) => {
         if (!live()) return;
@@ -546,12 +561,14 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   unregister = session.onDispose(stop);
   // A session that had already ended stopped it just now: nothing is asked.
   // The boot ends with the run at the latest: a resolve that never answered, a read that threw.
-  if (!stopped)
+  if (!stopped) {
+    answered = resolveOut(slug);
     void run().finally(() => {
+      answered();
       boot.end();
       if (!following) caughtUp();
     });
-  else {
+  } else {
     boot.end();
     caughtUp();
   }

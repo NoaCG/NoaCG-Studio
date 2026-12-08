@@ -15,7 +15,7 @@ import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_S
 import { createSeqFollower } from '../src/control/seqFollow.ts';
 import { answersPing } from '../src/control/prepareLive.ts';
 import { REORDER_WINDOW_MS } from '../src/control/logFollow.ts';
-import { fastRoadHeld, heldPressLanded } from '../src/control/commandRoads.ts';
+import { fastRoadHeld, heldPressLanded, resolving } from '../src/control/commandRoads.ts';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -684,6 +684,108 @@ test('A BOOT-TIME PRESS STILL ON ITS WAY AS THE BOOT ENDS (#3140): a later press
   }
 });
 
+test('A PRESS MADE BEFORE THE RESOLVE ANSWERS, ON A PAGE WHOSE ROAD IS KNOWN (#3181): it waits for the answer, as a fresh page\'s does, so another screen\'s older row never lands over it', async () => {
+  const wire = scriptedWire();
+  const session = createPlayoutSession('prod-1');
+  const { monitor, apply, log, commit, press } = boardAndLog(session);
+  wire.io.hostedControlTail = async (_slug, after) => log.filter((row) => row.id > after);
+  const { stop } = start(wire, fakePage({ hear: (items) => apply(items) }), session);
+  try {
+    assert.equal(resolving('ctl-1'), true, 'the resolve is out: a press waits for it (hostedControl.ts `roadKnown`)');
+    await flush();
+    // Another screen updates Score after the head the resolve will answer; this page, its road known
+    // from the wire before, presses its own update. As `roadDecided` does, the press waits while the
+    // resolve is out, then leaves.
+    commit('Score', { t: 'update', data: { f0: 'OLDER' }, oid: 'peer-1' });
+    const pressed = (async () => {
+      while (resolving('ctl-1')) await flush();
+      press('Score', { t: 'update', data: { f0: 'MINE' }, oid: 'mine-1' });
+    })();
+    await flush();
+    assert.equal(monitor.Score, undefined, 'not applied while the resolve is out');
+    wire.resolves[0].resolve({ ok: true, value: RESOLVED });
+    await pressed;
+    await flush();
+    assert.equal(resolving('ctl-1'), false, 'answered');
+    wire.replays[0].resolve([]);
+    await flush();
+    await flush();
+    assert.equal(monitor.Score, 'MINE', 'read in once the seed is in, after the older row');
+    wire.tails[0].resolve([]);
+    await flush();
+    const follow = wire.follows.at(-1);
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    follow.opts.onBusy(true);
+    for (const row of log) follow.opts.onRow(row);
+    follow.opts.onLevel();
+    follow.opts.onBusy(false);
+    assert.equal(monitor.Score, 'MINE', 'the follow\'s replay of the older row did not land over the press');
+    assert.equal(fastRoadHeld('prod-1'), false, 'caught up: the hold is gone');
+  } finally {
+    stop();
+  }
+  assert.equal(resolving('ctl-1'), false, 'stopped: nothing waits');
+  // A wire stopped, or answered with no production, while its resolve is out lets presses go.
+  {
+    const w = scriptedWire();
+    const { stop: s1 } = start(w, fakePage());
+    assert.equal(resolving('ctl-1'), true);
+    s1();
+    assert.equal(resolving('ctl-1'), false, 'stopped');
+    const w2 = scriptedWire();
+    const { stop: s2 } = start(w2, fakePage());
+    await flush();
+    w2.resolves[0].resolve({ ok: true, value: null });
+    await flush();
+    assert.equal(resolving('ctl-1'), false, 'no production');
+    s2();
+  }
+});
+
+test('A BROADCAST HEARD BEFORE THE JOIN\'S WALK (#3181, id road): not applied until the follow has caught up, so the walk\'s replay of an older row never lands over it; its row brings it', async () => {
+  const wire = scriptedWire();
+  const session = createPlayoutSession('prod-1');
+  const { monitor, apply } = boardAndLog(session);
+  const { stop } = start(wire, fakePage({ hear: (items) => apply(items) }), session);
+  try {
+    await boot(wire);
+    const follow = wire.follows[0];
+    follow.answer.resolve(() => {});
+    await flush();
+    // Another screen's newer update is broadcast before the join's walk starts.
+    const older = { id: 1001, graphic: 'Score', msg: { t: 'update', data: { f0: 'OLDER' }, oid: 'peer-1' } };
+    const newer = { id: 1002, graphic: 'Score', msg: { t: 'update', data: { f0: 'NEWER' }, oid: 'peer-2' } };
+    follow.opts.onCommand([{ graphic: newer.graphic, msg: newer.msg }]);
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    follow.opts.onBusy(true);
+    follow.opts.onRow(older);
+    follow.opts.onRow(newer);
+    follow.opts.onLevel();
+    follow.opts.onBusy(false);
+    assert.equal(monitor.Score, 'NEWER', 'the walk\'s older row did not land over the broadcast');
+    // Caught up: a broadcast is applied at once, as before, and its row is dropped as its echo.
+    const fast = { id: 1003, graphic: 'Score', msg: { t: 'update', data: { f0: 'FAST' }, oid: 'peer-3' } };
+    follow.opts.onCommand([{ graphic: fast.graphic, msg: fast.msg }]);
+    assert.equal(monitor.Score, 'FAST', 'applied as it is heard');
+    follow.opts.onRow(fast);
+    assert.equal(monitor.Score, 'FAST');
+    // The channel drops and joins again: the same holds until its read of what it missed is in.
+    follow.opts.onStatus({ status: 'CHANNEL_ERROR', everJoined: true });
+    follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    const missed = { id: 1004, graphic: 'Score', msg: { t: 'update', data: { f0: 'MISSED' }, oid: 'peer-4' } };
+    const latest = { id: 1005, graphic: 'Score', msg: { t: 'update', data: { f0: 'LATEST' }, oid: 'peer-5' } };
+    follow.opts.onCommand([{ graphic: latest.graphic, msg: latest.msg }]);
+    follow.opts.onBusy(true);
+    follow.opts.onRow(missed);
+    follow.opts.onRow(latest);
+    follow.opts.onLevel();
+    follow.opts.onBusy(false);
+    assert.equal(monitor.Score, 'LATEST', 'the rejoin\'s older row did not land over the broadcast');
+  } finally {
+    stop();
+  }
+});
+
 test('a resolve that fails is asked again, and the header says so until it answers', async () => {
   const wire = scriptedWire();
   const page = fakePage();
@@ -797,6 +899,13 @@ test('the follow: commands and rows reach `hear`, rows the log, reports the mach
   follow.answer.resolve(() => (follow.unsubscribed += 1));
   await flush();
   page.said.length = 0;
+  // A broadcast heard before a read of the follow's reached the end is not applied (#3181): its row
+  // brings it, in log order.
+  follow.opts.onCommand([{ graphic: 'lt', msg: { t: 'next', oid: 'n0' } }]);
+  assert.deepEqual(page.said, [], 'not heard before the follow levels');
+  follow.opts.onBusy(true);
+  follow.opts.onLevel();
+  follow.opts.onBusy(false);
   follow.opts.onCommand([{ graphic: 'lt', msg: { t: 'play', oid: 'p1' } }]);
   follow.opts.onRow({ id: 1001, graphic: 'lt', msg: { t: 'play', oid: 'p1' } });
   follow.opts.onRow({ id: 1002, graphic: 'lt', msg: { t: 'live', state: { groups: { main: 'out' } } } });
@@ -804,6 +913,12 @@ test('the follow: commands and rows reach `hear`, rows the log, reports the mach
   follow.opts.onRow({ id: 1004, graphic: 'sb', msg: { t: 'staged', data: {}, src: 'operator' } });
   follow.opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
   follow.opts.onCommandStatus('SUBSCRIBED');
+  // A (re)join reads what the channel missed: until that read reaches the end, no broadcast.
+  follow.opts.onCommand([{ graphic: 'lt', msg: { t: 'next', oid: 'n1' } }]);
+  follow.opts.onBusy(true);
+  follow.opts.onLevel();
+  follow.opts.onBusy(false);
+  follow.opts.onCommand([{ graphic: 'lt', msg: { t: 'stop', oid: 's1' } }]);
   assert.deepEqual(page.said, [
     'hear lt:play',
     'hear lt:play',
@@ -814,6 +929,7 @@ test('the follow: commands and rows reach `hear`, rows the log, reports the mach
     'hear sb:staged',
     'follow SUBSCRIBED',
     'command SUBSCRIBED',
+    'hear lt:stop',
   ]);
   assert.deepEqual(session.log.get().entries.map((e) => e.id), [1003, 1002, 1001, 990], 'one line per row; typing has none');
   stop();
