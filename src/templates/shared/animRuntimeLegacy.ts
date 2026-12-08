@@ -21,6 +21,11 @@ export const ANIM_INTERPRETER_BEFORE_CARRIED_HASH = '63a306f0d1487';
 // The interpreter emitted until the next entrance learned to undo what an exit wrote where nothing
 // inline was before (#1795). e2e/fixtures/interpreter-before-exit-rest.js holds its text.
 export const ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH = '9e47ef1d643e8';
+// The interpreter emitted until a reset learned to keep the transform attribute an SVG element was
+// drawn with. e2e/fixtures/interpreter-before-drawn-transform.js holds its text, and
+// interpreter-before-drawn-transform-loops.js the text a graphic with authored loops carried.
+export const ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH = 'f3e2ab963d995';
+export const ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH = '4c49422872147';
 
 // Frozen PR #469 interpreter for exact, source-preserving upgrades. Do not edit.
 export const ANIM_INTERPRETER_PRE_OUT_JS = `// ---- The interpreter (the same in every template — edit the DATA above instead) ----

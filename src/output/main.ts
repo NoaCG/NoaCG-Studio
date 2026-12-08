@@ -16,6 +16,7 @@ import {
   controlOutputReport,
   controlOutputReportSeq,
   controlOutputResolve,
+  controlOutputCheckin,
   controlOutputSeen,
   controlOutputTail,
   controlOutputTailSeq,
@@ -71,6 +72,7 @@ import { SEQ_TAIL_PAGE, supersededAnimations } from '../control/seqFollow';
 import { airWhenSettled } from './catchUp';
 import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
+import { createCheckin, outputProgram, outputSessionId, watchHost } from './checkin';
 import { createVersionCheck, type VersionCheck } from './versionCheck';
 import { readPublishedInParts, readPublishedOffThread } from './payloadReader';
 import { loadBackendConfig } from '../backend/config';
@@ -103,6 +105,9 @@ const MAX_CATCH_UP_PAGES = 40;
 const params = new URLSearchParams(window.location.search);
 const outputSlug = params.get('production');
 const debug = params.get('debug') === '1';
+/** What the host says about this page (OBS: streaming, recording, active, visible), heard from the
+ *  first moment so OBS's first events are not missed (./checkin.ts). Report-only. */
+const hostWatch = watchHost();
 /** What the operator calls this output on READY (`&name=CasparCG 1-20`), else its engine. */
 const outputName = outputNameParam(window.location.search);
 /** A SCENE LINK (docs/work-specs/obs-scenes/spec.md OS1a): `&scene=<id>` builds only that scene's
@@ -2262,9 +2267,17 @@ async function boot(): Promise<void> {
     });
   }
 
-  // ── Heartbeat: operator surfaces read output_seen_at staleness as "renderer connected". ──
-  void controlOutputSeen(outputSlug);
-  setInterval(() => void controlOutputSeen(outputSlug), 60_000);
+  // ── Heartbeat: operator surfaces read output_seen_at staleness as "renderer connected". With
+  // migration 0140 the same call carries this page's session and what its host says (./checkin.ts). ──
+  const session = outputSessionId();
+  const program = outputProgram();
+  const beat = createCheckin({
+    info: () => hostWatch.read().then((host) => ({ ...program, build: LIVE_BUILD, ...host })),
+    checkin: (info) => controlOutputCheckin(outputSlug, session, info),
+    seen: () => controlOutputSeen(outputSlug),
+  });
+  void beat();
+  setInterval(() => void beat(), 60_000);
 }
 
 void boot();
