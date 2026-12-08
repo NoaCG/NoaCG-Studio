@@ -34,7 +34,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   const names = [];
   const answers = [];
   let local = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics, ...(cues ? { cues } : {}), ...extra };
-  let retained = { local };
+  let retained = 'outbox' in env ? env.outbox : { local };
   const stubs = {
     './supabase': { hasSession: env.hasSession ?? (async () => true), NO_SESSION: 'no session', getSupabase: async () => ({ storage, from: env.from, rpc: async (name, args) => { if (name === 'team_designs_state') return { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }; requests.push(args); names.push(name); return answers.length ? answers.shift() : request.promise; } }) },
     './teams': env.teams ?? {},
@@ -60,6 +60,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
       pendingTeamEdits: () => retained ? { show: retained } : {},
       acknowledgeTeamEdit: (_owner, _id, sent) => { if (JSON.stringify(retained?.local) === JSON.stringify(sent)) retained = null; },
       forgetTeamEdit: () => { retained = null; },
+      outboxTab: () => 'this-tab',
     },
   };
   // Only seed the controller's existing revision and announce real edits. No save implementation
@@ -102,6 +103,8 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
       }, previous);
     },
     retained: () => retained?.local ?? null,
+    /** Another tab of this account wrote its edit to the shared outbox. */
+    leaveInOutbox(edit) { retained = edit; },
   };
 }
 
@@ -995,4 +998,144 @@ test('without a session, team reads and saves ask nothing and the edit stays pen
   live = true;
   assert.equal((await h.controller.listTeamProductionHeads()).error, null);
   assert.deepEqual(asked, ['team_productions'], 'with a session the read goes as before');
+});
+
+// #3092: the Interaction window closed a second after preparing a cue, with its team save still
+// out. The production page, a second tab of the same account, restored that window's outbox edit
+// on its reads while the window was still sending it, sent it too, and its confirmation cleared the
+// one outbox slot, newer edit and all. Now an edit is restored only once the tab that wrote it is
+// gone, and a tab that closes owing a save says so, so the others read as soon as it has.
+function twoTabs({ visibility = 'hidden' } = {}) {
+  const timers = [];
+  const listeners = {};
+  const channels = [];
+  class FakeChannel {
+    constructor(name) { this.name = name; this.posted = []; channels.push(this); }
+    postMessage(data) { this.posted.push(data); }
+    close() { this.closed = true; }
+  }
+  // The browser's locks: a held name waits a request until it is let go.
+  const held = new Map();
+  const locks = {
+    request: (name, run) => {
+      if (held.has(name)) return held.get(name).released.then(() => run());
+      const got = run();
+      if (got && typeof got.then === 'function') {
+        let release;
+        held.set(name, { released: new Promise(done => { release = done; }) });
+        got.then(() => { held.delete(name); release(); });
+      }
+      return Promise.resolve(got);
+    },
+    query: async () => ({ held: [...held.keys()].map(name => ({ name })) }),
+  };
+  /** Another tab of the account, open until `close()`. */
+  const otherTab = (tab) => {
+    let release;
+    held.set(`noacg-team-tab-${tab}`, { released: new Promise(done => { release = done; }) });
+    return { close: () => { held.delete(`noacg-team-tab-${tab}`); release(); } };
+  };
+  const globals = {
+    setTimeout: (run, ms) => timers.push({ run, ms, live: true }),
+    clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
+    setInterval: () => 0,
+    clearInterval: () => {},
+    BroadcastChannel: FakeChannel,
+    navigator: { locks },
+    window: { addEventListener: (name, run) => { listeners[name] = run; }, removeEventListener: (name) => { delete listeners[name]; } },
+    document: { visibilityState: visibility, addEventListener: () => {}, removeEventListener: () => {} },
+  };
+  const teams = { listMyTeams: async () => ({ teams: [], error: null }), listMyTeamMembers: async () => ({ members: [], error: null }) };
+  const heads = [{ id: 'show', team_id: 'team', updated_at: 'base', updated_by: 'owner' }];
+  let reads = 0;
+  const from = () => ({ select: () => ({ order: async () => { reads += 1; return { data: heads, error: null }; } }) });
+  const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { start: true, globals, teams, from, outbox: null });
+  h.disk.resolve(null);
+  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
+  return { h, timers, listeners, channels, held, otherTab, reads: () => reads, settle, waiting: () => timers.filter(t => t.live) };
+}
+
+test('an edit another open tab is still sending is left to that tab, then sent at once when it closes (#3092)', async () => {
+  const { h, channels, otherTab, reads, settle, waiting } = twoTabs();
+  await settle();
+  const base = h.local();
+  const theirs = { ...base, name: 'Prepared in the window' };
+  const window = otherTab('window');
+  h.leaveInOutbox({ token: 'base', base, local: theirs, teamId: 'team', updatedBy: 'owner', tab: 'window' });
+  await h.controller.refreshTeams();
+  await settle();
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'a read leaves the open window its own edit');
+  assert.equal(waiting().length, 0, 'and sets no save of it');
+  assert.equal(h.local().name, base.name, 'nor shows it as this tab\'s');
+  // The window closes owing that save: it says so while it still holds its lock.
+  const before = reads();
+  channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
+  await settle();
+  assert.equal(reads(), before, 'the read waits for the window to be gone');
+  window.close();
+  await settle();
+  assert.equal(reads(), before + 1, 'then goes at once, not on the next poll, even in a background tab');
+  assert.equal(h.controller.getTeamState().saving.show, 'pending', 'the edit the window left is owed here');
+  const next = waiting();
+  assert.equal(next.length, 1, 'its save is set to go');
+  assert.ok(next[0].ms <= 600, `the save goes on its debounce, not in ${next[0].ms} ms`);
+  h.answers.push({ data: { saved: true, updated_at: 'saved' }, error: null });
+  next[0].live = false;
+  next[0].run();
+  await settle();
+  assert.equal(h.requests.at(-1).p_doc.name, 'Prepared in the window');
+  assert.equal(h.controller.getTeamState().saving.show, undefined, 'the edit is saved');
+});
+
+test('an edit from a tab that is gone, or from a build that did not name its tab, is restored on a read (#3092)', async () => {
+  for (const tab of ['closed-long-ago', undefined]) {
+    const { h, settle } = twoTabs();
+    await settle();
+    const base = h.local();
+    h.leaveInOutbox({ token: 'base', base, local: { ...base, name: 'Left behind' }, teamId: 'team', updatedBy: 'owner', ...(tab ? { tab } : {}) });
+    await h.controller.refreshTeams();
+    await settle();
+    assert.equal(h.controller.getTeamState().saving.show, 'pending', `restored (${tab ?? 'no tab'})`);
+    assert.equal(h.local().name, 'Left behind');
+  }
+});
+
+test('a closing tab says so only while it owes a team save, and only to its own account (#3092)', async () => {
+  const { h, channels, listeners, held, reads, settle } = twoTabs({ visibility: 'visible' });
+  await settle();
+  assert.ok(held.has('noacg-team-tab-this-tab'), 'this tab holds its lock while it is open');
+  listeners.pagehide();
+  assert.deepEqual(channels[0].posted, [], 'nothing owed, nothing said');
+  h.edit('Typed just before closing');
+  listeners.pagehide();
+  assert.equal(JSON.stringify(channels[0].posted), JSON.stringify([{ left: 'owner', tab: 'this-tab' }]));
+  const before = reads();
+  channels[0].onmessage({ data: { left: 'someone else', tab: 'x' } });
+  await settle();
+  assert.equal(reads(), before, "another account's closing tab is not this tab's business");
+  h.controller.stopTeamSync();
+  assert.equal(channels[0].closed, true, 'a stopped controller stops listening');
+});
+
+test('a closed tab\'s save that had already landed is not added twice when another tab sends it again (#3092)', async () => {
+  const { h, channels, settle, waiting } = twoTabs();
+  await settle();
+  const base = h.local();
+  const cue = { id: 'message', sourceId: 'g', label: 'Five message 3', values: {} };
+  const theirs = { ...base, cues: [cue] };
+  h.leaveInOutbox({ token: 'base', base, local: theirs, teamId: 'team', updatedBy: 'owner', tab: 'window' });
+  channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
+  await settle();
+  // The closed tab's request reached the server before the tab went: the record already has the cue.
+  const landed = storedOf({ ...theirs, name: 'A teammate renamed it since' });
+  h.answers.push(refusal('landed'), changes('landed', everyMember(landed)), { data: { saved: true, updated_at: 'again' }, error: null });
+  const next = waiting();
+  next[0].live = false;
+  next[0].run();
+  await settle();
+  const sent = h.requests.filter(r => r.p_doc).at(-1).p_doc;
+  assert.equal(JSON.stringify(sent.cues.map(c => c.id)), JSON.stringify(['message']), 'one cue, not two');
+  assert.equal(sent.name, 'A teammate renamed it since', "the teammate's later change stands");
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+  assert.equal(h.controller.getTeamState().notes.show, undefined, 'nothing to report: no change was lost');
 });

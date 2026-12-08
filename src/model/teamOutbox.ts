@@ -9,6 +9,15 @@ export interface PendingTeamEdit {
   teamId: string;
   updatedBy: string | null;
   cueDrafts?: TeamCueDraftText[];
+  /** The tab that wrote it (#3092). While that tab is open the edit is its own to send; another
+   *  tab restores it only once it has gone. Absent on edits an older build wrote. */
+  tab?: string;
+}
+/** This tab, for as long as the page lives. A reload is a new tab. */
+const TAB = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+  ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
+export function outboxTab(): string {
+  return TAB;
 }
 const KEY = 'spx-gfx-team-outbox';
 interface Outbox { v: 1; owner: string; edits: Record<string, PendingTeamEdit> }
@@ -43,7 +52,8 @@ export function exportPendingTeamWork(owner: string): string | null {
 }
 export function retainTeamEdit(owner: string, id: string, edit: PendingTeamEdit): void {
   const box = read(owner);
-  box.edits[id] = edit.cueDrafts?.length ? edit : { ...edit, cueDrafts: undefined };
+  const mine = { ...edit, tab: TAB };
+  box.edits[id] = mine.cueDrafts?.length ? mine : { ...mine, cueDrafts: undefined };
   durable.setItem(KEY, JSON.stringify(box));
 }
 /** A late acknowledgement may remove only the revision it actually saved. */

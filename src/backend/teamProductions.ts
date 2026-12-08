@@ -33,7 +33,7 @@ import {
 import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
 import { canAuthorAccount, commitDurableWrites, libraryInUse } from '../model/durableStore';
-import { acknowledgeTeamEdit, forgetTeamEdit, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
+import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownSlice, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
 import { backoffDelay } from './pacing';
@@ -628,6 +628,37 @@ export function subscribeTeamState(listener: () => void): () => void {
 /** A tick while the tab is in view. Short, because the promise is "immediately"; cheap, because a
  *  tick reads heads only (see the header). */
 const POLL_MS = 15_000;
+/** Where a closing tab says it left a team save owed (#3092). */
+const LEAVING_CHANNEL = 'noacg-team-saves';
+
+// WHOSE OUTBOX EDIT IT IS (#3092). The outbox is one per browser, and every tab of the account
+// reads it. A tab that restored an edit another open tab was still sending sent it twice, and its
+// confirmation cleared the one slot, newer edit and all: the Interaction window's last cue never
+// reached the record. So each tab holds a lock named for it while the page lives, every edit it
+// keeps carries its name (teamOutbox.ts), and an edit is restored only once its tab is gone.
+const tabLock = (tab: string) => `noacg-team-tab-${tab}`;
+let tabLockHeld = false;
+function webLocks(): LockManager | null {
+  return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null;
+}
+/** Held until the page goes; the browser lets go of it then, however the page ended. */
+function holdTabLock(): void {
+  const locks = webLocks();
+  if (tabLockHeld || !locks) return;
+  tabLockHeld = true;
+  void locks.request(tabLock(outboxTab()), () => new Promise<never>(() => {})).catch(() => { tabLockHeld = false; });
+}
+/** The tabs still open, or null where the browser cannot say (every edit is then restorable, as before). */
+async function openTabs(): Promise<Set<string> | null> {
+  const locks = webLocks();
+  if (!locks) return null;
+  try {
+    const { held = [] } = await locks.query();
+    return new Set(held.map((lock) => lock.name ?? '').filter((name) => name.startsWith(tabLock(''))).map((name) => name.slice(tabLock('').length)));
+  } catch {
+    return null;
+  }
+}
 /** A burst of edits (typing a cue's text) becomes one save. */
 const SAVE_DEBOUNCE_MS = 600;
 /** Refused saves re-merge and retry this many times before reporting instead of looping. */
@@ -724,10 +755,32 @@ export function startTeamSync(userId: string): void {
     resumeSaves();
     void refreshTeams();
   };
+  // A tab that closes with a team save still owed (#3092: the Interaction window closed a second
+  // after preparing a cue) leaves that edit in the shared outbox, and the save it had out dies with
+  // it. It says so as it goes, and every other tab of this account reads at once, which restores
+  // the outbox edit and sends it. Without this the edit waited for the next poll, and for as long
+  // as the production page was in a background tab. One tab alone posts to nobody.
+  const leaving = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(LEAVING_CHANNEL);
+  if (leaving) {
+    leaving.onmessage = (event: MessageEvent<{ left?: unknown; tab?: unknown }>) => {
+      if (running?.userId !== userId || event.data?.left !== userId) return;
+      // The closing tab still holds its lock while it says so: read once it has let go, so its
+      // edits count as left behind.
+      const tab = event.data?.tab;
+      const locks = webLocks();
+      const gone = typeof tab === 'string' && locks ? locks.request(tabLock(tab), () => undefined) : Promise.resolve();
+      void gone.catch(() => undefined).then(() => (running?.userId === userId ? refreshTeams() : undefined));
+    };
+  }
+  const onPageHide = () => {
+    if (leaving && (dirty.size > 0 || inflight.size > 0 || timers.size > 0)) leaving.postMessage({ left: userId, tab: outboxTab() });
+  };
+  holdTabLock();
   const tick = setInterval(onVisible, POLL_MS);
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('focus', onVisible);
   window.addEventListener('online', onOnline);
+  window.addEventListener('pagehide', onPageHide);
   running = {
     userId,
     stop: () => {
@@ -736,6 +789,8 @@ export function startTeamSync(userId: string): void {
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('pagehide', onPageHide);
+      leaving?.close();
     },
   };
   void refreshTeams();
@@ -863,10 +918,14 @@ async function refreshOnce(): Promise<void> {
   const heads = headsAnswer.heads;
   // Restore only after fresh RLS-filtered membership and heads. Revoked/deleted drafts are
   // retained for recovery, never uploaded into a different team.
+  const open = await openTabs();
+  if (running !== owner) return;
   try {
     for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId))) {
       // #2568: an edit of a production this tab deleted can never save, wherever the outbox got it.
       if (dirty.has(id) || inflight.has(id) || deletedHere.has(id)) continue;
+      // #3092: another open tab is sending it.
+      if (edit.tab && edit.tab !== outboxTab() && open?.has(edit.tab)) continue;
       if (!heads.some(h => h.id === id && h.teamId === edit.teamId)) {
         setSaving(id, 'failed');
         setState({ notes: { ...state.notes, [id]: 'Pending work is preserved on this device. This production is no longer accessible; recover it before deleting browser data.' } });
