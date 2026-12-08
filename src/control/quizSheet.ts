@@ -14,7 +14,7 @@
 // Pure apart from the file read, so scripts/quiz-sheet.test.mjs runs it in Node.
 
 import type { SpxTemplate } from '../model/types';
-import { FILE_MAX_BYTES, fileFormatOf, parseCsvFile, parseXlsx } from './fileSource.js';
+import { FILE_MAX_BYTES, fileFormatOf, parseCsvFile, parseXlsx, type FileLike } from './fileSource.js';
 
 /** The most questions one file adds: a show's worth, and a bound on what one write puts in the rundown. */
 export const QUIZ_MAX_QUESTIONS = 200;
@@ -70,12 +70,16 @@ export type QuizSheet =
 
 type Column = { kind: 'question' } | { kind: 'correct' } | { kind: 'answer'; index: number } | { kind: 'other'; name: string };
 
-function columnOf(cell: string): Column {
+/** A header cell's column. "Answer E" is an answer even past the graphic's last, so a row that
+ *  fills it is refused as too many; a bare "E" past the last is some other column, such as a
+ *  question number "N". */
+function columnOf(cell: string, max: number): Column {
   const name = norm(cell);
   if (name === 'question') return { kind: 'question' };
   if (name === 'correct' || name === 'correct answer') return { kind: 'correct' };
-  const letter = /^(?:answer )?([a-z])$/.exec(name)?.[1];
-  if (letter) return { kind: 'answer', index: LETTERS.indexOf(letter.toUpperCase()) };
+  const [, word, letter] = /^(answer )?([a-z])$/.exec(name) ?? [];
+  const index = letter ? LETTERS.indexOf(letter.toUpperCase()) : -1;
+  if (letter && (word || index < max)) return { kind: 'answer', index };
   return { kind: 'other', name: cell.trim() };
 }
 
@@ -98,15 +102,16 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
   const max = fields.answers.length;
   const min = fields.count ? 2 : max;
   const filled = rows.map((cells, i) => ({ row: i + 1, cells: cells.map((c) => c.trim()) })).filter((r) => r.cells.some((c) => c !== ''));
-  if (filled.length === 0) return { ok: false, error: 'That file has no questions.' };
-  const first = filled[0];
-  const columns = first.cells.map(columnOf);
+  const columns = (filled[0]?.cells ?? []).map((cell) => columnOf(cell, max));
   const header = columns.some((c) => c.kind === 'question');
   const ignored: string[] = [];
   if (header) {
     if (!columns.some((c) => c.kind === 'correct')) return { ok: false, error: 'The header row has no Correct column.' };
     const answerCols = columns.filter((c) => c.kind === 'answer').length;
     if (answerCols < 2) return { ok: false, error: 'The header row needs at least two answer columns, Answer A and Answer B.' };
+    const answerAt = new Set(columns.flatMap((c) => (c.kind === 'answer' ? [c.index] : [])));
+    const gap = Array.from({ length: Math.max(...answerAt) }, (_, i) => i).find((i) => !answerAt.has(i));
+    if (gap !== undefined) return { ok: false, error: `The header row skips Answer ${LETTERS[gap]}.` };
     for (const c of columns) if (c.kind === 'other' && c.name) ignored.push(c.name);
   }
   const body = header ? filled.slice(1) : filled;
@@ -126,10 +131,11 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
       });
       slots = Array.from(slots, (v) => v ?? '');
     } else {
-      const last = cells.reduce((at, c, i) => (c !== '' ? i : at), 0);
+      // The last cell is the correct answer, by position: a blank there is a missing answer key,
+      // never the last answer moved into its place.
       question = cells[0];
-      correct = last > 0 ? cells[last] : '';
-      slots = cells.slice(1, last);
+      correct = cells.length > 1 ? cells[cells.length - 1] : '';
+      slots = cells.slice(1, -1);
     }
     while (slots.length && slots[slots.length - 1] === '') slots.pop();
     if (!question) return { ok: false, error: `Row ${row} has no question.` };
@@ -140,33 +146,39 @@ export function readQuizSheet(rows: readonly (readonly string[])[], fields: Quiz
       return { ok: false, error: min === max ? `Row ${row} has ${slots.length} answer${slots.length === 1 ? '' : 's'}. This graphic shows ${max}.` : `Row ${row} needs at least two answers.` };
     }
     if (!correct) return { ok: false, error: `Row ${row} has no correct answer.` };
-    // The letter, or the answer's own words, which is how many quiz sheets write it.
-    let letter = /^[a-z]$/i.test(correct) ? correct.toUpperCase() : '';
-    if (!letter) {
-      const at = slots.findIndex((a) => norm(a) === norm(correct));
-      if (at >= 0) letter = LETTERS[at];
-    }
-    if (!letter || LETTERS.indexOf(letter) >= slots.length) {
-      return { ok: false, error: `Row ${row}: the correct answer must be ${lettersText(slots.length)}.` };
-    }
-    questions.push({ row, question, answers: slots, correct: letter });
+    // The letter, or the answer's own words, which is how many quiz sheets write it. Where the
+    // two would name different answers (answers that are themselves letters) the row is refused
+    // rather than guessed: a wrong key reveals the wrong answer on air.
+    const byLetter = /^[a-z]$/i.test(correct) ? LETTERS.indexOf(correct.toUpperCase()) : -1;
+    const words = norm(correct);
+    const byWords = slots.findIndex((a) => norm(a) === words);
+    const at = byLetter >= 0 && byLetter < slots.length ? byLetter : byWords;
+    if (at < 0) return { ok: false, error: `Row ${row}: the correct answer must be ${lettersText(slots.length)}.` };
+    if (byWords >= 0 && byWords !== at) return { ok: false, error: `Row ${row}: "${correct}" names answer ${LETTERS[at]} by its letter and answer ${LETTERS[byWords]} by its words.` };
+    questions.push({ row, question, answers: slots, correct: LETTERS[at] });
   }
   return { ok: true, questions, ignored };
 }
 
 /** Read a chosen file's cells: CSV (or TSV) and .xlsx, as a file source reads them. */
-export async function readSheetFile(file: { name: string; size: number; text: () => Promise<string>; arrayBuffer: () => Promise<ArrayBuffer> }): Promise<{ ok: true; rows: string[][] } | { ok: false; error: string }> {
+export async function readSheetFile(file: Pick<FileLike, 'name' | 'size' | 'text' | 'arrayBuffer'>): Promise<{ ok: true; rows: string[][] } | { ok: false; error: string }> {
   const format = fileFormatOf(file.name);
   if (!format) return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
-  if (file.size > FILE_MAX_BYTES) return { ok: false, error: 'That file is larger than 1 MB.' };
-  if (format === 'csv') return { ok: true, rows: parseCsvFile(await file.text()) };
-  const read = await parseXlsx(await file.arrayBuffer());
-  return read.ok ? { ok: true, rows: read.rows } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
+  if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1_000_000} MB.` };
+  try {
+    if (format === 'csv') return { ok: true, rows: parseCsvFile(await file.text()) };
+    const read = await parseXlsx(await file.arrayBuffer());
+    return read.ok ? { ok: true, rows: read.rows } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
+  } catch {
+    // A damaged workbook part, or a file changed or removed since it was chosen.
+    return { ok: false, error: 'That file could not be read. Save it again as .xlsx or CSV.' };
+  }
 }
 
-/** A question's cue values over the graphic's own defaults: the unused answers empty, the pick clear. */
-export function quizCueValues(defaults: Record<string, string>, fields: QuizFields, q: QuizQuestion): Record<string, string> {
-  const values = { ...defaults, [fields.question]: q.question, [fields.correct]: q.correct };
+/** A question's cue values over the quiz cue's own: the unused answers empty, the pick and any
+ *  audience result clear, so nothing of the cue's own question carries over. */
+export function quizCueValues(base: Record<string, string>, fields: QuizFields, q: QuizQuestion): Record<string, string> {
+  const values = { ...base, [fields.question]: q.question, [fields.correct]: q.correct };
   fields.answers.forEach((field, i) => { values[field] = q.answers[i] ?? ''; });
   if (fields.count) values[fields.count] = String(q.answers.length);
   for (const field of fields.clear) values[field] = '';

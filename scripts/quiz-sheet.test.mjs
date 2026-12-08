@@ -93,6 +93,20 @@ test('a malformed file is refused whole, naming the row', () => {
   refuse(many, show, `That file has ${QUIZ_MAX_QUESTIONS + 1} questions. Import at most ${QUIZ_MAX_QUESTIONS} at a time.`);
 });
 
+test('header columns: a bare letter past the board is another column, a gap is refused at the header', () => {
+  const numbered = readQuizSheet([['N', 'Question', 'A', 'B', 'C', 'Correct'], ['14', 'Q', 'x', 'y', 'z', 'C']], three);
+  assert.deepEqual([numbered.ok, numbered.ignored], [true, ['N']]);
+  assert.deepEqual(readQuizSheet([['Question', 'A', 'B', 'D', 'Correct'], ['Q', 'x', 'y', 'z', 'A']], show), { ok: false, error: 'The header row skips Answer C.' });
+  assert.deepEqual(readQuizSheet([['Question', 'A', 'B', 'C', 'Answer E', 'Correct'], ['Q', 'x', 'y', 'z', '', 'A'], ['Q2', 'x', 'y', 'z', 'w', 'A']], three),
+    { ok: false, error: 'The header row skips Answer D.' });
+});
+
+test('the correct answer: a blank last cell is a missing key, and a letter that is also another answer\'s words is refused', () => {
+  assert.deepEqual(readQuizSheet([['Capital of France?', 'Paris', 'Rome', 'Paris', '']], show), { ok: false, error: 'Row 1 has no correct answer.' });
+  assert.deepEqual(readQuizSheet([['Which vitamin?', 'D', 'K', 'C', 'A', 'A']], show), { ok: false, error: 'Row 1: "A" names answer A by its letter and answer D by its words.' });
+  assert.equal(readQuizSheet([['Which vitamin?', 'D', 'K', 'C', 'A', 'C']], show).questions[0].correct, 'C', 'the letter and the words agree');
+});
+
 test('a fixed board takes a four-answer header whose fourth column is empty, and refuses a row that fills it', () => {
   const header = ['Question', 'Answer A', 'Answer B', 'Answer C', 'Answer D', 'Correct'];
   assert.equal(readQuizSheet([header, ['Q1', 'a', 'b', 'c', '', 'C']], three).ok, true);
@@ -140,5 +154,7 @@ test('files: a CSV with Excel\'s BOM and semicolons, an .xlsx, and what is refus
 
   assert.deepEqual(await readSheetFile(asFile('quiz.xls', 'x')), { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' });
   assert.equal((await readSheetFile(asFile('quiz.xlsx', 'not a zip'))).ok, false);
+  assert.deepEqual(await readSheetFile({ ...asFile('gone.csv', 'x'), text: async () => { throw new Error('NotFoundError'); } }),
+    { ok: false, error: 'That file could not be read. Save it again as .xlsx or CSV.' });
   assert.deepEqual(await readSheetFile({ ...asFile('big.csv', 'x'), size: 2_000_000 }), { ok: false, error: 'That file is larger than 1 MB.' });
 });

@@ -1161,7 +1161,7 @@ export default function CueRundown({
                   >
                     {takesRange ? `Duplicate the ${rangeCount} selected cues` : 'Duplicate'}
                   </button>
-                  {poolEntry && quizFields(poolEntry.template) && (
+                  {menuRowId === rowMenuId && poolEntry && quizFields(poolEntry.template) && (
                     <button
                       role="menuitem"
                       title="One row per question: Question, the answers, Correct. A header row is optional."

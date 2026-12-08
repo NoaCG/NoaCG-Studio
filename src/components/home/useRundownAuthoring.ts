@@ -21,7 +21,6 @@ import {
   removePlayoutItemChecked,
   removeShowCuesChecked,
   removeShowGraphicChecked,
-  seedValues,
   setFolderCollapsed,
   takeCuesOutOfFolders,
   updateShowCue,
@@ -129,6 +128,10 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     backendConfigured, user, openSignIn, offAir: takeOffAir, serverOut,
   } = io;
 
+  /** Whether the page is still for this production and account: an answer that arrives after a
+   *  switch is dropped. */
+  const stillFor = (o: { id: string; userId: string | undefined }) => pageOwner.current.id === o.id && pageOwner.current.userId === o.userId;
+
   const refreshRundown = async () => {
     if (refreshingId.current) return;
     if (!backendConfigured) { setRundownNote('This is a local workspace. There is no cloud rundown to refresh.'); return; }
@@ -159,11 +162,11 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
         const fresh = getSyncState();
         if (fresh.phase !== 'synced') throw new Error(fresh.detail ?? 'The current cloud revision could not be confirmed.');
       }
-      if (pageOwner.current.id !== owner.id || pageOwner.current.userId !== owner.userId) return;
+      if (!stillFor(owner)) return;
       setShows(loadShows());
       setRundownNote('Rundown refreshed from cloud.');
     } catch (error) {
-      if (pageOwner.current.id === owner.id && pageOwner.current.userId === owner.userId) setRundownNote(`Refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+      if (stillFor(owner)) setRundownNote(`Refresh failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally { refreshingId.current = null; setRefreshingRundown(false); }
   };
 
@@ -332,21 +335,23 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
       setRundownNote(`${entry.name} takes its question from production data, so imported questions would not air. Unbind its fields first.`);
       return;
     }
+    const owner = pageOwner.current;
     const read = await readSheetFile(file);
+    // The page moved to another production while the file was read: this one is not on screen.
+    if (!stillFor(owner)) return;
     const sheet = read.ok ? readQuizSheet(read.rows, fields) : read;
     if (!sheet.ok) { setRundownNote(sheet.error); return; }
-    const defaults = seedValues(entry.template.fields);
+    // Each question is a copy of the quiz cue as saved, as Duplicate makes one: its place and size,
+    // accent, timing and any other field stay; only the question changes. Loose, never a new folder.
+    const copied = copyClip(await freshShow(), [cue.id]);
+    const base = copied?.kind === 'copy' ? copied.cues[0] : undefined;
+    if (!base || !stillFor(owner)) return;
+    const { folderKey: _loose, ...template } = base;
     const clip: CueClip = {
       kind: 'copy',
       showId: show.id,
       folders: [],
-      cues: sheet.questions.map((q, i) => ({
-        sourceId: cue.sourceId,
-        label: `${i + 1}. ${q.question}`,
-        values: quizCueValues(defaults, fields, q),
-        // A timed quiz cue's timing goes with its questions, as a duplicate's does.
-        ...(cue.auto ? { auto: { ...cue.auto } } : {}),
-      })),
+      cues: sheet.questions.map((q, i) => ({ ...template, label: `${i + 1}. ${q.question}`, values: quizCueValues(template.values, fields, q) })),
     };
     if (!(await pasteAt(clip, { after: cue.id }, 'Import questions'))) return;
     const n = sheet.questions.length;
