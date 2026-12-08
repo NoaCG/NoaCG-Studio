@@ -143,7 +143,9 @@ Every Home graphic card renders the real template through `preview/composeDocume
 iframe scaled from the template's own resolution and parked at its settled on-air state (the
 editor canvas's own settle recipe: `update()` → the entrance parked at the end of its
 FINITE motion, never `progress(1)` (docs/DYNAMIC_MOTION_SCOPE.md §11) →
-`update()`). Nothing about the record changes: no thumbnail field on `GraphicDoc`, so no format
+`update()`). A design that declares a poster frame (`TemplateVariant.posterAt`, the credit rolls)
+stamps it on its built template as `SpxTemplate.posterAt`, and the card parks that far into the
+entrance instead, as its Browse card does. Nothing about the record changes: no thumbnail field on `GraphicDoc`, so no format
 version bump, no migration, and no second copy of the artwork riding every cloud sync. It also
 cannot go stale — a template edited on another device shows its new look the moment it syncs,
 which is exactly when a preview has to be trusted. The cost, re-rendering per Home visit, is paid

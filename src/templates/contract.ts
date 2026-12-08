@@ -432,9 +432,11 @@ export interface TemplateVariant {
    * its entrance on a Browse card instead, past the fade and with its names on screen. Declared,
    * never measured, so a card's look does not depend on a measurement.
    *
-   * ADDITIVE OPTIONAL and absent means the settled frame. Only a catalog picker card (MiniPreview:
-   * Browse, the kit and insert pickers) reads it; what goes on air, the operator preview and a
-   * saved graphic's thumbnail are unchanged.
+   * ADDITIVE OPTIONAL and absent means the settled frame. A catalog picker card (MiniPreview:
+   * Browse, the kit and insert pickers) reads it here. A design that declares it also stamps it
+   * onto its built template (`SpxTemplate.posterAt`, as defineCreditsVariant does), so a saved
+   * graphic's Home thumbnail parks at the same frame. What goes on air and the operator preview
+   * are unchanged.
    */
   posterAt?: number;
   /**

@@ -804,7 +804,10 @@ export function defineCreditsVariant(
       // The family lives on the variant, the overrides on the design — resolved here
       // because this is the only place that holds both.
       const tokens = resolveTokens(spec.styleTag, design.tokens);
-      return assembleCredits(meta, design, o, refine?.(o), tokens, spec.styleTag);
+      const template = assembleCredits(meta, design, o, refine?.(o), tokens, spec.styleTag);
+      // The poster frame rides the built template, so a SAVED roll's library thumbnail parks
+      // where its Browse card does. Exports read html/css/js, never this field.
+      return spec.posterAt === undefined ? template : { ...template, posterAt: spec.posterAt };
     },
   };
   return variant;
