@@ -52,6 +52,14 @@ const FLOOR_CHOICES: ReadonlyArray<{
   },
 ];
 
+/** The settings as one read-back, e.g. "TV · Broadcast text sizes", in the control's own words. */
+export function viewingSummary(value: ProjectLegibility): string {
+  const profile = value.viewing?.profile ?? 'tv';
+  const viewing = VIEWING_PROFILE_LABELS.find((p) => p.id === profile)?.label ?? VIEWING_PROFILE_LABELS[0].label;
+  const floors = FLOOR_CHOICES.find((c) => c.id === (value.floors ?? 'standard'))?.title ?? '';
+  return `${viewing} · ${floors}`;
+}
+
 export default function ViewingControls({ value, onChange }: Props) {
   const profile: ViewingProfileId = value.viewing?.profile ?? 'tv';
   const floors = value.floors;

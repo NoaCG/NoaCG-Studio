@@ -103,6 +103,7 @@ import {
 } from './shell/walkState';
 import { useDraftHoldsReload } from './shell/useDraftHoldsReload';
 import { useWalkLifecycle } from './shell/useWalkLifecycle';
+import { useBriefResume } from './shell/useBriefResume';
 import { useKit } from './template/useKit';
 import KitConfirms from './template/KitConfirms';
 
@@ -166,6 +167,8 @@ export default function CreationWizard() {
   // Stable, as the steps hold them in effects and as functional updates (BrowseStep's chips).
   const onFilters = useCallback((update: SetStateAction<BrowseFilters>) => dispatch({ type: 'filters', update }), []);
   const onThread = useCallback((thread: AiThread | null) => dispatch({ type: 'ai', thread }), []);
+  // A brief typed signed out returns the wizard to Create with AI after the sign-in's reload.
+  useBriefResume(open && step === 0 && mode === 'template' && !contextProductionId, dispatch, { type: 'walk', mode: 'ai', step: 1 } as const);
   const [replayKey, setReplayKey] = useState(0);
   const acceptedAiGeneration = useRef<string | null>(null);
   // A generation answers only into the walk it started in (#1165): an intent that resets the

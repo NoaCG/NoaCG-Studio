@@ -7,7 +7,7 @@
 // covers: src/components/wizard/import/**
 
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { chooseNoacgAgent } from './_ai-step';
+import { chooseNoacgAgent, openAiSetup } from './_ai-step';
 import { readFileSync } from 'node:fs';
 import {
   bootstrapGraphic,
@@ -96,6 +96,9 @@ test('aspect changes select a valid resolution and route switches preserve the c
   await page.getByRole('button', { name: '← Back' }).click();
   await page.locator('[data-entry="ai"]').click();
   await chooseNoacgAgent(page);
+  // The format waits behind one line that reads back the format carried in (#3162).
+  await expect(page.getByTestId('ai-setup-line')).toContainText('3840×2160 · 60 fps');
+  await openAiSetup(page);
   await expect(page.getByTestId('ai-format-resolution')).toHaveValue('landscape-2160p');
   await expect(page.getByTestId('ai-format-fps')).toHaveValue('60');
 });
@@ -238,6 +241,7 @@ test('Create with AI receives and produces the selected 4K60 format', async ({ p
   await page.goto('/app');
   await page.locator('[data-entry="ai"]').click();
   await chooseNoacgAgent(page);
+  await openAiSetup(page);
   await pickFormat(page, 'ai-format', 'landscape-2160p', 60);
   await page.locator('.wz-step textarea').fill('A clean lower third for a presenter.');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
