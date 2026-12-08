@@ -6,6 +6,11 @@
       "since": "2026-11-14",
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43583442187"
+    },
+    "e2e/imported-credits-live-data.spec.ts": {
+      "since": "2026-12-08",
+      "count": 4,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/48040638660"
     }
   },
   "released": {
@@ -192,10 +197,6 @@
     "e2e/import-svg.spec.ts": {
       "count": 5,
       "last": "2026-11-02"
-    },
-    "e2e/imported-credits-live-data.spec.ts": {
-      "count": 3,
-      "last": "2026-12-07"
     },
     "e2e/layout.spec.ts": {
       "count": 1,
