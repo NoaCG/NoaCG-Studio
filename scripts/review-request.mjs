@@ -139,7 +139,10 @@ export function scope() {
   if (ref !== 'origin/main') {
     throw new Error(
       `review-request: the base must come from origin/main, but the landed ref resolved to "${ref}". ` +
-        'Fetch, or fix a locally diverged main, before asking for a review scope.',
+        (git(['rev-parse', '--verify', '--quiet', 'origin/main'], { allowFail: true }) !== null
+          ? 'Local main holds commits origin/main does not. Move them to a branch, then run ' +
+            '`git branch -f main origin/main` (or `git checkout -B main origin/main` in the clean checkout that holds main), and ask again.'
+          : 'There is no origin/main: run `git fetch origin main`, and ask again.'),
     );
   }
   const branch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
