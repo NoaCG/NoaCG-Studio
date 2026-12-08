@@ -34,7 +34,7 @@ import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../m
 import { settleGraphics } from '../model/copySettle';
 import { canAuthorAccount, commitDurableWrites, libraryInUse } from '../model/durableStore';
 import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit } from '../model/teamOutbox';
-import { cueTextKey, replaceRundown, rundownSlice, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
+import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
 import { backoffDelay } from './pacing';
 import { applyPatch, applyToMap, diff, PatchRefused, storedMap, type PatchOp, type UnitMap } from './unitPatch';
@@ -62,7 +62,7 @@ export async function commitTeamRundownEdit(receipt: TeamRundownReceipt, intende
   if (error) return error;
   const known = server.get(receipt.id), local = loadTeamShows().find(s => s.id === receipt.id);
   if (receipt.owner !== running || !receipt.token || !known || known.token === receipt.token) return 'This rundown save has not been confirmed.';
-  if (!local || !sameRundown(rundownSlice(known.doc), intended) || !sameRundown(rundownSlice(local), intended)) return RUNDOWN_CHANGED;
+  if (!local || !sameRundown(rundownView(known.doc), intended) || !sameRundown(rundownView(local), intended)) return RUNDOWN_CHANGED;
   return null;
 }
 
@@ -86,14 +86,14 @@ export async function restoreTeamRundown(
   if (!valid()) return refused('The editing session changed. Undo was not saved.');
   if (dirty.has(id) || inflight.has(id) || state.saving[id]) return refused('Wait for this team production to finish saving.');
   const known = server.get(id), local = loadTeamShows().find(s => s.id === id);
-  if (!known || !local || !sameRundown(rundownSlice(local), expected) || !sameRundown(rundownSlice(known.doc), expected)) return refused(RUNDOWN_CHANGED);
+  if (!known || !local || !sameRundown(rundownView(local), expected) || !sameRundown(rundownView(known.doc), expected)) return refused(RUNDOWN_CHANGED);
   inflight.add(id);
   setSaving(id, 'pending');
   let base = known.doc, token = known.token;
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       const now = loadTeamShows().find(s => s.id === id);
-      if (!valid() || dirty.has(id) || !now || !sameRundown(rundownSlice(now), expected)) return refused(RUNDOWN_CHANGED);
+      if (!valid() || dirty.has(id) || !now || !sameRundown(rundownView(now), expected)) return refused(RUNDOWN_CHANGED);
       const next = replaceRundown({ ...base, teamId: known.teamId }, expected, replacement);
       if (!next.show) return refused(next.refused!);
       const { answer, error } = await saveTeamProduction(id, token, teamDoc(next.show), known.teamId);
@@ -103,20 +103,20 @@ export async function restoreTeamRundown(
       if (answer.saved) {
         // Keep the old base/token if newer work is waiting. Its ordinary save must encounter
         // this accepted inverse as a CAS conflict and merge that newer work onto it.
-        if (dirty.has(id) || !current || !sameRundown(rundownSlice(current), expected)) return refused(RUNDOWN_CHANGED);
+        if (dirty.has(id) || !current || !sameRundown(rundownView(current), expected)) return refused(RUNDOWN_CHANGED);
         server.set(id, { token: answer.updatedAt, doc: teamDoc(next.show), updatedBy: answer.updatedBy, teamId: known.teamId });
         setState({ heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } } });
         applyServerTeamShow(next.show);
         return { status: 'saved', error: null };
       }
       // A newer local edit keeps its old base for the normal merge pump; do not adopt over it.
-      if (dirty.has(id) || !current || !sameRundown(rundownSlice(current), expected)) return refused(RUNDOWN_CHANGED);
+      if (dirty.has(id) || !current || !sameRundown(rundownView(current), expected)) return refused(RUNDOWN_CHANGED);
       if (!answer.doc || answer.doc.version !== 2 || !Array.isArray(answer.doc.graphics)) return { status: 'failed', error: 'The team revision could not be read safely.' };
       const fresh = teamDoc(teamRecord(answer.doc, { id, team_id: known.teamId, updated_at: answer.updatedAt, updated_by: answer.updatedBy }));
       server.set(id, { token: answer.updatedAt, doc: fresh, updatedBy: answer.updatedBy, teamId: known.teamId });
       applyServerTeamShow({ ...fresh, teamId: known.teamId });
       setState({ heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } } });
-      if (!sameRundown(rundownSlice(fresh), expected)) return refused(RUNDOWN_CHANGED);
+      if (!sameRundown(rundownView(fresh), expected)) return refused(RUNDOWN_CHANGED);
       base = fresh; token = answer.updatedAt;
     }
     return refused('The team production keeps changing. Try again after it settles.');
