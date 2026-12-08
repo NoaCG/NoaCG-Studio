@@ -1,0 +1,237 @@
+// fr18 "Round Cam" - a round camera over the programme: a square plate with a circular
+// aperture in it, a ring of marquee bulbs round the aperture, and a pill nameplate under it.
+// Showtime family, sibling of lt69 "Showtime Strap".
+//
+// WINDOW GEOMETRY, in 1920 x 1080 design pixels - put a SQUARE camera source here:
+//   x 1376 - y 440 - width 440 - height 440
+// The plate covers that square exactly and is cut through by a circle 387 px across at its
+// centre, so the square source shows only through the round aperture; nothing of it shows
+// outside the plate. The rest of the frame is transparent: this is a picture-in-picture over a
+// full programme, the reaction camera on a game, a commentator over the action, a host over a
+// trailer. The nameplate sits under the plate's lower edge, right-aligned to it.
+//
+// The gap it answers: every other frame's window is a rectangle. A round camera is how a
+// stream or a watch-along puts a face over the main picture, and the catalog had no way to
+// draw one that a switcher can actually fill: the plate is what lets a plain square source
+// read as round.
+//
+// Its motion follows the shape. The plate lands closed, then its aperture IRISES OPEN from the
+// centre like a lens, the ring of bulbs turns into place round it, and the nameplate draws out
+// from under the plate. The exit closes the iris first. The iris is a clip-path on the plate,
+// a polygon with the aperture cut out of it (even-odd), whose radius the motion changes; the
+// window's edge is the ring, a separate element, so `.frame-window` itself is never filled.
+// The calm `frame-fade` preset is left as it is (no refine). At rest every part is fully open
+// and visible in this CSS, so a preset swapped later leaves a correct still camera.
+
+import { paletteById, type TemplateVariant } from '../../model/wizard';
+import { fontById, labelFontFaceCss } from '../../model/fonts';
+import { delayed, editableSteps, round, type AnimData } from '../lowerThirds/designMotion';
+import { defineFrameVariant } from './shared';
+
+/** The aperture's radius at rest, as a percentage of the plate: 44% of 440 px is 193.6 px,
+ *  which leaves the plate's keyline whole at the middle of each edge. */
+const OPEN = 44;
+/** The aperture's radius while closed: a pinhole, so the iris visibly opens from the centre. */
+const SHUT = 2;
+
+/** The plate with a round aperture of radius `r` percent cut out of it. A square traced
+ *  clockwise, then the circle; the even-odd rule leaves the circle unpainted. The point count
+ *  is fixed, so the motion interpolates one polygon into the other point by point. */
+function irisClip(r: number): string {
+  const pts: string[] = ['0% 0%', '100% 0%', '100% 100%', '0% 100%', '0% 0%'];
+  const n = 48;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const x = Math.round((50 + r * Math.cos(a)) * 100) / 100;
+    const y = Math.round((50 + r * Math.sin(a)) * 100) / 100;
+    pts.push(`${x}% ${y}%`);
+  }
+  return `polygon(evenodd, ${pts.join(', ')})`;
+}
+
+/** When the name's lines start: once the iris is open and the nameplate is out. */
+const LEAD = 0.8;
+
+/** The iris, added to the preset's Enter and Out. The preset's window and plate tracks are
+ *  replaced; its stage tracks keep their own clock and its line tracks wait for the plate. */
+function irisMotion(data: AnimData): AnimData {
+  const edit = editableSteps(data);
+  if (!edit) return data;
+  const { steps, enter, out } = edit;
+  const stage = enter.layers['.frame-box'];
+  const stageOut = out.layers['.frame-box'];
+
+  enter.layers = delayed(enter, LEAD);
+  delete enter.layers['.frame-window'];
+  delete enter.layers['.frame-plate'];
+  if (stage) enter.layers['.frame-box'] = stage;
+  enter.layers['.frame-iris'] = {
+    scale: [{ time: 0, value: 0.82 }, { time: 0.34, value: 1, ease: 'back.out(1.4)' }],
+    opacity: [{ time: 0, value: 0 }, { time: 0.16, value: 1 }],
+    clipPath: [{ time: 0.22, value: irisClip(SHUT) }, { time: 0.72, value: irisClip(OPEN), ease: 'power3.inOut' }],
+  };
+  enter.layers['.frame-window'] = {
+    rotation: [{ time: 0.42, value: -60 }, { time: 0.9, value: 0, ease: 'power2.out' }],
+    opacity: [{ time: 0.42, value: 0 }, { time: 0.62, value: 1 }],
+  };
+  enter.layers['.frame-plate'] = {
+    clipPath: [
+      { time: 0.6, value: 'inset(0% 0% 0% 100% round 999px)' },
+      { time: 0.95, value: 'inset(0% 0% 0% 0% round 999px)', ease: 'power3.out' },
+    ],
+  };
+  enter.duration = round(Math.max(enter.duration + LEAD, 0.95));
+
+  out.layers = stageOut ? { '.frame-box': stageOut } : {};
+  out.layers['.frame-plate'] = {
+    opacity: [{ time: 0, value: 1 }, { time: 0.16, value: 0 }],
+  };
+  out.layers['.frame-window'] = {
+    rotation: [{ time: 0, value: 0 }, { time: 0.22, value: 40, ease: 'power2.in' }],
+    opacity: [{ time: 0, value: 1 }, { time: 0.22, value: 0 }],
+  };
+  out.layers['.frame-iris'] = {
+    clipPath: [{ time: 0.04, value: irisClip(OPEN) }, { time: 0.3, value: irisClip(SHUT), ease: 'power2.in' }],
+    scale: [{ time: 0.26, value: 1 }, { time: 0.46, value: 0.86, ease: 'power2.in' }],
+    opacity: [{ time: 0.3, value: 1 }, { time: 0.46, value: 0 }],
+  };
+  out.duration = round(Math.max(out.duration, 0.46));
+  return { ...data, steps };
+}
+
+export const fr18: TemplateVariant = defineFrameVariant(
+  {
+    id: 'fr18',
+    category: 'frame',
+    name: 'Round Cam',
+    styleTag: 'showtime',
+    description: 'A round camera over the programme: a plate with a circular aperture, a ring of bulbs, a pill nameplate.',
+    maxLines: 2,
+    suggestedLines: [
+      { title: 'Name', sample: 'Theo Marchetti' },
+      { title: 'Role', sample: 'Watching Live' },
+    ],
+    logo: 'none',
+    animationPresets: ['frame-draw', 'frame-slide', 'frame-fade'],
+    defaultPalette: paletteById('marquee'),
+    defaultFontId: 'playfair-display',
+    defaultZone: 'mid-center',
+  },
+  {
+    name: 'Round Cam',
+    description:
+      'A picture-in-picture round camera for a full programme: a square plate whose circular ' +
+      'aperture shows a square camera source as a circle, a ring of marquee bulbs round the ' +
+      'aperture, and a pill nameplate under it. The aperture irises open from the centre. ' +
+      'Drawn for reaction cameras, watch-alongs and commentary over the action. Put a square ' +
+      'camera source at x 1376, y 440, 440 x 440 in a 1920 x 1080 frame; the rest of the frame ' +
+      'is transparent.',
+    uicolor: '6',
+  },
+  (o) => {
+    const name = o.lines[0]?.sample || 'Theo Marchetti';
+    const role = o.lines[1]?.sample || 'Watching Live';
+    return {
+      html: `    <div class="frame-box">
+      <!-- The plate over the square source, with the round aperture cut through it. -->
+      <div class="frame-iris"></div>
+      <!-- The camera window's edge: a ring of bulbs round the aperture, the interior transparent. -->
+      <div class="frame-window"></div>
+      <!-- The nameplate under the plate. -->
+      <div class="frame-plate">
+        <!-- Name (f0) - SPX writes this field's value straight into the element. -->
+        <div class="frame-mask"><span id="f0" class="frame-name">${name}</span></div>
+        <!-- Role (f1) - SPX writes this field's value straight into the element. -->
+        <div class="frame-mask"><span id="f1" class="frame-role">${role}</span></div>
+      </div>
+    </div>`,
+
+      css: `${labelFontFaceCss(fontById('oswald'))}
+
+/* The plate: the family's warm ground lit from above, covering the square source exactly, with
+   the aperture cut out of it. Square cut so no corner of the source shows past it. */
+.frame-iris {
+  position: absolute;              /* placed against the stage */
+  left: calc(1376px * var(--scale));  /* source x - see this design's header */
+  top: calc(440px * var(--scale));    /* source y */
+  width: calc(440px * var(--scale));  /* source width */
+  height: calc(440px * var(--scale));  /* source height: a square */
+  background: radial-gradient(circle at 50% 50%,
+              color-mix(in srgb, var(--panel-bg) 70%, #000000) 0 46%,
+              var(--panel-bg) 62%,
+              color-mix(in srgb, var(--panel-bg) 86%, #ffffff) 100%);  /* darker into the lens, lit at the corners */
+  box-shadow: var(--panel-keyline);  /* the bulb-coloured printed border inside the edge */
+  clip-path: ${irisClip(OPEN)};  /* the aperture, open */
+  will-change: transform, opacity, clip-path;  /* the iris opens and closes */
+}
+
+/* The ring: a circle of bulbs just outside the aperture's edge. The interior is the hole. */
+.frame-window {
+  left: calc(1395.4px * var(--scale));  /* the aperture's left edge minus the bulbs */
+  top: calc(459.4px * var(--scale));    /* the aperture's top edge minus the bulbs */
+  width: calc(401.2px * var(--scale));  /* the aperture's diameter plus both bulb rows */
+  height: calc(401.2px * var(--scale));  /* a circle */
+  box-sizing: border-box;          /* the bulbs are inside these numbers */
+  border: calc(7px * var(--scale)) dotted var(--accent);  /* the bulbs */
+  border-radius: 50%;              /* round */
+  filter: drop-shadow(0 0 calc(6px * var(--scale)) var(--accent));  /* lit */
+  transform-origin: 50% 50%;       /* the ring turns on the aperture's centre */
+}
+
+/* The nameplate: the family's pill, right-aligned under the plate and anchored by its bottom,
+   so a long name grows to the left and wraps upward rather than running off the frame. */
+.frame-plate {
+  position: absolute;              /* placed against the stage */
+  right: calc(104px * var(--scale));  /* the plate's right edge */
+  bottom: calc(96px * var(--scale));  /* inside the safe area */
+  max-width: calc(1000px * var(--scale));  /* a very long name wraps */
+  padding: calc(14px * var(--scale)) calc(48px * var(--scale)) calc(16px * var(--scale));
+  border-radius: var(--panel-radius);  /* the family's full pill */
+  text-align: right;               /* set against the plate it hangs from */
+  background: linear-gradient(to bottom,
+              color-mix(in srgb, var(--panel-bg) 86%, #ffffff) 0%,
+              var(--panel-bg) 55%,
+              color-mix(in srgb, var(--panel-bg) 78%, #000000) 100%);  /* lit from above */
+  box-shadow: var(--panel-keyline), var(--panel-shadow);  /* the printed border, then the lift */
+  will-change: clip-path;          /* the pill draws out from under the plate */
+}
+
+/* The name: the family's serif, set like a name on a bill. */
+.frame-name {
+  font-size: calc(40px * var(--scale) * var(--type-scale));  /* nameplate size (1080p reference) */
+  font-weight: var(--display-weight);  /* the family's 800 */
+  line-height: 1.26;               /* room for the serif's whole glyph box inside the mask */
+  letter-spacing: var(--display-tracking);  /* the family's tracking */
+  color: var(--text-color);        /* primary text colour */
+}
+
+/* The role: condensed billing caps in the bulb colour. */
+.frame-role {
+  margin-top: calc(2px * var(--scale));  /* off the name */
+  font-family: var(--font-label, var(--font-heading));  /* the family's billing face */
+  font-size: calc(22px * var(--scale) * var(--type-scale));  /* label scale */
+  font-weight: 500;                /* the billing weight */
+  line-height: 1.32;               /* Oswald stands tall */
+  letter-spacing: var(--label-tracking);  /* the family's label tracking */
+  text-transform: uppercase;       /* billing caps */
+  color: var(--label-color);       /* the bulb colour */
+}
+
+/* With both lines cleared the plate goes too, rather than leaving an empty label behind. */
+.frame-plate:not(:has(.frame-mask > span:not(:empty))) {
+  display: none;                   /* nothing to name */
+}
+
+/* A cleared role leaves no gap. */
+.frame-role:empty {
+  display: none;                   /* the operator can clear the role */
+}`,
+
+      fields: [
+        { field: 'f0', ftype: 'textfield', title: o.lines[0]?.title || 'Name', value: name },
+        { field: 'f1', ftype: 'textfield', title: o.lines[1]?.title || 'Role', value: role },
+      ],
+    };
+  },
+  (o) => (o.animation.presetId === 'frame-fade' ? undefined : irisMotion),
+);
