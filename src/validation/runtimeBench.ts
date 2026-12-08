@@ -1478,7 +1478,7 @@ export async function benchTemplateRuntime(
             'bench-replay-state',
             'After every step, Out and a second Take, the graphic no longer shows what the first '
               + `Take showed: ${missing.slice(0, 4).map((sig) => `"${sig}"`).join(', ')}${missing.length > 4 ? ', ...' : ''}. `
-              + 'Take puts back what a step\'s keyframes and hides changed, not what a call or a dynamics '
+              + 'Take puts back what a step\'s keyframes, hides and spans changed, not what a call or a dynamics '
               + 'builder changed. Undo those at the start of the first step (a call at time 0).',
           ),
         );

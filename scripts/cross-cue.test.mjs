@@ -1,4 +1,4 @@
-// guards: src/components/editorFoundation/keySelection.ts, src/blocks/presetApply.ts, src/blocks/animEdit.ts, src/blocks/editorOut.ts, src/blocks/editorAnimation.ts, src/blocks/animEval.ts, src/blocks/animData.ts, src/blocks/animMigration.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animRuntimeLegacy.ts, src/templates/shared/easeRuntime.ts, src/model/contentHash.ts, src/assets/gsap.min.js, e2e/fixtures/cross-cue.json, e2e/fixtures/interpreter-one-key-hold-v1.js, e2e/fixtures/interpreter-before-exit-rest.js, e2e/fixtures/interpreter-before-drawn-transform.js, e2e/fixtures/interpreter-before-drawn-transform-loops.js, e2e/fixtures/editor-loops.json
+// guards: src/components/editorFoundation/keySelection.ts, src/blocks/presetApply.ts, src/blocks/animEdit.ts, src/blocks/editorOut.ts, src/blocks/editorAnimation.ts, src/blocks/animEval.ts, src/blocks/animData.ts, src/blocks/animMigration.ts, src/templates/shared/animRuntime.ts, src/templates/shared/animRuntimeLegacy.ts, src/templates/shared/easeRuntime.ts, src/model/contentHash.ts, src/assets/gsap.min.js, e2e/fixtures/cross-cue.json, e2e/fixtures/interpreter-one-key-hold-v1.js, e2e/fixtures/interpreter-before-exit-rest.js, e2e/fixtures/interpreter-before-drawn-transform.js, e2e/fixtures/interpreter-before-drawn-transform-loops.js, e2e/fixtures/interpreter-before-take-rearm.js, e2e/fixtures/interpreter-before-take-rearm-loops.js, e2e/fixtures/editor-loops.json
 //
 // R1.2a.5 CROSS-CUE MOVES AND THE OUT FLAG (docs/research/editor-r1-2a-5/README.md). The owner's
 // 2026-09-30 decision: the exit belongs to the Out flag, keeping its own timing from where it starts,
@@ -43,7 +43,7 @@ const near = (a, b, tolerance = 1e-3) => a === b || Math.abs(a - b) <= tolerance
 
 test('only a recognized generated interpreter upgrades when its first anchor track is written', () => {
   const original = fixture();
-  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), 'd13cafae631c7', 'unkeyed emission keeps the shared interpreter bytes');
+  assert.equal(contentHash(ANIM_INTERPRETER_JS.trim()), '03cdeec241157', 'unkeyed emission keeps the shared interpreter bytes');
   // The publish gate reads any http URL in a graphic's script as a dependency on the network.
   assert.doesNotMatch(ANIM_INTERPRETER_JS, /\bhttps?:\/\//i, 'the shared interpreter names no URL');
   const generated = `var outside = 'keep';\n${emitAnimRegion(original)}\nvar tail = 'keep';`;

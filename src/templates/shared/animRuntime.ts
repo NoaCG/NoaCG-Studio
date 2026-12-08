@@ -190,7 +190,8 @@ function noacgSpanVisible(spans, time, duration) {
 
 // Capability: take-rearm-v1. A Take starts from the graphic's rest, not from what a later step
 // left (#3212): a layer a step after the entrance hid, moved or recoloured is put back where it
-// was before that step first wrote it, and the entrance then plays over it. What a step's
+// was before that step first wrote it, and the entrance then plays over it. A reset puts it back
+// too, so a layer outside the root that its clear does not reach keeps its note's answer. What a step's
 // keyframes, hides and spans write is noted once, before its first write; where nothing was
 // inline the stylesheet is the rest, so the Take clears the property, and otherwise it sets the
 // value back. A step's calls and dynamics builders are the design's own and are not undone.
@@ -204,9 +205,15 @@ function noacgNoteRest(element, channel) {
   var transform = /^(x|y|z|xPercent|yPercent|scaleX|scaleY|rotation|rotationX|rotationY|skewX|skewY)$/.test(channel);
   var css = transform ? 'transform' : channel.indexOf('--') === 0 ? channel : channel.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
   if (rest.clear[css]) return;
-  // An SVG element's transform lives in its attribute, so the attribute is what goes back.
-  if (transform && element.ownerSVGElement) { rest.clear[css] = true; rest.drawn = element.getAttribute('transform'); }
-  else if (element.style.getPropertyValue(css) === '') rest.clear[css] = true;
+  // A channel the runtime defines on the element itself (an anchor pivot) reads its own value.
+  if (channel in element && !(channel in element.style)) {
+    var value = element[channel];
+    if (typeof value === 'number' && isFinite(value)) rest.vars[channel] = value;
+    return;
+  }
+  // An SVG element's transform lives in its attribute, which clearing would take: it gets its
+  // value back instead (the reset keeps the drawn transform, drawn-transform-v1).
+  if (element.style.getPropertyValue(css) === '' && !(transform && element.ownerSVGElement)) rest.clear[css] = true;
   else rest.vars[channel] = gsap.getProperty(element, channel);
 }
 function noacgNoteStepRest(step) {
@@ -219,7 +226,9 @@ function noacgNoteStepRest(step) {
   Object.keys(step.layers || {}).forEach(function (selector) {
     Object.keys(step.layers[selector]).forEach(function (prop) { note(selector, prop); });
   });
-  (step.hides || []).forEach(function (selector) { note(selector, 'opacity'); });
+  (step.hides || []).forEach(function (selector) {
+    if (!step.spans || step.spans[selector] === undefined) note(selector, 'opacity');
+  });
   Object.keys(step.spans || {}).forEach(function (selector) { note(selector, 'visibility'); });
 }
 // A step after the entrance (a Next, a machine state) is built through this, so it is noted.
@@ -227,21 +236,17 @@ function noacgBuildLaterStep(input) {
   noacgLaterStep = true;
   try { return buildStepTimeline(input); } finally { noacgLaterStep = false; }
 }
-function noacgRestoreRest(keep) {
+// Called by a Take (play()) and by a reset, never by an arrow back to the first waypoint on air:
+// that one re-enters a state, and the other groups keep what their states show.
+function noacgRestoreRest() {
   var elements = noacgStepRest;
   noacgStepRest = [];
   for (var i = 0; i < elements.length; i++) {
     var rest = elements[i].__noacgRest;
     elements[i].__noacgRest = undefined;
-    if (!rest || !keep) continue;
+    if (!rest) continue;
     var clear = Object.keys(rest.clear);
     if (clear.length) gsap.set(elements[i], { clearProps: clear.join(',') });
-    if (rest.drawn !== undefined) {
-      if (rest.drawn === null) elements[i].removeAttribute('transform');
-      else elements[i].setAttribute('transform', rest.drawn);
-      elements[i].style.removeProperty('transform-origin');
-      elements[i].removeAttribute('data-svg-origin');
-    }
     if (Object.keys(rest.vars).length) gsap.set(elements[i], rest.vars);
   }
 }
@@ -314,7 +319,7 @@ ${loopCode(`      var trackWrites = noacgTrackModifiers(tl, prop, false);
   // Layers that LEAVE in this step: hide them at the step's end. Their keyframes above
   // animate the exit; this makes the departure definitive (the twin of reveals' pre-hide),
   // so a layer can leave before the final Out. The next Take re-arms it: the step noted the
-  // layer's rest before hiding it (take-rearm-v1), and the entrance puts that rest back.
+  // layer's rest before hiding it (take-rearm-v1), and play() puts that rest back.
   (step.hides || []).forEach(function (selector) {
     if (step.spans && step.spans[selector] !== undefined) return;
     tl.set(selector, { opacity: 0${loopCode(`, modifiers: noacgTrackModifiers(tl, 'opacity', false)`)} }, step.duration / speed);${loopCode(`
@@ -425,7 +430,6 @@ function noacgPaintFirstFrame(tl) {
 // the machine's entrance, and snap's pose composition, so they can never drift apart.
 function noacgEntranceTimeline() {
   noacgClearExitResidue();
-  noacgRestoreRest(true);
   var tl = buildStepTimeline(0);
   tl.set(NOACG_ANIM.root, { opacity: 1 }, 0); // reveal the (CSS-hidden) graphic
   noacgApplyReveals(tl);
@@ -482,6 +486,7 @@ function buildInTimeline() {
   noacgClearLoopHolds();
   noacgClearStyledOut();
   `)}noacgLiveTimeline = null;
+  noacgRestoreRest();
   if (NOACG_ANIM.machine) return noacgMachinePlay();
   noacgStepsPlayed = 1;
   var tl = noacgEntranceTimeline();${loopCode(`
@@ -1091,7 +1096,7 @@ function noacgClear(element) {
 // Self-contained (no editor needed), so snap works identically in exports.
 function noacgResetGraphic() {${loopCode(`
   noacgClearLoopHolds();`)}
-  noacgRestoreRest(false); // the clear below is the rest
+  noacgRestoreRest(); // layers outside the root, which the clear below does not reach
   if (noacgOutTimeline) noacgOutTimeline.kill();
   noacgOutTimeline = null;
   noacgLiveTimeline = null;
