@@ -155,10 +155,14 @@ function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
   for (var key in fields) {
     var el = document.getElementById(key);   // field "f0" -> element id="f0"
-    if (el) el.innerHTML = fields[key];
+    if (el) setFieldValue(el, fields[key]);  // text as text, a picture path as an <img> src
   }
 }
 ```
+
+`setFieldValue` and the `pictureAddress` guard it calls come from
+`src/model/graphicSourceContract.ts`. A value is never written as HTML, and a picture field takes
+only a package path, http(s), data:image, blob or file address.
 
 An input-only value (e.g. a countdown duration) can live in a hidden element the template reads:
 `<div id="f1" style="display:none">300</div>`.

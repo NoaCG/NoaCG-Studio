@@ -70,7 +70,7 @@ export type InsertResult = { template: SpxTemplate; selector: string } | { error
 // regression, and refusing the insert over it would be one.
 const SCAFFOLD_FUNCTIONS = new Set([
   'keptWordOverflow', 'fitOneKeptLine', 'keptWordsChanged', 'fitKeptWords',
-  'setFieldValue', 'update', 'play', 'stop', 'next', 'motionSpeed',
+  'setFieldValue', 'pictureAddress', 'update', 'play', 'stop', 'next', 'motionSpeed',
   'stageFitBoxes', 'stagedLines', 'stageLineHeight', 'stageFaceHeight', 'stageTextWidth',
   'stageContentWidth', 'stageLayoutHeight', 'fitStagedText', 'fitOneStagedLine', 'stageUnpin',
   'holdStageHeight', 'holdOneStageBox', 'drawnBoxOf', 'stageIsFigure', 'stageRowCount', 'stageForgetLateFaces',
