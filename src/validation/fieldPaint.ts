@@ -426,8 +426,8 @@ function figuresOf(painted: string): Set<string> {
 
 /**
  * Whether a number field paints a value in its plausible range: two whole numbers next to its
- * default (above it, or below it when the default is at least 2, so a design capped at its
- * default still accepts them), neither already on screen at the defaults. Each must be on screen
+ * default, below it first and above it only when fewer than two below are free, neither already
+ * on screen at the defaults. Each must be on screen
  * when it is driven and absent when the other is, every other field at its default, so a frame
  * that does not change with the field proves nothing.
  */
@@ -443,7 +443,9 @@ async function paintsPlausibleNumber(
   const atDefaults = numbers(read());
   const parsed = Math.round(Number.parseFloat(defaults[d.field.field] ?? ''));
   const base = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
-  const near = Array.from({ length: 9 }, (_, k) => k + 1).flatMap((k) => (base >= 2 ? [base - k, base + k] : [base + k]));
+  // Below the default first, so a design capped at its default (99 in 0 to 99) accepts both.
+  const steps = Array.from({ length: 9 }, (_, k) => k + 1);
+  const near = [...steps.map((k) => base - k), ...steps.map((k) => base + k)];
   const [a, b] = near.filter((n) => n >= 0 && !atDefaults.has(String(n))).slice(0, 2).map(String);
   if (a === undefined || b === undefined) return false;
   const seen: Array<Set<string>> = [];
