@@ -66,7 +66,7 @@ const ARGUMENTS = {
   events: arg(z.array(z.string()), 'after Take: event|next|out|field=value|wait:2s'),
   at: arg(z.string(), 'time since last op, e.g. 4s'),
   background: arg(z.string(), 'transparent|checker|video|colour|image file'),
-  topic: arg(z.string(), docTopics().join('|')),
+  topic: arg(z.string(), 'skill, or a topic it names'),
   folder: arg(z.string(), 'a library folder'),
   rundown: arg(z.array(z.record(z.string(), z.unknown())), '[{graphic,label,values}]'),
   production: arg(z.string(), 'make a production too'),

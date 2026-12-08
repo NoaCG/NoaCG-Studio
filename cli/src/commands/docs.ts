@@ -8,8 +8,10 @@ import { fileURLToPath } from 'node:url';
 import { EXIT_OK, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
 
 /** The reference texts, one file each under references/ (benchmarks/harness/lib/skill-pin.mjs reads
- *  this list as written). `skill` is SKILL.md itself, listed before them. */
-const TOPICS = ['contract', 'package', 'validator', 'control', 'design-notes'] as const;
+ *  this list as written). `skill` is SKILL.md itself, listed before them. Every reference is here:
+ *  the skill sends its reader to `noacg docs setup` and `noacg docs hand-in`, so a topic missing
+ *  from this list reads as one that does not exist (issue #769, the futsal trial). */
+const TOPICS = ['contract', 'package', 'validator', 'control', 'setup', 'critique', 'hand-in', 'share', 'design-notes'] as const;
 const ALL_TOPICS = ['skill', ...TOPICS] as const;
 export type DocTopic = (typeof ALL_TOPICS)[number];
 
@@ -49,9 +51,8 @@ export async function readDoc(topic: string): Promise<string> {
     // The skill without its front matter, which only a plugin loader reads.
     return forCliReader((await fs.readFile(path.join(skillDir(), 'SKILL.md'), 'utf8')).replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n)+/, ''));
   }
-  // The listed topics, and any other reference the skill names (setup, critique, share).
   const file = path.join(skillDir(), 'references', `${topic}.md`);
-  if (!(TOPICS as readonly string[]).includes(topic) && !(/^[a-z][a-z-]*$/.test(topic) && (await fs.stat(file).catch(() => null)))) {
+  if (!(TOPICS as readonly string[]).includes(topic)) {
     throw new UsageError(`Unknown topic "${topic}". Topics: ${ALL_TOPICS.join(', ')}.`);
   }
   return forCliReader(await fs.readFile(file, 'utf8'));

@@ -219,6 +219,9 @@ export function parseDuration(text: string, flag: string): number {
   m = /^(\d+(?:\.\d+)?)\s*(ms|s|m)?$/.exec(s);
   if (!m) throw new UsageError(`${flag} expects a duration like 4s, 1.5s, 800ms, 2m or 1:30; got "${text}".`);
   const n = Number(m[1]);
+  // A bare number has no safe reading: agents have meant both seconds (`1.5`) and milliseconds
+  // (`1200`), and either guess shoots a frame they did not ask for (issue #769). Zero needs no unit.
+  if (!m[2] && n !== 0) throw new UsageError(`${flag} ${text}: give the unit, ${m[1]}s or ${m[1]}ms (also 2m or 1:30).`);
   const ms = m[2] === 's' ? n * 1000 : m[2] === 'm' ? n * 60_000 : n;
   if (ms > 60 * 60_000) throw new UsageError(`${flag}: ${text} is more than an hour.`);
   return Math.round(ms);

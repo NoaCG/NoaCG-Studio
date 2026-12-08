@@ -1934,3 +1934,44 @@ test('scaffold --svg reads the artwork file into the request, and refuses a seco
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+
+// ---------------------------------------------------------------- the futsal cold-start trial (#769)
+
+test('every reference the skill ships is a `noacg docs` topic, and --help lists them all (#769)', async () => {
+  // The skill sends its reader to `noacg docs setup` and `noacg docs hand-in`; --help listed
+  // neither, so a fresh agent took them for topics that did not exist.
+  const files = (await fs.readdir(path.join(skillDir(), 'references'))).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
+  const { docTopics } = await import('../dist/commands/docs.js');
+  assert.deepEqual([...docTopics()].sort(), ['skill', ...files].sort());
+  const help = await run(['docs', '--help']);
+  const listed = /docs \[([^\]]+)\]/.exec(help.stdout)?.[1].split('|') ?? [];
+  assert.deepEqual([...listed].sort(), [...docTopics()].sort());
+  const topics = await run(['docs']);
+  for (const t of files) assert.match(topics.stdout, new RegExp(`\\b${t}\\b`), `noacg docs should list ${t}`);
+});
+
+test('--at wants a unit: a bare number is refused, not read as milliseconds (#769)', async () => {
+  // A trial agent wrote `--at 75` meaning seconds and got a frame 75 ms after the press; another
+  // wrote `--at 0.5` and got 20 ms. Agents have meant both units, so neither guess is safe.
+  const { parseDuration } = await import('../dist/screenshot.js');
+  assert.equal(parseDuration('1.5s', '--at'), 1500);
+  assert.equal(parseDuration('800ms', '--at'), 800);
+  assert.equal(parseDuration('1:15', '--at'), 75_000);
+  assert.equal(parseDuration('0', '--at'), 0);
+  for (const bare of ['75', '0.5', '1200']) {
+    assert.throws(() => parseDuration(bare, '--at'), (e) => e instanceof UsageError && new RegExp(`${bare.replace('.', '\\.')}s or ${bare.replace('.', '\\.')}ms`).test(e.message), bare);
+  }
+  const shot = await run(['screenshot', '--help']);
+  assert.match(shot.stdout, /--at is how long after the last one: 1\.5s, 800ms/);
+});
+
+test('a reader that closes stdout early ends the command quietly, not with an EPIPE stack (#769)', async () => {
+  // `noacg validate ./g | head -2` crashed with an unhandled EPIPE and stopped mid-run.
+  const child = spawn(process.execPath, [cli, 'docs', 'contract'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOACG_URL: 'http://127.0.0.1:1' } });
+  child.stdout.destroy();
+  let stderr = '';
+  child.stderr.on('data', (d) => (stderr += d));
+  const code = await new Promise((resolve) => child.on('close', resolve));
+  assert.equal(stderr, '');
+  assert.equal(code, 0);
+});

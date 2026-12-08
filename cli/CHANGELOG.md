@@ -12,6 +12,14 @@ internal names.
 
 ## Unreleased
 
+`noacg screenshot --at` and `wait:` now ask for a unit. A bare number used to mean milliseconds,
+so `--at 75` shot a frame 75 ms after the press when you meant 75 seconds. Write `75s`, `800ms`,
+`2m` or `1:15`; a bare number is refused with the two readings to pick from, and `screenshot
+--help` says so. `noacg --help` and `noacg docs` now list every reference the skill points you
+to, including `setup`, `critique`, `hand-in` and `share`. Piping a command into something that
+stops reading early, such as `noacg validate ./g | head -2`, no longer crashes with a stack trace:
+the command finishes its work and the output that had nowhere to go is dropped.
+
 `noacg docs` and the MCP docs tool no longer point at files you do not have: where the skill names
 one of its references, the printed text names the `noacg docs` topic that prints it, and repository
 paths are gone. The contract now explains the text-fit runtime some scaffolds carry (the inline
