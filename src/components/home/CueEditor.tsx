@@ -3,7 +3,7 @@ import { saveAs } from 'file-saver';
 import { MAX_PLAYOUT_LAYER, MIN_PLAYOUT_LAYER, connectApiFields, connectConnectorSource, connectShowSource, ownSheetGraphics, disconnectShowFields, nextFreeLayer, preparedMessageField, renameShowSource, setCueLayer, setShowGraphicLayer, sourceKindWord, type FieldShowSource, type Show, type ShowCue, type ShowSource } from '../../model/shows';
 import type { SavedGraphic } from '../../model/packets';
 import type { FieldDescriptor, FieldValue } from '../../model/fieldModel';
-import { chosenPath, externalReadOnly, mappingEntries, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
+import { chosenPath, externalReadOnly, mappingEntries, personText, proposeMapping, sourcePaths, type JsonValue, type MappingRow, type RecipeList, type RecipeValue, type ResolvedValues } from '../../model/productionData';
 import { nextRow, type CueDataRow } from '../../control/cueData';
 import { groupHeading, type CueFieldGroup } from '../../control/cueFieldGroups';
 import { FieldRow, type FieldImage } from '../fields/FieldControl';
@@ -1092,7 +1092,7 @@ function CandidateMenu({ picker }: { picker: CandidatePicker }) {
   const options = (o: CandidatePicker['options'][number]) =>
     o.entities.map((e) => (
       <option key={JSON.stringify(e.key)} value={JSON.stringify([o.recipe, e.key])}>
-        {[e.label, e.key.join(' ')].filter(Boolean).join(' · ')}
+        {personText(e)}
       </option>
     ));
   const missing = picker.value && picker.value !== 'invalid' && !listed.has(picker.value) ? (JSON.parse(picker.value) as [string, (string | number)[]]) : null;

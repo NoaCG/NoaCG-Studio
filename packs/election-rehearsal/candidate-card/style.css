@@ -138,3 +138,19 @@ html, body {
   color: var(--accent);
 }
 .cc-status:empty { display: none; }
+
+/* The source line under the card, as the board, bug and ticker carry it: a card aired alone
+   still says its numbers are synthetic. It hangs below the card, so the card keeps its place. */
+.cc-source {
+  position: absolute;
+  left: 0;
+  top: 100%;
+  margin-top: 10px;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: rgba(147, 166, 189, 0.85);
+  text-shadow: 0 1px 3px rgba(0, 6, 16, 0.6);
+}
+.cc-source:empty { display: none; }

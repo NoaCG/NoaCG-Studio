@@ -1952,6 +1952,17 @@ describe('the selection writer (E7.2a)', () => {
     assert.equal(mapping.selectionWriteError({ selection: selectionOf('D1', 7) }, [RECIPE], 'Other', {}) !== null, true, 'another graphic');
   });
 
+  test('a pick renames a cue that named the person before, and keeps a label of the operator\'s own (#1726)', () => {
+    const leo = data.personText({ label: 'Leo Example', key: ['01', 101] });
+    assert.equal(leo, 'Leo Example · 01 101');
+    assert.equal(data.personText({ label: '', key: ['01', 101] }), '01 101');
+    assert.equal(data.pickedLabel('Aino Example, Uusimaa 101', 'Aino Example', leo), leo);
+    assert.equal(data.pickedLabel('', 'Aino Example', leo), leo);
+    assert.equal(data.pickedLabel('  ', null, leo), leo);
+    assert.equal(data.pickedLabel('Opening guest', 'Aino Example', leo), 'Opening guest');
+    assert.equal(data.pickedLabel('Aino Example', null, leo), 'Aino Example', 'no person before: the label is the operator\'s');
+  });
+
   describe('the doors let the writer change one cue, to its bytes, and nothing else', () => {
     const cue = (id, extra = {}) => ({ id, sourceId: 'g1', label: id, values: { f0: 'x' }, ...extra });
     const a = cue('a', { selection: selectionOf('D1', 7) });

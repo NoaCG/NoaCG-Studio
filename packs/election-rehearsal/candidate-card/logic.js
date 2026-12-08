@@ -46,6 +46,7 @@
     motion.fromTo('.cc-portrait img', { scale: 1.12 }, { scale: 1, duration: 0.9, ease: 'power2.out' }, 0);
     motion.fromTo(['.cc-name', '.cc-sub'], { x: -24, autoAlpha: 0 }, { x: 0, autoAlpha: 1, duration: 0.45, ease: 'power3.out', stagger: 0.08 }, 0.3);
     motion.fromTo('.cc-figure > *', { y: 14, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.4, ease: 'power2.out', stagger: 0.06 }, 0.42);
+    motion.fromTo('.cc-source', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.4, ease: 'power2.out' }, 0.6);
   };
 
   window.stop = function () {

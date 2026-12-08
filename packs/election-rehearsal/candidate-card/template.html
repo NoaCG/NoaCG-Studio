@@ -1,7 +1,7 @@
 <script>
   // SPX template definition - one field per element id (fN convention). With a live candidate
   // every mapped field comes from one record of the results collection (name, affiliation,
-  // votes, status, portrait, colour); the vote label is editorial.
+  // votes, status, portrait, colour); the vote label and the source line are editorial.
   window.SPXGCTemplateDefinition = {
     "description": "Election - candidate card",
     "playserver": "OVERLAY",
@@ -16,7 +16,8 @@
       { "field": "f3", "ftype": "textfield", "title": "Status", "value": "" },
       { "field": "f4", "ftype": "filelist", "title": "Portrait", "value": "", "assetfolder": "./images/", "extension": "png,jpg,webp,svg" },
       { "field": "f5", "ftype": "color", "title": "Party colour", "value": "#2F6FD6" },
-      { "field": "f6", "ftype": "textfield", "title": "Votes label", "value": "Votes" }
+      { "field": "f6", "ftype": "textfield", "title": "Votes label", "value": "Votes" },
+      { "field": "f7", "ftype": "textfield", "title": "Source line", "value": "Synthetic rehearsal data" }
     ]
   };
 </script>
@@ -39,4 +40,5 @@
       <div class="cc-status" id="f3"></div>
     </div>
   </div>
+  <div class="cc-source" id="f7">Synthetic rehearsal data</div>
 </div>

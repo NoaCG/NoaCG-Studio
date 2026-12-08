@@ -133,7 +133,7 @@ import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ogra
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
 import { createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
-import { getPath, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
+import { getPath, personText, pickedLabel, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
 import { collectionEntities, readCollectionRecipe, selectionCheck, selectionGate } from '../../control/sourceMapping';
@@ -2376,9 +2376,18 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     if (!show) return;
     const take = selection === null ? candidateTake(cue) : null;
     const snapshot = take?.status === 'ok' ? take.values : undefined;
+    // The label follows the pick when it named the person picked before (#1726).
+    const person = (s: unknown) => {
+      if (!s || typeof s !== 'object' || !('recipe' in s) || !('key' in s)) return null;
+      const raw = (show.collections ?? []).map(readCollectionRecipe).find((r) => r.status === 'ok' && r.recipe.id === s.recipe);
+      const listed = raw?.status === 'ok' ? entitiesIn(raw.recipe, liveData) : null;
+      return listed && 'entities' in listed ? (listed.entities.find((e) => JSON.stringify(e.key) === JSON.stringify(s.key)) ?? null) : null;
+    };
+    const next = selection && person(selection);
+    const label = next ? pickedLabel(cue.label, person(cue.selection)?.label || null, personText(next)) : undefined;
     // A rundown edit like any other: one undoable step, said only once it lands.
     const saved = await writeRundown(
-      () => setCueSelection(show.id, cue.id, selection, selectionCheck, snapshot),
+      () => setCueSelection(show.id, cue.id, selection, selectionCheck, snapshot, label),
       'Live candidate',
       'The live candidate was not saved',
     );
