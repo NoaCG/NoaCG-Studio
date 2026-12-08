@@ -40,6 +40,8 @@ redundancy.
   once in App so a cold link to a team production finds its record whatever surface it lands on.
 - **`useTeamState.ts`** - every team surface's read of that controller (teams, members, heads,
   save state), through ONE external store so Home, the page and the dialogs render one fetch.
+- **`useNamedMembers.ts`** - Home's members with usernames read first (#798). Home only: the
+  production page is a live page and must not read `usernames`, so its "edited by" keeps join names.
 - **`teamLabels.ts`** - "3 members · you own it" and the "edited by" time, printed one way.
 - **`JoinTeamDialog.tsx`** - route-driven, mounted by `App.tsx` on `#/join-team/<code>`.
 - **`JoinTeamCard.tsx`** - Home's "Join a team" card, where a code (or a pasted link) is TYPED. It

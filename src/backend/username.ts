@@ -114,20 +114,26 @@ export async function usernamesOf(userIds: string[]): Promise<Map<string, string
   return out;
 }
 
-/**
- * Members with their usernames read first (#798): each shows as its username when it has one.
- *
- * Kept OUT of `listMyTeamMembers` on purpose. That list is read by the production page, a live page
- * that stays open through a show, and 0141 is a live-path migration applied only in a quiet window:
- * a live page must not call a table production may not have yet (expand, then use:
- * docs/work-specs/live-safe-migrations/spec.md, L4). Surfaces off the live path call this.
- */
-export async function withUsernames<M extends { userId: string; joinName: string; displayName: string; username: string | null }>(
-  members: M[],
-): Promise<M[]> {
-  const usernames = await usernamesOf(members.map((m) => m.userId));
+type Named = { userId: string; joinName: string; displayName: string; username: string | null };
+
+/** Members as `usernames` names them: each shows as its username when it has one, else its join
+ *  name. Pure, so a surface can keep the last answer on screen while it asks again. */
+export function namedMembers<M extends Named>(members: M[], usernames: Map<string, string>): M[] {
   return members.map((m) => {
     const username = usernames.get(m.userId) ?? null;
     return { ...m, username, displayName: shownName(username, m.joinName) };
   });
+}
+
+/**
+ * Members with their usernames read first (#798): each shows as its username when it has one.
+ *
+ * Kept OUT of `listMyTeamMembers` and the team store (src/backend/teamProductions.ts) on purpose.
+ * Both are reached by the production page, a live page that stays open through a show, and a call
+ * from there would put `usernames` on the live surface (scripts/live-surface.mjs), which makes the
+ * already shipped 0141 an undeclared live-path file. Surfaces off the live path call this, or
+ * `useNamedMembers` (src/components/teams/useNamedMembers.ts) on Home.
+ */
+export async function withUsernames<M extends Named>(members: M[]): Promise<M[]> {
+  return namedMembers(members, await usernamesOf(members.map((m) => m.userId)));
 }

@@ -2,6 +2,7 @@ import type { Show } from '../../../model/shows';
 import { useAuthState } from '../../auth/useAuthState';
 import TeamChip from '../../teams/TeamChip';
 import { useTeamState } from '../../teams/useTeamState';
+import { useNamedMembers } from '../../teams/useNamedMembers';
 import { useTeamsUi } from '../../teams/teamsUi';
 import { IconUsers } from '../../icons';
 import { teamMeta } from '../../teams/teamLabels';
@@ -41,7 +42,8 @@ export default function TeamsSection({
   productions: Show[];
   onOpen: (show: Show) => void;
 }) {
-  const { teams, members, loaded, loadError } = useTeamState();
+  const { teams, members: joined, loaded, loadError } = useTeamState();
+  const members = useNamedMembers(joined);
   const { user } = useAuthState();
   const openTeam = useTeamsUi((s) => s.openTeam);
 

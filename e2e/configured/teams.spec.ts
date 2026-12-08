@@ -26,7 +26,7 @@
 // covers: src/backend/savedRevision.ts, src/control/autoPublish.ts, src/components/home/useAutoPublish.ts
 // covers: src/control/publishParts.ts, src/control/publishRevision.ts, src/control/messageStaging.ts
 // covers: src/backend/teamDesigns.ts
-// covers: src/backend/username.ts
+// covers: src/backend/username.ts, src/components/teams/useNamedMembers.ts
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
 // covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
 
@@ -654,6 +654,7 @@ test.describe('teams: the share door', () => {
         // A USERNAME IS READ FIRST (#798): once B chooses one, the member list shows it instead of
         // the join name. B's row still offers the rename, for the join name shown without one.
         const benUsername = `ben_${Date.now().toString(36).slice(-6)}`;
+        const annaUsername = `anna_${Date.now().toString(36).slice(-6)}`;
         const setUsername = (name: string) => mate.evaluate(async (n) => {
           const { setMyUsername } = await __noacgImport('/src/backend/username.ts');
           return (await setMyUsername(n)).error;
@@ -665,8 +666,40 @@ test.describe('teams: the share door', () => {
           await expect(teamDialog.getByTestId(TEAM.members)).toContainText(benUsername, { timeout: 20_000 });
           await expect(teamDialog.getByTestId(TEAM.members)).not.toContainText('Ben Renamed');
           await expect(teamDialog.getByTestId(TEAM.renameMe)).toBeVisible();
+
+          // Home reads usernames too (#3234): the Teams section and "edited by" on the band. A
+          // made the last save (the file above), so B's band names A by A's username, and A's
+          // Teams section names B by B's. Without one, both showed the join name (asserted above).
+          // A chooses it on Home, where the account menu holds A's account for the username store;
+          // the production page A was on mounts nothing that reads it, so a save there is refused.
+          await owner.goto('/app#/home/teams');
+          const ownerMembers = owner.getByTestId(TEAM.teamsSection).locator('.team-card', { hasText: teamName }).getByTestId('team-card-members');
+          await expect(ownerMembers).toContainText('you', { timeout: 20_000 });
+          expect(await owner.evaluate(async (n) => {
+            const { setMyUsername } = await __noacgImport('/src/backend/username.ts');
+            return (await setMyUsername(n)).error;
+          }, annaUsername)).toBeNull();
+          await teamDialog.locator('.gallery-close').click();
+          await mate.evaluate(async () => {
+            const { refreshTeams } = await __noacgImport('/src/backend/teamProductions.ts');
+            await refreshTeams();
+          });
+          const mateMeta = mate.locator('[data-testid^="team-band-"]', { hasText: teamName })
+            .getByTestId(`production-row-${showId}`).getByTestId('team-production-meta');
+          await expect(mateMeta).toContainText(`edited by ${annaUsername}`, { timeout: 20_000 });
+          await expect(mateMeta).not.toContainText('Anna Owner');
+          await mate.getByTestId(TEAM.navTeams).click();
+          const mateMembers = mate.getByTestId(TEAM.teamsSection).locator('.team-card', { hasText: teamName }).getByTestId('team-card-members');
+          await expect(mateMembers).toContainText(`${annaUsername} (owner)`, { timeout: 20_000 });
+          await expect(mateMembers).not.toContainText('Anna Owner');
+          await expect(ownerMembers).toContainText(benUsername, { timeout: 20_000 });
+          await expect(ownerMembers).not.toContainText('Ben Renamed');
         } finally {
           await setUsername('');
+          await owner.evaluate(async () => {
+            const { setMyUsername } = await __noacgImport('/src/backend/username.ts');
+            await setMyUsername('');
+          }).catch(() => undefined);
         }
       } finally {
         // Deleting the team cascades its productions (0054) and B's membership with them.
