@@ -20,7 +20,7 @@ import { channelName, channelOf, itemSlot, loadPlayoutSettings, slotAddress } fr
 import { profileForPublish, readPublishedProfile, type ShowProfile } from '../model/profile';
 import { designEditedAt, loadGraphics, entriesForSavedGraphic, newerLibraryDesign, resolveSavedGraphicDoc, templateForSavedGraphic, type GraphicDoc } from '../model/library';
 import { publishedRecordDigest } from '../model/publishedRecord';
-import { MAX_CATCH_UP_PAGES, monitorRecovery, monitorReplay, planOutputRecovery, seqBaselines, unreportedPages, type ReplayItem } from './outputRecovery';
+import { MAX_CATCH_UP_PAGES, monitorBelowPages, monitorRecovery, monitorReplay, planOutputRecovery, type ReplayItem } from './outputRecovery';
 import type { Resolution, SpxField, SpxTemplate, SoundAssetRef } from '../model/types';
 import { DEFAULT_GRAPHICS_RESOLUTION } from '../model/projectFormat';
 import { fileToDataUrl, isImageAsset } from '../assets/assetUtils';
@@ -3038,15 +3038,13 @@ export async function bootMonitorReplay(slug: string, resolved: Pick<ResolvedCon
   const onAir = Object.keys(resolved.liveCue).filter((graphic) => resolved.liveCue[graphic]);
   if (onAir.length === 0) return [];
   const { followFrom } = planOutputRecovery(onAir, resolved.live);
-  // Only where the output reads below the reports: the numbered log, within its catch-up's ceiling.
-  // (A control resolve does not say `legacy`: a production with pre-0071 rows its output follows by
-  // id reads nothing below there, and this page does.)
-  const numbered = !!resolved.seq;
-  const seqFollow = numbered ? planOutputRecovery(onAir, seqBaselines(resolved.live)).followFrom : 0;
-  const readsBelow = followFrom > 0 && unreportedPages(seqFollow, numbered, CONTROL_TAIL_PAGE, MAX_CATCH_UP_PAGES) > 0;
-  const unreported = readsBelow ? onAir.filter((graphic) => !resolved.live[graphic]) : [];
+  // Only where the output reads below the reports, and no more pages than it reads
+  // (`monitorBelowPages`). A control resolve does not say `legacy`: on a production whose output
+  // follows by id this page reads below and the output does not.
+  const pages = followFrom > 0 ? monitorBelowPages(resolved.live, !!resolved.seq, CONTROL_TAIL_PAGE, MAX_CATCH_UP_PAGES) : 0;
+  const unreported = pages > 0 ? onAir.filter((graphic) => !resolved.live[graphic]) : [];
   const [belowRead, above] = await Promise.all([
-    Promise.all(unreported.map((graphic) => graphicRows(slug, graphic, 0, followFrom, MAX_CATCH_UP_PAGES))),
+    Promise.all(unreported.map((graphic) => graphicRows(slug, graphic, 0, followFrom, pages).catch(() => null))),
     followFrom < resolved.lastEventId ? hostedControlRange(slug, followFrom, resolved.lastEventId) : Promise.resolve([]),
   ]);
   if (above === null) return [];

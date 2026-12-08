@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import './lib/tsResolve.mjs';
 
 const {
-  TYPED_STEPS_MAX, mayAirTyped, monitorRecovery, monitorReplay, planOutputRecovery, rowsPastHold, reportedTyped, stepsAfter, unreportedPages, unreportedRows, unreportedTypedRows,
+  TYPED_STEPS_MAX, mayAirTyped, monitorBelowPages, monitorRecovery, monitorReplay, planOutputRecovery, rowsPastHold, reportedTyped, stepsAfter, unreportedPages, unreportedRows, unreportedTypedRows,
 } = await import('../src/control/outputRecovery.ts');
 const { OGRAF_STANDARD, TYPED_VERSION, typedOutputGate } = await import('../src/model/ografTyped.ts');
 const { airAtRequest, claimAndApply, moveLiveCue, restoreItems, seedFromResolve } = await import('../src/control/airState.ts');
@@ -114,6 +114,14 @@ test('#1769: PROGRAM reads below the reports as the output does: a typed first T
   assert.deepEqual(unreportedTypedRows(['Strap'], retaken), [], 'the output reads it native');
   const native = rebuild(monitorRecovery(onAir, live, retaken, above));
   assert.deepEqual(native.map((item) => [item.msg.t, item.msg.typed, item.msg.data?.f0]), [['update', undefined, 'N'], ['play', undefined, undefined], ['update', undefined, 'N']]);
+  // The monitor reads below where the output does: from every report's seq baseline, on or off
+  // air, within the same ceiling, and never off the numbered log or with no seq baseline at all.
+  const below40 = (reports, numbered = true) => monitorBelowPages(reports, numbered, CONTROL_TAIL_PAGE, 40);
+  assert.equal(below40({ Bug: { event: 9, seq: 1203 } }), unreportedPages(1203, true, CONTROL_TAIL_PAGE, 40));
+  assert.equal(below40({ Bug: { event: 9, seq: 25_000 } }), 0, 'past the ceiling, none, as on the output');
+  assert.equal(below40({ Bug: { event: 9, seq: 25_000 }, Off: { event: 2, seq: 100 } }), 1, 'an off-air report counts, as the output plans from it');
+  assert.equal(below40({ Bug: { event: 9, seq: 1203 } }, false), 0);
+  assert.equal(below40({ Bug: { event: 9 } }), 0);
   // A graphic its report banks reads nothing below, and nothing below changes a log with no unreported layer.
   assert.deepEqual(monitorRecovery(['Bug'], live, below, above).map((item) => item.msg), above.map((r) => r.msg));
 });
@@ -123,7 +131,7 @@ test('the read below the reports takes every page up to followFrom within the ca
   const main = source('src/output/main.ts');
   // The ceiling lives with the rule, so the output and a PROGRAM monitor (#1769) read the same one.
   const ceiling = Number(/export const MAX_CATCH_UP_PAGES = (\d+);/.exec(source('src/control/outputRecovery.ts'))[1]);
-  assert.match(main, /\n {2}MAX_CATCH_UP_PAGES,\n[^]*\} from '\.\.\/control\/outputRecovery';/);
+  assert.match(main, /\n {2}MAX_CATCH_UP_PAGES,\n[^}]*\} from '\.\.\/control\/outputRecovery';/);
   assert.doesNotMatch(main, /const MAX_CATCH_UP_PAGES/);
   assert.equal(ceiling, 40);
   const pages = (followFrom, seq = true) => unreportedPages(followFrom, seq, CONTROL_TAIL_PAGE, ceiling);

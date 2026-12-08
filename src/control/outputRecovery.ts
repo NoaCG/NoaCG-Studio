@@ -312,6 +312,15 @@ export function unreportedRows<R extends { graphic: string; msg: { t: string } }
   return rows.filter((row) => wanted.has(row.graphic) && COMMAND_VERBS.has(row.msg.t));
 }
 
+/** How many pages a PROGRAM monitor may read below the reports (issue #1769): what the output reads
+ *  (`unreportedPages`), from the oldest seq baseline of every report, on or off air, as the output
+ *  plans from every graphic it holds. None off the numbered log. A report with no `seq` gives no
+ *  baseline here (the output's resolve maps one from `event`): with none at all, nothing is read. */
+export function monitorBelowPages(live: LiveReportMap, numbered: boolean, pageSize: number, ceiling: number): number {
+  const { followFrom } = planOutputRecovery(Object.keys(live), seqBaselines(live));
+  return unreportedPages(followFrom, numbered, pageSize, ceiling);
+}
+
 /** WHAT A PROGRAM MONITOR REPLAYS WHEN ITS PAGE OPENS (issue #1769): what the output replays. Each
  *  on-air graphic no report banks first gets its commands from `below` (the log up to the plan's
  *  `followFrom`) by the output's own rule (`unreportedRows`), so a typed Take older than every
