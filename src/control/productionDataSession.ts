@@ -263,22 +263,29 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
    *  edit can depend on it (a branch removed, then written again); the drain tries again after a
    *  wait, and edits made meanwhile join. One the server refused is said and dropped, as any edit
    *  is when the key is known, so it never holds the good ones back. Held edits older than a day
-   *  are dropped before each try, except the one at the front on a retry: it was sent, and may
-   *  have landed. */
+   *  are dropped before each edit goes, except the one at the front on a retry: it was sent, and
+   *  may have landed. */
   const sendHeld = async (from: number, key: string) => {
     if (from !== mode || !session.alive()) return;
-    const retrying = draining;
-    // The key read reads the tree right after this starts; a retry reads it here, once the edit
-    // going has its number, so the screen loses the dropped values.
-    let reread = dropStale(retrying ? 1 : 0) && retrying;
+    let kept = draining ? 1 : 0;
+    // The key read reads the tree right after the first pass; any other pass reads it here.
+    let keyReads = !draining;
     draining = true;
     while (heldEdits.length > 0 && from === mode && session.alive()) {
+      // The screen still shows the dropped values: the tree is read again once the edit going has
+      // its number, so the read is the newer answer.
+      const reread = dropStale(kept) && !keyReads;
+      kept = 0;
+      keyReads = false;
+      if (heldEdits.length === 0) {
+        if (reread) void refresh();
+        break;
+      }
       const shown = withHeld(part.get().liveData);
       const [edit, ...rest] = heldEdits;
       heldEdits = rest;
       const sent = ownerPatch(from, key, edit.patch, shown);
       if (reread) void refresh();
-      reread = false;
       const outcome = await sent;
       if (outcome !== 'unanswered') {
         if (outcome === 'landed') drainWait = 0;

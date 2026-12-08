@@ -482,6 +482,23 @@ test('an edit that waited a day behind one the server did not answer is dropped 
   assert.equal(t.calls.patched.length, 2, 'the old edit behind it is not sent');
 });
 
+test('an edit that waited a day behind one still on its way is dropped before it goes', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 1 });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  t.data.setLiveData({ home: 1, away: 2 });
+  t.clock.at += DAY + 1;
+  t.answers.patches[0].resolve({ home: 1 });
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { home: 1 }, 'prod-1']], 'the old edit is not sent');
+  assert.deepEqual(t.calls.notes, ['1 Data edit not saved: held longer than a day.']);
+  assert.equal(t.calls.fetched.length, 2, 'the tree is read again, so the dropped value leaves the screen');
+  t.data.setLiveData({ home: 1, away: 3 });
+  assert.deepEqual(t.calls.patched[1], ['key-1', { away: 3 }, 'prod-1'], 'the drain has ended: an edit goes at once');
+});
+
 test('a real "no key" puts the held edits onto the stored local tree, on screen and saved alike (#3186)', async () => {
   const t = setup({ local: { 'prod-1': { home: 9, away: 2 } } });
   t.data.published('slug-1');
