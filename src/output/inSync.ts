@@ -8,7 +8,9 @@
  * last one that reached the end of the log (`level`): a read that failed, or stopped at the page
  * ceiling, ends the walk too, and then the rows after the cursor were never read (#3170, as #1698
  * did for the production page). Such a not-busy keeps the grace running, so an output that stays
- * unread past `graceMs` reports catching up until a read reaches the end.
+ * unread past `graceMs` reports catching up until a read reaches the end. That includes a poll read
+ * that failed with nothing known to wait: the output cannot vouch for the log then, and the next
+ * poll (or any read that reaches the end) clears it.
  */
 /** Busy for this long is no longer a reorder: the output is behind the log. */
 export const CATCH_UP_GRACE_MS = 5_000;

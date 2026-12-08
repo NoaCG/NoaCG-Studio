@@ -1,13 +1,14 @@
-// guards: src/output/inSync.ts
+// guards: src/output/inSync.ts, src/output/main.ts
 //
 // IN SYNC on the numbered road (#3170): the renderer says it is catching up once its follower has
 // been busy past the grace, and says it is in sync again only after a tail read has reached the end
 // of the log. A read that failed ends the follower's walk too, with the rows after the cursor never
 // read. Driven here through the real follower (src/control/seqFollow.ts) with the clock and the log
-// faked; the wiring is read in src/output/main.ts (`followSeqLog`'s onBusy, onLevel and tail).
+// faked, and the wiring in src/output/main.ts is checked against the same three calls.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 const { createSeqFollower, HELD_RETRY_MS, SEQ_TAIL_PAGE } = await import('../src/control/seqFollow.ts');
 const { REORDER_WINDOW_MS } = await import('../src/control/logFollow.ts');
@@ -95,6 +96,7 @@ test('reads that keep failing quickly still show as catching up once the grace h
   await r.wait(HELD_RETRY_MS + 100);
   assert.deepEqual(r.applied, [1]);
   assert.equal(r.catchUp.catchingUp, false);
+  assert.deepEqual(r.reports, [true, false], 'one report each way, however many reads failed');
 });
 
 test('a normal catch-up (a slow read that reaches the end) reports catching up, then in sync', async (t) => {
@@ -120,4 +122,13 @@ test('a reorder that closes within the grace never reports catching up', async (
   assert.deepEqual(r.applied, [1, 2, 3]);
   assert.equal(r.catchUp.catchingUp, false);
   assert.deepEqual(r.reports, []);
+});
+
+test('the renderer wires the flag as this rig does: a mark before each tail read, onBusy and onLevel', () => {
+  const main = readFileSync(new URL('../src/output/main.ts', import.meta.url), 'utf8');
+  const follow = main.slice(main.indexOf('followSeqLog({'));
+  const call = follow.slice(0, follow.indexOf('onEpoch:'));
+  assert.match(call, /tail: async \(after, epoch\) => \{\s*catchUp\.reading\(\);/);
+  assert.match(call, /onBusy: catchUp\.busy,/);
+  assert.match(call, /onLevel: catchUp\.level,/);
 });
