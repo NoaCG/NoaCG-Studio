@@ -630,7 +630,7 @@ export default function BrowseStep({
             rather than one wrapping flex line (the step's column halves on a pick, and the
             chips collapsed into a vertical stack there). */}
         {/* The style row says which question it answers. One-word family labels ("Sport",
-            "Cinematic") are plainer than the adjective pairs they replaced, but they also stop
+            "Film") are plainer than the adjective pairs they replaced, but they also stop
             announcing what KIND of answer they are, so the caption carries that now. */}
         <div className="wz-filter-row" role="group" aria-label="Filter by style">
           <span className="wz-filter-lead">Style:</span>

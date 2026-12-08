@@ -328,7 +328,7 @@ test('one graphic\'s Style can be applied to the whole kit, and each can still d
   await page.locator('[data-kit-open="0"]').click();
   await page.locator('.wz-next').click(); // Style
   await expect(page.getByTestId('wz-stepcount')).toHaveText('Step 4 / 6');
-  await page.locator('.wz-step button', { hasText: 'Signal Red' }).first().click();
+  await page.locator('.wz-step button', { hasText: /^Red$/ }).first().click();
 
   // The offer counts the OTHER graphics and says what it carries before anything changes.
   const apply = page.getByTestId('kit-apply-style');
@@ -336,7 +336,7 @@ test('one graphic\'s Style can be applied to the whole kit, and each can still d
   await apply.click();
   const confirm = page.getByTestId('kit-apply-confirm');
   await expect(confirm).toBeVisible();
-  await expect(confirm).toContainText('Signal Red');
+  await expect(confirm).toContainText('Red ·');
   await expect(confirm).toContainText('Their text and placement stay as they are.');
   await page.getByTestId('kit-apply-confirm-go').click();
   await expect(confirm).toHaveCount(0);
@@ -344,7 +344,7 @@ test('one graphic\'s Style can be applied to the whole kit, and each can still d
   // Applying is a one-off transform, not a lock: graphic 2 can still take its own Style.
   await page.getByTestId('kit-tray').locator('[data-kit-chip]').nth(1).click();
   await expect(page.getByTestId('kit-tray')).toContainText('editing 2 of 3');
-  await page.locator('.wz-step button', { hasText: 'Ivory' }).first().click();
+  await page.locator('.wz-step button', { hasText: /^Gold$/ }).first().click();
   await page.getByTestId('kit-hub').click();
 
   await page.getByTestId('kit-finish-production-go').click();
@@ -352,7 +352,7 @@ test('one graphic\'s Style can be applied to the whole kit, and each can still d
   const saved = await savedShow(page);
   expect(saved!.accents[0]).toBe('#e63946'); // the source
   expect(saved!.accents[2]).toBe('#e63946'); // carried
-  expect(saved!.accents[1]).toBe('#e8c547'); // Ivory, customised on its own afterwards
+  expect(saved!.accents[1]).toBe('#e8c547'); // Gold, customised on its own afterwards
 });
 
 test('changing the contents after editing keeps every edit', async ({ page }) => {

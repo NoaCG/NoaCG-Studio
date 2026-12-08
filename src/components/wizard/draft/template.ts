@@ -48,7 +48,7 @@ export function brandPatch(brand: import('../../../model/brand').ProjectBrand): 
   // which knows neither id. Keying only on the literal 'custom' therefore sent 'captured'
   // down the lookup path, where `paletteById` SUBSTITUTES `PALETTES[0]` for anything it does
   // not recognise rather than admitting the miss - so the whole captured palette was replaced
-  // by NoaCG Amber, silently. A graphic added through a production's "＋ New graphic for this
+  // by Amber (the `noacg` palette), silently. A graphic added through a production's "＋ New graphic for this
   // production…" door therefore came out in catalog colours beside the production it was
   // supposed to match, with only the typeface carrying. Measured on the Uutishuone pack:
   // production accent #6C4CF1, the new graphic emitted #f6a623.

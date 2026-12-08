@@ -80,8 +80,8 @@ test('style step: rapid palette clicks settle on the LAST palette, entrance repl
   await openWizardTo(page, 'style');
   // Click through several palettes quickly; the debounced rebuild must coalesce
   // to the final choice and the entrance must still play (no blank preview).
-  for (const name of ['Mint', 'Royal', 'Frost', 'Inferno']) {
-    await page.locator('.wz-palette', { hasText: name }).click();
+  for (const name of ['Green', 'Blue', 'Sky', 'Orange']) {
+    await page.locator('.wz-palette', { hasText: new RegExp(`^${name}$`) }).click();
     await page.waitForTimeout(80);
   }
   const inferno = await page.evaluate(async () => {
