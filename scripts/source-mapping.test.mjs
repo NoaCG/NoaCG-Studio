@@ -82,6 +82,42 @@ describe('the identity projection', () => {
     assert.deepEqual(project({ parties: [] }, b, { lists }).writes, { 'external.e1.parties': '' });
   });
 
+  const lists = { parties: 'lines', slots: 'schedule', crew: 'credits' };
+  const listBindings = { Ticker: { f0: 'external.e1.parties' }, Schedule: { f0: 'external.e1.slots' }, Credits: { f0: 'external.e1.crew' } };
+  const held = (payload) => {
+    const out = project(payload, listBindings, { lists });
+    return [out.writes, out.unfit, out.problems];
+  };
+
+  test('a tab in a ticker cell holds the leaf, as a recipe\'s does: it would move the kicker/story split on air', () => {
+    assert.deepEqual(held({ parties: [['KOK', 1], { party: 'a\tb', votes: 2 }] }), [{}, ['parties'], { parties: 'item 2 holds a tab, which the list reads as a new cell' }]);
+    // A tab the cell fold removes (the indent of a cell's next line) is no separator: the line goes out.
+    assert.deepEqual(project({ parties: [['SPORT', 'United win\n\tFinal score 2-1']] }, listBindings, { lists }).writes, {
+      'external.e1.parties': 'SPORT\tUnited win Final score 2-1',
+    });
+  });
+
+  test('a | in a schedule or credits cell holds the leaf; the other list\'s separator and a lone line are kept', () => {
+    const b = listBindings;
+    // A | in a schedule or credits cell would start another cell; credits split on a tab too.
+    assert.deepEqual(held({ slots: [['20:00', 'News | fake']] }), [{}, ['slots'], { slots: 'item 1 holds |, which the list reads as a new cell' }]);
+    assert.deepEqual(held({ crew: [['Director', 'Aino | Kim']] }), [{}, ['crew'], { crew: 'item 1 holds |, which the list reads as a new cell' }]);
+    assert.deepEqual(held({ crew: [['Camera\tUnexpected', 'Alice']] }), [{}, ['crew'], { crew: 'item 1 holds a tab, which the list reads as a new cell' }]);
+    // The other list's separator is text, and whitespace the cell fold trims is no separator.
+    assert.deepEqual(project({ parties: [['KOK', 'a | b']], slots: [['20:00', 'News\tWeather']], crew: [['Camera ', 'Alice']] }, b, { lists }).writes, {
+      'external.e1.parties': 'KOK\ta | b',
+      'external.e1.slots': '20:00 | News\tWeather',
+      'external.e1.crew': 'Camera | Alice',
+    });
+    assert.deepEqual(project({ parties: [['KOK\t', 1]] }, b, { lists }).writes, { 'external.e1.parties': 'KOK\t1' });
+    // A lone value is a line in the list's own grammar, as a pasted document line is.
+    assert.deepEqual(project({ parties: ['SPORT\tUnited win'], slots: ['20:00 | News'], crew: [['Director | Aino']] }, b, { lists }).writes, {
+      'external.e1.parties': 'SPORT\tUnited win',
+      'external.e1.slots': '20:00 | News',
+      'external.e1.crew': 'Director | Aino',
+    });
+  });
+
   test('a list with no registered adapter, or an item that is not flat, is not a value', () => {
     const b = { Ticker: { f0: 'external.e1.parties' } };
     assert.deepEqual(project({ parties: ['a'] }, b).unfit, ['parties']);
