@@ -221,6 +221,107 @@ const DRAWN_TRANSFORM_PROBE = async () => {
   return results;
 };
 
+/** A Take re-arms what a step after the entrance left (#3212). A judging graphic fades a "waiting"
+ *  placeholder out as each score lands; after the reveals, Out and a second Take its slots aired
+ *  empty. Here a step hides one layer, turns a second the entrance only slides, fades a third
+ *  through autoAlpha and moves an SVG group its markup places; a machine state hides a fourth.
+ *  Each road is taken, walked, and taken again, with and without an Out between. Runs in the
+ *  browser. */
+const STEP_REST_PROBE = async () => {
+  const fade = [{ time: 0, value: 1 }, { time: 0.3, value: 0 }];
+  const steps = [
+    { name: 'In', duration: 0.3, ease: 'none', layers: { '#chip': { x: [{ time: 0, value: -40 }, { time: 0.3, value: 0 }] } } },
+    { name: 'Reveal', duration: 0.3, ease: 'none', hides: ['#wait'], layers: {
+      '#wait': { opacity: fade },
+      '#chip': { rotation: [{ time: 0, value: 0 }, { time: 0.3, value: 30 }] },
+      '#flag': { autoAlpha: fade },
+      '#mark': { y: [{ time: 0, value: 30 }, { time: 0.3, value: 90 }] },
+      '#bar': { width: [{ time: 0, value: '50%' }, { time: 0.3, value: '80%' }], '--pad': [{ time: 0, value: '12px' }, { time: 0.3, value: '30px' }] },
+    } },
+    { name: 'Out', duration: 0.3, ease: 'none', layers: {} },
+  ];
+  const machine = { groups: [{ id: 'main', initial: 'off', defaultPath: ['in', 'reveal', 'out'],
+    states: [{ id: 'off' }, { id: 'in' }, { id: 'reveal' }, { id: 'out' },
+      { id: 'scored', timeline: { name: 'Scored', duration: 0.3, ease: 'none', layers: { '#wait2': { opacity: fade } } } }],
+    transitions: [{ from: 'in', to: 'scored', trigger: 'operator', event: 'score' }] }] };
+  const template = (data) => ({
+    html: '<div class="probe"><div id="wait">W</div><div id="wait2">V</div><div id="chip">C</div><div id="flag">F</div><div id="bar" style="width: 50%; --pad: 12px">B</div>'
+      + '<svg width="200" height="200"><g id="mark" transform="translate(40,30)"><rect width="20" height="20" fill="#fff"/></g></svg></div>',
+    css: '.probe { opacity: 0; } #chip { transform: translateY(5px); }', fields: [], assets: [], fps: 25, settings: {}, resolution: { width: 400, height: 300 },
+    js: window.NOACG_ANIM_RUNTIME.emitAnimRegion(data) + '\nfunction play() { return buildInTimeline(); }\nfunction next() { return revealNextStep(); }\nfunction stop() { return buildOutTimeline(); }\n',
+  });
+  const read = (w) => {
+    const css = (id) => w.getComputedStyle(w.document.getElementById(id));
+    return { wait: css('wait').opacity, wait2: css('wait2').opacity, chip: css('chip').transform, flag: `${css('flag').opacity} ${css('flag').visibility}`,
+      bar: `${w.document.getElementById('bar').style.width} ${w.document.getElementById('bar').style.getPropertyValue('--pad')}`,
+      mark: (({ x, y }) => `${Math.round(x)} ${Math.round(y)}`)(w.document.getElementById('mark').getBoundingClientRect()) };
+  };
+  const run = async (data, walk, out) => {
+    const w = await window.__mountDesign(template(data));
+    w.play(); w.__advance(1000);
+    const first = read(w);
+    walk(w); w.__advance(1000);
+    const walked = read(w);
+    if (out) { w.stop(); w.__advance(1000); }
+    w.play(); w.__advance(1000);
+    return { first, walked, again: read(w) };
+  };
+  const results = {};
+  for (const out of [true, false]) {
+    const tag = out ? 'Out then Take' : 'Take on air';
+    results[`linear, ${tag}`] = await run({ version: 2, root: '.probe', speed: 1, steps }, (w) => w.next(), out);
+    results[`machine path, ${tag}`] = await run({ version: 2, root: '.probe', speed: 1, steps, machine }, (w) => w.next(), out);
+    results[`machine state, ${tag}`] = await run({ version: 2, root: '.probe', speed: 1, steps, machine }, (w) => w.noacgDispatch('score'), out);
+  }
+  document.getElementById('fx')?.remove();
+  return results;
+};
+
+/** The edges of that rule. An arrow back to the first waypoint on air re-enters a state, not a
+ *  Take, so another group keeps what its state shows. A settle (a snap to where the graphic is)
+ *  keeps the rest of a layer outside the root, which its clear does not reach. And an SVG group the
+ *  entrance moves and a later step turns is back where its markup drew it after a final rest.
+ *  Runs in the browser. */
+const STEP_REST_EDGES_PROBE = async () => {
+  const fade = [{ time: 0, value: 1 }, { time: 0.3, value: 0 }];
+  const steps = [
+    { name: 'In', duration: 0.3, ease: 'none', layers: { '#g2': { x: [{ time: 0, value: -20 }, { time: 0.3, value: 0 }] } } },
+    { name: 'Reveal', duration: 0.3, ease: 'none', hides: ['#strip'], layers: { '#strip': { opacity: fade }, '#g2': { rotation: [{ time: 0, value: 0 }, { time: 0.3, value: 40 }] } } },
+    { name: 'Out', duration: 0.3, ease: 'none', layers: {} },
+  ];
+  const machine = { groups: [
+    { id: 'main', initial: 'off', defaultPath: ['in', 'reveal', 'out'], states: [{ id: 'off' }, { id: 'in' }, { id: 'reveal' }, { id: 'out' }],
+      transitions: [{ from: 'reveal', to: 'in', trigger: 'operator', event: 'again' }] },
+    { id: 'side', initial: 'hidden', states: [{ id: 'hidden' },
+      { id: 'shown', timeline: { name: 'Shown', duration: 0.3, ease: 'none', layers: { '#badge': { opacity: [{ time: 0, value: 0 }, { time: 0.3, value: 1 }] } } } }],
+      transitions: [{ from: 'hidden', to: 'shown', trigger: 'operator', event: 'show' }] },
+  ] };
+  const w = await window.__mountDesign({
+    html: '<div id="strip">S</div><div class="probe"><div id="badge">B</div>'
+      + '<svg width="200" height="200"><g id="g2" transform="translate(60,50)"><rect width="20" height="20" fill="#fff"/></g></svg></div>',
+    css: '.probe { opacity: 0; } #badge { opacity: 0; }', fields: [], assets: [], fps: 25, settings: {}, resolution: { width: 400, height: 300 },
+    js: window.NOACG_ANIM_RUNTIME.emitAnimRegion({ version: 2, root: '.probe', speed: 1, steps, machine })
+      + '\nfunction play() { return buildInTimeline(); }\nfunction next() { return revealNextStep(); }\nfunction stop() { return buildOutTimeline(); }\n',
+  });
+  const opacity = (id) => w.getComputedStyle(w.document.getElementById(id)).opacity;
+  w.play(); w.__advance(1000);
+  w.noacgDispatch('show'); w.__advance(1000);
+  w.next(); w.__advance(1000);
+  w.noacgDispatch('again'); w.__advance(1000);
+  const backToFirst = { badge: opacity('badge'), side: w.noacgMachineState().groups.side };
+  w.next(); w.__advance(1000);
+  const hidden = opacity('strip');
+  w.noacgSnap(w.noacgMachineState().groups, { timers: false }); w.__advance(1000);
+  w.stop(); w.__advance(1000);
+  w.play(); w.__advance(1000);
+  const afterSettle = opacity('strip');
+  w.stop(); w.__advance(1000);
+  w.noacgSnap(null); w.__advance(100);
+  const rested = w.document.getElementById('g2').getAttribute('transform');
+  document.getElementById('fx')?.remove();
+  return { backToFirst, hidden, afterSettle, rested };
+};
+
 const { ids: only } = parseOnly(process.argv.slice(2));
 
 const started = Date.now();
@@ -240,7 +341,7 @@ const runs = await withBundledPage(SPECS, async (page) => {
   for (const id of SAVED_BEFORE_FIX) {
     if (ids.includes(id)) saved.push({ ...(await run(id, { source: GUARD_LINE.source, flags: GUARD_LINE.flags })), id: `${id} saved before the fix` });
   }
-  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE) };
+  return { current, saved, probe: await page.evaluate(OUT_RESIDUE_PROBE), drawn: await page.evaluate(DRAWN_TRANSFORM_PROBE), stepRest: await page.evaluate(STEP_REST_PROBE), stepRestEdges: await page.evaluate(STEP_REST_EDGES_PROBE) };
 });
 const results = [...runs.current, ...runs.saved];
 
@@ -298,6 +399,26 @@ test('a Take after the Out undoes what the Out wrote, and leaves an SVG group wh
   assert.equal(runs.probe.panel, '1', 'the panel the Out faded is back');
   assert.equal(runs.probe.mark, '1', 'the group the Out faded is back');
   assert.match(String(runs.probe.transform), /^matrix\(1,0,0,1,40,/, 'the group keeps the x its transform attribute gave it');
+});
+
+for (const [road, { first, walked, again }] of Object.entries(runs.stepRest ?? {})) {
+  test(`a Take re-arms what a step left: ${road} (#3212)`, () => {
+    assert.notDeepEqual(walked, first, 'the walk changed the graphic (the comparison below is not vacuous)');
+    assert.deepEqual(again, first, 'the second Take looks as the first did');
+  });
+}
+
+test('an arrow back to the first waypoint on air is not a Take: another group keeps its look', () => {
+  assert.deepEqual(runs.stepRestEdges.backToFirst, { badge: '1', side: 'shown' });
+});
+
+test('a settle keeps the rest of a layer outside the root, so the next Take still puts it back', () => {
+  assert.equal(runs.stepRestEdges.hidden, '0', 'the step hid it (the comparison below is not vacuous)');
+  assert.equal(runs.stepRestEdges.afterSettle, '1');
+});
+
+test('an SVG group the entrance moves and a later step turns rests where its markup drew it', () => {
+  assert.equal(runs.stepRestEdges.rested, 'translate(60,50)');
 });
 
 // GSAP writes an SVG element's transform into its transform ATTRIBUTE and, from the second time

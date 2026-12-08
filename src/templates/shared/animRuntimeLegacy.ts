@@ -26,6 +26,11 @@ export const ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH = '9e47ef1d643e8';
 // interpreter-before-drawn-transform-loops.js the text a graphic with authored loops carried.
 export const ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH = 'f3e2ab963d995';
 export const ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH = '4c49422872147';
+// The interpreter emitted until a Take learned to put back what a step after the entrance left
+// (#3212). e2e/fixtures/interpreter-before-take-rearm.js holds its text, and
+// interpreter-before-take-rearm-loops.js the text a graphic with authored loops carried.
+export const ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH = 'a17c365443f79';
+export const ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH = '58af6f0830b7d';
 
 // Frozen PR #469 interpreter for exact, source-preserving upgrades. Do not edit.
 export const ANIM_INTERPRETER_PRE_OUT_JS = `// ---- The interpreter (the same in every template — edit the DATA above instead) ----

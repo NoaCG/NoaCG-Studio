@@ -10,7 +10,7 @@ import { ANIMATION_MARK_CLOSE, ANIMATION_MARK_OPEN } from '../lowerThirds/animPr
 import { ANIM_DECLARATION, animSounds, isAnimData, locateAnimData, serializeAnimData, spliceAnimData, type AnimData } from '../../blocks/animData';
 import { SOUND_RUNTIME_V1_JS } from '../../assets/graphicSoundRuntimeV1';
 import { SOUND_RUNTIME_JS } from '../../assets/graphicSoundRuntime';
-import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
+import { ANIM_INTERPRETER_BEFORE_CARRIED_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH, ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_EXIT_REST_HASH, ANIM_INTERPRETER_BEFORE_HOLD_HASH, ANIM_INTERPRETER_BEFORE_ONE_KEY_HOLD_HASH, ANIM_INTERPRETER_BEFORE_SHARED_EASE_HASH, ANIM_INTERPRETER_BEFORE_STEP_OUT_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH, ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH, ANIM_INTERPRETER_BEFORE_WHOLE_EASE_HASH, ANIM_INTERPRETER_PRE_OUT_JS } from './animRuntimeLegacy';
 import { NOACG_EASE_JS, needsEaseRuntime, needsHoldRuntime } from './easeRuntime';
 import { contentHash } from '../../model/contentHash';
 import { usesAuthoredLoops } from '../../model/animLoopClock';
@@ -55,8 +55,9 @@ function noacgRememberEntrance(tl) {
 // container) stayed faded on air (#1795). Only those properties go back; everything else inline
 // (the entrance's own poses, a design's own layout) is left alone.
 var noacgExitResidue = [];
+var noacgTransformChannel = /^(x|y|z|xPercent|yPercent|scale|scaleX|scaleY|rotation|rotate|rotationX|rotationY|skewX|skewY)$/;
 function noacgNoteExitWrite(element, prop) {
-  var css = /^(x|y|z|xPercent|yPercent|scale|scaleX|scaleY|rotation|rotate|rotationX|rotationY|skewX|skewY)$/.test(prop) ? 'transform' : prop;
+  var css = noacgTransformChannel.test(prop) ? 'transform' : prop;
   // GSAP writes an SVG element's transform into its attribute, and clearing it would also take
   // the position its markup gave it: only an element with no transform there either is noted.
   if (!element.style || element.style[css] !== '' || (css === 'transform' && element.getAttribute && element.getAttribute('transform'))) return;
@@ -188,6 +189,72 @@ function noacgSpanVisible(spans, time, duration) {
   });
 }
 
+// Capability: take-rearm-v1. A Take starts from the graphic's rest, not from what a later step
+// left (#3212): a layer a step after the entrance hid, moved or recoloured is put back where it
+// was before that step first wrote it, and the entrance then plays over it. A reset puts it back
+// too, so a layer outside the root that its clear does not reach keeps its note's answer. What a step's
+// keyframes, hides and spans write is noted once, before its first write; where nothing was
+// inline the stylesheet is the rest, so the Take clears the property, and otherwise it sets the
+// value back. A step's calls and dynamics builders are the design's own and are not undone.
+var noacgStepRest = [];
+var noacgLaterStep = false;
+function noacgNoteRest(element, channel) {
+  var rest = element.__noacgRest;
+  if (!rest) { rest = element.__noacgRest = { seen: {}, vars: {}, clear: {} }; noacgStepRest.push(element); }
+  if (rest.seen[channel]) return;
+  rest.seen[channel] = true;
+  var transform = noacgTransformChannel.test(channel);
+  var css = transform ? 'transform' : channel.indexOf('--') === 0 ? channel : channel.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+  if (rest.clear[css]) return;
+  // A channel the runtime defines on the element itself (an anchor pivot) reads its own value.
+  if (channel in element && !(channel in element.style)) {
+    var value = element[channel];
+    if (typeof value === 'number' && isFinite(value)) rest.vars[channel] = value;
+    return;
+  }
+  // An SVG element's transform lives in its attribute, which clearing would take: it gets its
+  // value back instead (the reset keeps the drawn transform, drawn-transform-v1).
+  // A CSS property keeps its inline text, unit and all (a 50% width is not 50px); a transform
+  // channel is GSAP's own reading of it.
+  var inline = element.style.getPropertyValue(css);
+  if (inline === '' && !(transform && element.ownerSVGElement)) rest.clear[css] = true;
+  else rest.vars[channel] = transform ? gsap.getProperty(element, channel) : inline;
+}
+function noacgNoteStepRest(step) {
+  var note = function (selector, props) {
+    document.querySelectorAll(selector).forEach(function (element) {
+      if (!element.style) return;
+      props.forEach(function (prop) {
+        ((gsap.plugins.css && gsap.plugins.css.aliases[prop]) || prop).split(',').forEach(function (channel) { noacgNoteRest(element, channel); });
+      });
+    });
+  };
+  Object.keys(step.layers || {}).forEach(function (selector) { note(selector, Object.keys(step.layers[selector])); });
+  (step.hides || []).forEach(function (selector) {
+    if (!step.spans || step.spans[selector] === undefined) note(selector, ['opacity']);
+  });
+  Object.keys(step.spans || {}).forEach(function (selector) { note(selector, ['visibility']); });
+}
+// A step after the entrance (a Next, a machine state) is built through this, so it is noted. The
+// note is taken inside buildStepTimeline, after a capability has renamed its channels.
+function noacgBuildLaterStep(input) {
+  noacgLaterStep = true;
+  try { return buildStepTimeline(input); } finally { noacgLaterStep = false; }
+}
+// Called by a Take (play()) and by a reset, never by an arrow back to the first waypoint on air:
+// that one re-enters a state, and the other groups keep what their states show.
+function noacgRestoreRest() {
+  var elements = noacgStepRest;
+  noacgStepRest = [];
+  for (var i = 0; i < elements.length; i++) {
+    var rest = elements[i].__noacgRest;
+    elements[i].__noacgRest = undefined;
+    var clear = Object.keys(rest.clear);
+    if (clear.length) gsap.set(elements[i], { clearProps: clear.join(',') });
+    if (Object.keys(rest.vars).length) gsap.set(elements[i], rest.vars);
+  }
+}
+
 // Build one step's GSAP timeline from its keyframe data. The first keyframe of a track
 // is the starting state, applied instantly at the step start (it "holds backward" —
 // the familiar keyframe convention); later keyframes tween from the previous one.
@@ -196,6 +263,7 @@ function buildStepTimeline(index) {
   noacgNoteAllDrawn();
   var step = typeof index === 'number' ? NOACG_ANIM.steps[index] : index;
   var speed = NOACG_ANIM.speed || 1;
+  if (noacgLaterStep) noacgNoteStepRest(step);
   var tl = gsap.timeline(${loopCode("step.loops ? { smoothChildTiming: true } : undefined")});
   Object.keys(step.spans || {}).forEach(function (selector) {
     var spans = step.spans[selector];
@@ -254,8 +322,8 @@ ${loopCode(`      var trackWrites = noacgTrackModifiers(tl, prop, false);
   });
   // Layers that LEAVE in this step: hide them at the step's end. Their keyframes above
   // animate the exit; this makes the departure definitive (the twin of reveals' pre-hide),
-  // so a layer can leave before the final Out. Replay re-arms it (resetGraphic clears the
-  // inline props, then step 0 shows it again).
+  // so a layer can leave before the final Out. The next Take re-arms it: the step noted the
+  // layer's rest before hiding it (take-rearm-v1), and play() puts that rest back.
   (step.hides || []).forEach(function (selector) {
     if (step.spans && step.spans[selector] !== undefined) return;
     tl.set(selector, { opacity: 0${loopCode(`, modifiers: noacgTrackModifiers(tl, 'opacity', false)`)} }, step.duration / speed);${loopCode(`
@@ -422,6 +490,7 @@ function buildInTimeline() {
   noacgClearLoopHolds();
   noacgClearStyledOut();
   `)}noacgLiveTimeline = null;
+  noacgRestoreRest();
   if (NOACG_ANIM.machine) return noacgMachinePlay();
   noacgStepsPlayed = 1;
   var tl = noacgEntranceTimeline();${loopCode(`
@@ -443,7 +512,7 @@ function revealNextStep() {
   noacgSoundLeave(noacgMachine.groups[0].id);
   var step = NOACG_ANIM.steps[noacgStepsPlayed];${loopCode(`
   noacgRetireLoops(noacgLiveTimeline);`)}
-  var tl = noacgPaintFirstFrame(buildStepTimeline(noacgStepsPlayed++));${loopCode(`
+  var tl = noacgPaintFirstFrame(noacgBuildLaterStep(noacgStepsPlayed++));${loopCode(`
   noacgAdoptCueTracks(tl);`)}
   noacgSoundStart(step.sound, noacgMachine.groups[0].id);
   noacgLiveTimeline = tl;
@@ -598,7 +667,7 @@ function noacgEnterTimeline(group, stateId) {
   // Same reason as next(): an event transition is fired on a graphic that is already on air, so
   // the state's opening values have to land on the press rather than a frame later - a quiz sent
   // back from Revealed to Question would otherwise paint one more frame with the answer up.
-  return step ? noacgPaintFirstFrame(buildStepTimeline(step)) : null;
+  return step ? noacgPaintFirstFrame(noacgBuildLaterStep(step)) : null;
 }
 
 // Run a step's lifecycle calls once, immediately. Snap composes a pose with SUPPRESSED
@@ -1031,6 +1100,7 @@ function noacgClear(element) {
 // Self-contained (no editor needed), so snap works identically in exports.
 function noacgResetGraphic() {${loopCode(`
   noacgClearLoopHolds();`)}
+  noacgRestoreRest(); // layers outside the root, which the clear below does not reach
   if (noacgOutTimeline) noacgOutTimeline.kill();
   noacgOutTimeline = null;
   noacgLiveTimeline = null;
@@ -1464,14 +1534,22 @@ const suffixes = [
 const interpreters = [currentInterpreter, loopInterpreter].flatMap(base =>
   suffixes.map(suffix => ({ ...suffix, body: base + suffix.text, loops: base === loopInterpreter })));
 
-/** A body emitted before a reset kept drawn SVG transforms, with whichever capabilities it had
- *  taken. It is owned as the current body is, and preview, save and export bring it up to date. */
-function beforeDrawnTransform(body: string) {
+/** Earlier bodies that took the same capabilities the current one does: before a reset kept drawn
+ *  SVG transforms, and before a Take put back what a later step left (#3212). */
+const EARLIER_BODIES: Record<string, boolean> = {
+  [ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH]: true,
+  [ANIM_INTERPRETER_BEFORE_TAKE_REARM_HASH]: false,
+  [ANIM_INTERPRETER_BEFORE_TAKE_REARM_LOOPS_HASH]: true,
+};
+
+/** An earlier body, with whichever capabilities it had taken. It is owned as the current body is,
+ *  and preview, save and export bring it up to date. */
+function earlierBody(body: string) {
   for (const suffix of suffixes) {
     if (!body.endsWith(suffix.text)) continue;
     const hash = contentHash(body.slice(0, body.length - suffix.text.length));
-    if (hash === ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_HASH) return { ...suffix, loops: false };
-    if (hash === ANIM_INTERPRETER_BEFORE_DRAWN_TRANSFORM_LOOPS_HASH) return { ...suffix, loops: true };
+    if (hash in EARLIER_BODIES) return { ...suffix, loops: EARLIER_BODIES[hash] };
   }
   return undefined;
 }
@@ -1479,7 +1557,7 @@ function beforeDrawnTransform(body: string) {
 function ownedInterpreter(js: string) {
   const body = interpreterBody(js);
   if (body === null) return undefined;
-  return interpreters.find(variant => variant.body === body) ?? beforeDrawnTransform(body);
+  return interpreters.find(variant => variant.body === body) ?? earlierBody(body);
 }
 
 /** The same source with another interpreter body, in the source's own line endings. */
@@ -1538,7 +1616,7 @@ export function writeOutData(js: string, data: AnimData): string | null {
     if (!loops || known.loops) return spliceAnimData(js, data);
     return spliceAnimData(withInterpreterBody(js, loopInterpreter + known.text), data);
   }
-  const earlier = beforeDrawnTransform(body);
+  const earlier = earlierBody(body);
   if (earlier) return spliceAnimData(withInterpreterBody(js, (loops || earlier.loops ? loopInterpreter : currentInterpreter) + earlier.text), data);
   const hash = contentHash(body);
   if (body === ANIM_INTERPRETER_JS.replace(SOUND_RUNTIME_JS, SOUND_RUNTIME_V1_JS).replace(/\r\n/g, '\n').trim()) return replaceRegionWithAnimData(js, data);
