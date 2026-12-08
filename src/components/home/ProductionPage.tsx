@@ -127,7 +127,7 @@ import { decideVerb } from '../../control/verbDispatch';
 import { takeBounce } from '../../control/takeBounce';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
-import type { Resolution, SpxTemplate } from '../../model/types';
+import type { SpxTemplate } from '../../model/types';
 import { actionArgsOf, nativeOf, readOgrafDeclared, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
@@ -145,7 +145,6 @@ import {
   adjustProductionDataBySlug,
   productionDataKey,
 } from '../../control/productionDataApi';
-import { DEFAULT_GRAPHICS_RESOLUTION } from '../../model/projectFormat';
 import {
   revealCue,
   stepSelection,
@@ -157,7 +156,7 @@ import {
 } from '../playoutKeys';
 import { useRundownHistory } from './useRundownHistory';
 import { liveRundownRefusal, type RundownSlice } from '../../model/rundownHistory';
-import { foreignTakeRefusal, isForeignGraphic } from '../../model/foreignPackage';
+import { foreignTakeRefusal, isForeignGraphic, productionStage } from '../../model/foreignPackage';
 import { acceptOutcome, confirmedLines, packageLayerPeers, readOgrafOutcome, type OgrafOutcome } from '../../control/ografOutcome';
 import { SpaceModeToggle } from '../SpaceModeToggle';
 import { UnorderedSends } from '../UnorderedSends';
@@ -2843,10 +2842,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const poolResolutionKey = (pool ?? []).map((g) => `${g.id}:${g.savedAt}`).join('|');
   const stage = useMemo(
     () =>
-      (pool ?? []).reduce<Resolution>((r, g) => {
-        const res = templateForSavedGraphic(g, library).resolution;
-        return { width: Math.max(r.width, res.width), height: Math.max(r.height, res.height), label: r.label };
-      }, DEFAULT_GRAPHICS_RESOLUTION),
+      productionStage((pool ?? []).map((g) => templateForSavedGraphic(g, library))),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [poolResolutionKey, library],
   );

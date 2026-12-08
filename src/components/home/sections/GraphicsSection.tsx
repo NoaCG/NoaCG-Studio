@@ -133,7 +133,10 @@ export default function GraphicsSection({
   const types = useMemo(() => {
     // Kinds, not raw types: an imported OGraf package is its own chip (model/foreignPackage.ts).
     const counts = new Map<string, number>();
-    for (const g of graphics) counts.set(libraryKind(g), (counts.get(libraryKind(g)) ?? 0) + 1);
+    for (const g of graphics) {
+      const kind = libraryKind(g);
+      counts.set(kind, (counts.get(kind) ?? 0) + 1);
+    }
     return [...counts].sort((a, b) => b[1] - a[1] || typeLabel(a[0]).localeCompare(typeLabel(b[0])));
   }, [graphics]);
   // A TYPE CHIP CANNOT OUTLIVE ITS OWN STRIP. The chips are derived from what is left after the

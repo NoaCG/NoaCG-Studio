@@ -562,13 +562,19 @@ test('#791: a package laid out at 1080p fits a 720p layer whole, and is an "OGra
 
   // 1920x1080 onto 1280x720: two thirds, no offset, so the canvas covers the layer exactly.
   const fit = output.foreignFit(at(1920, 1080), { width: 1280, height: 720 });
-  assert.deepEqual(fit, { width: 1920, height: 1080, k: 2 / 3, x: 0, y: 0 });
+  assert.deepEqual(fit, { width: 1920, height: 1080, k: 2 / 3, x: 0, y: 0, pivot: 1 });
   assert.equal(fit.width * fit.k, 1280);
   assert.equal(fit.height * fit.k, 720);
   // Another aspect is centred, never stretched; the stage's own size and no size are no fit.
-  assert.deepEqual(output.foreignFit(at(1440, 1080), { width: 1920, height: 1080 }), { width: 1440, height: 1080, k: 1, x: 240, y: 0 });
+  assert.deepEqual(output.foreignFit(at(1440, 1080), { width: 1920, height: 1080 }), { width: 1440, height: 1080, k: 1, x: 240, y: 0, pivot: 1 });
   assert.equal(output.foreignFit(at(1920, 1080), { width: 1920, height: 1080 }), null);
   assert.equal(output.foreignFit({}, { width: 1280, height: 720 }), null);
+  // The picture follows the stated canvas even when an older entry recorded the default; the pivot
+  // the adjust tools give in that recorded canvas is mapped onto it. No stated canvas, no fit.
+  const old = output.foreignFit(at(1280, 720), { width: 1920, height: 1080 }, { width: 1920, height: 1080 });
+  assert.deepEqual([old.width, old.k, old.pivot], [1280, 1.5, 1280 / 1920]);
+  assert.match(output.fittedTransform(old, { dx: 0, dy: 0, s: 0.5, ox: 960, oy: 540 }), /^translate\(960px, 540px\)/);
+  assert.equal(output.foreignFit({}, { width: 1280, height: 720 }, { width: 1920, height: 1080 }), null);
 
   // With an adjustment the pivot is carried through the fit: the matrix equals the fit followed by
   // the adjustment about the fitted pivot (playout adjustments AC-10, unchanged for unfitted frames).
@@ -588,4 +594,14 @@ test('#791: a package laid out at 1080p fits a 720p layer whole, and is an "OGra
   assert.equal(libraryKind({ type: template.type, template }), 'ograf-package');
   assert.equal(graphicKindLabel(libraryKind({ type: template.type, template })), 'OGraf package');
   assert.equal(libraryKind({ type: 'lower-third', template: {} }), 'lower-third');
+
+  // The stage is sized by NoaCG graphics only: a 4K package is fitted down, never enlarges it.
+  const stageOf = (templates) => {
+    const s = model.productionStage(templates);
+    return [s.width, s.height];
+  };
+  const fourK = { resolution: { width: 3840, height: 2160, label: '' }, foreign: template.foreign };
+  assert.deepEqual(stageOf([]), [1920, 1080]);
+  assert.deepEqual(stageOf([fourK]), [1920, 1080]);
+  assert.deepEqual(stageOf([fourK, { resolution: fourK.resolution }]), [3840, 2160]);
 });

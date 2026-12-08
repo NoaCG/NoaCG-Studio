@@ -21,6 +21,7 @@
 
 import { hostTagFor, ografHostDocument, OGRAF_CALL_TIMEOUT_MS, OGRAF_PORT_TYPE, type OgrafCall } from '../control/ografHost';
 import type { ControlMessage } from '../control/controlModel';
+import type { AppearanceFrame } from '../control/cueAdjust';
 import { ografCallFor } from '../control/ografContract';
 import { ografOk, ografStepAfter, ografStepFor, type OgrafStepAt, type OgrafStepOp } from '../control/ografSteps';
 import type { Resolution } from '../model/types';
@@ -37,6 +38,9 @@ export interface ForeignOgrafSpec {
   manifest: unknown;
   /** The data `load()` starts from (typed values stay typed). */
   data?: Record<string, unknown>;
+  /** The canvas the library entry records for the package (its template's resolution), the one
+   *  the operator's adjustments are measured in. Absent, the manifest's stated size. */
+  canvas?: Resolution;
 }
 
 /** What a Graphic answered, as far as the page will believe it. */
@@ -150,24 +154,29 @@ export interface ForeignFit {
   k: number;
   x: number;
   y: number;
+  /** Canvas pixels per pixel of the entry's recorded canvas, in which the adjust tools give the
+   *  pivot: 1 unless an entry imported before its size was recorded carries the default. */
+  pivot: number;
 }
 
-export function foreignFit(manifest: unknown, stage: Resolution): ForeignFit | null {
+export function foreignFit(manifest: unknown, stage: Resolution, canvas?: Resolution): ForeignFit | null {
+  // The picture follows the size the package states. The adjust tools measure in the entry's
+  // recorded canvas, which an entry imported before the size was recorded has as the default.
   const size = statedSize(manifest);
   if (!size || (size.width === stage.width && size.height === stage.height)) return null;
   const k = Math.min(stage.width / size.width, stage.height / size.height);
-  return { ...size, k, x: (stage.width - size.width * k) / 2, y: (stage.height - size.height * k) / 2 };
+  return { ...size, k, x: (stage.width - size.width * k) / 2, y: (stage.height - size.height * k) / 2, pivot: canvas ? size.width / canvas.width : 1 };
 }
 
 /** The frame transform of a fitted package with the operator's place and size over it
  *  (control/cueAdjust.ts `frameCss`: `translate(dx,dy) scale(s)` about the pivot ox,oy, given in
  *  the package's own canvas). The fit is applied first; the pivot is carried through it, so the
  *  adjustment scales about the same point of the picture as on an unfitted frame. Origin `0 0`. */
-export function fittedTransform(fit: ForeignFit, frame?: { dx: number; dy: number; s: number; ox: number; oy: number } | null): string {
+export function fittedTransform(fit: ForeignFit, frame?: AppearanceFrame | null): string {
   const base = `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})`;
   if (!frame) return base;
-  const ox = fit.x + fit.k * frame.ox;
-  const oy = fit.y + fit.k * frame.oy;
+  const ox = fit.x + fit.k * fit.pivot * frame.ox;
+  const oy = fit.y + fit.k * fit.pivot * frame.oy;
   return `translate(${ox}px, ${oy}px) translate(${frame.dx}px, ${frame.dy}px) scale(${frame.s}) translate(${-ox}px, ${-oy}px) ${base}`;
 }
 
@@ -178,7 +187,7 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
   const manifest = (typeof spec.manifest === 'object' && spec.manifest !== null ? spec.manifest : {}) as Record<string, unknown>;
   const main = typeof manifest.main === 'string' && manifest.main ? manifest.main : 'graphic.mjs';
   const id = typeof manifest.id === 'string' ? manifest.id : spec.key;
-  const fit = foreignFit(manifest, resolution);
+  const fit = foreignFit(manifest, resolution, spec.canvas);
   const canvas = fit ? { width: fit.width, height: fit.height } : { width: resolution.width, height: resolution.height };
   const suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
   const html = ografHostDocument({

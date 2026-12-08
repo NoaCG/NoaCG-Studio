@@ -20,7 +20,8 @@
 // Runtime imports carry `.ts`, so Node loads it beside control/takeBlockers.ts with no resolver
 // (and it decodes its own data URLs for the same reason: assets/assetUtils.ts does not).
 
-import type { AssetFile, SpxTemplate } from './types';
+import type { AssetFile, Resolution, SpxTemplate } from './types';
+import { DEFAULT_GRAPHICS_RESOLUTION } from './projectFormat.ts';
 import { readOgrafDeclared } from './ografTyped.ts';
 import { audioHash } from '../assets/audioHash.ts';
 
@@ -133,6 +134,19 @@ export function statedFormat(manifest: unknown): { width: number; height: number
   const size = statedSize(manifest);
   const fps = idealOf(firstRequirement(manifest)?.frameRate, 240, false);
   return size && fps ? { ...size, fps } : null;
+}
+
+/** THE PRODUCTION'S STAGE: big enough for every NoaCG graphic, which renders 1:1 inside it (the
+ *  output page then scales the stage to its window), and never smaller than the default. An
+ *  imported package does not size it: its frame is fitted onto whatever stage it gets
+ *  (output/foreignOgraf.ts), so a package laid out at 4K cannot shrink every other graphic on air.
+ *  The output payload, the production page's monitors and every file that quotes the size derive
+ *  it here, so none of them can disagree with what the renderer paints. */
+export function productionStage(templates: Pick<SpxTemplate, 'resolution' | 'foreign'>[]): Resolution {
+  return templates.reduce<Resolution>(
+    (r, t) => (isForeignGraphic(t) ? r : { width: Math.max(r.width, t.resolution.width), height: Math.max(r.height, t.resolution.height), label: r.label }),
+    DEFAULT_GRAPHICS_RESOLUTION,
+  );
 }
 
 /** The kind a library row, filter chip or rundown cue names: an imported package is an

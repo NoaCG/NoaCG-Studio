@@ -712,7 +712,7 @@ export function createOutputStage(
   const attach = (key: string, layer: number, spec: OutputGraphicSpec, base: string, was: string | undefined, again = false): boolean => {
     // `load()` starts from the defaults its schema declares, so a Graphic that builds itself from
     // its data in `load()` has what its manifest says it starts with; a cue's values follow on Take.
-    if (!mountSpec({ key, layer, packageBase: base, manifest: spec.ograf?.manifest, data: ografLoadData(spec.ograf?.manifest) }, again)) return false;
+    if (!mountSpec({ key, layer, packageBase: base, manifest: spec.ograf?.manifest, data: ografLoadData(spec.ograf?.manifest), canvas: spec.resolution }, again)) return false;
     servedFrom.set(key, { layer, spec, base });
     lost.delete(key);
     sentCall.delete(key);

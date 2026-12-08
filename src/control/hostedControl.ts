@@ -34,7 +34,7 @@ import { lookImportedFace, withLookFaceIn } from './productionLook';
 // The library->air gate (docs/ARCHITECTURE.md §3, control -> validation): publishing is the
 // boundary where a library draft becomes something a renderer trusts.
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
-import { isForeignGraphic, verifyForeignPackage } from '../model/foreignPackage';
+import { isForeignGraphic, productionStage, verifyForeignPackage } from '../model/foreignPackage';
 import { joinNameCandidates, joinShortUrl } from './joinName';
 import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, logTopic, oidOf, readCommandFrame, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
@@ -555,20 +555,14 @@ export async function buildOutputPayload(
    *  Absent, no cue carries either. */
   publishedOf?: CuePublished,
 ): Promise<OutputPayload> {
-  const graphics: OutputGraphicSpec[] = await Promise.all(show.graphics.map((g) => graphicSpec(g, templateForSavedGraphic(g, library))));
+  const templates = show.graphics.map((g) => templateForSavedGraphic(g, library));
+  const graphics: OutputGraphicSpec[] = await Promise.all(show.graphics.map((g, i) => graphicSpec(g, templates[i])));
   // The production look's imported face rides once, with the first graphic, on or off: a look sent
   // and then turned off stays on air until the next Take, and a reload restores it (productionLook.ts).
   const lookFace = lookImportedFace(show);
   if (lookFace) graphics.splice(0, graphics.length, ...withLookFaceIn(graphics, lookFace.asset));
-  // The stage: big enough for every graphic (they render 1:1 inside it, the page scales it).
-  const resolution = graphics.reduce<Resolution>(
-    (r, g) => ({
-      width: Math.max(r.width, g.resolution.width),
-      height: Math.max(r.height, g.resolution.height),
-      label: r.label,
-    }),
-    DEFAULT_GRAPHICS_RESOLUTION,
-  );
+  // The stage: big enough for every NoaCG graphic; an imported package is fitted onto it.
+  const resolution = productionStage(templates);
   const cues = outputCuesOf(show, publishedOf);
   const itemById = new Map((show.playoutItems ?? []).map((i) => [i.id, i] as const));
   const playout = loadPlayoutSettings();

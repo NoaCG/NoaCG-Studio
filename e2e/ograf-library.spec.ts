@@ -8,7 +8,7 @@
 // covers: src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/export/registry.ts
 // covers: src/components/wizard/import/{ImportDesignStep.tsx,drop.ts}, src/components/ExportSurface.tsx
 // covers: e2e/fixtures/ograf-library/**
-// covers: src/output/foreignOgraf.ts, src/components/home/{GraphicRow.tsx,CueRundown.tsx}, src/components/home/sections/GraphicsSection.tsx
+// covers: src/output/foreignOgraf.ts, src/output/stage.ts, src/components/home/{GraphicRow.tsx,CueRundown.tsx}, src/components/home/sections/GraphicsSection.tsx
 // covers: src/components/wizard/steps/EntryStep.tsx
 //
 // FROM HOME TO A 720P OUTPUT (#791), the fourth test: a package written for the test in a third
@@ -475,13 +475,14 @@ test('from Home a stranger\'s 1080p package is an OGraf package in the library a
   });
   expect(laidOut).toEqual({ w: 1920, h: 1080, frame: [0, 0, 1920, 1080] });
   // Outside, that canvas covers the 1280x720 layer exactly.
-  const box = await page.locator('iframe[title="fit"]').evaluate((el) => {
+  const frameBox = () => page.locator('iframe[title="fit"]').evaluate((el) => {
     const r = el.getBoundingClientRect();
     return [r.left, r.top, r.width, r.height];
   });
-  expect(box).toEqual([0, 0, 1280, 720]);
+  expect(await frameBox()).toEqual([0, 0, 1280, 720]);
 
   // Take: every corner of the picture shows its own colour, 80px squares at the output's corners.
+  const CORNERS = ['255,0,0', '0,255,0', '0,0,255', '255,255,0'];
   const take = (msg: unknown) => page.evaluate((m) => (window as unknown as { __stage: { apply(g: string, m: unknown): void } }).__stage.apply('fit', m), msg);
   await take({ t: 'play' });
   await expect(inner.locator('.frame')).toHaveAttribute('data-on', 'true');
@@ -507,12 +508,19 @@ test('from Home a stranger\'s 1080p package is an OGraf package in the library a
   };
   const on = await corners();
   expect(on.size).toEqual([1280, 720]);
-  expect(on.inside).toEqual(['255,0,0', '0,255,0', '0,0,255', '255,255,0']);
-  for (const c of on.outside) expect(['255,0,0', '0,255,0', '0,0,255', '255,255,0']).not.toContain(c);
+  expect(on.inside).toEqual(CORNERS);
+  for (const c of on.outside) expect(CORNERS).not.toContain(c);
+
+  // The operator's size over the fit: half size about the canvas centre stays centred on the
+  // output, and taking the adjustment away puts the plain fit back, not the unfitted frame.
+  await take({ t: 'update', data: {}, appearance: { v: 1, frame: { dx: 0, dy: 0, s: 0.5, ox: 960, oy: 540 } } });
+  await expect.poll(frameBox).toEqual([320, 180, 640, 360]);
+  await take({ t: 'update', data: {}, appearance: { v: 1 } });
+  await expect.poll(frameBox).toEqual([0, 0, 1280, 720]);
 
   // Out: the package leaves, and nothing of it stays in the picture.
   await take({ t: 'stop' });
   await expect(inner.locator('.frame')).toHaveAttribute('data-on', 'false');
   const off = await corners();
-  for (const c of off.inside) expect(['255,0,0', '0,255,0', '0,0,255', '255,255,0']).not.toContain(c);
+  for (const c of off.inside) expect(CORNERS).not.toContain(c);
 });
