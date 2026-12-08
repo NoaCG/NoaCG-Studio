@@ -205,7 +205,7 @@ test('a subset run names its files for the run-integrity check; a full run names
   assert.ok(!filter.test('/repo/e2e/ai-more-control.spec.ts'));
   // And the spawn shell hands that filter to Playwright unchanged.
   if (process.platform !== 'win32') {
-    const echoed = spawnSync(`printf %s ${shellArg(suite.args[2])}`, { shell: true, encoding: 'utf8' }).stdout;
+    const echoed = spawnSync(`printf %s ${shellArg(suite.args[2])}`, { shell: true, encoding: 'utf8', windowsHide: true }).stdout;
     assert.equal(echoed, suite.args[2]);
   }
 });
