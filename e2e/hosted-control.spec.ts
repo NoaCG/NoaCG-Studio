@@ -78,8 +78,10 @@ test('a saved graphic carries its entries into the show it is added to', async (
   expect(panel[0].entries.map((e) => e.label)).toEqual(['Anna Andersson', 'Michael Smith']);
   expect(panel[0].entries[0].values.f1).toBe('Presenter');
   // Never the template payload, and not its script either (#2667): the payload carries both, and
-  // repeating the script here nearly doubled the publish write.
-  expect(Object.keys(panel[0])).toEqual(['name', 'fields', 'images', 'entries', 'dataRows']);
+  // repeating the script here nearly doubled the publish write. `typedSchema` is null for a graphic
+  // that takes no typed data: the server's typed follow reads it (migration 0143).
+  expect(Object.keys(panel[0])).toEqual(['name', 'fields', 'typedSchema', 'images', 'entries', 'dataRows']);
+  expect(panel[0].typedSchema).toBeNull();
 });
 
 test('a production dataset publishes the rows its graphics can load', async ({ page }) => {
