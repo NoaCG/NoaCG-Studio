@@ -12,7 +12,7 @@
 // an SpxValidator (src/ai/provider.ts), the same seam the video harness uses.
 
 import { composeDocument } from '../preview/composeDocument';
-import { ANIM_DECLARATION, parseAnimData } from '../blocks/animData';
+import { ANIM_DECLARATION, parseAnimData, type AnimStep } from '../blocks/animData';
 import { allOperatorArrows, allTimelines, type OperatorArrow } from '../blocks/animMachine';
 import { detectPrefix } from '../model/structure';
 import type { SpxTemplate } from '../model/types';
@@ -109,6 +109,8 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const TIME_SCALE = 20;
 /** Real-time wait that equals TIME_SCALE× that much animation time. */
 const SETTLE_MS = 300;
+/** How long the second Take has to show again what the first showed (bench-replay-state). */
+const REPLAY_STATE_BUDGET_MS = 1000;
 /** How long the on-air check keeps looking before calling a graphic invisible. Generous on
  *  purpose: it costs nothing when the graphic is already up (the poll returns immediately),
  *  and it is what keeps a starved rAF from being reported as a broken entrance. */
@@ -312,6 +314,31 @@ export function collectLeaves(win: Window): Element[] {
   return leaves;
 }
 
+/** The visible leaves as what a viewer reads: each text leaf's own words, each image's source.
+ *  Only leaves on the canvas: a layer slid out of the frame is drawn, but nobody sees it. */
+function visibleLeaves(win: Window, moving: Element[], canvas: DOMRect): { el: Element; sig: string }[] {
+  return collectLeaves(win).filter((el) => !isExempt(el, moving) && intersection(el.getBoundingClientRect(), canvas) > 0).map((el) => ({
+    el,
+    sig: el.tagName === 'IMG'
+      ? `image ${(el as HTMLImageElement).getAttribute('src') ?? ''}`
+      : [...el.childNodes]
+          .filter((n) => n.nodeType === Node.TEXT_NODE)
+          .map((n) => n.textContent ?? '')
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim(),
+  }));
+}
+
+/** What the first Take showed that is gone now: a leaf whose own element is no longer visible
+ *  and whose words are nowhere on screen. The element keeps a clock whose time moved on; the
+ *  words keep a runtime that rebuilt its rows. */
+function goneSince(before: { el: Element; sig: string }[], now: { el: Element; sig: string }[]): string[] {
+  const els = new Set(now.map((l) => l.el));
+  const sigs = new Set(now.map((l) => l.sig));
+  return [...new Set(before.filter((l) => !els.has(l.el) && !sigs.has(l.sig)).map((l) => l.sig))];
+}
+
 /** An element that owns text (a non-empty direct text node) or is a content image. */
 function isTextOrImage(el: Element): boolean {
   if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') return false;
@@ -360,16 +387,25 @@ function drawsNoTextOrImage(win: Window): boolean {
  *  label and pass under it every lap, which is the construction, not a defect. Exported for the
  *  occlusion calibration, same reason as `collectLeaves`. */
 export function dynamicsRoots(template: SpxTemplate, win: Window): Element[] {
+  // Every timeline the graphic can play, branch states included — a branch's measured motion
+  // travels off-canvas by design just as a default-path step's does.
+  return timelineTargets(template, win, (step) => (step.dynamics ?? []).flatMap((d) => (d.target ? [d.target] : [])));
+}
+
+/** Targets of looping tracks (`loops`, in any timeline): a blink or a pulse that runs forever. */
+function loopRoots(template: SpxTemplate, win: Window): Element[] {
+  return timelineTargets(template, win, (step) => Object.keys(step.loops ?? {}));
+}
+
+/** The elements the selectors `pick` names, across every timeline the graphic can play. */
+function timelineTargets(template: SpxTemplate, win: Window, pick: (step: AnimStep) => string[]): Element[] {
   const data = parseAnimData(template.js);
   if (!data) return [];
   const roots: Element[] = [];
-  // Every timeline the graphic can play, branch states included — a branch's measured motion
-  // travels off-canvas by design just as a default-path step's does.
   for (const step of allTimelines(data)) {
-    for (const d of step.dynamics ?? []) {
-      if (!d.target) continue;
+    for (const selector of pick(step)) {
       try {
-        win.document.querySelectorAll(d.target).forEach((el) => roots.push(el));
+        win.document.querySelectorAll(selector).forEach((el) => roots.push(el));
       } catch {
         /* an exotic selector - leave it to the author */
       }
@@ -1232,6 +1268,12 @@ export async function benchTemplateRuntime(
       );
     }
     await wait(SETTLE_MS);
+    // What the first Take shows, before any Next: the replay check below holds the second Take
+    // to it (goneSince says what counts as gone).
+    // Layers that move or change on their own (a crawl, a roll, a looping blink) are left out:
+    // they show something else at any later moment by design.
+    const moving = [...exempt, ...loopRoots(template, win)];
+    const firstTake = visibleLeaves(win, moving, canvasRect);
 
     const presses = Math.max(0, (parseInt(template.settings.steps, 10) || 1) - 1);
     phase = 'next';
@@ -1418,6 +1460,29 @@ export async function benchTemplateRuntime(
             'the entrance so the graphic replays cleanly (a leaked exit end-state is the usual cause).',
         ),
       );
+    } else if (presses > 0) {
+      // On air is not the same on-air state. The walk above pressed every Next before Out, so a
+      // layer a step hid is still hidden here unless the Take puts it back, and Take does not
+      // undo what a step left (contract 5e). Until 2026-12 this phase only asked whether
+      // anything was visible, and passed a judging graphic whose second Take aired empty
+      // score slots (#3212). Only a graphic with steps: with no Next there is no step to leave
+      // anything behind, and what a one-step graphic changes on its own (a ticker turning to
+      // its next item) is its design.
+      // Polled, not sampled once: a staggered entrance on a starved frame clock is still drawing
+      // its later rows at any fixed moment, and a correct graphic answers on the first read.
+      let missing: string[] = [];
+      await waitFor(() => (missing = goneSince(firstTake, visibleLeaves(win, moving, canvasRect))).length === 0, REPLAY_STATE_BUDGET_MS);
+      if (missing.length > 0) {
+        warnings.push(
+          issue(
+            'bench-replay-state',
+            'After every step, Out and a second Take, the graphic no longer shows what the first '
+              + `Take showed: ${missing.slice(0, 4).map((sig) => `"${sig}"`).join(', ')}${missing.length > 4 ? ', ...' : ''}. `
+              + 'Take does not undo what a step left. Put each layer back at the start of the first '
+              + 'step (a keyframe at time 0, or a call that resets it).',
+          ),
+        );
+      }
     }
 
     // ── Stress: double-length text must survive (the #1 rejection reason, mechanical) ──
