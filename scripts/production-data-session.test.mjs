@@ -451,6 +451,37 @@ test('dropped held edits are said in one note, and a fresh edit made on top of a
   assert.equal(t.calls.notes.filter((n) => n.includes('longer than a day')).length, 1, 'said once');
 });
 
+test('held edits made far apart still go as one write when they fold', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 1 });
+  t.clock.at += 10 * 60_000;
+  t.data.setLiveData({ home: 1, away: 2 });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { home: 1, away: 2 }, 'prod-1']]);
+});
+
+test('an edit that waited a day behind one the server did not answer is dropped on the retry; the one sent is not', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 1 });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  t.data.setLiveData({ home: 1, away: 2 });
+  t.answers.patches[0].reject(Object.assign(new Error('timeout'), { status: 503 }));
+  await flush();
+  assert.equal(t.calls.fetched.length, 2, 'the key read and the failure each read the tree');
+  t.clock.at += DAY;
+  await t.tick(1);
+  assert.deepEqual(t.calls.patched[1], ['key-1', { home: 1 }, 'prod-1'], 'the edit already sent goes again');
+  assert.deepEqual(t.calls.notes.slice(-1), ['1 Data edit not saved: held longer than a day.']);
+  assert.equal(t.calls.fetched.length, 3, 'the tree is read again, so the dropped value leaves the screen');
+  t.answers.patches[1].resolve({ home: 1 });
+  await flush();
+  assert.equal(t.calls.patched.length, 2, 'the old edit behind it is not sent');
+});
+
 test('a real "no key" puts the held edits onto the stored local tree, on screen and saved alike (#3186)', async () => {
   const t = setup({ local: { 'prod-1': { home: 9, away: 2 } } });
   t.data.published('slug-1');

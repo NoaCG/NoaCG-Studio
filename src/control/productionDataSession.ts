@@ -263,16 +263,23 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
    *  edit can depend on it (a branch removed, then written again); the drain tries again after a
    *  wait, and edits made meanwhile join. One the server refused is said and dropped, as any edit
    *  is when the key is known, so it never holds the good ones back. Held edits older than a day
-   *  are dropped as the drain starts (not on its retries: an unanswered edit may have landed). */
+   *  are dropped before each try, except the one at the front on a retry: it was sent, and may
+   *  have landed. */
   const sendHeld = async (from: number, key: string) => {
     if (from !== mode || !session.alive()) return;
-    if (!draining) dropStale();
+    const retrying = draining;
+    // The key read reads the tree right after this starts; a retry reads it here, once the edit
+    // going has its number, so the screen loses the dropped values.
+    let reread = dropStale(retrying ? 1 : 0) && retrying;
     draining = true;
     while (heldEdits.length > 0 && from === mode && session.alive()) {
       const shown = withHeld(part.get().liveData);
       const [edit, ...rest] = heldEdits;
       heldEdits = rest;
-      const outcome = await ownerPatch(from, key, edit.patch, shown);
+      const sent = ownerPatch(from, key, edit.patch, shown);
+      if (reread) void refresh();
+      reread = false;
+      const outcome = await sent;
       if (outcome !== 'unanswered') {
         if (outcome === 'landed') drainWait = 0;
         continue;
@@ -288,23 +295,33 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
 
   /** Drop the held edits older than a day, and every later one written on top of a dropped one
    *  (it does not fold into it: a branch removed, then written again), since alone it would merge
-   *  into a tree the operator never saw. Said in one note. */
-  const dropStale = () => {
+   *  into a tree the operator never saw. Said in one note. The `kept` edits at the front are not
+   *  looked at. The rest then fold where they can, so they go as few writes as before. Answers
+   *  whether any was dropped. */
+  const dropStale = (kept: number): boolean => {
     const dropped: JsonObject[] = [];
     let old = 0;
-    heldEdits = heldEdits.filter((edit) => {
+    heldEdits = heldEdits.filter((edit, i) => {
+      if (i < kept) return true;
       const stale = now() - edit.at > HELD_EDIT_MAX_AGE_MS;
       if (!stale && dropped.every((d) => foldsInto(d, edit.patch))) return true;
       if (stale) old += 1;
       dropped.push(edit.patch);
       return false;
     });
-    if (dropped.length === 0) return;
+    heldEdits = heldEdits.reduce<typeof heldEdits>((out, edit, i) => {
+      const last = out[out.length - 1];
+      return i >= kept && last && out.length > kept && foldsInto(last.patch, edit.patch)
+        ? [...out.slice(0, -1), { patch: composePatch(last.patch, edit.patch), at: last.at }]
+        : [...out, edit];
+    }, []);
+    if (dropped.length === 0) return false;
     const edits = (n: number) => `${n} Data ${n === 1 ? 'edit' : 'edits'}`;
     const onTop = dropped.length - old;
     io.note(onTop === 0
       ? `${edits(old)} not saved: held longer than a day.`
       : `${edits(dropped.length)} not saved: ${old} held longer than a day, ${onTop} made on top of ${old === 1 ? 'it' : 'them'}.`);
+    return true;
   };
 
   /** An unpublished production's tree change: this page's tree and localStorage, at once. */
