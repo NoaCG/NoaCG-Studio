@@ -2156,11 +2156,10 @@ async function sendControlVerbOnce(opts: {
     // WHILE THE PAGE BOOTS (#3182) its follow has not joined, so nothing hears that row in time: a
     // press the boot held, that left and is still held, has the rows after the resolve read into the
     // page once, as a landed one would, before it is told it failed. Bounded by one attempt's
-    // deadline; past it, or once the follow has caught up, the page settles it as above.
-    const failure = e as { stopped?: boolean; sent?: unknown };
-    const left = !(failure.stopped && Array.isArray(failure.sent));
+    // deadline; past it, or once the follow has caught up, the page settles it as above. A press the
+    // operator stopped is answered at once, as before.
     let readNow = false;
-    if (left && bootHeld && showId && fastRoadHeld(showId) && !wire.some((item) => heard.has(item.msg))) {
+    if (!(e as { stopped?: boolean }).stopped && bootHeld && showId && fastRoadHeld(showId) && !wire.some((item) => heard.has(item.msg))) {
       const mine = new Set(wire.map((item) => oidOf(item.msg)).filter((oid) => oid !== null));
       readNow = (await heldRowsRead(showId, ATTEMPT_TIMEOUT_MS)).some((msg) => mine.has(oidOf(msg) ?? ''));
     }

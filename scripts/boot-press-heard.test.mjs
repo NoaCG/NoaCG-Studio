@@ -1,4 +1,4 @@
-// guards: src/control/hostedControl.ts, src/control/commandRoads.ts, src/control/sessionWire.ts
+// guards: src/control/hostedControl.ts, src/control/commandRoads.ts, src/control/sessionWire.ts, src/control/failedSends.ts, src/control/seqSend.ts
 //
 // A PRESS ABANDONED WHILE THE PAGE BOOTS, THAT THE SERVER COMMITTED ANYWAY (#3182). From the resolve's
 // answer until the follow has caught up, the boot holds the fast road (commandRoads.ts
@@ -86,12 +86,15 @@ function backend(onSend = () => {}) {
 
 /** A Take of G made while the boot holds the fast road, with `read` as the boot's read of the rows
  *  after the resolve. How it ended, and how long that took from the press. */
-async function bootTake(read, { releaseAt } = {}) {
+async function bootTake(read, { releaseAt, stopAt } = {}) {
   const m = await load();
   let release = () => {};
   const sent = backend((n) => {
     if (n === releaseAt) release();
+    // As Stop sending ends it (failedSends.ts `stoppedError`).
+    if (n === stopAt) stopper.abort(Object.assign(new Error('stopped'), { unanswered: true, stopped: true }));
   });
+  const stopper = new AbortController();
   assert.equal((await m.controlShowBySlug(SLUG)).ok, true);
   const reads = [];
   release = m.holdFastRoad(SHOW, () => {
@@ -99,12 +102,12 @@ async function bootTake(read, { releaseAt } = {}) {
     return read(sent);
   });
   const t0 = Date.now();
-  const outcome = await m.sendControlVerb({ slug: SLUG, showId: SHOW, items: [{ graphic: 'G', msg: { t: 'play' } }] }).then(
+  const outcome = await m.sendControlVerb({ slug: SLUG, showId: SHOW, items: [{ graphic: 'G', msg: { t: 'play' } }], ...(stopAt ? { stop: stopper.signal } : {}) }).then(
     (value) => ({ landed: true, value }),
     (error) => ({ landed: false, error }),
   );
   release();
-  assert.ok(sent.length > 1, 'sent again while unanswered');
+  if (!stopAt) assert.ok(sent.length > 1, 'sent again while unanswered');
   assert.ok(sent.every((items) => items.every((item) => !item.fast)), 'held off the fast road');
   return { ...outcome, reads, took: Date.now() - t0, endedAt: Date.now() };
 }
@@ -135,7 +138,9 @@ test('a boot read that does not come back in time leaves the press reported fail
   });
   assert.equal(r.landed, false);
   assert.equal(r.reads.length, 1);
-  assert.ok(r.endedAt - failedAt < 2_500, `waited ${r.endedAt - failedAt} ms for the read`);
+  // One attempt's deadline (ATTEMPT_TIMEOUT_MS, 1.5 s), no longer.
+  const waited = r.endedAt - failedAt;
+  assert.ok(waited >= 1_400 && waited < 2_500, `waited ${waited} ms for the read`);
 });
 
 test('once the follow has caught up (the hold released), an abandoned press reads nothing and fails as before', async () => {
@@ -143,4 +148,11 @@ test('once the follow has caught up (the hold released), an abandoned press read
   assert.equal(r.reads.length, 0, 'no read once the follow hears the log');
   assert.equal(r.landed, false);
   assert.equal(r.error.aired, false);
+});
+
+test('a press the operator stopped while it was out is answered at once, with no read', async () => {
+  const r = await bootTake(committed, { stopAt: 1 });
+  assert.equal(r.landed, false);
+  assert.equal(r.error.stopped, true);
+  assert.equal(r.reads.length, 0);
 });
