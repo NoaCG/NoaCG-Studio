@@ -6,6 +6,7 @@ import type { ImportedTemplateResult } from '../../../model/importTemplate';
 import { declaredFieldLabels, readForeignPackage } from '../../../model/foreignPackage';
 import { resolveShowName, type Show } from '../../../model/shows';
 import { librarySaveEffect, type LibraryNameEntry } from '../../../model/library';
+import { poolPlacement } from '../../../model/poolIdentity';
 import type { ReimportItem } from '../../../templates/importedDesign/reimport';
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { isRenderConfigured } from '../../../render/config';
@@ -14,6 +15,9 @@ import { draftResolution, type WizardDraft, behaviourSummary } from '../draft';
 
 import { BetaFeedbackButton } from '../../feedback/BetaFeedback';
 import WizardConfirm from '../WizardConfirm';
+
+/** The link of a library record the press has not minted yet: no pool copy carries it. */
+const NOT_YET_SAVED = 'not-yet-saved';
 
 /**
  * The operator fields `from` carries that `keeping` has no field for, by their TITLES.
@@ -314,20 +318,25 @@ export default function FinishStep({
   // ONE call (model/library.ts `librarySaveEffect`) answers it, and the save makes the same
   // call, so the sentences below cannot promise something the write does not do.
   const effect = librarySaveEffect(libraryIndex, graphicName, madeId);
-  // The production already holds this graphic, so this press REPLACES it rather than adding a
-  // second (model/poolIdentity.ts `poolPlacement`: the copy linked to the record being written,
-  // else one of this name that no other record owns; the pool entry's id stays so its cues
-  // survive). It is the ordinary case for anyone who walked back into the wizard to change one
-  // thing, and a confirmation that said "adding" would be lying to exactly the reader this
-  // dialog was built for.
+  // WHERE THE PRESS PUTS IT IN THE PRODUCTION, asked of the rule the write itself uses
+  // (model/poolIdentity.ts `poolPlacement`, through shows.ts `addGraphicToShow`), so the dialog
+  // cannot predict a different pool than the press makes. Usually it REPLACES the copy the
+  // production already holds (anyone who walked back in to change one thing), and the pool
+  // entry's id stays so its cues survive. The production's own picture graphic is never replaced
+  // by a same-named graphic: it moves to a free name and this one is added beside it (#1323).
+  // Every door saves to the library first, so the copy always carries a link: the record being
+  // written, or one not minted yet, which no pool copy can hold.
   const target = effect.targetId;
-  const replacedCopy =
-    (target ? pendingShow?.graphics.find((g) => g.graphicId === target) : undefined) ??
-    pendingShow?.graphics.find((g) => g.name === graphicName && (!g.graphicId || g.graphicId === target));
+  const placement = pendingShow
+    ? poolPlacement(pendingShow.graphics, { name: graphicName, type: 'blank', graphicId: target ?? NOT_YET_SAVED })
+    : null;
+  const replacedCopy = placement && placement.replace >= 0 ? pendingShow?.graphics[placement.replace] : undefined;
   const replacing = !!replacedCopy;
   // The name the production keeps for it: a replaced copy keeps its own, which differs from the
-  // field after the walk renamed its record.
-  const pooledAs = replacedCopy?.name ?? graphicName;
+  // field after the walk renamed its record; a name another graphic holds there takes a free one.
+  const pooledAs = placement?.name ?? graphicName;
+  // The production's own picture graphic, moved aside so this one can take the name.
+  const movedAside = placement?.rename ?? null;
   // A record ALREADY UNDER THIS NAME is replaced: the walk's own on a second press, or the one
   // the name means when this walk has made nothing. A rename is neither - it moves the walk's
   // record and leaves every other graphic alone.
@@ -620,6 +629,7 @@ export default function FinishStep({
               {replacing
                 ? 'The copy in the production is replaced. Its cues and its playout layer stay.'
                 : 'A copy joins the production, with its first cue ready to take.'}
+              {movedAside && <> Its picture graphic is renamed {movedAside.name}.</>}
               {replacing && strandedFields.length > 0 && (
                 <>
                   {' '}
