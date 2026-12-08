@@ -1,4 +1,4 @@
--- live-path change: control_typed_follow_write replaced with the same signature and grants; it now reads control_shows.panel and writes nothing for an envelope made for another schema than the published one
+-- live-path change: control_typed_follow_write replaced with the same signature and grants; before a write it reads control_shows.panel and writes nothing for an envelope made for another schema than the published one
 --
 -- A RE-IMPORT WITH A NEW SCHEMA STOPS THE SERVER'S TYPED FOLLOW (#3278, item 3).
 --
@@ -9,7 +9,8 @@
 -- into it, checked against the nodes in the old mark.
 --
 -- Every publish now writes each graphic's declared schema hash on its panel entry (`typedSchema`,
--- control/hostedControl.ts `buildPanelSpec`; null for a graphic that takes no typed data). Here the
+-- control/hostedControl.ts `buildPanelSpec`; null for a graphic that takes no typed data, no key
+-- for a declaration that build cannot read, such as a later version). Here the
 -- follow reads it: an entry whose `typedSchema` is not the envelope's schema writes nothing for
 -- that graphic, as a value its node refuses writes nothing. The mark needs no change, since the
 -- envelope already carries its schema.
@@ -22,8 +23,12 @@
 -- existing entry as it was) is followed as before.
 --
 -- Between a re-import and its publish the panel still names the old schema: the follow goes on
--- against the declaration the outputs render, and a page with unpublished graphic changes leaves
--- its own Takes unmarked (control/typedFollow.ts `drift`), so it follows them itself.
+-- against the declaration the outputs render. A Take made in that gap carries an envelope of the
+-- new schema, which the outputs do not render yet either; the server writes nothing for it until
+-- the publish lands, then follows it at the next tree write or beat (#3287).
+--
+-- COST. The panel is read only when a listed graphic owes a write, once per call: a call that owes
+-- nothing reads what 0139's did.
 --
 -- Revert: put back 0139's control_typed_follow_write. Pages keep writing `typedSchema`, which
 -- nothing else reads.
@@ -62,7 +67,7 @@ begin
       perform set_config('lock_timeout', v_lock, true);
       return 0;
     end if;
-    select s.data, s.bindings, s.panel into v_tree, v_bindings, v_panel from public.control_shows s where s.id = p_show;
+    select s.data, s.bindings into v_tree, v_bindings from public.control_shows s where s.id = p_show;
     for v_follow in
       select f.graphic, f.event_id from public.production_typed_follows f
        where f.show_id = p_show
@@ -84,10 +89,21 @@ begin
         update public.production_typed_follows f set event_id = v_base.id
          where f.show_id = p_show and f.graphic = v_follow.graphic;
       end if;
+      -- An output that read past this command and does not say it airs typed data did not take it.
+      v_report := v_live->v_follow.graphic;
+      if jsonb_typeof(v_report->'seq') = 'number' and v_base.seq is not null
+         and (v_report->>'seq')::bigint >= v_base.seq and not coalesce(v_report->'state' ? 'typed', false) then
+        continue;
+      end if;
+      v_env := public.control_typed_follow_values(v_base.msg, v_tree, v_bindings->v_follow.graphic);
+      if v_env is null then continue; end if;
       -- 0143: an envelope made for another schema than the graphic's published declaration is
       -- not written, as the page refuses it (`typedValuesFault`). The graphic stays listed, so a
       -- publish of the same schema again resumes it; an entry without the key (published by an
-      -- older build) is followed as before.
+      -- older build) is followed as before. The panel is read once, and only when a write is due.
+      if v_panel is null then
+        select coalesce(s.panel, '[]'::jsonb) into v_panel from public.control_shows s where s.id = p_show;
+      end if;
       v_entry := null;
       if jsonb_typeof(v_panel) = 'array' then
         select p.value into v_entry from jsonb_array_elements(v_panel) p
@@ -97,14 +113,6 @@ begin
          and v_entry->'typedSchema' is distinct from v_base.msg->'typed'->'schema' then
         continue;
       end if;
-      -- An output that read past this command and does not say it airs typed data did not take it.
-      v_report := v_live->v_follow.graphic;
-      if jsonb_typeof(v_report->'seq') = 'number' and v_base.seq is not null
-         and (v_report->>'seq')::bigint >= v_base.seq and not coalesce(v_report->'state' ? 'typed', false) then
-        continue;
-      end if;
-      v_env := public.control_typed_follow_values(v_base.msg, v_tree, v_bindings->v_follow.graphic);
-      if v_env is null then continue; end if;
       if v_recent is null then
         -- The cap as a send counts it (0130): the last 51 command rows, renderer reports aside,
         -- and the calling tree write's native rows still to come.

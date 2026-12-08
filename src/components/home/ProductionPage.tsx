@@ -1298,10 +1298,6 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   // ADOPTION (live-publishing O5, designs/G1.md section 5): once the production-copies switch is on.
   useCopyAdoption(show, authoringAllowed, setShows);
   const { unpublished: unpublishedChanges, due: publishDue, check: checkUnpublished } = usePublishDrift(show, publishedStamp?.g ?? null);
-  /** The outputs render something else than this page would publish: its typed Takes stay its own
-   *  (control/typedFollow.ts `drift`). */
-  const publishDriftRef = useRef(publishDue.drift);
-  publishDriftRef.current = publishDue.drift;
   // EXPECTED FOR THIS SESSION ONLY (playout-workflow-simplification D4): an output seen since this
   // page opened and then gone is lost, in red; yesterday's OBS is never expected today, so a page
   // opened before the studio is up stays quiet.
@@ -2171,7 +2167,6 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       published: publishedRef.current,
       serverFollows: typedServerFollows.current,
       optimistic: !!session.data.get().optimistic,
-      drift: publishDriftRef.current,
       declared: declaredOf(graphic),
     }),
     [session, declaredOf],

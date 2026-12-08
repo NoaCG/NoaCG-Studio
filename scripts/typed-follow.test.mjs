@@ -416,7 +416,7 @@ test('the mark: every declared field\'s node, the bounds and never the words; no
 
 test('a Take is handed to the server only published, with the probe answered and the page\'s tree settled', () => {
   const ok = { status: 'ok', typed: envelope({ title: 'Final', round: 2 }) };
-  const facts = { published: true, serverFollows: true, optimistic: false, drift: false, declared };
+  const facts = { published: true, serverFollows: true, optimistic: false, declared };
   assert.deepEqual(withServerFollow(ok, facts).follow, typedFollowMark(declared));
   assert.equal(withServerFollow(ok, { ...facts, published: false }), ok);
   assert.equal(withServerFollow(ok, { ...facts, serverFollows: false }), ok);
@@ -472,7 +472,7 @@ test('the mark keeps a declared field named __proto__ as its own node, so the se
 });
 
 test('the follow\'s own send is marked under the Take\'s conditions, so a graphic taken before the probe answered goes to the server', () => {
-  const facts = { published: true, serverFollows: true, optimistic: false, drift: false, declared };
+  const facts = { published: true, serverFollows: true, optimistic: false, declared };
   assert.deepEqual(serverFollowMark(facts), typedFollowMark(declared));
   assert.equal(serverFollowMark({ ...facts, published: false }), null);
   assert.equal(serverFollowMark({ ...facts, serverFollows: false }), null, 'a failed probe marks nothing');
@@ -536,8 +536,10 @@ const reimported = { v: 1, manifest: { ...manifest, schema: { ...manifest.schema
 test('re-import: the published schema is the one a Take\'s envelope carries, and another after a re-import with a new schema', () => {
   assert.equal(typedPublishedSchema({ v: 1, manifest }), envelope({}).schema, 'the server follows the Take\'s envelope');
   assert.notEqual(typedPublishedSchema(reimported), envelope({}).schema, 'the server stops for it once the re-import is published');
-  assert.equal(typedPublishedSchema({ v: 1, manifest: { ...manifest, schema: undefined } }), null, 'a graphic that takes no typed data any more');
+  const schemaless = Object.fromEntries(Object.entries(manifest).filter(([key]) => key !== 'schema'));
+  assert.equal(typedPublishedSchema({ v: 1, manifest: schemaless }), null, 'a graphic that takes no typed data any more');
   assert.equal(typedPublishedSchema(undefined), null, 'a native graphic: no envelope can be its');
+  assert.equal(typedPublishedSchema({ v: 2, manifest }), undefined, 'a declaration this build cannot read says nothing: a newer build may follow it');
 });
 
 test('re-import: a page on a graphic the server follows says the envelope was made for another version, and sends nothing', () => {
@@ -549,12 +551,4 @@ test('re-import: a page on a graphic the server follows says the envelope was ma
   p.pass();
   assert.deepEqual(p.refused, ['Results: This typed data was made for another version of its graphic.']);
   assert.deepEqual(p.sent, [], 'the marked command stays the server\'s; the page never writes for it');
-});
-
-test('re-import: a Take made while the outputs render an older publish stays the page\'s, and its next send after the publish hands it over', () => {
-  const ok = { status: 'ok', typed: envelope({ title: 'Final', round: 2 }) };
-  const facts = { published: true, serverFollows: true, optimistic: false, drift: true, declared };
-  assert.equal(withServerFollow(ok, facts), ok, 'unmarked: the server would check it against the published declaration');
-  assert.equal(serverFollowMark(facts), null);
-  assert.deepEqual(serverFollowMark({ ...facts, drift: false }), typedFollowMark(declared));
 });

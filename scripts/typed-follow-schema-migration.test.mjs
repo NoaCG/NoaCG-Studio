@@ -28,26 +28,27 @@ function definition(text, name) {
 
 const check = / {6}-- 0143: an envelope made for another schema[\s\S]*? {8}continue;\n {6}end if;\n/;
 
-test('it is 0139\'s follow with one check: the panel read with the tree, and a skip for another schema', () => {
+test('it is 0139\'s follow with one check before a write: the panel read once, and a skip for another schema', () => {
   const now = definition(sql, 'control_typed_follow_write');
   const then = definition(before, 'control_typed_follow_write');
   const added = now.match(check);
   assert.ok(added, 'the check is there');
   const without = now
     .replace(added[0], '')
-    .replace('  v_panel jsonb;\n  v_entry jsonb;\n', '')
-    .replace('select s.data, s.bindings, s.panel into v_tree, v_bindings, v_panel', 'select s.data, s.bindings into v_tree, v_bindings');
+    .replace('  v_panel jsonb;\n  v_entry jsonb;\n', '');
   assert.equal(without, then, 'nothing else of 0139\'s body changed');
-  // The check comes after an ended graphic leaves the list and the hint moves, before any write.
-  assert.ok(now.indexOf(added[0]) > now.indexOf('update public.production_typed_follows f set event_id = v_base.id'));
-  assert.ok(now.indexOf(added[0]) < now.indexOf('v_env := public.control_typed_follow_values'));
+  // The check comes once a write is due (the envelope moved), before the cap and the write, so a
+  // call that owes nothing never reads the panel; the panel is read once per call.
+  assert.ok(now.indexOf(added[0]) > now.indexOf('if v_env is null then continue; end if;'));
+  assert.ok(now.indexOf(added[0]) < now.indexOf('if v_recent is null then'));
+  assert.match(added[0], /if v_panel is null then\s+select coalesce\(s\.panel, '\[\]'::jsonb\) into v_panel from public\.control_shows s where s\.id = p_show;/);
   // A key that is there and differs skips; no key follows as before; the graphic stays listed.
   assert.match(added[0], /v_entry \? 'typedSchema'\s+and v_entry->'typedSchema' is distinct from v_base\.msg->'typed'->'schema' then\s+continue;/);
   assert.doesNotMatch(added[0], /delete from/);
 });
 
 test('it reads the key the publish writes, and the grants stay 0139\'s', () => {
-  assert.match(read('../src/control/hostedControl.ts'), /typedSchema: typedPublishedSchema\(template\.ograf\),/);
+  assert.match(read('../src/control/hostedControl.ts'), /\.\.\.typedSchemaOf\(template\.ograf\),/);
   assert.match(sql, /revoke execute on function public\.control_typed_follow_write\(uuid, jsonb\) from public, anon, authenticated;\ngrant execute on function public\.control_typed_follow_write\(uuid, jsonb\) to service_role;/);
   assert.match(before, /revoke execute on function public\.control_typed_follow_write\(uuid, jsonb\) from public, anon, authenticated;\ngrant execute on function public\.control_typed_follow_write\(uuid, jsonb\) to service_role;/);
 });
