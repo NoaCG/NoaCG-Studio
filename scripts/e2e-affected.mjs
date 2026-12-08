@@ -899,6 +899,128 @@ export function checkoutCatalogReach() {
 }
 
 /**
+ * THE CATALOG JOB'S OWN DEFINITION (#3300). `.github/` is in IGNORE, since no spec can observe it,
+ * yet the catalog job is defined there: an edit to its steps, its env or a composite action it uses
+ * is only proven by running that job, and planned none. Raising the flag on every ci.yml edit would
+ * cost the 25-minute gate on the many edits that never touch the job, so the rule is narrower: an
+ * edit raises it when it changes what the catalog job runs with. That is the job's own block (every
+ * job gated on `needs.plan.outputs.catalog`) and the top-level `env`, `defaults` and `permissions`,
+ * which reach every job, compared without comments or blank lines outside a block scalar; and a
+ * file under a `.github/actions/<name>/` that one of those jobs uses, directly or through another
+ * local action.
+ */
+export const CI_WORKFLOW = '.github/workflows/ci.yml';
+
+/** Each job of a workflow gated on the plan's catalog flag, as its lines (the `  <id>:` line first). */
+export function catalogJobs(workflow) {
+  const lines = (workflow ?? '').split('\n');
+  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
+  if (start < 0) return [];
+  const jobs = [];
+  for (const line of lines.slice(start + 1)) {
+    if (/^[^\s#]/.test(line)) break; // a top-level key after `jobs:`
+    if (/^ {2}[\w-]+:\s*(?:#.*)?$/.test(line)) jobs.push([line]);
+    else jobs.at(-1)?.push(line);
+  }
+  // Anywhere in the job, so a block-scalar `if:` or a step-level one counts too.
+  return jobs.filter((job) => job.some((l) => /needs\.plan\.outputs\.catalog\b/.test(l)));
+}
+
+/** The workflow's top-level keys that reach what every job runs: `on`, `name` and `concurrency` do not. */
+const JOB_REACHING_KEYS = new Set(['env', 'defaults', 'permissions']);
+
+/**
+ * Lines without the YAML that means nothing: full-line comments, blank lines and trailing spaces.
+ * Inside a block scalar (`run: |`) a `#` line or a blank line is part of the command, so its body
+ * is kept as written, less the blank lines that only separate it from the next key.
+ */
+function meaningfulLines(lines) {
+  const out = [];
+  let block = null; // the indent of the key that opened the block scalar being read
+  let blanks = 0;
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    const indent = /^\s*/.exec(line)[0].length;
+    if (block !== null && (line === '' || indent > block)) {
+      if (line === '') blanks++;
+      else {
+        for (; blanks > 0; blanks--) out.push('');
+        out.push(line);
+      }
+      continue;
+    }
+    block = null;
+    blanks = 0;
+    if (line === '' || /^\s*#/.test(line)) continue;
+    out.push(line);
+    if (/:\s*[|>][+-]?\d*\s*(?:#.*)?$/.test(line)) block = indent;
+  }
+  return out;
+}
+
+/** What the catalog jobs run with: the top-level keys that reach a job, and the jobs themselves. */
+export function catalogJobView(workflow) {
+  const topLevel = [];
+  let key = null;
+  for (const line of (workflow ?? '').split('\n')) {
+    if (/^[^\s#]/.test(line)) key = /^([\w-]+):/.exec(line)?.[1] ?? null;
+    if (JOB_REACHING_KEYS.has(key)) topLevel.push(line);
+  }
+  return [...meaningfulLines(topLevel), ...catalogJobs(workflow).flatMap(meaningfulLines)].join('\n');
+}
+
+/** Whether an edit of ci.yml from `before` to `after` changes what the catalog jobs run with. */
+export const catalogJobEdited = (before, after) => catalogJobView(before) !== catalogJobView(after);
+
+/** The `.github/actions/<name>` directories the catalog jobs use, followed through each action's own `uses:`. */
+export function catalogJobActions(workflow, readFile = readCheckout) {
+  const usesOf = (text) => [...(text ?? '').matchAll(/^\s*(?:- )?uses:\s*['"]?\.\/(\.github\/actions\/[\w.-]+)/gm)].map((m) => m[1]);
+  const found = new Set();
+  const queue = usesOf(catalogJobs(workflow).flat().join('\n'));
+  while (queue.length) {
+    const dir = queue.pop();
+    if (found.has(dir)) continue;
+    found.add(dir);
+    queue.push(...usesOf(readFile(`${dir}/action.yml`) ?? readFile(`${dir}/action.yaml`)));
+  }
+  return found;
+}
+
+let catalogActionsCache;
+/** `catalogJobActions` over this checkout's ci.yml, read once per process. */
+export function checkoutCatalogJobActions() {
+  catalogActionsCache ??= catalogJobActions(readCheckout(CI_WORKFLOW));
+  return catalogActionsCache;
+}
+
+/**
+ * The ci.yml edit a diff from `base` makes, for `planFor`'s `ciWorkflow`: the file at the diff's
+ * old side (the merge-base, as `changedFilesSince` and `copyContext` read it) and in the working
+ * tree, null for a side where it does not exist. Empty when ci.yml did not change, or when git
+ * cannot answer, which `planFor` treats as an unknown edit and raises the catalog run for.
+ *
+ * @param {string} base
+ * @param {string[]} changed
+ * @param {string} [cwd]
+ */
+export function workflowContext(base, changed, cwd = undefined) {
+  if (!changed.includes(CI_WORKFLOW)) return {};
+  try {
+    const root = cwd ?? gitIn(cwd, 'rev-parse', '--show-toplevel');
+    const old = gitIn(cwd, 'merge-base', base, 'HEAD');
+    let before = null;
+    try {
+      before = execFileSync('git', ['show', `${old}:${CI_WORKFLOW}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 << 20, ...(cwd ? { cwd } : {}), windowsHide: true });
+    } catch {
+      // not on the old side: added by this change
+    }
+    return { ciWorkflow: { before, after: readCheckout(CI_WORKFLOW, root) } };
+  } catch {
+    return {};
+  }
+}
+
+/**
  * Whether the reach PROVES a file cannot move a catalog measurement: a source module under src/ that
  * the import walk can see, and that it did not reach. Anything else - a dependency manifest, the
  * build config, app.html, a public/ asset fetched by URL, an unknown root file, or any file at all
@@ -1100,12 +1222,16 @@ export function reachesBackend(file, graph) {
  *   `suiteSetup` (`suiteSetupModules`) is what the Playwright setup loads; `quarantined` the store
  *   identities its smoke set leaves out (read from e2e/quarantine.json when omitted).
  *   `traced` is the nightly's map (`readTracedMap`); null leaves it out, which only tests do.
+ *   `ciWorkflow` is ci.yml's `{ before, after }` text for a change that edits it (`workflowContext`);
+ *   omitted, an edit of ci.yml is unknown and raises the catalog run. `catalogActions` is the set
+ *   of `.github/actions/` directories the catalog jobs use (`catalogJobActions`), read from this
+ *   checkout when omitted.
  * @returns {{ mode: 'none'|'subset'|'full', specs: string[], catalog: boolean, unmapped: string[],
  *             focusApplied: boolean, copyOnly: string[], helperPlanned: string[], rawPlanned: string[], readPlanned: string[] }}
  */
 export function planFor(
   changed,
-  { sprintFocus = false, specsOnDisk = null, coverage = COVERAGE, copyEdits = new Map(), specTexts = new Map(), baselined = [], measuring = [], traced = null, helpers = null, devServer = devServerModules(), suiteSetup, quarantined, rawImporters = null, catalogReach, readers,
+  { sprintFocus = false, specsOnDisk = null, coverage = COVERAGE, copyEdits = new Map(), specTexts = new Map(), baselined = [], measuring = [], traced = null, helpers = null, devServer = devServerModules(), suiteSetup, quarantined, rawImporters = null, catalogReach, readers, ciWorkflow, catalogActions,
     configuredCoverage = CONFIGURED_COVERAGE, configuredOnDisk = CONFIGURED_SPECS, configuredShared = configuredFullFor, appGraph, critical = CRITICAL, central: centralRules = CENTRAL } = {},
 ) {
   // Built on first use: a change of only specs, helpers or CORE files never reads e2e/ for it.
@@ -1210,6 +1336,11 @@ export function planFor(
     // (scripts/rules.mjs) or the catalog job runs (scripts/check-catalog-emit.mjs) is ignored for
     // the offline suite and is still something the gate runs.
     if (inCatalogReach(file, reach)) catalog = true;
+    // The catalog job's own definition and the actions it uses (#3300), asked before IGNORE too:
+    // `.github/` is ignored for the offline suite, and the job is still only proven by running it.
+    if (file === CI_WORKFLOW && (!ciWorkflow || catalogJobEdited(ciWorkflow.before, ciWorkflow.after))) catalog = true;
+    const action = /^(\.github\/actions\/[^/]+)\//.exec(file)?.[1];
+    if (action && (catalogActions ??= checkoutCatalogJobActions()).has(action)) catalog = true;
     // The specs that read this file by path or open it by route (`readerIndex`), asked before
     // IGNORE too: a fixture under the ignored `scripts/` is still something a spec reads. They join
     // the plan wherever a header's specs would, and never stand in for an escalation.
@@ -1749,9 +1880,10 @@ function gitIn(cwd, ...cmd) {
  * a branch, read off the flag alone: a catalog trigger, a core file (which escalates and so
  * assumes the catalog) or an unmapped path all say yes.
  * @param {string[]} changed
+ * @param {{ ciWorkflow?: { before: string|null, after: string|null } }} [context] `workflowContext`'s answer
  */
-export function catalogForChange(changed) {
-  return planFor(changed, { sprintFocus: false }).catalog;
+export function catalogForChange(changed, context = {}) {
+  return planFor(changed, { sprintFocus: false, ...context }).catalog;
 }
 
 /**
@@ -1773,7 +1905,7 @@ export function catalogSince(ref, log = () => {}) {
     log(`e2e-affected: cannot diff ${ref} - raising the catalog gate (${String(e?.message ?? e).split('\n')[0]}).`);
     return true;
   }
-  const catalog = catalogForChange(changed);
+  const catalog = catalogForChange(changed, workflowContext(ref, changed));
   log(`e2e-affected: catalog gate ${catalog ? 'raised' : 'not needed'} by ${changed.length} changed path(s) since ${ref.slice(0, 9)}.`);
   return catalog;
 }
@@ -2410,7 +2542,7 @@ function main() {
     return 0;
   }
 
-  const planResult = planFor(changed, { sprintFocus, specsOnDisk: specFilesOnDisk(), traced: readTracedMap(), helpers: helpersFor(changed), ...copyContext(base, changed) });
+  const planResult = planFor(changed, { sprintFocus, specsOnDisk: specFilesOnDisk(), traced: readTracedMap(), helpers: helpersFor(changed), ...copyContext(base, changed), ...workflowContext(base, changed) });
   const { mode, specs: plan, catalog: catalogAffected } = planResult;
   const full = mode === 'full';
 

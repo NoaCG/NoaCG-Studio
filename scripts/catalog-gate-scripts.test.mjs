@@ -1,5 +1,6 @@
-// guards: .github/workflows/ci.yml, package.json, e2e/catalog-baseline.json
-// Every file a catalog job in CI runs must raise the catalog run when it changes (#3280).
+// guards: .github/workflows/ci.yml, .github/actions/node-modules/action.yml, .github/actions/playwright-chromium/action.yml, package.json, e2e/catalog-baseline.json
+// Every file a catalog job in CI runs must raise the catalog run when it changes (#3280), and so
+// must an edit of the job itself or of a composite action it uses (#3300).
 //
 // The catalog jobs in .github/workflows/ci.yml run only when the plan sets `catalog`. A script one
 // of them runs, or a file such a script reads, that the planner does not tie to that flag can
@@ -11,6 +12,10 @@
 // server, whose modules the planner's own dev-server rule answers). The catalog specs a config's
 // testDir holds are e2e/catalog/, a trigger.
 //
+// The job's own definition lives under `.github/`, which the planner ignores for the offline suite.
+// An edit of the job's block (or the workflow's top-level keys) raises the run, an edit elsewhere in
+// ci.yml does not; the tests below make each kind of edit to the real ci.yml.
+//
 // The offline setup modules (e2e-workers, jobs-store, command-match, ...) are loaded by the catalog
 // config too, but a fault in one breaks every offline spec at setup, so the planner runs the
 // critical journeys for them instead (#1334). They are held to that: selected, not `none`.
@@ -20,7 +25,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { importClosure, planFor, suiteSetupModules } from './e2e-affected.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { CI_WORKFLOW, catalogJobActions, catalogJobs, importClosure, planFor, suiteSetupModules, workflowContext } from './e2e-affected.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const texts = new Map();
@@ -40,15 +48,9 @@ const scripts = JSON.parse(read('package.json')).scripts;
 
 /** The `run:` commands of every job that reads the plan's catalog flag. */
 function catalogJobCommands(workflow) {
-  const lines = workflow.split('\n');
-  const jobs = [];
-  for (const line of lines.slice(lines.findIndex((l) => /^jobs:\s*$/.test(l)) + 1)) {
-    if (/^ {2}[\w-]+:\s*$/.test(line)) jobs.push([]);
-    else jobs.at(-1)?.push(line);
-  }
   const commands = [];
-  // Anywhere in the job, so a block-scalar `if:` or a step-level one counts too.
-  for (const body of jobs.filter((b) => b.some((l) => /needs\.plan\.outputs\.catalog\b/.test(l)))) {
+  // The planner's own reading of the jobs, so this test and its rule cannot disagree on which they are.
+  for (const body of catalogJobs(workflow)) {
     for (let i = 0; i < body.length; i++) {
       const run = /^(\s*)(?:- )?run:\s*(.*)$/.exec(body[i]);
       if (!run) continue;
@@ -153,4 +155,101 @@ test('a script added to a catalog job without a planner rule is reported', () =>
   assert.notEqual(added, workflow, 'the catalog emit step moved; update this test');
   // Not on disk, so it has nothing to follow: the shape of a new gate script with no planner rule.
   assert.deepEqual(unraised(added).missing, ['scripts/new-catalog-gate.mjs']);
+});
+
+/** ci.yml with `from` replaced by `to`. `from` must occur once, so a moved or repeated line cannot edit the wrong job. */
+function edit(from, to) {
+  assert.equal(workflow.split(from).length, 2, `ci.yml must hold ${JSON.stringify(from)} exactly once; update this test`);
+  return workflow.replace(from, to);
+}
+const planEdit = (after) => planFor([CI_WORKFLOW], { ciWorkflow: { before: workflow, after }, catalogActions: new Set() });
+
+test('an edit inside the catalog job raises the catalog run (#3300)', () => {
+  const edits = {
+    'a step command': edit('        run: npm run test:e2e:catalog\n', '        run: npm run test:e2e:catalog -- --grep nothing\n'),
+    'its env': edit('          TMPDIR: ${{ runner.temp }}\n        run: npm run test:e2e:catalog\n', '          TMPDIR: /nowhere\n        run: npm run test:e2e:catalog\n'),
+    'its timeout': edit('    timeout-minutes: 25\n    steps:\n      - uses: actions/checkout@v5\n', '    timeout-minutes: 5\n    steps:\n      - uses: actions/checkout@v5\n'),
+    'an action it uses': edit('      - uses: ./.github/actions/playwright-chromium\n\n      # The cheap half first', '      # The cheap half first'),
+    'the workflow env every job reads': edit('\npermissions:\n', '\nenv:\n  NODE_OPTIONS: --max-old-space-size=64\n\npermissions:\n'),
+  };
+  for (const [what, after] of Object.entries(edits)) assert.equal(planEdit(after).catalog, true, what);
+});
+
+test('an edit elsewhere in ci.yml, or a comment in the catalog job, plans no catalog run (#3300)', () => {
+  const edits = {
+    'another job': edit("claude-code: ['2.1.287', '2.1.295']", "claude-code: ['2.1.287', '2.1.296']"),
+    'a comment in the catalog job': edit('      # The cheap half first, and on purpose.', '      # The cheap half first, on purpose.'),
+    'a blank line in the catalog job': edit('        run: npm run check:catalog-emit\n', '        run: npm run check:catalog-emit\n\n'),
+    'the workflow name': edit('\nname: CI\n', '\nname: CI checks\n'),
+    'a trigger': edit('\non:\n', '\non:\n  workflow_dispatch:\n'),
+    'the concurrency group': edit("  cancel-in-progress: ${{ github.ref != 'refs/heads/main'", "  cancel-in-progress: ${{ github.ref != 'refs/heads/mainline'"),
+  };
+  for (const [what, after] of Object.entries(edits)) {
+    assert.notEqual(after, workflow, what);
+    const plan = planEdit(after);
+    assert.equal(plan.catalog, false, what);
+    assert.equal(plan.mode, 'none', what);
+  }
+});
+
+test('inside a block scalar a comment or a blank line is part of the command', () => {
+  // A heredoc's `#` line and a blank line after a `\\` continuation both change what the step runs.
+  const block = edit('        run: npm run test:e2e:catalog\n', '        run: |\n          cat > cfg.yml <<EOF\n          # a: 1\n          EOF\n          npm run test:e2e:catalog \\\n            --quiet\n');
+  const heredoc = block.replace('          # a: 1\n', '          # a: 2\n');
+  const split = block.replace('npm run test:e2e:catalog \\\n', 'npm run test:e2e:catalog \\\n\n');
+  assert.equal(planFor([CI_WORKFLOW], { ciWorkflow: { before: block, after: heredoc }, catalogActions: new Set() }).catalog, true, 'a heredoc line');
+  assert.equal(planFor([CI_WORKFLOW], { ciWorkflow: { before: block, after: split }, catalogActions: new Set() }).catalog, true, 'a blank line in a command');
+  // A blank line between the block and the next key is not part of it.
+  const spaced = block.replace('            --quiet\n', '            --quiet\n\n');
+  assert.equal(planFor([CI_WORKFLOW], { ciWorkflow: { before: block, after: spaced }, catalogActions: new Set() }).catalog, false, 'a blank line after the block');
+});
+
+test('a comment on the catalog job header still finds the job', () => {
+  const commented = edit('\n  e2e-catalog:\n', '\n  e2e-catalog: # the calibration gate\n');
+  const [job] = catalogJobs(commented);
+  assert.match(job[0], /^ {2}e2e-catalog:/);
+});
+
+test('an edit of ci.yml the plan cannot see raises the catalog run', () => {
+  // `--files` and any caller without the diff: the edit is unknown, so the gate runs.
+  assert.equal(planFor([CI_WORKFLOW], { catalogActions: new Set() }).catalog, true);
+  // A ci.yml added or removed whole changes the job.
+  assert.equal(planFor([CI_WORKFLOW], { ciWorkflow: { before: null, after: workflow }, catalogActions: new Set() }).catalog, true);
+  assert.equal(planFor([CI_WORKFLOW], { ciWorkflow: { before: workflow, after: null }, catalogActions: new Set() }).catalog, true);
+});
+
+test('the composite actions the catalog job uses raise the catalog run, and no other action does (#3300)', () => {
+  const used = catalogJobActions(workflow, read);
+  assert.ok(used.has('.github/actions/node-modules'), [...used].join(', '));
+  assert.ok(used.has('.github/actions/playwright-chromium'), [...used].join(', '));
+  for (const dir of used) assert.equal(planFor([`${dir}/action.yml`]).catalog, true, dir);
+  // Read from the checkout when not given, as the CLI plans it.
+  assert.equal(planFor(['.github/actions/node-modules/action.yml']).catalog, true);
+  assert.equal(planFor(['.github/actions/audio-ffmpeg/action.yml']).catalog, false, 'an action the catalog job never uses');
+  // An action reached only through another local action counts too.
+  const nested = (file) => ({ '.github/actions/node-modules/action.yml': 'runs:\n  steps:\n    - uses: ./.github/actions/inner\n' })[file] ?? null;
+  assert.ok(catalogJobActions(workflow, nested).has('.github/actions/inner'));
+});
+
+test('the CLI hands the planner both sides of a ci.yml edit', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-workflow-'));
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.invalid');
+    git('config', 'user.name', 'test');
+    git('config', 'commit.gpgsign', 'false');
+    mkdirSync(join(dir, '.github', 'workflows'), { recursive: true });
+    writeFileSync(join(dir, CI_WORKFLOW), workflow);
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    const base = git('rev-parse', 'HEAD').trim();
+    const after = edit('          TMPDIR: ${{ runner.temp }}\n        run: npm run test:e2e:catalog\n', '          TMPDIR: /nowhere\n        run: npm run test:e2e:catalog\n');
+    writeFileSync(join(dir, CI_WORKFLOW), after);
+    assert.deepEqual(workflowContext(base, ['e2e/x.spec.ts'], dir), {}, 'no ci.yml in the change, nothing read');
+    assert.deepEqual(workflowContext(base, [CI_WORKFLOW], dir), { ciWorkflow: { before: workflow, after } });
+    assert.deepEqual(workflowContext('no-such-ref', [CI_WORKFLOW], dir), {}, 'git cannot answer: unknown, which raises');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

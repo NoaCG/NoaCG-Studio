@@ -56,6 +56,7 @@ import {
   planFor as e2ePlanFor,
   headIsMainMerge,
   integrationBase,
+  workflowContext,
 } from './e2e-affected.mjs';
 import * as rules from './rules.mjs';
 
@@ -378,7 +379,9 @@ export async function planForWorkingTree({ base = null, index = null, integratio
       : (integration === true || (!base && headIsMainMerge(REPO))) && integrationBase(REPO);
   const resolvedBase = forkPoint || base || branchBase(REPO);
   const changed = changedFilesSince(resolvedBase, REPO);
-  const triggersCatalog = (file) => e2ePlanFor([file]).catalog;
+  // The ci.yml edit itself, so a change that leaves the catalog job alone is not read as one (#3300).
+  const workflow = workflowContext(resolvedBase, changed, REPO);
+  const triggersCatalog = (file) => e2ePlanFor([file], workflow).catalog;
 
   const quick = quickVerdict(changed, triggersCatalog);
   if (quick)
