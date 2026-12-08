@@ -28,6 +28,7 @@ import type { SpxTemplate } from '../model/types';
 import type { ControlEntry } from '../model/library';
 import { sourceHash } from '../model/contentHash';
 import { buildStarterInto } from './targets/spxStarter';
+import { withGoogleFontLicences } from './googleFontLicences';
 import {
   addOgrafPackage,
   noacgSourcePaths,
@@ -58,6 +59,9 @@ export async function addGraphicPackage(
   template: SpxTemplate,
   opts: GraphicPackageOptions = {},
 ): Promise<void> {
+  // The bridge's package door does not go through target.build: a Google font picked before
+  // #3080 gains its licence here too (#3104).
+  template = await withGoogleFontLicences(template);
   await buildStarterInto(root, template, { entries: opts.entries });
   const source = noacgSourcePaths(template);
   const [html, css, js] = await Promise.all(

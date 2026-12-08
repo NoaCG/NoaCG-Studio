@@ -57,12 +57,14 @@ export default function ProductionExportDialog({ show, onClose }: { show: Show; 
       savePrefs({ defaultExportTarget: targetId });
       // Place and size are measured as the package will load each graphic, then baked.
       const sent = await settledForExport();
+      const notices = new Set<string>();
       await downloadShowZipFor(sent, targetId, {
         appearances: await measureExportAppearances(sent, targetId),
         settledScenes: offerSettled && settled,
+        onNotice: (line) => notices.add(line),
       });
       const label = EXPORT_TARGETS.find((t) => t.id === targetId)?.label ?? targetId;
-      setNote(`✓ Exported the production as ${label}.`);
+      setNote([`✓ Exported the production as ${label}.`, ...notices].join(' '));
     } catch (e) {
       setNote(`Export failed: ${e instanceof Error ? e.message : String(e)}`);
     } finally {

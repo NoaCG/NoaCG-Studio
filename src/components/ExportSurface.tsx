@@ -123,14 +123,15 @@ export default function ExportSurface({
     setBusy(true);
     try {
       const entries = graphicId ? graphicById(graphicId)?.entries : undefined;
-      const zip = await target.build(template, { sampleData, entries, graphicUsage });
+      const notices = new Set<string>();
+      const zip = await target.build(template, { sampleData, entries, graphicUsage, onNotice: (line) => notices.add(line) });
       const blob = await zip.generateAsync({ type: 'blob' });
       saveAs(blob, `${slug(template.name)}_${target.id}.zip`);
       // The funnel's last step, counted only once the file actually reached the disk - a
       // failed build below is not an export. The target id is the whole payload.
       trackEvent('export', target.id);
       // Each target carries its own success line, so its deploy workflow reads correctly.
-      setMessage(target.successMessage);
+      setMessage([target.successMessage, ...notices].join(' '));
     } catch (err) {
       setMessage('Export failed: ' + (err instanceof Error ? err.message : String(err)));
     } finally {

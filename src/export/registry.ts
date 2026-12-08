@@ -28,6 +28,9 @@ export interface ExportContext {
   /** The HTML overlay only: drawn at rest from load, no entrance, no automatic Out, deaf to OBS's
    *  show and hide (docs/work-specs/obs-scenes/spec.md OS3 M11). Absent: the file is today's. */
   settled?: boolean;
+  /** Called with one short line the user should read beside the success message, such as a font
+   *  licence that could not be fetched (export/googleFontLicences.ts). The export still completes. */
+  onNotice?: (line: string) => void;
 }
 
 export type GraphicUsage = 'live' | 'post-production' | 'both';
@@ -53,6 +56,7 @@ import { liveosTarget } from './targets/liveos';
 import { foreignPackageZip } from './targets/ografForeign';
 import { foreignExportRefusal, isForeignGraphic } from '../model/foreignPackage';
 import { upgradeSoundRuntime } from '../assets/productionSounds';
+import { withGoogleFontLicences } from './googleFontLicences';
 
 /** A graphic saved before the current sound runtime still carries the V1 one, which refuses every
  *  command once a sound fails (#3094). Every target ships the current runtime; a template already
@@ -67,8 +71,9 @@ function withCurrentSoundRuntime(template: SpxTemplate): SpxTemplate {
  *  can rebuild somebody else's Graphic for another host. */
 const foreignAware = (target: ExportTarget): ExportTarget => ({
   ...target,
-  build: (template, ctx) => {
-    if (!isForeignGraphic(template)) return target.build(withCurrentSoundRuntime(template), ctx);
+  build: async (template, ctx) => {
+    // A Google font picked before #3080 gains its licence here (#3104), so every target ships it.
+    if (!isForeignGraphic(template)) return target.build(await withGoogleFontLicences(withCurrentSoundRuntime(template), ctx?.onNotice), ctx);
     if (target.id === 'ograf') return foreignPackageZip(template);
     return Promise.reject(new Error(foreignExportRefusal(template.name)));
   },
