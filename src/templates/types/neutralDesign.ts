@@ -375,7 +375,7 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
   for (let i = 0; i < lines.length; i += 2) {
     const pair = lines.slice(i, i + 2).map(({ field, spx: f }) => {
       if (clockOnField && field.key === 'clock') {
-        return `          <!-- ${field.label} (${f.field}) — the match clock: the runtime ticks this element, Start clock runs it. -->\n` +
+        return `          <!-- ${field.label} (${f.field}): the match clock. The runtime ticks this element and Start clock runs it. -->\n` +
           `          <div class="${p}-mask ${p}-score-mask">${clockSpanHtml(f.field, 'up', f.value)}</div>`;
       }
       const score = field.kind === 'number';
