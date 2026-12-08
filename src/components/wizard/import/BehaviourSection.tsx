@@ -1372,10 +1372,25 @@ export default function BehaviourSection({
                   (docs/BEHAVIOUR_SURVEY.md); "starts on air" is the owner ruling this behaviour
                   was built to (the retired owner rulings, operator-stories-2026-08-27). */}
               <p className="hint" data-testid="map-svg-timer-how">
-                The count starts when you Take the graphic, and holds at 0:00 until you take it
-                out. The control page gets Start, Pause and Reset, and the length in minutes is a
-                field you can correct on air.
+                {timer.manualStart
+                  ? 'The Take shows the full length, and the count starts when you press Start.'
+                  : 'The count starts when you Take the graphic.'}{' '}
+                It holds at 0:00 until you take it out. The control page gets Start, Pause and
+                Reset, and the length in minutes is a field you can correct on air.
               </p>
+              <label className="save-field" title="The Take shows the full length, and Start begins the count.">
+                <input
+                  type="checkbox"
+                  checked={timer.manualStart === true}
+                  onChange={(e) => {
+                    const { manualStart: _manualStart, ...rest } = timer;
+                    void _manualStart;
+                    onDraft({ svgBehaviour: e.target.checked ? { ...rest, manualStart: true } : rest });
+                  }}
+                  data-testid="map-svg-timer-manual"
+                />
+                <span>Wait for Start</span>
+              </label>
               <p className="hint">
                 Every layer below is optional. Leave one out and nothing extra shows, and the
                 clock still starts, holds and resets.

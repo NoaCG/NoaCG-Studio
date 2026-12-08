@@ -22,6 +22,7 @@
 // covers: src/components/home/ProductionShell.tsx
 // covers: src/control/cueDraft.ts
 // covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers}.ts
+// covers: docs/svg-samples/poll.svg
 
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { bootstrapGraphic, openProductionWithCurrent } from './_create';
@@ -34,6 +35,9 @@ import { installDoor } from './_door';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dropSvg, intoExistingProduction, intoProduction } from './_svg-import';
+
+/** The shipped practice vote board (docs/svg-samples/poll.svg), walked by the room's path below. */
+const POLL_SVG = fileURLToPath(new URL('../docs/svg-samples/poll.svg', import.meta.url));
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -2148,4 +2152,76 @@ test('a saved Word cloud template is offered in the Word cloud picker, and stagi
   await expect(air.locator('text', { hasText: 'Sum up tonight in one word' })).toBeVisible();
   const size = (n: number) => slot(n).evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
   expect(await size(1), 'the most-sent word is drawn larger than the least-sent').toBeGreaterThan(await size(3));
+});
+
+test('the room votes: the Audience tab says how phones join, a phone votes, and the bars on air move (#785)', async ({ page, context }) => {
+  // THE ROOM'S WHOLE PATH on one unpublished production, offline: the shipped practice board
+  // imports as a vote, the Audience tab hands over the way in, a second page stands in for a phone,
+  // and its vote reaches the bars the designer drew through a cue the operator takes.
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await dropSvg(page, POLL_SVG);
+  // The practice file IS a vote board: four named rows, each with its bar.
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('poll');
+  await expect(page.getByTestId('map-svg-poll-count')).toHaveValue('4');
+  for (const at of [0, 1, 2, 3]) {
+    await expect(page.getByTestId(`map-svg-poll-bar-${at}`).locator('option:checked')).toHaveText(`Bar ${at + 1}`);
+  }
+  await intoProduction(page, 'Room vote', 'Town hall');
+  await settleDurableWrites(page);
+  const showId = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().find((s) => s.name === 'Town hall')!.id;
+  });
+
+  // The Audience tab says how the room gets in before anything is published.
+  const audience = await openWorkspace(page, 'audience');
+  const join = audience.getByTestId('interaction-join');
+  await expect(join.getByTestId('join-unpublished')).toContainText('Phones can join once this production is published.');
+  const rehearse = join.getByTestId('join-rehearse');
+  await expect(rehearse).toHaveAttribute('href', `/join?rehearse=${showId}`);
+
+  const question = 'Which story should lead?';
+  await addQuestion(audience, 'choice', question, ['Local transport', 'Housing costs', 'Weekend weather', 'Culture guide']);
+  await goLive(audience, question);
+
+  // A phone opens the link the tab offers. Its heading is the question, not a generic prompt.
+  const phone = await context.newPage();
+  await phone.setViewportSize(PHONE);
+  await phone.goto((await rehearse.getAttribute('href'))!);
+  await expect(phone.locator('#join .nj-prompt')).toHaveText(question);
+  await expect(phone.locator('#join .nj-opt')).toHaveCount(4);
+  await phone.locator('#join .nj-opt').nth(1).click();
+  await phone.locator('#join .nj-send').click();
+  await expect(phone.getByTestId('nj-voted')).toHaveText('Your vote: B Housing costs');
+  await expect(audience.getByTestId('audience-tally-1')).toHaveText('1', { timeout: 10_000 });
+
+  // The count reaches air only through a cue the operator takes.
+  await addResults(audience, 'Room vote');
+  await settleDurableWrites(audience);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });
+  await page.locator('.pd-cue', { hasText: `Vote — ${question}` }).first().click();
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Room vote"]');
+  const bar = (n: number) => async () => Math.round(Number(await air.locator(`[data-noacg-role~="bar/${n}"]`).getAttribute('width')));
+  await expect(air.locator('[data-noacg-role~="question"]')).toHaveText(question);
+  await expect(air.locator('[data-noacg-role~="option/2"]')).toHaveText('Housing costs');
+  // One vote of one: the drawn full length is 100%.
+  await expect.poll(bar(2), { timeout: 10_000 }).toBe(560);
+  await expect.poll(bar(1)).toBe(0);
+
+  // The phone changes its mind; the next staging and Update move the bars on air.
+  await phone.locator('#join .nj-opt').nth(0).click();
+  await phone.locator('#join .nj-send').click();
+  await expect(phone.getByTestId('nj-voted')).toHaveText('Your vote: A Local transport');
+  await expect(audience.getByTestId('audience-tally-0')).toHaveText('1', { timeout: 10_000 });
+  await addResults(audience, 'Room vote');
+  await settleDurableWrites(audience);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });
+  await page.locator('.pd-cue', { hasText: `Vote — ${question}` }).first().click();
+  await page.getByTestId('verb-take').click();
+  await expect.poll(bar(1), { timeout: 10_000 }).toBe(560);
+  await expect.poll(bar(2)).toBe(0);
 });

@@ -454,6 +454,8 @@ export interface SvgTimerDraft {
   paused: string;
   /** Group candidate id of the plate for the moment it runs out. */
   expired: string;
+  /** The Take shows the full length and Start begins the count. Absent: it starts on the Take. */
+  manualStart?: boolean;
 }
 
 /** An empty timer binding — one place, so the step's seed and the proposal agree. */
@@ -1500,6 +1502,7 @@ function svgBehaviourOption(draft: SvgImportDraft): DesignSvgBehaviour | null {
       warning: behaviour.warning || undefined,
       paused: behaviour.paused || undefined,
       expired: behaviour.expired || undefined,
+      ...(behaviour.manualStart ? { options: { manualStart: true } } : {}),
     };
   }
   // The SAME list `svgDesignOptions` mints field ids from: ticked, less the layers the behaviour

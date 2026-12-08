@@ -271,6 +271,8 @@ function countdownBinding(svg: DesignSvg, timer: DesignSvgTimerBehaviour): Behav
   const clock = countdownIndex(svg);
   return {
     recipe: 'countdown',
+    // Only a board that chose it carries the key, so every other countdown keeps its bytes.
+    ...(timer.options?.manualStart ? { options: { manualStart: true } } : {}),
     fields: clock === -1 ? {} : { clock },
     layers: layers({ bar: timer.bar, warning: timer.warning, paused: timer.paused, expired: timer.expired }),
   };
@@ -822,6 +824,7 @@ ${owned.map((field, i) => `    <div id="f${start + i}" class="${DATA_SOURCE_CLAS
       const repaint = { time: 0, call: REPAINT_CALL };
       const entrance = paths.find((p) => p.entrance)?.entrance;
       const entranceCalls = paths.flatMap((p) => p.entranceCalls ?? []);
+      const holdClock = paths.some((p) => p.holdClock);
       const steps = data.steps.map((s, i) =>
         i === 0
           ? {
@@ -829,7 +832,11 @@ ${owned.map((field, i) => `    <div id="f${start + i}" class="${DATA_SOURCE_CLAS
               ...(entrance ? { name: entrance } : {}),
               // The entrance repaints too: every look starts hidden and the runtime's memory
               // starts empty, so something has to put the board in a known state on arrival.
-              calls: [...entranceCalls.map((call) => ({ time: 0, call })), repaint, ...(s.calls ?? [])],
+              calls: [
+                ...entranceCalls.map((call) => ({ time: 0, call })),
+                repaint,
+                ...(s.calls ?? []).filter((c) => !(holdClock && c.call === 'startClock')),
+              ],
             }
           : { ...s },
       );

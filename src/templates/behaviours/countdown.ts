@@ -13,6 +13,11 @@
 // the destination state's calls, and "go again" and "back to the top" cannot both land in one
 // state.
 //
+// WAIT FOR START (#785, the owner's walk: "a countdown with an optional manual start"). A board
+// whose binding carries `manualStart` arrives ARMED: the group rests in `armed`, the entrance
+// leaves the clock at its full length, and Start begins the count. An undeclared option, like the
+// quiz's `noLock`, so a countdown that did not choose it keeps its emitted bytes.
+//
 // THE PAINT HAS A THIRD DRIVER: the bar, the last stretch and the time-up plate follow the count,
 // which changes on a runtime tick with neither a state nor a write. The runtime's `clock` kind
 // reads the shared engine's own numbers and repaints on its paint hook; only the held mark is a
@@ -39,7 +44,12 @@ function clockState(group: TypeGroup | undefined, id: string, edges: TypeBranch[
   return { id, ...(source?.name ? { name: source.name } : {}), timeline: source?.timeline ?? null, edges };
 }
 
-function countdownMachine(): TypeMachine {
+/** Whether this board waits for Start instead of counting from the Take. */
+export function countdownWaitsForStart(options: Record<string, unknown> | undefined): boolean {
+  return options?.manualStart === true;
+}
+
+function countdownMachine(ctx: RecipeContext): TypeMachine {
   const op = (from: string, to: string, event: string) => ({ from, to, trigger: 'operator' as const, event });
   const clock = (countdownType.machine?.parallel ?? []).find((g) => g.id === 'clock');
   return withRepaint(
@@ -47,7 +57,7 @@ function countdownMachine(): TypeMachine {
       parallel: [
         {
           id: 'clock',
-          initial: 'running',
+          initial: countdownWaitsForStart(ctx.options) ? 'armed' : 'running',
           states: [
             // ONE `start`, not a start and a resume: both mean go, and the structural guard greys
             // it while the clock runs.
@@ -74,7 +84,7 @@ function countdownMachine(): TypeMachine {
 export const countdownRecipe: BehaviourRecipe = {
   id: 'countdown',
   name: 'Countdown',
-  description: 'The clock starts on air; the operator holds, resumes and resets it, and your drawings follow the count.',
+  description: 'The clock starts on air, or waits for Start; the operator holds, resumes and resets it, and your drawings follow the count.',
   category: 'game-timer',
   defaultZone: 'top-center',
   // The clock role is bound by the row's KIND, never by a name (naming.ts); the four drawn
@@ -85,7 +95,7 @@ export const countdownRecipe: BehaviourRecipe = {
   fields: () => [{ key: 'warnAt', label: 'Warn at (seconds)', kind: 'number', value: String(DEFAULT_WARN_SECONDS) }],
   // The entrance resets the clock kind BEFORE the engine's own startClock (which the assembler
   // appends at the entrance's end), so the card arrives showing the full count with nothing lit.
-  path: () => ({ entrance: 'On air', entranceCalls: ['noacgClockReset'] }),
+  path: (ctx) => ({ entrance: 'On air', entranceCalls: ['noacgClockReset'], ...(countdownWaitsForStart(ctx.options) ? { holdClock: true } : {}) }),
   machine: countdownMachine,
   controls: () => [
     { event: START_EVENT, label: 'Start', section: 'Clock', order: 1 },
