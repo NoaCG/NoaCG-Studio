@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import BenchScopeGuard, {
   BENCH_CATEGORIES,
+  describe,
   BENCH_SLICES,
   BENCH_SPEC,
   NOT_BENCHED,
@@ -136,10 +137,10 @@ const planned = (category, slice, slices) => ({
   annotations: [{ type: REPORT, description: JSON.stringify({ category, slice, slices }) }],
 });
 const ran = (status, report) => ({ status, attachments: report === undefined ? [] : [{ name: REPORT, body: Buffer.from(JSON.stringify(report)) }] });
-async function runGuard({ env, results, readCatalog = async () => catalog, extraTests = [], write }) {
+async function runGuard({ env, results, readCatalog = async () => catalog, extraTests = [], write, mode }) {
   const lines = [];
   const writes = [];
-  const guard = new BenchScopeGuard({ env, readCatalog, log: (l) => lines.push(l), write: write ?? ((p, t) => writes.push([p, t])) });
+  const guard = new BenchScopeGuard({ _mode: mode, env, readCatalog, log: (l) => lines.push(l), write: write ?? ((p, t) => writes.push([p, t])) });
   const tests = results.map(([t]) => t);
   guard.onBegin({}, { allTests: () => [...tests, ...extraTests] });
   for (const [t, r] of results) if (r) guard.onTestEnd(t, r);
@@ -163,6 +164,11 @@ test('Rule S11: the honest report passes, scoped and full, with its counts', asy
     { mode: 'full', selected: 5, expected: 4, measured: 4 },
   );
   assert.deepEqual(full.summary.notBenched, [{ id: 'imp01', reason: 'a reason' }]);
+  // The full line names the catalog's size and what is declared not benched, with the reason, so
+  // "4 of 4" is never read as coverage of all 5 designs (#1928 item 2).
+  assert.match(describe(full.summary), /measured 4 of 4 expected design\(s\) .* from the catalog's 5; 1 of the 5 not benched, by declaration: imp01 \(a reason\)/);
+  const none = benchScopeProblems({ catalog: catalog.slice(0, 4), manifest, scope: scope(null, null), units: fullUnits() });
+  assert.match(describe(none.summary), /from the catalog's 4; none declared not benched$/);
   const scoped = judge();
   assert.deepEqual(scoped.problems, []);
   assert.equal(scoped.summary.mode, 'scoped');
@@ -195,6 +201,14 @@ test('Rule S12: the guard judges every run that plans a bench unit, and only tho
   let read = false;
   const other = await runGuard({ env: {}, results: [], extraTests: [{ location: { file: '/repo/e2e/catalog/ograf-parity.spec.ts' }, annotations: [] }], readCatalog: async () => { read = true; return catalog; } });
   assert.equal(other.out, undefined);
+  assert.equal(read, false);
+  // A --list run and a merge-reports run plan bench units but measure nothing: not judged, so a
+  // plain `--list` of the catalog config exits clean (#1928 item 1).
+  for (const mode of ['list', 'merge']) {
+    const listed = await runGuard({ mode, env: {}, results: [[planned('ticker', 0, 1), undefined]], readCatalog: async () => { read = true; return catalog; } });
+    assert.equal(listed.out, undefined, `${mode}: ${listed.lines.join('\n')}`);
+    assert.deepEqual(listed.lines, [], mode);
+  }
   assert.equal(read, false);
   // The config and the scoped door refuse a --reporter that would replace the guard.
   assert.equal(replacesReporters(['test', '--config=playwright.catalog.config.ts']), false);
