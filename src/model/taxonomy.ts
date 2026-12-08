@@ -443,8 +443,8 @@ export const COVERAGE_PLACEMENTS: Record<CoverageClass, PlacementId[]> = {
  */
 export const STYLE_FAMILY_LABELS: Record<StyleTag, string> = {
   minimal: 'Minimal',
-  editorial: 'Editorial',
-  cinematic: 'Cinematic',
+  editorial: 'Print',
+  cinematic: 'Film',
   sport: 'Sport',
   glass: 'Glass',
   noacg: 'NoaCG',
@@ -857,6 +857,7 @@ const ALIASES_EN: Record<string, AliasTargets> = {
   'magazine': { styles: ['editorial'] },
   'newsroom': { styles: ['editorial', 'minimal'] },
   'masthead': { styles: ['editorial'] },
+  'print': { styles: ['editorial'] },
   'broadcast news': { styles: ['editorial', 'minimal'] },
   'flat': { styles: ['minimal'] },
   'light': { styles: ['minimal'] },
