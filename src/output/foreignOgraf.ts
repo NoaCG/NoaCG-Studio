@@ -154,9 +154,11 @@ export interface ForeignFit {
   k: number;
   x: number;
   y: number;
-  /** Canvas pixels per pixel of the entry's recorded canvas, in which the adjust tools give the
-   *  pivot: 1 unless an entry imported before its size was recorded carries the default. */
-  pivot: number;
+  /** Canvas pixels per pixel of the entry's recorded canvas, per axis, in which the adjust tools
+   *  give the pivot: 1 unless an entry imported before its size was recorded carries the default,
+   *  whose shape can differ from the package's. */
+  px: number;
+  py: number;
 }
 
 export function foreignFit(manifest: unknown, stage: Resolution, canvas?: Resolution): ForeignFit | null {
@@ -165,7 +167,7 @@ export function foreignFit(manifest: unknown, stage: Resolution, canvas?: Resolu
   const size = statedSize(manifest);
   if (!size || (size.width === stage.width && size.height === stage.height)) return null;
   const k = Math.min(stage.width / size.width, stage.height / size.height);
-  return { ...size, k, x: (stage.width - size.width * k) / 2, y: (stage.height - size.height * k) / 2, pivot: canvas ? size.width / canvas.width : 1 };
+  return { ...size, k, x: (stage.width - size.width * k) / 2, y: (stage.height - size.height * k) / 2, px: canvas ? size.width / canvas.width : 1, py: canvas ? size.height / canvas.height : 1 };
 }
 
 /** The frame transform of a fitted package with the operator's place and size over it
@@ -175,8 +177,8 @@ export function foreignFit(manifest: unknown, stage: Resolution, canvas?: Resolu
 export function fittedTransform(fit: ForeignFit, frame?: AppearanceFrame | null): string {
   const base = `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})`;
   if (!frame) return base;
-  const ox = fit.x + fit.k * fit.pivot * frame.ox;
-  const oy = fit.y + fit.k * fit.pivot * frame.oy;
+  const ox = fit.x + fit.k * fit.px * frame.ox;
+  const oy = fit.y + fit.k * fit.py * frame.oy;
   return `translate(${ox}px, ${oy}px) translate(${frame.dx}px, ${frame.dy}px) scale(${frame.s}) translate(${-ox}px, ${-oy}px) ${base}`;
 }
 
