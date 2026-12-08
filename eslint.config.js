@@ -134,6 +134,7 @@ export default tseslint.config(
       'no-restricted-syntax': ['error', ...[
         "CallExpression > MemberExpression.callee[property.name='only']",
         "CallExpression > MemberExpression.callee[computed=true][property.value='only']",
+        "CallExpression > MemberExpression.callee[computed=true] > TemplateLiteral.property[quasis.0.value.raw='only']",
       ].map((selector) => ({
         selector,
         message: 'No focused tests (.only) in e2e/: it drops every other test from the run. Remove it before committing.',

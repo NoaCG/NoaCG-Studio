@@ -14,7 +14,7 @@
 // driven with fake exit codes, with no dev server, no browser and no minutes on the clock.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -47,6 +47,7 @@ import {
   runPlan,
   runsFor,
   shardsFor,
+  shellArg,
   specFilterArg,
   summariseRuns,
 } from './e2e-affected.mjs';
@@ -183,7 +184,7 @@ test('the run list matches the plan - and an empty spec list never reaches Playw
     'catalog gate',
   ]);
   assert.deepEqual(runsFor({ mode: 'subset', specs: ['ux.spec.ts'], catalog: false }).map((r) => r.args), [
-    ['playwright', 'test', 'ux.spec.ts'],
+    ['playwright', 'test', specFilterArg('ux.spec.ts')],
   ]);
   assert.deepEqual(runsFor({ mode: 'none', specs: [], catalog: true }).map((r) => r.name), ['catalog gate']);
   assert.deepEqual(runsFor({ mode: 'none', specs: [], catalog: false }), []);
@@ -197,6 +198,16 @@ test('a subset run names its files for the run-integrity check; a full run names
   const full = [];
   runPlan({ mode: 'full', specs: [], catalog: false }, (r) => { full.push(r.env); return 0; });
   assert.deepEqual(full, [undefined], 'a full run has no list: every spec is expected');
+  // The run selects exactly the listed files: a bare name would also select longer names ending in it.
+  const [suite] = runsFor({ mode: 'subset', specs: ['control.spec.ts'], catalog: false });
+  const filter = new RegExp(suite.args[2]);
+  assert.ok(filter.test('/repo/e2e/control.spec.ts'));
+  assert.ok(!filter.test('/repo/e2e/ai-more-control.spec.ts'));
+  // And the spawn shell hands that filter to Playwright unchanged.
+  if (process.platform !== 'win32') {
+    const echoed = spawnSync(`printf %s ${shellArg(suite.args[2])}`, { shell: true, encoding: 'utf8' }).stdout;
+    assert.equal(echoed, suite.args[2]);
+  }
 });
 
 test('nothing to run is a pass, and spawns nothing', () => {
@@ -1945,7 +1956,7 @@ test('off CI a whole-suite plan is refused, and a one- or two-spec plan runs', (
     const here = localRunPolicy(plan);
     assert.equal(here.refusal, null);
     assert.deepEqual(runsFor({ ...plan, catalog: here.catalog }), [
-      { name: 'suite', args: ['playwright', 'test', ...plan.specs], env: { NOACG_E2E_EXPECTED_SPECS: plan.specs.join(' ') } },
+      { name: 'suite', args: ['playwright', 'test', ...plan.specs.map(specFilterArg)], env: { NOACG_E2E_EXPECTED_SPECS: plan.specs.join(' ') } },
     ]);
   }
   // The whole suite, and the focus set an escalation collapses to, go to GitHub Actions.

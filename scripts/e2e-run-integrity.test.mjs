@@ -215,8 +215,8 @@ test('ci05: discovery and verdict probes - a focused or vanished selected spec c
 test('ci05: the lint rule refuses a focused test in any e2e file before it is committed', async () => {
   const { ESLint } = await import('eslint');
   const eslint = new ESLint({ cwd: root });
-  const code = "import { test } from '@playwright/test';\ntest.only('a', () => {});\ntest.describe.only('b', () => {});\ntest('c', () => {});\ntest['only']('d', () => {});\ntest.describe['only']('e', () => {});\n";
+  const code = "import { test } from '@playwright/test';\ntest.only('a', () => {});\ntest.describe.only('b', () => {});\ntest('c', () => {});\ntest['only']('d', () => {});\ntest.describe['only']('e', () => {});\ntest[`only`]('f', () => {});\n";
   const [result] = await eslint.lintText(code, { filePath: path.join(root, 'e2e', 'probe-focused.spec.ts') });
   const focused = result.messages.filter((m) => m.ruleId === 'no-restricted-syntax' && /No focused tests/.test(m.message));
-  assert.deepEqual(focused.map((m) => m.line), [2, 3, 5, 6], 'the computed form is caught too (issue #1868)');
+  assert.deepEqual(focused.map((m) => m.line), [2, 3, 5, 6, 7], 'the computed form is caught too (issue #1868)');
 });
