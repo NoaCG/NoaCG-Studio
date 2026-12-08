@@ -1,11 +1,11 @@
-// cr01 "Classic Roll" — the archetypal end-credits roll, and lt01 "Hairline"'s credits
+// cr01 "Classic Roll Credits" — the archetypal end-credits roll, and lt01 "Hairline"'s credits
 // sibling (DESIGN_LANGUAGE.md §8, minimal family). No panel, no ornament: centered blocks of
 // a role over the people credited with it, department headings in quiet accent caps, and one
 // short gold hairline (the lt01 motif) above the logo at the very end. Whitespace does all
 // the work.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineCreditsVariant } from './shared';
+import { defineCreditsVariant, ROLL_POSTER_AT } from './shared';
 
 // The whole credit list is one pasted field. A line ending in a colon is a role; every line
 // beneath it is one of that role's names, which is how "Camera:" credits three people without
@@ -30,7 +30,7 @@ export const cr01: TemplateVariant = defineCreditsVariant(
   {
     id: 'cr01',
     category: 'end-credits',
-    name: 'Classic Roll',
+    name: 'Classic Roll Credits',
     styleTag: 'minimal',
     description: 'The classic down-scrolling roll - a bold role over the people credited with it, nothing else.',
     maxLines: 2,
@@ -65,9 +65,10 @@ export const cr01: TemplateVariant = defineCreditsVariant(
     defaultPalette: paletteById('ivory'),
     defaultFontId: 'inter',
     defaultZone: 'mid-center',
+    posterAt: ROLL_POSTER_AT,
   },
   {
-    name: 'Classic Roll',
+    name: 'Classic Roll Credits',
     description:
       'The end-credits everyone knows: a steady upward roll of centered blocks, each one a ' +
       'role over the people credited with it - one name or five - department headings in ' +

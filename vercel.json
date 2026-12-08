@@ -31,7 +31,11 @@
     { "source": "/downloads/svg/examples/:file", "destination": "/downloads/svg/:file", "permanent": true },
     { "source": "/downloads/svg/templates/:file", "destination": "/downloads/svg/:file", "permanent": true },
     { "source": "/downloads/NoaCG-SVG-examples.zip", "destination": "/downloads/NoaCG-Template-Library.zip", "permanent": true },
-    { "source": "/downloads/NoaCG-SVG-templates.zip", "destination": "/downloads/NoaCG-Template-Library.zip", "permanent": true }
+    { "source": "/downloads/NoaCG-SVG-templates.zip", "destination": "/downloads/NoaCG-Template-Library.zip", "permanent": true },
+    { "source": "/templates/classic-roll", "destination": "/templates/classic-roll-credits", "permanent": true },
+    { "source": "/templates/column-roll", "destination": "/templates/column-roll-credits", "permanent": true },
+    { "source": "/templates/roll-of-remembrance", "destination": "/templates/remembrance-credits", "permanent": true },
+    { "source": "/templates/programme-roll", "destination": "/templates/programme-roll-credits", "permanent": true }
   ],
   "rewrites": [
     { "source": "/join/:name", "destination": "/join" },

@@ -1,6 +1,6 @@
-// cr11 "Roll of Remembrance" - the names read at a memorial, a remembrance service, an
+// cr11 "Remembrance Credits" - the names read at a memorial, a remembrance service, an
 // in-memoriam segment or an awards show's obituary sequence. Glass family, sibling of cr02
-// (Column Roll) and lt08 (Frosted Card).
+// (Column Roll Credits) and lt08 (Frosted Card).
 //
 // Everything about this one is a subtraction. There is no accent bar, no keyline chip, no
 // logo badge, and the section headings are set smaller than the names rather than louder.
@@ -12,7 +12,7 @@
 // name is equally correct and is not treated as a lesser row.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineCreditsVariant } from './shared';
+import { defineCreditsVariant, ROLL_POSTER_AT } from './shared';
 
 const REMEMBRANCE_SAMPLE = [
   '# IN REMEMBRANCE',
@@ -29,7 +29,7 @@ export const cr11: TemplateVariant = defineCreditsVariant(
   {
     id: 'cr11',
     category: 'end-credits',
-    name: 'Roll of Remembrance',
+    name: 'Remembrance Credits',
     styleTag: 'glass',
     description: 'A memorial name roll — large quiet names, no accent, no badge, nothing competing.',
     maxLines: 2,
@@ -42,9 +42,10 @@ export const cr11: TemplateVariant = defineCreditsVariant(
     defaultPalette: paletteById('frost'),
     defaultFontId: 'manrope',
     defaultZone: 'mid-center',
+    posterAt: ROLL_POSTER_AT,
   },
   {
-    name: 'Roll of Remembrance',
+    name: 'Remembrance Credits',
     description:
       'A memorial roll stripped of every decoration the other credit formats carry: names ' +
       'set large and light, dates beside them in the secondary voice, headings smaller than ' +

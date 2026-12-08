@@ -1,6 +1,6 @@
 // card58 "Graduate" — the single-name card for the walk across the stage: one graduate, their
 // award, and their honours. House style, sibling of card05 (House Title); the same content as
-// a LIST is a credits roll (cr01 "Classic Roll" — cr10 "Graduation Roll" was retired into it
+// a LIST is a credits roll (cr01 "Classic Roll Credits" — cr10 "Graduation Roll" was retired into it
 // 2026-08-28 as a rendered duplicate).
 //
 // The two designs answer different halves of the same ceremony. The roll carries the whole

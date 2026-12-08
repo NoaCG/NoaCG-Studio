@@ -1,5 +1,5 @@
 // card55 "In Memoriam" — the memorial card: one person, their years, and a line about them.
-// Minimal family, sibling of card07 (Clean Title) and cr11 (Roll of Remembrance), which is the
+// Minimal family, sibling of card07 (Clean Title) and cr11 (Remembrance Credits), which is the
 // same job done as a list.
 //
 // The restraint here is deliberate and total. No panel, no keyline, no glow, no accent bar —

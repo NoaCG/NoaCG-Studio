@@ -780,6 +780,13 @@ ${dataSourceCss}
 }
 
 /** The authoring API for end-credits variant modules. */
+/**
+ * Where a credit ROLL's catalog card is parked (TemplateVariant.posterAt): 40% into its entrance,
+ * past the fade with names on screen. Its settled frame is the closing logo and year, which every
+ * roll shares, so a card at rest could not tell the rolls apart.
+ */
+export const ROLL_POSTER_AT = 0.4;
+
 export function defineCreditsVariant(
   spec: Omit<TemplateVariant, 'create'>,
   meta: CreditsMeta,

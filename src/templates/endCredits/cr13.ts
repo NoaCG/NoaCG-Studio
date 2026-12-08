@@ -1,4 +1,4 @@
-// cr13 "Programme Roll" - the credits set the way a printed theatre programme sets them: a serif
+// cr13 "Programme Roll Credits" - the credits set the way a printed theatre programme sets them: a serif
 // page, and every credit a ROW - role on the left, name on the right, a dotted leader between
 // them. The credits sibling of lt59 and card80 (docs/DESIGN_LANGUAGE.md §8, editorial family).
 //
@@ -23,7 +23,7 @@
 // hands back the same three entry kinds it hands every other design, and all three are answered.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineCreditsVariant } from './shared';
+import { defineCreditsVariant, ROLL_POSTER_AT } from './shared';
 
 // A line ending in a colon is a role and every line beneath it is one of its names; "# X" is
 // a heading; anything else is a plain line (see parseCredits in shared.ts).
@@ -45,7 +45,7 @@ export const cr13: TemplateVariant = defineCreditsVariant(
   {
     id: 'cr13',
     category: 'end-credits',
-    name: 'Programme Roll',
+    name: 'Programme Roll Credits',
     styleTag: 'editorial',
     description:
       'A printed programme on paper: serif credits set as leader rows, role left and name right.',
@@ -68,9 +68,10 @@ export const cr13: TemplateVariant = defineCreditsVariant(
     defaultPalette: paletteById('broadsheet'),
     defaultFontId: 'source-serif-4',
     defaultZone: 'mid-center',
+    posterAt: ROLL_POSTER_AT,
   },
   {
-    name: 'Programme Roll',
+    name: 'Programme Roll Credits',
     description:
       'The theatre programme as end credits: a paper page with a print register, section ' +
       'headings under their own rule, and every credit set as a leader row - the role on the ' +

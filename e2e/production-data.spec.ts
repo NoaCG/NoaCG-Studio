@@ -1358,7 +1358,7 @@ test('Paste rows fills a ticker, a schedule, standings and credits, flags malfor
   test.setTimeout(120_000);
   await bootstrapGraphic(page, { name: 'News Strip' });
   const showId = await productionFor(page, 'Paste Night');
-  for (const name of ['Schedule Board', 'League Table', 'Classic Roll']) await addCatalogGraphic(page, showId, name);
+  for (const name of ['Schedule Board', 'League Table', 'Classic Roll Credits']) await addCatalogGraphic(page, showId, name);
   const cues = page.getByTestId('cue-list').locator('.pd-cue');
   await expect(cues).toHaveCount(4);
   const preview = page.frameLocator('iframe[title="Cue preview"]');
@@ -1740,7 +1740,7 @@ test('Sheet tabs fill a schedule, standings and credits on air, and each follows
   );
   await bootstrapGraphic(page, { name: 'Schedule Board' });
   const showId = await productionFor(page, 'Sheet Boards');
-  for (const name of ['League Table', 'Classic Roll']) await addCatalogGraphic(page, showId, name);
+  for (const name of ['League Table', 'Classic Roll Credits']) await addCatalogGraphic(page, showId, name);
   const cues = page.getByTestId('cue-list').locator('.pd-cue');
   await expect(cues).toHaveCount(3);
   for (const [i, gid] of ['1', '2', '3'].entries()) {
@@ -1753,7 +1753,7 @@ test('Sheet tabs fill a schedule, standings and credits on air, and each follows
   const program = (title: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${title}"]`);
   const schedule = program('Schedule Board');
   const table = program('League Table');
-  const roll = program('Classic Roll');
+  const roll = program('Classic Roll Credits');
   await expect(schedule.locator('.infographic-row')).toHaveCount(2, { timeout: 12_000 });
   await expect(schedule.locator('.infographic-row').nth(0)).toContainText('News at Eight');
   await expect(table.locator('.results-board-col')).toHaveText(['P', 'W', 'PTS'], { timeout: 12_000 });

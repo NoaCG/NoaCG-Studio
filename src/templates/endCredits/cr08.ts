@@ -1,5 +1,5 @@
 // cr08 "Donor Wall" - the giving board for a telethon, a gala, a capital campaign or a
-// church appeal. Glass family, sibling of cr02 (Column Roll) and lt08 (Frosted Card).
+// church appeal. Glass family, sibling of cr02 (Column Roll Credits) and lt08 (Frosted Card).
 //
 // A donor wall is a THANK YOU WALL WITH TIERS, and the tiers are the whole etiquette of it:
 // people gave at a level and the level is named, in order, with the largest first. The

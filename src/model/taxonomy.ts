@@ -641,6 +641,150 @@ export const OCCASIONS: Occasion[] = [
   },
 ];
 
+// ── Facet J: purpose — the JOB this graphic does ────────────────────────────
+//
+// Facet I answers WHEN in a show a graphic is used, and is honestly empty for most of the
+// catalog. A person arriving with a need asks the other question just as often: what do I use
+// to introduce a guest, keep score, raise money? Every design answers that one, so every design
+// carries at least one purpose (gated in `validateTaxonomy`), and a purpose word in Browse finds
+// the designs for that job across every shelf that serves it.
+//
+// A purpose is PLAIN WORDS FOR A JOB, never a form, a show type or a look: "keep score" is a
+// purpose a scoreboard, a results table and a versus card all serve. The list is closed and
+// small (a ceiling is gated); a new value must be a job a person would name as their whole
+// question, and at least three shipped designs must do it. Which designs do which job is
+// declared in `src/templates/meta.ts`, mostly per shelf, because a form honestly says what it is
+// for: a scoreboard keeps score. A moment never follows from a form, which is why facet I has no
+// such fallback.
+//
+// The phrases are search keys of their own. They must be NEW keys (a phrase that already means
+// something in the alias table is refused by the gate, so no query that worked before answers
+// differently), and they never consume the words they match, the same rule as facet I.
+
+export type PurposeId =
+  | 'introduce-someone'
+  | 'show-a-place'
+  | 'show-a-logo'
+  | 'thank-sponsors'
+  | 'open-a-segment'
+  | 'news-and-alerts'
+  | 'scores-and-results'
+  | 'involve-the-audience'
+  | 'explain'
+  | 'whats-on'
+  | 'time-it'
+  | 'raise-money'
+  | 'sell'
+  | 'send-people-somewhere'
+  | 'credit-people'
+  | 'captions'
+  | 'frame-the-shot'
+  | 'hold-the-screen';
+
+export interface Purpose {
+  id: PurposeId;
+  /** The user-facing name of the job, in plain words. */
+  name: string;
+  /** The words a person types for this job, folded into `ALIASES` (see above). */
+  phrases: string[];
+}
+
+export const PURPOSES: Purpose[] = [
+  {
+    id: 'introduce-someone',
+    name: 'Introduce someone',
+    phrases: [
+      'introduce someone', 'introduce a guest', 'introduce a speaker', 'introduce the speaker',
+      'speakers name', "speaker's name", 'speaker name', 'guest name', 'who is speaking', 'name and title',
+    ],
+  },
+  {
+    id: 'show-a-place',
+    name: 'Show a place',
+    phrases: ['show a place', 'where we are', 'place name', 'city name', 'show the location'],
+  },
+  {
+    id: 'show-a-logo',
+    name: 'Show a logo or live tag',
+    phrases: ['show a logo', 'channel logo', 'station logo', 'logo in the corner', 'we are live', 'live now'],
+  },
+  {
+    id: 'thank-sponsors',
+    name: 'Thank sponsors',
+    phrases: ['thank sponsors', 'thank a sponsor', 'thank our sponsors', 'presented by', 'brought to you by', 'partner logos'],
+  },
+  {
+    id: 'open-a-segment',
+    name: 'Open a show or segment',
+    phrases: ['open a segment', 'open the show', 'segment title', 'episode title', 'show title', 'opening title', 'chapter title'],
+  },
+  {
+    id: 'news-and-alerts',
+    name: 'News and alerts',
+    phrases: ['news and alerts', 'news flash', 'newsflash', 'latest news', 'news headline', 'announcement', 'public announcement', 'warn viewers'],
+  },
+  {
+    id: 'scores-and-results',
+    name: 'Scores and results',
+    phrases: ['keep score', 'live score', 'scoreline', 'who won', 'match result', 'game score', 'show the score'],
+  },
+  {
+    id: 'involve-the-audience',
+    name: 'Involve the audience',
+    phrases: ['involve the audience', 'ask the audience', 'audience vote', 'viewer questions', 'audience questions', 'live poll'],
+  },
+  {
+    id: 'explain',
+    name: 'Explain something',
+    phrases: ['explain something', 'key facts', 'fact box', 'did you know', 'by the numbers', 'how it works'],
+  },
+  {
+    id: 'whats-on',
+    name: 'Show what is on',
+    phrases: ['whats on', "what's on", 'what is on', 'on tonight', 'tonight on', 'order of events'],
+  },
+  {
+    id: 'time-it',
+    name: 'Time something',
+    phrases: ['time it', 'time limit', 'time left', 'time remaining', 'speaking time'],
+  },
+  {
+    id: 'raise-money',
+    name: 'Raise money',
+    phrases: ['raise money', 'donations', 'donation goal', 'fundraising', 'charity appeal'],
+  },
+  {
+    id: 'sell',
+    name: 'Sell something',
+    phrases: ['sell something', 'for sale', 'price tag', 'buy now', 'shopping'],
+  },
+  {
+    id: 'send-people-somewhere',
+    name: 'Send people somewhere',
+    phrases: ['send people somewhere', 'scan the code', 'visit our website', 'call to action', 'get followers'],
+  },
+  {
+    id: 'credit-people',
+    name: 'Credit the people',
+    phrases: ['credit people', 'credit the crew', 'who made this', 'thank the crew', 'roll credits'],
+  },
+  {
+    id: 'captions',
+    name: 'Captions and lyrics',
+    phrases: ['add captions', 'lyrics on screen', 'sing along', 'translate speech'],
+  },
+  {
+    id: 'frame-the-shot',
+    name: 'Frame or change the shot',
+    phrases: ['frame the shot', 'webcam frame', 'camera frame', 'change shots', 'shot transition'],
+  },
+  {
+    id: 'hold-the-screen',
+    name: 'Hold the screen',
+    phrases: ['hold the screen', 'fill the screen', 'full screen card', 'wait screen'],
+  },
+];
+
 // ── Search aliases ──────────────────────────────────────────────────────────
 
 /** What an alias expands to. An alias may resolve to a SET of values across facets —
@@ -659,6 +803,8 @@ export interface AliasTargets {
    *  `phrases` — declare it here by hand only to give an existing alias an occasion it should
    *  also carry, the way "intermission" is both the holding category and the break moment. */
   occasions?: OccasionId[];
+  /** The JOB the phrase names (facet J). Filled only from each purpose's own `phrases`. */
+  purposes?: PurposeId[];
 }
 
 /**
@@ -1229,6 +1375,7 @@ function mergeAliasTargets(a: AliasTargets, b: AliasTargets): AliasTargets {
     families: union(a.families, b.families),
     styles: union(a.styles, b.styles),
     occasions: union(a.occasions, b.occasions),
+    purposes: union(a.purposes, b.purposes),
   };
 }
 
@@ -1240,6 +1387,12 @@ const ALIASES_OCCASION: Record<string, AliasTargets> = Object.fromEntries(
   OCCASIONS.flatMap((occasion) => occasion.phrases.map((phrase) => [phrase, { occasions: [occasion.id] }])),
 );
 
+/** Facet J as alias entries, built the same way. Unlike facet I's, these keys must be NEW: the
+ *  gate refuses a purpose phrase that any other table also declares (templateMeta.ts). */
+const ALIASES_PURPOSE: Record<string, AliasTargets> = Object.fromEntries(
+  PURPOSES.flatMap((purpose) => purpose.phrases.map((phrase) => [phrase, { purposes: [purpose.id] }])),
+);
+
 /**
  * THE ONE alias table search reads, in three languages, keyed on the NORMALIZED phrase.
  *
@@ -1248,7 +1401,7 @@ const ALIASES_OCCASION: Record<string, AliasTargets> = Object.fromEntries(
  */
 export const ALIASES: Record<string, AliasTargets> = (() => {
   const out: Record<string, AliasTargets> = {};
-  for (const table of [ALIASES_EN, ALIASES_SV, ALIASES_FI, ALIASES_OCCASION]) {
+  for (const table of [ALIASES_EN, ALIASES_SV, ALIASES_FI, ALIASES_OCCASION, ALIASES_PURPOSE]) {
     for (const [phrase, targets] of Object.entries(table)) {
       const key = normalizeSearchText(phrase);
       out[key] = key in out ? mergeAliasTargets(out[key], targets) : targets;

@@ -80,6 +80,9 @@ export interface ComposeOptions {
    * with can change after compose without rebuilding the document — see their own comments).
    */
   settleWithData?: string;
+  /** With `settleWithData`: park the settle part of the way through the entrance instead of at
+   *  its end, for a picker card (TemplateVariant.posterAt). Absent = the settled frame. */
+  posterAt?: number;
   /**
    * Install a COMMAND CHANNEL inside the document instead of settling it once: the wizard's
    * persistent live preview (WizardPreview.tsx) needs to play/stop/update the SAME document
@@ -266,7 +269,7 @@ window.addEventListener('unhandledrejection', function (ev) {
   ${serializeHelper(settleGraphic, 'settle')}
   ${serializeHelper(reportGraphicBox, 'report')}
   var run = function () {
-    settle(window, ${JSON.stringify(options.settleWithData)});
+    settle(window, ${JSON.stringify(options.settleWithData)}${typeof options.posterAt === 'number' ? `, ${JSON.stringify(options.posterAt)}` : ''});
     report(window);
   };
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(run, run);

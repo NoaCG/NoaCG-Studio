@@ -92,7 +92,7 @@ export interface SettleWindow {
  * a preview document's own script (composeDocument.ts). A reference to a module-level helper or
  * constant would compile here and throw `ReferenceError` there, so `finiteEnd` lives inside.
  */
-export function settleGraphic(win: SettleWindow | null | undefined, data: string): void {
+export function settleGraphic(win: SettleWindow | null | undefined, data: string, posterAt?: number): void {
   if (!win) return;
 
   // The last moment at which anything with an END is still moving. GSAP reports a `repeat: -1`
@@ -110,9 +110,9 @@ export function settleGraphic(win: SettleWindow | null | undefined, data: string
 
   // Build the entrance and park it at its end. Declared here rather than inlined twice so the
   // two jumps can never drift into doing different things.
-  const jump = () => {
+  const jump = (): SettleTimeline | undefined => {
     const tl = win.buildInTimeline?.();
-    if (!tl) return;
+    if (!tl) return undefined;
     tl.pause();
     // `time`, not `progress`: an endless child makes `progress(1)` seek to 1e10 seconds,
     // which is a phase of the loop rather than the end of the entrance.
@@ -123,6 +123,7 @@ export function settleGraphic(win: SettleWindow | null | undefined, data: string
     } else {
       tl.progress(1, true);
     }
+    return tl;
   };
 
   try {
@@ -130,7 +131,12 @@ export function settleGraphic(win: SettleWindow | null | undefined, data: string
     if (typeof win.buildInTimeline === 'function') {
       jump();
       win.update?.(data);
-      jump();
+      const tl = jump();
+      // A POSTER FRAME (TemplateVariant.posterAt): the same rebuilt timeline, parked part of the
+      // way through its finite motion instead of at its end. Absent, nothing moves.
+      if (tl && typeof posterAt === 'number' && posterAt > 0 && posterAt < 1 && typeof tl.getChildren === 'function') {
+        tl.time(finiteEnd(tl) * posterAt, true);
+      }
     } else {
       win.play?.();
     }

@@ -34,15 +34,18 @@ const SPECS = [
 const GATHER = (queries) => {
   const { browseTemplates, NO_BROWSE_FILTERS } = window.NOACG_SEARCH;
   const { validateTaxonomy, allTemplateMeta } = window.NOACG_META;
-  const { OCCASIONS } = window.NOACG_TAXONOMY;
+  const { OCCASIONS, PURPOSES } = window.NOACG_TAXONOMY;
   const search = {};
-  for (const query of queries) {
+  // Facet J: the first phrase of every purpose is measured too, read from the source so a new
+  // purpose is measured the day it is declared.
+  for (const query of [...queries, ...PURPOSES.map((p) => p.phrases[0])]) {
     const out = browseTemplates({ ...NO_BROWSE_FILTERS, query });
     search[query] = {
       total: out.total,
       ignored: out.ignored,
       ids: out.best.map((r) => r.variant.id),
       occasionsById: Object.fromEntries(out.best.map((r) => [r.variant.id, r.meta.occasions])),
+      purposesById: Object.fromEntries(out.best.map((r) => [r.variant.id, r.meta.purposes])),
       categoriesById: Object.fromEntries(out.best.map((r) => [r.variant.id, r.meta.category])),
     };
   }
@@ -53,6 +56,8 @@ const GATHER = (queries) => {
       .filter(({ meta }) => meta.occasions.length > 0)
       .map(({ meta }) => ({ id: meta.id, occasions: meta.occasions })),
     catalogSize: allTemplateMeta().length,
+    purposes: PURPOSES.map((p) => ({ id: p.id, name: p.name, phrases: p.phrases })),
+    purposesByDesign: Object.fromEntries(allTemplateMeta().map(({ meta }) => [meta.id, meta.purposes])),
     creditsShelf: allTemplateMeta().filter(({ meta }) => meta.category === 'credits').map(({ meta }) => meta.id),
     search,
   };
@@ -92,6 +97,12 @@ const QUERIES = [
   'standby',
   // FACET I MUST NOT WIDEN A WORD THAT ALREADY NAMES ONE SHELF - see the test at the bottom.
   ...CREDITS_WORDS,
+  // Facet J: the jobs the row that added it was asked for, in a person's words.
+  'speakers name',
+  'introduce a guest',
+  'keep score',
+  'news flash',
+  'raise money',
 ];
 
 const gathered = await withBundledPage(SPECS, (page) => page.evaluate(GATHER, QUERIES));
@@ -239,5 +250,59 @@ test('a word that NAMES one shelf is not widened by the moment it happens at', (
     for (const id of result.ids) {
       assert.equal(result.categoriesById[id], 'credits', `"${phrase}" reached ${id}, which is not on the credits shelf`);
     }
+  }
+});
+
+// ── FACET J: what JOB a design does ─────────────────────────────────────────
+//
+// Outside users arriving with a need search by purpose ("introduce a guest", "keep score"). Every
+// design does at least one job from a small closed list, and a purpose phrase finds every design
+// that does that job, with those designs first.
+
+test('every design does at least one job, and every job is in the closed vocabulary', () => {
+  const known = new Set(gathered.purposes.map((p) => p.id));
+  assert.ok(known.size > 0 && known.size <= 20, `${known.size} purposes is not a small list`);
+  const ids = Object.keys(gathered.purposesByDesign);
+  assert.equal(ids.length, gathered.catalogSize);
+  for (const id of ids) {
+    const purposes = gathered.purposesByDesign[id];
+    assert.ok(purposes.length > 0, `${id} does no job from the vocabulary`);
+    for (const purpose of purposes) assert.ok(known.has(purpose), `${id} declares "${purpose}", which is not in PURPOSES`);
+  }
+  for (const purpose of gathered.purposes) {
+    assert.ok(purpose.phrases.length >= 3, `purpose "${purpose.id}" declares too few phrases`);
+    for (const phrase of purpose.phrases) {
+      assert.equal(phrase, phrase.toLowerCase().trim(), `phrase "${phrase}" is not written the way it is typed`);
+    }
+  }
+});
+
+test('a purpose phrase finds every design that does the job, and leads with them', () => {
+  for (const purpose of gathered.purposes) {
+    const phrase = purpose.phrases[0];
+    const result = gathered.search[phrase];
+    assert.deepEqual(result.ignored, [], `"${phrase}" dropped a word`);
+    const doers = Object.entries(gathered.purposesByDesign).filter(([, list]) => list.includes(purpose.id)).map(([id]) => id);
+    for (const id of doers) assert.ok(result.ids.includes(id), `"${phrase}" does not find ${id}, which does "${purpose.id}"`);
+    const lead = result.ids.slice(0, doers.length);
+    for (const id of lead) {
+      assert.ok(result.purposesById[id].includes(purpose.id), `${id} leads "${phrase}" without doing "${purpose.id}"`);
+    }
+  }
+});
+
+test('the jobs the row names are findable by the words a person types', () => {
+  // A speaker's name, scores, breaking news: each answers with designs that do that job first.
+  for (const [phrase, purpose] of [
+    ['speakers name', 'introduce-someone'],
+    ['introduce a guest', 'introduce-someone'],
+    ['keep score', 'scores-and-results'],
+    ['news flash', 'news-and-alerts'],
+    ['raise money', 'raise-money'],
+  ]) {
+    const result = gathered.search[phrase] ?? null;
+    assert.ok(result, `"${phrase}" was not measured`);
+    assert.ok(result.total > 0, `"${phrase}" finds nothing`);
+    assert.ok(result.purposesById[result.ids[0]].includes(purpose), `"${phrase}" leads with ${result.ids[0]}`);
   }
 });

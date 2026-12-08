@@ -12,7 +12,7 @@
 // Family-consistent with the rest of the package (docs/DESIGN_LANGUAGE.md §8).
 //
 // cr10 "Graduation Roll" was RETIRED 2026-08-28 (owner ruling, the catalog duplicate round):
-// rendered near-identical to cr01 "Classic Roll" (card-pair-sweep distance 0.0187, the
+// rendered near-identical to cr01 "Classic Roll Credits" (card-pair-sweep distance 0.0187, the
 // category's closest pair). Its one layout idea — the first half of a line set large, the
 // second small — is cr01's Emphasis style choice, and its credits-loop preset moved onto
 // cr01 with the retirement. Do not re-mint the id.
@@ -34,12 +34,12 @@ import { cr14 } from './cr14';
 
 export const END_CREDITS: TemplateVariant[] = [
   // ── Credits proper ──
-  cr01, // Classic Roll — stacked role-above-name (minimal, sibling lt01)
-  cr02, // Column Roll — title left / name right (glass, sibling lt10)
+  cr01, // Classic Roll Credits — stacked role-above-name (minimal, sibling lt01)
+  cr02, // Column Roll Credits — title left / name right (glass, sibling lt10)
   cr03, // Pager — one-pager section swaps (sport, sibling lt05)
   cr04, // Crawl — horizontal single-line credits (minimal, sibling lt02)
   cr06, // Credit Reel — the seamless looping reel (noacg, sibling lt11)
-  cr13, // Programme Roll - serif leader rows on paper (editorial, sibling lt59 / card80)
+  cr13, // Programme Roll Credits - serif leader rows on paper (editorial, sibling lt59 / card80)
   cr14, // Team Roll - opening and closing logo, teams in capitals over their people (minimal)
   // ── Walls & acknowledgements ──
   cr07, // Thank You Wall — held board of names in columns (minimal)
@@ -47,7 +47,7 @@ export const END_CREDITS: TemplateVariant[] = [
   cr09, // Sponsor Board — held tiers, sized by contract (noacg)
   cr12, // Sponsor Crawl — the bottom-of-frame partner strip (sport)
   // ── Ceremony lists ──
-  cr11, // Roll of Remembrance — memorial names (glass)
+  cr11, // Remembrance Credits — memorial names (glass)
   // ── Schedules ──
   cr05, // Schedule Hold — the running order as a static board (minimal)
 ];

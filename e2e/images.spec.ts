@@ -1,7 +1,7 @@
 // covers: src/components/fields/**
 // covers: src/components/{AssetsPanel.tsx,InsertTemplateDialog.tsx}, src/assets/**
 //
-// This spec CREATES catalog variants and asserts on the markup they emit (Classic Roll's logo
+// This spec CREATES catalog variants and asserts on the markup they emit (Classic Roll Credits's logo
 // slot), so a design's markup changing under it is a real templates dependency; unmapped, a renamed
 // credits row got past a local affected run and red-mained CI on 2026-08-26.
 // covers: src/templates/**
@@ -67,7 +67,7 @@ async function uploadLogo(page: Page, fileName: string, buffer: Buffer = PNG_1PX
 }
 
 test('end credits: uploading a logo through the Logo field puts it in the end block', async ({ page }) => {
-  await createFrom(page, 'Credits', 'Classic Roll');
+  await createFrom(page, 'Credits', 'Classic Roll Credits');
   await toFields(page);
   // Placeholder first — no logo picked yet.
   await expect(stepPreview(page).locator('.credits-end .credits-logo-slot')).toBeAttached();
@@ -86,7 +86,7 @@ test('an oversized logo is shrunk to the frame at the door, and a small one is l
   // reason: base64 (+33%), UTF-16 in localStorage (×2) and the saved Reset baseline (×2) turn
   // a press-kit crest into most of a browser quota. Nothing past the frame's own long edge can
   // ever be drawn, so it is dropped here rather than carried through every save and sync.
-  await createFrom(page, 'Credits', 'Classic Roll');
+  await createFrom(page, 'Credits', 'Classic Roll Credits');
   await toFields(page);
 
   const stored = () =>

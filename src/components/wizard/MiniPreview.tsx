@@ -80,8 +80,8 @@ export default function MiniPreview({ variant, palette, template: built, lazy }:
     return JSON.stringify(merged);
   }, [template]);
   const doc = useMemo(
-    () => (template ? composeDocument(template, { settleWithData: data }) : ''),
-    [template, data],
+    () => (template ? composeDocument(template, { settleWithData: data, posterAt: variant?.posterAt }) : ''),
+    [template, data, variant],
   );
   const { width, height } = template?.resolution ?? { width: 1920, height: 1080 };
   const [box, setBox] = useState<GraphicBox | null>(null);
