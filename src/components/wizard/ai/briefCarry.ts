@@ -41,8 +41,8 @@ export function noteBrief(brief: string): void {
   }
 }
 
-/** Forget the note: the visitor left the step without signing in, or it was taken back. */
-export function dropCarriedBrief(): void {
+/** Forget the note. */
+function dropCarriedBrief(): void {
   try {
     localStorage.removeItem(KEY);
   } catch {
