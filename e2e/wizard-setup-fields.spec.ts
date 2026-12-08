@@ -190,13 +190,13 @@ test('a design that paints no accent is offered no package that only moves one',
   await expect(page.locator('[data-swatch-ink="text"]').first()).toBeVisible();
   await expect(page.locator('.wz-step h3').first()).toContainText('this design paints no accent');
 
-  // Frost survives as the glass package; Orchid and Mint were the same offer wearing other
+  // Sky survives as the glass package; Purple and Green were the same offer wearing other
   // names. Which of the three is kept is the list's own order (the design's family first), so
   // the assertion is on the collapse, not on the winner.
   const offered = await offeredPalettes(page);
-  expect(offered).toContain('Frost');
-  expect(offered).not.toContain('Orchid');
-  expect(offered).not.toContain('Mint');
+  expect(offered).toContain('Sky');
+  expect(offered).not.toContain('Purple');
+  expect(offered).not.toContain('Green');
 
   // THE ACTUAL RULE, measured rather than counted: every package still on offer builds a
   // different graphic. Asked of the emitted code rather than by clicking twelve swatches and
@@ -225,7 +225,7 @@ test('a design that paints an accent keeps every package and its accent bar', as
   await toStyleStep(page, 'Frosted Card');
 
   const offered = await offeredPalettes(page);
-  expect(offered).toEqual(expect.arrayContaining(['Frost', 'Orchid', 'Mint']));
+  expect(offered).toEqual(expect.arrayContaining(['Sky', 'Purple', 'Green']));
   // One accent bar per package plus the Custom chip's.
   await expect(page.locator('[data-swatch-ink="accent"]')).toHaveCount(offered.length + 1);
   await expect(page.locator('.wz-step h3').first()).toContainText('one accent + neutrals');
