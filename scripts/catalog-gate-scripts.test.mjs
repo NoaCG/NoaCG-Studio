@@ -234,7 +234,7 @@ test('the composite actions the catalog job uses raise the catalog run, and no o
 test('the CLI hands the planner both sides of a ci.yml edit', () => {
   const dir = mkdtempSync(join(tmpdir(), 'ci-workflow-'));
   try {
-    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
     git('init', '-q', '-b', 'main');
     git('config', 'user.email', 'test@example.invalid');
     git('config', 'user.name', 'test');
