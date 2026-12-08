@@ -3,7 +3,7 @@
 // animation loop that never ends and never answers its playAction, as a held step that keeps
 // moving. A step to the one named by `refuse` is refused. `refuseStop` refuses Out.
 // `loadMs` slows load(); `playMs` holds every playAction's answer (its step is taken at once);
-// `slow` answers after its `ms`. `hold` answers only once `release`
+// `holdDispose` never answers dispose(). `slow` answers after its `ms`. `hold` answers only once `release`
 // comes; `reject` refuses. Everything it did is written
 // onto its root's data attributes for e2e/foreign-ograf-sandbox.spec.ts to read.
 export default class StepWalk extends HTMLElement {
@@ -35,9 +35,12 @@ export default class StepWalk extends HTMLElement {
     return { statusCode: 200 };
   }
 
-  async dispose() {
-    this._root.remove();
-    return { statusCode: 200 };
+  dispose() {
+    // Told to the embedding page, so a spec can see it was called.
+    parent.postMessage({ type: 'steps-dispose' }, '*');
+    if (this._data.holdDispose) return new Promise(() => {});
+    if (this._root) this._root.remove();
+    return Promise.resolve({ statusCode: 200 });
   }
 
   async updateAction(params) {

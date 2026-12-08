@@ -471,6 +471,51 @@ test.describe('a foreign OGraf package on the output stage', () => {
     });
     expect(slow).toEqual({ status: 'done', statusCode: 200 });
 
+    // REMOVE CALLS dispose() (#3244, OGraf's renderer contract). An instance that answers it goes on
+    // its answer, well inside a deadline too long to be what removed it. One that never answers goes
+    // at the deadline, and the instance mounted in its place answers its load() while the old one is
+    // still disposing: a re-cue never waits on it.
+    const removal = await page.evaluate(async () => {
+      const { mountForeignOgraf } = await __noacgImport('/src/output/foreignOgraf.ts');
+      const base = location.origin + '/__foreign-ograf/packages/steps/';
+      const manifest = await (await fetch(base + 'steps.ograf.json')).json();
+      const resolution = { width: 1920, height: 1080 };
+      let disposed = 0;
+      addEventListener('message', (e) => { if (e.data && e.data.type === 'steps-dispose') disposed++; });
+      const disposing = () => document.querySelectorAll('iframe[data-ograf="disposing"]').length;
+      const gone = (frame: Element, t0 = performance.now()) => new Promise<number>((resolve) => {
+        const tick = () => (frame.isConnected ? setTimeout(tick, 10) : resolve(performance.now() - t0));
+        tick();
+      });
+
+      const answering = mountForeignOgraf(document.body, { key: 'bye', layer: 42, packageBase: base, manifest }, resolution, { disposeTimeoutMs: 20_000 });
+      await answering.call({ t: 'play' });
+      answering.destroy();
+      const answeredIn = await gone(answering.frame);
+
+      const spec = { key: 'stuck', layer: 43, packageBase: base, manifest, data: { holdDispose: true } };
+      const stuck = mountForeignOgraf(document.body, spec, resolution, { disposeTimeoutMs: 1500 });
+      await stuck.call({ t: 'play' });
+      const before = disposed;
+      const destroyedAt = performance.now();
+      stuck.destroy();
+      const hidden = { title: stuck.frame.getAttribute('title'), opacity: stuck.frame.style.opacity, layer: stuck.frame.dataset.layer ?? null };
+      const next = mountForeignOgraf(document.body, { ...spec, data: {} }, resolution, { disposeTimeoutMs: 1500 });
+      const nextLoad = await next.call({ t: 'play' });
+      const whileDisposing = { old: disposing(), named: document.querySelectorAll('iframe[title="stuck"]').length };
+      const stuckIn = await gone(stuck.frame, destroyedAt);
+      const calledOnStuck = disposed - before;
+      next.destroy();
+      return { answeredIn, hidden, nextLoad, whileDisposing, stuckIn, calledOnStuck, disposed };
+    });
+    expect(removal.answeredIn, 'gone on the answer, not the 20 s deadline').toBeLessThan(5_000);
+    expect(removal.hidden, 'off the layer at once').toEqual({ title: null, opacity: '0', layer: null });
+    expect(removal.nextLoad).toEqual({ status: 'done', statusCode: 200, currentStep: 0 });
+    expect(removal.whileDisposing, 'the new instance answered while the old one was disposing').toEqual({ old: 1, named: 1 });
+    expect(removal.stuckIn, 'gone at the deadline').toBeGreaterThanOrEqual(1_400);
+    expect(removal.stuckIn).toBeLessThan(5_000);
+    expect(removal.calledOnStuck, 'dispose() was called on the one that never answered').toBe(1);
+
     expect(replaced).toEqual({
       played: { status: 'done', statusCode: 200, currentStep: 0 },
       heldAnswer: { status: 'gone' },

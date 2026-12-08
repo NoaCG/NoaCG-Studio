@@ -1,7 +1,7 @@
 {
   "about": "The OGraf interop matrix (#3220). Each package is ORIGINAL, written here for these tests in the shape another OGraf tool produces; none is copied from that tool, and no third party's artwork, font or runtime is in them. `files` pins every byte. `import` is what NoaCG's importer and control contract make of it (scripts/ograf-foreign.test.mjs). `loaded`, `other`, `sequence`, and `fetches` are its run on the output (e2e/ograf-library.spec.ts): a published production's stage with two instances, a and b. `removal` is the same for every package. `expected` names every result that is not a plain success, so a known mismatch is a recorded result, never a skipped cell. `exports` are NoaCG's own, one per shape the OGraf export writes, each checked against the vendored EBU schema (`schema`, e2e/ograf-conformance.spec.ts). `devtool` and `server` are each row run through the outside tools `tools` pins (scripts/ograf-devtool-check.mjs), or why one did not run.",
   "removal": {
-    "result": "frame-removed-without-dispose: the output removes a package's frame and never calls its dispose(), for every package here",
+    "result": "disposed-then-removed: the output calls a removed package's dispose() and removes its frame on the answer, for every package here",
     "issue": 3244
   },
   "schema": {

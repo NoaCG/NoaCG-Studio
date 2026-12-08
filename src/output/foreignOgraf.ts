@@ -100,6 +100,8 @@ export interface ForeignOgrafLayer {
   /** Resolves once the host document has loaded and been handed the port, with `load()` and
    *  every call sent so far waiting on it (or the layer was destroyed first). */
   loaded: Promise<void>;
+  /** Remove this instance: every call still out reads `gone`, and the frame, out of sight and off
+   *  the layer at once, goes on the Graphic's `dispose()` answer or after a short deadline. */
   destroy(): void;
 }
 
@@ -107,11 +109,16 @@ export interface ForeignOgrafLayer {
 export interface ForeignOgrafOptions {
   /** The host's 504 deadline per call (ografHost.ts OGRAF_CALL_TIMEOUT_MS). */
   callTimeoutMs?: number;
+  /** How long a removed instance's `dispose()` may take before its frame goes anyway. */
+  disposeTimeoutMs?: number;
 }
 
 /** Past the host's own deadline by this much, the page stops waiting for a frame that answers
  *  nothing at all (one that navigated away, or whose bridge died). */
 const ANSWER_GRACE_MS = 2_000;
+/** How long a removed Graphic's `dispose()` is waited for (OGraf: the renderer SHOULD wait for it).
+ *  Short, because the frame is already off air and nothing else waits on it. */
+const DISPOSE_TIMEOUT_MS = 2_000;
 const RETURNS_KEPT = 50;
 /** Calls a frame has not answered yet. A Graphic that never resolves cannot grow this forever. */
 const PENDING_KEPT = 64;
@@ -311,6 +318,8 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     return post(mapped.call, mapped.args);
   };
 
+  /** The host document has been handed the port, so a call can reach the Graphic. */
+  let bridged = false;
   let resolveLoaded: () => void = () => {};
   const loaded = new Promise<void>((resolve) => {
     resolveLoaded = resolve;
@@ -322,6 +331,7 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
       frame.style.visibility = 'visible';
       // The host document, and nothing else yet: the package is imported only by `mount`.
       frame.contentWindow?.postMessage({ type: OGRAF_PORT_TYPE }, '*', [channel.port2]);
+      bridged = true;
       resolveLoaded();
     },
     { once: true },
@@ -347,11 +357,35 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     returns,
     loaded,
     destroy: () => {
+      if (gone) return;
       leave();
-      channel.port1.close();
       URL.revokeObjectURL(src);
-      frame.remove();
       resolveLoaded();
+      const end = () => {
+        channel.port1.close();
+        frame.remove();
+      };
+      // Never loaded, the package was never imported: there is nothing to dispose.
+      if (!bridged) return end();
+      // REMOVE (OGraf's renderer contract): the Graphic's dispose() is called and its answer waited
+      // for, up to a short deadline. The frame leaves the layer at once: off air from inside its
+      // document and out of sight, and no longer named as the layer's, so a re-cue's new instance
+      // mounts beside it without waiting and nothing reads the old one as the layer's.
+      frame.removeAttribute('title');
+      delete frame.dataset.layer;
+      frame.dataset.ograf = 'disposing';
+      frame.setAttribute('aria-hidden', 'true');
+      frame.style.opacity = '0';
+      frame.style.pointerEvents = 'none';
+      const id = nextId++;
+      const timer = setTimeout(end, options.disposeTimeoutMs ?? DISPOSE_TIMEOUT_MS);
+      channel.port1.onmessage = (ev: MessageEvent) => {
+        if ((ev.data as { id?: unknown } | null)?.id !== id) return;
+        clearTimeout(timer);
+        end();
+      };
+      channel.port1.postMessage({ id: 0, call: 'offair', args: [true] });
+      channel.port1.postMessage({ id, call: 'dispose', args: [] });
     },
   };
 }

@@ -55,8 +55,9 @@ export const OGRAF_PORT_TYPE = 'noacg-ograf-port';
  *  renderer contract); after it, each call is made in arrival order the moment it arrives, never
  *  behind an earlier call's answer: OGraf's concurrency contract has the Graphic take a call at
  *  any time, so an action held or a loop running at a held step locks nothing (E2.2, AC-2). Each
- *  call is answered on its own. */
-export const OGRAF_CALLS = ['mount', 'play', 'stop', 'update', 'custom', 'offair'] as const;
+ *  call is answered on its own. `dispose` is the last call the output sends an instance it
+ *  removes (the renderer contract's Remove); the frame goes on its answer or the output's deadline. */
+export const OGRAF_CALLS = ['mount', 'play', 'stop', 'update', 'custom', 'offair', 'dispose'] as const;
 export type OgrafCall = (typeof OGRAF_CALLS)[number];
 /** How long a call may go unanswered before it is answered 504 for the Graphic. Its real answer,
  *  should it come later, is never sent: a late success must not overwrite the timeout the operator
