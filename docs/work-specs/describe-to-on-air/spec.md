@@ -120,8 +120,9 @@ design guide does not also make. Layer: as [#770](https://github.com/NoaCG/NoaCG
 In Create with AI, after choosing the NoaCG agent, the description box is the first control; the
 account need is stated before typing; a brief typed while signed out is still there after sign-in.
 The template road stays at 5 clicks and 1 typed field to a production page. Layer: a journey in
-`e2e/ai.spec.ts` for the composer, and the existing `e2e/wizard-finish.spec.ts`
-Skip to finish journey for the template road.
+`e2e/ai.spec.ts` for the composer; the account half in `e2e/ai-signed-out.spec.ts`, because the
+offline build `e2e/ai.spec.ts` runs on has no signed-out visitor; and the existing
+`e2e/wizard-finish.spec.ts` Skip to finish journey for the template road.
 
 ## Preserved behaviour and non-goals
 
