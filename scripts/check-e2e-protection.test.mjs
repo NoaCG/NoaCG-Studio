@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { CONFIGS, listingEnv, ENTRY_MAX_DAYS, TIMEOUT_CEILING_MS, broadens, configFor, parseList, deletedSpecs, entryProblem, findings, parseMaintenance, readDiff, refusalMessage, renamedSpecs, verdict } from './check-e2e-protection.mjs';
+import { importClosure } from './e2e-affected.mjs';
+import { CONFIGS, listingEnv, ENTRY_MAX_DAYS, TIMEOUT_CEILING_MS, broadens, configFor, parseList, specsImporting, deletedSpecs, entryProblem, findings, parseMaintenance, readDiff, refusalMessage, renamedSpecs, verdict } from './check-e2e-protection.mjs';
 
 const TODAY = '2026-11-04';
 const OWNER = { today: TODAY, ownerLogin: 'miwco' };
@@ -57,6 +58,25 @@ test('a helper, fixture or Playwright config change counts every spec; a spec or
   assert.equal(broadens('e2e/a.spec.ts'), false);
   assert.equal(broadens('src/app.ts'), false);
   assert.equal(broadens('playwright.endurance.config.ts'), false);
+});
+
+test('a change outside e2e/ counts the specs whose imports reach it, through other modules, and no others', () => {
+  const tree = new Map([
+    ['e2e/a.spec.ts', "import { CASES } from '../src/data';\nimport { x } from './_helper';"],
+    ['e2e/b.spec.ts', "import { y } from './_helper';"],
+    ['e2e/c.spec.ts', "// import { CASES } from '../src/cases';\nimport { z } from '../scripts/tool.mjs';"],
+    ['e2e/_helper.ts', "export { z as x, z as y } from '../scripts/tool.mjs';"],
+    ['src/data.ts', "export { CASES } from './cases';"],
+    ['src/cases.ts', 'export const CASES = [];'],
+    ['src/unused.ts', 'export const U = 1;'],
+    ['scripts/tool.mjs', 'export const z = 1;'],
+  ]);
+  const read = (f) => tree.get(f) ?? null;
+  const specs = ['e2e/a.spec.ts', 'e2e/b.spec.ts', 'e2e/c.spec.ts'];
+  assert.deepEqual(specsImporting(['src/cases.ts'], specs, read, importClosure), ['e2e/a.spec.ts'], 'reached through src/data.ts; a commented-out import is not one');
+  assert.deepEqual(specsImporting(['scripts/tool.mjs'], specs, read, importClosure), specs, 'directly or through an e2e helper');
+  assert.deepEqual(specsImporting(['src/unused.ts', 'docs/x.md'], specs, read, importClosure), []);
+  assert.deepEqual(specsImporting([], specs, read, importClosure), []);
 });
 
 test('files outside e2e/ and non-spec files are ignored', () => {

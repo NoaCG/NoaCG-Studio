@@ -36,8 +36,10 @@
 // A rename inside e2e/ compares the new file with the old one, and a move into another suite
 // (e2e/configured/, e2e/catalog/) is itself a finding. A change to a helper or fixture under e2e/
 // or to a Playwright config can change what a spec declares without touching it, so then every
-// spec is counted. Loop data a spec imports from src/ is not followed (#2150 tracks that gap). The
-// base listing uses the head's node_modules; a base config it cannot load fails the check. A
+// spec is counted. A change outside e2e/ (loop data in src/, a script a spec imports) is followed
+// through each spec's imports (`importClosure`, the selection planner's walk, #2150): the specs that
+// import a changed file, directly or through other modules, are counted too. A file a spec reads by
+// path rather than imports is not followed. The base listing uses the head's node_modules; a base config it cannot load fails the check. A
 // listing that fails, or a base that cannot be diffed, fails the check: a count it cannot take is
 // never read as "nothing removed".
 //
@@ -209,6 +211,23 @@ export function parseList(text) {
 }
 
 /**
+ * The specs among `specs` whose import graph holds a file in `changed`: the spec imports it,
+ * directly or through other modules, so the change can alter what the spec declares without
+ * touching it. Walked with the selection planner's `importClosure` (relative imports, as the
+ * bundler resolves them); `read` gives a repo-relative path's text, or null when absent.
+ */
+export function specsImporting(changed, specs, read, importClosure) {
+  const want = new Set(changed);
+  if (want.size === 0) return [];
+  const texts = new Map();
+  const cached = (f) => {
+    if (!texts.has(f)) texts.set(f, read(f));
+    return texts.get(f);
+  };
+  return specs.filter((spec) => [...importClosure(spec, cached)].some((f) => f !== spec && want.has(f)));
+}
+
+/**
  * How many runtime tests Playwright finds per spec file in the checkout at `tree`: in each of
  * `specs` (a file with none counts 0), or, with `specs` null, in every file each config runs.
  * Throws when a listing fails, so an uncounted file never reads as unchanged.
@@ -332,16 +351,28 @@ function baseTree(root, git, mergeBase) {
   return { dir, remove: () => { try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); git('worktree', 'prune'); } } };
 }
 
-/** What a change touches under e2e/ and whether counting its tests needs Playwright. Throws when `base` cannot be diffed. */
-export function scope({ root = ROOT, base }) {
+/**
+ * What a change touches under e2e/, which unchanged specs import a file it changes elsewhere
+ * (`reached`), and whether counting its tests needs Playwright. Throws when `base` cannot be diffed.
+ */
+export async function scope({ root = ROOT, base }) {
   const git = (...a) => execFileSync('git', a, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
   const mergeBase = git('merge-base', base, 'HEAD').trim();
   const files = readDiff(git('diff', '-M', `${mergeBase}..HEAD`, '--', 'e2e'));
   const nameStatus = git('diff', '--name-status', '-M', `${mergeBase}..HEAD`, '--', 'e2e');
-  const broad = git('diff', '--name-only', '-M', `${mergeBase}..HEAD`).split(/\r?\n/).some(broadens);
+  const changed = git('diff', '--name-only', '--no-renames', `${mergeBase}..HEAD`).split(/\r?\n/).filter(Boolean);
+  const broad = changed.some(broadens);
   const deleted = deletedSpecs(nameStatus);
   const kept = [...files.keys()].filter((spec) => !deleted.includes(spec));
-  return { git, mergeBase, files, deleted, renamed: renamedSpecs(nameStatus), broad, kept, needsPlaywright: broad || kept.length > 0 };
+  let reached = [];
+  const outside = changed.filter((f) => !f.startsWith('e2e/'));
+  if (!broad && outside.length > 0) {
+    const { importClosure } = await import('./e2e-affected.mjs');
+    const specs = git('ls-tree', '-r', '--name-only', 'HEAD', '--', 'e2e').split(/\r?\n/).filter((f) => SPEC.test(f) && !kept.includes(f));
+    const read = (f) => { try { return readFileSync(path.join(root, f), 'utf8'); } catch { return null; } };
+    reached = specsImporting(outside, specs, read, importClosure);
+  }
+  return { git, mergeBase, files, deleted, renamed: renamedSpecs(nameStatus), broad, kept, reached, needsPlaywright: broad || kept.length > 0 || reached.length > 0 };
 }
 
 /**
@@ -350,7 +381,8 @@ export function scope({ root = ROOT, base }) {
  * when `base` cannot be diffed or a spec's tests cannot be counted.
  */
 export async function check({ root = ROOT, base, today, entries = readMaintenance(root) }) {
-  const { git, mergeBase, files, deleted, renamed, broad, kept, needsPlaywright } = scope({ root, base });
+  const { git, mergeBase, files, deleted, renamed, broad, kept: changedSpecs, reached, needsPlaywright } = await scope({ root, base });
+  const kept = [...changedSpecs, ...reached];
   const { login: ownerLogin } = alarmOwner(JSON.parse(git('show', `${mergeBase}:scripts/growth-ceilings.json`)));
   const was = (s) => renamed.get(s) ?? s;
   const counts = new Map();
@@ -373,7 +405,7 @@ export async function check({ root = ROOT, base, today, entries = readMaintenanc
     for (const spec of specs) if (!deleted.includes(spec)) counts.set(spec, { before: before.get(was(spec)) ?? 0, after: after.get(spec) ?? 0 });
   }
   const found = findings(files, deleted, counts, renamed);
-  return { files, deleted, counts, broad, ownerLogin, ...verdict(found, entries, { today, ownerLogin }) };
+  return { files, deleted, counts, broad, reached, ownerLogin, ...verdict(found, entries, { today, ownerLogin }) };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -392,14 +424,15 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.log(`::error title=E2E protection::cannot check the change against ${base}: ${String(e?.message ?? e).split('\n')[0]}. The check fails rather than read an unchecked change as removing nothing.`);
     process.exit(1);
   }
-  const { files, deleted, counts, broad, ownerLogin, refused, allowed } = result;
+  const { files, deleted, counts, broad, reached, ownerLogin, refused, allowed } = result;
   const changed = new Set([...files.keys(), ...deleted]).size;
   measured.optional(changed, 'changed spec files read from the diff', 'a change that touches no spec file has nothing to remove');
   if (broad) console.log(`check-e2e-protection: the change touches an e2e helper, fixture or Playwright config, so every spec is counted (${counts.size}).`);
+  if (reached.length > 0) console.log(`check-e2e-protection: ${reached.length} unchanged spec(s) import a file the change touches outside e2e/, so they are counted too: ${reached.join(', ')}.`);
   for (const [spec, c] of counts) if (!broad || c.before !== c.after) console.log(`check-e2e-protection: ${spec}: ${c.before} -> ${c.after} tests (playwright --list).`);
   for (const a of allowed) console.log(`check-e2e-protection: ${a.spec} removes protection (${a.reasons.join('; ')}); the test-maintenance entry in ${a.entry.from} (owner ${a.entry.owner}, expires ${a.entry.expires}) covers it.`);
   if (refused.length === 0) {
-    console.log(`check-e2e-protection: OK - ${changed} changed spec file(s)${broad ? ` and ${counts.size} counted` : ''}, none removes protection without a current entry.`);
+    console.log(`check-e2e-protection: OK - ${changed} changed spec file(s)${broad || reached.length > 0 ? ` and ${counts.size} counted` : ''}, none removes protection without a current entry.`);
     process.exit(0);
   }
   for (const r of refused) console.log(`::error title=E2E protection::${refusalMessage(r, { today, ownerLogin })}`);
