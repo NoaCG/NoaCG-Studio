@@ -233,13 +233,20 @@ export function createAppliedOnce(): AppliedOnce {
 // has levelled (#3292); its follow is live, so its `landed` reads nothing. Kept here rather than in hostedControl.ts so a Node test
 // drives the same registry the send reads.
 
-/** Per production, each boot's "a held press landed". */
-const bootHolds = new Map<string, Set<() => void>>();
+/** One hold: told when a press it held landed, and, for a boot, how to read the commands of the
+ *  rows after the resolve (`heldRowsHave`). */
+interface Hold {
+  landed: () => void;
+  rows?: () => Promise<readonly unknown[]>;
+}
+/** Per production, each boot's hold. */
+const bootHolds = new Map<string, Set<Hold>>();
 
-/** Hold this production's fast road; `landed` is told each time a press it held has landed. The
- *  returned release can be called any number of times. */
-export function holdFastRoad(showId: string, landed: () => void): () => void {
-  const hold = () => landed();
+/** Hold this production's fast road; `landed` is told each time a press it held has landed, and
+ *  `rows`, where given, reads the commands of the rows after the resolve. The returned release can
+ *  be called any number of times. */
+export function holdFastRoad(showId: string, landed: () => void, rows?: () => Promise<readonly unknown[]>): () => void {
+  const hold: Hold = { landed, ...(rows ? { rows } : {}) };
   const holds = bootHolds.get(showId) ?? new Set();
   holds.add(hold);
   bootHolds.set(showId, holds);
@@ -309,12 +316,47 @@ export function resolving(slug: string): boolean {
   return resolvesOut.has(slug);
 }
 
+/**
+ * A PRESS THE HOLD KEPT OFF THE FAST ROAD WAS ABANDONED UNANSWERED (#3182): every attempt gave up,
+ * and the server may have committed one all the same. Before its follow has caught up nothing
+ * hears that row in time, so the boots read the rows after the resolve, and this answers whether
+ * one of them is the press's (`mine`). The read only looks: once a row is found the press counts
+ * as landed (`heldPressLanded`), which reads the rows into the page in order, as for any landed
+ * press. Bounded by `ms`: a read still out then counts as not found, and the follow's replay
+ * settles the press later (./failedSends.ts).
+ */
+export function heldRowsHave(showId: string, mine: (msg: unknown) => boolean, ms: number): Promise<boolean> {
+  const reads = [...(bootHolds.get(showId) ?? [])].flatMap((hold) => (hold.rows ? [hold.rows] : []));
+  if (reads.length === 0) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let left = reads.length;
+    const timer = setTimeout(() => resolve(false), ms);
+    const done = (found: boolean) => {
+      left -= 1;
+      if (found || left === 0) {
+        clearTimeout(timer);
+        resolve(found);
+      }
+    };
+    for (const read of reads) {
+      try {
+        read().then(
+          (msgs) => done(msgs.some(mine)),
+          () => done(false),
+        );
+      } catch {
+        done(false);
+      }
+    }
+  });
+}
+
 /** A press the hold kept off the fast road has landed: its row exists. */
 export function heldPressLanded(showId: string): void {
-  for (const landed of [...(bootHolds.get(showId) ?? [])]) {
+  for (const hold of [...(bootHolds.get(showId) ?? [])]) {
     // A landed press stays landed whatever its read does.
     try {
-      landed();
+      hold.landed();
     } catch {
       /* the follow's replay still brings the row */
     }

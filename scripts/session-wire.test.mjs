@@ -15,7 +15,7 @@ import { HANDOVER_CONFIRM_MS, HANDOVER_RETRIES, HANDOVER_RETRY_MS, LOG_HISTORY_S
 import { createSeqFollower } from '../src/control/seqFollow.ts';
 import { answersPing } from '../src/control/prepareLive.ts';
 import { REORDER_WINDOW_MS } from '../src/control/logFollow.ts';
-import { fastRoadHeld, heldPressLanded, resolvedOrAfter, resolving } from '../src/control/commandRoads.ts';
+import { fastRoadHeld, heldPressLanded, heldRowsHave, resolvedOrAfter, resolving } from '../src/control/commandRoads.ts';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -568,6 +568,38 @@ test('A PRESS MADE WHILE THE PAGE BOOTS (#3140): another screen\'s older row on 
     stop();
     assert.equal(fastRoadHeld('prod-1'), false, `${road}: stopped, nothing held`);
   }
+});
+
+test('A BOOT-TIME PRESS ABANDONED UNANSWERED (#3182): the boot finds its row after the resolve without waiting for the seed or handing anything to the page; once caught up it reads nothing', async () => {
+  const wire = scriptedWire();
+  const session = createPlayoutSession('prod-1');
+  const { monitor, apply, log, commit } = boardAndLog(session);
+  wire.io.hostedControlTail = async (_slug, after) => log.filter((row) => row.id > after);
+  const { stop } = start(wire, fakePage({ hear: (items) => apply(items) }), session);
+  await flush();
+  wire.resolves[0].resolve({ ok: true, value: RESOLVED });
+  await flush();
+  // Every attempt of this page's press went unanswered; the server committed one all the same.
+  commit('Score', { t: 'update', data: { f0: 'MINE' }, oid: 'mine-1' });
+  const mine = (msg) => msg.oid === 'mine-1';
+  assert.equal(await heldRowsHave('prod-1', mine, 60_000), true, 'its own row is found, the seed still out');
+  assert.equal(await heldRowsHave('prod-1', (msg) => msg.oid === 'never-sent', 60_000), false);
+  assert.equal(monitor.Score, undefined, 'only looked: the landed path reads it into the page, in order');
+  heldPressLanded('prod-1');
+  wire.replays[0].resolve([]);
+  await flush();
+  await flush();
+  assert.equal(monitor.Score, 'MINE', 'landed, it is on this monitor once the seed is in');
+  // Caught up: the follow hears the log, and nothing is held or read.
+  wire.tails[0].resolve([]);
+  await flush();
+  const follow = wire.follows.at(-1);
+  follow.opts.onBusy?.(true);
+  follow.opts.onLevel?.();
+  follow.opts.onBusy?.(false);
+  assert.equal(fastRoadHeld('prod-1'), false);
+  assert.equal(await heldRowsHave('prod-1', mine, 60_000), false);
+  stop();
 });
 
 test('A BOOT-TIME PRESS STILL ON ITS WAY AS THE BOOT ENDS (#3140): a later press of its graphic waits for its row; a failed read loses nothing; the hold ends with the wire', async () => {

@@ -301,7 +301,13 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     if (!resolved) return;
     // Before any await from the answer: a press that waited for it resumes on a timer task
     // (./hostedControl.ts `roadDecided`), after this, and is held.
-    releaseFastRoad = holdFastRoad(showId, () => void bootCatchUp(session).catch(() => {}));
+    // A press it held that went unanswered asks whether its row is after the resolve (#3182): one
+    // read that hands nothing to the page and waits for no seed (./commandRoads.ts `heldRowsHave`).
+    releaseFastRoad = holdFastRoad(
+      showId,
+      () => void bootCatchUp(session).catch(() => {}),
+      async () => (live() ? (await after()).map((row) => row.msg) : []),
+    );
     answered();
     // The rows the follow will replay, read for a Take on a shared layer until it has (#3132).
     // Only what the read needs: the closure lives on the boot's record until the follow caught up.
