@@ -941,10 +941,25 @@ export function typedTargetValue(node: TypedNode, value: unknown): { value: Json
   return error ? { reason: error.at ? `${error.at} ${error.reason}` : error.reason } : { value: value as JsonValue };
 }
 
-/** What a Take or an Update of one cue sends for its typed data. */
+/** The mark's version this build writes (migration 0139 reads 1). */
+export const TYPED_FOLLOW_VERSION = 1;
+
+/**
+ * A TYPED COMMAND'S MARK FOR THE SERVER'S FOLLOW (#3085, migration 0139), beside its `typed`
+ * member: per bound field, the node the field's value must fit, as the server's check
+ * (`production_typed_fits`) reads it. A command with it is followed by the server, never by a page
+ * (control/typedFollow.ts). Its own `v`: a server that reads another ignores the command.
+ */
+export interface TypedFollowMark {
+  v: typeof TYPED_FOLLOW_VERSION;
+  nodes: { [field: string]: { type: TypedKind; [bound: string]: JsonValue } };
+}
+
+/** What a Take or an Update of one cue sends for its typed data, and its mark when the server
+ *  follows it. */
 export type TypedSend =
   | { status: 'none' }
-  | { status: 'ok'; typed: TypedValues }
+  | { status: 'ok'; typed: TypedValues; follow?: TypedFollowMark }
   | { status: 'refused'; reason: string };
 
 /**

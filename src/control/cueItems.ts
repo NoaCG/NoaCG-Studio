@@ -7,7 +7,7 @@
 import type { MarkerAuto } from './cueAuto';
 import type { ControlSendItem } from './hostedControl';
 import type { AppliedAppearance, PlaceHint } from './cueAdjust';
-import type { TypedValues } from '../model/ografTyped';
+import type { TypedFollowMark, TypedValues } from '../model/ografTyped';
 
 // Each verb is defined ONCE, as the list of commands it is — and then either sent to the log or
 // applied to a local rehearsal stage (docs/CLOUD_PLAYOUT.md §4a). Keeping the sequence as DATA
@@ -42,9 +42,11 @@ export function takeCueItems(cue: {
   /** Its typed data (model/ografTyped.ts `typedForSend`, E1.2a): absent, the update is exactly what
    *  it always was; present, it rides beside `values`, which are then empty. */
   typed?: TypedValues;
+  /** Beside `typed`: the mark that hands its follow to the server (control/typedFollow.ts). */
+  follow?: TypedFollowMark;
 }): ControlSendItem[] {
   return [
-    { graphic: cue.graphic, msg: { t: 'update', data: cue.values, ...(cue.appearance ? { appearance: cue.appearance } : {}), ...(cue.place ? { place: cue.place } : {}), ...(cue.typed ? { typed: cue.typed } : {}) } },
+    { graphic: cue.graphic, msg: { t: 'update', data: cue.values, ...(cue.appearance ? { appearance: cue.appearance } : {}), ...(cue.place ? { place: cue.place } : {}), ...(cue.typed ? { typed: cue.typed, ...(cue.follow ? { follow: cue.follow } : {}) } : {}) } },
     { graphic: cue.graphic, msg: { t: 'play' } },
     { graphic: cue.graphic, msg: { t: 'cue', cue: cue.id, ...(cue.direct ? { direct: true } : {}), ...(cue.auto ? { auto: cue.auto } : {}) } },
   ];

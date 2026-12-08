@@ -342,3 +342,77 @@ test('a duplicated tab takes its own follow lock, and keeps it through its own r
   assert.match(bare.lock, /^noacg-typed-follow:s1:[a-z0-9]{8,32}$/);
   bare.close();
 });
+
+// THE SERVER FOLLOWS WHAT A PAGE MARKS (#3085, migration 0139). A marked typed command (`follow`)
+// is the server's to follow: no page sends for it, its own or another's, live or restored, so page
+// and server never both write for one command. An unmarked one stays its page's, as above. What
+// the server writes is supabase/migrations/0139_typed_follow.sql's, proven by its own self-check;
+// scripts/typed-follow-migration.test.mjs holds its text to the page's rule.
+const { typedFollowMark, TYPED_FOLLOW_MAX_BYTES } = await import('../src/control/typedFollow.ts');
+const mark = { v: 1, nodes: { round: { type: 'integer', minimum: 0 } } };
+
+test('server follow: a marked command of this page is not followed here, an unmarked one is', () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, oid: 'm1', typed: envelope({ title: 'Final', round: 2 }), follow: mark }, true);
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.deepEqual(p.sent, [], 'the server sends it; the page that took the cue does not');
+  // The next Take of this page goes unmarked (the backend lost its follow): the page follows it.
+  p.hear({ t: 'update', data: {}, oid: 'm2', typed: envelope({ title: 'Final', round: 2 }) }, true);
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values), [{ title: 'Final', round: 3 }]);
+});
+
+test('server follow: a row the server wrote (marked, `src: follow`) keeps every page out, the one that followed included', () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, oid: 'u1', typed: envelope({ title: 'Final', round: 2 }) }, true);
+  p.hear({ t: 'update', data: {}, typed: envelope({ title: 'Final', round: 2 }), follow: mark, src: 'follow' }, false);
+  p.state.tree = { match: { round: 4 } };
+  p.pass();
+  assert.deepEqual(p.sent, []);
+});
+
+test('server follow: an open page still says why the newest tree cannot go to a marked graphic, once, and sends nothing', () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, oid: 'm1', typed: envelope({ title: 'Final', round: 2 }), follow: mark }, true);
+  p.state.tree = { match: { round: -1 } };
+  p.pass();
+  p.pass();
+  assert.equal(p.refused.length, 1);
+  assert.match(p.refused[0], /^Results: round: /);
+  assert.deepEqual(p.sent, []);
+});
+
+test('server follow: a reload never restores a marked command, nor keeps its id', async () => {
+  const marked = { graphic: 'Results', id: 10, msg: { t: 'update', data: {}, oid: 'a1', typed: envelope({ title: 'Final', round: 2 }), follow: mark } };
+  const memory = memoryOf({});
+  const live = createTypedFollow(memory);
+  live.heard([marked], () => true);
+  assert.deepEqual(memory.kept(), {}, 'a marked command is not the tab\'s to restore');
+  const { p, follow } = await reloaded([marked], { kept: { Results: 10 } });
+  follow.alone(true);
+  p.state.tree = { match: { round: 5 } };
+  passWith(p, follow);
+  assert.deepEqual(p.sent, [], 'restored as the server\'s');
+});
+
+test('server follow: a marked command heard live beats an older unmarked one the restore reads', async () => {
+  const { p, follow } = await reloaded(null, { kept: { Results: 10 } });
+  follow.heard([{ graphic: 'Results', id: 30, msg: { t: 'update', data: {}, oid: 'z9', typed: envelope({ title: 'Final', round: 2 }), follow: mark } }], () => true);
+  await restoreTab(follow, memoryOf({ Results: 10 }), 20, async () => [typedRow(10, 'a1', 2)]);
+  follow.alone(true);
+  p.state.tree = { match: { round: 6 } };
+  passWith(p, follow);
+  assert.deepEqual(p.sent, []);
+});
+
+test('the mark: each bound declared field\'s node, the bounds and never the words; none bound or too large is no mark', () => {
+  const titled = { ...manifest, schema: { ...manifest.schema, properties: { ...manifest.schema.properties, round: { type: 'integer', minimum: 0, title: 'Round', description: 'which round' } } } };
+  const got = typedFollowMark(readOgrafDeclared({ v: 1, manifest: titled }), { round: 'match.round', missing: 'x.y' });
+  assert.deepEqual(got, { v: 1, nodes: { round: { type: 'integer', minimum: 0 } } });
+  assert.equal(typedFollowMark(declared, {}), null);
+  assert.equal(typedFollowMark(declared, undefined), null);
+  assert.equal(typedFollowMark({ status: 'absent' }, { round: 'match.round' }), null);
+  const long = { ...manifest, schema: { ...manifest.schema, properties: { ...manifest.schema.properties, round: { type: 'object', properties: Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [`part${i}`, { type: 'string', maxLength: 40 }])) } } } };
+  assert.equal(typedFollowMark(readOgrafDeclared({ v: 1, manifest: long }), { round: 'match.round' }), null, `over ${TYPED_FOLLOW_MAX_BYTES} bytes`);
+});
