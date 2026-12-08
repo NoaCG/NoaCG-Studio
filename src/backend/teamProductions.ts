@@ -369,7 +369,7 @@ const teamBases = new Map<string, { token: string; rev: number; map: UnitMap }>(
 export async function prefetchTeamBase(id: string): Promise<void> {
   if (teamBases.has(id) || !(await partialWritesOn())) return;
   const sb = await getSupabase();
-  if (!sb || !(await hasSession(sb))) return;
+  if (!sb) return;
   const base = await readTeamBase(sb, id, null);
   if (base && !teamBases.has(id)) teamBases.set(id, base);
 }
@@ -395,7 +395,7 @@ async function saveTeamProduction(
 ): Promise<{ answer: SaveAnswer | null; error: string | null }> {
   const sb = await getSupabase();
   if (!sb) return { answer: null, error: 'No backend configured.' };
-  // The edit stays pending and goes again once the session is back.
+  // The edit stays and goes on the next good read (pushSave).
   if (!(await hasSession(sb))) return { answer: null, error: NO_SESSION };
   const unknown = await designsReady(sb);
   if (unknown) return { answer: null, error: unknown };
@@ -850,7 +850,8 @@ async function refreshOnce(): Promise<void> {
     listTeamProductionHeads(),
   ]);
   if (running !== owner || !owner) return; // Signed out or switched account meanwhile.
-  const loadError = teamsAnswer.error ?? membersAnswer.error ?? headsAnswer.error;
+  const errors = [teamsAnswer.error, membersAnswer.error, headsAnswer.error].filter((e) => e !== null);
+  const loadError = errors.find((e) => e !== NO_SESSION) ?? errors[0] ?? null;
   if (loadError) {
     // Keep what is on screen: a failed tick must not empty Home. Say so, once it matters. A missing
     // session asked the server nothing, so it is no reason to wait longer for it.
@@ -1195,11 +1196,14 @@ async function pushSave(id: string): Promise<void> {
     }
   }
   if (running !== owner) return;
-  noteSave(failure !== null);
+  // A missing session stopped the save before it was sent (#3130): the server was not asked, so no
+  // wait grows, and the next good read sends it (the end of refreshOnce).
+  const unsent = failure === NO_SESSION;
+  if (!unsent) noteSave(failure !== null);
   setSaving(id, failure ? 'failed' : dirty.has(id) ? 'pending' : null);
   if (failure) {
     noteFailure(id, failure);
-    if (dirty.has(id)) scheduleRetry(id);
+    if (dirty.has(id) && !unsent) scheduleRetry(id);
   } else {
     saveRetries.delete(id);
     // A failure's line goes with the failure, or it reads as a problem after the retry has saved.

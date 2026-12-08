@@ -968,7 +968,8 @@ test('back online, a team save already on its way is not sent twice and its fail
 // #3130: a page whose access token ran out while its refresh failed holds no session it can send,
 // and the library then sends every read and save as anonymous, which the server refuses and logs.
 // Without a session the controller asks nothing: the reads answer an error (never an empty list,
-// which would drop the team productions on screen), and the edit stays pending for the retry.
+// which would drop the team productions on screen), and the edit stays for the next good read,
+// with no wait grown: the server was not asked.
 test('without a session, team reads and saves ask nothing and the edit stays pending', async () => {
   const asked = [];
   let live = false;
@@ -980,7 +981,6 @@ test('without a session, team reads and saves ask nothing and the edit stays pen
   const h = harness(true, [], undefined, undefined, undefined, undefined, {}, { from, hasSession: async () => live });
   const heads = await h.controller.listTeamProductionHeads();
   assert.equal(heads.error, 'no session', 'an error, not "no team productions"');
-  await h.controller.prefetchTeamBase('show');
   const saving = h.controller.pushForTest('show');
   h.disk.resolve(null);
   await saving;
@@ -988,7 +988,10 @@ test('without a session, team reads and saves ask nothing and the edit stays pen
   assert.deepEqual(h.names, [], 'no save went out');
   assert.equal(h.controller.getTeamState().saving.show, 'failed');
   assert.equal(h.controller.getTeamState().notes.show, 'no session');
-  assert.equal(h.retained()?.name, 'First edit', 'the edit is kept for the retry');
+  assert.equal(h.retained()?.name, 'First edit', 'the edit is kept for the next good read');
+  const pacing = h.controller.pacingForTest();
+  assert.equal(pacing.saveFailures, 0, 'the server was not asked: no wait grows');
+  assert.equal(pacing.savesResumeAt, 0);
   live = true;
   assert.equal((await h.controller.listTeamProductionHeads()).error, null);
   assert.deepEqual(asked, ['team_productions'], 'with a session the read goes as before');

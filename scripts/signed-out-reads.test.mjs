@@ -33,10 +33,11 @@ function client() {
       return b;
     },
   };
-  const { hasSession, NO_SESSION } = load('backend/supabase.ts', {});
+  const { hasSession, sessionState, NO_SESSION } = load('backend/supabase.ts', {});
   const supabase = {
     getSupabase: async () => sb,
     hasSession,
+    sessionState,
     NO_SESSION,
     getSignedInSupabase: async () => ((await hasSession(sb)) ? sb : null),
   };
@@ -104,7 +105,8 @@ test('signed out, a production has no data key to read; signed in, the owner rea
 // #3130: a signed-in page whose access token ran out while the refresh failed (a network blip)
 // stays signed in, but the library holds no session to send and sends the read as anonymous. The
 // server refused each of those and logged it. The page now asks nothing and says it could not read,
-// which keeps the teams on screen; it never claims "no teams".
+// which keeps the teams on screen; it never claims "no teams", and the partial-writes switch is
+// unknown rather than off.
 test('a session lost to a failed refresh reads no teams and claims no empty list', async () => {
   const { sb, asked, supabase } = client();
   const teams = load('backend/teams.ts', { './supabase': supabase });
@@ -112,6 +114,9 @@ test('a session lost to a failed refresh reads no teams and claims no empty list
   const lost = [await teams.listMyTeams(), await teams.listMyTeamMembers()];
   assert.deepEqual(asked, []);
   for (const answer of lost) assert.equal(answer.error, supabase.NO_SESSION);
+  const pw = load('backend/partialWrites.ts', { './supabase': supabase });
+  assert.equal(await pw.partialWritesKnown(), null, 'a lost session is unknown, not "off": the page is still signed in');
+  assert.deepEqual(asked, []);
   sb.refreshError = null;
   sb.session = live();
   const back = [await teams.listMyTeams(), await teams.listMyTeamMembers()];

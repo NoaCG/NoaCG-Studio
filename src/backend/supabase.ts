@@ -176,10 +176,17 @@ export async function readSessionBounded(sb: SupabaseClient): Promise<Session | 
  * failed refresh for up to 30 s, and then sends the request with no session, as anonymous.
  */
 export async function hasSession(sb: SupabaseClient): Promise<boolean> {
+  return (await sessionState(sb)) === 'live';
+}
+
+/** `hasSession` in full: 'none' is signed out, 'lost' a session the library could not refresh, whose
+ *  page is still signed in and may get it back. A read that 'lost' stops is unknown, not "off". */
+export async function sessionState(sb: SupabaseClient): Promise<'live' | 'none' | 'lost'> {
   try {
-    return (await sb.auth.getSession()).data.session !== null;
+    const { data, error } = await sb.auth.getSession();
+    return data.session ? 'live' : error ? 'lost' : 'none';
   } catch {
-    return false;
+    return 'lost';
   }
 }
 
@@ -187,7 +194,7 @@ export async function hasSession(sb: SupabaseClient): Promise<boolean> {
  *  ran out and the refresh failed (a network blip), so the library would send the read as anonymous
  *  and the server would refuse and log it (#3130). An error, not an empty answer: "no teams" would
  *  be a claim the page cannot make. */
-export const NO_SESSION = 'Session unavailable. Sign in again or retry.';
+export const NO_SESSION = 'Reconnecting to the account. This retries by itself.';
 
 /** The client when this page may have a session, else null: for a read only accounts may make. */
 export async function getSignedInSupabase(): Promise<SupabaseClient | null> {
