@@ -9,7 +9,7 @@
 // covers: src/components/wizard/import/{ImportDesignStep.tsx,drop.ts}, src/components/ExportSurface.tsx
 // covers: e2e/fixtures/ograf-library/**
 // covers: src/output/foreignOgraf.ts, src/output/stage.ts, src/components/home/{GraphicRow.tsx,CueRundown.tsx}, src/components/home/sections/GraphicsSection.tsx
-// covers: src/components/wizard/steps/EntryStep.tsx
+// covers: src/components/wizard/steps/EntryStep.tsx, src/components/home/HomePage.tsx
 //
 // FROM HOME TO A 720P OUTPUT (#791), the fourth test: a package written for the test in a third
 // party's shape (fixed 1920x1080 pixels) comes in through Home's "+ New graphic", is an "OGraf
@@ -428,6 +428,10 @@ test('from Home a stranger\'s 1080p package is an OGraf package in the library a
     if (failure) throw new Error(failure);
     await new Promise((r) => setTimeout(r));
   });
+  // Home's recent shelf names the same kind as the library row.
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('shelf-graphic').filter({ hasText: 'Full frame (third party)' })).toContainText('OGraf package');
+  await expect(page.getByTestId('shelf-graphic').filter({ hasText: 'Own one' })).toContainText('Lower third');
   await page.goto('/app#/home/graphics');
   const row = page.locator('[data-testid^="graphic-row-"]', { hasText: 'Full frame (third party)' });
   await expect(row).toContainText('OGraf package');
