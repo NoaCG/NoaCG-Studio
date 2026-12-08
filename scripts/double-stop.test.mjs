@@ -236,6 +236,7 @@ const STEP_REST_PROBE = async () => {
       '#chip': { rotation: [{ time: 0, value: 0 }, { time: 0.3, value: 30 }] },
       '#flag': { autoAlpha: fade },
       '#mark': { y: [{ time: 0, value: 30 }, { time: 0.3, value: 90 }] },
+      '#bar': { width: [{ time: 0, value: '50%' }, { time: 0.3, value: '80%' }], '--pad': [{ time: 0, value: '12px' }, { time: 0.3, value: '30px' }] },
     } },
     { name: 'Out', duration: 0.3, ease: 'none', layers: {} },
   ];
@@ -244,7 +245,7 @@ const STEP_REST_PROBE = async () => {
       { id: 'scored', timeline: { name: 'Scored', duration: 0.3, ease: 'none', layers: { '#wait2': { opacity: fade } } } }],
     transitions: [{ from: 'in', to: 'scored', trigger: 'operator', event: 'score' }] }] };
   const template = (data) => ({
-    html: '<div class="probe"><div id="wait">W</div><div id="wait2">V</div><div id="chip">C</div><div id="flag">F</div>'
+    html: '<div class="probe"><div id="wait">W</div><div id="wait2">V</div><div id="chip">C</div><div id="flag">F</div><div id="bar" style="width: 50%; --pad: 12px">B</div>'
       + '<svg width="200" height="200"><g id="mark" transform="translate(40,30)"><rect width="20" height="20" fill="#fff"/></g></svg></div>',
     css: '.probe { opacity: 0; } #chip { transform: translateY(5px); }', fields: [], assets: [], fps: 25, settings: {}, resolution: { width: 400, height: 300 },
     js: window.NOACG_ANIM_RUNTIME.emitAnimRegion(data) + '\nfunction play() { return buildInTimeline(); }\nfunction next() { return revealNextStep(); }\nfunction stop() { return buildOutTimeline(); }\n',
@@ -252,6 +253,7 @@ const STEP_REST_PROBE = async () => {
   const read = (w) => {
     const css = (id) => w.getComputedStyle(w.document.getElementById(id));
     return { wait: css('wait').opacity, wait2: css('wait2').opacity, chip: css('chip').transform, flag: `${css('flag').opacity} ${css('flag').visibility}`,
+      bar: `${w.document.getElementById('bar').style.width} ${w.document.getElementById('bar').style.getPropertyValue('--pad')}`,
       mark: (({ x, y }) => `${Math.round(x)} ${Math.round(y)}`)(w.document.getElementById('mark').getBoundingClientRect()) };
   };
   const run = async (data, walk, out) => {

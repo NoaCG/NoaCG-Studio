@@ -214,8 +214,11 @@ function noacgNoteRest(element, channel) {
   }
   // An SVG element's transform lives in its attribute, which clearing would take: it gets its
   // value back instead (the reset keeps the drawn transform, drawn-transform-v1).
-  if (element.style.getPropertyValue(css) === '' && !(transform && element.ownerSVGElement)) rest.clear[css] = true;
-  else rest.vars[channel] = gsap.getProperty(element, channel);
+  // A CSS property keeps its inline text, unit and all (a 50% width is not 50px); a transform
+  // channel is GSAP's own reading of it.
+  var inline = element.style.getPropertyValue(css);
+  if (inline === '' && !(transform && element.ownerSVGElement)) rest.clear[css] = true;
+  else rest.vars[channel] = transform ? gsap.getProperty(element, channel) : inline;
 }
 function noacgNoteStepRest(step) {
   var note = function (selector, props) {
