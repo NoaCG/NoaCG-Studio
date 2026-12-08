@@ -136,6 +136,13 @@ test('the config is read where Playwright reads it, not anywhere in the text', (
   assert.deepEqual(e2eRunConfigs('grep -n "x\\|npx playwright test" f', ROOT), []);
   assert.deepEqual(e2eRunConfigs('npx playwright test --list --config=playwright.live.config.ts', ROOT), []);
   assert.deepEqual(e2eRunConfigs('npm run endurance:election', ROOT), ['playwright.endurance.config.ts']);
+  // A separator inside a quoted argument does not end the invocation.
+  assert.deepEqual(e2eRunConfigs('npx playwright test --grep "a|b" --config=playwright.live.config.ts', ROOT), ['playwright.live.config.ts']);
+  assert.deepEqual(e2eRunConfigs("npx playwright test --grep 'a && b' -c playwright.endurance.config.ts", ROOT), ['playwright.endurance.config.ts']);
+  // A unit test that holds a Playwright argument list as data starts no run.
+  assert.deepEqual(e2eRunConfigs('npm run test:e2e-affected', ROOT), []);
+  assert.deepEqual(e2eRunConfigs('node --test scripts/e2e-affected.test.mjs', ROOT), []);
+  assert.deepEqual(e2eRunConfigs('node scripts/e2e-affected.test.mjs', ROOT), []);
   assert.deepEqual(e2eRunConfigs('npx playwright test -cplaywright.live.config.ts', ROOT), ['playwright.live.config.ts']);
   // The last --config wins, as in Playwright.
   assert.deepEqual(e2eRunConfigs('npm run test:e2e:live -- --config=playwright.config.ts', ROOT), ['playwright.config.ts']);

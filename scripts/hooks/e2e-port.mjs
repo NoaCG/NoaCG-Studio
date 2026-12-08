@@ -12,7 +12,7 @@
 // worse than one that guesses.
 import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
-import { isPlanOnly, startableSegments } from '../command-match.mjs';
+import { stripHeredocBodies } from '../command-match.mjs';
 
 const DEFAULT_CONFIG = 'playwright.config.ts';
 
@@ -44,11 +44,44 @@ export function configPorts(root, config, hops = 1) {
   return base && hops > 0 ? configPorts(root, join(dirname(file), `${base[1]}.ts`), hops - 1) : [];
 }
 
-/** Split one shell piece into words, keeping a quoted string as one word without its quotes. */
-function shellWords(piece) {
-  const words = [];
-  for (const m of piece.matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+)/g)) words.push(m[1] ?? m[2] ?? m[3]);
-  return words;
+/**
+ * A command line's invocations, each as its words, split on the shell's separators OUTSIDE quotes:
+ * `;`, newlines, `|`, `&` (and their doubled forms), braces and parentheses. A quoted string is
+ * part of its word, quotes removed, so `--grep "a|b" --config=x` stays one invocation. Leading
+ * `NAME=value` assignments are dropped. A backslash escapes only inside double quotes, so a
+ * Windows path keeps its separators.
+ */
+function invocations(text) {
+  const segments = [];
+  let words = [];
+  let word = null;
+  const endWord = () => {
+    if (word !== null) words.push(word);
+    word = null;
+  };
+  const endSegment = () => {
+    endWord();
+    while (words.length && /^[A-Za-z_]\w*=/.test(words[0])) words.shift();
+    if (words.length) segments.push(words);
+    words = [];
+  };
+  for (let i = 0; i < text.length; i += 1) {
+    const c = text[i];
+    if (c === '"' || c === "'") {
+      let inner = '';
+      let j = i + 1;
+      for (; j < text.length && text[j] !== c; j += 1) {
+        if (c === '"' && text[j] === '\\' && j + 1 < text.length) j += 1;
+        inner += text[j];
+      }
+      word = (word ?? '') + inner;
+      i = j;
+    } else if (/\s/.test(c) && c !== '\n') endWord();
+    else if (/[;\n|&{}()]/.test(c)) endSegment();
+    else word = (word ?? '') + c;
+  }
+  endSegment();
+  return segments;
 }
 
 const PASS_THROUGH = /^(?:nohup|start|time|exec|do|then|else|if|while|until)$/i;
@@ -89,8 +122,7 @@ function configsOfWords(words, root, depth) {
   }
   if (w[0] === 'npx') w = w.slice(1);
   if (w[0] === 'playwright' && w[1] === 'test') {
-    // The last `--config` wins, as it does in Playwright's own option parser. A quote can trail
-    // the value when the splitter cut a `bash -c "..."` payload in two.
+    // The last `--config` wins, as it does in Playwright's own option parser.
     const args = w.slice(2);
     let config = DEFAULT_CONFIG;
     for (let i = 0; i < args.length; i += 1) {
@@ -98,7 +130,7 @@ function configsOfWords(words, root, depth) {
       if (joined) config = joined[1];
       else if (/^(?:--config|-c)$/.test(args[i]) && args[i + 1]) config = args[(i += 1)];
     }
-    return [config.replace(/['"]/g, '')];
+    return [config];
   }
   if (/^(?:npm|pnpm|yarn)$/.test(w[0]) && depth > 0) {
     const rest = w[1] === 'run' ? w.slice(2) : w.slice(1);
@@ -108,8 +140,9 @@ function configsOfWords(words, root, depth) {
     return configsOfCommand([script, ...args].join(' '), root, depth - 1);
   }
   if (w[0] === 'node') {
+    // `node --test` and a test file run unit tests, which may hold Playwright arguments as data.
     const file = w.slice(1).find((t) => !t.startsWith('-'));
-    if (!file || !/\.[cm]?js$/.test(file)) return [];
+    if (w.includes('--test') || !file || !/\.[cm]?js$/.test(file) || /\.(?:test|spec)\.[cm]?js$/.test(file)) return [];
     const path = isAbsolute(file) ? file : join(root, file);
     return relative(root, path).startsWith('..') ? [] : spawnedConfigs(read(path) ?? '');
   }
@@ -117,14 +150,10 @@ function configsOfWords(words, root, depth) {
 }
 
 function configsOfCommand(text, root, depth) {
-  const pieces = startableSegments(text).flatMap((segment) => segment.split(/(?<!&)&(?!&)|[{}]/));
-  const configs = [];
-  for (const piece of pieces) {
-    const trimmed = piece.trim().replace(/^\(\s*/, '');
-    if (!trimmed || isPlanOnly(trimmed)) continue;
-    configs.push(...configsOfWords(shellWords(trimmed), root, depth));
-  }
-  return configs;
+  // Plan-only flags make Playwright print what it would run and exit (command-match.mjs).
+  return invocations(stripHeredocBodies(text))
+    .filter((words) => !words.some((w) => /^--(?:list|json|help)$/.test(w)))
+    .flatMap((words) => configsOfWords(words, root, depth));
 }
 
 /**
