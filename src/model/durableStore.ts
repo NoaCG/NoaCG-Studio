@@ -153,6 +153,10 @@ export function setAccountAuthoringEnabled(enabled: boolean): void {
 export function canAuthorAccount(): boolean {
   return namespace === null || accountAuthoringEnabled;
 }
+/** Tell the authoring readers when a library move changed canAuthorAccount() (#2901). */
+function namespaceMoved(couldAuthor: boolean): void {
+  if (canAuthorAccount() !== couldAuthor && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('noacg-account-authoring'));
+}
 export function assertAccountAuthoring(): void {
   if (!canAuthorAccount()) throw new Error('Account editing is paused. Sign in again. Pending work is preserved on this device.');
 }
@@ -1163,6 +1167,7 @@ export async function libraryHasDocuments(account: string): Promise<boolean> {
 export async function adoptSignedOutLibrary(account: string): Promise<boolean> {
   if (namespace === account) return true;
   if (namespace !== null) return false;
+  const couldAuthor = canAuthorAccount();
 
   if (!db || !usingIndexedDb) {
     // The localStorage fallback: key by key, copy then remove, so the ceiling is never asked for
@@ -1190,6 +1195,7 @@ export async function adoptSignedOutLibrary(account: string): Promise<boolean> {
       return false;
     }
     namespace = account;
+    namespaceMoved(couldAuthor);
     return true;
   }
 
@@ -1206,6 +1212,8 @@ export async function adoptSignedOutLibrary(account: string): Promise<boolean> {
   namespace = account;
   const move = idbWrite(target, rename(null, account), { from: null, to: account });
   pending.add(move);
+  // Told only now, so a reader's own write is queued after the move.
+  namespaceMoved(couldAuthor);
   try {
     await move;
     return true;
@@ -1213,10 +1221,12 @@ export async function adoptSignedOutLibrary(account: string): Promise<boolean> {
     // The transaction moved nothing. Go back to the signed-out names and write the mirror there
     // again, because any write made while it was in flight went to the account's names.
     namespace = null;
+    const restore = idbWrite(target, rename(account, null));
+    namespaceMoved(couldAuthor);
     try {
       // The failed transaction already rolled back its binary moves. Never copy unrelated
       // account audio into the signed-out namespace during document-write recovery.
-      await idbWrite(target, rename(account, null));
+      await restore;
     } catch {
       // Both copies are still on this device; the next healthy boot finds the signed-out one.
     }
