@@ -180,6 +180,9 @@ test('an edit elsewhere in ci.yml, or a comment in the catalog job, plans no cat
     'another job': edit("claude-code: ['2.1.287', '2.1.295']", "claude-code: ['2.1.287', '2.1.296']"),
     'a comment in the catalog job': edit('      # The cheap half first, and on purpose.', '      # The cheap half first, on purpose.'),
     'a blank line in the catalog job': edit('        run: npm run check:catalog-emit\n', '        run: npm run check:catalog-emit\n\n'),
+    'the workflow name': edit('\nname: CI\n', '\nname: CI checks\n'),
+    'a trigger': edit('\non:\n', '\non:\n  workflow_dispatch:\n'),
+    'the concurrency group': edit("  cancel-in-progress: ${{ github.ref != 'refs/heads/main'", "  cancel-in-progress: ${{ github.ref != 'refs/heads/mainline'"),
   };
   for (const [what, after] of Object.entries(edits)) {
     assert.notEqual(after, workflow, what);
@@ -187,6 +190,24 @@ test('an edit elsewhere in ci.yml, or a comment in the catalog job, plans no cat
     assert.equal(plan.catalog, false, what);
     assert.equal(plan.mode, 'none', what);
   }
+});
+
+test('inside a block scalar a comment or a blank line is part of the command', () => {
+  // A heredoc's `#` line and a blank line after a `\\` continuation both change what the step runs.
+  const block = edit('        run: npm run test:e2e:catalog\n', '        run: |\n          cat > cfg.yml <<EOF\n          # a: 1\n          EOF\n          npm run test:e2e:catalog \\\n            --quiet\n');
+  const heredoc = block.replace('          # a: 1\n', '          # a: 2\n');
+  const split = block.replace('npm run test:e2e:catalog \\\n', 'npm run test:e2e:catalog \\\n\n');
+  assert.equal(planFor([CI_WORKFLOW], { ciWorkflow: { before: block, after: heredoc }, catalogActions: new Set() }).catalog, true, 'a heredoc line');
+  assert.equal(planFor([CI_WORKFLOW], { ciWorkflow: { before: block, after: split }, catalogActions: new Set() }).catalog, true, 'a blank line in a command');
+  // A blank line between the block and the next key is not part of it.
+  const spaced = block.replace('            --quiet\n', '            --quiet\n\n');
+  assert.equal(planFor([CI_WORKFLOW], { ciWorkflow: { before: block, after: spaced }, catalogActions: new Set() }).catalog, false, 'a blank line after the block');
+});
+
+test('a comment on the catalog job header still finds the job', () => {
+  const commented = edit('\n  e2e-catalog:\n', '\n  e2e-catalog: # the calibration gate\n');
+  const [job] = catalogJobs(commented);
+  assert.match(job[0], /^ {2}e2e-catalog:/);
 });
 
 test('an edit of ci.yml the plan cannot see raises the catalog run', () => {
@@ -217,6 +238,7 @@ test('the CLI hands the planner both sides of a ci.yml edit', () => {
     git('init', '-q', '-b', 'main');
     git('config', 'user.email', 'test@example.invalid');
     git('config', 'user.name', 'test');
+    git('config', 'commit.gpgsign', 'false');
     mkdirSync(join(dir, '.github', 'workflows'), { recursive: true });
     writeFileSync(join(dir, CI_WORKFLOW), workflow);
     git('add', '.');

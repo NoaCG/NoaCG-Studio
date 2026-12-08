@@ -79,6 +79,18 @@ function openBranches(old) {
     .map((ref) => ref.slice('origin/'.length));
 }
 
+/** ci.yml at both ends of a case that edits it, so the planner reads the edit as CI does (#3300). */
+function workflowBetween(changed, from, to) {
+  const at = (ref) => {
+    try {
+      return execFileSync('git', ['show', `${ref}:.github/workflows/ci.yml`], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26, windowsHide: true });
+    } catch {
+      return null;
+    }
+  };
+  return changed.includes('.github/workflows/ci.yml') ? { ciWorkflow: { before: at(from), after: at(to) } } : {};
+}
+
 function refExists(ref) {
   return spawnSync('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { cwd: ROOT, stdio: 'ignore', windowsHide: true }).status === 0;
 }
@@ -99,7 +111,7 @@ export async function compare(opts) {
     const subject = git('log', '-1', '--format=%s', sha);
     const parents = git('rev-list', '--parents', '-n', '1', sha).split(/\s+/);
     const changed = parents.length > 1 ? lines(git('diff', '--name-only', parents[1], sha)) : lines(git('show', '--name-only', '--format=', sha));
-    cases.push({ kind: 'landing', name: `${sha.slice(0, 9)} ${subject}`, changed });
+    cases.push({ kind: 'landing', name: `${sha.slice(0, 9)} ${subject}`, changed, ...workflowBetween(changed, parents.length > 1 ? parents[1] : `${sha}^`, sha) });
   }
   const branches = [...new Set([...openBranches(opts.old), ...opts.branches])];
   for (const branch of branches) {
@@ -108,9 +120,11 @@ export async function compare(opts) {
       cases.push({ kind: 'branch', name: branch, missing: true });
       continue;
     }
-    cases.push({ kind: 'branch', name: branch, changed: lines(git('diff', '--name-only', `${opts.old}...${ref}`)) });
+    const changed = lines(git('diff', '--name-only', `${opts.old}...${ref}`));
+    cases.push({ kind: 'branch', name: branch, changed, ...workflowBetween(changed, git('merge-base', opts.old, ref), ref) });
   }
-  cases.push({ kind: 'branch', name: 'HEAD (this checkout, working tree included)', changed: newPlanner.changedFilesSince(opts.old, ROOT) });
+  const headChanged = newPlanner.changedFilesSince(opts.old, ROOT);
+  cases.push({ kind: 'branch', name: 'HEAD (this checkout, working tree included)', changed: headChanged, ...newPlanner.workflowContext(opts.old, headChanged, ROOT) });
 
   if (opts.sweep) {
     const known = new Set([...lines(git('ls-files')), ...lines(git('log', '--all', '--name-only', '--format='))]);
@@ -121,11 +135,11 @@ export async function compare(opts) {
   for (const c of cases) {
     if (c.missing) continue;
     for (const sprintFocus of [false, true]) {
-      const before = oldPlanner.planFor(c.changed, { sprintFocus, specsOnDisk, ...graphs });
-      const after = newPlanner.planFor(c.changed, { sprintFocus, specsOnDisk, ...graphs });
+      const before = oldPlanner.planFor(c.changed, { sprintFocus, specsOnDisk, ...graphs, ciWorkflow: c.ciWorkflow });
+      const after = newPlanner.planFor(c.changed, { sprintFocus, specsOnDisk, ...graphs, ciWorkflow: c.ciWorkflow });
       if (key(before) !== key(after)) differences.push({ ...c, sprintFocus, before, after });
     }
-    c.plan = newPlanner.planFor(c.changed, { specsOnDisk, ...graphs });
+    c.plan = newPlanner.planFor(c.changed, { specsOnDisk, ...graphs, ciWorkflow: c.ciWorkflow });
   }
   return { cases, differences };
 }

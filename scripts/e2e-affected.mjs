@@ -904,8 +904,8 @@ export function checkoutCatalogReach() {
  * is only proven by running that job, and planned none. Raising the flag on every ci.yml edit would
  * cost the 25-minute gate on the many edits that never touch the job, so the rule is narrower: an
  * edit raises it when it changes what the catalog job runs with. That is the job's own block (every
- * job gated on `needs.plan.outputs.catalog`) and the workflow's top-level keys (`env`, `defaults`,
- * `permissions` reach every job), compared with full-line comments and blank lines left out; and a
+ * job gated on `needs.plan.outputs.catalog`) and the top-level `env`, `defaults` and `permissions`,
+ * which reach every job, compared without comments or blank lines outside a block scalar; and a
  * file under a `.github/actions/<name>/` that one of those jobs uses, directly or through another
  * local action.
  */
@@ -918,29 +918,55 @@ export function catalogJobs(workflow) {
   if (start < 0) return [];
   const jobs = [];
   for (const line of lines.slice(start + 1)) {
-    if (/^\S/.test(line) && !line.startsWith('#')) break; // a top-level key after `jobs:`
-    if (/^ {2}[\w-]+:\s*$/.test(line)) jobs.push([line]);
+    if (/^[^\s#]/.test(line)) break; // a top-level key after `jobs:`
+    if (/^ {2}[\w-]+:\s*(?:#.*)?$/.test(line)) jobs.push([line]);
     else jobs.at(-1)?.push(line);
   }
   // Anywhere in the job, so a block-scalar `if:` or a step-level one counts too.
   return jobs.filter((job) => job.some((l) => /needs\.plan\.outputs\.catalog\b/.test(l)));
 }
 
-/** What the catalog jobs run with: the top-level keys and the jobs, without comments or blank lines. */
-export function catalogJobView(workflow) {
-  const lines = (workflow ?? '').split('\n');
-  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
-  const topLevel = [];
-  let inJobs = false;
-  for (const [i, line] of lines.entries()) {
-    if (i === start) inJobs = true;
-    else if (/^\S/.test(line) && !line.startsWith('#')) inJobs = false;
-    if (!inJobs) topLevel.push(line);
+/** The workflow's top-level keys that reach what every job runs: `on`, `name` and `concurrency` do not. */
+const JOB_REACHING_KEYS = new Set(['env', 'defaults', 'permissions']);
+
+/**
+ * Lines without the YAML that means nothing: full-line comments, blank lines and trailing spaces.
+ * Inside a block scalar (`run: |`) a `#` line or a blank line is part of the command, so its body
+ * is kept as written, less the blank lines that only separate it from the next key.
+ */
+function meaningfulLines(lines) {
+  const out = [];
+  let block = null; // the indent of the key that opened the block scalar being read
+  let blanks = 0;
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    const indent = /^\s*/.exec(line)[0].length;
+    if (block !== null && (line === '' || indent > block)) {
+      if (line === '') blanks++;
+      else {
+        for (; blanks > 0; blanks--) out.push('');
+        out.push(line);
+      }
+      continue;
+    }
+    block = null;
+    blanks = 0;
+    if (line === '' || /^\s*#/.test(line)) continue;
+    out.push(line);
+    if (/:\s*[|>][+-]?\d*\s*(?:#.*)?$/.test(line)) block = indent;
   }
-  return [...topLevel, ...catalogJobs(workflow).flat()]
-    .map((l) => l.trimEnd())
-    .filter((l) => l !== '' && !/^\s*#/.test(l))
-    .join('\n');
+  return out;
+}
+
+/** What the catalog jobs run with: the top-level keys that reach a job, and the jobs themselves. */
+export function catalogJobView(workflow) {
+  const topLevel = [];
+  let key = null;
+  for (const line of (workflow ?? '').split('\n')) {
+    if (/^[^\s#]/.test(line)) key = /^([\w-]+):/.exec(line)?.[1] ?? null;
+    if (JOB_REACHING_KEYS.has(key)) topLevel.push(line);
+  }
+  return [...meaningfulLines(topLevel), ...catalogJobs(workflow).flatMap(meaningfulLines)].join('\n');
 }
 
 /** Whether an edit of ci.yml from `before` to `after` changes what the catalog jobs run with. */
