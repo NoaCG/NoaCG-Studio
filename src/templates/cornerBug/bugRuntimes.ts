@@ -20,12 +20,16 @@
  *
  * A TAKE STARTS LIVE, WITH THE OPERATOR'S OWN STATUS WORD (#3275). The visible element is also
  * the operator's Status field, and the entrance is the live state, so a Take (and a snap, which
- * replays from rest) first puts back what a mode painted: the Status word it covered and the
- * untagged root. Not the Live word: that would overwrite what the operator typed in Status. A
- * Status the operator changed while a mode was showing is theirs, so it stays. The interpreter
- * puts back what keyframes change but never a call's effects, and a call on the entrance step
- * would be dropped by the next category preset swap, so the runtime wraps the two entry points
- * every output reaches a Take and a snap through.
+ * poses from rest) first puts back what a mode painted: the Status word it covered and the
+ * untagged root. Not the Live word: that would overwrite what the operator typed in Status. The
+ * interpreter puts back what keyframes change but never a call's effects, and a call on the
+ * entrance step would be dropped by the next category preset swap, so the runtime wraps the two
+ * entry points every output reaches a Take and a snap through.
+ *
+ * The Status word is RECORDED where it is written, in update(), never inferred from the text on
+ * screen (the default Status and the default Live word are both LIVE). An update while a mode is
+ * showing keeps that mode's word on screen, repainted, so an edited Replay word airs at once and
+ * an SPX Update that resends every field does not put the Status word under the Replay look.
  */
 export function liveStatusJs(ids: { status: string; live: string; replay: string; standby: string }): string {
   return `// ── Live status ─────────────────────────────────────────────────────────────
@@ -33,38 +37,44 @@ export function liveStatusJs(ids: { status: string; live: string; replay: string
 // machine events; the machine calls one of these, which copies that mode's label (its own
 // SPX field, so the wording is editable) into the visible status element and re-tags the
 // graphic so the CSS can recolour it.
+var bugStatusSources = { live: '${ids.live}', replay: '${ids.replay}', standby: '${ids.standby}' };
+var bugStatusMode = null;   // the mode whose word is on screen; null while the Status word is
 var bugStatusTyped = '';    // the operator's Status word, kept while a mode's word covers it
-var bugStatusShown = null;  // the word a mode painted; null while the Status word is showing
-function setBugStatus(sourceId, mode) {
+
+function bugStatusPaint() {
   var out = document.getElementById('${ids.status}');
-  var source = document.getElementById(sourceId);
-  if (!out || !source) return;
-  // Anything but the word a mode painted is the operator's own Status: keep it for the next Take.
-  if (out.textContent !== bugStatusShown) bugStatusTyped = out.textContent;
-  out.textContent = source.textContent;   // the word the operator typed for this mode
-  bugStatusShown = out.textContent;
+  var source = document.getElementById(bugStatusSources[bugStatusMode]);
+  if (out && source) out.textContent = source.textContent;   // the word the operator typed for this mode
+}
+
+function setBugStatus(mode) {
+  var out = document.getElementById('${ids.status}');
+  if (!out) return;
+  if (bugStatusMode === null) bugStatusTyped = out.textContent;  // at rest the element shows Status
+  bugStatusMode = mode;
+  bugStatusPaint();
   var root = document.querySelector('.corner-bug');
   if (!root) return;
   root.classList.remove('is-live', 'is-replay', 'is-standby');
   root.classList.add('is-' + mode);       // the CSS colours the dot and the chip from this
 }
 
-function bugStatusLive() { setBugStatus('${ids.live}', 'live'); }
-function bugStatusReplay() { setBugStatus('${ids.replay}', 'replay'); }
-function bugStatusStandby() { setBugStatus('${ids.standby}', 'standby'); }
+function bugStatusLive() { setBugStatus('live'); }
+function bugStatusReplay() { setBugStatus('replay'); }
+function bugStatusStandby() { setBugStatus('standby'); }
 
-// Back to rest: the Status word a mode covered, unless the operator has changed it since, and
-// the untagged root, which the CSS draws as live.
+// Back to rest: the Status word a mode covered and the untagged root, which the CSS draws as live.
 function bugStatusRest() {
   var out = document.getElementById('${ids.status}');
-  if (out && bugStatusShown !== null && out.textContent === bugStatusShown) out.textContent = bugStatusTyped;
-  bugStatusShown = null;
+  if (out && bugStatusMode !== null) out.textContent = bugStatusTyped;
+  bugStatusMode = null;
   var root = document.querySelector('.corner-bug');
   if (root) root.classList.remove('is-live', 'is-replay', 'is-standby');
 }
 
-// Every Take runs buildInTimeline (play() and each export's wrapper call it) and every recovery
-// or preview pose runs noacgSnap. Both are hoisted declarations of the animation region below.
+// Every Take runs buildInTimeline (play() and each export's wrapper call it), every recovery or
+// preview pose runs noacgSnap, and every field write runs update(). All three are hoisted
+// declarations of this same script.
 (function () {
   if (typeof buildInTimeline === 'function') {
     var take = buildInTimeline;
@@ -73,6 +83,21 @@ function bugStatusRest() {
   if (typeof noacgSnap === 'function') {
     var snap = noacgSnap;
     noacgSnap = function () { bugStatusRest(); return snap.apply(this, arguments); };
+  }
+  if (typeof update === 'function') {
+    var write = update;
+    update = function (data) {
+      var result = write.apply(this, arguments);
+      var fields = typeof data === 'string' ? JSON.parse(data) : data;
+      var out = document.getElementById('${ids.status}');
+      if (bugStatusMode !== null && out) {
+        // update() just wrote the operator's Status here, if it sent one: keep it, then put the
+        // mode's word (perhaps just edited too) back on screen.
+        if (fields && fields['${ids.status}'] !== undefined) bugStatusTyped = out.textContent;
+        bugStatusPaint();
+      }
+      return result;
+    };
   }
 }());`;
 }

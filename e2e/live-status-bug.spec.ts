@@ -31,7 +31,7 @@ test('a second Take of every live status design reads like the first, from every
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const all = Object.values(CATALOG).flat() as { id: string; create: (o: object) => unknown }[];
-    const out: { design: string; state: string; first: Look; changed: Look; again: Look; edited: Look }[] = [];
+    const out: { design: string; state: string; first: Look; changed: Look; again: Look; edited: Look; liveWord: Look; updated: Look; afterUpdate: Look; snapped: Look }[] = [];
     for (const id of designs) {
       for (const state of states) {
         const frame = document.createElement('iframe');
@@ -65,7 +65,28 @@ test('a second Take of every live status design reads like the first, from every
         w.update({ f0: 'EN DIRECT' });
         w.play(); settle();
         const edited = look();
-        out.push({ design: id, state, first, changed, again, edited });
+        // Status set back to the Live word after the bug aired Live: the edit is the operator's,
+        // even though the text on screen did not change.
+        w.noacgDispatch(state); settle();
+        w.noacgDispatch('live'); settle();
+        w.stop(); settle();
+        w.update({ f0: 'LIVE' });
+        w.play(); settle();
+        const liveWord = look();
+        // An Update while a mode is on air (SPX resends every field) keeps the mode's word, and
+        // airs an edited mode word at once; the Status it carried airs on the next Take.
+        const modeWordId = doc.querySelectorAll('.corner-bug-source')[states.indexOf(state) + 1].id;
+        w.noacgDispatch(state); settle();
+        w.update({ f0: 'EN VIVO', [modeWordId]: 'REPRISE' });
+        const updated = look();
+        w.stop(); settle();
+        w.play(); settle();
+        const afterUpdate = look();
+        // A recovery or preview pose at rest, from a mode, reads like a Take.
+        w.noacgDispatch(state); settle();
+        w.noacgSnap(null);
+        const snapped = look();
+        out.push({ design: id, state, first, changed, again, edited, liveWord, updated, afterUpdate, snapped });
         frame.remove();
       }
     }
@@ -82,6 +103,14 @@ test('a second Take of every live status design reads like the first, from every
     expect(row.again, `${at}: Out then Take reads like the first Take`).toEqual(row.first);
     expect(row.edited.word, `${at}: a Status edited off air airs on the next Take`).toBe('EN DIRECT');
     expect(row.edited.classes, `${at}: ...with no status tag`).toBe('corner-bug');
+    expect(row.liveWord.word, `${at}: a Status set to the Live word stays the operator's`).toBe('LIVE');
+    expect(row.liveWord.classes, `${at}: ...with no status tag`).toBe('corner-bug');
+    expect(row.updated.word, `${at}: an Update on air keeps the mode's own (edited) word`).toBe('REPRISE');
+    expect(row.updated.classes, `${at}: ...and its look`).toBe(`corner-bug is-${row.state}`);
+    expect(row.afterUpdate.word, `${at}: the Status that Update carried airs on the next Take`).toBe('EN VIVO');
+    expect(row.afterUpdate.classes, `${at}: ...with no status tag`).toBe('corner-bug');
+    expect(row.snapped.word, `${at}: a snap to rest shows the operator's Status`).toBe('EN VIVO');
+    expect(row.snapped.classes, `${at}: ...with no status tag`).toBe('corner-bug');
   }
 });
 
@@ -121,7 +150,8 @@ test('the exported OGraf package takes the live status bug back to the operator\
     await el.customAction({ id: 'replay', skipAnimation: true });
     const changed = look();
     await el.stopAction({ skipAnimation: true });
-    await el.playAction({ skipAnimation: true });
+    // Animated, not skipped: a skipped action settles through a snap, so only this reaches the Take.
+    await el.playAction({});
     const again = look();
     await el.dispose({});
     el.remove();
