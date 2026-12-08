@@ -1222,7 +1222,7 @@ test('a restored edit is merged onto the newer head this tab saved earlier, thou
 });
 
 test('a restored edit newer than the head this tab holds is shown as it was left (#3221)', async () => {
-  const { h, channels, settle } = twoTabs();
+  const { h, channels, settle, waiting } = twoTabs();
   await settle();
   const base = h.local();
   h.edit('Renamed here');
@@ -1234,6 +1234,13 @@ test('a restored edit newer than the head this tab holds is shown as it was left
   channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
   await settle();
   assert.equal(h.local().name, 'Renamed in the window', 'not merged back onto the older head');
+  assert.deepEqual(h.local().cues?.map(c => c.id), ['message']);
+  h.answers.push({ data: { saved: true, updated_at: '2026-12-08T10:00:03.000Z', updated_by: 'owner' }, error: null });
+  for (const timer of waiting().filter(t => t.ms > 0)) { timer.live = false; timer.run(); }
+  await settle();
+  const sent = h.requests.filter(r => r.p_doc).at(-1);
+  assert.equal(sent.p_expected, '2026-12-08T10:00:02.000Z', 'saved against the edit\'s own base');
+  assert.equal(sent.p_doc.name, 'Renamed in the window');
 });
 
 test('a closing tab does not make this tab read while its reads are backing off, only once the wait is over (#3092)', async () => {

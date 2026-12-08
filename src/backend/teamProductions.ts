@@ -970,13 +970,12 @@ async function refreshOnce(): Promise<void> {
     // #3221: this tab may hold a newer head than the edit started from: the head this pass read,
     // or one this tab learned while the pass ran (its own save landed). Showing the edit's copy
     // would drop that newer change until the edit's save was refused, so it is merged onto it now.
-    // Tokens are save times, so they decide; a token that does not read as one is newer only when
-    // it is the head this pass read or this tab learned it during the pass.
+    // Tokens are save times, so they decide; one that does not read as a time is newer only when
+    // it is the head this pass read.
     const held = server.get(id);
     const later = held ? Date.parse(held.token) - Date.parse(edit.token) : NaN;
     const newer = held && held.teamId === edit.teamId && held.token !== edit.token
-      && (Number.isNaN(later) ? heads.some(h => h.id === id && h.updatedAt === held.token) || held !== before.get(id) : later > 0)
-      ? held : null;
+      && (Number.isNaN(later) ? heads.some(h => h.id === id && h.updatedAt === held.token) : later > 0) ? held : null;
     if (!newer) server.set(id, { token: edit.token, doc: edit.base, teamId: edit.teamId, updatedBy: edit.updatedBy });
     before.set(id, server.get(id)!); // the pass's own restore is not a change made meanwhile
     const lineages = new Map<string, symbol>();
@@ -1225,9 +1224,9 @@ function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 
   if (lost.length > 0 || gathered) {
     const who = teamMemberName(head.teamId, head.updatedBy);
     const at = new Date(head.token).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-    // A restored edit came from a closed window and meets a version saved since, perhaps here.
+    // A restored edit was left unsent, usually by a closed window, and meets a version saved since.
     const said = [
-      restored ? `A closed window's edit met a newer version saved at ${at}.` : `${who === 'you' ? 'Your other window' : who} saved a newer version at ${at}.`,
+      restored ? `An unsaved edit met a newer version saved at ${at}.` : `${who === 'you' ? 'Your other window' : who} saved a newer version at ${at}.`,
       ...(lost.length > 0 ? [restored ? `Its change to ${lost.join(' and ')} was replaced by the newer one.` : `Your change to ${lost.join(' and ')} was replaced by theirs.`] : []),
       ...(gathered ? ['A folder the two versions had pulled apart is back together in the rundown.'] : []),
     ];
