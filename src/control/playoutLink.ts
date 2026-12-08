@@ -2015,6 +2015,8 @@ export function obsOutputIo(settings: PlayoutSettings) {
 export interface ObsGraphic {
   graphic: string;
   source: string;
+  /** The scene the source was found in. */
+  scene: string;
 }
 
 /** The NoaCG graphics in the studio's OBS scene: `/list` (every browser source whose page names a
@@ -2028,12 +2030,12 @@ export async function listObsGraphics(settings: PlayoutSettings): Promise<{ resu
   if (!listed.items) return { result: listed.result };
   const { result, reading } = await readObsSceneSources(settings, scene);
   if (!reading) return { result };
-  return { result, graphics: listed.items.filter(item => reading.has(item.source)) };
+  return { result, graphics: listed.items.filter(item => reading.has(item.source)).map(item => ({ ...item, scene })) };
 }
 
 /** A `/list` reply for OBS, checked item by item. Kept apart from `readObsReply`, which Put on air
  *  and Take off read. */
-function readObsList(settings: PlayoutSettings, call: Call): { result: PlayoutResult; items?: ObsGraphic[] } {
+function readObsList(settings: PlayoutSettings, call: Call): { result: PlayoutResult; items?: Omit<ObsGraphic, 'scene'>[] } {
   if (!('http' in call) || call.bodyKind !== 'object' || call.body.ok !== true) {
     const { result } = readReply(settings, call, 'NoaCG Bridge');
     return { result: result.state === 'ok' ? { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OBS list. Try again.' } : result };

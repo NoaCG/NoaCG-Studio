@@ -3734,16 +3734,15 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   ): Promise<ServerVerbOutcome | null> => {
     const item = playoutItemFor(cue);
     if (!item) return null;
-    const mismatch = serverCueAdapterMismatch(cue, takeContext);
+    // An OBS cue (control/obsCues.ts): sent to the OBS target, on its own source, beside either
+    // server, and refused for its own reasons only.
+    const obs = item.adapter === 'obs';
+    const now = obs ? loadPlayoutSettings() : null;
+    const mismatch = now
+      ? obsCueRefusal(verb, item, now.obs, show.outputSlug ? obsSourceName(now, show.outputSlug) : null, bridgePaired(now))
+      : serverCueAdapterMismatch(cue, takeContext);
     if (mismatch) return { ok: false, note: `${label} was not sent: ${mismatch}`, accepted: [] };
     const vmix = item.adapter === 'vmix';
-    // An OBS cue (control/obsCues.ts): sent to the OBS target, on its own source, beside either server.
-    const obs = item.adapter === 'obs';
-    if (obs) {
-      const now = loadPlayoutSettings();
-      const refusal = obsCueRefusal(item, now.obs, show.outputSlug ? obsSourceName(now, show.outputSlug) : null, bridgePaired(now));
-      if (refusal) return { ok: false, note: `${label} was not sent: ${refusal}`, accepted: [] };
-    }
     const canSendObs = () => pageCanDispatch() &&
       sameObsItem(loadShows().find(s => s.id === id)?.playoutItems?.find(i => i.id === item.id), item);
     const { vmixCut } = options;
@@ -3959,7 +3958,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    *  this rundown does not use is never touched (control/graphicVerbs.ts `allOut`). */
   const outAll = () => vmixOn && pageCanDispatch()
     ? finishVmixAllOut(serverPlayout, loadPlayoutSettings(), watchPlayoutPairing,
-      cut => verbs.allOut({ cut, report: note => { if (pageCanDispatch()) setNote(note); } }),
+      // An OBS cue is cut on its own source: the vMix cut speaks for vMix players only.
+      cut => verbs.allOut({
+        cut: cue => playoutItemFor(cue)?.adapter === 'obs' ? serverVerb(cue, 'out', 'All out', { cut: true }, true) : cut(cue),
+        report: note => { if (pageCanDispatch()) setNote(note); },
+      }),
       (cue, vmixCut) => serverVerb(cue, 'out', 'All out', { cut: true, vmixCut }, true))
     : verbs.allOut();
   /**
@@ -4204,7 +4207,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       outputs: readiness.outputs.filter((line) => line.present).length,
       caspar: casparOn ? `${playoutSettings.channel}-${playoutSettings.layer}` : null,
       casparLoaded: outputSlot?.holds === 'ours',
-      serverAdapter: selectedFolder ? (vmixOn ? 'vmix' : 'casparcg') : selectedPlayoutItem?.adapter,
+      serverAdapter: selectedFolder
+        ? (held.length && held.every(c => playoutItemFor(c)?.adapter === 'obs') ? 'obs' : vmixOn ? 'vmix' : 'casparcg')
+        : selectedPlayoutItem?.adapter,
       server: serverOnly
         ? selectedFolder && folderMode(selectedFolder) === 'through'
           ? folderSlotOf(selectedFolder)

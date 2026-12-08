@@ -6,9 +6,12 @@
 
 import type { PlayoutItem } from '../model/shows';
 
-/** Why an OBS cue may not be sent now, or null. `outputSource` is the production output's browser
- *  source in OBS (playoutLink.ts `obsSourceName`), or null when the production has no output yet. */
+/** Why this verb of an OBS cue may not be sent now, or null. `outputSource` is the production
+ *  output's browser source in OBS (playoutLink.ts `obsSourceName`), or null when the production has
+ *  no output yet. Only a Take needs OBS set up in Settings: an Out, or an All out, still goes to
+ *  the source the cue was taken on, so a graphic on air never stays there for want of a setting. */
 export function obsCueRefusal(
+  verb: string,
   item: Pick<PlayoutItem, 'adapter' | 'obs'>,
   obs: { scene: string } | undefined,
   outputSource: string | null,
@@ -16,9 +19,10 @@ export function obsCueRefusal(
 ): string | null {
   if (item.adapter !== 'obs') return null;
   if (!item.obs?.scene || !item.obs.source) return 'This cue has no OBS source. Add it again From OBS...';
-  if (!paired || !obs) return 'Set up OBS in Settings > Playout to take this cue.';
+  if (!paired) return 'Pair NoaCG Bridge first (Playout settings).';
+  if (!obs && verb === 'take') return 'Set up OBS in Settings > Playout to take this cue.';
   // Out on a source that shows a page rather than a graphic hides it: never the production output.
-  if (outputSource && item.obs.scene === obs.scene && item.obs.source === outputSource) {
+  if (obs && outputSource && item.obs.scene === obs.scene && item.obs.source === outputSource) {
     return `"${outputSource}" is the production output in OBS. Use Put on air and Take off for it.`;
   }
   return null;

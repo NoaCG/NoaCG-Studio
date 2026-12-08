@@ -69,7 +69,7 @@ test('the picker lists the NoaCG graphics of the studio scene, one per source, a
   });
   const { result, graphics } = await listObsGraphics(SETTINGS);
   assert.equal(result.state, 'ok');
-  assert.deepEqual(graphics, [{ graphic: 'Lower third', source: 'Lower' }, { graphic: 'Lower third', source: 'Lower 2' }]);
+  assert.deepEqual(graphics, [{ graphic: 'Lower third', source: 'Lower', scene: 'Game' }, { graphic: 'Lower third', source: 'Lower 2', scene: 'Game' }]);
   assert.deepEqual(requests.map((r) => [r.path, r.body]), [
     ['/list', { target: { adapter: 'obs' }, kind: 'template' }],
     ['/state', { target: { adapter: 'obs' }, scene: 'Game' }],
@@ -167,12 +167,17 @@ test('an OBS cue is refused only for OBS reasons, whatever the CasparCG or vMix 
   // A CasparCG cue says what it always said.
   assert.equal(serverCueOffRefusal(c, false, false, { ...lower, adapter: 'casparcg' }, true), 'CasparCG is off for this production.');
 
-  assert.equal(obsCueRefusal(lower, { scene: 'Game' }, 'NoaCG show', true), null);
-  assert.equal(obsCueRefusal(lower, undefined, 'NoaCG show', true), 'Set up OBS in Settings > Playout to take this cue.');
-  assert.equal(obsCueRefusal(lower, { scene: 'Game' }, 'NoaCG show', false), 'Set up OBS in Settings > Playout to take this cue.');
-  assert.match(obsCueRefusal({ ...lower, obs: { scene: 'Game', source: 'NoaCG show' } }, { scene: 'Game' }, 'NoaCG show', true), /is the production output in OBS/);
-  assert.match(obsCueRefusal({ ...lower, obs: undefined }, { scene: 'Game' }, null, true), /no OBS source/);
-  assert.equal(obsCueRefusal({ ...lower, adapter: 'casparcg' }, undefined, null, false), null);
+  assert.equal(obsCueRefusal('take', lower, { scene: 'Game' }, 'NoaCG show', true), null);
+  assert.equal(obsCueRefusal('take', lower, undefined, 'NoaCG show', true), 'Set up OBS in Settings > Playout to take this cue.');
+  // A graphic on air never stays there for want of the setting: Out still goes to its source.
+  assert.equal(obsCueRefusal('out', lower, undefined, 'NoaCG show', true), null);
+  assert.equal(obsCueRefusal('out', lower, { scene: 'Game' }, 'NoaCG show', false), 'Pair NoaCG Bridge first (Playout settings).');
+  for (const verb of ['take', 'out']) {
+    assert.match(obsCueRefusal(verb, { ...lower, obs: { scene: 'Game', source: 'NoaCG show' } }, { scene: 'Game' }, 'NoaCG show', true), /is the production output in OBS/);
+  }
+  assert.equal(obsCueRefusal('take', { ...lower, obs: { scene: 'Other', source: 'NoaCG show' } }, { scene: 'Game' }, 'NoaCG show', true), null);
+  assert.match(obsCueRefusal('take', { ...lower, obs: undefined }, { scene: 'Game' }, null, true), /no OBS source/);
+  assert.equal(obsCueRefusal('take', { ...lower, adapter: 'casparcg' }, undefined, null, false), null);
 
   assert.equal(sameObsItem(lower, lower), true);
   assert.equal(sameObsItem({ ...lower, obs: { scene: 'Game', source: 'Lower 2' } }, lower), false);

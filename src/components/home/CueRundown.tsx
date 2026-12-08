@@ -339,6 +339,7 @@ export default function CueRundown({
   // Where the production's community pack graphics came from, said once (spec AC-5).
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
   const serverPick = useRef<HTMLButtonElement>(null);
+  const obsPick = useRef<HTMLButtonElement>(null);
   /** The hidden file input behind "＋ Add pictures…". */
   const pictureInput = useRef<HTMLInputElement>(null);
   /** The open ⋯ menu, by ROW id: a cue's, or a folder header's. */
@@ -646,15 +647,15 @@ export default function CueRundown({
           {obsReady && <PlayoutItemPicker
             obs
             open={obsPickerOpen}
-            triggerRef={serverPick}
+            triggerRef={obsPick}
             onClose={() => setObsPickerOpen(false)}
             library={library}
             onAdd={async (items) => {
-              const scene = loadPlayoutSettings().obs?.scene;
-              if (!authoring || !scene) return false;
+              if (!authoring) return false;
+              // The scene the list was read from: the source is one of its own.
               const { shows: next, cueIds, error: writeError } = addPlayoutItems(
                 show.id,
-                items.map(({ source, ...item }) => ({ ...item, kind: 'template', adapter: 'obs', obs: { scene, source: source ?? '' } })),
+                items.map(({ source, scene, ...item }) => ({ ...item, kind: 'template', adapter: 'obs', obs: { scene: scene ?? '', source: source ?? '' } })),
               );
               setShows(next);
               const error = await commitDurableWrites() ?? writeError;
@@ -1348,7 +1349,7 @@ export default function CueRundown({
         </div>
         {addActions.filter(action => action.footer).map(action => <button key={action.id}
           className="pd-new-graphic" disabled={action.disabled} title={action.help} data-testid={action.id}
-          ref={action.id === (vmixOn ? 'add-from-vmix' : 'add-from-server') ? serverPick : undefined} onClick={pickAdd(action.run)}>＋ {action.label}</button>)}
+          ref={action.id === (vmixOn ? 'add-from-vmix' : 'add-from-server') ? serverPick : action.id === 'add-from-obs' ? obsPick : undefined} onClick={pickAdd(action.run)}>＋ {action.label}</button>)}
         <input
           ref={pictureInput}
           type="file"

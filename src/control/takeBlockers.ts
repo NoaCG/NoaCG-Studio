@@ -198,7 +198,8 @@ export const stepBlocker = (next: ShowCue, ctx: TakeContext): string | null =>
     : isServerCue(next)
     ? !ctx.itemOf(next)
       ? `${next.label} plays a file this production no longer lists.`
-      : serverCueAdapterMismatch(next, ctx) ?? (ctx.bridgeDown
+      // The Bridge status is the CasparCG or vMix server's: an OBS cue's send says its own trouble.
+      : serverCueAdapterMismatch(next, ctx) ?? (ctx.bridgeDown && ctx.itemOf(next)?.adapter !== 'obs'
         ? `${next.label} plays on the playout server, and NoaCG Bridge is not connected.`
         : takeBlockerFor(next, ctx))
     : !ctx.graphicOf(next)?.name

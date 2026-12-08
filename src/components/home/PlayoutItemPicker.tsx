@@ -20,8 +20,9 @@ export interface PickerItem {
   fps?: number;
   mediaKind?: PlayoutMediaKind;
   fields?: PlayoutField[];
-  /** From OBS...: the browser source that shows the graphic (`name`). */
+  /** From OBS...: the browser source that shows the graphic (`name`), and the scene it was listed in. */
   source?: string;
+  scene?: string;
 }
 
 /**
@@ -98,7 +99,7 @@ function ObsPicker({ open, onClose, library, onAdd, triggerRef }: PickerProps) {
     if (adding) return;
     setAdding(true);
     try {
-      if (await onAdd([{ kind: 'template', name: row.graphic, source: row.source, fields: fieldsFor(row.graphic) ?? [] }])) setAdded('Added 1 cue');
+      if (await onAdd([{ kind: 'template', name: row.graphic, source: row.source, scene: row.scene, fields: fieldsFor(row.graphic) ?? [] }])) setAdded('Added 1 cue');
     } finally { setAdding(false); }
   };
 

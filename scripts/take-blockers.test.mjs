@@ -218,3 +218,10 @@ test('a disabled adapter occupies no slot in an All-together plan', () => {
   assert.match(stepBlocker(cues[1], { ...ctx, bridgeDown: true }), /CasparCG.*uses vMix/);
   assert.match(takeBlockerFor(folder, { ...ctx, casparOn: true, vmixOn: false }), /both play on 2-10/);
 });
+
+test('a One-by-one step onto an OBS cue is not held up by the CasparCG server being down', () => {
+  const obsItem = { id: 'o', adapter: 'obs', kind: 'template', name: 'Lower third', layer: 0, obs: { scene: 'Game', source: 'Lower' } };
+  const down = context({ cues: [cue('o', 'o'), cue('a', 'a')], items: [obsItem, vt('a')], bridgeDown: true });
+  assert.equal(stepBlocker(down.cues[0], down), null);
+  assert.match(stepBlocker(down.cues[1], down), /NoaCG Bridge is not connected/);
+});
