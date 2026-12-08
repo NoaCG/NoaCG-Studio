@@ -31,13 +31,16 @@ const HARNESS = `
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   async function boot(id) {
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
-    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     let variant = null;
     for (const list of Object.values(CATALOG)) {
       const hit = (list || []).find((v) => v.id === id);
       if (hit) variant = hit;
     }
-    const tpl = variant.create({});
+    return mount(variant.create({}));
+  }
+  /** Boot any template into a hidden frame. */
+  async function mount(tpl) {
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const f = document.createElement('iframe');
     f.style.cssText = 'position:fixed;left:-4000px;top:0;width:1920px;height:1080px;border:0;';
     document.body.appendChild(f);
@@ -405,36 +408,28 @@ test('a scorebug saved before #3196 still plays as it did', async ({ page }) => 
   test.setTimeout(90_000);
   await toApp(page);
   const saved = JSON.parse(readFileSync('e2e/fixtures/scorebug-before-3196.json', 'utf8'));
-  const result = await page.evaluate(async (tpl) => {
-    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-    const doorImport = (window as unknown as { __noacgImport: (p: string) => Promise<Record<string, (...a: unknown[]) => unknown>> }).__noacgImport;
-    const { composeDocument } = await doorImport('/src/preview/composeDocument.ts');
-    const cm = await doorImport('/src/control/controlModel.ts');
-    const f = document.createElement('iframe');
-    f.style.cssText = 'position:fixed;left:-4000px;top:0;width:1920px;height:1080px;border:0;';
-    document.body.appendChild(f);
-    await new Promise((res) => { f.onload = res; f.srcdoc = composeDocument(tpl) as string; });
-    await sleep(60);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const w = f.contentWindow as any;
-    const d = f.contentDocument as Document;
-    const buttons = (cm.eventButtons(tpl.js) as { event: string }[]).map((b) => b.event);
+  const result = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const cm = await __noacgImport('/src/control/controlModel.ts');
+    const tpl = ${JSON.stringify(saved)};
+    const { w, d, frame } = await mount(tpl);
+    const buttons = cm.eventButtons(tpl.js).map((b) => b.event);
     w.play();
     await sleep(400);
     w.update(JSON.stringify({ f1: '1', f3: '0' }));
     w.noacgDispatch('clockStart');
     await sleep(1300);
-    const ticked = d.querySelector('.scoreboard-clock')!.textContent !== '0:00';
+    const ticked = d.querySelector('.scoreboard-clock').textContent !== '0:00';
     w.noacgDispatch('interval');
     const interval = { ...w.noacgMachineState().groups };
     w.noacgDispatch('goalA');
     w.noacgDispatch('final');
     const final = { ...w.noacgMachineState().groups };
     const visible = w.getComputedStyle(d.querySelector('.scoreboard')).visibility;
-    const score = d.getElementById('f1')!.textContent;
-    f.remove();
+    const score = d.getElementById('f1').textContent;
+    frame.remove();
     return { buttons, ticked, interval, final, score, visible };
-  }, saved);
+  })()`);
   expect(result).toEqual({
     buttons: ['clockStart', 'clockStop', 'clockReset', 'interval', 'resumePlay', 'final'],
     ticked: true,
@@ -449,21 +444,14 @@ test('the neutral scorebug scaffold airs no colour codes and ticks the clock it 
   test.setTimeout(90_000);
   await toApp(page);
   const result = await page.evaluate(`(async () => {
-    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    ${HARNESS}
     const { typeById } = await __noacgImport('/src/templates/types/registry.ts');
     const { variantFromType } = await __noacgImport('/src/templates/types/graphicType.ts');
     const { neutralDesignFor } = await __noacgImport('/src/templates/types/neutralDesign.ts');
-    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const out = {};
     for (const id of ['scorebug', 'match-board', 'match-status', 'match-event']) {
       const type = typeById(id);
-      const tpl = variantFromType(type, neutralDesignFor(type)).create({});
-      const f = document.createElement('iframe');
-      f.style.cssText = 'position:fixed;left:-4000px;top:0;width:1920px;height:1080px;border:0;';
-      document.body.appendChild(f);
-      await new Promise((res) => { f.onload = res; f.srcdoc = composeDocument(tpl); });
-      await sleep(60);
-      const w = f.contentWindow, d = f.contentDocument;
+      const { w, d, frame } = await mount(variantFromType(type, neutralDesignFor(type)).create({}));
       w.play();
       await sleep(1500);
       // What a viewer can read: every visible text node on the frame.
@@ -494,7 +482,7 @@ test('the neutral scorebug scaffold airs no colour codes and ticks the clock it 
         // A crest nobody chose draws nothing, not an empty frame.
         emptyImages: [...d.querySelectorAll('img')].filter((i) => !i.getAttribute('src') && i.getBoundingClientRect().width > 0).map((i) => i.id),
       };
-      f.remove();
+      frame.remove();
     }
     return out;
   })()`);

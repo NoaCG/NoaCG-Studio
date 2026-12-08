@@ -60,25 +60,30 @@ const STANDARD_FACTORIES: Record<string, StandardFactory> = {
  * spine that does not carry it would offer buttons that fire into nothing, which is not an
  * honest scaffold.
  */
-function machineCalls(machine: unknown, out = new Set<string>()): Set<string> {
-  if (Array.isArray(machine)) machine.forEach((m) => machineCalls(m, out));
-  else if (machine && typeof machine === 'object') {
-    const m = machine as Record<string, unknown>;
+function machineCalls(machine: unknown): Set<string> {
+  const out = new Set<string>();
+  walkMachine(machine, (m) => {
     if (Array.isArray(m.calls)) for (const c of m.calls) if (c && typeof c === 'object' && typeof (c as { call?: unknown }).call === 'string') out.add((c as { call: string }).call);
-    Object.values(m).forEach((v) => machineCalls(v, out));
-  }
+  });
   return out;
 }
 
 /** Every layer key any timeline in a type's machine animates (`layers: { accent: ... }`). */
-function machineLayers(machine: unknown, out = new Set<string>()): Set<string> {
-  if (Array.isArray(machine)) machine.forEach((m) => machineLayers(m, out));
-  else if (machine && typeof machine === 'object') {
-    const m = machine as Record<string, unknown>;
+function machineLayers(machine: unknown): Set<string> {
+  const out = new Set<string>();
+  walkMachine(machine, (m) => {
     if (m.layers && typeof m.layers === 'object') for (const key of Object.keys(m.layers)) out.add(key);
-    Object.values(m).forEach((v) => machineLayers(v, out));
-  }
+  });
   return out;
+}
+
+/** Visit every object in a type's machine declaration, depth first. */
+function walkMachine(node: unknown, visit: (m: Record<string, unknown>) => void): void {
+  if (Array.isArray(node)) node.forEach((n) => walkMachine(n, visit));
+  else if (node && typeof node === 'object') {
+    visit(node as Record<string, unknown>);
+    Object.values(node).forEach((v) => walkMachine(v, visit));
+  }
 }
 
 /** What the scoreboard assembler's own runtime defines for every design (shared/matchClock.ts):
