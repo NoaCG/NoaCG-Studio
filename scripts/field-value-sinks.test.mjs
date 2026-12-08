@@ -1,4 +1,4 @@
-// guards: src/model/graphicSourceContract.ts src/templates/picture.ts src/templates/blank.ts src/ai/presets.ts
+// guards: src/model/graphicSourceContract.ts, src/templates/picture.ts, src/templates/blank.ts, src/ai/presets.ts
 //
 // A field value is data. It can come from a feed or from another person, so it must never run
 // as script or load as anything but a picture inside a graphic on air. Each test feeds a hostile
