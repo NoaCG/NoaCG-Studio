@@ -90,11 +90,13 @@ test('pick groups appear exactly on the boards whose declaration names a few-opt
     for (const id of ['h201', 'h202', 'h203', 'h204']) expected[id] = 'highlight:AB';
     for (const id of ['vd01', 'vd02', 'vd03', 'vd04']) expected[id] = 'judge:correctincorrect';
     assert.deepEqual(groups, expected);
-    // Only the boards whose point presses move one figure: the football strip's goal has no undo, so
-    // its -1 stays a step. Every other number, with or without actions beside it, keeps both steps.
+    // Only the boards whose point presses move one figure: the football strip's and the scorebugs' goal
+    // has no undo, so its -1 stays a step. Every other number, with or without actions beside it, keeps both steps.
     assert.ok(stepped > 50, `only ${stepped} number steps in the catalog`);
     const steps = {};
     for (const id of ['sb01', 'sb02', 'sb03', 'sb04']) steps[id] = 'step:f1:1 step:f3:1';
+    // The scorebugs' Goal presses (#3196) move one figure the same way, with no undo.
+    for (const id of ['sb05', 'sb06', 'sb07', 'sb08', 'sb23', 'sb24']) steps[id] = 'step:f1:1 step:f3:1';
     for (const id of ['sb26', 'sb27', 'sb28']) steps[id] = 'step:f1:1,-1 step:f3:1,-1';
     assert.deepEqual(covered, steps);
   } finally {

@@ -39,6 +39,8 @@ import { defineCardVariant } from '../infoCards/shared';
 import { defineBugVariant } from '../cornerBug/shared';
 import { defineScoreboardVariant, type SbDesign } from '../scoreboards/shared';
 import { duelRuntimeJs } from '../scoreboards/duelShared';
+import { clockSpanHtml } from '../scoreboards/scorebugShared';
+import { matchBoardRuntimeJs, teamColoursRuntimeJs } from '../scoreboards/boardRuntimes';
 import { defineQuizVariant, showBoardRowsHtml, SHOW_BOARD_CONTENT, type QuizContent, type QuizDesign } from '../quiz/shared';
 import { typeFieldsToSpx, typeLines, type GraphicType, type TypeDesign, type TypeField } from './graphicType';
 
@@ -58,14 +60,30 @@ const STANDARD_FACTORIES: Record<string, StandardFactory> = {
  * spine that does not carry it would offer buttons that fire into nothing, which is not an
  * honest scaffold.
  */
-function machineCalls(machine: unknown, out = new Set<string>()): Set<string> {
-  if (Array.isArray(machine)) machine.forEach((m) => machineCalls(m, out));
-  else if (machine && typeof machine === 'object') {
-    const m = machine as Record<string, unknown>;
+function machineCalls(machine: unknown): Set<string> {
+  const out = new Set<string>();
+  walkMachine(machine, (m) => {
     if (Array.isArray(m.calls)) for (const c of m.calls) if (c && typeof c === 'object' && typeof (c as { call?: unknown }).call === 'string') out.add((c as { call: string }).call);
-    Object.values(m).forEach((v) => machineCalls(v, out));
-  }
+  });
   return out;
+}
+
+/** Every layer key any timeline in a type's machine animates (`layers: { accent: ... }`). */
+function machineLayers(machine: unknown): Set<string> {
+  const out = new Set<string>();
+  walkMachine(machine, (m) => {
+    if (m.layers && typeof m.layers === 'object') for (const key of Object.keys(m.layers)) out.add(key);
+  });
+  return out;
+}
+
+/** Visit every object in a type's machine declaration, depth first. */
+function walkMachine(node: unknown, visit: (m: Record<string, unknown>) => void): void {
+  if (Array.isArray(node)) node.forEach((n) => walkMachine(n, visit));
+  else if (node && typeof node === 'object') {
+    visit(node as Record<string, unknown>);
+    Object.values(node).forEach((v) => walkMachine(v, visit));
+  }
 }
 
 /** What the scoreboard assembler's own runtime defines for every design (shared/matchClock.ts):
@@ -339,20 +357,34 @@ function neutralScoreboardVariant(type: GraphicType): TemplateVariant {
  * colours, an event card) and the assembler lets a design own its fields (`SbDesign.fields`) -
  * so the neutral design declares exactly the type's fields, pairs its line fields into rows of
  * two (team + score reads naturally; an odd count just ends with a single), draws a visible
- * element for every `data` field, a hidden source for every `hidden` one, an image for a logo,
- * and an empty node for every other part the type requires (`.scoreboard-clock`,
- * `.scoreboard-pip`, `#scoreboard-periods` - the runtime hooks the type's machine and the
- * match-clock wire expect to find).
+ * element for every text `data` field, an image for a logo or image field, a hidden source for
+ * every `hidden` one and for what a runtime reads rather than airs (club colours, the period
+ * breakdown), and an empty node for every other part the type requires (`.scoreboard-pip`,
+ * `#scoreboard-periods` - the runtime hooks the type's machine and the match-clock wire expect
+ * to find). The clock FIELD is itself the `.scoreboard-clock` element, so the time on air is the
+ * one the match clock ticks (#3196).
  */
 function neutralScoreboardDesign(type: GraphicType): SbDesign {
   const p = type.structure.prefix; // 'scoreboard'
+  const requires = (selector: string) => type.structure.parts.some((part) => part.required && part.selector === selector);
   const hasAccent = type.structure.parts.some((part) => part.selector === `.${p}-accent`);
+  // The match clock ticks the ONE `.scoreboard-clock` element (shared/matchClock.ts), so the
+  // clock FIELD is drawn as that element: an empty clock div beside a static clock field put a
+  // second, dead time on air (#3196).
+  const clockOnField = requires(`.${p}-clock`) && type.fields.some((f) => f.key === 'clock' && f.role === 'line');
+  // The period breakdown is a repeating source the match-board runtime rebuilds into
+  // `#scoreboard-periods`; drawn as text it put "Q1 | 0 | 0" on air.
+  const periodsSource = requires(`#${p}-periods`);
   const spx = typeFieldsToSpx(type.fields);
   const entries = type.fields.map((field, i) => ({ field, spx: spx[i] }));
   const lines = entries.filter(({ field }) => field.role === 'line');
   const rows: string[] = [];
   for (let i = 0; i < lines.length; i += 2) {
     const pair = lines.slice(i, i + 2).map(({ field, spx: f }) => {
+      if (clockOnField && field.key === 'clock') {
+        return `          <!-- ${field.label} (${f.field}): the match clock. The runtime ticks this element and Start clock runs it. -->\n` +
+          `          <div class="${p}-mask ${p}-score-mask">${clockSpanHtml(f.field, 'up', f.value)}</div>`;
+      }
       const score = field.kind === 'number';
       // A score's mask holds its width; the team name beside it is the line that wraps.
       return `          <!-- ${field.label} (${f.field}) -->\n` +
@@ -362,12 +394,20 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
   }
   const extras: string[] = [];
   const holders: string[] = [];
+  const colourHolders = new Set<string>();
   for (const { field, spx: f } of entries) {
     if (field.role === 'line') continue;
-    if (field.role === 'hidden') {
+    // A colour is never drawn as text: it would air as "#f6a623". It is a hidden holder the
+    // colour runtime lifts onto the root as --team-a / --team-b (scoreboards/boardRuntimes.ts).
+    const colourClass = field.kind === 'color'
+      ? (field.key === 'colourB' ? `${p}-colour-b` : field.key === 'colourA' || field.key === 'colour' ? `${p}-colour-a` : null)
+      : null;
+    if (colourClass) colourHolders.add(colourClass);
+    const sourceClass = colourClass ?? (periodsSource && field.key === 'periods' ? `${p}-periods-src` : null);
+    if (field.role === 'hidden' || field.kind === 'color' || sourceClass) {
       holders.push(`    <!-- ${field.label} (${f.field}) — input only: SPX writes it here, the runtime reads it. -->\n` +
-        `    <div id="${f.field}" class="${DATA_SOURCE_CLASS}">${escapeText(f.value)}</div>`);
-    } else if (field.role === 'logo') {
+        `    <div id="${f.field}" class="${sourceClass ? `${sourceClass} ` : ''}${DATA_SOURCE_CLASS}">${escapeText(f.value)}</div>`);
+    } else if (field.role === 'logo' || field.kind === 'image') {
       extras.push(`        <!-- ${field.label} (${f.field}) — an image path; empty hides the element. -->\n` +
         `        <img id="${f.field}" class="${p}-logo" alt="" />`);
     } else {
@@ -376,7 +416,7 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
     }
   }
   const fieldIds = new Set(spx.map((f) => f.field));
-  const emittedClasses = new Set([`${p}-box`, `${p}-mask`, `${p}-accent`, `${p}-stack`, `${p}-row`, `${p}-team`, `${p}-score`, `${p}-data`, `${p}-logo`]);
+  const emittedClasses = new Set([`${p}-box`, `${p}-mask`, `${p}-accent`, `${p}-stack`, `${p}-row`, `${p}-team`, `${p}-score`, `${p}-data`, `${p}-logo`, ...(clockOnField ? [`${p}-clock`] : [])]);
   const extraParts = type.structure.parts
     .filter((part) => part.required)
     .filter((part) => (part.selector.startsWith('#') ? !fieldIds.has(part.selector.slice(1)) : !emittedClasses.has(part.selector.slice(1))))
@@ -386,6 +426,19 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
       return `      <!-- ${part.id}: a part the ${type.name} type requires (its runtime looks for it); draw it or leave it empty. -->\n` +
         `      <div ${attr}></div>`;
     });
+  // Only a machine that animates the accent layer may be said to drive it (#3196).
+  const drivesAccent = hasAccent && machineLayers(type.machine).has('accent');
+  const teamChips = colourHolders.has(`${p}-colour-a`) && colourHolders.has(`${p}-colour-b`);
+  const colourCss = teamChips
+    ? `/* The club colours, lifted onto the root by the runtime; the accent when none is set. */
+.${p}-row:nth-child(1) .${p}-team { border-left: calc(6px * var(--scale)) solid var(--team-a, var(--accent)); padding-left: calc(12px * var(--scale)); }
+.${p}-row:nth-child(2) .${p}-team { border-left: calc(6px * var(--scale)) solid var(--team-b, var(--accent)); padding-left: calc(12px * var(--scale)); }
+`
+    : colourHolders.size > 0 && hasAccent
+      ? `/* The team colour, lifted onto the root by the runtime; the accent when none is set. */
+.${p}-accent { background: var(--team-a, var(--accent)); }
+`
+      : '';
   const hasHolders = holders.length > 0;
   const ownRuntime = SCOREBOARD_TYPE_RUNTIMES[type.id];
   return {
@@ -402,8 +455,8 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
       `    </div>`,
       ...holders,
     ].join('\n'),
-    css: `/* NEUTRAL SCAFFOLD - plain and valid, not a look. Replace freely; keep .${p}-box, the masks
-   and the ids${hasAccent ? `, and the machine keeps driving .${p}-accent` : ''}. */
+    css: `/* NEUTRAL SCAFFOLD - plain and valid, not a look. Replace freely; keep .${p}-box, the masks${clockOnField ? `,
+   .${p}-clock on the clock field (the element the match clock ticks)` : ''} and the ids${drivesAccent ? `, and the machine keeps driving .${p}-accent` : ''}. */
 .${p}-box {
   display: flex;
   align-items: stretch;
@@ -415,11 +468,11 @@ function neutralScoreboardDesign(type: GraphicType): SbDesign {
 }
 ${hasAccent ? `.${p}-accent {
   flex: 0 0 auto;
-  width: calc(6px * var(--scale));  /* the marker the machine animates */
+  width: calc(6px * var(--scale));  /* ${drivesAccent ? 'the marker the machine animates' : 'a plain accent bar'} */
   background: var(--accent);
   border-radius: calc(3px * var(--scale));
 }
-` : ''}.${p}-stack {
+` : ''}${colourCss}.${p}-stack {
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--scale));
@@ -441,7 +494,8 @@ ${hasAccent ? `.${p}-accent {
   letter-spacing: 0.02em;
 }
 .${p}-score,
-.${p}-data {
+.${p}-data${clockOnField ? `,
+.${p}-clock` : ''} {
   font-size: calc(48px * var(--scale) * var(--type-scale));
   font-weight: 700;
   font-variant-numeric: tabular-nums;  /* numbers keep their width while they change */
@@ -451,7 +505,19 @@ ${hasAccent ? `.${p}-accent {
   height: calc(56px * var(--scale));
   width: auto;
 }
-.${p}-part {
+.${p}-logo:not([src]),
+.${p}-logo[src=""] {
+  display: none;                   /* no image chosen yet: nothing on air, not an empty frame */
+}
+${periodsSource ? `/* The period breakdown the runtime builds from its hidden source: label, home, away. */
+.${p}-period {
+  display: flex;
+  gap: calc(16px * var(--scale));
+  font-size: calc(24px * var(--scale) * var(--type-scale));
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+` : ''}.${p}-part {
   min-height: calc(8px * var(--scale));  /* an empty required part - give it a look or leave it */
 }
 ${ownRuntime ? `/* The type's runtime marks the leader on the root (.${p}-lead-a / -b) and the final call
@@ -465,7 +531,13 @@ ${ownRuntime ? `/* The type's runtime marks the leader on the root (.${p}-lead-a
 }
 ` : ''}${hasHolders ? `\n${dataSourceCss}\n` : ''}`,
     hasAccent,
-    ...(ownRuntime ? { runtimeExtraJs: ownRuntime.js(), matchClock: false } : {}),
+    ...(ownRuntime
+      ? { runtimeExtraJs: ownRuntime.js(), matchClock: false }
+      : periodsSource
+        ? { runtimeExtraJs: matchBoardRuntimeJs() }
+        : colourHolders.size > 0
+          ? { runtimeExtraJs: teamColoursRuntimeJs() }
+          : {}),
     fields: spx,
     lineCount: lines.length,
     popFields: lines.filter(({ field }) => field.kind === 'number').map(({ spx: f }) => f.field),

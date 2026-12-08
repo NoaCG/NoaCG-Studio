@@ -94,11 +94,14 @@ test('the three scaffold paths validate clean with every field id in the markup'
       const dataFields = definition ? (JSON.parse(definition) as { DataFields: { field: string; value?: string }[] }).DataFields : [];
       const written = dataFields.map((f) => f.field);
       const values = dataFields.map((f) => f.value ?? '');
-      return { ok: v.ok, type: template.type, written, values, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js) };
+      return { ok: v.ok, type: template.type, written, values, fields: template.fields.map((f) => `${f.field}:${f.ftype}`), ids: template.fields.every((f) => new RegExp(`id="${f.field}"`).test(template.html)), errors: v.merged.errors.map((e) => e.rule), hasMachine: /"machine"\s*:/.test(template.js), drivesAccent: /machine keeps driving/.test(template.css) };
     };
     return {
       chassis: await run({ type: 'scoreboard', design: 'sb01', name: 'Chassis' }),
       neutral: await run({ type: 'scoreboard', design: 'neutral', name: 'Neutral' }),
+      // #3196: the scorebug's neutral scaffold validates with its clock on the clock field.
+      neutralScorebug: await run({ type: 'scorebug', design: 'neutral', name: 'Neutral bug' }),
+      neutralMatchBoard: await run({ type: 'match-board', design: 'neutral', name: 'Neutral board' }),
       typeless: await run({ fields: [{ label: 'Artist', kind: 'text', value: 'Anna' }, { label: 'Song', kind: 'text', value: 'Lights' }, { label: 'Cover', kind: 'image' }, { label: 'Progress', kind: 'number', value: '42' }], name: 'Now playing' }),
       // #769: the declared order reaches the definition (the cue editor bands numbered rows), and
       // `hidden` is the undrawn holder the contract teaches, beside a select nobody has picked yet.
@@ -120,6 +123,10 @@ test('the three scaffold paths validate clean with every field id in the markup'
   expect(result.chassis.type).toBe('scoreboard');
   expect(result.neutral.hasMachine, 'the neutral scaffold carries the type machine').toBe(true);
   expect(result.neutral.fields).toEqual(['f0:textfield', 'f1:number', 'f2:textfield', 'f3:number']);
+  // Its comment says the machine drives the accent only where it does: the scoreboard's goal flag
+  // animates it, the scorebug's machine never touches it (#3196).
+  expect(result.neutral.drivesAccent).toBe(true);
+  expect(result.neutralScorebug.drivesAccent).toBe(false);
   expect(result.typeless.type).toBe('blank');
   expect(result.typeless.fields).toEqual(['f0:textfield', 'f1:textfield', 'f2:filelist', 'f3:number']);
   expect(result.interleaved.fields).toEqual(['f0:textfield', 'f2:number', 'f1:textfield', 'f3:number', 'f4:hidden', 'f5:dropdown']);

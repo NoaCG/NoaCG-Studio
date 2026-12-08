@@ -3,6 +3,11 @@
 Real generated artifacts kept as reproducers, so an investigation does not need to spend
 tokens regenerating one.
 
+- **`scorebug-before-3196.json`** - the House Scorebug (sb05) exactly as `create({})` made it
+  before #3196 added the goal and interval/full-time clock arrows to the scorebug type. A saved
+  graphic keeps the machine and interpreter it was made with, so `e2e/sports.spec.ts` plays these
+  bytes through today's control model to prove the change is additive.
+
 - **`hf-transparent-lower-third.html`** - a HyperFrames transparent lower-third from the
   varied-brief benchmark whose two text lines sit at x = -1551 through the entire hold: the
   strap never leaves its entrance position, so nothing is readable. It is the reproducer for
