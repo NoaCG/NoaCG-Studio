@@ -1388,15 +1388,9 @@ const ALIASES_OCCASION: Record<string, AliasTargets> = Object.fromEntries(
 );
 
 /** Facet J as alias entries, built the same way. Unlike facet I's, these keys must be NEW: the
- *  gate refuses a purpose phrase that any other table already declares (templateMeta.ts). */
+ *  gate refuses a purpose phrase that any other table also declares (templateMeta.ts). */
 const ALIASES_PURPOSE: Record<string, AliasTargets> = Object.fromEntries(
   PURPOSES.flatMap((purpose) => purpose.phrases.map((phrase) => [phrase, { purposes: [purpose.id] }])),
-);
-
-/** Every key the locale and occasion tables declare, before facet J is merged in: what the gate
- *  checks a purpose phrase against. */
-export const PRE_PURPOSE_ALIAS_KEYS: ReadonlySet<string> = new Set(
-  [ALIASES_EN, ALIASES_SV, ALIASES_FI, ALIASES_OCCASION].flatMap((t) => Object.keys(t).map(normalizeSearchText)),
 );
 
 /**

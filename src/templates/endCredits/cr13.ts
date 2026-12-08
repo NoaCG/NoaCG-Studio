@@ -23,7 +23,7 @@
 // hands back the same three entry kinds it hands every other design, and all three are answered.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineCreditsVariant } from './shared';
+import { defineCreditsVariant, ROLL_POSTER_AT } from './shared';
 
 // A line ending in a colon is a role and every line beneath it is one of its names; "# X" is
 // a heading; anything else is a plain line (see parseCredits in shared.ts).
@@ -68,9 +68,7 @@ export const cr13: TemplateVariant = defineCreditsVariant(
     defaultPalette: paletteById('broadsheet'),
     defaultFontId: 'source-serif-4',
     defaultZone: 'mid-center',
-    // The Browse card shows the roll in flight, names on screen, not its closing mark: the
-    // closing frame is the one all four credit rolls share (TemplateVariant.posterAt).
-    posterAt: 0.4,
+    posterAt: ROLL_POSTER_AT,
   },
   {
     name: 'Programme Roll Credits',

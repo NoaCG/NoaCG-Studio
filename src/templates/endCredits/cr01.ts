@@ -5,7 +5,7 @@
 // the work.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineCreditsVariant } from './shared';
+import { defineCreditsVariant, ROLL_POSTER_AT } from './shared';
 
 // The whole credit list is one pasted field. A line ending in a colon is a role; every line
 // beneath it is one of that role's names, which is how "Camera:" credits three people without
@@ -65,9 +65,7 @@ export const cr01: TemplateVariant = defineCreditsVariant(
     defaultPalette: paletteById('ivory'),
     defaultFontId: 'inter',
     defaultZone: 'mid-center',
-    // The Browse card shows the roll in flight, names on screen, not its closing mark: the
-    // closing frame is the one all four credit rolls share (TemplateVariant.posterAt).
-    posterAt: 0.4,
+    posterAt: ROLL_POSTER_AT,
   },
   {
     name: 'Classic Roll Credits',

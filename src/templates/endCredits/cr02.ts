@@ -6,7 +6,7 @@
 // block: dot, logo slot, year. Calm and editorial, like its lower-third sibling.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineCreditsVariant } from './shared';
+import { defineCreditsVariant, ROLL_POSTER_AT } from './shared';
 
 export const cr02: TemplateVariant = defineCreditsVariant(
   {
@@ -44,9 +44,7 @@ export const cr02: TemplateVariant = defineCreditsVariant(
     defaultPalette: paletteById('mint'),
     defaultFontId: 'space-grotesk',
     defaultZone: 'mid-center',
-    // The Browse card shows the roll in flight, names on screen, not its closing mark: the
-    // closing frame is the one all four credit rolls share (TemplateVariant.posterAt).
-    posterAt: 0.4,
+    posterAt: ROLL_POSTER_AT,
   },
   {
     name: 'Column Roll Credits',

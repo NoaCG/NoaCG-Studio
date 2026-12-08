@@ -18,7 +18,6 @@ import {
   graphicCategoryById,
   normalizeSearchText,
   OCCASIONS,
-  PRE_PURPOSE_ALIAS_KEYS,
   PRESET_MOTION,
   PURPOSES,
   type CapabilityId,
@@ -116,8 +115,7 @@ function purposesFor(variant: TemplateVariant, category: GraphicCategoryId, subt
   return (
     VARIANT_PURPOSES[variant.id] ??
     (subtype ? SUBTYPE_PURPOSES[`${category}/${subtype}`] : undefined) ??
-    CATEGORY_PURPOSES[category] ??
-    []
+    CATEGORY_PURPOSES[category]
   );
 }
 
@@ -456,7 +454,9 @@ export function validateTaxonomy(): string[] {
   for (const purpose of PURPOSES) {
     for (const phrase of purpose.phrases) {
       const key = normalizeSearchText(phrase);
-      if (PRE_PURPOSE_ALIAS_KEYS.has(key)) {
+      const targets = ALIASES[key] ?? {};
+      const other = Object.entries(targets).some(([k, v]) => k !== 'purposes' && Array.isArray(v) && v.length > 0);
+      if (other) {
         problems.push(`purpose "${purpose.id}": phrase "${phrase}" is already a search alias; a purpose phrase must be a new key`);
       } else if (!ALIASES[key]?.purposes?.includes(purpose.id)) {
         problems.push(`purpose "${purpose.id}": phrase "${phrase}" does not resolve to it through ALIASES`);

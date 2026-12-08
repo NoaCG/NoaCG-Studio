@@ -36,7 +36,9 @@ const GATHER = (queries) => {
   const { validateTaxonomy, allTemplateMeta } = window.NOACG_META;
   const { OCCASIONS, PURPOSES } = window.NOACG_TAXONOMY;
   const search = {};
-  for (const query of queries) {
+  // Facet J: the first phrase of every purpose is measured too, read from the source so a new
+  // purpose is measured the day it is declared.
+  for (const query of [...queries, ...PURPOSES.map((p) => p.phrases[0])]) {
     const out = browseTemplates({ ...NO_BROWSE_FILTERS, query });
     search[query] = {
       total: out.total,
@@ -103,13 +105,7 @@ const QUERIES = [
   'raise money',
 ];
 
-/** The first phrase of every purpose (facet J), read from the source rather than copied, so a
- *  new purpose is measured the day it is declared. Each must stay a phrase people type. */
-const PURPOSE_QUERIES = await withBundledPage(SPECS, (page) =>
-  page.evaluate(() => window.NOACG_TAXONOMY.PURPOSES.map((p) => p.phrases[0])),
-);
-
-const gathered = await withBundledPage(SPECS, (page) => page.evaluate(GATHER, [...QUERIES, ...PURPOSE_QUERIES]));
+const gathered = await withBundledPage(SPECS, (page) => page.evaluate(GATHER, QUERIES));
 
 test('the taxonomy validates, occasion rule included', () => {
   assert.deepEqual(gathered.problems, [], `${gathered.problems.join('\n')}\n${rules.text('templates/enforce-occasion-admission-through-limit-occasion')}`);

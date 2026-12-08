@@ -765,7 +765,6 @@ export const SUBTYPE_PURPOSES: Record<string, PurposeId[]> = {
   'results/vote-result': ['involve-the-audience', 'scores-and-results'],
   'cta/donate': ['raise-money', 'send-people-somewhere'],
   'cta/buy': ['sell', 'send-people-somewhere'],
-  'credits/donor-wall': ['raise-money', 'credit-people'],
 };
 
 /** Jobs per design, for one its shelf and subtype do not describe. */

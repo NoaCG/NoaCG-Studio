@@ -12,7 +12,7 @@
 // name is equally correct and is not treated as a lesser row.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { defineCreditsVariant } from './shared';
+import { defineCreditsVariant, ROLL_POSTER_AT } from './shared';
 
 const REMEMBRANCE_SAMPLE = [
   '# IN REMEMBRANCE',
@@ -42,9 +42,7 @@ export const cr11: TemplateVariant = defineCreditsVariant(
     defaultPalette: paletteById('frost'),
     defaultFontId: 'manrope',
     defaultZone: 'mid-center',
-    // The Browse card shows the roll in flight, names on screen, not its closing mark: the
-    // closing frame is the one all four credit rolls share (TemplateVariant.posterAt).
-    posterAt: 0.4,
+    posterAt: ROLL_POSTER_AT,
   },
   {
     name: 'Remembrance Credits',

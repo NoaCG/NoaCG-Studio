@@ -232,10 +232,13 @@ interface ParsedQuery {
 /** Is this alias entry one an occasion or a purpose minted, and nothing else? Those are the
  *  non-consuming keys (see the loop below); an entry that also carries a category, subtype or
  *  format meant something before facets I and J existed and keeps its old behaviour. */
-function facetOnly(targets: AliasTargets): boolean {
+function isFacetOnly(targets: AliasTargets): boolean {
   const set = Object.entries(targets).filter(([, v]) => Array.isArray(v) && v.length > 0).map(([k]) => k);
   return set.length > 0 && set.every((k) => k === 'occasions' || k === 'purposes');
 }
+
+/** The alias table is static, so the facet-only keys are worked out once. */
+const FACET_ONLY_KEYS = new Set(Object.keys(ALIASES).filter((k) => isFacetOnly(ALIASES[k])));
 
 function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
   let text = ` ${normalize(raw)} `;
@@ -284,7 +287,7 @@ function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
     // is boosted AND the word still matches whatever carries it. A key that already meant
     // something before facet I ("intermission", the holding category) keeps consuming exactly as
     // it did, so no query that worked yesterday answers differently today.
-    if (facetOnly(ALIASES[alias])) {
+    if (FACET_ONLY_KEYS.has(alias)) {
       for (const word of alias.split(/\s+/)) parsed.spentWords.add(word);
       continue;
     }
@@ -301,8 +304,15 @@ function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
       if (token.length < FUZZY_MIN || tokenReaches(token, false)) return true;
       // A key that meant something before the purpose facet wins over a purpose-only one, so
       // "donatons" still lands on "donation" rather than on the newer "donations".
-      const close = aliasKeys.filter((k) => !k.includes(' ') && withinOneEdit(token, k));
-      const near = close.find((k) => !ALIASES[k].purposes?.length) ?? close[0];
+      let near: string | undefined;
+      for (const k of aliasKeys) {
+        if (k.includes(' ') || !withinOneEdit(token, k)) continue;
+        near ??= k;
+        if (!ALIASES[k].purposes?.length) {
+          near = k;
+          break;
+        }
+      }
       if (!near) return true;
       addTargets(ALIASES[near]);
       // The same rule as the phrase loop above, and it bites here too: a one-word occasion key
@@ -310,7 +320,7 @@ function parseQuery(raw: string, forgiving: boolean): ParsedQuery {
       // from. That is how "halftime" still lost ig20 after the phrase loop was fixed — the word
       // reaches no design EXACTLY, which is exactly when a forgiving mid-word match is the only
       // thing that can find it, and the token has to survive to get one.
-      if (facetOnly(ALIASES[near])) {
+      if (FACET_ONLY_KEYS.has(near)) {
         parsed.spentWords.add(token);
         return true;
       }
