@@ -615,3 +615,19 @@ export function defineEsportsVariant(
   return defineCompetitionVariant(ESPORTS_CATEGORY, spec, meta, buildDesign, refine);
 }
 
+/**
+ * Hold the series label to the width of an ordinary format line ("BEST OF 5"), wrapping at its
+ * spaces past that, so a long label stacks in the center instead of taking the team names' room
+ * (#3108). The center corridor never shrinks, so every pixel a wide label claims comes out of the
+ * two name columns, and on the stress frame that pushed "MÖNCHENGLADBACH" into a mid-word break.
+ * The cap is in em so it follows the label's own size and Text size step. A label that fits it,
+ * which is every format the design was drawn with, renders unchanged; a longer one such as
+ * "BEST OF 5 · GRAND FINAL" now stacks in two rows rather than widening the corridor.
+ */
+export function seriesLabelCapCss(): string {
+  return `/* The series label wraps at its spaces past an ordinary format line, so the names keep their room. */
+.${P}-series-label {
+  max-width: 9em;                  /* about the pip row: "BEST OF 5" or "BEST OF 11" stays one row at any text size */
+  text-align: center;              /* a stacked label stays on the strip's axis */
+}`;
+}

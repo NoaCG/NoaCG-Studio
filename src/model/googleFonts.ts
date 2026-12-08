@@ -103,10 +103,14 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+/** The stem of a picked family's file name (the export finds a face picked before #3080 by it). */
+export function googleFontFileStem(family: string): string {
+  return family.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
 /** A file name that survives a zip, a disk and an SPX template folder. */
 function fileNameFor(family: string, weight: number): string {
-  const slug = family.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-  return `${slug}-${weight}.woff2`;
+  return `${googleFontFileStem(family)}-${weight}.woff2`;
 }
 
 /**

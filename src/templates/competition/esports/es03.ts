@@ -5,6 +5,7 @@
 
 import { paletteById, type TemplateVariant } from '../../../model/wizard';
 import { compFieldsFor } from '../shared';
+import { keepWordsWholeCss } from '../../shared/standard';
 import {
   P,
   SCORE_FIELDS,
@@ -12,6 +13,7 @@ import {
   defineEsportsVariant,
   scoreMarkup,
   scoreStructureCss,
+  seriesLabelCapCss,
 } from './shared';
 
 const MARKUP = { logos: true, center: 'pips' as const };
@@ -179,6 +181,8 @@ export const es03: TemplateVariant = defineEsportsVariant(
   text-transform: uppercase;
   color: var(--text-dim);
 }
+${seriesLabelCapCss()}
+${keepWordsWholeCss(P, `${P}-team`)}
 
 /* ── Phase marks (the machine's states apply these; data never does). ── */
 

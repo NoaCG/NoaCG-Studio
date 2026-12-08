@@ -118,9 +118,14 @@ export function useRundownHistory(
     invalidate(RUNDOWN_CHANGED, matchesTyping(typing.current, now) ? now : null);
   const reconcile = () => {
     if (owner.current !== identity || queue.current.count) return;
+    // Nothing to judge the store against: no step, open group, kept slice or pending team save.
+    // Reading and copying the whole production here would only be thrown away, and it runs inside
+    // every write's own task, so a Take pressed meanwhile waited behind it (#2509).
+    // The pending branch below changes no group or step before the final check, so one read serves both.
+    const pending = pendingTeam.current, expected = group.current?.after ?? recorded();
+    if (!pending && !expected) return;
     const current = fresh();
     const now = current ? rundownSlice(current) : null;
-    const pending = pendingTeam.current;
     if (pending) {
       if (!current || !now || (!sameRundown(now, pending.after) && !sameRundown(now, pending.before))) { changedElsewhere(now); return; }
       if (sameRundown(now, pending.before)) pendingTeam.current = null;
@@ -143,7 +148,6 @@ export function useRundownHistory(
         return;
       }
     }
-    const expected = group.current?.after ?? recorded();
     if (expected && (!now || !sameRundown(now, expected))) changedElsewhere(now);
   };
   useEffect(() => {

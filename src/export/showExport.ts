@@ -34,6 +34,7 @@ import JSZip from 'jszip';
 import { materializeSoundAssets } from '../assets/soundAssets';
 import { saveAs } from 'file-saver';
 import { slug } from '../model/slug';
+import { licenceOfflineNotice, withGoogleFontLicences } from './googleFontLicences';
 import { buildStarterInto, spxLayerListMd, spxLayersInOrder, withPlayoutLayer } from './targets/spxStarter';
 import { onAirGuideMd } from './onAirGuide';
 import {
@@ -91,6 +92,9 @@ export interface ShowExportOptions {
    *  fallback group per scene (docs/work-specs/obs-scenes/spec.md OS3 M11). Every other graphic's
    *  file, and every other target, is today's. */
   settledScenes?: boolean;
+  /** One short line per problem the user should read beside the success message (a font licence
+   *  that could not be fetched, export/googleFontLicences.ts). The export still completes. */
+  onNotice?: (line: string) => void;
 }
 
 /**
@@ -189,6 +193,7 @@ export async function buildShowZip(show: Show, opts?: ShowExportOptions): Promis
   const folder = slug(show.name);
   const root = zip.folder(folder)!;
   const usedSlugs = new Set<string>();
+  const unreached = new Set<string>();
   const folderNames: string[] = [];
   const projectTemplates: SpxProjectTemplate[] = [];
   const fieldGraphics: ProductionFieldGraphic[] = [];
@@ -196,7 +201,8 @@ export async function buildShowZip(show: Show, opts?: ShowExportOptions): Promis
   const spxLayers = spxShowLayers(show.graphics);
   const faces = appearanceFaces(show, library, opts?.appearances);
   for (const [i, graphic] of show.graphics.entries()) {
-    const template = await exportTemplateFor(graphic, library, usedSlugs, spxLayers[i], faces);
+    // This builder does not go through target.build, so it adds a Google font's licence itself (#3104).
+    const template = await withGoogleFontLicences(await exportTemplateFor(graphic, library, usedSlugs, spxLayers[i], faces), (families) => families.forEach((f) => unreached.add(f)));
     const name = slug(template.name);
     folderNames.push(name);
     packaged.push({ poolName: graphic.name, template });
@@ -268,6 +274,7 @@ export async function buildShowZip(show: Show, opts?: ShowExportOptions): Promis
       spxProjectReadmeMd(folder, rundown.entries.length, rundown.clipCues) +
       (spxNotes ? `\n${spxNotes}` : ''),
   );
+  if (unreached.size) opts?.onNotice?.(licenceOfflineNotice([...unreached]));
   return zip;
 }
 
@@ -363,6 +370,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
   const zip = new JSZip();
   const root = zip.folder(slug(show.name))!;
   const usedSlugs = new Set<string>();
+  const unreached = new Set<string>();
   const panelGraphics: { template: SpxTemplate; entries: ReturnType<typeof entriesForSavedGraphic> }[] = [];
   let subPanel = '';
   const faces = appearanceFaces(show, library, opts?.appearances);
@@ -371,7 +379,9 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
   const scenes = targetId === CONTROLLER_TARGET && opts?.settledScenes ? obsScenesOf(show) : [];
   const sceneGraphics = scenes.length > 0 ? sceneGraphicNames(show) : new Set<string>();
   for (const graphic of show.graphics) {
-    const template = await exportTemplateFor(graphic, library, usedSlugs, undefined, faces);
+    // A Google font's licence is added here (#3104) rather than in target.build, so the families
+    // it could not fetch are named once for the whole production.
+    const template = await withGoogleFontLicences(await exportTemplateFor(graphic, library, usedSlugs, undefined, faces), (families) => families.forEach((f) => unreached.add(f)));
     const entries = entriesForSavedGraphic(graphic, library);
     const sub = await target.build(template, {
       entries,
@@ -498,6 +508,7 @@ export async function buildShowZipFor(show: Show, targetId: string, opts?: ShowE
       `(f0, f1, …) — the file to keep open beside a CasparCG client.\n` +
       (casparRules ? `\n${casparRules}` : ''),
   );
+  if (unreached.size) opts?.onNotice?.(licenceOfflineNotice([...unreached]));
   return zip;
 }
 
