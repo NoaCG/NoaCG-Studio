@@ -204,11 +204,12 @@ export function createLogFollower<R extends { id: number }>(opts: {
         if (rows === null) return;
         rows.forEach((row) => apply(row, true));
         if (rows.length < CONTROL_TAIL_PAGE) {
-          opts.onLevel?.();
+          // Before `onLevel`, so a level callback that throws cannot leave the rejoin open.
           if (from === 'behind' && rejoinPending && edge === rejoins) {
             rejoinPending = false;
             opts.onRejoin?.(false);
           }
+          opts.onLevel?.();
           return;
         }
         after = rows[rows.length - 1].id;
@@ -305,6 +306,7 @@ export function createLogFollower<R extends { id: number }>(opts: {
       if (holeTimer) clearTimeout(holeTimer);
       if (rejoinTimer) clearTimeout(rejoinTimer);
       holeTimer = rejoinTimer = null;
+      rejoinPending = false;
       held.clear();
       walks = 0;
     },
