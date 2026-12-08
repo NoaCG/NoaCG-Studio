@@ -1587,6 +1587,15 @@ export default function ProductionAudienceWorkspace({
   const addWordCloud = async (q: ShowQuestion, round: AudienceRound, on: PickOn = {}) => {
     if (!takeTurn()) return;
     try {
+      // The panel has not read this round's words yet (a reload during the round, a read that
+      // failed): it has shown the operator none, so a write now would be an empty cloud over the
+      // cue. This press only reads and lists them; the next one stages what is listed (W10).
+      if (!(round.id in wordTallies)) {
+        const list = await backend.wordCounts(round.id).catch(() => null);
+        if (list) setWordTallies((prev) => ({ ...prev, [round.id]: list }));
+        setNote(list ? 'The words are listed now and nothing was written. Press again to add them.' : 'The words could not be read, so nothing was written. Try again.');
+        return;
+      }
       let chosen = on.graphicId ?? null;
       let adopt: string | null = null;
       const made = await bringIn(show, on);
@@ -1644,12 +1653,16 @@ export default function ProductionAudienceWorkspace({
   /** Hide a word from the word cloud, or show it again (W6). Hiding also takes it off the question's
    *  word cloud cue, in the same write, so a word hidden after the press never airs. */
   const hideWord = async (q: ShowQuestion, key: string, hide: boolean) => {
+    // Any cue the scrub changed, the question's own or one it does not map (a copy, one left by
+    // Change), compared on the record before and after the write.
+    const cuesOf = (list: Show[]) => JSON.stringify(list.find((x) => x.id === show.id)?.cues ?? []);
+    const before = cuesOf(loadShows());
     const { shows, error } = setShowWordHidden(show.id, q.id, key, hide);
     setShows(shows);
     const failure = error ?? (await commitDurableWrites());
     if (failure) setNote(`${hide ? 'The word was not hidden' : 'The word was not shown again'}: ${failure}`);
     // A cue already on air keeps what it showed until the operator's Update (W8): say so.
-    else if (hide && shows.find((x) => x.id === show.id)?.resultCues?.[q.id]) {
+    else if (hide && cuesOf(shows) !== before) {
       // Companion runs the published copy of the cues, which changes only with a publish, as for
       // any cue edit.
       setNote(
