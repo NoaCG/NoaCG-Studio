@@ -25,6 +25,7 @@
 // The decision is the pure `runProblems`, tested in scripts/e2e-run-integrity.test.mjs with a
 // stubbed disk.
 import { statfsSync } from 'node:fs';
+import path from 'node:path';
 
 const BUSY_PORT = /^(?:Error: )?(\S+) is already used, make sure that nothing is running on the port/m;
 
@@ -69,14 +70,17 @@ export function expectedSpecs(value) {
 }
 
 /**
- * The expected spec files no planned test comes from. A name matches a test file by its trailing
- * path segments (`foo.spec.ts` is `<testDir>/foo.spec.ts`, not `<testDir>/other-foo.spec.ts`).
+ * The expected spec files no planned test comes from. A name is a path relative to the config's
+ * directory (`e2e/foo.spec.ts`, as CI names a shard's files) or to a test directory (`foo.spec.ts`),
+ * and it matches only that exact file: `foo.spec.ts` is `<testDir>/foo.spec.ts`, never
+ * `<testDir>/sub/foo.spec.ts` or `<testDir>/other-foo.spec.ts` (issue #1868).
  * @param {string[]} expected
  * @param {string[]} files the planned tests' absolute file paths
+ * @param {string[]} dirs the absolute directories a name may be relative to
  */
-export function missingSpecs(expected, files) {
-  const seen = files.map((f) => `/${f.replaceAll('\\', '/')}`);
-  return expected.filter((name) => !seen.some((f) => f.endsWith(`/${name}`)));
+export function missingSpecs(expected, files, dirs) {
+  const seen = new Set(files.map((f) => path.resolve(f)));
+  return expected.filter((name) => !dirs.some((dir) => seen.has(path.resolve(dir, name))));
 }
 
 /**
@@ -132,6 +136,7 @@ export default class RunIntegrity {
     this.enospc = false;
     this.suite = null;
     this.dir = process.cwd();
+    this.specDirs = [this.dir];
     this.expected = expectedSpecs(options.expected ?? process.env.NOACG_E2E_EXPECTED_SPECS);
   }
 
@@ -142,6 +147,8 @@ export default class RunIntegrity {
   onBegin(config, suite) {
     this.suite = suite;
     this.dir = config.rootDir ?? this.dir;
+    const configDir = config.configFile ? path.dirname(config.configFile) : process.cwd();
+    this.specDirs = [configDir, this.dir, ...(config.projects ?? []).map((p) => p.testDir).filter(Boolean)];
   }
 
   onTestEnd(test, result) {
@@ -161,7 +168,7 @@ export default class RunIntegrity {
   onEnd(result) {
     if (!this.active || result.status !== 'passed') return undefined;
     const tests = this.suite ? this.suite.allTests() : [];
-    const missing = missingSpecs(this.expected, tests.map(specFileOf));
+    const missing = missingSpecs(this.expected, tests.map(specFileOf), this.specDirs);
     const problems = runProblems({
       missing,
       planned: tests.length,

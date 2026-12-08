@@ -1620,14 +1620,18 @@ export function packShards(specs, shardCount, table = readTable()) {
  * SEPARATE config and therefore a separate process.
  *
  * @param {{ mode: 'none'|'subset'|'full', specs: string[], catalog: boolean }} plan
- * @returns {{ name: string, args: string[] }[]}
+ * @returns {{ name: string, args: string[], env?: Record<string, string> }[]}
  */
 export function runsFor({ mode, specs, catalog }) {
   const runs = [];
   // An empty spec list handed to Playwright is not "no tests", it is EVERY test - which is why
   // `full` names the suite with no arguments and `subset` only ever runs with a non-empty list.
-  if (mode === 'full' || specs.length > 0) {
-    runs.push({ name: 'suite', args: ['playwright', 'test', ...specs] });
+  // A subset runs exactly its files, as anchored filters, and names them for the run-integrity
+  // reporter, as a CI shard does: a selected spec that plans no test fails the run instead of
+  // passing without it, and the config starts the dev server when a listed file needs it (#1868).
+  if (mode === 'full') runs.push({ name: 'suite', args: ['playwright', 'test'] });
+  else if (specs.length > 0) {
+    runs.push({ name: 'suite', args: ['playwright', 'test', ...specs.map(specFilterArg)], env: { NOACG_E2E_EXPECTED_SPECS: specs.join(' ') } });
   }
   if (catalog) {
     runs.push({ name: 'catalog gate', args: ['playwright', 'test', '--config=playwright.catalog.config.ts'] });
@@ -1688,6 +1692,9 @@ export function localRunPolicy({ mode, focusApplied = false, catalog = false, sp
     ? `Affected selection exceeds the ${limit}-minute execution-site budget; use a smaller named selection and leave the larger set to GitHub Actions.` : null;
   return { refusal, catalog: false, boundMinutes: limit, workers: profile.workers };
 }
+
+/** One argument quoted for the spawn shell, so an anchored filter's `\\`, `[` and `$` reach Playwright as written. */
+export const shellArg = (arg) => (process.platform === 'win32' ? `"${arg}"` : `'${arg}'`);
 
 /** True on GitHub Actions, the one place the whole suite runs. Not `CI`: local tools set that too. */
 const onCi = () => process.env.GITHUB_ACTIONS === 'true';
@@ -2441,7 +2448,7 @@ function main() {
   if (admissionProblem) { console.error(admissionProblem); return 2; }
   const { status, runs } = runPlan(
     { ...local, catalog: here.catalog },
-    ({ args }) => spawnSync('npx', here.boundMinutes ? [...args, `--workers=${here.workers}`, `--global-timeout=${here.boundMinutes * 60_000}`] : args, { stdio: 'inherit', shell: true, windowsHide: true }).status,
+    ({ args, env }) => spawnSync('npx', (here.boundMinutes ? [...args, `--workers=${here.workers}`, `--global-timeout=${here.boundMinutes * 60_000}`] : args).map(shellArg), { stdio: 'inherit', shell: true, windowsHide: true, env: { ...process.env, ...env } }).status,
   );
   if (runs.length > 1 || status !== 0) log(summariseRuns(runs, status));
   return status;

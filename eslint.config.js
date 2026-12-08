@@ -130,10 +130,15 @@ export default tseslint.config(
   {
     files: ['e2e/**/*.ts'],
     rules: {
-      'no-restricted-syntax': ['error', {
-        selector: "CallExpression > MemberExpression.callee[property.name='only']",
+      // The computed form, `test['only'](...)`, focuses a test the same way (issue #1868).
+      'no-restricted-syntax': ['error', ...[
+        "CallExpression > MemberExpression.callee[property.name='only']",
+        "CallExpression > MemberExpression.callee[computed=true][property.value='only']",
+        "CallExpression > MemberExpression.callee[computed=true] > TemplateLiteral.property[quasis.0.value.raw='only']",
+      ].map((selector) => ({
+        selector,
         message: 'No focused tests (.only) in e2e/: it drops every other test from the run. Remove it before committing.',
-      }],
+      }))],
     },
   },
 
