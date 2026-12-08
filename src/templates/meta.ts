@@ -518,6 +518,11 @@ export const VARIANT_META: Record<string, DeclaredTemplateMeta> = {
   lt64: { category: 'lower-third', subtype: 'speaker', structures: ['side-panel', 'multi-line'], positionalSemantics: ['topic', 'name', 'role', 'organization'] },
   lt66: { category: 'lower-third', subtype: 'speaker', structures: ['corner-chip', 'name-role'], positionalSemantics: ['topic', 'name', 'role'] },
   lt67: { category: 'lower-third', subtype: 'speaker', structures: ['media-frame', 'name-role'], positionalSemantics: ['topic', 'name', 'role'] },
+  // Two further shapes (issue #776): a leader that points at one person in a group shot, and a
+  // centred event badge whose first line is the EVENT rather than the person, which is why its
+  // semantics open on 'topic'.
+  lt71: { category: 'lower-third', subtype: 'speaker', structures: ['name-role', 'multi-line'], positionalSemantics: ['name', 'role', 'organization'] },
+  lt72: { category: 'lower-third', subtype: 'name-tag', structures: ['name-role', 'multi-line'], positionalSemantics: ['topic', 'name', 'role', 'organization'] },
   card80: { category: 'title', subtype: 'segment-title', structures: ['multi-line'], positionalSemantics: ['topic', 'headline', 'description', 'source'] },
   card81: { category: 'title', subtype: 'session-title', structures: ['multi-line'], positionalSemantics: ['topic', 'headline', 'description'] },
   // The index ("03") is an ORDINAL, and the semantic vocabulary has no ordinal: 'topic' is the
