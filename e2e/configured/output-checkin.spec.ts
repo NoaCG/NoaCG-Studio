@@ -79,7 +79,7 @@ test('each open output is its own session, an OBS that never answers still airs,
       .select('program, program_version, obs_streaming, obs_recording, source_active, page_visible')
       .eq('show_id', show!.id);
     if (error) throw new Error(error.message);
-    return (data ?? []).sort((a, b) => `${a.program}${a.obs_streaming}`.localeCompare(`${b.program}${b.obs_streaming}`));
+    return data ?? [];
   };
 
   // ── Three outputs on one production: a browser tab, an OBS source, and an OBS that never answers. ──
@@ -89,7 +89,10 @@ test('each open output is its own session, an OBS that never answers still airs,
   const silent = await obsSource(browser, url, false);
 
   await expect.poll(sessions, { timeout: 30_000 }).toHaveLength(3);
-  const [browserRow, obsRow, silentRow] = await sessions();
+  const rows = await sessions();
+  const browserRow = rows.find((r) => r.program === 'browser')!;
+  const obsRow = rows.find((r) => r.program === 'obs' && r.obs_streaming !== null);
+  const silentRow = rows.find((r) => r.program === 'obs' && r.obs_streaming === null);
   expect(browserRow).toMatchObject({ program: 'browser', obs_streaming: null, obs_recording: null, source_active: null });
   expect(browserRow.program_version).toMatch(/Chrome \d+$/);
   expect(obsRow).toEqual({ program: 'obs', program_version: '31.0.2', obs_streaming: true, obs_recording: false, source_active: true, page_visible: true });
