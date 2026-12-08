@@ -35,6 +35,7 @@ import { mainPushRefusal } from './main-push.mjs';
 import { githubTextRefusal } from './github-text.mjs';
 import { isPortBusy } from '../port-probe.mjs';
 import { activeRuns, describeRuns } from '../e2e-runs.mjs';
+import { configPorts, e2eRunConfigs } from './e2e-port.mjs';
 import {
   branchCreations,
   endlessWait,
@@ -296,7 +297,14 @@ if (pushRefusal) deny(pushRefusal);
 //     back to back, they only make everything else unusable while they do it.
 //     A command the job runner caught launching a browser is browser work here too (#920): its
 //     text says nothing, but the queue already knows (`rememberedAsBrowser` in jobs-store.mjs).
-const namedBrowserWork = invokesE2e(command) || invokesSweep(command);
+//     The configs a Playwright run will load, resolved off the command (e2e-port.mjs). It also
+//     finds the npm and node spellings that spawn Playwright from a script, such as
+//     `npm run endurance:election` and `npm run qualify:editor-projects` (#2503): `invokesE2e`
+//     cannot see a child process, and those runs cost the same browsers as any suite. Only a
+//     command that names a runner pays for resolving the checkout.
+const e2eConfigs = /\b(?:playwright|npm|pnpm|yarn|node)\b/.test(command) ? e2eRunConfigs(command, targetRoot()) : [];
+const spawnsE2e = invokesE2e(command) || e2eConfigs.length > 0;
+const namedBrowserWork = spawnsE2e || invokesSweep(command);
 if (namedBrowserWork || rememberedAsBrowser(jobsDir(), command)) {
   //   The whole default suite runs on GitHub Actions, never here: the job queue refuses it as a
   //   job, and this refuses it typed straight into the shell.
@@ -329,20 +337,21 @@ if (namedBrowserWork || rememberedAsBrowser(jobsDir(), command)) {
 
 // 4b. The port check applies to e2e runs only - a sweep starts its own server on the same port
 //     and has no adopt rule to break.
-if (invokesE2e(command)) {
-  // WHICH PORT this run will bind. This knows the configured suite's two spellings and no more:
-  // the endurance and instrument configs bind the live port as well, and are still judged against
-  // the offline one. That is a separate defect with its own issue (#2503) - it is about a busy
-  // PORT, not about which backend a run reaches, and the fix there is to resolve `--config`
-  // positionally and classify the named file by its text rather than to grow this list.
-  const live = /\btest:e2e:live\b/.test(command) || /playwright\.live\.config/.test(command);
-  // The port belongs to the checkout the run will happen in, not to whoever is asking. An
-  // explicit DEV_PORT in the command beats both, because it beats both at runtime too.
+if (spawnsE2e) {
+  // WHICH PORT this run will bind: the one its config's own server binds (#2503). A config that
+  // starts no server of ours (the production suite) has nothing to check. The port belongs to the
+  // checkout the run will happen in, not to whoever is asking. An explicit DEV_PORT in the
+  // command beats the record, because it beats it at runtime too, and the live port is then its
+  // odd neighbour (scripts/dev-port.mjs).
+  const ports = e2eConfigs.length ? new Set(e2eConfigs.flatMap((config) => configPorts(targetRoot(), config))) : ['offline'];
   const record = await portsFor(targetRoot());
-  const port = devPortOverride(command) ?? (live ? record.livePort : record.port);
-  if (await isPortBusy(port, 750)) {
+  const override = devPortOverride(command);
+  for (const kind of ports) {
+    const live = kind === 'live';
+    const port = override !== null ? override + (live ? 1 : 0) : live ? record.livePort : record.port;
+    if (!(await isPortBusy(port, 750))) continue;
     deny(
-      `Blocked: something is already listening on port ${port} - the ${live ? 'live' : 'offline'} e2e port ` +
+      `Blocked: something is already listening on port ${port} - the ${kind} e2e port ` +
         `of the checkout this command runs in (${targetRoot()}).\n` +
         'Every e2e suite STARTS its own pinned server and never adopts one (issues #2495, #2511): a ' +
         'server started by hand holds its starter\'s backend and admin key in its api/ handlers, ' +

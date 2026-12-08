@@ -3,11 +3,14 @@
 // into the real hook (test-lib.mjs); the hook only answers, so nothing here starts a browser.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
+import { configPorts, e2eRunConfigs } from './e2e-port.mjs';
 import { runHook } from './test-lib.mjs';
 
 const GUARD = new URL('./guard-command.mjs', import.meta.url);
@@ -98,4 +101,114 @@ test('a branch in the primary checkout is refused on the laptop and allowed in a
   const command = `git -C "${primary}" switch -c claude/x-probe origin/main`;
   assert.match(runHook(GUARD, bash(command), { CLAUDE_CODE_REMOTE: '' }).message, /PRIMARY checkout/);
   assert.doesNotMatch(runHook(GUARD, bash(command), { CLAUDE_CODE_REMOTE: 'true' }).message, /PRIMARY checkout/);
+});
+
+// Issue #2503: the port check judges each run by the port its config's own server binds, so a
+// busy live port refuses every spelling that starts a live-port run and a busy offline port
+// refuses only the runs that use it.
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const LIVE_CONFIGS = [
+  'playwright.live.config.ts',
+  'playwright.endurance.config.ts',
+  'e2e/endurance/editor-projects.config.ts',
+  'playwright.instrument.config.ts',
+  'e2e/configured/measure/measure.config.ts',
+];
+
+test('every config on disk is judged by the port its own server binds', () => {
+  // A config added later is classified here too, so one judged against the wrong port fails
+  // this test instead of a run dying at --strictPort. The reading below is independent of the
+  // classifier's: a config binds the live port when it names livePort() and never devPort(), or
+  // when it imports the live config (instrument and measure spread its webServer).
+  const configs = globSync('**/*.config.ts', { cwd: ROOT, exclude: ['node_modules/**', 'dist/**'] });
+  for (const name of configs) {
+    const text = readFileSync(join(ROOT, name), 'utf8');
+    const live = (/livePort\(/.test(text) && !/devPort\(/.test(text)) || /from ['"][./]*playwright\.live\.config['"]/.test(text);
+    assert.equal(configPorts(ROOT, name).includes('live'), live, `${name} is judged against the wrong port`);
+  }
+  for (const name of LIVE_CONFIGS) assert.deepEqual(configPorts(ROOT, name), ['live'], name);
+  for (const name of ['playwright.config.ts', 'playwright.catalog.config.ts']) assert.deepEqual(configPorts(ROOT, name), ['offline'], name);
+});
+
+test('the config is read where Playwright reads it, not anywhere in the text', () => {
+  assert.deepEqual(e2eRunConfigs('npx playwright test e2e/a.spec.ts --grep "playwright.live.config"', ROOT), ['playwright.config.ts']);
+  assert.deepEqual(e2eRunConfigs('npx playwright test -c e2e/endurance/editor-projects.config.ts', ROOT), ['e2e/endurance/editor-projects.config.ts']);
+  assert.deepEqual(e2eRunConfigs('grep -n "x\\|npx playwright test" f', ROOT), []);
+  assert.deepEqual(e2eRunConfigs('npx playwright test --list --config=playwright.live.config.ts', ROOT), []);
+  assert.deepEqual(e2eRunConfigs('npm run endurance:election', ROOT), ['playwright.endurance.config.ts']);
+  // A separator inside a quoted argument does not end the invocation.
+  assert.deepEqual(e2eRunConfigs('npx playwright test --grep "a|b" --config=playwright.live.config.ts', ROOT), ['playwright.live.config.ts']);
+  assert.deepEqual(e2eRunConfigs("npx playwright test --grep 'a && b' -c playwright.endurance.config.ts", ROOT), ['playwright.endurance.config.ts']);
+  // A unit test that holds a Playwright argument list as data starts no run.
+  assert.deepEqual(e2eRunConfigs('npm run test:e2e-affected', ROOT), []);
+  assert.deepEqual(e2eRunConfigs('node --test scripts/e2e-affected.test.mjs', ROOT), []);
+  assert.deepEqual(e2eRunConfigs('node scripts/e2e-affected.test.mjs', ROOT), []);
+  assert.deepEqual(e2eRunConfigs('npx playwright test -cplaywright.live.config.ts', ROOT), ['playwright.live.config.ts']);
+  // The last --config wins, as in Playwright.
+  assert.deepEqual(e2eRunConfigs('npm run test:e2e:live -- --config=playwright.config.ts', ROOT), ['playwright.config.ts']);
+  // A config this cannot read is checked against both ports rather than neither.
+  assert.deepEqual(configPorts(ROOT, '../elsewhere/playwright.live.config.ts'), ['offline', 'live']);
+  assert.deepEqual(configPorts(ROOT, 'playwright.production.config.ts'), []);
+});
+
+/** A port n with n + 1 free too, so DEV_PORT=n gives this test both ports to itself. */
+async function freePair() {
+  for (;;) {
+    const probe = await listen(0);
+    const port = probe.address().port;
+    await new Promise((resolve) => probe.close(resolve));
+    // Ephemeral ports can all share one parity, so try the pair on either side of the one given.
+    for (const n of [port - 1, port]) {
+      const pair = await Promise.all([listen(n), listen(n + 1)].map((p) => p.catch(() => null)));
+      await Promise.all(pair.filter(Boolean).map((server) => new Promise((resolve) => server.close(resolve))));
+      if (pair.every(Boolean)) return n;
+    }
+  }
+}
+
+async function listen(port) {
+  const server = createServer();
+  await new Promise((resolve, reject) => server.once('error', reject).listen(port, '127.0.0.1', resolve));
+  return server;
+}
+
+test('a busy live port refuses the live-port runs, and a busy offline port the offline ones', async (t) => {
+  // devPorts() rewrites this gitignored record when DEV_PORT is set; put the checkout's back.
+  const record = join(ROOT, '.claude', 'dev-port.json');
+  const saved = existsSync(record) ? readFileSync(record, 'utf8') : null;
+  t.after(() => (saved === null ? rmSync(record, { force: true }) : writeFileSync(record, saved)));
+
+  const n = await freePair();
+  // Another browser job on the machine is a different refusal; this test is about the port.
+  const run = (command) => runHook(GUARD, bash(`NOACG_ALLOW_PARALLEL_E2E=1 ${command}`), { DEV_PORT: String(n) });
+  const liveRuns = [
+    ...LIVE_CONFIGS.map((config) => `npx playwright test --config=${config}`),
+    'npx playwright test --config playwright.instrument.config.ts',
+    'npx playwright test -c e2e/configured/measure/measure.config.ts',
+    'npm run test:e2e:live',
+    'npm run endurance:election',
+    'npm run qualify:editor-projects',
+    'node scripts/endurance-election.mjs',
+    'node scripts/editor-projects-qualification.mjs',
+    'bash -c "npx playwright test --config=playwright.endurance.config.ts"',
+  ];
+  // A config path this cannot read from the checkout is checked against both ports.
+  const unresolved = 'cd e2e && npx playwright test -c ../playwright.live.config.ts';
+  const offlineRuns = ['npx playwright test e2e/a.spec.ts', 'npx playwright test e2e/a.spec.ts --grep "playwright.live.config"', 'npm run test:e2e:catalog'];
+
+  const live = await listen(n + 1);
+  try {
+    for (const command of [...liveRuns, unresolved]) assert.match(run(command).message, new RegExp(`listening on port ${n + 1} - the live e2e port`), command);
+    for (const command of offlineRuns) assert.doesNotMatch(run(command).message, /already listening on port/, command);
+  } finally {
+    await new Promise((resolve) => live.close(resolve));
+  }
+
+  const offline = await listen(n);
+  try {
+    for (const command of [...offlineRuns, unresolved]) assert.match(run(command).message, new RegExp(`listening on port ${n} - the offline e2e port`), command);
+    for (const command of liveRuns) assert.doesNotMatch(run(command).message, /already listening on port/, command);
+  } finally {
+    await new Promise((resolve) => offline.close(resolve));
+  }
 });
