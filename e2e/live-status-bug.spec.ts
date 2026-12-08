@@ -149,8 +149,9 @@ test('the exported OGraf package takes the live status bug back to the operator\
     const first = look();
     await el.customAction({ id: 'replay', skipAnimation: true });
     const changed = look();
-    await el.stopAction({ skipAnimation: true });
-    // Animated, not skipped: a skipped action settles through a snap, so only this reaches the Take.
+    // Animated, not skipped: a skipped action settles through a snap, which rests the bug by
+    // itself, so only an animated Out and Take prove the Take does.
+    await el.stopAction({});
     await el.playAction({});
     const again = look();
     await el.dispose({});
