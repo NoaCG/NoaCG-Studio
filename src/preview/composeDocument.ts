@@ -380,7 +380,38 @@ window.addEventListener('unhandledrejection', function (ev) {
   var backlog = [];
   function drain() {
     while (!waiting && backlog.length > 0) run(backlog.shift());
+    holdStill();
   }
+  /* A STILL PREVIEW (previewProtocol.ts 'settle' with still, the wizard on a phone, #3159): the
+     settled frame with the clock stopped. GSAP wakes its own ticker whenever anything new is
+     tweened, a refit or an update included, so being still is a MODE that is restated after every
+     command and once more after the settle has had a frame, never a one-off pause. A motion
+     command (play, stop, next, dispatch) is the reader asking for motion and lets it go. */
+  var still = false;
+  function holdStill() {
+    if (!still) return;
+    try {
+      var g = window.gsap;
+      if (g && g.globalTimeline) g.globalTimeline.pause();
+      if (g && g.ticker) g.ticker.sleep();
+    } catch (e) {}
+    try {
+      if (document.getAnimations) document.getAnimations().forEach(function (a) { if (a.playState === 'running') a.pause(); });
+    } catch (e) {}
+  }
+  function releaseStill() {
+    if (!still) return;
+    still = false;
+    try {
+      var g = window.gsap;
+      if (g && g.globalTimeline) g.globalTimeline.resume();
+      if (g && g.ticker) g.ticker.wake();
+    } catch (e) {}
+    try {
+      if (document.getAnimations) document.getAnimations().forEach(function (a) { if (a.playState === 'paused') a.play(); });
+    } catch (e) {}
+  }
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () { setTimeout(holdStill, 0); });
   /* A SETTLED TAKE (obs-scenes OS1a R9), run in the same task as play(), so no frame of the entrance
      is ever drawn. A machine is snapped to the pose the Take reached, timers armed, which is how a
      restart puts a graphic back: its loops, clocks and rotations keep running. Without a machine,
@@ -584,6 +615,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     drain();
   });
   function run(msg) {
+    if (msg.cmd === 'play' || msg.cmd === 'stop' || msg.cmd === 'next' || msg.cmd === 'dispatch') releaseStill();
     /* The rest a later Take returns to is the graphic before ANYTHING animated it, not only before
        a Take: an output that reloads mid-show snaps a graphic straight back on air, and the Out and
        Take after that must still come back to rest. */
@@ -622,6 +654,13 @@ window.addEventListener('unhandledrejection', function (ev) {
     } else if (msg.cmd === 'settle') {
       afterFonts(function () {
         if (msg.data != null) keepData(msg.data);
+        /* A plain settle is no request for stillness: it lets go of one held before. */
+        if (msg.still) {
+          still = true;
+          setTimeout(holdStill, 100);
+        } else {
+          releaseStill();
+        }
         settle(window, msg.data);
         /* An identified settle answers with the whole measurement (settleGraphic.ts measureGraphic). */
         if (typeof msg.id === 'number') measureBox(window, msg.id);

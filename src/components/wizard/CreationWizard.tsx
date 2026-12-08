@@ -1340,6 +1340,7 @@ export default function CreationWizard() {
                 replayKey={replayKey}
                 demoOut={demoOut}
                 rehearse={onAnimationStep}
+                still={isMobile}
                 demoText={mode === 'design' ? stretchDemo : null}
                 {...(stepId === 'map'
                   ? {
