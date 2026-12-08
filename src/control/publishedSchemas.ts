@@ -38,18 +38,21 @@ export function readPublishedSchemas(v: HeldVersion | null, panel: readonly Sche
 
 const samePublication = (a: HeldVersion | null, b: HeldVersion | null) => (a && b ? a.n === b.n && a.h === b.h : a === b);
 
+/** The panel known is of the newest publication known (none known: the panel's own). */
+const current = (known: PublishedSchemas | null, newest: HeldVersion | null): known is PublishedSchemas => !!known && samePublication(known.v, newest ?? known.v);
+
 /** Whether the server would follow this declaration of `graphic`: the panel known is of the newest
  *  publication known, and its entry for the graphic carries this declaration's schema, or no
  *  `typedSchema` at all. Anything unknown is false: the page then follows the graphic itself. */
 export function schemaPublished(known: PublishedSchemas | null, newest: HeldVersion | null, graphic: string, declared: DeclaredRead): boolean {
-  if (!known || !samePublication(known.v, newest ?? known.v)) return false;
+  if (!current(known, newest)) return false;
   const entry = known.entries.get(graphic);
   if (!entry) return false;
   if (!Object.prototype.hasOwnProperty.call(entry, 'typedSchema')) return true;
   return declared.status === 'ok' && !!declared.fields && entry.typedSchema === declared.description.schema;
 }
 
-/** How long a failed or behind read waits before the next, doubling up to the last. */
+/** How long a failed or behind read waits before the next, longer each time up to the last. */
 export const RETRY_MS = [1000, 2000, 5000, 10000, 30000] as const;
 
 export interface PublishedSchemasIo {
@@ -81,7 +84,7 @@ export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemas
   let busy = false;
   let tries = 0;
   let cancelWait: (() => void) | null = null;
-  const fresh = () => !!known && samePublication(known.v, newest ?? known.v);
+  const fresh = () => current(known, newest);
   const stop = () => {
     generation++;
     busy = false;
