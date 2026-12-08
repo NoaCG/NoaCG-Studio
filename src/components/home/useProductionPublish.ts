@@ -33,6 +33,7 @@ import {
   playoutConfigured,
   putOutputOnAir,
   readState,
+  channelTitle,
   slotAddress,
   slotOf,
   takeOutputOff,
@@ -382,7 +383,7 @@ export function publishActions(state: ProductionPublishState, io: PublishActions
         return !!current && !current.arriving && slotHolds(current, slug) === 'ours';
       });
       if (!result) return;
-      said = result.failed ?? `Unloaded NoaCG graphics from ${result.where}. When the connection is back, press All out before Load on ${result.where}.`;
+      said = result.failed ?? `Unloaded NoaCG graphics from ${result.where}. When the connection is back, press All out before Load.`;
     });
     return said ? `${base.replace(/\.?$/, '.')} ${said}` : base;
   };
@@ -574,7 +575,6 @@ export function publishFacts(state: ProductionPublishState, io: {
   cues: readonly unknown[];
   backendConfigured: boolean;
   needsSignIn: boolean;
-  slotWhere: string;
   outputUrl: string | null;
   requiresPreparation: boolean;
   authoringAllowed: boolean;
@@ -587,7 +587,7 @@ export function publishFacts(state: ProductionPublishState, io: {
   loadOnSlot: (url: string, replace?: boolean) => Promise<void>;
 }) {
   const {
-    started, casparOn, playoutIsConfigured, bridgeOk, outputSlot, cues, backendConfigured, needsSignIn, slotWhere,
+    started, casparOn, playoutIsConfigured, bridgeOk, outputSlot, cues, backendConfigured, needsSignIn,
     outputUrl, requiresPreparation, authoringAllowed, playoutStatus, playoutSettings, casparOutputMemory, casparTarget,
     flowBusy, publish, loadOnSlot,
   } = io;
@@ -598,6 +598,9 @@ export function publishFacts(state: ProductionPublishState, io: {
   /** THE ONE ACTION SLOT (D1): Publish before the first publish, then whichever is due first -
    *  loading this production on its CasparCG slot, then publishing changes that renderers draw. The
    *  panel lists every due action. */
+  /** Where the output plays, for a tooltip: the main path names CasparCG, not a channel and
+   *  layer (#2125). Those are a Playout settings detail, defaulted to 1-20. */
+  const slotTitle = `On ${channelTitle(playoutSettings, playoutSettings.channel)}, layer ${playoutSettings.layer}`;
   const loadDue = slotInPlay && !!outputSlot && outputSlot.holds !== 'ours' && outputSlot.holds !== 'unreadable' && outputSlot.holds !== 'failed' && !replaceAsk;
   const headerAction: { label: string; testId: string; run: () => void; primary?: boolean; title?: string; unavailable?: boolean } | null = !started
     ? {
@@ -609,7 +612,7 @@ export function publishFacts(state: ProductionPublishState, io: {
         unavailable: !backendConfigured,
       }
     : loadDue
-      ? { label: `Load on ${slotWhere}`, testId: 'caspar-load', run: () => outputUrl && void loadOnSlot(outputUrl) }
+      ? { label: 'Load on CasparCG', testId: 'caspar-load', run: () => outputUrl && void loadOnSlot(outputUrl), title: slotTitle }
       : requiresPreparation
         ? { label: 'Publish changes', testId: 'production-publish-changes', run: () => void publish() }
         : null;
@@ -632,7 +635,7 @@ export function publishFacts(state: ProductionPublishState, io: {
       : null,
     slot: slotInPlay
       ? {
-          where: slotWhere,
+          where: slotTitle,
           tone: slotCheckLine?.tone ?? 'idle',
           text: !outputSlot
             ? 'Checking…'
@@ -649,7 +652,7 @@ export function publishFacts(state: ProductionPublishState, io: {
           canUnload: outputSlot?.holds === 'ours' || outputSlot?.holds === 'unreadable',
         }
       : null,
-    replaceAsk: replaceAsk ? { where: slotWhere } : null,
+    replaceAsk,
     busy: busy || flowBusy || slotBusy,
   };
   return { headerAction, casparFacts };

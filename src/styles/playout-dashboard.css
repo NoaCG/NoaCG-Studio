@@ -388,7 +388,7 @@ input.pd-pp-switch:disabled { opacity: 0.5; cursor: default; }
 .pd-pp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .pd-pp-actions:empty { display: none; }
 .pd-pp-section:has(> .pd-pp-actions:empty) { display: none; }
-/* THE ACTION SLOT beside the status (D1): one due action at most - Publish, Load on 1-20, Publish
+/* THE ACTION SLOT beside the status (D1): one due action at most - Publish, Load on CasparCG, Publish
    changes. Its width is RESERVED, so an action that comes and goes never moves what sits right of
    it, and Setup and ■ All out never move at all. A due action is an amber outline, never a fill:
    it asks for a press, it is not an alarm. */

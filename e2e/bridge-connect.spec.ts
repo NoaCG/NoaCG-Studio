@@ -795,7 +795,7 @@ test('a production page opens with the setup the Bridge keeps for its server', a
   // where it is used: the server in the Bridge row, the output slot in its own row, and the
   // channels in Playout settings.
   await expect(panel.getByTestId('caspar-bridge')).toContainText('127.0.0.1');
-  await expect(panel.getByTestId('caspar-slot')).toContainText('Output slot 1-30', { timeout: 10_000 });
+  await expect(panel.getByTestId('caspar-slot').getByText('CasparCG output')).toHaveAttribute('title', 'On channel 1, layer 30', { timeout: 10_000 });
   // The setup it took names channels and a slot, never where the Bridge and the server are, so the
   // Bridge status poll carries on. Restarting it for the setup cleared the status back to Checking
   // and asked everything keyed on an answering Bridge again.
@@ -1290,8 +1290,10 @@ test('one button puts the production on the configured channel, and one takes it
   await publishedProduction(page);
   const slot = page.getByTestId('production-status-panel').getByTestId('caspar-slot');
 
-  // The row states where it will send BEFORE it is pressed.
-  await expect(slot).toContainText('Output slot 2-30');
+  // The row names CasparCG, not a channel and layer (#2125); where it will send is its tooltip,
+  // there BEFORE it is pressed.
+  await expect(slot.getByText('CasparCG output')).toHaveAttribute('title', 'On channel 2, layer 30');
+  await expect(slot).not.toContainText('2-30');
   await slot.getByTestId('caspar-put-on-air').click();
   await expect.poll(() => bridge.actions.length).toBe(1);
   expect(bridge.actions[0]).toMatchObject(LOAD_2_30);
@@ -1303,6 +1305,54 @@ test('one button puts the production on the configured channel, and one takes it
   await expect.poll(() => bridge.actions.length).toBe(2);
   expect(bridge.actions[1]).toMatchObject({ verb: 'out', slot: { adapter: 'casparcg', channel: 2, layer: 30 } });
   await expect(slot).toContainText('Unknown');
+});
+
+/** Playout settings from the production header's Setup menu, with the panel closed first. */
+async function openSetupPlayoutSettings(page: Page): Promise<void> {
+  await page.keyboard.press('Escape');
+  await page.getByTestId('production-setup').click();
+  await page.getByTestId('setup-playout-settings').click();
+  await expect(page.getByTestId('settings-playout')).toBeVisible();
+}
+
+test('a CasparCG production loads and unloads with one press each, with no channel or layer to choose (#2125)', async ({ page }) => {
+  await seedSettings(page);
+  const bridge = await fakeBridge(page);
+  await publishedProduction(page);
+  const panel = page.getByTestId('production-status-panel');
+  const slot = panel.getByTestId('caspar-slot');
+  await expect(slot).toContainText('CasparCG output');
+  // The main path asks nothing about channels or layers and does not print them.
+  await expect(panel).not.toContainText('1-20');
+  await expect(panel.getByRole('spinbutton')).toHaveCount(0);
+  await expect(panel.getByRole('combobox')).toHaveCount(0);
+
+  await slot.getByTestId('caspar-put-on-air').click();
+  await expect.poll(() => bridge.actions.length).toBe(1);
+  expect(bridge.actions[0]).toMatchObject({ verb: 'take', item: { kind: 'url' }, slot: { adapter: 'casparcg', channel: 1, layer: 20 } });
+  await slot.getByTestId('caspar-take-off-air').click();
+  await expect.poll(() => bridge.actions.length).toBe(2);
+  expect(bridge.actions[1]).toMatchObject({ verb: 'out', slot: { adapter: 'casparcg', channel: 1, layer: 20 } });
+
+  // The defaults live in Playout settings, folded away until someone opens them.
+  await openSetupPlayoutSettings(page);
+  const fold = page.getByTestId('caspar-channels-and-layers');
+  await expect(fold).not.toHaveAttribute('open');
+  await expect(page.getByTestId('caspar-layer')).toBeHidden();
+  await fold.getByText('Channels and layers').click();
+  await expect(page.getByTestId('caspar-layer')).toHaveValue('20');
+  await expect(page.getByTestId('caspar-graphics-channel')).toHaveValue('1');
+});
+
+test('a studio that set its own channel and layer finds them in Playout settings, open and unchanged (#2125)', async ({ page }) => {
+  await seedSettings(page, { channel: 2, layer: 30 });
+  await fakeBridge(page);
+  await publishedProduction(page);
+  await expect(page.getByTestId('production-status-panel').getByTestId('caspar-slot')).toBeVisible();
+  await openSetupPlayoutSettings(page);
+  await expect(page.getByTestId('caspar-channels-and-layers')).toHaveAttribute('open');
+  await expect(page.getByTestId('caspar-graphics-channel')).toHaveValue('2');
+  await expect(page.getByTestId('caspar-layer')).toHaveValue('30');
 });
 
 test('a slot that cannot be read is never loaded over, and a double press loads once', async ({ page }) => {
@@ -1331,15 +1381,15 @@ test('with a Bridge that reads the slot, Load and Unload each show in the slot r
   const bridge = await slotBridge(page);
   await publishedProduction(page);
   const slot = page.getByTestId('production-status-panel').getByTestId('caspar-slot');
-  await expect(slot).toContainText('Output slot 2-30');
+  await expect(slot.getByText('CasparCG output')).toHaveAttribute('title', 'On channel 2, layer 30');
   await expect(slot).toContainText('Empty');
   // Load is due, so the header's one action slot offers it too (D1).
-  await expect(page.getByTestId('playout-action-slot').getByTestId('caspar-load')).toHaveText('Load on 2-30');
+  await expect(page.getByTestId('playout-action-slot').getByTestId('caspar-load')).toHaveText('Load on CasparCG');
   await slot.getByTestId('caspar-put-on-air').click();
   // A success shows once the slot is read again and holds this production. No renderer reports
   // in this offline walk, so it is loading rather than connected.
   await expect(slot).toContainText('Loading…');
-  await expect(page.getByTestId('production-status')).toContainText('Loading on 2-30');
+  await expect(page.getByTestId('production-status')).toContainText('Loading…');
   expect(bridge.actions).toHaveLength(1);
   expect(bridge.actions[0]).toMatchObject(LOAD_2_30);
   await expect(page.getByTestId('playout-action-slot').getByTestId('caspar-load')).toHaveCount(0);

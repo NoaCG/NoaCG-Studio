@@ -317,10 +317,11 @@ export interface CasparFacts {
   bridge: { tone: ReadyTone; text: string; detail?: string; host?: string } | null;
   /** Bridge pairing is not set up in this browser. */
   unpaired: boolean;
-  /** The NoaCG output's slot, once published and read. */
+  /** The NoaCG output's slot, once published and read. `where` names its channel and layer for the
+   *  tooltip only: the row says CasparCG, as vMix's says its overlay (#2125). */
   slot: { where: string; tone: ReadyTone; text: string; detail?: string; canLoad: boolean; canUnload: boolean } | null;
   /** Another production is on the slot and Load waits for a decision. */
-  replaceAsk: { where: string } | null;
+  replaceAsk: boolean;
   busy: boolean;
 }
 
@@ -366,7 +367,7 @@ export function CasparRows({
       {on && slot && (
         <div className={`pd-pp-row pd-pp-row--${slot.tone}`} data-testid="caspar-slot" data-tone={slot.tone}>
           <Dot tone={slot.tone} />
-          <span className="pd-pp-name">Output slot {slot.where}</span>
+          <span className="pd-pp-name" title={slot.where}>CasparCG output</span>
           <span className="pd-pp-state">{slot.text}</span>
           {slot.canLoad && (
             <button type="button" onClick={onLoad} disabled={facts.busy} data-testid="caspar-put-on-air">
@@ -383,7 +384,7 @@ export function CasparRows({
       )}
       {on && replaceAsk && (
         <div className="pd-pp-confirm" role="alertdialog" aria-label="Replace the production on the slot" data-testid="caspar-replace">
-          <span>Replace the other production on {replaceAsk.where}?</span>
+          <span>Replace the other production on CasparCG?</span>
           <button type="button" className="pd-pp-link" onClick={onCancelReplace} data-testid="caspar-replace-cancel">
             Cancel
           </button>

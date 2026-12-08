@@ -40,7 +40,7 @@ import { MAX_CHANNEL_NAME, MAX_STUDIO_LAYER, type RememberedServer, type ServerC
 import { plural } from '../control/readiness';
 import { casparOutputTarget } from '../control/playoutStatus';
 import { vmixConnectionLine, vmixOverlay } from '../control/vmixSetup';
-import { studioOf } from '../control/studioSetup';
+import { DEFAULT_STUDIO, sameStudio, studioOf } from '../control/studioSetup';
 import { DOWNLOADS_BRIDGE_URL } from '../downloads/links';
 import CopyPairingLink from './CopyPairingLink';
 import RecentServers from './RecentServers';
@@ -277,6 +277,16 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
   const duplicateChannels = [
     ...new Set(settings.channels.map((row) => row.channel).filter((n, i, all) => all.indexOf(n) !== i)),
   ];
+  // The fold opens by itself when the setup leaves the defaults or needs attention, including
+  // when NoaCG Bridge hands this browser a studio's setup after the dialog opened; the operator
+  // may still close it.
+  const needsChannels = !sameStudio(studioOf(settings), DEFAULT_STUDIO) || duplicateChannels.length > 0 || notOnServer.length > 0;
+  const [moreOpen, setMoreOpen] = useState(needsChannels);
+  const [neededBefore, setNeededBefore] = useState(needsChannels);
+  if (needsChannels !== neededBefore) {
+    setNeededBefore(needsChannels);
+    if (needsChannels) setMoreOpen(true);
+  }
   const channelOptions = [...new Map(settings.channels.map((row) => [row.channel, row] as const)).values()];
 
   return (
@@ -379,147 +389,161 @@ export default function PlayoutSettingsPanel({ outputUrl, canPutOutputOnAir, onO
           )}
         </div>
 
-        {/* THE CHANNELS, named once so every cue in a rundown picks one from a short list beside
-            its layer, the way a CasparCG client does. One row is the whole setting for a studio
-            with one channel, which is what every studio had before this table. */}
-        <div className="dlg-row dlg-row--top">
-          <span className="dlg-row-label" id="caspar-channels-label">Channels</span>
-          <div className="playout-channels" role="group" aria-labelledby="caspar-channels-label">
-            {settings.channels.map((row, i) => {
-              const isGraphics = row.channel === settings.channel;
-              return (
-                <div className={`playout-channel-row${onServer ? ' playout-channel-row--server' : ''}`} key={i} data-testid="caspar-channel-row">
-                  <input
-                    type="number"
-                    min={MIN_PLAYOUT_CHANNEL}
-                    max={MAX_PLAYOUT_CHANNEL}
-                    value={row.channel}
-                    // A cleared box keeps the row's number, and a number past either end of
-                    // the range is clamped to it, rather than dropping the row: the table is
-                    // saved on every keystroke and a row outside the range does not load.
-                    onChange={(e) => {
-                      const typed = Math.round(Number(e.target.value));
-                      if (!typed) return;
-                      setRow(i, { channel: Math.min(MAX_PLAYOUT_CHANNEL, Math.max(MIN_PLAYOUT_CHANNEL, typed)) });
-                    }}
-                    aria-label={`Channel number, row ${i + 1}`}
-                    data-testid="caspar-channel-number"
-                  />
-                  <input
-                    value={row.name}
-                    onChange={(e) => setRow(i, { name: e.target.value })}
-                    placeholder="Name this channel"
-                    maxLength={MAX_CHANNEL_NAME}
-                    aria-label={`Channel ${row.channel} name`}
-                    data-testid="caspar-channel-name"
-                  />
-                  {onServer && (
-                    // The channel's video mode, in the server's own words, or that it has none.
-                    <span
-                      className={`playout-channel-mode${modeOf.has(row.channel) ? '' : ' status-warn'}`}
-                      title={modeOf.get(row.channel) ?? `This server has no channel ${row.channel}.`}
-                      data-testid="caspar-channel-mode"
-                    >
-                      {modeOf.get(row.channel) ?? 'Not on server'}
-                    </span>
-                  )}
+        {/* CHANNELS AND LAYERS (#2125): where CasparCG plays the output and new media. A studio
+            on the defaults (the output on channel 1, layer 20) never needs them, so they are
+            folded away; a studio that changed any of them, or a server that cannot play them,
+            opens the fold. Values and storage are the same either way. */}
+        <details
+          className="playout-more"
+          open={moreOpen}
+          onToggle={(e) => setMoreOpen(e.currentTarget.open)}
+          data-testid="caspar-channels-and-layers"
+        >
+          <summary>Channels and layers</summary>
+          <div className="dlg-rows">
+            {/* THE CHANNELS, named once so every cue in a rundown picks one from a short list beside
+                its layer, the way a CasparCG client does. One row is the whole setting for a studio
+                with one channel, which is what every studio had before this table. */}
+            <div className="dlg-row dlg-row--top">
+              <span className="dlg-row-label" id="caspar-channels-label">Channels</span>
+              <div className="playout-channels" role="group" aria-labelledby="caspar-channels-label">
+                {settings.channels.map((row, i) => {
+                  const isGraphics = row.channel === settings.channel;
+                  return (
+                    <div className={`playout-channel-row${onServer ? ' playout-channel-row--server' : ''}`} key={i} data-testid="caspar-channel-row">
+                      <input
+                        type="number"
+                        min={MIN_PLAYOUT_CHANNEL}
+                        max={MAX_PLAYOUT_CHANNEL}
+                        value={row.channel}
+                        // A cleared box keeps the row's number, and a number past either end of
+                        // the range is clamped to it, rather than dropping the row: the table is
+                        // saved on every keystroke and a row outside the range does not load.
+                        onChange={(e) => {
+                          const typed = Math.round(Number(e.target.value));
+                          if (!typed) return;
+                          setRow(i, { channel: Math.min(MAX_PLAYOUT_CHANNEL, Math.max(MIN_PLAYOUT_CHANNEL, typed)) });
+                        }}
+                        aria-label={`Channel number, row ${i + 1}`}
+                        data-testid="caspar-channel-number"
+                      />
+                      <input
+                        value={row.name}
+                        onChange={(e) => setRow(i, { name: e.target.value })}
+                        placeholder="Name this channel"
+                        maxLength={MAX_CHANNEL_NAME}
+                        aria-label={`Channel ${row.channel} name`}
+                        data-testid="caspar-channel-name"
+                      />
+                      {onServer && (
+                        // The channel's video mode, in the server's own words, or that it has none.
+                        <span
+                          className={`playout-channel-mode${modeOf.has(row.channel) ? '' : ' status-warn'}`}
+                          title={modeOf.get(row.channel) ?? `This server has no channel ${row.channel}.`}
+                          data-testid="caspar-channel-mode"
+                        >
+                          {modeOf.get(row.channel) ?? 'Not on server'}
+                        </span>
+                      )}
+                      <button
+                        onClick={() => removeRow(i)}
+                        disabled={isGraphics}
+                        title={
+                          isGraphics
+                            ? 'The NoaCG output plays on this channel. Move the NoaCG output to another channel below before removing this one.'
+                            : `Remove channel ${row.channel}. Cues already on it keep playing there.`
+                        }
+                        aria-label={`Remove channel ${row.channel}`}
+                        data-testid="caspar-channel-remove"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
+                <div>
                   <button
-                    onClick={() => removeRow(i)}
-                    disabled={isGraphics}
-                    title={
-                      isGraphics
-                        ? 'The NoaCG output plays on this channel. Move the NoaCG output to another channel below before removing this one.'
-                        : `Remove channel ${row.channel}. Cues already on it keep playing there.`
-                    }
-                    aria-label={`Remove channel ${row.channel}`}
-                    data-testid="caspar-channel-remove"
+                    onClick={addRow}
+                    disabled={nextChannel === undefined}
+                    data-testid="caspar-channel-add"
                   >
-                    ×
+                    {offered !== undefined ? `+ Add channel ${offered}` : '+ Add channel'}
                   </button>
                 </div>
-              );
-            })}
-            <div>
-              <button
-                onClick={addRow}
-                disabled={nextChannel === undefined}
-                data-testid="caspar-channel-add"
+              </div>
+              {duplicateChannels.length > 0 && (
+                <p className="dlg-hint status-warn" data-testid="caspar-channel-duplicate">
+                  Two rows name channel {duplicateChannels.join(' and ')}. CasparCG has one channel per
+                  number, so give each row its own.
+                </p>
+              )}
+              {notOnServer.length > 0 && (
+                <p className="dlg-hint status-warn" data-testid="caspar-channel-missing">
+                  This server has no channel {notOnServer.join(' or ')}, so a cue on it would not play.
+                  Change the row&rsquo;s number, or remove a row you do not use.
+                </p>
+              )}
+              {onServer && (
+                <p className="dlg-hint" data-testid="caspar-channels-hint">
+                  The server reports {plural(onServer.length, 'channel')}.
+                </p>
+              )}
+            </div>
+
+            {/* THE NOACG OUTPUT'S SLOT, stored as `channel` and `layer` since before channels had
+                names. NoaCG does not say what a channel is for (owner, 2026-10-01): this is only
+                where its own output plays, and the one slot a server item may never take. */}
+            <div className="dlg-row">
+              <label htmlFor="caspar-graphics-channel" title={`NoaCG's own graphics play on ${slotAddress(slotOf(settings))}. No server item may use that slot.`}>
+                NoaCG output
+              </label>
+              <div className="dlg-pair dlg-pair--num">
+                <select
+                  id="caspar-graphics-channel"
+                  value={settings.channel}
+                  onChange={(e) => set({ channel: Number(e.target.value) })}
+                  data-testid="caspar-graphics-channel"
+                >
+                  {channelOptions.map((row) => (
+                    <option key={row.channel} value={row.channel}>
+                      {channelLabel(settings, row.channel)}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  max={MAX_STUDIO_LAYER}
+                  value={settings.layer}
+                  // Held to what NoaCG Bridge keeps, a whole number from 0 to 9999, as it is typed: the
+                  // Bridge's copy is clamped, and a browser left holding 12000 would play its output on
+                  // a slot no other browser paired with that Bridge uses.
+                  onChange={(e) => set({ layer: Math.min(MAX_STUDIO_LAYER, Math.max(0, Math.round(Number(e.target.value)) || 0)) })}
+                  aria-label="Layer"
+                  data-testid="caspar-layer"
+                />
+              </div>
+            </div>
+
+            <div className="dlg-row">
+              <label htmlFor="caspar-clip-channel" title="The channel a server video, still or audio file starts on. Each can move in its own editor.">
+                New media
+              </label>
+              <select
+                id="caspar-clip-channel"
+                value={settings.clipChannel}
+                onChange={(e) => set({ clipChannel: Number(e.target.value) })}
+                data-testid="caspar-clip-channel"
               >
-                {offered !== undefined ? `+ Add channel ${offered}` : '+ Add channel'}
-              </button>
+                {channelOptions.map((row) => (
+                  <option key={row.channel} value={row.channel}>
+                    {channelLabel(settings, row.channel)}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
-          {duplicateChannels.length > 0 && (
-            <p className="dlg-hint status-warn" data-testid="caspar-channel-duplicate">
-              Two rows name channel {duplicateChannels.join(' and ')}. CasparCG has one channel per
-              number, so give each row its own.
-            </p>
-          )}
-          {notOnServer.length > 0 && (
-            <p className="dlg-hint status-warn" data-testid="caspar-channel-missing">
-              This server has no channel {notOnServer.join(' or ')}, so a cue on it would not play.
-              Change the row&rsquo;s number, or remove a row you do not use.
-            </p>
-          )}
-          {onServer && (
-            <p className="dlg-hint" data-testid="caspar-channels-hint">
-              The server reports {plural(onServer.length, 'channel')}.
-            </p>
-          )}
-        </div>
-
-        {/* THE NOACG OUTPUT'S SLOT, stored as `channel` and `layer` since before channels had
-            names. NoaCG does not say what a channel is for (owner, 2026-10-01): this is only
-            where its own output plays, and the one slot a server item may never take. */}
-        <div className="dlg-row">
-          <label htmlFor="caspar-graphics-channel" title={`NoaCG's own graphics play on ${slotAddress(slotOf(settings))}. No server item may use that slot.`}>
-            NoaCG output
-          </label>
-          <div className="dlg-pair dlg-pair--num">
-            <select
-              id="caspar-graphics-channel"
-              value={settings.channel}
-              onChange={(e) => set({ channel: Number(e.target.value) })}
-              data-testid="caspar-graphics-channel"
-            >
-              {channelOptions.map((row) => (
-                <option key={row.channel} value={row.channel}>
-                  {channelLabel(settings, row.channel)}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min={0}
-              max={MAX_STUDIO_LAYER}
-              value={settings.layer}
-              // Held to what NoaCG Bridge keeps, a whole number from 0 to 9999, as it is typed: the
-              // Bridge's copy is clamped, and a browser left holding 12000 would play its output on
-              // a slot no other browser paired with that Bridge uses.
-              onChange={(e) => set({ layer: Math.min(MAX_STUDIO_LAYER, Math.max(0, Math.round(Number(e.target.value)) || 0)) })}
-              aria-label="Layer"
-              data-testid="caspar-layer"
-            />
-          </div>
-        </div>
-
-        <div className="dlg-row">
-          <label htmlFor="caspar-clip-channel" title="The channel a server video, still or audio file starts on. Each can move in its own editor.">
-            New media
-          </label>
-          <select
-            id="caspar-clip-channel"
-            value={settings.clipChannel}
-            onChange={(e) => set({ clipChannel: Number(e.target.value) })}
-            data-testid="caspar-clip-channel"
-          >
-            {channelOptions.map((row) => (
-              <option key={row.channel} value={row.channel}>
-                {channelLabel(settings, row.channel)}
-              </option>
-            ))}
-          </select>
-        </div>
+        </details>
         {paired && configured && <MediaFolderSetting settings={settings} />}
       </div>
       {/* WHERE THE SETUP ABOVE IS KEPT (D17): in NoaCG Bridge for this server, so every browser and

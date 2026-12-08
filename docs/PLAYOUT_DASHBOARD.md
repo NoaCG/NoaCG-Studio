@@ -839,7 +839,7 @@ channel pick: it plays inside the production's output page, which is on the grap
 
 Rebuilt by `docs/work-specs/playout-workflow-simplification` (2026-10-07). **Publish** is the
 header's one action before the first publish, **Publish changes** after it when a change the
-outputs draw is waiting, and **Load on <slot>** when CasparCG is switched on and its slot is
+outputs draw is waiting, and **Load on CasparCG** when CasparCG is switched on and its slot is
 empty. The action slot keeps its width, so Setup and ■ All out never move.
 
 **The Playout panel is about output.** A press on the status opens it: problems first, then each

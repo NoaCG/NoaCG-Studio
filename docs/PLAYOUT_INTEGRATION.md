@@ -160,12 +160,15 @@ under Settings -> Playout, and it leads to the newest release on the repository'
 page) and double-click it; there is nothing to install. It opens a page that pairs your browser
 with one click and then connects to your CasparCG server: you enter its address once, and the
 Bridge remembers it, so the next pairing connects by itself. **Settings -> Playout** then holds one
-server for the whole studio - host, AMCP port, channel and layer - and the production page grows
-a **CasparCG** row beside its output URL with **Put on air** and **Take off**. The Bridge listens
+server for the whole studio, and the production's Playout panel grows a **CasparCG output** row
+with **Load** and **Unload**: one press each, nothing to choose. The output plays on channel 1,
+layer 20 unless you change it under **Channels and layers** in Playout settings, which stays folded
+away until you open it or your studio already uses other values. The row's tooltip names the
+channel and layer it sends to. The Bridge listens
 on `127.0.0.1` only; CasparCG itself may be any machine on the studio network, exactly as with
 the Client, and nothing is exposed to the internet. **Test connection** round-trips a real AMCP
 `VERSION` and shows the server's own version string; **Connect** beside it does the same and has
-the Bridge remember the server, and in a production's Playout settings **Put on air** sits beside
+the Bridge remember the server, and in a production's Playout settings **Load** sits beside
 them.
 
 With the Bridge paired, the rundown's foot gains **From the playout server…**: the templates and

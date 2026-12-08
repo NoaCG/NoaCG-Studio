@@ -125,9 +125,9 @@ test('a browser production ignores a paired Bridge and old outputs, while Caspar
   const slot = panel.getByTestId('caspar-slot');
   await expect(bridgeRow).toHaveAttribute('data-tone', 'ok');
   await expect(bridgeRow).toContainText('Bridge connected');
-  await expect(slot).toContainText('Output slot 1-20');
+  await expect(slot.getByText('CasparCG output')).toHaveAttribute('title', 'On channel 1, layer 20');
   await expect(slot).toContainText('Empty');
-  await expect(page.getByTestId('playout-action-slot').getByTestId('caspar-load')).toHaveText('Load on 1-20');
+  await expect(page.getByTestId('playout-action-slot').getByTestId('caspar-load')).toHaveText('Load on CasparCG');
   expect(bridge.actions).toEqual([]);
   await slot.getByTestId('caspar-put-on-air').click();
   await expect(slot.getByTestId('caspar-take-off-air')).toBeVisible();
