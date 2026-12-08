@@ -66,7 +66,6 @@ import {
 import { UploadCard } from './UploadCard';
 import type { AssetFile, SpxTemplate } from '../../../model/types';
 import {
-  formatProjectSummary,
   resolutionForSelection,
   type ProjectFormatSelection,
 } from '../../../model/projectFormat';
@@ -77,9 +76,8 @@ import { readinessRows, unclaimedFindings } from '../../../validation/readiness'
 import { formatDuration, formatTokens, hasTokenCounts, lastRun, runCost, runExpectation, type RunCost } from '../../../ai/runStats';
 import MiniPreview from '../MiniPreview';
 import SectionHead from '../SectionHead';
-import ProjectFormatPicker from '../../ProjectFormatPicker';
-import ViewingControls, { viewingSummary } from '../ViewingControls';
-import { carriedBrief, noteBrief, takeResumedBrief } from './briefCarry';
+import AiSetupLine from './AiSetupLine';
+import { carriedBrief, takeResumedBrief, useNoteBrief } from './briefCarry';
 import { resolveLegibility, type ProjectLegibility, type ResolvedLegibility } from '../../../model/designRules';
 import MoreControlPanel from './MoreControlPanel';
 import { GenerationRating } from '../../feedback/GenerationRating';
@@ -373,31 +371,18 @@ export default function AiStep({
       head?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
   };
-  // FORMAT AND LEGIBILITY wait behind one line (#3162); it reads back what a generation will use.
-  const [setupOpen, setSetupOpen] = useState(false);
-  const setupSummary = `${formatProjectSummary(resolution, fps)} · ${viewingSummary(legibility)}`;
 
   useEffect(() => {
     if (liteStatus === undefined || settingsAutoOpened.current) return;
     settingsAutoOpened.current = true;
     if (!liteStatus?.enabled && !aiConfigured()) setShowSettings(true);
   }, [liteStatus]);
-  // A brief typed while signed out is noted as it is typed and comes back after the sign-in
-  // (briefCarry.ts). Signed out, the note only refills the box: the agent route still comes
-  // first. Back from the sign-in, the wizard brought the visitor here and the NoaCG agent they
-  // had chosen opens with the brief in it and the cursor in the box. An example brief is not
-  // theirs, so it is not noted.
+  // The brief carried through a sign-in (briefCarry.ts): signed out it only refills the box;
+  // resumed, the agent is open (above) and the cursor goes to the box. Examples are not noted.
   const [prompt, setPrompt] = useState(() => resumed ?? carriedBrief() ?? '');
   const examples = briefsForTier(liteMode, proMode);
   const promptIsExample = examples.some((e) => e.prompt === prompt);
-  useEffect(() => {
-    if (needsSignIn) noteBrief(promptIsExample ? '' : prompt);
-  }, [needsSignIn, prompt, promptIsExample]);
-  useEffect(() => {
-    if (!resumed) return;
-    composerRef.current?.focus({ preventScroll: true });
-    noacgHeadRef.current?.scrollIntoView({ block: 'start' });
-  }, [resumed]);
+  useNoteBrief(needsSignIn ? (promptIsExample ? '' : prompt) : null, resumed, composerRef, noacgHeadRef);
   // ONE list of uploads, each carrying what it is FOR (model/imagePurpose.ts). The step used
   // to keep two: everything dropped here became a bundled asset, and the only way to say
   // "this is a reference" was a second uploader buried in the More-control accordion. Two
@@ -1054,14 +1039,10 @@ export default function AiStep({
       )}
 
       {needsSignIn ? (
-        // Hosted mode, no account: AI is an account feature, but only the AI. The box above
-        // stays typeable and its brief is carried through the sign-in (briefCarry.ts), and the
-        // import below (Open as code) and the catalog continuation stay fully open.
-        //
-        // This copy is the product's whole answer to a student who has no account, since
-        // anonymous Lite stays off: it names the FREE ACCOUNT as the thing that unlocks AI,
-        // and offers making one beside signing in. It sits right under the box, so the need
-        // is on screen before the first word is typed.
+        // Hosted, no account: only the AI is gated. The box above stays typeable (its brief is
+        // carried through the sign-in, briefCarry.ts) and the import below stays open. Anonymous
+        // Lite stays off, so this names the FREE ACCOUNT and offers making one, right under the
+        // box so the need is on screen before the first word is typed.
         <div style={{ marginTop: 12 }}>
           <SignInPrompt
             offerSignUp
@@ -1552,32 +1533,7 @@ export default function AiStep({
         </>
       )}
 
-      {/* FORMAT AND LEGIBILITY behind one line that reads back what will be used. Untouched,
-          a generation runs on exactly these values, so the common case needs no click. */}
-      <button
-        type="button"
-        className="link-btn ai-setup-line"
-        data-testid="ai-setup-line"
-        aria-expanded={setupOpen}
-        onClick={() => setSetupOpen((o) => !o)}
-      >
-        {setupOpen ? '▾' : '▸'} {setupSummary}
-      </button>
-      {setupOpen && (
-        <>
-          <ProjectFormatPicker
-            value={format}
-            onChange={onFormat}
-            idPrefix="ai-format"
-            description="This resolution and frame rate are fixed before the first generation."
-          />
-
-          {/* The legibility settings ride EVERY generation's context as the design-rules prompt
-              block, and persist with the created project — same shared control the Style step
-              renders on the catalog walk. */}
-          <ViewingControls value={legibility} onChange={onLegibility} />
-        </>
-      )}
+      <AiSetupLine format={format} onFormat={onFormat} legibility={legibility} onLegibility={onLegibility} />
 
       {/* The drop zone (images + existing templates). Never gated: the no-AI import lives here. */}
       <div
@@ -1604,7 +1560,7 @@ export default function AiStep({
           ) : (
             <>A logo to place, a design to follow, a mood board, or a shot of the real background.
               An{' '}
-              <code className="inline">.html</code> file or an SPX-style <code className="inline">.zip</code>{' '}
+              <code className="inline">.html</code> file or a <code className="inline">.zip</code> template package{' '}
               can be opened as code unchanged, or converted to house standards with AI.</>
           )}
         </span>
@@ -1615,8 +1571,7 @@ export default function AiStep({
           <strong>{imported.template.name}</strong>
           <span className="hint" style={{ marginLeft: 8 }}>{imported.fileName} (existing template)</span>
           <p className="hint" style={{ marginTop: 6 }}>
-            <b>Open as code</b> keeps it byte-for-byte (validate and re-export it as SPX /
-            CasparCG / OGraf).
+            <b>Open as code</b> keeps it byte-for-byte (validate it and export it to any playout target).
             {!liteMode && <> Or describe what to change and <b>Convert</b> brings it to the house standards with AI.</>}
           </p>
           <div data-testid="import-format-detection">

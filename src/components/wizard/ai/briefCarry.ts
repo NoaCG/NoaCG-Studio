@@ -7,6 +7,7 @@
 // turn up the next day. The page after the sign-in decides ONCE whether to take it back
 // (`decideResume`); a page that does not resume it drops it.
 
+import { useEffect, type RefObject } from 'react';
 import { libraryAccount } from '../../../model/accountScope';
 
 const KEY = 'spx-gfx-ai-brief-carry';
@@ -72,4 +73,24 @@ export function takeResumedBrief(): string | null {
   const brief = resumed;
   resumed = null;
   return brief;
+}
+
+/**
+ * The step's half: note `brief` while signed out (null when signed in, so nothing is written), and
+ * when a resumed brief opened the step, put the cursor in the box with the section in view.
+ */
+export function useNoteBrief(
+  brief: string | null,
+  resumed: string | null,
+  box: RefObject<HTMLTextAreaElement | null>,
+  head: RefObject<HTMLElement | null>,
+): void {
+  useEffect(() => {
+    if (brief !== null) noteBrief(brief);
+  }, [brief]);
+  useEffect(() => {
+    if (!resumed) return;
+    box.current?.focus({ preventScroll: true });
+    head.current?.scrollIntoView({ block: 'start' });
+  }, [resumed, box, head]);
 }
