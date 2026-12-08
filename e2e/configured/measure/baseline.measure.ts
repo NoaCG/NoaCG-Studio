@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
 import { fakeBridge, seedSettings } from '../../_fakeBridge';
 import { openSecondProductionPage, readyOf, SERVICE_ROLE_KEY, SUPABASE_URL } from '../_helpers';
 import { answerPanel, pairPanel } from '../_panel';
@@ -904,6 +905,8 @@ test('autopublish', async ({ page, browser }) => {
   }, { id: fx.showId, cues: fx.cues.plain.slice(0, 5) });
   const slug = await outputSlugOf(page, fx.showId);
   await setAuto(autoOn);
+  /** MEASURE_PROFILE: stops the page's CPU profile and writes it, once. */
+  let stopProfile = async () => {};
   try {
     await page.evaluate((on) => (on ? sessionStorage.setItem('noacg-measure-publish-loop', '1') : sessionStorage.removeItem('noacg-measure-publish-loop')), loop);
     await page.evaluate((mode) => (mode ? sessionStorage.setItem('noacg-measure-edit-loop', mode) : sessionStorage.removeItem('noacg-measure-edit-loop')), editMode);
@@ -931,8 +934,20 @@ test('autopublish', async ({ page, browser }) => {
     await healthyOutput(out, fx.graphics);
     type W = { __noacgPublishWindows?: [number, number, string, number][]; __noacgPublishRunning?: number | null };
     if (loop) await expect.poll(() => page.evaluate(() => ((window as unknown as W).__noacgPublishWindows ?? []).length), { timeout: 120_000 }).toBeGreaterThan(0);
-    const cdpProf = process.env.MEASURE_PROFILE ? await page.context().newCDPSession(page) : null;
-    if (cdpProf) { await cdpProf.send('Profiler.enable'); await cdpProf.send('Profiler.setSamplingInterval', { interval: 200 }); await cdpProf.send('Profiler.start'); }
+    const profilePath = process.env.MEASURE_PROFILE;
+    if (profilePath) {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Profiler.enable');
+      await cdp.send('Profiler.setSamplingInterval', { interval: 200 });
+      await cdp.send('Profiler.start');
+      // Written on a failed run too: the slow run is the one worth reading.
+      stopProfile = async () => {
+        stopProfile = async () => {};
+        const { profile } = await cdp.send('Profiler.stop');
+        writeFileSync(profilePath, JSON.stringify(profile));
+        await cdp.detach();
+      };
+    }
     const toRan: number[] = [];
     const sentRows: Sample[] = [];
     const failures: string[] = [];
@@ -960,7 +975,7 @@ test('autopublish', async ({ page, browser }) => {
       await settle(page, 150, 20_000, SEND);
       await page.waitForTimeout(300);
     }
-    if (cdpProf) { const { profile } = await cdpProf.send('Profiler.stop'); (await import('node:fs')).writeFileSync(process.env.MEASURE_PROFILE!, JSON.stringify(profile)); }
+    await stopProfile();
     const windows = loop || editMode ? await page.evaluate(() => (window as unknown as W).__noacgPublishWindows ?? []) : [];
     const edits = editMode ? await page.evaluate(() => (window as unknown as { __noacgEdits?: number }).__noacgEdits ?? 0) : 0;
     const stateAfter = await stateOf();
@@ -981,6 +996,7 @@ test('autopublish', async ({ page, browser }) => {
       publishes: { n: windows.length, ms: summary(windows.map(([a, b]) => b - a)), longestStepMs: summary(windows.map((x) => x[3])), longestStepMaxMs: Math.max(0, ...windows.map((x) => x[3])), kinds: [...new Set(windows.map((x) => x[2]))] },
     });
   } finally {
+    await stopProfile().catch(() => undefined);
     await page.evaluate(() => { sessionStorage.removeItem('noacg-measure-publish-loop'); sessionStorage.removeItem('noacg-measure-edit-loop'); sessionStorage.removeItem('noacg-measure-edit-ms'); }).catch(() => undefined);
     await setAuto(false).catch(() => undefined);
     await setParts(false).catch(() => undefined);
