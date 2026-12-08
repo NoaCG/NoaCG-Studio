@@ -72,7 +72,7 @@
      order settles it. */
   .wz-header,
   .wz-wizard .wz-header { padding: 12px 14px; gap: 10px; }
-  /* The studio nav is pinned 11px down on desktop so every bar's doors line up (app-shell.css,
+  /* The studio nav is pinned 10px down on desktop so every bar's doors line up (app-shell.css,
      #765). A phone's bars wrap and pad differently, so here it centres on its row again. */
   .shell-nav { align-self: center; margin-top: 0; }
   /* THE RAIL LIES DOWN. A phone has no 216px of width to give a permanent column, so the

@@ -308,6 +308,20 @@ test('the Playout tab keeps its place while the header fills',async({page})=>{
   await holds('the server not answering');
 });
 
+test('signed in, Home keeps one top-bar row with the studio nav in it',async({page})=>{
+  // #765: the account control is the tallest thing on Home's bar (34px, a 36px pill above 1480)
+  // and grew the row, so every centred control sat a pixel below the studio nav, which is pinned
+  // where every studio bar puts it. Measured as e2e/configured/signed-in-ux.spec.ts measures it
+  // (one band of centres), on this file's stand-in account, so it runs without a local backend.
+  const b=backend();await account(page,b);
+  await page.goto('/app#/home');await expect(page.getByTestId('account-button')).toBeVisible({timeout:30_000});
+  for(const width of [1920,1520,1481,1440,1366,1280,1100]){
+    await page.setViewportSize({width,height:900});
+    const bands=await page.locator('.topbar').evaluate(bar=>new Set([...bar.children].map(c=>c.getBoundingClientRect()).filter(r=>r.width>0).map(r=>Math.round((r.top+r.bottom)/12))).size);
+    expect(bands,`${width}: the signed-in top bar is one row`).toBe(1);
+  }
+});
+
 test('Settings: "Use CasparCG in new productions" is one checkbox on the account',async({page})=>{
   const b=backend();b.defaults[A]=choice('obs');await account(page,b);await seed(page);
   await page.getByRole('button',{name:'Home',exact:true}).click();

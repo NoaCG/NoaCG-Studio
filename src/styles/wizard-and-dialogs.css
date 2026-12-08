@@ -70,7 +70,7 @@
    The step gains the 16px, which is the safe direction for e2e/wizard-entry-fit.spec.ts: it
    is more room at 1366x768 and 1440x900, and the 1280x500 window it requires to overflow
    still does. */
-.wz-wizard .wz-header { padding: 10px 16px; gap: 14px; --shell-nav-drop: 1px; }
+.wz-wizard .wz-header { padding: 10px 16px; gap: 14px; }
 /* The one control on BOTH bars. `.fb-open` asks for 12px (feedback.css) and lost to
    `.wz-wizard button`'s 15px above, so Feedback was 3px bigger here than on Home. Scoped to
    the header, so nothing else in the wizard changes; it is not the tallest child, so the

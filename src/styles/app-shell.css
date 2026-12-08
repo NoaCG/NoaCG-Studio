@@ -11,7 +11,6 @@
   align-items: center;
   gap: 14px;
   padding: 10px 16px;
-  --shell-nav-drop: 1px;
   background: var(--bg-2);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
@@ -20,6 +19,13 @@
 /* One row, always (>=1100px): no control shrinks or wraps mid-label — only the project name
    gives way, ellipsizing. The spacer keeps its flex:1 (higher specificity below). */
 .topbar > * { flex: 0 0 auto; }
+/* ONE ROW OF 32px, whoever is signed in (#765): the bar is 53px tall from the laptop width where
+   it stops wrapping. The signed-in account control is taller (34px, the 36px pill above 1480) and
+   used to grow the row, which moved every centred control a pixel down against the studio nav;
+   now it is centred into the padding instead. */
+@media (min-width: 1100px) {
+  .topbar { height: 53px; }
+}
 .topbar button { white-space: nowrap; }
 .topbar .tpl-name {
   color: var(--text-dim);
@@ -47,16 +53,19 @@
    one after it. e2e/wizard-shell.spec.ts measures all of this against both bars. */
 /* THE SAME PIXELS ON EVERY STUDIO BAR (#765, src/components/StudioNav.tsx): Home, the wizard, a
    production, the control page, the video shell and the editor. Each bar starts the nav 16px in
-   and 11px down from its own top edge. Down is ANCHORED rather than centred, because the bars are
-   not one height (the editor's grid row is 48px, a production's header 50px, Home's topbar 53px,
-   more signed in), and a centred nav would sit a pixel or two lower on each taller bar. Each bar
-   sets `--shell-nav-drop` beside its padding: 11px less its padding-top. A phone's bars wrap and
-   centre it again (mobile.css). e2e/studio-top-bars.spec.ts measures all six bars against Home's. */
+   and 10px down from its own top edge. Down is ANCHORED rather than centred, because the bars are
+   not one height (the editor's grid row is 48px, a production's header 50px, Home's topbar 53px),
+   and a centred nav would sit lower on each taller bar. The nav is one 32px row with or without
+   the wordmark, starting 10px down: Home's topbar and the wizard's header pad 10px, and a bar
+   with other padding sets `--shell-nav-drop` beside it (10px less its padding-top). A phone's
+   bars wrap and centre it again (mobile.css). e2e/studio-top-bars.spec.ts measures all six bars
+   against Home's. */
 .shell-nav {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   flex: 0 0 auto;
+  height: 32px;
   align-self: flex-start;
   margin-top: var(--shell-nav-drop, 0px);
 }

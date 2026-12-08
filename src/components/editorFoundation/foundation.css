@@ -36,8 +36,8 @@
   display: flex; align-items: center; gap: 8px; min-width: 0;
 }
 /* The studio nav where every studio bar puts it (src/styles/app-shell.css, #765): 16px in and
-   11px down, here 6px padding + 5px. A short window's 40px row cannot hold it there and it centres. */
-.ef-header { padding: 6px 12px 6px 16px; border-bottom: 1px solid var(--ef-border); --shell-nav-drop: 5px; }
+   10px down, here 6px padding + 4px. A short window's 40px row cannot hold it there and it centres. */
+.ef-header { padding: 6px 12px 6px 16px; border-bottom: 1px solid var(--ef-border); --shell-nav-drop: 4px; }
 .ef-brand { font-size: 18px; letter-spacing: -.8px; margin-right: 8px; }
 .ef-spacer { flex: 1; }
 .ef-document-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-left: 12px; }

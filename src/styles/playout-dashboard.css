@@ -76,10 +76,10 @@
   gap: 10px;
   flex: none;
   height: var(--pd-header-h, 50px);
-  /* 16px on the left and 11px down (no vertical padding), where the studio nav sits on every
+  /* 16px on the left and 10px down (no vertical padding), where the studio nav sits on every
      studio bar (app-shell.css, #765). */
   padding: 0 14px 0 16px;
-  --shell-nav-drop: 11px;
+  --shell-nav-drop: 10px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-2, #14161c);
   /* Not sticky: nothing scrolls under it any more. ■ All out, the panic control, stays one
