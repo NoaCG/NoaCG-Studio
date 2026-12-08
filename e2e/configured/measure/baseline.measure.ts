@@ -872,7 +872,9 @@ test('w3', async ({ page, browser }) => {
 // MEASURE_EDIT=cues|add|design makes the page edit the production (the last cue's text and values,
 // or a graphic added and removed) every MEASURE_EDIT_MS, default 5000; MEASURE_AUTO=0 runs that with
 // automatic updates off. A publish follows a sync pass that ends synced, so AC-4 is judged at a pace
-// where each pass ends before the next edit (owner, 2026-11-13).
+// where each pass ends before the next edit (owner, 2026-11-13). MEASURE_PROFILE=<file> writes a CPU
+// profile of the production page over the samples (`.cpuprofile`, for Chrome DevTools); profile an
+// unminified build (`vite build --minify false`) to read function names.
 test('autopublish', async ({ page, browser }) => {
   // The switch is a service-role write: only ever against a local stack.
   if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(SUPABASE_URL)) throw new Error('autopublish writes a switch: run it only against a local stack');
@@ -929,6 +931,8 @@ test('autopublish', async ({ page, browser }) => {
     await healthyOutput(out, fx.graphics);
     type W = { __noacgPublishWindows?: [number, number, string, number][]; __noacgPublishRunning?: number | null };
     if (loop) await expect.poll(() => page.evaluate(() => ((window as unknown as W).__noacgPublishWindows ?? []).length), { timeout: 120_000 }).toBeGreaterThan(0);
+    const cdpProf = process.env.MEASURE_PROFILE ? await page.context().newCDPSession(page) : null;
+    if (cdpProf) { await cdpProf.send('Profiler.enable'); await cdpProf.send('Profiler.setSamplingInterval', { interval: 200 }); await cdpProf.send('Profiler.start'); }
     const toRan: number[] = [];
     const sentRows: Sample[] = [];
     const failures: string[] = [];
@@ -956,6 +960,7 @@ test('autopublish', async ({ page, browser }) => {
       await settle(page, 150, 20_000, SEND);
       await page.waitForTimeout(300);
     }
+    if (cdpProf) { const { profile } = await cdpProf.send('Profiler.stop'); (await import('node:fs')).writeFileSync(process.env.MEASURE_PROFILE!, JSON.stringify(profile)); }
     const windows = loop || editMode ? await page.evaluate(() => (window as unknown as W).__noacgPublishWindows ?? []) : [];
     const edits = editMode ? await page.evaluate(() => (window as unknown as { __noacgEdits?: number }).__noacgEdits ?? 0) : 0;
     const stateAfter = await stateOf();

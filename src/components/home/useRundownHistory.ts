@@ -118,6 +118,10 @@ export function useRundownHistory(
     invalidate(RUNDOWN_CHANGED, matchesTyping(typing.current, now) ? now : null);
   const reconcile = () => {
     if (owner.current !== identity || queue.current.count) return;
+    // Nothing to judge the store against: no step, open group, kept slice or pending team save.
+    // Reading and copying the whole production here would only be thrown away, and it runs inside
+    // every write's own task, so a Take pressed meanwhile waited behind it (#2509).
+    if (!pendingTeam.current && !(group.current?.after ?? recorded())) return;
     const current = fresh();
     const now = current ? rundownSlice(current) : null;
     const pending = pendingTeam.current;

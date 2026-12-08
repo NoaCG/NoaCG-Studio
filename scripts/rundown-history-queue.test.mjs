@@ -19,6 +19,8 @@ function harness() {
     cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
   const recovery = deferred();
   const holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [], unsettled = new Set();
+  /** Whole-store reads (`loadShows`): each one parses every production in this browser. */
+  const reads = { count: 0 };
   /** What the held recovery writes once released, as `recoverPersonalCueDraft` answers it. */
   let recover = () => ({ settled: true });
   const put = next => {
@@ -44,7 +46,7 @@ function harness() {
       commitDurableReceipt: async receipt => (await receipt.hold) ?? null,
     },
     '../../model/shows': {
-      loadShows: () => structuredClone(shows),
+      loadShows: () => { reads.count += 1; return structuredClone(shows); },
       recoverPersonalCueDraft: async () => { await recovery.promise; return recover(); },
       restorePersonalRundown: async (_id, expected, replacement) => {
         const { show, refused } = history.replaceRundown(shows[0], expected, replacement);
@@ -83,7 +85,7 @@ function harness() {
     return { settled: true, change: { before: at(base), after: at(name) } };
   }; };
   return { hook, cue, key: id => history.cueFieldsKey(cue(id)), setName, recovers, recoversUnderLaterWrite, holds,
-    pause: () => events['noacg-account-authoring'](), notes, cancelled, rebases, recovery,
+    pause: () => events['noacg-account-authoring'](), dataChanged: () => events['spx-data-changed'](), reads, notes, cancelled, rebases, recovery,
     remove: id => () => { put([{ ...shows[0], cues: shows[0].cues.filter(c => c.id !== id) }]); return { shows, error: null }; },
     elsewhere: change => { shows = [change(structuredClone(shows[0]))]; } };
 }
@@ -339,4 +341,45 @@ test('a recovery waiting on a hide\'s save moves nothing once the editing sessio
   await h.hook.settle();
   assert.deepEqual(h.rebases, [], 'no base moves for a session that ended');
   assert.equal(await h.hook.restore('undo'), false, 'no step was recorded');
+});
+
+test('a store change with nothing to judge it against reads nothing, and one with a step still clears the history (#2509)', async () => {
+  const h = harness();
+  // Another writer edits a cue while this page holds no step, group or pending save: the write's
+  // own task must not also parse and copy the whole store here, a Take pressed meanwhile waits on it.
+  h.elsewhere(show => { show.cues[0].label = 'Edited elsewhere'; return show; });
+  h.reads.count = 0;
+  h.dataChanged();
+  assert.equal(h.reads.count, 0, 'no whole-store read with an empty history');
+  assert.ok(!h.notes.includes(history.RUNDOWN_CHANGED));
+  // With a recorded step the same kind of change is still read, found and reported.
+  assert.equal(await h.hook.write(() => h.setName('a', 'two')(h.key('a')), 'Edit cue'), true);
+  await h.hook.settle();
+  h.elsewhere(show => { show.cues[1].label = 'Edited elsewhere too'; return show; });
+  h.reads.count = 0;
+  h.dataChanged();
+  assert.ok(h.reads.count > 0, 'a recorded step is judged against the store');
+  assert.ok(h.notes.includes(history.RUNDOWN_CHANGED), 'the change elsewhere is reported and the history cleared');
+});
+
+test('with no step left but typing kept, a later change elsewhere is still read and reported (#2509)', async () => {
+  const h = harness();
+  h.hook.beginGroup('a:name', h.cue('a'));
+  assert.equal(await h.hook.writeDraft('a', h.setName('a', 'typed')), true);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  // A change elsewhere to another cue clears the history but keeps the typing on cue a: the
+  // history now holds no step, only the slice the typing is kept at.
+  h.elsewhere(show => { show.cues[1].label = 'Elsewhere one'; return show; });
+  h.dataChanged();
+  const reported = h.notes.filter(n => n === history.RUNDOWN_CHANGED).length;
+  assert.equal(reported, 1);
+  assert.equal(h.cancelled.length, 0, 'the typing is kept');
+  assert.equal(await h.hook.restore('undo'), false, 'no step is left');
+  // That kept slice is still something to judge against: the next change elsewhere is read.
+  h.elsewhere(show => { show.cues[1].label = 'Elsewhere two'; return show; });
+  h.reads.count = 0;
+  h.dataChanged();
+  assert.ok(h.reads.count > 0, 'the kept slice is judged against the store');
+  assert.equal(h.notes.filter(n => n === history.RUNDOWN_CHANGED).length, reported + 1, 'and the change is reported');
 });
