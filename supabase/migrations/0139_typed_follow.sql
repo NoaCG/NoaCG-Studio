@@ -1,4 +1,4 @@
--- live-path change: a new trigger on control_shows writes a typed update row when the tree moves a typed graphic's bound value; new functions control_typed_follow_write, control_typed_follow_ready and production_typed_fits; no column, signature, grant or policy of an existing object changes
+-- live-path change: two new triggers (control_shows after a tree write, control_events after a command) write a typed update row for a typed graphic the page handed to the server; a new table production_typed_follows and new functions control_typed_follow_write, control_typed_follow_values, control_typed_follow_ready and production_typed_fits; no existing function, column, grant or policy changes
 --
 -- THE SERVER FOLLOWS A TYPED OGRAF GRAPHIC ON AIR (#3085, the second option in #1760).
 --
@@ -6,38 +6,51 @@
 -- control_data_apply for the API, an operator press, the tick and a source report, and Resume)
 -- writes each bound field's new text as an update row. A graphic airing typed data takes none of
 -- that text (model/ografTyped.ts `typedOutputGate`), so until now the production page whose own
--- command aired it sent the typed update itself (src/control/typedFollow.ts). A closed page left
--- air on the last value until someone pressed Take or Update.
+-- command aired it sent the typed update itself (src/control/typedFollow.ts), and a closed page
+-- left air on the last value until someone pressed Take or Update.
 --
--- Here the database writes that typed update, so any page or none can be open:
+-- Here the database writes that typed update, so any page or none can be open.
 --
--- - WHICH GRAPHICS. Only a graphic whose last typed values command carries `follow` (v1): the page
---   puts it there when it took or updated the cue on a published production and this migration
---   answered its boot probe (control_typed_follow_ready). `follow.nodes` holds, per bound field, the
---   field's declared schema node as the page read it from the graphic's manifest. A command
---   without `follow` (an older page, a page booted before this applied) is followed by its page as
---   before, never here; one with it is followed here, never by a page. So exactly one writer per
---   command, read off the log by both sides.
--- - WHAT IS ON AIR. The graphic's newest row that changes typed air, by the page's own rule
---   (src/control/airState.ts `typedAfter`): a typed update airs its envelope, a stop or an
---   operator's native update ends it, a data road's native update (`src`) leaves it.
--- - THE CAPABILITY. The page checked at that command that every output it saw reads typed data.
---   Here, a renderer report written after that command that does not carry the typed state says an
---   output did not read it (an older output, or one that refused it): nothing is written.
--- - THE VALUES. The envelope on air with each field in `follow.nodes` that is bound now replaced by
---   the value at its path in the NEW tree, when that path holds something; a value its node refuses
---   writes nothing for that graphic (the page refuses the whole send the same way); unchanged
---   values write nothing; a typed member over 64 KiB writes nothing.
--- - NEVER AN OLDER TREE. The trigger runs inside the writer's own update of the row, which holds the
---   row lock, and reads NEW.data: the tree as it is committed.
--- - NATIVE UNCHANGED. No native function is replaced. The trigger adds its rows only within the
---   log's 50-per-5-s cap after the writer's own native rows, carries `src: 'follow'` (a data road's
---   row: the quiet window and the API's ingest budget do not count it), and catches any error of
---   its own, so a native write never fails or changes because of it.
+-- WHO FOLLOWS. Only a graphic whose last typed values command carries `follow` (v1). The page puts
+-- it there on a Take or an Update of a published production once this migration answered its probe
+-- (control_typed_follow_ready). `follow.nodes` holds, per bound field, the field's declared schema
+-- node as the page read it from the graphic's manifest. A command without `follow` (an older page,
+-- a page that probed before this applied) is followed by its page as before and never here; one
+-- with it is followed here and by no page. Both sides read that off the log, so each command has
+-- exactly one writer.
 --
--- Revert: drop trigger control_shows_typed_follow on public.control_shows, then the three functions.
--- Pages that probed true then send `follow` to a database that ignores it: nobody follows until
--- they reload (the probe then answers false and the page follows again).
+-- WHAT IS ON AIR. The graphic's newest row that changes typed air, by the page's rule
+-- (src/control/airState.ts `typedAfter`): a typed update airs its envelope, a stop or an operator's
+-- native update ends it, a data road's native update (`src`) leaves it. That row is read under the
+-- command head's lock (control_heads, FOR UPDATE, the lock every command takes to be numbered), so
+-- a Take, an Update or an Out committed meanwhile is always seen: a follow row never lands on top
+-- of a newer command.
+--
+-- WHEN. After every write of the tree (`control_shows.data`), and once after a marked command
+-- lands, so a Take the page made from a tree a moment old is put right at once. A graphic the
+-- server follows is listed in production_typed_follows (a hint kept beside the log, never the truth:
+-- the log is read every time). A production with none listed costs one index lookup per tree write.
+--
+-- THE VALUES. The envelope on air with each field of `follow.nodes` that is bound now taking the
+-- value at its path in the tree as it is (NEW.data, under the writer's row lock: never an older
+-- tree), when that path holds something. A value its node refuses writes nothing for that graphic,
+-- as the page refuses the whole send; unchanged values, or a typed member over 64 KiB, write
+-- nothing. The refusal still shows on an open page (typedFollow.ts).
+--
+-- THE CAPABILITY. The page checked at the command that every output it saw reads typed data. Here,
+-- a renderer report that has read past that command (its `seq`) without the typed state says an
+-- output did not take it (an older output, or one that refused it): nothing is written.
+--
+-- NATIVE UNCHANGED. No native function is replaced. A follow row carries `src: 'follow'` (a data
+-- road's row: the quiet window and the API's ingest budget do not count it) and is written only
+-- within the log's 50-per-5-s cap left after the writer's own native rows. Every error of its own
+-- is caught, its lock wait is 250 ms (as the frame's), and a write that does not reach a listed
+-- graphic does nothing but the lookup.
+--
+-- Revert: drop the triggers control_shows_typed_follow and control_events_typed_follow, then the
+-- table and the four functions. Pages that probed true then send `follow` to a database that
+-- ignores it: such a graphic is followed by nobody until a page reloads (its probe then answers
+-- false and the page follows again).
 
 set lock_timeout = '100ms';
 set statement_timeout = '10s';
@@ -121,3 +134,325 @@ begin
 end $$;
 revoke execute on function public.production_typed_fits(jsonb, jsonb, integer) from public, anon, authenticated;
 grant execute on function public.production_typed_fits(jsonb, jsonb, integer) to service_role;
+
+-- ── 2. The envelope a follow sends, or null ────────────────────────────────────────────────────
+-- The twin of the page's `typedForSend` over the envelope on air (control/typedSend.ts): `p_msg` is
+-- the row that aired it, `p_bound` the graphic's bindings now (field -> path). Null: not a marked
+-- values envelope, a bound value its node refuses, nothing changed, or over 64 KiB.
+create or replace function public.control_typed_follow_values(p_msg jsonb, p_tree jsonb, p_bound jsonb)
+returns jsonb language plpgsql immutable set search_path = '' as $$
+declare
+  v_env jsonb := p_msg->'typed';
+  v_nodes jsonb := p_msg->'follow'->'nodes';
+  v_values jsonb;
+  v_field text;
+  v_node jsonb;
+  v_path text;
+  v_value jsonb;
+begin
+  if p_msg->>'t' is distinct from 'update' or jsonb_typeof(v_env) is distinct from 'object'
+     or v_env->'v' is distinct from '1'::jsonb or v_env->>'kind' is distinct from 'values'
+     or jsonb_typeof(v_env->'values') is distinct from 'object'
+     or p_msg->'follow'->'v' is distinct from '1'::jsonb or jsonb_typeof(v_nodes) is distinct from 'object' then
+    return null;
+  end if;
+  v_values := v_env->'values';
+  for v_field, v_node in select n.key, n.value from jsonb_each(v_nodes) n loop
+    v_path := case when jsonb_typeof(p_bound) = 'object' and jsonb_typeof(p_bound->v_field) = 'string' then p_bound->>v_field end;
+    if v_path is null or v_path = '' then continue; end if;
+    -- A path that holds nothing yet writes nothing: the value on air stays (0048's rule).
+    v_value := p_tree #> string_to_array(v_path, '.');
+    if v_value is null then continue; end if;
+    if not public.production_typed_fits(v_node, v_value) then return null; end if;
+    v_values := jsonb_set(v_values, array[v_field], v_value, true);
+  end loop;
+  if v_values = v_env->'values' then return null; end if;
+  v_env := jsonb_set(v_env, '{values}', v_values);
+  -- The page's TYPED_MAX_SEND_BYTES, measured on jsonb's text (a little longer than the page's).
+  if octet_length(v_env::text) > 65536 then return null; end if;
+  return v_env;
+end $$;
+revoke execute on function public.control_typed_follow_values(jsonb, jsonb, jsonb) from public, anon, authenticated;
+grant execute on function public.control_typed_follow_values(jsonb, jsonb, jsonb) to service_role;
+
+-- ── 3. The graphics the server follows, per production ─────────────────────────────────────────
+-- A hint beside the log: the newest marked row known per graphic. Every follow reads the log from
+-- there and drops the graphic once a stop, an operator's native update or an unmarked typed
+-- update ended it. Only this file's functions touch it. Its key to control_shows is added in the
+-- tail (section 7), since it locks control_shows.
+create table if not exists public.production_typed_follows (
+  show_id uuid not null,
+  graphic text not null,
+  event_id bigint not null,
+  primary key (show_id, graphic)
+);
+alter table public.production_typed_follows enable row level security;
+revoke all on table public.production_typed_follows from public, anon, authenticated;
+grant all on table public.production_typed_follows to service_role;
+
+-- ── 4. The follow ──────────────────────────────────────────────────────────────────────────────
+-- Writes the typed rows the production's listed graphics owe, and answers how many. `p_graphic`
+-- narrows it to one graphic (the check after a marked command); `p_native` is how many native rows
+-- the calling write adds after this (they come first in the cap). Never raises: a failure writes
+-- nothing of its own and leaves the caller's write as it was.
+create or replace function public.control_typed_follow_write(p_show uuid, p_graphic text, p_native integer)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  v_lock text := current_setting('lock_timeout');
+  v_tree jsonb;
+  v_bindings jsonb;
+  v_live jsonb;
+  v_follow record;
+  v_base record;
+  v_report jsonb;
+  v_env jsonb;
+  v_recent integer;
+  v_written integer := 0;
+  v_id bigint;
+begin
+  if not exists (select 1 from public.production_typed_follows f where f.show_id = p_show
+                 and (p_graphic is null or f.graphic = p_graphic)) then
+    return 0;
+  end if;
+  begin
+    -- The head first, as every command takes it: whatever committed before is in the log below.
+    perform set_config('lock_timeout', '250ms', true);
+    select h.live into v_live from public.control_heads h where h.show_id = p_show for update;
+    if not found then
+      perform set_config('lock_timeout', v_lock, true);
+      return 0;
+    end if;
+    select s.data, s.bindings into v_tree, v_bindings from public.control_shows s where s.id = p_show;
+    -- The cap as a send counts it (0130): the last 51 command rows, renderer reports aside.
+    select count(*) into v_recent
+      from (select e.created_at from public.control_events e
+             where e.show_id = p_show and e.msg->>'t' is distinct from 'live'
+             order by e.id desc limit 51) t
+     where t.created_at > now() - interval '5 seconds';
+    v_recent := v_recent + greatest(coalesce(p_native, 0), 0);
+    for v_follow in
+      select f.graphic, f.event_id from public.production_typed_follows f
+       where f.show_id = p_show and (p_graphic is null or f.graphic = p_graphic)
+       order by f.graphic
+    loop
+      select e.id, e.seq, e.msg into v_base
+        from public.control_events e
+       where e.show_id = p_show and e.id >= v_follow.event_id and e.graphic = v_follow.graphic
+         and (e.msg->>'t' = 'stop' or (e.msg->>'t' = 'update' and (e.msg ? 'typed' or not e.msg ? 'src')))
+       order by e.id desc
+       limit 1;
+      if v_base.id is null or v_base.msg->>'t' is distinct from 'update'
+         or v_base.msg->'follow'->'v' is distinct from '1'::jsonb or v_base.msg->'typed'->>'kind' is distinct from 'values' then
+        -- Ended, or handed back to a page: nothing to follow until the next marked command.
+        delete from public.production_typed_follows f where f.show_id = p_show and f.graphic = v_follow.graphic;
+        continue;
+      end if;
+      if v_base.id <> v_follow.event_id then
+        update public.production_typed_follows f set event_id = v_base.id
+         where f.show_id = p_show and f.graphic = v_follow.graphic;
+      end if;
+      -- An output that read past this command and does not say it airs typed data did not take it.
+      v_report := v_live->v_follow.graphic;
+      if jsonb_typeof(v_report->'seq') = 'number' and v_base.seq is not null
+         and (v_report->>'seq')::bigint >= v_base.seq and not coalesce(v_report->'state' ? 'typed', false) then
+        continue;
+      end if;
+      v_env := public.control_typed_follow_values(v_base.msg, v_tree, v_bindings->v_follow.graphic);
+      if v_env is null then continue; end if;
+      if v_recent + 1 > 50 then exit; end if;
+      insert into public.control_events (show_id, graphic, msg)
+        values (p_show, v_follow.graphic,
+                jsonb_build_object('t', 'update', 'data', '{}'::jsonb, 'typed', v_env, 'follow', v_base.msg->'follow', 'src', 'follow'))
+        returning public.control_events.id into v_id;
+      update public.production_typed_follows f set event_id = v_id
+       where f.show_id = p_show and f.graphic = v_follow.graphic;
+      v_recent := v_recent + 1;
+      v_written := v_written + 1;
+    end loop;
+    perform set_config('lock_timeout', v_lock, true);
+    return v_written;
+  exception when others then
+    -- The subtransaction's writes and its lock_timeout are undone with it.
+    return 0;
+  end;
+end $$;
+revoke execute on function public.control_typed_follow_write(uuid, text, integer) from public, anon, authenticated;
+grant execute on function public.control_typed_follow_write(uuid, text, integer) to service_role;
+
+-- After a write of the tree: the listed graphics follow it, after the writer's own native rows in
+-- the cap (0100's diff, the count the writer checked).
+create or replace function public.control_typed_follow_tree()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if exists (select 1 from public.production_typed_follows f where f.show_id = new.id) then
+    perform public.control_typed_follow_write(new.id, null,
+      (select count(*)::integer from jsonb_object_keys(public.production_data_changes(new.data, old.data, new.bindings))));
+  end if;
+  return null;
+end $$;
+revoke execute on function public.control_typed_follow_tree() from public, anon, authenticated;
+
+-- After a statement of commands: each marked typed update from a page lists its graphic, and is
+-- checked once against the tree as it is now. Runs after control_events_frame (trigger names sort),
+-- so the frame of the command goes out before any follow row of it.
+create or replace function public.control_typed_follow_marked()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_row record;
+begin
+  for v_row in
+    select f.show_id, f.graphic, max(f.id) as id from fresh f
+     where f.msg->>'t' = 'update' and f.msg ? 'follow' and f.msg ? 'typed' and not f.msg ? 'src'
+     group by f.show_id, f.graphic
+  loop
+    begin
+      insert into public.production_typed_follows as t (show_id, graphic, event_id)
+        values (v_row.show_id, v_row.graphic, v_row.id)
+        on conflict (show_id, graphic) do update set event_id = greatest(t.event_id, excluded.event_id);
+      perform public.control_typed_follow_write(v_row.show_id, v_row.graphic, 0);
+    exception when others then
+      null; -- the command is written; its graphic is followed from the next tree write
+    end;
+  end loop;
+  return null;
+end $$;
+revoke execute on function public.control_typed_follow_marked() from public, anon, authenticated;
+
+-- ── 5. The page's probe ────────────────────────────────────────────────────────────────────────
+-- 1: this database follows marked typed commands. A page that cannot call it (this file not
+-- applied) marks nothing and follows its own commands as before.
+create or replace function public.control_typed_follow_ready()
+returns integer language sql immutable set search_path = '' as $$ select 1 $$;
+revoke execute on function public.control_typed_follow_ready() from public;
+grant execute on function public.control_typed_follow_ready() to anon, authenticated, service_role;
+
+-- ── 6. Prove it, or refuse to apply: CALL every body ───────────────────────────────────────────
+do $$
+declare
+  v_role text := current_user;
+  v_owner uuid;
+  v_show uuid := gen_random_uuid();
+  v_take jsonb := '{"t":"update","data":{},"typed":{"v":1,"kind":"values","standard":"c","schema":"s","values":{"f0":"Anna","f1":1}},"follow":{"v":1,"nodes":{"f1":{"type":"integer","minimum":0}}}}';
+  v_id bigint;
+  v_n integer;
+  v_got jsonb;
+begin
+  -- (a) The value check, the page's validateTyped one node at a time.
+  if not (public.production_typed_fits('{"type":"integer","minimum":0,"maximum":9}', '3')
+          and public.production_typed_fits('{"type":"number","multipleOf":0.1}', '0.3')
+          and public.production_typed_fits('{"type":"string","maxLength":3}', '"äöü"')
+          and public.production_typed_fits('{"type":"string","enum":["a","b"]}', '"b"')
+          and public.production_typed_fits('{"type":"string","colour":"rrggbb"}', '"#00ff7f"')
+          and public.production_typed_fits('{"type":"array","maxItems":2,"items":{"type":"number"}}', '[1,2]')
+          and public.production_typed_fits('{"type":"object","closed":true,"properties":[{"key":"a","required":true,"node":{"type":"boolean"}}]}', '{"a":true}')
+          and public.production_typed_fits('{"type":"integer"}', '2.0')) then
+    raise exception '0139 self-check failed: a value that fits its node was refused';
+  end if;
+  if public.production_typed_fits('{"type":"integer"}', '"3"')
+     or public.production_typed_fits('{"type":"integer"}', '2.5')
+     or public.production_typed_fits('{"type":"integer","minimum":0}', '-1')
+     or public.production_typed_fits('{"type":"number","exclusiveMaximum":1}', '1')
+     or public.production_typed_fits('{"type":"string","maxLength":2}', '"äöü"')
+     or public.production_typed_fits('{"type":"string","enum":["a"]}', '"b"')
+     or public.production_typed_fits('{"type":"string","colour":"rrggbb"}', '"#00FF7F"')
+     or public.production_typed_fits('{"type":"array","items":{"type":"number"}}', '[1,"2"]')
+     or public.production_typed_fits('{"type":"array","minItems":2}', '[1]')
+     or public.production_typed_fits('{"type":"object","properties":[{"key":"a","required":true,"node":{"type":"boolean"}}]}', '{}')
+     or public.production_typed_fits('{"type":"object","closed":true,"properties":[]}', '{"x":1}')
+     or public.production_typed_fits('{"type":"object","properties":[{"key":"a","required":false,"node":{"type":"boolean"}}]}', '{"a":null}')
+     or public.production_typed_fits('{"type":"unsupported"}', '1')
+     or public.production_typed_fits('{"type":"string"}', 'null') then
+    raise exception '0139 self-check failed: a value that does not fit its node was taken';
+  end if;
+
+  -- (b) The envelope: a bound value over the one on air; a missing path keeps it; unchanged,
+  --     unmarked, refused and unbound write nothing.
+  v_got := public.control_typed_follow_values(v_take, '{"m":{"s":4}}', '{"f1":"m.s"}');
+  if v_got is distinct from '{"v":1,"kind":"values","standard":"c","schema":"s","values":{"f0":"Anna","f1":4}}'::jsonb then
+    raise exception '0139 self-check failed: the follow envelope was %', v_got;
+  end if;
+  if public.control_typed_follow_values(v_take, '{"m":{}}', '{"f1":"m.s"}') is not null
+     or public.control_typed_follow_values(v_take, '{"m":{"s":1}}', '{"f1":"m.s"}') is not null
+     or public.control_typed_follow_values(v_take - 'follow', '{"m":{"s":4}}', '{"f1":"m.s"}') is not null
+     or public.control_typed_follow_values(v_take, '{"m":{"s":-4}}', '{"f1":"m.s"}') is not null
+     or public.control_typed_follow_values(v_take, '{"m":{"s":4}}', '{}') is not null then
+    raise exception '0139 self-check failed: a follow that owes nothing wrote';
+  end if;
+
+  -- (c) The grants: the probe is a client's, everything else is not.
+  if not has_function_privilege('anon', 'public.control_typed_follow_ready()', 'execute')
+     or has_function_privilege('anon', 'public.control_typed_follow_write(uuid,text,integer)', 'execute')
+     or has_function_privilege('authenticated', 'public.control_typed_follow_write(uuid,text,integer)', 'execute')
+     or has_function_privilege('anon', 'public.production_typed_fits(jsonb,jsonb,integer)', 'execute')
+     or has_table_privilege('anon', 'public.production_typed_follows', 'select')
+     or has_table_privilege('authenticated', 'public.production_typed_follows', 'select') then
+    raise exception '0139 self-check failed: the grants are not as declared';
+  end if;
+
+  -- (d) The follow on a throwaway production: a marked Take, a bound move, an output that did not
+  --     read it, then an Out. Every row is undone by the passing raise.
+  select u.id into v_owner from auth.users u limit 1;
+  if v_owner is null then
+    raise notice '0139 self-check skipped the call: no account on this instance to own a throwaway production';
+    return;
+  end if;
+  begin
+    insert into public.control_shows (id, owner_id, title, data, bindings)
+      values (v_show, v_owner, '0139 self-check', '{"m":{"s":1}}'::jsonb, '{"Hair":{"f1":"m.s"}}'::jsonb);
+    insert into public.control_heads (show_id) values (v_show);
+    insert into public.control_events (show_id, graphic, msg) values (v_show, 'Hair', v_take) returning id into v_id;
+    insert into public.production_typed_follows (show_id, graphic, event_id) values (v_show, 'Hair', v_id);
+    -- Nothing moved: nothing written.
+    if public.control_typed_follow_write(v_show, null, 0) <> 0 then
+      raise exception '0139 self-check failed: a follow wrote with nothing moved';
+    end if;
+    -- The tree moves: one typed row, with the newest value, marked as a data road's.
+    update public.control_shows s set data = '{"m":{"s":6}}'::jsonb where s.id = v_show;
+    v_n := public.control_typed_follow_write(v_show, null, 0);
+    select e.msg into v_got from public.control_events e where e.show_id = v_show order by e.id desc limit 1;
+    if v_n <> 1 or v_got->'typed'->'values' is distinct from '{"f0":"Anna","f1":6}'::jsonb
+       or v_got->>'src' is distinct from 'follow' or v_got->'follow' is distinct from v_take->'follow' then
+      raise exception '0139 self-check failed: the follow row was % (% rows)', v_got, v_n;
+    end if;
+    -- An output that read past it and does not air typed data: nothing.
+    update public.control_heads h set live = jsonb_build_object('Hair', jsonb_build_object('seq', h.seq, 'state', '{}'::jsonb))
+     where h.show_id = v_show;
+    update public.control_shows s set data = '{"m":{"s":7}}'::jsonb where s.id = v_show;
+    if public.control_typed_follow_write(v_show, null, 0) <> 0 then
+      raise exception '0139 self-check failed: a follow wrote to an output that does not read typed data';
+    end if;
+    -- It says it airs typed data: the follow writes again. Then an Out ends it.
+    update public.control_heads h set live = jsonb_build_object('Hair', jsonb_build_object('seq', h.seq, 'state', '{"typed":{}}'::jsonb))
+     where h.show_id = v_show;
+    if public.control_typed_follow_write(v_show, null, 0) <> 1 then
+      raise exception '0139 self-check failed: a follow did not write for an output that reads typed data';
+    end if;
+    insert into public.control_events (show_id, graphic, msg) values (v_show, 'Hair', '{"t":"stop"}');
+    update public.control_shows s set data = '{"m":{"s":8}}'::jsonb where s.id = v_show;
+    v_n := public.control_typed_follow_write(v_show, null, 0);
+    if v_n <> 0 or exists (select 1 from public.production_typed_follows f where f.show_id = v_show) then
+      raise exception '0139 self-check failed: a follow wrote after an Out';
+    end if;
+    raise exception '0139 self-check passed';
+  exception when others then
+    execute format('set local role %I', v_role);
+    if sqlerrm <> '0139 self-check passed' then raise; end if;
+  end;
+end $$;
+
+-- ── 7. The tail: the table's key and the two triggers, one statement on each live table ───────
+set lock_timeout = '40ms';
+set statement_timeout = '55ms';
+alter table public.production_typed_follows
+  add constraint production_typed_follows_show_id_fkey foreign key (show_id)
+  references public.control_shows (id) on delete cascade not valid;
+create trigger control_shows_typed_follow
+  after update of data on public.control_shows
+  for each row when (old.data is distinct from new.data)
+  execute function public.control_typed_follow_tree();
+create trigger control_events_typed_follow
+  after insert on public.control_events
+  referencing new table as fresh
+  for each statement execute function public.control_typed_follow_marked();
+-- The CLI's ledger insert runs under the last setting.
+set statement_timeout = '30ms';
