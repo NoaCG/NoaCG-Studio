@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { realignStaleMain } from './stale-main.mjs';
+import { reattachMainIfSafe } from './reattach-main.mjs';
 
 const run = (cwd, ...args) => {
   const res = spawnSync('git', args, { cwd, encoding: 'utf8', windowsHide: true });
@@ -162,7 +163,7 @@ test('a dirty checkout holding main is never touched, and neither is a held main
     writeFileSync(join(primary, 'package-lock.json'), '{"v":"edited"}\n');
     assert.equal(
       realignStaleMain(primary, { source: 'startup' }),
-      `Main: local main at ${was.slice(0, 8)} is behind origin/main, but the checkout holding it (${primary}) has uncommitted changes, so it was left as it is. Compare against origin/main, not main.`,
+      `Main: local main at ${was.slice(0, 8)} is behind origin/main, but the primary checkout (${primary}) has uncommitted changes, so it was left as it is. Compare against origin/main, not main.`,
     );
     assert.equal(run(primary, 'rev-parse', 'main'), was);
     assert.equal(run(primary, 'status', '--porcelain'), 'M package-lock.json');
@@ -205,6 +206,31 @@ test('a detached primary at the old main is told its lockfile will change once i
     run(origin, 'commit', '-q', '-am', 'three');
     run(primary, 'checkout', '-q', '--detach');
     assert.match(realignStaleMain(primary, { source: 'startup' }), /was moved to \w{8}\. package-lock\.json changed: run npm ci before building\.$/);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('a clean primary detached at an unrelated main ends on main at origin/main after the reattach', () => {
+  // The session-start order: realign, then reattach. The detached tip is reachable only from the
+  // backup ref once main moves, so the reattach alone would refuse it as unique work.
+  const { base, primary, tip } = clone();
+  try {
+    run(primary, 'checkout', '-q', '--orphan', 'old');
+    writeFileSync(join(primary, 'package-lock.json'), '{"v":0}\n');
+    run(primary, 'add', '.');
+    run(primary, 'commit', '-q', '-m', 'old root');
+    run(primary, 'branch', '-f', 'main', 'old');
+    run(primary, 'checkout', '-q', '--detach', 'main');
+    run(primary, 'branch', '-D', 'old');
+    const old = run(primary, 'rev-parse', 'main');
+
+    const line = realignStaleMain(primary, { source: 'startup' });
+    assert.match(line, /shared no history with origin\/main, so it was saved as refs\/backup\/.* package-lock\.json changed: run npm ci before building\.$/);
+    reattachMainIfSafe(primary);
+    assert.equal(run(primary, 'symbolic-ref', '--short', 'HEAD'), 'main');
+    assert.equal(run(primary, 'rev-parse', 'HEAD'), tip);
+    assert.match(backups(primary), new RegExp(`${old}$`));
   } finally {
     rmSync(base, { recursive: true, force: true });
   }
