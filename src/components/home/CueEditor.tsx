@@ -804,7 +804,7 @@ function CueConnectReview({
           {content?.problems.map((p) => (
             <p key={p} className="status-warn">{p}</p>
           ))}
-          <table className="hint" data-testid="cue-connect-map">
+          <table className="hint pd-connect-map" data-testid="cue-connect-map">
             <tbody>
               {mapping.map((row) => {
                 // A list field reading one of the sample's lists picks its columns on a line of its own.
@@ -832,7 +832,7 @@ function CueConnectReview({
                       >
                         <option value="">Not connected</option>
                         {row.current !== null && !options.some((o) => o.path === row.current) && (
-                          <option value={row.current}>Keep: {row.current}</option>
+                          <option value={row.current}>Keep: {pathWords(row.current)}</option>
                         )}
                         {options.map((o) => (
                           <option key={o.path} value={o.path}>
@@ -841,32 +841,32 @@ function CueConnectReview({
                         ))}
                       </select>
                     )}
-                  </td>
-                  <td className="muted">
-                    {repairs.has(row.fieldId) && path === row.current ? (
-                      <span className="status-warn" data-testid={`cue-connect-repair-${row.fieldId}`}>not in the sample: pick another</span>
-                    ) : problem ? (
-                      <span className="status-warn">{problem}</span>
-                    ) : row.status === 'ambiguous'
-                      ? 'several match: pick one'
-                      : row.current !== null && row.path !== null && row.current !== row.path && path === row.current
-                        ? 'connected elsewhere: pick to replace'
-                        : value === null
-                          ? projection ? 'no value in the sample' : 'its other fields need it in another form: it would hold'
-                          : value !== undefined
-                          ? value.split('\n')[0]
-                          : row.status === 'unmatched'
-                            ? 'no match'
-                            : ''}
-                    {waitsForChange(row.fieldId, path) && (
-                      <span className="status-warn" data-testid={`cue-connect-next-change-${row.fieldId}`}> · on air at the provider’s next change</span>
-                    )}
+                    <span className="muted pd-connect-note">
+                      {repairs.has(row.fieldId) && path === row.current ? (
+                        <span className="status-warn" data-testid={`cue-connect-repair-${row.fieldId}`}>not in the sample: pick another</span>
+                      ) : problem ? (
+                        <span className="status-warn">{problem}</span>
+                      ) : row.status === 'ambiguous'
+                        ? 'several match: pick one'
+                        : row.current !== null && row.path !== null && row.current !== row.path && path === row.current
+                          ? 'connected elsewhere: pick to replace'
+                          : value === null
+                            ? projection ? 'no value in the sample' : 'its other fields need it in another form: it would hold'
+                            : value !== undefined
+                            ? value.split('\n')[0]
+                            : row.status === 'unmatched'
+                              ? 'no match'
+                              : ''}
+                      {waitsForChange(row.fieldId, path) && (
+                        <span className="status-warn" data-testid={`cue-connect-next-change-${row.fieldId}`}> · on air at the provider’s next change</span>
+                      )}
+                    </span>
                   </td>
                 </tr>,
                 list && (
                   <tr key={`${row.fieldId}-columns`}>
                     <td />
-                    <td colSpan={2}>
+                    <td>
                       <ConnectorColumns
                         fieldId={row.fieldId}
                         collection={list}
@@ -938,6 +938,15 @@ function CueConnectReview({
     </>
   );
 }
+
+/** A connected path in the review's own words: the keys after its source, as the offers name
+ *  them ("guest name", never `external.<id>.guest.name`). */
+function pathWords(path: string): string {
+  const keys = path.split('.');
+  const from = SOURCE_KIND.test(keys[0]) ? 2 : isApiPath(path) ? 1 : 0;
+  return keys.slice(from).join(' ').replace(/[_-]+/g, ' ').trim() || path;
+}
+const SOURCE_KIND = /^(sheet|feed|file|external)$/;
 
 /** A connector list's columns: one pick per cell a row of the list carries, from the records' keys. */
 function ConnectorColumns({

@@ -1234,6 +1234,14 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-connect-link { flex-wrap: wrap; gap: 8px; align-items: center; }
 .pd-connect-link input { flex: 1 1 100%; }
 .pd-connect-other { border-top: 1px solid var(--border); padding-top: 8px; }
+/* The review's matches: field | pick with its note under it. Fixed columns, so a long note can
+   never squeeze a pick down to a few letters (#1690). */
+.pd-connect-map { table-layout: fixed; width: 100%; border-collapse: collapse; }
+.pd-connect-map td { vertical-align: top; padding: 2px 0; overflow-wrap: anywhere; }
+.pd-connect-map td:first-child { width: 30%; padding-right: 8px; }
+.pd-connect-note { display: block; }
+.pd-connect-columns { display: flex; flex-wrap: wrap; gap: 4px; }
+.pd-connect-columns select { width: auto; max-width: 100%; }
 /* The menu's verbs are flat (.lib-menu button); its one primary keeps the app's primary fill. */
 .pd-connect-host .lib-menu button.primary { background: var(--accent); border-color: var(--accent); color: var(--void); }
 .pd-connect-host .lib-menu button.primary:disabled { opacity: 0.45; }

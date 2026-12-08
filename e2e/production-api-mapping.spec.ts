@@ -1,6 +1,6 @@
 // covers: src/control/connectorReview.ts, src/components/home/CueEditor.tsx, src/export/spxLeftBehind.ts
 // covers: src/control/sourceMapping.ts, src/model/shows.ts
-// covers: src/control/jsonSource.ts, src/components/home/SourcesLine.tsx
+// covers: src/control/jsonSource.ts, src/components/home/SourcesLine.tsx, src/styles/playout-dashboard.css
 // covers: src/control/bracketAdapter.ts
 //
 // SAMPLE-BASED API MAPPING IN CONNECT DATA (docs/work-specs/playout-api-mapping/spec.md, E5.2;
@@ -244,11 +244,15 @@ test('save, reload and reconnect keep the recipe; a changed schema asks for repa
   await review.getByTestId('cue-connect-cancel').click();
 
   // ── The provider renames a key: the field is marked for repair and stays connected. ──
-  hosted.sample = { ...GUESTS('Aino Virtanen', 'x'), guest: { full_name: 'Aino Virtanen', position: 'Mayor of Espoo' } };
+  hosted.sample = { ...GUESTS('Aino Virtanen', 'x'), guest: { full_name: 'Aino Virtanen', position: 'Mayor of Espoo and chair of the Uusimaa regional council' } };
   review = await reuseConnector(page);
   await expect(review.getByTestId('cue-connect-repair-f0')).toHaveText('not in the sample: pick another');
   await expect(review.getByTestId('cue-connect-summary')).toContainText('1 needs attention');
   await expect(review.getByTestId('cue-connect-pick-f0')).toHaveValue(`external.${id}.guest.name`);
+  // The kept connection reads in the review's own words, never as a data path (#1690).
+  await expect(review.getByTestId('cue-connect-pick-f0').locator('option:checked')).toHaveText('Keep: guest name');
+  // At the default page width every pick shows its whole choice, and no column is cut short.
+  expect(await clipped(review)).toEqual([]);
   // Connect with no pick changes nothing: no silent retarget.
   await review.getByTestId('cue-connect-confirm').click();
   await expect(review).toBeHidden();
@@ -339,6 +343,25 @@ test('save, reload and reconnect keep the recipe; a changed schema asks for repa
 
 const preview = (page: Page) => page.frameLocator('iframe[title="Cue preview"]');
 
+/** Every pick box in the review narrower than the choice it shows, and every cell whose text is
+ *  cut off, by name. A copy of the box sized to its content is the width it needs. */
+async function clipped(review: ReturnType<Page['locator']>): Promise<string[]> {
+  return review.evaluate((root) => {
+    const cut: string[] = [];
+    for (const box of root.querySelectorAll('select')) {
+      const copy = box.cloneNode(true) as HTMLSelectElement;
+      copy.value = box.value;
+      copy.style.width = 'max-content';
+      copy.style.position = 'absolute';
+      document.body.append(copy);
+      if (box.getBoundingClientRect().width + 0.5 < copy.getBoundingClientRect().width) cut.push(box.getAttribute('aria-label') ?? box.value);
+      copy.remove();
+    }
+    for (const cell of root.querySelectorAll('td')) if (cell.scrollWidth > cell.clientWidth + 1) cut.push(cell.textContent ?? '');
+    return cut;
+  });
+}
+
 test('a ticker reads the sample\'s list: the record key kept, a column picked by its key, the list registered; an unreadable saved mapping is replaced only explicitly', async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   await stubSample(page, GUESTS('Aino Virtanen', 'Mayor of Espoo'));
@@ -357,6 +380,7 @@ test('a ticker reads the sample\'s list: the record key kept, a column picked by
   await expect(review.getByTestId('cue-connect-pick-f0')).toHaveValue(`external.${id}.panel`);
   await expect(review.getByTestId('cue-connect-column-f0-0')).toHaveValue('name');
   await expect(preview(page).locator('#f0')).toHaveText('Aino\nEero');
+  expect(await clipped(review)).toEqual([]);
   await review.getByTestId('cue-connect-column-f0-0').selectOption('seat');
   await expect(preview(page).locator('#f0')).toHaveText('1\n2');
   await review.getByTestId('cue-connect-confirm').click();
