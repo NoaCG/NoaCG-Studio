@@ -132,6 +132,8 @@ export default function ServerCueEditor({
   const channel = channelOf(playoutSettings, item);
   const media = item.kind === 'media';
   const vmix = item.adapter === 'vmix';
+  // vMix and OBS name their own slot: no CasparCG channel or layer to pick.
+  const obs = item.adapter === 'obs';
   const references = () => loadShows().find(s => s.id === showId)?.cues?.filter(c => isServerCue(c) && c.sourceId === item.id) ?? [];
   const [routeChange, setRouteChange] = useState<{ field: 'channel' | 'layer'; value: number; cues: ShowCue[] } | null>(null);
   const applyRoute = (field: 'channel' | 'layer', value: number) => setShows(field === 'channel' ? setPlayoutItemChannel(showId, item.id, value) : setPlayoutItemLayer(showId, item.id, value));
@@ -197,7 +199,7 @@ export default function ServerCueEditor({
           aria-label="Cue name"
           data-testid="cue-label"
         />
-        {adapterActive && <span
+        {adapterActive && !obs && <span
           className={bridgeStatus && bridgeStatus.state !== 'ok' ? 'pd-editor-fate pd-unsent-note' : 'muted pd-editor-fate'}
           data-testid="playout-cue-status"
           data-state={bridgeStatus?.state ?? 'pending'}
@@ -304,9 +306,9 @@ export default function ServerCueEditor({
             data-testid="cue-note"
           />
         </label>
-        {!vmix && <>{channelPick}{layerBox}</>}
+        {!vmix && !obs && <>{channelPick}{layerBox}</>}
       </div>
-      {!vmix && <details className="pd-shared-route" data-testid="shared-file-route">
+      {!vmix && !obs && <details className="pd-shared-route" data-testid="shared-file-route">
         <summary>Shared file route: {sharedCues.length} {sharedCues.length === 1 ? 'cue' : 'cues'}</summary>
         <ul>{sharedCues.map(c => <li key={c.id}>{c.label}{c.folderId ? ' (folder may override route)' : ''}</li>)}</ul>
         <p className="hint">Channel and layer belong to this file. All its cues share them. Play-through folders retain their own route.</p>

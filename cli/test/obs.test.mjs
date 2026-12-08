@@ -719,3 +719,40 @@ test('a source removed in the middle of a scene reading is left out, not a faile
     assert.deepEqual(r.value.slots.map((s) => s.source), ['B']);
   });
 });
+
+test('a cue From OBS: the page\'s own action shapes for take, update, next, out and clear go through the Bridge to the graphic', async () => {
+  // What the page sends for an OBS cue (src/control/serverPlayout.ts `serverAction`): next and out
+  // carry the item as they do for a CasparCG template, and a take carries the cue's id.
+  await withObsBridge(templateObs(false), async (obs, post) => {
+    const listed = await post('/list', { target, kind: 'template' });
+    assert.deepEqual(listed.items, [{ name: 'House & strap', label: 'Strap', kind: 'template' }]);
+    const item = { kind: 'template', name: listed.items[0].name };
+    const at = slot(listed.items[0].label);
+    const sent = [
+      { verb: 'take', item, slot: at, data: { f0: 'Ana' }, cueId: 'c1' },
+      { verb: 'update', slot: at, data: { f0: 'Bo' } },
+      { verb: 'next', slot: at, item },
+      { verb: 'out', slot: at, item },
+    ];
+    for (const action of sent) {
+      const r = await post('/act', { target, action });
+      assert.equal(r.ok, true, `${action.verb}: ${JSON.stringify(r)}`);
+      assert.equal(typeof r.generation, 'number');
+    }
+    assert.deepEqual(emits(obs).map((e) => [e.requestData.event_data.graphic, e.requestData.event_data.msgs]), [
+      ['House & strap', [{ t: 'update', data: { f0: 'Ana' } }, { t: 'play' }]],
+      ['House & strap', [{ t: 'update', data: { f0: 'Bo' } }]],
+      ['House & strap', [{ t: 'next' }]],
+      ['House & strap', [{ t: 'stop' }]],
+    ]);
+    assert.equal(obs.scenes[0].items[0].enabled, true, 'the take showed the source; out plays the exit');
+    const cleared = await post('/act', { target, action: { verb: 'clear', slot: at, item } });
+    assert.equal(cleared.ok, true, JSON.stringify(cleared));
+    assert.equal(obs.scenes[0].items[0].enabled, false, 'clear hides it');
+    assert.equal(obs.scenes[0].items[1].enabled, true, 'the production output beside it is never touched');
+    // Pause and resume are refused before anything reaches OBS.
+    const before = obs.requests.length;
+    assert.equal((await post('/act', { target, action: { verb: 'pause', slot: at, item } })).error.code, 'unsupported');
+    assert.equal(obs.requests.length, before);
+  });
+});

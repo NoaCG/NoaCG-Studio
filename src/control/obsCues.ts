@@ -1,0 +1,32 @@
+// OBS CUES (docs/work-specs/bridge-obs-adapter/spec.md, Setup step 5): a NoaCG graphic already in
+// OBS as a browser source, picked From OBS... and cued in the rundown. Its verbs go through the same
+// server verb as a CasparCG template's (./serverVerbs.ts `runAndRecord`), to the OBS target and the
+// item's own slot (scene, source). This file holds the two checks the page makes at the press; it
+// runs in Node, with no browser.
+
+import type { PlayoutItem } from '../model/shows';
+
+/** Why an OBS cue may not be sent now, or null. `outputSource` is the production output's browser
+ *  source in OBS (playoutLink.ts `obsSourceName`), or null when the production has no output yet. */
+export function obsCueRefusal(
+  item: Pick<PlayoutItem, 'adapter' | 'obs'>,
+  obs: { scene: string } | undefined,
+  outputSource: string | null,
+  paired: boolean,
+): string | null {
+  if (item.adapter !== 'obs') return null;
+  if (!item.obs?.scene || !item.obs.source) return 'This cue has no OBS source. Add it again From OBS...';
+  if (!paired || !obs) return 'Set up OBS in Settings > Playout to take this cue.';
+  // Out on a source that shows a page rather than a graphic hides it: never the production output.
+  if (outputSource && item.obs.scene === obs.scene && item.obs.source === outputSource) {
+    return `"${outputSource}" is the production output in OBS. Use Put on air and Take off for it.`;
+  }
+  return null;
+}
+
+/** The cue's item as saved now still names what was pressed: the same graphic in the same scene
+ *  and source, so a send never goes to a source the rundown has since moved away from. */
+export function sameObsItem(saved: PlayoutItem | undefined, pressed: PlayoutItem): boolean {
+  return !!saved && saved.adapter === 'obs' && saved.id === pressed.id && saved.name === pressed.name &&
+    saved.obs?.scene === pressed.obs?.scene && saved.obs?.source === pressed.obs?.source;
+}

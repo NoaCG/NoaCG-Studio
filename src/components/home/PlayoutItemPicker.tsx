@@ -6,7 +6,7 @@ import type { GraphicDoc } from '../../model/library';
 import type { PlayoutField, PlayoutMediaKind } from '../../model/shows';
 import { mediaKindOf } from '../../control/cuePlayback';
 import type { ListItem } from '../../control/playoutProtocol';
-import { listLibrary, listVmixMedia, loadPlayoutSettings, mediaCopyAvailable, readMediaCopy, startMediaCopy, vmixMediaFolderRevision, vmixPairing, type PlayoutResult } from '../../control/playoutLink';
+import { listLibrary, listObsGraphics, listVmixMedia, loadPlayoutSettings, mediaCopyAvailable, readMediaCopy, startMediaCopy, vmixMediaFolderRevision, vmixPairing, type ObsGraphic, type PlayoutResult } from '../../control/playoutLink';
 import { serverThumbnail } from './serverThumbnail';
 import { mediaBitRate, mediaHeavy, mediaNameSafe, safeLeafName, safeMediaName } from '../../model/mediaName';
 
@@ -20,6 +20,8 @@ export interface PickerItem {
   fps?: number;
   mediaKind?: PlayoutMediaKind;
   fields?: PlayoutField[];
+  /** From OBS...: the browser source that shows the graphic (`name`). */
+  source?: string;
 }
 
 /**
@@ -43,7 +45,106 @@ export interface PickerItem {
  * when its media scanner is not running; that sentence is shown as itself, with a name box
  * under it, so an operator who knows the template's name is never at a dead end.
  */
-export default function PlayoutItemPicker({
+export default function PlayoutItemPicker(props: PickerProps & { obs?: boolean }) {
+  const { obs, ...rest } = props;
+  return obs ? <ObsPicker {...rest} /> : <ServerPicker {...rest} />;
+}
+
+type PickerProps = Parameters<typeof ServerPicker>[0];
+
+/**
+ * "From OBS..." (docs/work-specs/bridge-obs-adapter/spec.md, Setup step 5): the NoaCG graphics
+ * already in OBS as browser sources of the studio's OBS scene, one row per source, since one
+ * graphic can be shown by two. Adding one puts an OBS item in the production and a cue on it; its
+ * fields come from the library graphic of the same name.
+ */
+function ObsPicker({ open, onClose, library, onAdd, triggerRef }: PickerProps) {
+  const [graphics, setGraphics] = useState<ObsGraphic[] | null>(null);
+  const [result, setResult] = useState<PlayoutResult | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [added, setAdded] = useState<string | null>(null);
+  const request = useRef(0);
+
+  const refresh = async () => {
+    const revision = ++request.current;
+    setLoading(true);
+    setResult(null);
+    try {
+      const r = await listObsGraphics(loadPlayoutSettings());
+      if (request.current !== revision) return;
+      setResult(r.result);
+      setGraphics(r.graphics ?? null);
+    } finally {
+      if (request.current === revision) setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    setGraphics(null);
+    setAdded(null);
+    void refresh();
+    return () => { request.current += 1; };
+  }, [open]);
+
+  /** The library graphic the page in OBS names: the marker is the graphic's own name. */
+  const fieldsFor = (graphic: string): PlayoutField[] | undefined => {
+    const doc = library.find(g => g.template.name === graphic) ?? library.find(g => g.name === graphic);
+    return doc?.template.fields.map((f) => ({ field: f.field, title: f.title, value: f.value }));
+  };
+
+  const add = async (row: ObsGraphic) => {
+    if (adding) return;
+    setAdding(true);
+    try {
+      if (await onAdd([{ kind: 'template', name: row.graphic, source: row.source, fields: fieldsFor(row.graphic) ?? [] }])) setAdded('Added 1 cue');
+    } finally { setAdding(false); }
+  };
+
+  const rows = [...(graphics ?? [])].sort((a, b) => a.source.localeCompare(b.source, undefined, { numeric: true, sensitivity: 'base' }));
+  return (
+    <LibMenu open={open} onClose={onClose} triggerRef={triggerRef} surface="pd-picker" role="none" testid="playout-picker">
+      <div className="pd-picker-head">
+        <strong>NoaCG graphics in OBS</strong>
+        <div className="spacer" />
+        <button className="pd-icon" onClick={() => void refresh()} disabled={loading} title="Ask OBS again" data-testid="picker-refresh">
+          ⟳
+        </button>
+      </div>
+      {loading && !graphics && <p className="hint" data-testid="picker-loading">Asking OBS…</p>}
+      {result && result.state !== 'ok' && (
+        <p className="status-bad" data-testid="picker-error" data-state={result.state}>{result.detail}</p>
+      )}
+      {graphics && rows.length === 0 && (
+        <p className="hint" data-testid="picker-empty">
+          The OBS scene in Settings &gt; Playout shows no NoaCG graphic. Add an exported graphic to it as a browser source.
+        </p>
+      )}
+      {rows.length > 0 && (
+        <ul className="pd-picker-list" data-testid="picker-list">
+          {rows.map((row) => (
+            <li key={row.source} className="pd-picker-row" data-testid="picker-row" data-name={row.graphic} data-source={row.source}>
+              <span className="pd-picker-name" title={row.graphic}>
+                <strong>{row.source}</strong>
+                <span className="muted">{row.graphic}{fieldsFor(row.graphic) ? ' · fields known from your library' : ''}</span>
+              </span>
+              <button onClick={() => void add(row)} disabled={adding} title={`Add ${row.source}`} data-testid="picker-add">
+                ＋ Add
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="pd-picker-bulk" data-testid="picker-bulk">
+        <button onClick={onClose} disabled={adding} data-testid="picker-done">Done</button>
+      </div>
+      {added && <p className="hint" role="status" data-testid="picker-added">{added}</p>}
+    </LibMenu>
+  );
+}
+
+function ServerPicker({
   open,
   onClose,
   library,
