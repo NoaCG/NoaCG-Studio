@@ -311,6 +311,8 @@ test('the election package installs connected: preview and Take all four, and th
   await pick.selectOption(JSON.stringify(['candidates', ['02', 101]]));
   await expect.poll(async () => (await stored(page, 'Election night rehearsal'))[0].cues[2].selection).toEqual({ v: 1, recipe: 'candidates', key: ['02', 101] });
   await expect(page.getByTestId('cue-candidate-f0').locator('input')).toHaveValue('Aino Example');
+  // Fixed values kept Sara's label; the pick that reconnects the cue renames it too.
+  await expect(picked).toHaveText('Aino Example · 02 101');
 
   // A record the reader refuses is never written, and the list the page is handed is untouched.
   const refused = await page.evaluate(async () => {

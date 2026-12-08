@@ -1956,11 +1956,15 @@ describe('the selection writer (E7.2a)', () => {
     const leo = data.personText({ label: 'Leo Example', key: ['01', 101] });
     assert.equal(leo, 'Leo Example · 01 101');
     assert.equal(data.personText({ label: '', key: ['01', 101] }), '01 101');
-    assert.equal(data.pickedLabel('Aino Example, Uusimaa 101', 'Aino Example', leo), leo);
-    assert.equal(data.pickedLabel('', 'Aino Example', leo), leo);
-    assert.equal(data.pickedLabel('  ', null, leo), leo);
-    assert.equal(data.pickedLabel('Opening guest', 'Aino Example', leo), 'Opening guest');
-    assert.equal(data.pickedLabel('Aino Example', null, leo), 'Aino Example', 'no person before: the label is the operator\'s');
+    const people = [{ label: 'Aino Example', key: ['02', 101] }, { label: 'Leo Example', key: ['01', 101] }, { label: '', key: ['03', 9] }];
+    assert.equal(data.pickedLabel('Aino Example, Uusimaa 101', people, leo), leo, 'the pack\'s own form');
+    assert.equal(data.pickedLabel('Aino Example', people, leo), leo, 'the name alone');
+    assert.equal(data.pickedLabel('Aino Example · 02 101', people, leo), leo, 'as the menu wrote it');
+    assert.equal(data.pickedLabel('03 9', people, leo), leo, 'a person with no name, by key');
+    assert.equal(data.pickedLabel('  ', people, leo), leo, 'no label');
+    assert.equal(data.pickedLabel('Opening guest', people, leo), 'Opening guest', 'the operator\'s own');
+    assert.equal(data.pickedLabel('Aino Example - hold for VT', people, leo), 'Aino Example - hold for VT', 'a note on a name is the operator\'s too');
+    assert.equal(data.pickedLabel('Sara Example', people, leo), 'Sara Example', 'a person the recipe does not list');
   });
 
   describe('the doors let the writer change one cue, to its bytes, and nothing else', () => {

@@ -53,8 +53,10 @@
     if (motion) { motion.kill(); }
     motion = gsap.timeline();
     motion.to('.cc-card', { clipPath: 'inset(0 100% 0 0)', duration: 0.45, ease: 'power3.in' }, 0);
+    motion.to('.cc-source', { autoAlpha: 0, duration: 0.25 }, 0);
     motion.to('#cc-root', { autoAlpha: 0, duration: 0.2 }, 0.4);
     motion.set('.cc-card', { clipPath: 'inset(0 0% 0 0)' });
+    motion.set('.cc-source', { autoAlpha: 1 });
   };
 
   window.next = function () {};

@@ -861,11 +861,14 @@ export function personText(person: { label: string; key: readonly (string | numb
   return [person.label, person.key.join(' ')].filter(Boolean).join(' · ');
 }
 
-/** A cue's label after its pick moves to another person (#1726): a label that is empty or names
- *  the person picked before (`before`, their name) now names the new pick (`after`), so the
- *  rundown never names someone the cue will not air. A label of the operator's own is kept. */
-export function pickedLabel(label: string, before: string | null, after: string): string {
-  return label.trim() === '' || (!!before && label.includes(before)) ? after : label;
+/** A cue's label after a pick (#1726): a label that is empty or names one of the listed `people`
+ *  (as the menu does, by name alone, or as "Name, ...") now names the pick (`after`), so the
+ *  rundown never names someone the cue will not air. Any other label is the operator's own and is
+ *  kept. */
+export function pickedLabel(label: string, people: readonly { label: string; key: readonly (string | number)[] }[], after: string): string {
+  const text = label.trim();
+  const names = (p: (typeof people)[number]) => text === personText(p) || (p.label !== '' && (text === p.label || text.startsWith(`${p.label},`)));
+  return text === '' || people.some(names) ? after : label;
 }
 
 const SELECTION_KEPT = 'This production has live candidate cues this version cannot change, so the edit was not saved.';

@@ -1905,8 +1905,9 @@ export function setCueSelection(
   selection: CueSelection | null,
   check: SelectionCheck,
   snapshot?: Record<string, string>,
-  /** The cue's label after the pick (`pickedLabel`); absent keeps it. */
-  label?: string,
+  /** The cue's label after the pick, from the label it has in this write (`pickedLabel`); absent
+   *  keeps it. */
+  label?: (current: string) => string,
 ): { shows: Show[]; error: string | null } {
   const bytes = JSON.stringify(selection);
   return patchShowChecked(showId, (show) => {
@@ -1919,7 +1920,7 @@ export function setCueSelection(
       const refused = check(show, { ...cue, selection });
       if (refused) return refused;
       cue.selection = structuredClone(selection);
-      if (label !== undefined) cue.label = label;
+      if (label) cue.label = label(cue.label);
     } else {
       delete cue.selection;
       if (snapshot) cue.values = { ...cue.values, ...snapshot };
