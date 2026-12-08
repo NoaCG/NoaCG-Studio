@@ -1,0 +1,126 @@
+// WHICH PORT AN E2E RUN BINDS, read off the config the run really loads (issue #2503).
+//
+// The command guard refuses a run whose port is already busy, because every suite starts its own
+// server with --strictPort and dies without a word on a busy one. It used to decide live or
+// offline from two spellings, so every other config that binds the live port was judged against
+// the offline one, and the npm scripts that start the endurance walks never reached the check.
+//
+// So the run's config is resolved positionally - `--config` / `-c` on the Playwright invocation,
+// through an npm script's own text, or through the literal spawn inside a node script - and the
+// config is classified by its own text. Plain reads only: loading a config runs its module scope,
+// and playwright.endurance.config.ts throws there by design. A guard that dies reading a config is
+// worse than one that guesses.
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative } from 'node:path';
+import { isPlanOnly, startableSegments } from '../command-match.mjs';
+
+const DEFAULT_CONFIG = 'playwright.config.ts';
+
+function read(file) {
+  try {
+    return readFileSync(file, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The port a config's own server binds: 'live', 'offline', or null when it starts none of ours.
+ *
+ * The FIRST `--port ${livePort()}` or `--port ${devPort()}` decides: playwright.config.ts binds its
+ * dev port, and names the live port only for the second server it starts when the suite runs on a
+ * production build (CI). A config naming neither follows one import of another `*.config` file -
+ * playwright.instrument.config.ts and measure.config.ts spread the live config's webServer.
+ */
+export function configPort(root, config, hops = 1) {
+  const file = isAbsolute(config) ? config : join(root, config);
+  const text = read(file);
+  if (text === null) return null;
+  const bound = /--port \$\{(livePort|devPort)\(\)\}/.exec(text);
+  if (bound) return bound[1] === 'livePort' ? 'live' : 'offline';
+  const base = /^import\s+\w+\s+from\s+['"](\.{1,2}\/[^'"]*\.config)(?:\.ts)?['"]/m.exec(text);
+  return base && hops > 0 ? configPort(root, join(dirname(file), `${base[1]}.ts`), hops - 1) : null;
+}
+
+/** Split one shell piece into words, keeping a quoted string as one word without its quotes. */
+function shellWords(piece) {
+  const words = [];
+  for (const m of piece.matchAll(/"((?:\\.|[^"\\])*)"|'([^']*)'|(\S+)/g)) words.push(m[1] ?? m[2] ?? m[3]);
+  return words;
+}
+
+const PASS_THROUGH = /^(?:nohup|start|time|exec|do|then|else|if|while|until)$/i;
+const SHELL = /^(?:bash|sh|zsh|cmd|powershell|pwsh)$/i;
+const SHELL_PAYLOAD = /^(?:-c|-Command|\/c)$/i;
+
+/** The config names a node script hands to the Playwright it spawns, read off its literal call. */
+function spawnedConfigs(text) {
+  const out = [];
+  for (const m of text.matchAll(/(?:playwright|cli\.js)['"],\s*['"]test['"],\s*([`'"])--config=([^\n]*?)\1/g)) {
+    out.push(...[...m[2].matchAll(/[\w./-]+\.config\.ts/g)].map((n) => n[0]));
+  }
+  return out;
+}
+
+/**
+ * The configs one invocation (already split into words) will run, or null when it starts no
+ * Playwright run. A node script whose spawn picks between configs answers with all of them.
+ */
+function configsOfWords(words, root, depth) {
+  let w = words;
+  while (w.length && PASS_THROUGH.test(w[0])) w = w.slice(1);
+  if (w.length === 0) return null;
+  if (SHELL.test(w[0])) {
+    const at = w.findIndex((t) => SHELL_PAYLOAD.test(t));
+    return at === -1 || at + 1 >= w.length ? null : configsOfCommand(w[at + 1], root, depth);
+  }
+  if (w[0] === 'npx') w = w.slice(1);
+  if (w[0] === 'playwright' && w[1] === 'test') {
+    const args = w.slice(2);
+    for (let i = 0; i < args.length; i += 1) {
+      const eq = /^(?:--config|-c)=(.+)$/.exec(args[i]);
+      // A quote can trail the value when the splitter cut a `bash -c "..."` payload in two.
+      if (eq) return [eq[1].replace(/['"]/g, '')];
+      if (/^(?:--config|-c)$/.test(args[i]) && args[i + 1]) return [args[i + 1].replace(/['"]/g, '')];
+    }
+    return [DEFAULT_CONFIG];
+  }
+  if (/^(?:npm|pnpm|yarn)$/.test(w[0]) && depth > 0) {
+    const rest = w[1] === 'run' ? w.slice(2) : w.slice(1);
+    const script = rest[0] && JSON.parse(read(join(root, 'package.json')) ?? '{}').scripts?.[rest[0]];
+    if (typeof script !== 'string') return null;
+    const args = rest.slice(1).filter((t) => t !== '--');
+    return configsOfCommand([script, ...args].join(' '), root, depth - 1);
+  }
+  if (w[0] === 'node') {
+    const file = w.slice(1).find((t) => !t.startsWith('-'));
+    if (!file || !/\.[cm]?js$/.test(file)) return null;
+    const path = isAbsolute(file) ? file : join(root, file);
+    if (relative(root, path).startsWith('..') || !existsSync(path)) return null;
+    const configs = spawnedConfigs(read(path) ?? '');
+    return configs.length ? configs : null;
+  }
+  return null;
+}
+
+function configsOfCommand(text, root, depth) {
+  const pieces = startableSegments(text).flatMap((segment) => segment.split(/(?<!&)&(?!&)|[{}]/));
+  const configs = [];
+  for (const piece of pieces) {
+    const trimmed = piece.trim().replace(/^\(\s*/, '');
+    if (!trimmed || isPlanOnly(trimmed)) continue;
+    configs.push(...(configsOfWords(shellWords(trimmed), root, depth) ?? []));
+  }
+  return configs;
+}
+
+/**
+ * The Playwright configs `command` will run in the checkout at `root`, by the config each
+ * invocation really names: `[npx] playwright test --config X`, an npm script (read from
+ * package.json, so `test:e2e:live` and `endurance:election` are derived rather than listed), a
+ * node script that spawns Playwright, and any of those inside `bash -c`. Empty when it runs none.
+ */
+export function e2eRunConfigs(command, root) {
+  return [...new Set(configsOfCommand(command, root, 3))];
+}
+
