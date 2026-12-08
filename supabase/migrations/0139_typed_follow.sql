@@ -194,10 +194,11 @@ revoke all on table public.production_typed_follows from public, anon, authentic
 grant all on table public.production_typed_follows to service_role;
 
 -- ── 4. The follow ──────────────────────────────────────────────────────────────────────────────
--- Writes the typed rows the production's listed graphics owe, and answers how many. `p_native` is
--- how many native rows the calling write adds after this (they come first in the cap). Never
--- raises: a failure writes nothing of its own and leaves the caller's write as it was.
-create or replace function public.control_typed_follow_write(p_show uuid, p_native integer)
+-- Writes the typed rows the production's listed graphics owe, and answers how many. `p_before` is
+-- the tree before the calling tree write, whose native rows come after this and first in the cap
+-- (0100's diff, the count that writer checked); null after a statement of commands. Never raises:
+-- a failure writes nothing of its own and leaves the caller's write as it was.
+create or replace function public.control_typed_follow_write(p_show uuid, p_before jsonb)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
   v_lock text := current_setting('lock_timeout');
@@ -226,13 +227,6 @@ begin
       return 0;
     end if;
     select s.data, s.bindings into v_tree, v_bindings from public.control_shows s where s.id = p_show;
-    -- The cap as a send counts it (0130): the last 51 command rows, renderer reports aside.
-    select count(*) into v_recent
-      from (select e.created_at from public.control_events e
-             where e.show_id = p_show and e.msg->>'t' is distinct from 'live'
-             order by e.id desc limit 51) t
-     where t.created_at > now() - interval '5 seconds';
-    v_recent := v_recent + greatest(coalesce(p_native, 0), 0);
     for v_follow in
       select f.graphic, f.event_id from public.production_typed_follows f
        where f.show_id = p_show
@@ -262,6 +256,18 @@ begin
       end if;
       v_env := public.control_typed_follow_values(v_base.msg, v_tree, v_bindings->v_follow.graphic);
       if v_env is null then continue; end if;
+      if v_recent is null then
+        -- The cap as a send counts it (0130): the last 51 command rows, renderer reports aside,
+        -- and the calling tree write's native rows still to come.
+        select count(*) into v_recent
+          from (select e.created_at from public.control_events e
+                 where e.show_id = p_show and e.msg->>'t' is distinct from 'live'
+                 order by e.id desc limit 51) t
+         where t.created_at > now() - interval '5 seconds';
+        if p_before is not null then
+          v_recent := v_recent + (select count(*)::integer from jsonb_object_keys(public.production_data_changes(v_tree, p_before, v_bindings)));
+        end if;
+      end if;
       if v_recent + 1 > 50 then exit; end if;
       v_msg := jsonb_build_object('t', 'update', 'data', '{}'::jsonb, 'typed', v_env, 'follow', v_base.msg->'follow', 'src', 'follow');
       -- Numbered from the head this already holds, as control_events_seq numbers a row, so the
@@ -287,18 +293,15 @@ begin
     return 0;
   end;
 end $$;
-revoke execute on function public.control_typed_follow_write(uuid, integer) from public, anon, authenticated;
-grant execute on function public.control_typed_follow_write(uuid, integer) to service_role;
+revoke execute on function public.control_typed_follow_write(uuid, jsonb) from public, anon, authenticated;
+grant execute on function public.control_typed_follow_write(uuid, jsonb) to service_role;
 
 -- After a write of the tree or of the bindings: the listed graphics follow it, after the writer's
 -- own native rows in the cap (0100's diff, the count the writer checked).
 create or replace function public.control_typed_follow_tree()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if exists (select 1 from public.production_typed_follows f where f.show_id = new.id) then
-    perform public.control_typed_follow_write(new.id,
-      (select count(*)::integer from jsonb_object_keys(public.production_data_changes(new.data, old.data, new.bindings))));
-  end if;
+  perform public.control_typed_follow_write(new.id, old.data);
   return null;
 end $$;
 revoke execute on function public.control_typed_follow_tree() from public, anon, authenticated;
@@ -328,7 +331,7 @@ begin
     end;
   end loop;
   for v_show in select distinct f.show_id from fresh f where f.msg->>'src' is distinct from 'follow' loop
-    perform public.control_typed_follow_write(v_show, 0);
+    perform public.control_typed_follow_write(v_show, null);
   end loop;
   return null;
 end $$;
@@ -409,8 +412,8 @@ begin
 
   -- (c) The grants: the probe is a client's, everything else is not.
   if not has_function_privilege('anon', 'public.control_typed_follow_ready()', 'execute')
-     or has_function_privilege('anon', 'public.control_typed_follow_write(uuid,integer)', 'execute')
-     or has_function_privilege('authenticated', 'public.control_typed_follow_write(uuid,integer)', 'execute')
+     or has_function_privilege('anon', 'public.control_typed_follow_write(uuid,jsonb)', 'execute')
+     or has_function_privilege('authenticated', 'public.control_typed_follow_write(uuid,jsonb)', 'execute')
      or has_function_privilege('anon', 'public.production_typed_fits(jsonb,jsonb,integer)', 'execute')
      or has_table_privilege('anon', 'public.production_typed_follows', 'select')
      or has_table_privilege('authenticated', 'public.production_typed_follows', 'select') then

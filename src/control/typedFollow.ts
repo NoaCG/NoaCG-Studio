@@ -128,8 +128,20 @@ function markNode(node: TypedNode): TypedFollowMark['nodes'][string] {
  */
 export function typedFollowMark(declared: DeclaredRead): TypedFollowMark | null {
   if (declared.status !== 'ok' || !declared.fields) return null;
+  // A declaration is read once and never changed in place (ografTyped.ts `readOgrafDeclared`), and
+  // every render's Take refusals ask for its mark.
+  const known = marks.get(declared);
+  if (known !== undefined) return known;
+  const mark = markOf(declared.fields);
+  marks.set(declared, mark);
+  return mark;
+}
+
+const marks = new WeakMap<DeclaredRead, TypedFollowMark | null>();
+
+function markOf(fields: TypedNode): TypedFollowMark | null {
   const nodes: TypedFollowMark['nodes'] = {};
-  for (const { key, node } of declared.fields.properties ?? []) nodes[key] = markNode(node);
+  for (const { key, node } of fields.properties ?? []) nodes[key] = markNode(node);
   if (Object.keys(nodes).length === 0) return null;
   const mark: TypedFollowMark = { v: TYPED_FOLLOW_VERSION, nodes };
   return new TextEncoder().encode(JSON.stringify(mark)).length > TYPED_FOLLOW_MAX_BYTES ? null : mark;
@@ -222,10 +234,7 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
         heardLive.add(graphic);
         if (!serverFollows(m) && typeof id === 'number' && mine(msg)) memory?.keep(graphic, id);
       }
-      decide(items, ({ graphic, msg }) => {
-        heardLive.add(graphic);
-        return mine(msg) ? 'own' : 'other';
-      });
+      decide(items, ({ msg }) => (mine(msg) ? 'own' : 'other'));
     },
     restore: (graphic, rows) => {
       if (heardLive.has(graphic)) return;
@@ -242,20 +251,9 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
       for (const graphic of [...pending.keys()]) if (!(graphic in facts.typedAired)) pending.delete(graphic);
       if (!facts.readable) return;
       for (const [graphic, aired] of Object.entries(facts.typedAired)) {
-        if (!facts.unpublished && served.has(graphic)) {
-          // The server sends it; this page only says why the newest tree cannot go: a value the
-          // schema refuses, or an output it sees that cannot read typed data.
-          const send = facts.decide(graphic, aired);
-          const moved = send.status === 'ok' && canonicalJson(send.typed.values) !== canonicalJson(aired.values);
-          const reason = send.status === 'refused' ? send.reason : moved ? facts.outputs() : null;
-          if (reason === null) said.delete(graphic);
-          else if (said.get(graphic) !== reason) {
-            io.refused(graphic, reason);
-            said.set(graphic, reason);
-          }
-          continue;
-        }
-        if (!facts.unpublished && (!own.has(graphic) || unproven.has(graphic))) continue;
+        // The server sends a marked graphic; this page only says why the newest tree cannot go.
+        const toServer = !facts.unpublished && served.has(graphic);
+        if (!facts.unpublished && !toServer && (!own.has(graphic) || unproven.has(graphic))) continue;
         const send = facts.decide(graphic, aired);
         // Nothing moved: nothing to send, and nothing to refuse.
         const values = send.status === 'ok' ? canonicalJson(send.typed.values) : null;
@@ -272,7 +270,7 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
           continue;
         }
         said.delete(graphic);
-        if (send.status !== 'ok' || values === null) continue;
+        if (toServer || send.status !== 'ok' || values === null) continue;
         pending.set(graphic, values);
         void io.send(graphic, send.typed).then((left) => {
           if (!left && pending.get(graphic) === values) pending.delete(graphic);

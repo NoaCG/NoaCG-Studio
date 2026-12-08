@@ -68,7 +68,7 @@ test('its rows are a data road\'s, marked, numbered from the head it holds, and 
   assert.match(write, /graphics = public\.control_head_effect\(h\.graphics, v_follow\.graphic, v_msg, 'legacy', 0\)/);
   assert.match(write, /v_msg := jsonb_build_object\('t', 'update', 'data', '\{\}'::jsonb, 'typed', v_env, 'follow', v_base\.msg->'follow', 'src', 'follow'\);/);
   assert.match(write, /if v_recent \+ 1 > 50 then exit; end if;/);
-  assert.match(write, /v_recent := v_recent \+ greatest\(coalesce\(p_native, 0\), 0\);/, 'the writer\'s own native rows come first');
+  assert.match(write, /v_recent := v_recent \+ \(select count\(\*\)::integer from jsonb_object_keys\(public\.production_data_changes\(v_tree, p_before, v_bindings\)\)\);/, 'the writer\'s own native rows come first');
 });
 
 test('a native write never fails for it: every error is caught, the lock wait is short, and a production with nothing listed does one lookup', () => {
@@ -76,8 +76,7 @@ test('a native write never fails for it: every error is caught, the lock wait is
   assert.match(write, /exception when others then\s+-- The subtransaction's writes and its lock_timeout are undone with it\.\s+return 0;/);
   assert.match(write, /perform set_config\('lock_timeout', '250ms', true\);/);
   assert.ok(write.indexOf('if not exists (select 1 from public.production_typed_follows') < write.indexOf('begin\n    -- The head first'), 'the lookup comes before any lock');
-  const tree = definition('control_typed_follow_tree');
-  assert.match(tree, /if exists \(select 1 from public\.production_typed_follows f where f\.show_id = new\.id\) then/);
+  assert.match(definition('control_typed_follow_tree'), /perform public\.control_typed_follow_write\(new\.id, old\.data\);/);
   const commands = definition('control_typed_follow_commands');
   assert.match(commands, /where f\.msg->>'t' = 'update' and f\.msg \? 'follow' and f\.msg \? 'typed' and not f\.msg \? 'src'/, 'its own rows never list a graphic');
   assert.match(commands, /where f\.msg->>'src' is distinct from 'follow' loop/, 'a statement of its own rows asks nothing');
@@ -96,7 +95,7 @@ test('the triggers: after a write that moves the tree, and after a statement of 
 
 test('the grants: the probe is a client\'s, nothing else is, and the self-check says so', () => {
   assert.match(sql, /grant execute on function public\.control_typed_follow_ready\(\) to anon, authenticated, service_role;/);
-  for (const fn of ['production_typed_fits(jsonb, jsonb, integer)', 'control_typed_follow_values(jsonb, jsonb, jsonb)', 'control_typed_follow_write(uuid, integer)']) {
+  for (const fn of ['production_typed_fits(jsonb, jsonb, integer)', 'control_typed_follow_values(jsonb, jsonb, jsonb)', 'control_typed_follow_write(uuid, jsonb)']) {
     assert.match(sql, new RegExp(`revoke execute on function public\\.${fn.replace(/[()]/g, '\\$&')} from public, anon, authenticated;`));
   }
   assert.match(sql, /revoke all on table public\.production_typed_follows from public, anon, authenticated;/);
