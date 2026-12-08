@@ -4264,7 +4264,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   // the refresh. Nothing there airs; a removal takes its graphic or server cue off through these verbs. ──
   const {
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, editIds, removeCues, cutIds,
-    newFolder, duplicateCues, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
+    newFolder, duplicateCues, importQuestions, takeOutOfFolders, removeFolderOf, moveRundown, toggleFolder, editVerb,
   } = rundownActions(authoring, {
     id, show, setShows, setNote, setDraft: dropDraft, library, cues, graphicByPoolId, playoutItems, serverOnAir, playoutItemFor, rundown, range,
     cursorRow, selectedCue, selectedFolder, heldMembers, inRundownOrder, selectCue, history, flush: flushDraft, draftOwner,
@@ -5767,6 +5767,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         removeGraphic={removeGraphic}
         newFolder={newFolder}
         duplicateCues={duplicateCues}
+        importQuestions={importQuestions}
         takeOutOfFolders={takeOutOfFolders}
         removeFolder={removeFolderOf}
         obsScenes={

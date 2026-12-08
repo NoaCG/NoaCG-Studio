@@ -1,0 +1,206 @@
+// A QUIZ FROM A SPREADSHEET (issue #764): one file holding every question and its answers becomes
+// one rundown cue per question on a quiz graphic, instead of each being typed in.
+//
+// The file is read by ./fileSource.ts, the same reader a file source uses (CSV with its BOM and
+// separator handled, .xlsx through JSZip), so one spreadsheet reads the same everywhere. Columns
+// match the graphic's fields by TITLE, the rule the Data workspace already uses, so every quiz
+// board in the catalog qualifies: the show board (two to four answers, its "Answers shown" field
+// set from the row), and the fixed boards of two, three and four answers.
+//
+// All or nothing: the first row that cannot become a correct question refuses the whole file with
+// that row's number, and nothing is written. A question half-imported is one an operator finds on
+// air.
+//
+// Pure apart from the file read, so scripts/quiz-sheet.test.mjs runs it in Node.
+
+import type { SpxTemplate } from '../model/types';
+import { FILE_MAX_BYTES, fileFormatOf, parseCsvFile, parseXlsx, type FileLike } from './fileSource.js';
+
+/** The most questions one file adds: a show's worth, and a bound on what one write puts in the rundown. */
+export const QUIZ_MAX_QUESTIONS = 200;
+
+/** A quiz graphic's fields, found by title. */
+export interface QuizFields {
+  question: string;
+  /** The answer fields in letter order, from A. */
+  answers: string[];
+  correct: string;
+  /** "Answers shown", when the graphic takes its answer count from data (the show board). */
+  count?: string;
+  /** The fields a new question starts empty: the pick and any audience result. */
+  clear: string[];
+}
+
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const norm = (text: string) => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** The quiz fields of a template, or null when it is not a quiz board this import can fill. */
+export function quizFields(template: Pick<SpxTemplate, 'fields' | 'foreign'>): QuizFields | null {
+  // An imported OGraf package plays typed data, not field values, so a title match would fill
+  // values it never reads.
+  if (template.foreign) return null;
+  const byTitle = new Map(template.fields.map((f) => [norm(f.title ?? ''), f.field]));
+  const question = byTitle.get('question');
+  const correct = byTitle.get('correct answer');
+  const answers: string[] = [];
+  for (const letter of LETTERS) {
+    const field = byTitle.get(`answer ${letter.toLowerCase()}`);
+    if (!field) break;
+    answers.push(field);
+  }
+  if (!question || !correct || answers.length < 2) return null;
+  const count = byTitle.get('answers shown');
+  const clear = ['selected answer', 'audience results'].map((t) => byTitle.get(t)).filter((f): f is string => !!f);
+  return { question, answers, correct, ...(count ? { count } : {}), clear };
+}
+
+/** One question as read from the file. */
+export interface QuizQuestion {
+  /** The spreadsheet row it came from, as the spreadsheet numbers it. */
+  row: number;
+  question: string;
+  answers: string[];
+  /** The correct answer's letter. */
+  correct: string;
+}
+
+export type QuizSheet =
+  | { ok: true; questions: QuizQuestion[]; ignored: string[] }
+  | { ok: false; error: string };
+
+type Column = { kind: 'question' } | { kind: 'correct' } | { kind: 'answer'; index: number } | { kind: 'other'; name: string };
+
+/** A header cell's column. "Answer E" is an answer even past the graphic's last, so a row that
+ *  fills it is refused as too many; a bare "E" past the last is some other column, such as a
+ *  question number "N". */
+function columnOf(cell: string, max: number): Column {
+  const name = norm(cell);
+  if (name === 'question') return { kind: 'question' };
+  if (name === 'correct' || name === 'correct answer') return { kind: 'correct' };
+  const [, word, letter] = /^(answer )?([a-z])$/.exec(name) ?? [];
+  const index = letter ? LETTERS.indexOf(letter.toUpperCase()) : -1;
+  if (letter && (word || index < max)) return { kind: 'answer', index };
+  return { kind: 'other', name: cell.trim() };
+}
+
+const lettersText = (n: number) => {
+  const l = LETTERS.slice(0, n).split('');
+  return `${l.slice(0, -1).join(', ')} or ${l[l.length - 1]}`;
+};
+
+/**
+ * Read a table of cells into questions for a graphic, or refuse it with the first wrong row.
+ *
+ * A HEADER is a first row with a cell named "Question"; its other columns are named Answer A (or
+ * just A) and so on, and Correct (or Correct answer), in any order, and any other column is
+ * ignored and reported. With NO header each row is the question, then its answers, then the
+ * correct letter in its last filled cell, so a fixed-width export and a ragged one read alike.
+ *
+ * `rows[i]` is spreadsheet row i + 1; blank rows are skipped and keep the numbering.
+ */
+export function readQuizSheet(rows: readonly (readonly string[])[], fields: QuizFields): QuizSheet {
+  const max = fields.answers.length;
+  const min = fields.count ? 2 : max;
+  const filled = rows.map((cells, i) => ({ row: i + 1, cells: cells.map((c) => c.trim()) })).filter((r) => r.cells.some((c) => c !== ''));
+  const first = filled[0]?.cells ?? [];
+  const columns = first.map((cell) => columnOf(cell, max));
+  const header = columns.some((c) => c.kind === 'question');
+  const ignored: string[] = [];
+  if (header) {
+    if (!columns.some((c) => c.kind === 'correct')) return { ok: false, error: 'The header row has no Correct column.' };
+    const answerCols = columns.filter((c) => c.kind === 'answer').length;
+    if (answerCols < 2) return { ok: false, error: 'The header row needs at least two answer columns, Answer A and Answer B.' };
+    const answerAt = new Set(columns.flatMap((c) => (c.kind === 'answer' ? [c.index] : [])));
+    const gap = Array.from({ length: Math.max(...answerAt) }, (_, i) => i).find((i) => !answerAt.has(i));
+    if (gap !== undefined) return { ok: false, error: `The header row skips Answer ${LETTERS[gap]}.` };
+    const seen = new Set<string>();
+    for (const [i, c] of columns.entries()) {
+      if (c.kind === 'other') continue;
+      const key = c.kind === 'answer' ? `answer ${c.index}` : c.kind;
+      // Two columns for one field would leave one of them unread, silently.
+      if (seen.has(key)) return { ok: false, error: `The header row has ${first[i].trim()} twice.` };
+      seen.add(key);
+    }
+    for (const c of columns) if (c.kind === 'other' && c.name) ignored.push(c.name);
+  }
+  const body = header ? filled.slice(1) : filled;
+  if (body.length === 0) return { ok: false, error: 'That file has no questions.' };
+  if (body.length > QUIZ_MAX_QUESTIONS) return { ok: false, error: `That file has ${body.length} questions. Import at most ${QUIZ_MAX_QUESTIONS} at a time.` };
+
+  const questions: QuizQuestion[] = [];
+  for (const { row, cells } of body) {
+    let question = '', correct = '';
+    let slots: string[] = [];
+    if (header) {
+      columns.forEach((c, i) => {
+        const value = cells[i] ?? '';
+        if (c.kind === 'question') question = value;
+        else if (c.kind === 'correct') correct = value;
+        else if (c.kind === 'answer') slots[c.index] = value;
+      });
+      slots = Array.from(slots, (v) => v ?? '');
+    } else {
+      // The row's last filled cell is the correct answer, as a LETTER. Each row's own extent, not
+      // the file's: an .xlsx pads every row to the widest. A letter only, so a row whose key was
+      // left out (its last answer now in the key's place) is refused rather than read.
+      const end = cells.reduce((at, c, i) => (c !== '' ? i + 1 : at), 0);
+      question = cells[0];
+      correct = end > 1 ? cells[end - 1] : '';
+      slots = cells.slice(1, Math.max(1, end - 1));
+      if (correct && !/^[a-z]$/i.test(correct)) {
+        return { ok: false, error: `Row ${row}: without a header row the last cell is the correct answer, as a letter ${lettersText(Math.max(2, Math.min(slots.length, max)))}.` };
+      }
+    }
+    while (slots.length && slots[slots.length - 1] === '') slots.pop();
+    if (!question) return { ok: false, error: `Row ${row} has no question.` };
+    const gap = slots.findIndex((v) => v === '');
+    if (gap >= 0) return { ok: false, error: `Row ${row} skips answer ${LETTERS[gap]}.` };
+    if (slots.length > max) return { ok: false, error: `Row ${row} has ${slots.length} answers. This graphic shows ${min === max ? '' : 'at most '}${max}.` };
+    if (slots.length < min) {
+      return { ok: false, error: min === max ? `Row ${row} has ${slots.length} answer${slots.length === 1 ? '' : 's'}. This graphic shows ${max}.` : `Row ${row} needs at least two answers.` };
+    }
+    if (!correct) return { ok: false, error: `Row ${row} has no correct answer.` };
+    // The letter, or the answer's own words, which is how many quiz sheets write it. Where the
+    // two would name different answers (answers that are themselves letters) the row is refused
+    // rather than guessed: a wrong key reveals the wrong answer on air.
+    const byLetter = /^[a-z]$/i.test(correct) ? LETTERS.indexOf(correct.toUpperCase()) : -1;
+    const words = norm(correct);
+    const byWords = slots.findIndex((a) => norm(a) === words);
+    const at = byLetter >= 0 && byLetter < slots.length ? byLetter : byWords;
+    if (at < 0) return { ok: false, error: `Row ${row}: the correct answer must be ${lettersText(slots.length)}.` };
+    if (byWords >= 0 && byWords !== at) return { ok: false, error: `Row ${row}: "${correct}" names answer ${LETTERS[at]} by its letter and answer ${LETTERS[byWords]} by its words.` };
+    questions.push({ row, question, answers: slots, correct: LETTERS[at] });
+  }
+  return { ok: true, questions, ignored };
+}
+
+/** Read a chosen file's cells: CSV (or TSV) and .xlsx, as a file source reads them. */
+export async function readSheetFile(file: Pick<FileLike, 'name' | 'size' | 'text' | 'arrayBuffer'>): Promise<{ ok: true; rows: string[][] } | { ok: false; error: string }> {
+  const format = fileFormatOf(file.name);
+  if (!format) return { ok: false, error: 'Choose a CSV or Excel (.xlsx) file.' };
+  if (file.size > FILE_MAX_BYTES) return { ok: false, error: `That file is larger than ${FILE_MAX_BYTES / 1_000_000} MB.` };
+  try {
+    if (format === 'csv') return { ok: true, rows: parseCsvFile(await file.text()) };
+    const read = await parseXlsx(await file.arrayBuffer());
+    return read.ok ? { ok: true, rows: read.rows } : { ok: false, error: `This file ${read.error}. ${read.fix}` };
+  } catch {
+    // A damaged workbook part, or a file changed or removed since it was chosen.
+    return { ok: false, error: 'That file could not be read. Save it again as .xlsx or CSV.' };
+  }
+}
+
+/** A question's cue values over the quiz cue's own: the unused answers empty, the pick and any
+ *  audience result clear, so nothing of the cue's own question carries over. */
+export function quizCueValues(base: Record<string, string>, fields: QuizFields, q: QuizQuestion): Record<string, string> {
+  const values = { ...base, [fields.question]: q.question, [fields.correct]: q.correct };
+  fields.answers.forEach((field, i) => { values[field] = q.answers[i] ?? ''; });
+  if (fields.count) values[fields.count] = String(q.answers.length);
+  for (const field of fields.clear) values[field] = '';
+  return values;
+}
+
+/** The fields an import would fill that the production binds to its data, which would air instead. */
+export function boundQuizFields(fields: QuizFields, bound: Record<string, unknown> | undefined): string[] {
+  if (!bound) return [];
+  return [fields.question, ...fields.answers, fields.correct, ...(fields.count ? [fields.count] : [])].filter((f) => f in bound);
+}

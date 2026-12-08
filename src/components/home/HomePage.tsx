@@ -11,6 +11,7 @@ import {
 import { useDocKindStore } from '../../store/docKindStore';
 import { getSyncState, onSyncState, syncNow, type IncomingCounts, type SyncState } from '../../backend/syncController';
 import { graphicKindLabel } from '../../model/types';
+import { libraryKind } from '../../model/foreignPackage';
 import { DOWNLOADS_URL } from '../../downloads/links';
 import StudioNav from '../StudioNav';
 import { startNewGraphic } from '../NewGraphicButton';
@@ -376,7 +377,7 @@ export default function HomePage({ route }: { route: Route }) {
                     {/* The category's NAME ("Lower third"), as the Graphics list prints it,
                         never its id ("lower-third"). */}
                     <span className="muted">
-                      {graphicKindLabel(g.type)} · {new Date(g.updatedAt).toLocaleDateString()}
+                      {graphicKindLabel(libraryKind(g))} · {new Date(g.updatedAt).toLocaleDateString()}
                     </span>
                   </button>
                 ))}
