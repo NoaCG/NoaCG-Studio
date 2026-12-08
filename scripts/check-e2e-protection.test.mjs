@@ -3,12 +3,17 @@
 // protection (tests counted by Playwright, so a looped test counts), what it lets through, and
 // which entries cover a spec (owned, justified, not expired).
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { importClosure } from './e2e-affected.mjs';
-import { CONFIGS, listingEnv, ENTRY_MAX_DAYS, TIMEOUT_CEILING_MS, broadens, configFor, parseList, specsImporting, deletedSpecs, entryProblem, findings, parseMaintenance, readDiff, refusalMessage, renamedSpecs, verdict } from './check-e2e-protection.mjs';
+import { CONFIGS, check, linkModules, listingEnv, ENTRY_MAX_DAYS, TIMEOUT_CEILING_MS, broadens, configFor, parseList, specsImporting, deletedSpecs, entryProblem, findings, parseMaintenance, readDiff, refusalMessage, renamedSpecs, verdict } from './check-e2e-protection.mjs';
 
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TODAY = '2026-11-04';
 const OWNER = { today: TODAY, ownerLogin: 'miwco' };
 const diff = (file, body, { deleted = false } = {}) => [`diff --git a/${file} b/${file}`, deleted ? 'deleted file mode 100644' : 'index 1..2 100644', `--- a/${file}`, `+++ b/${file}`, '@@ -1,3 +1,3 @@', ...body].join('\n');
@@ -145,4 +150,67 @@ test('each listing compiles into its own Playwright cache, inside its own tempor
   assert.equal(a.PWTEST_CACHE_DIR, '/tmp/list-a/playwright-cache');
   assert.equal(b.PWTEST_CACHE_DIR, '/tmp/list-b/playwright-cache');
   assert.equal(a.PATH, '/bin');
+});
+
+const eperm = (type) => Object.assign(new Error(`EPERM: operation not permitted, symlink (${type})`), { code: 'EPERM' });
+
+test('node_modules is linked as a junction on Windows, with a symlink fallback, and a dir symlink elsewhere (#2372)', () => {
+  const tried = [];
+  const link = (fail) => (target, at, type) => { tried.push(type); if (fail.includes(type)) throw eperm(type); };
+  assert.equal(linkModules('a', 'b', { platform: 'linux', link: link([]) }), 'dir');
+  assert.equal(linkModules('a', 'b', { platform: 'win32', link: link(['dir']) }), 'junction', 'a junction needs no privilege');
+  assert.equal(linkModules('a', 'b', { platform: 'win32', link: link(['junction']) }), 'dir', 'a symlink is the fallback');
+  assert.deepEqual(tried, ['dir', 'junction', 'junction', 'dir']);
+  assert.throws(() => linkModules('a', 'b', { platform: 'win32', link: link(['junction', 'dir']) }), /cannot link a into the base checkout \(junction: EPERM, dir: EPERM\)\. Keep the checkout .* Developer Mode/);
+  assert.throws(() => linkModules('a', 'b', { platform: 'linux', link: link(['dir']) }), /^Error: cannot link a into the base checkout \(dir: EPERM\)\.$/);
+});
+
+test('the check on Windows, where a dir symlink is refused, gives the Linux result, and a failed setup removes its temporary checkout', { timeout: 120_000 }, async (t) => {
+  const repo = mkdtempSync(path.join(os.tmpdir(), 'e2e-protection-windows-'));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.invalid' };
+  const git = (...a) => execFileSync('git', a, { cwd: repo, encoding: 'utf8', env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  mkdirSync(path.join(repo, 'scripts'));
+  mkdirSync(path.join(repo, 'e2e'));
+  writeFileSync(path.join(repo, 'scripts', 'growth-ceilings.json'), readFileSync(path.join(ROOT, 'scripts', 'growth-ceilings.json')));
+  // A junction on Windows, so the test runs there without symlink rights; elsewhere the type is ignored.
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  symlinkSync(path.join(ROOT, 'node_modules'), path.join(repo, 'node_modules'), linkType);
+  writeFileSync(path.join(repo, '.gitignore'), 'node_modules\n');
+  writeFileSync(path.join(repo, 'playwright.config.ts'), "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: './e2e' });\n");
+  const spec = (cases) => `import { test } from '@playwright/test';\nfor (const c of ${JSON.stringify(cases)}) test(c, () => {});\n`;
+  writeFileSync(path.join(repo, 'e2e', 'loop.spec.ts'), spec(['a', 'b', 'c']));
+  git('init', '-q', '-b', 'main');
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  const base = git('rev-parse', 'HEAD').trim();
+  writeFileSync(path.join(repo, 'e2e', 'loop.spec.ts'), spec(['a', 'b']));
+  git('commit', '-qam', 'drop a case');
+
+  const linked = [];
+  // Windows without Developer Mode: a dir symlink is refused, a junction is made.
+  const windows = (target, at, type) => {
+    if (type !== 'junction') throw eperm(type);
+    linked.push(at);
+    symlinkSync(target, at, linkType);
+  };
+  const run = (linkOptions) => check({ root: repo, base, today: TODAY, entries: [], linkOptions });
+  const linux = await run(undefined);
+  assert.deepEqual([...linux.counts], [['e2e/loop.spec.ts', { before: 3, after: 2 }]]);
+  assert.equal(linux.refused.length, 1, 'the removed case is refused on Linux');
+  const win = await run({ platform: 'win32', link: windows });
+  assert.equal(linked.length, 1, 'the base checkout was linked with a junction');
+  assert.deepEqual([...win.counts], [...linux.counts]);
+  assert.deepEqual(win.refused, linux.refused);
+  assert.deepEqual(win.allowed, linux.allowed);
+
+  // No link can be made: the check fails, and the temporary base checkout it created is gone.
+  const attempted = [];
+  const refuse = (target, at, type) => { attempted.push(at); throw eperm(type); };
+  await assert.rejects(run({ platform: 'win32', link: refuse }), /cannot link .*node_modules into the base checkout \(junction: EPERM, dir: EPERM\)/);
+  assert.equal(attempted.length, 2);
+  assert.equal(existsSync(path.dirname(attempted[0])), false, 'the temporary checkout is removed');
+  for (const at of linked) assert.equal(existsSync(path.dirname(at)), false, 'and so is the one the passing run made');
+  assert.equal(git('worktree', 'list').trim().split('\n').length, 1, 'git keeps no record of a base worktree');
+  assert.ok(existsSync(path.join(ROOT, 'node_modules', '@playwright', 'test', 'cli.js')), 'the shared node_modules is untouched');
 });
