@@ -36,7 +36,7 @@ function page({ published = false } = {}) {
         typedAired: state.typedAired,
         unpublished: !published,
         readable: !published || state.treeRead,
-        decide: (graphic, aired) => typedSendFor({ typed: aired }, { declared, bindings: bindings[graphic], tree: state.tree, treeRead: state.treeRead, published: false, presence: joined, showId: 's1' }),
+        decide: (graphic, aired) => typedSendFor({ typed: aired }, { declared: state.declared ?? declared, bindings: bindings[graphic], tree: state.tree, treeRead: state.treeRead, published: false, presence: joined, showId: 's1' }),
         outputs: () => typedOutputsFor({ published, presence: state.presence, showId: 's1' }),
       },
       {
@@ -523,4 +523,32 @@ test('server follow: the boot read never makes a reloaded page a writer, and ski
   const asked = [];
   await restoreServed(p.follow, { kept: () => ({ Results: 7 }), keep: () => {} }, ['Results'], 9, async (graphic) => (asked.push(graphic), unmarked));
   assert.deepEqual(asked, [], 'a graphic in the tab memory is restoreTab\'s');
+});
+
+// A RE-IMPORT WITH A NEW SCHEMA STOPS THE SERVER'S FOLLOW (#3278, migration 0143). Every publish
+// writes each graphic's declared schema hash on its panel entry (`typedSchema`); the server writes
+// nothing for an envelope made for another, and the page refuses it and says so. Neither writes
+// until a new Take. supabase/migrations/0143_typed_follow_schema.sql proves the server's half in
+// its self-check; scripts/typed-follow-schema-migration.test.mjs holds its text.
+const { typedPublishedSchema } = await import('../src/model/ografTyped.ts');
+const reimported = { v: 1, manifest: { ...manifest, schema: { ...manifest.schema, properties: { ...manifest.schema.properties, venue: { type: 'string' } } } } };
+
+test('re-import: the published schema is the one a Take\'s envelope carries, and another after a re-import with a new schema', () => {
+  assert.equal(typedPublishedSchema({ v: 1, manifest }), envelope({}).schema, 'the server follows the Take\'s envelope');
+  assert.notEqual(typedPublishedSchema(reimported), envelope({}).schema, 'the server stops for it once the re-import is published');
+  const schemaless = Object.fromEntries(Object.entries(manifest).filter(([key]) => key !== 'schema'));
+  assert.equal(typedPublishedSchema({ v: 1, manifest: schemaless }), null, 'a graphic that takes no typed data any more');
+  assert.equal(typedPublishedSchema(undefined), null, 'a native graphic: no envelope can be its');
+  assert.equal(typedPublishedSchema({ v: 2, manifest }), undefined, 'a declaration this build cannot read says nothing: a newer build may follow it');
+});
+
+test('re-import: a page on a graphic the server follows says the envelope was made for another version, and sends nothing', () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, oid: 'm1', typed: envelope({ title: 'Final', round: 2 }), follow: mark }, true);
+  p.state.declared = readOgrafDeclared(reimported);
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  p.pass();
+  assert.deepEqual(p.refused, ['Results: This typed data was made for another version of its graphic.']);
+  assert.deepEqual(p.sent, [], 'the marked command stays the server\'s; the page never writes for it');
 });

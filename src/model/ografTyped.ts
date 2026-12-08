@@ -921,6 +921,21 @@ export function typedPublishedFields<F extends { field: string }>(fields: F[], o
   return fields.map((f) => (keys.has(f.field) ? { ...f, typed: true as const } : f));
 }
 
+/**
+ * A graphic's declared data schema as its published panel carries it (`typedSchema`,
+ * control/hostedControl.ts `buildPanelSpec`): the content hash a typed envelope made for this
+ * declaration carries (`TypedValues.schema`), null when the graphic takes no typed data, and
+ * undefined (no key) for a declaration this build cannot read. The server's follow (migration 0143)
+ * writes nothing for an envelope made for another schema, as the page refuses it
+ * (`typedValuesFault`).
+ */
+export function typedPublishedSchema(ograf: unknown): string | null | undefined {
+  const declared = readOgrafDeclared(ograf);
+  // A declaration this build cannot read (a later version) says nothing: a newer build may follow it.
+  if (declared.status === 'read-only') return undefined;
+  return declared.status === 'ok' && declared.fields ? declared.description.schema : null;
+}
+
 /** The longest typed member one command may carry, as UTF-8 JSON: the size a source report's row
  *  keeps to (0101's 64 KiB), so a typed command is never the one row far larger than the rest. */
 export const TYPED_MAX_SEND_BYTES = 65536;

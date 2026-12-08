@@ -69,7 +69,7 @@ import { CONTROL_TAIL_PAGE, controlLogPage, createLogFollower, type ControlLogPa
 import { cueDataRows, type CueDataRow } from './cueData';
 import { SHEET_LEASE_MS, initialStatus, type SheetLeaseDoor, type SheetReadState, type SheetStatus } from './sheetSource';
 import { preparedCue, type JsonObject } from '../model/productionData';
-import { typedPublishedFields } from '../model/ografTyped';
+import { typedPublishedFields, typedPublishedSchema } from '../model/ografTyped';
 import { nextGraphicCue, readAuto, takesNext, type ArmOp, type MarkerAuto, type WireArm } from './cueAuto';
 import { readLiveCue, type LiveCueMap, type VerbSent } from './liveCue';
 import { isServerCue } from '../model/controlCue.ts';
@@ -124,6 +124,15 @@ export interface PanelGraphicSpec {
    * carries none and normalizes to `[]` on read.
    */
   dataRows: CueDataRow[];
+  /**
+   * The graphic's declared data schema, as the content hash a typed envelope made for it carries
+   * (model/ografTyped.ts `typedPublishedSchema`), or null when it takes no typed data. The server's
+   * typed follow writes nothing for an envelope made for another schema (migration 0143), so a
+   * re-import with a new schema stops the follow once it is published. Every entry this build
+   * publishes has it, unless this build cannot read the graphic's declaration; a row published by
+   * an older build has none, and is followed as before.
+   */
+  typedSchema?: string | null;
 }
 
 export interface ControlShowRow {
@@ -379,6 +388,12 @@ export interface ControlEventRow {
     | { t: 'ping'; id: string; at: number };
 }
 
+/** A panel entry's `typedSchema`, or nothing for a declaration this build cannot read. */
+const typedSchemaOf = (ograf: unknown): Pick<PanelGraphicSpec, 'typedSchema'> => {
+  const typedSchema = typedPublishedSchema(ograf);
+  return typedSchema === undefined ? {} : { typedSchema };
+};
+
 /** The stored operator spec for a show — one entry per graphic, no template payload and no
  *  script (the payload carries both; an OGraf graphic's in its package). The
  *  entries come from the library via the shared resolver (model/library.ts), by `graphicId`
@@ -398,6 +413,7 @@ export function buildPanelSpec(show: Show, library: GraphicDoc[] = loadGraphics(
     return {
       name: g.name,
       fields: typedPublishedFields(template.fields, template.ograf),
+      ...typedSchemaOf(template.ograf),
       images: template.assets
         .filter((a) => isImageAsset(a.path))
         .map((a) => ({ value: a.path, label: a.path })),

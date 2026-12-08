@@ -38,6 +38,15 @@
 // older database) marks nothing and follows its own commands as above. An open page still says why
 // the newest tree cannot go to such a graphic (`refused`), and sends nothing.
 //
+// A RE-IMPORT WITH A NEW SCHEMA STOPS THE SERVER'S FOLLOW (#3278, migration 0143). The envelope a
+// marked command airs carries the content hash of the schema it was made for, and every publish
+// writes each graphic's declared hash on its panel entry (`typedSchema`). The server writes nothing
+// for an envelope made for another schema than the published one, as this page refuses it
+// ("made for another version", `typedValuesFault`) and says so. Neither writes until a new Take.
+// Between a re-import and its publish the server still follows against the declaration the outputs
+// render. A Take made in that gap carries an envelope of the new schema, which the outputs do not
+// render yet: the server writes nothing for it until the publish lands (#3287).
+//
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
 //
