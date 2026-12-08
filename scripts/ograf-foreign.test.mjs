@@ -1,4 +1,4 @@
-// guards: src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/export/targets/ografImport.ts, e2e/fixtures/ograf-library/**
+// guards: src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/output/foreignOgraf.ts, src/export/targets/ografImport.ts, e2e/fixtures/ograf-library/**
 //
 // A STRANGER'S OGRAF PACKAGE AS A LIBRARY ENTRY (docs/work-specs/playout-ograf-rundown/spec.md, E3.1,
 // AC-1): the two committed packages by two other authors import as foreign entries with their bytes
@@ -545,4 +545,47 @@ test('E3.2a: the configured rundown spec\'s own package imports as a foreign ent
   assert.equal(read.template.ograf.manifest.stepCount, 3);
   assert.equal(model.foreignTakeRefusal(read.template, 'Board'), null, 'a package this build reads takes');
   assert.match(model.foreignTakeRefusal({ ...read.template, foreign: { ...read.template.foreign, v: 2 } }, 'Board'), /^Board was imported by a later version of NoaCG/);
+});
+
+test('#791: a package laid out at 1080p fits a 720p layer whole, and is an "OGraf package" in the library', async () => {
+  const output = await load(path.join(root, 'src/output/foreignOgraf.ts'));
+  const { libraryKind, statedSize, statedFormat } = model;
+  const { graphicKindLabel } = await load(path.join(root, 'src/model/types.ts'));
+  const at = (w, h, fps) => ({ renderRequirements: [{ resolution: { width: { ideal: w }, height: { ideal: h } }, ...(fps ? { frameRate: { ideal: fps } } : {}) }] });
+
+  // The size alone is enough to fit by; the format still needs the frame rate.
+  assert.deepEqual(statedSize(at(1920, 1080)), { width: 1920, height: 1080 });
+  assert.equal(statedFormat(at(1920, 1080)), null);
+  assert.deepEqual(statedFormat(at(1920, 1080, 50)), { width: 1920, height: 1080, fps: 50 });
+  assert.equal(statedSize({}), null);
+  assert.equal(statedSize(at(0, 1080)), null);
+
+  // 1920x1080 onto 1280x720: two thirds, no offset, so the canvas covers the layer exactly.
+  const fit = output.foreignFit(at(1920, 1080), { width: 1280, height: 720 });
+  assert.deepEqual(fit, { width: 1920, height: 1080, k: 2 / 3, x: 0, y: 0 });
+  assert.equal(fit.width * fit.k, 1280);
+  assert.equal(fit.height * fit.k, 720);
+  // Another aspect is centred, never stretched; the stage's own size and no size are no fit.
+  assert.deepEqual(output.foreignFit(at(1440, 1080), { width: 1920, height: 1080 }), { width: 1440, height: 1080, k: 1, x: 240, y: 0 });
+  assert.equal(output.foreignFit(at(1920, 1080), { width: 1920, height: 1080 }), null);
+  assert.equal(output.foreignFit({}, { width: 1280, height: 720 }), null);
+
+  // With an adjustment the pivot is carried through the fit: the matrix equals the fit followed by
+  // the adjustment about the fitted pivot (playout adjustments AC-10, unchanged for unfitted frames).
+  const css = output.fittedTransform(fit, { dx: 30, dy: -12, s: 0.5, ox: 960, oy: 540 });
+  const pivot = { x: 0 + (2 / 3) * 960, y: (2 / 3) * 540 };
+  const apply = (p) => {
+    const f = { x: fit.x + fit.k * p.x, y: fit.y + fit.k * p.y };
+    return { x: pivot.x + 30 + 0.5 * (f.x - pivot.x), y: pivot.y - 12 + 0.5 * (f.y - pivot.y) };
+  };
+  assert.equal(css, `translate(${pivot.x}px, ${pivot.y}px) translate(30px, -12px) scale(0.5) translate(${-pivot.x}px, ${-pivot.y}px) translate(0px, 0px) scale(${2 / 3})`);
+  // The canvas centre stays the picture's centre plus the offset.
+  assert.deepEqual(apply({ x: 960, y: 540 }), { x: 640 + 30, y: 360 - 12 });
+
+  // The entry carries the size it states even without a frame rate, and names its kind.
+  const { template } = await importForeignOgraf('f.zip', await zipOf(fixture('stranger-1080')));
+  assert.deepEqual([template.resolution.width, template.resolution.height], [1920, 1080]);
+  assert.equal(libraryKind({ type: template.type, template }), 'ograf-package');
+  assert.equal(graphicKindLabel(libraryKind({ type: template.type, template })), 'OGraf package');
+  assert.equal(libraryKind({ type: 'lower-third', template: {} }), 'lower-third');
 });

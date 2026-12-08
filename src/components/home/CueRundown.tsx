@@ -16,6 +16,7 @@ import type { SavedGraphic } from '../../model/packets';
 import type { GraphicDoc } from '../../model/library';
 import { productionCredits } from '../../community/packStamp';
 import { graphicKindLabel } from '../../model/types';
+import { libraryKind } from '../../model/foreignPackage';
 import { accentColor, routeColor } from '../../model/outputSetup';
 import { CueAccentControl } from './RundownColors';
 import { folderMode, placeRefusal, type Movable, type Place } from '../../model/showFolders';
@@ -888,8 +889,8 @@ export default function CueRundown({
               <span
                 className={`pd-cue-kind pd-cue-kind--${kind.tone}`}
                 role="img"
-                aria-label={poolEntry && poolEntry.type !== 'picture' ? `${graphicKindLabel(poolEntry.type)} · ${poolEntry.name}` : `${kind.name}${address ? ` · ${address}` : ''}`}
-                title={poolEntry && poolEntry.type !== 'picture' ? `${graphicKindLabel(poolEntry.type)} · ${poolEntry.name}` : `${kind.name}${address ? ` · ${address}` : ''}`}
+                aria-label={poolEntry && poolEntry.type !== 'picture' ? `${graphicKindLabel(libraryKind(poolEntry))} · ${poolEntry.name}` : `${kind.name}${address ? ` · ${address}` : ''}`}
+                title={poolEntry && poolEntry.type !== 'picture' ? `${graphicKindLabel(libraryKind(poolEntry))} · ${poolEntry.name}` : `${kind.name}${address ? ` · ${address}` : ''}`}
                 data-testid="cue-kind"
               >
                 {kind.glyph}

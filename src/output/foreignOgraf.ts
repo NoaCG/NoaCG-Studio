@@ -24,6 +24,7 @@ import type { ControlMessage } from '../control/controlModel';
 import { ografCallFor } from '../control/ografContract';
 import { ografOk, ografStepAfter, ografStepFor, type OgrafStepAt, type OgrafStepOp } from '../control/ografSteps';
 import type { Resolution } from '../model/types';
+import { statedSize } from '../model/foreignPackage';
 
 /** One foreign package placed on a layer of the stage. */
 export interface ForeignOgrafSpec {
@@ -70,6 +71,8 @@ export interface ForeignOgrafLayer {
   /** Its frame, which the stage places and sizes like a NoaCG graphic's (playout adjustments
    *  AC-10): the transform is on the element NoaCG owns, never inside the package's document. */
   frame: HTMLIFrameElement;
+  /** How the frame is fitted to the stage (`foreignFit`), or null when it is built at stage size. */
+  fit: ForeignFit | null;
   /** Called with every settled answer, after `position()` has taken it in. `newest`: no later Take,
    *  step or Out was sent before it settled, so a play or stop answer still says where it is. */
   onAnswer(cb: (call: OgrafCall, answer: OgrafAnswer, newest: boolean) => void): void;
@@ -131,19 +134,59 @@ function answerOf(r: OgrafReturn): OgrafAnswer {
   return { status: 'rejected', statusCode: r.statusCode, ...said };
 }
 
-/** Build one foreign Graphic's frame into `parent` (the stage) at the production resolution.
+/**
+ * HOW A PACKAGE FILLS ITS LAYER (#791). A stranger's Graphic is laid out on the canvas its
+ * manifest states (`renderRequirements`), and it cannot be asked to lay itself out again. So its
+ * frame is built at THAT size, the size the Graphic is told in `renderCharacteristics`, and is
+ * scaled uniformly and centred onto the stage: a 1920x1080 package fills a 1280x720 output, as
+ * the output stage itself fills its window. A NoaCG graphic is composed for the production and
+ * never needs this. No stated size, or the stage's own, is no fit at all (`null`).
+ */
+export interface ForeignFit {
+  /** The canvas the frame is built at. */
+  width: number;
+  height: number;
+  /** Uniform scale onto the stage, and the offsets that centre it there (stage pixels). */
+  k: number;
+  x: number;
+  y: number;
+}
+
+export function foreignFit(manifest: unknown, stage: Resolution): ForeignFit | null {
+  const size = statedSize(manifest);
+  if (!size || (size.width === stage.width && size.height === stage.height)) return null;
+  const k = Math.min(stage.width / size.width, stage.height / size.height);
+  return { ...size, k, x: (stage.width - size.width * k) / 2, y: (stage.height - size.height * k) / 2 };
+}
+
+/** The frame transform of a fitted package with the operator's place and size over it
+ *  (control/cueAdjust.ts `frameCss`: `translate(dx,dy) scale(s)` about the pivot ox,oy, given in
+ *  the package's own canvas). The fit is applied first; the pivot is carried through it, so the
+ *  adjustment scales about the same point of the picture as on an unfitted frame. Origin `0 0`. */
+export function fittedTransform(fit: ForeignFit, frame?: { dx: number; dy: number; s: number; ox: number; oy: number } | null): string {
+  const base = `translate(${fit.x}px, ${fit.y}px) scale(${fit.k})`;
+  if (!frame) return base;
+  const ox = fit.x + fit.k * frame.ox;
+  const oy = fit.y + fit.k * frame.oy;
+  return `translate(${ox}px, ${oy}px) translate(${frame.dx}px, ${frame.dy}px) scale(${frame.s}) translate(${-ox}px, ${-oy}px) ${base}`;
+}
+
+/** Build one foreign Graphic's frame into `parent` (the stage): at the production resolution, or
+ *  at the canvas its manifest states and fitted onto the stage (`foreignFit`).
  *  Throws, before touching the page, on a package base the network policy cannot express. */
 export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, resolution: Resolution, options: ForeignOgrafOptions = {}): ForeignOgrafLayer {
   const manifest = (typeof spec.manifest === 'object' && spec.manifest !== null ? spec.manifest : {}) as Record<string, unknown>;
   const main = typeof manifest.main === 'string' && manifest.main ? manifest.main : 'graphic.mjs';
   const id = typeof manifest.id === 'string' ? manifest.id : spec.key;
+  const fit = foreignFit(manifest, resolution);
+  const canvas = fit ? { width: fit.width, height: fit.height } : { width: resolution.width, height: resolution.height };
   const suffix = Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => b.toString(16).padStart(2, '0')).join('');
   const html = ografHostDocument({
     packageBase: spec.packageBase,
     main,
     tag: hostTagFor(id, suffix),
-    width: resolution.width,
-    height: resolution.height,
+    width: canvas.width,
+    height: canvas.height,
     sandbox: true,
     callTimeoutMs: options.callTimeoutMs,
   });
@@ -161,8 +204,10 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     'position:absolute',
     'left:0',
     'top:0',
-    `width:${resolution.width}px`,
-    `height:${resolution.height}px`,
+    `width:${canvas.width}px`,
+    `height:${canvas.height}px`,
+    // Fitted from the first frame, so a mount nobody paints (a harness, a boot) still fills its layer.
+    ...(fit ? [`transform:${fittedTransform(fit)}`, 'transform-origin:0 0'] : []),
     `z-index:${spec.layer}`,
     'border:0',
     'background:transparent',
@@ -226,7 +271,7 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
     if (call !== 'offair') void answered.then((answer) => { for (const cb of answerCbs) cb(call, answer, sentAt === walk); });
     return answered;
   };
-  loadAnswered = post('mount', [spec.data ?? {}, { resolution: { width: resolution.width, height: resolution.height } }]);
+  loadAnswered = post('mount', [spec.data ?? {}, { resolution: canvas }]);
 
   channel.port1.onmessage = (ev: MessageEvent) => {
     const data = ev.data as { id?: unknown; payload?: unknown } | null;
@@ -276,6 +321,7 @@ export function mountForeignOgraf(parent: HTMLElement, spec: ForeignOgrafSpec, r
   return {
     instance: suffix,
     frame,
+    fit,
     onAnswer: (cb) => void answerCbs.push(cb),
     send: (msg, skip) => void call(msg, skip),
     call,

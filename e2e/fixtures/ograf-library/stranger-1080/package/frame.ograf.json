@@ -1,0 +1,19 @@
+{
+  "$schema": "https://ograf.ebu.io/v1/specification/json-schemas/graphics/schema.json",
+  "id": "stranger-full-frame",
+  "version": "1.0.0",
+  "name": "Full frame (third party)",
+  "description": "A hand-written OGraf Graphic laid out in 1920x1080 pixels: a full-frame box with a coloured square in each corner and a caption. Written for e2e/ograf-library.spec.ts, not downloaded.",
+  "author": { "name": "A third party" },
+  "main": "graphic.mjs",
+  "supportsRealTime": true,
+  "supportsNonRealTime": false,
+  "schema": {
+    "type": "object",
+    "properties": {
+      "caption": { "type": "string", "title": "Caption", "default": "Hello" }
+    }
+  },
+  "stepCount": 1,
+  "renderRequirements": [{ "resolution": { "width": { "ideal": 1920 }, "height": { "ideal": 1080 } }, "frameRate": { "ideal": 50 } }]
+}

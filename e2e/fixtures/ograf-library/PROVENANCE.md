@@ -23,3 +23,6 @@ sha256 of every file:
 
 `hostile-dynamic` is NoaCG's own (written for `e2e/ograf-library.spec.ts`, not a downloaded
 package): the isolation probes with every path out of its package built at run time.
+`stranger-1080` is NoaCG's own too, written for the same spec in the shape a third-party package
+takes: laid out in fixed 1920x1080 pixels with a coloured square in each corner, so a 720p output
+shows whether the whole canvas arrived (#791).

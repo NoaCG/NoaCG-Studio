@@ -30,6 +30,7 @@ import {
   packageRevision,
   sha256,
   statedFormat,
+  statedSize,
   verifyForeignPackage,
   type ForeignPackageFile,
   type ForeignPackageRecord,
@@ -444,10 +445,13 @@ export async function readForeignFiles(fileName: string, files: ReadonlyMap<stri
   const declared: OgrafDeclared = { v: DECLARED_VERSION, manifest: manifest as OgrafDeclared['manifest'] };
   const name = typeof manifest.name === 'string' && manifest.name.trim() ? manifest.name.trim() : fileName.replace(/\.zip$/i, '') || record.id;
   const format = statedFormat(manifest);
+  // The size alone, when the package states no frame rate: the output fits the package from it
+  // (output/foreignOgraf.ts), so the entry's canvas has to say the same.
+  const size = statedSize(manifest);
   const template: SpxTemplate = {
     name,
     type: 'blank',
-    resolution: format ? importedResolution(format.width, format.height) : resolutionForSelection(DEFAULT_GRAPHICS_FORMAT),
+    resolution: size ? importedResolution(size.width, size.height) : resolutionForSelection(DEFAULT_GRAPHICS_FORMAT),
     // 50 when the package states none; the doors then say the format is assumed.
     fps: format?.fps ?? 50,
     html: '',
