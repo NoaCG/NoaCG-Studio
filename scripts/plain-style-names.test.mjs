@@ -16,7 +16,7 @@
 //      renders exactly as before" comes down to: the label never reaches the output.
 //
 // Families added after the ruling (Sticker, Showtime, Arcade) and their palettes were not on the
-// list, so they are not pinned here.
+// list, so they are not pinned here, except the two arcade palettes renamed later (#3216).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +50,9 @@ const PALETTES = {
   frost: ['Sky', 'Frost'],
   orchid: ['Purple', 'Orchid'],
   mint: ['Green', 'Mint'],
+  // Renamed later (#3216): the two arcade palettes read as gaming tags.
+  'neon-cyan': ['Cyan', 'Neon Cyan'],
+  'insert-coin': ['Hot pink', 'Insert Coin'],
 };
 
 const gathered = withBundledPage(
