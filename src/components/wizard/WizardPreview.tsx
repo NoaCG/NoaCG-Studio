@@ -641,6 +641,15 @@ export default function WizardPreview({
     showFirstFrame();
   }, [still, showFirstFrame]);
 
+  // Arriving on the Animation step need not rebuild the document, and a still preview would then
+  // sit still on the one step that is about the motion: it plays once on arrival instead.
+  const rehearsing = useRef(rehearse);
+  useEffect(() => {
+    if (rehearsing.current === rehearse) return;
+    rehearsing.current = rehearse;
+    if (rehearse && stillRef.current) playIn();
+  }, [rehearse, playIn]);
+
   // Replay when the parent asks (e.g. animation preset changed but srcdoc identical).
   useEffect(() => {
     if (replayKey > 0) playIn();
