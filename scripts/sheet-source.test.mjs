@@ -121,6 +121,29 @@ test('twelve rows reach a ticker as twelve lines in sheet order, through its own
   assert.equal(content.empty, false);
 });
 
+test('a cell holding its list\'s separator flags its row in the preview, which still writes it as-is (#3330)', () => {
+  const flag = (shape, rows) => sheetContent(shape, rows).preview.map((r) => r.problem ?? null);
+  const tab = 'A cell holds a tab, which the list reads as a new cell';
+  const pipe = 'A cell holds |, which the list reads as a new cell';
+  // Ticker: a tab in either cell would move the kicker/story split on air.
+  const ticker = sheetContent('lines', [['SPORT', 'United\twin'], ['NEWS\tLATE', 'Story'], ['SPORT', 'Plain']]);
+  assert.deepEqual(ticker.preview.map((r) => r.problem ?? null), [tab, tab, null]);
+  assert.equal(ticker.leaves.lines, 'SPORT\tUnited\twin\nNEWS\tLATE\tStory\nSPORT\tPlain');
+  // A "|" stays plain text on a ticker.
+  assert.deepEqual(flag('lines', [['SPORT', 'Fi | En']]), [null]);
+  // Schedule: the board splits at its first "|", so one in the time cell is flagged and one in
+  // the programme is the programme's own (content-formats.test.mjs).
+  assert.deepEqual(flag('schedule', [['20:00 | x', 'News'], ['21:00', 'Q | A live']]), ['A time cannot contain |', null]);
+  // Credits: a tab or "|" in a role cell moves the role's end; in a name cell it changes the names.
+  assert.deepEqual(flag('credits', [['Camera\tB', 'Alice'], ['Director', 'Aino | Kim'], ['Sound', 'Ville']]), [tab, pipe, null]);
+  // A lone cell is a whole line in the list's grammar, as a document line is.
+  assert.deepEqual(flag('lines', [['SPORT\tUnited win', '']]), [null]);
+  assert.deepEqual(flag('schedule', [['20:00 | News', '']]), [null]);
+  // A tab the cell fold trims away is not a separator.
+  assert.deepEqual(flag('lines', [['SPORT\t', '\tUnited win\n']]), [null]);
+  assert.deepEqual(flag('credits', [['Camera\t', 'Alice\t']]), [null]);
+});
+
 test('standings write rows and headings together; an empty tab writes "", never an array', () => {
   const standings = sheetContent('standings', [['Team', 'P', 'PTS'], ['Liquid', '5', '12']]);
   assert.deepEqual(standings.leaves, { rows: 'Liquid | 5 | 12', headers: 'P | PTS' });
