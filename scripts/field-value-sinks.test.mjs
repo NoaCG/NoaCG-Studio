@@ -19,7 +19,7 @@ async function load(entry) {
   await bundle.close();
   return import(`data:text/javascript;base64,${Buffer.from(output[0].code, 'utf8').toString('base64')}`);
 }
-const { pictureUrlJs, setFieldValueJs, runtimeJs } = await load('src/model/graphicSourceContract.ts');
+const { pictureAddressJs, setFieldValueJs, runtimeJs } = await load('src/model/graphicSourceContract.ts');
 const { createBlankTemplate } = await load('src/templates/blank.ts');
 const { blankTemplate } = await load('src/ai/presets.ts');
 const { createPictureTemplate } = await load('src/templates/picture.ts');
@@ -63,16 +63,16 @@ function run(js, names, elements = {}) {
 }
 
 const { setFieldValue } = run(setFieldValueJs, ['setFieldValue']);
-const { pictureUrl } = run(pictureUrlJs, ['pictureUrl']);
+const { pictureAddress } = run(pictureAddressJs, ['pictureAddress']);
 
-test('pictureUrl keeps the addresses a picture needs and refuses every other scheme', () => {
+test('pictureAddress keeps the addresses a picture needs and refuses every other scheme', () => {
   for (const ok of ['images/logo.png', 'logo.png', '../x.png', '//cdn.example/x.png', 'https://x/y.png',
     'HTTP://x/y.png', 'data:image/png;base64,AAAA', 'data:image/svg+xml,%3Csvg%3E', 'blob:https://x/1', 'file:///D:/logos/logo.png', 'images/a:b.png']) {
-    assert.equal(pictureUrl(ok), ok, ok);
+    assert.equal(pictureAddress(ok), ok, ok);
   }
-  for (const bad of HOSTILE_URLS) assert.equal(pictureUrl(bad), '', JSON.stringify(bad));
-  assert.equal(pictureUrl(null), '');
-  assert.equal(pictureUrl(undefined), '');
+  for (const bad of HOSTILE_URLS) assert.equal(pictureAddress(bad), '', JSON.stringify(bad));
+  assert.equal(pictureAddress(null), '');
+  assert.equal(pictureAddress(undefined), '');
 });
 
 test('an <img> field refuses a script URL and shows the empty state instead', () => {
@@ -119,7 +119,7 @@ test('a text field writes markup as text, never as HTML', () => {
 
 test('the generated runtime ships the guarded writer', () => {
   const js = runtimeJs('Probe', '');
-  assert.ok(js.includes(pictureUrlJs) && js.includes(setFieldValueJs));
+  assert.ok(js.includes(pictureAddressJs) && js.includes(setFieldValueJs));
   const img = fakeElement('IMG');
   run(js, ['update'], { f0: img }).update({ f0: 'javascript:alert(1)' });
   assert.equal(img.getAttribute('src'), null);

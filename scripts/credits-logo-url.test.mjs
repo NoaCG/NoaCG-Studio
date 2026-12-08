@@ -4,7 +4,7 @@
 //
 // A credit roll builds its logo into an HTML string, `<img src="...">`, from the picture fields
 // (the closing mark f2 and, on a design that has one, the opening mark). Escaping keeps a quote
-// from breaking out of the attribute, but only pictureUrl() keeps a javascript: URL or a data:
+// from breaking out of the attribute, but only pictureAddress() keeps a javascript: URL or a data:
 // document out of the src. This runs every credits design through the real composer, feeds a
 // hostile address into each picture field, and holds the drawn marks to picture addresses only.
 // A normal path still draws.

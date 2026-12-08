@@ -24,10 +24,10 @@ html, body {
  * vbscript:) returns '', which the caller treats as an empty field. Spaces and control
  * characters are ignored while the scheme is read, as a browser ignores them.
  */
-export const pictureUrlJs = `// pictureUrl(): the only addresses a picture field may set - a path in the package,
+export const pictureAddressJs = `// pictureAddress(): the only addresses a picture field may set - a path in the package,
 // http(s), a data:image payload, a blob or a local file. Anything else (a javascript: URL) comes back
 // empty, so a value from a feed is never run or loaded as something other than a picture.
-function pictureUrl(value) {
+function pictureAddress(value) {
   var url = value == null ? '' : String(value).trim();
   var scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url.replace(/[\\u0000-\\u0020\\u007f]+/g, ''));
   if (!scheme) return url;
@@ -40,15 +40,15 @@ function pictureUrl(value) {
 /**
  * The teachable field writer shared by every category's update(): text into text elements,
  * image PATHS into <img id="fN"> elements (SPX image fields — ftype "filelist" — send the
- * picked file's path, e.g. "images/logo.png"). A picture address goes through pictureUrl().
+ * picked file's path, e.g. "images/logo.png"). A picture address goes through pictureAddress().
  */
-export const setFieldValueJs = `${pictureUrlJs}
+export const setFieldValueJs = `${pictureAddressJs}
 
 // Write one field value into its element. Text fields get plain
 // text (operator input never runs as HTML); an <img id="fN"> gets the value as its image path.
 function setFieldValue(el, value) {
   if (el.tagName === 'IMG') {
-    var src = pictureUrl(value);
+    var src = pictureAddress(value);
     if (src) { el.src = src; el.style.display = ''; }
     else { el.removeAttribute('src'); el.style.display = 'none'; }  // empty = show the design's placeholder
     // The img's parent gets .has-image so the CSS can hide a placeholder mark, resize, etc.
@@ -57,7 +57,7 @@ function setFieldValue(el, value) {
     // An SVG picture slot (an imported design's own <image> layer): swap its href. Empty
     // restores the picture the designer drew, so an untouched field changes nothing.
     if (!el.hasAttribute('data-orig-href')) el.setAttribute('data-orig-href', el.getAttribute('href') || '');
-    el.setAttribute('href', pictureUrl(value) || pictureUrl(el.getAttribute('data-orig-href')));
+    el.setAttribute('href', pictureAddress(value) || pictureAddress(el.getAttribute('data-orig-href')));
   } else {
     el.textContent = value;
   }
