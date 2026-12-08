@@ -27,6 +27,10 @@ to keep them together. `screenshot --background` takes `light` and `busy`, the g
 coverage` names its frames by. The skill now says when the stress frame uses a long real name: only
 when the field's own words doubled are still shorter than that name.
 
+`noacg coverage` now shows an empty image field, such as a guest photo, holding a test picture in
+its long frames. Before, a field nobody had filled stayed empty in every frame, so the look with a
+picture was never on the review sheet unless a stress brief named one.
+
 `noacg docs` and the MCP docs tool no longer point at files you do not have: where the skill names
 one of its references, the printed text names the `noacg docs` topic that prints it, and repository
 paths are gone. The contract now explains the text-fit runtime some scaffolds carry (the inline

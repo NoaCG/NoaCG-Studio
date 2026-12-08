@@ -200,6 +200,10 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
     if (logo && logoKey) long[logoKey] = logo;
     else notes.push(`the brief's logo (${input.stress.logo.slice(0, 40)}) is not drawn: ${!logo ? 'it is not a bright: or dark: picture' : 'this package has no image field free to show it'}`);
   }
+  // An image field nobody filled (a guest photo, a sponsor logo) would be empty in every frame,
+  // so the look with a picture was never shown (issue #769, the lower-third trial). The long set
+  // shows the test picture there; the empty set keeps the look without one.
+  for (const key of imageKeys) if (!long[key]) long[key] = fixtureLogo('bright');
   const empty = { ...sample };
   for (const key of [...textKeys.slice(1), ...imageKeys]) empty[key] = '';
   const valueSets: Record<string, Record<string, string>> = { sample, long, empty };

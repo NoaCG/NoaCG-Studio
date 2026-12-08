@@ -151,6 +151,15 @@ test('the brief logo goes into the first image field it gave no picture of, or i
   assert.match(none.notes.join(' '), /not drawn: this package has no image field/);
 });
 
+test('an image field with no picture of its own shows the test picture in the long frames (#769)', () => {
+  // A guest lower third's photo field starts empty, and coverage showed it empty in every frame.
+  const fields = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Sam Reyes' }, { field: 'f1', ftype: 'filelist', title: 'Photo', value: '' }];
+  const plan = coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1 });
+  assert.equal(plan.valueSets.long.f1, fixtureLogo('bright'));
+  assert.equal(plan.valueSets.sample.f1, '', 'the sample is the package as authored');
+  assert.equal(plan.valueSets.empty.f1, '', 'and the empty set shows the look without a picture');
+});
+
 test('a list is shot at its most items too, a decimal leader first (#1251)', () => {
   // A poll authored with three options; its brief allows five, and five with a decimal leader
   // cut the delivered vote's LEADING chip while every frame of three looked clean.
