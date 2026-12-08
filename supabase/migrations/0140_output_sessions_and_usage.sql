@@ -42,8 +42,9 @@
 --   actions                rows of t = event or snap (a graphic's own buttons)
 --   output_reports         rows of t = live (an output saying what it ran)
 --   confirmed_takes        takes an output report answered within 30 s: a report of the same graphic
---                          whose cursor (state.run.p) reached the take and does not hold it back
---                          (state.run.h); a report from an output without a cursor counts as it is
+--                          that has run the take, read as ranFor() in src/control/runReport.ts reads
+--                          it (the cursor state.run.p, or the position before the graphic's hold in
+--                          state.run.h starts); a report from an output without a cursor counts as it is
 --   confirm_ms_median      the median time from such a take to its report, in ms
 --   senders                distinct sending pages (snd.i) among those commands
 --   connected_minutes      minutes outputs were connected, by program, from the sessions above
@@ -210,10 +211,17 @@ begin
         where l.show_id = p.show_id and l.graphic = p.graphic and l.id > p.id
           and l.created_at <= p.created_at + interval '30 seconds'
           and l.msg->>'t' = 'live'
-          and (p.seq is null
-               or coalesce(l.msg #>> '{state,run,p}', '') !~ '^[0-9]{1,18}$'
-               or ((l.msg #>> '{state,run,p}')::bigint >= p.seq
-                   and not coalesce((l.msg #> '{state,run,h}') ? p.graphic, false)))
+          -- ranFor() of src/control/runReport.ts: a graphic the output holds has run up to the
+          -- position before its hold starts, any other graphic up to the cursor. A CASE, so the
+          -- casts run only on a report that carries a cursor.
+          and case
+                when p.seq is null then true
+                when coalesce(l.msg #>> '{state,run,p}', '') !~ '^[0-9]{1,18}$' then true
+                else coalesce(
+                       case when jsonb_typeof(l.msg #> array['state', 'run', 'h', p.graphic, '0']) = 'number'
+                            then (l.msg #>> array['state', 'run', 'h', p.graphic, '0'])::numeric - 1 end,
+                       (l.msg #>> '{state,run,p}')::numeric) >= p.seq
+              end
         order by l.id
         limit 1) as ms
       from ev p
@@ -454,6 +462,32 @@ begin
        or (select min(o.last_seen_at) from public.control_output_sessions o where o.session_id = v_e) <> now() - interval '1 hour'
        or (select max(o.started_at) from public.control_output_sessions o where o.session_id = v_e) <> now() then
       raise exception '0140 self-check failed: a page back from a silence did not start a new row';
+    end if;
+
+    -- Confirmed takes. Take 10 is answered 1 s later by a report that holds the graphic from 15:
+    -- it ran, so it counts. Take 17 is not answered by a report still holding from 15, and is by
+    -- the next one 2.5 s after it. Take 30 of another graphic gets a cursor of 25: never confirmed.
+    -- Every row carries its seq: the numbering trigger restamps created_at on a row without one.
+    insert into public.control_events (show_id, graphic, msg, seq, created_at) values
+      (v_show, 'Bug',  '{"t":"play"}', 10, v_yday::timestamp at time zone 'UTC' + interval '12 hours');
+    insert into public.control_events (show_id, graphic, msg, seq, created_at) values
+      (v_show, 'Bug',  '{"t":"live","state":{"run":{"o":"o","p":15,"h":{"Bug":[15,"late"]},"e":"e"}}}', 16, v_yday::timestamp at time zone 'UTC' + interval '12 hours 1 second');
+    insert into public.control_events (show_id, graphic, msg, seq, created_at) values
+      (v_show, 'Bug',  '{"t":"play"}', 17, v_yday::timestamp at time zone 'UTC' + interval '12 hours 2 seconds');
+    insert into public.control_events (show_id, graphic, msg, seq, created_at) values
+      (v_show, 'Bug',  '{"t":"live","state":{"run":{"o":"o","p":17,"h":{"Bug":[15,"late"]},"e":"e"}}}', 18, v_yday::timestamp at time zone 'UTC' + interval '12 hours 3 seconds');
+    insert into public.control_events (show_id, graphic, msg, seq, created_at) values
+      (v_show, 'Bug',  '{"t":"live","state":{"run":{"o":"o","p":17,"h":{},"e":"e"}}}', 19, v_yday::timestamp at time zone 'UTC' + interval '12 hours 4.5 seconds');
+    insert into public.control_events (show_id, graphic, msg, seq, created_at) values
+      (v_show, 'Card', '{"t":"play"}', 30, v_yday::timestamp at time zone 'UTC' + interval '12 hours 1 minute');
+    insert into public.control_events (show_id, graphic, msg, seq, created_at) values
+      (v_show, 'Card', '{"t":"live","state":{"run":{"o":"o","p":25,"h":{},"e":"e"}}}', 31, v_yday::timestamp at time zone 'UTC' + interval '12 hours 1 minute 1 second');
+    perform public.usage_daily_rollup(v_yday);
+    select to_jsonb(u) into v_usage from public.usage_daily u where u.show_id = v_show and u.day = v_yday;
+    if (v_usage->>'takes')::integer <> 3 or (v_usage->>'output_reports')::integer <> 4
+       or (v_usage->>'confirmed_takes')::integer <> 2 or (v_usage->>'confirm_ms_median')::integer <> 1750
+       or v_usage->'connected_minutes' is distinct from '{"obs": 90}'::jsonb then
+      raise exception '0140 self-check failed: the day counted as %', v_usage;
     end if;
 
     raise exception '0140 self-check passed';
