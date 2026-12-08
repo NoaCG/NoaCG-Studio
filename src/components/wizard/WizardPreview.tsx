@@ -622,14 +622,25 @@ export default function WizardPreview({
    * the motion rather than for the picture.
    */
   const showFirstFrame = useCallback(() => {
+    // The Animation step is the reader asking for the motion, so even a still preview plays it
+    // there, and goes still again when it is over (playIn).
+    if (rehearse || (!still && !measured)) { playIn(); return; }
     if (still) { clearDemo(); settleStill(); return; }
-    if (rehearse || !measured) { playIn(); return; }
     clearDemo();
     postCmd({ cmd: 'settle', data: JSON.stringify(pushValues(templateRef.current)) });
   }, [still, settleStill, rehearse, measured, playIn, clearDemo, postCmd]);
   showFirstFrameRef.current = showFirstFrame;
   trackSelectorRef.current = trackSelector;
   capInRef.current = capIn;
+
+  // A device turned between phone and desktop width: the document on the stage changes mode now
+  // rather than at its next rebuild.
+  const stillShown = useRef(still);
+  useEffect(() => {
+    if (stillShown.current === still) return;
+    stillShown.current = still;
+    showFirstFrame();
+  }, [still, showFirstFrame]);
 
   // Replay when the parent asks (e.g. animation preset changed but srcdoc identical).
   useEffect(() => {

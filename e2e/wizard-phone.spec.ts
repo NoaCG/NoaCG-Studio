@@ -91,4 +91,11 @@ test('the Fields step on a phone shows one still preview, and Replay is what mov
   expect(await framesOver(previewFrames(page)[0], 300)).toBeGreaterThan(0);
   await expect.poll(() => framesOver(previewFrames(page)[0], 1000), { timeout: 15_000 }).toBe(0);
   expect(previewFrames(page)).toHaveLength(1);
+
+  // The Animation step is about the motion: there the preview plays it once, then goes still.
+  await page.getByRole('button', { name: 'Next →' }).click(); // Style
+  await page.getByRole('button', { name: 'Next →' }).click(); // Animation
+  await expect(page).toHaveURL(/#\/new\/step\/animation$/);
+  await expect.poll(() => framesOver(previewFrames(page)[0], 300), { timeout: 10_000 }).toBeGreaterThan(0);
+  await expect.poll(() => framesOver(previewFrames(page)[0], 1000), { timeout: 15_000 }).toBe(0);
 });
