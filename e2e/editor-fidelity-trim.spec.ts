@@ -1,7 +1,7 @@
 // covers: src/components/editorFoundation/**
 // covers: src/blocks/{baseEdits,designLayout,artworkEdits,artworkLayers,svgIdentity,editorAnimation,editorOut,animData,animEdit}.ts
 // covers: src/model/structure.ts, src/templates/shared/{animRuntime,easeRuntime}.ts
-// covers: src/components/wizard/{CreationWizard,steps/FinishStep}.tsx, e2e/fixtures/interpreter-pre-g01.js
+// covers: src/components/wizard/{CreationWizard,steps/FinishStep}.tsx, e2e/fixtures/interpreter-pre-g01.js, e2e/fixtures/field-writer-pre-bh.js
 // covers: docs/research/editor-r1-1d/baseline/**, src/templates/importedDesign/svg.ts, src/templates/importedDesign/runtime/**
 // covers: src/blocks/behaviourKeys.ts
 // covers: src/blocks/behaviourLook.ts, src/templates/shared/lookEntrance.ts
@@ -232,12 +232,18 @@ test('actual wizard exposes nested artwork and independent trim handles', async 
   await page.setViewportSize({ width: 1920, height: 1080 });
   await imported(page);
   const original = await source(page);
-  // The baseline was recorded before G01 changed the emitted interpreter. Everything else must
-  // match byte for byte; the interpreter must be exactly the recorded one's upgrade.
-  const interpreter = await page.evaluate(async () => (await __noacgImport('/src/templates/shared/animRuntime.ts')).ANIM_INTERPRETER_JS);
+  // The baseline was recorded before G01 changed the emitted interpreter and before the field
+  // writer gained its picture address guard. Everything else must match byte for byte; each of
+  // the two must be exactly the recorded one's upgrade.
+  const { interpreter, writer } = await page.evaluate(async () => ({
+    interpreter: (await __noacgImport('/src/templates/shared/animRuntime.ts')).ANIM_INTERPRETER_JS,
+    writer: (await __noacgImport('/src/templates/shared/base.ts')).setFieldValueJs,
+  }));
   const recorded = readFileSync(new URL('./fixtures/interpreter-pre-g01.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const recordedWriter = readFileSync(new URL('./fixtures/field-writer-pre-bh.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   for (const ext of ['html', 'css', 'js'] as const) {
-    expect(original[ext].replace(/\r\n/g, '\n')).toBe(readFileSync(baseline + '/wizard.' + ext, 'utf8').replace(/\r\n/g, '\n').replace(recorded, () => interpreter));
+    expect(original[ext].replace(/\r\n/g, '\n')).toBe(readFileSync(baseline + '/wizard.' + ext, 'utf8').replace(/\r\n/g, '\n')
+      .replace(recorded, () => interpreter).replace(recordedWriter, () => writer));
   }
   await page.screenshot({ path: out('wizard.png') });
   const frame = (await (await page.locator('iframe[title="Foundation graphic preview"]').elementHandle())!.contentFrame())!;
