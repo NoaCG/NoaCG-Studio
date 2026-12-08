@@ -114,14 +114,14 @@ test.describe('a brand mark that cannot be read is reported', () => {
     await page.getByRole('button', { name: 'Next →' }).click(); // Style
 
     const notice = page.getByTestId('mark-legibility-warning');
-    // Porcelain is a light package - the pairing that erased the mark on the ballot.
-    await page.locator('.wz-palette', { hasText: 'Porcelain' }).click();
+    // Paper is a light package - the pairing that erased the mark on the ballot.
+    await page.locator('.wz-palette', { hasText: /^Paper$/ }).click();
     await expect(notice).toBeVisible();
     await expect(notice).toContainText('close to invisible');
 
     // …and it goes away when the user answers it, which is the half that makes it a warning
     // rather than a decoration.
-    await page.locator('.wz-palette', { hasText: 'NoaCG Amber' }).click();
+    await page.locator('.wz-palette', { hasText: /^Amber$/ }).click();
     await expect(notice).toBeHidden();
   });
 
