@@ -1,6 +1,6 @@
 ---
 v: 1
-scope: src/components/wizard/CreationWizard.tsx, src/components/home/HomePage.tsx, e2e/wizard-shell.spec.ts
+scope: src/components/StudioNav.tsx, src/components/wizard/CreationWizard.tsx, src/components/home/HomePage.tsx, e2e/wizard-shell.spec.ts
 kind: invariant
 fires: contract
 status: active

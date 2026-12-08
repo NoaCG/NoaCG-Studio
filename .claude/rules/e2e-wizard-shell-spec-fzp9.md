@@ -1,6 +1,7 @@
 ---
 paths:
   - "e2e/wizard-shell.spec.ts"
+  - "src/components/StudioNav.tsx"
   - "src/components/home/HomePage.tsx"
   - "src/components/wizard/CreationWizard.tsx"
 ---

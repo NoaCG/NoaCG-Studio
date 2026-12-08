@@ -59,7 +59,7 @@ import type { AnimPhase } from '../../blocks/presetRegistry';
 import MotionPresetPicker from '../MotionPresetPicker';
 import { FieldRow } from '../fields/FieldControl';
 import BrandLogo from '../BrandLogo';
-import NewGraphicButton from '../NewGraphicButton';
+import StudioNav from '../StudioNav';
 import { openNewEditor } from '../editorFoundation/openNewEditor';
 import ProductionPicker from './ProductionPicker';
 import { IconControl } from '../icons';
@@ -375,7 +375,7 @@ export default function GraphicControlPage({ id }: { id: string }) {
                 {/* The account mismatch an agent's link can meet (docs/AGENT_SAVE.md §9): say which
                     account this is, never anything about the graphic. */}
                 {user?.email && <p className="hint" data-testid="control-lookup-account">You are signed in as {user.email}.</p>}
-                <button className="primary" onClick={() => navigate({ view: 'home', section: null })}>← Home</button>
+                <button className="primary" onClick={() => navigate({ view: 'home', section: null })}>Home</button>
               </>
             )}
           </main>
@@ -634,24 +634,15 @@ export default function GraphicControlPage({ id }: { id: string }) {
   return (
     <div className="app home-page control-page" data-testid="graphic-control-page">
       <header className="topbar">
-        <a className="brand brand-home" href="/" title="NoaCG Studio front page">
-          <BrandLogo size={24} />
-        </a>
-        {/* The logo is the site root (the public front page), as on every surface, so Home is
-            a control that SAYS so: this is a leaf surface reached from Home, from a package,
-            and from a graphic. */}
-        <button
-          onClick={() => navigate({ view: 'home', section: null })}
-          title="Back to Home. Your graphics, productions, control panels and videos are there."
-          data-testid="control-home"
-        >
-          ← Home
-        </button>
-        {/* The wizard door in the SHARED LEFT ORDER (owner walk, 2026-08-29): logo, Home,
-            ＋ New graphic, the same trio every shell now opens with. It was in the right-hand
-            cluster, one of the three surfaces where the owner could not find it twice in the
-            same place. */}
-        <NewGraphicButton testid="control-new-project" />
+        {/* The studio nav (StudioNav): logo, Home, + New graphic, in the places every studio bar
+            puts them. This is a leaf surface reached from Home, from a production and from a
+            graphic, so Home is a real door here. */}
+        <StudioNav
+          homeTestid="control-home"
+          onHome={() => navigate({ view: 'home', section: null })}
+          homeTitle="Back to Home. Your graphics, productions, control panels and videos are there."
+          newGraphic={{ testid: 'control-new-project' }}
+        />
         <span className="divider-dot" aria-hidden="true">·</span>
         <span className="tpl-name"><IconControl /> {doc.name}</span>
         <span className="topbar-meta mono muted">control panel</span>

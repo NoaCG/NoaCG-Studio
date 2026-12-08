@@ -71,6 +71,8 @@
    is more room at 1366x768 and 1440x900, and the 1280x500 window it requires to overflow
    still does. */
 .wz-wizard .wz-header { padding: 10px 16px; gap: 14px; }
+/* The studio nav's place on every studio bar (app-shell.css, #765): 10px padding + 1px. */
+.wz-wizard .wz-header > .shell-nav { align-self: flex-start; margin-top: 1px; }
 /* The one control on BOTH bars. `.fb-open` asks for 12px (feedback.css) and lost to
    `.wz-wizard button`'s 15px above, so Feedback was 3px bigger here than on Home. Scoped to
    the header, so nothing else in the wizard changes; it is not the tallest child, so the

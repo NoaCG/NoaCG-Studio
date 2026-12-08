@@ -6,10 +6,9 @@ import { PANEL_MIN } from './panelLayout';
 import { useTemplateStore } from '../../store/templateStore';
 import { guardNavigation, useRouter } from '../../app/router';
 import { useSaveUi } from '../../store/saveActions';
-import NewGraphicButton from '../NewGraphicButton';
+import StudioNav from '../StudioNav';
 import SaveControls from '../save/SaveControls';
 import SyncStatus from '../SyncStatus';
-import BrandLogo from '../BrandLogo';
 import AssetsPanel from '../AssetsPanel';
 import InsertTemplateDialog, { useInsertTemplateUi } from '../InsertTemplateDialog';
 import LiveDataControls from './LiveDataControls';
@@ -209,16 +208,14 @@ export default function EditorFoundation() {
       }
     }}>
     <header className="ef-header">
-      <BrandLogo size={26} />
-      <button data-testid="open-home" onClick={() => useRouter.getState().navigate({ view: 'home', section: null })}>Home</button>
-      <NewGraphicButton />
+      <StudioNav homeTestid="open-home" onHome={() => useRouter.getState().navigate({ view: 'home', section: null })} />
       <span className="ef-document-name">{template.name}</span><span className="ef-spacer" />
       <span className="ef-release">Editor Alpha</span>
       <button ref={assistantButton} aria-expanded={assistantOpen} onClick={() => setAssistantOpen(!assistantOpen)}>Assistant</button>
       <SaveControls />
       <SyncStatus />
       {/* No "Existing editor" door: nothing links to the old code editor (owner, 2026-09-21 and
-          2026-09-24). Home, beside the brand, is the way out. */}
+          2026-09-24). Home, in the studio nav, is the way out. */}
     </header>
     <div className="ef-document-strip"><button aria-expanded={projectOpen} aria-controls="ef-project" onClick={() => setProjectOpen(!projectOpen)}>Project {projectOpen ? '▾' : '▸'}</button>
       <button onClick={panels.reset}>Reset layout</button><span className="ef-document-tab">{template.name}</span><span className="ef-spacer" />
