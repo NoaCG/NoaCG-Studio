@@ -43,6 +43,12 @@ export const PRESS_BACKOFF_MAX_MS = 8_000;
 const PRESS_ABANDON_MS = 60_000;
 /** A press never goes after this: the server keeps its id 24 hours, so a resend cannot outlive it. */
 export const PRESS_MAX_AGE_MS = 60 * 60_000;
+/** A held Data edit never goes after this: held for days, it could overwrite live data others
+ *  changed meanwhile, on air. */
+export const HELD_EDIT_MAX_AGE_MS = 24 * 60 * 60_000;
+/** A held edit folds into the one before it only within this time of that one being held: a fold
+ *  keeps the older edit's age, so this bounds how early a fresh change can expire with it. */
+const HELD_FOLD_MS = 60_000;
 
 /** A press on a bound field: "add N to this path", "make this path this text", or an event's
  *  list operation, "add this line to the list at this path" or "take the last such line off it". */
@@ -161,9 +167,10 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   /** THE OWNER'S EDITS WHILE A PUBLISHED PRODUCTION'S KEY IS UNKNOWN (#3186): merge patches, sent
    *  in order once the key reads, saved locally only on a real "no key". Patches, not a tree, so a
    *  server tree that arrives meanwhile keeps its own paths and only the operator's go out. Edits
-   *  fold into one patch unless folding would change their meaning (`foldsInto`). */
-  let heldEdits: JsonObject[] = [];
-  const withHeld = (tree: JsonObject) => heldEdits.reduce(applyPatch, tree);
+   *  fold into one patch unless folding would change their meaning (`foldsInto`). Each keeps when
+   *  it was first held, for HELD_EDIT_MAX_AGE_MS. */
+  let heldEdits: { patch: JsonObject; at: number }[] = [];
+  const withHeld = (tree: JsonObject) => heldEdits.reduce((t, edit) => applyPatch(t, edit.patch), tree);
   /** Why the key read could not tell, once it has failed this mode; and whether that was said. */
   let keyTrouble: string | null = null;
   let heldNoted = false;
@@ -255,15 +262,17 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
    *  answer, or is too busy for, goes back to the front and the rest wait behind it, since a later
    *  edit can depend on it (a branch removed, then written again); the drain tries again after a
    *  wait, and edits made meanwhile join. One the server refused is said and dropped, as any edit
-   *  is when the key is known, so it never holds the good ones back. */
+   *  is when the key is known, so it never holds the good ones back. Held edits older than a day
+   *  are dropped as the drain starts (not on its retries: an unanswered edit may have landed). */
   const sendHeld = async (from: number, key: string) => {
     if (from !== mode || !session.alive()) return;
+    if (!draining) dropStale();
     draining = true;
     while (heldEdits.length > 0 && from === mode && session.alive()) {
       const shown = withHeld(part.get().liveData);
       const [edit, ...rest] = heldEdits;
       heldEdits = rest;
-      const outcome = await ownerPatch(from, key, edit, shown);
+      const outcome = await ownerPatch(from, key, edit.patch, shown);
       if (outcome !== 'unanswered') {
         if (outcome === 'landed') drainWait = 0;
         continue;
@@ -275,6 +284,27 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       return;
     }
     if (from === mode) draining = false;
+  };
+
+  /** Drop the held edits older than a day, and every later one written on top of a dropped one
+   *  (it does not fold into it: a branch removed, then written again), since alone it would merge
+   *  into a tree the operator never saw. Said in one note. */
+  const dropStale = () => {
+    const dropped: JsonObject[] = [];
+    let old = 0;
+    heldEdits = heldEdits.filter((edit) => {
+      const stale = now() - edit.at > HELD_EDIT_MAX_AGE_MS;
+      if (!stale && dropped.every((d) => foldsInto(d, edit.patch))) return true;
+      if (stale) old += 1;
+      dropped.push(edit.patch);
+      return false;
+    });
+    if (dropped.length === 0) return;
+    const edits = (n: number) => `${n} Data ${n === 1 ? 'edit' : 'edits'}`;
+    const onTop = dropped.length - old;
+    io.note(onTop === 0
+      ? `${edits(old)} not saved: held longer than a day.`
+      : `${edits(dropped.length)} not saved: ${old} held longer than a day, ${onTop} made on top of ${old === 1 ? 'it' : 'them'}.`);
   };
 
   /** An unpublished production's tree change: this page's tree and localStorage, at once. */
@@ -582,7 +612,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
                 // a press or lease answer already brought stays, as before. The seed is numbered as
                 // it lands, so a server answer whose request left before it is older and passed over
                 // rather than put over the local tree (#3243).
-                const tree = heldEdits.reduce(applyPatch, io.loadLiveData(id));
+                const tree = withHeld(io.loadLiveData(id));
                 const edited = heldEdits.length > 0;
                 heldEdits = [];
                 held = ++asked;
@@ -631,7 +661,12 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       if ((dataKey === undefined && slug !== null && io.backendConfigured) || draining) {
         const patch = replacementPatch(before, next);
         const last = heldEdits[heldEdits.length - 1];
-        if (Object.keys(patch).length > 0) heldEdits = last && foldsInto(last, patch) ? [...heldEdits.slice(0, -1), composePatch(last, patch)] : [...heldEdits, patch];
+        const at = now();
+        if (Object.keys(patch).length > 0) {
+          heldEdits = last && at - last.at < HELD_FOLD_MS && foldsInto(last.patch, patch)
+            ? [...heldEdits.slice(0, -1), { patch: composePatch(last.patch, patch), at: last.at }]
+            : [...heldEdits, { patch, at }];
+        }
         write(from, heldEdits.length > 0 ? { liveData: next, optimistic: true, treeRead: false } : { liveData: next });
         noteHeld();
         return;

@@ -371,6 +371,86 @@ test('an edit made while the held edits are still going waits behind them (#3186
   assert.deepEqual(t.calls.patched[2], ['key-1', { team: { name: 'D' } }, 'prod-1'], 'once they have gone, an edit goes at once');
 });
 
+const DAY = 24 * 60 * 60_000;
+
+test('held edits younger than a day all go, in order, with no note', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { team: { name: 'A', color: 'red' } });
+  t.data.setLiveData({});
+  t.data.setLiveData({ team: { name: 'B' } });
+  t.clock.at += DAY - 60_000;
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { team: null }, 'prod-1']]);
+  t.answers.patches[0].resolve({});
+  await flush();
+  assert.deepEqual(t.calls.patched[1], ['key-1', { team: { name: 'B' } }, 'prod-1']);
+  assert.deepEqual(t.calls.notes, []);
+});
+
+test('a held edit older than a day is dropped, not sent, and said', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 2 });
+  t.clock.at += DAY + 1;
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, []);
+  assert.deepEqual(t.calls.notes, ['1 Data edit not saved: held longer than a day.']);
+  assert.deepEqual(t.calls.fetched, ['key-1'], 'the server tree is read, so the screen drops the old value');
+  t.answers.fetches[0].resolve({ data: { home: 0 } });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { home: 0 });
+  assert.equal(t.session.data.get().treeRead, true);
+});
+
+test('old and fresh held edits: the old is dropped, the fresh go in order', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { team: { name: 'A', color: 'red' } });
+  t.data.setLiveData({ team: { name: 'A', color: 'red' }, home: 2 });
+  t.clock.at += DAY - 30 * 60_000;
+  // A later edit does not fold into one held long before it, so it does not expire with it.
+  t.data.setLiveData({ home: 2 });
+  t.data.setLiveData({ home: 2, team: { name: 'B' } });
+  t.clock.at += 30 * 60_000 + 1;
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { team: null }, 'prod-1']]);
+  t.answers.patches[0].resolve({});
+  await flush();
+  assert.deepEqual(t.calls.patched[1], ['key-1', { team: { name: 'B' } }, 'prod-1']);
+  assert.equal(t.calls.patched.length, 2);
+  assert.deepEqual(t.calls.notes, ['1 Data edit not saved: held longer than a day.']);
+});
+
+test('dropped held edits are said in one note, and a fresh edit made on top of a dropped one goes with it', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { team: { name: 'A', color: 'red' } });
+  t.data.setLiveData({});
+  t.clock.at += 2 * 60_000;
+  t.data.setLiveData({ home: 1 });
+  t.clock.at += DAY - 30 * 60_000;
+  // Alone, this would merge into the server's team and keep the color the operator removed.
+  t.data.setLiveData({ home: 1, team: { name: 'B' } });
+  t.clock.at += 2 * 60_000;
+  t.data.setLiveData({ home: 1, team: { name: 'B' }, away: 3 });
+  t.clock.at += 30 * 60_000;
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { away: 3 }, 'prod-1']]);
+  assert.deepEqual(t.calls.notes, ['3 Data edits not saved: 2 held longer than a day, 1 made on top of them.']);
+  // A retry of the fresh edit does not check ages again: an unanswered edit may have landed.
+  t.answers.patches[0].reject(Object.assign(new Error('timeout'), { status: 503 }));
+  await flush();
+  t.clock.at += DAY;
+  await t.tick(1);
+  assert.deepEqual(t.calls.patched[1], ['key-1', { away: 3 }, 'prod-1']);
+  assert.equal(t.calls.notes.filter((n) => n.includes('longer than a day')).length, 1, 'said once');
+});
+
 test('a real "no key" puts the held edits onto the stored local tree, on screen and saved alike (#3186)', async () => {
   const t = setup({ local: { 'prod-1': { home: 9, away: 2 } } });
   t.data.published('slug-1');
