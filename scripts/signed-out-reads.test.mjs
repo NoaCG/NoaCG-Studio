@@ -123,6 +123,10 @@ test('a production\'s data key read that cannot tell throws; a real "no key" is 
   await assert.rejects(api.productionDataKey('show-1'), /Failed to fetch/, 'no answer is unknown');
   answer({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' }, status: 500 });
   await assert.rejects(api.productionDataKey('show-1'), /statement timeout/, 'the server\'s own failure is unknown');
+  for (const status of [401, 408, 429]) {
+    answer({ data: null, error: { code: 'X', message: `status ${status}` }, status });
+    await assert.rejects(api.productionDataKey('show-1'), { message: `status ${status}` });
+  }
   answer({ data: null, error: { code: '42501', message: 'permission denied' }, status: 403 });
   assert.equal(await api.productionDataKey('show-1'), null, 'a refusal is the server\'s answer');
   answer({ data: null, error: null, status: 200 });

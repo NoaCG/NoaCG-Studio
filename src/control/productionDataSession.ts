@@ -245,11 +245,21 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
         return false;
       });
   };
-  /** The held edits, in order, each once the one before it has landed. */
-  const sendHeld = async (from: number, key: string, edits: readonly JsonObject[]) => {
-    for (const [i, edit] of edits.entries()) {
-      if (from !== mode || !session.alive()) return;
-      if (!(await ownerPatch(from, key, edit, edits.slice(i).reduce(applyPatch, part.get().liveData)))) return;
+  /** Whether the held edits are being sent: an edit made meanwhile joins them, so it cannot pass
+   *  one still to go. */
+  let draining = false;
+  /** The held edits, in order, each once the one before it has answered. */
+  const sendHeld = async (from: number, key: string) => {
+    draining = true;
+    try {
+      while (heldEdits.length > 0 && from === mode && session.alive()) {
+        const shown = withHeld(part.get().liveData);
+        const [edit, ...rest] = heldEdits;
+        heldEdits = rest;
+        await ownerPatch(from, key, edit, shown);
+      }
+    } finally {
+      if (from === mode) draining = false;
     }
   };
 
@@ -515,6 +525,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       noted = new Set();
       if (heldEdits.length > 0) io.note('Production data not saved: the production changed before its data key was read.');
       heldEdits = [];
+      draining = false;
       keyTrouble = null;
       heldNoted = false;
       write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
@@ -534,16 +545,16 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
         io.productionDataKey(id).then(
           (key) => {
             if (from !== mode) return;
-            const edits = heldEdits;
-            heldEdits = [];
             write(from, { dataKey: key });
             if (key) {
-              if (edits.length > 0) void sendHeld(from, key, edits);
+              if (heldEdits.length > 0) void sendHeld(from, key);
               void refresh();
-            } else if (edits.length > 0) {
+            } else if (heldEdits.length > 0) {
               // A real "no key": the edits are the local write they always were, onto the stored tree.
-              write(from, { optimistic: false });
-              io.saveLiveData(id, edits.reduce(applyPatch, io.loadLiveData(id)));
+              const tree = heldEdits.reduce(applyPatch, io.loadLiveData(id));
+              heldEdits = [];
+              write(from, { liveData: tree, optimistic: false });
+              io.saveLiveData(id, tree);
             }
           },
           (error: Error) => {
@@ -579,8 +590,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
     setLiveData: (next) => {
       const from = mode;
       const { liveData: before, dataKey } = part.get();
-      // Published with the key not yet known (#3186): held, on screen, and sent once the key reads.
-      if (dataKey === undefined && slug !== null && io.backendConfigured) {
+      // Published with the key not yet known (#3186): held, on screen, and sent once the key reads;
+      // and behind the held edits while they go.
+      if ((dataKey === undefined && slug !== null && io.backendConfigured) || draining) {
         const patch = replacementPatch(before, next);
         const last = heldEdits[heldEdits.length - 1];
         if (Object.keys(patch).length > 0) heldEdits = last && foldsInto(last, patch) ? [...heldEdits.slice(0, -1), composePatch(last, patch)] : [...heldEdits, patch];

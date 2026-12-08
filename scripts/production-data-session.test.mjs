@@ -294,6 +294,57 @@ test('held edits that cannot fold keep their order: a branch removed and written
   assert.deepEqual(t.session.data.get().liveData, { score: 0, team: { name: 'B' }, home: 1 });
 });
 
+test('an edit made while the held edits are still going waits behind them (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { team: { name: 'A', color: 'red' } });
+  t.data.setLiveData({});
+  t.data.setLiveData({ team: { name: 'B' } });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  t.data.setLiveData({ team: { name: 'C' } });
+  assert.deepEqual(t.calls.patched, [['key-1', { team: null }, 'prod-1']], 'nothing passes the held edit still going');
+  t.answers.fetches[0].resolve({ data: { team: { name: 'A', color: 'red' } } });
+  await flush();
+  // A read meanwhile keeps the edits still to go on screen; the one on its way shows with its answer.
+  assert.deepEqual(t.session.data.get().liveData, { team: { name: 'C', color: 'red' } });
+  assert.equal(t.session.data.get().treeRead, false, 'not the server\'s tree while edits are still to go');
+  t.answers.patches[0].resolve({});
+  await flush();
+  assert.deepEqual(t.calls.patched[1], ['key-1', { team: { name: 'C' } }, 'prod-1'], 'the later edit folds into the one it waited behind');
+  t.answers.patches[1].resolve({ team: { name: 'C' } });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { team: { name: 'C' } });
+  t.data.setLiveData({ team: { name: 'D' } });
+  assert.deepEqual(t.calls.patched[2], ['key-1', { team: { name: 'D' } }, 'prod-1'], 'once they have gone, an edit goes at once');
+});
+
+test('a real "no key" puts the held edits onto the stored local tree, on screen and saved alike (#3186)', async () => {
+  const t = setup({ local: { 'prod-1': { home: 9, away: 2 } } });
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 4 });
+  t.answers.keys[0].resolve(null);
+  await flush();
+  assert.deepEqual(t.calls.saved, [['prod-1', { home: 4, away: 2 }]]);
+  assert.deepEqual(t.session.data.get().liveData, { home: 4, away: 2 });
+});
+
+test('the key read waits at most 30 s between tries, and disposal stops it (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  for (let i = 0; i < 7; i += 1) {
+    t.answers.keys[i].reject(new Error('network'));
+    await flush();
+    await t.tick(30_000);
+  }
+  assert.equal(t.calls.keyReads.length, 8, '1, 2, 4, 8, 16 then 30 s: each falls inside a 30 s step');
+  t.answers.keys[7].reject(new Error('network'));
+  await flush();
+  t.session.dispose();
+  await t.tick(60_000);
+  assert.equal(t.calls.keyReads.length, 8);
+});
+
 test('a mode change before the key reads drops the held edit and says so (#3186)', async () => {
   const t = setup();
   t.data.published('slug-1');
