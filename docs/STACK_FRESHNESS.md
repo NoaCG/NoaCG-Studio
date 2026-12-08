@@ -92,7 +92,7 @@ worth more than the fix: **the audit does not gate the merge queue, which reads 
 so a red weekly survives every landing until a person reads it.
 
 **The `dompurify` override, and what it does NOT do (2026-08-04).** `package.json` pins
-`overrides: { "dompurify": "3.4.16" }`. Upgrading `monaco-editor` could never have closed those
+`overrides: { "dompurify": "3.5.0" }`. Upgrading `monaco-editor` could never have closed those
 advisories — monaco pins dompurify exactly, so its version moves only when monaco's does (0.55.1
 carried 3.2.7, 0.56.0 carries 3.4.8, the advisory covers `<=3.4.11`, the fix landed in 3.4.12,
 and `npm audit fix --force` "solves" it by DOWNGRADING monaco to 0.53.0). The override was taken
@@ -100,6 +100,9 @@ deliberately, for audit hygiene rather than for a live exposure. It was raised f
 3.4.16 on 2026-10-08 for two low advisories in the `IN_PLACE` mode (GHSA-p98j-92pf-mc4p,
 GHSA-6688-9rhm-gjv2, `<=3.4.15`). Monaco's sanitizer passes a string and never sets `IN_PLACE`,
 so neither reaches it, and monaco 0.57.0 carries 3.4.15, so no monaco release closes them yet.
+It was raised to 3.5.0 on 2026-12-08 for two `SAFE_FOR_TEMPLATES` bypasses (GHSA-hrxw-jjj6-2g2j
+high, `<3.5.0`; GHSA-qm7q-q8h9-jg8q moderate). Monaco's sanitizer never sets
+`SAFE_FOR_TEMPLATES`, so neither reaches the vendored copy either.
 
 Be precise about its effect, because it is easy to overstate: **it changes the dependency graph
 npm audits, not the code we ship.** `monaco-editor`'s ESM build — the one Vite bundles — imports
@@ -165,6 +168,29 @@ four more high and two moderate advisories in its bundler toolchain, all closed 
 minor bumps in those lockfiles. Since 2026-10-09 the audit step reads all three lockfiles, each
 one even when an earlier one is red.
 
+**2026-12-08 (#2318): seven root advisories, and two more lockfiles.** Each was closed with
+the smallest change that clears it, the weekend before a live tournament stream:
+
+- `cross-spawn` 7.0.6 (critical and two high, Windows command and argument injection) moved to
+  7.1.2 in the root, `render-worker/`, `cli/`, `cli/plugin-preview/` and `companion-module/`
+  lockfiles, inside every parent's `^7` range.
+- `ws` 8.21.0 (high, pong memory exhaustion, GHSA-37g9-w4hg-h9qr) is pinned exactly by
+  `@remotion/renderer`, so only a Remotion bump in all three package files would move it. An
+  override `"ws": "8.23.0"` in the root and `render-worker/` takes the version Remotion 4.0.549
+  itself pins, the path-to-regexp shape above. Its only peer is the local headless Chrome over
+  the DevTools protocol, so it had nothing to reach it with. **Remove both overrides when
+  Remotion moves to 4.0.549 or later.**
+- `minimatch` was held at 11.0.2 by three scoped overrides (eslint, `@eslint/config-array`,
+  `@typescript-eslint/typescript-estree`), inside the high range `11.0.0 - 11.0.6`. They now pin
+  11.0.10, which clears that one, a moderate and a low. Dev-only: lint never loads user input.
+- `dompurify` override 3.4.17 to 3.5.0, above.
+- `terser` 5.49.0 (moderate, sourcemap content leak) moved to 5.51.4 in `render-worker/`.
+
+`cli/`, `cli/plugin-preview/` and `companion-module/` are not in the audit step. Left in
+`companion-module/`, all devDependencies that never ship in the module: `tar` 7.5.24 under
+`@companion-module/tools` (fixed only in 8.x, a major), and `minimatch` 11.0.2 and `glob` 14.0.3
+pinned exactly by `eslint` and `rimraf` (#3247).
+
 Playwright gets no separate check. The actionable signal is the package bump, which `npm
 outdated` already reports; the browser revision follows from it.
 
@@ -194,7 +220,7 @@ too: `esm/vs/base/browser/dompurify/dompurify.js`, currently 3.4.8, imported by 
 from `domSanitize.js`. It is the sanitizer that actually runs in the editor — hover tooltips and
 suggest documentation — and **no tool here has an opinion about it.** `npm audit` reads the
 declared dependency graph, where the `dompurify` entry is a different artefact that monaco's ESM
-never imports; since 2026-08-04 an override pins that entry (3.4.16 since 2026-10-08), so audit reports zero
+never imports; since 2026-08-04 an override pins that entry (3.5.0 since 2026-12-08), so audit reports zero
 while the vendored 3.4.8 keeps running (Group 1 above says why that was accepted).
 
 `scripts/check-vendored-versions.mjs` reads it, as a third entry beside GSAP and Lottie — same
@@ -213,7 +239,7 @@ two in three ways, each written into the entry:
 Advisory does NOT mean unmonitored: a file that is present but whose banner no longer matches
 is a hard finding, because that means the upstream layout moved and the row has silently
 stopped measuring anything. Today it reports
-`fyi dompurify vendored 3.4.8 latest 3.4.16`.
+`fyi dompurify vendored 3.4.8 latest 3.5.1`.
 
 What it still cannot do is decide for you. On the next monaco upgrade, read that row and the
 advisories against the version it names rather than trusting a green `npm audit` — and drop the
