@@ -303,7 +303,7 @@ test('a held edit that fails holds back the ones after it, and they go in order 
   t.answers.keys[0].resolve('key-1');
   await flush();
   assert.deepEqual(t.calls.patched, [['key-1', { team: null }, 'prod-1']]);
-  t.answers.patches[0].reject(new Error('Too many requests'));
+  t.answers.patches[0].reject(Object.assign(new Error('Too many requests'), { status: 429 }));
   await flush();
   assert.deepEqual(t.calls.notes, ['Production data not saved: Too many requests']);
   assert.equal(t.calls.patched.length, 1, 'the edit after a refused one is not sent ahead of it');
@@ -324,6 +324,26 @@ test('a held edit that fails holds back the ones after it, and they go in order 
   assert.deepEqual(t.session.data.get().liveData, { team: { name: 'B' }, home: 1 });
   t.data.setLiveData({ team: { name: 'C' }, home: 1 });
   assert.deepEqual(t.calls.patched[3], ['key-1', { team: { name: 'C' } }, 'prod-1'], 'once they have landed, an edit goes at once');
+});
+
+test('a held edit the server refuses is said and dropped, and never holds back the edits after it (#3186 review)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 'x'.repeat(3) });
+  t.data.setLiveData({ home: { deep: 1 } });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.equal(t.calls.patched.length, 1);
+  t.answers.patches[0].reject(Object.assign(new Error('not a field value'), { status: 400 }));
+  await flush();
+  assert.deepEqual(t.calls.notes, ['Production data not saved: not a field value']);
+  assert.deepEqual(t.calls.patched[1], ['key-1', { home: { deep: 1 } }, 'prod-1'], 'the next one goes at once');
+  t.answers.patches[1].resolve({ home: { deep: 1 } });
+  await flush();
+  t.data.setLiveData({ home: { deep: 2 } });
+  assert.deepEqual(t.calls.patched[2], ['key-1', { home: { deep: 2 } }, 'prod-1'], 'and later edits are not held');
+  await t.tick(60_000);
+  assert.equal(t.calls.patched.length, 3, 'nothing is sent again');
 });
 
 test('an edit made while the held edits are still going waits behind them (#3186)', async () => {

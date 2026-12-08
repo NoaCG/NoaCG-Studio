@@ -227,22 +227,22 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   };
 
   /** The owner's edit on the key road: optimistic, the answer held, a failure said and re-read.
-   *  Answers whether it landed. */
-  const ownerPatch = (from: number, key: string, patch: JsonObject, shown: JsonObject): Promise<boolean> => {
+   *  Answers 'landed', 'refused' (the server's answer) or 'unanswered' (it may take it later). */
+  const ownerPatch = (from: number, key: string, patch: JsonObject, shown: JsonObject): Promise<'landed' | 'refused' | 'unanswered'> => {
     const n = ++asked;
     hold(from, n, { liveData: shown, optimistic: true });
     return io
       .patchProductionData(key, patch, session.key)
       .then((server) => {
         answered(from, n, server as JsonObject);
-        return true;
+        return 'landed' as const;
       })
       .catch((error: Error) => {
         if (session.alive()) {
           io.note(`Production data not saved: ${error.message}`);
           void refresh();
         }
-        return false;
+        return mayLandLater(error) ? ('unanswered' as const) : ('refused' as const);
       });
   };
   /** Whether the held edits are being sent: an edit made meanwhile joins them, so it cannot pass
@@ -251,17 +251,21 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
   /** The next try after a held edit failed, and its wait (doubling, like the key read's). */
   let drainRetry = () => {};
   let drainWait = 0;
-  /** The held edits, in order, each once the one before it has landed. One that fails goes back to
-   *  the front and the rest wait behind it, since a later edit can depend on it (a branch removed,
-   *  then written again); the drain tries again after a wait, and edits made meanwhile join. */
+  /** The held edits, in order, each once the one before it has answered. One the server did not
+   *  answer, or is too busy for, goes back to the front and the rest wait behind it, since a later
+   *  edit can depend on it (a branch removed, then written again); the drain tries again after a
+   *  wait, and edits made meanwhile join. One the server refused is said and dropped, as any edit
+   *  is when the key is known, so it never holds the good ones back. */
   const sendHeld = async (from: number, key: string) => {
+    if (from !== mode || !session.alive()) return;
     draining = true;
     while (heldEdits.length > 0 && from === mode && session.alive()) {
       const shown = withHeld(part.get().liveData);
       const [edit, ...rest] = heldEdits;
       heldEdits = rest;
-      if (await ownerPatch(from, key, edit, shown)) {
-        drainWait = 0;
+      const outcome = await ownerPatch(from, key, edit, shown);
+      if (outcome !== 'unanswered') {
+        if (outcome === 'landed') drainWait = 0;
         continue;
       }
       if (from !== mode || !session.alive()) return;
@@ -582,6 +586,7 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       if (readsKey) readKey();
       const end = () => {
         retry();
+        if (from === mode) drainRetry();
         stopStorage();
         if (from === mode) mode += 1;
       };
@@ -746,6 +751,16 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       void send([graphics.map((graphic) => ({ graphic, msg: { t: 'update' as const, data: changes[graphic] } }))], 'Data');
     },
   };
+}
+
+/** Whether a failed owner PATCH may land if sent again: the server gave no answer (a network
+ *  failure, `unanswered`), timed out, was too busy (429) or failed itself (5xx). Anything else is
+ *  its answer. */
+function mayLandLater(error: unknown): boolean {
+  const e = error as { unanswered?: unknown; status?: unknown; name?: unknown } | null;
+  if (e?.unanswered === true || e?.name === 'TypeError') return true;
+  const status = typeof e?.status === 'number' ? e.status : null;
+  return status !== null && (status === 0 || status === 408 || status === 429 || status >= 500);
 }
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
