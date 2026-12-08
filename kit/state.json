@@ -89,14 +89,6 @@
     {
       "id": "trig_011jxJS5GuH5BrtFPjRUqzMo",
       "what": "landing hold off (1)"
-    },
-    {
-      "id": "trig_011d5F47avS8Hp888ymgXLzN",
-      "what": "landing hold on (2)"
-    },
-    {
-      "id": "trig_01UiZ75mGPBWSW5kgwKp5Gmk",
-      "what": "landing hold off (2)"
     }
   ],
   "heartbeatComment": 6825771186,
@@ -116,8 +108,8 @@
   ],
   "pending": [
     {
-      "what": "landing hold lifted 2026-12-02T22:01Z (run 46980511920, #2769 closed); next scheduled hold ON from the freeze",
-      "since": "2026-12-02T22:01Z"
+      "what": "landing freeze cancelled by the owner 2026-12-08; both freeze triggers disabled; no hold is open and none will be re-armed; the owner applies migrations himself",
+      "since": "2026-12-08T06:55Z"
     }
   ]
 }
