@@ -263,6 +263,7 @@ import {
   type LiveCueMap,
   announceSaved,
 } from '../../control/hostedControl';
+import { collectionsRefusal } from '../../control/publishedCollections';
 import { createCueShare, createSaveWatch, cuesHash, SHARE_GRAPHIC, type CueShare } from '../../control/cueShare';
 import { onSyncState, syncNow } from '../../backend/syncController';
 import { getTeamState, refreshTeams, subscribeTeamState } from '../../backend/teamProductions';
@@ -2585,6 +2586,10 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     const first = firstFor.current;
     if (first?.slug !== hostedSlug) {
       firstFor.current = { slug: hostedSlug, plan: sourcesPlan, changed: false };
+      // Collections already over the cap are on no write of this page (#3179): say so on open,
+      // as the writer does after a change, without writing anything.
+      const held = collectionsRefusal((JSON.parse(sourcesPlan) as PublishedSources).collections);
+      if (held) setNote(held);
       return;
     }
     if (!first.changed && first.plan === sourcesPlan) return;
