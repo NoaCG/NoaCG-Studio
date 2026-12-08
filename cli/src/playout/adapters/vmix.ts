@@ -359,6 +359,7 @@ export function createVmixAdapter(options: {
       if (action.slot.adapter === 'vmix' && 'player' in action.slot) {
         const slot = action.slot;
         if ('overlay' in slot || (slot.player !== 'clips' && slot.player !== 'audio')) return usage('A vMix slot names exactly one overlay or player.');
+        if (action.verb === 'take' || action.verb === 'sequence' || action.verb === 'ending') players.endPlayNext(portOf(target), slot.player);
         const unsupportedOption = unsupportedPlayerAction(action, slot.player);
         if (unsupportedOption) return unsupported(unsupportedOption);
         const problem = options.ownershipProblem?.();

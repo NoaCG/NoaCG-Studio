@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ActResult, AdapterResult } from './adapters/casparcg.js';
-import type { AgentError, MediaPlayback, PlayoutAction, SlotState, VmixInput, VmixPlayer } from './protocol.js';
+import type { AgentError, MediaPlayback, PlayoutAction, SequenceEntry, SlotState, VmixInput, VmixPlayer } from './protocol.js';
 import { sameVmixPath, VMIX_PLAYERS, VMIX_PLAYER_TITLE, vmixMediaKind, vmixMediaName, VmixDeadline, VmixPublicationUncertain, withinVmixDeadline, type VmixMedia } from './vmixMedia.js';
 import type { VmixVideoList, VmixXml } from './vmixTcp.js';
 import { alphaAt, clipSegment, vmixClock, vmixLevel, VMIX_FADE_STEP_MS, VMIX_FRAME_MS, VMIX_WATCH_MS, type AlphaRamp, type VmixClock } from './vmixClipTimer.js';
@@ -36,7 +36,8 @@ interface Timing {
   outMs?: number;
   /** A trimmed take loops through the Bridge: vMix's own Loop would go back to the file's start. */
   trimmed: boolean;
-  end: 'hold' | 'clear' | 'loop';
+  /** `next`: Play next selects the following file of the take's sequence here. */
+  end: 'hold' | 'clear' | 'loop' | 'next';
   fadeOutMs?: number;
   /** Paused by this Bridge at its out point. */
   held?: true;
@@ -51,8 +52,36 @@ interface Timing {
   unreachableSince?: number;
 }
 
+/** Play next on a player: the files in order, the one on air, and whether the first follows the
+ *  last. Run by this Bridge: at each file's out point it selects the next one (`playNext`). */
+interface Sequence {
+  entries: SequenceEntry[];
+  index: number;
+  loop: boolean;
+}
+
+/** How far a Take got: its file sent to vMix, the player hidden and paused for it, its Play sent. */
+interface Progress {
+  added?: string;
+  hidden: boolean;
+  playing: boolean;
+}
+
+/** A Take that starts or continues a sequence; a switch keeps the sequence's instance. */
+interface SequenceStart {
+  sequence: Sequence;
+  instance?: string;
+}
+
 interface TakeIdentity {
   id: string;
+  /** Present while a file follows this one. The last file of a sequence that does not loop has
+   *  none: it ends by its own ending. */
+  sequence?: Sequence;
+  /** A switch that failed after sending ListAdd may have left this file listed after the take's
+   *  own, unconfirmed: a reading that shows it there, with the take's file still selected, is
+   *  still this take. */
+  mayFollow?: string;
   timing: Timing;
   cueId?: string;
   sourceName: string;
@@ -91,36 +120,59 @@ function playerForMedia(name: string): VmixPlayer | undefined {
 }
 
 export function unsupportedPlayerAction(action: PlayoutAction, player: VmixPlayer): string | undefined {
-  if (action.verb === 'update' || action.verb === 'next' || action.verb === 'sequence') return action.verb;
+  if (action.verb === 'update' || action.verb === 'next') return action.verb;
   if ('expectedOverlayInput' in action && action.expectedOverlayInput !== undefined) return 'an overlay expectation on a player';
   if ('item' in action && action.item && action.item.kind !== 'media') return action.item.kind;
+  if (action.verb === 'sequence') {
+    // Every file is checked as its own Take would be, before anything is sent.
+    for (const entry of action.entries) {
+      if (entry.item.kind !== 'media') return entry.item.kind;
+      if (vmixMediaKind(entry.item.name) === 'still') return 'a still in a sequence';
+      const problem = unsupportedMedia(entry.item.name, entry.playback, player);
+      if (problem) return problem;
+    }
+    return;
+  }
   if (action.verb === 'take') {
     if (action.imageFit !== undefined) return 'image fit';
     if (action.data && Object.keys(action.data).length) return 'template data';
-    const { playback } = action;
-    if (action.loop && playback?.end && playback.end !== 'loop') return 'conflicting endings';
-    const trim = playback?.trim;
-    if (trim && trim.out !== undefined && trim.out <= (trim.in ?? 0)) return 'a trim out point at or before its in point';
-    const length = trim?.out !== undefined ? trim.out - (trim.in ?? 0) : undefined;
-    if (length !== undefined && (playback?.fadeIn ?? 0) > length) return 'a fade in longer than the trimmed clip';
-    if (length !== undefined && (playback?.fadeOut ?? 0) > length) return 'a fade out longer than the trimmed clip';
-    if (playback?.gain !== undefined && !vmixLevel(playback.gain)) return 'a level of ' + (20 * Math.log10(playback.gain)).toFixed(1) + ' dB';
+    if (action.loop && action.playback?.end && action.playback.end !== 'loop') return 'conflicting endings';
   }
   if (action.verb === 'ending' && action.then !== undefined) return 'a sequence';
-  if ((action.verb === 'take' || action.verb === 'ending') && action.playback?.fadeOut !== undefined && action.playback.end !== 'clear') {
-    return 'a fade out without Clear at the end';
+  if (action.verb === 'take' || action.verb === 'ending') return unsupportedMedia(action.item.name, action.playback, player);
+}
+
+/** What a player cannot play of one file and its settings, by name. */
+function unsupportedMedia(name: string, playback: MediaPlayback | undefined, player: VmixPlayer): string | undefined {
+  const trim = playback?.trim;
+  if (trim && trim.out !== undefined && trim.out <= (trim.in ?? 0)) return 'a trim out point at or before its in point';
+  const length = trim?.out !== undefined ? trim.out - (trim.in ?? 0) : undefined;
+  if (length !== undefined && (playback?.fadeIn ?? 0) > length) return 'a fade in longer than the trimmed clip';
+  if (length !== undefined && (playback?.fadeOut ?? 0) > length) return 'a fade out longer than the trimmed clip';
+  if (playback?.gain !== undefined && !vmixLevel(playback.gain)) return 'a level of ' + (20 * Math.log10(playback.gain)).toFixed(1) + ' dB';
+  if (playback?.fadeOut !== undefined && playback.end !== 'clear') return 'a fade out without Clear at the end';
+  if (!vmixMediaName(name)) return 'a path outside the media folder';
+  const expectedPlayer = playerForMedia(name);
+  if (!expectedPlayer) return 'this media type';
+  if (player !== expectedPlayer) return 'this media type on ' + VMIX_PLAYER_TITLE[player];
+  const p: MediaPlayback | undefined = playback;
+  if (vmixMediaKind(name) === 'still' && (p?.end === 'clear' || p?.fadeOut !== undefined ||
+      p?.trim !== undefined || p?.fadeIn !== undefined || p?.gain !== undefined)) {
+    return 'trim, fades, level or Clear at the end on a still';
   }
-  if (action.verb === 'take' || action.verb === 'ending') {
-    if (!vmixMediaName(action.item.name)) return 'a path outside the media folder';
-    const expectedPlayer = playerForMedia(action.item.name);
-    if (!expectedPlayer) return 'this media type';
-    if (player !== expectedPlayer) return 'this media type on ' + VMIX_PLAYER_TITLE[player];
-    const p: MediaPlayback | undefined = action.playback;
-    if (vmixMediaKind(action.item.name) === 'still' && (p?.end === 'clear' || p?.fadeOut !== undefined ||
-        p?.trim !== undefined || p?.fadeIn !== undefined || p?.gain !== undefined)) {
-      return 'trim, fades, level or Clear at the end on a still';
-    }
-  }
+}
+
+/** One file of a sequence as the Take that plays it. */
+function entryTake(player: VmixPlayer, entry: SequenceEntry): Extract<PlayoutAction, { verb: 'take' }> {
+  return {
+    verb: 'take', slot: { adapter: 'vmix', player }, item: entry.item,
+    ...(entry.cueId ? { cueId: entry.cueId } : {}), ...(entry.playback ? { playback: entry.playback } : {}),
+  };
+}
+
+/** The files still to play after the one on air, in the order they play from here. */
+function comingUp({ entries, index, loop }: Sequence): NonNullable<SlotState['sequence']> {
+  return loop ? { next: [...entries.slice(index + 1), ...entries.slice(0, index)], loop: true } : { next: entries.slice(index + 1) };
 }
 
 function readablePlayback(list: VmixVideoList): boolean {
@@ -247,6 +299,11 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     const saved = memory(port, player);
     const take = saved.take;
     if (!take) return saved;
+    if (take.mayFollow && current?.input.key === take.key && current.list.selected === take.list.selected &&
+        sameItems(current.list.items, [...take.list.items, take.mayFollow])) {
+      take.list = { ...take.list, items: current.list.items };
+    }
+    delete take.mayFollow;
     if (!current || current.input.key !== take.key || !sameSelection(current.list, take.list) ||
         (!current.list.loop && current.list.durationMs > 0 && take.lastMeasuredPositionMs !== undefined &&
           current.list.positionMs + 750 < take.lastMeasuredPositionMs)) {
@@ -283,7 +340,17 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
   const holds = (port: number, player: VmixPlayer, take: TakeIdentity) => memory(port, player).take === take;
 
   function needsEndWatch(timing: Timing): boolean {
-    return timing.end === 'clear' || (timing.outMs !== undefined && timing.end === 'hold') || (timing.end === 'loop' && timing.trimmed);
+    return timing.end === 'clear' || timing.end === 'next' || (timing.outMs !== undefined && timing.end === 'hold') || (timing.end === 'loop' && timing.trimmed);
+  }
+
+  /** Play next ends on this take: it ends by Hold from here, at its out point when it has one. A
+   *  switch already planned finds no sequence and sends nothing. */
+  function endSequence(take: TakeIdentity): void {
+    if (!take.sequence) return;
+    delete take.sequence;
+    if (take.timing.end !== 'next') return;
+    take.timing.end = 'hold';
+    if (!needsEndWatch(take.timing)) take.timing.endWatch += 1;
   }
 
   function watchEnd(port: number, player: VmixPlayer, take: TakeIdentity): void {
@@ -306,6 +373,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
 
   function stopped(player: VmixPlayer, take: TakeIdentity, detail: string): void {
     cancelTiming(take.timing);
+    endSequence(take);
     log(VMIX_PLAYER_TITLE[player] + ': ' + detail + ' Bridge stopped timing ' + take.sourceName + '.');
   }
 
@@ -380,7 +448,9 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
         return;
       }
       const position = list.positionMs;
-      const atEnd = list.state === 'Completed' || position >= outAt - VMIX_FRAME_MS;
+      // Play next from a file's own end waits for vMix to report it Completed, on its last frame.
+      const fileEnd = timing.end === 'next' && timing.outMs === undefined;
+      const atEnd = list.state === 'Completed' || (!fileEnd && position >= outAt - VMIX_FRAME_MS);
       const fadeFrom = timing.end === 'clear' && timing.fadeOutMs ? outAt - timing.fadeOutMs : undefined;
       if (fadeFrom !== undefined && !atEnd && position >= fadeFrom - VMIX_FRAME_MS) {
         const faded = await fadeToClear(port, player, take, link, outAt - position);
@@ -388,6 +458,18 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
         return;
       }
       if (atEnd) {
+        if (timing.end === 'next') {
+          // Nothing past a trimmed out point airs while the next file is set up.
+          if (list.state === 'Running') {
+            const paused = await link.send('Pause', { Input: take.key });
+            if (!paused.ok) return stopped(player, take, 'Play next stopped before the next file. ' + paused.error.detail);
+            const after = await observe(port, player, link, take.key, l => sameSelection(l, list) && l.state === 'Paused', false);
+            if (!after || 'error' in after) return stopped(player, take, 'vMix did not confirm the clip paused at its out point.');
+            rememberSelection(take, after);
+            timing.held = true;
+          }
+          return playNext(port, player, take, link);
+        }
         if (timing.end === 'clear') return clearAtEnd(port, player, take, link);
         if (timing.end === 'hold') {
           if (list.state === 'Completed') return;
@@ -417,12 +499,78 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
         next = 0;
         return;
       }
-      next = Math.max(VMIX_FRAME_MS / 2, Math.min(VMIX_WATCH_MS, (fadeFrom ?? outAt) - position - VMIX_FRAME_MS));
+      next = Math.max(VMIX_FRAME_MS / 2, Math.min(VMIX_WATCH_MS, (fadeFrom ?? outAt) - position - (fileEnd ? 0 : VMIX_FRAME_MS)));
     });
     if (ran === 'closed' || (!ran && unreachable(player, take))) return;
     if (!ran) next = VMIX_WATCH_MS;
     else take.timing.unreachableSince = undefined;
     if (next !== undefined) schedule(next, () => endStep(port, player, take, token));
+  }
+
+  /**
+   * Play next: the take on air is at its out point (paused there) or its file's end, and the next
+   * file of its sequence plays as a Take of its own would, inside this step's turn. The sequence
+   * keeps its instance; the generation does not move, as no verb was sent. Any failure stops the
+   * sequence for good and is logged: nothing is sent again, and the file that ended stays this
+   * Bridge's, held where it ended.
+   */
+  async function playNext(port: number, player: VmixPlayer, take: TakeIdentity, link: VmixLink): Promise<void> {
+    const sequence = take.sequence;
+    if (!sequence) return;
+    const index = sequence.index + 1 < sequence.entries.length ? sequence.index + 1 : 0;
+    const entry = sequence.entries[index];
+    const title = VMIX_PLAYER_TITLE[player];
+    const saved = memory(port, player);
+    const progress: Progress = { hidden: false, playing: false };
+    const action = entryTake(player, entry);
+    let result: VmixActResult;
+    try {
+      const before = await link.read();
+      if (!before.ok) throw new Error(before.error.detail);
+      const [setup, alternate] = await withinVmixDeadline(link.until, () => media.playerSetups(port, player, false));
+      if (alternate) throw new Error('Bridge was saving the vMix player setup.');
+      const current = matchPlayer(before.value, setup, player);
+      // The operator may have selected another file in vMix since the step read it: that ends the
+      // take, and the sequence with it.
+      if (current && !('error' in current) && current.input.key === take.key) reconcile(port, player, current);
+      if (!current || 'error' in current || current.input.key !== take.key || !holds(port, player, take)) {
+        throw new Error(title + ' no longer holds ' + take.sourceName + '.');
+      }
+      result = await takeSteps(port, player, current, setup, { ...link, before: before.value }, action, saved, progress,
+        { sequence: { ...sequence, index }, instance: take.id });
+    } catch (error) {
+      result = failure('uncertain', error instanceof Error ? error.message : String(error));
+    }
+    const now = saved.take;
+    // A verb that arrived while the switch ran ended Play next on the take it found (`endPlayNext`,
+    // outside this turn): the file the switch started ends by its own ending, and nothing follows it.
+    if (!take.sequence && now && now !== take) endSequence(now);
+    if (result.ok) return log(title + ': Play next played ' + entry.item.name + '.');
+    if (now && now !== take) {
+      // The next file was seen playing: it is this Bridge's take, and holds at its end.
+      endSequence(now);
+      return log(title + ': Play next stopped after ' + entry.item.name + ' started. ' + result.error.detail);
+    }
+    if (progress.playing) {
+      // Play was sent and not confirmed: the file that ended is no longer what vMix plays.
+      return stopped(player, take, 'Play next stopped while ' + entry.item.name + ' was starting. ' + result.error.detail);
+    }
+    endSequence(take);
+    if (progress.added) take.mayFollow = progress.added;
+    // vMix may now list the next file after the one that ended. While that one stays selected, it is
+    // still this Bridge's take, held where it ended, and shown again if the step hid it.
+    let shown = !progress.hidden || player !== 'clips';
+    try {
+      // Read by key: still this take (the next file listed after it at most), or no longer.
+      if (await observeTake(port, player, take, link) !== 'unread' && holds(port, player, take) && !shown) {
+        const unhidden = await link.send('SetAlpha', { Input: take.key, Value: '255' });
+        if (unhidden.ok) take.timing.alpha = 255;
+        shown = unhidden.ok;
+      }
+    } catch {
+      // No reading: the next state reading decides whether the take is still this Bridge's.
+    }
+    stopped(player, take, 'Play next stopped before ' + entry.item.name + '. ' + result.error.detail + (shown ? '' : ' ' + title + ' is paused and hidden.'));
   }
 
   async function rampStep(port: number, player: VmixPlayer, take: TakeIdentity, token: number): Promise<void> {
@@ -546,6 +694,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
           file, ...played(list, owned?.timing),
           ...(list.state === 'Completed' ? { playerCompleted: true as const } : {}),
           ...(saved.take && playerSource ? { playerSource, instance: saved.take.id, ...(saved.take.cueId ? { cueId: saved.take.cueId } : {}) } : {}),
+          ...(owned?.sequence ? { sequence: comingUp(owned.sequence) } : {}),
         } : {}),
       };
     });
@@ -616,10 +765,10 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
   /** A Take that hid and paused the player and then failed before Play says so. */
   async function take(
     port: number, player: VmixPlayer, current: PlayerInput | undefined, setup: Setup, mixer: Mixer,
-    action: Extract<PlayoutAction, { verb: 'take' }>, saved: PlayerMemory,
+    action: Extract<PlayoutAction, { verb: 'take' }>, saved: PlayerMemory, run?: SequenceStart,
   ): Promise<VmixActResult> {
-    const progress = { hidden: false, playing: false };
-    const result = await takeSteps(port, player, current, setup, mixer, action, saved, progress);
+    const progress: Progress = { hidden: false, playing: false };
+    const result = await takeSteps(port, player, current, setup, mixer, action, saved, progress, run);
     if (result.ok || !progress.hidden || progress.playing) return result;
     const title = VMIX_PLAYER_TITLE[player];
     return { ...result, error: { ...result.error, detail: result.error.detail + ' ' + title + ' is paused' + (player === 'clips' ? ' and hidden' : '') + '.' } };
@@ -627,7 +776,8 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
 
   async function takeSteps(
     port: number, player: VmixPlayer, current: PlayerInput | undefined, setup: Setup, mixer: Mixer,
-    action: Extract<PlayoutAction, { verb: 'take' }>, saved: PlayerMemory, progress: { hidden: boolean; playing: boolean },
+    action: Extract<PlayoutAction, { verb: 'take' }>, saved: PlayerMemory, progress: Progress,
+    run?: SequenceStart,
   ): Promise<VmixActResult> {
     const initialPath = await withinVmixDeadline(mixer.until, () => media.file(port, action.item.name));
     const prepared = await readyPlayer(port, player, current, setup, mixer, saved);
@@ -636,12 +786,15 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     const title = VMIX_PLAYER_TITLE[player];
     const playback = action.playback;
     const trim = playback?.trim;
-    const end = action.loop === true || playback?.end === 'loop' ? 'loop' : playback?.end ?? 'hold';
+    const sequence = run?.sequence;
+    // A file with another after it ends by Play next, never its own ending.
+    const goesOn = !!sequence && (sequence.loop || sequence.index < sequence.entries.length - 1);
+    const end = goesOn ? 'next' : action.loop === true || playback?.end === 'loop' ? 'loop' : playback?.end ?? 'hold';
     const trimmed = (trim?.in ?? 0) > 0 || trim?.out !== undefined;
     // vMix's own Loop goes back to the file's start, so a trimmed loop is run by this Bridge.
     const loop = end === 'loop' && !trimmed;
     const fadeInMs = Math.round((playback?.fadeIn ?? 0) * 1000);
-    const timed = trimmed || fadeInMs > 0 || end === 'clear';
+    const timed = trimmed || fadeInMs > 0 || end === 'clear' || end === 'next';
     // Hidden and paused before the selection, so no frame before the in point and no frame of a
     // fade in reaches vMix's output. The audio player has no picture: paused is silent.
     const hidden = (trim?.in ?? 0) > 0 || fadeInMs > 0;
@@ -662,6 +815,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     const file = await withinVmixDeadline(mixer.until, () => media.file(port, action.item.name));
     if (!sameVmixPath(initialPath, file)) return refused('The vMix media path changed during Take. Check the folder and try again.');
     const appended = [...before.items, file];
+    progress.added = file;
     const added = await send('ListAdd', file);
     if (!added.ok) return added;
     const currentIndex = before.items.length ? before.selected : 1;
@@ -732,13 +886,13 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     const playing = await observe(port, player, mixer, key, list => selected(list) && list.state === 'Running');
     if (playing && 'error' in playing) return playing;
     if (!playing || !readyForPlayback(player, playing)) return uncertain('playing the file');
-    const instance = (mixer.session ? mixer.session + '.' : '') + randomUUID();
+    const instance = run?.instance ?? (mixer.session ? mixer.session + '.' : '') + randomUUID();
     const timing: Timing = {
       inMs: segment.inMs, trimmed, end, alpha: fadeInMs > 0 && player === 'clips' ? 0 : 255, endWatch: 0, rampWatch: 0,
       ...(trim?.out !== undefined ? { outMs: segment.outMs } : {}),
       ...(playback?.fadeOut !== undefined ? { fadeOutMs: Math.round(playback.fadeOut * 1000) } : {}),
     };
-    const started: TakeIdentity = { id: instance, cueId: action.cueId, sourceName: action.item.name, file, key, list: playing, timing };
+    const started: TakeIdentity = { id: instance, cueId: action.cueId, sourceName: action.item.name, file, key, list: playing, timing, ...(goesOn ? { sequence } : {}) };
     rememberSelection(started, playing);
     saved.take = started;
     watchEnd(port, player, started);
@@ -772,6 +926,8 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
   async function act(port: number, player: VmixPlayer, action: VmixAction, mixer: Mixer): Promise<VmixActResult> {
     if (/^basic(?:\s*hd)?$/i.test(mixer.before.edition)) return refused('vMix ' + mixer.before.edition + ' does not offer Video List.');
     const empty = action.verb === 'out' || action.verb === 'clear';
+    /** A Take, or a sequence whose first file plays as one. */
+    const starting = action.verb === 'take' || action.verb === 'sequence';
     const recovery = empty || action.verb === 'pause';
     const [setup, alternate] = await withinVmixDeadline(mixer.until, () => media.playerSetups(port, player, recovery));
     const expectedInstance = 'expectedPlayerInstance' in action ? action.expectedPlayerInstance : undefined;
@@ -817,7 +973,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
       return current;
     }
     const created = memory(port, player).created;
-    if (!current && !alternate && action.verb === 'take' && created && setup.adding[player] === created.attempt) {
+    if (!current && !alternate && starting && created && setup.adding[player] === created.attempt) {
       const input = mixer.before.inputs.find(candidate => candidate.key === created.key);
       const list = playbackList(mixer.before, created.key);
       if (input && list && input.key !== setup.players[otherPlayer(player)]?.key.toLowerCase()) current = { input, list };
@@ -829,9 +985,9 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
       if ('error' in confirmed) return confirmed;
       current = confirmed;
     }
-    if (!current && action.verb !== 'take' && !empty) return refused(VMIX_PLAYER_TITLE[player] + ' has no selected file.');
+    if (!current && !starting && !empty) return refused(VMIX_PLAYER_TITLE[player] + ' has no selected file.');
     const selected = current && selectedFile(current.list);
-    if (current && (action.verb === 'take' || action.verb === 'resume' || action.verb === 'ending')) {
+    if (current && (starting || action.verb === 'resume' || action.verb === 'ending')) {
       const problem = await playbackProblem(port, player, current.list, mixer.until);
       if (problem) return problem;
       if (expectedInstance !== undefined) {
@@ -844,7 +1000,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
       const expected = await withinVmixDeadline(mixer.until, () => media.file(port, action.item.name));
       if (!saved.take || !selected || !sameVmixPath(selected, expected)) return refused('That file is no longer the clip this Bridge started. Take the cue again.');
     }
-    if (!empty && action.verb !== 'take' && !selected) return refused(VMIX_PLAYER_TITLE[player] + ' has no selected file.');
+    if (!empty && !starting && !selected) return refused(VMIX_PLAYER_TITLE[player] + ' has no selected file.');
     if (action.verb === 'resume' && current && !readyForPlayback(player, current.list)) {
       return refused('vMix has not confirmed NoaCG Audio unmuted. Check its audio in vMix before resuming the cue.');
     }
@@ -861,6 +1017,7 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     }
     // Out and Clear end whatever this Bridge was timing before anything is sent.
     if (empty && timing) cancelTiming(timing);
+    if (empty && saved.take) endSequence(saved.take);
 
     saved.generation += 1;
     if (fadeOutMs > 0 && saved.take && current) {
@@ -869,6 +1026,10 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
       return { ...unchanged('vMix is fading ' + title + ' out. Bridge empties it at the end of the fade.'), generation: saved.generation, instance: saved.take.id };
     }
     if (action.verb === 'take') return take(port, player, current, setup, mixer, action, saved);
+    if (action.verb === 'sequence') {
+      return take(port, player, current, setup, mixer, entryTake(player, action.entries[0]), saved,
+        { sequence: { entries: action.entries, index: 0, loop: action.loop === true } });
+    }
     if (!current) return { ...unchanged(VMIX_PLAYER_TITLE[player] + ' is empty.'), generation: saved.generation };
 
     const { key } = current.input;
@@ -913,5 +1074,12 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     return { ...unchanged(empty ? 'vMix confirmed the player is empty.' : result.raw), generation: saved.generation, instance: saved.take?.id };
   }
 
-  return { act, states, settled };
+  /** A Take, a sequence or a changed ending on a player ends its Play next before anything else,
+   *  even when the verb is then refused: no file of the old sequence plays after it. */
+  function endPlayNext(port: number, player: VmixPlayer): void {
+    const take = memory(port, player).take;
+    if (take) endSequence(take);
+  }
+
+  return { act, states, settled, endPlayNext };
 }

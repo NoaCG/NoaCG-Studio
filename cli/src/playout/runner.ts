@@ -13,6 +13,11 @@
 // entry's own Clear, or in a sequence that loops (Loop the folder) the first entry again. A loop
 // never ends by itself, so its slot is read until Out.
 //
+// VMIX IS NOT RUN HERE. A vMix Video List has no file waiting behind the one on air that plays by
+// itself (its Auto Play Next is kept off and cannot be read back), so on a vMix player the Bridge
+// makes each switch itself, at the out point, in the player's own timed steps (./vmixPlayers.ts
+// `playNext`). vMix player verbs never reach the slot memory this runner reads.
+//
 // THE RULES, each with its test in cli/test/runner.test.mjs:
 //   1. One serial queue per slot (./slots.ts): the runner's queuing and the page's verbs are sent
 //      one at a time, in order.

@@ -42,6 +42,13 @@ settings for vMix yet, so nothing changes in your vMix rundown with this version
 a later Studio update after they are checked on a real vMix. A setting vMix cannot play is refused
 with its name, for example an in point past the end of the file.
 
+The Bridge can now play a list of vMix clips or audio files one after another, and loop back to
+the first after the last: Play next. At each file's out point, or its end, the Bridge selects the
+next file in NoaCG Clips or NoaCG Audio and plays it. If vMix refuses the next file or the
+connection drops between files, the list stops there, nothing is sent again, and the Bridge logs
+what vMix shows: usually the file that ended, holding where it ended. NoaCG Studio does not offer Play next for vMix yet, so nothing changes in
+your vMix rundown with this version.
+
 ## 0.14.0 - 2026-12-04
 
 When CasparCG takes longer than four seconds to answer a Take, which can happen while it opens a

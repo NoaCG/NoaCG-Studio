@@ -22,6 +22,12 @@
 // 0-24"; `SetAlpha` "0 is transparent, 255 is opaque". `alphas` keeps every alpha set, in order,
 // with the clock's time. What is NOT known without a real vMix, and is assumed here: a seek lands
 // exactly, SelectIndex keeps a paused list paused, and SetVolume during a volume fade replaces it.
+//
+// Play next (a sequence, vmixPlayers.ts `playNext`) uses only the functions above, plus `ListAdd`
+// "Add item to List input" and `SelectIndex` "Select item in List or Photos input by Index" from
+// the same reference. Assumed here, to be checked on a real vMix: SelectIndex on a Completed or
+// Running list selects the new file at its start and leaves the state as it was (Completed until
+// Play, Running plays on), and a Completed list shows the last frame of its file until then.
 
 import { existsSync } from 'node:fs';
 import path from 'node:path';
