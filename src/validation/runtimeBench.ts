@@ -312,6 +312,20 @@ export function collectLeaves(win: Window): Element[] {
   return leaves;
 }
 
+/** The visible leaves as what a viewer reads: each text leaf's own words, each image's source. */
+function leafSignatures(win: Window): string[] {
+  return collectLeaves(win).map((el) =>
+    el.tagName === 'IMG'
+      ? `image ${(el as HTMLImageElement).getAttribute('src') ?? ''}`
+      : [...el.childNodes]
+          .filter((n) => n.nodeType === Node.TEXT_NODE)
+          .map((n) => n.textContent ?? '')
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim(),
+  );
+}
+
 /** An element that owns text (a non-empty direct text node) or is a content image. */
 function isTextOrImage(el: Element): boolean {
   if (el.tagName === 'SCRIPT' || el.tagName === 'STYLE') return false;
@@ -1232,6 +1246,10 @@ export async function benchTemplateRuntime(
       );
     }
     await wait(SETTLE_MS);
+    // What the first Take shows, before any Next: the replay check below holds the second Take
+    // to it. Read as words and pictures rather than elements, so a runtime that rebuilds its
+    // rows is not reported for having new nodes.
+    const firstTake = leafSignatures(win);
 
     const presses = Math.max(0, (parseInt(template.settings.steps, 10) || 1) - 1);
     phase = 'next';
@@ -1418,6 +1436,27 @@ export async function benchTemplateRuntime(
             'the entrance so the graphic replays cleanly (a leaked exit end-state is the usual cause).',
         ),
       );
+    } else {
+      // On air is not the same on-air state. The walk above pressed every Next before Out, so a
+      // layer a step hid is still hidden here unless the Take puts it back, and Take does not
+      // undo what a step left (contract 5e). Until 2026-12 this phase only asked whether
+      // anything was visible, and passed a judging graphic whose second Take aired empty
+      // score slots (#3212).
+      await wait(SETTLE_MS);
+      const again = leafSignatures(win);
+      const missing = [...new Set(firstTake.filter((sig) => !again.includes(sig)))];
+      if (missing.length > 0) {
+        warnings.push(
+          issue(
+            'bench-replay-state',
+            `After every step, Out and a second Take, ${missing.length === 1 ? 'this stays' : 'these stay'} `
+              + `hidden although the first Take showed ${missing.length === 1 ? 'it' : 'them'}: `
+              + `${missing.slice(0, 4).map((sig) => `"${sig}"`).join(', ')}${missing.length > 4 ? ', ...' : ''}. `
+              + 'Take does not undo what a step left. Put the layer back at the start of the first '
+              + 'step (a keyframe at time 0, or a call that resets it).',
+          ),
+        );
+      }
     }
 
     // ── Stress: double-length text must survive (the #1 rejection reason, mechanical) ──

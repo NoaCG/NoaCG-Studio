@@ -38,7 +38,7 @@ const ROWS: { id: string; label: string; rules: string[]; live: boolean }[] = [
   {
     id: 'lifecycle',
     label: 'Plays, comes off air, and replays cleanly',
-    rules: ['bench-entrance', 'bench-hidden', 'bench-replay', 'bench-runtime', 'bench-timeout', 'runtime'],
+    rules: ['bench-entrance', 'bench-hidden', 'bench-replay', 'bench-replay-state', 'bench-runtime', 'bench-timeout', 'runtime'],
     live: true,
   },
   {
