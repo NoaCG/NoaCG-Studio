@@ -85,8 +85,8 @@ test('published: quiet until something reports, green "Ready" once a renderer do
 
 test('CasparCG: on its slot and reporting is Ready; the Bridge alone never is', () => {
   assert.deepEqual(pair(caspar()), ['ok', 'Ready']);
-  assert.deepEqual(pair(caspar({ ready: null })), ['idle', 'Loading on 1-20']);
-  assert.deepEqual(pair(caspar({ slot: { ...ours, holds: 'empty' }, ready: null })), ['idle', 'Not loaded on 1-20'], 'never loaded this session: Load is due, nothing is wrong');
+  assert.deepEqual(pair(caspar({ ready: null })), ['idle', 'Loading…']);
+  assert.deepEqual(pair(caspar({ slot: { ...ours, holds: 'empty' }, ready: null })), ['idle', 'Not loaded'], 'never loaded this session: Load is due, nothing is wrong');
   assert.deepEqual(pair(caspar({ slot: undefined, ready: null })), ['idle', 'Graphics not connected']);
   // OBS carries the graphics, the Bridge carries clips: an empty slot is not a fault.
   assert.deepEqual(pair(caspar({ slot: { ...ours, holds: 'empty' } })), ['ok', 'Ready']);
@@ -133,12 +133,12 @@ test('red is for loss and faults, named, and the deciding check comes first', ()
 
 test('a lost output loading again by itself is amber, and red with the reason once out of tries (#1657)', () => {
   const lost = { slot: { ...ours, holds: 'empty' }, slotLost: true, ready: null };
-  assert.deepEqual(pair(caspar({ ...lost, slotReload: { state: 'reloading' } })), ['warn', 'Reloading on 1-20']);
+  assert.deepEqual(pair(caspar({ ...lost, slotReload: { state: 'reloading' } })), ['warn', 'Reloading…']);
   const failed = caspar({ ...lost, slotReload: { state: 'failed', detail: 'CasparCG refused the command: 404 PLAY FAILED.' } });
   assert.deepEqual(pair(failed), ['bad', 'Not on 1-20']);
   assert.equal(failed.checks[0].advice, 'Loading it again did not bring it back. CasparCG refused the command: 404 PLAY FAILED.');
   // A slot never seen ours this session is never said to be reloading.
-  assert.deepEqual(pair(caspar({ ...lost, slotLost: false, slotReload: { state: 'reloading' } })), ['idle', 'Not loaded on 1-20']);
+  assert.deepEqual(pair(caspar({ ...lost, slotLost: false, slotReload: { state: 'reloading' } })), ['idle', 'Not loaded']);
 });
 
 test('PROGRAM says what is known of the last command, and never more (data-sources C6, AC-16)', async () => {

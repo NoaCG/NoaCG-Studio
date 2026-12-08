@@ -177,7 +177,8 @@ export function describePlayoutStatus(f: StatusFacts): PlayoutStatus {
   if (bridge) checks.push(bridge);
 
   // The NoaCG output's slot on CasparCG, read through the Bridge. Only once published: before
-  // that there is no output URL to load, and Publish is what loads it.
+  // that there is no output URL to load, and Publish is what loads it. The header's short words
+  // leave the channel and layer out while nothing is wrong (#2125); a fault names the slot.
   if (f.started && f.casparOn && f.slot && bridge?.tone === 'ok') {
     // D3: Connected needs the renderer on the slot itself; another output reporting is not it.
     const reporting = f.slot.reporting ?? (!!ready && (ready.ready > 0 || ready.tone === 'warn' || !!ready.preparing));
@@ -186,7 +187,7 @@ export function describePlayoutStatus(f: StatusFacts): PlayoutStatus {
     if (holds === 'ours') {
       checks.push(reporting
         ? { key: 'slot', tone: 'ok', label: `On air on ${at}`, short: 'Ready' }
-        : { key: 'slot', tone: 'idle', label: `This production is on ${at} and still loading`, short: `Loading on ${at}` });
+        : { key: 'slot', tone: 'idle', label: `This production is on ${at} and still loading`, short: 'Loading…' });
     } else if (holds === 'unreadable') {
       checks.push({ key: 'slot', tone: 'idle', label: `This NoaCG Bridge cannot say what ${at} shows`, short: 'Update NoaCG Bridge', advice: 'Update NoaCG Bridge to have this checked.' });
     } else if (holds === 'failed') {
@@ -196,10 +197,10 @@ export function describePlayoutStatus(f: StatusFacts): PlayoutStatus {
     } else {
       const reload = f.slotLost ? f.slotReload : null;
       checks.push(reload?.state === 'reloading'
-        ? { key: 'slot', tone: 'warn', label: `This production left ${at} and is loading again`, short: `Reloading on ${at}` }
+        ? { key: 'slot', tone: 'warn', label: `This production left ${at} and is loading again`, short: 'Reloading…' }
         : f.slotLost
           ? { key: 'slot', tone: 'bad', label: `This production left ${at}`, short: `Not on ${at}`, ...(reload ? { advice: `Loading it again did not bring it back.${reload.detail ? ` ${reload.detail}` : ''}` } : {}) }
-          : { key: 'slot', tone: 'idle', label: `Not loaded on ${at}`, short: `Not loaded on ${at}` });
+          : { key: 'slot', tone: 'idle', label: `Not loaded on ${at}`, short: 'Not loaded' });
     }
   }
 

@@ -71,7 +71,7 @@ test('the playout status: quiet until something reports, green when it does, red
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   await setCasparSwitch(page, true);
-  await expect(status).toContainText('Not loaded on 1-20', { timeout: 30_000 });
+  await expect(status).toContainText('Not loaded', { timeout: 30_000 });
   await expect(status).toHaveAttribute('data-tone', 'idle');
   await expect(page.getByTestId('caspar-load')).toBeVisible();
   await openPanel();
@@ -105,13 +105,13 @@ test('the playout status: quiet until something reports, green when it does, red
   await panel.getByTestId('caspar-put-on-air').click();
   await panel.getByTestId('caspar-replace-confirm').click();
   await expect.poll(() => studio.runs['1-20']?.entries[0].file ?? '').toContain(`production=${encodeURIComponent(outputSlug)}`);
-  await expect(status).toContainText('Loading on 1-20', { timeout: 5_000 });
+  await expect(status).toContainText('Loading…', { timeout: 5_000 });
   await expect(status).toHaveAttribute('data-tone', 'idle');
 
   // Unload on purpose is not a loss: grey again, and Load is due.
   await openPanel();
   await panel.getByTestId('caspar-take-off-air').click();
-  await expect(status).toContainText('Not loaded on 1-20', { timeout: 5_000 });
+  await expect(status).toContainText('Not loaded', { timeout: 5_000 });
   await expect(status).toHaveAttribute('data-tone', 'idle');
   await page.keyboard.press('Escape');
   expect(studio.actions.map((a) => a.verb)).toEqual(['take', 'out']);

@@ -57,11 +57,11 @@ test('cue accents validate independently of the normal route palette', () => {
 test('an empty CasparCG slot shows Load, not a fault, while a browser renderer carries the graphics', () => {
   const facts={started:true,casparOn:true,bridge:{state:'ok',detail:''},ready:{tone:'ok',label:'Ready',outputs:2,ready:2},slot:{holds:'empty',channel:1,where:'1-20'}};
   assert.equal(describePlayoutStatus(facts).tone,'ok');
-  assert.equal(describePlayoutStatus(facts).checks.find(c=>c.key==='slot').short,'Not loaded on 1-20');
+  assert.equal(describePlayoutStatus(facts).checks.find(c=>c.key==='slot').short,'Not loaded');
   assert.equal(describePlayoutStatus({...facts,slotLost:true}).tone,'bad');
   // D3: the slot is Connected only when the renderer ON it reports; OBS reporting is not CasparCG.
   const ours={...facts,slot:{holds:'ours',channel:1,where:'1-20',reporting:false}};
-  assert.equal(describePlayoutStatus(ours).checks.find(c=>c.key==='slot').short,'Loading on 1-20');
+  assert.equal(describePlayoutStatus(ours).checks.find(c=>c.key==='slot').short,'Loading…');
   assert.equal(describePlayoutStatus({...ours,slot:{...ours.slot,reporting:true}}).checks.find(c=>c.key==='slot').short,'Ready');
   assert.equal(describePlayoutStatus({...ours,slot:{holds:'ours',channel:1,where:'1-20'}}).checks.find(c=>c.key==='slot').short,'Ready','an untagged output: any renderer stands for it');
   const bridge={configured:true,outputRequired:true,status:{state:'ok'},outputSlug:'private',channel:1,layer:20,items:[],slot:null};

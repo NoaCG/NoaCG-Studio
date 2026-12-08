@@ -4798,7 +4798,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   });
   const flowBusy = prepareFlow.phase === 'publishing' || prepareFlow.phase === 'preparing';
   const { headerAction, casparFacts } = publishFacts(publishState, {
-    started, casparOn, playoutIsConfigured, bridgeOk, outputSlot, cues, backendConfigured, needsSignIn, slotWhere,
+    started, casparOn, playoutIsConfigured, bridgeOk, outputSlot, cues, backendConfigured, needsSignIn,
     outputUrl, requiresPreparation: requiresPreparation && !autoPublish.active, authoringAllowed, playoutStatus, playoutSettings, casparOutputMemory, casparTarget,
     flowBusy, publish, loadOnSlot,
   });

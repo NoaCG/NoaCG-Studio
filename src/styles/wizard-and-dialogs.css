@@ -252,6 +252,11 @@
 .recent-servers > span.hint { margin: 0 4px 0 0; }
 .dlg-row > .recent-servers { grid-column: 2; }
 
+/* SETTINGS -> PLAYOUT's fold for channels and layers (#2125): closed on a default studio. */
+.playout-more > summary { cursor: pointer; width: max-content; font-size: 13px; color: var(--text-dim); }
+.playout-more > summary:hover { color: var(--text); }
+.playout-more[open] > summary { margin-bottom: 12px; }
+
 /* SETTINGS -> PLAYOUT's channel table: number | name | remove, one channel per line, and the
    add button under the last one. Once the server has said which channels it has, a mode column
    sits before remove (--server). The number box is sized for two digits, CasparCG's range in
