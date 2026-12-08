@@ -1,4 +1,4 @@
-// guards: src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/output/foreignOgraf.ts, src/export/targets/ografImport.ts, e2e/fixtures/ograf-library/**
+// guards: src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/output/foreignOgraf.ts, src/export/targets/ografImport.ts, src/control/ografOutcome.ts, src/control/ografContract.ts, e2e/fixtures/ograf-library/**
 //
 // A STRANGER'S OGRAF PACKAGE AS A LIBRARY ENTRY (docs/work-specs/playout-ograf-rundown/spec.md, E3.1,
 // AC-1): the two committed packages by two other authors import as foreign entries with their bytes

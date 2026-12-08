@@ -56,6 +56,8 @@ class HeadlineDetail extends HTMLElement {
   }
 
   async dispose() {
+    // Says so to the page, so a test can see whether a renderer ever calls it.
+    parent.postMessage({ type: 'interop-dispose' }, '*');
     this.innerHTML = '';
     return { statusCode: 200 };
   }

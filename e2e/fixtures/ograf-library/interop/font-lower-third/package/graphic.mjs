@@ -20,6 +20,7 @@ export default class NameStrap extends HTMLElement {
     }
     root.innerHTML = `<style>${STYLE}</style><div class="strap" data-probe data-on="false" data-font="${font}"><span class="name"></span><div class="role"></div></div>`;
     this._strap = root.querySelector('.strap');
+    this._step = -1;
     this._set(params.data || {});
     return { statusCode: 200 };
   }
@@ -33,6 +34,8 @@ export default class NameStrap extends HTMLElement {
   }
 
   async dispose() {
+    // Says so to the page, so a test can see whether a renderer ever calls it.
+    parent.postMessage({ type: 'interop-dispose' }, '*');
     this.shadowRoot.innerHTML = '';
     return { statusCode: 200 };
   }
@@ -45,17 +48,21 @@ export default class NameStrap extends HTMLElement {
   async playAction(params) {
     const p = params || {};
     // One step: any move past it plays the strap out and says so by naming no step.
-    if ((p.delta ?? 0) > 0) {
+    const target = typeof p.goto === 'number' ? p.goto : this._step + (p.delta ?? 1);
+    if (target > 0) {
+      this._step = -1;
       this._strap.dataset.on = 'false';
       return { statusCode: 200 };
     }
     this._strap.style.transition = p.skipAnimation ? 'none' : '';
     this._strap.dataset.skipped = String(!!p.skipAnimation);
+    this._step = 0;
     this._strap.dataset.on = 'true';
     return { statusCode: 200, currentStep: 0 };
   }
 
   async stopAction(params) {
+    this._step = -1;
     this._strap.style.transition = params && params.skipAnimation ? 'none' : '';
     this._strap.dataset.on = 'false';
     return { statusCode: 200 };

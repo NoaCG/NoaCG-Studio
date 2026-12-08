@@ -12,14 +12,15 @@ export class MarkerPlayer {
     return this.timeline.markers.find((m) => m.name === name);
   }
 
-  /** Play one segment; `loop` keeps going. `skip` lands on its last frame at once. */
-  play(name, skip) {
+  /** Play one segment; `loop` keeps going. `skip` lands on its last frame at once. `then` runs
+   *  once a segment that ends has ended. */
+  play(name, skip, then) {
     this.halt();
     const seg = this.segment(name);
     const repeat = name === 'loop';
     if (skip) {
       this.set(repeat ? seg.from : seg.to);
-      if (!repeat) return;
+      if (!repeat) return then && then();
     } else {
       this.set(seg.from);
     }
@@ -27,7 +28,8 @@ export class MarkerPlayer {
       if (this.frame + 1 >= seg.to) {
         if (repeat) return this.set(seg.from, true);
         this.set(seg.to);
-        return this.halt();
+        this.halt();
+        return then && then();
       }
       this.set(this.frame + 1);
     }, 1000 / this.timeline.fps);

@@ -43,6 +43,8 @@ export default class LottieTitle extends HTMLElement {
   }
 
   async dispose() {
+    // Says so to the page, so a test can see whether a renderer ever calls it.
+    parent.postMessage({ type: 'interop-dispose' }, '*');
     this.anim.destroy();
     return { statusCode: 200 };
   }

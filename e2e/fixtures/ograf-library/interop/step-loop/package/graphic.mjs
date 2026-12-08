@@ -24,10 +24,10 @@ export default class LiveBug extends HTMLElement {
     this.bug.dataset.text = this.querySelector('.label').textContent;
   }
 
-  run(name, skip) {
+  run(name, skip, then) {
     this.segment = name;
-    this.player.play(name, skip);
-    this.bug.dataset.loop = this.player.running && name === 'loop' ? 'running' : 'stopped';
+    this.player.play(name, skip, then);
+    this.bug.dataset.loop = this.player.running && this.segment === 'loop' ? 'running' : 'stopped';
   }
 
   async playAction(params) {
@@ -38,14 +38,14 @@ export default class LiveBug extends HTMLElement {
       this.step = -1;
       this.run('stop', p.skipAnimation);
       this.bug.dataset.on = 'false';
+      this.bug.dataset.step = 'none';
       return { statusCode: 200 };
     }
     this.step = target;
     this.bug.dataset.on = 'true';
     if (target === 0) {
-      this.run('start', p.skipAnimation);
-      // The pulse belongs to step 0 alone.
-      this.run('loop', p.skipAnimation);
+      // The pulse follows the in, and belongs to step 0 alone.
+      this.run('start', p.skipAnimation, () => this.run('loop'));
     } else {
       this.run('next', p.skipAnimation);
     }
@@ -71,6 +71,8 @@ export default class LiveBug extends HTMLElement {
   }
 
   async dispose() {
+    // Says so to the page, so a test can see whether a renderer ever calls it.
+    parent.postMessage({ type: 'interop-dispose' }, '*');
     this.player.halt();
     this.innerHTML = '';
     return { statusCode: 200 };

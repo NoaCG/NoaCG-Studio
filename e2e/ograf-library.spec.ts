@@ -10,6 +10,7 @@
 // covers: e2e/fixtures/ograf-library/**
 // covers: src/output/foreignOgraf.ts, src/output/stage.ts, src/components/home/{GraphicRow.tsx,CueRundown.tsx}, src/components/home/sections/GraphicsSection.tsx
 // covers: src/components/wizard/steps/EntryStep.tsx, src/components/home/HomePage.tsx
+// covers: src/control/{ografOutcome.ts,ografContract.ts,ografHost.ts,ografSteps.ts}, src/model/ografTyped.ts
 //
 // FROM HOME TO A 720P OUTPUT (#791), the fourth test: a package written for the test in a third
 // party's shape (fixed 1920x1080 pixels) comes in through Home's "+ New graphic", is an "OGraf
@@ -575,6 +576,9 @@ const resolution = { width: 1920, height: 1080 };
 const pkg = (key, layer) => ({ key, html: '', css: '', js: '', assets: [], resolution, fps: 50, layer, ograf: { revision, manifest } });
 const base = location.origin + '/__ograf-interop/' + name + '/';
 window.__stage = createOutputStage(document.body, { v: 1, resolution, graphics: [pkg('a', 20), pkg('b', 21)], cues: [] }, { ografBase: () => Promise.resolve(base) });
+// Every fixture's dispose() posts this: how often a Graphic was disposed here.
+window.__disposed = 0;
+addEventListener('message', (e) => { if (e.data && e.data.type === 'interop-dispose') window.__disposed++; });
 window.__stageReady = true;
 `;
 
@@ -695,6 +699,7 @@ test('packages in the shapes other OGraf tools write import and play on the outp
     await page.evaluate(() => (window as unknown as { __stage: { remove(g: string): void } }).__stage.remove('a'));
     await expect(page.locator('iframe[title="a"]')).toHaveCount(0);
     expect(await act('b', { do: 'take' })).toMatchObject({ call: 'play', status: 'done', on: true });
+    expect(await page.evaluate(() => (window as unknown as { __disposed: number }).__disposed), `${p.name} dispose() calls`).toBe(0);
     // Relative resources: its own files, and nothing it does not have.
     expect([...(fetched.get(p.name) ?? [])].sort(), p.name).toEqual([...p.fetches].sort());
   }
