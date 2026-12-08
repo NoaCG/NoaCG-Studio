@@ -1167,7 +1167,7 @@ export async function libraryHasDocuments(account: string): Promise<boolean> {
 export async function adoptSignedOutLibrary(account: string): Promise<boolean> {
   if (namespace === account) return true;
   if (namespace !== null) return false;
-  const couldAuthor = canAuthorAccount();
+  const couldAuthor = canAuthorAccount(); // before the move to `account`
 
   if (!db || !usingIndexedDb) {
     // The localStorage fallback: key by key, copy then remove, so the ceiling is never asked for
@@ -1220,9 +1220,10 @@ export async function adoptSignedOutLibrary(account: string): Promise<boolean> {
   } catch {
     // The transaction moved nothing. Go back to the signed-out names and write the mirror there
     // again, because any write made while it was in flight went to the account's names.
+    const couldAuthorThere = canAuthorAccount();
     namespace = null;
     const restore = idbWrite(target, rename(account, null));
-    namespaceMoved(couldAuthor);
+    namespaceMoved(couldAuthorThere);
     try {
       // The failed transaction already rolled back its binary moves. Never copy unrelated
       // account audio into the signed-out namespace during document-write recovery.
