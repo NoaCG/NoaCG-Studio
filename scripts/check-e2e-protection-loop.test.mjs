@@ -1,4 +1,4 @@
-// guards: scripts/check-e2e-protection.mjs, scripts/alarm-owner.mjs, scripts/growth-ceilings.json, .github/workflows/ci.yml
+// guards: scripts/check-e2e-protection.mjs, scripts/e2e-affected.mjs, scripts/alarm-owner.mjs, scripts/growth-ceilings.json, .github/workflows/ci.yml
 // The regression for #1911, end to end and black-box: removing one case from a looped test fails
 // the test-removal check. It imports nothing from the checker and drives its command line in a
 // throwaway git repository with a real Playwright listing, exactly as ci.yml runs it, so the same
@@ -12,6 +12,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { importClosure } from './e2e-affected.mjs';
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TODAY = '2026-11-04';
 
@@ -23,9 +25,12 @@ test('removing one looped case fails the check, and a current entry lets it thro
   const commit = (msg) => git('commit', '-qam', msg);
   const check = (from, today = TODAY) => spawnSync(process.execPath, ['scripts/check-e2e-protection.mjs', '--changed', from, '--today', today], { cwd: repo, encoding: 'utf8', env, windowsHide: true });
   mkdirSync(path.join(repo, 'scripts'));
-  mkdirSync(path.join(repo, 'e2e'));
+  // The planner reads the configured specs' headers when it loads, as it does in the repository.
+  mkdirSync(path.join(repo, 'e2e', 'configured'), { recursive: true });
   mkdirSync(path.join(repo, 'docs', 'work-specs', 'fixture'), { recursive: true });
-  for (const f of ['check-e2e-protection.mjs', 'alarm-owner.mjs', 'measured.mjs', 'measured-receipt.mjs', 'growth-ceilings.json']) copyFileSync(path.join(ROOT, 'scripts', f), path.join(repo, 'scripts', f));
+  // The checker, and the selection planner whose import walk it borrows for changes outside e2e/.
+  const planner = [...importClosure('scripts/e2e-affected.mjs', (f) => { try { return readFileSync(path.join(ROOT, f), 'utf8'); } catch { return null; } })];
+  for (const f of ['scripts/check-e2e-protection.mjs', 'scripts/alarm-owner.mjs', 'scripts/measured.mjs', 'scripts/measured-receipt.mjs', 'scripts/growth-ceilings.json', ...planner]) copyFileSync(path.join(ROOT, f), path.join(repo, f));
   symlinkSync(path.join(ROOT, 'node_modules'), path.join(repo, 'node_modules'), 'dir');
   writeFileSync(path.join(repo, '.gitignore'), 'node_modules\n');
   writeFileSync(path.join(repo, 'playwright.config.ts'), "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: './e2e' });\n");
@@ -89,8 +94,30 @@ test('removing one looped case fails the check, and a current entry lets it thro
   assert.match(helper.stdout, /every spec is counted/);
   assert.match(helper.stdout, /e2e\/moved\.spec\.ts: 1 test\(s\) fewer than before \(34 -> 33, counted by playwright --list\)/);
 
+  // Loop data a spec imports from src/ (#2150): the spec and e2e/ are untouched, one case goes from
+  // a product module the spec reaches through another, and only the specs that import it are counted.
+  mkdirSync(path.join(repo, 'src'));
+  writeFileSync(path.join(repo, 'src', 'cases.ts'), "export const PRODUCT_CASES = ['p', 'q', 'r'];\n");
+  writeFileSync(path.join(repo, 'src', 'data.ts'), "export { PRODUCT_CASES } from './cases';\n");
+  writeFileSync(path.join(repo, 'src', 'unused.ts'), "export const UNUSED = ['u'];\n");
+  writeFileSync(path.join(repo, 'e2e', 'product.spec.ts'), "import { test } from '@playwright/test';\nimport { PRODUCT_CASES } from '../src/data';\nfor (const c of PRODUCT_CASES) test(`product ${c}`, () => {});\n");
+  git('add', '-A');
+  commit('cases in a product module');
+  const productBase = git('rev-parse', 'HEAD').trim();
+  writeFileSync(path.join(repo, 'src', 'unused.ts'), 'export const UNUSED = [];\n');
+  commit('a product change no spec imports');
+  const unused = check(productBase);
+  assert.equal(unused.status, 0, `a product file no spec imports removes nothing:\n${unused.stdout}${unused.stderr}`);
+  assert.doesNotMatch(unused.stdout, /counted|playwright --list\)/, 'and counts no spec, so Playwright never runs');
+  writeFileSync(path.join(repo, 'src', 'cases.ts'), "export const PRODUCT_CASES = ['p', 'q'];\n");
+  commit('drop a product case');
+  const product = check(productBase);
+  assert.equal(product.status, 1, `a case removed from product data a spec loops over is refused:\n${product.stdout}${product.stderr}`);
+  assert.match(product.stdout, /1 unchanged spec\(s\) import a file the change touches outside e2e\/, so they are counted too: e2e\/product\.spec\.ts\./);
+  assert.match(product.stdout, /e2e\/product\.spec\.ts: 1 test\(s\) fewer than before \(3 -> 2, counted by playwright --list\)/);
+  assert.doesNotMatch(product.stdout, /moved\.spec\.ts/, 'a spec that does not import the module is not counted');
+
   // A move into another suite takes the file out of this gate, whatever the count says.
-  mkdirSync(path.join(repo, 'e2e', 'configured'));
   writeFileSync(path.join(repo, 'playwright.live.config.ts'), "import { defineConfig } from '@playwright/test';\nexport default defineConfig({ testDir: './e2e/configured' });\n");
   git('add', '-A');
   commit('live config');
