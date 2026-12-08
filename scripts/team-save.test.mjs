@@ -1359,3 +1359,62 @@ test('of two tabs taking over one closed tab\'s edit at once, only the first kee
   y.retainTeamEdit('owner', 'show', left);
   assert.deepEqual(Object.keys(JSON.parse(store.get('spx-gfx-team-outbox')).tabs.show), ['x'], 'one copy, so no later tab sends it again');
 });
+
+test('the team save checks compare a view of the record and give the verdict the copied comparison gave (#3293)', () => {
+  // Every check in the module compares `rundownView(record)`; the cases below are what each one sees.
+  const checks = source.match(/sameRundown\([^;]*?\)\)?(?=[ |;)])/g) ?? [];
+  assert.equal(checks.length, 8, 'the eight checks in commitTeamRundownEdit and restoreTeamRundown');
+  for (const call of checks) assert.match(call, /^sameRundown\(rundownView\(/, call);
+  assert.doesNotMatch(source, /rundownSlice\(/, 'no check copies the production');
+
+  const picture = `data:image/png;base64,${'A'.repeat(4096)}`;
+  const base = {
+    id: 'show', teamId: 'team', version: 2, name: 'Final', data: { score: 7 }, publication: { live: true },
+    cues: [
+      { id: 'a', sourceId: 'g', label: 'A', note: 'n', values: { name: 'one', score: '2' }, folderId: 'f', steps: [1, 2] },
+      { id: 'b', sourceId: 'i', label: 'B', values: {}, hidden: false, count: 0 },
+    ],
+    folders: [{ id: 'f', name: 'Guests', mode: 'manual', collapsed: true }],
+    graphics: [{ id: 'g', name: 'G', template: { html: '<p>', fields: [{ field: 'name', ftype: 'textfield', value: '' }] }, assets: [{ name: 'p.png', data: picture }], adjust: { x: 0.5, y: null } }],
+    playoutItems: [{ id: 'i', kind: 'clip', path: 'AMB', loop: true }],
+  };
+  // The comparison the checks made before #3293, written out: a view that misses a field it read turns this red.
+  const copied = show => structuredClone({
+    cues: show.cues ?? [],
+    folders: (show.folders ?? []).map(folder => { const kept = { ...folder }; delete kept.collapsed; return kept; }),
+    graphics: show.graphics,
+    playoutItems: show.playoutItems ?? [],
+  });
+  const slices = [copied(base), history.rundownView(base), copied({ ...base, folders: [{ id: 'f', name: 'Guests', mode: 'manual' }] })];
+  const verdicts = [];
+  const check = (label, change) => {
+    const record = structuredClone(base);
+    change(record);
+    for (const [i, expected] of slices.entries()) {
+      const was = history.sameRundown(copied(record), expected);
+      assert.equal(history.sameRundown(history.rundownView(record), expected), was, `${label}, slice ${i}`);
+      verdicts.push(was);
+    }
+  };
+  // Every leaf of the record, changed and removed.
+  const leaves = (value, path = []) => value && typeof value === 'object'
+    ? Object.entries(value).flatMap(([k, v]) => leaves(v, [...path, Array.isArray(value) ? Number(k) : k]))
+    : [path];
+  const at = (root, path) => path.slice(0, -1).reduce((v, k) => v[k], root);
+  for (const path of leaves(base)) {
+    check(`${path.join('.')} changed`, s => { const o = at(s, path), k = path.at(-1); o[k] = typeof o[k] === 'string' ? `${o[k]}x` : typeof o[k] === 'number' ? o[k] + 1 : typeof o[k] === 'boolean' ? !o[k] : 'set'; });
+    check(`${path.join('.')} removed`, s => { const o = at(s, path), k = path.at(-1); Array.isArray(o) ? o.splice(k, 1) : delete o[k]; });
+  }
+  for (const key of ['cues', 'folders', 'playoutItems', 'graphics']) {
+    check(`${key} missing`, s => { delete s[key]; });
+    check(`${key} empty`, s => { s[key] = []; });
+  }
+  check('a folder no longer collapsed', s => { delete s.folders[0].collapsed; });
+  check('keys in another order', s => { s.cues[0] = Object.fromEntries(Object.entries(s.cues[0]).reverse()); });
+  check('an undefined member added', s => { s.cues[0].extra = undefined; });
+  check('undefined in an array', s => { s.cues[0].steps[0] = undefined; });
+  check('a hole in an array', s => { s.cues[0].steps = Object.assign([], { 1: 2 }); });
+  check('NaN and Infinity in values', s => { s.graphics[0].adjust.y = NaN; s.graphics[0].adjust.x = Infinity; });
+  check('nothing changed', () => {});
+  assert.ok(verdicts.includes(true) && verdicts.includes(false), 'the cases hold both verdicts');
+});
