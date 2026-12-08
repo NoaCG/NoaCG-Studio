@@ -465,7 +465,10 @@ The page:
   srcless field image after its reset, and the renderer restates the data AFTER the snap — which
   is what repairs graphics whose code was published before the interpreter learned the rule.
   `e2e/snap-recovery.spec.ts` is the gate: it drives every image-bearing design through recovery
-  and fails if a snap changes what the fields decided to show.
+  and fails if a snap changes what the fields decided to show. One thing the reset keeps is the
+  `transform` attribute an SVG element is drawn with: GSAP moves such an element through that
+  attribute and clearing it takes the attribute too, so the reset notes it while GSAP is not
+  holding it and puts it back (`noacgClear`; `scripts/double-stop.test.mjs` is the gate).
 - **It must parse on an OLD CEF.** CasparCG 2.3.x LTS — the ordinary school/student install
   — embeds a Chromium 71 browser. A real 2.3.2 server rejected the first build outright
   (`Uncaught SyntaxError: Unexpected token ?`: `?.`/`??` need Chromium 80), showing a dead
