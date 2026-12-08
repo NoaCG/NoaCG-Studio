@@ -53,6 +53,10 @@ function client() {
 
 const live = () => ({ user: { id: 'me' } });
 
+/** What teams.ts reads besides the client: the username rules as they are, and a username read
+ *  that answers nothing (src/backend/username.ts has its own spec). */
+const usernames = { './username': { usernamesOf: async () => new Map() }, './usernameRules': load('backend/usernameRules.ts', {}) };
+
 test('signed out, partial writes are off without asking; a sign-in asks at once', async () => {
   const { sb, asked, supabase } = client();
   const pw = load('backend/partialWrites.ts', { './supabase': supabase });
@@ -109,7 +113,7 @@ test('signed out, a production has no data key to read; signed in, the owner rea
 // unknown rather than off.
 test('a session lost to a failed refresh reads no teams and claims no empty list', async () => {
   const { sb, asked, supabase } = client();
-  const teams = load('backend/teams.ts', { './supabase': supabase });
+  const teams = load('backend/teams.ts', { './supabase': supabase, ...usernames });
   sb.refreshError = { name: 'AuthRetryableFetchError', message: 'Failed to fetch' };
   const lost = [await teams.listMyTeams(), await teams.listMyTeamMembers()];
   assert.deepEqual(asked, []);
@@ -132,7 +136,7 @@ test('a refresh that fails after 6 s sends no read either', async () => {
   const { sb, asked } = client();
   const { hasSession, NO_SESSION } = load('backend/supabase.ts', {}, undefined, { setTimeout: (run) => { run(); return 0; }, clearTimeout: () => {} });
   sb.auth.getSession = () => new Promise((resolve) => setImmediate(() => resolve({ data: { session: null }, error: { message: 'Failed to fetch' } })));
-  const teams = load('backend/teams.ts', { './supabase': { getSupabase: async () => sb, hasSession, NO_SESSION } });
+  const teams = load('backend/teams.ts', { './supabase': { getSupabase: async () => sb, hasSession, NO_SESSION }, ...usernames });
   assert.equal((await teams.listMyTeams()).error, NO_SESSION);
   assert.deepEqual(asked, []);
 });

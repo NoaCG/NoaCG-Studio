@@ -21,7 +21,8 @@ import { useRouter } from '../../app/router';
 import { useAuthState } from '../auth/useAuthState';
 import { useModalGate } from '../spaceKey';
 import SignInPrompt from '../auth/SignInPrompt';
-import { joinTeamByCode, suggestedDisplayName, type Team } from '../../backend/teams';
+import { joinTeamByCode, type Team } from '../../backend/teams';
+import { useMyUsername } from '../../backend/username';
 import { refreshTeams } from '../../backend/teamProductions';
 import TeamChip from './TeamChip';
 import { useEscapeToClose } from './useEscapeToClose';
@@ -29,17 +30,19 @@ import { useEscapeToClose } from './useEscapeToClose';
 export default function JoinTeamDialog({ code }: { code: string }) {
   const { backendConfigured, status, user } = useAuthState();
   if (!backendConfigured) return null;
-  return <Dialog code={code} status={status} email={user?.email} />;
+  return <Dialog code={code} status={status} email={user?.email} userId={user?.id} />;
 }
 
 function Dialog({
   code,
   status,
   email,
+  userId,
 }: {
   code: string;
   status: 'loading' | 'signed-out' | 'signed-in';
   email: string | undefined;
+  userId: string | undefined;
 }) {
   const navigate = useRouter((s) => s.navigate);
   useModalGate(true);
@@ -50,12 +53,10 @@ function Dialog({
   const [error, setError] = useState<string | null>(null);
   const [joined, setJoined] = useState<Team | null>(null);
 
-  // The prefill waits for the session: the email is not known while auth is still loading, and a
-  // field that fills itself a second after the reader started typing is worse than an empty one.
-  useEffect(() => {
-    if (status !== 'signed-in') return;
-    setDisplayName((current) => (current ? current : suggestedDisplayName(email)));
-  }, [status, email]);
+  // An account with a username is shown by it in every team (#798), so it is not asked for a name
+  // here. Without one the field starts empty: it is never guessed from the email.
+  const username = useMyUsername((s) => (userId && s.userId === userId ? s.username : null));
+  const name = username ?? displayName;
 
   // A NEW CODE IS A NEW ERRAND. The route stays `join-team` from one link to the next, so this
   // component is not remounted when a second link is opened - without this reset, somebody who
@@ -77,7 +78,7 @@ function Dialog({
   const join = async () => {
     setBusy(true);
     setError(null);
-    const { team, error: err } = await joinTeamByCode(joinCode, displayName);
+    const { team, error: err } = await joinTeamByCode(joinCode, name);
     setBusy(false);
     if (!team) {
       setError(err);
@@ -129,21 +130,23 @@ function Dialog({
                 />
                 <span className="team-field-hint">Capitals count, so type it exactly as it was sent, or paste the whole link.</span>
               </label>
-              <label className="team-field">
-                <span>Your name, as teammates see it</span>
-                <input
-                  autoFocus
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void join(); }}
-                  placeholder="e.g. Ben Karlsson"
-                  data-testid="join-team-display-name"
-                />
-                <span className="team-field-hint">
-                  Shown beside your edits instead of your email. You can change it later in the
-                  team’s member list.
-                </span>
-              </label>
+              {!username && (
+                <label className="team-field">
+                  <span>Your name, as teammates see it</span>
+                  <input
+                    autoFocus
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void join(); }}
+                    placeholder="e.g. Ben Karlsson"
+                    data-testid="join-team-display-name"
+                  />
+                  <span className="team-field-hint">
+                    Shown beside your edits instead of your email. You can change it later in the
+                    team’s member list.
+                  </span>
+                </label>
+              )}
               <p className="hint">
                 {email ? <>You are signed in as <strong>{email}</strong>. </> : null}
                 Joining shares nothing from your own library - only productions the team holds.
@@ -178,7 +181,7 @@ function Dialog({
               <div className="spacer" />
               <button
                 className="primary"
-                disabled={status !== 'signed-in' || busy || !joinCode.trim() || !displayName.trim()}
+                disabled={status !== 'signed-in' || busy || !joinCode.trim() || !name.trim()}
                 onClick={() => void join()}
                 data-testid="join-team"
               >

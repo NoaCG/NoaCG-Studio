@@ -1,15 +1,23 @@
 // covers: src/backend/auth.ts, src/components/auth/{AuthStatus,SignInDialog,accountCopy,useAuthState}.{ts,tsx}, src/components/SettingsDialog.tsx
+// covers: supabase/migrations/0141_usernames.sql, src/backend/username.ts, src/backend/usernameRules.ts, src/components/auth/UsernameItem.tsx
 
 import { test, expect, type Page } from '@playwright/test';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   createGraphicInEditor,
   dismissWizard,
+  E2E_EMAIL,
   E2E_PASSWORD,
   haveCreds,
+  mintAccount,
+  SERVICE_ROLE_KEY,
   settleSync,
   signIn,
+  signInAs,
+  SUPABASE_URL,
   wipeMyGraphics,
 } from './_helpers';
+import { ANON_KEY } from './_panel';
 
 // Account essentials (docs/GOALS_ARCHIVE.md "Student release" step 9), against the real backend:
 // the Settings Account section (email + password change + sign out), the forgot-password
@@ -139,5 +147,109 @@ test.describe('account essentials', () => {
     });
     expect(after).toContain('Survives expiry');
     await wipeMyGraphics(page);
+  });
+});
+
+// A USERNAME EACH ACCOUNT CHOOSES (#798, migration 0141). Three throwaway accounts, so the shared
+// test account's name and chip stay as other specs expect them. The database half runs as each
+// account through the anon key, the way the app does: only the owner writes their row, a name is
+// unique ignoring case and keeps to its alphabet, a teammate reads it and a stranger does not.
+test.describe('username', () => {
+  test.skip(!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY, 'needs VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY and SUPABASE_SERVICE_ROLE_KEY');
+
+  const domain = E2E_EMAIL.split('@')[1] || 'noacg.local';
+  const password = 'noacg-e2e-username-pw';
+  const emails = { a: `e2e-username-a@${domain}`, b: `e2e-username-b@${domain}`, c: `e2e-username-c@${domain}` };
+  // Unique per run, so a leftover from a run that died cannot hold the name.
+  const run = Date.now().toString(36).slice(-6);
+  const held = `held_${run}`;
+  const noSession = { auth: { persistSession: false, autoRefreshToken: false } };
+  let admin: SupabaseClient;
+  const ids: Record<'a' | 'b' | 'c', string> = { a: '', b: '', c: '' };
+
+  async function as(who: 'a' | 'b' | 'c'): Promise<SupabaseClient> {
+    const sb = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    const { error } = await sb.auth.signInWithPassword({ email: emails[who], password });
+    expect(error, `${who} signs in`).toBeNull();
+    return sb;
+  }
+
+  test.beforeAll(async () => {
+    admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, noSession);
+    for (const who of ['a', 'b', 'c'] as const) ids[who] = await mintAccount(admin, emails[who], password);
+  });
+
+  test.afterAll(async () => {
+    // Deleting an account takes its username and its team rows with it (on delete cascade).
+    for (const id of Object.values(ids)) if (id) await admin.auth.admin.deleteUser(id);
+  });
+
+  test('the database enforces it: own row only, unique ignoring case, the alphabet, readers', async () => {
+    const [a, b, c] = await Promise.all([as('a'), as('b'), as('c')]);
+
+    expect((await a.from('usernames').insert({ user_id: ids.a, username: `Ana_${run}` })).error).toBeNull();
+    // Nobody writes another account's row: an insert for someone else is refused, an update or a
+    // delete of someone else's row touches nothing.
+    expect((await a.from('usernames').insert({ user_id: ids.b, username: `x_${run}` })).error?.code).toBe('42501');
+    await b.from('usernames').update({ username: `y_${run}` }).eq('user_id', ids.a);
+    await b.from('usernames').delete().eq('user_id', ids.a);
+    const own = await admin.from('usernames').select('username').eq('user_id', ids.a).single();
+    expect(own.data?.username).toBe(`Ana_${run}`);
+
+    // Unique ignoring case, and only the short alphabet within 3 to 20 characters.
+    expect((await b.from('usernames').insert({ user_id: ids.b, username: `ana_${run}` })).error?.code).toBe('23505');
+    for (const bad of ['a b', 'ab', 'a'.repeat(21), 'ana@x']) {
+      expect((await b.from('usernames').insert({ user_id: ids.b, username: bad })).error?.code, bad).toBe('23514');
+    }
+    // A case-only change of one's own name is a change, not a clash with itself.
+    expect((await a.from('usernames').update({ username: `ANA_${run}` }).eq('user_id', ids.a)).error).toBeNull();
+
+    // Readers: a teammate sees it, a stranger does not, anon is refused outright.
+    const team = await a.from('teams').insert({ name: `Usernames ${run}` }).select('id, join_code').single();
+    expect(team.error).toBeNull();
+    for (const sb of [a, b]) {
+      expect((await sb.rpc('team_join', { p_code: team.data!.join_code, p_display_name: 'Member' })).error).toBeNull();
+    }
+    expect((await b.from('usernames').select('username').eq('user_id', ids.a)).data).toEqual([{ username: `ANA_${run}` }]);
+    expect((await c.from('usernames').select('username')).data).toEqual([]);
+    const anon = createClient(SUPABASE_URL, ANON_KEY, noSession);
+    expect((await anon.from('usernames').select('username')).error?.code).toBe('42501');
+    await a.from('teams').delete().eq('id', team.data!.id);
+  });
+
+  test('set, change, taken and invalid from the account menu', async ({ page }) => {
+    const c = await as('c');
+    expect((await c.from('usernames').upsert({ user_id: ids.c, username: held })).error).toBeNull();
+
+    await signInAs(page, emails.a, password);
+    await dismissWizard(page);
+    const menu = page.getByTestId('account-menu');
+    const edit = async (name: string) => {
+      if (!(await menu.isVisible())) await page.getByTestId('account-button').click();
+      await expect(menu).toBeVisible();
+      if (await page.getByTestId('menu-username').isVisible()) await page.getByTestId('menu-username').click();
+      await page.getByTestId('username-field').fill(name);
+      await page.getByTestId('username-save').click();
+    };
+
+    // Set: the menu and the profile button both show it.
+    await edit(`First_${run}`);
+    await expect(page.getByTestId('menu-username')).toContainText(`First_${run}`);
+    await expect(page.getByTestId('auth-state')).toHaveText(`First_${run}`);
+
+    // Taken, in another spelling: the server refuses it, in plain words.
+    await edit(held.toUpperCase());
+    await expect(page.getByTestId('username-error')).toHaveText('That name is taken.');
+
+    // Invalid: refused in the same place.
+    await edit('no spaces');
+    await expect(page.getByTestId('username-error')).toContainText('3 to 20 letters, digits or _');
+
+    // Change: it holds across a reload, because the server has it.
+    await edit(`Second_${run}`);
+    await expect(page.getByTestId('menu-username')).toContainText(`Second_${run}`);
+    await page.reload();
+    await dismissWizard(page);
+    await expect(page.getByTestId('auth-state')).toHaveText(`Second_${run}`);
   });
 });

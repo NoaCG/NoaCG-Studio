@@ -31,6 +31,8 @@
 // is the authority on every one of these refusals; the messages below are the readable half.
 
 import { getSupabase, hasSession, NO_SESSION } from './supabase';
+import { usernamesOf } from './username';
+import { shownName } from './usernameRules';
 
 /** `teams.name` is `check (length(btrim(name)) between 1 and 80)` in migration 0053. Checked
  *  here too, because the database's refusal arrives as raw PostgREST text - "new row for
@@ -42,19 +44,6 @@ function teamNameProblem(name: string): string | null {
   if (!name) return 'Give the team a name.';
   if (name.length > MAX_TEAM_NAME) return `A team name is at most ${MAX_TEAM_NAME} characters.`;
   return null;
-}
-
-/**
- * A first guess at the name teammates should see, from the part of an address before the @.
- *
- * It is a PREFILL, never a submission: both dialogs show the field and let it be edited, so
- * nobody's email local-part reaches a teammate's screen without them having looked at it. It
- * lives here rather than in either dialog because both of them need exactly this - and a second
- * copy is how the two would drift into suggesting different names for the same person.
- */
-export function suggestedDisplayName(email: string | undefined): string {
-  const local = (email ?? '').split('@')[0] ?? '';
-  return local.replace(/[._-]+/g, ' ').trim();
 }
 
 /** A team as its members see it. The join code is part of the row every member can read - see
@@ -71,7 +60,8 @@ export interface Team {
 export interface TeamMember {
   teamId: string;
   userId: string;
-  /** Chosen by the member at join. Teammate emails are never shown, here or anywhere. */
+  /** The member's username when they chose one (#798), else the name they gave at join.
+   *  Teammate emails are never shown, here or anywhere. */
   displayName: string;
   role: 'owner' | 'member';
   joinedAt: string;
@@ -186,7 +176,13 @@ export async function listMyTeamMembers(): Promise<{ members: TeamMember[]; erro
     .order('joined_at', { ascending: true });
   if (error) return { members: [], error: error.message };
   if (!Array.isArray(data)) return { members: [], error: 'The member list could not be loaded.' };
-  return { members: (data as MemberRow[]).map(toMember), error: null };
+  const rows = data as MemberRow[];
+  // The username is read first wherever a person is shown. A failed read keeps the join names.
+  const usernames = await usernamesOf(rows.map((r) => r.user_id));
+  return {
+    members: rows.map((r) => ({ ...toMember(r), displayName: shownName(usernames.get(r.user_id), r.display_name) })),
+    error: null,
+  };
 }
 
 /**

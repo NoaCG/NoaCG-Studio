@@ -261,7 +261,7 @@ test.describe('community pack review (configured)', () => {
     await again.getByTestId('submit-pack-source').selectOption(`folder:${PACK}`);
     await again.getByTestId('submit-pack-name').fill(`${PACK} again`);
     await again.getByTestId('submit-pack-description').fill('Sent to be withdrawn');
-    // The name chosen on the previous pack is the only pre-fill (D15).
+    // With no username, the name chosen on the previous pack is the pre-fill (D15).
     await expect(again.getByTestId('submit-pack-author')).toHaveValue('Pack Tester');
     await again.getByTestId('submit-pack-go').click();
     const second = page.getByTestId('your-packs').locator('.wz-community-row', { hasText: `${PACK} again` });

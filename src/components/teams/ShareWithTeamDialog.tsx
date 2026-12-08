@@ -23,6 +23,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { routeHash, useRouter } from '../../app/router';
 import { useAuthState } from '../auth/useAuthState';
+import { useMyUsername } from '../../backend/username';
 import { useModalGate } from '../spaceKey';
 import { copyLink } from '../home/copyLink';
 import {
@@ -34,7 +35,6 @@ import {
   listMyTeamMembers,
   listMyTeams,
   rotateJoinCode,
-  suggestedDisplayName,
   type Team,
   type TeamMember,
 } from '../../backend/teams';
@@ -103,7 +103,11 @@ function Dialog() {
   const [renaming, setRenaming] = useState<string | null>(null);
 
   const [newTeamName, setNewTeamName] = useState('');
-  const [displayName, setDisplayName] = useState(() => suggestedDisplayName(user?.email));
+  const [displayName, setDisplayName] = useState('');
+  // An account with a username is shown by it in every team (#798): it is not asked for a name,
+  // and its own row offers no per-team rename. Without one the field starts empty, never the email.
+  const username = useMyUsername((s) => (user && s.userId === user.id ? s.username : null));
+  const myName = username ?? displayName;
 
   const selected = teams?.find((t) => t.id === selectedId) ?? null;
   const iAmOwner = Boolean(selected && user && selected.ownerId === user.id);
@@ -162,7 +166,7 @@ function Dialog() {
   const create = async () => {
     setBusy(true);
     setError(null);
-    const { team, error: err } = await createTeam(newTeamName, displayName);
+    const { team, error: err } = await createTeam(newTeamName, myName);
     setBusy(false);
     if (!team) {
       setError(err);
@@ -375,19 +379,21 @@ function Dialog() {
                 />
                 <span className="team-field-hint">What everyone in it sees the team called, such as a class, a crew or a channel.</span>
               </label>
-              <label className="team-field">
-                <span>Your name, as teammates see it</span>
-                <input
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g. Ben Karlsson"
-                  data-testid="new-team-display-name"
-                />
-                <span className="team-field-hint">
-                  YOUR name, not the team’s: what teammates see beside your edits instead of your
-                  email. You can change it later in the member list.
-                </span>
-              </label>
+              {!username && (
+                <label className="team-field">
+                  <span>Your name, as teammates see it</span>
+                  <input
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="e.g. Ben Karlsson"
+                    data-testid="new-team-display-name"
+                  />
+                  <span className="team-field-hint">
+                    YOUR name, not the team’s: what teammates see beside your edits instead of your
+                    email. You can change it later in the member list.
+                  </span>
+                </label>
+              )}
               <p className="hint" data-testid="new-team-explainer">
                 Next you get a link to send your teammates. As the team’s owner, the productions
                 it holds count toward your storage.
@@ -465,7 +471,7 @@ function Dialog() {
                 ) : (
                   <div className="team-member" key={m.userId}>
                     <span className="team-member-name">{m.displayName}</span>
-                    {m.userId === user?.id && (
+                    {m.userId === user?.id && !username && (
                       <button
                         className="link-inline"
                         disabled={busy}
@@ -549,7 +555,7 @@ function Dialog() {
               <div className="spacer" />
               <button
                 className="primary"
-                disabled={busy || !newTeamName.trim() || !displayName.trim()}
+                disabled={busy || !newTeamName.trim() || !myName.trim()}
                 onClick={() => void create()}
                 data-testid="create-team"
               >

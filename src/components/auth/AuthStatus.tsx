@@ -6,6 +6,8 @@ import { useRouter } from '../../app/router';
 import SettingsDialog from '../SettingsDialog';
 import { ACCOUNT_IS_FOR } from './accountCopy';
 import { DOWNLOADS_URL } from '../../downloads/links';
+import { loadMyUsername, useMyUsername } from '../../backend/username';
+import UsernameItem from './UsernameItem';
 
 /**
  * Topbar account control. Renders nothing in offline / self-host mode (no backend, no login
@@ -36,6 +38,13 @@ export default function AuthStatus() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const wrapRef = useRef<HTMLSpanElement>(null);
+  const userId = status === 'signed-in' ? user?.id ?? null : null;
+  const username = useMyUsername((s) => (userId && s.userId === userId ? s.username : null));
+
+  // The account's username (#798) is read once per account; signed out it is forgotten.
+  useEffect(() => {
+    if (backendConfigured && status !== 'loading') void loadMyUsername(userId);
+  }, [backendConfigured, status, userId]);
 
   // The dropdown closes on an outside click or Escape (standard menu behavior).
   useEffect(() => {
@@ -92,8 +101,8 @@ export default function AuthStatus() {
   // a reader who already knows what the empty slot looks like; the name answers it to everyone,
   // and on a shared machine it answers the more useful question of WHICH account. The full name
   // is one word here (a surname adds width and settles nothing), and an email falls back to its
-  // local part for the same reason.
-  const who = meta.full_name?.trim().split(/\s+/)[0] || email?.split('@')[0] || 'Signed in';
+  // local part for the same reason. A username the account chose comes first (#798).
+  const who = username || meta.full_name?.trim().split(/\s+/)[0] || email?.split('@')[0] || 'Signed in';
 
   // THE PROFILE BUTTON (owner, 2026-09-23: the small circle "is too subtle and easy to miss").
   // The name and the picture are ONE button now, drawn as a pill with a ▾ on a wide bar, so it
@@ -128,6 +137,7 @@ export default function AuthStatus() {
       {menuOpen && (
         <div className="account-menu" role="menu" data-testid="account-menu">
           <div className="account-menu-head" title={email ?? undefined}>{email ?? 'Signed in'}</div>
+          {userId && <UsernameItem userId={userId} />}
           <button
             role="menuitem"
             onClick={() => { setMenuOpen(false); navigate({ view: 'home', section: null }); }}
