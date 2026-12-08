@@ -1968,8 +1968,8 @@ test('the ⚡ block arranges in place, and clearing the arrangement puts the gen
   await bootstrapGraphic(page, { name: 'Club Scorebug' });
   await productionFor(page, 'Club Match');
 
-  // The generated panel first, so what the profile changes is measured against it: six controls
-  // in the author's two sections, no pinned row and no drawer.
+  // The generated panel first, so what the profile changes is measured against it: eight controls
+  // in the author's three sections, no pinned row and no drawer.
   const actions = page.getByTestId('cue-actions');
   await expect(actions.locator('h4', { hasText: 'Clock' })).toBeVisible();
   await expect(page.getByTestId('cue-actions-pinned')).toHaveCount(0);
