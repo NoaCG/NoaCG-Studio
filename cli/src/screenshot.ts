@@ -105,12 +105,15 @@ export const BUSY_PLATE = [
 
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
+/** The named grounds: `--background video|light|busy`, and the grounds `noacg coverage` shoots on. */
+export const GROUND_PLATES = { video: VIDEO_PLATE, light: LIGHT_PLATE, busy: BUSY_PLATE } as const;
+
 /** A ground with no see-through part, so a frame over it has no alpha a JPEG would flatten: the
  *  plate, the checker, a JPEG still, or a colour written without alpha. A PNG or WebP still, or a
  *  colour that may carry alpha, is not assumed opaque. */
 function opaqueGround(background: string | null | undefined): boolean {
   if (!background) return false;
-  if ([VIDEO_PLATE, CHECKER, LIGHT_PLATE, BUSY_PLATE].includes(background) || background.startsWith('url("data:image/jpeg')) return true;
+  if ([CHECKER, ...Object.values(GROUND_PLATES)].includes(background) || background.startsWith('url("data:image/jpeg')) return true;
   if (background.startsWith('url(')) return false;
   return !/transparent|rgba|hsla|\/|^#([0-9a-f]{4}|[0-9a-f]{8})$/i.test(background.trim());
 }
@@ -121,7 +124,7 @@ export async function resolveBackground(spec: string | undefined, arg = TERMINAL
   const s = (spec ?? '').trim();
   if (!s || s === 'transparent' || s === 'none') return null;
   if (s === 'checker') return CHECKER;
-  if (s === 'video') return VIDEO_PLATE;
+  if (Object.hasOwn(GROUND_PLATES, s)) return GROUND_PLATES[s as keyof typeof GROUND_PLATES];
   const type = IMAGE_TYPES[path.extname(s).toLowerCase()];
   if (type) {
     const bytes = await fs.readFile(path.resolve(s)).catch(() => null);
@@ -129,7 +132,7 @@ export async function resolveBackground(spec: string | undefined, arg = TERMINAL
     return `url("data:${type};base64,${bytes.toString('base64')}") center / cover no-repeat`;
   }
   // Anything else is a colour; only characters a colour can hold reach the style rule.
-  if (!/^[#a-z0-9(),.%\s/-]+$/i.test(s)) throw new UsageError(`${arg} is transparent, checker, video, a CSS colour or a .png/.jpg/.webp file; got "${s}".`);
+  if (!/^[#a-z0-9(),.%\s/-]+$/i.test(s)) throw new UsageError(`${arg} is transparent, checker, video, light, busy, a CSS colour or a .png/.jpg/.webp file; got "${s}".`);
   return s;
 }
 
@@ -138,7 +141,7 @@ export async function resolveBackground(spec: string | undefined, arg = TERMINAL
 export async function paintBackground(page: Page, background: string | null | undefined, arg = TERMINAL_ARGS.background): Promise<void> {
   if (!background) return;
   if (!(await page.evaluate((value) => CSS.supports('background', value), background))) {
-    throw new UsageError(`${arg}: "${background}" is not a CSS colour (nor transparent, checker, video or an image file).`);
+    throw new UsageError(`${arg}: "${background}" is not a CSS colour (nor transparent, checker, video, light, busy or an image file).`);
   }
   await page.addStyleTag({ content: `html { background: ${background} !important; }` });
 }
@@ -211,7 +214,7 @@ export type MachineState = { groups: Record<string, string> } & Record<string, u
  *  entrance or a state transition to land, which is what an operator waits for before the next press. */
 const STEP_MS = 1500;
 
-/** `4s`, `1.5s`, `1500ms`, `1500`, `2m`, `1:30`. */
+/** `4s`, `1.5s`, `1500ms`, `2m`, `1:30`, or a bare `0`; any other bare number is refused. */
 export function parseDuration(text: string, flag: string): number {
   const s = text.trim().toLowerCase();
   let m = /^(\d+):([0-5]\d)$/.exec(s);
@@ -219,6 +222,9 @@ export function parseDuration(text: string, flag: string): number {
   m = /^(\d+(?:\.\d+)?)\s*(ms|s|m)?$/.exec(s);
   if (!m) throw new UsageError(`${flag} expects a duration like 4s, 1.5s, 800ms, 2m or 1:30; got "${text}".`);
   const n = Number(m[1]);
+  // A bare number has no safe reading: agents have meant both seconds (`1.5`) and milliseconds
+  // (`1200`), and either guess shoots a frame they did not ask for (issue #769). Zero needs no unit.
+  if (!m[2] && n !== 0) throw new UsageError(`${flag} ${text}: give the unit, ${m[1]}s or ${m[1]}ms (also 2m or 1:30).`);
   const ms = m[2] === 's' ? n * 1000 : m[2] === 'm' ? n * 60_000 : n;
   if (ms > 60 * 60_000) throw new UsageError(`${flag}: ${text} is more than an hour.`);
   return Math.round(ms);

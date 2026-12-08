@@ -12,6 +12,29 @@ internal names.
 
 ## Unreleased
 
+`noacg screenshot --at` and `wait:` now ask for a unit. A bare number used to mean milliseconds,
+so `--at 75` shot a frame 75 ms after the press when you meant 75 seconds. Write `75s`, `800ms`,
+`2m` or `1:15`; a bare number is refused with the two readings to pick from, and `screenshot
+--help` says so. `noacg --help` and `noacg docs` now list every reference the skill points you
+to, including `setup`, `critique`, `hand-in` and `share`. Piping a command into something that
+stops reading early, such as `noacg validate ./g 2>&1 | head -2`, no longer crashes with a stack trace:
+the command finishes its work and the output that had nowhere to go is dropped.
+
+`scaffold --fields` takes a comma inside a value written as `\,` ("Role:text=Economist\,
+Northfield University"). Before, the comma silently started a new field named after the rest of
+the value; now, when a field with no kind follows one with a value, scaffold says so and shows how
+to keep them together. `screenshot --background` takes `light` and `busy`, the grounds `noacg
+coverage` names its frames by. The skill now says when the stress frame uses a long real name: only
+when the field's own words doubled are still shorter than that name.
+
+`noacg coverage` now shows an empty image field, such as a guest photo, holding a stand-in photo in
+its long frames. Before, a field nobody had filled stayed empty in every frame, so the look with a
+picture was never on the review sheet unless a stress brief named one.
+
+When validate says a graphic needs a newer browser engine than some playout servers have, it now
+names what raised the bar and the line it found, for example `the inset shorthand (Chromium 87) in
+the CSS: .x{inset:0}`, so you no longer have to guess which line to change.
+
 `noacg docs` and the MCP docs tool no longer point at files you do not have: where the skill names
 one of its references, the printed text names the `noacg docs` topic that prints it, and repository
 paths are gone. The contract now explains the text-fit runtime some scaffolds carry (the inline

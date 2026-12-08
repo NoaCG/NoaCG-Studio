@@ -13,14 +13,41 @@ import { isEmptyDir, unzipTo } from '../workspace.js';
 // contract teaches it (references/contract.md §5b), so the scaffold declares it too.
 const KINDS = new Set(['text', 'lines', 'number', 'color', 'select', 'toggle', 'image', 'hidden']);
 
+/** One item: `Label`, `:kind`, `=value`, the last two optional. */
+const FIELD_ITEM = /^([^:=]+)(?::([a-z]+))?(?:=(.*))?$/;
+
+/** The items of a field list: split at each comma that is not written `\,`, so a value can hold
+ *  one ("Role:text=Economist\, Northfield University"). */
+function fieldItems(spec: string): string[] {
+  return spec
+    .split(/(?<!\\),/)
+    .map((s) => s.replace(/\\,/g, ',').trim())
+    .filter(Boolean);
+}
+
+/** A kindless item straight after one with a value is a new text field by the grammar, and also
+ *  what a comma inside that value turns into: "Role:text=Economist, Northfield University" made a
+ *  field titled "Northfield University" and printed success (issue #769, the lower-third trial).
+ *  Say so, with the fix, so the split is never silent. */
+export function fieldListNotes(spec: string): string[] {
+  const items = fieldItems(spec);
+  const notes: string[] = [];
+  for (let i = 1; i < items.length; i++) {
+    const prev = FIELD_ITEM.exec(items[i - 1]);
+    const item = FIELD_ITEM.exec(items[i]);
+    if (prev?.[3] === undefined || !item || item[2] !== undefined || item[3] !== undefined) continue;
+    notes.push(
+      `"${items[i]}" is a new text field. If it belongs to ${prev[1].trim()}'s value ("${prev[3]}, ${items[i]}"), write the comma as \\, in --fields.`,
+    );
+  }
+  return notes;
+}
+
 /** `"Artist:text=Anna,Progress:number=42,Mood:select=calm|loud"` -> field specs. */
 export function parseFieldList(spec: string): NeutralFieldSpec[] {
-  return spec
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+  return fieldItems(spec)
     .map((item) => {
-      const m = /^([^:=]+)(?::([a-z]+))?(?:=(.*))?$/.exec(item);
+      const m = FIELD_ITEM.exec(item);
       if (!m) throw new UsageError(`--fields: cannot read "${item}" (expected Label:kind[=value]).`);
       const label = m[1].trim();
       const kind = (m[2] ?? 'text').trim();
@@ -137,10 +164,12 @@ export async function runScaffold(args: ParsedArgs, out: Out): Promise<number> {
     const { template, notes, mapping } = await bridge.scaffold(req);
     const zip = await bridge.exportPackage(template);
     const files = await unzipTo(zip, outDir);
-    out.result({ ok: true, dir: path.resolve(outDir), name: template.name, type: template.type, fields: template.fields, files, notes, ...(mapping ? { mapping } : {}) });
+    const fieldList = flagString(args, 'fields');
+    const allNotes = [...(fieldList ? fieldListNotes(fieldList) : []), ...notes];
+    out.result({ ok: true, dir: path.resolve(outDir), name: template.name, type: template.type, fields: template.fields, files, notes: allNotes, ...(mapping ? { mapping } : {}) });
     out.say(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(outDir)}`);
     out.say('');
-    for (const n of notes) out.say(`- ${n}`);
+    for (const n of allNotes) out.say(`- ${n}`);
     if (mapping?.boxes.length) {
       out.say('');
       out.say(`Mapping (${mapping.behaviour ?? `${mapping.proposed?.behaviour}, not yet complete`}):`);

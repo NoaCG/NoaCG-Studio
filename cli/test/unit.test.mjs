@@ -35,7 +35,7 @@ import { flagBool, flagList, flagNumber, flagString, parseArgs, table, UsageErro
 import { FRAMES_MARKER, isGeneratedFile, markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo, zipDirectory } from '../dist/workspace.js';
 import { AGENT_KEY_PREFIX, credentialsPath, displayPrefix, forgetKey, isAgentKey, resolveKey, storeKey } from '../dist/auth.js';
 import { bridgeVersion, cliVersion, configDir, credentialsDir, noacgUrl } from '../dist/config.js';
-import { mappingLines, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
+import { fieldListNotes, mappingLines, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
 import { openUrl, openUrlCommand } from '../dist/openUrl.js';
 
 const exec = promisify(execFile);
@@ -1934,3 +1934,99 @@ test('scaffold --svg reads the artwork file into the request, and refuses a seco
   await fs.rm(dir, { recursive: true, force: true });
 });
 
+
+// ---------------------------------------------------------------- the futsal cold-start trial (#769)
+
+test('every reference the skill ships is a `noacg docs` topic, and --help lists them all (#769)', async () => {
+  // The skill sends its reader to `noacg docs setup` and `noacg docs hand-in`; --help listed
+  // neither, so a fresh agent took them for topics that did not exist.
+  const files = (await fs.readdir(path.join(skillDir(), 'references'))).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3));
+  const { docTopics } = await import('../dist/commands/docs.js');
+  assert.deepEqual([...docTopics()].sort(), ['skill', ...files].sort());
+  const help = await run(['docs', '--help']);
+  const listed = /docs \[([^\]]+)\]/.exec(help.stdout)?.[1].split('|') ?? [];
+  assert.deepEqual([...listed].sort(), [...docTopics()].sort());
+  const topics = await run(['docs']);
+  for (const t of files) assert.match(topics.stdout, new RegExp(`\\b${t}\\b`), `noacg docs should list ${t}`);
+});
+
+test('--at wants a unit: a bare number is refused, not read as milliseconds (#769)', async () => {
+  // A trial agent wrote `--at 75` meaning seconds and got a frame 75 ms after the press; another
+  // wrote `--at 0.5` and got 20 ms. Agents have meant both units, so neither guess is safe.
+  const { parseDuration } = await import('../dist/screenshot.js');
+  assert.equal(parseDuration('1.5s', '--at'), 1500);
+  assert.equal(parseDuration('800ms', '--at'), 800);
+  assert.equal(parseDuration('1:15', '--at'), 75_000);
+  assert.equal(parseDuration('0', '--at'), 0);
+  for (const bare of ['75', '0.5', '1200']) {
+    assert.throws(() => parseDuration(bare, '--at'), (e) => e instanceof UsageError && new RegExp(`${bare.replace('.', '\\.')}s or ${bare.replace('.', '\\.')}ms`).test(e.message), bare);
+  }
+  const shot = await run(['screenshot', '--help']);
+  assert.match(shot.stdout, /--at is how long after the last one: 1\.5s, 800ms/);
+});
+
+test('a reader that closes stdout early ends the command quietly, not with an EPIPE stack (#769)', async () => {
+  // `noacg validate ./g | head -2` crashed with an unhandled EPIPE and stopped mid-run.
+  const child = spawn(process.execPath, [cli, 'docs', 'contract'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOACG_URL: 'http://127.0.0.1:1' } });
+  child.stdout.destroy();
+  let stderr = '';
+  child.stderr.on('data', (d) => (stderr += d));
+  const code = await new Promise((resolve) => child.on('close', resolve));
+  assert.equal(stderr, '');
+  assert.equal(code, 0);
+  // `2>&1 | head` closes stderr too: a refusal written there must not crash either.
+  const both = spawn(process.execPath, [cli, 'docs', 'no-such-topic'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOACG_URL: 'http://127.0.0.1:1' } });
+  both.stdout.destroy();
+  both.stderr.destroy();
+  assert.equal(await new Promise((resolve) => both.on('close', resolve)), 2, 'the usage error keeps its exit code, with no crash');
+});
+
+test('--fields: a comma inside a value is written \\, and a split that may be one is named (#769)', () => {
+  // "Role:text=Urban Economist, Northfield University" made a fifth field titled "Northfield
+  // University" and printed success.
+  const spec = 'Name:text=Sam Reyes,Role:text=Urban Economist\\, Northfield University,Photo:image';
+  assert.deepEqual(parseFieldList(spec).map((f) => [f.label, f.value]), [['Name', 'Sam Reyes'], ['Role', 'Urban Economist, Northfield University'], ['Photo', undefined]]);
+  assert.deepEqual(fieldListNotes(spec), []);
+  const [note] = fieldListNotes('Role:text=Urban Economist, Northfield University,Photo:image');
+  assert.match(note, /"Northfield University" is a new text field\. If it belongs to Role's value \("Urban Economist, Northfield University"\), write the comma as \\,/);
+  // The documented kindless shorthand still makes a field, and one with its own value is no split.
+  assert.deepEqual(parseFieldList('Artist:text=Anna, Song').map((f) => f.label), ['Artist', 'Song']);
+  assert.deepEqual(fieldListNotes('Artist:text=Anna,Song=Hello'), []);
+});
+
+test('--background takes the light and busy grounds coverage names its frames by (#769)', async () => {
+  const { BUSY_PLATE, LIGHT_PLATE, resolveBackground } = await import('../dist/screenshot.js');
+  assert.equal(await resolveBackground('light'), LIGHT_PLATE);
+  assert.equal(await resolveBackground('busy'), BUSY_PLATE);
+  const shot = await run(['screenshot', '--help']);
+  assert.match(shot.stdout, /--background transparent\|checker\|video\|light\|busy\|/);
+});
+
+test('the skill says when the stress frame uses a long real name, not that it always does (#769)', async () => {
+  // A guest field whose default was already long got its own words doubled, and the agent, told
+  // the long name would be there, did not test it.
+  const skill = (await readDoc('skill')).replace(/\s+/g, ' ');
+  assert.match(skill, /when its doubled default is still shorter than that name/);
+});
+
+test('validate names the line behind an engine requirement, not only the engines (#769)', async () => {
+  // "Needs a browser engine of Chromium 87 or newer" left the agent guessing that `inset` raised it.
+  const { describeValidation } = await import('../dist/commands/validate.js');
+  const inset = { feature: { label: 'inset', since: 87, where: 'css' }, line: 42, source: 'inset: 0;' };
+  const text = describeValidation({
+    ok: true,
+    merged: { errors: [], warnings: [] },
+    text: '',
+    readiness: [],
+    unclaimed: [],
+    benchSkipped: null,
+    engineHeadline: 'Needs a browser engine of Chromium 87 or newer - CasparCG 2.3.x will not render it as designed.',
+    engines: [
+      { engine: { label: 'CasparCG 2.3.x' }, verdict: 'degraded', missing: [inset] },
+      { engine: { label: 'CasparCG 2.2' }, verdict: 'degraded', missing: [inset] },
+      { engine: { label: 'OBS' }, verdict: 'fine', missing: [] },
+    ],
+  });
+  const why = text.split('\n').filter((l) => l.includes('inset'));
+  assert.deepEqual(why, ['           inset (Chromium 87) in the CSS: inset: 0;'], 'each cause once, under the headline');
+});

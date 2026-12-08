@@ -50,14 +50,16 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   scaffold --fields "Label:kind[=value],..." [--name N] --out <dir>
                                  Kinds: text lines number color select toggle image hidden.
                                  A select lists its options: "Pick:select=|A|B" (leading | = none).
+                                 A comma inside a value is written \\, ("Role:text=Chair\\, Board").
   scaffold --svg <file.svg> [--fill] [--name N] --out <dir>
                                  Your artwork as it is: layer names decide fields and behaviour;
                                  prints the mapping. --fill fills empty boxes from layer positions.
   validate <dir|zip> [--no-bench] [--no-house-contract] [--screenshots <dir> [--background <bg>]]
   inspect <dir|zip>              The operator surface NoaCG derives from the graphic's own contract.
   screenshot <dir|zip> [--state off|onair|stress] [--data k=v]... [--event <op>]... [--at <time>]
-             [--background transparent|checker|video|<colour>|<image>] --out <png>
-                                 One frame; --event runs operator presses after the Take.
+             [--background transparent|checker|video|light|busy|<colour>|<image>] --out <png>
+                                 One frame; --event runs operator presses after the Take, and
+                                 --at is how long after the last one: 1.5s, 800ms, 2m or 1:30.
   coverage <dir|zip> --out <dir> [--stress <brief.json>] [--frames]
                                  Every frame to look at before handing in: each value set on dark
                                  and light grounds, the Take, every event, step, update and Out as
@@ -71,7 +73,7 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
                                  unless every frame of the current coverage has its verdict.
   pack <dir|zip>... --name N [--save] [--out <file.noacgpack.json>] [--rundown <cues.json>] [--layer n]...
                                  Several graphics as one package: --save sends it to your NoaCG Home to Install.
-  docs [skill|contract|package|validator|control|design-notes]
+  docs [skill|contract|package|validator|control|setup|critique|hand-in|share|design-notes]
   login [--name N] [--no-browser] [--key <noacg_ak_...>]
                                  Get a scoped agent key for this machine (opens the consent page).
   logout [--local]               Revoke and forget this machine's key.
@@ -163,6 +165,18 @@ async function main(): Promise<number> {
   if (!command) {
     out.say(`Unknown command "${name}".\n\n${USAGE}`);
     return EXIT_USAGE;
+  }
+  // A reader that stops early (`noacg validate ./g | head -2`) closes stdout under us. Node throws
+  // that as an unhandled EPIPE with a stack trace and stops mid-command, which can leave validate's
+  // regenerated files half written. The rest of the output has nowhere to go, so drop it and let
+  // the command finish (issue #769). The MCP server's stdout is its transport, and its own.
+  // `2>&1 | head` closes stderr the same way.
+  if (name !== 'mcp') {
+    for (const stream of [process.stdout, process.stderr]) {
+      stream.on('error', (e: NodeJS.ErrnoException) => {
+        if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_DESTROYED') throw e;
+      });
+    }
   }
   try {
     return await command(args, out);
