@@ -401,11 +401,11 @@ test.describe('runtime bench detection fixtures', () => {
     expect(rules((res as { errors: { rule: string }[] }).errors)).toContain('bench-hidden');
   });
 
-  test('a layer a step hid and the next Take leaves hidden trips bench-replay-state (#3212)', async ({ page }) => {
+  test('a layer a step hid or moved off and the next Take leaves out trips bench-replay-state (#3212)', async ({ page }) => {
     // A reveal graphic: Next hides the "Waiting" placeholder. One play() never puts it back, so
     // the second Take airs without it; its twin's play() resets it and passes.
     await toApp(page);
-    const [leaks, resets] = (await page.evaluate(`(async () => { ${HELPERS}
+    const [leaks, resets, slides] = (await page.evaluate(`(async () => { ${HELPERS}
       const html = doc('<div class="fx"><div id="wait" style="position:absolute;left:200px;top:200px;font-size:40px;color:#fff;">Waiting</div>' +
         '<div style="position:absolute;left:200px;top:400px;font-size:40px;color:#fff;">Score</div></div>');
       const hide = "window.next = function () { document.getElementById('wait').style.opacity = '0'; };";
@@ -418,6 +418,8 @@ test.describe('runtime bench detection fixtures', () => {
       return [
         await bench(fixture({ html, js: leakJs, settings: { steps: '2' } }), { houseContract: false }),
         await bench(fixture({ html: clocked, js: resetJs, settings: { steps: '2' } }), { houseContract: false }),
+        // Next slides the placeholder off the canvas instead of fading it: still drawn, not seen.
+        await bench(fixture({ html, js: FIXTURE_JS.replace('window.next = function () {};', "window.next = function () { document.getElementById('wait').style.left = '-2400px'; };"), settings: { steps: '2' } }), { houseContract: false }),
       ];
     })()`)) as { errors: { rule: string }[]; warnings: { rule: string; message: string }[] }[];
     expect(rules(leaks.errors)).not.toContain('bench-replay');
@@ -425,6 +427,7 @@ test.describe('runtime bench detection fixtures', () => {
     expect(found?.message).toContain('"Waiting"');
     expect(found?.message).not.toContain('"Score"');
     expect(rules(resets.warnings)).not.toContain('bench-replay-state');
+    expect(slides.warnings.find((w) => w.rule === 'bench-replay-state')?.message, 'a layer left off canvas is gone too').toContain('"Waiting"');
   });
 
   test('a graphic that is only a drawing is on air when it is drawn, and off when it is not', async ({ page }) => {
