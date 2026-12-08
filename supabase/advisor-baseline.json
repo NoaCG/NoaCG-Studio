@@ -1,7 +1,7 @@
 {
   "note": "Advisor findings seen and accepted. Regenerate with `node scripts/supabase-advisors.mjs --update-baseline`. Each entry is accepted because of its lint CLASS - the reasons live in ACCEPTED_CLASSES in that script. Re-recording accepts everything currently reported, so read the diff before committing one.",
-  "recordedAt": "2026-11-10",
-  "count": 264,
+  "recordedAt": "2026-12-08",
+  "count": 259,
   "entries": {
     "anon_security_definer_function_executable_public_audience_clear_results_p_slug text, p_question text": {
       "name": "anon_security_definer_function_executable",
@@ -118,6 +118,11 @@
       "level": "WARN",
       "detail": "Function `public.control_cue_arms_for(p_slug text)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_cue_arms_for`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "anon_security_definer_function_executable_public_control_data_adjust_by_slug_p_slug text, p_presses jsonb": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_data_adjust_by_slug(p_slug text, p_presses jsonb)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_data_adjust_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "anon_security_definer_function_executable_public_control_data_by_slug_p_slug text": {
       "name": "anon_security_definer_function_executable",
       "level": "WARN",
@@ -147,6 +152,11 @@
       "name": "anon_security_definer_function_executable",
       "level": "WARN",
       "detail": "Function `public.control_output_by_slug(p_output_slug text)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_output_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "anon_security_definer_function_executable_public_control_output_checkin_p_output_slug text, p_session uuid, p_info jsonb": {
+      "name": "anon_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_output_checkin(p_output_slug text, p_session uuid, p_info jsonb)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_output_checkin`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "anon_security_definer_function_executable_public_control_output_head_p_output_slug text": {
       "name": "anon_security_definer_function_executable",
@@ -503,6 +513,11 @@
       "level": "WARN",
       "detail": "Function `public.control_cue_arms_for(p_slug text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_cue_arms_for`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
+    "authenticated_security_definer_function_executable_public_control_data_adjust_by_slug_p_slug text, p_presses jsonb": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_data_adjust_by_slug(p_slug text, p_presses jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_data_adjust_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
     "authenticated_security_definer_function_executable_public_control_data_by_slug_p_slug text": {
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
@@ -537,6 +552,11 @@
       "name": "authenticated_security_definer_function_executable",
       "level": "WARN",
       "detail": "Function `public.control_output_by_slug(p_output_slug text)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_output_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
+    },
+    "authenticated_security_definer_function_executable_public_control_output_checkin_p_output_slug text, p_session uuid, p_info jsonb": {
+      "name": "authenticated_security_definer_function_executable",
+      "level": "WARN",
+      "detail": "Function `public.control_output_checkin(p_output_slug text, p_session uuid, p_info jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_output_checkin`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
     },
     "authenticated_security_definer_function_executable_public_control_output_head_p_output_slug text": {
       "name": "authenticated_security_definer_function_executable",
@@ -908,30 +928,40 @@
       "level": "INFO",
       "detail": "Table \\`public.connector_grants\\` has RLS enabled, but no policies exist"
     },
+    "rls_enabled_no_policy_public_control_assets": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.control_assets\\` has RLS enabled, but no policies exist"
+    },
     "rls_enabled_no_policy_public_control_cue_arms": {
       "name": "rls_enabled_no_policy",
       "level": "INFO",
       "detail": "Table \\`public.control_cue_arms\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_control_data_presses": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.control_data_presses\\` has RLS enabled, but no policies exist"
     },
     "rls_enabled_no_policy_public_control_data_ticks": {
       "name": "rls_enabled_no_policy",
       "level": "INFO",
       "detail": "Table \\`public.control_data_ticks\\` has RLS enabled, but no policies exist"
     },
-    "rls_enabled_no_policy_public_control_assets": {
+    "rls_enabled_no_policy_public_control_heads": {
       "name": "rls_enabled_no_policy",
       "level": "INFO",
-      "detail": "Table \\`public.control_assets\\` has RLS enabled, but no policies exist"
+      "detail": "Table \\`public.control_heads\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_control_output_sessions": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.control_output_sessions\\` has RLS enabled, but no policies exist"
     },
     "rls_enabled_no_policy_public_control_parts": {
       "name": "rls_enabled_no_policy",
       "level": "INFO",
       "detail": "Table \\`public.control_parts\\` has RLS enabled, but no policies exist"
-    },
-    "rls_enabled_no_policy_public_control_heads": {
-      "name": "rls_enabled_no_policy",
-      "level": "INFO",
-      "detail": "Table \\`public.control_heads\\` has RLS enabled, but no policies exist"
     },
     "rls_enabled_no_policy_public_control_show_identity": {
       "name": "rls_enabled_no_policy",
@@ -993,6 +1023,11 @@
       "level": "INFO",
       "detail": "Table \\`public.production_source_snapshots\\` has RLS enabled, but no policies exist"
     },
+    "rls_enabled_no_policy_public_production_typed_follows": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.production_typed_follows\\` has RLS enabled, but no policies exist"
+    },
     "rls_enabled_no_policy_public_storage_quotas": {
       "name": "rls_enabled_no_policy",
       "level": "INFO",
@@ -1012,6 +1047,11 @@
       "name": "rls_enabled_no_policy",
       "level": "INFO",
       "detail": "Table \\`public.template_admin\\` has RLS enabled, but no policies exist"
+    },
+    "rls_enabled_no_policy_public_usage_daily": {
+      "name": "rls_enabled_no_policy",
+      "level": "INFO",
+      "detail": "Table \\`public.usage_daily\\` has RLS enabled, but no policies exist"
     },
     "rls_enabled_no_policy_public_user_accounts": {
       "name": "rls_enabled_no_policy",
@@ -1113,25 +1153,10 @@
       "level": "INFO",
       "detail": "Index \\`admin_audit_target_idx\\` on table \\`public.admin_audit_log\\` has not been used"
     },
-    "unused_index_public_agent_auth_codes_agent_auth_codes_expires_idx": {
-      "name": "unused_index",
-      "level": "INFO",
-      "detail": "Index \\`agent_auth_codes_expires_idx\\` on table \\`public.agent_auth_codes\\` has not been used"
-    },
-    "unused_index_public_agent_deliveries_agent_deliveries_key_idx": {
-      "name": "unused_index",
-      "level": "INFO",
-      "detail": "Index \\`agent_deliveries_key_idx\\` on table \\`public.agent_deliveries\\` has not been used"
-    },
     "unused_index_public_agent_deliveries_agent_deliveries_user_operation_idx": {
       "name": "unused_index",
       "level": "INFO",
       "detail": "Index \\`agent_deliveries_user_operation_idx\\` on table \\`public.agent_deliveries\\` has not been used"
-    },
-    "unused_index_public_agent_deliveries_agent_deliveries_user_resource_idx": {
-      "name": "unused_index",
-      "level": "INFO",
-      "detail": "Index \\`agent_deliveries_user_resource_idx\\` on table \\`public.agent_deliveries\\` has not been used"
     },
     "unused_index_public_agent_keys_agent_keys_user_idx": {
       "name": "unused_index",
@@ -1198,11 +1223,6 @@
       "level": "INFO",
       "detail": "Index \\`control_data_ticks_started\\` on table \\`public.control_data_ticks\\` has not been used"
     },
-    "unused_index_public_control_show_identity_control_show_identity_owner_idx": {
-      "name": "unused_index",
-      "level": "INFO",
-      "detail": "Index \\`control_show_identity_owner_idx\\` on table \\`public.control_show_identity\\` has not been used"
-    },
     "unused_index_public_funnel_events_funnel_events_event_created_idx": {
       "name": "unused_index",
       "level": "INFO",
@@ -1217,11 +1237,6 @@
       "name": "unused_index",
       "level": "INFO",
       "detail": "Index \\`funnel_events_visitor_created_idx\\` on table \\`public.funnel_events\\` has not been used"
-    },
-    "unused_index_public_panel_codes_panel_codes_created_idx": {
-      "name": "unused_index",
-      "level": "INFO",
-      "detail": "Index \\`panel_codes_created_idx\\` on table \\`public.panel_codes\\` has not been used"
     },
     "unused_index_public_panel_codes_panel_codes_show_idx": {
       "name": "unused_index",
@@ -1243,11 +1258,6 @@
       "level": "INFO",
       "detail": "Index \\`team_members_user_idx\\` on table \\`public.team_members\\` has not been used"
     },
-    "unused_index_public_team_productions_team_productions_team_idx": {
-      "name": "unused_index",
-      "level": "INFO",
-      "detail": "Index \\`team_productions_team_idx\\` on table \\`public.team_productions\\` has not been used"
-    },
     "unused_index_public_teams_teams_owner_idx": {
       "name": "unused_index",
       "level": "INFO",
@@ -1258,10 +1268,10 @@
       "level": "INFO",
       "detail": "Index \\`template_admin_visibility_idx\\` on table \\`public.template_admin\\` has not been used"
     },
-    "unused_index_public_user_feedback_user_feedback_created_idx": {
+    "unused_index_public_usage_daily_usage_daily_owner_idx": {
       "name": "unused_index",
       "level": "INFO",
-      "detail": "Index \\`user_feedback_created_idx\\` on table \\`public.user_feedback\\` has not been used"
+      "detail": "Index \\`usage_daily_owner_idx\\` on table \\`public.usage_daily\\` has not been used"
     },
     "unused_index_public_user_feedback_user_feedback_status_created_idx": {
       "name": "unused_index",
@@ -1287,41 +1297,6 @@
       "name": "unused_index",
       "level": "INFO",
       "detail": "Index \\`user_plans_plan_idx\\` on table \\`public.user_plans\\` has not been used"
-    },
-    "anon_security_definer_function_executable_public_control_data_adjust_by_slug_p_slug text, p_presses jsonb": {
-      "name": "anon_security_definer_function_executable",
-      "level": "WARN",
-      "detail": "Function `public.control_data_adjust_by_slug(p_slug text, p_presses jsonb)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_data_adjust_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
-    },
-    "authenticated_security_definer_function_executable_public_control_data_adjust_by_slug_p_slug text, p_presses jsonb": {
-      "name": "authenticated_security_definer_function_executable",
-      "level": "WARN",
-      "detail": "Function `public.control_data_adjust_by_slug(p_slug text, p_presses jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_data_adjust_by_slug`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
-    },
-    "rls_enabled_no_policy_public_control_data_presses": {
-      "name": "rls_enabled_no_policy",
-      "level": "INFO",
-      "detail": "Table \\`public.control_data_presses\\` has RLS enabled, but no policies exist"
-    },
-    "anon_security_definer_function_executable_public_control_output_checkin_p_output_slug text, p_session uuid, p_info jsonb": {
-      "name": "anon_security_definer_function_executable",
-      "level": "WARN",
-      "detail": "Function `public.control_output_checkin(p_output_slug text, p_session uuid, p_info jsonb)` can be executed by the `anon` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_output_checkin`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
-    },
-    "authenticated_security_definer_function_executable_public_control_output_checkin_p_output_slug text, p_session uuid, p_info jsonb": {
-      "name": "authenticated_security_definer_function_executable",
-      "level": "WARN",
-      "detail": "Function `public.control_output_checkin(p_output_slug text, p_session uuid, p_info jsonb)` can be executed by the `authenticated` role as a `SECURITY DEFINER` function via `/rest/v1/rpc/control_output_checkin`. Revoke `EXECUTE` or switch it to `SECURITY INVOKER` if that is not intentional."
-    },
-    "rls_enabled_no_policy_public_control_output_sessions": {
-      "name": "rls_enabled_no_policy",
-      "level": "INFO",
-      "detail": "Table \\`public.control_output_sessions\\` has RLS enabled, but no policies exist"
-    },
-    "rls_enabled_no_policy_public_usage_daily": {
-      "name": "rls_enabled_no_policy",
-      "level": "INFO",
-      "detail": "Table \\`public.usage_daily\\` has RLS enabled, but no policies exist"
     }
   }
 }
