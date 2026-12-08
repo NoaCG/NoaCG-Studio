@@ -51,5 +51,8 @@ test('Pause, a patch to one path, Resume: the untouched path is still on air wit
 
   const resumed = await call('control_data_pause_by_slug', { p_slug: slug, p_paused: false });
   expect(await onAir(), 'the untouched clock is still on air with its value').toEqual({ api: { bug: { score: 2, clock: '12:00' } } });
-  expect(resumed).toMatchObject({ paused: false, writes: [{ graphic: 'Bug', applied: { f0: '2' } }] });
+  expect(resumed.paused).toBe(false);
+  expect(resumed.writes, 'Resume sends one graphic').toHaveLength(1);
+  expect(resumed.writes[0].graphic).toBe('Bug');
+  expect(resumed.writes[0].applied, 'Resume sends only the patched field, never the untouched clock again').toEqual({ f0: '2' });
 });
