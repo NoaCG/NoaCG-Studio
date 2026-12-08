@@ -4,13 +4,17 @@
 // OGraf conformance is checked over the whole CATALOG, so a template change can break it as
 // surely as an exporter change can (a new field type, a new machine shape).
 // covers: src/templates/**
+// covers: src/export/noacgPackage.ts, e2e/fixtures/ograf-library/interop/{matrix.json,ebu-schema/**}
 
 import { test, expect, type Page } from '@playwright/test';
 import { installGraphicBody } from './_graphicBody';
-import { installOgrafZip, type OgrafUsageLabel } from './_ografBuild';
+import { exportFiles, installOgrafZip, type ExportBuild, type OgrafUsageLabel } from './_ografBuild';
 import { bootstrapGraphic, openExportWindow } from './_create';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Ajv2020 from 'ajv/dist/2020.js';
 import type { SimWin } from './_frame';
 import { installDoor } from './_door';
 
@@ -1201,4 +1205,44 @@ test('dispose() stops everything the graphic started, so no step call fires into
   expect(result.running, 'the entrance was not running - nothing was proven').toBeGreaterThan(0);
   expect(result.left, 'dispose() left animations of the graphic running').toBe(0);
   expect(errors, 'a timeline call fired into the disposed graphic').toEqual([]);
+});
+
+// NOACG'S OWN EXPORTS AGAINST THE EBU'S OWN SCHEMA FILES (#3220). The transcription in
+// ografSchema.ts gates every export, and a transcription can only agree with itself; these are the
+// published files, vendored at a pinned revision (interop/ebu-schema, pinned in matrix.json
+// `schema`), run by a real JSON Schema engine, so the check needs no network. One export per shape
+// the OGraf export writes (matrix.json `exports`, each with why it is there); the shape is
+// asserted too, so a set that stops covering what it says it covers fails here.
+const INTEROP = fileURLToPath(new URL('fixtures/ograf-library/interop/', import.meta.url));
+const SCHEMA_BASE = 'https://ograf.ebu.io/v1/specification/json-schemas/';
+
+interface MatrixExport { name: string; build: ExportBuild; shape: Record<string, unknown>; schema: string | string[] }
+
+test("one export of every shape the OGraf export writes satisfies the EBU's published schema files", async ({ page }) => {
+  const matrix = JSON.parse(readFileSync(join(INTEROP, 'matrix.json'), 'utf8')) as { schema: { files: Record<string, string> }; exports: MatrixExport[] };
+  const ajv = new Ajv2020({ allErrors: true, strict: false });
+  for (const file of Object.keys(matrix.schema.files)) {
+    ajv.addSchema(JSON.parse(readFileSync(join(INTEROP, 'ebu-schema', file), 'utf8')), SCHEMA_BASE + file);
+  }
+  const validate = ajv.getSchema(`${SCHEMA_BASE}graphics/schema.json`)!;
+
+  await page.goto('/app');
+  for (const entry of matrix.exports) {
+    const files = await exportFiles(page, entry.build);
+    const manifestPath = [...files.keys()].find((f) => f.endsWith('.ograf.json'))!;
+    const manifest = JSON.parse(files.get(manifestPath)!.toString('utf8'));
+    const properties = Object.values((manifest.schema?.properties ?? {}) as Record<string, { gddType?: string; type?: string }>);
+    expect.soft({
+      realTime: manifest.supportsRealTime,
+      nonRealTime: manifest.supportsNonRealTime,
+      stepCount: manifest.stepCount,
+      customActions: (manifest.customActions ?? []).length,
+      types: [...new Set(properties.map((p) => p.gddType ?? p.type))].sort(),
+      vendor: Object.keys(manifest).filter((k) => k.startsWith('v_')).sort(),
+      thumbnails: (manifest.thumbnails ?? []).length,
+      code: [...files.keys()].filter((f) => /\.(m?js|json)$/.test(f)).sort(),
+    }, `${entry.name}: the shape it stands for`).toEqual(entry.shape);
+    const verdict = validate(manifest) ? 'valid' : validate.errors!.map((e) => `${e.instancePath || '/'} ${e.message}`);
+    expect.soft(verdict, `${entry.name}: against the EBU schema`).toEqual(entry.schema);
+  }
 });

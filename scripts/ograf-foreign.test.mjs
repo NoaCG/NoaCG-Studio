@@ -1,4 +1,4 @@
-// guards: src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/output/foreignOgraf.ts, src/export/targets/ografImport.ts, src/control/ografOutcome.ts, src/control/ografContract.ts, e2e/fixtures/ograf-library/**
+// guards: scripts/ograf-schema-baseline.json, src/export/targets/ografForeign.ts, src/model/foreignPackage.ts, src/output/foreignOgraf.ts, src/export/targets/ografImport.ts, src/control/ografOutcome.ts, src/control/ografContract.ts, e2e/fixtures/ograf-library/**
 //
 // A STRANGER'S OGRAF PACKAGE AS A LIBRARY ENTRY (docs/work-specs/playout-ograf-rundown/spec.md, E3.1,
 // AC-1): the two committed packages by two other authors import as foreign entries with their bytes
@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
 import JSZip from 'jszip';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { rawSuffix } from './rolldown-raw.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -648,5 +649,61 @@ test('#3220: each interop package is the bytes the matrix pins and imports with 
       assert.equal(refused?.ok, false, `${p.name}: ${v.cell}`);
       assert.equal(refused.reason, v.refused, `${p.name}: ${v.cell}`);
     }
+  }
+});
+
+// #3220, NoaCG's own exports beside them (matrix.json `schema`, `tools`, `exports`): the EBU schema
+// files vendored for the conformance spec are the bytes the matrix pins, the licence that lets them
+// be here, and the revision the weekly drift report was last reviewed against; the packages here
+// pass them too; and every package and export has a named result from each outside tool, so a tool
+// that did not run says why rather than leaving a gap.
+const SCHEMA_DIR = path.join(FIXTURES, 'interop/ebu-schema');
+const SCHEMA_BASE = 'https://ograf.ebu.io/v1/specification/json-schemas/';
+
+test('#3220: the vendored EBU schema files are the pinned bytes, under their licence, at the reviewed revision', () => {
+  const files = new Map();
+  const walk = (d) => {
+    for (const e of readdirSync(d)) {
+      const full = path.join(d, e);
+      if (statSync(full).isDirectory()) walk(full);
+      else files.set(path.relative(SCHEMA_DIR, full).split(path.sep).join('/'), readFileSync(full));
+    }
+  };
+  walk(SCHEMA_DIR);
+  assert.match(files.get('LICENSE').toString('utf8'), /^MIT License\n\nCopyright \(c\) \d{4} European Broadcasting Union \(EBU\)/);
+  files.delete('LICENSE');
+  assert.deepEqual(Object.fromEntries([...files].map(([f, b]) => [f, sha(b)]).sort()), Object.fromEntries(Object.entries(MATRIX.schema.files).sort()));
+  const baseline = JSON.parse(readFileSync(path.join(root, 'scripts/ograf-schema-baseline.json'), 'utf8')).files;
+  assert.deepEqual(Object.keys(baseline).sort(), Object.keys(MATRIX.schema.files).map((f) => SCHEMA_BASE + f).sort());
+  for (const [file, hash] of Object.entries(MATRIX.schema.files)) {
+    const known = baseline[SCHEMA_BASE + file];
+    assert.ok([known.sha256, ...(known.reviewed ?? []).map((r) => r.sha256)].includes(hash), `${file} is a revision the drift report knows`);
+  }
+});
+
+test('#3220: the interop packages pass the vendored EBU schema, and every row has a named result from each outside tool', () => {
+  const ajv = new Ajv2020({ allErrors: true, strict: false });
+  for (const file of Object.keys(MATRIX.schema.files)) ajv.addSchema(JSON.parse(readFileSync(path.join(SCHEMA_DIR, file), 'utf8')), SCHEMA_BASE + file);
+  const validate = ajv.getSchema(`${SCHEMA_BASE}graphics/schema.json`);
+  for (const p of MATRIX.packages) {
+    const manifest = JSON.parse(fixture(`interop/${p.name}`).get(p.import.manifest).toString('utf8'));
+    assert.ok(validate(manifest), `${p.name}: ${JSON.stringify(validate.errors)}`);
+  }
+
+  for (const tool of ['ograf-devtool', 'ograf-server']) {
+    const pin = MATRIX.tools[tool];
+    assert.match(pin.commit, /^[0-9a-f]{40}$/, tool);
+    assert.match(pin.licence, /^MIT\b/, `${tool}: nothing under another licence is run for the matrix`);
+  }
+  const rows = [...MATRIX.packages, ...MATRIX.exports];
+  assert.equal(new Set(rows.map((r) => r.name)).size, rows.length, 'row names are unique');
+  for (const row of rows) {
+    const { devtool, server } = row;
+    assert.ok(Array.isArray(devtool?.issues) && Array.isArray(devtool.said) && ['passed', 'failed'].includes(devtool.test), `${row.name}: devtool cell`);
+    assert.ok(typeof server === 'string' && server.length, `${row.name}: server cell`);
+    // A devtool complaint is a named result: the row says what it is and why.
+    const complained = devtool.test === 'failed' || devtool.issues.some((i) => i.startsWith('error')) || devtool.said.length > 0;
+    const named = (row.expected ?? []).filter((e) => e.cell.startsWith('devtool'));
+    assert.equal(named.length > 0, complained, `${row.name}: a devtool complaint has an expected entry, and only a complaint does`);
   }
 });
