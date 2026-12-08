@@ -115,7 +115,8 @@ export function exportPendingTeamWork(owner: string): string | null {
   return durable.getItem(KEY);
 }
 /** Keep this tab's pending edit. Handed another tab's edit (`tab` names it), this tab takes it
- *  over: it moves to this tab, and that tab's entry goes, so no third tab restores it twice. */
+ *  over: it moves to this tab, and that tab's entry goes, so no third tab restores it twice. An
+ *  edit from the older builds' slot is taken only as it was read, else nothing is written. */
 export function retainTeamEdit(owner: string, id: string, edit: PendingTeamEdit): void {
   void keep(owner, id, edit);
 }
@@ -157,7 +158,7 @@ function keep(owner: string, id: string, edit: PendingTeamEdit): Promise<'tabs' 
       // An older build still open writes its newer revisions into the slot under the same name, so
       // the slot is taken only while it still holds the edit read (#3321). Holding another, it is
       // left for that build to send or a later read to take, and this tab does not hold the edit.
-      const inSlot = named && slot.token === edit.token && JSON.stringify(slot.local) === JSON.stringify(edit.local);
+      const inSlot = named && JSON.stringify({ ...slot, tab: from }) === JSON.stringify(edit);
       if (named && !inSlot && !inTabs) {
         held = null;
         return false;

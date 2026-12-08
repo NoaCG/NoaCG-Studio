@@ -1528,15 +1528,25 @@ test('a takeover leaves a newer revision an older build wrote into its slot mean
     store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Older revision', named) } }));
     const reader = tab('reader');
     const held = reader.takeOverTeamEdit('owner', 'show', reader.pendingTeamEdits('owner').show);
-    // The older build writes its next revision into the slot before the takeover lands.
-    store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Newer revision', { token: 't2', ...named }) } }));
+    // The older build writes its next revision into the slot before the takeover lands, on the
+    // same token as it does until a save confirms one.
+    store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Newer revision', named) } }));
     landAll();
     assert.equal(await held, null, `not held, so not restored here (${tabName ?? 'no tab'})`);
     const stored = JSON.parse(store.get('spx-gfx-team-outbox'));
     assert.equal(stored.edits.show.local.name, 'Newer revision', 'the newer revision stays in the slot');
-    assert.equal(stored.edits.show.token, 't2');
     assert.equal(stored.tabs?.show, undefined, 'and no older copy is kept to be sent over it');
   }
+  // Same words, newer cue drafts: still a newer record, still left where it is.
+  const { store, tab, landAll } = outboxTabs(new Map(), { landLater: 'manual' });
+  store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Same words') } }));
+  const reader = tab('reader');
+  const held = reader.takeOverTeamEdit('owner', 'show', reader.pendingTeamEdits('owner').show);
+  const drafts = [{ cueId: 'cue', before: 'a', after: 'b' }];
+  store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Same words', { cueDrafts: drafts }) } }));
+  landAll();
+  assert.equal(await held, null);
+  assert.deepEqual(JSON.parse(store.get('spx-gfx-team-outbox')).edits.show.cueDrafts, drafts);
 });
 
 test('a takeover of an unchanged slot still moves the edit out of it (#3321)', async () => {
