@@ -885,6 +885,7 @@ test('a word cloud press before the round\'s words are read writes nothing, and 
     });
   await expect.poll(cues).toEqual(['Exciting | 2\nLoud | 1\nTense | 1']);
   await stopLive(ws, q);
+  const cueWords = async () => (await cues())[0].split('\n').map((l) => l.split(' | ')[0]);
 
   // A second Word question whose round the panel has not read, as after a reload during the round:
   // it is pointed at the same cue, every read the panel makes fails, then the provider answers again.
@@ -925,7 +926,7 @@ test('a word cloud press before the round\'s words are read writes nothing, and 
   await ws.getByTestId('word-stage').click();
   await expect(note).toContainText('✓ Updated the word cloud cue on “House Word Cloud”');
   const listed = await ws.getByTestId('word-text').allTextContents();
-  await expect.poll(async () => (await cues())[0].split('\n').map((l) => l.split(' | ')[0])).toEqual(listed);
+  await expect.poll(cueWords).toEqual(listed);
 
   // A cue the question does not map (put in the rundown by hand) still loses a hidden word, and
   // the note says Update is needed for air.
@@ -938,7 +939,7 @@ test('a word cloud press before the round\'s words are read writes nothing, and 
     await new Promise((res) => setTimeout(res));
   });
   await ws.getByTestId('word-row').filter({ hasText: listed[0] }).getByTestId('word-hide').click();
-  await expect.poll(async () => (await cues())[0].split('\n').map((l) => l.split(' | ')[0])).toEqual(listed.slice(1));
+  await expect.poll(cueWords).toEqual(listed.slice(1));
   await expect(note).toContainText('Hidden, and taken off the word cloud cue. If the cloud is on air, press Update');
   await stopLive(ws, q2);
 });
