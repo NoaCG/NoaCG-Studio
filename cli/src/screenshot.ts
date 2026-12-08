@@ -122,6 +122,9 @@ export async function resolveBackground(spec: string | undefined, arg = TERMINAL
   if (!s || s === 'transparent' || s === 'none') return null;
   if (s === 'checker') return CHECKER;
   if (s === 'video') return VIDEO_PLATE;
+  // The other grounds `noacg coverage` names its frames by, so a frame seen there can be shot again.
+  if (s === 'light') return LIGHT_PLATE;
+  if (s === 'busy') return BUSY_PLATE;
   const type = IMAGE_TYPES[path.extname(s).toLowerCase()];
   if (type) {
     const bytes = await fs.readFile(path.resolve(s)).catch(() => null);
@@ -129,7 +132,7 @@ export async function resolveBackground(spec: string | undefined, arg = TERMINAL
     return `url("data:${type};base64,${bytes.toString('base64')}") center / cover no-repeat`;
   }
   // Anything else is a colour; only characters a colour can hold reach the style rule.
-  if (!/^[#a-z0-9(),.%\s/-]+$/i.test(s)) throw new UsageError(`${arg} is transparent, checker, video, a CSS colour or a .png/.jpg/.webp file; got "${s}".`);
+  if (!/^[#a-z0-9(),.%\s/-]+$/i.test(s)) throw new UsageError(`${arg} is transparent, checker, video, light, busy, a CSS colour or a .png/.jpg/.webp file; got "${s}".`);
   return s;
 }
 
@@ -138,7 +141,7 @@ export async function resolveBackground(spec: string | undefined, arg = TERMINAL
 export async function paintBackground(page: Page, background: string | null | undefined, arg = TERMINAL_ARGS.background): Promise<void> {
   if (!background) return;
   if (!(await page.evaluate((value) => CSS.supports('background', value), background))) {
-    throw new UsageError(`${arg}: "${background}" is not a CSS colour (nor transparent, checker, video or an image file).`);
+    throw new UsageError(`${arg}: "${background}" is not a CSS colour (nor transparent, checker, video, light, busy or an image file).`);
   }
   await page.addStyleTag({ content: `html { background: ${background} !important; }` });
 }

@@ -20,6 +20,13 @@ to, including `setup`, `critique`, `hand-in` and `share`. Piping a command into 
 stops reading early, such as `noacg validate ./g | head -2`, no longer crashes with a stack trace:
 the command finishes its work and the output that had nowhere to go is dropped.
 
+`scaffold --fields` takes a comma inside a value written as `\,` ("Role:text=Economist\,
+Northfield University"). Before, the comma silently started a new field named after the rest of
+the value; now, when a field with no kind follows one with a value, scaffold says so and shows how
+to keep them together. `screenshot --background` takes `light` and `busy`, the grounds `noacg
+coverage` names its frames by. The skill now says when the stress frame uses a long real name: only
+when the field's own words doubled are still shorter than that name.
+
 `noacg docs` and the MCP docs tool no longer point at files you do not have: where the skill names
 one of its references, the printed text names the `noacg docs` topic that prints it, and repository
 paths are gone. The contract now explains the text-fit runtime some scaffolds carry (the inline

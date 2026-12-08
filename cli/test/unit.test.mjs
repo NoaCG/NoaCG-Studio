@@ -35,7 +35,7 @@ import { flagBool, flagList, flagNumber, flagString, parseArgs, table, UsageErro
 import { FRAMES_MARKER, isGeneratedFile, markFramesDir, packageEntries, readPackageInput, removeStaleGenerated, unzipTo, zipDirectory } from '../dist/workspace.js';
 import { AGENT_KEY_PREFIX, credentialsPath, displayPrefix, forgetKey, isAgentKey, resolveKey, storeKey } from '../dist/auth.js';
 import { bridgeVersion, cliVersion, configDir, credentialsDir, noacgUrl } from '../dist/config.js';
-import { mappingLines, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
+import { fieldListNotes, mappingLines, parseFieldList, scaffoldRequestFrom } from '../dist/commands/scaffold.js';
 import { openUrl, openUrlCommand } from '../dist/openUrl.js';
 
 const exec = promisify(execFile);
@@ -1974,4 +1974,31 @@ test('a reader that closes stdout early ends the command quietly, not with an EP
   const code = await new Promise((resolve) => child.on('close', resolve));
   assert.equal(stderr, '');
   assert.equal(code, 0);
+});
+
+test('--fields: a comma inside a value is written \\, and a split that may be one is named (#769)', () => {
+  // "Role:text=Urban Economist, Northfield University" made a fifth field titled "Northfield
+  // University" and printed success.
+  const spec = 'Name:text=Sam Reyes,Role:text=Urban Economist\\, Northfield University,Photo:image';
+  assert.deepEqual(parseFieldList(spec).map((f) => [f.label, f.value]), [['Name', 'Sam Reyes'], ['Role', 'Urban Economist, Northfield University'], ['Photo', undefined]]);
+  assert.deepEqual(fieldListNotes(spec), []);
+  const [note] = fieldListNotes('Role:text=Urban Economist, Northfield University,Photo:image');
+  assert.match(note, /"Northfield University" is a new text field\. If it belongs to Role's value \("Urban Economist, Northfield University"\), write the comma as \\,/);
+  // The documented kindless shorthand still makes a field.
+  assert.deepEqual(parseFieldList('Artist:text=Anna, Song').map((f) => f.label), ['Artist', 'Song']);
+});
+
+test('--background takes the light and busy grounds coverage names its frames by (#769)', async () => {
+  const { BUSY_PLATE, LIGHT_PLATE, resolveBackground } = await import('../dist/screenshot.js');
+  assert.equal(await resolveBackground('light'), LIGHT_PLATE);
+  assert.equal(await resolveBackground('busy'), BUSY_PLATE);
+  const shot = await run(['screenshot', '--help']);
+  assert.match(shot.stdout, /--background transparent\|checker\|video\|light\|busy\|/);
+});
+
+test('the skill says when the stress frame uses a long real name, not that it always does (#769)', async () => {
+  // A guest field whose default was already long got its own words doubled, and the agent, told
+  // the long name would be there, did not test it.
+  const skill = (await readDoc('skill')).replace(/\s+/g, ' ');
+  assert.match(skill, /when its doubled default is still shorter than that name/);
 });
