@@ -19,7 +19,7 @@ async function load(entry) {
   await bundle.close();
   return import(`data:text/javascript;base64,${Buffer.from(output[0].code, 'utf8').toString('base64')}`);
 }
-const [{ fontWeights }, { apply, invert, multiply, ownLinear, localFrame, resizeBox }] = await Promise.all(
+const [{ fontWeights, fontAssetPath }, { apply, invert, multiply, ownLinear, localFrame, resizeBox }] = await Promise.all(
   ['src/model/fonts.ts', 'src/components/editorFoundation/transformGestures.ts'].map(load));
 
 const close = (a, b, tolerance = 1e-9) => Math.abs(a - b) <= tolerance;
@@ -79,4 +79,12 @@ test('a side handle resizes a text box along its own sides and keeps the opposit
   assert.equal(resizeBox(plain.local, [1, 0, 0, 1], { x: 400, y: 120 }, plain.origin, false, 2, { x: 0, y: -500 }, 8).size.y, 8);
   assert.throws(() => resizeBox([0, 0, 0, 1], [1, 0, 0, 1], { x: 400, y: 120 }, plain.origin, false, 1, { x: 5, y: 0 }), /zero scale/);
   assert.ok(invert(plain.local));
+});
+
+test('an uploaded font never takes a bundled file\'s path (#1754)', () => {
+  assert.equal(fontAssetPath('archivo.woff2'), 'fonts/archivo-upload.woff2');
+  assert.equal(fontAssetPath('Archivo.woff2'), 'fonts/Archivo-upload.woff2');
+  assert.equal(fontAssetPath('inter-latin-ext.woff2'), 'fonts/inter-latin-ext-upload.woff2');
+  assert.equal(fontAssetPath('Neue Machina.otf'), 'fonts/Neue-Machina.otf');
+  assert.equal(fontAssetPath('archivo-400.woff2'), 'fonts/archivo-400.woff2', 'a Google import keeps its name');
 });
