@@ -136,6 +136,7 @@ export default class RunIntegrity {
     this.enospc = false;
     this.suite = null;
     this.dir = process.cwd();
+    this.specDirs = [this.dir];
     this.expected = expectedSpecs(options.expected ?? process.env.NOACG_E2E_EXPECTED_SPECS);
   }
 
@@ -167,7 +168,7 @@ export default class RunIntegrity {
   onEnd(result) {
     if (!this.active || result.status !== 'passed') return undefined;
     const tests = this.suite ? this.suite.allTests() : [];
-    const missing = missingSpecs(this.expected, tests.map(specFileOf), this.specDirs ?? [this.dir]);
+    const missing = missingSpecs(this.expected, tests.map(specFileOf), this.specDirs);
     const problems = runProblems({
       missing,
       planned: tests.length,
