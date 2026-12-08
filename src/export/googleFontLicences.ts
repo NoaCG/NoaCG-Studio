@@ -83,18 +83,17 @@ async function licencesFor(families: string[]): Promise<{ licences: Map<string, 
       const key = family.toLowerCase();
       let unreachable = false;
       // A 404 is google/fonts' answer (the family is not in that folder). Any other failure, a
-      // network error or a 403/429/5xx, is the network's, so it is tried again on a later export.
+      // network error, a 403/429/5xx or a body cut off after the headers, is the network's, so it
+      // is tried again on a later export.
+      const lost = (err: unknown) => {
+        unreachable = true;
+        throw err;
+      };
       const fetchFn: LicenceFetch = (url) =>
-        fetch(url, { signal }).then(
-          (res) => {
-            if (!res.ok && res.status !== 404) unreachable = true;
-            return res;
-          },
-          (err: unknown) => {
-            unreachable = true;
-            throw err;
-          },
-        );
+        fetch(url, { signal }).then((res) => {
+          if (!res.ok && res.status !== 404) unreachable = true;
+          return { ok: res.ok, text: () => res.text().catch(lost) };
+        }, lost);
       try {
         const licence = await fetchGoogleFontLicence(family, fetchFn);
         answers.set(key, licence);

@@ -278,6 +278,7 @@ async function withRepo(files, fn) {
     asked.push(String(url));
     if (files === 'down') throw new TypeError('fetch failed');
     if (files === 'rate-limited') return { ok: false, status: 429, text: async () => '' };
+    if (files === 'cut-off') return { ok: true, status: 200, text: async () => { throw new TypeError('network error'); } };
     return repo(files)(String(url));
   };
   G.resetGoogleFontLicenceAnswers();
@@ -377,4 +378,29 @@ test('an upload of the same family beside the picked face keeps its own rule exa
   assert.ok(result.css.startsWith(`${F.customFontFaceCss(upload)}\n\n`), 'the upload rule is untouched');
   assert.equal(F.fontLicencesInCss(result.css).length, 1);
   assert.match(result.css, /montserrat-400\.woff2[\s\S]*: font licence \(SIL Open Font License 1\.1\)/);
+});
+
+test('a body cut off after the headers is the network failing too: the line shows and the next export asks again', async () => {
+  const notices = [];
+  const template = withFace(font);
+  const first = await withRepo('cut-off', () => G.withGoogleFontLicences(template, (f) => notices.push(f)));
+  assert.equal(first.result, template);
+  assert.deepEqual(notices, [['Montserrat']]);
+  // Not remembered as a refusal: once the minute has passed, google/fonts is asked again.
+  const real = Date.now;
+  Date.now = () => real() + 61_000;
+  try {
+    const real2 = globalThis.fetch;
+    const asked = [];
+    globalThis.fetch = async (url) => (asked.push(String(url)), repo(CASES['an OFL family'])(String(url)));
+    try {
+      const again = await G.withGoogleFontLicences(template);
+      assert.ok(asked.length > 0, 'google/fonts is asked again');
+      assert.equal(F.fontLicencesInCss(again.css).length, 1);
+    } finally {
+      globalThis.fetch = real2;
+    }
+  } finally {
+    Date.now = real;
+  }
 });
