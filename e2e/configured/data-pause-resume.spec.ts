@@ -1,4 +1,4 @@
-// covers: supabase/migrations/0100_data_api_pause.sql, api/_lib/dataIngest.ts
+// covers: supabase/migrations/0100_data_api_pause.sql
 //
 // ANOTHER SYSTEM'S PAUSE KEEPS WHAT IT DID NOT TOUCH (issue #1606; data-sources C5, AC-7). Pause
 // takes the tree on air as the API's starting point, so a path patched while paused is merged into
@@ -17,15 +17,16 @@ test.skip(!haveCreds || !SERVICE_ROLE_KEY, 'E2E_EMAIL / E2E_PASSWORD / SUPABASE_
 
 const admin = () => createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
 const EMAIL = `e2e-data-pause-${Date.now()}@noacg-e2e.example`;
+const id = crypto.randomUUID();
 
 test.afterAll(async () => {
+  await admin().from('control_shows').delete().eq('id', id);
   await deleteAccountByEmail(admin(), EMAIL);
 });
 
 test('Pause, a patch to one path, Resume: the untouched path is still on air with its value', async () => {
   const db = admin();
   const owner = await mintAccount(db, EMAIL, `pw-${crypto.randomUUID()}`);
-  const id = crypto.randomUUID();
   const made = await db
     .from('control_shows')
     .insert({ id, owner_id: owner, title: 'E2E data pause', bindings: { Bug: { f0: 'api.bug.score', f1: 'api.bug.clock' } } })
@@ -51,6 +52,4 @@ test('Pause, a patch to one path, Resume: the untouched path is still on air wit
   const resumed = await call('control_data_pause_by_slug', { p_slug: slug, p_paused: false });
   expect(await onAir(), 'the untouched clock is still on air with its value').toEqual({ api: { bug: { score: 2, clock: '12:00' } } });
   expect(resumed).toMatchObject({ paused: false, writes: [{ graphic: 'Bug', applied: { f0: '2' } }] });
-
-  await db.from('control_shows').delete().eq('id', id);
 });
