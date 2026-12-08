@@ -386,7 +386,7 @@ dots, a burgundy curtain lit from above, and a violet screen with scanlines and 
 | Radius | 0 | full pill (`999px`), a stadium when the content is tall | 0. Corners are stair-stepped with a `clip-path`, 6 to 12 px steps |
 | Shadow | hard offset `10px 10px 0 var(--text-color)`, NO blur | soft warm lift `0 12px 34px rgba(0,0,0,0.45)`, accent glow on lit elements | none. The glow is `filter: drop-shadow`, because `clip-path` cuts a box-shadow away |
 | Type | Archivo 900, −0.02 em, sentence case | Playfair Display 800 for words, Oswald caps at 0.22 em for labels | Saira 800 caps with phosphor `text-shadow`; JetBrains Mono labels at 0.12 em |
-| Default palette | Tangerine: cream `rgb(255,248,231)`, ink `#111`, accent `#ff5c39` | Marquee: burgundy `rgb(74,15,30)`, cream text, bulb gold `#ffc93c` | Neon Cyan: `rgb(18,11,46)`, accent `#00f0ff` |
+| Default palette | Tangerine: cream `rgb(255,248,231)`, ink `#111`, accent `#ff5c39` | Marquee: burgundy `rgb(74,15,30)`, cream text, bulb gold `#ffc93c` | Cyan: `rgb(18,11,46)`, accent `#00f0ff` |
 | Motion feel | snaps. CSS state changes use `steps(2)`, never an ease | lights up: fades and soft springs; bulbs switch in `steps(2)`, they do not slide | draws on: mask-wipes; blinks, flashes and jitters all run in hard `steps()` |
 
 Two rules hold across all three, and a new design in these families keeps them:

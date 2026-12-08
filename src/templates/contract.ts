@@ -513,8 +513,8 @@ export const PALETTES: Palette[] = [
   { id: 'marquee',  name: 'Marquee',      styleTags: ['showtime'], accent: '#ffc93c', text: '#fff3d6', textDim: 'rgba(255,243,214,0.74)', panel: 'rgb(74, 15, 30)' },
   { id: 'emerald-room', name: 'Emerald Room', styleTags: ['showtime'], accent: '#f4d58d', text: '#fdf6e3', textDim: 'rgba(253,246,227,0.74)', panel: 'rgb(9, 54, 44)' },
   // Arcade (the cabinet screen: a near-black violet ground and a neon rim)
-  { id: 'neon-cyan', name: 'Neon Cyan',   styleTags: ['arcade'], accent: '#00f0ff', text: '#e8f7ff', textDim: 'rgba(232,247,255,0.72)', panel: 'rgb(18, 11, 46)' },
-  { id: 'insert-coin', name: 'Insert Coin', styleTags: ['arcade'], accent: '#ff3d9a', text: '#fff6e0', textDim: 'rgba(255,246,224,0.72)', panel: 'rgb(16, 8, 28)' },
+  { id: 'neon-cyan', name: 'Cyan',        styleTags: ['arcade'], accent: '#00f0ff', text: '#e8f7ff', textDim: 'rgba(232,247,255,0.72)', panel: 'rgb(18, 11, 46)' },
+  { id: 'insert-coin', name: 'Hot pink',    styleTags: ['arcade'], accent: '#ff3d9a', text: '#fff6e0', textDim: 'rgba(255,246,224,0.72)', panel: 'rgb(16, 8, 28)' },
 ];
 
 export function paletteById(id: string): Palette {
