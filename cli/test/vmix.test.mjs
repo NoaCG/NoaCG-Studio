@@ -3616,3 +3616,163 @@ test('vMix a refused SetGain still leaves the level to be reset by the next Take
   assert.equal((await f.take('clip B.mp4')).ok, true);
   assert.deepEqual(f.sent().filter(name => /^Set(Volume|Gain) /.test(name)), ['SetVolume 100', 'SetGain 0']);
 });
+
+// ── Play next: a sequence on a vMix player, switched by the Bridge at each out point ─────────
+// The functions and what the fake does with them are documented in _fakeVmix.mjs, with what is
+// assumed there until a real vMix confirms it.
+
+const seqEntry = (name, playback) => ({
+  item: { kind: 'media', name }, cueId: 'cue:' + name, media: { kind: name.endsWith('.wav') ? 'audio' : 'movie', seconds: 6 },
+  ...(playback ? { playback } : {}),
+});
+const playNext = (f, entries, extra = {}) => f.adapter.act(f.target, { verb: 'sequence', slot: f.player(), entries, ...extra });
+const playNextFixture = (t, fakeOptions = {}) => timedFixture(t, { durations: { 'clip A.mp4': 10_000, 'clip B.mp4': 6_000 }, ...fakeOptions });
+/** What one switch sends for a next file that starts at its beginning. */
+const SWITCH = ['AutoPlayNextOff', 'ListAdd', 'LoopOff', 'SetAlpha 255', 'SelectIndex 2', 'Play', 'ListRemove 1'];
+
+test('vMix Play next selects the next file at the end of the one on air, under the same instance', async t => {
+  const f = await playNextFixture(t);
+  const taken = await playNext(f, [seqEntry('clip A.mp4'), seqEntry('clip B.mp4')]);
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  assert.deepEqual(fromListAdd(f.sent()), ['ListAdd', 'LoopOff', 'SetAlpha 255', 'SelectIndex 1', 'Play']);
+  let row = await f.state();
+  assert.equal(row.cueId, 'cue:clip A.mp4');
+  assert.deepEqual(row.sequence, { next: [seqEntry('clip B.mp4')] });
+  await f.advance(9_900);
+  assert.deepEqual(f.sent(), []);
+  // vMix reports clip A Completed on its last frame; clip B is then selected and played.
+  await f.advance(100);
+  assert.deepEqual(f.sent(), SWITCH);
+  assert.deepEqual(f.clips().list.map(file => file.split(/[\\/]/).pop()), ['clip B.mp4']);
+  assert.equal(f.clips().state, 'Running');
+  row = await f.state();
+  assert.equal(row.instance, taken.instance);
+  assert.equal(row.cueId, 'cue:clip B.mp4');
+  assert.equal(row.sequence, undefined);
+  assert.equal(row.generation, taken.generation);
+  assert.deepEqual(f.logs, ['NoaCG Clips: Play next played clip B.mp4.']);
+  // The last file ends by its own ending: Hold, with nothing more sent.
+  await f.advance(10_000);
+  assert.deepEqual(f.sent(), []);
+});
+
+test('vMix Play next stops at a trimmed out point and loops back to the first file until Out', async t => {
+  const f = await playNextFixture(t);
+  const entries = [seqEntry('clip A.mp4', { trim: { out: 3 } }), seqEntry('clip B.mp4', { trim: { in: 1, out: 4 } })];
+  const taken = await playNext(f, entries, { loop: true });
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  assert.deepEqual(fromListAdd(f.sent()), ['ListAdd', 'LoopOff', 'SetAlpha 255', 'SelectIndex 1', 'Play']);
+  assert.deepEqual((await f.state()).sequence, { next: [entries[1]], loop: true });
+  // At clip A's out point: paused there, then clip B hidden and paused to its in point, as a Take does.
+  await f.advance(3_000);
+  assert.deepEqual(f.sent(), [
+    'Pause', 'AutoPlayNextOff', 'ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SelectIndex 2', 'SetPosition 1000', 'SetAlpha 255', 'Play', 'ListRemove 1',
+  ]);
+  assert.deepEqual((await f.state()).sequence, { next: [entries[0]], loop: true });
+  // After the last file, the first again.
+  await f.advance(3_000);
+  assert.deepEqual(f.sent(), ['Pause', ...SWITCH]);
+  assert.deepEqual(f.clips().list.map(file => file.split(/[\\/]/).pop()), ['clip A.mp4']);
+  const row = await f.state();
+  assert.equal(row.instance, taken.instance);
+  assert.equal(row.cueId, 'cue:clip A.mp4');
+  assert.deepEqual(row.sequence, { next: [entries[1]], loop: true });
+  await f.advance(3_000);
+  assert.equal(f.sent()[0], 'Pause');
+  const out = await f.adapter.act(f.target, { verb: 'out', slot: f.player() });
+  assert.equal(out.ok, true);
+  assert.deepEqual(f.sent(), ['Pause', 'ListRemoveAll']);
+  await f.advance(10_000);
+  assert.deepEqual(f.sent(), []);
+});
+
+test('vMix Play next refused between files: the sequence stops, the file that ended stays held and shown', async t => {
+  let refuse = false;
+  const f = await playNextFixture(t, {
+    hook(line, socket) {
+      if (!refuse || !line.startsWith('FUNCTION SelectIndex ')) return false;
+      socket.write('FUNCTION ER Refused\r\n');
+      return true;
+    },
+  });
+  const taken = await playNext(f, [seqEntry('clip A.mp4', { trim: { out: 3 } }), seqEntry('clip B.mp4', { trim: { in: 1 } })]);
+  assert.equal(taken.ok, true, JSON.stringify(taken));
+  f.sent();
+  refuse = true;
+  await f.advance(3_000);
+  // The refused SelectIndex reached vMix (the hook answered it, so it is not among the applied
+  // functions); the picture hidden for clip B's in point comes back on clip A's out point.
+  assert.ok(f.fake.lines.some(line => line.startsWith('FUNCTION SelectIndex ')));
+  assert.deepEqual(f.sent(), ['Pause', 'AutoPlayNextOff', 'ListAdd', 'LoopOff', 'SetAlpha 0', 'Pause', 'SetAlpha 255']);
+  assert.equal(f.logs.length, 1);
+  assert.match(f.logs[0], /^NoaCG Clips: Play next stopped before clip B\.mp4\. vMix refused SelectIndex: FUNCTION ER Refused\. Bridge stopped timing clip A\.mp4\.$/);
+  const row = await f.state();
+  assert.equal(row.instance, taken.instance);
+  assert.equal(row.paused, true);
+  assert.equal(row.sequence, undefined);
+  const resumed = await f.adapter.act(f.target, { verb: 'resume', slot: f.player() });
+  assert.match(resumed.error.detail, /held at the out point/);
+  await f.advance(10_000);
+  assert.deepEqual(f.sent(), []);
+  const out = await f.adapter.act(f.target, { verb: 'out', slot: f.player(), expectedPlayerInstance: taken.instance });
+  assert.equal(out.ok, true, JSON.stringify(out));
+  assert.deepEqual(f.sent(), ['Pause', 'ListRemoveAll']);
+});
+
+test('vMix Play next with the connection dropped between files: logged, nothing sent again', async t => {
+  let drop = false;
+  const f = await playNextFixture(t, {
+    afterFunction(name, params, socket) {
+      if (!drop || name !== 'ListAdd') return false;
+      socket.destroy();
+      return true;
+    },
+  });
+  assert.equal((await playNext(f, [seqEntry('clip A.mp4'), seqEntry('clip B.mp4')])).ok, true);
+  f.sent();
+  drop = true;
+  await f.advance(10_000);
+  assert.deepEqual(f.sent(), ['AutoPlayNextOff', 'ListAdd']);
+  assert.equal(f.logs.length, 1);
+  assert.match(f.logs[0], /^NoaCG Clips: Play next stopped before clip B\.mp4\. vMix was sent ListAdd and gave no answer .* Bridge stopped timing clip A\.mp4\.$/);
+  drop = false;
+  await f.advance(10_000);
+  assert.deepEqual(f.sent(), []);
+  // clip A stays on its last frame; Out works on a new connection.
+  assert.equal(f.clips().state, 'Completed');
+  assert.equal((await f.adapter.act(f.target, { verb: 'out', slot: f.player() })).ok, true);
+  assert.deepEqual(f.sent(), ['Pause', 'ListRemoveAll']);
+});
+
+test('vMix Play next ends with a new Take even when that Take is refused', async t => {
+  const f = await playNextFixture(t);
+  assert.equal((await playNext(f, [seqEntry('clip A.mp4'), seqEntry('clip B.mp4')])).ok, true);
+  f.sent();
+  const refusedTake = await f.take('missing.mp4');
+  assert.equal(refusedTake.ok, false);
+  const sentByTake = f.sent();
+  assert.ok(!sentByTake.includes('Play'), JSON.stringify(sentByTake));
+  await f.advance(12_000);
+  assert.deepEqual(f.sent(), []);
+  // Read through vMix's XML, which moves the fake's clock on: clip A ended and nothing followed it.
+  const row = await f.state();
+  assert.equal(f.clips().state, 'Completed');
+  assert.equal(row.sequence, undefined);
+});
+
+test('vMix refuses a sequence it cannot play by name, and /status does not offer Play next for vMix yet', async t => {
+  const f = await playNextFixture(t);
+  for (const [entries, named] of [
+    [[seqEntry('clip A.mp4'), seqEntry('still.png')], 'a still in a sequence'],
+    [[seqEntry('clip A.mp4'), seqEntry('sting.wav')], 'this media type on NoaCG Clips'],
+    [[seqEntry('clip A.mp4', { fadeOut: 1 }), seqEntry('clip B.mp4')], 'a fade out without Clear at the end'],
+    [[seqEntry('clip A.mp4'), seqEntry('../clip B.mp4')], 'a path outside the media folder'],
+  ]) {
+    const reply = await playNext(f, entries);
+    assert.equal(reply.ok, false);
+    assert.equal(reply.error.detail, `This vMix Bridge cannot honour ${named}, so nothing was sent.`);
+  }
+  assert.deepEqual(f.fake.lines, []);
+  // The page offers Play next only for a target that lists `sequence`; vMix waits for the Studio side.
+  assert.deepEqual(f.adapter.capabilities().target, ['state']);
+});
