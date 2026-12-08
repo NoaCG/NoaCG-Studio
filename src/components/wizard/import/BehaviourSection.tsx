@@ -1374,12 +1374,12 @@ export default function BehaviourSection({
                   was built to (the retired owner rulings, operator-stories-2026-08-27). */}
               <p className="hint" data-testid="map-svg-timer-how">
                 {timer.manualStart
-                  ? 'The Take shows the full length, and the count starts when you press Start.'
+                  ? 'The Take shows the full length, and the count starts when you press Start. A playout that can only Take and Out never starts it.'
                   : 'The count starts when you Take the graphic.'}{' '}
                 It holds at 0:00 until you take it out. The control page gets Start, Pause and
                 Reset, and the length in minutes is a field you can correct on air.
               </p>
-              <label className="save-field" title="The Take shows the full length, and Start begins the count.">
+              <label className="save-field">
                 <input
                   type="checkbox"
                   checked={timer.manualStart === true}
