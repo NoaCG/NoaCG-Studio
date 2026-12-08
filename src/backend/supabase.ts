@@ -156,7 +156,7 @@ export async function readSessionBounded(sb: SupabaseClient): Promise<Session | 
       sb.auth.getSession(),
       new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SESSION_READ_TIMEOUT_MS); }),
     ]);
-    return result ? result.data.session : null;
+    return result?.data.session ?? null;
   } catch {
     return null;
   } finally {
@@ -165,9 +165,9 @@ export async function readSessionBounded(sb: SupabaseClient): Promise<Session | 
 }
 
 /**
- * Whether this page holds a session the library can send. A read granted to signed-in accounts only asks this first,
- * and a page that holds none takes the signed-out answer without asking the server: the server
- * would refuse it and log the refusal as an error (#2800). The session `getSession` hands back is
+ * Whether this page holds a session the library can send. A read granted to signed-in accounts
+ * only asks this first, and a page that holds none takes the signed-out answer without asking the
+ * server: the server would refuse it and log the refusal as an error (#2800). The session `getSession` hands back is
  * trusted as it is (it refreshes an expired one itself, and this machine's clock may be off).
  *
  * NO TIME LIMIT, unlike the boot path's read (#3130). The caller's request asks the library for the
