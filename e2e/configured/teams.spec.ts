@@ -670,6 +670,11 @@ test.describe('teams: the share door', () => {
           // Home reads usernames too (#3234): the Teams section and "edited by" on the band. A
           // made the last save (the file above), so B's band names A by A's username, and A's
           // Teams section names B by B's. Without one, both showed the join name (asserted above).
+          // A chooses it on Home, where the account menu holds A's account for the username store;
+          // the production page A was on mounts nothing that reads it, so a save there is refused.
+          await owner.goto('/app#/home/teams');
+          const ownerMembers = owner.getByTestId(TEAM.teamsSection).locator('.team-card', { hasText: teamName }).getByTestId('team-card-members');
+          await expect(ownerMembers).toContainText('you', { timeout: 20_000 });
           expect(await owner.evaluate(async (n) => {
             const { setMyUsername } = await __noacgImport('/src/backend/username.ts');
             return (await setMyUsername(n)).error;
@@ -687,8 +692,6 @@ test.describe('teams: the share door', () => {
           const mateMembers = mate.getByTestId(TEAM.teamsSection).locator('.team-card', { hasText: teamName }).getByTestId('team-card-members');
           await expect(mateMembers).toContainText(`${annaUsername} (owner)`, { timeout: 20_000 });
           await expect(mateMembers).not.toContainText('Anna Owner');
-          await owner.goto('/app#/home/teams');
-          const ownerMembers = owner.getByTestId(TEAM.teamsSection).locator('.team-card', { hasText: teamName }).getByTestId('team-card-members');
           await expect(ownerMembers).toContainText(benUsername, { timeout: 20_000 });
           await expect(ownerMembers).not.toContainText('Ben Renamed');
         } finally {
