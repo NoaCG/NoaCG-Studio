@@ -437,15 +437,15 @@ async function paintsPlausibleNumber(
   drive: (values: Record<string, string>) => Promise<boolean>,
   read: () => string,
 ): Promise<boolean> {
+  // As numbers, so a design that pads its score ("07", "06:00") still shows 7 and 6.
+  const numbers = (painted: string) => new Set([...figuresOf(painted)].map((f) => String(Number(f))));
   if (!(await drive(defaults))) return false;
-  const atDefaults = new Set([...figuresOf(read())].map((f) => String(Number(f))));
+  const atDefaults = numbers(read());
   const parsed = Math.round(Number.parseFloat(defaults[d.field.field] ?? ''));
   const base = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
   const near = Array.from({ length: 9 }, (_, k) => k + 1).flatMap((k) => (base >= 2 ? [base - k, base + k] : [base + k]));
   const [a, b] = near.filter((n) => n >= 0 && !atDefaults.has(String(n))).slice(0, 2).map(String);
   if (a === undefined || b === undefined) return false;
-  // As numbers, so a design that pads its score ("07", "06:00") still shows 7 and 6.
-  const numbers = (painted: string) => new Set([...figuresOf(painted)].map((f) => String(Number(f))));
   const seen: Array<Set<string>> = [];
   for (const value of [a, b]) {
     if (!(await drive({ ...defaults, [d.field.field]: value }))) return false;
