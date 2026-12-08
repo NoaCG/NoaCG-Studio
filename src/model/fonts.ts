@@ -755,14 +755,18 @@ export function fontFormatForExt(ext: string): string {
  * path builder every import surface uses (wizard Style step, FontPicker upload, Local Font
  * Access embed, the editor's Style panel) - a space or unicode in a filename used to ride
  * verbatim into the asset path and the emitted url(), which three hand-rolled builders
- * agreed on only by luck.
+ * agreed on only by luck. Never a bundled face's path. A path already saved is kept as it is.
  */
 export function fontAssetPath(fileName: string): string {
   const dot = fileName.lastIndexOf('.');
   const base =
     (dot >= 0 ? fileName.slice(0, dot) : fileName).replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'font';
   const ext = dot >= 0 ? fileName.slice(dot + 1).toLowerCase() : 'woff2';
-  return `fonts/${base}.${ext}`;
+  // An upload named like a bundled file (`archivo.woff2`) would share its path, so a package
+  // holding both could ship only one of them (#1754). It gets its own name instead. Compared
+  // without case: a package unpacked on Windows or macOS folds `Archivo.woff2` onto it too.
+  const bundled = (name: string) => FONTS.some((f) => [f.file, latinExtFile(f)].some((b) => b.toLowerCase() === name.toLowerCase()));
+  return `fonts/${bundled(`${base}.${ext}`) ? `${base}-upload` : base}.${ext}`;
 }
 
 /** A readable family name from a font file name ("Neue-Machina_Bold.otf" -> "Neue Machina Bold"). */

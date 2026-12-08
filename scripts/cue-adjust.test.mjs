@@ -25,7 +25,7 @@ const A = await import('../src/control/cueAdjust.ts');
 const G = await import('../src/control/adjustGeometry.ts');
 const St = await import('../src/control/cueStyle.ts');
 const TextFit = await import('../src/templates/shared/textFit.ts');
-const { fontById, fontStack, LATIN_EXT_RANGE } = await import('../src/model/fonts.ts');
+const { fontById, fontStack, LATIN_EXT_RANGE, fontAssetPath, bundledFaceRules, latinExtFile } = await import('../src/model/fonts.ts');
 const { mergeTeamShow } = await import('../src/model/teamShowMerge.ts');
 const { copyClip, pasteCopies } = await import('../src/model/cueClipboard.ts');
 const { liveRundownRefusal } = await import('../src/model/rundownHistory.ts');
@@ -1139,6 +1139,26 @@ describe('type and colour in a package (phase 2)', () => {
     const upload = St.withAppearanceFaces(t, [{ family: 'Custom Archivo', src: 'fonts/archivo.woff2', weight: [100, 900] }], [{ assets: [named] }]);
     assert.match(upload.css, /font-family: "Custom Archivo";/);
     assert.deepEqual(upload.assets, [named]);
+  });
+
+  test('an upload named like a bundled file gets its own path, so a cue on a graphic in the bundled face ships both (#1754)', () => {
+    const archivo = fontById('archivo');
+    // Pool graphic A: a hand upload of a file called archivo.woff2, family "Custom Archivo".
+    const asset = { path: fontAssetPath('archivo.woff2'), data: 'data:font/woff2;base64,CCCC' };
+    const bundledPaths = [`fonts/${archivo.file}`, `fonts/${latinExtFile(archivo)}`];
+    for (const name of ['archivo.woff2', 'Archivo.woff2', 'archivo-latin-ext.woff2']) {
+      assert.ok(!bundledPaths.includes(fontAssetPath(name).toLowerCase()), `${name} never lands on a bundled path`);
+    }
+    assert.equal(fontAssetPath('brand.woff2'), 'fonts/brand.woff2', 'any other name is kept');
+    // Graphic B is designed in the bundled Archivo; a cue on it picks the upload.
+    const b = { css: `${bundledFaceRules('Archivo', archivo)}\n:root { --font-heading: "Archivo", Arial; }`, assets: [] };
+    const out = St.withAppearanceFaces(b, [{ family: 'Custom Archivo', src: asset.path, weight: [100, 900] }], [{ assets: [asset] }]);
+    assert.match(out.css, new RegExp(`font-family: "Custom Archivo";[\\s\\S]*url\\("${asset.path}"\\)`), 'the package declares the upload');
+    assert.deepEqual(out.assets, [asset], 'and ships its bytes');
+    for (const p of bundledPaths) {
+      assert.ok(out.css.includes(p), `B keeps its own ${p}`);
+      assert.ok(!out.assets.some((a) => a.path === p), `no upload replaces ${p}`);
+    }
   });
 });
 
