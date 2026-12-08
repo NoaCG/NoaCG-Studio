@@ -11,3 +11,14 @@ export async function chooseNoacgAgent(page: Page): Promise<void> {
   await page.getByTestId('ai-noacg-choose').click();
   await expect(page.getByTestId('ai-builtin')).toBeVisible();
 }
+
+/**
+ * Open the one line that holds the project format and the legibility settings back (#3162). The
+ * description box is the step's first control; these wait behind `ai-setup-line`, which reads
+ * back the values a generation will use.
+ */
+export async function openAiSetup(page: Page): Promise<void> {
+  const line = page.getByTestId('ai-setup-line');
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+  await expect(page.getByTestId('ai-format-resolution')).toBeVisible();
+}

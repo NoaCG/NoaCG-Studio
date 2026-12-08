@@ -66,6 +66,7 @@ import {
 import { UploadCard } from './UploadCard';
 import type { AssetFile, SpxTemplate } from '../../../model/types';
 import {
+  formatProjectSummary,
   resolutionForSelection,
   type ProjectFormatSelection,
 } from '../../../model/projectFormat';
@@ -77,7 +78,8 @@ import { formatDuration, formatTokens, hasTokenCounts, lastRun, runCost, runExpe
 import MiniPreview from '../MiniPreview';
 import SectionHead from '../SectionHead';
 import ProjectFormatPicker from '../../ProjectFormatPicker';
-import ViewingControls from '../ViewingControls';
+import ViewingControls, { viewingSummary } from '../ViewingControls';
+import { carriedBrief, dropCarriedBrief, noteBrief } from './briefCarry';
 import { resolveLegibility, type ProjectLegibility, type ResolvedLegibility } from '../../../model/designRules';
 import MoreControlPanel from './MoreControlPanel';
 import { GenerationRating } from '../../feedback/GenerationRating';
@@ -257,7 +259,7 @@ export default function AiStep({
 }: Props) {
   const resolution = resolutionForSelection(format);
   const fps = format.fps;
-  const { needsSignIn } = useAuthState();
+  const { needsSignIn, signedIn, backendConfigured } = useAuthState();
   // undefined = still resolving; null = no Lite on this server (offline builds, errors).
   const [liteStatus, setLiteStatus] = useState<LiteStatusResponse | null | undefined>(undefined);
   useEffect(() => {
@@ -358,23 +360,48 @@ export default function AiStep({
   // shows the agent route first again.
   const [noacgChosen, setNoacgChosen] = useState(false);
   const noacgHeadRef = useRef<HTMLDivElement>(null);
-  const chooseNoacg = () => {
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const chooseNoacg = (focusBox = false) => {
     setNoacgChosen(true);
     // After the commit that mounts the section: the button that had focus is gone, so focus
-    // moves to the section it opened rather than falling to the document body.
+    // moves to the section it opened rather than falling to the document body. A carried brief
+    // focuses the box instead, so the visitor is back where they were typing.
     requestAnimationFrame(() => {
       const head = noacgHeadRef.current;
-      head?.focus({ preventScroll: true });
+      (focusBox ? composerRef.current : head)?.focus({ preventScroll: true });
       head?.scrollIntoView({ block: 'start', behavior: 'smooth' });
     });
   };
+  // FORMAT AND LEGIBILITY wait behind one line (#3162); it reads back what a generation will use.
+  const [setupOpen, setSetupOpen] = useState(false);
+  const setupSummary = `${formatProjectSummary(resolution, fps)} · ${viewingSummary(legibility)}`;
 
   useEffect(() => {
     if (liteStatus === undefined || settingsAutoOpened.current) return;
     settingsAutoOpened.current = true;
     if (!liteStatus?.enabled && !aiConfigured()) setShowSettings(true);
   }, [liteStatus]);
-  const [prompt, setPrompt] = useState('');
+  // A brief typed while signed out is noted as it is typed and comes back after the sign-in
+  // (briefCarry.ts). Signed out, the note only refills the box: the agent route still comes
+  // first. Signed in, it is the visitor returning from the sign-in, so the NoaCG agent they had
+  // chosen opens with the brief in it, and the note is spent.
+  const [prompt, setPrompt] = useState(() => carriedBrief() ?? '');
+  useEffect(() => {
+    if (needsSignIn) noteBrief(prompt);
+  }, [needsSignIn, prompt]);
+  // Signing in resolves on THIS page a moment before the reload onto the account's library
+  // (backend/accountLibrary.ts), so a page that was signed out keeps the note for the page after.
+  const wasSignedOut = useRef(false);
+  if (needsSignIn) wasSignedOut.current = true;
+  useEffect(() => {
+    if (!backendConfigured || !signedIn || wasSignedOut.current) return;
+    const brief = carriedBrief();
+    if (!brief) return;
+    dropCarriedBrief();
+    setPrompt((current) => current || brief);
+    chooseNoacg(true);
+    // Once per sign-in: the note is spent above.
+  }, [backendConfigured, signedIn]);
   // ONE list of uploads, each carrying what it is FOR (model/imagePurpose.ts). The step used
   // to keep two: everything dropped here became a bundled asset, and the only way to say
   // "this is a reference" was a second uploader buried in the More-control accordion. Two
@@ -869,7 +896,7 @@ export default function AiStep({
         // leads, in body text rather than a muted hint, so it reads as a statement and not as
         // the "still testing" whisper it replaced. No tag, no ⓘ, no amber.
         <div className="ai-noacg-door" data-testid="ai-noacg-door">
-          <button type="button" data-testid="ai-noacg-choose" onClick={chooseNoacg}>
+          <button type="button" data-testid="ai-noacg-choose" onClick={() => chooseNoacg()}>
             No, I want to try the NoaCG agent
           </button>
           <p className="ai-noacg-warning" data-testid="ai-noacg-warning">{NOACG_AGENT_WARNING}</p>
@@ -906,151 +933,9 @@ export default function AiStep({
         )}
       </div>
 
-      <ProjectFormatPicker
-        value={format}
-        onChange={onFormat}
-        idPrefix="ai-format"
-        description="This resolution and frame rate are fixed before the first generation."
-      />
-
-      {/* The legibility settings ride EVERY generation's context as the design-rules prompt
-          block, and persist with the created project — same shared control the Style step
-          renders on the catalog walk. */}
-      <ViewingControls value={legibility} onChange={onLegibility} />
-
-      {/* The drop zone (images + existing templates). Never gated: the no-AI import lives here. */}
-      <div
-        className={`wz-drop ${dragOver ? 'over' : ''}`}
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => { e.preventDefault(); setDragOver(false); void addFiles(e.dataTransfer.files); }}
-        onClick={() => fileInput.current?.click()}
-        role="button"
-        tabIndex={0}
-      >
-        <input
-          ref={fileInput}
-          type="file"
-          accept="image/*,.html,.htm,.zip"
-          multiple
-          style={{ display: 'none' }}
-          onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }}
-        />
-        <strong>{liteMode ? 'Drop an existing template to open as code' : 'Drop pictures or an existing template here'}</strong>
-        <span className="hint">
-          {liteMode ? (
-            <>Image input is paused while Create with AI concentrates on lower-third quality. Existing <code className="inline">.html</code> or <code className="inline">.zip</code> templates can still be opened unchanged.</>
-          ) : (
-            <>A logo to place, a design to follow, a mood board, or a shot of the real background.
-              An{' '}
-              <code className="inline">.html</code> file or an SPX-style <code className="inline">.zip</code>{' '}
-              can be opened as code unchanged, or converted to house standards with AI.</>
-          )}
-        </span>
-      </div>
-
-      {imported && (
-        <div className="change-preview" style={{ marginTop: 10 }}>
-          <strong>{imported.template.name}</strong>
-          <span className="hint" style={{ marginLeft: 8 }}>{imported.fileName} (existing template)</span>
-          <p className="hint" style={{ marginTop: 6 }}>
-            <b>Open as code</b> keeps it byte-for-byte (validate and re-export it as SPX /
-            CasparCG / OGraf).
-            {!liteMode && <> Or describe what to change and <b>Convert</b> brings it to the house standards with AI.</>}
-          </p>
-          <div data-testid="import-format-detection">
-            {imported.detection.messages.map((message) => (
-              <p className="hint" key={message} style={{ margin: '3px 0' }}>{message}</p>
-            ))}
-            {imported.confirmed ? (
-              <p className="status-ok" style={{ margin: '6px 0' }}>
-                Authored project format: {imported.template.resolution.width}×
-                {imported.template.resolution.height} · {imported.template.fps} fps
-              </p>
-            ) : (
-              <>
-                <p className="status-bad" style={{ margin: '6px 0' }}>
-                  The authored format is uncertain. NoaCG will not assume or rewrite it.
-                </p>
-                <button
-                  data-testid="confirm-import-format"
-                  onClick={() => {
-                    const chosenResolution = resolutionForSelection(format);
-                    setImported({
-                      ...imported,
-                      template: {
-                        ...imported.template,
-                        resolution: chosenResolution,
-                        fps: format.fps,
-                      },
-                      confirmed: true,
-                    });
-                  }}
-                >
-                  Use selected project format ({resolution.width}×{resolution.height} · {fps} fps)
-                </button>
-              </>
-            )}
-          </div>
-          <div className="row" style={{ marginTop: 8 }}>
-            <button
-              className="primary"
-              disabled={!imported.confirmed}
-              onClick={() => onOpenImported(imported.template)}
-            >
-              ‹› Open as code (no AI)
-            </button>
-            <button onClick={() => setImported(null)}>✕ Remove</button>
-          </div>
-        </div>
-      )}
-
-      {uploads.length > 0 && (
-        <div className="wz-uploads" data-testid="ai-uploads">
-          {uploads.map((item) => (
-            <UploadCard
-              key={item.asset.path}
-              item={item}
-              // Lite has exactly one legal purpose, so offering four would be a lie.
-              choosable={!liteMode}
-              onChange={(patch) =>
-                setUploads((current) =>
-                  current.map((u) => (u.asset.path === item.asset.path ? { ...u, ...patch } : u)),
-                )
-              }
-              onRemove={() =>
-                setUploads((current) => current.filter((u) => u.asset.path !== item.asset.path))
-              }
-            />
-          ))}
-          {proMode && <ProUploadNote />}
-          {images.length > 0 && (
-            <button
-              onClick={() => onUseTemplates(images)}
-              title="Skip the AI: pick a catalog design with a logo slot and your first image pre-placed"
-            >
-              ▤ Design around these with a catalog template ›
-            </button>
-          )}
-        </div>
-      )}
-
-      {needsSignIn ? (
-        // Hosted mode, no account: AI is an account feature — but only the AI. The import
-        // above (Open as code) and the catalog continuation stay fully open.
-        //
-        // This copy is the product's whole answer to a student who has no account, since
-        // anonymous Lite stays off: it names the FREE ACCOUNT as the thing that unlocks AI,
-        // and offers making one beside signing in. "Sign in" alone told them to do something
-        // they cannot do.
-        <div style={{ marginTop: 12 }}>
-          <SignInPrompt
-            offerSignUp
-            feature="Create with AI"
-            reason="Create with AI needs a free NoaCG account. It costs nothing, and you get a validated, editable template."
-          />
-        </div>
-      ) : (
+      {/* THE DESCRIPTION BOX IS THE FIRST CONTROL (#3162). A visitor who came to describe a
+          graphic types first; the setup that has good defaults waits behind one line below. */}
+      {!needsSignIn && (
         <>
           {liteMode && !liteActive && (
             <p className="status-bad" style={{ marginTop: 10 }}>
@@ -1108,67 +993,89 @@ export default function AiStep({
               )}
             </div>
           )}
+        </>
+      )}
 
-          {/* Example briefs: show the range (most have no starting template) + teach the shape.
-              They belong to the empty state — once there is a thread they are noise. */}
-          {turns.length === 0 && (
-          <div className="row wrap" style={{ marginTop: 12, marginBottom: 6, gap: 6 }}>
-            {/* EACH TIER GETS THE BRIEFS ITS ENGINE CAN ANSWER (src/ai/examplePrompts.ts).
-                Pro shared Lite's while both were lower-third-first, and that stopped being
-                true when Pro started deciding a design LANGUAGE: a Lite brief describes one
-                strap, where a Pro brief has to describe a look a whole channel is built in.
-                The banks live together in one file so a tier's examples cannot drift from
-                what its engine is measured against. */}
-            {briefsForTier(liteMode, proMode).map((ex) => {
-              // A brief the user wrote themselves is real work; replacing it takes two clicks.
-              const examples = briefsForTier(liteMode, proMode);
-              const dirty = Boolean(prompt.trim()) && !examples.some((e) => e.prompt === prompt);
-              const armed = armedExample === ex.label;
-              return (
-                <button
-                  key={ex.label}
-                  className={`wz-example ${armed ? 'armed' : ''}`}
-                  title={ex.prompt}
-                  onClick={() => {
-                    if (dirty && !armed) {
-                      setArmedExample(ex.label);
-                      return;
-                    }
-                    setPrompt(ex.prompt);
-                    setArmedExample(null);
-                  }}
-                  disabled={!!busy}
-                >
-                  {armed ? 'Replace your brief?' : ex.label}
-                </button>
-              );
-            })}
-          </div>
-          )}
+      {/* ONE composer for the whole step. What it does depends on where you are: with no
+          result it describes the graphic, with one it refines it — and either way the
+          same box can be talked into instead of generated from. */}
+      <textarea
+        ref={composerRef}
+        rows={result ? 3 : 4}
+        placeholder={
+          result && !proMode
+            ? 'Refine it, for example "bigger name, move it bottom-left, calmer entrance"'
+            : imported
+              ? 'e.g. "Keep the layout but bring it to our look: darker panel, our amber accent, calmer entrance."'
+              : liteMode
+                ? 'e.g. "A calm university lower third for speaker name and academic role. Editorial, spacious, accessible, with a restrained entrance."'
+                : proMode
+                  ? 'e.g. "Public-broadcast election night: calm, authoritative, deep blue with a thin gold rule."'
+                  : 'e.g. "An election results lower third for channel A7: candidate name, party, and a\nvote percentage that counts up. Dark, serious, uses our logo as a small badge on the left."'
+        }
+        value={prompt}
+        onChange={(e) => {
+          setPrompt(e.target.value);
+          setArmedExample(null); // typing is the clearest "no, keep mine"
+        }}
+        disabled={!!busy}
+      />
 
-          {/* ONE composer for the whole step. What it does depends on where you are: with no
-              result it describes the graphic, with one it refines it — and either way the
-              same box can be talked into instead of generated from. */}
-          <textarea
-            rows={result ? 3 : 4}
-            placeholder={
-              result && !proMode
-                ? 'Refine it, for example "bigger name, move it bottom-left, calmer entrance"'
-                : imported
-                  ? 'e.g. "Keep the layout but bring it to our look: darker panel, our amber accent, calmer entrance."'
-                  : liteMode
-                    ? 'e.g. "A calm university lower third for speaker name and academic role. Editorial, spacious, accessible, with a restrained entrance."'
-                    : proMode
-                      ? 'e.g. "Public-broadcast election night: calm, authoritative, deep blue with a thin gold rule."'
-                      : 'e.g. "An election results lower third for channel A7: candidate name, party, and a\nvote percentage that counts up. Dark, serious, uses our logo as a small badge on the left."'
-            }
-            value={prompt}
-            onChange={(e) => {
-              setPrompt(e.target.value);
-              setArmedExample(null); // typing is the clearest "no, keep mine"
-            }}
-            disabled={!!busy}
+      {/* Example briefs: show the range (most have no starting template) + teach the shape.
+          They belong to the empty state — once there is a thread they are noise. */}
+      {turns.length === 0 && (
+      <div className="row wrap" style={{ marginTop: 12, marginBottom: 6, gap: 6 }}>
+        {/* EACH TIER GETS THE BRIEFS ITS ENGINE CAN ANSWER (src/ai/examplePrompts.ts).
+            Pro shared Lite's while both were lower-third-first, and that stopped being
+            true when Pro started deciding a design LANGUAGE: a Lite brief describes one
+            strap, where a Pro brief has to describe a look a whole channel is built in.
+            The banks live together in one file so a tier's examples cannot drift from
+            what its engine is measured against. */}
+        {briefsForTier(liteMode, proMode).map((ex) => {
+          // A brief the user wrote themselves is real work; replacing it takes two clicks.
+          const examples = briefsForTier(liteMode, proMode);
+          const dirty = Boolean(prompt.trim()) && !examples.some((e) => e.prompt === prompt);
+          const armed = armedExample === ex.label;
+          return (
+            <button
+              key={ex.label}
+              className={`wz-example ${armed ? 'armed' : ''}`}
+              title={ex.prompt}
+              onClick={() => {
+                if (dirty && !armed) {
+                  setArmedExample(ex.label);
+                  return;
+                }
+                setPrompt(ex.prompt);
+                setArmedExample(null);
+              }}
+              disabled={!!busy}
+            >
+              {armed ? 'Replace your brief?' : ex.label}
+            </button>
+          );
+        })}
+      </div>
+      )}
+
+      {needsSignIn ? (
+        // Hosted mode, no account: AI is an account feature, but only the AI. The box above
+        // stays typeable and its brief is carried through the sign-in (briefCarry.ts), and the
+        // import below (Open as code) and the catalog continuation stay fully open.
+        //
+        // This copy is the product's whole answer to a student who has no account, since
+        // anonymous Lite stays off: it names the FREE ACCOUNT as the thing that unlocks AI,
+        // and offers making one beside signing in. It sits right under the box, so the need
+        // is on screen before the first word is typed.
+        <div style={{ marginTop: 12 }}>
+          <SignInPrompt
+            offerSignUp
+            feature="Create with AI"
+            reason="Create with AI needs a free NoaCG account. It costs nothing, and you get a validated, editable template."
           />
+        </div>
+      ) : (
+        <>
 
           {turns.length === 0 && !liteMode && (
             <p className="hint" style={{ marginTop: 6 }}>
@@ -1431,7 +1338,155 @@ export default function AiStep({
             </div>
           )}
 
+        </>
+      )}
 
+      {/* FORMAT AND LEGIBILITY behind one line that reads back what will be used. Untouched,
+          a generation runs on exactly these values, so the common case needs no click. */}
+      <button
+        type="button"
+        className="link-btn ai-setup-line"
+        data-testid="ai-setup-line"
+        aria-expanded={setupOpen}
+        onClick={() => setSetupOpen((o) => !o)}
+      >
+        {setupOpen ? '▾' : '▸'} {setupSummary}
+      </button>
+      {setupOpen && (
+        <>
+          <ProjectFormatPicker
+            value={format}
+            onChange={onFormat}
+            idPrefix="ai-format"
+            description="This resolution and frame rate are fixed before the first generation."
+          />
+
+          {/* The legibility settings ride EVERY generation's context as the design-rules prompt
+              block, and persist with the created project — same shared control the Style step
+              renders on the catalog walk. */}
+          <ViewingControls value={legibility} onChange={onLegibility} />
+        </>
+      )}
+
+      {/* The drop zone (images + existing templates). Never gated: the no-AI import lives here. */}
+      <div
+        className={`wz-drop ${dragOver ? 'over' : ''}`}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => { e.preventDefault(); setDragOver(false); void addFiles(e.dataTransfer.files); }}
+        onClick={() => fileInput.current?.click()}
+        role="button"
+        tabIndex={0}
+      >
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*,.html,.htm,.zip"
+          multiple
+          style={{ display: 'none' }}
+          onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }}
+        />
+        <strong>{liteMode ? 'Drop an existing template to open as code' : 'Drop pictures or an existing template here'}</strong>
+        <span className="hint">
+          {liteMode ? (
+            <>Image input is paused while Create with AI concentrates on lower-third quality. Existing <code className="inline">.html</code> or <code className="inline">.zip</code> templates can still be opened unchanged.</>
+          ) : (
+            <>A logo to place, a design to follow, a mood board, or a shot of the real background.
+              An{' '}
+              <code className="inline">.html</code> file or an SPX-style <code className="inline">.zip</code>{' '}
+              can be opened as code unchanged, or converted to house standards with AI.</>
+          )}
+        </span>
+      </div>
+
+      {imported && (
+        <div className="change-preview" style={{ marginTop: 10 }}>
+          <strong>{imported.template.name}</strong>
+          <span className="hint" style={{ marginLeft: 8 }}>{imported.fileName} (existing template)</span>
+          <p className="hint" style={{ marginTop: 6 }}>
+            <b>Open as code</b> keeps it byte-for-byte (validate and re-export it as SPX /
+            CasparCG / OGraf).
+            {!liteMode && <> Or describe what to change and <b>Convert</b> brings it to the house standards with AI.</>}
+          </p>
+          <div data-testid="import-format-detection">
+            {imported.detection.messages.map((message) => (
+              <p className="hint" key={message} style={{ margin: '3px 0' }}>{message}</p>
+            ))}
+            {imported.confirmed ? (
+              <p className="status-ok" style={{ margin: '6px 0' }}>
+                Authored project format: {imported.template.resolution.width}×
+                {imported.template.resolution.height} · {imported.template.fps} fps
+              </p>
+            ) : (
+              <>
+                <p className="status-bad" style={{ margin: '6px 0' }}>
+                  The authored format is uncertain. NoaCG will not assume or rewrite it.
+                </p>
+                <button
+                  data-testid="confirm-import-format"
+                  onClick={() => {
+                    const chosenResolution = resolutionForSelection(format);
+                    setImported({
+                      ...imported,
+                      template: {
+                        ...imported.template,
+                        resolution: chosenResolution,
+                        fps: format.fps,
+                      },
+                      confirmed: true,
+                    });
+                  }}
+                >
+                  Use selected project format ({resolution.width}×{resolution.height} · {fps} fps)
+                </button>
+              </>
+            )}
+          </div>
+          <div className="row" style={{ marginTop: 8 }}>
+            <button
+              className="primary"
+              disabled={!imported.confirmed}
+              onClick={() => onOpenImported(imported.template)}
+            >
+              ‹› Open as code (no AI)
+            </button>
+            <button onClick={() => setImported(null)}>✕ Remove</button>
+          </div>
+        </div>
+      )}
+
+      {uploads.length > 0 && (
+        <div className="wz-uploads" data-testid="ai-uploads">
+          {uploads.map((item) => (
+            <UploadCard
+              key={item.asset.path}
+              item={item}
+              // Lite has exactly one legal purpose, so offering four would be a lie.
+              choosable={!liteMode}
+              onChange={(patch) =>
+                setUploads((current) =>
+                  current.map((u) => (u.asset.path === item.asset.path ? { ...u, ...patch } : u)),
+                )
+              }
+              onRemove={() =>
+                setUploads((current) => current.filter((u) => u.asset.path !== item.asset.path))
+              }
+            />
+          ))}
+          {proMode && <ProUploadNote />}
+          {images.length > 0 && (
+            <button
+              onClick={() => onUseTemplates(images)}
+              title="Skip the AI: pick a catalog design with a logo slot and your first image pre-placed"
+            >
+              ▤ Design around these with a catalog template ›
+            </button>
+          )}
+        </div>
+      )}
+
+      {!needsSignIn && (
+        <>
           {busy && <p className="hint" style={{ marginTop: 10 }}>⏳ {busy}</p>}
           {error && <p className="status-bad" style={{ marginTop: 10 }}>✗ {error}</p>}
 

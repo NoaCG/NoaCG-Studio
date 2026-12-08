@@ -17,7 +17,7 @@
 // covers: src/entitlements/**
 
 import { test, expect, type Page, type Route } from '@playwright/test';
-import { chooseNoacgAgent } from './_ai-step';
+import { chooseNoacgAgent, openAiSetup } from './_ai-step';
 import { addToProductionFromFinish } from './_create';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 
@@ -346,6 +346,7 @@ test('the step opens on the coding-agent route alone; the NoaCG agent is one cli
   // Every generator surface is back.
   await expect(page.locator('.wz-drop')).toBeVisible();
   await expect(page.locator('.wz-step textarea')).toBeVisible();
+  await openAiSetup(page);
   await expect(page.getByTestId('ai-format-resolution')).toBeVisible();
   await expect(page.getByTestId('more-control-toggle')).toBeVisible();
   await expect(page.getByRole('button', { name: /AI settings/ })).toBeVisible();
@@ -355,6 +356,48 @@ test('the step opens on the coding-agent route alone; the NoaCG agent is one cli
   await page.locator('[data-entry="ai"]').click();
   await expect(page.getByTestId('ai-noacg-choose')).toBeVisible();
   await expect(page.getByTestId('ai-builtin')).toHaveCount(0);
+});
+
+// AC-5 (docs/work-specs/describe-to-on-air/spec.md, #3162): a person who came to describe a graphic
+// meets the box first. Format, viewing and text size wait behind one line that reads back the
+// values in force, and a generation run without opening it uses exactly those. The account half
+// needs a backend and lives in e2e/ai-signed-out.spec.ts.
+test('describing comes first: the box leads, and format and legibility wait behind one line', async ({ page }) => {
+  await page.route('/api/ai/generate', (route: Route) => route.fulfill(toolResponse(route, VALID_TEMPLATE)));
+  await openAiStep(page);
+
+  // The first control after the section head is the description box. The head's own ⓘ is part
+  // of the heading, so the count starts after the head.
+  const first = await page.evaluate(() => {
+    const head = document.querySelector('[data-testid="ai-builtin"]')!;
+    const controls = [...document.querySelectorAll('.wz-step :is(button, input, select, textarea, [role="button"])')];
+    const after = controls.filter((el) => !head.contains(el) && head.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return after[0]?.tagName.toLowerCase() ?? null;
+  });
+  expect(first, 'the first control after the NoaCG agent head').toBe('textarea');
+
+  // The setup is one line of the values in force, closed.
+  const line = page.getByTestId('ai-setup-line');
+  await expect(line).toHaveText('▸ 16:9 · 1920×1080 · 25 fps · TV · Broadcast text sizes');
+  await expect(line).toHaveAttribute('aria-expanded', 'false');
+  for (const id of ['ai-format-resolution', 'wz-viewing', 'wz-floors']) {
+    await expect(page.getByTestId(id), `${id} shows before the line is opened`).toHaveCount(0);
+  }
+
+  // Generated without opening it: the defaults are what ran and what the project keeps.
+  await page.locator('.wz-step textarea').fill('A simple test slate');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.locator('.wz-step .status-ok')).toContainText('Passes validation', GENERATED);
+  await expect(page.locator('.change-preview')).toHaveAttribute('data-legibility', 'standard:tv');
+  await expect(page.locator('.wz-rail-format')).toHaveText('16:9 · 1920×1080 · 25 fps');
+
+  // Opened, the line holds the same controls, set to those values.
+  await openAiSetup(page);
+  await expect(line).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByTestId('ai-format-resolution')).toHaveValue('landscape-1080p');
+  await expect(page.getByTestId('ai-format-fps')).toHaveValue('25');
+  await expect(page.getByTestId('wz-viewing-profile')).toHaveValue('tv');
+  await expect(page.getByTestId('wz-floors-standard')).toBeChecked();
 });
 
 test('a template dropped before the choice opens the NoaCG agent with the file on its import card', async ({ page }) => {

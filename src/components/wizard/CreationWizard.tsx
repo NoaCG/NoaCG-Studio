@@ -18,6 +18,8 @@ import WizardPreview, { type PreviewGrowCap } from './WizardPreview';
 import StudioNav from '../StudioNav';
 import { BetaFeedbackButton } from '../feedback/BetaFeedback';
 import AuthStatus from '../auth/AuthStatus';
+import { useAuthState } from '../auth/useAuthState';
+import { carriedBrief } from './ai/briefCarry';
 import EntryStep from './steps/EntryStep';
 import {
   ImportStep,
@@ -166,6 +168,15 @@ export default function CreationWizard() {
   // Stable, as the steps hold them in effects and as functional updates (BrowseStep's chips).
   const onFilters = useCallback((update: SetStateAction<BrowseFilters>) => dispatch({ type: 'filters', update }), []);
   const onThread = useCallback((thread: AiThread | null) => dispatch({ type: 'ai', thread }), []);
+  // BACK TO THE BRIEF AFTER A SIGN-IN (#3162). Signing in reloads the page, and the reload opens
+  // the wizard on Entry, so a brief typed signed out on Create with AI would wait somewhere the
+  // visitor never goes back to. Once the session is known, a carried brief takes the wizard
+  // there; the step itself restores the text (ai/briefCarry.ts).
+  const auth = useAuthState();
+  const resumeBrief = open && step === 0 && mode === 'template' && auth.backendConfigured && auth.signedIn;
+  useEffect(() => {
+    if (resumeBrief && carriedBrief()) dispatch({ type: 'walk', mode: 'ai', step: 1 });
+  }, [resumeBrief]);
   const [replayKey, setReplayKey] = useState(0);
   const acceptedAiGeneration = useRef<string | null>(null);
   // A generation answers only into the walk it started in (#1165): an intent that resets the

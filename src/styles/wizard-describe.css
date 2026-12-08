@@ -429,3 +429,7 @@
   display: inline-block;
 }
 
+/* The one line that holds format and legibility back (#3162): a quiet read-back of the values a
+   generation will use, set apart from the composer above and the drop zone below. */
+.link-btn.ai-setup-line { display: block; margin: 14px 0 10px; padding: 0; color: var(--text-dim); text-decoration: none; }
+.link-btn.ai-setup-line:hover, .link-btn.ai-setup-line[aria-expanded="true"] { color: var(--text); }
