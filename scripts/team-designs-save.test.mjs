@@ -87,7 +87,7 @@ function harness({ state, inParts = false }) {
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (g) => ({ graphics: g, changed: false }) },
     '../model/durableStore': { canAuthorAccount: () => true, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
-    '../model/teamOutbox': { retainTeamEdit: () => {}, pendingTeamEdits: () => ({}), acknowledgeTeamEdit: () => {} },
+    '../model/teamOutbox': { retainTeamEdit: () => {}, takeOverTeamEdit: async () => null, pendingTeamEdits: () => ({}), acknowledgeTeamEdit: () => {} },
   };
   const setup = `
     export function seedForTest(doc: Show) {

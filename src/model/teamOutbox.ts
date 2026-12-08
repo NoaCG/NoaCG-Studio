@@ -67,15 +67,16 @@ function serialize(box: Outbox): string {
 /** Apply one tab's change of its own entries. Every tab writes this one record, and a tab's copy
  *  may be a moment behind another tab's write, so the change is applied again to what the store
  *  holds when the write lands: no tab puts back an entry another tab removed, or drops one it added. */
-function change(owner: string, apply: (box: Outbox) => boolean): Promise<unknown> {
+function change(owner: string, apply: (box: Outbox) => boolean): Promise<string | null> {
   const box = read(owner);
-  if (!apply(box)) return Promise.resolve();
+  if (!apply(box)) return Promise.resolve(null);
   durable.setItem(KEY, serialize(box), (current) => {
     const stored = parse(current, owner);
     return { value: apply(stored) ? serialize(stored) : current ?? serialize(stored) };
   });
-  // Settled once the write has landed or failed, so the last `apply` is the one the store kept.
-  return lastDurableWrite(KEY)?.settled ?? Promise.resolve();
+  // Settled with null once the write landed, so the last `apply` is the one the store kept, or
+  // with what went wrong.
+  return lastDurableWrite(KEY)?.settled ?? Promise.resolve(null);
 }
 /**
  * Every pending edit of one production: this tab's first, then the others newest first, the older
@@ -119,29 +120,35 @@ export function retainTeamEdit(owner: string, id: string, edit: PendingTeamEdit)
   void keep(owner, id, edit);
 }
 /**
- * Take over the edit a closed tab left (#3228). Resolves false when another tab took it over
- * first: that tab sends it, so this one must not. Resolves true once this tab holds it, and also
- * when the write failed, as a retain's failure is said where the save retains it again.
+ * Take over the edit a closed tab left (#3228). Resolves once the write has landed: with a way to
+ * give it back when this tab holds it, else null. Null means another tab took it over first, and
+ * sends it, or the write failed and the edit still waits where it was for a later read.
  */
-export function takeOverTeamEdit(owner: string, id: string, edit: PendingTeamEdit): Promise<boolean> {
-  return keep(owner, id, edit);
+export function takeOverTeamEdit(owner: string, id: string, edit: PendingTeamEdit): Promise<(() => void) | null> {
+  return keep(owner, id, edit).then(where => where && (() => giveBack(owner, id, edit, where)));
 }
-/** Put back an edit this tab took over and can no longer send: this tab was edited meanwhile, and
- *  its own edit took the one entry it keeps. The edit is then restorable as before it was taken. */
-export function returnTeamEdit(owner: string, id: string, edit: PendingTeamEdit): void {
-  const tab = edit.tab ?? '';
+/** Undo a takeover this tab can no longer act on: the edit goes back where it was taken from, so
+ *  a later read restores it. This tab's entry goes too while it is still that edit. */
+function giveBack(owner: string, id: string, edit: PendingTeamEdit, where: 'tabs' | 'slot'): void {
+  const from = edit.tab ?? '';
   void change(owner, (box) => {
-    if (tab === TAB || box.tabs?.[id]?.[tab] !== undefined) return false;
-    (box.tabs![id] ??= {})[tab] = { ...edit, tab };
+    if (where === 'slot' ? box.edits[id] !== undefined : box.tabs?.[id]?.[from] !== undefined) return false;
+    const mine = box.tabs?.[id]?.[TAB];
+    if (mine && JSON.stringify(mine.local) === JSON.stringify(edit.local)) delete box.tabs![id][TAB];
+    // The older builds' slot is the only place an older build still open reads it from.
+    if (where === 'slot') box.edits[id] = edit;
+    else (box.tabs![id] ??= {})[from] = { ...edit, tab: from };
     return true;
   });
 }
-function keep(owner: string, id: string, edit: PendingTeamEdit): Promise<boolean> {
+/** Write this tab's entry. Resolves with where a taken-over edit was taken from, or null when the
+ *  write failed or another tab took the edit over first. */
+function keep(owner: string, id: string, edit: PendingTeamEdit): Promise<'tabs' | 'slot' | null> {
   const from = edit.tab;
   const mine = { ...edit, tab: TAB };
   const kept = mine.cueDrafts?.length ? mine : { ...mine, cueDrafts: undefined };
   let seen: boolean | undefined;
-  let held = true;
+  let held: 'tabs' | 'slot' | null = 'tabs';
   const settled = change(owner, (box) => {
     if (from !== undefined && from !== TAB) {
       const inTabs = box.tabs?.[id]?.[from] !== undefined;
@@ -149,16 +156,20 @@ function keep(owner: string, id: string, edit: PendingTeamEdit): Promise<boolean
       // Seen in this tab's copy but gone when the write lands: another tab took it over first,
       // so it is that tab's to send, and this tab keeps no copy for a later tab to send again.
       if (seen === undefined) seen = inTabs || inSlot;
-      else if (seen && !inTabs && !inSlot) return (held = false);
+      else if (seen && !inTabs && !inSlot) {
+        held = null;
+        return false;
+      }
+      held = inSlot && !inTabs ? 'slot' : 'tabs';
       if (inTabs) delete box.tabs![id][from];
       if (inSlot) delete box.edits[id];
     }
     const byTab = (box.tabs![id] ??= {});
     delete byTab[TAB];
     byTab[TAB] = kept;
-    return (held = true);
+    return true;
   });
-  return settled.then(() => held, () => held);
+  return settled.then(failure => (failure ? null : held), () => null);
 }
 /** A late acknowledgement may remove only the revision it actually saved, and only this tab's. */
 export function acknowledgeTeamEdit(owner: string, id: string, local: Show): void {

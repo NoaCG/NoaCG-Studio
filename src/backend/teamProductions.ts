@@ -33,7 +33,7 @@ import {
 import { guardMergedCueDrafts, mergeTeamShow, type TeamCueDraftText } from '../model/teamShowMerge';
 import { settleGraphics } from '../model/copySettle';
 import { canAuthorAccount, commitDurableWrites, libraryInUse } from '../model/durableStore';
-import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, returnTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
+import { acknowledgeTeamEdit, forgetTeamEdit, outboxTab, pendingTeamEdits, retainTeamEdit, takeOverTeamEdit, type PendingTeamEdit } from '../model/teamOutbox';
 import { cueTextKey, replaceRundown, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../model/rundownHistory';
 import { blobToDataUrl, classifyAssetRefusal, dataUrlToBlob, externalizeSharedAssets, rehydrateSharedAssets } from './assets';
 import { backoffDelay } from './pacing';
@@ -982,7 +982,7 @@ async function refreshOnce(): Promise<void> {
   };
   try {
     // Edits other tabs left, each restored only once this tab holds it (#3228).
-    const takeovers: { id: string; edit: PendingTeamEdit; held: Promise<boolean> }[] = [];
+    const takeovers: { id: string; edit: PendingTeamEdit; held: Promise<(() => void) | null> }[] = [];
     // One edit per production a pass (#3198): a second tab's edit of it waits for this one's save.
     for (const [id, edit] of Object.entries(pendingTeamEdits(owner.userId, open))) {
       // #2568: an edit of a production this tab deleted can never save, wherever the outbox got it.
@@ -1001,19 +1001,17 @@ async function refreshOnce(): Promise<void> {
       // Another tab's edit is named this tab's before anything else reads the outbox, so a third
       // tab leaves it here. Two tabs reading at once both try, and the store keeps the first: the
       // other is told so and leaves the edit alone, so one tab sends it (#3228).
-      else {
-        let held: Promise<boolean>;
-        try { held = takeOverTeamEdit(owner.userId, id, edit); } catch { held = Promise.resolve(true); /* the save's own retain says so */ }
-        takeovers.push({ id, edit, held });
-      }
+      else takeovers.push({ id, edit, held: takeOverTeamEdit(owner.userId, id, edit) });
     }
     const held = await Promise.all(takeovers.map(takeover => takeover.held));
     if (running !== owner) return; // Taken over, it is restored after this tab has gone.
     for (const [i, { id, edit }] of takeovers.entries()) {
-      if (!held[i] || deletedHere.has(id)) continue;
-      // Edited here while the takeover was landing: that edit took this tab's entry, so the one
-      // taken over goes back to wait for a later read.
-      if (dirty.has(id) || inflight.has(id)) returnTeamEdit(owner.userId, id, edit);
+      const giveBack = held[i];
+      if (!giveBack || deletedHere.has(id)) continue;
+      // Edited or saved here while the takeover was landing: that edit took this tab's one entry,
+      // so the edit taken over goes back to wait for a later read.
+      const own = pendingTeamEdits(owner.userId)[id];
+      if (dirty.has(id) || inflight.has(id) || own?.tab !== outboxTab() || JSON.stringify(own.local) !== JSON.stringify(edit.local)) giveBack();
       else restore(id, edit);
     }
   } catch (error) {
