@@ -351,11 +351,12 @@ export function validateTemplate(template: SpxTemplate, options: ValidateOptions
       const runtime = template.js.replace(/\/\* == ANIMATION[\s\S]*?== END ANIMATION == \*\//, '');
       const declares = (re: RegExp) => re.test(template.html) || re.test(runtime);
       for (const sel of selectors) {
-        const exists = sel.startsWith('#')
-          ? declares(new RegExp(`id="${sel.slice(1)}"`))
-          : sel.startsWith('.')
-            ? declares(new RegExp(`class="[^"]*\\b${sel.slice(1)}\\b[^"]*"`))
-            : true; // an exotic selector — leave it to the author
+        // Every class and id the selector names has to be declared somewhere: `.a .b` and `.a.b`
+        // name two classes, each of which may sit on its own element (#3197). A selector that
+        // starts with anything else (a tag, an attribute match) is exotic - leave it to the author.
+        const exists = !/^[.#]/.test(sel) || selectorNames(sel).every(({ kind, name }) => kind === '#'
+          ? declares(new RegExp(`id="${name}"`))
+          : declares(new RegExp(`class="[^"]*\\b${name}\\b[^"]*"`)));
         if (!exists) {
           warnings.push({
             rule: 'anim-data-target',
@@ -640,4 +641,17 @@ function unreadError(missing: string[], upgradable: boolean): ValidationIssue {
       missing.some((w) => w.startsWith('version:')) ? 'Set the table\'s "version" to 1. ' : ''
     }${upgradable ? 'Import the artwork again to rebuild the runtime, or remove those rules.' : 'Remove those rules.'}`,
   };
+}
+
+/** The classes and ids a CSS selector names, in order: `.a .b > #c:hover` gives a, b and c.
+ *  Attribute brackets and pseudo-class arguments are dropped first, so a dot or hash inside
+ *  them is not read as a name. */
+export function selectorNames(selector: string): Array<{ kind: '.' | '#'; name: string }> {
+  const bare = selector.replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ');
+  // A name is word characters and hyphens only, so it goes into a RegExp as it is. An exec loop,
+  // not matchAll: this module reaches the output page, and CasparCG 2.3's Chromium 71 has no matchAll.
+  const names: Array<{ kind: '.' | '#'; name: string }> = [];
+  const re = /([.#])(-?[_a-zA-Z][\w-]*)/g;
+  for (let m = re.exec(bare); m; m = re.exec(bare)) names.push({ kind: m[1] as '.' | '#', name: m[2] });
+  return names;
 }

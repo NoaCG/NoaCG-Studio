@@ -30,7 +30,7 @@
 
 import type { FieldKind, FieldOption } from '../../model/fieldModel';
 import type { SpxField } from '../../model/types';
-import { replaceDefinitionInHtml } from '../../model/spxDefinition';
+import { EVERY_FILE, replaceDefinitionInHtml } from '../../model/spxDefinition';
 import { paletteById, type ResolvedOptions, type TemplateVariant, type WizardOptions } from '../../model/wizard';
 import { DATA_SOURCE_CLASS, dataSourceCss } from '../shared/base';
 import { lineMasksFor, makeDefineVariant, type CategorySpec, type StandardDesign } from '../shared/standard';
@@ -738,7 +738,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
         ftype: ftypeForKind(f.kind),
         title: f.label,
         value: f.value ?? '',
-        ...(f.kind === 'image' ? { assetfolder: './images/', extension: 'png' } : {}),
+        ...(f.kind === 'image' ? { assetfolder: './images/', extension: EVERY_FILE } : {}),
         ...(f.kind === 'select' && f.options?.length
           ? { items: f.options.map((opt) => ({ text: opt.label, value: String(opt.value) })) }
           : {}),
@@ -752,7 +752,7 @@ export function neutralSpineFor(fields: NeutralFieldSpec[], options: WizardOptio
           return [];
         }
         if (f.kind === 'image') {
-          return `        <!-- ${f.label} (${id}) — an image path; empty hides the element. -->\n` +
+          return `        <!-- ${f.label} (${id}): an image path. Empty hides the element; there is no placeholder. -->\n` +
             `        <img id="${id}" class="${p}-logo" alt="" />`;
         }
         return `        <!-- ${f.label} (${id}) — SPX writes this field's value straight into the element. -->\n` +

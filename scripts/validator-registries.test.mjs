@@ -1,4 +1,4 @@
-// guards: src/assets/animationLiteral.ts, src/blocks/animData.ts, src/templates/shared/animRuntime.ts, src/validation/validateTemplate.ts, src/validation/runtimeBench.ts, src/validation/engineSupport.ts, src/validation/templateBench.ts, src/validation/designRulesWarnings.ts, src/validation/readiness.ts
+// guards: src/assets/cssCompat.ts, src/bridge/bridgeApi.ts, src/export/targets/ograf.ts, src/export/targets/spxStarter.ts, src/components/PlayoutCompatibility.tsx, src/assets/animationLiteral.ts, src/blocks/animData.ts, src/templates/shared/animRuntime.ts, src/validation/validateTemplate.ts, src/validation/runtimeBench.ts, src/validation/engineSupport.ts, src/validation/templateBench.ts, src/validation/designRulesWarnings.ts, src/validation/readiness.ts
 //
 // The graphic validators decide WHETHER to check from a marker or a registry, and an empty answer
 // there reads exactly like a clean graphic: no findings. These pin the three cheapest guards
@@ -10,6 +10,7 @@
 //     readiness report claims that finding rather than passing over it (issue #840).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
@@ -24,7 +25,7 @@ async function load(entry) {
   return import(`data:text/javascript;base64,${Buffer.from(output[0].code, 'utf8').toString('base64')}`);
 }
 
-const [anim, { emitAnimRegion }, { validateTemplate }, { ENGINE_FEATURES, scanEngineSupport }, { UNSAFE_JS, unsafeJsConstructs }, rules, readiness] = await Promise.all([
+const [anim, { emitAnimRegion }, { validateTemplate }, { ENGINE_FEATURES, scanEngineSupport, scanPackagedEngineSupport }, { UNSAFE_JS, unsafeJsConstructs }, rules, readiness] = await Promise.all([
   'src/blocks/animData.ts',
   'src/templates/shared/animRuntime.ts',
   'src/validation/validateTemplate.ts',
@@ -48,6 +49,40 @@ test('the emitter writes the animation declaration the validators look for', () 
   const template = { html: '<div class="g"></div>', css: '', js: region, fields: [], settings: {}, assets: [] };
   const rules = validateTemplate(template).warnings.map((w) => w.rule);
   assert.ok(rules.includes('anim-data-target'), `a layer aimed at a missing element is reported (got ${rules.join(', ') || 'nothing'})`);
+});
+
+// #3197: a layer keyed by a compound or descendant selector names two classes, and each may sit
+// on its own element. The check used to look for one class attribute holding `a .b`.
+test('an animation selector naming several classes passes when each is in the markup', () => {
+  const keyed = (layer, html) => {
+    const js = emitAnimRegion({ ...data, steps: [{ ...data.steps[0], layers: { [layer]: data.steps[0].layers['#gone'] } }, data.steps[1]] });
+    return validateTemplate({ html, css: '', js, fields: [], settings: {}, assets: [] }).warnings
+      .filter((w) => w.rule === 'anim-data-target').map((w) => w.message);
+  };
+  const html = '<div class="g"><div class="goal-a"><span id="f0" class="goal-word">GOAL</span></div></div>';
+  assert.deepEqual(keyed('.goal-a .goal-word', html), [], 'descendant');
+  assert.deepEqual(keyed('.goal-a > #f0', html), [], 'child with an id');
+  assert.deepEqual(keyed('.goal-word.big', '<span class="goal-word big"></span>'), [], 'compound');
+  assert.equal(keyed('.goal-a .goal-gone', html).length, 1, 'a missing class still warns');
+  assert.equal(keyed('#f0 #f9', html).length, 1, 'a missing id still warns');
+  // A selector led by a tag stays the author's: a runtime may build its elements with classList.
+  assert.deepEqual(keyed('svg .bar', html), [], 'tag-led');
+});
+
+// #3199: validate regenerates the package, and both halves write `inset` as longhands, so the
+// engine headline describes that text rather than the line it replaced.
+test('the engine report reads the stylesheet as the package writes it', () => {
+  const template = { html: '<div class="x"></div>', css: '.x{position:absolute;inset:0}', js: '', fields: [], settings: {}, assets: [] };
+  assert.equal(scanEngineSupport(template).minChromium, 87, 'the source line needs Chromium 87');
+  assert.equal(scanPackagedEngineSupport(template).minChromium, 0, 'the packaged line does not');
+  // An inline <style> is written as it is, so it still counts.
+  const inline = { ...template, css: '', html: '<style>.x{inset:0}</style><div class="x"></div>' };
+  assert.equal(scanPackagedEngineSupport(inline).minChromium, 87);
+  const read = (file) => readFileSync(path.join(root, file), 'utf8');
+  assert.match(read('src/bridge/bridgeApi.ts'), /const support = scanPackagedEngineSupport\(template\)/, 'validate reports on the packaged text');
+  assert.match(read('src/components/PlayoutCompatibility.tsx'), /scanPackagedEngineSupport\(template\)/, 'and so does the studio panel');
+  assert.match(read('src/export/targets/spxStarter.ts'), /expandInset\(template\.css\)/, 'the SPX half writes longhands');
+  assert.match(read('src/export/targets/ograf.ts'), /renameUrlRefs\(expandInset\(template\.css\)/, 'the OGraf half writes longhands');
 });
 
 test('the engine feature table is populated and consulted', () => {

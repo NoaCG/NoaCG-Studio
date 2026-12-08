@@ -14,6 +14,8 @@ import { upgradeFontCss } from '../../model/fonts';
 import JSZip from 'jszip';
 import gsapSource from '../../assets/gsap.min.js?raw';
 import { flexGapShimSource } from '../../assets/flexGapSupport';
+import { expandInset } from '../../assets/cssCompat';
+import { EVERY_FILE, PICTURE_EXTENSIONS } from '../../model/spxDefinition';
 import lottieSource from '../../assets/lottie.min.js?raw';
 import { inlineAssetRefs, isLottieAsset, parseDataUrl } from '../../assets/assetUtils';
 import { templateUsesLottie } from '../../assets/lottieSupport';
@@ -83,11 +85,12 @@ function gddFor(f: SpxField): Record<string, unknown> | null {
             gddOptions: { labels: Object.fromEntries(f.items.map((i) => [i.value, i.text])) },
           }
         : null;
-    case 'filelist':
-      return {
-        gddType: 'file-path/image-path',
-        gddOptions: { extensions: (f.extension || 'png').split(',').map((e) => e.trim().replace(/^\./, '')).filter(Boolean) },
-      };
+    case 'filelist': {
+      // An empty extension is SPX's "every file" (model/spxDefinition.ts EVERY_FILE); OGraf names the pictures.
+      const extension = f.extension ?? 'png';
+      const extensions = extension === EVERY_FILE ? [...PICTURE_EXTENSIONS] : extension.split(',').map((e) => e.trim().replace(/^\./, '')).filter(Boolean);
+      return { gddType: 'file-path/image-path', gddOptions: { extensions } };
+    }
     case 'color': {
       const hex = hexColor(f.value);
       if (!hex) return null;
@@ -154,7 +157,7 @@ function spxFieldHint(f: SpxField): Record<string, unknown> | null {
   if (f.ftype === 'checkbox') return null;
   if (f.ftype === 'dropdown') return { ftype: 'dropdown', items: (f.items ?? []).map((i) => ({ text: i.text, value: i.value })) };
   if (f.ftype === 'filelist') {
-    return { ftype: 'filelist', assetfolder: f.assetfolder || './images/', extension: f.extension || 'png' };
+    return { ftype: 'filelist', assetfolder: f.assetfolder || './images/', extension: f.extension ?? 'png' };
   }
   return { ftype: f.ftype };
 }
@@ -1188,7 +1191,8 @@ export function graphicSources(template: SpxTemplate): { html: string; css: stri
     if (split.lifted) head.push(split.lifted);
     return split.css;
   };
-  const css = lift(scopeChecked(renameUrlRefs(template.css, renames), self));
+  // `inset` as longhands, as the SPX half writes it: a CasparCG 2.3 drops the shorthand (assets/cssCompat.ts).
+  const css = lift(scopeChecked(renameUrlRefs(expandInset(template.css), renames), self));
   const styles = Array.from(holder.content.querySelectorAll('style'));
   for (const style of styles) style.textContent = lift(scopeChecked(style.textContent ?? '', self));
   return {

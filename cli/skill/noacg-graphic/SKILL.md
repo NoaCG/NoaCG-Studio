@@ -45,7 +45,8 @@ fonts, and I will use them." A user who already gave a brief gets no examples.
 
 1. **Start a package.** Either author from scratch against the contract below, or take a
    scaffold when it saves work or brings behaviour you need:
-   - `noacg types` lists the graphic TYPES NoaCG knows (fields, operator events, designs). A type
+   - `noacg types` lists the graphic TYPES NoaCG knows (fields, operator events, designs), and
+     `noacg types <id>` shows one in full. A type
      brings its STATE MACHINE and runtime - the scoreboard's flag/result events, a countdown's
      pause/resume. **A graphic that needs operator ACTIONS beyond Take/Update/Next/Out should
      START from its type**: a from-scratch graphic easily ends up carrying that state as extra

@@ -59,7 +59,7 @@ export const productCardType: GraphicType = {
     { key: 'detail', label: 'Detail', kind: 'text', value: 'Free next-day delivery · 2-year warranty', role: 'line' },
     // The product SHOT, not a logo: it is the graphic's payload, so it is the design's own
     // image field rather than the shared logo slot.
-    { key: 'image', label: 'Product image', kind: 'image', value: '', role: 'data' },
+    { key: 'image', label: 'Product image', kind: 'image', value: '', role: 'data', photo: true },
   ],
   machine: {},
   controls: [],
@@ -221,7 +221,7 @@ export const listingCardType: GraphicType = {
     { key: 'valueLabel', label: 'Value label', kind: 'text', value: 'Guide price', role: 'line' },
     { key: 'value', label: 'Value', kind: 'text', value: '£415,000', role: 'line' },
     { key: 'status', label: 'Status', kind: 'text', value: 'Viewing today', role: 'line' },
-    { key: 'image', label: 'Photo', kind: 'image', value: '', role: 'data' },
+    { key: 'image', label: 'Photo', kind: 'image', value: '', role: 'data', photo: true },
   ],
   machine: {},
   controls: [],

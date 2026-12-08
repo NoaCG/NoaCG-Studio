@@ -77,7 +77,7 @@ const EXPECTED_ARGUMENTS = {
   path: ['validate', 'inspect', 'screenshot', 'save'],
   paths: ['save', 'pack'],
   out: ['scaffold', 'pack'],
-  type: ['scaffold'],
+  type: ['types', 'scaffold'],
   design: ['scaffold'],
   fields: ['scaffold'],
   name: ['scaffold', 'save', 'pack'],
