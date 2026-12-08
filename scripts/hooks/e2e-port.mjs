@@ -10,7 +10,7 @@
 // config is classified by its own text. Plain reads only: loading a config runs its module scope,
 // and playwright.endurance.config.ts throws there by design. A guard that dies reading a config is
 // worse than one that guesses.
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { isPlanOnly, startableSegments } from '../command-match.mjs';
 
@@ -25,21 +25,23 @@ function read(file) {
 }
 
 /**
- * The port a config's own server binds: 'live', 'offline', or null when it starts none of ours.
+ * The ports a config's own server binds: ['live'], ['offline'], or [] when it starts none of ours.
+ * A config that cannot be read (a path this cannot resolve) answers both: a missed busy port is
+ * the silent failure the guard exists to prevent, so not knowing never skips the check.
  *
  * The FIRST `--port ${livePort()}` or `--port ${devPort()}` decides: playwright.config.ts binds its
  * dev port, and names the live port only for the second server it starts when the suite runs on a
  * production build (CI). A config naming neither follows one import of another `*.config` file -
  * playwright.instrument.config.ts and measure.config.ts spread the live config's webServer.
  */
-export function configPort(root, config, hops = 1) {
+export function configPorts(root, config, hops = 1) {
   const file = isAbsolute(config) ? config : join(root, config);
   const text = read(file);
-  if (text === null) return null;
+  if (text === null) return ['offline', 'live'];
   const bound = /--port \$\{(livePort|devPort)\(\)\}/.exec(text);
-  if (bound) return bound[1] === 'livePort' ? 'live' : 'offline';
+  if (bound) return [bound[1] === 'livePort' ? 'live' : 'offline'];
   const base = /^import\s+\w+\s+from\s+['"](\.{1,2}\/[^'"]*\.config)(?:\.ts)?['"]/m.exec(text);
-  return base && hops > 0 ? configPort(root, join(dirname(file), `${base[1]}.ts`), hops - 1) : null;
+  return base && hops > 0 ? configPorts(root, join(dirname(file), `${base[1]}.ts`), hops - 1) : [];
 }
 
 /** Split one shell piece into words, keeping a quoted string as one word without its quotes. */
@@ -53,54 +55,65 @@ const PASS_THROUGH = /^(?:nohup|start|time|exec|do|then|else|if|while|until)$/i;
 const SHELL = /^(?:bash|sh|zsh|cmd|powershell|pwsh)$/i;
 const SHELL_PAYLOAD = /^(?:-c|-Command|\/c)$/i;
 
+/** The checkout's npm scripts; none when package.json is missing or mid-edit. */
+function packageScripts(root) {
+  try {
+    return JSON.parse(read(join(root, 'package.json')) ?? '{}').scripts ?? {};
+  } catch {
+    return {};
+  }
+}
+
 /** The config names a node script hands to the Playwright it spawns, read off its literal call. */
 function spawnedConfigs(text) {
   const out = [];
   for (const m of text.matchAll(/(?:playwright|cli\.js)['"],\s*['"]test['"],\s*([`'"])--config=([^\n]*?)\1/g)) {
     out.push(...[...m[2].matchAll(/[\w./-]+\.config\.ts/g)].map((n) => n[0]));
   }
+  // A spawn that names no config runs the default one (e2e-affected.mjs's suite run).
+  if (/(?:playwright|cli\.js)['"],\s*['"]test['"](?!,\s*[`'"]--config=)/.test(text)) out.push(DEFAULT_CONFIG);
   return out;
 }
 
 /**
- * The configs one invocation (already split into words) will run, or null when it starts no
+ * The configs one invocation (already split into words) will run, empty when it starts no
  * Playwright run. A node script whose spawn picks between configs answers with all of them.
  */
 function configsOfWords(words, root, depth) {
   let w = words;
   while (w.length && PASS_THROUGH.test(w[0])) w = w.slice(1);
-  if (w.length === 0) return null;
+  if (w.length === 0) return [];
   if (SHELL.test(w[0])) {
     const at = w.findIndex((t) => SHELL_PAYLOAD.test(t));
-    return at === -1 || at + 1 >= w.length ? null : configsOfCommand(w[at + 1], root, depth);
+    return at === -1 || at + 1 >= w.length ? [] : configsOfCommand(w[at + 1], root, depth);
   }
   if (w[0] === 'npx') w = w.slice(1);
   if (w[0] === 'playwright' && w[1] === 'test') {
+    // The last `--config` wins, as it does in Playwright's own option parser. A quote can trail
+    // the value when the splitter cut a `bash -c "..."` payload in two.
     const args = w.slice(2);
+    let config = DEFAULT_CONFIG;
     for (let i = 0; i < args.length; i += 1) {
-      const eq = /^(?:--config|-c)=(.+)$/.exec(args[i]);
-      // A quote can trail the value when the splitter cut a `bash -c "..."` payload in two.
-      if (eq) return [eq[1].replace(/['"]/g, '')];
-      if (/^(?:--config|-c)$/.test(args[i]) && args[i + 1]) return [args[i + 1].replace(/['"]/g, '')];
+      const joined = /^(?:--config=|-c=?)(.+)$/.exec(args[i]);
+      if (joined) config = joined[1];
+      else if (/^(?:--config|-c)$/.test(args[i]) && args[i + 1]) config = args[(i += 1)];
     }
-    return [DEFAULT_CONFIG];
+    return [config.replace(/['"]/g, '')];
   }
   if (/^(?:npm|pnpm|yarn)$/.test(w[0]) && depth > 0) {
     const rest = w[1] === 'run' ? w.slice(2) : w.slice(1);
-    const script = rest[0] && JSON.parse(read(join(root, 'package.json')) ?? '{}').scripts?.[rest[0]];
-    if (typeof script !== 'string') return null;
+    const script = rest[0] && packageScripts(root)[rest[0]];
+    if (typeof script !== 'string') return [];
     const args = rest.slice(1).filter((t) => t !== '--');
     return configsOfCommand([script, ...args].join(' '), root, depth - 1);
   }
   if (w[0] === 'node') {
     const file = w.slice(1).find((t) => !t.startsWith('-'));
-    if (!file || !/\.[cm]?js$/.test(file)) return null;
+    if (!file || !/\.[cm]?js$/.test(file)) return [];
     const path = isAbsolute(file) ? file : join(root, file);
-    if (relative(root, path).startsWith('..') || !existsSync(path)) return null;
-    const configs = spawnedConfigs(read(path) ?? '');
-    return configs.length ? configs : null;
+    return relative(root, path).startsWith('..') ? [] : spawnedConfigs(read(path) ?? '');
   }
-  return null;
+  return [];
 }
 
 function configsOfCommand(text, root, depth) {
@@ -109,7 +122,7 @@ function configsOfCommand(text, root, depth) {
   for (const piece of pieces) {
     const trimmed = piece.trim().replace(/^\(\s*/, '');
     if (!trimmed || isPlanOnly(trimmed)) continue;
-    configs.push(...(configsOfWords(shellWords(trimmed), root, depth) ?? []));
+    configs.push(...configsOfWords(shellWords(trimmed), root, depth));
   }
   return configs;
 }

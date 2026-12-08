@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
-import { configPort, e2eRunConfigs } from './e2e-port.mjs';
+import { configPorts, e2eRunConfigs } from './e2e-port.mjs';
 import { runHook } from './test-lib.mjs';
 
 const GUARD = new URL('./guard-command.mjs', import.meta.url);
@@ -124,10 +124,10 @@ test('every config on disk is judged by the port its own server binds', () => {
   for (const name of configs) {
     const text = readFileSync(join(ROOT, name), 'utf8');
     const live = (/livePort\(/.test(text) && !/devPort\(/.test(text)) || /from ['"][./]*playwright\.live\.config['"]/.test(text);
-    assert.equal(configPort(ROOT, name) === 'live', live, `${name} is judged against the wrong port`);
+    assert.equal(configPorts(ROOT, name).includes('live'), live, `${name} is judged against the wrong port`);
   }
-  for (const name of LIVE_CONFIGS) assert.equal(configPort(ROOT, name), 'live', name);
-  for (const name of ['playwright.config.ts', 'playwright.catalog.config.ts']) assert.equal(configPort(ROOT, name), 'offline', name);
+  for (const name of LIVE_CONFIGS) assert.deepEqual(configPorts(ROOT, name), ['live'], name);
+  for (const name of ['playwright.config.ts', 'playwright.catalog.config.ts']) assert.deepEqual(configPorts(ROOT, name), ['offline'], name);
 });
 
 test('the config is read where Playwright reads it, not anywhere in the text', () => {
@@ -136,6 +136,12 @@ test('the config is read where Playwright reads it, not anywhere in the text', (
   assert.deepEqual(e2eRunConfigs('grep -n "x\\|npx playwright test" f', ROOT), []);
   assert.deepEqual(e2eRunConfigs('npx playwright test --list --config=playwright.live.config.ts', ROOT), []);
   assert.deepEqual(e2eRunConfigs('npm run endurance:election', ROOT), ['playwright.endurance.config.ts']);
+  assert.deepEqual(e2eRunConfigs('npx playwright test -cplaywright.live.config.ts', ROOT), ['playwright.live.config.ts']);
+  // The last --config wins, as in Playwright.
+  assert.deepEqual(e2eRunConfigs('npm run test:e2e:live -- --config=playwright.config.ts', ROOT), ['playwright.config.ts']);
+  // A config this cannot read is checked against both ports rather than neither.
+  assert.deepEqual(configPorts(ROOT, '../elsewhere/playwright.live.config.ts'), ['offline', 'live']);
+  assert.deepEqual(configPorts(ROOT, 'playwright.production.config.ts'), []);
 });
 
 /** A port n with n + 1 free too, so DEV_PORT=n gives this test both ports to itself. */
@@ -179,11 +185,13 @@ test('a busy live port refuses the live-port runs, and a busy offline port the o
     'node scripts/editor-projects-qualification.mjs',
     'bash -c "npx playwright test --config=playwright.endurance.config.ts"',
   ];
+  // A config path this cannot read from the checkout is checked against both ports.
+  const unresolved = 'cd e2e && npx playwright test -c ../playwright.live.config.ts';
   const offlineRuns = ['npx playwright test e2e/a.spec.ts', 'npx playwright test e2e/a.spec.ts --grep "playwright.live.config"', 'npm run test:e2e:catalog'];
 
   const live = await listen(n + 1);
   try {
-    for (const command of liveRuns) assert.match(run(command).message, new RegExp(`listening on port ${n + 1} - the live e2e port`), command);
+    for (const command of [...liveRuns, unresolved]) assert.match(run(command).message, new RegExp(`listening on port ${n + 1} - the live e2e port`), command);
     for (const command of offlineRuns) assert.doesNotMatch(run(command).message, /already listening on port/, command);
   } finally {
     await new Promise((resolve) => live.close(resolve));
@@ -191,7 +199,7 @@ test('a busy live port refuses the live-port runs, and a busy offline port the o
 
   const offline = await listen(n);
   try {
-    for (const command of offlineRuns) assert.match(run(command).message, new RegExp(`listening on port ${n} - the offline e2e port`), command);
+    for (const command of [...offlineRuns, unresolved]) assert.match(run(command).message, new RegExp(`listening on port ${n} - the offline e2e port`), command);
     for (const command of liveRuns) assert.doesNotMatch(run(command).message, /already listening on port/, command);
   } finally {
     await new Promise((resolve) => offline.close(resolve));

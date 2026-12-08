@@ -35,7 +35,7 @@ import { mainPushRefusal } from './main-push.mjs';
 import { githubTextRefusal } from './github-text.mjs';
 import { isPortBusy } from '../port-probe.mjs';
 import { activeRuns, describeRuns } from '../e2e-runs.mjs';
-import { configPort, e2eRunConfigs } from './e2e-port.mjs';
+import { configPorts, e2eRunConfigs } from './e2e-port.mjs';
 import {
   branchCreations,
   endlessWait,
@@ -300,8 +300,9 @@ if (pushRefusal) deny(pushRefusal);
 //     The configs a Playwright run will load, resolved off the command (e2e-port.mjs). It also
 //     finds the npm and node spellings that spawn Playwright from a script, such as
 //     `npm run endurance:election` and `npm run qualify:editor-projects` (#2503): `invokesE2e`
-//     cannot see a child process, and those runs cost the same browsers as any suite.
-const e2eConfigs = e2eRunConfigs(command, targetRoot());
+//     cannot see a child process, and those runs cost the same browsers as any suite. Only a
+//     command that names a runner pays for resolving the checkout.
+const e2eConfigs = /\b(?:playwright|npm|pnpm|yarn|node)\b/.test(command) ? e2eRunConfigs(command, targetRoot()) : [];
 const spawnsE2e = invokesE2e(command) || e2eConfigs.length > 0;
 const namedBrowserWork = spawnsE2e || invokesSweep(command);
 if (namedBrowserWork || rememberedAsBrowser(jobsDir(), command)) {
@@ -342,7 +343,7 @@ if (spawnsE2e) {
   // checkout the run will happen in, not to whoever is asking. An explicit DEV_PORT in the
   // command beats the record, because it beats it at runtime too, and the live port is then its
   // odd neighbour (scripts/dev-port.mjs).
-  const ports = e2eConfigs.length ? new Set(e2eConfigs.map((config) => configPort(targetRoot(), config)).filter(Boolean)) : ['offline'];
+  const ports = e2eConfigs.length ? new Set(e2eConfigs.flatMap((config) => configPorts(targetRoot(), config))) : ['offline'];
   const record = await portsFor(targetRoot());
   const override = devPortOverride(command);
   for (const kind of ports) {
