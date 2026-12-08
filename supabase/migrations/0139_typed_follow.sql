@@ -1,4 +1,4 @@
--- live-path change: two new triggers (control_shows after a tree write, control_events after a command) write a typed update row for a typed graphic the page handed to the server; a new table production_typed_follows and new functions control_typed_follow_write, control_typed_follow_values, control_typed_follow_ready and production_typed_fits; no existing function, column, grant or policy changes
+-- live-path change: two new triggers (control_shows after a tree write, control_events after a command) write a typed update row for a typed graphic the page handed to the server; a new table production_typed_follows and new functions control_typed_follow_write, control_typed_follow_values, control_typed_follow_ready, production_typed_fits and production_typed_bounded; no existing function, column, grant or policy changes
 --
 -- THE SERVER FOLLOWS A TYPED OGRAF GRAPHIC ON AIR (#3085, the second option in #1760).
 --
@@ -35,7 +35,8 @@
 -- value at its path in the tree as it is (NEW.data, under the writer's row lock: never an older
 -- tree), when that path holds something. A value its node refuses writes nothing for that graphic,
 -- as the page refuses the whole send; unchanged values, or a typed member over 64 KiB, write
--- nothing. The refusal still shows on an open page (typedFollow.ts).
+-- nothing, and so do values past the reader's bounds (10000 values, 16 levels), as the page's
+-- `typedForSend` refuses them. The refusal still shows on an open page (typedFollow.ts).
 --
 -- THE CAPABILITY. The page checked at the command that every output it saw reads typed data. Here,
 -- a renderer report that has read past that command (its `seq`) without the typed state says an
@@ -48,7 +49,7 @@
 -- graphic does nothing but the lookup.
 --
 -- Revert: drop the triggers control_shows_typed_follow and control_events_typed_follow, then the
--- table and the four functions. Pages that probed true then send `follow` to a database that
+-- table and the five functions. Pages that probed true then send `follow` to a database that
 -- ignores it: such a graphic is followed by nobody until a page reloads (its probe then answers
 -- false and the page follows again).
 
@@ -138,10 +139,34 @@ end $$;
 revoke execute on function public.production_typed_fits(jsonb, jsonb, integer) from public, anon, authenticated;
 grant execute on function public.production_typed_fits(jsonb, jsonb, integer) to service_role;
 
+-- Whether a value keeps to the reader's bounds (`readJson` in model/ografTyped.ts, which the
+-- output reads an envelope through): at most 10000 values, and no object or list 16 levels below
+-- the top. Each fitting field alone can be within them while the values together are not.
+create or replace function public.production_typed_bounded(p_value jsonb)
+returns boolean language sql immutable set search_path = '' as $$
+  with recursive walk(v, d) as (
+    select p_value, 0
+    union all
+    select c.value, w.d + 1
+      from walk w
+      cross join lateral (
+        select e.value from jsonb_each(case when jsonb_typeof(w.v) = 'object' then w.v end) e
+        union all
+        select a.value from jsonb_array_elements(case when jsonb_typeof(w.v) = 'array' then w.v end) a
+      ) c
+     where w.d < 16
+  )
+  select count(*) <= 10000 and not coalesce(bool_or(jsonb_typeof(walk.v) in ('object', 'array') and walk.d >= 16), false)
+    from walk;
+$$;
+revoke execute on function public.production_typed_bounded(jsonb) from public, anon, authenticated;
+grant execute on function public.production_typed_bounded(jsonb) to service_role;
+
 -- ── 2. The envelope a follow sends, or null ────────────────────────────────────────────────────
 -- The twin of the page's `typedForSend` over the envelope on air (control/typedSend.ts): `p_msg` is
 -- the row that aired it, `p_bound` the graphic's bindings now (field -> path). Null: not a marked
--- values envelope, a bound value its node refuses, nothing changed, or over 64 KiB.
+-- values envelope, a bound value its node refuses, nothing changed, over 64 KiB, or past the
+-- reader's bounds.
 create or replace function public.control_typed_follow_values(p_msg jsonb, p_tree jsonb, p_bound jsonb)
 returns jsonb language plpgsql immutable set search_path = '' as $$
 declare
@@ -171,8 +196,10 @@ begin
   end loop;
   if v_values = v_env->'values' then return null; end if;
   v_env := jsonb_set(v_env, '{values}', v_values);
-  -- The page's TYPED_MAX_SEND_BYTES, measured on jsonb's text (a little longer than the page's).
+  -- The page's TYPED_MAX_SEND_BYTES, measured on jsonb's text (a little longer than the page's),
+  -- which also bounds the walk below; then the reader's own bounds.
   if octet_length(v_env::text) > 65536 then return null; end if;
+  if not public.production_typed_bounded(v_values) then return null; end if;
   return v_env;
 end $$;
 revoke execute on function public.control_typed_follow_values(jsonb, jsonb, jsonb) from public, anon, authenticated;
@@ -362,6 +389,7 @@ declare
   v_owner uuid;
   v_show uuid := gen_random_uuid();
   v_take jsonb := '{"t":"update","data":{},"typed":{"v":1,"kind":"values","standard":"c","schema":"s","values":{"f0":"Anna","f1":1}},"follow":{"v":1,"nodes":{"f1":{"type":"integer","minimum":0}}}}';
+  v_lists jsonb := '{"t":"update","data":{},"typed":{"v":1,"kind":"values","standard":"c","schema":"s","values":{}},"follow":{"v":1,"nodes":{"a":{"type":"array","items":{"type":"unsupported"}},"b":{"type":"array","items":{"type":"integer"}}}}}';
   v_id bigint;
   v_n integer;
   v_got jsonb;
@@ -408,6 +436,22 @@ begin
      or public.control_typed_follow_values(v_take, '{"m":{"s":-4}}', '{"f1":"m.s"}') is not null
      or public.control_typed_follow_values(v_take, '{"m":{"s":4}}', '{}') is not null then
     raise exception '0139 self-check failed: a follow that owes nothing wrote';
+  end if;
+  -- Bound values that each fit but break the reader's bounds together (`readJson`: 10000 values,
+  -- 16 levels) write nothing, as the page's `typedForSend` refuses them; at the bound they go.
+  if public.control_typed_follow_values(v_lists,
+       jsonb_build_object('a', (select jsonb_agg(0) from generate_series(1, 5000)), 'b', (select jsonb_agg(0) from generate_series(1, 5000))),
+       '{"a":"a","b":"b"}') is not null
+     or public.control_typed_follow_values(v_lists,
+       jsonb_build_object('a', '[[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]]'::jsonb), '{"a":"a"}') is not null then
+    raise exception '0139 self-check failed: a follow past the reader''s bounds wrote';
+  end if;
+  if public.control_typed_follow_values(v_lists,
+       jsonb_build_object('a', (select jsonb_agg(0) from generate_series(1, 4998)), 'b', (select jsonb_agg(0) from generate_series(1, 4998))),
+       '{"a":"a","b":"b"}') is null
+     or public.control_typed_follow_values(v_lists,
+       jsonb_build_object('a', '[[[[[[[[[[[[[[[0]]]]]]]]]]]]]]]'::jsonb), '{"a":"a"}') is null then
+    raise exception '0139 self-check failed: a follow at the reader''s bounds was refused';
   end if;
 
   -- (c) The grants: the probe is a client's, everything else is not.

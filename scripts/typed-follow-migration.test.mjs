@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import './lib/tsResolve.mjs';
 
-const { validateTyped } = await import('../src/model/ografTyped.ts');
+const { readJson, validateTyped, TYPED_MAX_VALUE_NODES, TYPED_MAX_DEPTH } = await import('../src/model/ografTyped.ts');
 const { classifyMigration } = await import('./db-push.mjs');
 
 const sql = readFileSync(new URL('../supabase/migrations/0139_typed_follow.sql', import.meta.url), 'utf8');
@@ -45,6 +45,25 @@ test('the server\'s value check answers as the page\'s validateTyped on every ca
     if (node.type === 'unsupported') continue;
     assert.notDeepEqual(validateTyped(node, value), [], `the page refuses ${JSON.stringify(value)} for ${JSON.stringify(node)}`);
   }
+});
+
+test('values past the reader\'s bounds write nothing, at the same edges the page\'s readJson draws', () => {
+  const values = definition('control_typed_follow_values');
+  assert.match(values, /if not public\.production_typed_bounded\(v_values\) then return null; end if;/);
+  const bounded = definition('production_typed_bounded');
+  assert.match(bounded, new RegExp(`count\\(\\*\\) <= ${TYPED_MAX_VALUE_NODES} and`));
+  assert.match(bounded, new RegExp(`walk\\.d >= ${TYPED_MAX_DEPTH}\\)`));
+  // The self-check's four cases, as the page reads them: two lists of 5000 and of 4998 beside each
+  // other, and a list nested 16 and 15 deep under one field.
+  const zeros = (n) => Array.from({ length: n }, () => 0);
+  const nested = (n) => Array.from({ length: n }).reduce((inner) => [inner], 0);
+  assert.ok(readJson({ a: zeros(5000), b: zeros(5000) }));
+  assert.equal(readJson({ a: zeros(4998), b: zeros(4998) }), null);
+  assert.ok(readJson({ a: nested(16) }));
+  assert.equal(readJson({ a: nested(15) }), null);
+  assert.match(sql, /generate_series\(1, 5000\)\), 'b', \(select jsonb_agg\(0\) from generate_series\(1, 5000\)\)/);
+  assert.match(sql, /generate_series\(1, 4998\)\), 'b', \(select jsonb_agg\(0\) from generate_series\(1, 4998\)\)/);
+  assert.ok(sql.includes(`'${JSON.stringify(nested(16))}'::jsonb`) && sql.includes(`'${JSON.stringify(nested(15))}'::jsonb`));
 });
 
 test('it reads typed air by the page\'s typedAfter rule, under the command head\'s lock, and follows only a marked values envelope', () => {
@@ -95,8 +114,8 @@ test('the triggers: after a write that moves the tree, and after a statement of 
 
 test('the grants: the probe is a client\'s, nothing else is, and the self-check says so', () => {
   assert.match(sql, /grant execute on function public\.control_typed_follow_ready\(\) to anon, authenticated, service_role;/);
-  for (const fn of ['production_typed_fits(jsonb, jsonb, integer)', 'control_typed_follow_values(jsonb, jsonb, jsonb)', 'control_typed_follow_write(uuid, jsonb)']) {
-    assert.match(sql, new RegExp(`revoke execute on function public\\.${fn.replace(/[()]/g, '\\$&')} from public, anon, authenticated;`));
+  for (const fn of ['production_typed_fits(jsonb, jsonb, integer)', 'production_typed_bounded(jsonb)', 'control_typed_follow_values(jsonb, jsonb, jsonb)', 'control_typed_follow_write(uuid, jsonb)']) {
+    assert.ok(sql.includes(`revoke execute on function public.${fn} from public, anon, authenticated;`), fn);
   }
   assert.match(sql, /revoke all on table public\.production_typed_follows from public, anon, authenticated;/);
   assert.match(sql, /0139 self-check failed: the grants are not as declared/);
