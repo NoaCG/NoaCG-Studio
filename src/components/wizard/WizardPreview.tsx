@@ -204,6 +204,16 @@ interface Props {
    * recognisably a credit roll until about twelve. ▶ Replay still plays it on any step.
    */
   rehearse?: boolean;
+  /**
+   * A STILL preview, for a phone (#3159). iPhone Safari gave up on the Fields step, the first
+   * step that mounts this preview. Measured at an iPhone viewport, the document never stopped:
+   * after its entrance the graphic's endless loops kept its clock at 60 frames a second, and
+   * every keystroke built a second document while the old one was held as the afterimage. So a
+   * still preview shows the settled on-air frame with the clock stopped (the `still` settle,
+   * preview/previewProtocol.ts), on every step, and keeps ONE document: a rebuild drops the old
+   * frame at once. ▶ Replay plays the motion, and the preview goes still again when it is over.
+   */
+  still?: boolean;
 }
 
 /**
@@ -238,6 +248,7 @@ export default function WizardPreview({
   onPickHover,
   onPick,
   rehearse = false,
+  still = false,
 }: Props) {
   // A surface that never asks for a highlight pays nothing: the rect channel is installed only
   // for one that does (the prop present at all, even as null, is the step saying so). The box
@@ -290,6 +301,9 @@ export default function WizardPreview({
   templateRef.current = template;
   const demoTextRef = useRef(demoText);
   demoTextRef.current = demoText;
+  // Read by the frame builder, which runs once per document and must not rebuild on a resize.
+  const stillRef = useRef(still);
+  stillRef.current = still;
   // Bumped every time a new srcdoc is actually committed — an onLoad's deferred play() checks
   // this before firing, so a stale timer from a document the debounce has since replaced can
   // never send a command to whatever the iframe went on to load next.
@@ -470,7 +484,8 @@ export default function WizardPreview({
    */
   const holdAfterimage = useCallback((outgoing: HTMLIFrameElement) => {
     const root = afterimageRootRef.current as (ShadowRoot & { moveBefore?: (node: Node, child: Node | null) => void }) | null;
-    if (!root || typeof root.moveBefore !== 'function' || root.firstChild) {
+    // A still preview keeps ONE document, so its outgoing frame goes at once (see `still`).
+    if (stillRef.current || !root || typeof root.moveBefore !== 'function' || root.firstChild) {
       outgoing.remove();
       return;
     }
@@ -572,19 +587,26 @@ export default function WizardPreview({
   }, [tracking, highlightSelector, boxSel, marksKey, drawIn, capIn, pickKey]);
   useEffect(trackSelector, [trackSelector]);
 
+  /** The settled on-air frame, with the document's clock stopped on a still preview. */
+  const settle = useCallback(() => {
+    postCmd({ cmd: 'settle', data: JSON.stringify(pushValues(templateRef.current)), ...(stillRef.current ? { still: true as const } : {}) });
+  }, [postCmd]);
+
   const playIn = useCallback(() => {
     clearDemo();
     postCmd({ cmd: 'play', data: JSON.stringify(pushValues(templateRef.current)) });
+    const { stopAt, replayAt } = demoCycleRef.current;
     if (demoOut) {
       // Show the exit too, then come back on air so the preview isn't left empty. The two
       // moments follow the graphic's OWN clock (demoCycleRef), never a fixed pair of numbers.
-      const { stopAt, replayAt } = demoCycleRef.current;
       demoTimers.current.push(
         window.setTimeout(() => postCmd({ cmd: 'stop' }), stopAt),
         window.setTimeout(() => postCmd({ cmd: 'play' }), replayAt),
       );
     }
-  }, [clearDemo, demoOut, postCmd]);
+    // A still preview goes still again once the motion asked for is over.
+    if (still) demoTimers.current.push(window.setTimeout(settle, demoOut ? replayAt + stopAt : stopAt));
+  }, [clearDemo, demoOut, postCmd, still, settle]);
 
   /**
    * The first frame after a rebuild: the graphic as it looks ON AIR.
@@ -600,13 +622,33 @@ export default function WizardPreview({
    * the motion rather than for the picture.
    */
   const showFirstFrame = useCallback(() => {
-    if (rehearse || !measured) { playIn(); return; }
+    // The Animation step is the reader asking for the motion, so even a still preview plays it
+    // there, and goes still again when it is over (playIn).
+    if (rehearse || (!still && !measured)) { playIn(); return; }
     clearDemo();
-    postCmd({ cmd: 'settle', data: JSON.stringify(pushValues(templateRef.current)) });
-  }, [rehearse, measured, playIn, clearDemo, postCmd]);
+    settle();
+  }, [still, rehearse, measured, playIn, clearDemo, settle]);
   showFirstFrameRef.current = showFirstFrame;
   trackSelectorRef.current = trackSelector;
   capInRef.current = capIn;
+
+  // A device turned between phone and desktop width: the document on the stage changes mode now
+  // rather than at its next rebuild.
+  const stillShown = useRef(still);
+  useEffect(() => {
+    if (stillShown.current === still) return;
+    stillShown.current = still;
+    showFirstFrame();
+  }, [still, showFirstFrame]);
+
+  // Arriving on the Animation step need not rebuild the document, and a still preview would then
+  // sit still on the one step that is about the motion: it plays once on arrival instead.
+  const rehearsing = useRef(rehearse);
+  useEffect(() => {
+    if (rehearsing.current === rehearse) return;
+    rehearsing.current = rehearse;
+    if (rehearse && stillRef.current) playIn();
+  }, [rehearse, playIn]);
 
   // Replay when the parent asks (e.g. animation preset changed but srcdoc identical).
   useEffect(() => {

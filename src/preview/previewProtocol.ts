@@ -87,7 +87,9 @@ export type PreviewCmd =
   | { cmd: 'update'; data: string }
   // `id` (playout adjustments): an identified settle or measure answers with the whole measurement
   // under that id (preview/settleGraphic.ts `measureGraphic`); without it, the plain box as before.
-  | { cmd: 'settle'; data: string; id?: number }
+  // `still` (#3159): park there with the document's clock stopped, until a play, stop, next or
+  // dispatch asks for motion. Only the wizard's phone preview sends it.
+  | { cmd: 'settle'; data: string; id?: number; still?: true }
   | { cmd: 'measure'; id?: number }
   // `at` carries the ControlMessage's own instant (see control/controlModel.ts): a graphic that
   // runs a clock anchors it to that rather than to its local Date.now(), so two renderers given

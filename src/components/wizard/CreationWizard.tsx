@@ -49,6 +49,7 @@ import FinishStep, {
 import { foreignFormatStated, importDroppedTemplate, isForeignGraphic } from './templateFile';
 import { useExportUi } from '../ExportWindow';
 import { useMarkLegibility } from './useMarkLegibility';
+import { useStillPreview } from './useStillPreview';
 import type { SpxTemplate } from '../../model/types';
 import { clearSpecDraft } from '../../model/generationSpec';
 import type { VideoProject } from '../../model/videoTypes';
@@ -155,6 +156,7 @@ export default function CreationWizard() {
   const applyTemplate = useTemplateStore((s) => s.applyTemplate);
 
   const isMobile = useIsMobile();
+  const stillPreview = useStillPreview();
   // THE WALK: one record, one reducer (shell/walkState.ts), every open, rewind, restore and close
   // one of its tested transitions. The brand in force and the kit acting are DERIVED from it.
   const [walk, dispatch] = useReducer(reduce, undefined, emptyWalk);
@@ -1340,6 +1342,7 @@ export default function CreationWizard() {
                 replayKey={replayKey}
                 demoOut={demoOut}
                 rehearse={onAnimationStep}
+                still={stillPreview}
                 demoText={mode === 'design' ? stretchDemo : null}
                 {...(stepId === 'map'
                   ? {
