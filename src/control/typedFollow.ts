@@ -38,6 +38,14 @@
 // older database) marks nothing and follows its own commands as above. An open page still says why
 // the newest tree cannot go to such a graphic (`refused`), and sends nothing.
 //
+// A RE-IMPORT WITH A NEW SCHEMA STOPS THE SERVER'S FOLLOW (#3278, migration 0143). The envelope a
+// marked command airs carries the content hash of the schema it was made for, and every publish
+// writes each graphic's declared hash on its panel entry (`typedSchema`). The server writes nothing
+// for an envelope made for another schema than the published one, as this page refuses it
+// ("made for another version", `typedValuesFault`) and says so. Neither writes until a new Take.
+// Between a re-import and its publish the server still follows against the declaration the outputs
+// render, and a Take made in that gap is not marked (`drift`): it is this page's, as before #3085.
+//
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
 //
@@ -159,6 +167,11 @@ export interface TypedMarkFacts {
   /** The page's tree holds an operator's write the server has not answered: a Take made from it
    *  stays the page's, or the server would put the older tree back at once. */
   optimistic: boolean;
+  /** Publishing now would change what the outputs render (a graphic re-imported or edited since the
+   *  publish, components/home/usePublishDrift.ts): the server checks a follow against the published
+   *  declaration (migration 0143), which may not be this page's yet, so a Take made meanwhile stays
+   *  the page's. Its next send after the publish hands it over. */
+  drift: boolean;
   declared: DeclaredRead;
 }
 
@@ -166,7 +179,7 @@ export interface TypedMarkFacts {
  *  follow's own sends carry it too, so a graphic the page took before the probe answered is handed
  *  to the server at its next send. */
 export function serverFollowMark(facts: TypedMarkFacts): TypedFollowMark | null {
-  return facts.published && facts.serverFollows && !facts.optimistic ? typedFollowMark(facts.declared) : null;
+  return facts.published && facts.serverFollows && !facts.optimistic && !facts.drift ? typedFollowMark(facts.declared) : null;
 }
 
 /** A Take's or an Update's typed send with the server's mark when the server takes its follow, or
