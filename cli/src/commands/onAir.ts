@@ -33,9 +33,9 @@ function outputStep(player?: Player): string {
     case 'browser':
       return `For a browser: ${COPY}, then open that link in the browser window you show.`;
     case 'casparcg':
-      return 'For CasparCG: start NoaCG Bridge (`noacg bridge`, or the NoaCG Bridge app), then open the playout status in the production\'s header, switch on CasparCG via Bridge and set your server in Playout settings.';
+      return 'For CasparCG: start NoaCG Bridge (`noacg bridge`, or the NoaCG Bridge app), then open the playout status in the production\'s header, switch on CasparCG via Bridge, press Pair if it asks, set your server in Playout settings, and press Load on CasparCG in the header.';
     default:
-      return `Add the output for your player: for OBS, vMix or a browser, ${COPY} and use it as a Browser source in OBS, a Web Browser input in vMix or a page in a browser; for CasparCG, start NoaCG Bridge (\`noacg bridge\`) and switch on CasparCG via Bridge in the same panel.`;
+      return `Add the output for your player: for OBS, vMix or a browser, ${COPY} and use it as a Browser source in OBS, a Web Browser input in vMix or a page in a browser; for CasparCG, start NoaCG Bridge (\`noacg bridge\`), switch on CasparCG via Bridge in the same panel, and press Load on CasparCG in the header.`;
   }
 }
 

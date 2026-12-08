@@ -1466,9 +1466,9 @@ test('a saved production says how to go on air: for the named player, or every r
   const { parsePlayer } = await import('../dist/commands/onAir.js');
   const COPY = "open the playout status in the production's header and copy the Browser source link";
   const cases = [
-    [undefined, `Add the output for your player: for OBS, vMix or a browser, ${COPY} and use it as a Browser source in OBS, a Web Browser input in vMix or a page in a browser; for CasparCG, start NoaCG Bridge (\`noacg bridge\`) and switch on CasparCG via Bridge in the same panel.`],
+    [undefined, `Add the output for your player: for OBS, vMix or a browser, ${COPY} and use it as a Browser source in OBS, a Web Browser input in vMix or a page in a browser; for CasparCG, start NoaCG Bridge (\`noacg bridge\`), switch on CasparCG via Bridge in the same panel, and press Load on CasparCG in the header.`],
     ['obs', `For OBS: ${COPY}, then add a Browser source with that link in your scene.`],
-    ['casparcg', "For CasparCG: start NoaCG Bridge (`noacg bridge`, or the NoaCG Bridge app), then open the playout status in the production's header, switch on CasparCG via Bridge and set your server in Playout settings."],
+    ['casparcg', "For CasparCG: start NoaCG Bridge (`noacg bridge`, or the NoaCG Bridge app), then open the playout status in the production's header, switch on CasparCG via Bridge, press Pair if it asks, set your server in Playout settings, and press Load on CasparCG in the header."],
   ];
   for (const [player, output] of cases) {
     const d = await productionDeployment();

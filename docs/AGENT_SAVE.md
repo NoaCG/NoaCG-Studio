@@ -434,7 +434,8 @@ graphic's field defaults, then a default row for any graphic the rundown never n
 personal production of the key's account, unpublished: no slug, nothing on air.
 
 **The steps to air.** A production that is all there comes back with `nextSteps`
-(`cli/src/commands/onAir.ts`): open the link, Publish, add the output for the player, Take.
+(`cli/src/commands/onAir.ts`): open the link, Publish, add the output for the player (for CasparCG, ending with Load on CasparCG, since only a
+first Publish with CasparCG already on loads the slot), Take.
 `--player obs|vmix|browser|casparcg` names the player and its output; without it, and in the MCP
 tool, whose schema has no room for it, the steps name every route. The terminal and the MCP tool print them with the sentence that
 nothing is published or on air until the operator does that. The CLI never runs them.
