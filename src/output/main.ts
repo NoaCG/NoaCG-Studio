@@ -70,6 +70,7 @@ import {
 } from '../control/outputRecovery';
 import { SEQ_TAIL_PAGE, supersededAnimations } from '../control/seqFollow';
 import { airWhenSettled } from './catchUp';
+import { CATCH_UP_GRACE_MS, createCatchUp } from './inSync';
 import { answersPing, pingDelay, type PingAck } from '../control/prepareLive';
 import { createPreparer } from './prepare';
 import { createCheckin, outputProgram, outputSessionId, watchHost } from './checkin';
@@ -2136,14 +2137,17 @@ async function boot(): Promise<void> {
     // on `seq-<show>`, which is this renderer's log road here. Presence stays on its own topic, so
     // nothing about Presence (a rate limit that closes its channel) can touch this road.
     dbg('commands', 'numbered log (the fast road is not needed)');
-    const CATCH_UP_GRACE_MS = 5_000;
-    let catchUpTimer: ReturnType<typeof setTimeout> | null = null;
+    const catchUp = createCatchUp(CATCH_UP_GRACE_MS, () => {
+      catchingUp = catchUp.catchingUp;
+      readyChanged();
+    });
     following = true;
     followSeqLog({
       showId: resolved.id,
       from: lastAppliedSeq,
       epoch: followEpoch,
       tail: async (after, epoch) => {
+        catchUp.reading();
         const tail = await untilAnswered(() => controlOutputTailSeq(outputSlug, after, epoch), { limit: 5 });
         // An empty read reached the log's end, and the follow hands an empty refill to no one.
         if (tail.ok && !tail.value.reset && tail.value.rows.length === 0) markHeld(gap.emptyRead());
@@ -2170,22 +2174,9 @@ async function boot(): Promise<void> {
       onHole: () => live.hole(),
       // What is on air, as the log says, for Prepare for Live's "nothing on air here" (./prepare.ts).
       onHead: (head) => noteHead(head.graphics),
-      // IN SYNC (READY's guarantee 6, R8): the follower is busy while it holds rows behind a gap or
-      // reads the tail. That is normal for a moment after every reorder; held for longer than
-      // CATCH_UP_GRACE_MS it means this output is not showing what the log says yet.
-      onBusy: (busy) => {
-        if (catchUpTimer) clearTimeout(catchUpTimer);
-        catchUpTimer = null;
-        if (busy) {
-          catchUpTimer = setTimeout(() => {
-            catchingUp = true;
-            readyChanged();
-          }, CATCH_UP_GRACE_MS);
-        } else if (catchingUp) {
-          catchingUp = false;
-          readyChanged();
-        }
-      },
+      // IN SYNC (READY's guarantee 6, R8): in sync only once a read has reached the end (./inSync.ts).
+      onBusy: catchUp.busy,
+      onLevel: catchUp.level,
       // REPUBLISHED under the same address (unpublish + publish keeps the id and the slugs): a new
       // log numbered from 1, so no baseline this renderer holds means anything in it, and every
       // graphic that carries something reports again, in the new log, within the forced spread
