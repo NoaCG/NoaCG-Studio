@@ -27,7 +27,7 @@ import { closeBrowser } from './browser.js';
 import { cliVersion, noacgUrl } from './config.js';
 import { describeInspection } from './commands/inspect.js';
 import { docTopics, readDoc } from './commands/docs.js';
-import { scaffoldRequestFrom } from './commands/scaffold.js';
+import { fieldListNotes, scaffoldRequestFrom } from './commands/scaffold.js';
 import { describePack, makePack, rundownFrom, shareProblem } from './commands/pack.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
 import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } from './commands/validate.js';
@@ -52,7 +52,7 @@ const ARGUMENTS = {
   out: arg(z.string(), 'new dir (scaffold) or .noacgpack.json (pack)'),
   type: arg(z.string(), 'a type id (see types)'),
   design: arg(z.string(), 'a design id, or "neutral"'),
-  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select as Label:select=a|b|c'),
+  fields: arg(z.string(), 'typeless: "Label:kind[=value],..."; kinds text|lines|number|color|select|toggle|image|hidden; select as Label:select=a|b|c; comma in a value: \\,'),
   name: arg(z.string(), 'graphic/production name'),
   values: arg(z.record(z.string(), z.string()), 'initial field values'),
   palette: arg(z.string()),
@@ -191,7 +191,8 @@ async function scaffold(input: Input): Promise<Result> {
   const args = parseArgs(argv);
   if (!(await isEmptyDir(out))) return refuse(`${out} is not empty - scaffold into a new directory.`);
   const b = await bridge();
-  const { template, notes } = await b.scaffold(scaffoldRequestFrom(args));
+  const { template, notes: bridgeNotes } = await b.scaffold(scaffoldRequestFrom(args));
+  const notes = [...(input.fields ? fieldListNotes(input.fields) : []), ...bridgeNotes];
   const files = await unzipTo(await b.exportPackage(template), out);
   return { content: text(`Scaffolded "${template.name}" (${template.type}) into ${path.resolve(out)}\n\n${notes.map((n) => `- ${n}`).join('\n')}\n\nFiles:\n${files.map((f) => `  ${f}`).join('\n')}`) };
 }

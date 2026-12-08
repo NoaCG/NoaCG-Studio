@@ -86,6 +86,17 @@ export function fixtureLogo(polarity: 'bright' | 'dark'): string {
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
 }
 
+/** A stand-in photo for an image field nobody filled: a mid-tone square with a dark head and
+ *  shoulders and a light rim, so it reads on the video ground and the light one alike. */
+export function fixturePhoto(): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="#7d8fa6"/><circle cx="200" cy="160" r="78" fill="#1d2633"/><path d="M60 400 C70 290 130 250 200 250 C270 250 330 290 340 400 Z" fill="#1d2633"/><rect x="6" y="6" width="388" height="388" fill="none" stroke="#f2f4f7" stroke-width="12"/></svg>`;
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+}
+
+/** A filelist field that holds a picture: no extension named, or an image one. A filelist can
+ *  also list video or audio, which a picture would break rather than fill. */
+const PICTURE_EXTENSION = /^(?:\s*\.?(?:png|jpe?g|gif|webp|svg|avif)\s*[,|]?)*$/i;
+
 /** `value` grown to `factor` times its length, and to at least `min` characters, by repeating its
  *  words, ending on a whole word. */
 export function longer(value: string, factor = LONG_FACTOR, min = 0): string {
@@ -202,8 +213,11 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   }
   // An image field nobody filled (a guest photo, a sponsor logo) would be empty in every frame,
   // so the look with a picture was never shown (issue #769, the lower-third trial). The long set
-  // shows the test picture there; the empty set keeps the look without one.
-  for (const key of imageKeys) if (!long[key]) long[key] = fixtureLogo('bright');
+  // shows a stand-in photo there; the empty set keeps the look without one.
+  for (const key of imageKeys) {
+    if (long[key] || stress[key] !== undefined || !PICTURE_EXTENSION.test(byKey.get(key)?.extension ?? '')) continue;
+    long[key] = fixturePhoto();
+  }
   const empty = { ...sample };
   for (const key of [...textKeys.slice(1), ...imageKeys]) empty[key] = '';
   const valueSets: Record<string, Record<string, string>> = { sample, long, empty };

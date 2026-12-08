@@ -214,7 +214,7 @@ export type MachineState = { groups: Record<string, string> } & Record<string, u
  *  entrance or a state transition to land, which is what an operator waits for before the next press. */
 const STEP_MS = 1500;
 
-/** `4s`, `1.5s`, `1500ms`, `1500`, `2m`, `1:30`. */
+/** `4s`, `1.5s`, `1500ms`, `2m`, `1:30`, or a bare `0`; any other bare number is refused. */
 export function parseDuration(text: string, flag: string): number {
   const s = text.trim().toLowerCase();
   let m = /^(\d+):([0-5]\d)$/.exec(s);

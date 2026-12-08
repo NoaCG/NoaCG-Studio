@@ -170,9 +170,14 @@ async function main(): Promise<number> {
   // that as an unhandled EPIPE with a stack trace and stops mid-command, which can leave validate's
   // regenerated files half written. The rest of the output has nowhere to go, so drop it and let
   // the command finish (issue #769). The MCP server's stdout is its transport, and its own.
-  if (name !== 'mcp') process.stdout.on('error', (e: NodeJS.ErrnoException) => {
-    if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_DESTROYED') throw e;
-  });
+  // `2>&1 | head` closes stderr the same way.
+  if (name !== 'mcp') {
+    for (const stream of [process.stdout, process.stderr]) {
+      stream.on('error', (e: NodeJS.ErrnoException) => {
+        if (e.code !== 'EPIPE' && e.code !== 'ERR_STREAM_DESTROYED') throw e;
+      });
+    }
+  }
   try {
     return await command(args, out);
   } catch (e) {

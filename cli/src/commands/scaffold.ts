@@ -32,7 +32,7 @@ export function fieldListNotes(spec: string): string[] {
   const notes: string[] = [];
   for (let i = 1; i < items.length; i++) {
     const prev = /^([^:=]+)(?::[a-z]+)?=(.*)$/.exec(items[i - 1]);
-    if (!prev || items[i].includes(':')) continue;
+    if (!prev || /[:=]/.test(items[i])) continue;
     notes.push(
       `"${items[i]}" is a new text field. If it belongs to ${prev[1].trim()}'s value ("${prev[2]}, ${items[i]}"), write the comma as \\, in --fields.`,
     );

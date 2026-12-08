@@ -1974,6 +1974,11 @@ test('a reader that closes stdout early ends the command quietly, not with an EP
   const code = await new Promise((resolve) => child.on('close', resolve));
   assert.equal(stderr, '');
   assert.equal(code, 0);
+  // `2>&1 | head` closes stderr too: a refusal written there must not crash either.
+  const both = spawn(process.execPath, [cli, 'docs', 'no-such-topic'], { stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, NOACG_URL: 'http://127.0.0.1:1' } });
+  both.stdout.destroy();
+  both.stderr.destroy();
+  assert.equal(await new Promise((resolve) => both.on('close', resolve)), 2, 'the usage error keeps its exit code, with no crash');
 });
 
 test('--fields: a comma inside a value is written \\, and a split that may be one is named (#769)', () => {
@@ -1984,8 +1989,9 @@ test('--fields: a comma inside a value is written \\, and a split that may be on
   assert.deepEqual(fieldListNotes(spec), []);
   const [note] = fieldListNotes('Role:text=Urban Economist, Northfield University,Photo:image');
   assert.match(note, /"Northfield University" is a new text field\. If it belongs to Role's value \("Urban Economist, Northfield University"\), write the comma as \\,/);
-  // The documented kindless shorthand still makes a field.
+  // The documented kindless shorthand still makes a field, and one with its own value is no split.
   assert.deepEqual(parseFieldList('Artist:text=Anna, Song').map((f) => f.label), ['Artist', 'Song']);
+  assert.deepEqual(fieldListNotes('Artist:text=Anna,Song=Hello'), []);
 });
 
 test('--background takes the light and busy grounds coverage names its frames by (#769)', async () => {
@@ -2022,5 +2028,5 @@ test('validate names the line behind an engine requirement, not only the engines
     ],
   });
   const why = text.split('\n').filter((l) => l.includes('inset'));
-  assert.deepEqual(why, ['           inset (Chromium 87), css line 42: inset: 0;'], 'each cause once, under the headline');
+  assert.deepEqual(why, ['           inset (Chromium 87) in the CSS: inset: 0;'], 'each cause once, under the headline');
 });

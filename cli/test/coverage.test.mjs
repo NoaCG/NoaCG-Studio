@@ -26,7 +26,7 @@ import { promisify } from 'node:util';
 import { test } from 'node:test';
 
 import { canonicalJson, sourceDigest } from '../dist/digest.js';
-import { coveragePlan, fixtureLogo, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MOST_ITEMS, mapStress, settlesOwnState, sidesOf, STRIP_MS } from '../dist/coverage.js';
+import { coveragePlan, fixtureLogo, fixturePhoto, frameFile, fullest, LATER_MS, LONG_LABEL_MIN, longer, MOST_ITEMS, mapStress, settlesOwnState, sidesOf, STRIP_MS } from '../dist/coverage.js';
 import { zipPathFor } from '../dist/commands/record.js';
 import { earlierFrames, REVIEW_FORMAT, reviewFor, reviewProblems, reviewSummary, verdictState } from '../dist/review.js';
 
@@ -155,9 +155,14 @@ test('an image field with no picture of its own shows the test picture in the lo
   // A guest lower third's photo field starts empty, and coverage showed it empty in every frame.
   const fields = [{ field: 'f0', ftype: 'textfield', title: 'Name', value: 'Sam Reyes' }, { field: 'f1', ftype: 'filelist', title: 'Photo', value: '' }];
   const plan = coveragePlan({ fields, defaults: defaultsOf(fields), buttons: [], stepCount: 1 });
-  assert.equal(plan.valueSets.long.f1, fixtureLogo('bright'));
+  assert.equal(plan.valueSets.long.f1, fixturePhoto());
   assert.equal(plan.valueSets.sample.f1, '', 'the sample is the package as authored');
   assert.equal(plan.valueSets.empty.f1, '', 'and the empty set shows the look without a picture');
+  // A filelist for video stays empty, and so does a field the brief left empty on purpose.
+  const media = [{ ...fields[1], extension: 'mp4' }, { field: 'f2', ftype: 'filelist', title: 'Logo', value: '', extension: 'png' }];
+  const other = coveragePlan({ fields: media, defaults: defaultsOf(media), buttons: [], stepCount: 1, stress: { f2: '' } });
+  assert.equal(other.valueSets.long.f1, '');
+  assert.equal(other.valueSets.long.f2, '');
 });
 
 test('a list is shot at its most items too, a decimal leader first (#1251)', () => {

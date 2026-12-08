@@ -35,10 +35,12 @@ export function describeValidation(v: BridgeValidation): string {
   const seen = new Set<string>();
   for (const r of v.engines ?? []) {
     for (const f of r.missing ?? []) {
-      const key = `${f.feature.where}:${f.line}:${f.feature.label}`;
+      // The line as written, not its number: the scan reads the stylesheet and the html's inline
+      // <style> as one text (and the scripts likewise), so a number can point past the file's end.
+      const key = `${f.feature.label}:${f.source}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      lines.push(`           ${f.feature.label} (Chromium ${f.feature.since}), ${f.feature.where} line ${f.line}: ${f.source.slice(0, 80)}`);
+      lines.push(`           ${f.feature.label} (Chromium ${f.feature.since}) in the ${f.feature.where === 'js' ? 'script' : 'CSS'}: ${f.source.slice(0, 80)}`);
     }
   }
   if (v.benchSkipped) lines.push(`Bench:     skipped - ${v.benchSkipped}`);

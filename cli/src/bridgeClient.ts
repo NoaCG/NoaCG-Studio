@@ -56,7 +56,7 @@ export interface SpxTemplate {
   html: string;
   css: string;
   js: string;
-  fields: Array<{ field: string; ftype: string; title: string; value: string; items?: Array<{ text: string; value: string }> }>;
+  fields: Array<{ field: string; ftype: string; title: string; value: string; extension?: string; items?: Array<{ text: string; value: string }> }>;
   settings: Record<string, string>;
   assets: Array<{ path: string; data: string }>;
   layers: unknown[];
