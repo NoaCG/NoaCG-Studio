@@ -43,9 +43,10 @@
 // writes each graphic's declared hash on its panel entry (`typedSchema`). The server writes nothing
 // for an envelope made for another schema than the published one, as this page refuses it
 // ("made for another version", `typedValuesFault`) and says so. Neither writes until a new Take.
-// Between a re-import and its publish the server still follows against the declaration the outputs
-// render. A Take made in that gap carries an envelope of the new schema, which the outputs do not
-// render yet: the server writes nothing for it until the publish lands (#3287).
+// So a Take is marked only when the published panel names this page's declared schema for that
+// graphic (`schemaPublished`, #3287; control/publishedSchemas.ts holds the panel the page knows). A
+// Take made between a re-import and its publish, or before the page has read the newest publication,
+// is this page's to follow; its next send after that hands it over.
 //
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
@@ -168,6 +169,9 @@ export interface TypedMarkFacts {
   /** The page's tree holds an operator's write the server has not answered: a Take made from it
    *  stays the page's, or the server would put the older tree back at once. */
   optimistic: boolean;
+  /** The published panel names this declaration's schema for the graphic (`schemaPublished`): the
+   *  server checks a follow against it (migration 0143) and writes nothing for another. */
+  schemaPublished: boolean;
   declared: DeclaredRead;
 }
 
@@ -175,7 +179,7 @@ export interface TypedMarkFacts {
  *  follow's own sends carry it too, so a graphic the page took before the probe answered is handed
  *  to the server at its next send. */
 export function serverFollowMark(facts: TypedMarkFacts): TypedFollowMark | null {
-  return facts.published && facts.serverFollows && !facts.optimistic ? typedFollowMark(facts.declared) : null;
+  return facts.published && facts.serverFollows && !facts.optimistic && facts.schemaPublished ? typedFollowMark(facts.declared) : null;
 }
 
 /** A Take's or an Update's typed send with the server's mark when the server takes its follow, or

@@ -445,6 +445,16 @@ export async function publishedPanelEntries(sb: NonNullable<Awaited<ReturnType<t
   return readPanel((whole.data as { panel?: unknown } | null)?.panel);
 }
 
+/** The published panel with the version it belongs to, or null with no backend or no published
+ *  row: what the production page's typed follow checks its mark against
+ *  (control/publishedSchemas.ts). */
+export async function readPublishedPanel(showId: string): Promise<{ ver: PayloadVersion | null; panel: PanelGraphicSpec[] } | null> {
+  const sb = await getSupabase();
+  if (!sb) return null;
+  const read = await readPublishedWhole(sb, showId);
+  return read ? { ver: readPayloadVersion(read.ver), panel: readPanel(read.panel) } : null;
+}
+
 /** Normalize a stored panel row to the current shape (additive fields defaulted, never a crash). */
 export function readPanel(panel: unknown): PanelGraphicSpec[] {
   if (!Array.isArray(panel)) return [];
