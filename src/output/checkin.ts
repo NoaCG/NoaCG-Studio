@@ -13,8 +13,9 @@
 //
 // NOTHING HERE MAY REACH THE PICTURE. Every read of the host is guarded, an OBS that does not
 // answer is given OBS_ANSWER_MS and then reported as unknown, and a beat never throws. On a server
-// without the new function the page calls control_output_seen as before, for the rest of its life;
-// when the new call fails for another reason, that one beat falls back to it.
+// without the new function the page calls control_output_seen as before and asks for the new one
+// again once an hour, so a page that loaded before the migration finds it without a reload; when
+// the new call fails for another reason, that one beat falls back to the old heartbeat.
 //
 // Pure: the host, the timers and the calls come in through arguments (scripts/output-checkin.test.mjs).
 // Old CEF: CasparCG 2.3 runs this in Chromium 71, which has no crypto.randomUUID.
@@ -224,15 +225,22 @@ export interface CheckinIo {
   seen(): Promise<void>;
 }
 
+/** Beats between two tries of the new call on a server that has no such function: an hour. */
+export const ABSENT_RETRY_BEATS = 60;
+
 /** One beat: the check-in, or the old heartbeat where the server has none. Never throws. */
 export function createCheckin(io: CheckinIo): () => Promise<void> {
-  let absent = false;
+  /** Beats still to send as the old heartbeat before the new call is tried again. */
+  let oldBeats = 0;
   return async () => {
     try {
-      if (absent) return await io.seen();
+      if (oldBeats > 0) {
+        oldBeats -= 1;
+        return await io.seen();
+      }
       const answer = await io.checkin(await io.info());
       if (answer === 'ok') return;
-      if (answer === 'absent') absent = true;
+      if (answer === 'absent') oldBeats = ABSENT_RETRY_BEATS - 1;
       await io.seen();
     } catch {
       // a beat that fails is a beat missed, as it always was

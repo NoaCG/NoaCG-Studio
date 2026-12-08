@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { OBS_ANSWER_MS, createCheckin, outputProgram, outputSessionId, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
+const { ABSENT_RETRY_BEATS, OBS_ANSWER_MS, createCheckin, outputProgram, outputSessionId, uuidFrom, watchHost } = await import('../src/output/checkin.ts');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const OBS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/150.0.7871.287 OBS/33.0.3 Safari/537.36';
@@ -134,17 +134,31 @@ test('a beat is one call: the check-in, and nothing else while it is answered', 
   assert.deepEqual(calls, [['checkin', INFO], ['checkin', INFO]]);
 });
 
-test('a server without the function gets the old heartbeat, from then on and only that', async () => {
+test('a server without the function gets the old heartbeat, and is asked again once an hour', async () => {
   const calls = [];
+  let server = 'absent';
   const beat = createCheckin({
     info: async () => INFO,
-    checkin: async () => { calls.push('checkin'); return 'absent'; },
+    checkin: async () => { calls.push('checkin'); return server; },
     seen: async () => { calls.push('seen'); },
   });
   await beat();
   await beat();
   await beat();
   assert.deepEqual(calls, ['checkin', 'seen', 'seen', 'seen']);
+  // Every beat of the hour is one request, the old one; the next asks for the new call again.
+  for (let i = 3; i < ABSENT_RETRY_BEATS; i++) await beat();
+  assert.equal(calls.filter((c) => c === 'checkin').length, 1);
+  assert.equal(calls.length, ABSENT_RETRY_BEATS + 1);
+  await beat();
+  assert.deepEqual(calls.slice(-2), ['checkin', 'seen']);
+  // The migration lands: the page finds the function without a reload and stays on it.
+  for (let i = 1; i < ABSENT_RETRY_BEATS; i++) await beat();
+  server = 'ok';
+  calls.length = 0;
+  await beat();
+  await beat();
+  assert.deepEqual(calls, ['checkin', 'checkin']);
 });
 
 test('a check-in that fails falls back for that beat and is tried again on the next', async () => {
