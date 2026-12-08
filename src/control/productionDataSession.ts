@@ -557,7 +557,10 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       // API answer is what this page holds, until the key reads as none: the Data is local then,
       // and is followed the same way (#3243), while the screen holds the local tree. A server tree
       // a press or lease answer brought is not the local one, and stays (#3238).
-      const follow = () => io.onStorage(() => void (part.get().treeRead || write(from, { liveData: io.loadLiveData(id) })));
+      const follow = () =>
+        io.onStorage(() => {
+          if (!part.get().treeRead) write(from, { liveData: io.loadLiveData(id) });
+        });
       let stopStorage = local ? follow() : () => {};
       // A read that could not tell (#3186: a session that did not refresh, a failed request) leaves
       // the key unknown and reads again; only a real answer, a key or none, settles the mode.
