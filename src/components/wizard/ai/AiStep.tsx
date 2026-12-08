@@ -79,7 +79,7 @@ import MiniPreview from '../MiniPreview';
 import SectionHead from '../SectionHead';
 import ProjectFormatPicker from '../../ProjectFormatPicker';
 import ViewingControls, { viewingSummary } from '../ViewingControls';
-import { carriedBrief, dropCarriedBrief, noteBrief, takeResumedBrief } from './briefCarry';
+import { carriedBrief, noteBrief, takeResumedBrief } from './briefCarry';
 import { resolveLegibility, type ProjectLegibility, type ResolvedLegibility } from '../../../model/designRules';
 import MoreControlPanel from './MoreControlPanel';
 import { GenerationRating } from '../../feedback/GenerationRating';
@@ -386,18 +386,13 @@ export default function AiStep({
   // (briefCarry.ts). Signed out, the note only refills the box: the agent route still comes
   // first. Back from the sign-in, the wizard brought the visitor here and the NoaCG agent they
   // had chosen opens with the brief in it and the cursor in the box. An example brief is not
-  // theirs, so it is not noted, and leaving the step without signing in forgets the note.
+  // theirs, so it is not noted.
   const [prompt, setPrompt] = useState(() => resumed ?? carriedBrief() ?? '');
   const examples = briefsForTier(liteMode, proMode);
   const promptIsExample = examples.some((e) => e.prompt === prompt);
   useEffect(() => {
     if (needsSignIn) noteBrief(promptIsExample ? '' : prompt);
   }, [needsSignIn, prompt, promptIsExample]);
-  const signedOutNow = useRef(needsSignIn);
-  signedOutNow.current = needsSignIn;
-  useEffect(() => () => {
-    if (signedOutNow.current) dropCarriedBrief();
-  }, []);
   useEffect(() => {
     if (!resumed) return;
     composerRef.current?.focus({ preventScroll: true });

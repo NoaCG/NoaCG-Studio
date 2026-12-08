@@ -20,7 +20,6 @@ import { BetaFeedbackButton } from '../feedback/BetaFeedback';
 import AuthStatus from '../auth/AuthStatus';
 import { useAuthState } from '../auth/useAuthState';
 import { decideResume } from './ai/briefCarry';
-import { libraryAccount } from '../../model/accountScope';
 import EntryStep from './steps/EntryStep';
 import {
   ImportStep,
@@ -174,10 +173,12 @@ export default function CreationWizard() {
   // visitor never goes back to. The page that loads signed in decides once (ai/briefCarry.ts):
   // standing fresh on Entry, it takes the wizard back to Create with AI and the step restores the
   // text; opened for a design link or a production, it leaves the walk alone. A page that was
-  // signed out never decides: its in-page sign-in runs on the signed-out library, and the reload
-  // onto the account's library that follows does. `decideResume` holds it to once per page.
+  // signed out never decides: its in-page sign-in is followed by the reload that does (the library
+  // is switched just BEFORE that reload, so it cannot tell the two pages apart).
   const auth = useAuthState();
-  const sessionKnown = auth.backendConfigured && auth.signedIn && libraryAccount() !== null;
+  const wasSignedOut = useRef(false);
+  if (auth.status === 'signed-out') wasSignedOut.current = true;
+  const sessionKnown = auth.backendConfigured && auth.signedIn && !wasSignedOut.current;
   const freshOnEntry = open && step === 0 && mode === 'template' && !contextProductionId;
   useEffect(() => {
     if (!sessionKnown) return;
