@@ -1,7 +1,7 @@
 // guards: src/model/rundownHistory.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rundownSlice, replaceRundown, sameRundown, RundownHistory, liveRundownRefusal, typedCueUnchanged, cueTextKey, draftSaveOvertaken } from '../src/model/rundownHistory.ts';
+import { rundownSlice, replaceRundown, sameRundown, sliceKey, RundownHistory, liveRundownRefusal, typedCueUnchanged, cueTextKey, draftSaveOvertaken } from '../src/model/rundownHistory.ts';
 const show = { id: 'p', version: 2, name: 'Keep this name', data: { score: 7 }, graphics: [{ id: 'g', name: 'Graphic', template: {} }], cues: [{ id: 'c', sourceId: 'g', label: 'First', values: { name: 'Ada' }, folderId: 'f' }], folders: [{ id: 'f', name: 'Guests', mode: 'manual', collapsed: true }] };
 test('inverse preserves metadata/collapse and restores exact source, cue, folder and value ids', () => {
   const before = rundownSlice(show), deleted = { ...show, cues: [], graphics: [], folders: [] };
@@ -95,4 +95,55 @@ test('a typed save is skipped only when later saves of its typing follow it with
   // The later save never reached the queue (its typing was dropped): this one stays as it is.
   assert.equal(draftSaveOvertaken(5, 1, 5), false);
   assert.equal(draftSaveOvertaken(5, 1, undefined), false);
+});
+
+test('sameRundown gives the verdict the ordered key comparison gave, on every field and every shape (#3189)', () => {
+  const base = {
+    cues: [
+      { id: 'a', sourceId: 'g', label: 'A', note: 'n', values: { name: 'one', score: '2' }, folderId: 'f', steps: [1, 2] },
+      { id: 'b', sourceId: 'i', label: 'B', values: {}, hidden: false, count: 0 },
+    ],
+    folders: [{ id: 'f', name: 'Guests', mode: 'manual' }],
+    graphics: [{ id: 'g', name: 'G', template: { html: '<p>', fields: [{ field: 'name', ftype: 'textfield', value: '' }] }, assets: [{ name: 'p.png', data: 'data:image/png;base64,AAAA' }], adjust: { x: 0.5, y: null } }],
+    playoutItems: [{ id: 'i', kind: 'clip', path: 'AMB', loop: true }],
+  };
+  const verdicts = [];
+  const check = (label, change, from = base) => {
+    const other = structuredClone(from);
+    change(other);
+    const was = sliceKey(from) === sliceKey(other);
+    assert.equal(sameRundown(from, other), was, label);
+    assert.equal(sameRundown(other, from), was, `${label}, reversed`);
+    verdicts.push(was);
+  };
+  // Every leaf the key writes, changed and removed: a field the comparison skipped turns this red.
+  const leaves = (value, path = []) => value && typeof value === 'object'
+    ? Object.entries(value).flatMap(([k, v]) => leaves(v, [...path, Array.isArray(value) ? Number(k) : k]))
+    : [path];
+  const at = (root, path) => path.slice(0, -1).reduce((v, k) => v[k], root);
+  for (const path of leaves(base)) {
+    check(`${path.join('.')} changed`, s => { const o = at(s, path), k = path.at(-1); o[k] = typeof o[k] === 'string' ? `${o[k]}x` : typeof o[k] === 'number' ? o[k] + 1 : typeof o[k] === 'boolean' ? !o[k] : 'set'; });
+    check(`${path.join('.')} to another type`, s => { const o = at(s, path), k = path.at(-1); o[k] = typeof o[k] === 'string' ? 1 : String(o[k]); });
+    check(`${path.join('.')} removed`, s => { const o = at(s, path), k = path.at(-1); Array.isArray(o) ? o.splice(k, 1) : delete o[k]; });
+  }
+  // Shapes the key writes alike or apart.
+  check('keys in another order', s => { s.cues[0] = Object.fromEntries(Object.entries(s.cues[0]).reverse()); });
+  check('an undefined member added', s => { s.cues[0].extra = undefined; });
+  check('a function member added', s => { s.cues[0].extra = () => 1; });
+  check('a member undefined instead of missing on both sides', s => { s.cues[1].note = undefined; });
+  check('a member null instead of missing', s => { s.cues[1].note = null; });
+  check('undefined instead of null in a member', s => { s.graphics[0].adjust.y = undefined; });
+  check('NaN instead of null', s => { s.graphics[0].adjust.y = NaN; });
+  check('Infinity instead of null', s => { s.graphics[0].adjust.y = Infinity; });
+  check('-0 instead of 0', s => { s.cues[1].count = -0; });
+  check('undefined instead of a number in an array', s => { s.cues[0].steps[0] = undefined; });
+  check('undefined and null in an array', s => { s.cues[0].steps = [null, 2]; });
+  check('a hole and null in an array', s => { s.cues[0].steps = [null, 2]; }, { ...base, cues: [{ ...base.cues[0], steps: Object.assign([], { 1: 2 }) }, base.cues[1]] });
+  check('an array instead of an object', s => { s.cues[1].values = []; });
+  check('an object with index keys instead of an array', s => { s.cues[0].steps = { 0: 1, 1: 2 }; });
+  check('a key added', s => { s.cues[1].values.name = 'two'; });
+  check('two cues swapped', s => { s.cues.reverse(); });
+  check('an empty object instead of a date', s => { s.cues[1].values = new Date(0); });
+  check('nothing changed', () => {});
+  assert.ok(verdicts.includes(true) && verdicts.includes(false), 'the cases hold both verdicts');
 });
