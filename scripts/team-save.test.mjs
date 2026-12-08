@@ -52,11 +52,13 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     // The send-time settle (live-publishing W2) is copy-settle.test.mjs's; nothing here differs in design.
     '../model/copySettle': settle,
     '../model/durableStore': { canAuthorAccount: () => true, libraryInUse: () => 'owner', commitDurableWrites: () => disk.promise },
-    '../model/teamOutbox': {
+    '../model/teamOutbox': env.outboxModule ?? {
       retainTeamEdit: (_owner, _id, edit) => {
         if (retainFails.left > 0) { retainFails.left -= 1; throw new Error('Browser storage is full.'); }
         retained = { ...edit, tab: 'this-tab' }; // as the real outbox stamps it
       },
+      // As the real outbox does once the takeover has landed: this tab holds it, and can give it back.
+      takeOverTeamEdit: async (_owner, _id, edit) => { retained = { ...edit, tab: 'this-tab' }; return () => { retained = edit; }; },
       pendingTeamEdits: () => retained ? { show: retained } : {},
       acknowledgeTeamEdit: (_owner, _id, sent) => { if (JSON.stringify(retained?.local) === JSON.stringify(sent)) retained = null; },
       forgetTeamEdit: () => { retained = null; },
@@ -518,7 +520,7 @@ function refreshHarness() {
     '../model/teamShowMerge': teamMerge,
     '../model/copySettle': { settleGraphics: (graphics) => ({ graphics, changed: false }) },
     '../model/durableStore': { canAuthorAccount: () => true, libraryInUse: () => 'owner', commitDurableWrites: async () => null },
-    '../model/teamOutbox': { retainTeamEdit: () => {}, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox, forgetTeamEdit: (_owner, id) => { delete outbox[id]; }, outboxTab: () => 'this-tab' },
+    '../model/teamOutbox': { retainTeamEdit: () => {}, takeOverTeamEdit: async (_owner, id, edit) => { outbox[id] = { ...edit, tab: 'this-tab' }; return () => { outbox[id] = edit; }; }, acknowledgeTeamEdit: () => {}, pendingTeamEdits: () => outbox, forgetTeamEdit: (_owner, id) => { delete outbox[id]; }, outboxTab: () => 'this-tab' },
   };
   const setup = `
     export function seedForTest(doc: Show) {
@@ -1188,7 +1190,7 @@ test('every edit the outbox keeps names the tab that wrote it, with or without c
   const outbox = {};
   vm.runInNewContext(compiled, { exports: outbox, crypto: { randomUUID: () => 'tab-1' }, require: (name) => {
     assert.equal(name, './durableStore');
-    return { libraryInUse: () => 'owner', durable: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) } };
+    return { libraryInUse: () => 'owner', lastDurableWrite: () => undefined, durable: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) } };
   } });
   const doc = { id: 'show', teamId: 'team', graphics: [] };
   outbox.retainTeamEdit('owner', 'show', { token: 't', base: doc, local: doc, teamId: 'team', updatedBy: null, tab: 'another' });
@@ -1233,26 +1235,42 @@ test('a tab that takes over a closed tab\'s edit names it its own at once, so a 
 // #3198: two tabs of one account editing one production shared one outbox slot, so the second
 // tab's edit replaced the first's, and the first's was lost if it closed before its save landed.
 // Each tab now keeps its own entry; an outbox an older build wrote is read and moved without loss.
-/** `stale`: each tab reads its own copy, which hears nothing of another tab's writes. */
-function outboxTabs(store = new Map(), { stale = false } = {}) {
+/** `stale`: each tab reads its own copy, which hears nothing of another tab's writes. `landLater`
+ *  (#3228): as IndexedDB does, a write lands after the tab goes on, in the order written, and says
+ *  so on the receipt `lastDurableWrite` hands back. */
+function outboxTabs(store = new Map(), { stale = false, landLater = false } = {}) {
+  /** Writes not yet landed, oldest first; `landLater: 'manual'` lands them only on `landAll()`. */
+  const queued = [];
+  const landAll = () => { while (queued.length) queued.shift()(); };
   const compiled = ts.transpileModule(readFileSync(new URL('../src/model/teamOutbox.ts', import.meta.url), 'utf8'),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const tab = (name) => {
     const outbox = {};
     const copy = new Map(store);
-    const durable = stale ? {
+    let last;
+    // As the browser store does: a rebase is applied to what the database holds when it lands.
+    const land = (key, value, rebase) => {
+      const stored = rebase ? rebase(store.get(key) ?? null).value : value;
+      store.set(key, stored);
+      copy.set(key, stored);
+    };
+    const durable = landLater ? {
       getItem: key => copy.get(key) ?? null,
-      // As the browser store does: a rebase is applied to what the database holds when it lands.
       setItem: (key, value, rebase) => {
-        const stored = rebase ? rebase(store.get(key) ?? null).value : value;
-        store.set(key, stored);
-        copy.set(key, stored);
+        copy.set(key, value);
+        last = { settled: new Promise(done => {
+          queued.push(() => { land(key, value, rebase); done(null); });
+          if (landLater !== 'manual') setImmediate(() => queued.shift()?.());
+        }) };
       },
+    } : stale ? {
+      getItem: key => copy.get(key) ?? null,
+      setItem: land,
     } : { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) };
-    vm.runInNewContext(compiled, { exports: outbox, crypto: { randomUUID: () => name }, require: () => ({ libraryInUse: () => 'owner', durable }) });
+    vm.runInNewContext(compiled, { exports: outbox, crypto: { randomUUID: () => name }, require: () => ({ libraryInUse: () => 'owner', lastDurableWrite: () => last, durable }) });
     return outbox;
   };
-  return { store, tab };
+  return { store, tab, landAll };
 }
 const outboxDoc = (name) => ({ id: 'show', teamId: 'team', name, graphics: [] });
 const outboxEdit = (name, extra = {}) => ({ token: 't', base: outboxDoc('Base'), local: outboxDoc(name), teamId: 'team', updatedBy: null, ...extra });
@@ -1417,4 +1435,101 @@ test('the team save checks compare a view of the record and give the verdict the
   check('NaN and Infinity in values', s => { s.graphics[0].adjust.y = NaN; s.graphics[0].adjust.x = Infinity; });
   check('nothing changed', () => {});
   assert.ok(verdicts.includes(true) && verdicts.includes(false), 'the cases hold both verdicts');
+});
+
+// #3228: two open tabs that both read while a closed tab's edit was being taken over both restored
+// it. The outbox kept one copy, but the tab whose takeover the store refused still marked the edit
+// dirty and sent it. A tab now restores another tab's edit only once its takeover has landed.
+function tabsSharingOutbox(names, { landLater = true } = {}) {
+  const { store, tab, landAll } = outboxTabs(new Map(), { landLater });
+  const base = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics: [] };
+  store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: {}, tabs: { show: {
+    closed: { token: 'base', base, local: { ...base, name: 'Left behind' }, teamId: 'team', updatedBy: 'owner', tab: 'closed' },
+  } } }));
+  const tabs = names.map(name => {
+    const timers = [];
+    const globals = {
+      setTimeout: (run, ms) => timers.push({ run, ms, live: true }),
+      clearTimeout: (id) => { if (timers[id - 1]) timers[id - 1].live = false; },
+      setInterval: () => 0, clearInterval: () => {},
+      BroadcastChannel: class { postMessage() {} close() {} },
+      AbortController,
+      window: { addEventListener: () => {}, removeEventListener: () => {} },
+      document: { visibilityState: 'hidden', addEventListener: () => {}, removeEventListener: () => {} },
+    };
+    const teams = { listMyTeams: async () => ({ teams: [], error: null }), listMyTeamMembers: async () => ({ members: [], error: null }) };
+    const heads = [{ id: 'show', team_id: 'team', updated_at: 'base', updated_by: 'owner' }];
+    const from = () => ({ select: () => ({ order: async () => ({ data: heads, error: null }) }) });
+    const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { start: true, globals, teams, from, outboxModule: tab(name) });
+    h.disk.resolve(null);
+    return { h, timers, name };
+  });
+  const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
+  /** Every save each tab has waiting goes now. */
+  const sendAll = async () => {
+    for (const { timers } of tabs) for (const timer of timers.filter(t => t.live && t.ms > 0)) { timer.live = false; timer.run(); }
+    await settle();
+  };
+  return { store, tabs, settle, sendAll, landAll };
+}
+
+test('of two tabs that read while one closed tab\'s edit is taken over, only one restores and sends it (#3228)', async () => {
+  const { store, tabs, settle, sendAll } = tabsSharingOutbox(['page', 'workspace']);
+  await settle();
+  const owed = tabs.filter(({ h }) => h.controller.teamEditOwed('show'));
+  assert.equal(owed.length, 1, 'one tab marks the edit dirty');
+  assert.equal(owed[0].h.local().name, 'Left behind');
+  await sendAll();
+  const sent = tabs.flatMap(({ h }) => h.requests).filter(args => args.p_doc?.name === 'Left behind');
+  assert.equal(sent.length, 1, 'and only that tab sends it');
+  assert.deepEqual(Object.keys(JSON.parse(store.get('spx-gfx-team-outbox')).tabs.show), [owed[0].name], 'the outbox names the tab that sends it');
+});
+
+test('a single open tab still restores and sends the edit a closed tab left (#3228)', async () => {
+  const { tabs, settle, sendAll } = tabsSharingOutbox(['page']);
+  await settle();
+  const [{ h }] = tabs;
+  assert.equal(h.controller.teamEditOwed('show'), true);
+  assert.equal(h.local().name, 'Left behind');
+  await sendAll();
+  assert.equal(h.requests.filter(args => args.p_doc?.name === 'Left behind').length, 1);
+});
+
+test('a tab edited while its takeover lands keeps its edit, and the one taken over waits for a later read (#3228)', async () => {
+  const { store, tabs, settle, landAll } = tabsSharingOutbox(['page'], { landLater: 'manual' });
+  await settle();
+  const [{ h }] = tabs;
+  h.edit('Typed here');
+  landAll();
+  await settle();
+  landAll();
+  assert.equal(h.local().name, 'Typed here', 'the edit made here is not replaced');
+  const kept = JSON.parse(store.get('spx-gfx-team-outbox')).tabs.show;
+  assert.equal(kept.page.local.name, 'Typed here');
+  assert.equal(kept.closed.local.name, 'Left behind', 'given back under the tab that left it, intact');
+});
+
+test('an edit taken over from the older builds\' slot is given back to that slot (#3228)', async () => {
+  const { store, tab } = outboxTabs();
+  store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Written by an older build') } }));
+  const reader = tab('reader');
+  const giveBack = await reader.takeOverTeamEdit('owner', 'show', reader.pendingTeamEdits('owner').show);
+  assert.deepEqual(Object.keys(JSON.parse(store.get('spx-gfx-team-outbox')).edits), [], 'taken');
+  giveBack();
+  const stored = JSON.parse(store.get('spx-gfx-team-outbox'));
+  assert.equal(stored.edits.show.local.name, 'Written by an older build', 'where an older build still open reads it');
+  assert.equal(stored.tabs.show, undefined, 'and this tab keeps no copy');
+});
+
+test('a takeover whose write fails leaves the edit where it was, for a later read (#3228)', async () => {
+  const { store, tab } = outboxTabs();
+  tab('closed').retainTeamEdit('owner', 'show', outboxEdit('Left behind'));
+  const compiled = ts.transpileModule(readFileSync(new URL('../src/model/teamOutbox.ts', import.meta.url), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const reader = {};
+  const durable = { getItem: key => store.get(key) ?? null, setItem: () => {} };
+  vm.runInNewContext(compiled, { exports: reader, crypto: { randomUUID: () => 'reader' }, require: () => ({
+    libraryInUse: () => 'owner', lastDurableWrite: () => ({ settled: Promise.resolve('Browser storage is full.') }), durable,
+  }) });
+  assert.equal(await reader.takeOverTeamEdit('owner', 'show', reader.pendingTeamEdits('owner').show), null, 'not this tab\'s to send');
 });
