@@ -46,7 +46,8 @@ function swingMotion(data: AnimData): AnimData {
   const box = enter.layers['.lower-third-box'];
   if (box?.opacity) {
     const { opacity: _faded, ...rest } = box;
-    enter.layers['.lower-third-box'] = rest;
+    if (Object.keys(rest).length) enter.layers['.lower-third-box'] = rest;
+    else delete enter.layers['.lower-third-box'];
   }
   enter.layers['.lower-third-hang'] = {
     opacity: [{ time: 0, value: 0 }, { time: 0.12, value: 1 }],
