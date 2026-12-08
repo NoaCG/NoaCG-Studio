@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import WizardConfirm from '../wizard/WizardConfirm';
-import { packSources, type LibrarySource } from '../../community/packSources';
+import { packSources, settledPackSource, type LibrarySource } from '../../community/packSources';
+import { settleProductionForSend } from '../../backend/syncController';
 import {
   buildCommunityPack,
   checkPackGraphics,
@@ -118,7 +119,15 @@ export default function SubmitPackSheet({ from, updating, onClose, onSent }: Pro
     setBusy(true);
     setFailure(null);
     try {
-      const refused = await checkPackRequests(chosen, (index, total) => open.current && setChecking({ index, total }));
+      // The graphics the maker ticked, as the production holds them once settled. A settle that
+      // changed which copies are the maker's own stops here rather than send another set.
+      const settled = source ? (await settledPackSource(source, settleProductionForSend)).graphics : [];
+      const sent = settled.filter((g) => chosen.some((c) => c.key === g.key));
+      if (!open.current) return;
+      if (sent.length !== chosen.length) throw new Error('This production changed. Close the sheet and open it again.');
+      const invalid = checkPackGraphics(sent);
+      if (invalid.length) throw new Error(invalid.map((f) => (f.graphic ? `${f.graphic}: ${f.message}` : f.message)).join(' '));
+      const refused = await checkPackRequests(sent, (index, total) => open.current && setChecking({ index, total }));
       if (!open.current) return;
       setChecking(null);
       setRequests({ of: chosen, findings: refused });
@@ -126,7 +135,7 @@ export default function SubmitPackSheet({ from, updating, onClose, onSent }: Pro
         setBusy(false);
         return;
       }
-      const pack = await buildCommunityPack({ name, description, author, graphics: chosen });
+      const pack = await buildCommunityPack({ name, description, author, graphics: sent });
       const tooBig = checkPackSize(JSON.stringify(pack));
       if (tooBig) throw new Error(tooBig.message);
       await submitPack({ name, description, author }, pack, updating?.id);

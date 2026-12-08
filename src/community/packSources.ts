@@ -3,7 +3,7 @@
 // team production (another member's work) and never a graphic installed from the shelf.
 
 import { loadGraphics, templateForSavedGraphic, type GraphicDoc } from '../model/library';
-import { graphicLayer, loadShows } from '../model/shows';
+import { graphicLayer, loadShows, type Show } from '../model/shows';
 import { ownGraphic, ownLibrarySource, type PackSource } from './librarySource';
 
 export type { LibrarySource, PackSource, SourceGraphic } from './librarySource';
@@ -32,10 +32,32 @@ export function packSources(): PackSource[] {
 
   for (const show of loadShows()) {
     if (show.teamId) continue;
-    const graphics = show.graphics
-      .filter((g) => ownPooled(g.graphicId, byId))
-      .map((g) => ({ key: g.id, name: g.name, template: templateForSavedGraphic(g, library), layer: graphicLayer(g) }));
-    if (graphics.length) sources.push({ id: `production:${show.id}`, kind: 'production', name: show.name, graphics });
+    const source = productionSource(show, library, byId);
+    if (source.graphics.length) sources.push(source);
   }
   return sources;
+}
+
+const PRODUCTION = 'production:';
+
+function productionSource(show: Show, library: GraphicDoc[], byId: Map<string, GraphicDoc>): PackSource {
+  const graphics = show.graphics
+    .filter((g) => ownPooled(g.graphicId, byId))
+    .map((g) => ({ key: g.id, name: g.name, template: templateForSavedGraphic(g, library), layer: graphicLayer(g) }));
+  return { id: `${PRODUCTION}${show.id}`, kind: 'production', name: show.name, graphics };
+}
+
+/** A pack leaves like an export (live-publishing G1 section 3): a production's copies are settled
+ *  first by `settle` (the app passes `settleProductionForSend`), then read again, so the pack holds
+ *  the production's copy and never a design an older page pulled from the library. A folder or a
+ *  selection passes as it is. Throws when the settle could not check. */
+export async function settledPackSource(source: PackSource, settle: (showId: string) => Promise<string | null>): Promise<PackSource> {
+  if (source.kind !== 'production') return source;
+  const showId = source.id.slice(PRODUCTION.length);
+  const unsettled = await settle(showId);
+  if (unsettled) throw new Error(unsettled);
+  const show = loadShows().find((s) => s.id === showId);
+  if (!show) throw new Error('This production is no longer here.');
+  const library = loadGraphics();
+  return productionSource(show, library, new Map(library.map((g) => [g.id, g])));
 }
