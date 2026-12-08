@@ -111,9 +111,13 @@ function clockGroup(ctx: RecipeContext): TypeGroup {
   const native = (scorebugType.machine?.parallel ?? []).find((g) => g.id === 'clock');
   if (!native) throw new Error('Clock: the scorebug type no longer declares its clock group.');
   const mode = clockMode(ctx);
+  // Only the clock's own verbs travel. The scorebug's clock also holds on its Interval and Full
+  // time presses (#3196), which belong to the scorebug's match groups, not to a clock on its own.
   const rename = (s: TypeBranch): TypeBranch => ({
     ...s,
-    edges: s.edges.map((e) => ({ ...e, event: e.event ? ctx.nsId(EVENTS[e.event] ?? e.event) : e.event })),
+    edges: s.edges
+      .filter((e) => !e.event || e.event in EVENTS)
+      .map((e) => ({ ...e, event: e.event ? ctx.nsId(EVENTS[e.event]) : e.event })),
   });
   if (mode === 'target-time') {
     // A fixed instant has nothing to hold or go back to: one running state, no arrow in.
