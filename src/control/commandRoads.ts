@@ -246,7 +246,7 @@ const bootHolds = new Map<string, Set<Hold>>();
  *  `rows`, where given, reads the commands of the rows after the resolve. The returned release can
  *  be called any number of times. */
 export function holdFastRoad(showId: string, landed: () => void, rows?: () => Promise<readonly unknown[]>): () => void {
-  const hold: Hold = { landed: () => landed(), ...(rows ? { rows } : {}) };
+  const hold: Hold = { landed, ...(rows ? { rows } : {}) };
   const holds = bootHolds.get(showId) ?? new Set();
   holds.add(hold);
   bootHolds.set(showId, holds);
