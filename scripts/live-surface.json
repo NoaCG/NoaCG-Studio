@@ -37,6 +37,7 @@
     "control_output_assets",
     "control_output_audio_manifest",
     "control_output_by_slug",
+    "control_output_checkin",
     "control_output_head",
     "control_output_ograf_file",
     "control_output_ograf_show",

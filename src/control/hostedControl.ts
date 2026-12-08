@@ -1716,6 +1716,17 @@ export async function controlOutputSeen(outputSlug: string): Promise<void> {
   await sb.rpc('control_output_seen', { p_output_slug: outputSlug });
 }
 
+/** The heartbeat with this page's session and what its host says (migration 0140): the same stamp,
+ *  and one row per open output. `absent`: the instance has no such function yet, and the output
+ *  calls `controlOutputSeen` as before (output/checkin.ts). */
+export async function controlOutputCheckin(outputSlug: string, session: string, info: object): Promise<'ok' | 'absent' | 'failed'> {
+  const sb = await getSupabase();
+  if (!sb) return 'failed';
+  const { error } = await sb.rpc('control_output_checkin', { p_output_slug: outputSlug, p_session: session, p_info: info });
+  if (!error) return 'ok';
+  return error.code === 'PGRST202' ? 'absent' : 'failed';
+}
+
 // ── THE FAST ROAD (src/control/commandRoads.ts has the measurement and the whole argument) ────
 //
 // NOBODY HERE SENDS A BROADCAST. A verb leaves this machine once, as the `control_send_many` call
