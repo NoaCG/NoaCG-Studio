@@ -391,6 +391,14 @@ async function openPlayoutSettings(page: Page): Promise<void> {
   await reopenPlayoutSettings(page);
 }
 
+/** Channels and layers are folded away on a studio still on the defaults (#2125): open the fold
+ *  before editing them. A studio that changed them opens it by itself. */
+async function openChannelsAndLayers(page: Page): Promise<void> {
+  const fold = page.getByTestId('caspar-channels-and-layers');
+  if ((await fold.getAttribute('open')) === null) await fold.locator('summary').click();
+  await expect(fold).toHaveAttribute('open');
+}
+
 async function reopenPlayoutSettings(page: Page): Promise<void> {
   await page.getByTestId('home-settings').click();
   await expect(page.getByTestId('settings')).toBeVisible();
@@ -658,6 +666,7 @@ test('a setup changed in Playout settings is kept in the Bridge for its server, 
   await expect(keeper).toHaveAttribute('title', 'Change anything here and NoaCG Bridge keeps it for 192.168.1.20, for every browser paired with it.');
   expect(bridge.studios).toEqual([]);
 
+  await openChannelsAndLayers(page);
   await section.getByTestId('caspar-channel-add').click();
   await section.getByTestId('caspar-channel-name').nth(1).fill('Inserts');
   await expect
@@ -690,6 +699,7 @@ test('a layer past what the Bridge keeps is held to it here too, so both copies 
   const section = page.getByTestId('settings-playout');
   // The Bridge keeps layers up to 9999. Typed past it, the browser used to keep 12000 and play there
   // while the Bridge, and every other browser paired with it, kept 9999.
+  await openChannelsAndLayers(page);
   await section.getByTestId('caspar-layer').fill('12000');
   await expect.poll(() => bridge.servers?.[0].studio?.output).toEqual({ channel: 1, layer: 9999 });
   await expect(section.getByTestId('caspar-layer')).toHaveValue('9999');
@@ -744,6 +754,7 @@ test('a change typed while the Bridge is still being asked is kept, not replaced
   await openPlayoutSettings(page);
   const section = page.getByTestId('settings-playout');
   // Typed before the Bridge's list arrives: the sync that started first must not write over it.
+  await openChannelsAndLayers(page);
   await section.getByTestId('caspar-channel-name').first().fill('Program');
   await expect(section.getByTestId('playout-studio-keeper')).toHaveAttribute('data-keeper', 'bridge', { timeout: 10_000 });
   await expect(section.getByTestId('caspar-channel-name').first()).toHaveValue('Program');
@@ -759,6 +770,7 @@ test('with a Bridge older than 0.8.0 the setup stays in this browser, and it say
   const keeper = section.getByTestId('playout-studio-keeper');
   await expect(keeper).toHaveText('Kept in this browser');
   await expect(keeper).toHaveAttribute('title', 'Kept in this browser. NoaCG Bridge 0.8.0 or newer keeps it for every browser paired with it.');
+  await openChannelsAndLayers(page);
   await section.getByTestId('caspar-channel-add').click();
   // The change is synced as with a new Bridge (one more reading of the list) and nothing is sent.
   const readings = () => bridge.routes.filter((r) => r === '/servers').length;
@@ -795,7 +807,7 @@ test('a production page opens with the setup the Bridge keeps for its server', a
   // where it is used: the server in the Bridge row, the output slot in its own row, and the
   // channels in Playout settings.
   await expect(panel.getByTestId('caspar-bridge')).toContainText('127.0.0.1');
-  await expect(panel.getByTestId('caspar-slot').getByText('CasparCG output')).toHaveAttribute('title', 'On channel 1, layer 30', { timeout: 10_000 });
+  await expect(panel.getByTestId('caspar-slot').getByText('CasparCG output')).toHaveAttribute('title', 'On channel 1 (Graphics), layer 30', { timeout: 10_000 });
   // The setup it took names channels and a slot, never where the Bridge and the server are, so the
   // Bridge status poll carries on. Restarting it for the setup cleared the status back to Checking
   // and asked everything keyed on an answering Bridge again.
@@ -1046,6 +1058,7 @@ test('the server is configured once, app-wide, and survives a reload', async ({ 
   const section = page.getByTestId('settings-playout');
   await section.getByTestId('caspar-host').fill('caspar-01.studio.lan');
   // Renumbering the graphics channel's row carries the graphics default along with it.
+  await openChannelsAndLayers(page);
   await section.getByTestId('caspar-channel-number').first().fill('2');
   await section.getByTestId('caspar-layer').fill('30');
   await section.getByTestId('bridge-token').fill(TOKEN);
@@ -1056,6 +1069,8 @@ test('the server is configured once, app-wide, and survives a reload', async ({ 
   await reopenPlayoutSettings(page);
   const back = page.getByTestId('settings-playout');
   await expect(back.getByTestId('caspar-host')).toHaveValue('caspar-01.studio.lan');
+  // A studio that changed them finds Channels and layers open by itself.
+  await expect(back.getByTestId('caspar-channels-and-layers')).toHaveAttribute('open');
   await expect(back.getByTestId('caspar-channel-number')).toHaveValue('2');
   await expect(back.getByTestId('caspar-graphics-channel')).toHaveValue('2');
   await expect(back.getByTestId('caspar-layer')).toHaveValue('30');
@@ -1508,7 +1523,7 @@ test('Load asks before replacing another production on the slot, and Cancel send
   await expect(page.getByTestId('production-status')).toContainText('Another production on 2-30');
   await slot.getByTestId('caspar-put-on-air').click();
   const ask = panel.getByTestId('caspar-replace');
-  await expect(ask).toContainText('2-30');
+  await expect(ask).toContainText('Replace the other production on CasparCG?');
   expect(bridge.actions).toEqual([]);
   await ask.getByTestId('caspar-replace-cancel').click();
   await expect(ask).toHaveCount(0);
