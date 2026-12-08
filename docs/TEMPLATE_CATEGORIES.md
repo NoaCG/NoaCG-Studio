@@ -50,7 +50,7 @@ first commit rather than starting as a paragraph here or in the parent.
 - **versus/** - vs01…vs02, the full-frame match-up -> `versus/AGENTS.md`
 - **poll/** - pl01…pl05, the LIVE VOTE board (the poll while it is happening) ->
   `poll/AGENTS.md`
-- **frames/** - fr01…fr15, the one category that is chrome around a HOLE -> `frames/AGENTS.md`
+- **frames/** - fr01…fr18, the one category that is chrome around a HOLE -> `frames/AGENTS.md`
 - **transitions/** - tr01…tr04, the full-frame cover-and-hold wipes -> `transitions/AGENTS.md`
 - **streamNotifications/** - sn01…sn04, the stream event alerts ->
   `streamNotifications/AGENTS.md`

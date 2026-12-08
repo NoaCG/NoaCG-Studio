@@ -138,6 +138,115 @@ test('structural frames keep exact transparent source holes, safe labels, and po
   expect(report.find((item) => item.id === 'fr14')?.verticalRatio).toBeCloseTo(9 / 16, 2);
 });
 
+// The hand-drawn frames have no matte path to count holes in, and a window that is not a
+// rectangle (fr16's bubble, fr18's round aperture cut from a plate) paints chrome right up to
+// its source. So the check is the picture itself: at rest, the centre of every window shows
+// what is behind the frame. A computed background would miss a plate, a shadow or a clip.
+test('hand-drawn frames leave the centre of every window clear at rest', async ({ page, context }) => {
+  const docs = await page.evaluate(async (structural) => {
+    const [{ CATALOG }, { composeDocument }] = await Promise.all([
+      __noacgImport('/src/templates/catalog.ts'),
+      __noacgImport('/src/preview/composeDocument.ts'),
+    ]);
+    return (CATALOG.frame ?? [])
+      .filter((variant) => !structural.includes(variant.id))
+      .map((variant) => ({ id: variant.id, html: composeDocument(variant.create({})) }));
+  }, FRAME_IDS);
+  expect(docs.map((d) => d.id)).toEqual(expect.arrayContaining(['fr01', 'fr16', 'fr17', 'fr18']));
+
+  const probe = await context.newPage();
+  await probe.setViewportSize({ width: 1920, height: 1080 });
+  const blocked: string[] = [];
+  for (const { id, html } of docs) {
+    await probe.setContent(html, { waitUntil: 'load' });
+    // The rest pose is the CSS pose; only the root waits for play() to show it.
+    await probe.addStyleTag({ content: 'html, body { background: #ff00ff !important; } .frame { opacity: 1 !important; }' });
+    const centres = await probe.evaluate(() => Array.from(document.querySelectorAll('.frame-window'), (w) => {
+      const r = w.getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+    }));
+    expect(centres.length, `${id} draws at least one window`).toBeGreaterThan(0);
+    for (const c of centres) {
+      const png = await probe.screenshot({ clip: { x: c.x - 2, y: c.y - 2, width: 4, height: 4 } });
+      const pixel = await probe.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        return Array.from(ctx.getImageData(1, 1, 1, 1).data.slice(0, 3));
+      }, png.toString('base64'));
+      if (pixel[0] < 240 || pixel[1] > 15 || pixel[2] < 240) blocked.push(`${id} @ ${c.x},${c.y}: rgb(${pixel.join(',')})`);
+    }
+  }
+  await probe.close();
+  expect(blocked).toEqual([]);
+});
+
+// fr18 "Round Cam" paints a plate over a SQUARE camera source and shows it only through a round
+// aperture. If that plate ever fades or moves while the source is live, the square's corners show
+// on air. So the plate's corner is sampled mid-entrance and mid-exit, for every preset the design
+// offers, by seeking the template's own timelines (GSAP does not tick headless, a seek renders).
+test('Round Cam keeps the square source covered through its entrance and exit', async ({ page, context }) => {
+  const docs = await page.evaluate(async () => {
+    const [{ CATALOG }, { composeDocument }] = await Promise.all([
+      __noacgImport('/src/templates/catalog.ts'),
+      __noacgImport('/src/preview/composeDocument.ts'),
+    ]);
+    const variant = (CATALOG.frame ?? []).find((v) => v.id === 'fr18')!;
+    return (variant.animationPresets ?? []).map((presetId) => ({
+      presetId,
+      html: composeDocument(variant.create({ animation: { presetId } })),
+    }));
+  });
+  expect(docs.length).toBeGreaterThan(0);
+
+  const probe = await context.newPage();
+  await probe.setViewportSize({ width: 1920, height: 1080 });
+  const exposed: string[] = [];
+  for (const { presetId, html } of docs) {
+    let rest: number[] | null = null;
+    for (const [phase, at] of [['rest', 0], ['in', 0.01], ['in', 0.04], ['in', 0.3], ['out', 0.2], ['out', 0.33]] as const) {
+      await probe.setContent(html, { waitUntil: 'load' });
+      await probe.addStyleTag({ content: 'html, body { background: #ff00ff !important; }' });
+      await probe.evaluate(({ phase, at }) => {
+        const w = window as unknown as Record<string, () => { pause: () => void; time: (t: number) => void; duration: () => number }>;
+        const full = w.buildInTimeline();
+        full.pause();
+        full.time(full.duration());
+        if (phase === 'rest') return;
+        const tl = phase === 'in' ? w.buildInTimeline() : w.buildOutTimeline();
+        tl.pause();
+        tl.time(at);
+      }, { phase, at });
+      // The plate's top-left corner, 8 design px inside it: the square source's corner is under it.
+      const png = await probe.screenshot({ clip: { x: 1384, y: 448, width: 4, height: 4 } });
+      const pixel = await probe.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(img, 0, 0);
+        return Array.from(ctx.getImageData(1, 1, 1, 1).data.slice(0, 3));
+      }, png.toString('base64'));
+      // The plate's own colour at rest is the reference: any shift toward the magenta behind it
+      // means the plate faded or moved, and the source would show there.
+      if (phase === 'rest') { rest = pixel; continue; }
+      if (pixel.some((c, i) => Math.abs(c - rest![i]) > 6)) {
+        exposed.push(`${presetId} ${phase} ${at}s: rgb(${pixel.join(',')}) against rest rgb(${rest!.join(',')})`);
+      }
+    }
+  }
+  await probe.close();
+  expect(exposed).toEqual([]);
+});
+
 test('premium transitions cover every edge, self-clear, replay, and recover by snap', async ({ page }) => {
   const report = await page.evaluate(async (ids) => {
     const [{ variantById }, { composeDocument }, { parseAnimData }, { validateMachine }] = await Promise.all([

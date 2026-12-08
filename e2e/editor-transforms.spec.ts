@@ -176,12 +176,13 @@ test('no catalog layer refuses as another channel: its bar moves and trims and i
   console.log(JSON.stringify(report, null, 1));
   // The reproduction's count: 354 layers in 129 designs refused with the channel refusal, plus the
   // Join card's (jc01, interaction phase 2) and the word cloud's (wc01, phase 6), which joined the
-  // catalog later.
-  expect(report.blocked).toBe(356);
-  expect(report.designs).toBe(131);
+  // catalog later, and the three frames fr16, fr17 and fr18: each one's two text lines (#f0, #f1)
+  // reveal on yPercent under frame-draw, the same rule as every other frame's lines.
+  expect(report.blocked).toBe(362);
+  expect(report.designs).toBe(134);
   expect(report.channel).toEqual([]);
   expect(report.keyFailures).toEqual([]);
-  expect(report.applied.key).toBe(356);
+  expect(report.applied.key).toBe(362);
   // A bar edit may still refuse for timing (R1.2a.4 and R1.2a.5), never for the channel it animates.
   for (const reason of Object.keys(report.refused)) expect(reason).toMatch(/^(move|trim): .*(past the end of Out|before In starts|overlap|exact split|legacy|jump|only after the Out flag|one frame long|carried)/);
 });
