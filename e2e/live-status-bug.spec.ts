@@ -1,5 +1,6 @@
 // It imports the catalog, so any template change selects it.
 // covers: src/templates/cornerBug/**, src/templates/types/identityBugs.ts
+// covers: src/templates/shared/animRuntime.ts, src/export/targets/ograf.ts
 //
 // A TAKE OF A LIVE STATUS BUG STARTS LIVE, WITH THE OPERATOR'S OWN STATUS WORD (#3275). The status
 // states change the look through a call (bugStatusReplay and its siblings), which writes the word
@@ -31,7 +32,7 @@ test('a second Take of every live status design reads like the first, from every
     const { CATALOG } = await __noacgImport('/src/templates/catalog.ts');
     const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
     const all = Object.values(CATALOG).flat() as { id: string; create: (o: object) => unknown }[];
-    const out: { design: string; state: string; first: Look; changed: Look; again: Look; edited: Look; liveWord: Look; updated: Look; afterUpdate: Look; snapped: Look }[] = [];
+    const out: { design: string; state: string; first: Look; changed: Look; again: Look; edited: Look; liveWord: Look; updated: Look; afterUpdate: Look; snapped: Look; quick: Look; switched: Look }[] = [];
     for (const id of designs) {
       for (const state of states) {
         const frame = document.createElement('iframe');
@@ -86,7 +87,17 @@ test('a second Take of every live status design reads like the first, from every
         w.noacgDispatch(state); settle();
         w.noacgSnap(null);
         const snapped = look();
-        out.push({ design: id, state, first, changed, again, edited, liveWord, updated, afterUpdate, snapped });
+        // A Take inside the status beat: the mode's word lands mid-beat, after the Take began.
+        w.play(); settle();
+        w.noacgDispatch(state);
+        w.play(); settle();
+        const quick = look();
+        // Another mode inside the beat: the first mode's late word does not land over it.
+        const other = states.find((s) => s !== state)!;
+        w.noacgDispatch(state);
+        w.noacgDispatch(other); settle();
+        const switched = look();
+        out.push({ design: id, state, first, changed, again, edited, liveWord, updated, afterUpdate, snapped, quick, switched });
         frame.remove();
       }
     }
@@ -111,6 +122,11 @@ test('a second Take of every live status design reads like the first, from every
     expect(row.afterUpdate.classes, `${at}: ...with no status tag`).toBe('corner-bug');
     expect(row.snapped.word, `${at}: a snap to rest shows the operator's Status`).toBe('EN VIVO');
     expect(row.snapped.classes, `${at}: ...with no status tag`).toBe('corner-bug');
+    expect(row.quick.word, `${at}: a Take inside the status beat airs the Status`).toBe('EN VIVO');
+    expect(row.quick.classes, `${at}: ...with no status tag`).toBe('corner-bug');
+    const other = STATES.find((s) => s !== row.state)!;
+    expect(row.switched.word, `${at}: a second mode inside the beat wins`).toBe(other.toUpperCase());
+    expect(row.switched.classes, `${at}: ...with its own tag`).toBe(`corner-bug is-${other}`);
   }
 });
 

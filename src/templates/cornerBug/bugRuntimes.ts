@@ -50,6 +50,10 @@ function bugStatusPaint() {
 function setBugStatus(mode) {
   var out = document.getElementById('${ids.status}');
   if (!out) return;
+  // A state's call fires mid-beat, so a Take, a snap or another mode can come first. The machine's
+  // pointer is already where the operator went: a call for a mode it has left paints nothing.
+  if (typeof noacgCurrent !== 'undefined' && typeof noacgMachine !== 'undefined'
+    && noacgCurrent[noacgMachine.groups[0].id] !== mode) return;
   if (bugStatusMode === null) bugStatusTyped = out.textContent;  // at rest the element shows Status
   bugStatusMode = mode;
   bugStatusPaint();
@@ -78,7 +82,11 @@ function bugStatusRest() {
 (function () {
   if (typeof buildInTimeline === 'function') {
     var take = buildInTimeline;
-    buildInTimeline = function () { bugStatusRest(); return take.apply(this, arguments); };
+    buildInTimeline = function () {
+      // Only a Take that will run: a refused one (a sound error) leaves the air as it is.
+      if (typeof noacgSoundCanExecute !== 'function' || noacgSoundCanExecute()) bugStatusRest();
+      return take.apply(this, arguments);
+    };
   }
   if (typeof noacgSnap === 'function') {
     var snap = noacgSnap;
