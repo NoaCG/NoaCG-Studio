@@ -313,8 +313,8 @@ export function collectLeaves(win: Window): Element[] {
 }
 
 /** The visible leaves as what a viewer reads: each text leaf's own words, each image's source. */
-function leafSignatures(win: Window): string[] {
-  return collectLeaves(win).map((el) =>
+function leafSignatures(win: Window, moving: Element[]): string[] {
+  return collectLeaves(win).filter((el) => !isExempt(el, moving)).map((el) =>
     el.tagName === 'IMG'
       ? `image ${(el as HTMLImageElement).getAttribute('src') ?? ''}`
       : [...el.childNodes]
@@ -384,6 +384,23 @@ export function dynamicsRoots(template: SpxTemplate, win: Window): Element[] {
       if (!d.target) continue;
       try {
         win.document.querySelectorAll(d.target).forEach((el) => roots.push(el));
+      } catch {
+        /* an exotic selector - leave it to the author */
+      }
+    }
+  }
+  return roots;
+}
+
+/** Targets of looping tracks (`loops`, in any timeline): a blink or a pulse that runs forever. */
+function loopRoots(template: SpxTemplate, win: Window): Element[] {
+  const data = parseAnimData(template.js);
+  if (!data) return [];
+  const roots: Element[] = [];
+  for (const step of allTimelines(data)) {
+    for (const selector of Object.keys(step.loops ?? {})) {
+      try {
+        win.document.querySelectorAll(selector).forEach((el) => roots.push(el));
       } catch {
         /* an exotic selector - leave it to the author */
       }
@@ -1249,7 +1266,10 @@ export async function benchTemplateRuntime(
     // What the first Take shows, before any Next: the replay check below holds the second Take
     // to it. Read as words and pictures rather than elements, so a runtime that rebuilds its
     // rows is not reported for having new nodes.
-    const firstTake = leafSignatures(win);
+    // Layers that move or change on their own (a crawl, a roll, a looping blink) are left out:
+    // they show something else at any later moment by design.
+    const moving = [...exempt, ...loopRoots(template, win)];
+    const firstTake = leafSignatures(win, moving);
 
     const presses = Math.max(0, (parseInt(template.settings.steps, 10) || 1) - 1);
     phase = 'next';
@@ -1436,23 +1456,24 @@ export async function benchTemplateRuntime(
             'the entrance so the graphic replays cleanly (a leaked exit end-state is the usual cause).',
         ),
       );
-    } else {
+    } else if (presses > 0) {
       // On air is not the same on-air state. The walk above pressed every Next before Out, so a
       // layer a step hid is still hidden here unless the Take puts it back, and Take does not
       // undo what a step left (contract 5e). Until 2026-12 this phase only asked whether
       // anything was visible, and passed a judging graphic whose second Take aired empty
-      // score slots (#3212).
+      // score slots (#3212). Only a graphic with steps: with no Next there is no step to leave
+      // anything behind, and what a one-step graphic changes on its own (a ticker turning to
+      // its next item) is its design.
       await wait(SETTLE_MS);
-      const again = leafSignatures(win);
+      const again = leafSignatures(win, moving);
       const missing = [...new Set(firstTake.filter((sig) => !again.includes(sig)))];
       if (missing.length > 0) {
         warnings.push(
           issue(
             'bench-replay-state',
-            `After every step, Out and a second Take, ${missing.length === 1 ? 'this stays' : 'these stay'} `
-              + `hidden although the first Take showed ${missing.length === 1 ? 'it' : 'them'}: `
-              + `${missing.slice(0, 4).map((sig) => `"${sig}"`).join(', ')}${missing.length > 4 ? ', ...' : ''}. `
-              + 'Take does not undo what a step left. Put the layer back at the start of the first '
+            'After every step, Out and a second Take, the graphic no longer shows what the first '
+              + `Take showed: ${missing.slice(0, 4).map((sig) => `"${sig}"`).join(', ')}${missing.length > 4 ? ', ...' : ''}. `
+              + 'Take does not undo what a step left. Put each layer back at the start of the first '
               + 'step (a keyframe at time 0, or a call that resets it).',
           ),
         );
