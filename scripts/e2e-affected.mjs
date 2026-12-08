@@ -403,16 +403,6 @@ const CATALOG_TRIGGERS = [
   /^src\/export\/targets\/ograf\.ts$/,
 ];
 
-// The catalog job's own first step, `npm run check:catalog-emit`, and the fingerprints it reads
-// by path (#3280). Nothing the bench loads imports either, so the reach below never finds them,
-// and `scripts/` is ignored for the offline suite: a change here planned no run at all, so the
-// emit gate's own rule could change without the gate running. A pattern, like
-// scripts/catalog-affected.mjs's GATE_FILES, so a sibling check is covered the day it is written.
-// scripts/catalog-gate-scripts.test.mjs reads the catalog job in ci.yml and fails when a script
-// it runs is outside this list and outside the reach. Asked before IGNORE, unlike CATALOG_TRIGGERS,
-// whose folders hold prose and git metadata IGNORE rightly drops.
-const CATALOG_JOB_FILES = [/^scripts\/check-catalog-[\w-]+\.mjs$/, /^e2e\/catalog-baseline\.json$/];
-
 /**
  * WHICH SPECS AN E2E HELPER CAN REACH, read off the imports rather than assumed.
  *
@@ -882,7 +872,16 @@ export function checkoutReaders(root = REPO_ROOT) {
   return index;
 }
 
-/** `catalogReachOf` over this checkout's e2e/catalog specs, read once per process. */
+/**
+ * The catalog job's steps that are not a catalog spec, walked from like one (#3280). The job in
+ * ci.yml runs `npm run check:catalog-emit` before the specs; until it was a root here, that script
+ * and the fingerprints it reads (e2e/catalog-baseline.json) planned no catalog run when they
+ * changed. scripts/catalog-gate-scripts.test.mjs reads the job and fails when a step it runs is
+ * outside the reach.
+ */
+const CATALOG_JOB_ROOTS = ['scripts/check-catalog-emit.mjs'];
+
+/** `catalogReachOf` over this checkout's e2e/catalog specs and the catalog job's other steps, read once per process. */
 let catalogReachCache;
 export function checkoutCatalogReach() {
   if (catalogReachCache !== undefined) return catalogReachCache;
@@ -894,7 +893,7 @@ export function checkoutCatalogReach() {
   } catch {
     specs = []; // no catalog directory: the reach is unknown, and catalogReachOf says so
   }
-  catalogReachCache = catalogReachOf(specs, readCheckout);
+  catalogReachCache = specs.length ? catalogReachOf([...specs, ...CATALOG_JOB_ROOTS], readCheckout) : null;
   return catalogReachCache;
 }
 
@@ -1206,11 +1205,10 @@ export function planFor(
     if (configuredSpec) selectConfigured(file, [configuredSpec]);
     else if (configuredShared(file, undefined, devServer) || backendOutside) configuredWhole.add(file);
     selectConfigured(file, configuredNamed);
-    // The catalog reach and the catalog job's files are asked before IGNORE for the same reason: a
-    // script a catalog spec imports (scripts/rules.mjs) or the catalog job runs
-    // (scripts/check-catalog-emit.mjs) is ignored for the offline suite and is still something the
-    // gate runs.
-    if (inCatalogReach(file, reach) || CATALOG_JOB_FILES.some((r) => r.test(file))) catalog = true;
+    // The catalog reach is asked before IGNORE for the same reason: a script a catalog spec imports
+    // (scripts/rules.mjs) or the catalog job runs (scripts/check-catalog-emit.mjs) is ignored for
+    // the offline suite and is still something the gate runs.
+    if (inCatalogReach(file, reach)) catalog = true;
     // The specs that read this file by path or open it by route (`readerIndex`), asked before
     // IGNORE too: a fixture under the ignored `scripts/` is still something a spec reads. They join
     // the plan wherever a header's specs would, and never stand in for an escalation.

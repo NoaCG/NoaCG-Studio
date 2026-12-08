@@ -1,10 +1,13 @@
+// guards: .github/workflows/ci.yml, package.json, e2e/catalog-baseline.json
 // Every file a catalog job in CI runs must raise the catalog run when it changes (#3280).
 //
 // The catalog jobs in .github/workflows/ci.yml run only when the plan sets `catalog`. A script one
 // of them runs, or a file such a script reads, that the planner does not tie to that flag can
 // change without the gate that runs it: scripts/check-catalog-emit.mjs, the job's first step,
 // planned no run at all until #3280. This test reads the job list from ci.yml, so a script added to
-// a catalog job is checked the day it is added.
+// a catalog job is checked the day it is added. It follows what a script loads through its imports,
+// the paths a config names in quotes, and `new URL(..., import.meta.url)` reads; a file read any
+// other way is not seen. The catalog specs a config's testDir holds are e2e/catalog/, a trigger.
 //
 // The offline setup modules (e2e-workers, jobs-store, command-match, ...) are loaded by the catalog
 // config too, but a fault in one breaks every offline spec at setup, so the planner runs the
@@ -18,31 +21,32 @@ import { join } from 'node:path';
 import { importClosure, planFor, suiteSetupModules } from './e2e-affected.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const texts = new Map();
 const read = (file) => {
-  try {
-    return readFileSync(join(ROOT, file), 'utf8');
-  } catch {
-    return null;
+  if (!texts.has(file)) {
+    try {
+      texts.set(file, readFileSync(join(ROOT, file), 'utf8'));
+    } catch {
+      texts.set(file, null);
+    }
   }
+  return texts.get(file);
 };
 
-/** The `run:` commands of each job whose `if:` reads the plan's catalog flag, by job id. */
+const workflow = read('.github/workflows/ci.yml');
+const scripts = JSON.parse(read('package.json')).scripts;
+
+/** The `run:` commands of every job that reads the plan's catalog flag. */
 function catalogJobCommands(workflow) {
   const lines = workflow.split('\n');
-  const start = lines.findIndex((l) => /^jobs:\s*$/.test(l));
-  const jobs = new Map();
-  let job = null;
-  for (let i = start + 1; i < lines.length; i++) {
-    const header = /^ {2}([\w-]+):\s*$/.exec(lines[i]);
-    if (header) {
-      job = { id: header[1], lines: [] };
-      jobs.set(job.id, job);
-    } else if (job) job.lines.push(lines[i]);
+  const jobs = [];
+  for (const line of lines.slice(lines.findIndex((l) => /^jobs:\s*$/.test(l)) + 1)) {
+    if (/^ {2}[\w-]+:\s*$/.test(line)) jobs.push([]);
+    else jobs.at(-1)?.push(line);
   }
-  const out = new Map();
-  for (const { id, lines: body } of jobs.values()) {
-    if (!body.some((l) => /^ {4}if:.*needs\.plan\.outputs\.catalog\b/.test(l))) continue;
-    const commands = [];
+  const commands = [];
+  // Anywhere in the job, so a block-scalar `if:` or a step-level one counts too.
+  for (const body of jobs.filter((b) => b.some((l) => /needs\.plan\.outputs\.catalog\b/.test(l)))) {
     for (let i = 0; i < body.length; i++) {
       const run = /^(\s*)(?:- )?run:\s*(.*)$/.exec(body[i]);
       if (!run) continue;
@@ -54,9 +58,8 @@ function catalogJobCommands(workflow) {
       const indent = run[1].length;
       while (i + 1 < body.length && (body[i + 1].trim() === '' || /^\s*/.exec(body[i + 1])[0].length > indent)) commands.push(body[++i]);
     }
-    out.set(id, commands);
   }
-  return out;
+  return commands;
 }
 
 /** The repo files a command runs: `npm run <name>` through package.json, then every script or config path. */
@@ -71,8 +74,17 @@ function filesRun(command, scripts, seen = new Set()) {
   return files;
 }
 
+/** Every repo file the catalog jobs' commands run directly. */
+const catalogJobRoots = (workflow) => new Set(catalogJobCommands(workflow).flatMap((c) => [...filesRun(c, scripts)]));
+
 /** A file's imports, the files it names by quoted path (a config's reporter and globalSetup), and the files it reads through `new URL(..., import.meta.url)`, followed through. */
+const loadsCache = new Map();
 function loads(root) {
+  if (!loadsCache.has(root)) loadsCache.set(root, walk(root));
+  return loadsCache.get(root);
+}
+
+function walk(root) {
   const found = new Set();
   const queue = [root];
   while (queue.length) {
@@ -92,35 +104,38 @@ function loads(root) {
   return found;
 }
 
-/** Every file a catalog job loads that changing would not raise the catalog run, and the offline setup modules left unselected. */
-function unraised(workflow, scripts, loadsOf = loads) {
-  const offline = suiteSetupModules(read).offline;
-  const loaded = new Set();
-  for (const commands of catalogJobCommands(workflow).values()) {
-    for (const command of commands) for (const root of filesRun(command, scripts)) for (const f of loadsOf(root)) loaded.add(f);
-  }
+const setup = suiteSetupModules(read);
+const plans = new Map();
+const planOf = (file) => {
+  if (!plans.has(file)) plans.set(file, planFor([file], { suiteSetup: setup }));
+  return plans.get(file);
+};
+
+/** What the catalog jobs load, and which of it would not raise the catalog run (an offline setup module: would plan nothing). */
+function unraised(workflow) {
+  const loaded = new Set([...catalogJobRoots(workflow)].flatMap((root) => [...loads(root)]));
   const missing = [];
   for (const file of loaded) {
-    const plan = planFor([file]);
-    if (offline.has(file) ? plan.mode === 'none' : !plan.catalog) missing.push(file);
+    // App source the gate bundles (src/templates/catalog.ts and its 700-odd imports) is the
+    // catalog reach's to answer, with its own tests in e2e-affected.test.mjs; planning each one
+    // here would add seconds to every build for no rule of this test's.
+    if (file.startsWith('src/')) continue;
+    const plan = planOf(file);
+    if (setup.offline.has(file) ? plan.mode === 'none' : !plan.catalog) missing.push(file);
   }
   return { loaded, missing };
 }
 
-const workflow = read('.github/workflows/ci.yml');
-const scripts = JSON.parse(read('package.json')).scripts;
-
 test('the catalog job in ci.yml is found, with both of its steps', () => {
   // Without this the test below could pass by reading nothing.
-  const jobs = catalogJobCommands(workflow);
-  assert.ok(jobs.size > 0, 'no job in ci.yml is gated on needs.plan.outputs.catalog');
-  const files = new Set([...jobs.values()].flat().flatMap((c) => [...filesRun(c, scripts)]));
+  assert.ok(catalogJobCommands(workflow).length > 0, 'no job in ci.yml is gated on needs.plan.outputs.catalog');
+  const files = catalogJobRoots(workflow);
   assert.ok(files.has('scripts/check-catalog-emit.mjs'), [...files].join(', '));
   assert.ok(files.has('playwright.catalog.config.ts'), [...files].join(', '));
 });
 
 test('every file a catalog job runs raises the catalog run when it changes', () => {
-  const { loaded, missing } = unraised(workflow, scripts);
+  const { loaded, missing } = unraised(workflow);
   assert.ok(loaded.has('e2e/catalog-baseline.json'), 'the fingerprints check-catalog-emit reads by path were not followed');
   assert.deepEqual(missing, [], `a change to these plans no catalog run: ${missing.join(', ')}`);
 });
@@ -134,7 +149,6 @@ test('the emit gate and its fingerprints raise the catalog run', () => {
 test('a script added to a catalog job without a planner rule is reported', () => {
   const added = workflow.replace('        run: npm run check:catalog-emit', '        run: npm run check:catalog-emit && node scripts/new-catalog-gate.mjs');
   assert.notEqual(added, workflow, 'the catalog emit step moved; update this test');
-  // A file that is not on disk has no imports to follow: read it as itself, the shape of a new gate script.
-  const loadsOf = (root) => (root === 'scripts/new-catalog-gate.mjs' ? new Set([root]) : loads(root));
-  assert.deepEqual(unraised(added, scripts, loadsOf).missing, ['scripts/new-catalog-gate.mjs']);
+  // Not on disk, so it has nothing to follow: the shape of a new gate script with no planner rule.
+  assert.deepEqual(unraised(added).missing, ['scripts/new-catalog-gate.mjs']);
 });
