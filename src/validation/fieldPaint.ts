@@ -151,7 +151,7 @@ function shows(sentinel: string, painted: string): boolean {
   if (parts.some((part) => !figure.test(part) && painted.includes(part))) return true;
   // Grouping marks only - never a plain space, which is what visibleText puts between elements,
   // so "900" in one chip and "004" in the next never read as 900004.
-  const figures = new Set(painted.replace(/(\d)[,.\u00a0\u202f'’](?=\d{3}(?!\d))/g, '$1').match(/\d+/g));
+  const figures = figuresOf(painted);
   return parts.some((part) => figure.test(part) && figures.has(part));
 }
 
@@ -372,6 +372,16 @@ export async function unreachableFields(
       if (!(await drive(probing(missing)))) break;
       const painted = visibleText(doc, win);
       missing = missing.filter((d) => !shows(d.sentinel, painted));
+      // A NUMBER the design range-checks never paints the six-digit sentinel: a judge's score
+      // that shows a dash for anything that is not a plausible score, so an unscored judge never
+      // airs as 0 (#3211). Such a field is driven with two small values near its default instead,
+      // and counts only when each one is on screen with it and gone with the other.
+      for (const d of missing.filter((m) => m.field.ftype === 'number')) {
+        if (Date.now() > deadline) break;
+        if (await paintsPlausibleNumber(d, defaults, drive, () => visibleText(doc, win))) missing = missing.filter((m) => m !== d);
+      }
+      if (!missing.length) continue;
+      if (!(await drive(probing(missing)))) break;
       // The second proof: the field is DRAWN rather than written - a cursor's colour, a QR code's
       // path. It is driven with a `lookalike` of its own value, so only what the value draws can
       // move. A field with an empty default cannot give it: that would only ask whether the field
@@ -401,6 +411,39 @@ export async function unreachableFields(
 
   return missing
     .map((d) => `${d.field.title || d.field.field} (${d.field.field})`);
+}
+
+/** Figures as `shows` reads them: whole numbers, thousands grouping taken out. */
+function figuresOf(painted: string): Set<string> {
+  return new Set(painted.replace(/(\d)[,.\u00a0\u202f'’](?=\d{3}(?!\d))/g, '$1').match(/\d+/g));
+}
+
+/**
+ * Whether a number field paints a value in its plausible range: two whole numbers next to its
+ * default (above it, or below it when the default is at least 2, so a design capped at its
+ * default still accepts them), neither already on screen at the defaults. Each must be on screen
+ * when it is driven and absent when the other is, every other field at its default, so a frame
+ * that does not change with the field proves nothing.
+ */
+async function paintsPlausibleNumber(
+  d: Driven,
+  defaults: Record<string, string>,
+  drive: (values: Record<string, string>) => Promise<boolean>,
+  read: () => string,
+): Promise<boolean> {
+  if (!(await drive(defaults))) return false;
+  const atDefaults = figuresOf(read());
+  const parsed = Math.round(Number.parseFloat(defaults[d.field.field] ?? ''));
+  const base = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  const near = Array.from({ length: 9 }, (_, k) => k + 1).flatMap((k) => (base >= 2 ? [base - k, base + k] : [base + k]));
+  const [a, b] = near.filter((n) => n >= 0 && !atDefaults.has(String(n))).slice(0, 2).map(String);
+  if (a === undefined || b === undefined) return false;
+  const seen: Array<Set<string>> = [];
+  for (const value of [a, b]) {
+    if (!(await drive({ ...defaults, [d.field.field]: value }))) return false;
+    seen.push(figuresOf(read()));
+  }
+  return seen[0].has(a) && !seen[0].has(b) && seen[1].has(b) && !seen[1].has(a);
 }
 
 /** The painted properties the mark proof compares: colour, weight and size. Not opacity or
