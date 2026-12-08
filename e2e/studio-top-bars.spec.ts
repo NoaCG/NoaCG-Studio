@@ -44,47 +44,58 @@ function expectSamePlace(actual: Place, reference: Place, label: string) {
 }
 
 // 1280 is under the 1365 tier, where every bar drops the wordmark together.
-for (const width of [1920, 1366, 1280]) {
-  test(`logo, Home and + New graphic sit in the same place on every studio bar at ${width}px`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await page.goto('/app#/home');
-    await expect(page.getByTestId('home-page')).toBeVisible();
-    await awaitDurableReady(page);
-    const seeded = await page.evaluate(async () => {
-      const { createShowNamed, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
-      const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
-      const { createGraphic } = await __noacgImport('/src/model/library.ts');
-      const show = createShowNamed('Top bar check');
-      addGraphicToShow(show.id, variantsFor('lower-third')[0].create({}));
-      const { doc, error } = createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Top bar graphic' });
-      if (error) throw new Error(error);
-      return { show: show.id, graphic: doc.id };
-    });
-    await settleDurableWrites(page);
+const WIDTHS = [1920, 1366, 1280];
 
-    const home = await place(page);
-    // A section is another page; Home turns from the current marker into a door, in the same box.
-    await page.getByTestId('home-nav-graphics').click();
-    expectSamePlace(await place(page), home, 'Home section');
-
-    await page.getByTestId('home-new-project').click();
-    await expect(page.getByTestId('creation-wizard')).toBeVisible();
-    expectSamePlace(await place(page), home, 'wizard');
-
-    await page.goto(`/app#/production/${seeded.show}`);
-    await expect(page.getByTestId('production-name')).toBeVisible();
-    expectSamePlace(await place(page), home, 'production');
-
-    await page.goto(`/app#/control/${seeded.graphic}`);
-    await expect(page.getByTestId('graphic-control-page')).toBeVisible();
-    expectSamePlace(await place(page), home, 'control page');
-
-    await page.goto('/app?editor=foundation#/editor-foundation');
-    await expect(page.getByTestId('editor-foundation')).toBeVisible();
-    expectSamePlace(await place(page), home, 'editor');
-
-    await page.goto('/app#/video');
-    await expect(page.getByTestId('video-shell')).toBeVisible();
-    expectSamePlace(await place(page), home, 'video');
+test('logo, Home and + New graphic sit in the same place on every studio bar', async ({ page }) => {
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible();
+  await awaitDurableReady(page);
+  const seeded = await page.evaluate(async () => {
+    const { createShowNamed, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+    const { variantsFor } = await __noacgImport('/src/templates/catalog.ts');
+    const { createGraphic } = await __noacgImport('/src/model/library.ts');
+    const show = createShowNamed('Top bar check');
+    addGraphicToShow(show.id, variantsFor('lower-third')[0].create({}));
+    const { doc, error } = createGraphic(variantsFor('lower-third')[0].create({}), { name: 'Top bar graphic' });
+    if (error) throw new Error(error);
+    return { show: show.id, graphic: doc.id };
   });
-}
+  await settleDurableWrites(page);
+
+  const home: Record<number, Place> = {};
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 800 });
+    home[width] = await place(page);
+  }
+  /** The open surface at every width, against Home at the same width. */
+  const matchesHome = async (surface: string) => {
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+      expectSamePlace(await place(page), home[width], `${surface} at ${width}px`);
+    }
+  };
+
+  // A section is another page; Home turns from the current marker into a door, in the same box.
+  await page.getByTestId('home-nav-graphics').click();
+  await matchesHome('Home section');
+
+  await page.getByTestId('home-new-project').click();
+  await expect(page.getByTestId('creation-wizard')).toBeVisible();
+  await matchesHome('wizard');
+
+  await page.goto(`/app#/production/${seeded.show}`);
+  await expect(page.getByTestId('production-name')).toBeVisible();
+  await matchesHome('production');
+
+  await page.goto(`/app#/control/${seeded.graphic}`);
+  await expect(page.getByTestId('graphic-control-page')).toBeVisible();
+  await matchesHome('control page');
+
+  await page.goto('/app?editor=foundation#/editor-foundation');
+  await expect(page.getByTestId('editor-foundation')).toBeVisible();
+  await matchesHome('editor');
+
+  await page.goto('/app#/video');
+  await expect(page.getByTestId('video-shell')).toBeVisible();
+  await matchesHome('video');
+});

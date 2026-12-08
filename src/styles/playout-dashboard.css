@@ -76,8 +76,10 @@
   gap: 10px;
   flex: none;
   height: var(--pd-header-h, 50px);
-  /* 16px on the left, where the studio nav starts on every studio bar (app-shell.css, #765). */
+  /* 16px on the left and 11px down (no vertical padding), where the studio nav sits on every
+     studio bar (app-shell.css, #765). */
   padding: 0 14px 0 16px;
+  --shell-nav-drop: 11px;
   border-bottom: 1px solid var(--border);
   background: var(--bg-2, #14161c);
   /* Not sticky: nothing scrolls under it any more. ■ All out, the panic control, stays one
@@ -114,9 +116,6 @@
 .pd-header > :not(h1):not(.spacer) { flex-shrink: 0; }
 .pd-header > button { white-space: nowrap; }
 .pd-header .spacer { flex: 1; }
-/* The studio nav 11px below the header's top, where every studio bar puts it (app-shell.css,
-   #765); the header has no vertical padding, so the offset is the whole 11px. */
-.pd-header > .shell-nav { align-self: flex-start; margin-top: 11px; }
 /* Back: a plain, labelled navigation button after the studio nav, never primary - navigation must
    not compete with the playout status. */
 .pd-back { padding: 4px 9px; white-space: nowrap; flex: none; }
@@ -2639,7 +2638,7 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   .pd-header { height: 46px; padding: 0 8px; gap: 6px; }
   /* The nav centres again in the phone's shorter header, and its Home takes the phone size the
      header's other buttons take below (it sits inside the nav, so that rule cannot reach it). */
-  .pd-header > .shell-nav { align-self: center; margin-top: 0; gap: 6px; }
+  .pd-header .shell-nav { align-self: center; margin-top: 0; gap: 6px; }
   .pd-header .shell-nav > .shell-door { padding: 6px 9px; font-size: 12.5px; line-height: normal; }
   .pd-header h1 { font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 auto; }
   /* The name's icon stands down: squeezed by a due action, the name gave way and left the icon

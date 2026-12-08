@@ -32,7 +32,7 @@ export default function StudioNav({
   homeTitle?: string;
   homeDisabled?: boolean;
   homeClassName?: string;
-  newGraphic?: { testid?: string; productionId?: string; title?: string; current?: boolean; className?: string };
+  newGraphic?: { testid?: string; productionId?: string; title?: string; current?: boolean };
 }) {
   const homeClass = `shell-door${homeClassName ? ` ${homeClassName}` : ''}`;
   return (
@@ -60,7 +60,7 @@ export default function StudioNav({
         </span>
       )}
       <NewGraphicButton
-        className={`shell-door${newGraphic.className ? ` ${newGraphic.className}` : ''}`}
+        className="shell-door"
         testid={newGraphic.testid}
         productionId={newGraphic.productionId}
         title={newGraphic.title}

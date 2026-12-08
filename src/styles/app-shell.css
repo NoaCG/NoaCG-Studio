@@ -11,6 +11,7 @@
   align-items: center;
   gap: 14px;
   padding: 10px 16px;
+  --shell-nav-drop: 1px;
   background: var(--bg-2);
   border-bottom: 1px solid var(--border);
   flex: 0 0 auto;
@@ -44,15 +45,21 @@
    bar - amber marks "you are here" on the Home rail's current section too. It is not a button, so it has no
    hover and no pointer. Same weight in both states, so marking a door current never moves the
    one after it. e2e/wizard-shell.spec.ts measures all of this against both bars. */
-.shell-nav { display: inline-flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 /* THE SAME PIXELS ON EVERY STUDIO BAR (#765, src/components/StudioNav.tsx): Home, the wizard, a
    production, the control page, the video shell and the editor. Each bar starts the nav 16px in
    and 11px down from its own top edge. Down is ANCHORED rather than centred, because the bars are
    not one height (the editor's grid row is 48px, a production's header 50px, Home's topbar 53px,
    more signed in), and a centred nav would sit a pixel or two lower on each taller bar. Each bar
-   states its own offset next to its padding; this is the topbar's (10px padding + 1px).
-   e2e/studio-top-bars.spec.ts measures all six bars against Home's. */
-.topbar > .shell-nav { align-self: flex-start; margin-top: 1px; }
+   sets `--shell-nav-drop` beside its padding: 11px less its padding-top. A phone's bars wrap and
+   centre it again (mobile.css). e2e/studio-top-bars.spec.ts measures all six bars against Home's. */
+.shell-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin-top: var(--shell-nav-drop, 0px);
+}
 /* Under 1366 the wordmark stands down on every studio bar, the mark stays as the link to the site
    root. The production header needed the room first (its laptop tier keeps ■ All out on screen);
    doing it on every bar keeps the doors after the logo in the same places there too. */

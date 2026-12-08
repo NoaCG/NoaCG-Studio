@@ -165,7 +165,6 @@ export default function ProductionShell({
         <StudioNav
           homeTestid="production-home"
           onHome={onHome}
-          homeTitle="Home: your productions, graphics and videos"
           newGraphic={{ productionId: show.id }}
         />
         <button className="pd-back" onClick={onBack} data-testid="production-back">

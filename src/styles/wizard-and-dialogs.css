@@ -70,9 +70,7 @@
    The step gains the 16px, which is the safe direction for e2e/wizard-entry-fit.spec.ts: it
    is more room at 1366x768 and 1440x900, and the 1280x500 window it requires to overflow
    still does. */
-.wz-wizard .wz-header { padding: 10px 16px; gap: 14px; }
-/* The studio nav's place on every studio bar (app-shell.css, #765): 10px padding + 1px. */
-.wz-wizard .wz-header > .shell-nav { align-self: flex-start; margin-top: 1px; }
+.wz-wizard .wz-header { padding: 10px 16px; gap: 14px; --shell-nav-drop: 1px; }
 /* The one control on BOTH bars. `.fb-open` asks for 12px (feedback.css) and lost to
    `.wz-wizard button`'s 15px above, so Feedback was 3px bigger here than on Home. Scoped to
    the header, so nothing else in the wizard changes; it is not the tallest child, so the
@@ -111,7 +109,7 @@
 .wz-header > .fb-open ~ .auth-status,
 .wz-header > .auth-anon ~ .gallery-close,
 .wz-header > .auth-status ~ .gallery-close { margin-left: 0; }
-/* Sized so the header's row height is still the brand lockup's 30px (see .wz-home below): the
+/* Sized so the header's row height is still the brand lockup's 30px (the shell nav, app-shell.css): the
    topbar's 34px avatar and 36px pill would have spent the Entry step's measured budget. */
 .wz-wizard .wz-header .auth-signin { padding: 4px 12px; font-size: 13px; }
 .wz-wizard .wz-header .avatar-btn { width: 30px; height: 30px; }

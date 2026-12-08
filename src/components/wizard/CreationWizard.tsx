@@ -840,7 +840,6 @@ export default function CreationWizard() {
               useRouter.getState().navigate({ view: 'home', section: null });
             }}
             newGraphic={{
-              className: 'wz-new',
               testid: 'wz-new-graphic',
               title: "Start a new graphic - back to the wizard's front page",
               current: step === 0,
