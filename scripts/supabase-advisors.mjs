@@ -93,11 +93,11 @@ const ACCEPTED_CLASSES = {
     'control_data_presses (0125, #2617) holds the ids of the operator presses control_data_adjust_by_slug ' +
     'applied, so a resend counts once; only that function reads or writes it, with every client ' +
     'privilege revoked and the absence asserted by 0125\'s self-check. ' +
-    'control_output_sessions (0140, one row per open output page) is written only by ' +
+    'control_output_sessions (0140, one row per connection of an output page) is written only by ' +
     'control_output_checkin and usage_daily (0140, per-day usage counts) only by the nightly counts; ' +
     'both are read by the service role and the owner\'s own SQL, with every client privilege revoked. ' +
-    '0140\'s self-check asserts the absence for usage_daily; the sessions table\'s revoke is in the ' +
-    'file\'s timed tail, where no check may run, and row level security denies a client either way.',
+    '0140\'s self-check asserts row level security with no policy on both and the absent grants on ' +
+    'usage_daily; the sessions table\'s revoke is in the file\'s timed tail, where no check may run.',
   anon_security_definer_function_executable:
     'The capability-URL model: an output/control slug is held by an unauthenticated playout ' +
     'client (CasparCG/OBS/vMix), so these RPCs must be anon-callable. docs/CLOUD_PLAYOUT.md. ' +
@@ -141,7 +141,7 @@ const ACCEPTED_CLASSES = {
     'in 2 s, and answers only ok or the refusal hello would. It reaches no page, topic or log. ' +
     'control_output_checkin (0140) is control_output_seen grown: by the output slug it stamps the ' +
     'same output_seen_at and writes only that page\'s own session row, each value checked against a ' +
-    'fixed shape (else stored as unknown), at most 100 new sessions a production a day. It reaches ' +
+    'fixed shape (else stored as unknown), at most 100 new rows a production a day. It reaches ' +
     'no page, topic or log and answers only ok, or null for an unknown slug. ' +
     'control_log_read (0136, #1698) is control_tail\'s read again: one production\'s rows by its ' +
     'slug, answered with that production\'s newest id, or null when no production has the slug. It ' +
