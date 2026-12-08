@@ -44,6 +44,8 @@ export interface DispatchView extends VerbView {
   stepBlocked: (cue: ShowCue) => string | null;
   /** Why a direct trigger of a cue would not go, or null. */
   directBlocked: (cue: ShowCue) => string | null;
+  /** The cue plays on OBS, whose send answers for itself: the server's status does not hold it. */
+  playsOnObs?: (cue: ShowCue) => boolean;
   /** The server store as it stands at the press: what `P` pauses. */
   ownership: () => ServerOwnership;
   timing: () => ServerTiming;
@@ -106,7 +108,7 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
     if (!original) return NONE;
     const cue = directCue(original);
     if (stillTaking(view, original) || stillTaking(view, cue)) return NONE;
-    const blocked = view.directBlocked(cue) ?? (isServerCue(cue) && view.bridgeDown ? 'NoaCG Bridge is not connected.' : null);
+    const blocked = view.directBlocked(cue) ?? (isServerCue(cue) && view.bridgeDown && !view.playsOnObs?.(cue) ? 'NoaCG Bridge is not connected.' : null);
     // Named as the deck names the key (panelFeedback.ts VERB_WORDS), with the cue, so every note
     // the press writes says which cue it was.
     const label = `Play now ${cue.label}`;

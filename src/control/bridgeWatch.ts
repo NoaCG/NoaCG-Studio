@@ -62,7 +62,7 @@
 
 import type { PlayoutItem, PlayoutMediaKind, ShowCue, ShowFolder } from '../model/shows';
 import type { PlayoutResult, PlayoutSettings, StudioSync, VmixPlayerReadContract, VmixPlayerReading } from './playoutLink';
-import type { CasparSlot, ItemKind, ListItem, SlotState, StateReply, VmixPlayer, VmixPlayerSlot } from './playoutProtocol';
+import type { CasparSlot, ItemKind, ListItem, ObsSlot, SlotState, StateReply, VmixPlayer, VmixPlayerSlot } from './playoutProtocol';
 import type { BridgePart, PlayoutSession } from './playoutSession';
 import type { SlotReading, StatusCheck } from './playoutStatus';
 import type { ServerPlayoutStore } from './serverPlayoutStore';
@@ -72,7 +72,7 @@ import { slotHolds } from './prepareLive.ts';
 import { casparOutputTarget, vmixPairing } from './playoutStatus.ts';
 import { applyReading, applyVmixReading } from './serverState.ts';
 import { pollServerState } from './serverStatePoll.ts';
-import { isServerCue } from '../model/controlCue.ts';
+import { casparRouted, isServerCue } from '../model/controlCue.ts';
 
 /** How often the output's slot is read while it may be read. */
 export const SLOT_READ_MS = 10_000;
@@ -170,7 +170,7 @@ export interface BridgeWatchAdapters {
   rundown: () => { cues: readonly ShowCue[]; playoutItems: readonly PlayoutItem[]; folders: readonly ShowFolder[] };
   /** Where an item and a Play-through folder play (control/playoutLink.ts). */
   slots: {
-    itemSlot: (settings: PlayoutSettings, item: PlayoutItem) => CasparSlot | VmixPlayerSlot;
+    itemSlot: (settings: PlayoutSettings, item: PlayoutItem) => CasparSlot | VmixPlayerSlot | ObsSlot;
     folderSlot: (settings: PlayoutSettings, folder: Pick<ShowFolder, 'slot'>) => CasparSlot;
   };
   /** The server's ownership and timing, which each reading folds into. */
@@ -220,8 +220,11 @@ export function serverFileReferences(
   cues: readonly ShowCue[], items: readonly PlayoutItem[], vmix: boolean,
 ): { items: FileReference[]; refs: string[] } {
   const byId = new Map(items.map(item => [item.id, item]));
-  const refs = cues.filter(cue => isServerCue(cue) && (byId.get(cue.sourceId)?.adapter === 'vmix') === vmix)
-    .map(cue => cue.sourceId);
+  // An OBS cue's graphic is a browser source in OBS, not a file either server lists.
+  const refs = cues.filter(cue => {
+    const adapter = isServerCue(cue) ? byId.get(cue.sourceId)?.adapter : 'obs';
+    return adapter !== 'obs' && (adapter === 'vmix') === vmix;
+  }).map(cue => cue.sourceId);
   const files = new Set(refs);
   return { refs, items: items.filter(item => files.has(item.id)).map(({ id, kind, name, adapter }) => ({ id, kind, name, adapter })) };
 }
@@ -856,7 +859,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
         const settings = io.loadSettings();
         const { cues, playoutItems: items } = adapters.rundown();
         adapters.serverPlayout.apply((parts) =>
-          applyReading(parts, reply, { channel, now: receivedAt, cues, items: items.filter(item => item.adapter !== 'vmix'), slotOf: (i) => adapters.slots.itemSlot(settings, i), alsoSlots: folderSlots(settings) }),
+          applyReading(parts, reply, { channel, now: receivedAt, cues, items: items.filter(casparRouted), slotOf: (i) => adapters.slots.itemSlot(settings, i), alsoSlots: folderSlots(settings) }),
         );
       },
     });
@@ -939,7 +942,7 @@ export function startBridgeWatch(session: PlayoutSession, io: BridgeWatchIo, ada
       const contract = now.features.includes('vmix-player-transport-guard') ? 'current' : 'staged';
       state.run(JSON.stringify(['vmix', production, i.vmixPairing, i.mediaRev, contract]), () => startVmixState(i, production, contract));
     } else {
-      const reads = readable && i.playoutItems.some(item => item.adapter !== 'vmix');
+      const reads = readable && i.playoutItems.some(casparRouted);
       state.run(JSON.stringify([reads, i.settingsRev]), () => (reads ? startState() : undefined));
     }
   };

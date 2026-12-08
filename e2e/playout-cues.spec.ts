@@ -2,7 +2,7 @@
 // covers: src/components/home/{ProductionPage,CueRundown,PlayoutMonitors,ServerCueEditor,RailResizer}.tsx
 // covers: src/components/home/CueEditor.tsx
 // covers: src/components/{editorFoundation/EditorFoundation,save/{SaveControls,SaveDialogs}}.tsx
-// covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts
+// covers: src/control/takeBlockers.ts, src/control/serverVerbs.ts, src/control/obsCues.ts
 // covers: src/control/bridgeWatch.ts
 // focus
 //
@@ -117,6 +117,9 @@ interface FakeBridge {
   copies?: { name: string; to: string }[];
   holdCopy?: boolean;
   refuseCopy?: string;
+  /** With OBS on this Bridge: the NoaCG graphics `/list` finds in OBS (graphic and source), the
+   *  sources of the studio's scene, and every OBS action as sent, kept apart from the CasparCG ones. */
+  obs?: { graphics: { name: string; label: string }[]; scene: string[]; actions: unknown[] };
 }
 
 /** GIORNO's waveform as the Bridge reads it: quiet, with a loud stretch from 0:20 to 0:40. */
@@ -148,7 +151,7 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
         agent: 'noacg-bridge',
         v: 2,
         version: state.features ? '0.5.0' : '0.4.0',
-        adapters: ['casparcg'],
+        adapters: state.obs ? ['casparcg', 'obs'] : ['casparcg'],
         ...(state.features ? { features: state.features } : {}),
       });
       return;
@@ -157,7 +160,22 @@ async function fakeBridge(page: Page, options: Partial<FakeBridge> = {}): Promis
       await json(route, 401, { ok: false, v: 2, error: { hop: 'agent', code: 'refused', detail: 'Bad or missing Bridge token.' } });
       return;
     }
-    const body = JSON.parse(request.postData() || '{}') as { kind?: string; name?: string; action?: unknown };
+    const body = JSON.parse(request.postData() || '{}') as { kind?: string; name?: string; action?: unknown; target?: { adapter?: string } };
+    if (state.obs && body.target?.adapter === 'obs') {
+      const obs = state.obs;
+      if (path === '/list') {
+        await json(route, 200, { ok: true, v: 2, items: obs.graphics.map((g) => ({ ...g, kind: 'template' })) });
+      } else if (path === '/state') {
+        const slots = obs.scene.map((source) => ({ source, shown: true, producer: 'html', page: `http://127.0.0.1:8000/${source}.html`, generation: 0 }));
+        await json(route, 200, { ok: true, v: 2, scene: 'Game', session: 'obs-1', observedAt: 1, onProgram: true, onPreview: false, slots });
+      } else if (path === '/act') {
+        obs.actions.push(body.action);
+        await json(route, 200, { ok: true, v: 2, raw: 'sent', generation: obs.actions.length, session: 'obs-1', instance: `obs-1.${obs.actions.length}` });
+      } else {
+        await json(route, 404, { ok: false, v: 2, error: { hop: 'agent', code: 'usage', detail: `No OBS route ${path}.` } });
+      }
+      return;
+    }
     if (path === '/status') {
       await json(route, 200, {
         ok: true,
@@ -1227,6 +1245,60 @@ test('a server template takes the next free layer, carries its typed fields as J
   await editor.getByTestId('playout-add-field').fill('f2');
   await editor.getByTestId('playout-add-field-go').click();
   await expect(editor.getByTestId('cue-field-f2')).toBeVisible();
+});
+
+test('From OBS... adds a NoaCG graphic already in OBS as a cue on its source, and Take, Update, Next and Out go to that source', async ({ page }, info) => {
+  await seedSettings(page, { obs: { scene: 'Game' } });
+  const obs = { graphics: [{ name: 'Hairline', label: 'Strap' }, { name: 'Score', label: 'Score (another scene)' }], scene: ['Strap', 'NoaCG evening-news'], actions: [] as unknown[] };
+  const bridge = await fakeBridge(page, { obs });
+  await productionPage(page, { saved: true });
+
+  await page.getByTestId('rundown-add').click();
+  await page.getByTestId('menu-add-from-obs').click();
+  // Only the graphics in the studio's scene, one row per source, its fields known from the library.
+  await expect(page.getByTestId('picker-row')).toHaveCount(1);
+  const row = page.locator('[data-testid="picker-row"][data-source="Strap"]');
+  await expect(row).toContainText('Hairline · fields known from your library');
+  await page.screenshot({ path: info.outputPath('obs-picker.png') });
+  await row.getByTestId('picker-add').click();
+  await expect(page.getByTestId('picker-added')).toHaveText('Added 1 cue');
+  await page.getByTestId('picker-done').click();
+
+  const saved = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find(s => s.name === 'Evening News')!;
+    const item = (show.playoutItems ?? []).find(i => i.adapter === 'obs')!;
+    return { item, cueId: show.cues!.find(c => c.sourceId === item.id)!.id };
+  });
+  expect(saved.item).toMatchObject({ adapter: 'obs', kind: 'template', name: 'Hairline', layer: 0, obs: { scene: 'Game', source: 'Strap' } });
+  expect(saved.item).not.toHaveProperty('channel');
+  const field = saved.item.fields![0].field;
+
+  const cue = page.getByTestId('cue-' + saved.cueId);
+  await cue.getByTestId('select-cue').click();
+  await expect(page.getByTestId('playout-cue-where')).toContainText('Game / Strap');
+  await expect(page.getByTestId('verb-target')).toHaveText('To: OBS Game / Strap');
+  await expect(page.getByTestId('playout-channel')).toHaveCount(0);
+  await expect(page.getByTestId('playout-layer')).toHaveCount(0);
+  const editor = page.getByTestId('playout-cue-editor');
+  await editor.getByTestId(`cue-field-${field}`).fill('Anna Andersson');
+
+  const slot = { adapter: 'obs', scene: 'Game', source: 'Strap' };
+  const item = { kind: 'template', name: 'Hairline' };
+  await page.getByTestId('verb-take').click();
+  await expect(cue).toContainText('ON AIR');
+  await expect.poll(() => obs.actions.at(-1)).toMatchObject({ verb: 'take', item, slot, data: { [field]: 'Anna Andersson' }, cueId: saved.cueId });
+  await editor.getByTestId(`cue-field-${field}`).fill('Bo Berg');
+  await page.getByTestId('verb-update').click();
+  await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'update', slot, data: expect.objectContaining({ [field]: 'Bo Berg' }) });
+  await page.getByTestId('verb-next').click();
+  await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'next', slot, item });
+  await page.getByTestId('verb-out').click();
+  await expect.poll(() => obs.actions.at(-1)).toEqual({ verb: 'out', slot, item });
+  await expect(cue).not.toContainText('ON AIR');
+  expect(obs.actions).toHaveLength(4);
+  // Nothing of it went to CasparCG.
+  expect(bridge.actions).toEqual([]);
 });
 
 test('a template NoaCG exported brings its own fields, matched by the export slug', async ({ page }) => {

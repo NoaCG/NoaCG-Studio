@@ -36,6 +36,7 @@ import {
   slotAddress,
   type PlayoutSettings,
 } from '../../control/playoutLink';
+import { obsSetUp } from '../../control/obsCues';
 import type { LiveCueMap } from '../../control/hostedControl';
 import { serverCueOffRefusal } from '../../control/takeBlockers';
 import { serverCueLive, THROUGH_END, type ThroughRole } from '../../control/serverPlayout';
@@ -338,6 +339,7 @@ export default function CueRundown({
   // Where the production's community pack graphics came from, said once (spec AC-5).
   const credits = useMemo(() => productionCredits(show, library), [show, library]);
   const serverPick = useRef<HTMLButtonElement>(null);
+  const obsPick = useRef<HTMLButtonElement>(null);
   /** The hidden file input behind "＋ Add pictures…". */
   const pictureInput = useRef<HTMLInputElement>(null);
   /** The open ⋯ menu, by ROW id: a cue's, or a folder header's. */
@@ -348,6 +350,9 @@ export default function CueRundown({
    *  pictures or a whole graphic's rows asks twice — the same two-step Home's delete uses. */
   const [armedRemove, setArmedRemove] = useState<'cue' | 'graphic' | 'range' | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** From OBS... (docs/work-specs/bridge-obs-adapter, Setup step 5): offered once OBS is set up. */
+  const [obsPickerOpen, setObsPickerOpen] = useState(false);
+  const obsReady = obsSetUp(playoutSettings);
   const [pickerMedia, setPickerMedia] = useState<'movie' | 'audio' | undefined>();
 
   /** Each pool graphic's WORD fields, in the template's order: what a row's dim summary reads. */
@@ -529,6 +534,7 @@ export default function CueRundown({
   };
   const openMedia = (kind?: 'movie' | 'audio') => {
     setPickerMedia(kind);
+    setObsPickerOpen(false);
     setPickerOpen(o => !o);
   };
   // One definition owns both entry points: terminology, help, availability and action.
@@ -557,6 +563,9 @@ export default function CueRundown({
       { id: 'add-audio', label: 'Audio / effect…', help: 'A sound-only cue on its own audio layer.', disabled: !playoutConfigured(playoutSettings), footer: false, run: () => openMedia('audio') },
     ] : vmixMediaReady ? [
       { id: 'add-from-vmix', label: 'From vMix…', help: undefined, disabled: false, footer: true, run: () => openMedia() },
+    ] : []),
+    ...(obsReady ? [
+      { id: 'add-from-obs', label: 'From OBS…', help: undefined, disabled: false, footer: true, run: () => { setPickerOpen(false); setObsPickerOpen(o => !o); } },
     ] : []),
     { id: 'add-osc', label: 'OSC cue', help: 'Sends one message to a lighting desk or show controller on Take.', disabled: false, footer: false, run: () => {
       const result = addOscCue(show.id, show.oscDestinations?.[0]?.id ?? '', selectedCue?.id);
@@ -601,7 +610,7 @@ export default function CueRundown({
           <button
             aria-haspopup="menu"
             aria-expanded={addOpen}
-            onClick={() => { setPickerOpen(false); setAddOpen((o) => !o); }}
+            onClick={() => { setPickerOpen(false); setObsPickerOpen(false); setAddOpen((o) => !o); }}
             data-testid="rundown-add"
           >
             + Add
@@ -628,6 +637,25 @@ export default function CueRundown({
                 show.id,
                 items.map(item => vmixOn ? { ...item, adapter: 'vmix' } : { ...item, adapter: 'casparcg', channel: defaultChannelFor(settings, item.kind) }),
                 { output: { channel: settings.channel, layer: settings.layer } },
+              );
+              setShows(next);
+              const error = await commitDurableWrites() ?? writeError;
+              setRundownNote(error);
+              return !error && cueIds.length > 0;
+            }}
+          />}
+          {obsReady && <PlayoutItemPicker
+            obs
+            open={obsPickerOpen}
+            triggerRef={obsPick}
+            onClose={() => setObsPickerOpen(false)}
+            library={library}
+            onAdd={async (items) => {
+              if (!authoring) return false;
+              // The scene the list was read from: the source is one of its own.
+              const { shows: next, cueIds, error: writeError } = addPlayoutItems(
+                show.id,
+                items.map(({ source, scene, ...item }) => ({ ...item, kind: 'template', adapter: 'obs', obs: { scene: scene ?? '', source: source ?? '' } })),
               );
               setShows(next);
               const error = await commitDurableWrites() ?? writeError;
@@ -736,7 +764,7 @@ export default function CueRundown({
           const poolEntry = graphicByPoolId.get(cue.sourceId);
           const playoutItem = playoutItemFor(cue);
           const vmixItem = playoutItem?.adapter === 'vmix';
-          const adapterOff = playoutItem ? serverCueOffRefusal(cue, casparOn, vmixOn, playoutItem) : null;
+          const adapterOff = playoutItem ? serverCueOffRefusal(cue, casparOn, vmixOn, playoutItem, obsReady) : null;
           const cueIsLive = liveIds.has(cue.id);
           // ON AIR ONLY WHEN IT IS, as the program monitor says it (studio-day-playout AC-9): a server
           // cue plays through NoaCG Bridge whether or not the production is started (D16), a graphic
@@ -1321,7 +1349,7 @@ export default function CueRundown({
         </div>
         {addActions.filter(action => action.footer).map(action => <button key={action.id}
           className="pd-new-graphic" disabled={action.disabled} title={action.help} data-testid={action.id}
-          ref={action.id === (vmixOn ? 'add-from-vmix' : 'add-from-server') ? serverPick : undefined} onClick={pickAdd(action.run)}>＋ {action.label}</button>)}
+          ref={action.id === (vmixOn ? 'add-from-vmix' : 'add-from-server') ? serverPick : action.id === 'add-from-obs' ? obsPick : undefined} onClick={pickAdd(action.run)}>＋ {action.label}</button>)}
         <input
           ref={pictureInput}
           type="file"

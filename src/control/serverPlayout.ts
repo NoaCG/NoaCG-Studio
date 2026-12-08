@@ -602,7 +602,8 @@ export function togetherPlan(members: readonly ShowCue[], r: FolderRundown): Tog
     const [a, b] = sameLayer.map((i) => graphics[i]);
     return { ok: false, reason: `${a.cue.label} and ${b.cue.label} both air on layer ${a.layer}. Give one of their graphics another layer to take this folder.` };
   }
-  const gate = bridgeGate(enabled[0]?.cue, r.ability);
+  // An OBS cue answers for itself when it is sent: the server's ability is asked of the others.
+  const gate = bridgeGate(enabled.find((m) => m.item.adapter !== 'obs')?.cue, r.ability);
   if (gate) return { ok: false, reason: gate };
   for (const m of enabled) {
     const blocked = r.blockerOf(m.cue);
@@ -908,6 +909,9 @@ export async function runServerVerb({
       ? sequenceAction(sequence, slot, loop)
       : serverAction(verb, item, slot, values(), verb === 'take' ? cue.id : undefined, cut ? undefined : cue);
   const result = await act(action);
+  // Nothing reads an OBS source back for a cue, as the CasparCG state poll does: a Take OBS may have
+  // done is held as up, so Out and All out still reach its source.
+  if (result.state !== 'ok' && result.uncertain && verb === 'take' && slot.adapter === 'obs') took(verb, slot, result);
   if (result.state !== 'ok') {
     // Only a Take opens a file; every other verb acts on what is already on the slot.
     const opened = verb !== 'take' ? {} : sequence && sequence.length > 1 ? { sequence: true as const } : item;
@@ -915,7 +919,7 @@ export async function runServerVerb({
       ok: false,
       note: notConfirmed(label, result, playoutTrouble(result, slot, opened)),
       accepted,
-      ...(result.uncertain && slot.adapter === 'casparcg' ? { uncertain: true as const, sentTo: slot } : {}),
+      ...(result.uncertain && (slot.adapter === 'casparcg' || slot.adapter === 'obs') ? { uncertain: true as const, sentTo: slot } : {}),
     };
   }
   took(verb, slot, result);

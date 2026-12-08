@@ -304,8 +304,9 @@ export function folderSlot(s: PlayoutSettings, folder: Pick<ShowFolder, 'slot'>)
 }
 
 /** Where an item plays, as the protocol names it. */
-export function itemSlot(s: PlayoutSettings, item: Pick<PlayoutItem, 'adapter' | 'channel' | 'layer' | 'mediaKind'>): CasparSlot | VmixPlayerSlot {
+export function itemSlot(s: PlayoutSettings, item: Pick<PlayoutItem, 'adapter' | 'channel' | 'layer' | 'mediaKind' | 'obs'>): CasparSlot | VmixPlayerSlot | ObsSlot {
   if (item.adapter === 'vmix') return { adapter: 'vmix', player: item.mediaKind === 'audio' ? 'audio' : 'clips' };
+  if (item.adapter === 'obs') return { adapter: 'obs', scene: item.obs?.scene ?? '', source: item.obs?.source ?? '' };
   return slotOf(s, item.layer, channelOf(s, item));
 }
 
@@ -2007,6 +2008,76 @@ export function obsOutputIo(settings: PlayoutSettings) {
     setTimeout: (run: () => void, ms: number) => setTimeout(run, ms),
     clearTimeout: (timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>),
   };
+}
+
+/** One NoaCG graphic already in OBS (From OBS... in the item picker): the graphic's own name,
+ *  which a take sends, and the browser source that shows it in the studio's OBS scene. */
+export interface ObsGraphic {
+  graphic: string;
+  source: string;
+  /** The scene the source was found in. */
+  scene: string;
+}
+
+/** The NoaCG graphics in the studio's OBS scene: `/list` (every browser source whose page names a
+ *  graphic) kept to the sources `/state` finds in that scene, so a cue is never added for a source
+ *  its scene does not hold. The output's own page names no graphic, so it is never listed. */
+export async function listObsGraphics(settings: PlayoutSettings): Promise<{ result: PlayoutResult; graphics?: ObsGraphic[] }> {
+  const scene = settings.obs?.scene;
+  if (!bridgePaired(settings) || !scene) return { result: { state: 'config', detail: 'Set up OBS in Settings > Playout first.' } };
+  // Neither read needs the other: both go at once.
+  const [call, { result, reading }] = await Promise.all([
+    callBridge(settings.agentUrl, '/list', { target: obsTarget, kind: 'template' }, LIST_TIMEOUT_MS, settings.agentToken, 'obs'),
+    readObsSceneSources(settings, scene),
+  ]);
+  const listed = readObsList(settings, call);
+  if (!listed.items) return { result: listed.result };
+  if (!reading) return { result };
+  return { result, graphics: listed.items.filter(item => reading.has(item.source)).map(item => ({ ...item, scene })) };
+}
+
+/** A `/list` reply for OBS, checked item by item. Kept apart from `readObsReply`, which Put on air
+ *  and Take off read. */
+function readObsList(settings: PlayoutSettings, call: Call): { result: PlayoutResult; items?: Omit<ObsGraphic, 'scene'>[] } {
+  if (!('http' in call) || call.bodyKind !== 'object' || call.body.ok !== true) {
+    const { result } = readReply(settings, call, 'NoaCG Bridge');
+    return { result: result.state === 'ok' ? { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OBS list. Try again.' } : result };
+  }
+  const items = call.body.items as unknown;
+  if (call.http !== 200 || call.body.v !== PLAYOUT_V || !Array.isArray(items) ||
+    !items.every(row => !!row && typeof row === 'object' && obsName(row.name) && obsName(row.label) && row.kind === 'template')) {
+    return { result: { state: 'bridge', detail: 'NoaCG Bridge did not return a valid OBS list. Try again.' } };
+  }
+  return { result: readReply(settings, call).result, items: (items as ListItem[]).map(row => ({ graphic: row.name, source: row.label! })) };
+}
+
+/** The sources of one OBS scene, through the same `/state` reading the Playout panel uses. */
+async function readObsSceneSources(settings: PlayoutSettings, scene: string): Promise<{ result: PlayoutResult; reading?: Set<string> }> {
+  const call = await callBridge(settings.agentUrl, '/state', { target: obsTarget, scene }, STATE_TIMEOUT_MS * 2, settings.agentToken, 'obs');
+  const { result, body } = readObsReply(settings, call, '/state');
+  if (result.state !== 'ok' || !body) return { result };
+  return { result, reading: new Set((body.slots as unknown as ObsSlotState[]).map(row => row.source)) };
+}
+
+/** One verb of an OBS cue (take, update, next, out) on its slot, sent once when `canSend` still
+ *  holds; null when it no longer does. An answer that is not clear is never sent again. */
+export async function actObsCue(settings: PlayoutSettings, action: PlayoutAction, canSend: () => boolean): Promise<PlayoutResult | null> {
+  if (action.slot.adapter !== 'obs') return { state: 'config', detail: 'This cue has no OBS source.' };
+  if (!bridgePaired(settings)) return { state: 'config', detail: 'Pair NoaCG Bridge first (Playout settings).' };
+  if (!canSend()) return null;
+  const answered = noteSendStarted();
+  try {
+    const call = await callBridge(settings.agentUrl, '/act', { target: obsTarget, action }, ACT_TIMEOUT_MS, settings.agentToken, 'obs');
+    // No answer may mean it is still working on it, unless the Bridge no longer answers at all:
+    // then it is said as not reached, as a CasparCG action is (`throughBridge`).
+    if (!('http' in call)) {
+      const { unreachable } = await probeHealth(settings.agentUrl);
+      if (unreachable) return unreachable;
+    }
+    return readObsReply(settings, call, '/act').result;
+  } finally {
+    answered();
+  }
 }
 
 // ---------------------------------------------------------------------------------------------

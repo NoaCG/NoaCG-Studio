@@ -72,7 +72,7 @@ import {
 import { cutPlaceRefusal, pasteCopies, type CueClip } from './cueClipboard.ts';
 import { patchAdjust, promotedMembers, readAdjust, stepPatch, ADJUST_READ_ONLY, type AdjustPatch, type AdjustRecord } from './adjust.ts';
 import { cueShortcutHolders, normalizeCueShortcut } from './cueShortcuts.ts';
-import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
+import { CONTROL_KEPT, controlFrozen, controlKeep, controlReadOnly, destinationProblem, emptyHttpControl, emptyOscControl, isControlCue, isGraphicCue, isServerCue, casparRouted, readControl, type ControlRecord, type OscDestination } from './controlCue.ts';
 
 /**
  * One prepared, orderable data row of a production — "what airs next", not a graphic.
@@ -266,7 +266,11 @@ export type PlayoutMediaKind = 'movie' | 'still' | 'audio';
 export interface PlayoutItem {
   id: string;
   /** The system whose library owns the item. Absent on older CasparCG records. */
-  adapter?: 'casparcg' | 'vmix';
+  adapter?: 'casparcg' | 'vmix' | 'obs';
+  /** ADDITIVE OPTIONAL, only on an `obs` item: the browser source in OBS that shows the graphic
+   *  (`name` is the graphic's own name, which the take sends), and the scene it is driven in. Set
+   *  when the item is picked From OBS... (docs/work-specs/bridge-obs-adapter/spec.md, Setup step 5). */
+  obs?: { scene: string; source: string };
   kind: 'template' | 'media';
   /** The server's own name: a template id as it lists templates, a clip name as it lists media. */
   name: string;
@@ -1219,7 +1223,7 @@ export function setSceneAirCues(showId: string, read: (() => ReadonlySet<string>
 function separationDeps(show: Show): { freeLayer: (graphics: Show['graphics']) => number; guard: SceneCopyGuard } {
   let air: ReadonlySet<string> | null = null;
   return {
-    freeLayer: (graphics) => nextFreeLayer([...graphics, ...(show.playoutItems ?? []).filter((i) => i.kind === 'template')]),
+    freeLayer: (graphics) => nextFreeLayer([...graphics, ...(show.playoutItems ?? []).filter((i) => i.kind === 'template' && i.adapter !== 'obs')]),
     guard: (cue) => {
       air ??= sceneAirCues.get(show.id)?.() ?? new Set();
       return sceneCopyRefusal(cue, air.has(cue.id));
@@ -1377,7 +1381,10 @@ export function productionPlayoutSystem(
   let vmixCues = false;
   for (const cue of show.cues ?? []) {
     if (!isServerCue(cue)) continue;
-    if (playoutItemOf(show, cue)?.adapter === 'vmix') vmixCues = true;
+    const adapter = playoutItemOf(show, cue)?.adapter;
+    // An OBS cue plays beside either server and says nothing about which one this production uses.
+    if (adapter === 'obs') continue;
+    if (adapter === 'vmix') vmixCues = true;
     else {
       serverCues = true;
       break;
@@ -1577,12 +1584,15 @@ export function addPlayoutItems(
     if (!batch.length) return false;
     for (const item of batch) {
       const items = show.playoutItems ?? [];
-      let entry = items.find((i) => (i.adapter ?? 'casparcg') === (item.adapter ?? 'casparcg') && i.kind === item.kind && i.name === item.name);
+      let entry = items.find((i) => (i.adapter ?? 'casparcg') === (item.adapter ?? 'casparcg') && i.kind === item.kind && i.name === item.name &&
+        // One graphic can sit in OBS as two sources: each is its own item.
+        i.obs?.scene === item.obs?.scene && i.obs?.source === item.obs?.source);
       if (!entry) {
         // The output's layer is taken only on the output's own channel; no channel means that one.
         const avoid = output && (item.channel ?? output.channel) === output.channel ? output.layer : undefined;
-        entry = { ...item, id: uuid(), layer: item.adapter === 'vmix' ? 0 : item.layer ?? defaultItemLayer(item, show, items, avoid) };
-        if (item.adapter === 'vmix') delete entry.channel;
+        const caspar = casparRouted(item);
+        entry = { ...item, id: uuid(), layer: caspar ? item.layer ?? defaultItemLayer(item, show, items, avoid) : 0 };
+        if (!caspar) delete entry.channel;
         show.playoutItems = [...items, entry];
       } else {
         if (item.fields && !entry.fields?.length) entry.fields = item.fields;
@@ -1615,7 +1625,7 @@ export const MAX_PLAYOUT_CHANNEL = 99;
 export function setPlayoutItemChannel(showId: string, itemId: string, channel: number): Show[] {
   return patchShow(showId, (show) => {
     const item = show.playoutItems?.find((i) => i.id === itemId);
-    if (!item || item.adapter === 'vmix' || !Number.isInteger(channel) || channel < MIN_PLAYOUT_CHANNEL || channel > MAX_PLAYOUT_CHANNEL) return false;
+    if (!item || !casparRouted(item) || !Number.isInteger(channel) || channel < MIN_PLAYOUT_CHANNEL || channel > MAX_PLAYOUT_CHANNEL) return false;
     item.channel = channel;
     return true;
   });
@@ -1733,7 +1743,7 @@ export function setCueAuto(showId: string, cueId: string, auto: CueAuto | null):
 export function setPlayoutItemLayer(showId: string, itemId: string, layer: number): Show[] {
   return patchShow(showId, (show) => {
     const item = show.playoutItems?.find((i) => i.id === itemId);
-    if (!item || item.adapter === 'vmix') return false;
+    if (!item || !casparRouted(item)) return false;
     item.layer = Math.min(MAX_PLAYOUT_LAYER, Math.max(MIN_PLAYOUT_LAYER, Math.round(layer) || PLAYOUT_CLIP_LAYER));
     return true;
   });
