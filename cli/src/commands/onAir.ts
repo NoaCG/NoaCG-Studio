@@ -27,11 +27,11 @@ const COPY = 'open the playout status in the production\'s header and copy the B
 function outputStep(player?: Player): string {
   switch (player) {
     case 'obs':
-      return `In OBS: ${COPY}, then add a Browser source with that link in your scene.`;
+      return `For OBS: ${COPY}, then add a Browser source with that link in your scene.`;
     case 'vmix':
-      return `In vMix: ${COPY}, then add a Web Browser input with that link and put it on an overlay.`;
+      return `For vMix: ${COPY}, then add a Web Browser input with that link and put it on an overlay.`;
     case 'browser':
-      return `In a browser: ${COPY}, then open that link in the browser window you show.`;
+      return `For a browser: ${COPY}, then open that link in the browser window you show.`;
     case 'casparcg':
       return 'For CasparCG: start NoaCG Bridge (`noacg bridge`, or the NoaCG Bridge app), then open the playout status in the production\'s header, switch on CasparCG via Bridge and set your server in Playout settings.';
     default:
