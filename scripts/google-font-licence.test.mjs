@@ -277,6 +277,7 @@ async function withRepo(files, fn) {
   globalThis.fetch = async (url) => {
     asked.push(String(url));
     if (files === 'down') throw new TypeError('fetch failed');
+    if (files === 'rate-limited') return { ok: false, status: 429, text: async () => '' };
     return repo(files)(String(url));
   };
   G.resetGoogleFontLicenceAnswers();
@@ -360,4 +361,20 @@ test('a family google/fonts answers but does not confirm is left as it is, with 
   const { result } = await withRepo(CASES['a family filed under another name'], () => G.withGoogleFontLicences(template, (l) => notices.push(l)));
   assert.equal(result, template);
   assert.deepEqual(notices, []);
+});
+
+test('a rate-limited answer is the network failing, not a refusal: the line shows and a later export asks again', async () => {
+  const notices = [];
+  const { result } = await withRepo('rate-limited', () => exportedLicences(withFace(font), (l) => notices.push(l)));
+  assert.equal(result.note, F.FONT_LICENSE_NOTE);
+  assert.equal(notices.length, 1);
+});
+
+test('an upload of the same family beside the picked face keeps its own rule exactly', async () => {
+  const upload = { ...font, asset: { path: 'fonts/Montserrat-BoldItalic.woff2', data: 'data:font/woff2;base64,AA==' } };
+  const template = { ...withFace(font), css: `${F.customFontFaceCss(upload)}\n\n${withFace(font).css}` };
+  const { result } = await withRepo(CASES['an OFL family'], () => G.withGoogleFontLicences(template));
+  assert.ok(result.css.startsWith(`${F.customFontFaceCss(upload)}\n\n`), 'the upload rule is untouched');
+  assert.equal(F.fontLicencesInCss(result.css).length, 1);
+  assert.match(result.css, /montserrat-400\.woff2[\s\S]*: font licence \(SIL Open Font License 1\.1\)/);
 });

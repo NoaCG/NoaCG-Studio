@@ -41,18 +41,22 @@ const pickerSlug = (family: string) => family.toLowerCase().replace(/[^a-z0-9]+/
 const ruleFamily = (rule: string) => /font-family:\s*"([^"]+)"/.exec(rule)?.[1];
 const ruleUrls = (rule: string) => [...rule.matchAll(/url\(\s*["']?([^"')\s]+)["']?\s*\)/g)].map((m) => m[1]);
 
-/** The family names whose rules look like the old picker's and carry no licence, by lowercase key. */
-function candidates(css: string): Map<string, string> {
-  if (!css.includes('Imported font')) return new Map();
-  const licensed = new Set(fontLicencesInCss(css).map((l) => l.family.toLowerCase()));
+/** Whether an `Imported font` rule is one the old picker wrote with no licence: its file is at the
+ *  picker's path for its family. Returns that family, else undefined. */
+function pickerFamily(rule: string, licensed: Set<string>): string | undefined {
+  const family = ruleFamily(rule);
+  if (!family || licensed.has(family.toLowerCase()) || fontLicencesInCss(rule).length) return undefined;
+  const stem = pickerSlug(family);
+  const pickerPath = new RegExp(`^fonts/${stem}-\\d+(?:-\\d+)?\\.woff2$`);
+  return stem && ruleUrls(rule).some((u) => pickerPath.test(u)) ? family : undefined;
+}
+
+/** The families whose rules look like the old picker's and carry no licence, by lowercase key. */
+function candidates(css: string, licensed: Set<string>): Map<string, string> {
   const found = new Map<string, string>();
   for (const m of css.matchAll(IMPORTED_RULE_RE)) {
-    const rule = m[2];
-    const family = ruleFamily(rule);
-    if (!family || licensed.has(family.toLowerCase())) continue;
-    const stem = pickerSlug(family);
-    const pickerPath = new RegExp(`^fonts/${stem}-\\d+(?:-\\d+)?\\.woff2$`);
-    if (stem && ruleUrls(rule).some((u) => pickerPath.test(u))) found.set(family.toLowerCase(), family);
+    const family = pickerFamily(m[2], licensed);
+    if (family) found.set(family.toLowerCase(), family);
   }
   return found;
 }
@@ -76,11 +80,19 @@ async function licencesFor(families: string[]): Promise<{ licences: Map<string, 
   await Promise.all(
     ask.map(async (family) => {
       let unreachable = false;
+      // A 404 is google/fonts' answer (the family is not in that folder). Any other failure, a
+      // network error or a 403/429/5xx, is the network's, so it is tried again on a later export.
       const fetchFn: LicenceFetch = (url) =>
-        fetch(url, { signal }).catch((err: unknown) => {
-          unreachable = true;
-          throw err;
-        });
+        fetch(url, { signal }).then(
+          (res) => {
+            if (!res.ok && res.status !== 404) unreachable = true;
+            return res;
+          },
+          (err: unknown) => {
+            unreachable = true;
+            throw err;
+          },
+        );
       try {
         const licence = await fetchGoogleFontLicence(family, fetchFn);
         answers.set(family.toLowerCase(), licence);
@@ -105,21 +117,29 @@ export function licenceOfflineNotice(families: string[]): string {
 /**
  * The template with the licence added to every old picker rule that lacks one. The SAME object
  * when there is nothing to add, so a template without such a rule exports exactly as before.
+ * `onUnreached` gets the families whose licence could not be fetched (offline or no answer).
  */
-export async function withGoogleFontLicences(template: SpxTemplate, onNotice?: (line: string) => void): Promise<SpxTemplate> {
-  const found = candidates(template.css);
+export async function withGoogleFontLicences(template: SpxTemplate, onUnreached?: (families: string[]) => void): Promise<SpxTemplate> {
+  if (!template.css.includes('Imported font')) return template;
+  const licensed = new Set(fontLicencesInCss(template.css).map((l) => l.family.toLowerCase()));
+  const found = candidates(template.css, licensed);
   if (!found.size) return template;
-  const index = new Set((await loadGoogleFontIndex()).map((f) => f.family.toLowerCase()));
+  let index: Set<string>;
+  try {
+    index = new Set((await loadGoogleFontIndex()).map((f) => f.family.toLowerCase()));
+  } catch {
+    // The index is a separate file the studio loads on first use; offline it may not load.
+    onUnreached?.([...found.values()]);
+    return template;
+  }
   const families = [...found].filter(([key]) => index.has(key)).map(([, family]) => family);
   if (!families.length) return template;
   const { licences, offline } = await licencesFor(families);
-  if (offline.length) onNotice?.(licenceOfflineNotice(offline));
+  if (offline.length) onUnreached?.(offline);
   if (!licences.size) return template;
   const css = template.css.replace(IMPORTED_RULE_RE, (whole, comment: string, rule: string) => {
-    const family = ruleFamily(rule)?.toLowerCase();
-    const licence = family && found.has(family) ? licences.get(family) : undefined;
-    if (!licence || fontLicencesInCss(rule).length) return whole;
-    return `${comment}${rule.slice(0, -1).trimEnd()}\n${fontLicenceCss(licence)}\n}`;
+    const licence = licences.get(pickerFamily(rule, licensed)?.toLowerCase() ?? '');
+    return licence ? `${comment}${rule.slice(0, -1).trimEnd()}\n${fontLicenceCss(licence)}\n}` : whole;
   });
   return css === template.css ? template : { ...template, css };
 }

@@ -56,7 +56,7 @@ import { liveosTarget } from './targets/liveos';
 import { foreignPackageZip } from './targets/ografForeign';
 import { foreignExportRefusal, isForeignGraphic } from '../model/foreignPackage';
 import { upgradeSoundRuntime } from '../assets/productionSounds';
-import { withGoogleFontLicences } from './googleFontLicences';
+import { licenceOfflineNotice, withGoogleFontLicences } from './googleFontLicences';
 
 /** A graphic saved before the current sound runtime still carries the V1 one, which refuses every
  *  command once a sound fails (#3094). Every target ships the current runtime; a template already
@@ -73,7 +73,10 @@ const foreignAware = (target: ExportTarget): ExportTarget => ({
   ...target,
   build: async (template, ctx) => {
     // A Google font picked before #3080 gains its licence here (#3104), so every target ships it.
-    if (!isForeignGraphic(template)) return target.build(await withGoogleFontLicences(withCurrentSoundRuntime(template), ctx?.onNotice), ctx);
+    if (!isForeignGraphic(template)) {
+      const licensed = await withGoogleFontLicences(withCurrentSoundRuntime(template), (families) => ctx?.onNotice?.(licenceOfflineNotice(families)));
+      return target.build(licensed, ctx);
+    }
     if (target.id === 'ograf') return foreignPackageZip(template);
     return Promise.reject(new Error(foreignExportRefusal(template.name)));
   },
