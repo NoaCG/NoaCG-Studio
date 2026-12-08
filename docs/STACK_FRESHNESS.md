@@ -168,7 +168,7 @@ four more high and two moderate advisories in its bundler toolchain, all closed 
 minor bumps in those lockfiles. Since 2026-10-09 the audit step reads all three lockfiles, each
 one even when an earlier one is red.
 
-**2026-12-08 (#2318): seven root advisories, and two more lockfiles.** Each was closed with
+**2026-12-08 (#2318): seven root advisories, and four other lockfiles.** Each was closed with
 the smallest change that clears it, the weekend before a live tournament stream:
 
 - `cross-spawn` 7.0.6 (critical and two high, Windows command and argument injection) moved to
@@ -177,9 +177,10 @@ the smallest change that clears it, the weekend before a live tournament stream:
 - `ws` 8.21.0 (high, pong memory exhaustion, GHSA-37g9-w4hg-h9qr) is pinned exactly by
   `@remotion/renderer`, so only a Remotion bump in all three package files would move it. An
   override `"ws": "8.23.0"` in the root and `render-worker/` takes the version Remotion 4.0.549
-  itself pins, the path-to-regexp shape above. Its only peer is the local headless Chrome over
-  the DevTools protocol, so it had nothing to reach it with. **Remove both overrides when
-  Remotion moves to 4.0.549 or later.**
+  itself pins, the path-to-regexp shape above. In the worker its only peer is the local headless
+  Chrome over the DevTools protocol; in the root nothing we call loads it (`@vercel/functions`
+  imports it only for `experimental_upgradeWebSocket`, unused). Nothing untrusted could reach it.
+  **Remove both overrides when Remotion moves to 4.0.549 or later.**
 - `minimatch` was held at 11.0.2 by three scoped overrides (eslint, `@eslint/config-array`,
   `@typescript-eslint/typescript-estree`), inside the high range `11.0.0 - 11.0.6`. They now pin
   11.0.10, which clears that one, a moderate and a low. Dev-only: lint never loads user input.
@@ -187,7 +188,7 @@ the smallest change that clears it, the weekend before a live tournament stream:
 - `terser` 5.49.0 (moderate, sourcemap content leak) moved to 5.51.4 in `render-worker/`.
 
 `cli/`, `cli/plugin-preview/` and `companion-module/` are not in the audit step. Left in
-`companion-module/`, all devDependencies that never ship in the module: `tar` 7.5.24 under
+`companion-module/`, all devDependencies that never ship in the module: `tar` 7.5.22 under
 `@companion-module/tools` (fixed only in 8.x, a major), and `minimatch` 11.0.2 and `glob` 14.0.3
 pinned exactly by `eslint` and `rimraf` (#3247).
 
