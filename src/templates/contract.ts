@@ -465,30 +465,32 @@ export interface TemplateVariant {
 
 // ── Curated palettes (one accent + neutral system; see DESIGN_LANGUAGE.md) ──
 
+// `name` is the label people see and may change (plain colour words, #777); `id` is what saved
+// graphics, looks and exports carry, so it never moves.
 export const PALETTES: Palette[] = [
   // NoaCG house (the brand system: void panel, one amber accent — BRAND-MANUAL §3)
-  { id: 'noacg',    name: 'Amber',  styleTags: ['noacg'],   accent: '#f6a623', text: '#ffffff', textDim: 'rgba(183,188,196,0.95)', panel: 'rgba(10, 12, 16, 0.86)' },
+  { id: 'noacg',    name: 'Amber',        styleTags: ['noacg'],   accent: '#f6a623', text: '#ffffff', textDim: 'rgba(183,188,196,0.95)', panel: 'rgba(10, 12, 16, 0.86)' },
   // Minimal
-  { id: 'ivory',    name: 'Gold',        styleTags: ['minimal'], accent: '#e8c547', text: '#ffffff', textDim: 'rgba(255,255,255,0.72)', panel: 'rgba(12, 14, 18, 0.92)' },
-  { id: 'porcelain',name: 'Paper',    styleTags: ['minimal'], accent: '#0f1115', text: '#0f1115', textDim: 'rgba(15,17,21,0.65)',    panel: 'rgba(250, 250, 248, 0.96)' },
-  { id: 'signal',   name: 'Red',   styleTags: ['minimal', 'sport'], accent: '#e63946', text: '#ffffff', textDim: 'rgba(255,255,255,0.7)', panel: 'rgba(10, 12, 16, 0.92)' },
+  { id: 'ivory',    name: 'Gold',         styleTags: ['minimal'], accent: '#e8c547', text: '#ffffff', textDim: 'rgba(255,255,255,0.72)', panel: 'rgba(12, 14, 18, 0.92)' },
+  { id: 'porcelain',name: 'Paper',        styleTags: ['minimal'], accent: '#0f1115', text: '#0f1115', textDim: 'rgba(15,17,21,0.65)',    panel: 'rgba(250, 250, 248, 0.96)' },
+  { id: 'signal',   name: 'Red',          styleTags: ['minimal', 'sport'], accent: '#e63946', text: '#ffffff', textDim: 'rgba(255,255,255,0.7)', panel: 'rgba(10, 12, 16, 0.92)' },
   // Sport
   { id: 'volt',     name: 'Lime',         styleTags: ['sport'],   accent: '#c8f31d', text: '#ffffff', textDim: 'rgba(255,255,255,0.75)', panel: 'rgba(8, 10, 14, 0.94)' },
-  { id: 'inferno',  name: 'Orange',      styleTags: ['sport'],   accent: '#ff5a1f', text: '#ffffff', textDim: 'rgba(255,255,255,0.75)', panel: 'rgba(12, 8, 8, 0.94)' },
-  { id: 'royal',    name: 'Blue',        styleTags: ['sport', 'glass'], accent: '#3d6bff', text: '#ffffff', textDim: 'rgba(255,255,255,0.72)', panel: 'rgba(8, 10, 20, 0.94)' },
+  { id: 'inferno',  name: 'Orange',       styleTags: ['sport'],   accent: '#ff5a1f', text: '#ffffff', textDim: 'rgba(255,255,255,0.75)', panel: 'rgba(12, 8, 8, 0.94)' },
+  { id: 'royal',    name: 'Blue',         styleTags: ['sport', 'glass'], accent: '#3d6bff', text: '#ffffff', textDim: 'rgba(255,255,255,0.72)', panel: 'rgba(8, 10, 20, 0.94)' },
   // Editorial (the magazine/newsroom voice — printed-page colour: one ink, one paper)
   // The accent is measured, not picked by eye: editorial designs put it on SMALL tracked caps,
   // and a deeper vermilion (#d1462f) lands at 4.2:1 on the ink panel — under the 4.5:1 a caption
   // needs. This one clears it at ~5.2:1 without becoming orange.
-  { id: 'vermilion',name: 'Brick',    styleTags: ['editorial'], accent: '#e2593f', text: '#ffffff', textDim: 'rgba(255,255,255,0.66)', panel: 'rgba(16, 15, 14, 0.90)' },
-  { id: 'broadsheet',name: 'Navy on paper',  styleTags: ['editorial', 'minimal'], accent: '#1f3a5f', text: '#14161a', textDim: 'rgba(20,22,26,0.62)', panel: 'rgba(245, 243, 238, 0.96)' },
+  { id: 'vermilion',name: 'Brick',        styleTags: ['editorial'], accent: '#e2593f', text: '#ffffff', textDim: 'rgba(255,255,255,0.66)', panel: 'rgba(16, 15, 14, 0.90)' },
+  { id: 'broadsheet',name: 'Navy on paper', styleTags: ['editorial', 'minimal'], accent: '#1f3a5f', text: '#14161a', textDim: 'rgba(20,22,26,0.62)', panel: 'rgba(245, 243, 238, 0.96)' },
   // Cinematic (documentary colour: bone and ember over a scrim — never a saturated accent)
   { id: 'noir',     name: 'Bone',         styleTags: ['cinematic'], accent: '#e8e2d6', text: '#ffffff', textDim: 'rgba(255,255,255,0.62)', panel: 'rgba(0, 0, 0, 0.55)' },
-  { id: 'ember',    name: 'Warm gold',        styleTags: ['cinematic'], accent: '#e0a458', text: '#ffffff', textDim: 'rgba(255,255,255,0.62)', panel: 'rgba(10, 8, 6, 0.55)' },
+  { id: 'ember',    name: 'Warm gold',    styleTags: ['cinematic'], accent: '#e0a458', text: '#ffffff', textDim: 'rgba(255,255,255,0.62)', panel: 'rgba(10, 8, 6, 0.55)' },
   // Glass
-  { id: 'frost',    name: 'Sky',        styleTags: ['glass'],   accent: '#7dd3fc', text: '#ffffff', textDim: 'rgba(255,255,255,0.7)',  panel: 'rgba(255, 255, 255, 0.10)' },
+  { id: 'frost',    name: 'Sky',          styleTags: ['glass'],   accent: '#7dd3fc', text: '#ffffff', textDim: 'rgba(255,255,255,0.7)',  panel: 'rgba(255, 255, 255, 0.10)' },
   { id: 'orchid',   name: 'Purple',       styleTags: ['glass'],   accent: '#c084fc', text: '#ffffff', textDim: 'rgba(255,255,255,0.7)',  panel: 'rgba(255, 255, 255, 0.10)' },
-  { id: 'mint',     name: 'Green',         styleTags: ['glass', 'minimal'], accent: '#34d399', text: '#ffffff', textDim: 'rgba(255,255,255,0.7)', panel: 'rgba(255, 255, 255, 0.10)' },
+  { id: 'mint',     name: 'Green',        styleTags: ['glass', 'minimal'], accent: '#34d399', text: '#ffffff', textDim: 'rgba(255,255,255,0.7)', panel: 'rgba(255, 255, 255, 0.10)' },
   // Sticker (neo-brutal: an OPAQUE light panel and one ink - the outline and the hard shadow
   // are drawn in the text colour, so the ink has to be near-black on these two)
   { id: 'tangerine',name: 'Tangerine',    styleTags: ['sticker'], accent: '#ff5c39', text: '#111111', textDim: 'rgba(17,17,17,0.72)', panel: 'rgb(255, 248, 231)' },

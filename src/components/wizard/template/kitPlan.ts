@@ -107,7 +107,7 @@ export function kitLookPatch(source: WizardDraft, target: TemplateVariant): Draf
 /**
  * The kit's palette for ONE of its designs: the kit's `paletteId` where that palette is drawn
  * for the design's family (`Palette.styleTags`), and nothing otherwise. An off-family extra -
- * a glass strap in a minimal kit's library - keeps its own default, because Porcelain's light
+ * a glass strap in a minimal kit's library - keeps its own default, because the porcelain palette's light
  * paper panel on a frosted strap is a mistake rather than a look.
  */
 export function kitPaletteFor(pack: TemplatePack, variant: TemplateVariant): string | undefined {
