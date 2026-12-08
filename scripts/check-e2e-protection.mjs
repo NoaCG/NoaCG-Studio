@@ -56,7 +56,7 @@
 // expired or incomplete line fails only a change that relies on it, and the failure names the line,
 // its expiry and what to write instead.
 import { execFileSync, spawn } from 'node:child_process';
-import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -343,12 +343,47 @@ export function refusalMessage(r, { today, ownerLogin }) {
   return `${r.spec}: ${r.reasons.join('; ')}.${lapsed} Restore the protection, or, if removing it is deliberate and reviewed, add a line under "## Test maintenance" in the pull request's work spec: "- ${r.spec}: <what stays protected and by what; receipt>, owner ${ownerLogin}, expires <a date from ${today} to ${until}>". A repair never writes this line (scripts/check-e2e-protection.mjs).`;
 }
 
-/** The base tree of a diff as a temporary worktree sharing the checkout's node_modules; returns its path and a cleanup. */
-function baseTree(root, git, mergeBase) {
+/**
+ * Link the checkout's node_modules into the base worktree. Windows refuses a `dir` symlink without
+ * Developer Mode or admin rights (EPERM, #2372), so there the link is a directory junction, which
+ * needs no privilege, with a symlink as the fallback (a junction cannot point to a network drive).
+ * Elsewhere it is a `dir` symlink, as before. Throws, naming both attempts, when no link can be made.
+ */
+export function linkModules(target, at, { platform = process.platform, link = symlinkSync } = {}) {
+  const types = platform === 'win32' ? ['junction', 'dir'] : ['dir'];
+  const failed = [];
+  for (const type of types) {
+    try {
+      link(target, at, type);
+      return type;
+    } catch (e) {
+      failed.push(`${type}: ${e?.code ?? e?.message ?? e}`);
+    }
+  }
+  const hint = platform === 'win32' ? ' Keep the checkout and the temp directory on a local NTFS drive, or enable Developer Mode for symlinks.' : '';
+  throw new Error(`cannot link ${target} into the base checkout (${failed.join(', ')}).${hint}`);
+}
+
+/**
+ * The base tree of a diff as a temporary worktree sharing the checkout's node_modules; returns its
+ * path and a cleanup. A setup failure removes what it made before it throws. The cleanup unlinks
+ * node_modules first, so removing the worktree never walks into the checkout's own modules.
+ */
+export function baseTree(root, git, mergeBase, linkOptions) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'e2e-protection-base-'));
-  git('worktree', 'add', '--detach', '--force', dir, mergeBase);
-  symlinkSync(path.join(root, 'node_modules'), path.join(dir, 'node_modules'), 'dir');
-  return { dir, remove: () => { try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); git('worktree', 'prune'); } } };
+  const modules = path.join(dir, 'node_modules');
+  const remove = () => {
+    try { unlinkSync(modules); } catch { /* not linked yet */ }
+    try { git('worktree', 'remove', '--force', dir); } catch { rmSync(dir, { recursive: true, force: true }); git('worktree', 'prune'); }
+  };
+  try {
+    git('worktree', 'add', '--detach', '--force', dir, mergeBase);
+    linkModules(path.join(root, 'node_modules'), modules, linkOptions);
+  } catch (e) {
+    remove();
+    throw e;
+  }
+  return { dir, remove };
 }
 
 /**
@@ -378,9 +413,10 @@ export async function scope({ root = ROOT, base }) {
 /**
  * The whole check for the checkout at `root` against `base`. The accountable owner is read from the
  * merge base, so a change cannot name a new owner and an entry under that owner at once. Throws
- * when `base` cannot be diffed or a spec's tests cannot be counted.
+ * when `base` cannot be diffed or a spec's tests cannot be counted. `linkOptions` reaches
+ * `linkModules` (the platform and link function, for tests).
  */
-export async function check({ root = ROOT, base, today, entries = readMaintenance(root) }) {
+export async function check({ root = ROOT, base, today, entries = readMaintenance(root), linkOptions }) {
   const { git, mergeBase, files, deleted, renamed, broad, kept: changedSpecs, reached, needsPlaywright } = await scope({ root, base });
   const kept = [...changedSpecs, ...reached];
   const { login: ownerLogin } = alarmOwner(JSON.parse(git('show', `${mergeBase}:scripts/growth-ceilings.json`)));
@@ -392,7 +428,7 @@ export async function check({ root = ROOT, base, today, entries = readMaintenanc
       const atBase = new Set(git('ls-tree', '-r', '--name-only', mergeBase, '--', 'e2e').split(/\r?\n/));
       olds = kept.map(was).filter((s) => atBase.has(s));
     }
-    const tree = olds?.length === 0 ? null : baseTree(root, git, mergeBase);
+    const tree = olds?.length === 0 ? null : baseTree(root, git, mergeBase, linkOptions);
     let after;
     let before;
     try {
