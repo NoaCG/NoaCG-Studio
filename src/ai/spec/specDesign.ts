@@ -6,7 +6,7 @@
 
 import { parseAnimData, spliceAnimData } from '../../blocks/animData';
 import { applyPresetData, presetDonor } from '../../blocks/presetApply';
-import { swappablePresetsForType } from '../../blocks/presetRegistry';
+import { swappablePresetsForTemplate } from '../../blocks/presetRegistry';
 import type { SpxTemplate } from '../../model/types';
 import type { AnimPresetId } from '../../model/wizard';
 import { variantsFor, variantById } from '../../templates/catalog';
@@ -97,13 +97,16 @@ export function narrowedSpecTool(base: ModelTool, user: GenerationSpec | null | 
 /**
  * The user's explicit EXIT preset, applied as a real keyframe swap through the same
  * derive-from-emitter path the Inspector's preset picker uses (blocks/presetApply.ts) —
- * deterministic, clean-swap, undo-friendly. A template outside the data-block contract, or
- * a structural preset, leaves the template untouched (the prompt already carried the intent).
+ * deterministic, clean-swap, undo-friendly. A template outside the data-block contract, a
+ * structural preset, or a preset this design cannot move leaves the template untouched (the
+ * prompt already carried the intent).
  */
 export function applySpecOutPreset(template: SpxTemplate, user: GenerationSpec | null | undefined): SpxTemplate {
   const presetId = user?.animation?.outPresetId;
   if (!presetId || presetId === user?.animation?.inPresetId) return template;
-  if (!swappablePresetsForType(template.type).some((p) => p.id === (presetId as AnimPresetId))) return template;
+  // Asked of THIS graphic, as every picker asks: a preset this design cannot move (a layer
+  // stagger with no named layers) would swap in a plain fade the user never picked.
+  if (!swappablePresetsForTemplate(template).some((p) => p.id === (presetId as AnimPresetId))) return template;
   const data = parseAnimData(template.js);
   if (!data) return template;
   const donor = presetDonor(template, data, presetId);

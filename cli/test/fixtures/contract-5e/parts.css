@@ -1,0 +1,15 @@
+.graphic-status {
+  font-size: calc(28px * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.06em;
+}
+.graphic-timer {
+  align-self: center;
+  opacity: 0;                      /* the timer group's resting look: hidden until it runs */
+  font-size: calc(40px * var(--scale) * var(--type-scale));
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.graphic-empty { display: none; }        /* the box closes up under the line above */

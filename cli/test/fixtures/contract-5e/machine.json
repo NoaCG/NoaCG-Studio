@@ -1,0 +1,239 @@
+{
+  "enterCalls": [
+    {
+      "time": 0,
+      "call": "resetOnTake"
+    }
+  ],
+  "outCalls": [
+    {
+      "time": 0,
+      "call": "stopTimer"
+    }
+  ],
+  "machine": {
+    "groups": [
+      {
+        "id": "main",
+        "initial": "off",
+        "defaultPath": [
+          "onair",
+          "out"
+        ],
+        "states": [
+          {
+            "id": "off",
+            "name": "Off"
+          },
+          {
+            "id": "onair",
+            "name": "On air"
+          },
+          {
+            "id": "out",
+            "name": "Out"
+          }
+        ],
+        "transitions": []
+      },
+      {
+        "id": "result",
+        "initial": "live",
+        "states": [
+          {
+            "id": "live",
+            "name": "Live",
+            "timeline": {
+              "name": "Live",
+              "duration": 0.1,
+              "ease": "none",
+              "calls": [
+                {
+                  "time": 0,
+                  "call": "paintResultWord"
+                }
+              ],
+              "layers": {}
+            }
+          },
+          {
+            "id": "final",
+            "name": "Final",
+            "timeline": {
+              "name": "Final",
+              "duration": 0.1,
+              "ease": "none",
+              "calls": [
+                {
+                  "time": 0,
+                  "call": "paintResultWord"
+                }
+              ],
+              "layers": {}
+            }
+          }
+        ],
+        "transitions": [
+          {
+            "from": "live",
+            "to": "final",
+            "trigger": "operator",
+            "event": "finish"
+          },
+          {
+            "from": "final",
+            "to": "live",
+            "trigger": "operator",
+            "event": "resume"
+          }
+        ]
+      },
+      {
+        "id": "timer",
+        "initial": "idle",
+        "states": [
+          {
+            "id": "idle",
+            "name": "Timer hidden"
+          },
+          {
+            "id": "running",
+            "name": "Timer running",
+            "timeline": {
+              "name": "Start timer",
+              "duration": 0.3,
+              "ease": "power3.out",
+              "calls": [
+                {
+                  "time": 0,
+                  "call": "startTimer"
+                }
+              ],
+              "layers": {
+                ".graphic-timer": {
+                  "opacity": [
+                    {
+                      "time": 0,
+                      "value": 0
+                    },
+                    {
+                      "time": 0.3,
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "id": "done",
+            "name": "Time up",
+            "timeline": {
+              "name": "Time up",
+              "duration": 0.3,
+              "ease": "power2.in",
+              "calls": [
+                {
+                  "time": 0,
+                  "call": "stopTimer"
+                }
+              ],
+              "layers": {
+                ".graphic-timer": {
+                  "opacity": [
+                    {
+                      "time": 0,
+                      "value": 1
+                    },
+                    {
+                      "time": 0.3,
+                      "value": 0
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ],
+        "transitions": [
+          {
+            "from": "idle",
+            "to": "running",
+            "trigger": "operator",
+            "event": "timerStart"
+          },
+          {
+            "from": "running",
+            "to": "done",
+            "trigger": "operator",
+            "event": "timerEnd"
+          },
+          {
+            "from": "done",
+            "to": "idle",
+            "trigger": "timer",
+            "after": 2
+          },
+          {
+            "from": "done",
+            "to": "running",
+            "trigger": "operator",
+            "event": "timerStart"
+          }
+        ]
+      },
+      {
+        "id": "score",
+        "initial": "idle",
+        "states": [
+          {
+            "id": "idle",
+            "name": "Scoring"
+          }
+        ],
+        "transitions": [
+          {
+            "from": "idle",
+            "to": "idle",
+            "trigger": "operator",
+            "event": "goal"
+          }
+        ]
+      }
+    ],
+    "controls": [
+      {
+        "event": "goal",
+        "label": "Goal",
+        "section": "Score",
+        "adjust": {
+          "f2": 1
+        }
+      },
+      {
+        "event": "finish",
+        "label": "Final",
+        "section": "Result",
+        "order": 1
+      },
+      {
+        "event": "resume",
+        "label": "Back to live",
+        "section": "Result",
+        "order": 2
+      },
+      {
+        "event": "timerStart",
+        "label": "Start timer",
+        "section": "Timer",
+        "order": 1
+      },
+      {
+        "event": "timerEnd",
+        "label": "End timer",
+        "section": "Timer",
+        "order": 2
+      }
+    ]
+  }
+}
