@@ -530,6 +530,9 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
       const [setup, alternate] = await withinVmixDeadline(link.until, () => media.playerSetups(port, player, false));
       if (alternate) throw new Error('Bridge was saving the vMix player setup.');
       const current = matchPlayer(before.value, setup, player);
+      // The operator may have selected another file in vMix since the step read it: that ends the
+      // take, and the sequence with it.
+      if (current && !('error' in current) && current.input.key === take.key) reconcile(port, player, current);
       if (!current || 'error' in current || current.input.key !== take.key || !holds(port, player, take)) {
         throw new Error(title + ' no longer holds ' + take.sourceName + '.');
       }
@@ -543,9 +546,9 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     // outside this turn): the file the switch started ends by its own ending, and nothing follows it.
     if (!take.sequence && now && now !== take) endSequence(now);
     if (result.ok) return log(title + ': Play next played ' + entry.item.name + '.');
-    if (now !== take) {
+    if (now && now !== take) {
       // The next file was seen playing: it is this Bridge's take, and holds at its end.
-      if (now) endSequence(now);
+      endSequence(now);
       return log(title + ': Play next stopped after ' + entry.item.name + ' started. ' + result.error.detail);
     }
     if (progress.playing) {

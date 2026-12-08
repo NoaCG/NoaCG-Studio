@@ -3872,3 +3872,33 @@ test('vMix Play next cancelled while a switch is under way does not come back on
   await f.advance(10_000);
   assert.deepEqual(f.sent(), []);
 });
+
+test('vMix Play next leaves alone a file the operator selected in vMix just before the switch', async t => {
+  let reads = -1;
+  const f = await playNextFixture(t, {
+    hook(line) {
+      if (line !== 'XML' || reads < 0 || ++reads !== 2) return false;
+      // The step at clip A's end has read it Completed; before the switch's own reading, the
+      // operator selects clip B in vMix.
+      const input = f.clips();
+      input.list.push(join(f.root, 'clip B.mp4'));
+      input.selectedIndex = 2;
+      input.duration = 6_000;
+      input.position = 0;
+      input.state = 'Paused';
+      return false;
+    },
+  });
+  assert.equal((await playNext(f, [seqEntry('clip A.mp4'), seqEntry('clip B.mp4')])).ok, true);
+  f.sent();
+  await f.advance(9_900);
+  reads = 0;
+  await f.advance(100);
+  assert.equal(reads >= 2, true);
+  assert.deepEqual(f.sent(), []);
+  assert.equal(f.logs.length, 1);
+  assert.match(f.logs[0], /^NoaCG Clips: Play next stopped before clip B\.mp4\. NoaCG Clips no longer holds clip A\.mp4\. Bridge stopped timing clip A\.mp4\.$/);
+  assert.equal(f.clips().selectedIndex, 2);
+  await f.advance(10_000);
+  assert.deepEqual(f.sent(), []);
+});
