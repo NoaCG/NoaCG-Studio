@@ -329,7 +329,6 @@ grant execute on function public.control_typed_follow_ready() to anon, authentic
 -- ── 6. Prove it, or refuse to apply: CALL every body ───────────────────────────────────────────
 do $$
 declare
-  v_role text := current_user;
   v_owner uuid;
   v_show uuid := gen_random_uuid();
   v_take jsonb := '{"t":"update","data":{},"typed":{"v":1,"kind":"values","standard":"c","schema":"s","values":{"f0":"Anna","f1":1}},"follow":{"v":1,"nodes":{"f1":{"type":"integer","minimum":0}}}}';
@@ -435,7 +434,6 @@ begin
     end if;
     raise exception '0139 self-check passed';
   exception when others then
-    execute format('set local role %I', v_role);
     if sqlerrm <> '0139 self-check passed' then raise; end if;
   end;
 end $$;
