@@ -48,6 +48,12 @@ export function loadTeamShows(): Show[] {
   return [...records.values()].map((json) => JSON.parse(json) as Show);
 }
 
+/** One team production this tab holds, as a fresh copy, without parsing the others (#3189). */
+export function loadTeamShow(id: string): Show | undefined {
+  const json = records.get(id);
+  return json === undefined ? undefined : JSON.parse(json) as Show;
+}
+
 /** The ids held here - what shows.ts uses to hide a personal record of the same id (the tombstone
  *  a MOVE leaves behind, TEAMS_PLAN §4 "one home per production"). */
 export function teamShowIds(): Set<string> {
