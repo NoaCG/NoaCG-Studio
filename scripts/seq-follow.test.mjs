@@ -11,7 +11,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-const { HELD_RETRY_MS, SEQ_TAIL_PAGE, createSeqFollower, seqJoinRetryDelay, supersededAnimations } = await import('../src/control/seqFollow.ts');
+const { HELD_RETRY_MS, MAX_TAIL_PAGES, SEQ_TAIL_PAGE, createSeqFollower, seqJoinRetryDelay, supersededAnimations } = await import('../src/control/seqFollow.ts');
 const { REORDER_WINDOW_MS, REJOIN_REFILL_SPREAD_MS } = await import('../src/control/logFollow.ts');
 
 const row = (seq, graphic = 'G', t = 'update') => ({ id: 1000 + seq, seq, graphic, msg: { t } });
@@ -457,4 +457,69 @@ test('a read that failed is not level, though the follower is no longer busy; on
   await r.follower.refill();
   assert.deepEqual(r.applied, [1, 2]);
   assert.deepEqual(r.levels, [true], 'a short page reached the end of the log');
+});
+
+test('a failed read with nothing held or announced is tried again a second later, not at the 30 s poll (#3318)', async (t) => {
+  const r = rig(t);
+  r.commit(1, 2);
+  r.failNext(1);
+  r.follower.joined();
+  await r.settle();
+  assert.equal(r.reads.length, 1);
+  assert.deepEqual(r.applied, []);
+  await r.wait(HELD_RETRY_MS);
+  assert.equal(r.reads.length, 2, 'the retry read within HELD_RETRY_MS');
+  assert.deepEqual(r.applied, [1, 2]);
+  assert.deepEqual(r.levels, [true]);
+  assert.equal(r.holes(), 0, 'a retry is not a hole');
+  await r.wait(HELD_RETRY_MS * 5);
+  assert.equal(r.reads.length, 2, 'level again: no further reads');
+});
+
+test('a walk stopped at the page ceiling reads on a second later, and is level only then (#3318)', async (t) => {
+  const r = rig(t);
+  const total = MAX_TAIL_PAGES * SEQ_TAIL_PAGE + 3;
+  for (let s = 1; s <= total; s += 1) r.commit(s);
+  await r.follower.refill();
+  assert.equal(r.reads.length, MAX_TAIL_PAGES);
+  assert.equal(r.follower.cursor, MAX_TAIL_PAGES * SEQ_TAIL_PAGE);
+  assert.deepEqual(r.levels, [], 'the ceiling is not the end of the log');
+  await r.wait(HELD_RETRY_MS);
+  assert.equal(r.reads.length, MAX_TAIL_PAGES + 1, 'the rest was read within HELD_RETRY_MS');
+  assert.equal(r.follower.cursor, total);
+  assert.deepEqual(r.levels, [true]);
+  assert.equal(r.holes(), 0);
+  await r.wait(HELD_RETRY_MS * 5);
+  assert.equal(r.reads.length, MAX_TAIL_PAGES + 1, 'level: no further reads');
+});
+
+test('a lasting outage is read no faster than once per HELD_RETRY_MS, with one timer at most (#3318)', async (t) => {
+  const r = rig(t);
+  r.commit(1);
+  r.failNext(1_000);
+  r.follower.joined();
+  await r.settle();
+  const seconds = 30;
+  for (let step = 0; step < seconds * 4; step += 1) await r.wait(HELD_RETRY_MS / 4);
+  assert.equal(r.reads.length, 1 + seconds, 'one read at the join, then exactly one per HELD_RETRY_MS');
+  // A poll's read during the outage arms no second timer beside the one already waiting.
+  await r.follower.refill();
+  const before = r.reads.length;
+  await r.wait(HELD_RETRY_MS);
+  assert.equal(r.reads.length, before + 1, 'still one read per HELD_RETRY_MS after the poll read');
+  r.failNext(0);
+  await r.wait(HELD_RETRY_MS);
+  assert.deepEqual(r.applied, [1]);
+  const after = r.reads.length;
+  await r.wait(HELD_RETRY_MS * 5);
+  assert.equal(r.reads.length, after, 'the server back and the log read: the retries stop');
+});
+
+test('a walk that reaches the end arms no retry (#3318)', async (t) => {
+  const r = rig(t);
+  r.commit(1, 2);
+  await r.follower.refill();
+  assert.deepEqual(r.levels, [true]);
+  await r.wait(HELD_RETRY_MS * 10);
+  assert.equal(r.reads.length, 1);
 });
