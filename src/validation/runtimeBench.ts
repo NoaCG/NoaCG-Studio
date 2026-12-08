@@ -314,9 +314,10 @@ export function collectLeaves(win: Window): Element[] {
   return leaves;
 }
 
-/** The visible leaves as what a viewer reads: each text leaf's own words, each image's source. */
-function visibleLeaves(win: Window, moving: Element[]): { el: Element; sig: string }[] {
-  return collectLeaves(win).filter((el) => !isExempt(el, moving)).map((el) => ({
+/** The visible leaves as what a viewer reads: each text leaf's own words, each image's source.
+ *  Only leaves on the canvas: a layer slid out of the frame is drawn, but nobody sees it. */
+function visibleLeaves(win: Window, moving: Element[], canvas: DOMRect): { el: Element; sig: string }[] {
+  return collectLeaves(win).filter((el) => !isExempt(el, moving) && intersection(el.getBoundingClientRect(), canvas) > 0).map((el) => ({
     el,
     sig: el.tagName === 'IMG'
       ? `image ${(el as HTMLImageElement).getAttribute('src') ?? ''}`
@@ -1272,7 +1273,7 @@ export async function benchTemplateRuntime(
     // Layers that move or change on their own (a crawl, a roll, a looping blink) are left out:
     // they show something else at any later moment by design.
     const moving = [...exempt, ...loopRoots(template, win)];
-    const firstTake = visibleLeaves(win, moving);
+    const firstTake = visibleLeaves(win, moving, canvasRect);
 
     const presses = Math.max(0, (parseInt(template.settings.steps, 10) || 1) - 1);
     phase = 'next';
@@ -1470,7 +1471,7 @@ export async function benchTemplateRuntime(
       // Polled, not sampled once: a staggered entrance on a starved frame clock is still drawing
       // its later rows at any fixed moment, and a correct graphic answers on the first read.
       let missing: string[] = [];
-      await waitFor(() => (missing = goneSince(firstTake, visibleLeaves(win, moving))).length === 0, REPLAY_STATE_BUDGET_MS);
+      await waitFor(() => (missing = goneSince(firstTake, visibleLeaves(win, moving, canvasRect))).length === 0, REPLAY_STATE_BUDGET_MS);
       if (missing.length > 0) {
         warnings.push(
           issue(
