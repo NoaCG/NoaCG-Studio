@@ -652,7 +652,7 @@ test.describe('teams: the share door', () => {
         await shot(mate, 'teams-member-back-and-renamed');
 
         // A USERNAME IS READ FIRST (#798): once B chooses one, the member list shows it instead of
-        // the join name, and B's own row offers no rename, because the join name is not shown.
+        // the join name. B's row still offers the rename, for the join name shown without one.
         const benUsername = `ben_${Date.now().toString(36).slice(-6)}`;
         const setUsername = (name: string) => mate.evaluate(async (n) => {
           const { setMyUsername } = await __noacgImport('/src/backend/username.ts');
@@ -664,7 +664,7 @@ test.describe('teams: the share door', () => {
           await mate.locator('[data-testid^="team-band-"]', { hasText: teamName }).getByTestId('team-band-open').click();
           await expect(teamDialog.getByTestId(TEAM.members)).toContainText(benUsername, { timeout: 20_000 });
           await expect(teamDialog.getByTestId(TEAM.members)).not.toContainText('Ben Renamed');
-          await expect(teamDialog.getByTestId(TEAM.renameMe)).toHaveCount(0);
+          await expect(teamDialog.getByTestId(TEAM.renameMe)).toBeVisible();
         } finally {
           await setUsername('');
         }

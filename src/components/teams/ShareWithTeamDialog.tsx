@@ -24,6 +24,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { routeHash, useRouter } from '../../app/router';
 import { useAuthState } from '../auth/useAuthState';
 import { useMyUsername } from '../../backend/username';
+import { shownName } from '../../backend/usernameRules';
 import { useModalGate } from '../spaceKey';
 import { copyLink } from '../home/copyLink';
 import {
@@ -267,7 +268,7 @@ function Dialog() {
       }
       setRenaming(null);
       // The list was read a moment ago, so the new name is applied to it rather than fetched again.
-      setMembers(rows.map((m) => (mine(m) ? { ...m, displayName: name } : m)));
+      setMembers(rows.map((m) => (mine(m) ? { ...m, joinName: name, displayName: shownName(m.username, name) } : m)));
       // "Edited by" on every card reads the member list the team store holds, so it follows too.
       void refreshTeams();
     } finally {
@@ -469,12 +470,11 @@ function Dialog() {
                 ) : (
                   <div className="team-member" key={m.userId}>
                     <span className="team-member-name">{m.displayName}</span>
-                    {/* With a username the join name is not shown, so there is nothing to rename. */}
-                    {m.userId === user?.id && !m.username && (
+                    {m.userId === user?.id && (
                       <button
                         className="link-inline"
                         disabled={busy}
-                        onClick={() => { setError(null); setRenaming(m.displayName); }}
+                        onClick={() => { setError(null); setRenaming(m.joinName); }}
                         title="Change the name your teammates see"
                         data-testid="rename-me"
                       >

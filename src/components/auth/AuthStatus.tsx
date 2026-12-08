@@ -41,10 +41,14 @@ export default function AuthStatus() {
   const userId = status === 'signed-in' ? user?.id ?? null : null;
   const username = useMyUsername(userId);
 
-  // Signed out, the last account's username (#798) is forgotten.
+  // Signed out, the last account's username (#798) is forgotten. Opening the menu asks again for
+  // one a read at boot could not get (a session still refreshing): a read made once is not repeated.
   useEffect(() => {
     if (backendConfigured && status === 'signed-out') void loadMyUsername(null);
   }, [backendConfigured, status]);
+  useEffect(() => {
+    if (menuOpen && userId) void loadMyUsername(userId);
+  }, [menuOpen, userId]);
 
   // The dropdown closes on an outside click or Escape (standard menu behavior).
   useEffect(() => {

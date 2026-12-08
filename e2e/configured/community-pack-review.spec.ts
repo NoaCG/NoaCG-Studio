@@ -1,4 +1,5 @@
 // covers: src/components/wizard/steps/CommunityPacks.tsx, src/components/community/SubmitPackSheet.tsx, src/components/home/sections/GraphicsSection.tsx, src/community/{packs,packChecks,packSources,librarySource}.ts, src/validation/networkBench.ts, supabase/migrations/0086_community_pack_reports.sql, supabase/migrations/0079_community_packs.sql, supabase/migrations/0080_community_pack_update.sql, supabase/migrations/0082_community_pack_submit_open.sql
+// covers: src/backend/username.ts
 //
 // THE COMMUNITY PACK REVIEW LOOP (docs/work-specs/community-packs/spec.md, first slice): a NoaCG
 // admin submits a folder of their own graphics from the wizard's shelf, sees it In review,
@@ -254,6 +255,24 @@ test.describe('community pack review (configured)', () => {
     await page.unroute('**/rest/v1/rpc/community_pack_mine*');
     await early.getByRole('button', { name: 'Cancel' }).click();
     await expect(early).toHaveCount(0);
+
+    // A USERNAME COMES FIRST (#798): with one chosen, the maker's name starts as it, ahead of the
+    // previous pack's name. Cleared again at once, so the steps below see the account as before.
+    const makerName = `maker_${Date.now().toString(36).slice(-6)}`;
+    const setUsername = (name: string) => page.evaluate(async (n) => {
+      const { setMyUsername } = await __noacgImport('/src/backend/username.ts');
+      return (await setMyUsername(n)).error;
+    }, name);
+    expect(await setUsername(makerName)).toBeNull();
+    try {
+      await page.getByTestId('submit-pack-open').click();
+      const named = page.getByTestId('submit-pack');
+      await expect(named.getByTestId('submit-pack-author')).toHaveValue(makerName);
+      await named.getByRole('button', { name: 'Cancel' }).click();
+      await expect(named).toHaveCount(0);
+    } finally {
+      await setUsername('');
+    }
 
     // WITHDRAW: the maker sends the folder again and takes it back before anyone decides.
     await page.getByTestId('submit-pack-open').click();
