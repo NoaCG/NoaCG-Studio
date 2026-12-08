@@ -326,6 +326,64 @@ test('on a team production a prepare racing a teammate edit of the sample keeps 
   assert.equal(landed.stagedFrom.candidateId, 't1');
 });
 
+/** A team production holding the cue an operator is editing, and the teammate's edit of it. */
+function teamFill() {
+  const open = { id: 'open', sourceId: 'g-qa', label: 'Opening question', values: { f0: 'AUDIENCE Q&A', f1: 'old', f3: '' } };
+  const base = show([qa], { teamId: 'team', cues: [open] });
+  const theirs = structuredClone(base);
+  Object.assign(theirs.cues[0], { label: 'Their question', values: { ...open.values, f1: 'Their question', f3: 'Ana' } });
+  return { base, theirs, ...harness(base) };
+}
+
+test("on a team production a fill that a teammate's edit of the same cue beat stays unused, and the note names the cue (#3176)", async () => {
+  const { base, theirs, state, deps } = teamFill();
+  // The server already holds their edit: the save is merged onto it and their cue wins whole.
+  deps.teamSave = async () => {
+    state.show = mergeTeamShow(base, state.show, theirs, '2026-10-20T12:00:01.000Z').doc;
+    return null;
+  };
+  const result = await stageMessage(base, candidate('tf1'), { graphicId: 'g-qa', cueId: 'open' }, deps);
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'save');
+  assert.match(result.message, /“Opening question”/);
+  assert.match(result.message, /still unused/);
+  assert.deepEqual(state.used, [], 'a message on no cue is not marked used');
+  assert.equal(state.show.cues.find((c) => c.id === 'open').values.f1, 'Their question');
+  // Still offered: a second Fill is not refused as already used.
+  deps.teamSave = async () => null;
+  const again = await stageMessage(state.show, candidate('tf1'), { graphicId: 'g-qa', cueId: 'open' }, deps);
+  assert.equal(again.ok, true);
+  assert.deepEqual(state.used, ['tf1']);
+});
+
+test('on a team production a fill the team confirmed is used; an unconfirmed save is not (#3176)', async () => {
+  const landed = teamFill();
+  let saves = 0;
+  landed.deps.teamSave = async () => {
+    saves += 1;
+    return null;
+  };
+  const result = await stageMessage(landed.base, candidate('tf2'), { graphicId: 'g-qa', cueId: 'open' }, landed.deps);
+  assert.equal(result.ok, true);
+  assert.equal(saves, 1, 'the fill waits for the team save');
+  assert.deepEqual(landed.state.used, ['tf2']);
+  assert.equal(landed.state.show.cues[0].values.f1, 'How did you prepare?');
+
+  const waiting = teamFill();
+  waiting.deps.teamSave = async () => 'Saving is not yet confirmed. Pending work is preserved.';
+  const unconfirmed = await stageMessage(waiting.base, candidate('tf3'), { graphicId: 'g-qa', cueId: 'open' }, waiting.deps);
+  assert.equal(unconfirmed.ok, false);
+  assert.match(unconfirmed.message, /“Opening question”/);
+  assert.deepEqual(waiting.state.used, []);
+
+  // A personal production is not a team's: the fill is used as soon as it is stored, as before.
+  const personal = harness(show([qa], { cues: [structuredClone(landed.base.cues[0])] }));
+  personal.deps.teamSave = () => null;
+  const mine = await stageMessage(personal.state.show, candidate('tf4'), { graphicId: 'g-qa', cueId: 'open' }, personal.deps);
+  assert.equal(mine.ok, true);
+  assert.deepEqual(personal.state.used, ['tf4']);
+});
+
 test('a refused write is said, and a cue removed meanwhile is refused, marking nothing used', async () => {
   const { state, deps } = harness(show([qa]));
   deps.addCue = () => ({ shows: [state.show], cueId: 'c9', error: 'Account editing is paused.' });
