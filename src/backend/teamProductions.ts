@@ -771,10 +771,11 @@ let refreshing: Promise<void> | null = null;
 let refreshAgain = false;
 let askedAgain = false;
 
-/** The display name for a user id in a team, "you" for this account, or "a former member". */
-export function teamMemberName(teamId: string, userId: string | null): string {
+/** The display name for a user id in a team, "you" for this account, or "a former member".
+ *  `members` defaults to the store's, which carry join names; Home passes them with usernames. */
+export function teamMemberName(teamId: string, userId: string | null, members: TeamMember[] = state.members): string {
   if (userId && running && userId === running.userId) return 'you';
-  const member = state.members.find((m) => m.teamId === teamId && m.userId === userId);
+  const member = members.find((m) => m.teamId === teamId && m.userId === userId);
   return member?.displayName ?? 'a former member';
 }
 

@@ -24,6 +24,7 @@ import { useDeferredEdits } from '../useDeferredEdits';
 import { useTeamsUi } from '../../teams/teamsUi';
 import { useTeamsAvailable } from '../../teams/useTeamsAvailable';
 import { useTeamState } from '../../teams/useTeamState';
+import { useNamedMembers } from '../../teams/useNamedMembers';
 import TeamChip from '../../teams/TeamChip';
 import { NothingSharedYet } from './TeamsSection';
 import JoinTeamCard from '../../teams/JoinTeamCard';
@@ -172,6 +173,7 @@ export default function ProductionsSection({
   const openShare = useTeamsUi((s) => s.openShare);
   const openTeam = useTeamsUi((s) => s.openTeam);
   const teamState = useTeamState();
+  const members = useNamedMembers(teamState.members);
   // A team production's delete is a server round trip (and the team owner's alone), so it can
   // fail after the confirm - the reason lands on the card that asked.
   const [teamDeleteError, setTeamDeleteError] = useState<{ id: string; message: string } | null>(null);
@@ -571,7 +573,7 @@ export default function ProductionsSection({
           <TeamChip name={team.name} />
           {head && (
             <span>
-              edited by {teamMemberName(team.id, head.updatedBy)}, {editedWhen(head.updatedAt)}
+              edited by {teamMemberName(team.id, head.updatedBy, members)}, {editedWhen(head.updatedAt)}
             </span>
           )}
         </p>
