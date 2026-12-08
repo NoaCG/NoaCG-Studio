@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import './lib/tsResolve.mjs';
 
 const {
-  TYPED_STEPS_MAX, mayAirTyped, planOutputRecovery, rowsPastHold, reportedTyped, stepsAfter, unreportedPages, unreportedTypedRows,
+  TYPED_STEPS_MAX, mayAirTyped, monitorRecovery, monitorReplay, planOutputRecovery, rowsPastHold, reportedTyped, stepsAfter, unreportedPages, unreportedRows, unreportedTypedRows,
 } = await import('../src/control/outputRecovery.ts');
 const { OGRAF_STANDARD, TYPED_VERSION, typedOutputGate } = await import('../src/model/ografTyped.ts');
 const { airAtRequest, claimAndApply, moveLiveCue, restoreItems, seedFromResolve } = await import('../src/control/airState.ts');
@@ -77,10 +77,54 @@ test('#1762: a graphic on air that no report banks, with typed data on air, gets
   assert.deepEqual(unreportedTypedRows([], rows), []);
 });
 
+test('#1769: PROGRAM reads below the reports as the output does: a typed first Take, then a native graphic that reported', () => {
+  const env = envelope();
+  const rows = [
+    row(1, 'Strap', { t: 'update', data: {}, typed: env }),
+    row(2, 'Strap', { t: 'play' }),
+    row(3, 'Strap', { t: 'live', data: {} }),
+    row(4, 'Bug', { t: 'update', data: { f0: 'B' } }),
+    row(5, 'Bug', { t: 'play' }),
+    row(6, 'Bug', { t: 'next' }),
+  ];
+  const live = { Bug: { data: { f0: 'B' }, state: { groups: { main: 'in' } }, event: 5 } };
+  const onAir = ['Strap', 'Bug'];
+  const { followFrom, snapshotAt } = planOutputRecovery(onAir, live);
+  assert.equal(followFrom, 5);
+  const below = rows.filter((r) => r.id <= followFrom);
+  const above = rows.filter((r) => r.id > followFrom);
+  const replay = monitorRecovery(onAir, live, below, above);
+  // The output's own rule for the log below the reports, then the rows after them.
+  assert.deepEqual(replay.map((item) => item.msg), [...unreportedRows(['Strap'], below), ...above].map((r) => r.msg));
+  const cues = [{ id: 'strap', values: { f0: 'native' } }, { id: 'bug', values: {} }];
+  const rebuild = (sinceReports) => {
+    const boot = { ...NO_AIR, reports: live };
+    const seeded = seedFromResolve(boot, { liveCue: { Strap: 'strap', Bug: 'bug' }, live }, sinceReports, airAtRequest(boot), cues, specs);
+    return restoreItems(seeded, {}, specs, seeded.bootLive).items.filter((item) => item.graphic === 'Strap');
+  };
+  // Before: the rows after the reports alone, and Strap came back on its native cue values.
+  assert.deepEqual(rebuild(monitorReplay(onAir, snapshotAt, above)).map((item) => item.msg.typed), [undefined, undefined, undefined]);
+  // Now PROGRAM airs the envelope the output airs, with its entrance.
+  assert.deepEqual(rebuild(replay), [
+    { graphic: 'Strap', msg: { t: 'update', data: {}, typed: env } },
+    { graphic: 'Strap', msg: { t: 'play' } },
+  ]);
+  // Typed, Out, then a native Take below the reports: the native data airs, on the output and here.
+  const retaken = [...below.slice(0, 2), row(3, 'Strap', { t: 'stop' }), row(4, 'Strap', { t: 'update', data: { f0: 'N' } }), row(5, 'Strap', { t: 'play' })];
+  assert.deepEqual(unreportedTypedRows(['Strap'], retaken), [], 'the output reads it native');
+  const native = rebuild(monitorRecovery(onAir, live, retaken, above));
+  assert.deepEqual(native.map((item) => [item.msg.t, item.msg.typed, item.msg.data?.f0]), [['update', undefined, 'N'], ['play', undefined, undefined], ['update', undefined, 'N']]);
+  // A graphic its report banks reads nothing below, and nothing below changes a log with no unreported layer.
+  assert.deepEqual(monitorRecovery(['Bug'], live, below, above).map((item) => item.msg), above.map((r) => r.msg));
+});
+
 test('the read below the reports takes every page up to followFrom within the catch-up ceiling, or none, and nothing by row id', () => {
   assert.equal(CONTROL_TAIL_PAGE, 500);
   const main = source('src/output/main.ts');
-  const ceiling = Number(/const MAX_CATCH_UP_PAGES = (\d+);/.exec(main)[1]);
+  // The ceiling lives with the rule, so the output and a PROGRAM monitor (#1769) read the same one.
+  const ceiling = Number(/export const MAX_CATCH_UP_PAGES = (\d+);/.exec(source('src/control/outputRecovery.ts'))[1]);
+  assert.match(main, /\n {2}MAX_CATCH_UP_PAGES,\n[^]*\} from '\.\.\/control\/outputRecovery';/);
+  assert.doesNotMatch(main, /const MAX_CATCH_UP_PAGES/);
   assert.equal(ceiling, 40);
   const pages = (followFrom, seq = true) => unreportedPages(followFrom, seq, CONTROL_TAIL_PAGE, ceiling);
   assert.equal(pages(1203), 3);

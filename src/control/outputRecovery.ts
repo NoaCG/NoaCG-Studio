@@ -312,12 +312,32 @@ export function unreportedRows<R extends { graphic: string; msg: { t: string } }
   return rows.filter((row) => wanted.has(row.graphic) && COMMAND_VERBS.has(row.msg.t));
 }
 
+/** WHAT A PROGRAM MONITOR REPLAYS WHEN ITS PAGE OPENS (issue #1769): what the output replays. Each
+ *  on-air graphic no report banks first gets its commands from `below` (the log up to the plan's
+ *  `followFrom`) by the output's own rule (`unreportedRows`), so a typed Take older than every
+ *  report comes back with its values; then the rows after the reports (`above`, `monitorReplay`). */
+export function monitorRecovery(
+  onAir: readonly string[],
+  live: LiveReportMap,
+  below: readonly ControlEventRow[],
+  above: readonly ControlEventRow[],
+): ReplayItem[] {
+  const { snapshotAt } = planOutputRecovery(onAir, live);
+  const unreported = onAir.filter((graphic) => !live[graphic]);
+  return [...monitorReplay(unreported, new Map(), unreportedRows(unreported, below)), ...monitorReplay(onAir, snapshotAt, above)];
+}
+
 /** Whether a graphic on air with no report may be airing typed data, by the cue the log's head says
  *  it last took: not when that is a cue the output's payload publishes, since a cue with typed data
  *  never is (model/productionData.ts `preparedCue`); a direct trigger or a cue not published may. */
 export function mayAirTyped(headCue: unknown, published: ReadonlySet<string>): boolean {
   return !(typeof headCue === 'string' && published.has(headCue));
 }
+
+/** Runaway guard on the boot catch-up walk (output/main.ts; the same ceiling followControlLog's
+ *  refill uses), and so the most the read below the
+ *  reports may take, on the output and on a PROGRAM monitor alike (`unreportedPages`). */
+export const MAX_CATCH_UP_PAGES = 40;
 
 /** How many tail pages that read takes: on the numbered log, the pages up to `followFrom` (seqs
  *  count from 1, so no more rows lie below it); none by row id (protocol 1, which has no head to say
