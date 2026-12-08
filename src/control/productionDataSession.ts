@@ -545,7 +545,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       drainWait = 0;
       keyTrouble = null;
       heldNoted = false;
-      write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
+      // A published production that cannot read a key (no backend) keeps its Data local, so it starts
+      // from the stored tree as an unpublished one does (#3238).
+      write(from, { liveData: id && !readsKey ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
 
       // THE LIVE TREE, WRITTEN IN ANOTHER TAB. The Data workspace opens in its own browser tab, and
       // an unpublished production's tree lives in localStorage; this page is the one sender, so a
@@ -566,12 +568,15 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
             if (key) {
               if (heldEdits.length > 0) void sendHeld(from, key);
               void refresh();
-            } else if (heldEdits.length > 0) {
-              // A real "no key": the edits are the local write they always were, onto the stored tree.
+            } else if (heldEdits.length > 0 || !part.get().treeRead) {
+              // A real "no key": the Data is local, so the screen starts from the stored tree and the
+              // held edits are the local write they always were, onto it (#3238). A server tree a
+              // press or lease answer already brought stays, as before.
               const tree = heldEdits.reduce(applyPatch, io.loadLiveData(id));
+              const edited = heldEdits.length > 0;
               heldEdits = [];
               write(from, { liveData: tree, optimistic: false });
-              io.saveLiveData(id, tree);
+              if (edited) io.saveLiveData(id, tree);
             }
           },
           (error: Error) => {

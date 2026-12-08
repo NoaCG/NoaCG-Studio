@@ -381,6 +381,18 @@ test('a real "no key" puts the held edits onto the stored local tree, on screen 
   assert.deepEqual(t.session.data.get().liveData, { home: 4, away: 2 });
 });
 
+test('a published production whose key reads as none starts from the stored local tree, so an edit changes only what it names (#3238)', async () => {
+  const t = setup({ local: { 'prod-1': { home: 9, away: 2 } } });
+  t.data.published('slug-1');
+  t.answers.keys[0].resolve(null);
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { home: 9, away: 2 }, 'the screen shows the stored tree');
+  assert.deepEqual(t.calls.saved, [], 'reading the key saves nothing');
+  t.data.setLiveData({ ...t.session.data.get().liveData, home: 4 });
+  assert.deepEqual(t.calls.saved, [['prod-1', { home: 4, away: 2 }]]);
+  assert.deepEqual(t.session.data.get().liveData, { home: 4, away: 2 });
+});
+
 test('the key read waits at most 30 s between tries, and disposal stops it (#3186)', async () => {
   const t = setup();
   t.data.published('slug-1');
@@ -414,6 +426,14 @@ test('no backend: a published production reads no key and is local', () => {
   t.data.published('slug-1');
   assert.equal(t.session.data.get().dataKey, null);
   assert.deepEqual(t.calls.keyReads, []);
+});
+
+test('no backend: a published production starts from the stored local tree (#3238)', () => {
+  const t = setup({ backendConfigured: false, local: { 'prod-1': { home: 9, away: 2 } } });
+  t.data.published('slug-1');
+  assert.deepEqual(t.session.data.get().liveData, { home: 9, away: 2 });
+  t.data.setLiveData({ ...t.session.data.get().liveData, home: 4 });
+  assert.deepEqual(t.calls.saved, [['prod-1', { home: 4, away: 2 }]]);
 });
 
 test('the key road: an owner edit is a PATCH naming its removals, and the answer is held', async () => {
