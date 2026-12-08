@@ -4,7 +4,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { addToProductionFromFinish, finishIntoNewEditor } from './_create';
 import { pickDesign } from './_browse';
-import { settleDurableWrites } from './_durable';
+import { awaitDurableReady, settleDurableWrites } from './_durable';
 
 // The wizard's FINISH step and the standalone export window.
 //
@@ -207,6 +207,7 @@ test('back after creating returns to the wizard, warns, and replaces rather than
 
 test('finish: a graphic named like the production picture graphic is added beside it, and says so (#1323)', async ({ page }) => {
   await page.goto('/app');
+  await awaitDurableReady(page);
   // Two productions holding a graphic called Pictures: one its OWN picture graphic (no library
   // link), the other an unlinked copy of an ordinary graphic. The write keeps the first and adds
   // beside it, and replaces the second (model/poolIdentity.ts `poolPlacement`).
