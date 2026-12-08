@@ -405,6 +405,61 @@ test('a server tree already held when the key reads as none stays on screen, and
   assert.deepEqual(t.calls.saved, []);
 });
 
+/** Two tabs of one production: one browser's storage, and a save in one heard by the other only. */
+function twoTabs(local) {
+  const a = setup({ local });
+  const b = setup({ local });
+  for (const [from, to] of [[a, b], [b, a]]) {
+    const save = from.io.saveLiveData;
+    from.io.saveLiveData = (id, data) => {
+      save(id, data);
+      to.otherTab(id, data);
+    };
+  }
+  return [a, b];
+}
+
+test('a published production whose key reads as none follows the other tab\'s writes, so neither tab\'s value is lost (#3243)', async () => {
+  const [a, b] = twoTabs({ 'prod-1': { home: 1, away: 1 } });
+  for (const t of [a, b]) {
+    t.data.published('slug-1');
+    t.answers.keys[0].resolve(null);
+  }
+  await flush();
+  a.data.setLiveData({ ...a.session.data.get().liveData, home: 4 });
+  b.data.setLiveData({ ...b.session.data.get().liveData, away: 3 });
+  for (const t of [a, b]) {
+    assert.deepEqual(t.io.loadLiveData('prod-1'), { home: 4, away: 3 }, 'the stored tree holds both');
+    assert.deepEqual(t.session.data.get().liveData, { home: 4, away: 3 }, 'each screen shows both');
+  }
+});
+
+test('a server tree on screen when the key reads as none is not replaced by a later local write (#3243)', async () => {
+  const t = setup({ local: { 'prod-1': { home: 1 } } });
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { home: 7 });
+  t.answers.keys[0].resolve(null);
+  await flush();
+  t.otherTab('prod-2', { home: 5 });
+  assert.deepEqual(t.session.data.get(), { liveData: { home: 7 }, dataKey: null, treeRead: true, unsent: 0 });
+});
+
+test('a server answer that left before the key read said none does not replace the local tree (#3243)', async () => {
+  const t = setup({ local: { 'prod-1': { home: 9, away: 2 } } });
+  t.data.published('slug-1');
+  const sourced = t.data.applySourcePatch({ home: 7 });
+  t.answers.keys[0].resolve(null);
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { home: 9, away: 2 });
+  t.answers.slugPatches[0].resolve({ home: 7 });
+  await sourced;
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { home: 9, away: 2 }, 'the screen keeps the local tree');
+  assert.deepEqual(t.calls.saved, [], 'and the stored tree is untouched');
+  t.data.setLiveData({ ...t.session.data.get().liveData, away: 3 });
+  assert.deepEqual(t.calls.saved, [['prod-1', { home: 9, away: 3 }]]);
+});
+
 test('the key read waits at most 30 s between tries, and disposal stops it (#3186)', async () => {
   const t = setup();
   t.data.published('slug-1');

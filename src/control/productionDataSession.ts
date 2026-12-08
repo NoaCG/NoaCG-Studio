@@ -524,8 +524,9 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       counted();
       void pump();
       const id = session.key;
-      const local = Boolean(id) && !next;
       const readsKey = Boolean(next) && io.backendConfigured;
+      // Unpublished, or published in a build that cannot read a key: the Data is local from the start.
+      const local = Boolean(id) && !readsKey;
       // The local tree seeds an UNPUBLISHED production only. Published, the server's copy is the
       // authority and arrives a moment later: seeding from localStorage first would show the
       // operator a stale tree and then swap it under them. A different mode is a different
@@ -547,14 +548,17 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
       heldNoted = false;
       // A published production that cannot read a key (no backend) keeps its Data local, so it starts
       // from the stored tree as an unpublished one does (#3238).
-      write(from, { liveData: id && !readsKey ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
+      write(from, { liveData: local ? io.loadLiveData(id) : {}, dataKey: readsKey ? undefined : null, treeRead: false, optimistic: false });
 
       // THE LIVE TREE, WRITTEN IN ANOTHER TAB. The Data workspace opens in its own browser tab, and
       // an unpublished production's tree lives in localStorage; this page is the one sender, so a
       // value typed on Data has to reach it. `storage` fires in the OTHER tabs only, which is
       // exactly the ones that need telling. Published, the server's copy is the authority and the
-      // API answer is what this page holds.
-      const stopStorage = local ? io.onStorage(() => write(from, { liveData: io.loadLiveData(id) })) : () => {};
+      // API answer is what this page holds, until the key reads as none: the Data is local then,
+      // and is followed the same way (#3243), while the screen holds the local tree. A server tree
+      // a press or lease answer brought is not the local one, and stays (#3238).
+      const follow = () => io.onStorage(() => void (part.get().treeRead || write(from, { liveData: io.loadLiveData(id) })));
+      let stopStorage = local ? follow() : () => {};
       // A read that could not tell (#3186: a session that did not refresh, a failed request) leaves
       // the key unknown and reads again; only a real answer, a key or none, settles the mode.
       let retry = () => {};
@@ -568,15 +572,21 @@ export function createProductionDataSession(session: PlayoutSession, io: Product
             if (key) {
               if (heldEdits.length > 0) void sendHeld(from, key);
               void refresh();
-            } else if (heldEdits.length > 0 || !part.get().treeRead) {
-              // A real "no key": the Data is local, so the screen starts from the stored tree and the
-              // held edits are the local write they always were, onto it (#3238). A server tree a
-              // press or lease answer already brought stays, as before.
-              const tree = heldEdits.reduce(applyPatch, io.loadLiveData(id));
-              const edited = heldEdits.length > 0;
-              heldEdits = [];
-              write(from, { liveData: tree, optimistic: false });
-              if (edited) io.saveLiveData(id, tree);
+            } else {
+              if (heldEdits.length > 0 || !part.get().treeRead) {
+                // A real "no key": the Data is local, so the screen starts from the stored tree and
+                // the held edits are the local write they always were, onto it (#3238). A server tree
+                // a press or lease answer already brought stays, as before. The seed is numbered as
+                // it lands, so a server answer whose request left before it is older and passed over
+                // rather than put over the local tree (#3243).
+                const tree = heldEdits.reduce(applyPatch, io.loadLiveData(id));
+                const edited = heldEdits.length > 0;
+                heldEdits = [];
+                held = ++asked;
+                write(from, { liveData: tree, optimistic: false });
+                if (edited) io.saveLiveData(id, tree);
+              }
+              if (id) stopStorage = follow();
             }
           },
           (error: Error) => {
