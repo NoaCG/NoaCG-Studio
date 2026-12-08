@@ -69,7 +69,7 @@ import { leftAlone, pressOuts, reachedOutput, withLiveCue } from './liveCue.ts';
 import { createMarkerSender, type MarkerSent } from './markerSender.ts';
 import { staleSentence } from './seqSend.ts';
 import { SHARED_NOT_MOVED, changedNote, namedOnce, offAirNote, unheldNote } from './liveControls.ts';
-import { typedReadOnly, typedSendRefusal, type TypedActionSend, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
+import { typedReadOnly, typedSendRefusal, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import type { PressDone } from './panelActions';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
 
@@ -914,9 +914,9 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
 
   /** What a Take or an Update puts in its update: the cue's values with the live tree and its
    *  live candidate over them, or for a typed cue its envelope beside empty native data. */
-  const sendData = (p: GraphicPage, cue: ShowCue, graphic: string, selection: SelectionTake, typed: TypedSend): { data: Record<string, string>; typed: { typed?: TypedValues } } =>
+  const sendData = (p: GraphicPage, cue: ShowCue, graphic: string, selection: SelectionTake, typed: TypedSend): { data: Record<string, string>; typed: { typed?: TypedValues; follow?: TypedFollowMark } } =>
     typed.status === 'ok'
-      ? { data: {}, typed: { typed: typed.typed } }
+      ? { data: {}, typed: { typed: typed.typed, ...(typed.follow ? { follow: typed.follow } : {}) } }
       : { data: { ...p.cueView(cue).values, ...p.resolvedOf(graphic), ...(selection.status === 'ok' ? selection.values : {}) }, typed: {} };
 
   /** What a Take or an Update sends for a cue's typed data: the page's answer, or, on a page that

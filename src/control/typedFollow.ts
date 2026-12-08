@@ -29,6 +29,15 @@
 // follows nothing until its own next Take or Update, nor does any page once the following page is
 // closed (a plan for that is on #3085).
 //
+// THE SERVER FOLLOWS WHAT A PAGE MARKS (#3085, migration 0139). A page whose boot probe found the
+// server's follow (`hostedTypedFollowReady`) marks its typed Take and Update on a published
+// production with `follow` (`typedFollowMark`): the bound fields' declared nodes, which the server
+// checks values against. The server then writes the typed update after every tree write, any page
+// or none open, and no page follows that graphic: a marked command is never this page's to follow,
+// so page and server never both write for one command. A page that probed nothing (0139 held, an
+// older database) marks nothing and follows its own commands as above. An open page still says why
+// the newest tree cannot go to such a graphic (`refused`), and sends nothing.
+//
 // A published tree that holds an operator's write the server has not answered yet is not followed
 // (`readable`): it is not the production's until it lands.
 //
@@ -37,7 +46,7 @@
 //
 // The follow is pure, and so is the restore given its read: scripts/typed-follow.test.mjs drives them.
 
-import { canonicalJson, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
+import { canonicalJson, isRecord, put, TYPED_FOLLOW_VERSION, type DeclaredRead, type TypedFollowMark, type TypedNode, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import { mintOid } from './commandRoads.ts';
 import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 
@@ -88,9 +97,105 @@ export interface TypedFollow {
   pass: (facts: TypedFollowFacts, io: TypedFollowIo) => void;
 }
 
+/** Whether a command is marked for the server's follow (migration 0139), as the server reads it:
+ *  a values envelope of version 1 with a mark of this version, the shape
+ *  `control_typed_follow_values` writes for. No page follows it. Any other shape is the page's, so
+ *  a mark the server cannot write for never leaves the graphic to nobody. */
+const serverFollows = (msg: unknown) => {
+  const m = msg as { follow?: { v?: unknown; nodes?: unknown } | null; typed?: { v?: unknown; kind?: unknown; values?: unknown } | null } | null;
+  return m?.follow?.v === TYPED_FOLLOW_VERSION && isRecord(m.follow.nodes) && m.typed?.v === 1 && m.typed.kind === 'values' && isRecord(m.typed.values);
+};
+
+/** The largest mark a command carries: a bigger one (a long declared list) is not sent, and the
+ *  page follows that command itself, as before #3085. */
+export const TYPED_FOLLOW_MAX_BYTES = 16384;
+
+/** What the server's check reads of a node: the shape and the bounds, never the words. */
+function markNode(node: TypedNode): TypedFollowMark['nodes'][string] {
+  const out: Record<string, unknown> = { type: node.type };
+  for (const key of ['enum', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'minLength', 'maxLength', 'minItems', 'maxItems', 'colour'] as const) {
+    if (node[key] !== undefined) out[key] = node[key];
+  }
+  if (node.closed) out.closed = true;
+  if (node.items) out.items = markNode(node.items);
+  if (node.properties) out.properties = node.properties.map((p) => ({ key: p.key, required: p.required, node: markNode(p.node) }));
+  return out as TypedFollowMark['nodes'][string];
+}
+
+/**
+ * The mark a Take or an Update of this graphic carries so the server follows it (migration 0139):
+ * every declared field's node, so a field bound after the Take follows too (the server reads the
+ * bindings as they are). Null for a graphic that declares no field, or a mark over
+ * TYPED_FOLLOW_MAX_BYTES: that command goes unmarked, and the page follows it.
+ */
+export function typedFollowMark(declared: DeclaredRead): TypedFollowMark | null {
+  if (declared.status !== 'ok' || !declared.fields) return null;
+  // A declaration is read once and never changed in place (ografTyped.ts `readOgrafDeclared`), and
+  // every render's Take refusals ask for its mark.
+  const known = marks.get(declared);
+  if (known !== undefined) return known;
+  const mark = markOf(declared.fields);
+  marks.set(declared, mark);
+  return mark;
+}
+
+const marks = new WeakMap<DeclaredRead, TypedFollowMark | null>();
+
+function markOf(fields: TypedNode): TypedFollowMark | null {
+  const nodes: TypedFollowMark['nodes'] = {};
+  // Own properties, so a field named `__proto__` is marked too (plain assignment drops it).
+  for (const { key, node } of fields.properties ?? []) put(nodes, key, markNode(node));
+  if (Object.keys(nodes).length === 0) return null;
+  const mark: TypedFollowMark = { v: TYPED_FOLLOW_VERSION, nodes };
+  return new TextEncoder().encode(JSON.stringify(mark)).length > TYPED_FOLLOW_MAX_BYTES ? null : mark;
+}
+
+/** What decides whether a Take or an Update is handed to the server. */
+export interface TypedMarkFacts {
+  /** Published: the server has the production's tree and outputs. */
+  published: boolean;
+  /** The backend answered the probe (`watchServerFollow`). */
+  serverFollows: boolean;
+  /** The page's tree holds an operator's write the server has not answered: a Take made from it
+   *  stays the page's, or the server would put the older tree back at once. */
+  optimistic: boolean;
+  declared: DeclaredRead;
+}
+
+/** The mark a typed command of this page carries, or null when the page keeps its follow. The
+ *  follow's own sends carry it too, so a graphic the page took before the probe answered is handed
+ *  to the server at its next send. */
+export function serverFollowMark(facts: TypedMarkFacts): TypedFollowMark | null {
+  return facts.published && facts.serverFollows && !facts.optimistic ? typedFollowMark(facts.declared) : null;
+}
+
+/** A Take's or an Update's typed send with the server's mark when the server takes its follow, or
+ *  as it was: the page then follows it as before. */
+export function withServerFollow(send: TypedSend, facts: TypedMarkFacts): TypedSend {
+  if (send.status !== 'ok') return send;
+  const follow = serverFollowMark(facts);
+  return follow ? { ...send, follow } : send;
+}
+
+/** Asks the backend once whether it follows marked typed commands (`ask`, hostedControl.ts
+ *  `hostedTypedFollowReady`) and says the answer, unless cancelled first. False until then. */
+export function watchServerFollow(ask: () => Promise<boolean>, answer: (ready: boolean) => void): () => void {
+  let current = true;
+  answer(false);
+  void ask().then(
+    (ready) => current && answer(ready),
+    () => current && answer(false),
+  );
+  return () => {
+    current = false;
+  };
+}
+
 export function createTypedFollow(memory: TabMemory | null = null): TypedFollow {
   /** The graphics whose typed data this page's own command last aired (published). */
   const own = new Set<string>();
+  /** The graphics whose last typed command is marked: the server follows them (published). */
+  const served = new Set<string>();
   /** The commands already heard, by id: a command arrives on two roads (the broadcast and the
    *  durable row), and its late copy must not undo a newer hand-over. Bounded, oldest first. */
   const heardIds = new Set<string>();
@@ -116,8 +221,14 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
         heardIds.add(m.oid);
         if (heardIds.size > 400) heardIds.delete(heardIds.values().next().value as string);
       }
-      const by = who(item);
       unproven.delete(graphic);
+      if (serverFollows(m)) {
+        own.delete(graphic);
+        served.add(graphic);
+        continue;
+      }
+      served.delete(graphic);
+      const by = who(item);
       if (by === 'other' || (by === 'tab' && holdsTab === false)) own.delete(graphic);
       else own.add(graphic);
       if (by === 'tab' && holdsTab === null) unproven.add(graphic);
@@ -128,12 +239,12 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
       // The durable row's id, even when its broadcast copy came first and decided already.
       for (const { graphic, msg, id } of items) {
         const m = msg as { t?: unknown; typed?: unknown } | null;
-        if (m?.t === 'update' && m.typed !== undefined && typeof id === 'number' && mine(msg)) memory?.keep(graphic, id);
-      }
-      decide(items, ({ graphic, msg }) => {
+        if (m?.t !== 'update' || m.typed === undefined) continue;
+        // Live beats the boot's restore, a marked command too.
         heardLive.add(graphic);
-        return mine(msg) ? 'own' : 'other';
-      });
+        if (!serverFollows(m) && typeof id === 'number' && mine(msg)) memory?.keep(graphic, id);
+      }
+      decide(items, ({ msg }) => (mine(msg) ? 'own' : 'other'));
     },
     restore: (graphic, rows) => {
       if (heardLive.has(graphic)) return;
@@ -150,7 +261,9 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
       for (const graphic of [...pending.keys()]) if (!(graphic in facts.typedAired)) pending.delete(graphic);
       if (!facts.readable) return;
       for (const [graphic, aired] of Object.entries(facts.typedAired)) {
-        if (!facts.unpublished && (!own.has(graphic) || unproven.has(graphic))) continue;
+        // The server sends a marked graphic; this page only says why the newest tree cannot go.
+        const toServer = !facts.unpublished && served.has(graphic);
+        if (!facts.unpublished && !toServer && (!own.has(graphic) || unproven.has(graphic))) continue;
         const send = facts.decide(graphic, aired);
         // Nothing moved: nothing to send, and nothing to refuse.
         const values = send.status === 'ok' ? canonicalJson(send.typed.values) : null;
@@ -167,7 +280,7 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
           continue;
         }
         said.delete(graphic);
-        if (send.status !== 'ok' || values === null) continue;
+        if (toServer || send.status !== 'ok' || values === null) continue;
         pending.set(graphic, values);
         void io.send(graphic, send.typed).then((left) => {
           if (!left && pending.get(graphic) === values) pending.delete(graphic);
@@ -287,6 +400,32 @@ export async function restoreTab(
       if (rows.length >= CONTROL_TAIL_PAGE && rows[rows.length - 1].id < upTo) return;
       follow.restore(graphic, rows.filter((row) => row.id <= upTo));
     }),
+  );
+}
+
+/**
+ * A reloaded page learns which typed graphics on air the server follows: the tab memory never
+ * keeps a marked command (`heard`), so `restoreTab` reads nothing for them, and without this the
+ * page would not say why the newest tree cannot go to such a graphic. For each graphic in `onAir`
+ * the memory does not hold, its newest rows (`read`) are decided as another screen's: a marked
+ * command hands the graphic to the server, any other leaves it to nobody on this page, as before.
+ * It never makes this page a writer. A read that failed (null) learns nothing.
+ */
+export async function restoreServed(
+  follow: TypedFollow,
+  memory: TabMemory | null,
+  onAir: readonly string[],
+  upTo: number,
+  read: (graphic: string) => Promise<readonly { graphic: string; msg: unknown; id: number }[] | null>,
+): Promise<void> {
+  const kept = memory?.kept() ?? {};
+  await Promise.all(
+    onAir
+      .filter((graphic) => !(graphic in kept))
+      .map(async (graphic) => {
+        const rows = await read(graphic);
+        if (rows) follow.restore(graphic, rows.filter((row) => row.graphic === graphic && row.id <= upTo).sort((a, b) => a.id - b.id));
+      }),
   );
 }
 
