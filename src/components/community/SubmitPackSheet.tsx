@@ -122,10 +122,9 @@ export default function SubmitPackSheet({ from, updating, onClose, onSent }: Pro
       // The graphics the maker ticked, as the production holds them once settled. A settle that
       // changed which copies are the maker's own stops here rather than send another set.
       const settled = source ? (await settledPackSource(source, settleProductionForSend)).graphics : [];
-      const graphics = chosen.map((c) => settled.find((g) => g.key === c.key));
+      const sent = settled.filter((g) => chosen.some((c) => c.key === g.key));
       if (!open.current) return;
-      if (graphics.some((g) => !g)) throw new Error('This production changed. Close the sheet and open it again.');
-      const sent = graphics.filter((g) => g !== undefined);
+      if (sent.length !== chosen.length) throw new Error('This production changed. Close the sheet and open it again.');
       const invalid = checkPackGraphics(sent);
       if (invalid.length) throw new Error(invalid.map((f) => (f.graphic ? `${f.graphic}: ${f.message}` : f.message)).join(' '));
       const refused = await checkPackRequests(sent, (index, total) => open.current && setChecking({ index, total }));
