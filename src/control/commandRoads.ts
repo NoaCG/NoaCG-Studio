@@ -233,12 +233,14 @@ export function createAppliedOnce(): AppliedOnce {
 // has levelled (#3292); its follow is live, so its `landed` reads nothing. Kept here rather than in hostedControl.ts so a Node test
 // drives the same registry the send reads.
 
-/** Per production, each boot's "a held press landed". */
-const bootHolds = new Map<string, Set<() => void>>();
+/** Per production, each boot's "a held press landed": what it read, where it reads anything. */
+const bootHolds = new Map<string, Set<() => unknown>>();
 
-/** Hold this production's fast road; `landed` is told each time a press it held has landed. The
- *  returned release can be called any number of times. */
-export function holdFastRoad(showId: string, landed: () => void): () => void {
+/** Hold this production's fast road; `landed` is told each time a press it held has landed, or was
+ *  abandoned unanswered and may have (`heldRowsRead`). A boot's reads the rows after the resolve
+ *  into the page and gives back their commands. The returned release can be called any number of
+ *  times. */
+export function holdFastRoad(showId: string, landed: () => Promise<readonly unknown[] | undefined> | void): () => void {
   const hold = () => landed();
   const holds = bootHolds.get(showId) ?? new Set();
   holds.add(hold);
@@ -307,6 +309,30 @@ export function resolvedOrAfter(slug: string, ms: number): Promise<void> {
 /** Whether a wire's resolve for this control slug is out. */
 export function resolving(slug: string): boolean {
   return resolvesOut.has(slug);
+}
+
+/**
+ * A PRESS THE HOLD KEPT OFF THE FAST ROAD WAS ABANDONED UNANSWERED (#3182): every attempt gave up,
+ * and the server may have committed one all the same. Before its follow has joined, nothing else
+ * would hear that row in time, so the holds read the rows after the resolve into the page, exactly
+ * as for a landed press, and this gives back the commands they read. Bounded by `ms`: a read still
+ * out then counts as no rows, and the follow's replay settles the press later (./failedSends.ts).
+ */
+export function heldRowsRead(showId: string, ms: number): Promise<unknown[]> {
+  const reads = [...(bootHolds.get(showId) ?? [])].map((read) => {
+    try {
+      return Promise.resolve(read()).then(
+        (msgs) => (Array.isArray(msgs) ? (msgs as unknown[]) : []),
+        () => [],
+      );
+    } catch {
+      return Promise.resolve([]);
+    }
+  });
+  if (reads.length === 0) return Promise.resolve([]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<unknown[]>((resolve) => (timer = setTimeout(() => resolve([]), ms)));
+  return Promise.race([Promise.all(reads).then((all) => all.flat()), late]).finally(() => clearTimeout(timer));
 }
 
 /** A press the hold kept off the fast road has landed: its row exists. */
