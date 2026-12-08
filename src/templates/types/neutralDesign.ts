@@ -500,7 +500,19 @@ ${hasAccent ? `.${p}-accent {
   height: calc(56px * var(--scale));
   width: auto;
 }
-.${p}-part {
+.${p}-logo:not([src]),
+.${p}-logo[src=""] {
+  display: none;                   /* no image chosen yet: nothing on air, not an empty frame */
+}
+${periodsSource ? `/* The period breakdown the runtime builds from its hidden source: label, home, away. */
+.${p}-period {
+  display: flex;
+  gap: calc(16px * var(--scale));
+  font-size: calc(24px * var(--scale) * var(--type-scale));
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+` : ''}.${p}-part {
   min-height: calc(8px * var(--scale));  /* an empty required part - give it a look or leave it */
 }
 ${ownRuntime ? `/* The type's runtime marks the leader on the root (.${p}-lead-a / -b) and the final call

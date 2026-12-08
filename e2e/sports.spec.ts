@@ -503,16 +503,19 @@ test('the neutral scorebug scaffold airs no colour codes and ticks the clock it 
         clocks,
         ticked,
         teamA: w.getComputedStyle(d.querySelector('.scoreboard')).getPropertyValue('--team-a').trim(),
+        // A crest nobody chose draws nothing, not an empty frame.
+        emptyImages: [...d.querySelectorAll('img')].filter((i) => !i.getAttribute('src') && i.getBoundingClientRect().width > 0).map((i) => i.id),
       };
       f.remove();
     }
     return out;
   })()`);
-  const r = result as Record<string, { hex: string[]; pipes: string[]; clocks: string[]; ticked: string | null; teamA: string }>;
+  const r = result as Record<string, { hex: string[]; pipes: string[]; clocks: string[]; ticked: string | null; teamA: string; emptyImages: string[] }>;
   for (const [id, row] of Object.entries(r)) {
     expect(row.hex, `${id}: a colour code is on air`).toEqual([]);
     expect(row.pipes, `${id}: the period source is on air`).toEqual([]);
     expect(row.teamA, `${id}: the club colour reaches the root`).toBe('#f6a623');
+    expect(row.emptyImages, `${id}: an empty image draws a frame`).toEqual([]);
   }
   // One clock, the clock FIELD, and it is the one that runs.
   expect(r.scorebug.clocks).toEqual(['f5']);
