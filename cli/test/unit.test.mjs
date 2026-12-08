@@ -1702,12 +1702,14 @@ test('every code block in contract §5e is code the contract-5e fixture runs', a
       );
       continue;
     }
-    // Code, line by line in order, whitespace aside: the fixture may hold more between the lines.
+    // Code, line by line in order, whitespace aside. The fixture may hold a little more between two
+    // lines (a comment, the timer markup between the two holders), never so much that a short line
+    // like `}` is found somewhere else in the interpreter.
     const source = flat(sources[lang]);
-    let from = 0;
+    let from = -1;
     for (const line of body.split('\n').map(flat).filter(Boolean)) {
-      const at = source.indexOf(line, from);
-      assert.ok(at >= 0, `§5e's ${lang} line is not in the fixture (or not in this order): ${line}`);
+      const at = source.indexOf(line, Math.max(0, from));
+      assert.ok(at >= 0 && (from < 0 || at - from <= 600), `§5e's ${lang} line is not in the fixture right after the line before it: ${line}`);
       from = at + line.length;
     }
   }

@@ -1788,7 +1788,7 @@ function startTimer() {
   var length = document.getElementById('f3');
   timerLeft = parseInt(length ? length.textContent : '', 10) || 0;
   paintTimer();
-  timerInterval = setInterval(tickTimer, 1000);
+  if (timerLeft > 0) timerInterval = setInterval(tickTimer, 1000);   // no length: nothing to count
 }
 function tickTimer() {
   timerLeft -= 1;

@@ -17,6 +17,9 @@
 // (bridgeApi.normalize) - and the `src/blocks/**` covers line selects no bridge spec, so the one
 // test that pins the wording would otherwise only ever run at night.
 // covers: src/blocks/animationRegion.ts
+//
+// The contract's §5e behaviour patterns run here from their fixture, so a change to either runs them.
+// covers: cli/test/fixtures/contract-5e/**, cli/skill/noacg-graphic/references/contract.md
 
 import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
@@ -492,7 +495,6 @@ test('the operator surface of a scaffold is derived from its fields and machine'
 // press". That package is cli/test/fixtures/contract-5e, and cli/test/unit.test.mjs holds the
 // contract's code blocks to it line for line. This test is the other half: the validator passes it
 // with the bench on, and each pattern does in a browser what the contract says it does.
-// covers: cli/test/fixtures/contract-5e/**, cli/skill/noacg-graphic/references/contract.md
 test('the contract §5e behaviour patterns validate clean and behave as the contract says (#770)', async ({ page }) => {
   test.setTimeout(90_000);
   const dir = new URL('../cli/test/fixtures/contract-5e/', import.meta.url);
@@ -570,9 +572,12 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
   await expect(timer).toHaveCSS('opacity', '1');
   expect((await groups()).timer).toBe('running');
 
-  // 5. An action pressable in every state: the goal fires with the other groups anywhere and moves none of them.
+  // 5. An action pressable in every state: the goal fires with the other groups anywhere and moves
+  //    none of them. Its payload (the panel sends f2 moved by the control's adjust) lands only
+  //    when some group's current state has an arrow for the event: a dropped press writes nothing.
   await call('noacgDispatch', 'finish');
-  await call('noacgDispatch', 'goal');
+  await call('noacgDispatch', 'goal', { f2: '1' });
+  await expect(g.locator('#f2')).toHaveText('1');
   expect(await groups()).toEqual({ main: 'onair', result: 'final', timer: 'running', score: 'idle' });
 
   // Take puts every group back to its initial, and the first step's call clears what they left.
