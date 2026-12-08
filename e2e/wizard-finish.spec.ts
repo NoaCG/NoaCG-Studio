@@ -4,7 +4,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { addToProductionFromFinish, finishIntoNewEditor } from './_create';
 import { pickDesign } from './_browse';
-import { settleDurableWrites } from './_durable';
+import { awaitDurableReady, settleDurableWrites } from './_durable';
 
 // The wizard's FINISH step and the standalone export window.
 //
@@ -203,6 +203,52 @@ test('back after creating returns to the wizard, warns, and replaces rather than
   expect(state.pool).toEqual([{ name: 'Guest Strap', linked: true }]);
   expect(state.cues).toBe(1);
   expect(state.otherPool).toBe(0);
+});
+
+test('finish: a graphic named like the production picture graphic is added beside it, and says so (#1323)', async ({ page }) => {
+  await page.goto('/app');
+  await awaitDurableReady(page);
+  // Two productions holding a graphic called Pictures: one its OWN picture graphic (no library
+  // link), the other an unlinked copy of an ordinary graphic. The write keeps the first and adds
+  // beside it, and replaces the second (model/poolIdentity.ts `poolPlacement`).
+  await page.evaluate(async () => {
+    const { createShowNamed, addGraphicToShow } = await __noacgImport('/src/model/shows.ts');
+    const { createPictureTemplate } = await __noacgImport('/src/templates/picture.ts');
+    const own = createShowNamed('Picture Show');
+    addGraphicToShow(own.id, { ...createPictureTemplate(), name: 'Pictures' });
+    const copy = createShowNamed('Copy Show');
+    addGraphicToShow(copy.id, { ...createPictureTemplate(), name: 'Pictures', type: 'blank' });
+  });
+  await settleDurableWrites(page);
+  await toFinishStep(page);
+  await page.getByTestId('wz-finish-name').fill('Pictures');
+  const pick = page.getByTestId('wz-finish-production-pick').locator('select');
+  const ask = page.getByTestId('wz-finish-production-confirm');
+
+  // A real same-name replace still says it replaces.
+  await pick.selectOption({ label: 'Copy Show (1 graphic)' });
+  await page.getByTestId('wz-finish-production-go').click();
+  await expect(ask).toContainText('Already holds a graphic called Pictures. This one takes its place.');
+  await expect(ask).toContainText('The copy in the production is replaced.');
+  await ask.getByTestId('wz-finish-production-confirm-cancel').click();
+
+  // The production's own picture graphic is not replaced: it moves to a free name.
+  await pick.selectOption({ label: 'Picture Show (1 graphic)' });
+  await page.getByTestId('wz-finish-production-go').click();
+  await expect(ask).toBeVisible();
+  await expect(ask).not.toContainText('takes its place');
+  await expect(ask).not.toContainText('replaced');
+  await expect(ask).toContainText('A copy joins the production');
+  await expect(ask).toContainText('Its picture graphic is renamed Pictures 2.');
+  await ask.getByTestId('wz-finish-production-confirm-go').click();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 20_000 });
+
+  // And the write did what the dialog said.
+  const pool = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().find((s) => s.name === 'Picture Show')!.graphics.map((g) => `${g.name}:${g.type}:${!!g.graphicId}`);
+  });
+  expect(pool.sort()).toEqual(['Pictures 2:picture:false', 'Pictures:lower-third:true'].sort());
 });
 
 test('finish: skip-to-finish jumps from Browse once a design is picked', async ({ page }) => {
