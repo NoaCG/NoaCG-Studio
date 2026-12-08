@@ -698,6 +698,11 @@ async function openTabs(): Promise<Set<string> | null> {
     return null;
   }
 }
+async function sendLeftBehind(tab: string | undefined): Promise<void> {
+  const open = await openTabs();
+  if (tab && open?.has(tab)) takeOverWhenGone(tab);
+  else if (Date.now() >= readsResumeAt) await refreshTeams(false);
+}
 /** A burst of edits (typing a cue's text) becomes one save. */
 const SAVE_DEBOUNCE_MS = 600;
 /** Refused saves re-merge and retry this many times before reporting instead of looping. */
@@ -1209,9 +1214,9 @@ async function pushSave(id: string): Promise<void> {
           }
         } else {
           localCueDrafts.delete(id);
-          // Another tab's edit of this production waited for this save (#3198): read now, so one a
-          // closed tab left goes next, and one an open tab holds is watched for its closing.
-          if (newer && newer.tab !== outboxTab() && Date.now() >= readsResumeAt) void refreshTeams(false);
+          // Another tab's edit of this production waited for this save (#3198). One a closed tab
+          // left is read and sent next; one an open tab holds is that tab's until it closes.
+          if (newer && newer.tab !== outboxTab()) void sendLeftBehind(newer.tab);
         }
         setState({
           heads: { ...state.heads, [id]: { id, teamId: known.teamId, updatedAt: answer.updatedAt, updatedBy: answer.updatedBy } },

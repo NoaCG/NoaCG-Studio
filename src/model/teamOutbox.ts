@@ -72,14 +72,18 @@ function change(owner: string, apply: (box: Outbox) => boolean): void {
   if (!apply(box)) return;
   durable.setItem(KEY, serialize(box), (current) => {
     const stored = parse(current, owner);
-    apply(stored);
-    return { value: serialize(stored) };
+    return { value: apply(stored) ? serialize(stored) : current ?? serialize(stored) };
   });
 }
-/** Every pending edit of one production: this tab's first, then the others as they were written. */
+/**
+ * Every pending edit of one production: this tab's first, then the others newest first, the older
+ * builds' slot last. A restored edit whose save is refused merges onto the record, where the
+ * record's side stands in a conflict, so the newest edit has to land first to stand.
+ */
 function entries(box: Outbox, id: string): PendingTeamEdit[] {
   const legacy = box.edits[id] ? [{ ...box.edits[id], tab: box.edits[id].tab ?? '' }] : [];
-  const all = [...Object.values(box.tabs?.[id] ?? {}), ...legacy];
+  // A tab's entry is written again by delete and add, so `tabs` holds them in the order last written.
+  const all = [...Object.values(box.tabs?.[id] ?? {}).reverse(), ...legacy];
   return [...all.filter(edit => edit.tab === TAB), ...all.filter(edit => edit.tab !== TAB)];
 }
 /**
@@ -113,12 +117,21 @@ export function retainTeamEdit(owner: string, id: string, edit: PendingTeamEdit)
   const from = edit.tab;
   const mine = { ...edit, tab: TAB };
   const kept = mine.cueDrafts?.length ? mine : { ...mine, cueDrafts: undefined };
+  let seen: boolean | undefined;
   change(owner, (box) => {
     if (from !== undefined && from !== TAB) {
-      if (box.tabs?.[id]) delete box.tabs[id][from];
-      if (box.edits[id] && (box.edits[id].tab ?? '') === from) delete box.edits[id];
+      const inTabs = box.tabs?.[id]?.[from] !== undefined;
+      const inSlot = box.edits[id] !== undefined && (box.edits[id].tab ?? '') === from;
+      // Seen in this tab's copy but gone when the write lands: another tab took it over first,
+      // so it is that tab's to send, and this tab keeps no copy for a later tab to send again.
+      if (seen === undefined) seen = inTabs || inSlot;
+      else if (seen && !inTabs && !inSlot) return false;
+      if (inTabs) delete box.tabs![id][from];
+      if (inSlot) delete box.edits[id];
     }
-    (box.tabs![id] ??= {})[TAB] = kept;
+    const byTab = (box.tabs![id] ??= {});
+    delete byTab[TAB];
+    byTab[TAB] = kept;
     return true;
   });
 }

@@ -890,9 +890,10 @@ test('an ordinary team edit cannot inherit another tab’s draft proof (#2572, D
     const cueDrafts = [{ cueId, before: history.cueTextKey(base, cueId), after: history.cueTextKey(local, cueId) }];
     // As an adopted account-scoped outbox write arrives, this tab still holds its own base.
     const key = 'spx-gfx-team-outbox';
-    durable.setItem(key, JSON.stringify({ v: 1, owner: libraryInUse(), edits: {
-      [ids.show]: { token, base, local, teamId: base.teamId, updatedBy: null, cueDrafts },
-    } }));
+    // Written by another tab of this build, and by an older build, which kept one slot (#3198).
+    const other = { token, base, local, teamId: base.teamId, updatedBy: null, cueDrafts };
+    durable.setItem(key, JSON.stringify({ v: 1, owner: libraryInUse(), edits: { [ids.show]: other },
+      tabs: { [ids.show]: { 'other-tab': { ...other, tab: 'other-tab' } } } }));
     shows.updateShowCueChecked(ids.show, cueId, { label: 'Same bytes' });
     const { ownTeamEditIn } = await __noacgImport('/src/model/teamOutbox.ts');
     const edit = ownTeamEditIn(JSON.parse(durable.getItem(key)!), ids.show)!;

@@ -1283,7 +1283,7 @@ test('a read prefers an edit a closed tab left over one an open tab is still sen
   tab('closed').retainTeamEdit('owner', 'show', outboxEdit('Left behind'));
   const reader = tab('reader');
   assert.equal(reader.pendingTeamEdits('owner', new Set(['open'])).show.local.name, 'Left behind');
-  assert.equal(reader.pendingTeamEdits('owner', new Set(['open', 'closed'])).show.tab, 'open', 'with every writer open, it is left to them');
+  assert.equal(reader.pendingTeamEdits('owner', new Set(['open', 'closed'])).show.tab, 'closed', 'with every writer open, the newest is the one watched');
 });
 
 test('an outbox an older build wrote as one slot per production is read and moved without loss (#3198)', () => {
@@ -1330,4 +1330,32 @@ test('a tab whose copy of the outbox is behind another tab\'s write neither drop
   page.acknowledgeTeamEdit('owner', 'show', outboxDoc('From the page'));
   workspace.retainTeamEdit('owner', 'show', outboxEdit('From the workspace, again'));
   assert.deepEqual(names(), ['From the workspace, again'], "and did not bring back the page's confirmed entry");
+});
+
+test('edits closed tabs left of one production go newest first, the older builds\' slot last, so the newest stands (#3198)', () => {
+  const { store, tab } = outboxTabs();
+  store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Oldest, older build') } }));
+  const first = tab('first'), second = tab('second');
+  first.retainTeamEdit('owner', 'show', outboxEdit('First'));
+  second.retainTeamEdit('owner', 'show', outboxEdit('Second'));
+  first.retainTeamEdit('owner', 'show', outboxEdit('First, typed again'));
+  const reader = tab('reader');
+  const order = [];
+  for (let i = 0; i < 3; i++) {
+    const next = reader.pendingTeamEdits('owner').show;
+    order.push(next.local.name);
+    reader.retainTeamEdit('owner', 'show', next);
+    reader.acknowledgeTeamEdit('owner', 'show', next.local);
+  }
+  assert.deepEqual(order, ['First, typed again', 'Second', 'Oldest, older build']);
+});
+
+test('of two tabs taking over one closed tab\'s edit at once, only the first keeps it (#3198)', () => {
+  const { store, tab } = outboxTabs(new Map(), { stale: true });
+  tab('closed').retainTeamEdit('owner', 'show', outboxEdit('Left behind'));
+  const x = tab('x'), y = tab('y');
+  const left = y.pendingTeamEdits('owner').show;
+  x.retainTeamEdit('owner', 'show', x.pendingTeamEdits('owner').show);
+  y.retainTeamEdit('owner', 'show', left);
+  assert.deepEqual(Object.keys(JSON.parse(store.get('spx-gfx-team-outbox')).tabs.show), ['x'], 'one copy, so no later tab sends it again');
 });
