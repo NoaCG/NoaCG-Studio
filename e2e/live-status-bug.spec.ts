@@ -1,6 +1,6 @@
 // It imports the catalog, so any template change selects it.
-// covers: src/templates/cornerBug/**, src/templates/types/identityBugs.ts
-// covers: src/templates/shared/animRuntime.ts, src/export/targets/ograf.ts
+// covers: src/templates/**
+// covers: src/export/targets/ograf.ts
 //
 // A TAKE OF A LIVE STATUS BUG STARTS LIVE, WITH THE OPERATOR'S OWN STATUS WORD (#3275). The status
 // states change the look through a call (bugStatusReplay and its siblings), which writes the word
