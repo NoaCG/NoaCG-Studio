@@ -797,10 +797,20 @@ test('ograf: non-real-time schedule seeks are deterministic in shuffled order', 
       load(p: unknown): Promise<unknown>;
       setActionsSchedule(p: unknown): Promise<unknown>;
       goToTime(p: unknown): Promise<unknown>;
+      playAction(p: unknown): Promise<unknown>;
       dispose(): Promise<unknown>;
     };
+    // The Renderer calls load() once the Graphic is in the DOM. Called on a detached element, a
+    // non-real-time load answers at once instead of waiting on a frame that never loads (#3251).
+    const answer = (call: Promise<unknown>) =>
+      Promise.race([call, new Promise((resolve) => setTimeout(() => resolve('no answer'), 2000))]);
+    const detached = {
+      load: await answer(el.load({ data: {}, renderType: 'non-realtime', renderCharacteristics: {} })),
+      play: await answer(el.playAction({})),
+      goToTime: await answer(el.goToTime({ timestamp: 0 })),
+    };
     document.body.appendChild(el);
-    await el.load({
+    const loaded = await el.load({
       data: { f0: 'Initial', f1: 'Reporter' },
       renderType: 'non-realtime',
       renderCharacteristics: {},
@@ -827,10 +837,23 @@ test('ograf: non-real-time schedule seeks are deterministic in shuffled order', 
     for (const timestamp of [120, 3100, 5600]) sequential.push(await snapshot(timestamp));
     const shuffled = [];
     for (const timestamp of [5600, 120, 3100, 5600]) shuffled.push(await snapshot(timestamp));
+    // Taken off the page after a load, a seek answers too, instead of waiting on a new frame.
+    el.remove();
+    const removed = await answer(el.goToTime({ timestamp: 120 }));
     await el.dispose();
-    return { sequential, shuffled };
+    return { detached, loaded, removed, sequential, shuffled };
   });
 
+  const refused = {
+    statusCode: 409,
+    statusMessage: expect.stringContaining('needs the Graphic in the document'),
+  };
+  expect(result.detached.load).toEqual(refused);
+  // The refused load changed nothing, so the element is still waiting for its first load().
+  expect(result.detached.play).toEqual({ statusCode: 409, statusMessage: 'load() has not completed yet.' });
+  expect(result.detached.goToTime).toEqual({ statusCode: 409, statusMessage: 'load() has not completed yet.' });
+  expect(result.removed).toEqual(refused);
+  expect(result.loaded).toEqual({ statusCode: 200 });
   expect(result.shuffled[0]).toEqual(result.shuffled[3]);
   for (const expected of result.sequential) {
     expect(result.shuffled.find((frame) => frame.timestamp === expected.timestamp)).toEqual(expected);
