@@ -79,7 +79,7 @@ import MiniPreview from '../MiniPreview';
 import SectionHead from '../SectionHead';
 import ProjectFormatPicker from '../../ProjectFormatPicker';
 import ViewingControls, { viewingSummary } from '../ViewingControls';
-import { carriedBrief, dropCarriedBrief, noteBrief } from './briefCarry';
+import { carriedBrief, dropCarriedBrief, noteBrief, takeResumedBrief } from './briefCarry';
 import { resolveLegibility, type ProjectLegibility, type ResolvedLegibility } from '../../../model/designRules';
 import MoreControlPanel from './MoreControlPanel';
 import { GenerationRating } from '../../feedback/GenerationRating';
@@ -259,7 +259,7 @@ export default function AiStep({
 }: Props) {
   const resolution = resolutionForSelection(format);
   const fps = format.fps;
-  const { needsSignIn, signedIn, backendConfigured } = useAuthState();
+  const { needsSignIn } = useAuthState();
   // undefined = still resolving; null = no Lite on this server (offline builds, errors).
   const [liteStatus, setLiteStatus] = useState<LiteStatusResponse | null | undefined>(undefined);
   useEffect(() => {
@@ -383,25 +383,26 @@ export default function AiStep({
   }, [liteStatus]);
   // A brief typed while signed out is noted as it is typed and comes back after the sign-in
   // (briefCarry.ts). Signed out, the note only refills the box: the agent route still comes
-  // first. Signed in, it is the visitor returning from the sign-in, so the NoaCG agent they had
-  // chosen opens with the brief in it, and the note is spent.
-  const [prompt, setPrompt] = useState(() => carriedBrief() ?? '');
+  // first. Back from the sign-in, the wizard brought the visitor here and the NoaCG agent they
+  // had chosen opens with the brief in it and the cursor in the box. An example brief is not
+  // theirs, so it is not noted, and leaving the step without signing in forgets the note.
+  const [resumed] = useState(takeResumedBrief);
+  const [prompt, setPrompt] = useState(() => resumed ?? carriedBrief() ?? '');
   useEffect(() => {
-    if (needsSignIn) noteBrief(prompt);
-  }, [needsSignIn, prompt]);
-  // Signing in resolves on THIS page a moment before the reload onto the account's library
-  // (backend/accountLibrary.ts), so a page that was signed out keeps the note for the page after.
-  const wasSignedOut = useRef(false);
-  if (needsSignIn) wasSignedOut.current = true;
+    if (!needsSignIn) return;
+    const example = briefsForTier(liteMode, proMode).some((e) => e.prompt === prompt);
+    noteBrief(example ? '' : prompt);
+  }, [needsSignIn, prompt, liteMode, proMode]);
+  const signedOutNow = useRef(needsSignIn);
+  signedOutNow.current = needsSignIn;
+  useEffect(() => () => {
+    if (signedOutNow.current) dropCarriedBrief();
+  }, []);
   useEffect(() => {
-    if (!backendConfigured || !signedIn || wasSignedOut.current) return;
-    const brief = carriedBrief();
-    if (!brief) return;
-    dropCarriedBrief();
-    setPrompt((current) => current || brief);
-    chooseNoacg(true);
-    // Once per sign-in: the note is spent above.
-  }, [backendConfigured, signedIn]);
+    if (resumed) chooseNoacg(true);
+    // On mount only: the resumed brief is handed over once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   // ONE list of uploads, each carrying what it is FOR (model/imagePurpose.ts). The step used
   // to keep two: everything dropped here became a bundled asset, and the only way to say
   // "this is a reference" was a second uploader buried in the More-control accordion. Two
@@ -1270,7 +1271,7 @@ export default function AiStep({
             <MoreControlPanel
               spec={spec}
               onSpec={setSpec}
-              // Reference images are uploaded ONCE, in the drop zone above, where every other
+              // Reference images are uploaded ONCE, in the step's drop zone, where every other
               // picture arrives. This panel only reports what is attached.
               uploads={uploads}
               disabled={!!busy}
@@ -1338,155 +1339,6 @@ export default function AiStep({
             </div>
           )}
 
-        </>
-      )}
-
-      {/* FORMAT AND LEGIBILITY behind one line that reads back what will be used. Untouched,
-          a generation runs on exactly these values, so the common case needs no click. */}
-      <button
-        type="button"
-        className="link-btn ai-setup-line"
-        data-testid="ai-setup-line"
-        aria-expanded={setupOpen}
-        onClick={() => setSetupOpen((o) => !o)}
-      >
-        {setupOpen ? '▾' : '▸'} {setupSummary}
-      </button>
-      {setupOpen && (
-        <>
-          <ProjectFormatPicker
-            value={format}
-            onChange={onFormat}
-            idPrefix="ai-format"
-            description="This resolution and frame rate are fixed before the first generation."
-          />
-
-          {/* The legibility settings ride EVERY generation's context as the design-rules prompt
-              block, and persist with the created project — same shared control the Style step
-              renders on the catalog walk. */}
-          <ViewingControls value={legibility} onChange={onLegibility} />
-        </>
-      )}
-
-      {/* The drop zone (images + existing templates). Never gated: the no-AI import lives here. */}
-      <div
-        className={`wz-drop ${dragOver ? 'over' : ''}`}
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-        onDragLeave={() => setDragOver(false)}
-        onDrop={(e) => { e.preventDefault(); setDragOver(false); void addFiles(e.dataTransfer.files); }}
-        onClick={() => fileInput.current?.click()}
-        role="button"
-        tabIndex={0}
-      >
-        <input
-          ref={fileInput}
-          type="file"
-          accept="image/*,.html,.htm,.zip"
-          multiple
-          style={{ display: 'none' }}
-          onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }}
-        />
-        <strong>{liteMode ? 'Drop an existing template to open as code' : 'Drop pictures or an existing template here'}</strong>
-        <span className="hint">
-          {liteMode ? (
-            <>Image input is paused while Create with AI concentrates on lower-third quality. Existing <code className="inline">.html</code> or <code className="inline">.zip</code> templates can still be opened unchanged.</>
-          ) : (
-            <>A logo to place, a design to follow, a mood board, or a shot of the real background.
-              An{' '}
-              <code className="inline">.html</code> file or an SPX-style <code className="inline">.zip</code>{' '}
-              can be opened as code unchanged, or converted to house standards with AI.</>
-          )}
-        </span>
-      </div>
-
-      {imported && (
-        <div className="change-preview" style={{ marginTop: 10 }}>
-          <strong>{imported.template.name}</strong>
-          <span className="hint" style={{ marginLeft: 8 }}>{imported.fileName} (existing template)</span>
-          <p className="hint" style={{ marginTop: 6 }}>
-            <b>Open as code</b> keeps it byte-for-byte (validate and re-export it as SPX /
-            CasparCG / OGraf).
-            {!liteMode && <> Or describe what to change and <b>Convert</b> brings it to the house standards with AI.</>}
-          </p>
-          <div data-testid="import-format-detection">
-            {imported.detection.messages.map((message) => (
-              <p className="hint" key={message} style={{ margin: '3px 0' }}>{message}</p>
-            ))}
-            {imported.confirmed ? (
-              <p className="status-ok" style={{ margin: '6px 0' }}>
-                Authored project format: {imported.template.resolution.width}×
-                {imported.template.resolution.height} · {imported.template.fps} fps
-              </p>
-            ) : (
-              <>
-                <p className="status-bad" style={{ margin: '6px 0' }}>
-                  The authored format is uncertain. NoaCG will not assume or rewrite it.
-                </p>
-                <button
-                  data-testid="confirm-import-format"
-                  onClick={() => {
-                    const chosenResolution = resolutionForSelection(format);
-                    setImported({
-                      ...imported,
-                      template: {
-                        ...imported.template,
-                        resolution: chosenResolution,
-                        fps: format.fps,
-                      },
-                      confirmed: true,
-                    });
-                  }}
-                >
-                  Use selected project format ({resolution.width}×{resolution.height} · {fps} fps)
-                </button>
-              </>
-            )}
-          </div>
-          <div className="row" style={{ marginTop: 8 }}>
-            <button
-              className="primary"
-              disabled={!imported.confirmed}
-              onClick={() => onOpenImported(imported.template)}
-            >
-              ‹› Open as code (no AI)
-            </button>
-            <button onClick={() => setImported(null)}>✕ Remove</button>
-          </div>
-        </div>
-      )}
-
-      {uploads.length > 0 && (
-        <div className="wz-uploads" data-testid="ai-uploads">
-          {uploads.map((item) => (
-            <UploadCard
-              key={item.asset.path}
-              item={item}
-              // Lite has exactly one legal purpose, so offering four would be a lie.
-              choosable={!liteMode}
-              onChange={(patch) =>
-                setUploads((current) =>
-                  current.map((u) => (u.asset.path === item.asset.path ? { ...u, ...patch } : u)),
-                )
-              }
-              onRemove={() =>
-                setUploads((current) => current.filter((u) => u.asset.path !== item.asset.path))
-              }
-            />
-          ))}
-          {proMode && <ProUploadNote />}
-          {images.length > 0 && (
-            <button
-              onClick={() => onUseTemplates(images)}
-              title="Skip the AI: pick a catalog design with a logo slot and your first image pre-placed"
-            >
-              ▤ Design around these with a catalog template ›
-            </button>
-          )}
-        </div>
-      )}
-
-      {!needsSignIn && (
-        <>
           {busy && <p className="hint" style={{ marginTop: 10 }}>⏳ {busy}</p>}
           {error && <p className="status-bad" style={{ marginTop: 10 }}>✗ {error}</p>}
 
@@ -1705,6 +1557,151 @@ export default function AiStep({
           )}
         </>
       )}
+
+      {/* FORMAT AND LEGIBILITY behind one line that reads back what will be used. Untouched,
+          a generation runs on exactly these values, so the common case needs no click. */}
+      <button
+        type="button"
+        className="link-btn ai-setup-line"
+        data-testid="ai-setup-line"
+        aria-expanded={setupOpen}
+        onClick={() => setSetupOpen((o) => !o)}
+      >
+        {setupOpen ? '▾' : '▸'} {setupSummary}
+      </button>
+      {setupOpen && (
+        <>
+          <ProjectFormatPicker
+            value={format}
+            onChange={onFormat}
+            idPrefix="ai-format"
+            description="This resolution and frame rate are fixed before the first generation."
+          />
+
+          {/* The legibility settings ride EVERY generation's context as the design-rules prompt
+              block, and persist with the created project — same shared control the Style step
+              renders on the catalog walk. */}
+          <ViewingControls value={legibility} onChange={onLegibility} />
+        </>
+      )}
+
+      {/* The drop zone (images + existing templates). Never gated: the no-AI import lives here. */}
+      <div
+        className={`wz-drop ${dragOver ? 'over' : ''}`}
+        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => { e.preventDefault(); setDragOver(false); void addFiles(e.dataTransfer.files); }}
+        onClick={() => fileInput.current?.click()}
+        role="button"
+        tabIndex={0}
+      >
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/*,.html,.htm,.zip"
+          multiple
+          style={{ display: 'none' }}
+          onChange={(e) => { void addFiles(e.target.files); e.target.value = ''; }}
+        />
+        <strong>{liteMode ? 'Drop an existing template to open as code' : 'Drop pictures or an existing template here'}</strong>
+        <span className="hint">
+          {liteMode ? (
+            <>Image input is paused while Create with AI concentrates on lower-third quality. Existing <code className="inline">.html</code> or <code className="inline">.zip</code> templates can still be opened unchanged.</>
+          ) : (
+            <>A logo to place, a design to follow, a mood board, or a shot of the real background.
+              An{' '}
+              <code className="inline">.html</code> file or an SPX-style <code className="inline">.zip</code>{' '}
+              can be opened as code unchanged, or converted to house standards with AI.</>
+          )}
+        </span>
+      </div>
+
+      {imported && (
+        <div className="change-preview" style={{ marginTop: 10 }}>
+          <strong>{imported.template.name}</strong>
+          <span className="hint" style={{ marginLeft: 8 }}>{imported.fileName} (existing template)</span>
+          <p className="hint" style={{ marginTop: 6 }}>
+            <b>Open as code</b> keeps it byte-for-byte (validate and re-export it as SPX /
+            CasparCG / OGraf).
+            {!liteMode && <> Or describe what to change and <b>Convert</b> brings it to the house standards with AI.</>}
+          </p>
+          <div data-testid="import-format-detection">
+            {imported.detection.messages.map((message) => (
+              <p className="hint" key={message} style={{ margin: '3px 0' }}>{message}</p>
+            ))}
+            {imported.confirmed ? (
+              <p className="status-ok" style={{ margin: '6px 0' }}>
+                Authored project format: {imported.template.resolution.width}×
+                {imported.template.resolution.height} · {imported.template.fps} fps
+              </p>
+            ) : (
+              <>
+                <p className="status-bad" style={{ margin: '6px 0' }}>
+                  The authored format is uncertain. NoaCG will not assume or rewrite it.
+                </p>
+                <button
+                  data-testid="confirm-import-format"
+                  onClick={() => {
+                    const chosenResolution = resolutionForSelection(format);
+                    setImported({
+                      ...imported,
+                      template: {
+                        ...imported.template,
+                        resolution: chosenResolution,
+                        fps: format.fps,
+                      },
+                      confirmed: true,
+                    });
+                  }}
+                >
+                  Use selected project format ({resolution.width}×{resolution.height} · {fps} fps)
+                </button>
+              </>
+            )}
+          </div>
+          <div className="row" style={{ marginTop: 8 }}>
+            <button
+              className="primary"
+              disabled={!imported.confirmed}
+              onClick={() => onOpenImported(imported.template)}
+            >
+              ‹› Open as code (no AI)
+            </button>
+            <button onClick={() => setImported(null)}>✕ Remove</button>
+          </div>
+        </div>
+      )}
+
+      {uploads.length > 0 && (
+        <div className="wz-uploads" data-testid="ai-uploads">
+          {uploads.map((item) => (
+            <UploadCard
+              key={item.asset.path}
+              item={item}
+              // Lite has exactly one legal purpose, so offering four would be a lie.
+              choosable={!liteMode}
+              onChange={(patch) =>
+                setUploads((current) =>
+                  current.map((u) => (u.asset.path === item.asset.path ? { ...u, ...patch } : u)),
+                )
+              }
+              onRemove={() =>
+                setUploads((current) => current.filter((u) => u.asset.path !== item.asset.path))
+              }
+            />
+          ))}
+          {proMode && <ProUploadNote />}
+          {images.length > 0 && (
+            <button
+              onClick={() => onUseTemplates(images)}
+              title="Skip the AI: pick a catalog design with a logo slot and your first image pre-placed"
+            >
+              ▤ Design around these with a catalog template ›
+            </button>
+          )}
+        </div>
+      )}
+
       </>
       )}
     </div>

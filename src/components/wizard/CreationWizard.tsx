@@ -19,7 +19,7 @@ import StudioNav from '../StudioNav';
 import { BetaFeedbackButton } from '../feedback/BetaFeedback';
 import AuthStatus from '../auth/AuthStatus';
 import { useAuthState } from '../auth/useAuthState';
-import { carriedBrief } from './ai/briefCarry';
+import { decideResume } from './ai/briefCarry';
 import EntryStep from './steps/EntryStep';
 import {
   ImportStep,
@@ -170,13 +170,21 @@ export default function CreationWizard() {
   const onThread = useCallback((thread: AiThread | null) => dispatch({ type: 'ai', thread }), []);
   // BACK TO THE BRIEF AFTER A SIGN-IN (#3162). Signing in reloads the page, and the reload opens
   // the wizard on Entry, so a brief typed signed out on Create with AI would wait somewhere the
-  // visitor never goes back to. Once the session is known, a carried brief takes the wizard
-  // there; the step itself restores the text (ai/briefCarry.ts).
+  // visitor never goes back to. The page that loads signed in decides once (ai/briefCarry.ts):
+  // standing fresh on Entry, it takes the wizard back to Create with AI and the step restores the
+  // text; opened for a design link or a production, it leaves the walk alone. A page that was
+  // signed out never decides: its in-page sign-in is followed by the reload that does.
   const auth = useAuthState();
-  const resumeBrief = open && step === 0 && mode === 'template' && auth.backendConfigured && auth.signedIn;
+  const wasSignedOut = useRef(false);
+  if (auth.status === 'signed-out') wasSignedOut.current = true;
+  const sessionKnown = auth.backendConfigured && auth.signedIn && !wasSignedOut.current;
   useEffect(() => {
-    if (resumeBrief && carriedBrief()) dispatch({ type: 'walk', mode: 'ai', step: 1 });
-  }, [resumeBrief]);
+    if (!sessionKnown) return;
+    const fresh = open && step === 0 && mode === 'template' && !contextProductionId && !useTemplateStore.getState().pendingDesignId;
+    if (decideResume(fresh)) dispatch({ type: 'walk', mode: 'ai', step: 1 });
+    // Decided once per page, at the moment the session is known.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionKnown]);
   const [replayKey, setReplayKey] = useState(0);
   const acceptedAiGeneration = useRef<string | null>(null);
   // A generation answers only into the walk it started in (#1165): an intent that resets the
