@@ -5,7 +5,8 @@ import { loadEditableShow, loadShows, recoverPersonalCueDraft, restorePersonalRu
 import { ownTeamEditIn } from '../../model/teamOutbox';
 import type { CueFields, CueRecord, OwedEdit } from '../../control/cueDraft';
 import type { DraftCommitId } from '../../model/cueDraftCommit';
-import { RundownHistory, cueFieldsKey, draftSaveOvertaken, cueTextKey, landedReplacement, rundownSlice, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
+import { draftSaveOrder } from '../../model/draftSaveOrder';
+import { RundownHistory, cueFieldsKey, cueTextKey, landedReplacement, rundownSlice, rundownView, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 
 type WriteResult = { shows: Show[]; error: string | null; refused?: string | null };
 /** `ready`: the snapshot was taken in queue order, after every write queued before the group (#2394). */
@@ -15,8 +16,6 @@ type Typing = {
   text: string | null;
   staged?: { text: string; committedText?: () => string | null; commit?: DraftCommitId };
   retaining?: Promise<boolean>;
-  /** Where in the queue the latest save of this typing was handed over (#2589). */
-  lastSaveAt?: number;
 };
 type PendingTeamEdit = { before: RundownSlice; after: RundownSlice; label: string; receipt: TeamRundownReceipt; group?: Group; closed: boolean; confirming: boolean };
 
@@ -76,7 +75,7 @@ export function useRundownHistory(
   const pendingTeam = useRef<PendingTeamEdit | null>(null);
   const epoch = useRef({ value: 0 });
   /** Every operation queued so far, in order: where a typed save stands among them (#2589). */
-  const queued = useRef(0);
+  const [saveOrder] = useState(draftSaveOrder);
   const queue = useRef({ identity, count: 0, tail: Promise.resolve() as Promise<unknown> });
   if (queue.current.identity !== identity) queue.current = { identity, count: 0, tail: Promise.resolve() };
   const callbacks = useRef({ update, note, safety, cancelDraft, rebased }); callbacks.current = { update, note, safety, cancelDraft, rebased };
@@ -179,7 +178,7 @@ export function useRundownHistory(
   function enqueue<T>(operation: () => Promise<T>, stale: T, { draft = false, quiet = false } = {}): Promise<T> {
     const generation = epoch.current.value, held = queue.current, session = lifetime.current.generation;
     const canFinish = () => held === queue.current && session === lifetime.current.generation;
-    held.count++; if (!quiet) { queued.current++; changed(); }
+    held.count++; if (!quiet) { saveOrder.queued(); changed(); }
     const result = held.tail.then(async () => {
       if (!canFinish() || (!draft && generation !== epoch.current.value) || !canAuthorAccount()) return stale;
       return operation();
@@ -344,17 +343,16 @@ export function useRundownHistory(
     if (draft?.cueId !== cueId) return Promise.resolve(false);
     const held = group.current ?? undefined, label = held ? 'Edit cue' : 'Save cue';
     const session = lifetime.current.generation, queueAtWrite = queue.current;
-    let position = 0;
+    let overtaken: (() => boolean) | undefined;
     const saved = enqueue(async () => {
       if (draft.retaining) await draft.retaining;
       // Later saves of this typing follow this one in the queue with newer text (#2589, D9).
-      if (laterSaves && draftSaveOvertaken(position, laterSaves(), draft.lastSaveAt)) return false;
+      if (overtaken?.()) return false;
       const expectedText = draft.text;
       if (session !== lifetime.current.generation || queueAtWrite !== queue.current || expectedText === null) return false;
       return perform(options => write(expectedText, options), label, held, label, { typing: draft, confirm, commit });
     }, false, { draft: true });
-    position = queued.current;
-    if (laterSaves) draft.lastSaveAt = position;
+    if (laterSaves) overtaken = saveOrder.saved(draft, laterSaves);
     return saved;
   };
   const recoverDraft = (edit: OwedEdit & { commit: DraftCommitId }, stillOwed: () => boolean): Promise<boolean> => {

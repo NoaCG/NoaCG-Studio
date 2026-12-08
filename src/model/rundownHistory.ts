@@ -86,9 +86,6 @@ export const cueTextKey = (rundown: Pick<Show, 'cues'>, cueId: string): string |
   const cue = rundown.cues?.find((c) => c.id === cueId);
   return cue ? cueFieldsKey(cue) : null;
 };
-/** Whether a change made elsewhere left the text of the cue being typed as `expected` held it, the
- *  cue still there (#2572, D1). A move, a folder change or any other cue is elsewhere; its label,
- *  note, any of its values or its removal is not (D3). */
 /** Whether a queued save of the typed cue may write nothing (#2589, D9): `later` saves of the same
  *  typing were handed over after the one at `position`, and they follow it in the queue with nothing
  *  else between them (the latest at `latestAt`), so the newest carries the text and no operation
@@ -98,6 +95,9 @@ export function draftSaveOvertaken(position: number, later: number, latestAt: nu
   return later > 0 && latestAt === position + later;
 }
 
+/** Whether a change made elsewhere left the text of the cue being typed as `expected` held it, the
+ *  cue still there (#2572, D1). A move, a folder change or any other cue is elsewhere; its label,
+ *  note, any of its values or its removal is not (D3). */
 export const typedCueUnchanged = (cueId: string, now: RundownSlice, expected: RundownSlice): boolean => {
   const was = cueTextKey(expected, cueId);
   return was !== null && cueTextKey(now, cueId) === was;
