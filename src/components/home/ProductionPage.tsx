@@ -128,11 +128,11 @@ import { takeBounce } from '../../control/takeBounce';
 import { panelSnapshot, verbView } from '../../control/verbView';
 import ClipClock from './ClipClock';
 import type { SpxTemplate } from '../../model/types';
-import { actionArgsOf, nativeOf, readOgrafDeclared, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
+import { actionArgsOf, nativeOf, readOgrafDeclared, typedPublishedSchema, typedReadOnly, typedSendRefusal, typedValuesOf, type DeclaredRead, type TypedSend } from '../../model/ografTyped';
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
-import { createTypedFollow, holdTabAlone, openTabPage, restoreServed, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
+import { createTypedFollow, holdTabAlone, newerSchemas, openTabPage, readPublishedSchemas, restoreServed, restoreTab, schemaPublished, serverFollowMark, tabMemory, watchServerFollow, withServerFollow, type PublishedSchemas } from '../../control/typedFollow';
 import { getPath, personText, pickedLabel, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -256,6 +256,7 @@ import {
   verbsSkipped,
   verbSentItems,
   writePublishedSources,
+  readPublishedPanel,
   type ControlEventRow,
   type ControlFollowStatus,
   type ControlSendItem,
@@ -323,7 +324,7 @@ import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessVie
 import { useCopyAdoption } from './useCopyAdoption';
 import { usePublishDrift } from './usePublishDrift';
 import { type PayloadVersion } from '../../control/payloadVersion';
-import { clockWords, unwatchedOutputs, type HeldVersion, type ReadyStamp } from '../../control/readiness';
+import { clockWords, newestVersion, unwatchedOutputs, type HeldVersion, type ReadyStamp } from '../../control/readiness';
 import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepareLive';
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
@@ -2161,15 +2162,41 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     },
     [session, declaredOf, id],
   );
+  // THE PUBLISHED SCHEMAS (control/typedFollow.ts `schemaPublished`, #3287): each graphic's
+  // `typedSchema` on the published panel, from the boot read, read again once this page knows of a
+  // newer publication: its own, or one another page or an output announces.
+  const publishedSchemas = useRef<PublishedSchemas | null>(null);
+  const newestPublished =
+    newestVersion(publishedStamp, ...livePresence.operators.map((o) => o.pub), ...livePresence.peers.map((p) => p.ready?.v))?.n ?? null;
+  const newestPublishedRef = useRef(newestPublished);
+  newestPublishedRef.current = newestPublished;
+  const typedShow = useMemo(() => !!show?.graphics.some((g) => typedPublishedSchema(templateOgrafOf(g.name))), [show, templateOgrafOf]);
+  useEffect(() => {
+    if (!hostedSlug || !showId || !typedShow || newestPublished === null) return;
+    if (publishedSchemas.current && publishedSchemas.current.n >= newestPublished) return;
+    let current = true;
+    void readPublishedPanel(showId)
+      .then((read) => {
+        if (current && read) publishedSchemas.current = newerSchemas(publishedSchemas.current, readPublishedSchemas(read.ver?.n ?? 0, read.panel));
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [hostedSlug, showId, typedShow, newestPublished]);
   /** What decides whether this page's typed command of a graphic carries the server's mark: one
    *  reading for a Take, an Update and the follow's own sends. */
   const markFactsOf = useCallback(
-    (graphic: string) => ({
-      published: publishedRef.current,
-      serverFollows: typedServerFollows.current,
-      optimistic: !!session.data.get().optimistic,
-      declared: declaredOf(graphic),
-    }),
+    (graphic: string) => {
+      const declared = declaredOf(graphic);
+      return {
+        published: publishedRef.current,
+        serverFollows: typedServerFollows.current,
+        optimistic: !!session.data.get().optimistic,
+        schemaPublished: schemaPublished(publishedSchemas.current, newestPublishedRef.current, graphic, declared),
+        declared,
+      };
+    },
     [session, declaredOf],
   );
   const typedFor = useCallback(
@@ -2636,6 +2663,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     // per-production layer names and collide freely.
     starting: () => {
       fastEventGraphicsRef.current = new Set();
+      publishedSchemas.current = null;
     },
     resolved: (resolved) => {
       // The seed: every expected output must have reached the head this page opened on.
@@ -2650,6 +2678,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       if (!resolved.seq) setUnordered(true);
       setOutputSeenAt(resolved.outputSeenAt);
       setPublishedStamp(resolved.output?.ver ?? null);
+      publishedSchemas.current = newerSchemas(publishedSchemas.current, readPublishedSchemas(resolved.output?.ver?.n ?? 0, resolved.panel));
       fastEventGraphicsRef.current = fastEventGraphics(resolved.output?.graphics ?? []);
       setPublishedReaders(new Set((resolved.output?.graphics ?? []).filter((g) => hasLiveData(g.js)).map((g) => g.key)));
     },

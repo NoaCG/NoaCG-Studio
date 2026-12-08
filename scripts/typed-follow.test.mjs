@@ -416,11 +416,12 @@ test('the mark: every declared field\'s node, the bounds and never the words; no
 
 test('a Take is handed to the server only published, with the probe answered and the page\'s tree settled', () => {
   const ok = { status: 'ok', typed: envelope({ title: 'Final', round: 2 }) };
-  const facts = { published: true, serverFollows: true, optimistic: false, declared };
+  const facts = { published: true, serverFollows: true, optimistic: false, schemaPublished: true, declared };
   assert.deepEqual(withServerFollow(ok, facts).follow, typedFollowMark(declared));
   assert.equal(withServerFollow(ok, { ...facts, published: false }), ok);
   assert.equal(withServerFollow(ok, { ...facts, serverFollows: false }), ok);
   assert.equal(withServerFollow(ok, { ...facts, optimistic: true }), ok, 'a Take from an unanswered write stays the page\'s');
+  assert.equal(withServerFollow(ok, { ...facts, schemaPublished: false }), ok, 'a Take of a declaration the published panel does not name stays the page\'s (#3287)');
   const refused = { status: 'refused', reason: 'x' };
   assert.equal(withServerFollow(refused, facts), refused);
 });
@@ -472,7 +473,7 @@ test('the mark keeps a declared field named __proto__ as its own node, so the se
 });
 
 test('the follow\'s own send is marked under the Take\'s conditions, so a graphic taken before the probe answered goes to the server', () => {
-  const facts = { published: true, serverFollows: true, optimistic: false, declared };
+  const facts = { published: true, serverFollows: true, optimistic: false, schemaPublished: true, declared };
   assert.deepEqual(serverFollowMark(facts), typedFollowMark(declared));
   assert.equal(serverFollowMark({ ...facts, published: false }), null);
   assert.equal(serverFollowMark({ ...facts, serverFollows: false }), null, 'a failed probe marks nothing');
@@ -551,4 +552,74 @@ test('re-import: a page on a graphic the server follows says the envelope was ma
   p.pass();
   assert.deepEqual(p.refused, ['Results: This typed data was made for another version of its graphic.']);
   assert.deepEqual(p.sent, [], 'the marked command stays the server\'s; the page never writes for it');
+});
+
+// THE MARK IS DECIDED PER GRAPHIC (#3287): a Take is marked only when the published panel names the
+// page's declared schema for that graphic. A Take of a graphic re-imported with a new schema and not
+// yet published is the page's to follow, and its next send after the publish hands it over.
+const { readPublishedSchemas, newerSchemas, schemaPublished } = await import('../src/control/typedFollow.ts');
+const reimportedDeclared = readOgrafDeclared(reimported);
+const reimportedEnvelope = (values) => ({ ...envelope(values), schema: describeOgraf(reimported.manifest).schema });
+const markFacts = (known, newest, graphicDeclared) => ({
+  published: true,
+  serverFollows: true,
+  optimistic: false,
+  schemaPublished: schemaPublished(known, newest, 'Results', graphicDeclared),
+  declared: graphicDeclared,
+});
+
+test('#3287: a Take whose declared schema the published panel does not name is unmarked, and the page follows it', () => {
+  const known = readPublishedSchemas(5, [{ name: 'Results', typedSchema: schema }]);
+  const facts = markFacts(known, 5, reimportedDeclared);
+  const take = withServerFollow({ status: 'ok', typed: reimportedEnvelope({ title: 'Final', round: 2 }) }, facts);
+  assert.equal(take.follow, undefined, 'the server would skip it: the published panel still names the old schema');
+  const p = page({ published: true });
+  p.state.declared = reimportedDeclared;
+  p.state.typedAired = { Results: take.typed };
+  p.hear({ t: 'update', data: {}, oid: 'take', typed: take.typed }, true);
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.deepEqual(p.sent.map((s) => s.typed.values.round), [3], 'the page writes the bound value itself');
+  assert.deepEqual(p.refused, []);
+  assert.equal(serverFollowMark(facts), null, 'its own sends stay unmarked until the publish');
+});
+
+test('#3287: a Take whose declared schema the published panel names is marked, and the page does not write for it', () => {
+  const known = readPublishedSchemas(5, [{ name: 'Results', typedSchema: schema }]);
+  const facts = markFacts(known, 5, declared);
+  const take = withServerFollow({ status: 'ok', typed: envelope({ title: 'Final', round: 2 }) }, facts);
+  assert.deepEqual(take.follow, typedFollowMark(declared));
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, oid: 'take', typed: take.typed, follow: take.follow }, true);
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.deepEqual(p.sent, [], 'the server follows it; the page never writes too');
+  assert.equal(schemaPublished(readPublishedSchemas(5, [{ name: 'Results' }]), 5, 'Results', declared), true, 'an entry an older build published is followed as before');
+  assert.equal(schemaPublished(readPublishedSchemas(5, [{ name: 'Other', typedSchema: schema }]), 5, 'Results', declared), false, 'a graphic the panel does not carry yet');
+  assert.equal(schemaPublished(null, 5, 'Results', declared), false, 'nothing read yet');
+});
+
+test('#3287: another page\'s publish moves the published schema, and the mark follows it', () => {
+  // Published with the old schema; this page's copy already holds the re-import.
+  let known = readPublishedSchemas(5, [{ name: 'Results', typedSchema: schema }]);
+  assert.equal(serverFollowMark(markFacts(known, 5, reimportedDeclared)), null);
+  // Another page publishes the re-import as version 6: announced before this page reads its panel.
+  assert.equal(serverFollowMark(markFacts(known, 6, declared)), null, 'a panel read behind the newest publication decides nothing');
+  const read = readPublishedSchemas(6, [{ name: 'Results', typedSchema: describeOgraf(reimported.manifest).schema }]);
+  known = newerSchemas(known, read);
+  assert.deepEqual(serverFollowMark(markFacts(known, 6, reimportedDeclared)), typedFollowMark(reimportedDeclared), 'the re-import is published: its Takes go to the server');
+  assert.equal(serverFollowMark(markFacts(known, 6, declared)), null, 'a page still on the old copy keeps its Take');
+  assert.equal(newerSchemas(known, readPublishedSchemas(5, [{ name: 'Results', typedSchema: schema }])), known, 'a late read of an older panel never puts it back');
+  // The page that followed its unmarked Take hands it over at its next send.
+  const p = page({ published: true });
+  p.state.declared = reimportedDeclared;
+  p.state.typedAired = { Results: reimportedEnvelope({ title: 'Final', round: 2 }) };
+  p.hear({ t: 'update', data: {}, oid: 'take', typed: p.state.typedAired.Results }, true);
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.equal(p.sent.length, 1);
+  p.hear({ t: 'update', data: {}, oid: 'next', typed: p.sent[0].typed, follow: serverFollowMark(markFacts(known, 6, reimportedDeclared)) }, true);
+  p.state.tree = { match: { round: 4 } };
+  p.pass();
+  assert.equal(p.sent.length, 1, 'the server follows it from there');
 });
