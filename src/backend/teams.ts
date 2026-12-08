@@ -30,7 +30,7 @@
 // backend/auth.ts does, so a dialog renders a refusal instead of unmounting the app. The database
 // is the authority on every one of these refusals; the messages below are the readable half.
 
-import { getSupabase } from './supabase';
+import { getSupabase, hasSession, NO_SESSION } from './supabase';
 
 /** `teams.name` is `check (length(btrim(name)) between 1 and 80)` in migration 0053. Checked
  *  here too, because the database's refusal arrives as raw PostgREST text - "new row for
@@ -147,12 +147,14 @@ export function joinCodeFrom(text: string): string {
  * rather than an empty list. Swallowing a failed fetch would put "You are not in a team yet" in
  * front of somebody who IS in one - and that screen's next move is to make a team and hand out
  * its code, so a dropped 5xx would split a class across two teams with nothing on screen having
- * been wrong out loud. Offline and signed out never reach the query at all (`getSupabase()`
- * returns null, and the UI is gated), so an error here is always a real one.
+ * been wrong out loud. Offline never reaches the query (`getSupabase()` returns null), and a page
+ * holding no usable session answers NO_SESSION without asking (#3130): the server would refuse an
+ * anonymous read and log it as an error.
  */
 export async function listMyTeams(): Promise<{ teams: Team[]; error: string | null }> {
   const sb = await getSupabase();
   if (!sb) return { teams: [], error: null };
+  if (!(await hasSession(sb))) return { teams: [], error: NO_SESSION };
   const { data, error } = await sb
     .from('teams')
     .select('id, name, join_code, owner_id, created_at')
@@ -177,6 +179,7 @@ export async function listMyTeams(): Promise<{ teams: Team[]; error: string | nu
 export async function listMyTeamMembers(): Promise<{ members: TeamMember[]; error: string | null }> {
   const sb = await getSupabase();
   if (!sb) return { members: [], error: null };
+  if (!(await hasSession(sb))) return { members: [], error: NO_SESSION };
   const { data, error } = await sb
     .from('team_members')
     .select('team_id, user_id, display_name, role, joined_at')

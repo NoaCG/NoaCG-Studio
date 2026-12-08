@@ -74,7 +74,7 @@ function harness({ state, inParts = false }) {
   });
   const storage = { from: () => ({ exists: async () => ({ data: true }), upload: async () => ({ error: null }) }) };
   const stubs = {
-    './supabase': { getSupabase: async () => ({ rpc, from, storage }) },
+    './supabase': { hasSession: async () => true, getSupabase: async () => ({ rpc, from, storage }) },
     './teams': {},
     './assets': assets,
     './pacing': pacing,

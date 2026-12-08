@@ -5,7 +5,7 @@
 // as before phase 7. Read at most every 30 s, so turning the switch off reaches every open page
 // within that.
 
-import { getSupabase, hasSession } from './supabase';
+import { getSupabase, sessionState } from './supabase';
 
 const READ_EVERY_MS = 30_000;
 
@@ -34,8 +34,10 @@ export async function partialWritesOn(now: number = Date.now()): Promise<boolean
       if (!sb) return false;
       // Signed out the answer is "off" without asking, and so are the reads in parts it would lead
       // to: the server grants them to accounts only (#2800). Not kept, so a sign-in reads at once.
-      if (!(await hasSession(sb))) {
-        known = null;
+      // A session lost to a failed refresh is not signed out: unknown, as a failed read is (#3130).
+      const session = await sessionState(sb);
+      if (session !== 'live') {
+        known = session === 'lost' ? { on: false, at: Date.now(), failed: true } : null;
         return false;
       }
       const { data, error } = await sb.rpc('partial_writes_state');
