@@ -77,8 +77,10 @@ grant execute on function public.production_typed_float(jsonb) to service_role;
 
 -- ── 2. One value against one declared node: the twin of `validateTyped` ─────────────────────────
 -- 0139's, with every number test on the page's float (above). Strings, lists and objects as 0139.
+-- extra_float_digits above 0: a float's text is its shortest exact digits, which the quotient
+-- below is built from (a float8 cast to numeric keeps only 15 digits).
 create or replace function public.production_typed_fits(p_node jsonb, p_value jsonb, p_depth integer default 0)
-returns boolean language plpgsql immutable set search_path = '' as $$
+returns boolean language plpgsql immutable set search_path = '' set extra_float_digits = 1 as $$
 declare
   v_type text := p_node->>'type';
   v_num double precision;
@@ -127,8 +129,10 @@ begin
       -- The page's `multipleOf`. A quotient that rounds past the largest float is Infinity there
       -- and never fits (a finite one that large is whole and fits); one that would underflow is 0
       -- there and always fits. Both are settled on the exact quotient first, so the float
-      -- division neither overflows nor underflows (Postgres raises on both).
-      v_exact := v_num::numeric / v_bound::numeric;
+      -- division neither overflows nor underflows (Postgres raises on both). Each float goes to
+      -- numeric through its shortest text, which reads back as the same float: a direct cast
+      -- rounds to 15 digits and would put Number.MAX_VALUE past the overflow point.
+      v_exact := v_num::text::numeric / v_bound::text::numeric;
       if public.production_typed_float(to_jsonb(v_exact)) in ('Infinity', '-Infinity') then return false; end if;
       if abs(v_exact) >= 1e-300 then
         v_q := v_num / v_bound;
@@ -373,7 +377,9 @@ begin
           and public.production_typed_fits('{"type":"number","exclusiveMinimum":0}', '3e-324')
           and public.production_typed_fits('{"type":"number"}', '1.7976931348623158e308')
           and public.production_typed_fits('{"type":"number","multipleOf":1}', '1.5e308')
-          and public.production_typed_fits('{"type":"number","multipleOf":2}', '1.7976931348623157e308')) then
+          and public.production_typed_fits('{"type":"number","multipleOf":2}', '1.7976931348623157e308')
+          and public.production_typed_fits('{"type":"number","multipleOf":1}', '1.7976931348623157e308')
+          and public.production_typed_fits('{"type":"number","multipleOf":1e-300}', '1e-10')) then
     raise exception '0142 self-check failed: a number the page takes was refused';
   end if;
   -- These do not.

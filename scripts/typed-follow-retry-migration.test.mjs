@@ -46,6 +46,10 @@ test('every number case answers as the page\'s validateTyped, multipleOf\'s roun
   assert.match(pageSource, /return Math\.abs\(q - Math\.round\(q\)\) <= 4 \* Number\.EPSILON \* Math\.max\(1, Math\.abs\(q\)\);/);
   assert.equal(Number.EPSILON, 2.220446049250313e-16);
   assert.match(definition('production_typed_fits'), /if abs\(v_q - round\(v_q\)\) > 4 \* 2\.220446049250313e-16 \* greatest\(1, abs\(v_q\)\) then return false; end if;/);
+  // The exact quotient is built from each float's shortest text, never a float8 cast (15 digits).
+  assert.match(sql, /create or replace function public\.production_typed_fits\(p_node jsonb, p_value jsonb, p_depth integer default 0\)\nreturns boolean language plpgsql immutable set search_path = '' set extra_float_digits = 1 as \$\$/);
+  assert.match(definition('production_typed_fits'), /v_exact := v_num::text::numeric \/ v_bound::text::numeric;/);
+  assert.doesNotMatch(definition('production_typed_fits'), /v_(?:num|bound)::numeric/);
 });
 
 test('JSON.parse\'s rounding edges: past the largest float is Infinity, half the smallest denormal is 0', () => {
