@@ -450,8 +450,8 @@ test('a scorebug made from the type before #3196 still plays as it did', async (
   expect(result).toEqual({
     buttons: ['clockStart', 'clockStop', 'clockReset', 'interval', 'resumePlay', 'final'],
     ticked: true,
-    interval: { main: 'in', clock: 'running', play: 'interval', result: 'live' },
-    final: { main: 'in', clock: 'running', play: 'interval', result: 'final' },
+    interval: { main: 'enter', clock: 'running', play: 'interval', result: 'live' },
+    final: { main: 'enter', clock: 'running', play: 'interval', result: 'final' },
     score: '1',
     visible: 'visible',
   });
