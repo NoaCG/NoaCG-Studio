@@ -27,7 +27,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { test } from 'node:test';
 
 import { readDoc, skillDir } from '../dist/commands/docs.js';
@@ -1674,6 +1674,50 @@ test('the default skill teaches fields and behaviour, with the worked patterns b
     ['a timer arrow', '"trigger": "timer"'],
     ['an action in every state', 'press in every state'],
   ]) assert.ok(patterns.includes(token), `§5e lost its pattern for ${name} ("${token}")`);
+});
+
+// §5e says each pattern "ran in one package that validates clean". That package is
+// fixtures/contract-5e: e2e/bridge.spec.ts validates it with the bench and presses each pattern
+// in a browser. This test keeps the contract's code and the fixture the same code, so a fix to one
+// that misses the other fails here rather than teaching code nobody ran.
+test('every code block in contract §5e is code the contract-5e fixture runs', async () => {
+  const contract = (await readDoc('contract')).replace(/\r\n/g, '\n');
+  const patterns = /### 5e\. [^\n]*\n([\s\S]*?)\n## /.exec(contract)?.[1];
+  assert.ok(patterns, 'references/contract.md has no §5e worked patterns');
+  const fixture = path.join(here, 'fixtures', 'contract-5e');
+  const read = (file) => fs.readFile(path.join(fixture, file), 'utf8');
+  const sources = { js: await read('js/template.js'), css: await read('css/template.css'), html: await read('behaviour_patterns.html') };
+  const anim = JSON.parse(/var NOACG_ANIM = (\{[\s\S]*?\n\});\n/.exec(sources.js)[1]);
+  const flat = (text) => text.replace(/\s+/g, ' ').trim();
+
+  const blocks = [...patterns.matchAll(/```(\w+)\n([\s\S]*?)```/g)];
+  assert.equal(blocks.length, 7, '§5e changed its number of code blocks: pin the new one in fixtures/contract-5e too');
+  for (const [, lang, body] of blocks) {
+    if (lang === 'jsonc') {
+      // A machine group, compared as data: the fixture's block is written in canonical form.
+      const group = JSON.parse(body);
+      assert.ok(
+        anim.machine.groups.some((g) => isDeepStrictEqual(g, group)),
+        `§5e's "${group.id}" group is not the fixture's:\n${body}`,
+      );
+      continue;
+    }
+    // Code, line by line in order, whitespace aside: the fixture may hold more between the lines.
+    const source = flat(sources[lang]);
+    let from = 0;
+    for (const line of body.split('\n').map(flat).filter(Boolean)) {
+      const at = source.indexOf(line, from);
+      assert.ok(at >= 0, `§5e's ${lang} line is not in the fixture (or not in this order): ${line}`);
+      from = at + line.length;
+    }
+  }
+  // The inline pieces the prose names: the goal control and the Take reset call.
+  const goal = /`(\{ "event": "goal"[^`]*\})`/.exec(patterns)?.[1];
+  assert.ok(goal, '§5e lost its goal control');
+  assert.ok(anim.machine.controls.some((c) => isDeepStrictEqual(c, JSON.parse(goal))), `the fixture has no control ${goal}`);
+  const reset = /`"calls": (\[[^`]*\])`/.exec(patterns)?.[1];
+  assert.ok(reset, '§5e lost the first waypoint\'s reset call');
+  assert.deepEqual(anim.steps[0].calls, JSON.parse(reset));
 });
 
 test('the default skill names no house look: no palette, face, size or timing rule', async () => {
