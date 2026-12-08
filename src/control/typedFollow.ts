@@ -97,10 +97,11 @@ export interface TypedFollow {
   pass: (facts: TypedFollowFacts, io: TypedFollowIo) => void;
 }
 
-/** Whether a command is marked for the server's follow (migration 0139): no page follows it. */
+/** Whether a command is marked for the server's follow (migration 0139), as the server reads it:
+ *  a values envelope with a mark of this version. No page follows it. */
 const serverFollows = (msg: unknown) => {
-  const follow = (msg as { follow?: unknown } | null)?.follow;
-  return typeof follow === 'object' && follow !== null;
+  const m = msg as { follow?: { v?: unknown } | null; typed?: { kind?: unknown } | null } | null;
+  return m?.follow?.v === TYPED_FOLLOW_VERSION && m.typed?.kind === 'values';
 };
 
 /** The largest mark a command carries: a bigger one (a long declared list) is not sent, and the
@@ -121,18 +122,51 @@ function markNode(node: TypedNode): TypedFollowMark['nodes'][string] {
 
 /**
  * The mark a Take or an Update of this graphic carries so the server follows it (migration 0139):
- * each bound declared field's node. Null for a graphic with no bound declared field, or a mark over
+ * every declared field's node, so a field bound after the Take follows too (the server reads the
+ * bindings as they are). Null for a graphic that declares no field, or a mark over
  * TYPED_FOLLOW_MAX_BYTES: that command goes unmarked, and the page follows it.
  */
-export function typedFollowMark(declared: DeclaredRead, bindings: Readonly<Record<string, string>> | undefined): TypedFollowMark | null {
+export function typedFollowMark(declared: DeclaredRead): TypedFollowMark | null {
   if (declared.status !== 'ok' || !declared.fields) return null;
   const nodes: TypedFollowMark['nodes'] = {};
-  for (const { key, node } of declared.fields.properties ?? []) {
-    if (typeof bindings?.[key] === 'string' && bindings[key] !== '') nodes[key] = markNode(node);
-  }
+  for (const { key, node } of declared.fields.properties ?? []) nodes[key] = markNode(node);
   if (Object.keys(nodes).length === 0) return null;
   const mark: TypedFollowMark = { v: TYPED_FOLLOW_VERSION, nodes };
   return new TextEncoder().encode(JSON.stringify(mark)).length > TYPED_FOLLOW_MAX_BYTES ? null : mark;
+}
+
+/** What decides whether a Take or an Update is handed to the server. */
+export interface TypedMarkFacts {
+  /** Published: the server has the production's tree and outputs. */
+  published: boolean;
+  /** The backend answered the probe (`watchServerFollow`). */
+  serverFollows: boolean;
+  /** The page's tree holds an operator's write the server has not answered: a Take made from it
+   *  stays the page's, or the server would put the older tree back at once. */
+  optimistic: boolean;
+  declared: DeclaredRead;
+}
+
+/** A Take's or an Update's typed send with the server's mark when the server takes its follow, or
+ *  as it was: the page then follows it as before. */
+export function withServerFollow(send: TypedSend, facts: TypedMarkFacts): TypedSend {
+  if (send.status !== 'ok' || !facts.published || !facts.serverFollows || facts.optimistic) return send;
+  const follow = typedFollowMark(facts.declared);
+  return follow ? { ...send, follow } : send;
+}
+
+/** Asks the backend once whether it follows marked typed commands (`ask`, hostedControl.ts
+ *  `hostedTypedFollowReady`) and says the answer, unless cancelled first. False until then. */
+export function watchServerFollow(ask: () => Promise<boolean>, answer: (ready: boolean) => void): () => void {
+  let current = true;
+  answer(false);
+  void ask().then(
+    (ready) => current && answer(ready),
+    () => current && answer(false),
+  );
+  return () => {
+    current = false;
+  };
 }
 
 export function createTypedFollow(memory: TabMemory | null = null): TypedFollow {
@@ -209,12 +243,15 @@ export function createTypedFollow(memory: TabMemory | null = null): TypedFollow 
       if (!facts.readable) return;
       for (const [graphic, aired] of Object.entries(facts.typedAired)) {
         if (!facts.unpublished && served.has(graphic)) {
-          // The server sends it; this page only says why the newest tree cannot go.
+          // The server sends it; this page only says why the newest tree cannot go: a value the
+          // schema refuses, or an output it sees that cannot read typed data.
           const send = facts.decide(graphic, aired);
-          if (send.status !== 'refused') said.delete(graphic);
-          else if (said.get(graphic) !== send.reason) {
-            io.refused(graphic, send.reason);
-            said.set(graphic, send.reason);
+          const moved = send.status === 'ok' && canonicalJson(send.typed.values) !== canonicalJson(aired.values);
+          const reason = send.status === 'refused' ? send.reason : moved ? facts.outputs() : null;
+          if (reason === null) said.delete(graphic);
+          else if (said.get(graphic) !== reason) {
+            io.refused(graphic, reason);
+            said.set(graphic, reason);
           }
           continue;
         }

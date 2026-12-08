@@ -87,6 +87,10 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
     return show.id;
   }, MANIFEST);
   await expect(page.getByTestId('production-page')).toBeVisible();
+  // Until the closed-page step the backend says it does not follow typed graphics (as before 0139),
+  // so the page follows its own commands and the reload below walks its restore.
+  const PROBE = '**/rest/v1/rpc/control_typed_follow_ready';
+  await page.route(PROBE, (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{"code":"PGRST202","message":"not here"}' }));
   await publishProduction(page);
   await page.keyboard.press('Escape');
 
@@ -187,9 +191,20 @@ test('a typed cue saves, reloads, takes and updates with its envelope on the log
   await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('6', { timeout: 20_000 });
   await expect.poll(async () => (await updates(showId)).slice(reloaded).filter((r) => r.msg.typed).map((r) => r.msg.typed?.values), { timeout: 10_000 }).toEqual([{ f0: 'Anna', f1: 6 }]);
 
-  // A CLOSED PAGE KEEPS IT TOO (#3085, migration 0139): the Update carried the mark that hands the
-  // follow to the server, so with no production page open the agent's 7 still airs typed, once.
-  expect((await updates(showId)).slice(afterReload).find((r) => r.msg.typed)?.msg.follow).toEqual({ v: 1, nodes: { f1: { type: 'integer', minimum: 0 } } });
+  // A CLOSED PAGE KEEPS IT TOO (#3085, migration 0139): with the backend's answer, an Update carries
+  // the mark that hands the follow to the server, so with no production page open the agent's 7
+  // still airs typed, once.
+  expect((await updates(showId)).slice(afterReload).find((r) => r.msg.typed)?.msg.follow).toBeUndefined();
+  await page.unroute(PROBE);
+  const probed = page.waitForResponse((r) => r.url().includes('/rpc/control_typed_follow_ready'));
+  await page.reload();
+  expect((await probed).status()).toBe(200);
+  await expect(page.getByTestId('cue-bound-f1').locator('input')).toHaveValue('6', { timeout: 30_000 });
+  const marking = (await updates(showId)).length;
+  await expect(page.getByTestId('verb-update')).toBeEnabled({ timeout: 30_000 });
+  await page.getByTestId('verb-update').click();
+  await expect.poll(async () => (await updates(showId)).slice(marking).filter((r) => r.msg.typed).length, { timeout: 20_000 }).toBe(1);
+  expect((await updates(showId)).slice(marking).find((r) => r.msg.typed)?.msg.follow).toEqual({ v: 1, nodes: { f0: { type: 'string', maxLength: 40 }, f1: { type: 'integer', minimum: 0 } } });
   const productionUrl = page.url();
   await page.goto('about:blank');
   const closed = (await updates(showId)).length;

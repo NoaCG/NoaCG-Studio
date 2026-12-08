@@ -57,8 +57,8 @@ set statement_timeout = '10s';
 
 -- ── 1. One value against one declared node: the twin of `validateTyped` (model/ografTyped.ts) ──
 -- Answers whether `p_value` fits `p_node` (a TypedNode as the page serialises it in `follow`).
--- An unknown or `unsupported` type never fits: the page's adapter refuses it too
--- (`typedTargetValue`). One difference: `multipleOf` is exact here (numeric), where the page
+-- A field whose own node is `unsupported`, or of a type this does not know, never fits (the page's
+-- adapter refuses it too, `typedTargetValue`); an `unsupported` node below it takes any value. One difference: `multipleOf` is exact here (numeric), where the page
 -- tolerates binary rounding; a value a few units in the last place off is refused here.
 create or replace function public.production_typed_fits(p_node jsonb, p_value jsonb, p_depth integer default 0)
 returns boolean language plpgsql immutable set search_path = '' as $$
@@ -79,6 +79,9 @@ begin
     when 'boolean' then if jsonb_typeof(p_value) <> 'boolean' then return false; end if;
     when 'object' then if jsonb_typeof(p_value) <> 'object' then return false; end if;
     when 'array' then if jsonb_typeof(p_value) <> 'array' then return false; end if;
+    -- Below the field, a node this reader does not carry keeps any value, as `walkValue` does; the
+    -- field itself never is one (`typedTargetValue` refuses it).
+    when 'unsupported' then return p_depth > 0;
     else return false;
   end case;
   if p_node ? 'enum' then
@@ -191,11 +194,10 @@ revoke all on table public.production_typed_follows from public, anon, authentic
 grant all on table public.production_typed_follows to service_role;
 
 -- ── 4. The follow ──────────────────────────────────────────────────────────────────────────────
--- Writes the typed rows the production's listed graphics owe, and answers how many. `p_graphic`
--- narrows it to one graphic (the check after a marked command); `p_native` is how many native rows
--- the calling write adds after this (they come first in the cap). Never raises: a failure writes
--- nothing of its own and leaves the caller's write as it was.
-create or replace function public.control_typed_follow_write(p_show uuid, p_graphic text, p_native integer)
+-- Writes the typed rows the production's listed graphics owe, and answers how many. `p_native` is
+-- how many native rows the calling write adds after this (they come first in the cap). Never
+-- raises: a failure writes nothing of its own and leaves the caller's write as it was.
+create or replace function public.control_typed_follow_write(p_show uuid, p_native integer)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
   v_lock text := current_setting('lock_timeout');
@@ -209,9 +211,10 @@ declare
   v_recent integer;
   v_written integer := 0;
   v_id bigint;
+  v_seq bigint;
+  v_msg jsonb;
 begin
-  if not exists (select 1 from public.production_typed_follows f where f.show_id = p_show
-                 and (p_graphic is null or f.graphic = p_graphic)) then
+  if not exists (select 1 from public.production_typed_follows f where f.show_id = p_show) then
     return 0;
   end if;
   begin
@@ -232,7 +235,7 @@ begin
     v_recent := v_recent + greatest(coalesce(p_native, 0), 0);
     for v_follow in
       select f.graphic, f.event_id from public.production_typed_follows f
-       where f.show_id = p_show and (p_graphic is null or f.graphic = p_graphic)
+       where f.show_id = p_show
        order by f.graphic
     loop
       select e.id, e.seq, e.msg into v_base
@@ -260,9 +263,17 @@ begin
       v_env := public.control_typed_follow_values(v_base.msg, v_tree, v_bindings->v_follow.graphic);
       if v_env is null then continue; end if;
       if v_recent + 1 > 50 then exit; end if;
-      insert into public.control_events (show_id, graphic, msg)
-        values (p_show, v_follow.graphic,
-                jsonb_build_object('t', 'update', 'data', '{}'::jsonb, 'typed', v_env, 'follow', v_base.msg->'follow', 'src', 'follow'))
+      v_msg := jsonb_build_object('t', 'update', 'data', '{}'::jsonb, 'typed', v_env, 'follow', v_base.msg->'follow', 'src', 'follow');
+      -- Numbered from the head this already holds, as control_events_seq numbers a row, so the
+      -- insert takes no lock after the head's (a Take holds the head, never the show row).
+      update public.control_heads h
+         set seq = h.seq + 1,
+             graphics = public.control_head_effect(h.graphics, v_follow.graphic, v_msg, 'legacy', 0),
+             updated_at = now()
+       where h.show_id = p_show
+       returning h.seq into v_seq;
+      insert into public.control_events (show_id, graphic, msg, seq, created_at)
+        values (p_show, v_follow.graphic, v_msg, v_seq, clock_timestamp())
         returning public.control_events.id into v_id;
       update public.production_typed_follows f set event_id = v_id
        where f.show_id = p_show and f.graphic = v_follow.graphic;
@@ -276,29 +287,32 @@ begin
     return 0;
   end;
 end $$;
-revoke execute on function public.control_typed_follow_write(uuid, text, integer) from public, anon, authenticated;
-grant execute on function public.control_typed_follow_write(uuid, text, integer) to service_role;
+revoke execute on function public.control_typed_follow_write(uuid, integer) from public, anon, authenticated;
+grant execute on function public.control_typed_follow_write(uuid, integer) to service_role;
 
--- After a write of the tree: the listed graphics follow it, after the writer's own native rows in
--- the cap (0100's diff, the count the writer checked).
+-- After a write of the tree or of the bindings: the listed graphics follow it, after the writer's
+-- own native rows in the cap (0100's diff, the count the writer checked).
 create or replace function public.control_typed_follow_tree()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if exists (select 1 from public.production_typed_follows f where f.show_id = new.id) then
-    perform public.control_typed_follow_write(new.id, null,
+    perform public.control_typed_follow_write(new.id,
       (select count(*)::integer from jsonb_object_keys(public.production_data_changes(new.data, old.data, new.bindings))));
   end if;
   return null;
 end $$;
 revoke execute on function public.control_typed_follow_tree() from public, anon, authenticated;
 
--- After a statement of commands: each marked typed update from a page lists its graphic, and is
--- checked once against the tree as it is now. Runs after control_events_frame (trigger names sort),
--- so the frame of the command goes out before any follow row of it.
-create or replace function public.control_typed_follow_marked()
+-- After a statement of commands or reports: each marked typed update from a page lists its graphic,
+-- then every listed graphic of those productions is followed again from the tree as it is. That
+-- puts right at once a Take made from a tree a moment old, and retries a follow a tree write
+-- skipped (its lock wait, the cap). A statement of follow rows alone asks nothing. Runs after
+-- control_events_frame (trigger names sort), so a command's frame goes out before a follow row of it.
+create or replace function public.control_typed_follow_commands()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare
   v_row record;
+  v_show uuid;
 begin
   for v_row in
     select f.show_id, f.graphic, max(f.id) as id from fresh f
@@ -309,14 +323,16 @@ begin
       insert into public.production_typed_follows as t (show_id, graphic, event_id)
         values (v_row.show_id, v_row.graphic, v_row.id)
         on conflict (show_id, graphic) do update set event_id = greatest(t.event_id, excluded.event_id);
-      perform public.control_typed_follow_write(v_row.show_id, v_row.graphic, 0);
     exception when others then
-      null; -- the command is written; its graphic is followed from the next tree write
+      null; -- the command is written; a page's next marked command lists it again
     end;
+  end loop;
+  for v_show in select distinct f.show_id from fresh f where f.msg->>'src' is distinct from 'follow' loop
+    perform public.control_typed_follow_write(v_show, 0);
   end loop;
   return null;
 end $$;
-revoke execute on function public.control_typed_follow_marked() from public, anon, authenticated;
+revoke execute on function public.control_typed_follow_commands() from public, anon, authenticated;
 
 -- ── 5. The page's probe ────────────────────────────────────────────────────────────────────────
 -- 1: this database follows marked typed commands. A page that cannot call it (this file not
@@ -327,6 +343,17 @@ revoke execute on function public.control_typed_follow_ready() from public;
 grant execute on function public.control_typed_follow_ready() to anon, authenticated, service_role;
 
 -- ── 6. Prove it, or refuse to apply: CALL every body ───────────────────────────────────────────
+-- The real triggers are created in the tail, where no check may run, so their functions run here
+-- through the same triggers on two temporary tables of this session (0138's shape), over a
+-- throwaway production in the real tables. Every row is undone by the passing raise.
+create temporary table typed_follow_check_shows (id uuid, data jsonb, bindings jsonb);
+create trigger typed_follow_check_tree after update of data, bindings on pg_temp.typed_follow_check_shows
+  for each row when (old.data is distinct from new.data or old.bindings is distinct from new.bindings)
+  execute function public.control_typed_follow_tree();
+create temporary table typed_follow_check_events (id bigint, show_id uuid, graphic text, msg jsonb);
+create trigger typed_follow_check_commands after insert on pg_temp.typed_follow_check_events
+  referencing new table as fresh for each statement execute function public.control_typed_follow_commands();
+
 do $$
 declare
   v_owner uuid;
@@ -344,7 +371,8 @@ begin
           and public.production_typed_fits('{"type":"string","colour":"rrggbb"}', '"#00ff7f"')
           and public.production_typed_fits('{"type":"array","maxItems":2,"items":{"type":"number"}}', '[1,2]')
           and public.production_typed_fits('{"type":"object","closed":true,"properties":[{"key":"a","required":true,"node":{"type":"boolean"}}]}', '{"a":true}')
-          and public.production_typed_fits('{"type":"integer"}', '2.0')) then
+          and public.production_typed_fits('{"type":"integer"}', '2.0')
+          and public.production_typed_fits('{"type":"object","properties":[{"key":"a","required":false,"node":{"type":"unsupported"}}]}', '{"a":{"any":[1]}}')) then
     raise exception '0139 self-check failed: a value that fits its node was refused';
   end if;
   if public.production_typed_fits('{"type":"integer"}', '"3"')
@@ -360,6 +388,7 @@ begin
      or public.production_typed_fits('{"type":"object","closed":true,"properties":[]}', '{"x":1}')
      or public.production_typed_fits('{"type":"object","properties":[{"key":"a","required":false,"node":{"type":"boolean"}}]}', '{"a":null}')
      or public.production_typed_fits('{"type":"unsupported"}', '1')
+     or public.production_typed_fits('{"type":"object","properties":[{"key":"a","required":true,"node":{"type":"unsupported"}}]}', '{}')
      or public.production_typed_fits('{"type":"string"}', 'null') then
     raise exception '0139 self-check failed: a value that does not fit its node was taken';
   end if;
@@ -380,16 +409,17 @@ begin
 
   -- (c) The grants: the probe is a client's, everything else is not.
   if not has_function_privilege('anon', 'public.control_typed_follow_ready()', 'execute')
-     or has_function_privilege('anon', 'public.control_typed_follow_write(uuid,text,integer)', 'execute')
-     or has_function_privilege('authenticated', 'public.control_typed_follow_write(uuid,text,integer)', 'execute')
+     or has_function_privilege('anon', 'public.control_typed_follow_write(uuid,integer)', 'execute')
+     or has_function_privilege('authenticated', 'public.control_typed_follow_write(uuid,integer)', 'execute')
      or has_function_privilege('anon', 'public.production_typed_fits(jsonb,jsonb,integer)', 'execute')
      or has_table_privilege('anon', 'public.production_typed_follows', 'select')
      or has_table_privilege('authenticated', 'public.production_typed_follows', 'select') then
     raise exception '0139 self-check failed: the grants are not as declared';
   end if;
 
-  -- (d) The follow on a throwaway production: a marked Take, a bound move, an output that did not
-  --     read it, then an Out. Every row is undone by the passing raise.
+  -- (d) The follow on a throwaway production, through the triggers' own functions: a marked Take
+  --     listed, a bound move followed with the newest value, an output that did not read it,
+  --     a retry after a report, and an Out.
   select u.id into v_owner from auth.users u limit 1;
   if v_owner is null then
     raise notice '0139 self-check skipped the call: no account on this instance to own a throwaway production';
@@ -399,37 +429,45 @@ begin
     insert into public.control_shows (id, owner_id, title, data, bindings)
       values (v_show, v_owner, '0139 self-check', '{"m":{"s":1}}'::jsonb, '{"Hair":{"f1":"m.s"}}'::jsonb);
     insert into public.control_heads (show_id) values (v_show);
+    insert into pg_temp.typed_follow_check_shows values (v_show, '{"m":{"s":1}}'::jsonb, '{"Hair":{"f1":"m.s"}}'::jsonb);
     insert into public.control_events (show_id, graphic, msg) values (v_show, 'Hair', v_take) returning id into v_id;
-    insert into public.production_typed_follows (show_id, graphic, event_id) values (v_show, 'Hair', v_id);
-    -- Nothing moved: nothing written.
-    if public.control_typed_follow_write(v_show, null, 0) <> 0 then
-      raise exception '0139 self-check failed: a follow wrote with nothing moved';
+    -- The command lists its graphic; the tree already holds what it aired, so nothing is written.
+    insert into pg_temp.typed_follow_check_events values (v_id, v_show, 'Hair', v_take);
+    if not exists (select 1 from public.production_typed_follows f where f.show_id = v_show and f.graphic = 'Hair' and f.event_id = v_id)
+       or (select count(*) from public.control_events e where e.show_id = v_show) <> 1 then
+      raise exception '0139 self-check failed: a marked command was not listed, or wrote with nothing moved';
     end if;
-    -- The tree moves: one typed row, with the newest value, marked as a data road's.
+    -- The tree moves: one typed row, with the newest value, numbered, marked as a data road's.
     update public.control_shows s set data = '{"m":{"s":6}}'::jsonb where s.id = v_show;
-    v_n := public.control_typed_follow_write(v_show, null, 0);
-    select e.msg into v_got from public.control_events e where e.show_id = v_show order by e.id desc limit 1;
-    if v_n <> 1 or v_got->'typed'->'values' is distinct from '{"f0":"Anna","f1":6}'::jsonb
+    update pg_temp.typed_follow_check_shows c set data = '{"m":{"s":6}}'::jsonb where c.id = v_show;
+    select e.msg into v_got from public.control_events e where e.show_id = v_show and e.seq = 2;
+    if (select count(*) from public.control_events e where e.show_id = v_show) <> 2
+       or v_got->'typed'->'values' is distinct from '{"f0":"Anna","f1":6}'::jsonb
        or v_got->>'src' is distinct from 'follow' or v_got->'follow' is distinct from v_take->'follow' then
-      raise exception '0139 self-check failed: the follow row was % (% rows)', v_got, v_n;
+      raise exception '0139 self-check failed: the follow row was %', v_got;
     end if;
     -- An output that read past it and does not air typed data: nothing.
     update public.control_heads h set live = jsonb_build_object('Hair', jsonb_build_object('seq', h.seq, 'state', '{}'::jsonb))
      where h.show_id = v_show;
     update public.control_shows s set data = '{"m":{"s":7}}'::jsonb where s.id = v_show;
-    if public.control_typed_follow_write(v_show, null, 0) <> 0 then
+    update pg_temp.typed_follow_check_shows c set data = '{"m":{"s":7}}'::jsonb where c.id = v_show;
+    if (select count(*) from public.control_events e where e.show_id = v_show) <> 2 then
       raise exception '0139 self-check failed: a follow wrote to an output that does not read typed data';
     end if;
-    -- It says it airs typed data: the follow writes again. Then an Out ends it.
+    -- It reports that it airs typed data: the report's statement retries the follow.
     update public.control_heads h set live = jsonb_build_object('Hair', jsonb_build_object('seq', h.seq, 'state', '{"typed":{}}'::jsonb))
      where h.show_id = v_show;
-    if public.control_typed_follow_write(v_show, null, 0) <> 1 then
-      raise exception '0139 self-check failed: a follow did not write for an output that reads typed data';
+    insert into pg_temp.typed_follow_check_events values (0, v_show, 'Hair', '{"t":"live"}');
+    select e.msg into v_got from public.control_events e where e.show_id = v_show order by e.id desc limit 1;
+    if v_got->'typed'->'values' is distinct from '{"f0":"Anna","f1":7}'::jsonb then
+      raise exception '0139 self-check failed: a report did not retry the follow (%)', v_got;
     end if;
+    -- An Out ends it: nothing more, and the graphic leaves the list.
     insert into public.control_events (show_id, graphic, msg) values (v_show, 'Hair', '{"t":"stop"}');
     update public.control_shows s set data = '{"m":{"s":8}}'::jsonb where s.id = v_show;
-    v_n := public.control_typed_follow_write(v_show, null, 0);
-    if v_n <> 0 or exists (select 1 from public.production_typed_follows f where f.show_id = v_show) then
+    update pg_temp.typed_follow_check_shows c set data = '{"m":{"s":8}}'::jsonb where c.id = v_show;
+    if (select count(*) from public.control_events e where e.show_id = v_show and e.msg->>'src' = 'follow') <> 2
+       or exists (select 1 from public.production_typed_follows f where f.show_id = v_show) then
       raise exception '0139 self-check failed: a follow wrote after an Out';
     end if;
     raise exception '0139 self-check passed';
@@ -445,12 +483,12 @@ alter table public.production_typed_follows
   add constraint production_typed_follows_show_id_fkey foreign key (show_id)
   references public.control_shows (id) on delete cascade not valid;
 create trigger control_shows_typed_follow
-  after update of data on public.control_shows
-  for each row when (old.data is distinct from new.data)
+  after update of data, bindings on public.control_shows
+  for each row when (old.data is distinct from new.data or old.bindings is distinct from new.bindings)
   execute function public.control_typed_follow_tree();
 create trigger control_events_typed_follow
   after insert on public.control_events
   referencing new table as fresh
-  for each statement execute function public.control_typed_follow_marked();
+  for each statement execute function public.control_typed_follow_commands();
 -- The CLI's ledger insert runs under the last setting.
 set statement_timeout = '30ms';

@@ -348,7 +348,7 @@ test('a duplicated tab takes its own follow lock, and keeps it through its own r
 // and server never both write for one command. An unmarked one stays its page's, as above. What
 // the server writes is supabase/migrations/0139_typed_follow.sql's, proven by its own self-check;
 // scripts/typed-follow-migration.test.mjs holds its text to the page's rule.
-const { typedFollowMark, TYPED_FOLLOW_MAX_BYTES } = await import('../src/control/typedFollow.ts');
+const { typedFollowMark, TYPED_FOLLOW_MAX_BYTES, withServerFollow, watchServerFollow } = await import('../src/control/typedFollow.ts');
 const mark = { v: 1, nodes: { round: { type: 'integer', minimum: 0 } } };
 
 test('server follow: a marked command of this page is not followed here, an unmarked one is', () => {
@@ -406,13 +406,59 @@ test('server follow: a marked command heard live beats an older unmarked one the
   assert.deepEqual(p.sent, []);
 });
 
-test('the mark: each bound declared field\'s node, the bounds and never the words; none bound or too large is no mark', () => {
+test('the mark: every declared field\'s node, the bounds and never the words; nothing declared or too large is no mark', () => {
   const titled = { ...manifest, schema: { ...manifest.schema, properties: { ...manifest.schema.properties, round: { type: 'integer', minimum: 0, title: 'Round', description: 'which round' } } } };
-  const got = typedFollowMark(readOgrafDeclared({ v: 1, manifest: titled }), { round: 'match.round', missing: 'x.y' });
-  assert.deepEqual(got, { v: 1, nodes: { round: { type: 'integer', minimum: 0 } } });
-  assert.equal(typedFollowMark(declared, {}), null);
-  assert.equal(typedFollowMark(declared, undefined), null);
-  assert.equal(typedFollowMark({ status: 'absent' }, { round: 'match.round' }), null);
+  assert.deepEqual(typedFollowMark(readOgrafDeclared({ v: 1, manifest: titled })), { v: 1, nodes: { title: { type: 'string' }, round: { type: 'integer', minimum: 0 } } });
+  assert.equal(typedFollowMark({ status: 'absent' }), null);
   const long = { ...manifest, schema: { ...manifest.schema, properties: { ...manifest.schema.properties, round: { type: 'object', properties: Object.fromEntries(Array.from({ length: 1500 }, (_, i) => [`part${i}`, { type: 'string', maxLength: 40 }])) } } } };
-  assert.equal(typedFollowMark(readOgrafDeclared({ v: 1, manifest: long }), { round: 'match.round' }), null, `over ${TYPED_FOLLOW_MAX_BYTES} bytes`);
+  assert.equal(typedFollowMark(readOgrafDeclared({ v: 1, manifest: long })), null, `over ${TYPED_FOLLOW_MAX_BYTES} bytes`);
+});
+
+test('a Take is handed to the server only published, with the probe answered and the page\'s tree settled', () => {
+  const ok = { status: 'ok', typed: envelope({ title: 'Final', round: 2 }) };
+  const facts = { published: true, serverFollows: true, optimistic: false, declared };
+  assert.deepEqual(withServerFollow(ok, facts).follow, typedFollowMark(declared));
+  assert.equal(withServerFollow(ok, { ...facts, published: false }), ok);
+  assert.equal(withServerFollow(ok, { ...facts, serverFollows: false }), ok);
+  assert.equal(withServerFollow(ok, { ...facts, optimistic: true }), ok, 'a Take from an unanswered write stays the page\'s');
+  const refused = { status: 'refused', reason: 'x' };
+  assert.equal(withServerFollow(refused, facts), refused);
+});
+
+test('the probe says false until the backend answers, and nothing once cancelled', async () => {
+  const answers = [];
+  watchServerFollow(async () => true, (ready) => answers.push(ready));
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(answers, [false, true]);
+  const late = [];
+  let release;
+  const stop = watchServerFollow(() => new Promise((r) => (release = r)), (ready) => late.push(ready));
+  stop();
+  release(true);
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(late, [false]);
+  const failed = [];
+  watchServerFollow(async () => { throw new Error('no function'); }, (ready) => failed.push(ready));
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(failed, [false, false]);
+});
+
+test('server follow: a mark of another version, or on no values envelope, is not the server\'s: the page follows its own', () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, oid: 'v2', typed: envelope({ title: 'Final', round: 2 }), follow: { v: 2, nodes: {} } }, true);
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.equal(p.sent.length, 1);
+});
+
+test('server follow: an open page says an output it sees cannot read typed data, once the tree moved', () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, oid: 'm1', typed: envelope({ title: 'Final', round: 2 }), follow: mark }, true);
+  p.state.presence = { showId: 's1', status: 'joined', peers: [{ kind: 'output', name: 'Old', typed: 0 }] };
+  p.pass();
+  assert.deepEqual(p.refused, [], 'nothing moved, nothing to say');
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.deepEqual(p.refused, ['Results: Reload Old: it cannot read typed data yet.']);
+  assert.deepEqual(p.sent, []);
 });

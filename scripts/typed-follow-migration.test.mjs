@@ -40,7 +40,8 @@ test('the server\'s value check answers as the page\'s validateTyped on every ca
   assert.ok(fits.length >= 8 && refused.length >= 14, `${fits.length} and ${refused.length} cases`);
   for (const [node, value] of fits) assert.deepEqual(validateTyped(node, value), [], `the page takes ${JSON.stringify(value)} for ${JSON.stringify(node)}`);
   for (const [node, value] of refused) {
-    // `unsupported` is taken by the validator and refused by the page's adapter (`typedTargetValue`).
+    // A field's own `unsupported` node is taken by the validator and refused by the page's adapter
+    // (`typedTargetValue`); below the field it takes anything, there as here.
     if (node.type === 'unsupported') continue;
     assert.notDeepEqual(validateTyped(node, value), [], `the page refuses ${JSON.stringify(value)} for ${JSON.stringify(node)}`);
   }
@@ -60,9 +61,12 @@ test('it reads typed air by the page\'s typedAfter rule, under the command head\
   assert.match(values, /octet_length\(v_env::text\) > 65536/);
 });
 
-test('its rows are a data road\'s, marked, and never more than the log\'s cap leaves', () => {
+test('its rows are a data road\'s, marked, numbered from the head it holds, and never more than the log\'s cap leaves', () => {
   const write = definition('control_typed_follow_write');
-  assert.match(write, /jsonb_build_object\('t', 'update', 'data', '\{\}'::jsonb, 'typed', v_env, 'follow', v_base\.msg->'follow', 'src', 'follow'\)/);
+  // control_events_seq would lock the show row after the head: a Take holds the head and never the show row.
+  assert.match(write, /insert into public\.control_events \(show_id, graphic, msg, seq, created_at\)\s+values \(p_show, v_follow\.graphic, v_msg, v_seq, clock_timestamp\(\)\)/);
+  assert.match(write, /graphics = public\.control_head_effect\(h\.graphics, v_follow\.graphic, v_msg, 'legacy', 0\)/);
+  assert.match(write, /v_msg := jsonb_build_object\('t', 'update', 'data', '\{\}'::jsonb, 'typed', v_env, 'follow', v_base\.msg->'follow', 'src', 'follow'\);/);
   assert.match(write, /if v_recent \+ 1 > 50 then exit; end if;/);
   assert.match(write, /v_recent := v_recent \+ greatest\(coalesce\(p_native, 0\), 0\);/, 'the writer\'s own native rows come first');
 });
@@ -74,21 +78,25 @@ test('a native write never fails for it: every error is caught, the lock wait is
   assert.ok(write.indexOf('if not exists (select 1 from public.production_typed_follows') < write.indexOf('begin\n    -- The head first'), 'the lookup comes before any lock');
   const tree = definition('control_typed_follow_tree');
   assert.match(tree, /if exists \(select 1 from public\.production_typed_follows f where f\.show_id = new\.id\) then/);
-  const marked = definition('control_typed_follow_marked');
-  assert.match(marked, /where f\.msg->>'t' = 'update' and f\.msg \? 'follow' and f\.msg \? 'typed' and not f\.msg \? 'src'/, 'its own rows never list or follow again');
-  assert.match(marked, /exception when others then\s+null;/);
+  const commands = definition('control_typed_follow_commands');
+  assert.match(commands, /where f\.msg->>'t' = 'update' and f\.msg \? 'follow' and f\.msg \? 'typed' and not f\.msg \? 'src'/, 'its own rows never list a graphic');
+  assert.match(commands, /where f\.msg->>'src' is distinct from 'follow' loop/, 'a statement of its own rows asks nothing');
+  assert.match(commands, /exception when others then\s+null;/);
 });
 
 test('the triggers: after a write that moves the tree, and after a statement of commands, sorting after the frame', () => {
-  assert.match(sql, /create trigger control_shows_typed_follow\s+after update of data on public\.control_shows\s+for each row when \(old\.data is distinct from new\.data\)\s+execute function public\.control_typed_follow_tree\(\);/);
-  assert.match(sql, /create trigger control_events_typed_follow\s+after insert on public\.control_events\s+referencing new table as fresh\s+for each statement execute function public\.control_typed_follow_marked\(\);/);
+  assert.match(sql, /create trigger control_shows_typed_follow\s+after update of data, bindings on public\.control_shows\s+for each row when \(old\.data is distinct from new\.data or old\.bindings is distinct from new\.bindings\)\s+execute function public\.control_typed_follow_tree\(\);/);
+  assert.match(sql, /create trigger control_events_typed_follow\s+after insert on public\.control_events\s+referencing new table as fresh\s+for each statement execute function public\.control_typed_follow_commands\(\);/);
+  // The self-check runs both functions through the same triggers on temporary tables.
+  assert.match(sql, /create trigger typed_follow_check_tree after update of data, bindings on pg_temp\.typed_follow_check_shows\s+for each row when \(old\.data is distinct from new\.data or old\.bindings is distinct from new\.bindings\)\s+execute function public\.control_typed_follow_tree\(\);/);
+  assert.match(sql, /create trigger typed_follow_check_commands after insert on pg_temp\.typed_follow_check_events\s+referencing new table as fresh for each statement execute function public\.control_typed_follow_commands\(\);/);
   // Postgres fires same-event triggers in name order: the command's frame goes out before a follow row of it.
   assert.ok('control_events_frame' < 'control_events_typed_follow');
 });
 
 test('the grants: the probe is a client\'s, nothing else is, and the self-check says so', () => {
   assert.match(sql, /grant execute on function public\.control_typed_follow_ready\(\) to anon, authenticated, service_role;/);
-  for (const fn of ['production_typed_fits(jsonb, jsonb, integer)', 'control_typed_follow_values(jsonb, jsonb, jsonb)', 'control_typed_follow_write(uuid, text, integer)']) {
+  for (const fn of ['production_typed_fits(jsonb, jsonb, integer)', 'control_typed_follow_values(jsonb, jsonb, jsonb)', 'control_typed_follow_write(uuid, integer)']) {
     assert.match(sql, new RegExp(`revoke execute on function public\\.${fn.replace(/[()]/g, '\\$&')} from public, anon, authenticated;`));
   }
   assert.match(sql, /revoke all on table public\.production_typed_follows from public, anon, authenticated;/);
