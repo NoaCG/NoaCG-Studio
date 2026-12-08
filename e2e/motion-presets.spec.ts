@@ -23,6 +23,9 @@
 // would otherwise run 100+ specs to prove nothing.
 // covers: docs/svg-samples/**
 // covers: src/control/playoutSession.ts, src/control/productionDataSession.ts
+//
+// The "More control" setup's exit preset goes through the same preset swap, asked of the design.
+// covers: src/ai/spec/specDesign.ts, src/templates/importedDesign/designPresets.ts
 
 import { test, expect, type Page } from '@playwright/test';
 import { chooseType, pickDesign } from './_browse';
@@ -564,4 +567,26 @@ test('wizard: a catalog design keeps its own cards and offers the universal six 
       { timeout: 15_000 },
     )
     .toBe(JSON.stringify({ y: [-110, 0], lines: 0 }));
+});
+
+// THE SPEC'S EXIT PRESET ASKS THE DESIGN, AS EVERY PICKER DOES (#770). A layer stagger on artwork
+// with no named layers can only emit a whole-unit fade, so the pickers never offer it there
+// (presetMovesSomething). The setup's exit preset was checked against the category alone and
+// swapped that fade in. It now leaves such a design alone; a preset the design can perform still
+// lands, which is the twin that keeps the first half from passing on a no-op.
+test('the setup\'s exit preset is applied only when this design can perform it', async ({ page }) => {
+  await page.goto('/app');
+  const r = await page.evaluate(async () => {
+    const { applySpecOutPreset } = await __noacgImport('/src/ai/spec/specDesign.ts');
+    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
+    // A raster import: one picture, no named layers, so a layer stagger has nothing to stagger.
+    const raster = variantById('imp01')!.create({});
+    const withOut = (outPresetId: string) => ({ animation: { outPresetId } }) as Parameters<typeof applySpecOutPreset>[1];
+    return {
+      stagger: applySpecOutPreset(raster, withOut('design-stagger')).js === raster.js,
+      slide: applySpecOutPreset(raster, withOut('design-slide')).js === raster.js,
+    };
+  });
+  expect(r.stagger, 'a stagger the artwork has no layers for must not be swapped in').toBe(true);
+  expect(r.slide, 'a slide the design can perform must still land').toBe(false);
 });

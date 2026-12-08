@@ -1161,30 +1161,6 @@ test('a modify keeps the code the user put there themselves', async ({ page }) =
   expect(verdicts.addedRules).toEqual(['unsafe-js-data']);
 });
 
-// THE SPEC'S EXIT PRESET ASKS THE DESIGN, AS EVERY PICKER DOES (#770). A layer stagger on artwork
-// with no named layers can only emit a whole-unit fade, so the pickers never offer it there
-// (presetMovesSomething). The setup's exit preset was checked against the category alone and
-// swapped that fade in. It now leaves such a design alone; a preset the design can perform still
-// lands, which is the twin that keeps the first half from passing on a no-op.
-test('the setup\'s exit preset is applied only when this design can perform it', async ({ page }) => {
-  await page.goto('/app');
-  const r = await page.evaluate(async () => {
-    const { applySpecOutPreset } = await __noacgImport('/src/ai/spec/specDesign.ts');
-    const { presetMovesSomething } = await __noacgImport('/src/blocks/presetRegistry.ts');
-    const { variantById } = await __noacgImport('/src/templates/catalog.ts');
-    const raster = variantById('imp01')!.create({});
-    const withOut = (outPresetId: string) => ({ animation: { outPresetId } }) as Parameters<typeof applySpecOutPreset>[1];
-    return {
-      staggerMoves: presetMovesSomething(raster.html, 'design-stagger'),
-      stagger: applySpecOutPreset(raster, withOut('design-stagger')).js === raster.js,
-      slide: applySpecOutPreset(raster, withOut('design-slide')).js === raster.js,
-    };
-  });
-  expect(r.staggerMoves).toBe(false);
-  expect(r.stagger, 'a stagger the artwork has no layers for must not be swapped in').toBe(true);
-  expect(r.slide, 'a slide the design can perform must still land').toBe(false);
-});
-
 // LATE COMPLETION (docs/work-specs/wizard-ai/spec.md 1.3 A1). A generation the reader walked
 // away from still answers, and the answer reaches the shell through `onResult` whether or not
 // the step is still on screen. The shell keeps it only for the walk the generation started in
