@@ -519,7 +519,7 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
       ],
     });
     const swap = (text: string, from: string | RegExp, to: string) => {
-      const out = text.replace(from, () => to);
+      const out = text.replace(from, to);
       if (out === text) throw new Error(`the scaffold no longer has ${String(from)}`);
       return out;
     };
