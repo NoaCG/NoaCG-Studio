@@ -248,6 +248,20 @@ test('usage errors name what there is to choose from', { skip }, async () => {
 
 // `coverage`'s "shows no change on screen": the share of pixels two frames differ by. The same
 // picture is 0; a badge of 120 x 40 on a full-HD frame is well over the line a press must cross.
+test('coverage settles a step after its own timeline, and shoots the end of the path, Out from there and a second Take (#3213)', { skip }, async () => {
+  // The fixture's second step fades its score in over 2.4 s, longer than the strip's fixed 1.5 s.
+  const out = path.join(dir, 'slow-reveal-coverage');
+  const r = await run(['coverage', path.join(here, 'fixtures', 'slow-reveal'), '--out', out, '--json']);
+  assert.ok(r.code === 0 || r.code === 1, r.stderr);
+  const { frames } = JSON.parse(await fs.readFile(path.join(out, 'coverage.json'), 'utf8'));
+  const last = (render) => Math.max(...frames.filter((f) => f.render === render).map((f) => f.atMs));
+  assert.ok(last('next-2') >= 2400, `the step's settled frame waits for its 2.4 s reveal, not 1.5 s (got ${last('next-2')} ms)`);
+  assert.equal(last('take'), 10_000, 'the Take strip keeps its frame 10 s later');
+  for (const render of ['long-end', 'empty-end', 'out-end', 'take-2']) assert.ok(frames.some((f) => f.render === render), `${render} is shot`);
+  assert.ok(last('long-end') >= 2400, 'the long values at the end of the path are shot settled');
+  assert.deepEqual(frames.find((f) => f.render === 'take-2').ops, ['take', 'next', 'out', 'take'], 'the second Take follows the path and its Out');
+});
+
 test('two frames differ by the share of pixels a press changed, and identical ones by none', async (t) => {
   const { closeBrowser, launchBrowser } = await import('../dist/browser.js');
   const { changedShare } = await import('../dist/screenshot.js');

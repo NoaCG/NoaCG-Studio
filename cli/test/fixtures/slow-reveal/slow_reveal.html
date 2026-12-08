@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Slow reveal</title>
+  <script src="js/gsap.min.js"></script>
+  <link rel="stylesheet" href="css/template.css" />
+  <script src="js/template.js"></script>
+  <script id="spx-template-definition" type="text/javascript">
+window.SPXGCTemplateDefinition = {
+    "description": "Slow reveal",
+    "playserver": "OVERLAY",
+    "playchannel": "1",
+    "playlayer": "7",
+    "webplayout": "7",
+    "out": "manual",
+    "steps": "2",
+    "dataformat": "json",
+    "uicolor": "7",
+    "DataFields": [
+        { "field": "f0", "ftype": "textfield", "title": "Title", "value": "Final score" },
+        { "field": "f1", "ftype": "number", "title": "Score", "value": "7" }
+    ]
+};
+</script>
+  <meta name="noacg-project-format" content="width=1920;height=1080;fps=25" />
+</head>
+<body>
+  <div class="graphic">
+    <span id="f0" class="title">Final score</span>
+    <span id="f1" class="score">7</span>
+  </div>
+</body>
+</html>
