@@ -967,7 +967,17 @@ async function refreshOnce(): Promise<void> {
   const open = await openTabs();
   if (running !== owner) return;
   const restore = (id: string, edit: PendingTeamEdit) => {
-    server.set(id, { token: edit.token, doc: edit.base, teamId: edit.teamId, updatedBy: edit.updatedBy });
+    // #3221: this tab may hold a newer head than the edit started from: the head this pass read,
+    // or one this tab learned while the pass ran (its own save landed). Showing the edit's copy
+    // would drop that newer change until the edit's save was refused, so it is merged onto it now.
+    // Tokens are save times, so they decide; a token that does not read as one is newer only when
+    // it is the head this pass read or this tab learned it during the pass.
+    const held = server.get(id);
+    const later = held ? Date.parse(held.token) - Date.parse(edit.token) : NaN;
+    const newer = held && held.teamId === edit.teamId && held.token !== edit.token
+      && (Number.isNaN(later) ? heads.some(h => h.id === id && h.updatedAt === held.token) || held !== before.get(id) : later > 0)
+      ? held : null;
+    if (!newer) server.set(id, { token: edit.token, doc: edit.base, teamId: edit.teamId, updatedBy: edit.updatedBy });
     before.set(id, server.get(id)!); // the pass's own restore is not a change made meanwhile
     const lineages = new Map<string, symbol>();
     const drafts = (edit.cueDrafts ?? []).map(proof => {
@@ -975,8 +985,13 @@ async function refreshOnce(): Promise<void> {
       lineages.set(proof.cueId, lineage);
       return { ...proof, lineage };
     });
-    rememberCueDrafts(id, edit.local, drafts);
-    applyServerTeamShow(edit.local);
+    const cueDrafts = rememberCueDrafts(id, edit.local, drafts);
+    if (newer) {
+      mergeOntoHead(owner.userId, id, newer,
+        { base: edit.base, doc: teamDoc(edit.local), sent: edit.local, cueDrafts, normalizedNoops: [] }, edit.local, true);
+    } else {
+      applyServerTeamShow(edit.local);
+    }
     dirty.add(id);
     setSaving(id, 'pending');
   };
@@ -1163,6 +1178,89 @@ function resumeSaves(): void {
   for (const id of dirty) if (!inflight.has(id)) scheduleSave(id);
 }
 
+type HeadMerge = { base: Show; doc: Show; sent: Show; cueDrafts: LocalCueDraft[]; normalizedNoops: LocalCueDraft[] };
+
+/** This tab's copy of a production met a newer head than the base it started from: a refused save
+ *  answered with a teammate's document, or an edit a closed tab left restored over a head this tab
+ *  holds (#3221). Merge the copy onto that head (model/teamShowMerge.ts), say what could not be
+ *  kept, show the result and keep it in the outbox against the head. `now` is what this tab shows
+ *  now: an edit made since `mine.sent` is merged on top rather than overwritten. */
+function mergeOntoHead(userId: string, id: string, head: Omit<ServerProduction, 'normalizedCueDrafts'>,
+  mine: HeadMerge, now: Show | undefined, restored = false): HeadMerge & { token: string } {
+  const { base, doc, sent: mineSent, cueDrafts } = mine;
+  const theirs = head.doc;
+  const latestDrafts = (localCueDrafts.get(id) ?? []).filter(proof =>
+    cueTextKey(now ?? {}, proof.cueId) === proof.after);
+  // An ordinary text change can revoke a sent draft even if the text later matches again.
+  const continuing = cueDrafts.filter(sentDraft => latestDrafts.some(draft => draft.lineage === sentDraft.lineage));
+  const merged = mergeTeamShow(base, doc, theirs, new Date().toISOString(), continuing);
+  // The operator may have typed on while the save was out; that edit is merged on top rather
+  // than overwritten by the result.
+  let next = merged.doc;
+  let applied = merged.appliedDrafts ?? [];
+  // What either merge had to give up, and whether either put a folder back together, is said once.
+  let lost = merged.lost;
+  let gathered = merged.gathered;
+  if (now && JSON.stringify(teamDoc(now)) !== JSON.stringify(teamDoc(mineSent))) {
+    const current = teamDoc(now);
+    // The retry can continue checked text that this merge applied over the server's baseline.
+    const newerDrafts = latestDrafts.flatMap(proof => {
+      const remoteText = cueTextKey(theirs, proof.cueId);
+      const first = applied.find(draft => draft.cueId === proof.cueId);
+      const predecessor = first && continuing.some(sentDraft => sentDraft.lineage === proof.lineage
+        && sentDraft.before === remoteText && sentDraft.after === first.input);
+      if (first && predecessor && (proof.before === first.input || proof.before === remoteText)) {
+        return [{ ...proof, before: first.after }];
+      }
+      return remoteText === proof.before ? [proof] : [];
+    });
+    const again = mergeTeamShow(doc, current, merged.doc, new Date().toISOString(), newerDrafts, applied);
+    next = again.doc;
+    applied = again.appliedDrafts ?? [];
+    lost = [...new Set([...lost, ...again.lost])];
+    gathered ||= again.gathered;
+  }
+  const guarded = guardMergedCueDrafts(next, theirs, [...continuing, ...latestDrafts, ...applied]);
+  if (guarded.length) lost = [...new Set([...lost, ...guarded])];
+  if (lost.length > 0 || gathered) {
+    const who = teamMemberName(head.teamId, head.updatedBy);
+    const at = new Date(head.token).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    // A restored edit came from a closed window and meets a version saved since, perhaps here.
+    const said = [
+      restored ? `A closed window's edit met a newer version saved at ${at}.` : `${who === 'you' ? 'Your other window' : who} saved a newer version at ${at}.`,
+      ...(lost.length > 0 ? [restored ? `Its change to ${lost.join(' and ')} was replaced by the newer one.` : `Your change to ${lost.join(' and ')} was replaced by theirs.`] : []),
+      ...(gathered ? ['A folder the two versions had pulled apart is back together in the rundown.'] : []),
+    ];
+    setState({ notes: { ...state.notes, [id]: said.join(' ') } });
+  }
+  // OS1b C2: two teammates' cues of one graphic merged into two OBS scenes get a copy each.
+  next = separateMergedScenes(next, theirs);
+  applyServerTeamShow({ ...next, teamId: head.teamId });
+  const sent = { ...next, teamId: head.teamId };
+  const pending = remainingCueDrafts(latestDrafts, base, theirs);
+  const normalizedNoops = mine.normalizedNoops.filter(result =>
+    cueTextKey(now ?? {}, result.cueId) === result.after && cueTextKey(theirs, result.cueId) === result.after
+    && cueTextKey(next, result.cueId) === result.after);
+  for (const result of applied) {
+    const proof = [...latestDrafts, ...continuing].find(draft => draft.cueId === result.cueId && draft.after === result.input);
+    const before = cueTextKey(theirs, result.cueId);
+    if (!proof || before === null || cueTextKey(next, result.cueId) !== result.after) continue;
+    const nextProof = { ...proof, before, after: result.after, [submittedText]: proof[submittedText] ?? result.input };
+    if (before === result.after) {
+      normalizedNoops.push(nextProof);
+    } else {
+      // Replace an identical pending endpoint so its normalization receipt is retained too.
+      const duplicate = pending.findIndex(draft => draft.cueId === result.cueId && draft.lineage === proof.lineage
+        && draft.before === before && draft.after === result.after);
+      if (duplicate >= 0) pending[duplicate] = nextProof;
+      else pending.push(nextProof);
+    }
+  }
+  const kept = rememberCueDrafts(id, teamDoc(next), pending);
+  retainTeamEdit(userId, id, { token: head.token, base: theirs, local: sent, updatedBy: head.updatedBy, teamId: head.teamId, cueDrafts: kept });
+  return { base: theirs, token: head.token, doc: teamDoc(next), sent, cueDrafts: kept, normalizedNoops };
+}
+
 /**
  * Save one production. A refusal carries the teammate's document: merge this tab's edit onto it
  * (model/teamShowMerge.ts), show the result, and try again with the new token. Anything the merge
@@ -1242,78 +1340,9 @@ async function pushSave(id: string): Promise<void> {
       // Refused: a teammate saved first. Their document is the new base.
       const theirs = teamDoc(teamRecord(answer.doc, { id, team_id: known.teamId, updated_at: answer.updatedAt, updated_by: answer.updatedBy }));
       rememberTeamHead(id, { token: answer.updatedAt, doc: theirs, updatedBy: answer.updatedBy, teamId: known.teamId });
-      const now = loadTeamShows().find((s) => s.id === id);
-      const latestDrafts = (localCueDrafts.get(id) ?? []).filter(proof =>
-        cueTextKey(now ?? {}, proof.cueId) === proof.after);
-      // An ordinary text change can revoke a sent draft even if the text later matches again.
-      const continuing = cueDrafts.filter(sentDraft => latestDrafts.some(draft => draft.lineage === sentDraft.lineage));
-      const merged = mergeTeamShow(base, doc, theirs, new Date().toISOString(), continuing);
-      // The operator may have typed on while the save was out; that edit is merged on top rather
-      // than overwritten by the result.
-      let next = merged.doc;
-      let applied = merged.appliedDrafts ?? [];
-      // What either merge had to give up, and whether either put a folder back together, is said once.
-      let lost = merged.lost;
-      let gathered = merged.gathered;
-      if (now && JSON.stringify(teamDoc(now)) !== JSON.stringify(teamDoc(sent))) {
-        const current = teamDoc(now);
-        // The retry can continue checked text that this merge applied over the server's baseline.
-        const newerDrafts = latestDrafts.flatMap(proof => {
-          const remoteText = cueTextKey(theirs, proof.cueId);
-          const first = applied.find(draft => draft.cueId === proof.cueId);
-          const predecessor = first && continuing.some(sentDraft => sentDraft.lineage === proof.lineage
-            && sentDraft.before === remoteText && sentDraft.after === first.input);
-          if (first && predecessor && (proof.before === first.input || proof.before === remoteText)) {
-            return [{ ...proof, before: first.after }];
-          }
-          return remoteText === proof.before ? [proof] : [];
-        });
-        const again = mergeTeamShow(doc, current, merged.doc, new Date().toISOString(), newerDrafts, applied);
-        next = again.doc;
-        applied = again.appliedDrafts ?? [];
-        lost = [...new Set([...lost, ...again.lost])];
-        gathered ||= again.gathered;
-      }
-      const guarded = guardMergedCueDrafts(next, theirs, [...continuing, ...latestDrafts, ...applied]);
-      if (guarded.length) lost = [...new Set([...lost, ...guarded])];
-      if (lost.length > 0 || gathered) {
-        const who = teamMemberName(known.teamId, answer.updatedBy);
-        const at = new Date(answer.updatedAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-        const said = [
-          `${who === 'you' ? 'Your other window' : who} saved a newer version at ${at}.`,
-          ...(lost.length > 0 ? [`Your change to ${lost.join(' and ')} was replaced by theirs.`] : []),
-          ...(gathered ? ['A folder the two versions had pulled apart is back together in the rundown.'] : []),
-        ];
-        setState({ notes: { ...state.notes, [id]: said.join(' ') } });
-      }
-      // OS1b C2: two teammates' cues of one graphic merged into two OBS scenes get a copy each.
-      next = separateMergedScenes(next, theirs);
-      applyServerTeamShow({ ...next, teamId: known.teamId });
-      sent = { ...next, teamId: known.teamId };
-      const pending = remainingCueDrafts(latestDrafts, base, theirs);
-      normalizedNoops = normalizedNoops.filter(result =>
-        cueTextKey(now ?? {}, result.cueId) === result.after && cueTextKey(theirs, result.cueId) === result.after
-        && cueTextKey(next, result.cueId) === result.after);
-      for (const result of applied) {
-        const proof = [...latestDrafts, ...continuing].find(draft => draft.cueId === result.cueId && draft.after === result.input);
-        const before = cueTextKey(theirs, result.cueId);
-        if (!proof || before === null || cueTextKey(next, result.cueId) !== result.after) continue;
-        const nextProof = { ...proof, before, after: result.after, [submittedText]: proof[submittedText] ?? result.input };
-        if (before === result.after) {
-          normalizedNoops.push(nextProof);
-        } else {
-          // Replace an identical pending endpoint so its normalization receipt is retained too.
-          const duplicate = pending.findIndex(draft => draft.cueId === result.cueId && draft.lineage === proof.lineage
-            && draft.before === before && draft.after === result.after);
-          if (duplicate >= 0) pending[duplicate] = nextProof;
-          else pending.push(nextProof);
-        }
-      }
-      base = theirs;
-      token = answer.updatedAt;
-      doc = teamDoc(next);
-      cueDrafts = rememberCueDrafts(id, doc, pending);
-      retainTeamEdit(owner.userId, id, { token, base, local: sent, updatedBy: answer.updatedBy, teamId: known.teamId, cueDrafts });
+      ({ base, token, doc, sent, cueDrafts, normalizedNoops } = mergeOntoHead(owner.userId, id,
+        { token: answer.updatedAt, doc: theirs, updatedBy: answer.updatedBy, teamId: known.teamId },
+        { base, doc, sent, cueDrafts, normalizedNoops }, loadTeamShows().find((s) => s.id === id)));
       if (attempt === MAX_SAVE_ATTEMPTS - 1) {
         failure = 'Teammates keep saving this production - your edit is on screen but not saved yet.';
         dirty.add(id);

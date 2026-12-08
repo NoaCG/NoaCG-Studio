@@ -33,6 +33,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   const requests = [];
   const names = [];
   const answers = [];
+  const shown = [];
   let local = { id: 'show', teamId: 'team', version: 2, name: 'First edit', graphics, ...(cues ? { cues } : {}), ...extra };
   let retained = 'outbox' in env ? env.outbox : { local };
   const stubs = {
@@ -46,7 +47,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     // Team designs (live-publishing G5) are not installed here: records are whole, as these tests pin.
     './teamDesigns': { forgetDesigns: () => {}, savesSplit: () => false, splitRecord: async () => null, resolveRecord: async (_id, doc) => doc },
     '../model/shows': { separateMergedScenes: show => show },
-    '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: doc => { local = doc; }, clearTeamShows: () => {}, applyServerTeamShows: () => {}, setTeamShowsStatus: () => {}, onTeamShowEdit: () => () => {} },
+    '../model/teamShows': { loadTeamShows: () => [local], applyServerTeamShow: doc => { local = doc; shown.push(doc); }, clearTeamShows: () => {}, applyServerTeamShows: () => {}, setTeamShowsStatus: () => {}, onTeamShowEdit: () => () => {} },
     '../model/rundownHistory': history,
     '../model/teamShowMerge': teamMerge,
     // The send-time settle (live-publishing W2) is copy-settle.test.mjs's; nothing here differs in design.
@@ -91,6 +92,8 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
   return {
     controller: exports, disk, request, requests, names, answers,
     local: () => local,
+    /** Every copy the controller put on screen, in order. */
+    shown: () => shown,
     edit(name) { local = { ...local, name }; exports.editForTest(local.id); },
     connectWords(recipe) {
       const previous = local;
@@ -1058,7 +1061,7 @@ function twoTabs({ visibility = 'hidden' } = {}) {
   const h = harness(false, [], undefined, undefined, undefined, undefined, {}, { start: true, globals, teams, from, outbox: null });
   h.disk.resolve(null);
   const settle = async () => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
-  return { h, timers, listeners, channels, held, otherTab, reads: () => reads, settle, waiting: () => timers.filter(t => t.live) };
+  return { h, heads, timers, listeners, channels, held, otherTab, reads: () => reads, settle, waiting: () => timers.filter(t => t.live) };
 }
 
 test('an edit another open tab is still sending is left to that tab, then sent at once when it closes (#3092)', async () => {
@@ -1161,6 +1164,76 @@ test('of two tabs left open, one takes over a closed tab\'s edit; the other leav
   channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
   await settle();
   assert.equal(reads(), before, 'no second read, so no second send');
+});
+
+test('an edit a closed tab left is merged onto the newer head this tab holds before it is shown (#3221)', async () => {
+  const { h, heads, channels, settle, waiting } = twoTabs();
+  await settle();
+  const base = h.local();
+  // This tab's own save lands: it now holds a head newer than the base the closed tab started from.
+  h.edit('Renamed here');
+  h.answers.push({ data: { saved: true, updated_at: 'mine', updated_by: 'owner' }, error: null });
+  await h.controller.pushForTest('show');
+  heads[0].updated_at = 'mine';
+  assert.equal(h.local().name, 'Renamed here');
+  const cue = { id: 'message', sourceId: 'g', label: 'Prepared in the window', values: {} };
+  h.leaveInOutbox({ token: 'base', base, local: { ...base, cues: [cue] }, teamId: 'team', updatedBy: 'owner', tab: 'window' });
+  const from = h.shown().length;
+  channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
+  await settle();
+  const after = h.shown().slice(from);
+  assert.ok(after.length > 0, 'the restored edit is shown');
+  for (const doc of after) assert.equal(doc.name, 'Renamed here', 'the screen never drops this tab\'s newer change');
+  assert.deepEqual(h.local().cues?.map(c => c.id), ['message'], 'and shows the restored edit on it');
+  h.answers.push({ data: { saved: true, updated_at: 'both', updated_by: 'owner' }, error: null });
+  for (const timer of waiting().filter(t => t.ms > 0)) { timer.live = false; timer.run(); }
+  await settle();
+  const sent = h.requests.filter(r => r.p_doc).at(-1);
+  assert.equal(sent.p_doc.name, 'Renamed here', 'the server keeps this tab\'s change');
+  assert.deepEqual(sent.p_doc.cues.map(c => c.id), ['message'], 'and the restored one');
+  assert.equal(h.controller.getTeamState().saving.show, undefined);
+});
+
+test('a restored edit is merged onto the newer head this tab saved earlier, though a teammate has saved since (#3221)', async () => {
+  const { h, heads, channels, settle, waiting } = twoTabs();
+  await settle();
+  const base = h.local();
+  h.edit('Renamed here');
+  h.answers.push({ data: { saved: true, updated_at: '2026-12-08T10:00:01.000Z', updated_by: 'owner' }, error: null });
+  await h.controller.pushForTest('show');
+  // A teammate saved after this tab: this pass reads their head, not the one this tab holds.
+  heads[0].updated_at = '2026-12-08T10:00:02.000Z';
+  const cue = { id: 'message', sourceId: 'g', label: 'Prepared in the window', values: {} };
+  h.leaveInOutbox({ token: '2026-12-08T10:00:00.000Z', base, local: { ...base, cues: [cue] }, teamId: 'team', updatedBy: 'owner', tab: 'window' });
+  const from = h.shown().length;
+  channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
+  await settle();
+  const after = h.shown().slice(from);
+  assert.ok(after.length > 0, 'the restored edit is shown');
+  for (const doc of after) assert.equal(doc.name, 'Renamed here', 'the screen never drops this tab\'s newer change');
+  assert.deepEqual(h.local().cues?.map(c => c.id), ['message']);
+  h.answers.push({ data: { saved: true, updated_at: '2026-12-08T10:00:03.000Z', updated_by: 'owner' }, error: null });
+  for (const timer of waiting().filter(t => t.ms > 0)) { timer.live = false; timer.run(); }
+  await settle();
+  const sent = h.requests.filter(r => r.p_doc).at(-1);
+  assert.equal(sent.p_expected, '2026-12-08T10:00:01.000Z', 'saved against the head this tab holds');
+  assert.equal(sent.p_doc.name, 'Renamed here');
+  assert.deepEqual(sent.p_doc.cues.map(c => c.id), ['message']);
+});
+
+test('a restored edit newer than the head this tab holds is shown as it was left (#3221)', async () => {
+  const { h, channels, settle } = twoTabs();
+  await settle();
+  const base = h.local();
+  h.edit('Renamed here');
+  h.answers.push({ data: { saved: true, updated_at: '2026-12-08T10:00:01.000Z', updated_by: 'owner' }, error: null });
+  await h.controller.pushForTest('show');
+  // The closed window saved after this tab, then edited on: its base is the newer one.
+  const later = { ...base, name: 'Renamed in the window' };
+  h.leaveInOutbox({ token: '2026-12-08T10:00:02.000Z', base: later, local: { ...later, cues: [{ id: 'message', sourceId: 'g', label: 'x', values: {} }] }, teamId: 'team', updatedBy: 'owner', tab: 'window' });
+  channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
+  await settle();
+  assert.equal(h.local().name, 'Renamed in the window', 'not merged back onto the older head');
 });
 
 test('a closing tab does not make this tab read while its reads are backing off, only once the wait is over (#3092)', async () => {
