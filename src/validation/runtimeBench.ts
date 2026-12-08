@@ -12,7 +12,7 @@
 // an SpxValidator (src/ai/provider.ts), the same seam the video harness uses.
 
 import { composeDocument } from '../preview/composeDocument';
-import { ANIM_DECLARATION, parseAnimData } from '../blocks/animData';
+import { ANIM_DECLARATION, parseAnimData, type AnimStep } from '../blocks/animData';
 import { allOperatorArrows, allTimelines, type OperatorArrow } from '../blocks/animMachine';
 import { detectPrefix } from '../model/structure';
 import type { SpxTemplate } from '../model/types';
@@ -386,31 +386,23 @@ function drawsNoTextOrImage(win: Window): boolean {
  *  label and pass under it every lap, which is the construction, not a defect. Exported for the
  *  occlusion calibration, same reason as `collectLeaves`. */
 export function dynamicsRoots(template: SpxTemplate, win: Window): Element[] {
-  const data = parseAnimData(template.js);
-  if (!data) return [];
-  const roots: Element[] = [];
   // Every timeline the graphic can play, branch states included — a branch's measured motion
   // travels off-canvas by design just as a default-path step's does.
-  for (const step of allTimelines(data)) {
-    for (const d of step.dynamics ?? []) {
-      if (!d.target) continue;
-      try {
-        win.document.querySelectorAll(d.target).forEach((el) => roots.push(el));
-      } catch {
-        /* an exotic selector - leave it to the author */
-      }
-    }
-  }
-  return roots;
+  return timelineTargets(template, win, (step) => (step.dynamics ?? []).flatMap((d) => (d.target ? [d.target] : [])));
 }
 
 /** Targets of looping tracks (`loops`, in any timeline): a blink or a pulse that runs forever. */
 function loopRoots(template: SpxTemplate, win: Window): Element[] {
+  return timelineTargets(template, win, (step) => Object.keys(step.loops ?? {}));
+}
+
+/** The elements the selectors `pick` names, across every timeline the graphic can play. */
+function timelineTargets(template: SpxTemplate, win: Window, pick: (step: AnimStep) => string[]): Element[] {
   const data = parseAnimData(template.js);
   if (!data) return [];
   const roots: Element[] = [];
   for (const step of allTimelines(data)) {
-    for (const selector of Object.keys(step.loops ?? {})) {
+    for (const selector of pick(step)) {
       try {
         win.document.querySelectorAll(selector).forEach((el) => roots.push(el));
       } catch {
