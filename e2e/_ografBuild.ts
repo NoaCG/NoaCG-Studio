@@ -81,7 +81,9 @@ export type GraphicSource =
    *  the importer's stretch runtime for a `probe` design instead of `js`. */
   | { kind: 'probe'; name: string; html: string; css: string; js?: string; stretch?: boolean; assets?: Array<{ path: string; data: string }> }
   /** The Hairline with a masked Lottie animation placed the way the editor places one. */
-  | { kind: 'lottie' };
+  | { kind: 'lottie' }
+  /** The Hairline with `fields` added to its definition, for field kinds no catalog design has. */
+  | { kind: 'fields'; name: string; fields: Array<Record<string, unknown>> };
 
 /** One solid Lottie layer with a mask over its left half. */
 const LOTTIE_JSON = JSON.stringify({
@@ -109,6 +111,11 @@ export async function graphicTemplate(page: Page, source: GraphicSource): Promis
       return { ...IMPORTED_SVG.create({ designSvg } as never), name: source.name };
     }
     const base = variantById('lt01')!.create({} as never);
+    if (source.kind === 'fields') {
+      const { replaceDefinitionInHtml } = await __noacgImport('/src/model/spxDefinition.ts');
+      const fields = [...base.fields, ...source.fields] as typeof base.fields;
+      return { ...base, name: source.name, fields, html: replaceDefinitionInHtml(base.html, base.settings, fields) };
+    }
     if (source.kind === 'lottie') {
       const { insertLottieElement } = await __noacgImport('/src/blocks/lottieInsert.ts');
       const withAsset = { ...base, name: 'Lottie Probe', assets: [...base.assets, { path: 'lottie/burst.json', data: `data:application/json;base64,${btoa(lottieJson)}` }] };

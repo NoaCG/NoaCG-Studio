@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
 import JSZip from 'jszip';
+import Ajv2020 from 'ajv/dist/2020.js';
 import { rawSuffix } from './rolldown-raw.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -680,8 +681,7 @@ test('#3220: the vendored EBU schema files are the pinned bytes, under their lic
   }
 });
 
-test('#3220: the interop packages pass the vendored EBU schema, and every row has a named result from each outside tool', async () => {
-  const { default: Ajv2020 } = await import('ajv/dist/2020.js');
+test('#3220: the interop packages pass the vendored EBU schema, and every row has a named result from each outside tool', () => {
   const ajv = new Ajv2020({ allErrors: true, strict: false });
   for (const file of Object.keys(MATRIX.schema.files)) ajv.addSchema(JSON.parse(readFileSync(path.join(SCHEMA_DIR, file), 'utf8')), SCHEMA_BASE + file);
   const validate = ajv.getSchema(`${SCHEMA_BASE}graphics/schema.json`);

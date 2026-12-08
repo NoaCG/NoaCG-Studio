@@ -1,5 +1,5 @@
 {
-  "about": "The OGraf interop matrix (#3220). Each package is ORIGINAL, written here for these tests in the shape another OGraf tool produces; none is copied from that tool, and no third party's artwork, font or runtime is in them. `files` pins every byte. `import` is what NoaCG's importer and control contract make of it (scripts/ograf-foreign.test.mjs). `loaded`, `other`, `sequence`, and `fetches` are its run on the output (e2e/ograf-library.spec.ts): a published production's stage with two instances, a and b. `removal` is the same for every package. `expected` names every result that is not a plain success, so a known mismatch is a recorded result, never a skipped cell.",
+  "about": "The OGraf interop matrix (#3220). Each package is ORIGINAL, written here for these tests in the shape another OGraf tool produces; none is copied from that tool, and no third party's artwork, font or runtime is in them. `files` pins every byte. `import` is what NoaCG's importer and control contract make of it (scripts/ograf-foreign.test.mjs). `loaded`, `other`, `sequence`, and `fetches` are its run on the output (e2e/ograf-library.spec.ts): a published production's stage with two instances, a and b. `removal` is the same for every package. `expected` names every result that is not a plain success, so a known mismatch is a recorded result, never a skipped cell. `exports` are NoaCG's own, one per shape the OGraf export writes, each checked against the vendored EBU schema (`schema`, e2e/ograf-conformance.spec.ts). `devtool` and `server` are each row run through the outside tools `tools` pins (scripts/ograf-devtool-check.mjs), or why one did not run.",
   "removal": {
     "result": "frame-removed-without-dispose: the output removes a package's frame and never calls its dispose(), for every package here",
     "issue": 3244
@@ -352,6 +352,69 @@
         "code": [
           "graphic.mjs",
           "imported_svg_design.ograf.json",
+          "lib/flex-gap-shim.js",
+          "lib/gsap.min.js"
+        ]
+      },
+      "schema": "valid",
+      "devtool": {
+        "issues": [
+          "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
+        ],
+        "test": "passed",
+        "said": []
+      },
+      "server": "not run: tools.ograf-server says why"
+    },
+    {
+      "name": "field-probe",
+      "why": "the field kinds no catalog design has: a checkbox (a boolean whose default must be typed), an 8-digit colour, a colour written as a name and a dropdown with no items (both plain strings with no GDD type)",
+      "build": {
+        "source": {
+          "kind": "fields",
+          "name": "Field Probe",
+          "fields": [
+            {
+              "field": "f90",
+              "ftype": "checkbox",
+              "title": "Show flag",
+              "value": "true"
+            },
+            {
+              "field": "f91",
+              "ftype": "color",
+              "title": "Tint",
+              "value": "#11223344"
+            },
+            {
+              "field": "f92",
+              "ftype": "color",
+              "title": "Named colour",
+              "value": "red"
+            },
+            {
+              "field": "f93",
+              "ftype": "dropdown",
+              "title": "Empty list",
+              "value": "",
+              "items": []
+            }
+          ]
+        },
+        "door": "ograf",
+        "usage": "live"
+      },
+      "shape": {
+        "realTime": true,
+        "nonRealTime": false,
+        "stepCount": 1,
+        "customActions": 0,
+        "types": ["boolean", "color-rrggbbaa", "single-line", "string"],
+        "vendor": ["v_spx"],
+        "thumbnails": 0,
+        "code": [
+          "field_probe.ograf.json",
+          "graphic.mjs",
           "lib/flex-gap-shim.js",
           "lib/gsap.min.js"
         ]

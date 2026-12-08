@@ -63,12 +63,16 @@ if (head !== pin.commit) {
 const CLIENT = join(devtool, 'client/src');
 const ENTRY = join(CLIENT, '__noacg_check_entry.js');
 const STUB_FILE_HANDLER = join(CLIENT, '__noacg_file_handler.js');
+let stubbed = false;
 const virtual = {
   name: 'noacg-devtool-entry',
   resolveId(source, importer) {
     if (source === ENTRY) return ENTRY;
     // The app's local-folder access needs a person to pick a folder; every file here is served.
-    if (importer && /(^|\/)FileHandler\.js$/.test(source)) return STUB_FILE_HANDLER;
+    if (importer && /(^|\/)FileHandler(\.js)?$/.test(source)) {
+      stubbed = true;
+      return STUB_FILE_HANDLER;
+    }
     return null;
   },
   load(id) {
@@ -92,6 +96,9 @@ async function bundleDevtool() {
   });
   const { output } = await bundle.generate({ format: 'iife', name: 'OGRAF_DEVTOOL', codeSplitting: false });
   await bundle.close();
+  // Nothing else stands in for the app's folder access; a checkout that imports it otherwise is not
+  // the one this script was written against.
+  if (!stubbed) throw new Error('the devtool no longer imports FileHandler.js as this script expects');
   return output[0].code;
 }
 
@@ -225,6 +232,8 @@ async function run() {
       const manifestFile = [...files.keys()].find((f) => f.endsWith('.ograf.json'));
       const manifest = JSON.parse(files.get(manifestFile).toString('utf8'));
       const { issues, test } = await page.evaluate(CHECK_IN_PAGE, { name, manifestFile, manifest });
+      // A test that never ends is no result to record or compare: the run stops on it.
+      if (test.status !== 'passed' && test.status !== 'failed') throw new Error(`${name}: the devtool's test ${test.status}`);
       results[name] = { issues, test: test.status, said: complaints(test.log) };
       say(`${name}: ${issues.length} issue(s), test ${test.status}`);
     }
