@@ -1,5 +1,5 @@
 // gate: build
-// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts, src/ai/spec/specValidate.ts, src/control/cueStyle.ts, src/control/productionLook.ts, src/export/showExport.ts, src/export/googleFontLicences.ts, src/export/registry.ts, src/export/noacgPackage.ts, src/components/ExportSurface.tsx, src/components/home/ProductionExportDialog.tsx
+// guards: src/model/googleFontLicence.ts, src/model/fonts.ts, src/model/packets.ts, src/model/brandApplication.ts, cli/src/googleFonts.ts, src/ai/spec/specValidate.ts, src/control/cueStyle.ts, src/control/productionLook.ts, src/export/showExport.ts, src/export/googleFontLicences.ts, src/export/registry.ts, src/export/noacgPackage.ts, src/components/ExportSurface.tsx, src/components/home/ProductionExportDialog.tsx, src/model/googleFonts.ts
 //
 // A GOOGLE FONT PICKED IN THE STUDIO CARRIES ITS LICENCE (issue #3080), and one picked before
 // that gains it at export (issue #3104, at the end of this file). Every export
