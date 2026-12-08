@@ -160,10 +160,11 @@ test('dataKey undefined: while the key is being read nothing dispatches, whateve
   assert.deepEqual(t.session.data.get().liveData, {}, 'published, the local tree does not seed');
   assert.equal(t.storage.size, 0, 'published, no other tab is listened to');
 
-  // An edit on the Data workspace while the key is unread moves this tab's tree (and its local
-  // copy); it still must not reach the wire.
+  // An edit on the Data workspace while the key is unread moves this tab's tree; it is held, never
+  // saved locally (#3186), and it still must not reach the wire.
   t.data.setLiveData({ home: 3, away: 1 });
   assert.deepEqual(t.session.data.get().liveData, { home: 3, away: 1 });
+  assert.deepEqual(t.calls.saved, []);
   dispatchNow(t, bindings);
   assert.deepEqual(t.sent, [], 'an unread key is not "unpublished"');
 
@@ -191,6 +192,221 @@ test('a published production whose key read finds none is dispatched here', asyn
   t.data.setLiveData({ home: 1 });
   dispatchNow(t, { Score: { f0: 'home' } });
   assert.equal(t.sent.length, 1);
+});
+
+test('an edit made before the key answers reaches the server tree once it does, and never the local copy (#3186)', async () => {
+  const t = setup({ local: { 'prod-1': { home: 9 } } });
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 3 });
+  t.data.setLiveData({ home: 3, away: 1 });
+  assert.deepEqual(t.session.data.get().liveData, { home: 3, away: 1 }, 'the edit is on screen at once');
+  assert.deepEqual(t.calls.saved, [], 'a published production\'s edit is not saved locally');
+  assert.deepEqual(t.calls.patched, [], 'nothing is sent before the key is known');
+  dispatchNow(t, bindings);
+  assert.deepEqual(t.sent, []);
+
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { home: 3, away: 1 }, 'prod-1']], 'both edits go as one PATCH once the key reads');
+  t.answers.fetches[0].resolve({ data: { home: 3, away: 1, clock: '12:00' } });
+  t.answers.patches[0].resolve({ home: 3, away: 1, clock: '12:00' });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { home: 3, away: 1, clock: '12:00' });
+  assert.deepEqual(t.calls.saved, []);
+  assert.deepEqual(t.calls.notes, [], 'a key that answers in time says nothing');
+});
+
+test('a key read that cannot tell is read again, the key stays unknown meanwhile, and the held edit goes once it reads (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 2 });
+  t.answers.keys[0].reject(new Error('Reconnecting to the account. This retries by itself.'));
+  await flush();
+  assert.equal(t.session.data.get().dataKey, undefined, 'could not read is unknown, never "no key"');
+  assert.deepEqual(t.calls.notes, ['Production data not saved yet: Reconnecting to the account. This retries by itself.']);
+  assert.deepEqual(t.calls.keyReads, ['prod-1']);
+
+  // A lease write's tree while the edit is held keeps the edit on screen and the server's paths.
+  t.data.holdServerTree('slug-1', { home: 0, clock: '11:00' });
+  assert.deepEqual(t.session.data.get().liveData, { home: 2, clock: '11:00' });
+  t.data.setLiveData({ home: 2, clock: '11:00', away: 5 });
+
+  await t.tick(1_000);
+  assert.deepEqual(t.calls.keyReads, ['prod-1', 'prod-1'], 'read again after a second');
+  t.answers.keys[1].reject(new Error('network'));
+  await flush();
+  await t.tick(1_999);
+  assert.equal(t.calls.keyReads.length, 2, 'the wait doubles');
+  await t.tick(1);
+  assert.equal(t.calls.keyReads.length, 3);
+  assert.equal(t.calls.notes.length, 1, 'said once');
+  assert.deepEqual(t.calls.patched, []);
+  assert.deepEqual(t.calls.saved, []);
+
+  t.answers.keys[2].resolve('key-1');
+  await flush();
+  assert.equal(t.session.data.get().dataKey, 'key-1');
+  assert.deepEqual(t.calls.patched, [['key-1', { home: 2, away: 5 }, 'prod-1']], 'only the operator\'s paths go, never the server\'s clock');
+  await t.tick(60_000);
+  assert.equal(t.calls.keyReads.length, 3, 'a key that read is not read again');
+});
+
+test('a real "no key" keeps the held edit local as today; a mode change drops it and stops the reads (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 4 });
+  t.answers.keys[0].resolve(null);
+  await flush();
+  assert.equal(t.session.data.get().dataKey, null);
+  assert.deepEqual(t.calls.saved, [['prod-1', { home: 4 }]], 'the edit is saved locally');
+  assert.deepEqual(t.calls.patched, []);
+  dispatchNow(t, { Score: { f0: 'home' } });
+  assert.deepEqual(t.sent[0].batches, [[{ graphic: 'Score', msg: { t: 'update', data: { f0: '4' } } }]]);
+
+  const u = setup();
+  u.data.published('slug-1');
+  u.data.setLiveData({ home: 1 });
+  u.answers.keys[0].reject(new Error('network'));
+  await flush();
+  u.data.published(null);
+  await u.tick(60_000);
+  assert.deepEqual(u.calls.keyReads, ['prod-1'], 'an ended mode reads no more');
+  assert.deepEqual(u.calls.patched, []);
+  assert.deepEqual(u.calls.saved, [], 'a held edit from the ended mode is not saved anywhere');
+});
+
+test('held edits that cannot fold keep their order: a branch removed and written again replaces it, sent one after the other (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { team: { name: 'A', color: 'red' } });
+  t.data.setLiveData({});
+  t.data.setLiveData({ team: { name: 'B' } });
+  t.data.setLiveData({ team: { name: 'B' }, home: 1 });
+  assert.equal(t.session.data.get().treeRead, false, 'a tree holding unsent edits is not the server\'s');
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { team: null }, 'prod-1']], 'the removal goes first, alone');
+  t.answers.patches[0].resolve({ score: 0 });
+  await flush();
+  assert.deepEqual(t.calls.patched[1], ['key-1', { team: { name: 'B' }, home: 1 }, 'prod-1'], 'then the rest, folded');
+  t.answers.patches[1].resolve({ score: 0, team: { name: 'B' }, home: 1 });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { score: 0, team: { name: 'B' }, home: 1 });
+});
+
+test('a held edit that fails holds back the ones after it, and they go in order once it lands (#3186 review)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { team: { name: 'A', color: 'red' } });
+  t.data.setLiveData({});
+  t.data.setLiveData({ team: { name: 'B' } });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, [['key-1', { team: null }, 'prod-1']]);
+  t.answers.patches[0].reject(Object.assign(new Error('Too many requests'), { status: 429 }));
+  await flush();
+  assert.deepEqual(t.calls.notes, ['Production data not saved: Too many requests']);
+  assert.equal(t.calls.patched.length, 1, 'the edit after a refused one is not sent ahead of it');
+  t.answers.fetches[0].resolve({ data: { team: { name: 'A', color: 'red' } } });
+  t.answers.fetches[1].resolve({ data: { team: { name: 'A', color: 'red' } } });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { team: { name: 'B' } }, 'both edits stay on screen');
+  t.data.setLiveData({ team: { name: 'B' }, home: 1 });
+  assert.equal(t.calls.patched.length, 1, 'a new edit waits behind them too');
+
+  await t.tick(1_000);
+  assert.deepEqual(t.calls.patched[1], ['key-1', { team: null }, 'prod-1'], 'the refused one goes again first');
+  t.answers.patches[1].resolve({});
+  await flush();
+  assert.deepEqual(t.calls.patched[2], ['key-1', { team: { name: 'B' }, home: 1 }, 'prod-1'], 'then the rest, in order');
+  t.answers.patches[2].resolve({ team: { name: 'B' }, home: 1 });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { team: { name: 'B' }, home: 1 });
+  t.data.setLiveData({ team: { name: 'C' }, home: 1 });
+  assert.deepEqual(t.calls.patched[3], ['key-1', { team: { name: 'C' } }, 'prod-1'], 'once they have landed, an edit goes at once');
+});
+
+test('a held edit the server refuses is said and dropped, and never holds back the edits after it (#3186 review)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 'x'.repeat(3) });
+  t.data.setLiveData({ home: { deep: 1 } });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.equal(t.calls.patched.length, 1);
+  t.answers.patches[0].reject(Object.assign(new Error('not a field value'), { status: 400 }));
+  await flush();
+  assert.deepEqual(t.calls.notes, ['Production data not saved: not a field value']);
+  assert.deepEqual(t.calls.patched[1], ['key-1', { home: { deep: 1 } }, 'prod-1'], 'the next one goes at once');
+  t.answers.patches[1].resolve({ home: { deep: 1 } });
+  await flush();
+  t.data.setLiveData({ home: { deep: 2 } });
+  assert.deepEqual(t.calls.patched[2], ['key-1', { home: { deep: 2 } }, 'prod-1'], 'and later edits are not held');
+  await t.tick(60_000);
+  assert.equal(t.calls.patched.length, 3, 'nothing is sent again');
+});
+
+test('an edit made while the held edits are still going waits behind them (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.holdServerTree('slug-1', { team: { name: 'A', color: 'red' } });
+  t.data.setLiveData({});
+  t.data.setLiveData({ team: { name: 'B' } });
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  t.data.setLiveData({ team: { name: 'C' } });
+  assert.deepEqual(t.calls.patched, [['key-1', { team: null }, 'prod-1']], 'nothing passes the held edit still going');
+  t.answers.fetches[0].resolve({ data: { team: { name: 'A', color: 'red' } } });
+  await flush();
+  // A read meanwhile keeps the edits still to go on screen; the one on its way shows with its answer.
+  assert.deepEqual(t.session.data.get().liveData, { team: { name: 'C', color: 'red' } });
+  assert.equal(t.session.data.get().treeRead, false, 'not the server\'s tree while edits are still to go');
+  t.answers.patches[0].resolve({});
+  await flush();
+  assert.deepEqual(t.calls.patched[1], ['key-1', { team: { name: 'C' } }, 'prod-1'], 'the later edit folds into the one it waited behind');
+  t.answers.patches[1].resolve({ team: { name: 'C' } });
+  await flush();
+  assert.deepEqual(t.session.data.get().liveData, { team: { name: 'C' } });
+  t.data.setLiveData({ team: { name: 'D' } });
+  assert.deepEqual(t.calls.patched[2], ['key-1', { team: { name: 'D' } }, 'prod-1'], 'once they have gone, an edit goes at once');
+});
+
+test('a real "no key" puts the held edits onto the stored local tree, on screen and saved alike (#3186)', async () => {
+  const t = setup({ local: { 'prod-1': { home: 9, away: 2 } } });
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 4 });
+  t.answers.keys[0].resolve(null);
+  await flush();
+  assert.deepEqual(t.calls.saved, [['prod-1', { home: 4, away: 2 }]]);
+  assert.deepEqual(t.session.data.get().liveData, { home: 4, away: 2 });
+});
+
+test('the key read waits at most 30 s between tries, and disposal stops it (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  for (let i = 0; i < 7; i += 1) {
+    t.answers.keys[i].reject(new Error('network'));
+    await flush();
+    await t.tick(30_000);
+  }
+  assert.equal(t.calls.keyReads.length, 8, '1, 2, 4, 8, 16 then 30 s: each falls inside a 30 s step');
+  t.answers.keys[7].reject(new Error('network'));
+  await flush();
+  t.session.dispose();
+  await t.tick(60_000);
+  assert.equal(t.calls.keyReads.length, 8);
+});
+
+test('a mode change before the key reads drops the held edit and says so (#3186)', async () => {
+  const t = setup();
+  t.data.published('slug-1');
+  t.data.setLiveData({ home: 1 });
+  t.data.published('slug-2');
+  assert.deepEqual(t.calls.notes, ['Production data not saved: the production changed before its data key was read.']);
+  t.answers.keys[1].resolve('key-2');
+  t.answers.keys[0].resolve('key-1');
+  await flush();
+  assert.deepEqual(t.calls.patched, []);
 });
 
 test('no backend: a published production reads no key and is local', () => {

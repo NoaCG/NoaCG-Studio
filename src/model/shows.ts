@@ -49,7 +49,7 @@ import { settleGraphics } from './copySettle.ts';
 import { poolPlacement } from './poolIdentity.ts';
 import { untouchedSeed } from './seedCue.ts';
 import { accentColor, playoutSystem, readOutputSetup, type ProductionOutputSetup, type RundownColors } from './outputSetup';
-import { loadTeamShows, teamShowIds, writeTeamShow } from './teamShows';
+import { loadTeamShow, loadTeamShows, teamShowIds, writeTeamShow } from './teamShows';
 import {
   appendCue,
   foldSelection,
@@ -758,6 +758,16 @@ function readEditable(): Show[] {
 /** Live shows for the UI (tombstones hidden), team productions included. */
 export function loadShows(): Show[] {
   return readEditable().filter((s) => !s.deleted);
+}
+
+/** The production `loadShows().find(s => s.id === id && s.teamId === teamId)` would find, as a fresh
+ *  copy the caller owns, without parsing every team record (#3189). A personal one still parses this
+ *  browser's personal list, which is stored as one value. */
+export function loadEditableShow(id: string, teamId: string | undefined): Show | undefined {
+  const team = loadTeamShow(id);
+  // A team record hides the personal one of the same id (`readEditable`).
+  if (team) return !team.deleted && team.teamId === teamId ? team : undefined;
+  return loadAllShows().find((s) => s.id === id && !s.deleted && s.teamId === teamId);
 }
 
 /** Personal inverse only: compare the real database document, never the optimistic mirror. */

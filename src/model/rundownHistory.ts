@@ -18,12 +18,18 @@ export interface RundownSlice {
 export const RUNDOWN_CHANGED = 'The rundown changed elsewhere. Undo history was cleared.';
 
 export function rundownSlice(show: Show): RundownSlice {
-  return structuredClone({
+  return structuredClone(rundownView(show));
+}
+
+/** `show`'s rundown without the copy: it shares `show`'s cues, graphics and playout items, so only
+ *  a `show` the caller owns, such as one just read from the store, may be kept this way (#3189). */
+export function rundownView(show: Show): RundownSlice {
+  return {
     cues: show.cues ?? [],
     folders: (show.folders ?? []).map(({ collapsed: _collapsed, ...folder }) => folder),
     graphics: show.graphics,
     playoutItems: show.playoutItems ?? [],
-  });
+  };
 }
 
 function ordered(value: unknown): unknown {

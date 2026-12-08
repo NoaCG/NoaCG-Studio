@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { beginTeamRundownEdit, bindTeamCueDraft, commitTeamRundownEdit, restoreTeamRundown, subscribeTeamState, getTeamState, confirmedTeamCueText, type TeamRundownReceipt } from '../../backend/teamProductions';
 import { canAuthorAccount, commitDurableReceipt, captureDurableWrites, libraryInUse, isDurableStoreActive, unsettledWrites, type DurableWriteReceipt } from '../../model/durableStore';
-import { loadShows, recoverPersonalCueDraft, restorePersonalRundown, type CueDraftWriteOptions, type Show } from '../../model/shows';
+import { loadEditableShow, loadShows, recoverPersonalCueDraft, restorePersonalRundown, type CueDraftWriteOptions, type Show } from '../../model/shows';
 import { ownTeamEditIn } from '../../model/teamOutbox';
 import type { CueFields, CueRecord, OwedEdit } from '../../control/cueDraft';
 import type { DraftCommitId } from '../../model/cueDraftCommit';
-import { RundownHistory, cueFieldsKey, draftSaveOvertaken, cueTextKey, landedReplacement, rundownSlice, sameRundown, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
+import { RundownHistory, cueFieldsKey, draftSaveOvertaken, cueTextKey, landedReplacement, rundownSlice, rundownView, sameRundown, sliceKey, RUNDOWN_CHANGED, type RundownSlice } from '../../model/rundownHistory';
 
 type WriteResult = { shows: Show[]; error: string | null; refused?: string | null };
 /** `ready`: the snapshot was taken in queue order, after every write queued before the group (#2394). */
@@ -83,7 +83,14 @@ export function useRundownHistory(
   const shown = useRef(show); shown.current = show;
   const [, redraw] = useState(0);
   const changed = () => redraw(n => n + 1);
-  const fresh = () => loadShows().find(s => s.id === show?.id && s.teamId === show?.teamId);
+  const fresh = () => (show ? loadEditableShow(show.id, show.teamId) : undefined);
+  /** Comparison keys of the slices `reconcile` judges against, built once per slice (#3189). */
+  const keys = useRef(new WeakMap<RundownSlice, string>());
+  const keyOf = (slice: RundownSlice) => {
+    let key = keys.current.get(slice);
+    if (key === undefined) keys.current.set(slice, key = sliceKey(slice));
+    return key;
+  };
   /** The cue being typed and its text as this page last knew it (#2572): taken when typing starts
    *  on a cue, moved by every write of this page (gone with the cue), and kept through every change
    *  made elsewhere that leaves that text alone. Cleared when the typing is discarded. */
@@ -125,11 +132,14 @@ export function useRundownHistory(
     // The pending branch below changes no group or step before the final check, so one read serves both.
     const pending = pendingTeam.current, expected = group.current?.after ?? recorded();
     if (!pending && !expected) return;
+    // A fresh read owned here, so it is judged and kept without the copy (#3189).
     const current = fresh();
-    const now = current ? rundownSlice(current) : null;
+    const now = current ? rundownView(current) : null;
+    const nowKey = now ? sliceKey(now) : null;
+    const same = (slice: RundownSlice) => nowKey !== null && nowKey === keyOf(slice);
     if (pending) {
-      if (!current || !now || (!sameRundown(now, pending.after) && !sameRundown(now, pending.before))) { changedElsewhere(now); return; }
-      if (sameRundown(now, pending.before)) pendingTeam.current = null;
+      if (!current || !now || (!same(pending.after) && !same(pending.before))) { changedElsewhere(now); return; }
+      if (same(pending.before)) pendingTeam.current = null;
       else {
         // A failed team save retains its outbox and its old stacks. Only its own exact later
         // acknowledgement may become a step; inverse stays unavailable while it is unconfirmed.
@@ -149,7 +159,7 @@ export function useRundownHistory(
         return;
       }
     }
-    if (expected && (!now || !sameRundown(now, expected))) changedElsewhere(now);
+    if (expected && !same(expected)) changedElsewhere(now);
   };
   useEffect(() => {
     const retained = history.current, generation = epoch.current, session = lifetime.current;

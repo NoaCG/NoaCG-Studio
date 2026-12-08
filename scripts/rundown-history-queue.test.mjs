@@ -19,8 +19,9 @@ function harness() {
     cues: [{ id: 'a', sourceId: 'g', label: 'A', values: { name: 'one' } }, { id: 'b', sourceId: 'g', label: 'B', values: { name: 'one' } }] }];
   const recovery = deferred();
   const holds = [], observers = new Set(), notes = [], cancelled = [], rebases = [], unsettled = new Set();
-  /** Whole-store reads (`loadShows`): each one parses every production in this browser. */
-  const reads = { count: 0 };
+  /** Store reads: `count` every one, `whole` those of the whole store (`loadShows`), which parse every
+   *  production in this browser; `loadEditableShow` reads the page's own production only (#3189). */
+  const reads = { count: 0, whole: 0 };
   /** What the held recovery writes once released, as `recoverPersonalCueDraft` answers it. */
   let recover = () => ({ settled: true });
   const put = next => {
@@ -46,7 +47,8 @@ function harness() {
       commitDurableReceipt: async receipt => (await receipt.hold) ?? null,
     },
     '../../model/shows': {
-      loadShows: () => { reads.count += 1; return structuredClone(shows); },
+      loadShows: () => { reads.count += 1; reads.whole += 1; return structuredClone(shows); },
+      loadEditableShow: (id, teamId) => { reads.count += 1; return JSON.parse(JSON.stringify(shows)).find(s => s.id === id && s.teamId === teamId); },
       recoverPersonalCueDraft: async () => { await recovery.promise; return recover(); },
       restorePersonalRundown: async (_id, expected, replacement) => {
         const { show, refused } = history.replaceRundown(shows[0], expected, replacement);
@@ -382,4 +384,34 @@ test('with no step left but typing kept, a later change elsewhere is still read 
   h.dataChanged();
   assert.ok(h.reads.count > 0, 'the kept slice is judged against the store');
   assert.equal(h.notes.filter(n => n === history.RUNDOWN_CHANGED).length, reported + 1, 'and the change is reported');
+});
+
+test('a change elsewhere is judged without a whole-store read or a copy, with a step or a kept slice (#3189)', async () => {
+  const h = harness();
+  const clone = globalThis.structuredClone;
+  /** Copies and whole-store reads made by one change elsewhere, and whether it was reported. */
+  const judge = change => {
+    const notes = h.notes.length;
+    h.elsewhere(change);
+    let copies = 0;
+    globalThis.structuredClone = value => { copies += 1; return clone(value); };
+    h.reads.count = 0; h.reads.whole = 0;
+    try { h.dataChanged(); } finally { globalThis.structuredClone = clone; }
+    return { copies, read: h.reads.count, whole: h.reads.whole, reported: h.notes.length > notes };
+  };
+  // One step, the typing on cue a: the first change elsewhere is read and clears the history.
+  h.hook.beginGroup('a:name', h.cue('a'));
+  assert.equal(await h.hook.writeDraft('a', h.setName('a', 'typed')), true);
+  await h.hook.closeGroup();
+  await h.hook.settle();
+  assert.deepEqual(judge(show => { show.cues[1].label = 'Elsewhere one'; return show; }), { copies: 0, read: 1, whole: 0, reported: true });
+  assert.equal(h.cancelled.length, 0, 'the typing on cue a is kept');
+  // A kept slice: every later change elsewhere is read again, still without a copy.
+  for (const label of ['Elsewhere two', 'Elsewhere three']) {
+    assert.deepEqual(judge(show => { show.cues[1].label = label; return show; }), { copies: 0, read: 1, whole: 0, reported: true });
+    assert.equal(h.cancelled.length, 0, 'the typing on cue a is still kept');
+  }
+  // The kept slice is what the store holds, so a change to the typed cue is still found.
+  assert.deepEqual(judge(show => { show.cues[0].values = { name: 'other' }; return show; }), { copies: 0, read: 1, whole: 0, reported: true });
+  assert.equal(h.cancelled.length, 1, 'the typing goes once its text changed elsewhere');
 });
