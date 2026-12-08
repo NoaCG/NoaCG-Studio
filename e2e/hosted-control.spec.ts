@@ -1045,6 +1045,31 @@ test('a published production lists server cues by their address, apart from the 
 
 });
 
+// An OBS cue and a vMix cue play on an OBS source and a vMix player, not on a CasparCG layer: each
+// is published with its adapter and the address the production page prints for it (#3195). A
+// CasparCG cue is published as before, with no new field, so a reader that knows only the channel
+// and layer reads it as it always did.
+test('a published OBS or vMix cue carries its own adapter and address, and a CasparCG cue is unchanged', async ({ page }) => {
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const published = await page.evaluate(async () => {
+    const { createShowNamed, addGraphicToShow, addPlayoutItem, loadShows } = await __noacgImport('/src/model/shows.ts');
+    const { buildOutputPayload, readOutputPayload } = await __noacgImport('/src/control/hostedControl.ts');
+    const { useTemplateStore } = await __noacgImport('/src/store/templateStore.ts');
+    const show = createShowNamed('Mixed Server Cues');
+    addGraphicToShow(show.id, useTemplateStore.getState().template);
+    addPlayoutItem(show.id, { adapter: 'obs', kind: 'media', name: 'Game', obs: { scene: 'Game', source: 'Map vote' }, layer: 0 });
+    addPlayoutItem(show.id, { adapter: 'vmix', kind: 'media', name: 'Replays/Opening.mp4', mediaKind: 'movie', layer: 0 });
+    addPlayoutItem(show.id, { adapter: 'casparcg', kind: 'media', name: 'GIORNO', channel: 1, mediaKind: 'movie' });
+    const payload = readOutputPayload(JSON.parse(JSON.stringify(await buildOutputPayload(loadShows().find((s) => s.id === show.id)!))));
+    return (payload?.playoutCues ?? []).map(({ name, adapter, address }) => ({ name, adapter, address }));
+  });
+  expect(published).toEqual([
+    { name: 'Game', adapter: 'obs', address: 'Game / Map vote' },
+    { name: 'Replays/Opening.mp4', adapter: 'vmix', address: 'NoaCG Clips' },
+    { name: 'GIORNO', adapter: undefined, address: undefined },
+  ]);
+});
+
 // THE PRODUCTION LOOK SENT TO A HOSTED GRAPHIC (playout adjustments, phase 3): "Send to on-air
 // graphics" is an update with an appearance and EMPTY data, so the graphic is given no values of its
 // own; when the face changes, the receiver refits with the values it shows, as the relay receiver
