@@ -92,9 +92,9 @@ half hours, each reading as `locator.click: Test timeout` in a shared helper - w
 flakiness from the outside and was filed as a flake until it was traced back
 (`docs/CI_STABILITY.md` class 5).
 
-### The shared bank - lt01…lt67
+### The shared bank - lt01…lt72
 
-lt01…lt67 on shared.ts (prefix 'lower-third', `dataRegion: true` - the
+lt01…lt72 on shared.ts (prefix 'lower-third', `dataRegion: true` - the
 first category to create as NOACG_ANIM data blocks) + animPresets.ts (the shared marked-region
 GSAP preset bank, prefix-parameterized - it animates any category's `.{prefix}-box` structure;
 on a data category the preset's emit is converted at create, and blocks/presetApply.ts derives
@@ -103,3 +103,12 @@ keyframes from the same emitters after). The bank leads with the **Slide family*
 ids adjacent + `SLIDE_FAMILY`/`isSlidePreset` so pickers group them: the wizard renders ONE
 Slide card with a direction picker, the Inspector one optgroup), then line-reveal, mask-wipe,
 pop-spring, snap-stinger, blur-in, fade, flip-3d.
+
+**A DESIGN'S OWN MOTION RIDES ON TOP OF THE BANK, never instead of it.** lt71 "Leader Callout"
+and lt72 "Hanging Badge" draw parts no preset knows about (a ring and a leader; a clip and a card
+that swings on it). `designMotion.ts` holds the seam: the design passes a refine to
+`defineVariant` that adds tracks for its own selectors and delays the preset's moving tracks
+(never its single-keyframe sets) so its own parts land first. The refine runs at create for
+whichever preset was picked; a preset swapped later in the Motion panel rewrites the steps without
+it, so every part a refine animates rests VISIBLE in the design's CSS. Both leave `line-reveal`
+out of their presets, because it is the one preset that scales the accent on X.

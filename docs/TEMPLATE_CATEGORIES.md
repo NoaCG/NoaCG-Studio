@@ -23,7 +23,7 @@ first commit rather than starting as a paragraph here or in the parent.
 ## The categories
 
 
-- **lowerThirds/** - lt01…lt67 (six ids retired 2026-08-28, never re-minted) plus the
+- **lowerThirds/** - lt01…lt72 (six ids retired 2026-08-28, never re-minted) plus the
   ls01…ls41 SPECIALIST pack -> `lowerThirds/AGENTS.md`
 - **infoCards/** - card01…card71, the standard contract's other line-based family ->
   `infoCards/AGENTS.md`

@@ -1,4 +1,4 @@
-// The lower-third catalog: 60 hand-tuned designs across six style families. Each is a
+// The lower-third catalog: 65 hand-tuned designs across six style families. Each is a
 // TemplateVariant whose create(options) generates a complete, teachable SPX template (see
 // shared.ts + docs/DESIGN_LANGUAGE.md).
 //
