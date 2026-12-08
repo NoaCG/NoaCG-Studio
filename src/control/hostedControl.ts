@@ -36,7 +36,7 @@ import { lookImportedFace, withLookFaceIn } from './productionLook';
 import { assertProductionGate, ProductionGateError } from '../validation/productionGate';
 import { isForeignGraphic, productionStage, verifyForeignPackage } from '../model/foreignPackage';
 import { joinNameCandidates, joinShortUrl } from './joinName';
-import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, logTopic, oidOf, readCommandFrame, seqTopic, withOid } from './commandRoads';
+import { COMMAND_EVENT, LOG_ROW_EVENT, SEQ_BATCH_EVENT, SEQ_HEAD_EVENT, commandTopic, createAppliedOnce, fastRoadHeld, heldPressLanded, logTopic, oidOf, readCommandFrame, resolvedOrAfter, resolving, seqTopic, withOid } from './commandRoads';
 import { allOutWaves, BURST_WINDOW_MS } from './allOut';
 import { ATTEMPT_TIMEOUT_MS, MIN_ATTEMPT_MS, RESEND_WINDOW_MS, abortable, headBusyError, isRefusal, isUncertain, isWroteNothing, maybeLandedError, rpcFailure, seqRoadVerdict, sendWithResend, stoppedError, unansweredError, wroteNothingError, type SeqRoadAsker } from './failedSends';
 import { noteSend, withSender } from './livePath';
@@ -1394,8 +1394,9 @@ async function askSeqRoad(
 /** Control slugs the ordered resolve last answered as no production. A press there asks the
  *  resolve again (the production may exist by now). */
 const unknownSlugs = new Set<string>();
-/** This slug's sends are numbered, or never can be: nothing to wait for. */
-const roadKnown = (slug: string) => seqSessions.has(slug) || givenUp();
+/** This slug's sends are numbered, or never can be: nothing to wait for. Not while a restarted
+ *  wire's resolve is out: its answer comes first (./commandRoads.ts `resolving`, #3181). */
+const roadKnown = (slug: string) => (seqSessions.has(slug) || givenUp()) && !resolving(slug);
 
 /** Per control slug, the one wait for its road in progress. Shared, so the presses waiting on it
  *  resume in the order they were made and take their numbers in that order. */
@@ -1417,7 +1418,8 @@ function roadDecided(slug: string, deadline: number): Promise<boolean> {
         const answer = await Promise.race([controlShowBySlug(slug).catch(() => null), late]);
         if (answer?.ok && !answer.value) return true;
       }
-      while (!roadKnown(slug) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+      // A restarted wire's answer wakes the wait at once (./commandRoads.ts `resolvedOrAfter`).
+      while (!roadKnown(slug) && Date.now() < deadline) await resolvedOrAfter(slug, 100);
       return false;
     })().finally(() => roadWaits.delete(slug));
     roadWaits.set(slug, wait);
