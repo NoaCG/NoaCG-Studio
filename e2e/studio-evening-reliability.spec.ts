@@ -740,7 +740,13 @@ test('a tab that closes mid-save keeps its team edit when another tab edits the 
     }
     return respond([]);
   });
-  const startTeam = (page: Page) => page.evaluate(async owner => { const m = await __noacgImport('/src/backend/teamProductions.ts'); m.startTeamSync(owner); await m.refreshTeams(); }, owner);
+  // The app starts team sync itself once its session is confirmed, stopping any earlier start and
+  // emptying the team records while it does. An edit made then would land on the personal record
+  // this fixture made the team production from. So wait for the app's own start, then read.
+  const startTeam = async (page: Page) => {
+    await expect.poll(() => page.evaluate(async () => (await __noacgImport('/src/model/teamShows.ts')).teamShowsStatus())).toBe('ready');
+    await page.evaluate(async () => { await (await __noacgImport('/src/backend/teamProductions.ts')).refreshTeams(); });
+  };
   const teamOf = (page: Page, id: string) => page.evaluate(async id => (await __noacgImport('/src/model/shows.ts')).loadShows().find(s => s.id === id)?.teamId, id);
   const saving = (page: Page, id: string) => page.evaluate(async id => (await __noacgImport('/src/backend/teamProductions.ts')).getTeamState().saving[id] ?? null, id);
 
