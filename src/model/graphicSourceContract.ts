@@ -51,7 +51,7 @@ function setFieldValue(el, value) {
   if (el.tagName === 'IMG') {
     var src = pictureAddress(value);
     if (src) { el.src = src; el.style.display = ''; }
-    else { el.removeAttribute('src'); el.style.display = 'none'; }  // empty = show the design's placeholder
+    else { el.removeAttribute('src'); el.style.display = 'none'; }  // empty hides the image
     // The img's parent gets .has-image so the CSS can hide a placeholder mark, resize, etc.
     if (el.parentNode && el.parentNode.classList) el.parentNode.classList.toggle('has-image', !!src);
   } else if (el.tagName === 'image') {
