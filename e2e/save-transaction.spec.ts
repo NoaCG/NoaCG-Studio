@@ -271,7 +271,9 @@ for (const holds of ['other work', 'its own source'] as const) {
     const all = await library(tab);
     expect(all, 'Alpha and Beta').toHaveLength(2);
     expect(JSON.stringify(all.find(g => g.id === alpha.id)), 'Alpha byte-equal to what was saved').toBe(JSON.stringify(alpha));
-    expect(body(all.find(g => g.id !== alpha.id)!.template)).toEqual(body(draft));
+    const beta = all.find(g => g.id !== alpha.id);
+    expect(beta, 'Beta is a record of its own, not a second record under Alpha\'s id').toBeDefined();
+    expect(body(beta!.template)).toEqual(body(draft));
   });
 }
 
