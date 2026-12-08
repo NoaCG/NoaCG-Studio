@@ -137,7 +137,7 @@ test('sameRundown gives the verdict the ordered key comparison gave, on every fi
   check('Infinity instead of null', s => { s.graphics[0].adjust.y = Infinity; });
   check('-0 instead of 0', s => { s.cues[1].count = -0; });
   check('undefined instead of a number in an array', s => { s.cues[0].steps[0] = undefined; });
-  check('undefined and null in an array', s => { s.cues[0].steps = [null, 2]; });
+  check('undefined and null in an array', s => { s.cues[0].steps = [undefined, 2]; }, { ...base, cues: [{ ...base.cues[0], steps: [null, 2] }, base.cues[1]] });
   check('a hole and null in an array', s => { s.cues[0].steps = [null, 2]; }, { ...base, cues: [{ ...base.cues[0], steps: Object.assign([], { 1: 2 }) }, base.cues[1]] });
   check('an array instead of an object', s => { s.cues[1].values = []; });
   check('an object with index keys instead of an array', s => { s.cues[0].steps = { 0: 1, 1: 2 }; });

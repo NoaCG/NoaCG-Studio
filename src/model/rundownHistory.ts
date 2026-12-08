@@ -47,7 +47,9 @@ const absent = (value: unknown) => value === undefined || typeof value === 'func
 const scalar = (value: unknown) => (typeof value === 'number' && !Number.isFinite(value) ? null : value);
 /** Whether `a` and `b` have the same `sliceKey`, found by walking them side by side: it stops at the
  *  first difference and builds no string, so a change made elsewhere to a production holding
- *  megabytes of pictures is judged without copying them (#3189). */
+ *  megabytes of pictures is judged without copying them (#3189). Slices are JSON-shaped (records
+ *  read from the store, or their copies). One departure: two objects with the same members in
+ *  another order are the same here even where `localeCompare` ties two of their keys. */
 function sameKey(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   const objectA = !!a && typeof a === 'object', objectB = !!b && typeof b === 'object';
@@ -151,7 +153,7 @@ export function rundownRefusal(slice: RundownSlice): string | null {
 
 /** A pure replacement used by both conditional storage paths. Preserve current collapse state. */
 export function replaceRundown(show: Show, expected: RundownSlice, replacement: RundownSlice): { show: Show | null; refused: string | null } {
-  if (show.deleted || !sameRundown(rundownSlice(show), expected)) return { show: null, refused: RUNDOWN_CHANGED };
+  if (show.deleted || !sameRundown(rundownView(show), expected)) return { show: null, refused: RUNDOWN_CHANGED };
   const refused = rundownRefusal(replacement);
   if (refused) return { show: null, refused };
   const collapse = new Map((show.folders ?? []).map(f => [f.id, f.collapsed]));

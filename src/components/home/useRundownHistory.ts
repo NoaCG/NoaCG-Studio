@@ -445,7 +445,7 @@ export function useRundownHistory(
       const expected = direction === 'undo' ? entry.after : entry.before;
       const replacement = direction === 'undo' ? entry.before : entry.after;
       const current = fresh();
-      if (!current || !sameRundown(rundownSlice(current), expected)) { invalidate(); return false; }
+      if (!current || !sameRundown(rundownView(current), expected)) { invalidate(); return false; }
       const refused = callbacks.current.safety(expected, replacement);
       if (refused) { callbacks.current.note(refused); return false; }
       discardDraft();
@@ -458,14 +458,14 @@ export function useRundownHistory(
       callbacks.current.update(loadShows());
       const accepted = fresh();
       if (result.status !== 'saved') {
-        if (!accepted || !sameRundown(rundownSlice(accepted), expected) || result.error === RUNDOWN_CHANGED) invalidate();
+        if (!accepted || !sameRundown(rundownView(accepted), expected) || result.error === RUNDOWN_CHANGED) invalidate();
         else callbacks.current.note(result.error);
         return false;
       }
       // What the restore lands as: the replacement less any hidden word (W11, `replaceRundown`). The
       // history keeps that, so the next step compares against what is stored.
       const landed = landedReplacement(current, replacement);
-      if (!accepted || !sameRundown(rundownSlice(accepted), landed)) { invalidate(); return false; }
+      if (!accepted || !sameRundown(rundownView(accepted), landed)) { invalidate(); return false; }
       history.current.accepted(direction, entry, landed); callbacks.current.note(`✓ ${direction === 'undo' ? 'Undid' : 'Redid'}: ${entry.label}`); changed(); return true;
     }, false);
   };
