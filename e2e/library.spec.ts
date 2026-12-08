@@ -457,6 +457,40 @@ test('a Home card shows the real graphic, parked at its settled on-air state', a
   await expect(renamed.locator('.gfx-thumb iframe').contentFrame().locator('#f0')).not.toBeEmpty();
 });
 
+// A SAVED credit roll's card parks at its design's poster frame (TemplateVariant.posterAt, 0.4
+// for every roll: src/templates/endCredits/shared.ts ROLL_POSTER_AT), as its Browse card does.
+// Settled, every roll showed the same closing logo and year, so four saved rolls were four
+// identical cards (#3229). A design that declares no poster frame keeps the settled card.
+test('a saved credit roll card parks at its poster frame; a lower third stays settled', async ({ page }) => {
+  // The composed card hands settle() the poster position as its third argument.
+  const settleCall = (srcdoc: string | null) => /settle\(window, "(?:[^"\\]|\\.)*"(, [\d.]+)?\);/.exec(srcdoc ?? '');
+  const libraryRow = async (name: string) => {
+    await page.getByTestId('open-home').click();
+    await page.getByTestId('home-nav-graphics').click();
+    const row = page.locator('.lib-row', { hasText: name });
+    await expect(row.getByTestId('graphic-thumb')).toBeVisible();
+    return row.locator('.gfx-thumb iframe');
+  };
+
+  await bootstrapGraphic(page, 'Classic Roll Credits');
+  await openWorkingGraphicInEditor(page);
+  await saveAs(page, 'Season credits');
+  const roll = await libraryRow('Season credits');
+  const rollCall = settleCall(await roll.getAttribute('srcdoc'));
+  expect(rollCall, 'the roll card settles through the shared recipe').not.toBeNull();
+  expect(rollCall![1]).toBe(', 0.4');
+  // And it renders: the roll's rows are built inside the card.
+  await expect(roll.contentFrame().locator('#credits-track > *').first()).toBeAttached();
+
+  await bootstrapGraphic(page, 'Hairline');
+  await openWorkingGraphicInEditor(page);
+  await saveAs(page, 'Presenter lower third');
+  const band = await libraryRow('Presenter lower third');
+  const bandCall = settleCall(await band.getAttribute('srcdoc'));
+  expect(bandCall, 'the lower third card settles through the shared recipe').not.toBeNull();
+  expect(bandCall![1]).toBeUndefined();
+});
+
 test('a Home card frames on the GRAPHIC, at both card sizes, without cropping it', async ({ page }) => {
   // A lower third is a band across a fraction of a 1920×1080 frame: scaled whole-canvas into a
   // 144px card it is an unreadable smear. The card measures the graphic's own box and zooms onto
