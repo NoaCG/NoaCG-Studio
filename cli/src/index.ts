@@ -85,10 +85,12 @@ Usage: noacg <command> [options]   (add --json to any command for machine-readab
   logout [--local]               Revoke and forget this machine's key.
   whoami                         Which key this machine holds, and whether it is still valid.
   save <dir|zip>... [--name N] [--folder F] [--no-bench]
-       [--production N [--rundown <cues.json>] [--layer n[,n...]]]
+       [--production N [--rundown <cues.json>] [--layer n[,n...]]
+                       [--player obs|vmix|browser|casparcg]]
                                  Validate, then put the graphics in your NoaCG library in one
                                  delivery; the same command again resumes it, never a second copy.
-                                 --production also makes a production of them, ready to open.
+                                 --production also makes a production of them, ready to open,
+                                 and says how to take it to air in --player.
   status <id>                    What a save or pack --save delivered, and whether it is there now.
   bridge [--port 8899] [--origin URL]... [--vmix-port 8099] [--obs-config DIR] [--no-open] [--quiet] [--allow-public-osc]
                                  Run NoaCG Bridge: the local process that lets the NoaCG page
