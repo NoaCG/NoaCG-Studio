@@ -200,6 +200,18 @@ export const cellText = (cell: string): string =>
     .filter(Boolean)
     .join(' ');
 
+/** The separators a list's own grammar splits a line on (credits reads both), with how a problem
+ *  names each. Standings splits at "|" only for a lone document line, so it has none. */
+const listSeparators = (adapter: ListAdapter): [string, string][] =>
+  adapter === 'lines' ? [['\t', 'a tab']] : adapter === 'schedule' ? [['|', '|']] : adapter === 'credits' ? [['\t', 'a tab'], ['|', '|']] : [];
+
+/** The name of the separator a cell holds, which the list would read as a new cell. */
+export const splitBy = (adapter: ListAdapter, cell: string): string | undefined =>
+  listSeparators(adapter).find(([separator]) => cell.includes(separator))?.[1];
+
+/** What to correct when `subject` (a cell, an item, a column) would split on air. */
+export const splitProblem = (subject: string, separator: string): string => `${subject} holds ${separator}, which the list reads as a new cell`;
+
 /** Without its trailing empty cells, which a wide spreadsheet selection always brings. */
 function trimRow(cells: string[]): string[] {
   const out = cells.map(cellText);
@@ -250,13 +262,26 @@ function splitPipes(row: string[], firstOnly: boolean): string[] {
  */
 export function fillList(format: ListFormat, cells: string[][]): ListFill {
   const { rows, raw } = contentRows(format.adapter, cells);
+  // A row of cells keeps each cell one cell: a cell holding the list's own separator would read as
+  // a new cell on air, so its row is flagged and written as-is, like every flagged row. A lone cell
+  // is a whole line in the list's grammar ("SPORT<TAB>United win"), as a document line is. Credits
+  // read a row by its raw width. A schedule board splits at its first "|" only, so a programme
+  // may hold one and a time is already flagged (`scheduleRow`).
+  const split = (row: string[], width: number, made: FilledRow): FilledRow => {
+    if (made.problem || width < 2) return made;
+    const by = row.map((c) => splitBy(format.adapter, c)).find(Boolean);
+    return by ? { ...made, problem: splitProblem('A cell', by) } : made;
+  };
   switch (format.adapter) {
     case 'lines':
-      return finish(format, rows.map(tickerRow));
+      return finish(format, rows.map((r) => split(r, r.length, tickerRow(r))));
     case 'schedule':
       return finish(format, rows.filter((r) => r.length > 0).map((r) => scheduleRow(splitPipes(r, true))));
     case 'credits':
-      return finish(format, rows.map((r, i) => creditsRow(r, raw[i]?.length ?? r.length)));
+      return finish(format, rows.map((r, i) => {
+        const width = raw[i]?.length ?? r.length;
+        return split(r, width, creditsRow(r, width));
+      }));
     case 'standings':
       return standings(format, rows.filter((r) => r.length > 0).map((r) => splitPipes(r, false)));
   }

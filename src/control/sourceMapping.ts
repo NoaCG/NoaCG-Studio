@@ -17,7 +17,7 @@
 // ES2020 library surface, no DOM; `api/` imports it as `../../src/control/sourceMapping.js`.
 // scripts/source-mapping.test.mjs drives it.
 
-import { cellText, fillList, valueFor } from './contentFormats.js';
+import { cellText, fillList, splitBy, splitProblem, valueFor } from './contentFormats.js';
 import { atPath, isObject, PATH, SEGMENT, type JsonValue, type SourceListAdapter } from './externalSource.js';
 import {
   MAX_RECIPE_OUTPUTS,
@@ -93,15 +93,6 @@ function rowOf(item: unknown): string[] | null {
   return out;
 }
 
-/** The separators a list's own grammar splits a line on (contentFormats.ts; credits reads both),
- *  with how a problem names each. */
-const listSeparators = (adapter: SourceListAdapter): [string, string][] =>
-  adapter === 'lines' ? [['\t', 'a tab']] : adapter === 'schedule' ? [['|', '|']] : [['\t', 'a tab'], ['|', '|']];
-
-/** The name of the separator a cell holds, which the list would read as a new cell. */
-const splitBy = (adapter: SourceListAdapter, cell: string): string | undefined =>
-  listSeparators(adapter).find(([separator]) => cell.includes(separator))?.[1];
-
 /** One leaf's value as text before the fields judge it, null when it is not a value, or what to
  *  correct when a cell would split on air. */
 function leafText(value: unknown, adapter: SourceListAdapter | undefined): Cell | null {
@@ -119,7 +110,7 @@ function leafText(value: unknown, adapter: SourceListAdapter | undefined): Cell 
     if (row.length > 1) {
       for (const cell of row) {
         const split = splitBy(adapter, cellText(cell));
-        if (split) return { problem: `item ${i + 1} holds ${split}, which the list reads as a new cell` };
+        if (split) return { problem: splitProblem(`item ${i + 1}`, split) };
       }
     }
     rows.push(row);
@@ -437,7 +428,7 @@ function outputText(
       if ('problem' in cell) return cell;
       // A cell holding the list's own separator would split into another cell.
       const split = splitBy(adapter, cell.text);
-      if (split) return { problem: `${column.from} holds ${split}, which the list reads as a new cell` };
+      if (split) return { problem: splitProblem(column.from, split) };
       row.push(cell.text);
     }
     rows.push(row);
