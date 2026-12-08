@@ -81,7 +81,10 @@ export interface PreviewReadyMessage {
 export type PreviewCmd =
   | { cmd: 'sound-quiet'; on: boolean }
   // `settled` (obs-scenes OS1a R9): the Take is drawn at the pose it reaches, with no entrance frame.
-  | { cmd: 'play'; data?: string; settled?: true }
+  // `still` (#3337): go still, as a `still` settle does, once the motion this play starts has run
+  // to its end, or at the latest after this many milliseconds. Only the wizard's phone preview
+  // sends it, so a phone's Replay shows a motion that runs past its authored duration in full.
+  | { cmd: 'play'; data?: string; settled?: true; still?: number }
   | { cmd: 'stop'; sound?: false }
   | { cmd: 'next' }
   | { cmd: 'update'; data: string }

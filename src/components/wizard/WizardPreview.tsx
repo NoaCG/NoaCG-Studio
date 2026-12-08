@@ -104,6 +104,9 @@ export interface PreviewGrowCap {
  *  what the speed knob has to change, and a hold that scaled with it would cancel that out. */
 const DEMO_HOLD_MS = 900;
 const DEMO_GAP_MS = 350;
+/** The longest a still preview's Replay runs before it goes still whatever is still moving: a
+ *  bound for a motion that never reaches an end, long enough for a credit roll to pass. */
+const STILL_PLAY_BOUND_MS = 60_000;
 
 /** When the lifecycle demo should stop and replay, from the template's own animation data.
  *  Falls back to the fixed pair this used to hard-code for a template whose region does not
@@ -594,19 +597,21 @@ export default function WizardPreview({
 
   const playIn = useCallback(() => {
     clearDemo();
-    postCmd({ cmd: 'play', data: JSON.stringify(pushValues(templateRef.current)) });
-    const { stopAt, replayAt } = demoCycleRef.current;
+    // A still preview goes still again once the motion asked for is over: the document itself
+    // says when, since a motion measured from the content (a credit roll) runs longer than the
+    // authored duration this side can read (#3337).
+    const ends = still ? { still: STILL_PLAY_BOUND_MS } : {};
+    postCmd({ cmd: 'play', data: JSON.stringify(pushValues(templateRef.current)), ...(demoOut ? {} : ends) });
     if (demoOut) {
       // Show the exit too, then come back on air so the preview isn't left empty. The two
       // moments follow the graphic's OWN clock (demoCycleRef), never a fixed pair of numbers.
+      const { stopAt, replayAt } = demoCycleRef.current;
       demoTimers.current.push(
         window.setTimeout(() => postCmd({ cmd: 'stop' }), stopAt),
-        window.setTimeout(() => postCmd({ cmd: 'play' }), replayAt),
+        window.setTimeout(() => postCmd({ cmd: 'play', ...ends }), replayAt),
       );
     }
-    // A still preview goes still again once the motion asked for is over.
-    if (still) demoTimers.current.push(window.setTimeout(settle, demoOut ? replayAt + stopAt : stopAt));
-  }, [clearDemo, demoOut, postCmd, still, settle]);
+  }, [clearDemo, demoOut, postCmd, still]);
 
   /**
    * The first frame after a rebuild: the graphic as it looks ON AIR.

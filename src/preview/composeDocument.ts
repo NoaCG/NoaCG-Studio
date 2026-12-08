@@ -443,6 +443,69 @@ window.addEventListener('unhandledrejection', function (ev) {
     }
     thaw();
   }
+  /* A PLAY THAT ENDS STILL (previewProtocol.ts 'play' with still, the phone's Replay, #3337). The
+     motion's length is read from what is running, never from the authored duration, which the
+     interpreter treats as a floor: a credit roll measures its travel from the list and runs on.
+     The play goes still once nothing with an end is left to run, so the endless loops a graphic
+     keeps after its entrance never hold it open. A motion that keeps finding more to run (a
+     template that chains its own tweens) is settled and held at the bound. */
+  var endWatch = null;
+  var endBound = null;
+  function stopEndWatch() {
+    if (endWatch !== null) clearInterval(endWatch);
+    if (endBound !== null) clearTimeout(endBound);
+    endWatch = null;
+    endBound = null;
+  }
+  function endsStill() {
+    stopEndWatch();
+    beginStill();
+    holdStill();
+  }
+  function watchEnd(bound) {
+    stopEndWatch();
+    endWatch = setInterval(function () { if (!motionRunning()) endsStill(); }, 100);
+    endBound = setTimeout(function () { settleOnAir(); endsStill(); }, bound);
+  }
+  /* Whether anything with an end is still running. GSAP reports a timeline holding an endless
+     child at its 1e10 s sentinel (settleOnAir below): such a timeline runs until its finite parts
+     have, and an endless loop of its own never counts. A machine's timer (gsap.delayedCall) is a
+     wait for the next cue, not motion. A parked timeline is paused and does not count either. */
+  function motionRunning() {
+    try {
+      var g = window.gsap;
+      var kids = g && g.globalTimeline && g.globalTimeline.getChildren ? g.globalTimeline.getChildren(false, true, true) : [];
+      for (var i = 0; i < kids.length; i++) {
+        var kid = kids[i];
+        if (kid.paused()) continue;
+        var v = kid.vars || {};
+        if (kid.duration() === 0 && v.onComplete && v.onComplete === v.onReverseComplete) continue;
+        var total = kid.totalDuration();
+        if (isFinite(total) && total < 1e9) {
+          if (kid.totalTime() < total) return true;
+        } else if (kid.repeat && kid.repeat() === 0 && kid.getChildren) {
+          var end = 0;
+          var parts = kid.getChildren(false, true, true);
+          for (var j = 0; j < parts.length; j++) {
+            var part = parts[j].totalDuration();
+            if (isFinite(part) && part < 1e9) end = Math.max(end, parts[j].startTime() + part);
+          }
+          if (kid.time() < end) return true;
+        }
+      }
+    } catch (e) {}
+    try {
+      if (document.getAnimations) {
+        var anims = document.getAnimations();
+        for (var k = 0; k < anims.length; k++) {
+          var a = anims[k];
+          var ends = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : Infinity;
+          if (isFinite(ends) && a.playState === 'running') return true;
+        }
+      }
+    } catch (e) {}
+    return false;
+  }
   /* A SETTLED TAKE (obs-scenes OS1a R9), run in the same task as play(), so no frame of the entrance
      is ever drawn. A machine is snapped to the pose the Take reached, timers armed, which is how a
      restart puts a graphic back: its loops, clocks and rotations keep running. Without a machine,
@@ -646,6 +709,7 @@ window.addEventListener('unhandledrejection', function (ev) {
     drain();
   });
   function run(msg) {
+    if (msg.cmd === 'play' || msg.cmd === 'stop' || msg.cmd === 'next' || msg.cmd === 'dispatch' || msg.cmd === 'settle') stopEndWatch();
     if (msg.cmd === 'play' || msg.cmd === 'stop' || msg.cmd === 'next' || msg.cmd === 'dispatch') releaseStill();
     /* The rest a later Take returns to is the graphic before ANYTHING animated it, not only before
        a Take: an output that reloads mid-show snaps a graphic straight back on air, and the Out and
@@ -686,6 +750,7 @@ window.addEventListener('unhandledrejection', function (ev) {
           window.play && window.play();
           if (msg.settled) settleOnAir();
         } catch (e) {}
+        if (typeof msg.still === 'number') watchEnd(msg.still);
         report(window);
       });
     } else if (msg.cmd === 'settle') {
