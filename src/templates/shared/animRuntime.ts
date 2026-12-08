@@ -55,8 +55,9 @@ function noacgRememberEntrance(tl) {
 // container) stayed faded on air (#1795). Only those properties go back; everything else inline
 // (the entrance's own poses, a design's own layout) is left alone.
 var noacgExitResidue = [];
+var noacgTransformChannel = /^(x|y|z|xPercent|yPercent|scale|scaleX|scaleY|rotation|rotate|rotationX|rotationY|skewX|skewY)$/;
 function noacgNoteExitWrite(element, prop) {
-  var css = /^(x|y|z|xPercent|yPercent|scale|scaleX|scaleY|rotation|rotate|rotationX|rotationY|skewX|skewY)$/.test(prop) ? 'transform' : prop;
+  var css = noacgTransformChannel.test(prop) ? 'transform' : prop;
   // GSAP writes an SVG element's transform into its attribute, and clearing it would also take
   // the position its markup gave it: only an element with no transform there either is noted.
   if (!element.style || element.style[css] !== '' || (css === 'transform' && element.getAttribute && element.getAttribute('transform'))) return;
@@ -202,7 +203,7 @@ function noacgNoteRest(element, channel) {
   if (!rest) { rest = element.__noacgRest = { seen: {}, vars: {}, clear: {} }; noacgStepRest.push(element); }
   if (rest.seen[channel]) return;
   rest.seen[channel] = true;
-  var transform = /^(x|y|z|xPercent|yPercent|scaleX|scaleY|rotation|rotationX|rotationY|skewX|skewY)$/.test(channel);
+  var transform = noacgTransformChannel.test(channel);
   var css = transform ? 'transform' : channel.indexOf('--') === 0 ? channel : channel.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
   if (rest.clear[css]) return;
   // A channel the runtime defines on the element itself (an anchor pivot) reads its own value.
@@ -217,21 +218,22 @@ function noacgNoteRest(element, channel) {
   else rest.vars[channel] = gsap.getProperty(element, channel);
 }
 function noacgNoteStepRest(step) {
-  var note = function (selector, prop) {
-    var channels = ((gsap.plugins.css && gsap.plugins.css.aliases[prop]) || prop).split(',');
+  var note = function (selector, props) {
     document.querySelectorAll(selector).forEach(function (element) {
-      if (element.style) channels.forEach(function (channel) { noacgNoteRest(element, channel); });
+      if (!element.style) return;
+      props.forEach(function (prop) {
+        ((gsap.plugins.css && gsap.plugins.css.aliases[prop]) || prop).split(',').forEach(function (channel) { noacgNoteRest(element, channel); });
+      });
     });
   };
-  Object.keys(step.layers || {}).forEach(function (selector) {
-    Object.keys(step.layers[selector]).forEach(function (prop) { note(selector, prop); });
-  });
+  Object.keys(step.layers || {}).forEach(function (selector) { note(selector, Object.keys(step.layers[selector])); });
   (step.hides || []).forEach(function (selector) {
-    if (!step.spans || step.spans[selector] === undefined) note(selector, 'opacity');
+    if (!step.spans || step.spans[selector] === undefined) note(selector, ['opacity']);
   });
-  Object.keys(step.spans || {}).forEach(function (selector) { note(selector, 'visibility'); });
+  Object.keys(step.spans || {}).forEach(function (selector) { note(selector, ['visibility']); });
 }
-// A step after the entrance (a Next, a machine state) is built through this, so it is noted.
+// A step after the entrance (a Next, a machine state) is built through this, so it is noted. The
+// note is taken inside buildStepTimeline, after a capability has renamed its channels.
 function noacgBuildLaterStep(input) {
   noacgLaterStep = true;
   try { return buildStepTimeline(input); } finally { noacgLaterStep = false; }
@@ -244,7 +246,6 @@ function noacgRestoreRest() {
   for (var i = 0; i < elements.length; i++) {
     var rest = elements[i].__noacgRest;
     elements[i].__noacgRest = undefined;
-    if (!rest) continue;
     var clear = Object.keys(rest.clear);
     if (clear.length) gsap.set(elements[i], { clearProps: clear.join(',') });
     if (Object.keys(rest.vars).length) gsap.set(elements[i], rest.vars);
