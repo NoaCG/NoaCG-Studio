@@ -856,6 +856,21 @@ export function selectionKeep(show: SelectionRecord): { collections: string; cue
   return { collections: JSON.stringify(show.collections ?? null), cues };
 }
 
+/** A person as the Live candidate menu lists them: the name, then the key ("Leo Example · 01 101"). */
+export function personText(person: { label: string; key: readonly (string | number)[] }): string {
+  return [person.label, person.key.join(' ')].filter(Boolean).join(' · ');
+}
+
+/** A cue's label after a pick (#1726): a label that is empty or names one of the listed `people`
+ *  (as the menu does, by name alone, or as "Name, ...") now names the pick (`after`), so the
+ *  rundown never names someone the cue will not air. Any other label is the operator's own and is
+ *  kept. */
+export function pickedLabel(label: string, people: readonly { label: string; key: readonly (string | number)[] }[], after: string): string {
+  const text = label.trim();
+  const names = (p: (typeof people)[number]) => text === personText(p) || (p.label !== '' && (text === p.label || text.startsWith(`${p.label},`)));
+  return text === '' || people.some(names) ? after : label;
+}
+
 const SELECTION_KEPT = 'This production has live candidate cues this version cannot change, so the edit was not saved.';
 
 /**

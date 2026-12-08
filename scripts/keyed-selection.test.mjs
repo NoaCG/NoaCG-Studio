@@ -1952,6 +1952,21 @@ describe('the selection writer (E7.2a)', () => {
     assert.equal(mapping.selectionWriteError({ selection: selectionOf('D1', 7) }, [RECIPE], 'Other', {}) !== null, true, 'another graphic');
   });
 
+  test('a pick renames a cue that named the person before, and keeps a label of the operator\'s own (#1726)', () => {
+    const leo = data.personText({ label: 'Leo Example', key: ['01', 101] });
+    assert.equal(leo, 'Leo Example · 01 101');
+    assert.equal(data.personText({ label: '', key: ['01', 101] }), '01 101');
+    const people = [{ label: 'Aino Example', key: ['02', 101] }, { label: 'Leo Example', key: ['01', 101] }, { label: '', key: ['03', 9] }];
+    assert.equal(data.pickedLabel('Aino Example, Uusimaa 101', people, leo), leo, 'the pack\'s own form');
+    assert.equal(data.pickedLabel('Aino Example', people, leo), leo, 'the name alone');
+    assert.equal(data.pickedLabel('Aino Example · 02 101', people, leo), leo, 'as the menu wrote it');
+    assert.equal(data.pickedLabel('03 9', people, leo), leo, 'a person with no name, by key');
+    assert.equal(data.pickedLabel('  ', people, leo), leo, 'no label');
+    assert.equal(data.pickedLabel('Opening guest', people, leo), 'Opening guest', 'the operator\'s own');
+    assert.equal(data.pickedLabel('Aino Example - hold for VT', people, leo), 'Aino Example - hold for VT', 'a note on a name is the operator\'s too');
+    assert.equal(data.pickedLabel('Sara Example', people, leo), 'Sara Example', 'a person the recipe does not list');
+  });
+
   describe('the doors let the writer change one cue, to its bytes, and nothing else', () => {
     const cue = (id, extra = {}) => ({ id, sourceId: 'g1', label: id, values: { f0: 'x' }, ...extra });
     const a = cue('a', { selection: selectionOf('D1', 7) });
@@ -1965,6 +1980,7 @@ describe('the selection writer (E7.2a)', () => {
     test('a pick, a move to another person and a detach pass with their own bytes', () => {
       assert.equal(frozen(show([p]), show([{ ...p, selection: b }]), write({ p: JSON.stringify(b) })), null, 'a cue gains one');
       assert.equal(frozen(show([a]), show([{ ...a, selection: b }]), write({ a: JSON.stringify(b) })), null, 'a move');
+      assert.equal(frozen(show([a]), show([{ ...a, selection: b, label: 'Leo Example · D2 7' }]), write({ a: JSON.stringify(b) })), null, 'a move that renames the cue (#1726)');
       const detached = { ...a, values: { f0: 'Aino Aalto' } };
       delete detached.selection;
       assert.equal(frozen(show([a]), show([detached]), write({ a: 'null' })), null, 'Fill detaches');

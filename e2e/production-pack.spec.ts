@@ -280,6 +280,8 @@ test('the election package installs connected: preview and Take all four, and th
   await expect(card.locator('#f1')).toHaveText('National Coalition · Uusimaa');
   await expect(card.locator('#f2')).toHaveText('3,500');
   await expect(page.getByTestId('cue-candidate-f0').locator('input')).toHaveValue('Aino Example');
+  // Aired alone, the card still says its numbers are synthetic (#1726).
+  await expect(card.locator('#f7')).toHaveText('Synthetic rehearsal data');
 
   // THE WRITER: the aired cue now picks Sara. The record changes at once; the picture keeps Aino
   // until Update, which then changes every field of the card together.
@@ -288,12 +290,16 @@ test('the election package installs connected: preview and Take all four, and th
   await pick.selectOption(JSON.stringify(['candidates', ['02', 103]]));
   await expect.poll(async () => (await stored(page, 'Election night rehearsal'))[0].cues[2].selection).toEqual({ v: 1, recipe: 'candidates', key: ['02', 103] });
   await expect(page.getByTestId('cue-candidate-unsent')).toBeVisible();
+  // The rundown names the person the cue now airs, not the one it named before (#1726).
+  const picked = page.getByTestId('cue-list').locator('.pd-cue').nth(2).locator('.pd-cue-label strong');
+  await expect(picked).toHaveText('Sara Example · 02 103');
   await expect(card.locator('#f0')).toHaveText('Aino Example');
   await page.getByTestId('verb-update').click();
   await expect(card.locator('#f0')).toHaveText('Sara Example');
   await expect(card.locator('#f1')).toHaveText('Greens · Uusimaa');
   await expect(card.locator('#f2')).toHaveText('2,100');
   await expect(page.getByTestId('cue-candidate-unsent')).toHaveCount(0);
+  await expect.poll(async () => (await stored(page, 'Election night rehearsal'))[0].cues[2].label).toBe('Sara Example · 02 103');
 
   // FIXED VALUES detaches the cue with what the candidate showed; picking again reconnects it.
   await pick.selectOption('');
@@ -305,6 +311,8 @@ test('the election package installs connected: preview and Take all four, and th
   await pick.selectOption(JSON.stringify(['candidates', ['02', 101]]));
   await expect.poll(async () => (await stored(page, 'Election night rehearsal'))[0].cues[2].selection).toEqual({ v: 1, recipe: 'candidates', key: ['02', 101] });
   await expect(page.getByTestId('cue-candidate-f0').locator('input')).toHaveValue('Aino Example');
+  // Fixed values kept Sara's label; the pick that reconnects the cue renames it too.
+  await expect(picked).toHaveText('Aino Example · 02 101');
 
   // A record the reader refuses is never written, and the list the page is handed is untouched.
   const refused = await page.evaluate(async () => {
