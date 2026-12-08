@@ -13,7 +13,7 @@
 // proves the light path, not the crash. Desktop keeps the moving preview (wizard-preview.spec.ts).
 
 import { test, expect, devices, type Frame, type Page } from '@playwright/test';
-import { chooseType } from './_browse';
+import { chooseType, pickDesign } from './_browse';
 
 // `defaultBrowserType` would ask for WebKit, which this suite does not run.
 const { defaultBrowserType: _webkit, ...iphone } = devices['iPhone 13'];
@@ -53,7 +53,7 @@ async function toFieldsStep(page: Page) {
   await page.locator('[data-entry="template"]').click();
   // The reporter wanted a starting-soon screen for OBS: the holding screens are that shelf.
   await chooseType(page, 'Holding');
-  await page.locator('.wz-variant').first().click();
+  await pickDesign(page, 'House Hold');
   await page.getByRole('button', { name: 'Next →' }).click();
   await expect(page).toHaveURL(/#\/new\/step\/fields$/);
   await expect(page.locator('.wz-side iframe')).toHaveCount(1);

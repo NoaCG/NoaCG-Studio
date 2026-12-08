@@ -587,9 +587,9 @@ export default function WizardPreview({
   }, [tracking, highlightSelector, boxSel, marksKey, drawIn, capIn, pickKey]);
   useEffect(trackSelector, [trackSelector]);
 
-  /** The settled frame with the document's clock stopped (see `still`). */
-  const settleStill = useCallback(() => {
-    postCmd({ cmd: 'settle', data: JSON.stringify(pushValues(templateRef.current)), still: true });
+  /** The settled on-air frame, with the document's clock stopped on a still preview. */
+  const settle = useCallback(() => {
+    postCmd({ cmd: 'settle', data: JSON.stringify(pushValues(templateRef.current)), ...(stillRef.current ? { still: true as const } : {}) });
   }, [postCmd]);
 
   const playIn = useCallback(() => {
@@ -605,8 +605,8 @@ export default function WizardPreview({
       );
     }
     // A still preview goes still again once the motion asked for is over.
-    if (still) demoTimers.current.push(window.setTimeout(settleStill, demoOut ? replayAt + stopAt : stopAt));
-  }, [clearDemo, demoOut, postCmd, still, settleStill]);
+    if (still) demoTimers.current.push(window.setTimeout(settle, demoOut ? replayAt + stopAt : stopAt));
+  }, [clearDemo, demoOut, postCmd, still, settle]);
 
   /**
    * The first frame after a rebuild: the graphic as it looks ON AIR.
@@ -625,10 +625,9 @@ export default function WizardPreview({
     // The Animation step is the reader asking for the motion, so even a still preview plays it
     // there, and goes still again when it is over (playIn).
     if (rehearse || (!still && !measured)) { playIn(); return; }
-    if (still) { clearDemo(); settleStill(); return; }
     clearDemo();
-    postCmd({ cmd: 'settle', data: JSON.stringify(pushValues(templateRef.current)) });
-  }, [still, settleStill, rehearse, measured, playIn, clearDemo, postCmd]);
+    settle();
+  }, [still, rehearse, measured, playIn, clearDemo, settle]);
   showFirstFrameRef.current = showFirstFrame;
   trackSelectorRef.current = trackSelector;
   capInRef.current = capIn;

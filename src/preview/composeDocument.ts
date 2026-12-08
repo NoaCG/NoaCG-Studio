@@ -398,6 +398,8 @@ window.addEventListener('unhandledrejection', function (ev) {
   /* A template's own timer can tween again (a clock, a countdown), which wakes GSAP's ticker:
      the hold is restated once a second for as long as the document is still. */
   var stillTimer = null;
+  var thawTimer = null;
+  function holdAfterFont() { setTimeout(holdStill, 0); }
   function holdStill() {
     if (!still || Date.now() < thawUntil) return;
     try {
@@ -425,16 +427,22 @@ window.addEventListener('unhandledrejection', function (ev) {
   function beginStill() {
     still = true;
     thawUntil = 0;
-    if (stillTimer === null) stillTimer = setInterval(holdStill, 1000);
+    if (stillTimer === null) {
+      stillTimer = setInterval(holdStill, 1000);
+      if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', holdAfterFont);
+    }
     setTimeout(holdStill, 100);
   }
   function releaseStill() {
     if (!still) return;
     still = false;
-    if (stillTimer !== null) { clearInterval(stillTimer); stillTimer = null; }
+    if (stillTimer !== null) {
+      clearInterval(stillTimer);
+      stillTimer = null;
+      if (document.fonts && document.fonts.removeEventListener) document.fonts.removeEventListener('loadingdone', holdAfterFont);
+    }
     thaw();
   }
-  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () { setTimeout(holdStill, 0); });
   /* A SETTLED TAKE (obs-scenes OS1a R9), run in the same task as play(), so no frame of the entrance
      is ever drawn. A machine is snapped to the pose the Take reached, timers armed, which is how a
      restart puts a graphic back: its loops, clocks and rotations keep running. Without a machine,
@@ -648,7 +656,8 @@ window.addEventListener('unhandledrejection', function (ev) {
       if (still) {
         thaw();
         thawUntil = Date.now() + 1200;
-        setTimeout(holdStill, 1250);
+        clearTimeout(thawTimer);
+        thawTimer = setTimeout(holdStill, 1250);
       }
       /* An update with no values (an appearance-only one, phase 3) merges nothing, so it leaves
          the values a refit gives the graphic as they were. */
