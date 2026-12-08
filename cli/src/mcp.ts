@@ -30,6 +30,7 @@ import { docTopics, readDoc } from './commands/docs.js';
 import { fieldListNotes, scaffoldRequestFrom } from './commands/scaffold.js';
 import { describePack, makePack, rundownFrom, shareProblem } from './commands/pack.js';
 import { describeReports, describeSave, notLoggedIn, saveArgsProblem, savePackages } from './commands/save.js';
+import { PLAYERS } from './commands/onAir.js';
 import { findType } from './commands/types.js';
 import { describeNormalize, describeValidation, regenerateInPlace, sourcesOf } from './commands/validate.js';
 import { ografBench } from './ografBench.js';
@@ -71,6 +72,7 @@ const ARGUMENTS = {
   folder: arg(z.string(), 'a library folder'),
   rundown: arg(z.array(z.record(z.string(), z.unknown())), '[{graphic,label,values}]'),
   production: arg(z.string(), 'make a production too'),
+  player: arg(z.enum(PLAYERS), "the production's player, for the steps to air"),
   // Sharing to Community packs is opt-in and never offered (docs/AGENT_SAVE.md §8): the schema
   // says only where the instructions live, so a session that never shares pays one line for it.
   share: arg(z.object({ license: z.string(), shownAs: z.string(), description: z.string() }), "see the skill's references/share.md"),
@@ -85,7 +87,7 @@ const READS: Record<McpCommand, readonly ArgName[]> = {
   inspect: ['path'],
   screenshot: ['path', 'state', 'data', 'events', 'at', 'background'],
   docs: ['topic'],
-  save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'bench', 'houseContract'],
+  save: ['path', 'paths', 'name', 'folder', 'production', 'rundown', 'player', 'bench', 'houseContract'],
   pack: ['paths', 'name', 'rundown', 'out', 'bench', 'houseContract', 'share'],
 };
 
@@ -289,7 +291,7 @@ async function save(input: Input): Promise<Result> {
   if (input.path !== undefined && input.paths !== undefined) throw new UsageError('noacg save takes "path" or "paths", not both.');
   const inputs = input.paths ?? (input.path ? [input.path] : []);
   if (!inputs.length) throw new UsageError('noacg save needs "path" (one graphic) or "paths" (several).');
-  if (input.rundown && input.production === undefined) throw new UsageError('"rundown" describes a production: add "production" (its name).');
+  if ((input.rundown || input.player) && input.production === undefined) throw new UsageError('"rundown" and "player" describe a production: add "production" (its name).');
   const production = input.production !== undefined
     ? { name: input.production, ...(input.rundown ? { cues: rundownFrom(input.rundown, 'rundown') } : {}) }
     : undefined;
@@ -299,7 +301,7 @@ async function save(input: Input): Promise<Result> {
   const origin = noacgUrl();
   if (!(await resolveKey(origin))) return refuse(notLoggedIn(origin));
   const b = await bridge();
-  const outcome = await savePackages(inputs, { name: input.name, folder: input.folder, bench: input.bench ?? true, houseContract: input.houseContract ?? true, ...(production ? { production } : {}) }, b, () => undefined);
+  const outcome = await savePackages(inputs, { name: input.name, folder: input.folder, bench: input.bench ?? true, houseContract: input.houseContract ?? true, ...(production ? { production } : {}), ...(input.player ? { player: input.player } : {}) }, b, () => undefined);
   const lines = [...describeReports(outcome), describeSave(outcome).join('\n')];
   return { content: text(lines.join('\n\n')), isError: !outcome.ok };
 }

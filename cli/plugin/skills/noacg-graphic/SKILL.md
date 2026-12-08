@@ -127,11 +127,12 @@ one shared look), then deliver them all with ONE `noacg save` (step 5).
 
 **A production, only when the user asks for one** (a show, a running order, "set it up to
 run"): add it to the same save. The graphics, the production, its layers and its rundown arrive
-together, ready to open, with no Install step:
+together, ready to open, with no Install step. Ask with the brief where it goes on air (OBS, vMix,
+a browser or CasparCG) when the user has not said, and pass it as `--player`:
 
 ```
 noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Fight Night" \
-  --rundown ./rundown.json --layer 10
+  --rundown ./rundown.json --layer 10 --player obs
 ```
 
 - `--rundown` (optional) is a JSON list of cues in show order, each naming a graphic by the name
@@ -140,7 +141,9 @@ noacg save ./opener ./name-strap ./scorebug ./endboard --production "Friday Figh
   operator edits on air.
 - `--layer 10` puts the first graphic on playout layer 10 and counts up (back to front, so list
   full-frame backgrounds first and bugs and tickers last), or give each one: `--layer 10,12,20`.
-- As the MCP tool: `{ "command": "save", "paths": [ … ], "production": "…", "rundown": [ … ] }`.
+- `--player` is `obs`, `vmix`, `browser` or `casparcg`; the save then prints the steps to air for
+  that player (every route without it), and `--json` carries them as `nextSteps`.
+- As the MCP tool: `{ "command": "save", "paths": [ … ], "production": "…", "rundown": [ … ], "player": "obs" }`.
 
 ## What the save answered, and what you report
 
@@ -168,8 +171,9 @@ or as a production. Without an account, `--out ./show.noacgpack.json` writes it 
 user imports on Home → Productions → **Import a package**.
 
 **The final report** names every requested graphic once: its library link, or that it was not
-saved and why, or that it is unconfirmed. The production's link follows when one was made; a
-package is listed apart as pending Install. Validator warnings stay apart from the delivery
+saved and why, or that it is unconfirmed. The production's link follows when one was made, with
+the save's "To go on air" steps for the user's player, as the operator's to do: you never publish
+or take. A package is listed apart as pending Install. Validator warnings stay apart from the delivery
 state. A saved link is saved, not opened: say "saved", not "checked in the browser". When the
 user gave a brand, the report ends with its lines ("The user's brand" below): what you used
 from where, what you could not use or that you used all of it, and the logo's rights.

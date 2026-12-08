@@ -37,6 +37,7 @@ import { forgetOperation, operationFor, setFingerprint } from '../operations.js'
 import { deliverAndConfirm, deliverSetAndConfirm, describeReceipt, destinationOf, type DeliveryReceipt } from '../receipt.js';
 import { readPackageInput } from '../workspace.js';
 import { describeValidation } from './validate.js';
+import { describeOnAir, onAirSteps, parsePlayer, type OnAirSteps, type Player } from './onAir.js';
 
 /** At most this many graphics in one delivery - the set door's cap, a pack's own. */
 export const MAX_SET_GRAPHICS = 40;
@@ -60,6 +61,8 @@ export interface SaveOutcome {
   graphics?: SavedGraphic[];
   /** The production the same delivery made, when one was asked for. */
   production?: { id: string; name: string; url: string };
+  /** With a production: how the operator takes it to air, for the player when it was named. */
+  nextSteps?: OnAirSteps;
   /** The operation the delivery went under; the same command again resumes it. */
   operationId?: string;
   /** The deployment answered this operation's earlier delivery: nothing new was saved. */
@@ -87,6 +90,8 @@ export interface SaveOptions {
   houseContract?: boolean;
   /** Also make a new production of the set (§11). */
   production?: ProductionRequest;
+  /** The player the production goes to air in, for the next steps; every route when absent. */
+  player?: Player;
 }
 
 /** The refusal every entrance gives before it starts a browser. */
@@ -228,7 +233,8 @@ export async function savePackages(inputs: string[], opts: SaveOptions, bridge: 
     const error = `This set was saved earlier under operation ${operationId}, and ${gone}, so it is not all there.${kept}`;
     return { ...outcome, ok: false, reason: 'deleted', error };
   }
-  return outcome;
+  // All there: a production comes with the operator's steps to air.
+  return outcome.production ? { ...outcome, nextSteps: onAirSteps(opts.player) } : outcome;
 }
 
 /** A graphic's ITEM IDENTITY: the digest of its normalized sources (digest.ts), as hex. `save` writes
@@ -305,24 +311,28 @@ export function describeSave(outcome: SaveOutcome): string[] {
   lines.push(`In ${production ? 'the account' : 'the library'} of ${destinationOf(outcome.receipt)} (${checked}).`);
   if (outcome.receipt.nextAction) lines.push(outcome.receipt.nextAction);
   lines.push(`Operation ${outcome.receipt.operationId}.`);
+  // The steps are the operator's: the save itself publishes and airs nothing.
+  if (outcome.nextSteps) lines.push(...describeOnAir(outcome.nextSteps), 'The production link opens it ready to run; nothing is published or on air until the operator does that.');
   return lines;
 }
 
 export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
   const inputs = args._.slice(1);
   // A bare `--production` or `--rundown` would otherwise read as absent and save library-only.
-  refuseBareFlags(args, ['production', 'rundown', 'layer']);
+  refuseBareFlags(args, ['production', 'rundown', 'layer', 'player']);
   const productionName = flagString(args, 'production');
   const rundownFile = flagString(args, 'rundown');
+  const playerName = flagString(args, 'player');
   // As `pack` reads it: one number is the first graphic's layer, the rest counting up.
   const listed = flagList(args, 'layer').flatMap((v) => v.split(',')).map((n) => Number(n));
   const layers = listed.length === 1 ? inputs.map((_, i) => listed[0] + i) : listed;
-  if ((rundownFile || layers.length) && productionName === undefined) throw new UsageError('--rundown and --layer describe a production: add --production "<its name>".');
+  if ((rundownFile || layers.length || playerName !== undefined) && productionName === undefined) throw new UsageError('--rundown, --layer and --player describe a production: add --production "<its name>".');
   const opts: SaveOptions = {
     name: flagString(args, 'name'),
     folder: flagString(args, 'folder'),
     bench: flagBool(args, 'bench', true),
     houseContract: flagBool(args, 'house-contract', true),
+    ...(playerName !== undefined ? { player: parsePlayer(playerName) } : {}),
     ...(productionName !== undefined
       ? { production: { name: productionName, ...(layers.length ? { layers } : {}), ...(rundownFile ? { cues: await readRundown(rundownFile) } : {}) } }
       : {}),
@@ -353,11 +363,9 @@ export async function runSave(args: ParsedArgs, out: Out): Promise<number> {
     for (const report of describeReports(outcome)) out.say(report);
     for (const line of describeSave(outcome)) out.say(line);
     if (outcome.ok) {
-      out.say(
-        outcome.production
-          ? 'The production link opens it ready to run; nothing is published or on air until the operator does that.'
-          : `${(outcome.graphics?.length ?? 1) > 1 ? 'They are' : 'It is'} in Home → Graphics the next time the studio opens (or at once on the link); add ${(outcome.graphics?.length ?? 1) > 1 ? 'them' : 'it'} to a production from there.`,
-      );
+      if (!outcome.production) {
+        out.say(`${(outcome.graphics?.length ?? 1) > 1 ? 'They are' : 'It is'} in Home → Graphics the next time the studio opens (or at once on the link); add ${(outcome.graphics?.length ?? 1) > 1 ? 'them' : 'it'} to a production from there.`);
+      }
       return EXIT_OK;
     }
     return EXIT_FINDINGS;

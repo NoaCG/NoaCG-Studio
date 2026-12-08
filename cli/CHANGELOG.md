@@ -12,6 +12,12 @@ internal names.
 
 ## Unreleased
 
+`noacg save --production` now ends with the steps to take the production to air: open the link,
+press Publish, add the output for your player, press Take on a cue. Name the player with
+`--player obs`, `vmix`, `browser` or `casparcg` (or `"player"` in the MCP tool) to get the steps
+for it; without it the steps name every route. `--json` carries them as `nextSteps`. The save still
+publishes and airs nothing.
+
 `noacg coverage` now shows a reveal graphic after its reveal. A settled frame used to be taken at
 a fixed 1.5 s, so a step that runs longer was shown mid-motion; it now waits until the step's own
 timeline has ended, and each Next waits for the step before it. The empty values leave number

@@ -1461,6 +1461,38 @@ test('save with a production sends it in the same delivery, stamped with item id
   assert.equal(d.seen.bodies.length, 1);
 });
 
+test('a saved production says how to go on air: for the named player, or every route when none was named (#3161)', async (t) => {
+  const { savePackages, describeSave } = await import('../dist/commands/save.js');
+  const { parsePlayer } = await import('../dist/commands/onAir.js');
+  const COPY = "open the playout status in the production's header and copy the Browser source link";
+  const cases = [
+    [undefined, `Add the output for your player: for OBS, vMix or a browser, ${COPY} and add it as a browser source; for CasparCG, start NoaCG Bridge (\`noacg bridge\`) and switch on CasparCG via Bridge in the same panel.`],
+    ['obs', `In OBS: ${COPY}, then add a Browser source with that link in your scene.`],
+    ['casparcg', "For CasparCG: start NoaCG Bridge (`noacg bridge`, or the NoaCG Bridge app), then open the playout status in the production's header, switch on CasparCG via Bridge and set your server in Playout settings."],
+  ];
+  for (const [player, output] of cases) {
+    const d = await productionDeployment();
+    t.after(() => d.server.close());
+    const inputs = await productionWorld(t, d.origin);
+    const outcome = await savePackages(inputs, { bench: false, production: NEWS, ...(player ? { player } : {}) }, fakeBridge, () => undefined);
+    assert.equal(outcome.ok, true, outcome.error);
+    const steps = ['Open the production link.', 'Press Publish.', output, 'Press Take on a cue.'];
+    // `--json` prints the outcome as it is: the steps are a new field beside the ones it always had.
+    assert.deepEqual(outcome.nextSteps, { ...(player ? { player } : {}), steps }, `--json for ${player ?? 'no player'}`);
+    assert.deepEqual(outcome.production, { id: 'p1', name: 'News', url: 'https://noacg.test/app#/production/p1' });
+    const lines = describeSave(outcome);
+    assert.deepEqual(lines.slice(-6), [
+      'To go on air:',
+      ...steps.map((s, i) => `${i + 1}. ${s}`),
+      'The production link opens it ready to run; nothing is published or on air until the operator does that.',
+    ], `the terminal for ${player ?? 'no player'}`);
+    assert.ok(!/[\u2013\u2014]/.test(lines.join('\n')), 'no dashes in the printed steps');
+  }
+  // `--player` reads its value loosely and refuses one it does not know.
+  assert.equal(parsePlayer(' OBS '), 'obs');
+  assert.throws(() => parsePlayer('tricaster'), /--player is one of obs, vmix, browser, casparcg\./);
+});
+
 test('a graphics-only key is told how to get a production; an older deployment that made none is not reported done', async (t) => {
   const { savePackages } = await import('../dist/commands/save.js');
   const message = 'This key may save graphics to the library but not make productions. Nothing was saved. Run `noacg login` again and allow productions, or save without a production to put the graphics in the library only.';
