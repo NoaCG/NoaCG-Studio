@@ -2,6 +2,7 @@
 // A "blank" SPX-valid template (clean runtime + empty definition) that blocks build upon.
 
 import { replaceDefinitionInHtml } from '../model/spxDefinition';
+import { setFieldValueJs } from '../model/graphicSourceContract';
 import { DEFAULT_SETTINGS, type SpxField, type SpxSettings, type SpxTemplate } from '../model/types';
 import { DEFAULT_GRAPHICS_FORMAT, DEFAULT_GRAPHICS_RESOLUTION } from '../model/projectFormat';
 
@@ -55,13 +56,15 @@ html, body {
 
 const BLANK_JS = `// SPX calls these functions to control the graphic.
 
+${setFieldValueJs}
+
 // update(data): SPX sends field values as a JSON string, e.g. {"f0":"Hello"}.
 // Each value is written into the element whose id matches the field name (f0 -> id="f0").
 function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
   for (var key in fields) {
     var el = document.getElementById(key);
-    if (el) el.innerHTML = fields[key];
+    if (el) setFieldValue(el, fields[key]);
   }
 }
 

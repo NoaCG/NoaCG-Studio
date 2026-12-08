@@ -426,14 +426,15 @@ function rebuildCredits(keepIfSame) {
   var year = ${hasYear ? `document.getElementById('f1').textContent;` : `''; // this design has no year field`}
 ${hasLogo
       ? `  // The end-of-credits logo is the image field f2 — a path like "images/logo.png".
-  // Empty means "no logo picked yet": the design shows its styled placeholder instead.
-  var logo = document.getElementById('f2').textContent.trim() || null;`
+  // Empty means "no logo picked yet": the design shows its styled placeholder instead. Only a
+  // picture address is kept (pictureUrl), the same rule setFieldValue applies to an <img>.
+  var logo = pictureUrl(document.getElementById('f2').textContent) || null;`
       : `  // This design takes no logo (its variant declares logo: 'none'), so there is no f2
   // field to read and the end block is built without a mark.
   var logo = null;`}
   var html = '';${startLogoField ? `
   // The opening mark is the image field ${startLogoField}, drawn above the list; empty draws nothing.
-  var startLogo = document.getElementById('${startLogoField}').textContent.trim() || null;
+  var startLogo = pictureUrl(document.getElementById('${startLogoField}').textContent) || null;
   html += renderStartBlock(startLogo ? escapeHtml(startLogo) : null);` : ''}
   ${oneItemPerLine ? 'parseCreditItems' : 'parseCredits'}(text).forEach(function (section) {
     html += '<div class="credits-page">';     // one block per section (pages preset uses these)

@@ -19,6 +19,7 @@
 // string — it is emitted text (docs/CLOUD_PLAYOUT.md §3).
 
 import { parseDefinition } from '../model/spxDefinition';
+import { pictureUrlJs } from '../model/graphicSourceContract';
 import { extOf } from '../assets/assetUtils';
 import { DEFAULT_SETTINGS, type Resolution, type SpxTemplate } from '../model/types';
 import { DEFAULT_GRAPHICS_FORMAT, DEFAULT_GRAPHICS_RESOLUTION } from '../model/projectFormat';
@@ -166,13 +167,15 @@ var STAGE_ID = 'picture-stage';
 var FADE_IN = 0.5;
 var FADE_OUT = 0.4;
 
+${pictureUrlJs}
+
 // update(data): SPX sends field values as JSON, e.g. {"f0":"images/opening-slide.jpg"}.
 function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
   var img = document.getElementById('f0');
   if (!img) return;
   if (Object.prototype.hasOwnProperty.call(fields, 'f0')) {
-    var src = fields.f0 ? String(fields.f0) : '';
+    var src = pictureUrl(fields.f0);
     // An empty value means "no picture chosen" — hide the element rather than leaving a broken
     // image box on air. (The same rule the browser output enforces after a recovery snap.)
     if (src) {

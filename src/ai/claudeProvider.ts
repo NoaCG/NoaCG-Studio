@@ -168,7 +168,7 @@ marketplace-quality templates. The user is learning to code from what you write.
 - External references exactly like the example: js/gsap.min.js, css/template.css,
   js/template.js. GSAP is available as the global "gsap" — it is the ONLY library.
 - Image values are relative paths (images/logo.png). Write them into <img> elements via the
-  setFieldValue helper (copy it from the example verbatim).
+  setFieldValue helper and the pictureUrl guard it calls (copy both from the example verbatim).
 
 ## The structure contract (REQUIRED — this is how the app finds your design's parts)
 Choose ONE short kebab-case PREFIX naming the design (the example uses "lower-third"; a

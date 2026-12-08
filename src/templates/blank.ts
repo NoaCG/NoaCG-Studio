@@ -1,3 +1,4 @@
+import { setFieldValueJs } from '../model/graphicSourceContract';
 import { IMPORTED_DESIGN, PREFIX } from './importedDesign/shared';
 import { parseDefinition } from '../model/spxDefinition';
 import { DEFAULT_SETTINGS, type Resolution, type SpxTemplate } from '../model/types';
@@ -64,13 +65,15 @@ html, body {
   const js = `// SPX calls play(), stop(), and update(data) to control the graphic.
 // Add your HTML elements above, style them in the CSS tab, and animate them here.
 
+${setFieldValueJs}
+
 // update(data): SPX sends field values as JSON, e.g. {"f0":"Hello"}.
 // Each value is written into the element whose id matches the field name (f0 -> id="f0").
 function update(data) {
   var fields = (typeof data === 'string') ? JSON.parse(data) : data;
   for (var key in fields) {
     var el = document.getElementById(key);
-    if (el) el.innerHTML = fields[key];
+    if (el) setFieldValue(el, fields[key]);
   }
 }
 
