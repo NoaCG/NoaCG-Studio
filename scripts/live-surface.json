@@ -66,7 +66,6 @@
     "control_stage",
     "control_tail",
     "control_tail_seq",
-    "control_typed_follow_ready",
     "documents_show_patch",
     "documents_show_units_set",
     "panel_claim",

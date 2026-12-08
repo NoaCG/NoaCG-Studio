@@ -129,7 +129,7 @@ import { actionArgsOf, nativeOf, readOgrafDeclared, typedReadOnly, typedSendRefu
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
-import { createTypedFollow, holdTabAlone, openTabPage, restoreTab, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
+import { createTypedFollow, holdTabAlone, openTabPage, restoreTab, tabMemory } from '../../control/typedFollow';
 import { getPath, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -230,7 +230,6 @@ import {
   bootMonitorReplay,
   hostedControlHistory,
   hostedControlTail,
-  hostedTypedFollowReady,
   joinPageUrl,
   presenterPageUrl,
   controlPingSeq,
@@ -2135,14 +2134,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    *  envelope with each bound field's value from the newest tree, read by the typed target adapter
    *  (never as text), validated whole; then only while every output this page sees reads it. */
   const typedMemo = useRef(createTypedSendMemo());
-  // The server follows a marked typed command (control/typedFollow.ts, #3085): asked again for each
-  // production this page publishes or opens.
-  const typedServerFollows = useRef(false);
-  useEffect(
-    () => (hostedSlug ? watchServerFollow(hostedTypedFollowReady, (ready) => (typedServerFollows.current = ready)) : void (typedServerFollows.current = false)),
-    [hostedSlug],
-  );
-  const typedSendOf = useCallback(
+  const typedFor = useCallback(
     (cue: ShowCue, graphic: string): TypedSend => {
       const data = session.data.get();
       return typedMemo.current(cue, {
@@ -2156,16 +2148,6 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       });
     },
     [session, declaredOf, id],
-  );
-  const typedFor = useCallback(
-    (cue: ShowCue, graphic: string): TypedSend =>
-      withServerFollow(typedSendOf(cue, graphic), {
-        published: publishedRef.current,
-        serverFollows: typedServerFollows.current,
-        optimistic: !!session.data.get().optimistic,
-        declared: declaredOf(graphic),
-      }),
-    [typedSendOf, session, declaredOf],
   );
   /** The typed values a Take of this cue would carry, for PREVIEW: the same envelope and adapter,
    *  without the outputs' capability, which is no question for a monitor on this page. */

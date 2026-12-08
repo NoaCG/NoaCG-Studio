@@ -376,9 +376,8 @@ A `200` answers with what actually happened:
 A graphic that takes typed data (an imported OGraf graphic) airs text from this door only while
 its cue airs native data. When you write one of its typed fields, the answer adds `"typedOnly"`
 (those fields) and a `"typedNote"`: send the value with `/patch` at the path the field is bound to
-instead. It then airs as typed data, whether or not a production page is open: the server follows
-the cue a page took (migration 0139). On an instance without that migration, the page that took the
-cue does it while it is open, and another page takes over at its next Take or Update of the cue.
+instead. The production page that took the cue puts it on air as typed data, while that page is
+open; another page takes over at its next Take or Update of the cue.
 
 ### Field-label mapping
 

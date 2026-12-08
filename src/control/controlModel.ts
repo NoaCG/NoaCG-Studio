@@ -7,7 +7,7 @@
 import type { AppliedAppearance, PlaceHint } from './cueAdjust';
 import type { SpxField } from '../model/types';
 import type { FieldDescriptor, FieldKind } from '../model/fieldModel';
-import type { TypedActionCall, TypedFollowMark, TypedValues } from '../model/ografTyped';
+import type { TypedActionCall, TypedValues } from '../model/ografTyped';
 import { parseAnimData } from '../blocks/animData';
 import { canonicalPath, deriveMachine, machineControls, walkEntry, type ControlButton } from '../blocks/animMachine';
 import { upgradeControls } from './controlUpgrades';
@@ -802,9 +802,7 @@ export type ControlMessage =
   // `place` (live-publishing spec W1): a Take's preset still to resolve, beside the `appearance` its
   // page's last box gives (control/cueAdjust.ts `PlaceHint`); a receiver that does not know it
   // applies `appearance` as it is.
-  // `follow` (#3085, migration 0139): beside `typed`, the mark that hands the graphic's follow to the
-  // server (control/typedFollow.ts). Renderers never read it.
-  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues; follow?: TypedFollowMark }
+  | { t: 'update'; data: Record<string, string>; appearance?: AppliedAppearance; place?: PlaceHint; typed?: TypedValues }
   // `settled` (obs-scenes OS1a R9) is the output stage's own, never on the wire: a scene link's
   // stage draws its Take settled.
   | { t: 'play'; settled?: true }
