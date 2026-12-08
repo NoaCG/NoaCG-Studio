@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { addToProductionFromFinish } from './_create';
 import { awaitDurableReady, settleDurableWrites } from './_durable';
 import { installDoor } from './_door';
+import { OGRAF_CALLS } from '../src/control/ografHost';
 
 // This file serves documents the app does not boot; they need the door too (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -713,6 +714,5 @@ test('packages in the shapes other OGraf tools write import and play on the outp
   expect(unserved).toEqual([]);
   // The named removal result holds only while the bridge has no dispose call to send.
   expect(MATRIX.removal.result).toMatch(/^frame-removed-without-dispose/);
-  const calls = await page.evaluate(async () => (await __noacgImport('/src/control/ografHost.ts')).OGRAF_CALLS);
-  expect(calls).not.toContain('dispose');
+  expect(OGRAF_CALLS).not.toContain('dispose');
 });
