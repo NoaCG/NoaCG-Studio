@@ -515,7 +515,8 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
    * Bridge's, held where it ended.
    */
   async function playNext(port: number, player: VmixPlayer, take: TakeIdentity, link: VmixLink): Promise<void> {
-    const sequence = take.sequence!;
+    const sequence = take.sequence;
+    if (!sequence) return;
     const index = sequence.index + 1 < sequence.entries.length ? sequence.index + 1 : 0;
     const entry = sequence.entries[index];
     const title = VMIX_PLAYER_TITLE[player];
@@ -537,8 +538,11 @@ export function createVmixPlayers(media: VmixMedia, options: { turn?: VmixTurn; 
     } catch (error) {
       result = failure('uncertain', error instanceof Error ? error.message : String(error));
     }
-    if (result.ok) return log(title + ': Play next played ' + entry.item.name + '.');
     const now = saved.take;
+    // A verb that arrived while the switch ran ended Play next on the take it found (`endPlayNext`,
+    // outside this turn): the file the switch started ends by its own ending, and nothing follows it.
+    if (!take.sequence && now && now !== take) endSequence(now);
+    if (result.ok) return log(title + ': Play next played ' + entry.item.name + '.');
     if (now !== take) {
       // The next file was seen playing: it is this Bridge's take, and holds at its end.
       if (now) endSequence(now);

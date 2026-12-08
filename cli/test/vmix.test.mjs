@@ -3845,3 +3845,30 @@ test('vMix Play next stops with any timing that stops, so no file follows and no
   await f.advance(12_000);
   assert.deepEqual(f.sent(), []);
 });
+
+test('vMix Play next cancelled while a switch is under way does not come back on the next file', async t => {
+  let cancel;
+  let pending;
+  const f = await playNextFixture(t, {
+    afterFunction(name) {
+      if (!cancel || name !== 'ListAdd') return false;
+      // The operator's verb arrives while the switch to clip B is mid-way: it ends Play next at once
+      // and waits for the port's turn.
+      pending = cancel();
+      cancel = undefined;
+      return false;
+    },
+  });
+  const entries = [seqEntry('clip A.mp4'), seqEntry('clip B.mp4')];
+  assert.equal((await playNext(f, entries, { loop: true })).ok, true);
+  f.sent();
+  cancel = () => f.adapter.act(f.target, { verb: 'ending', slot: f.player(), item: entries[0].item, playback: { end: 'hold' } });
+  await f.advance(10_000);
+  assert.deepEqual(f.sent().slice(0, SWITCH.length), SWITCH);
+  await pending;
+  f.sent();
+  assert.equal((await f.state()).sequence, undefined);
+  // Clip B ends by Hold: clip A does not follow it.
+  await f.advance(10_000);
+  assert.deepEqual(f.sent(), []);
+});
