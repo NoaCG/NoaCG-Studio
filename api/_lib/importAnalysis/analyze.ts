@@ -13,7 +13,7 @@
 import { bearerToken, ipHash, json, methodGuard, readJson } from '../http.js';
 import { verifyUser } from '../auth.js';
 import { managedAiKey } from '../aiCredentials.js';
-import { executeGatewayRequest, GatewayError, usageCostUsd, withTokenCost, worstAttemptCostUsd } from '../aiGateway.js';
+import { executeGatewayRequest, GatewayError, storedFailureReason, usageCostUsd, withTokenCost, worstAttemptCostUsd } from '../aiGateway.js';
 import { liteError } from '../aiLiteHttp.js';
 import {
   importAnalysisPolicy,
@@ -237,7 +237,7 @@ export default {
       };
       return json(response);
     } catch (error) {
-      await failRecord(record, error instanceof GatewayError ? error.code : 'internal', accounted,
+      await failRecord(record, error instanceof GatewayError ? storedFailureReason(error) : 'internal', accounted,
         usageCostUsd(error instanceof GatewayError ? error.servedUsage : undefined));
       if (error instanceof GatewayError) {
         if (error.code === 'rate_limited' || error.code === 'unavailable' || error.code === 'timeout') {

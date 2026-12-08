@@ -6,6 +6,7 @@ import {
   GATEWAY_TAG_WRITE_USD,
   gatewayRequestFeeUsd,
   GatewayError,
+  storedFailureReason,
   usageCostUsd,
   validateGatewayBody,
   withRequestFee,
@@ -185,6 +186,27 @@ test('a model the account cannot call is reported as that, not as a bare rejecti
   assert.match(failed.message, /not available on this account/);
   // Not retryable: a second attempt on the same id fails identically and only spends time.
   assert.equal(failed.retryable, false);
+});
+
+test('a stored provider refusal says which HTTP status it was, and nothing else changes', async () => {
+  const refused = async (status: number) => executeGatewayRequest(body('vercel', 'vendor/model'), {
+    keyFor,
+    fetchImpl: async () => new Response(JSON.stringify({ error: { message: 'secret words from the provider' } }), { status }),
+  }).then(() => null, (error: unknown) => error as GatewayError);
+
+  for (const status of [400, 401, 403, 404]) {
+    const failed = await refused(status);
+    assert.ok(failed);
+    // What the client and the retry policy read stays the same code.
+    assert.equal(failed.code, 'provider_rejected');
+    assert.equal(storedFailureReason(failed), `provider_rejected:${status}`);
+  }
+  // A code that already says what happened is stored as it is.
+  const busy = await refused(429);
+  assert.ok(busy);
+  assert.equal(storedFailureReason(busy), 'rate_limited');
+  // A failure that was never the provider's answer has no status to add.
+  assert.equal(storedFailureReason(new GatewayError('provider_rejected', 'x', 502, false)), 'provider_rejected');
 });
 
 test('sends the managed gateway routing policy and normalizes the answer', async () => {
