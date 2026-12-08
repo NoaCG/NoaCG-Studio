@@ -129,6 +129,10 @@ test('a mixed rundown takes a foreign package on a real output: per-child outcom
   // THE OUTPUT mounts both packages from the server, behind the boundary.
   const output = await context.newPage();
   await output.goto(`/output?production=${encodeURIComponent(row!.output_slug)}`);
+  // The output's own report comes first: a package it could not mount reports `unmounted` and why
+  // ("its package could not be reached"), which a failure here prints; the frame wait below would
+  // only say nothing appeared.
+  await expect.poll(() => reported(showId, 'Board'), { message: 'the output\'s report: Board\'s package mounted and answered its load()', timeout: 30_000 }).toMatchObject({ call: 'mount', status: 'done' });
   const boardFrame = output.locator('iframe[data-ograf="foreign"][title="Board"]');
   await expect(boardFrame).toHaveAttribute('sandbox', 'allow-scripts', { timeout: 30_000 });
   await expect(output.locator('iframe[data-ograf="foreign"][title="Poll"]')).toHaveCount(1);
@@ -274,6 +278,9 @@ test('a foreign package comes back from an output reload as far as its answers p
 
   const output = await context.newPage();
   await output.goto(`/output?production=${encodeURIComponent(row!.output_slug)}`);
+  // The output's own report first, as in the first test: a failure prints why the package is not
+  // mounted, where the frame waits below would only time out.
+  await expect.poll(() => reported(showId, 'Board'), { message: 'the output\'s report: Board\'s package mounted and answered its load()', timeout: 30_000 }).toMatchObject({ call: 'mount', status: 'done' });
   const boardFrame = output.locator('iframe[data-ograf="foreign"][title="Board"]');
   const board = output.frameLocator('iframe[title="Board"]').locator('.card');
   await expect(board).toHaveAttribute('data-on', 'false', { timeout: 30_000 });

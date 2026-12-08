@@ -118,7 +118,7 @@ test.describe('a font host on the output', () => {
 
     // The Take issued as the output opened is on air within the bound: the cap after the frame
     // was parsed, plus the time it took to parse.
-    await expect.poll(() => covered(page), { timeout: 8_000 }).toBeGreaterThan(0);
+    await expect.poll(() => covered(page), { message: 'a graphic covers the frame while its font host never answers', timeout: 8_000 }).toBeGreaterThan(0);
     const airedAt = await sinceOpen(page);
     expect(airedAt, 'ms from opening to the first graphic on air').toBeLessThan(6_000);
     expect(hung.length, 'the frames did ask for their fonts').toBeGreaterThan(0);
@@ -126,7 +126,7 @@ test.describe('a font host on the output', () => {
     // A Take on the second graphic now runs at once, like on a healthy output.
     const before = await covered(page);
     await page.evaluate(() => (window as unknown as { __stage: { apply(g: string, m: unknown): void } }).__stage.apply('lt1', { t: 'play' }));
-    await expect.poll(() => covered(page), { timeout: 3_000 }).toBeGreaterThan(before);
+    await expect.poll(() => covered(page), { message: 'the second Take adds a graphic at once, font or no font', timeout: 3_000 }).toBeGreaterThan(before);
 
     // Both frames report what holds them, which is what the output's debug line prints.
     // One entry per graphic, in the order the frames reported.
@@ -156,7 +156,7 @@ test.describe('a font host on the output', () => {
       await route.fulfill({ response: await route.fetch() });
     });
     await openOutput(page);
-    await expect.poll(() => covered(page), { timeout: 8_000 }).toBeGreaterThan(0);
+    await expect.poll(() => covered(page), { message: 'a graphic covers the frame once its slow font arrives', timeout: 8_000 }).toBeGreaterThan(0);
     // The moment it aired, its font was already in place: no fallback text on air.
     expect(await loadedFaces(page, 'lt0')).toContain('Inter');
     expect(await line(page)).toBeNull();

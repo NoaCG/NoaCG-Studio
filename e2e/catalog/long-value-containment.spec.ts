@@ -48,9 +48,11 @@ import { ONLY_CATEGORIES, ONLY_DESIGNS, SCOPE_NOTE, categoryOutOfScope } from '.
 // both settled in the commit that added this file. The stricter claim was the affordable one all
 // along; the lax one was unfalsifiable.
 //
-// MUTATION-TESTED, which is the only reason to believe the paragraph above. Removing lt63's
-// trailing reserve turns this red naming lt63; with it in place, and with the whole category
-// driven, it is green.
+// MUTATION-TESTED, which is the only reason to believe the paragraph above. Setting lt63's
+// trailing padding to 0 turns this red naming lt63, with its text ending at x=1852: off the safe
+// area, still on the frame, so a frame threshold would have passed it. With the padding in place,
+// and with the whole category driven, it is green. (The earlier claim here, that removing the
+// trailing 8px reserve alone turns it red, stopped holding; #2141.)
 
 /** The horizontal safe inset, as `zoneDecls` computes it (shared/base.ts): 6.25% a side. */
 const SAFE_X = 0.0625;

@@ -179,7 +179,9 @@ Reported, not counted as passes:
   `long-value-containment` gate passes, scoped to lt63 with either edit alone or both, and unscoped
   with both. The spec header still says "Removing
   lt63's trailing reserve turns this red naming lt63"; on today's code it does not, so that
-  mutation claim is stale. Filed in #1921. F9 uses a realistic fault instead.
+  mutation claim is stale. Filed in #1921. F9 uses a realistic fault instead. The header now
+  names a mutation that fails today (#2141): lt63's trailing padding set to 0 fails the unscoped
+  gate naming lt63 (text 120,904 -> 1852,946, inside the frame, past the safe edge at 1800).
 
 ## 7. Boundaries not proved here (acceptance b)
 
@@ -226,7 +228,7 @@ Reported, not counted as passes:
 - Previous verified main: `c2ca020a7670ac6a7f2e99150aec9a5108d1e6c6` (ci10 merge, #1918).
 - Revert: `git revert -m 1 <this PR's merge commit>`, landed through `/queue-merge`. The revert
   changes selector code too, so it is itself an audit reset.
-- Decisions: start from the recorded defects (seven of nine faults are replays); fix the CORE
+- Decisions: start from the recorded defects (seven of ten faults are replays); fix the CORE
   mapping gap here because the fault exposed it and the correction only widens a plan; inject the
   tenancy fault in the local database rather than a migration file, so no fault ever sits on the
   branch.
