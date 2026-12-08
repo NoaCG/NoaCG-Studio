@@ -7,6 +7,11 @@
       "count": 1,
       "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/43583442187"
     },
+    "e2e/docs.spec.ts": {
+      "since": "2026-12-08",
+      "count": 3,
+      "run": "https://github.com/NoaCG/NoaCG-Studio/actions/runs/48071543054"
+    },
     "e2e/editor-canvas-short-height.spec.ts": {
       "since": "2026-12-08",
       "count": 3,
@@ -118,10 +123,6 @@
     "e2e/cross-tab.spec.ts": {
       "count": 1,
       "last": "2026-10-03"
-    },
-    "e2e/docs.spec.ts": {
-      "count": 2,
-      "last": "2026-12-07"
     },
     "e2e/editor-arrangement.spec.ts": {
       "count": 5,
