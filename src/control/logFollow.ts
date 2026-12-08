@@ -125,6 +125,10 @@ export function createLogFollower<R extends { id: number }>(opts: {
   /** A walk read the log to its end: every row up to the head as that read saw it is applied. A
    *  walk that failed or stopped at the page ceiling does not call it (#1698). */
   onLevel?: () => void;
+  /** A rejoin's edge (true, at each one), and later the level of a walk that re-read the window
+   *  behind the cursor and started after the latest edge, normally that rejoin's own walk (false).
+   *  Until then the rows the channel missed may still be on their way (#3292). */
+  onRejoin?: (rejoining: boolean) => void;
   /** Only a walk that actually applies new historical rows enters replay. */
   onReplay?: (replaying: boolean) => void;
   /** A gap outlived the reorder window and sent the follow to the tail (counted by the output). */
@@ -183,7 +187,13 @@ export function createLogFollower<R extends { id: number }>(opts: {
   // runaway guard, not a design limit.
   // Counted rather than a boolean, because the 30 s poll and a hole recovery can overlap.
   let walks = 0;
+  /** Rejoin edges so far, and whether the latest one's walk has yet to level. */
+  let rejoins = 0;
+  let rejoinPending = false;
   const refill = async (from: 'behind' | 'ahead') => {
+    // A walk that started before the latest rejoin edge may have read the log before the rows the
+    // channel missed were there: its level says nothing about them (#3292).
+    const edge = rejoins;
     walks += 1;
     if (walks === 1) opts.onWalk?.(true);
     try {
@@ -194,6 +204,11 @@ export function createLogFollower<R extends { id: number }>(opts: {
         if (rows === null) return;
         rows.forEach((row) => apply(row, true));
         if (rows.length < CONTROL_TAIL_PAGE) {
+          // Before `onLevel`, so a level callback that throws cannot leave the rejoin open.
+          if (from === 'behind' && rejoinPending && edge === rejoins) {
+            rejoinPending = false;
+            opts.onRejoin?.(false);
+          }
           opts.onLevel?.();
           return;
         }
@@ -272,6 +287,9 @@ export function createLogFollower<R extends { id: number }>(opts: {
         void refill('behind');
         return;
       }
+      rejoins += 1;
+      rejoinPending = true;
+      opts.onRejoin?.(true);
       rejoinTimer ??= setTimeout(() => {
         rejoinTimer = null;
         void refill('behind');
@@ -288,6 +306,7 @@ export function createLogFollower<R extends { id: number }>(opts: {
       if (holeTimer) clearTimeout(holeTimer);
       if (rejoinTimer) clearTimeout(rejoinTimer);
       holeTimer = rejoinTimer = null;
+      rejoinPending = false;
       held.clear();
       walks = 0;
     },

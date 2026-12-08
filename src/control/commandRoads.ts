@@ -229,7 +229,8 @@ export function createAppliedOnce(): AppliedOnce {
 // claimed, could not put it right. So the boot holds the fast road for its production
 // (./sessionWire.ts), as `recovering` does during a follow's walk (./hostedControl.ts): the press
 // takes the durable road, and once its row has landed the boot reads the rows after the resolve into
-// the page, in log order, its own last. Kept here rather than in hostedControl.ts so a Node test
+// the page, in log order, its own last. A rejoin on the id road holds it the same way until its walk
+// has levelled (#3292); its follow is live, so its `landed` reads nothing. Kept here rather than in hostedControl.ts so a Node test
 // drives the same registry the send reads.
 
 /** Per production, each boot's "a held press landed". */
@@ -248,7 +249,8 @@ export function holdFastRoad(showId: string, landed: () => void): () => void {
   };
 }
 
-/** Whether a booting page holds this production's fast road. */
+/** Whether a booting page holds this production's fast road, or a page whose log channel joined
+ *  again and has not yet read what it missed (./sessionWire.ts, #3292). */
 export function fastRoadHeld(showId: string): boolean {
   return bootHolds.has(showId);
 }
