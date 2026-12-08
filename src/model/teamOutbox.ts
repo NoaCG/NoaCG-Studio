@@ -152,7 +152,16 @@ function keep(owner: string, id: string, edit: PendingTeamEdit): Promise<'tabs' 
   const settled = change(owner, (box) => {
     if (from !== undefined && from !== TAB) {
       const inTabs = box.tabs?.[id]?.[from] !== undefined;
-      const inSlot = box.edits[id] !== undefined && (box.edits[id].tab ?? '') === from;
+      const slot = box.edits[id];
+      const named = slot !== undefined && (slot.tab ?? '') === from;
+      // An older build still open writes its newer revisions into the slot under the same name, so
+      // the slot is taken only while it still holds the edit read (#3321). Holding another, it is
+      // left for that build to send or a later read to take, and this tab does not hold the edit.
+      const inSlot = named && slot.token === edit.token && JSON.stringify(slot.local) === JSON.stringify(edit.local);
+      if (named && !inSlot && !inTabs) {
+        held = null;
+        return false;
+      }
       // Seen in this tab's copy but gone when the write lands: another tab took it over first,
       // so it is that tab's to send, and this tab keeps no copy for a later tab to send again.
       if (seen === undefined) seen = inTabs || inSlot;

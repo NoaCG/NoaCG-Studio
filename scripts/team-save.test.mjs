@@ -1521,6 +1521,36 @@ test('an edit taken over from the older builds\' slot is given back to that slot
   assert.equal(stored.tabs.show, undefined, 'and this tab keeps no copy');
 });
 
+test('a takeover leaves a newer revision an older build wrote into its slot meanwhile, and does not hold it (#3321)', async () => {
+  for (const tabName of ['old-tab', undefined]) {
+    const { store, tab, landAll } = outboxTabs(new Map(), { landLater: 'manual' });
+    const named = tabName ? { tab: tabName } : {};
+    store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Older revision', named) } }));
+    const reader = tab('reader');
+    const held = reader.takeOverTeamEdit('owner', 'show', reader.pendingTeamEdits('owner').show);
+    // The older build writes its next revision into the slot before the takeover lands.
+    store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Newer revision', { token: 't2', ...named }) } }));
+    landAll();
+    assert.equal(await held, null, `not held, so not restored here (${tabName ?? 'no tab'})`);
+    const stored = JSON.parse(store.get('spx-gfx-team-outbox'));
+    assert.equal(stored.edits.show.local.name, 'Newer revision', 'the newer revision stays in the slot');
+    assert.equal(stored.edits.show.token, 't2');
+    assert.equal(stored.tabs?.show, undefined, 'and no older copy is kept to be sent over it');
+  }
+});
+
+test('a takeover of an unchanged slot still moves the edit out of it (#3321)', async () => {
+  const { store, tab, landAll } = outboxTabs(new Map(), { landLater: 'manual' });
+  store.set('spx-gfx-team-outbox', JSON.stringify({ v: 1, owner: 'owner', edits: { show: outboxEdit('Written by an older build', { tab: 'old-tab' }) } }));
+  const reader = tab('reader');
+  const held = reader.takeOverTeamEdit('owner', 'show', reader.pendingTeamEdits('owner').show);
+  landAll();
+  assert.equal(typeof await held, 'function', 'held by this tab');
+  const stored = JSON.parse(store.get('spx-gfx-team-outbox'));
+  assert.equal(stored.edits.show, undefined, 'removed from the slot');
+  assert.equal(stored.tabs.show.reader.local.name, 'Written by an older build');
+});
+
 test('a takeover whose write fails leaves the edit where it was, for a later read (#3228)', async () => {
   const { store, tab } = outboxTabs();
   tab('closed').retainTeamEdit('owner', 'show', outboxEdit('Left behind'));
