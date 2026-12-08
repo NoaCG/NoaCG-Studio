@@ -80,17 +80,19 @@ const TEXT = new Set(['textfield', 'textarea']);
 const IMAGE = 'filelist';
 
 /** A test picture for a brief's `bright:` or `dark:` logo: a crest on a transparent ground. */
+const svgDataUri = (svg: string) => `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+
 export function fixtureLogo(polarity: 'bright' | 'dark'): string {
   const [fill, line] = polarity === 'bright' ? ['#ffffff', '#e4e4e4'] : ['#0b1f3a', '#141414'];
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><path d="M200 20 L360 80 V200 C360 300 290 360 200 385 C110 360 40 300 40 200 V80 Z" fill="${fill}" stroke="${line}" stroke-width="14"/><circle cx="200" cy="190" r="70" fill="none" stroke="${line}" stroke-width="14"/></svg>`;
-  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+  return svgDataUri(svg);
 }
 
 /** A stand-in photo for an image field nobody filled: a mid-tone square with a dark head and
  *  shoulders and a light rim, so it reads on the video ground and the light one alike. */
 export function fixturePhoto(): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect width="400" height="400" fill="#7d8fa6"/><circle cx="200" cy="160" r="78" fill="#1d2633"/><path d="M60 400 C70 290 130 250 200 250 C270 250 330 290 340 400 Z" fill="#1d2633"/><rect x="6" y="6" width="388" height="388" fill="none" stroke="#f2f4f7" stroke-width="12"/></svg>`;
-  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+  return svgDataUri(svg);
 }
 
 /** A filelist field that holds a picture: no extension named, or an image one. A filelist can

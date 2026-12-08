@@ -13,7 +13,9 @@ import { isEmptyDir, unzipTo } from '../workspace.js';
 // contract teaches it (references/contract.md §5b), so the scaffold declares it too.
 const KINDS = new Set(['text', 'lines', 'number', 'color', 'select', 'toggle', 'image', 'hidden']);
 
-/** `"Artist:text=Anna,Progress:number=42,Mood:select=calm|loud"` -> field specs. */
+/** One item: `Label`, `:kind`, `=value`, the last two optional. */
+const FIELD_ITEM = /^([^:=]+)(?::([a-z]+))?(?:=(.*))?$/;
+
 /** The items of a field list: split at each comma that is not written `\,`, so a value can hold
  *  one ("Role:text=Economist\, Northfield University"). */
 function fieldItems(spec: string): string[] {
@@ -31,19 +33,21 @@ export function fieldListNotes(spec: string): string[] {
   const items = fieldItems(spec);
   const notes: string[] = [];
   for (let i = 1; i < items.length; i++) {
-    const prev = /^([^:=]+)(?::[a-z]+)?=(.*)$/.exec(items[i - 1]);
-    if (!prev || /[:=]/.test(items[i])) continue;
+    const prev = FIELD_ITEM.exec(items[i - 1]);
+    const item = FIELD_ITEM.exec(items[i]);
+    if (prev?.[3] === undefined || !item || item[2] !== undefined || item[3] !== undefined) continue;
     notes.push(
-      `"${items[i]}" is a new text field. If it belongs to ${prev[1].trim()}'s value ("${prev[2]}, ${items[i]}"), write the comma as \\, in --fields.`,
+      `"${items[i]}" is a new text field. If it belongs to ${prev[1].trim()}'s value ("${prev[3]}, ${items[i]}"), write the comma as \\, in --fields.`,
     );
   }
   return notes;
 }
 
+/** `"Artist:text=Anna,Progress:number=42,Mood:select=calm|loud"` -> field specs. */
 export function parseFieldList(spec: string): NeutralFieldSpec[] {
   return fieldItems(spec)
     .map((item) => {
-      const m = /^([^:=]+)(?::([a-z]+))?(?:=(.*))?$/.exec(item);
+      const m = FIELD_ITEM.exec(item);
       if (!m) throw new UsageError(`--fields: cannot read "${item}" (expected Label:kind[=value]).`);
       const label = m[1].trim();
       const kind = (m[2] ?? 'text').trim();

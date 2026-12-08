@@ -105,12 +105,15 @@ export const BUSY_PLATE = [
 
 const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
 
+/** The named grounds: `--background video|light|busy`, and the grounds `noacg coverage` shoots on. */
+export const GROUND_PLATES = { video: VIDEO_PLATE, light: LIGHT_PLATE, busy: BUSY_PLATE } as const;
+
 /** A ground with no see-through part, so a frame over it has no alpha a JPEG would flatten: the
  *  plate, the checker, a JPEG still, or a colour written without alpha. A PNG or WebP still, or a
  *  colour that may carry alpha, is not assumed opaque. */
 function opaqueGround(background: string | null | undefined): boolean {
   if (!background) return false;
-  if ([VIDEO_PLATE, CHECKER, LIGHT_PLATE, BUSY_PLATE].includes(background) || background.startsWith('url("data:image/jpeg')) return true;
+  if ([CHECKER, ...Object.values(GROUND_PLATES)].includes(background) || background.startsWith('url("data:image/jpeg')) return true;
   if (background.startsWith('url(')) return false;
   return !/transparent|rgba|hsla|\/|^#([0-9a-f]{4}|[0-9a-f]{8})$/i.test(background.trim());
 }
@@ -121,10 +124,7 @@ export async function resolveBackground(spec: string | undefined, arg = TERMINAL
   const s = (spec ?? '').trim();
   if (!s || s === 'transparent' || s === 'none') return null;
   if (s === 'checker') return CHECKER;
-  if (s === 'video') return VIDEO_PLATE;
-  // The other grounds `noacg coverage` names its frames by, so a frame seen there can be shot again.
-  if (s === 'light') return LIGHT_PLATE;
-  if (s === 'busy') return BUSY_PLATE;
+  if (Object.hasOwn(GROUND_PLATES, s)) return GROUND_PLATES[s as keyof typeof GROUND_PLATES];
   const type = IMAGE_TYPES[path.extname(s).toLowerCase()];
   if (type) {
     const bytes = await fs.readFile(path.resolve(s)).catch(() => null);

@@ -15,10 +15,10 @@ import { coveragePlan, frameFile, LATER_MS, settlesOwnState, STRIP_MS, stripFile
 import { sourceDigest } from '../digest.js';
 import { earlierFrames, REVIEW_FILE, reviewFor, type SameFrame } from '../review.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
-import { BUSY_PLATE, changedShare, composeStrip, LIGHT_PLATE, mimeTypeOf, momentLabel, safe, shoot, shootSequence, VIDEO_PLATE, type FrameOp, type SequenceShot } from '../screenshot.js';
+import { changedShare, composeStrip, GROUND_PLATES, mimeTypeOf, momentLabel, safe, shoot, shootSequence, type FrameOp, type SequenceShot } from '../screenshot.js';
 import { markFramesDir, readPackageInput } from '../workspace.js';
 
-const PLATES: Record<Ground, string> = { video: VIDEO_PLATE, light: LIGHT_PLATE, busy: BUSY_PLATE };
+const PLATES: Record<Ground, string> = GROUND_PLATES;
 /** Renders at once: each is a page of its own, and four is what `validate --screenshots` runs. */
 const PARALLEL = 4;
 /** Below this share of changed pixels, a press drew nothing: about 40 pixels of a full-HD frame.
@@ -86,7 +86,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const failures: string[] = [];
     const results = new Map<string, SequenceShot>();
 
-    const offImage = await shoot(bridge.bench, bridge.origin, offHtml, undefined, { ...size, background: VIDEO_PLATE, compact: true });
+    const offImage = await shoot(bridge.bench, bridge.origin, offHtml, undefined, { ...size, background: GROUND_PLATES.video, compact: true });
     const offFile = `off.${extOf(offImage)}`;
     await fs.writeFile(path.join(dir, offFile), offImage);
     frames.push({ file: offFile, render: 'off', values: 'none', ground: 'video', state: 'off, before the Take', atMs: 0, ops: [], machine: null });
