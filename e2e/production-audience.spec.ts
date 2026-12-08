@@ -2225,3 +2225,43 @@ test('the room votes: the Audience tab says how phones join, a phone votes, and 
   await expect.poll(bar(1), { timeout: 10_000 }).toBe(560);
   await expect.poll(bar(2)).toBe(0);
 });
+
+test('a vote reads real data: its Options field bound to the production data moves the bars, with no audience round (#785)', async ({ page }) => {
+  // Another system (the data API, a Sheet, or the Data tab by hand) can drive a vote board: its
+  // Options field takes one "Label | count" line per option, and a list in the tree joins into
+  // exactly that. A bound field overlays the cue on Take and follows the tree on air.
+  test.setTimeout(120_000);
+  await page.goto('/app');
+  await dropSvg(page, POLL_SVG);
+  await expect(page.getByTestId('map-svg-behaviour-kind')).toHaveValue('poll');
+  await intoProduction(page, 'Data vote', 'Results desk');
+  await settleDurableWrites(page);
+  const options = await page.evaluate(async () => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const show = loadShows().find((s) => s.name === 'Results desk')!;
+    return show.graphics.find((g) => g.name === 'Data vote')!.template.fields!.find((f) => f.title === 'Options')!.field;
+  });
+
+  const data = await openWorkspace(page, 'data');
+  if (!(await data.getByTestId('data-advanced').evaluate((d) => (d as HTMLDetailsElement).open))) await data.getByTestId('data-advanced-toggle').click();
+  await data.getByTestId('data-new-path').fill('poll.options');
+  await data.getByTestId('data-new-value').fill('["Trains | 3", "Rents | 1"]');
+  await data.getByTestId('data-add').click();
+  await expect(data.getByTestId('data-row-poll.options')).toBeVisible();
+  await data.getByTestId(`bind-Data vote-${options}`).fill('poll.options');
+  await expect(data.getByTestId(`bind-value-Data vote-${options}`)).toContainText('Trains | 3');
+  await settleDurableWrites(data);
+
+  await page.getByTestId('verb-take').click();
+  const air = page.frameLocator('[data-testid="program-stage"] iframe[title="Data vote"]');
+  const bar = (n: number) => async () => Math.round(Number(await air.locator(`[data-noacg-role~="bar/${n}"]`).getAttribute('width')));
+  await expect(air.locator('[data-noacg-role~="option/1"]')).toHaveText('Trains');
+  await expect.poll(bar(1), { timeout: 10_000 }).toBe(420);
+  await expect.poll(bar(2)).toBe(140);
+
+  // The data moves; the bars on air follow without another Take.
+  await data.getByTestId('data-value-poll.options').fill('Trains | 1\nRents | 3');
+  await data.getByTestId('data-value-poll.options').blur();
+  await expect.poll(bar(1), { timeout: 10_000 }).toBe(140);
+  await expect.poll(bar(2)).toBe(420);
+});
