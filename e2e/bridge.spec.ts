@@ -18,9 +18,9 @@
 // test that pins the wording would otherwise only ever run at night.
 // covers: src/blocks/animationRegion.ts
 //
-// The contract's §5e behaviour patterns run here from their fixture. A contract edit selects no spec
-// (every .md is prose to the selector); cli/test/unit.test.mjs fails until the fixture matches it,
-// and the fixture's change selects this file.
+// The contract's §5e behaviour patterns run here from their fixture's parts. A contract edit selects
+// no spec (every .md is prose to the selector); cli/test/unit.test.mjs fails until the parts match
+// it, and the parts' change selects this file.
 // covers: cli/test/fixtures/contract-5e/**
 
 import { test, expect, type Page } from '@playwright/test';
@@ -494,23 +494,54 @@ test('the operator surface of a scaffold is derived from its fields and machine'
 
 // CONTRACT §5e, RUN. The contract says each of its five behaviour patterns "ran in one package that
 // validates clean (0 errors, 0 warnings, the bench walking every arrow) and was then driven press by
-// press". That package is cli/test/fixtures/contract-5e, and cli/test/unit.test.mjs holds the
-// contract's code blocks to it line for line. This test is the other half: the validator passes it
-// with the bench on, and each pattern does in a browser what the contract says it does.
+// press". cli/test/fixtures/contract-5e holds that package's hand-written parts, and
+// cli/test/unit.test.mjs holds the contract's code blocks to them line for line. This test builds
+// the package the way an agent would - a fresh typeless scaffold with the parts written in, so the
+// generated runtime is always today's - then the validator passes it with the bench on, and each
+// pattern does in a browser what the contract says it does.
 test('the contract §5e behaviour patterns validate clean and behave as the contract says (#770)', async ({ page }) => {
   test.setTimeout(90_000);
-  const dir = new URL('../cli/test/fixtures/contract-5e/', import.meta.url);
-  const zip = new JSZip();
-  for (const file of ['behaviour_patterns.html', 'css/template.css', 'js/template.js']) zip.file(file, readFileSync(new URL(file, dir), 'utf8'));
-  const base64 = await zip.generateAsync({ type: 'base64' });
+  const read = (file: string) => readFileSync(new URL(`../cli/test/fixtures/contract-5e/${file}`, import.meta.url), 'utf8');
+  const parts = { html: read('parts.html'), css: read('parts.css'), js: read('parts.js'), anim: JSON.parse(read('machine.json')) };
 
   await toBridge(page);
-  const checked = await page.evaluate(async (b64) => {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const checked = await page.evaluate(async (p) => {
     const b = window.noacgBridge;
-    const template = (await b.readPackage(bytes, 'behaviour_patterns.zip')).imported!.template;
+    // `noacg scaffold --fields "Title:text=Match point,Place:text=,Points:number=0,Seconds:hidden=30,Result word:hidden=FINAL"`
+    const { template: scaffold } = await b.scaffold({
+      name: 'Behaviour patterns',
+      fields: [
+        { label: 'Title', kind: 'text', value: 'Match point' },
+        { label: 'Place', kind: 'text', value: '' },
+        { label: 'Points', kind: 'number', value: '0' },
+        { label: 'Seconds', kind: 'hidden', value: '30' },
+        { label: 'Result word', kind: 'hidden', value: 'FINAL' },
+      ],
+    });
+    const swap = (text: string, from: string | RegExp, to: string) => {
+      const out = text.replace(from, () => to);
+      if (out === text) throw new Error(`the scaffold no longer has ${String(from)}`);
+      return out;
+    };
+    // The markup: the scaffold's graphic root, from its opening tag to the close after the last holder.
+    const open = scaffold.html.lastIndexOf('\n', scaffold.html.indexOf('<div class="graphic">')) + 1;
+    const close = scaffold.html.indexOf('</div>', scaffold.html.indexOf('FINAL</div>') + 'FINAL</div>'.length) + '</div>\n'.length;
+    if (open <= 0 || close <= open) throw new Error('the scaffold no longer has its graphic root');
+    const html = scaffold.html.slice(0, open) + p.html + scaffold.html.slice(close);
+    const css = swap(scaffold.css, '.graphic-logo {', `${p.css}.graphic-logo {`);
+    // The runtime: update() ends by collapsing and repainting, the parts go after the marked
+    // region, and the machine and the two lifecycle calls go into the animation data.
+    let js = swap(scaffold.js, /(if \(typeof fitPlacedText === 'function'\) fitPlacedText\(\);\n)\}/, "$1  collapseEmptyLines();\n  paintResultWord();\n}");
+    const at = /var NOACG_ANIM = (\{[\s\S]*?\n\});\n/.exec(js);
+    if (!at) throw new Error('the scaffold no longer has a NOACG_ANIM block');
+    const anim = JSON.parse(at[1]);
+    anim.steps[0].calls = p.anim.enterCalls;
+    anim.steps[anim.steps.length - 1].calls = p.anim.outCalls;
+    anim.machine = p.anim.machine;
+    js = `${js.slice(0, at.index)}var NOACG_ANIM = ${JSON.stringify(anim, null, 2)};\n${js.slice(at.index + at[0].length)}`;
+    js = `${js.replace(/\n*$/, '\n\n')}${p.js}`;
+    const template = b.normalize({ ...scaffold, html, css, js }).template;
+
     const v = await b.validate(template, { bench: true });
     const i = b.inspect({ template }) as { buttons: { event: string; adjust?: Record<string, number> }[] };
     // The run: the composed document in a frame on this page, driven through its own globals.
@@ -529,7 +560,7 @@ test('the contract §5e behaviour patterns validate clean and behave as the cont
       readiness: v.readiness.filter((r) => r.state !== 'pass').map((r) => `${r.id}: ${r.state}`),
       goal: i.buttons.find((button) => button.event === 'goal')?.adjust,
     };
-  }, base64);
+  }, parts);
   expect(checked.errors).toEqual([]);
   expect(checked.warnings).toEqual([]);
   expect(checked.benchSkipped).toBeNull();
