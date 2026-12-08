@@ -45,9 +45,9 @@ function refresh(page: Page, to: Switch) {
     const held = new Promise<void>(resolve => { release = resolve; });
     const wrote = { rundowns: 0, notes: [] as string[] };
     const state = {
-      rangeIds: [], setRangeIds: none, rangeEnd: null, setRangeEnd: none, clip: null, setClip: none, pendingClip: { current: null },
-      rundownNote: null, setRundownNote: (note: string | null) => { if (note) wrote.notes.push(note); }, rundownFeedback: { current: null },
-      refreshingRundown: false, setRefreshingRundown: none, refreshingId: { current: null as string | null }, pageOwner: { current: { id: 'p1', userId: owner as string | undefined } },
+      clip: null, setClip: none, pendingClip: { current: null }, rangeEnd: null, setRangeIds: none, setRangeEnd: none, setRefreshingRundown: none,
+      setRundownNote: (note: string | null) => { if (note) wrote.notes.push(note); },
+      refreshingId: { current: null as string | null }, pageOwner: { current: { id: 'p1', userId: owner as string | undefined } },
     };
     const io = {
       id: 'p1', show: { id: 'p1', name: 'P1', graphics: [], cues: [] }, setShows: () => { wrote.rundowns++; }, setNote: none, setDraft: none,
@@ -88,9 +88,8 @@ test('an authoring write lands the cue being typed before its history entry, and
       let land = (_ok: boolean) => {};
       const typed = new Promise<boolean>(resolve => { land = resolve; });
       const state = {
-        rangeIds: [], setRangeIds: none, rangeEnd: null, setRangeEnd: none, clip: null, setClip: none, pendingClip: { current: null },
-        rundownNote: null, setRundownNote: none, rundownFeedback: { current: null }, refreshingRundown: false, setRefreshingRundown: none,
-        refreshingId: { current: null }, pageOwner: { current: { id: 'p1', userId: undefined } },
+        clip: null, setClip: none, pendingClip: { current: null }, rangeEnd: null, setRangeIds: none, setRangeEnd: none, setRefreshingRundown: none,
+        setRundownNote: none, refreshingId: { current: null }, pageOwner: { current: { id: 'p1', userId: undefined } },
       };
       const io = {
         id: 'p1', show: { id: 'p1', name: 'P1', graphics: [], cues: [] }, setShows: none, setNote: none, setDraft: none, draftOwner: { current: 'p1' },
@@ -98,7 +97,6 @@ test('an authoring write lands the cue being typed before its history entry, and
         history: { settle: () => Promise.resolve(), write: () => { steps.push('history.write'); return Promise.resolve(true); } },
       };
       const writing = rundownActions(state as never, io as never).writeRundown(() => ({ shows: [], error: null }), 'Move cues');
-      await Promise.resolve();
       land(lands);
       return { steps, saved: await writing };
     };
