@@ -55,7 +55,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
     '../model/teamOutbox': {
       retainTeamEdit: (_owner, _id, edit) => {
         if (retainFails.left > 0) { retainFails.left -= 1; throw new Error('Browser storage is full.'); }
-        retained = edit;
+        retained = { ...edit, tab: 'this-tab' }; // as the real outbox stamps it
       },
       pendingTeamEdits: () => retained ? { show: retained } : {},
       acknowledgeTeamEdit: (_owner, _id, sent) => { if (JSON.stringify(retained?.local) === JSON.stringify(sent)) retained = null; },
@@ -103,6 +103,7 @@ function harness(pending = true, graphics = [], storage = undefined, settle = { 
       }, previous);
     },
     retained: () => retained?.local ?? null,
+    outboxEntry: () => retained,
     /** Another tab of this account wrote its edit to the shared outbox. */
     leaveInOutbox(edit) { retained = edit; },
   };
@@ -1213,4 +1214,18 @@ test('after a reload, an edit the old page owed is restored once the old page le
   assert.equal(h.controller.getTeamState().saving.show, 'pending', 'once it is gone, the edit is restored here, without waiting for a poll');
   assert.equal(h.local().name, 'Owed before the reload');
   assert.ok(waiting().some(t => t.ms <= 600), 'and its save is set to go');
+});
+
+test('a tab that takes over a closed tab\'s edit names it its own at once, so a third tab leaves it (#3092 /so)', async () => {
+  const { h, channels, otherTab, settle } = twoTabs();
+  await settle();
+  const base = h.local();
+  const window = otherTab('window');
+  h.leaveInOutbox({ token: 'base', base, local: { ...base, name: 'Left behind' }, teamId: 'team', updatedBy: 'owner', tab: 'window' });
+  channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
+  window.close();
+  await settle();
+  assert.equal(h.controller.getTeamState().saving.show, 'pending');
+  assert.equal(h.outboxEntry().tab, 'this-tab', 'before its save goes, the outbox names this tab, which a third tab sees open');
+  assert.equal(h.outboxEntry().local.name, 'Left behind');
 });
