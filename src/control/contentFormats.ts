@@ -278,7 +278,10 @@ export function fillList(format: ListFormat, cells: string[][]): ListFill {
     case 'schedule':
       return finish(format, rows.filter((r) => r.length > 0).map((r) => scheduleRow(splitPipes(r, true))));
     case 'credits':
-      return finish(format, rows.map((r, i) => split(r, raw[i]?.length ?? r.length, creditsRow(r, raw[i]?.length ?? r.length))));
+      return finish(format, rows.map((r, i) => {
+        const width = raw[i]?.length ?? r.length;
+        return split(r, width, creditsRow(r, width));
+      }));
     case 'standings':
       return standings(format, rows.filter((r) => r.length > 0).map((r) => splitPipes(r, false)));
   }
