@@ -307,11 +307,76 @@ test.describe(() => {
       await expect(ws.getByTestId('join-name-note')).toContainText(`/j/${again}`, { timeout: 20_000 });
       await expect(relink).toBeVisible();
       await join.getByTestId('join-card-add').click();
-      await expect.poll(joinCues, { timeout: 20_000 }).toEqual([renamed.replace(`/j/${claimed}`, `/j/${again}`)]);
+      const current = renamed.replace(`/j/${claimed}`, `/j/${again}`);
+      await expect.poll(joinCues, { timeout: 20_000 }).toEqual([current]);
       await expect(relink).toHaveCount(0);
       // Typing again clears the verdict: a note left under a different name is about the wrong name.
       await join.getByTestId('join-name-input').fill('another-name');
       await expect(ws.getByTestId('join-name-note')).toHaveCount(0);
+
+      // A SAVED JOIN CARD (svg-template-library AC-4, #2719). With the production's Join card gone,
+      // the picker offers the user's saved one beside the built-ins, under its long translated name
+      // and wrapped to fit. One pick copies it in, linked to the saved design, with one cue that
+      // carries the current link, and the card's own code encodes that link.
+      const savedName = 'Liittymiskortti lauantai-illan finaalilähetykseen, katsojien osallistumislinkki ja QR-koodi';
+      const savedId = await ws.evaluate(
+        async ({ id, name }) => {
+          const { loadShows, removeShowGraphicChecked } = await __noacgImport('/src/model/shows.ts');
+          const { createGraphic } = await __noacgImport('/src/model/library.ts');
+          const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+          const show = loadShows().find((x) => x.id === id)!;
+          const card = show.graphics.find((g) => (g.template.fields ?? []).some((f) => f.title === 'Join link'))!;
+          const { doc, error } = createGraphic({ ...card.template, name }, { name });
+          if (error) throw new Error(error);
+          const removed = removeShowGraphicChecked(id, card.id);
+          if (removed.error) throw new Error(removed.error);
+          const failure = await commitDurableWrites();
+          if (failure) throw new Error(failure);
+          window.dispatchEvent(new Event('spx-data-changed'));
+          await new Promise((resolve) => setTimeout(resolve));
+          return doc.id;
+        },
+        { id: showId, name: savedName },
+      );
+      await expect.poll(joinCues).toEqual([]);
+      await join.getByTestId('join-card-add').click();
+      const picker = join.getByTestId('join-choose');
+      await expect(picker.getByTestId('join-choose-saved')).toHaveText([savedName]);
+      await expect(picker.getByTestId('join-choose-board')).toHaveText(['House Join Card', 'Join QR Code']);
+      const savedPick = picker.getByRole('button', { name: `Join card on ${savedName}, saved design` });
+      const fit = await savedPick.evaluate((b) => {
+        const own = b.getBoundingClientRect();
+        const group = b.closest('.pd-aud-choose-group')!.getBoundingClientRect();
+        return { spill: Math.max(b.scrollWidth - b.clientWidth, own.right - group.right), height: own.height, cancel: b.closest('.pd-aud-choose')!.querySelector('[data-testid="join-choose-cancel"]')!.getBoundingClientRect().height };
+      });
+      expect(fit.spill, 'the long name stays inside the picker').toBeLessThanOrEqual(1);
+      expect(fit.height, 'the long name wraps').toBeGreaterThan(fit.cancel * 1.5);
+      expect(await joinCues(), 'opening the picker adds nothing').toEqual([]);
+      await savedPick.click();
+      await expect(ws.getByTestId('audience-note')).toContainText(`on “${savedName}” has the current link`, { timeout: 20_000 });
+      await expect(picker).toHaveCount(0);
+      await settleDurableWrites(ws);
+      const copies = await ws.evaluate(
+        async ({ id, saved }) => {
+          const { loadShows } = await __noacgImport('/src/model/shows.ts');
+          const show = loadShows().find((x) => x.id === id)!;
+          return show.graphics.filter((g) => g.graphicId === saved).map((g) => ({ name: g.name, cues: (show.cues ?? []).filter((c) => c.sourceId === g.id).map((c) => c.label) }));
+        },
+        { id: showId, saved: savedId },
+      );
+      expect(copies, 'one copy, linked to the saved design, with one cue').toEqual([{ name: savedName, cues: [expect.any(String)] }]);
+      expect(await joinCues()).toEqual([current]);
+      await expect(join.getByTestId('join-link')).toHaveText(current);
+      expect(await reader.read(await join.getByTestId('join-qr').screenshot()), 'the QR on screen').toBe(current);
+      // The card itself: its cue on PREVIEW draws the code, read at a size a reader can decode.
+      await page.getByTestId('select-cue').filter({ hasText: copies[0].cues[0] }).first().click();
+      const preview = page.frameLocator('[data-testid="production-preview"] iframe').first();
+      await expect(preview.locator('#audience-join-qr path')).toHaveAttribute('d', /^M/, { timeout: 20_000 });
+      const code = await preview.locator('#audience-join-qr svg').evaluate((svg) => svg.outerHTML);
+      const cardCode = await browser.newPage({ viewport: { width: 500, height: 500 } });
+      await cardCode.setContent(`<body style="margin:0;padding:40px;background:#fff">${code.replace('<svg ', '<svg width="400" height="400" ')}</body>`);
+      expect(await reader.read(await cardCode.screenshot()), 'the code on the picked card').toBe(current);
+      await cardCode.close();
     } finally {
       await reader.close();
     }

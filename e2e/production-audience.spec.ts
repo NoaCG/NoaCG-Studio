@@ -2041,6 +2041,24 @@ test('the studio QR code decodes to the short link, as SVG and as PNG (AC-5)', a
   }
 });
 
+/** A saved design's name as a translation makes it: long, with a long compound word in it. */
+const LONG_NAME = 'Yleisöäänestyksen tulokset ja osallistumismäärät lauantai-illan finaalilähetyksessä, kansainvälisenlaulukilpailunkatsojaäänestys';
+
+/** Every button in an open picker fits inside its group and clips no text; `long` wraps. */
+async function expectPickerFits(picker: Locator, long: Locator): Promise<void> {
+  await expect(long).toBeVisible();
+  const boxes = await picker.getByRole('button').evaluateAll((bs) =>
+    bs.map((b) => {
+      const own = b.getBoundingClientRect();
+      const group = (b.closest('.pd-aud-choose-group') ?? b.parentElement!).getBoundingClientRect();
+      return { text: b.textContent, spill: Math.max(b.scrollWidth - b.clientWidth, own.right - group.right, group.left - own.left), height: own.height };
+    }),
+  );
+  for (const box of boxes) expect(box.spill, `"${box.text}" runs past its picker`).toBeLessThanOrEqual(1);
+  const [one] = boxes.filter((b) => b.text === 'Cancel');
+  expect((await long.boundingBox())!.height, 'the long name wraps onto more lines').toBeGreaterThan(one.height * 1.5);
+}
+
 // ── THE TEMPLATE LIBRARY'S AUDIENCE PILOT (docs/work-specs/svg-template-library/spec.md TL1, AC-4
 // and AC-10). The downloadable Vote results and Message templates, imported unchanged and saved
 // from one production, are offered by another production's pickers after its own graphics; a
@@ -2059,6 +2077,13 @@ test('saved Vote results and Message templates are offered in their pickers and 
   await settleDurableWrites(page);
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const showId = await productionFor(page, 'Pilot Night');
+  // The same design saved again under a long translated name, for the picker's wrap check below.
+  await page.evaluate(async (name) => {
+    const { loadGraphics, createGraphic } = await __noacgImport('/src/model/library.ts');
+    const doc = loadGraphics().find((g) => g.name === 'Vote results')!;
+    const { error } = createGraphic(doc.template, { name });
+    if (error) throw new Error(error);
+  }, LONG_NAME);
   const audience = await openWorkspace(page, 'audience');
   const note = audience.getByTestId('audience-note');
   const program = (graphic: string) => page.frameLocator(`[data-testid="program-stage"] iframe[title="${graphic}"]`);
@@ -2084,6 +2109,9 @@ test('saved Vote results and Message templates are offered in their pickers and 
   expect(await results.locator('.pd-aud-choose-group').evaluateAll((gs) => gs.map((g) => g.getAttribute('data-testid')))).toEqual(['result-group-saved', 'result-group-built-in']);
   const names = await results.getByRole('button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label') ?? b.textContent));
   expect(new Set(names).size).toBe(names.length);
+  // A long translated name wraps inside the picker (AC-10, #2719): no button is wider than its
+  // group or clips its own text, and the long one takes more than one line.
+  await expectPickerFits(results, results.getByRole('button', { name: `Results on ${LONG_NAME}, saved design` }));
   const saved = results.getByRole('button', { name: 'Results on Vote results, saved design' });
   await saved.focus();
   await audience.keyboard.press('Enter');
