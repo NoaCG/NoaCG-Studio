@@ -339,9 +339,186 @@ test('the match state groups move independently and refuse illegal moves', async
   expect(result).toMatchObject({
     dataMovedNothing: true,
     score: '3',
-    settled: { clock: 'running', play: 'interval', result: 'final' },
+    // Interval holds the clock, so the clock group says `stopped` (#3196); it read `running` over a
+    // stopped clock, which greyed Start clock for the rest of the interval.
+    settled: { clock: 'stopped', play: 'interval', result: 'final' },
     repeatDropped: true,
   });
+});
+
+test('Interval and Full time leave Start clock offered, and a goal press raises that side (#3196)', async ({ page }) => {
+  test.setTimeout(90_000);
+  await toApp(page);
+  const result = await page.evaluate(`(async () => {
+    ${HARNESS}
+    const cm = await __noacgImport('/src/control/controlModel.ts');
+    const { tpl, w, d } = await boot('sb05');
+    const legality = cm.eventLegality(tpl.js);
+    const buttons = cm.eventButtons(tpl.js);
+    const state = () => w.noacgMachineState();
+    const startOffered = () => cm.isEventLegal(legality, 'clockStart', state());
+    const press = (event) => {
+      const button = buttons.find((b) => b.event === event);
+      const payload = button ? cm.eventPayload(button, (key) => d.getElementById(key)?.textContent ?? undefined) : undefined;
+      w.noacgDispatch(event, payload);
+    };
+    w.play();
+    await sleep(400);
+    press('clockStart');
+    press('interval');
+    const afterInterval = { clock: state().groups.clock, startOffered: startOffered() };
+    press('clockStart');
+    const restarted = state().groups.clock;
+    press('resumePlay');
+    press('goalA');
+    press('goalB');
+    press('goalA');
+    await sleep(200);
+    const scores = [d.getElementById('f1').textContent, d.getElementById('f3').textContent];
+    press('final');
+    const afterFinal = { clock: state().groups.clock, startOffered: startOffered() };
+    // A match does not un-finish: a goal after Full time is refused, score and all.
+    press('goalA');
+    await sleep(200);
+    return {
+      afterInterval, restarted, scores, afterFinal,
+      afterFinalScore: d.getElementById('f1').textContent,
+      goalSections: buttons.filter((b) => b.event.startsWith('goal')).map((b) => b.section + ':' + JSON.stringify(b.adjust)),
+    };
+  })()`);
+  expect(result).toEqual({
+    afterInterval: { clock: 'stopped', startOffered: true },
+    restarted: 'running',
+    scores: ['2', '1'],
+    afterFinal: { clock: 'stopped', startOffered: true },
+    afterFinalScore: '2',
+    goalSections: ['Goal:{"f1":1}', 'Goal:{"f3":1}'],
+  });
+});
+
+test('a scorebug made from the type before #3196 still plays as it did', async ({ page }) => {
+  // Graphics carry their machine inside them, so a saved scorebug keeps the definition it was
+  // made from. This rebuilds that definition (no interval/final arrows on the clock, no goal
+  // arrows, no Goal buttons), makes a graphic from it, and drives it through today's runtime and
+  // control model: the same buttons, the same states, the same score and clock.
+  test.setTimeout(90_000);
+  await toApp(page);
+  const result = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const { typeById } = await __noacgImport('/src/templates/types/registry.ts');
+    const { variantsFromType } = await __noacgImport('/src/templates/types/graphicType.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const cm = await __noacgImport('/src/control/controlModel.ts');
+    const current = typeById('scorebug');
+    const NEW = ['goalA', 'goalB'];
+    const old = {
+      ...current,
+      machine: {
+        parallel: current.machine.parallel.map((g) => ({
+          ...g,
+          states: g.states.map((st) => ({
+            ...st,
+            edges: st.edges.filter((e) => !NEW.includes(e.event) && !(g.id === 'clock' && (e.event === 'interval' || e.event === 'final'))),
+          })),
+        })),
+      },
+      controls: current.controls.filter((c) => !NEW.includes(c.event)).map((c) => ({ ...c, order: c.order - 2 })),
+    };
+    const tpl = variantsFromType(old).find((v) => v.id === 'sb05').create({});
+    const f = document.createElement('iframe');
+    f.style.cssText = 'position:fixed;left:-4000px;top:0;width:1920px;height:1080px;border:0;';
+    document.body.appendChild(f);
+    await new Promise((res) => { f.onload = res; f.srcdoc = composeDocument(tpl); });
+    await sleep(60);
+    const w = f.contentWindow, d = f.contentDocument;
+    const buttons = cm.eventButtons(tpl.js).map((b) => b.event);
+    w.play();
+    await sleep(400);
+    w.update(JSON.stringify({ f1: '1', f3: '0' }));
+    w.noacgDispatch('clockStart');
+    await sleep(1300);
+    const ticked = d.querySelector('.scoreboard-clock').textContent !== '0:00';
+    w.noacgDispatch('interval');
+    const interval = { ...w.noacgMachineState().groups };
+    w.noacgDispatch('goalA');
+    w.noacgDispatch('final');
+    const final = { ...w.noacgMachineState().groups };
+    const visible = w.getComputedStyle(d.querySelector('.scoreboard')).visibility;
+    f.remove();
+    return { buttons, ticked, interval, final, score: d.getElementById('f1').textContent, visible };
+  })()`);
+  expect(result).toEqual({
+    buttons: ['clockStart', 'clockStop', 'clockReset', 'interval', 'resumePlay', 'final'],
+    ticked: true,
+    interval: { main: 'in', clock: 'running', play: 'interval', result: 'live' },
+    final: { main: 'in', clock: 'running', play: 'interval', result: 'final' },
+    score: '1',
+    visible: 'visible',
+  });
+});
+
+test('the neutral scorebug scaffold airs no colour codes and ticks the clock it shows (#3196)', async ({ page }) => {
+  test.setTimeout(90_000);
+  await toApp(page);
+  const result = await page.evaluate(`(async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const { typeById } = await __noacgImport('/src/templates/types/registry.ts');
+    const { variantFromType } = await __noacgImport('/src/templates/types/graphicType.ts');
+    const { neutralDesignFor } = await __noacgImport('/src/templates/types/neutralDesign.ts');
+    const { composeDocument } = await __noacgImport('/src/preview/composeDocument.ts');
+    const out = {};
+    for (const id of ['scorebug', 'match-board', 'match-status', 'match-event']) {
+      const type = typeById(id);
+      const tpl = variantFromType(type, neutralDesignFor(type)).create({});
+      const f = document.createElement('iframe');
+      f.style.cssText = 'position:fixed;left:-4000px;top:0;width:1920px;height:1080px;border:0;';
+      document.body.appendChild(f);
+      await new Promise((res) => { f.onload = res; f.srcdoc = composeDocument(tpl); });
+      await sleep(60);
+      const w = f.contentWindow, d = f.contentDocument;
+      w.play();
+      await sleep(1500);
+      // What a viewer can read: every visible text node on the frame.
+      const aired = [];
+      const walker = d.createTreeWalker(d.body, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const text = n.textContent.trim();
+        const el = n.parentElement;
+        if (!text || !el || el.closest('script,style')) continue;
+        const r = el.getBoundingClientRect();
+        const cs = w.getComputedStyle(el);
+        if (r.width === 0 || r.height === 0 || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+        aired.push(text);
+      }
+      const clocks = [...d.querySelectorAll('.scoreboard-clock')].map((el) => el.id);
+      let ticked = null;
+      if (clocks.length) {
+        w.noacgDispatch('clockStart');
+        await sleep(2300);
+        ticked = d.querySelector('.scoreboard-clock').textContent;
+      }
+      out[id] = {
+        hex: aired.filter((t) => /#[0-9a-f]{3,8}\\b/i.test(t)),
+        pipes: aired.filter((t) => t.includes('|')),
+        clocks,
+        ticked,
+        teamA: w.getComputedStyle(d.querySelector('.scoreboard')).getPropertyValue('--team-a').trim(),
+      };
+      f.remove();
+    }
+    return out;
+  })()`);
+  const r = result as Record<string, { hex: string[]; pipes: string[]; clocks: string[]; ticked: string | null; teamA: string }>;
+  for (const [id, row] of Object.entries(r)) {
+    expect(row.hex, `${id}: a colour code is on air`).toEqual([]);
+    expect(row.pipes, `${id}: the period source is on air`).toEqual([]);
+    expect(row.teamA, `${id}: the club colour reaches the root`).toBe('#f6a623');
+  }
+  // One clock, the clock FIELD, and it is the one that runs.
+  expect(r.scorebug.clocks).toEqual(['f5']);
+  expect(r.scorebug.ticked).not.toBe('0:00');
+  expect(r['match-board'].clocks).toEqual(['f5']);
+  expect(r['match-board'].ticked).not.toBe('0:00');
 });
 
 test('the status card walks live to the interval to full time, and refuses to walk back', async ({ page }) => {

@@ -98,7 +98,14 @@ function matchClockGroup(): TypeGroup {
           calls: [{ time: 0, call: 'stopMatchClock' }],
           layers: {},
         },
-        edges: [{ from: 'running', to: 'stopped', trigger: 'operator', event: 'clockStop' }],
+        edges: [
+          { from: 'running', to: 'stopped', trigger: 'operator', event: 'clockStop' },
+          // Interval and Full time hold the clock (markBreak / markFinal stop it), so the group
+          // has to say so: left in `running`, Start clock stayed greyed over a stopped clock
+          // (#3196). The same press moves the play or result group as well.
+          { from: 'running', to: 'stopped', trigger: 'operator', event: 'interval' },
+          { from: 'running', to: 'stopped', trigger: 'operator', event: 'final' },
+        ],
       },
     ],
   };
@@ -150,12 +157,25 @@ function playGroup(): TypeGroup {
  * arrow back and an accidental second press is dropped by the structural guard rather than by
  * a confirmation dialog nobody reads under pressure.
  */
-function resultGroup(): TypeGroup {
+function resultGroup(goals = false): TypeGroup {
   return {
     id: 'result',
     initial: 'live',
     states: [
-      { id: 'live', name: 'Live', timeline: null, edges: [] },
+      {
+        id: 'live',
+        name: 'Live',
+        timeline: null,
+        // A GOAL is a self-arrow on `live`: the press moves no pointer, its control's `adjust`
+        // moves that side's score, and the design's score pop shows it. On `live` rather than a
+        // group of its own, so the state chip gains no word and a goal after Full time is refused.
+        edges: goals
+          ? [
+              { from: 'live', to: 'live', trigger: 'operator', event: 'goalA' },
+              { from: 'live', to: 'live', trigger: 'operator', event: 'goalB' },
+            ]
+          : [],
+      },
       {
         id: 'final',
         name: 'Full time',
@@ -180,6 +200,14 @@ const MATCH_CONTROLS: TypeControlEvent[] = [
   { event: 'interval', label: 'Interval', section: 'Match', order: 4 },
   { event: 'resumePlay', label: 'Resume play', section: 'Match', order: 5 },
   { event: 'final', label: 'Full time', section: 'Match', order: 6, destructive: true },
+];
+
+/** The scorebug's buttons: a goal press per team first, the most frequent live action, then
+ *  the match controls in their own order. */
+const SCOREBUG_CONTROLS: TypeControlEvent[] = [
+  { event: 'goalA', label: 'Goal {teamA|A}', section: 'Goal', order: 1, adjust: { scoreA: 1 } },
+  { event: 'goalB', label: 'Goal {teamB|B}', section: 'Goal', order: 2, adjust: { scoreB: 1 } },
+  ...MATCH_CONTROLS.map((c) => ({ ...c, order: (c.order ?? 0) + 2 })),
 ];
 
 /**
@@ -236,8 +264,8 @@ export const scorebugType: GraphicType = {
     { key: 'clock', label: 'Clock', kind: 'text', value: '0:00', role: 'line' },
     ...TEAM_COLOURS,
   ],
-  machine: { parallel: [matchClockGroup(), playGroup(), resultGroup()] },
-  controls: MATCH_CONTROLS,
+  machine: { parallel: [matchClockGroup(), playGroup(), resultGroup(true)] },
+  controls: SCOREBUG_CONTROLS,
   capabilities: {
     maxLines: 1,
     logo: 'none',
