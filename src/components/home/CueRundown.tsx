@@ -46,6 +46,7 @@ import { namesItem } from '../../control/serverState';
 import { asFolderMember, effectiveEnd, segmentSeconds, timingMarks, type ClipEnd } from '../../control/cuePlayback';
 import type { FolderAir } from '../../control/folderAir';
 import { MAX_PICTURES } from '../../templates/picture';
+import { quizFields } from '../../control/quizSheet';
 import LibMenu from './LibMenu';
 import { SlotRemaining } from './ClipClock';
 import FolderRow from './FolderRow';
@@ -194,6 +195,7 @@ export default function CueRundown({
   removeGraphic,
   newFolder,
   duplicateCues,
+  importQuestions,
   takeOutOfFolders,
   removeFolder,
   obsScenes,
@@ -324,6 +326,8 @@ export default function CueRundown({
   toggleFolder: (folderId: string) => void;
   setRundownNote: (note: string | null) => void;
   uploadPictures: (files: File[]) => Promise<void>;
+  /** Add a quiz cue's questions from a spreadsheet, after it (control/quizSheet.ts). */
+  importQuestions: (cue: ShowCue, file: File) => Promise<void>;
   setShows: (shows: Show[]) => void;
   refreshRundown: () => Promise<void>;
   refreshing: boolean;
@@ -343,6 +347,9 @@ export default function CueRundown({
   const obsPick = useRef<HTMLButtonElement>(null);
   /** The hidden file input behind "＋ Add pictures…". */
   const pictureInput = useRef<HTMLInputElement>(null);
+  const questionsInput = useRef<HTMLInputElement>(null);
+  /** The quiz cue whose ⋯ chose Import questions: the menu has closed by the time a file is picked. */
+  const questionsFor = useRef<ShowCue | null>(null);
   /** The open ⋯ menu, by ROW id: a cue's, or a folder header's. */
   const [menuRowId, setMenuRowId] = useState<string | null>(null);
   const [shortcutCue, setShortcutCue] = useState<string | null>(null);
@@ -1154,6 +1161,20 @@ export default function CueRundown({
                   >
                     {takesRange ? `Duplicate the ${rangeCount} selected cues` : 'Duplicate'}
                   </button>
+                  {menuRowId === rowMenuId && poolEntry && quizFields(poolEntry.template) && (
+                    <button
+                      role="menuitem"
+                      title="One row per question: Question, the answers, the correct letter. A header row is optional."
+                      onClick={() => {
+                        setMenuRowId(null);
+                        questionsFor.current = cue;
+                        questionsInput.current?.click();
+                      }}
+                      data-testid="cue-import-questions"
+                    >
+                      Import questions…
+                    </button>
+                  )}
                   {/* A FOLDER from this cue, or from the shift-click range when this row is in it. */}
                   <button
                     role="menuitem"
@@ -1366,6 +1387,20 @@ export default function CueRundown({
             void uploadPictures(files);
           }}
           data-testid="add-pictures-input"
+        />
+        <input
+          ref={questionsInput}
+          type="file"
+          accept=".csv,.tsv,.xlsx"
+          hidden
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            const cue = questionsFor.current;
+            questionsFor.current = null;
+            if (file && cue) void importQuestions(cue, file);
+          }}
+          data-testid="import-questions-input"
         />
         {credits.map((credit) => (
           <p key={credit} className="pd-credit" data-testid="pack-credit">{credit}</p>

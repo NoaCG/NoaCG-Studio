@@ -10,6 +10,8 @@ import {
   type PackFinding,
 } from '../../community/packChecks';
 import { listMyPacks, submitPack, type MyPack } from '../../community/packs';
+import { useMyUsername } from '../../backend/username';
+import { useAuthState } from '../auth/useAuthState';
 
 /**
  * SUBMIT A PACK - the community shelf's giving half (docs/work-specs/community-packs/spec.md
@@ -74,24 +76,29 @@ export default function SubmitPackSheet({ from, updating, onClose, onSent }: Pro
     };
   }, []);
 
-  // The name this maker chose on their previous pack is the only pre-fill allowed (D15). It never
-  // overwrites what the maker has typed, and never lands in the field while they are in it: there
-  // it would appear under their cursor, and what they type next would be added to it (#923).
+  // The pre-fill is the account's username, else the name this maker chose on their previous pack
+  // (D15, #798). It never overwrites what the maker has typed, and never lands in the field while
+  // they are in it: there it would appear under their cursor, and what they type next would be
+  // added to it (#923). A sent pack keeps the name it was sent with when the username changes.
   const authorField = useRef<HTMLInputElement>(null);
+  const prefilled = useRef('');
+  const { user } = useAuthState();
+  const username = useMyUsername(user?.id);
   useEffect(() => {
     if (updating) return;
     let live = true;
-    listMyPacks()
-      .then((mine) => {
-        if (live && document.activeElement !== authorField.current) {
-          setAuthor((typed) => typed || mine[0]?.author || '');
-        }
-      })
-      .catch(() => {});
+    // A username that arrives after the previous pack's name replaces that pre-fill, never typing.
+    const fill = (name: string | undefined) => {
+      if (!live || !name || document.activeElement === authorField.current) return;
+      setAuthor((now) => (now && now !== prefilled.current ? now : name));
+      prefilled.current = name;
+    };
+    if (username) fill(username);
+    else listMyPacks().then((mine) => fill(mine[0]?.author)).catch(() => {});
     return () => {
       live = false;
     };
-  }, [updating]);
+  }, [updating, username]);
 
   const chosen = useMemo(() => (source?.graphics ?? []).filter((g) => !off.has(g.key)), [source, off]);
   // The gate parses every chosen graphic, so it runs when the SET changes, not on every keystroke.

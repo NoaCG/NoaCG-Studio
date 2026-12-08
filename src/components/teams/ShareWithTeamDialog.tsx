@@ -23,6 +23,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { routeHash, useRouter } from '../../app/router';
 import { useAuthState } from '../auth/useAuthState';
+import { useMyUsername, withUsernames } from '../../backend/username';
+import { shownName } from '../../backend/usernameRules';
 import { useModalGate } from '../spaceKey';
 import { copyLink } from '../home/copyLink';
 import {
@@ -34,7 +36,6 @@ import {
   listMyTeamMembers,
   listMyTeams,
   rotateJoinCode,
-  suggestedDisplayName,
   type Team,
   type TeamMember,
 } from '../../backend/teams';
@@ -103,7 +104,11 @@ function Dialog() {
   const [renaming, setRenaming] = useState<string | null>(null);
 
   const [newTeamName, setNewTeamName] = useState('');
-  const [displayName, setDisplayName] = useState(() => suggestedDisplayName(user?.email));
+  const [displayName, setDisplayName] = useState('');
+  // Left empty, your name in a new team is your username (#798), shown as the field's placeholder.
+  // It is never guessed from the email.
+  const username = useMyUsername(user?.id);
+  const myName = displayName.trim() || username || '';
 
   const selected = teams?.find((t) => t.id === selectedId) ?? null;
   const iAmOwner = Boolean(selected && user && selected.ownerId === user.id);
@@ -128,8 +133,8 @@ function Dialog() {
   // rotated its code or joined since this tab last looked, and a stale code is the one thing
   // this screen must never show.
   const refreshMembers = useCallback(() => {
-    void listMyTeamMembers().then(({ members: rows, error: err }) => {
-      setMembers(rows);
+    void listMyTeamMembers().then(async ({ members: rows, error: err }) => {
+      setMembers(await withUsernames(rows));
       setLoadError((was) => err ?? was);
     });
   }, []);
@@ -162,7 +167,7 @@ function Dialog() {
   const create = async () => {
     setBusy(true);
     setError(null);
-    const { team, error: err } = await createTeam(newTeamName, displayName);
+    const { team, error: err } = await createTeam(newTeamName, myName);
     setBusy(false);
     if (!team) {
       setError(err);
@@ -263,7 +268,8 @@ function Dialog() {
       }
       setRenaming(null);
       // The list was read a moment ago, so the new name is applied to it rather than fetched again.
-      setMembers(rows.map((m) => (mine(m) ? { ...m, displayName: name } : m)));
+      const named = await withUsernames(rows);
+      setMembers(named.map((m) => (mine(m) ? { ...m, joinName: name, displayName: shownName(m.username, name) } : m)));
       // "Edited by" on every card reads the member list the team store holds, so it follows too.
       void refreshTeams();
     } finally {
@@ -380,7 +386,7 @@ function Dialog() {
                 <input
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g. Ben Karlsson"
+                  placeholder={username ?? 'e.g. Ben Karlsson'}
                   data-testid="new-team-display-name"
                 />
                 <span className="team-field-hint">
@@ -469,7 +475,7 @@ function Dialog() {
                       <button
                         className="link-inline"
                         disabled={busy}
-                        onClick={() => { setError(null); setRenaming(m.displayName); }}
+                        onClick={() => { setError(null); setRenaming(m.joinName); }}
                         title="Change the name your teammates see"
                         data-testid="rename-me"
                       >
@@ -549,7 +555,7 @@ function Dialog() {
               <div className="spacer" />
               <button
                 className="primary"
-                disabled={busy || !newTeamName.trim() || !displayName.trim()}
+                disabled={busy || !newTeamName.trim() || !myName}
                 onClick={() => void create()}
                 data-testid="create-team"
               >

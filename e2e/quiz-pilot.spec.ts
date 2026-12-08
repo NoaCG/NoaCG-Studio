@@ -5,6 +5,7 @@
 // covers: src/components/home/CueActions.tsx
 // covers: src/control/cueDraft.ts
 // covers: src/control/{graphicVerbs,verbView,verbDispatch,airState,takeBlockers}.ts
+// covers: src/control/quizSheet.ts, src/control/fileSource.ts, src/components/home/useRundownAuthoring.ts
 // focus
 
 import { test, expect, type Page } from '@playwright/test';
@@ -12,6 +13,8 @@ import { bootstrapGraphic, openProductionWithCurrent } from './_create';
 import { expectMachineState } from './_stage';
 import { openWorkspace } from './_workspace';
 import { settleDurableWrites } from './_durable';
+import { parkFocusOffControls } from './_keys';
+import JSZip from 'jszip';
 
 // THE QUIZ PILOT (docs/INTERACTIVE_PLAYOUT_PLAN.md Phase 3): the controlled sequence a student
 // production runs — question on air, a HIDDEN contestant pick locked without showing, the
@@ -150,4 +153,100 @@ test('the TV-style flow still stands: select paints immediately, lock follows, v
   await page.getByTestId('cue-action-judge').click();
   await expect(program.locator('.quiz-option').nth(1)).toHaveClass(/quiz-correct/);
   await expect(program.locator('.quiz-option').nth(2)).toHaveClass(/quiz-wrong/);
+});
+
+// QUESTIONS FROM A SPREADSHEET (issue #764): the quiz cue's ⋯ takes one file of questions and lays
+// them out as one cue each, after it, in file order, as one undoable step. A wrong row refuses the
+// whole file and names the row.
+test('a spreadsheet of questions becomes one cue per question, a wrong row is refused whole, and one undo takes them back', async ({ page }) => {
+  await bootstrapGraphic(page, { name: 'Sticker Quiz' });
+  const showId = await openProductionWithCurrent(page, 'Sheet Quiz');
+  const labels = () => page.getByTestId('cue-list').locator('.pd-cue .pd-cue-label strong').allTextContents();
+  const stored = () => page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    return loadShows().find((s) => s.id === id)!.cues!.map((c) => ({ label: c.label, values: c.values }));
+  }, showId);
+  await expect.poll(labels).toHaveLength(1);
+  const [source] = await labels();
+  const note = page.getByTestId('rundown-note');
+  const importFile = async (name: string, buffer: Buffer) => {
+    await page.getByTestId('cue-menu').first().click();
+    const item = page.getByTestId('cue-import-questions');
+    // The no-header rule, where the item is chosen.
+    await expect(item).toHaveAttribute('title', 'One row per question: Question, the answers, the correct letter. A header row is optional.');
+    const chooser = page.waitForEvent('filechooser');
+    await item.click();
+    await (await chooser).setFiles({ name, mimeType: 'application/octet-stream', buffer });
+  };
+
+  // A header row in plain names, a column the import does not use, a comma inside a question, and
+  // a question with three answers.
+  await importFile('quiz.csv', Buffer.from('\ufeffQuestion,Answer A,Answer B,Answer C,Answer D,Correct,Round\r\n'
+    + '"Which planet, by colour, is red?",Venus,Mars,Pluto,Titan,B,1\r\n'
+    + 'Largest ocean?,Atlantic,Indian,Pacific,,C,1\r\n'));
+  await expect(note).toHaveText('✓ 2 questions added. Ignored column: Round.');
+  await expect.poll(labels).toEqual([source, '1. Which planet, by colour, is red?', '2. Largest ocean?']);
+  const fields = await page.evaluate(async (id) => {
+    const { loadShows } = await __noacgImport('/src/model/shows.ts');
+    const title = Object.fromEntries(loadShows().find((s) => s.id === id)!.graphics[0].template.fields.map((f) => [f.title, f.field]));
+    return title as Record<string, string>;
+  }, showId);
+  const [, red, ocean] = await stored();
+  expect([red.values[fields['Question']], red.values[fields['Answer D']], red.values[fields['Correct answer']], red.values[fields['Answers shown']]])
+    .toEqual(['Which planet, by colour, is red?', 'Titan', 'B', '4']);
+  expect([ocean.values[fields['Answer C']], ocean.values[fields['Answer D']], ocean.values[fields['Correct answer']], ocean.values[fields['Answers shown']]])
+    .toEqual(['Pacific', '', 'C', '3']);
+  await page.screenshot({ path: test.info().outputPath('quiz-import.png') });
+
+  // A malformed file is refused with its row, and nothing of it lands.
+  await importFile('broken.csv', Buffer.from('Question,A,B,Correct\nFirst?,x,y,A\n,x,y,B\n'));
+  await expect(note).toHaveText('Row 3 has no question.');
+  await importFile('wide.csv', Buffer.from('Question,A,B,Correct\nOnly?,x,y,C\n'));
+  await expect(note).toHaveText('Row 2: the correct answer must be A or B.');
+  await importFile('nocorrect.csv', Buffer.from('Question,A,B\nOnly?,x,y\n'));
+  await expect(note).toHaveText('The header row has no Correct column.');
+  await importFile('five.csv', Buffer.from('Too many?,a,b,c,d,e,A\n'));
+  await expect(note).toHaveText('Row 1 has 5 answers. This graphic shows at most 4.');
+  expect(await labels()).toHaveLength(3);
+
+  // An Excel workbook with no header: question, answers, then the correct letter. Excel pads the
+  // shorter row to the wider one's width, and each still reads its own key.
+  const zip = new JSZip();
+  zip.file('xl/workbook.xml', '<workbook xmlns:r="r"><sheets><sheet name="Quiz" sheetId="1" r:id="rId1"/></sheets></workbook>');
+  zip.file('xl/_rels/workbook.xml.rels', '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');
+  const sheetRow = (r: number, cells: string[]) => `<row r="${r}">`
+    + cells.map((t, i) => `<c r="${'ABCDEF'[i]}${r}" t="inlineStr"><is><t>${t}</t></is></c>`).join('') + '</row>';
+  zip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData>'
+    + sheetRow(1, ['Yes or no?', 'Yes', 'No', 'B']) + sheetRow(2, ['Primary colour?', 'Pink', 'Grey', 'Blue', 'Teal', 'C'])
+    + '</sheetData></worksheet>');
+  await page.getByTestId('cue-list').locator('.pd-cue').first().click();
+  await importFile('quiz.xlsx', await zip.generateAsync({ type: 'nodebuffer' }));
+  await expect(note).toHaveText('✓ 2 questions added.');
+  await expect.poll(labels).toEqual([source, '1. Yes or no?', '2. Primary colour?', '1. Which planet, by colour, is red?', '2. Largest ocean?']);
+  const [, yes, colour] = await stored();
+  expect([yes.values[fields['Correct answer']], yes.values[fields['Answers shown']]]).toEqual(['B', '2']);
+  expect([colour.values[fields['Correct answer']], colour.values[fields['Answers shown']]]).toEqual(['C', '4']);
+
+  // One undo takes the whole import back, one redo brings it again.
+  await settleDurableWrites(page);
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(labels).toEqual([source, '1. Which planet, by colour, is red?', '2. Largest ocean?']);
+  await expect(note).toHaveText('✓ Undid: Import questions');
+  await settleDurableWrites(page);
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Control+z');
+  await expect.poll(labels).toEqual([source]);
+  await settleDurableWrites(page);
+  await parkFocusOffControls(page);
+  await page.keyboard.press('Control+Shift+z');
+  await expect.poll(labels).toEqual([source, '1. Which planet, by colour, is red?', '2. Largest ocean?']);
+});
+
+test('a graphic that is not a quiz offers no question import', async ({ page }) => {
+  await bootstrapGraphic(page, 'Hairline');
+  await openProductionWithCurrent(page, 'Not a quiz');
+  await page.getByTestId('cue-menu').first().click();
+  await expect(page.getByTestId('cue-actions-menu')).toBeVisible();
+  await expect(page.getByTestId('cue-import-questions')).toHaveCount(0);
 });

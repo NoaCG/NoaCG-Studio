@@ -32,6 +32,7 @@ import {
 import type { Movable, Place } from '../../model/showFolders';
 import { rangeCueIds, rowTestId, type RundownView } from '../../model/rundownRows';
 import { clipSize, copyClip, cutClip, type CueClip } from '../../model/cueClipboard';
+import { boundQuizFields, quizCueValues, quizFields, readQuizSheet, readSheetFile } from '../../control/quizSheet';
 import { canAuthorAccount, commitDurableWrites } from '../../model/durableStore';
 import { productionStage } from '../../model/foreignPackage';
 import { templateForSavedGraphic, type loadGraphics } from '../../model/library';
@@ -127,6 +128,10 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
     backendConfigured, user, openSignIn, offAir: takeOffAir, serverOut,
   } = io;
 
+  /** Whether the page is still for this production and account: an answer that arrives after a
+   *  switch is dropped. */
+  const stillFor = (o: { id: string; userId: string | undefined }) => pageOwner.current.id === o.id && pageOwner.current.userId === o.userId;
+
   const refreshRundown = async () => {
     if (refreshingId.current) return;
     if (!backendConfigured) { setRundownNote('This is a local workspace. There is no cloud rundown to refresh.'); return; }
@@ -157,11 +162,11 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
         const fresh = getSyncState();
         if (fresh.phase !== 'synced') throw new Error(fresh.detail ?? 'The current cloud revision could not be confirmed.');
       }
-      if (pageOwner.current.id !== owner.id || pageOwner.current.userId !== owner.userId) return;
+      if (!stillFor(owner)) return;
       setShows(loadShows());
       setRundownNote('Rundown refreshed from cloud.');
     } catch (error) {
-      if (pageOwner.current.id === owner.id && pageOwner.current.userId === owner.userId) setRundownNote(`Refresh failed: ${error instanceof Error ? error.message : String(error)}`);
+      if (stillFor(owner)) setRundownNote(`Refresh failed: ${error instanceof Error ? error.message : String(error)}`);
     } finally { refreshingId.current = null; setRefreshingRundown(false); }
   };
 
@@ -305,18 +310,52 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
   /** Where a paste lands: after the cursor's cue, joining its folder; last in a held folder; at the end. */
   const pastePlace = (): Place => (selectedFolder ? { into: selectedFolder.id } : selectedCue ? { after: selectedCue.id } : { end: true });
   /** Paste a clip at a place, one write; what landed becomes the selection. */
-  const pasteAt = async (what: CueClip, place: Place, failed: string, selectSingle = false) => {
+  const pasteAt = async (what: CueClip, place: Place, failed: string, selectSingle = false): Promise<boolean> => {
     let landed: string[] = [];
     const ok = await writeRundown(() => {
       const r = pasteInRundown(show.id, what, place);
       landed = r.cueIds;
       return r;
     }, failed);
-    if (!ok) return;
+    if (!ok) return false;
     if (what.kind === 'cut') setClip(null);
     if (selectSingle && landed.length === 1) selectCue(landed[0]);
     else setRangeIds(landed);
     setRangeEnd(null);
+    return true;
+  };
+  /** QUESTIONS FROM A SPREADSHEET (issue #764, control/quizSheet.ts): one cue per row of the file,
+   *  right after this quiz cue, in file order, as ONE paste, so one undo takes them all back. The
+   *  file is read and checked whole first: a wrong row refuses it and nothing is written. */
+  const importQuestions = async (cue: ShowCue, file: File) => {
+    const entry = graphicByPoolId.get(cue.sourceId);
+    const fields = entry ? quizFields(entry.template) : null;
+    if (!entry || !fields) return;
+    if (boundQuizFields(fields, show.bindings?.[entry.name]).length) {
+      setRundownNote(`${entry.name} takes its question from production data, so imported questions would not air. Unbind its fields first.`);
+      return;
+    }
+    const owner = pageOwner.current;
+    const read = await readSheetFile(file);
+    // The page moved to another production while the file was read: this one is not on screen.
+    if (!stillFor(owner)) return;
+    const sheet = read.ok ? readQuizSheet(read.rows, fields) : read;
+    if (!sheet.ok) { setRundownNote(sheet.error); return; }
+    // Each question is a copy of the quiz cue as saved, as Duplicate makes one: its place and size,
+    // accent, timing and any other field stay; only the question changes. Loose, never a new folder.
+    const copied = copyClip(await freshShow(), [cue.id]);
+    const base = copied?.kind === 'copy' ? copied.cues[0] : undefined;
+    if (!base || !stillFor(owner)) return;
+    const { folderKey: _loose, ...template } = base;
+    const clip: CueClip = {
+      kind: 'copy',
+      showId: show.id,
+      folders: [],
+      cues: sheet.questions.map((q, i) => ({ ...template, label: `${i + 1}. ${q.question}`, values: quizCueValues(template.values, fields, q) })),
+    };
+    if (!(await pasteAt(clip, { after: cue.id }, 'Import questions'))) return;
+    const n = sheet.questions.length;
+    setRundownNote(`✓ ${n} question${n === 1 ? '' : 's'} added.${sheet.ignored.length ? ` Ignored column${sheet.ignored.length === 1 ? '' : 's'}: ${sheet.ignored.join(', ')}.` : ''}`);
   };
   const duplicateCues = async (ids: readonly string[]) => {
     const copies = copyClip(await freshShow(), ids, (label) => `${label} copy`);
@@ -420,6 +459,6 @@ export function rundownActions(state: RundownAuthoringState, io: RundownActionsI
 
   return {
     refreshRundown, uploadPictures, removeCue, removeGraphic, writeRundown, editIds,
-    duplicateCues, takeOutOfFolders, removeCues, cutIds, newFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
+    duplicateCues, importQuestions, takeOutOfFolders, removeCues, cutIds, newFolder, removeFolderOf, moveRundown, toggleFolder, editVerb,
   };
 }

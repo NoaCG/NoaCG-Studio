@@ -24,18 +24,32 @@
 // slug the very same page already holds, which can play, stop and clear graphics. It grants no
 // capability the operator does not already have.
 
-import { getSignedInSupabase, getSupabase } from '../backend/supabase';
+import { getSupabase, NO_SESSION, sessionState } from '../backend/supabase';
 import { boundPressFailure, rpcFailure, type BoundPressFailure } from './failedSends';
 
 export type { BoundPressFailure };
 
-/** The owner's own data key for a production, or null (not published, no backend, not owner). */
+/**
+ * The owner's own data key for a production, or null when there is none: no backend, signed out,
+ * not the owner (the row is not visible), or not published. THROWS when it could not tell (#3186):
+ * a session the library could not refresh (#3130) or a read that failed. That answer is unknown,
+ * not "no key", and a published production must not go local on it.
+ */
 export async function productionDataKey(showId: string): Promise<string | null> {
-  const sb = await getSignedInSupabase();
-  // Signed out there is no owner to read it (#2800).
+  const sb = await getSupabase();
   if (!sb) return null;
-  const { data, error } = await sb.from('control_shows').select('data_key').eq('id', showId).maybeSingle();
-  if (error || !data) return null;
+  const state = await sessionState(sb);
+  // Signed out there is no owner to read it (#2800).
+  if (state === 'none') return null;
+  if (state === 'lost') throw new Error(NO_SESSION);
+  const { data, error, status } = await sb.from('control_shows').select('data_key').eq('id', showId).maybeSingle();
+  if (error) {
+    // No answer, the server's own failure, a token it would not take or a busy server: ask again.
+    // Any other refusal is the server's answer, and it says there is no key for this page.
+    if (status === 0 || status === 401 || status === 408 || status === 429 || status >= 500) throw new Error(error.message || 'The data key could not be read.');
+    return null;
+  }
+  if (!data) return null;
   return ((data as { data_key: string | null }).data_key ?? null) || null;
 }
 
@@ -73,6 +87,9 @@ export async function fetchProductionData(key: string): Promise<ProductionDataSt
  * system, so the edit airs while Another system is paused and is never counted as its receipt.
  * A database that has not run 0100 yet has no such function, and then the key's door is used as
  * before.
+ *
+ * A failure carries the answer's HTTP `status` where there was one (`unanswered` where the server
+ * gave none), so a caller can tell a refusal from a server that may take the same write later.
  */
 export async function patchProductionData(key: string, patch: Record<string, unknown>, ownerShowId?: string): Promise<Record<string, unknown>> {
   if (ownerShowId) {
@@ -80,7 +97,7 @@ export async function patchProductionData(key: string, patch: Record<string, unk
     if (sb) {
       const { data, error, status } = await sb.rpc('control_data_owner_patch', { p_show: ownerShowId, p_patch: patch });
       if (!error) return ((data as { data?: Record<string, unknown> } | null)?.data ?? {});
-      if (error.code !== 'PGRST202') throw rpcFailure('control_data_owner_patch', error, status);
+      if (error.code !== 'PGRST202') throw Object.assign(rpcFailure('control_data_owner_patch', error, status), { status });
     }
   }
   const response = await fetch('/api/data/patch', {
@@ -88,7 +105,7 @@ export async function patchProductionData(key: string, patch: Record<string, unk
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     body: JSON.stringify(patch),
   });
-  if (!response.ok) throw new Error(await readError(response));
+  if (!response.ok) throw Object.assign(new Error(await readError(response)), { status: response.status });
   const body = (await response.json()) as { data?: Record<string, unknown> };
   return body.data ?? {};
 }

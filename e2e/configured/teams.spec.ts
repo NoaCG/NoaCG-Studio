@@ -26,6 +26,7 @@
 // covers: src/backend/savedRevision.ts, src/control/autoPublish.ts, src/components/home/useAutoPublish.ts
 // covers: src/control/publishParts.ts, src/control/publishRevision.ts, src/control/messageStaging.ts
 // covers: src/backend/teamDesigns.ts
+// covers: src/backend/username.ts
 // A REFUSED SAVE READS ONLY WHAT CHANGED (#2615, live-publishing evidence/fix-2615.md): the describe at the end.
 // covers: supabase/migrations/0124_team_save_refusal_token.sql, src/backend/unitPatch.ts
 
@@ -649,6 +650,24 @@ test.describe('teams: the share door', () => {
         await expect(teamDialog.getByTestId(TEAM.members)).toContainText('Ben Renamed', { timeout: 20_000 });
         await expect(teamDialog.getByTestId(TEAM.members)).not.toContainText('Ben Teammate');
         await shot(mate, 'teams-member-back-and-renamed');
+
+        // A USERNAME IS READ FIRST (#798): once B chooses one, the member list shows it instead of
+        // the join name. B's row still offers the rename, for the join name shown without one.
+        const benUsername = `ben_${Date.now().toString(36).slice(-6)}`;
+        const setUsername = (name: string) => mate.evaluate(async (n) => {
+          const { setMyUsername } = await __noacgImport('/src/backend/username.ts');
+          return (await setMyUsername(n)).error;
+        }, name);
+        expect(await setUsername(benUsername)).toBeNull();
+        try {
+          await teamDialog.locator('.gallery-close').click();
+          await mate.locator('[data-testid^="team-band-"]', { hasText: teamName }).getByTestId('team-band-open').click();
+          await expect(teamDialog.getByTestId(TEAM.members)).toContainText(benUsername, { timeout: 20_000 });
+          await expect(teamDialog.getByTestId(TEAM.members)).not.toContainText('Ben Renamed');
+          await expect(teamDialog.getByTestId(TEAM.renameMe)).toBeVisible();
+        } finally {
+          await setUsername('');
+        }
       } finally {
         // Deleting the team cascades its productions (0054) and B's membership with them.
         await owner.goto('/app#/home/teams').catch(() => undefined);

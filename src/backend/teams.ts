@@ -44,19 +44,6 @@ function teamNameProblem(name: string): string | null {
   return null;
 }
 
-/**
- * A first guess at the name teammates should see, from the part of an address before the @.
- *
- * It is a PREFILL, never a submission: both dialogs show the field and let it be edited, so
- * nobody's email local-part reaches a teammate's screen without them having looked at it. It
- * lives here rather than in either dialog because both of them need exactly this - and a second
- * copy is how the two would drift into suggesting different names for the same person.
- */
-export function suggestedDisplayName(email: string | undefined): string {
-  const local = (email ?? '').split('@')[0] ?? '';
-  return local.replace(/[._-]+/g, ' ').trim();
-}
-
 /** A team as its members see it. The join code is part of the row every member can read - see
  *  0053's "WHO CAN SEE THE JOIN CODE": any member may invite, and only the owner may rotate. */
 export interface Team {
@@ -71,8 +58,13 @@ export interface Team {
 export interface TeamMember {
   teamId: string;
   userId: string;
-  /** Chosen by the member at join. Teammate emails are never shown, here or anywhere. */
+  /** The name to show: the name the member gave at join, or their username once `withUsernames`
+   *  (src/backend/username.ts) has read it (#798). Teammate emails are never shown, anywhere. */
   displayName: string;
+  /** The member's username, or null. */
+  username: string | null;
+  /** The name the member gave at join: shown when they have no username, renamed in its row. */
+  joinName: string;
   role: 'owner' | 'member';
   joinedAt: string;
 }
@@ -108,6 +100,8 @@ function toMember(row: MemberRow): TeamMember {
     teamId: row.team_id,
     userId: row.user_id,
     displayName: row.display_name,
+    username: null,
+    joinName: row.display_name,
     // The label is only ever a label: `teams.owner_id` is the authority (0053, "ROLES"), so a
     // row whose label somehow disagreed still reads as a plain member here.
     role: row.role === 'owner' ? 'owner' : 'member',
