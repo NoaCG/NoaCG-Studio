@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // gate: workflow ci.yml
-// guards: e2e/**, docs/work-specs/**/spec.md
+// guards: e2e/**, docs/work-specs/**/spec.md, src/**, scripts/**
 // PROTECTION IS REMOVED ON PURPOSE OR NOT AT ALL (docs/work-specs/e2e-suite-budget/spec.md,
 // decision 4). A change that takes coverage out of the merge gate - a spec file deleted,
 // tests removed, an unconditional skip added, a per-test timeout raised past the gate's
@@ -426,7 +426,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const { files, deleted, counts, broad, reached, ownerLogin, refused, allowed } = result;
   const changed = new Set([...files.keys(), ...deleted]).size;
-  measured.optional(changed, 'changed spec files read from the diff', 'a change that touches no spec file has nothing to remove');
+  measured.optional(changed, 'changed spec files read from the diff', 'a change that touches no spec file removes tests only through the specs that import it, counted below');
   if (broad) console.log(`check-e2e-protection: the change touches an e2e helper, fixture or Playwright config, so every spec is counted (${counts.size}).`);
   if (reached.length > 0) console.log(`check-e2e-protection: ${reached.length} unchanged spec(s) import a file the change touches outside e2e/, so they are counted too: ${reached.join(', ')}.`);
   for (const [spec, c] of counts) if (!broad || c.before !== c.after) console.log(`check-e2e-protection: ${spec}: ${c.before} -> ${c.after} tests (playwright --list).`);

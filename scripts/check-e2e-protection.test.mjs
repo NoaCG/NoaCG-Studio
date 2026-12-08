@@ -66,14 +66,16 @@ test('a change outside e2e/ counts the specs whose imports reach it, through oth
     ['e2e/b.spec.ts', "import { y } from './_helper';"],
     ['e2e/c.spec.ts', "// import { CASES } from '../src/cases';\nimport { z } from '../scripts/tool.mjs';"],
     ['e2e/_helper.ts', "export { z as x, z as y } from '../scripts/tool.mjs';"],
-    ['src/data.ts', "export { CASES } from './cases';"],
+    ['src/data.ts', "export { CASES } from './cases';\nexport { Panel } from './Panel';"],
     ['src/cases.ts', 'export const CASES = [];'],
+    ['src/Panel.tsx', 'export const Panel = 1;'],
     ['src/unused.ts', 'export const U = 1;'],
     ['scripts/tool.mjs', 'export const z = 1;'],
   ]);
   const read = (f) => tree.get(f) ?? null;
   const specs = ['e2e/a.spec.ts', 'e2e/b.spec.ts', 'e2e/c.spec.ts'];
   assert.deepEqual(specsImporting(['src/cases.ts'], specs, read, importClosure), ['e2e/a.spec.ts'], 'reached through src/data.ts; a commented-out import is not one');
+  assert.deepEqual(specsImporting(['src/Panel.tsx'], specs, read, importClosure), ['e2e/a.spec.ts'], 'a component module is followed too');
   assert.deepEqual(specsImporting(['scripts/tool.mjs'], specs, read, importClosure), specs, 'directly or through an e2e helper');
   assert.deepEqual(specsImporting(['src/unused.ts', 'docs/x.md'], specs, read, importClosure), []);
   assert.deepEqual(specsImporting([], specs, read, importClosure), []);

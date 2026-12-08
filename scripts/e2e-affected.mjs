@@ -515,8 +515,8 @@ export function importClosure(entry, read) {
     for (const spec of importSpecifiers(text(file) ?? '')) {
       const base = joinPath(dirOf(file), spec.replace(/\?.*$/, ''));
       // As the bundler resolves it: the name as written, an added extension, a `.js` that is
-      // TypeScript on disk, or a directory's index.
-      const candidates = [base, ...(base.endsWith('.js') ? [`${base.slice(0, -3)}.ts`] : []), ...['.mjs', '.js', '.ts', '/index.mjs', '/index.js', '/index.ts'].map((ext) => base + ext)];
+      // TypeScript on disk, or a directory's index. `.tsx` too: an app module imports components.
+      const candidates = [base, ...(base.endsWith('.js') ? [`${base.slice(0, -3)}.ts`, `${base.slice(0, -3)}.tsx`] : []), ...['.mjs', '.js', '.ts', '.tsx', '/index.mjs', '/index.js', '/index.ts', '/index.tsx'].map((ext) => base + ext)];
       const target = candidates.find((f) => text(f) !== null);
       if (target && !found.has(target)) { found.add(target); queue.push(target); }
     }
