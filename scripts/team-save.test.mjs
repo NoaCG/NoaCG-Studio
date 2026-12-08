@@ -1,4 +1,4 @@
-// guards: src/backend/teamProductions.ts
+// guards: src/backend/teamProductions.ts, src/model/teamOutbox.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -1017,9 +1017,11 @@ function twoTabs({ visibility = 'hidden' } = {}) {
   // The browser's locks: a held name waits a request until it is let go.
   const held = new Map();
   const locks = {
-    request: (name, run) => {
-      if (held.has(name)) return held.get(name).released.then(() => run());
-      const got = run();
+    request: (name, options, maybeRun) => {
+      const run = maybeRun ?? options;
+      if (maybeRun && options.ifAvailable && held.has(name)) return Promise.resolve(run(null));
+      if (held.has(name)) return held.get(name).released.then(() => run({ name }));
+      const got = run({ name });
       if (got && typeof got.then === 'function') {
         let release;
         held.set(name, { released: new Promise(done => { release = done; }) });
@@ -1104,10 +1106,12 @@ test('a closing tab says so only while it owes a team save, and only to its own 
   const { h, channels, listeners, held, reads, settle } = twoTabs({ visibility: 'visible' });
   await settle();
   assert.ok(held.has('noacg-team-tab-this-tab'), 'this tab holds its lock while it is open');
-  listeners.pagehide();
+  listeners.pagehide({ persisted: false });
   assert.deepEqual(channels[0].posted, [], 'nothing owed, nothing said');
   h.edit('Typed just before closing');
-  listeners.pagehide();
+  listeners.pagehide({ persisted: true });
+  assert.deepEqual(channels[0].posted, [], 'a page kept for back and forward is not leaving');
+  listeners.pagehide({ persisted: false });
   assert.equal(JSON.stringify(channels[0].posted), JSON.stringify([{ left: 'owner', tab: 'this-tab' }]));
   const before = reads();
   channels[0].onmessage({ data: { left: 'someone else', tab: 'x' } });
@@ -1115,6 +1119,8 @@ test('a closing tab says so only while it owes a team save, and only to its own 
   assert.equal(reads(), before, "another account's closing tab is not this tab's business");
   h.controller.stopTeamSync();
   assert.equal(channels[0].closed, true, 'a stopped controller stops listening');
+  await settle();
+  assert.ok(!held.has('noacg-team-tab-this-tab'), 'and lets go of its lock, so another tab may send what it left');
 });
 
 test('a closed tab\'s save that had already landed is not added twice when another tab sends it again (#3092)', async () => {
@@ -1138,4 +1144,44 @@ test('a closed tab\'s save that had already landed is not added twice when anoth
   assert.equal(sent.name, 'A teammate renamed it since', "the teammate's later change stands");
   assert.equal(h.controller.getTeamState().saving.show, undefined);
   assert.equal(h.controller.getTeamState().notes.show, undefined, 'nothing to report: no change was lost');
+});
+
+test('of two tabs left open, one takes over a closed tab\'s edit; the other leaves it to that one (#3092)', async () => {
+  const { h, channels, held, reads, settle } = twoTabs();
+  await settle();
+  const base = h.local();
+  h.leaveInOutbox({ token: 'base', base, local: { ...base, name: 'Left behind' }, teamId: 'team', updatedBy: 'owner', tab: 'window' });
+  // The third tab already took it over.
+  held.set('noacg-team-heir-window', { released: new Promise(() => {}) });
+  const before = reads();
+  channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
+  await settle();
+  assert.equal(reads(), before, 'no second read, so no second send');
+});
+
+test('a closing tab does not make this tab read while its reads are backing off (#3092)', async () => {
+  const { h, channels, reads, settle } = twoTabs();
+  await settle();
+  h.controller.noteReadForTest(true);
+  const before = reads();
+  channels[0].onmessage({ data: { left: 'owner', tab: 'window' } });
+  await settle();
+  assert.equal(reads(), before, 'the next allowed read restores it');
+});
+
+test('every edit the outbox keeps names the tab that wrote it, with or without cue drafts (#3092)', () => {
+  const compiled = ts.transpileModule(readFileSync(new URL('../src/model/teamOutbox.ts', import.meta.url), 'utf8'),
+    { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const store = new Map();
+  const outbox = {};
+  vm.runInNewContext(compiled, { exports: outbox, crypto: { randomUUID: () => 'tab-1' }, require: (name) => {
+    assert.equal(name, './durableStore');
+    return { libraryInUse: () => 'owner', durable: { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value) } };
+  } });
+  const doc = { id: 'show', teamId: 'team', graphics: [] };
+  outbox.retainTeamEdit('owner', 'show', { token: 't', base: doc, local: doc, teamId: 'team', updatedBy: null, tab: 'another' });
+  assert.equal(outbox.pendingTeamEdits('owner').show.tab, 'tab-1', 'stamped with this tab, whatever it was handed');
+  outbox.retainTeamEdit('owner', 'show', { token: 't', base: doc, local: doc, teamId: 'team', updatedBy: null, cueDrafts: [{ cueId: 'c', before: 'a', after: 'b' }] });
+  assert.equal(outbox.pendingTeamEdits('owner').show.tab, 'tab-1');
+  assert.equal(outbox.outboxTab(), 'tab-1');
 });

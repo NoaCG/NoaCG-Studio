@@ -634,19 +634,21 @@ const LEAVING_CHANNEL = 'noacg-team-saves';
 // WHOSE OUTBOX EDIT IT IS (#3092). The outbox is one per browser, and every tab of the account
 // reads it. A tab that restored an edit another open tab was still sending sent it twice, and its
 // confirmation cleared the one slot, newer edit and all: the Interaction window's last cue never
-// reached the record. So each tab holds a lock named for it while the page lives, every edit it
-// keeps carries its name (teamOutbox.ts), and an edit is restored only once its tab is gone.
+// reached the record. So each tab holds a lock named for it while its controller runs, every edit
+// it keeps carries its name (teamOutbox.ts), and an edit is restored only once its tab is gone.
 const tabLock = (tab: string) => `noacg-team-tab-${tab}`;
-let tabLockHeld = false;
 function webLocks(): LockManager | null {
   return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null;
 }
-/** Held until the page goes; the browser lets go of it then, however the page ended. */
-function holdTabLock(): void {
+/** Held while this tab's controller runs, so an edit it can no longer send is restorable elsewhere.
+ *  The browser lets go of it too when the page ends, however it ended. Returns the release. */
+function holdTabLock(): () => void {
   const locks = webLocks();
-  if (tabLockHeld || !locks) return;
-  tabLockHeld = true;
-  void locks.request(tabLock(outboxTab()), () => new Promise<never>(() => {})).catch(() => { tabLockHeld = false; });
+  if (!locks) return () => {};
+  let release!: () => void;
+  const held = new Promise<void>((done) => { release = done; });
+  void locks.request(tabLock(outboxTab()), () => held).catch(() => undefined);
+  return release;
 }
 /** The tabs still open, or null where the browser cannot say (every edit is then restorable, as before). */
 async function openTabs(): Promise<Set<string> | null> {
@@ -763,19 +765,25 @@ export function startTeamSync(userId: string): void {
   const leaving = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(LEAVING_CHANNEL);
   if (leaving) {
     leaving.onmessage = (event: MessageEvent<{ left?: unknown; tab?: unknown }>) => {
-      if (running?.userId !== userId || event.data?.left !== userId) return;
-      // The closing tab still holds its lock while it says so: read once it has let go, so its
-      // edits count as left behind.
       const tab = event.data?.tab;
       const locks = webLocks();
-      const gone = typeof tab === 'string' && locks ? locks.request(tabLock(tab), () => undefined) : Promise.resolve();
-      void gone.catch(() => undefined).then(() => (running?.userId === userId ? refreshTeams() : undefined));
+      if (running?.userId !== userId || event.data?.left !== userId || typeof tab !== 'string' || !locks) return;
+      // The closing tab still holds its lock while it says so: read once it has let go, so its
+      // edits count as left behind. One tab takes them over (the first to try the second lock);
+      // the rest leave them to it, as its edits now. A read that is backing off waits its turn.
+      void locks.request(tabLock(tab), () => undefined)
+        .then(() => locks.request(`noacg-team-heir-${tab}`, { ifAvailable: true }, async (heir) => {
+          if (heir && running?.userId === userId && Date.now() >= readsResumeAt) await refreshTeams();
+        }))
+        .catch(() => undefined);
     };
   }
-  const onPageHide = () => {
-    if (leaving && (dirty.size > 0 || inflight.size > 0 || timers.size > 0)) leaving.postMessage({ left: userId, tab: outboxTab() });
+  const onPageHide = (event: PageTransitionEvent) => {
+    // A page kept for back and forward may come back: it is not leaving its edits behind.
+    if (event.persisted || !leaving) return;
+    if (dirty.size > 0 || inflight.size > 0 || timers.size > 0) leaving.postMessage({ left: userId, tab: outboxTab() });
   };
-  holdTabLock();
+  const releaseTabLock = holdTabLock();
   const tick = setInterval(onVisible, POLL_MS);
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('focus', onVisible);
@@ -791,6 +799,7 @@ export function startTeamSync(userId: string): void {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('pagehide', onPageHide);
       leaving?.close();
+      releaseTabLock();
     },
   };
   void refreshTeams();
