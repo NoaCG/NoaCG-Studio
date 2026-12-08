@@ -483,8 +483,7 @@ test.describe('a foreign OGraf package on the output stage', () => {
       let disposed = 0;
       addEventListener('message', (e) => { if (e.data && e.data.type === 'steps-dispose') disposed++; });
       const disposing = () => document.querySelectorAll('iframe[data-ograf="disposing"]').length;
-      const gone = (frame: Element) => new Promise<number>((resolve) => {
-        const t0 = performance.now();
+      const gone = (frame: Element, t0 = performance.now()) => new Promise<number>((resolve) => {
         const tick = () => (frame.isConnected ? setTimeout(tick, 10) : resolve(performance.now() - t0));
         tick();
       });
@@ -498,24 +497,22 @@ test.describe('a foreign OGraf package on the output stage', () => {
       const stuck = mountForeignOgraf(document.body, spec, resolution, { disposeTimeoutMs: 1500 });
       await stuck.call({ t: 'play' });
       const before = disposed;
+      const destroyedAt = performance.now();
       stuck.destroy();
       const hidden = { title: stuck.frame.getAttribute('title'), opacity: stuck.frame.style.opacity, layer: stuck.frame.dataset.layer ?? null };
-      const t0 = performance.now();
       const next = mountForeignOgraf(document.body, { ...spec, data: {} }, resolution, { disposeTimeoutMs: 1500 });
       const nextLoad = await next.call({ t: 'play' });
-      const nextAnsweredIn = performance.now() - t0;
       const whileDisposing = { old: disposing(), named: document.querySelectorAll('iframe[title="stuck"]').length };
-      const stuckIn = await gone(stuck.frame);
+      const stuckIn = await gone(stuck.frame, destroyedAt);
       const calledOnStuck = disposed - before;
       next.destroy();
-      return { answeredIn, hidden, nextLoad, nextAnsweredIn, whileDisposing, stuckIn, calledOnStuck, disposed };
+      return { answeredIn, hidden, nextLoad, whileDisposing, stuckIn, calledOnStuck, disposed };
     });
     expect(removal.answeredIn, 'gone on the answer, not the 20 s deadline').toBeLessThan(5_000);
     expect(removal.hidden, 'off the layer at once').toEqual({ title: null, opacity: '0', layer: null });
     expect(removal.nextLoad).toEqual({ status: 'done', statusCode: 200, currentStep: 0 });
     expect(removal.whileDisposing, 'the new instance answered while the old one was disposing').toEqual({ old: 1, named: 1 });
-    expect(removal.nextAnsweredIn, 'the new instance waited on nothing of the old').toBeLessThan(1_500);
-    expect(removal.stuckIn, 'gone at the deadline').toBeGreaterThan(1_000);
+    expect(removal.stuckIn, 'gone at the deadline').toBeGreaterThanOrEqual(1_400);
     expect(removal.stuckIn).toBeLessThan(5_000);
     expect(removal.calledOnStuck, 'dispose() was called on the one that never answered').toBe(1);
 
