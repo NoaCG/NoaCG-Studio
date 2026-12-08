@@ -29,7 +29,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import './lib/tsResolve.mjs';
 import { buildApiRuntime } from './api-runtime-build.mjs';
 
-const { feedKey, guardedFetch, nodeFeedNet, normalizeFeedAddress, parseFeed, publicAddress, readFeed } = await import('../api/_lib/feedFetch.ts');
+const { feedKey, guardedFetch, nodeFeedNet, normalizeFeedAddress, parseFeed, publicAddress, readFeed, supabaseFeedStore } = await import('../api/_lib/feedFetch.ts');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixture = (name) => readFileSync(path.join(root, 'docs/work-specs/data-sources/evidence/feeds', name), 'utf8');
@@ -147,11 +147,11 @@ test('the cache key is the normalized address’s hash', () => {
 // ── Which addresses are public ────────────────────────────────────────────────
 
 test('private, loopback, link-local, metadata and reserved addresses are not public, in every form', () => {
-  for (const ip of ['8.8.8.8', '1.1.1.1', PUBLIC, '172.32.0.1', '100.128.0.1', '2606:4700:4700::1111', '2a00:1450:4001:80b::200e']) {
+  for (const ip of ['8.8.8.8', '1.1.1.1', PUBLIC, '172.32.0.1', '100.128.0.0', '100.128.0.1', '2606:4700:4700::1111', '2a00:1450:4001:80b::200e']) {
     assert.equal(publicAddress(ip), true, ip);
   }
   for (const ip of [
-    '0.0.0.0', '10.0.0.1', '100.64.0.1', '127.0.0.1', '127.255.255.254', '169.254.169.254', '172.16.0.1', '172.31.255.255',
+    '0.0.0.0', '10.0.0.1', '100.64.0.1', '100.100.100.200', '100.127.255.255', '127.0.0.1', '127.255.255.254', '169.254.169.254', '172.16.0.1', '172.31.255.255',
     '192.0.0.1', '192.0.2.1', '192.168.1.1', '198.18.0.1', '198.51.100.1', '203.0.113.1', '224.0.0.1', '240.0.0.1', '255.255.255.255',
     '::', '::1', 'fe80::1', 'fc00::1', 'fd00:ec2::254', 'ff02::1', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:169.254.169.254',
     '64:ff9b::a9fe:a9fe', '2002:7f00:1::', '2001:db8::1', '2001::1', 'fe80::1%eth0', 'localhost', 'not-an-ip', '1.2.3', '1.2.3.256',
@@ -581,6 +581,69 @@ test('on a stale row, one instance fetches and the other serves the stale headli
   release();
   assert.deepEqual((await fetching).items, ['Read 2']);
   assert.equal(n, 2);
+});
+
+/**
+ * The `feed_cache` table behind PostgREST, for the real adapter: a query keeps its filters, and an
+ * update changes exactly the rows every filter matches, in one step, as Postgres's UPDATE ... WHERE.
+ */
+function postgrestTable() {
+  const rows = new Map();
+  const ops = { eq: (a, b) => a === b, lt: (a, b) => a < b, lte: (a, b) => a <= b };
+  const query = (run) => {
+    const filters = [];
+    const q = {
+      select: () => q,
+      maybeSingle: () => q,
+      then: (resolve, reject) => Promise.resolve().then(() => run((row) => filters.every((f) => f(row)))).then(resolve, reject),
+    };
+    for (const [name, op] of Object.entries(ops)) q[name] = (column, value) => (filters.push((row) => op(row[column], value)), q);
+    return q;
+  };
+  const matching = (match) => [...rows.values()].filter(match);
+  return {
+    rows,
+    from: () => ({
+      select: () => query((match) => ({ data: structuredClone(matching(match)[0] ?? null), error: null })),
+      upsert: (row) =>
+        query(() => {
+          if (rows.has(row.key)) return { data: [], error: null };
+          rows.set(row.key, structuredClone(row));
+          return { data: [{ key: row.key }], error: null };
+        }),
+      update: (patch) =>
+        query((match) => {
+          const hit = matching(match);
+          for (const row of hit) Object.assign(row, structuredClone(patch));
+          return { data: hit.map((row) => ({ key: row.key })), error: null };
+        }),
+      delete: () =>
+        query((match) => {
+          for (const row of matching(match)) rows.delete(row.key);
+          return { error: null };
+        }),
+    }),
+  };
+}
+
+test('through the real Supabase adapter, three readers on a stale row make one upstream fetch', async () => {
+  let release;
+  const server = feedServer({ titles: () => ['Read 1'] });
+  const env = io(server.net, supabaseFeedStore(postgrestTable()));
+  await readFeed(ADDRESS, env);
+  assert.equal(server.reads(), 1);
+  env.clock.t += 5 * MIN;
+  const held = new Promise((r) => (release = r));
+  const gated = feedServer({ titles: () => ['Read 2'], delay: held });
+  env.net = gated.net;
+  const readers = Promise.all([readFeed(ADDRESS, env), readFeed(ADDRESS, env), readFeed(ADDRESS, env)]);
+  await new Promise((r) => setImmediate(r));
+  release();
+  const [claimed, ...others] = await readers;
+  assert.equal(gated.reads(), 1, 'one claim on the stale row, one upstream fetch');
+  assert.deepEqual(claimed.items, ['Read 2']);
+  const stale = { ok: true, items: ['Read 1'], fetchedAt: new Date(T0).toISOString() };
+  assert.deepEqual(others, [stale, stale], 'the two without the claim serve the stale headlines');
 });
 
 test('a claim lapses after 20 seconds: before that another instance cannot take it, at 20 seconds it can', async () => {
