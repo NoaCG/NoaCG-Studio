@@ -165,10 +165,13 @@ function shows(sentinel: string, painted: string): boolean {
  * defect being hunted has a different signature: the value exists NOWHERE but the hidden
  * holder, or nowhere at all. An element left at opacity 0 forever is a real fault, but it is
  * the entrance's, and `stripHidingDeclarations` and the runtime bench already own it.
+ *
+ * `within` keeps only the text inside that element (still skipping what is hidden around it).
  */
-export function visibleText(doc: Document, win: Window): string {
+export function visibleText(doc: Document, win: Window, within?: Element | null): string {
   let out = '';
   walkVisible(doc, win, (el) => {
+    if (within && !within.contains(el)) return;
     for (const node of Array.from(el.childNodes)) {
       if (node.nodeType === 3 && node.textContent?.trim()) out += ` ${node.textContent.trim()}`;
     }
@@ -375,10 +378,13 @@ export async function unreachableFields(
       // A NUMBER the design range-checks never paints the six-digit sentinel: a judge's score
       // that shows a dash for anything that is not a plausible score, so an unscored judge never
       // airs as 0 (#3211). Such a field is driven with two small values near its default instead,
-      // and counts only when each one is on screen with it and gone with the other.
+      // and counts only when each one is on screen with it and gone with the other. A field with
+      // an element of its own must show them THERE: a hidden holder a runtime turns into other
+      // figures (a timer's minutes) is cleared by its declaration alone, as before.
       for (const d of missing.filter((m) => m.field.ftype === 'number')) {
         if (Date.now() > deadline) break;
-        if (await paintsPlausibleNumber(d, defaults, drive, () => visibleText(doc, win))) missing = missing.filter((m) => m !== d);
+        const own = doc.getElementById(d.field.field);
+        if (await paintsPlausibleNumber(d, defaults, drive, () => visibleText(doc, win, own))) missing = missing.filter((m) => m !== d);
       }
       if (!missing.length) continue;
       if (!(await drive(probing(missing)))) break;
