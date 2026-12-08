@@ -140,8 +140,9 @@ reach users: a package an agent made can be shared, reviewed and installed by an
   migration 0004), decided server-side; the client's `useIsModerator` only decides what to draw.
 - **D14: no notification channel.** The maker reads decisions in Your packs.
 - **D15: the maker's name is free text, per pack.** The sheet asks "Shown as" and requires it. It
-  pre-fills only with the name the same account chose on its previous pack, never from the
-  account's profile or email. The server stores exactly what was typed.
+  pre-fills with the account's username (#798, a name the account chose itself), else with the
+  name the same account chose on its previous pack, never from the account's profile or email.
+  The server stores exactly what was typed, so a pack keeps that name when the username changes.
 - **D16: no suggestion to share anywhere.** Not in the editor, Home, Playout, the CLI or the
   agent skill. The 2026-10-07 study's "this package is complete" CLI hint is dropped.
 

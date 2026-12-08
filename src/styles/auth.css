@@ -246,3 +246,9 @@ a.auth-toggle { display: block; text-align: center; text-decoration: none; }
    a small window), and a create-account button that ellipsizes reads as a broken control. */
 .signin-prompt-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
+
+/* The account menu's username field (#798): the input and Save on one row, the refusal under it. */
+.account-username { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 6px 6px; }
+.account-username input { flex: 1; min-width: 0; }
+.account-username .status-bad { flex-basis: 100%; margin: 0; font-size: 12px; }
+.account-menu .account-username button.primary { background: var(--accent); color: var(--void); text-align: center; }

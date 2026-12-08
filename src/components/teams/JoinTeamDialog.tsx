@@ -21,7 +21,8 @@ import { useRouter } from '../../app/router';
 import { useAuthState } from '../auth/useAuthState';
 import { useModalGate } from '../spaceKey';
 import SignInPrompt from '../auth/SignInPrompt';
-import { joinTeamByCode, suggestedDisplayName, type Team } from '../../backend/teams';
+import { joinTeamByCode, type Team } from '../../backend/teams';
+import { useMyUsername } from '../../backend/username';
 import { refreshTeams } from '../../backend/teamProductions';
 import TeamChip from './TeamChip';
 import { useEscapeToClose } from './useEscapeToClose';
@@ -29,17 +30,19 @@ import { useEscapeToClose } from './useEscapeToClose';
 export default function JoinTeamDialog({ code }: { code: string }) {
   const { backendConfigured, status, user } = useAuthState();
   if (!backendConfigured) return null;
-  return <Dialog code={code} status={status} email={user?.email} />;
+  return <Dialog code={code} status={status} email={user?.email} userId={user?.id} />;
 }
 
 function Dialog({
   code,
   status,
   email,
+  userId,
 }: {
   code: string;
   status: 'loading' | 'signed-out' | 'signed-in';
   email: string | undefined;
+  userId: string | undefined;
 }) {
   const navigate = useRouter((s) => s.navigate);
   useModalGate(true);
@@ -50,12 +53,11 @@ function Dialog({
   const [error, setError] = useState<string | null>(null);
   const [joined, setJoined] = useState<Team | null>(null);
 
-  // The prefill waits for the session: the email is not known while auth is still loading, and a
-  // field that fills itself a second after the reader started typing is worse than an empty one.
-  useEffect(() => {
-    if (status !== 'signed-in') return;
-    setDisplayName((current) => (current ? current : suggestedDisplayName(email)));
-  }, [status, email]);
+  // Left empty, the name is the account's username (#798), shown as the field's placeholder. It is
+  // never guessed from the email, and never typed into the field, where it would land under the
+  // cursor of somebody already typing.
+  const username = useMyUsername(status === 'signed-in' ? userId : null);
+  const name = displayName.trim() || username || '';
 
   // A NEW CODE IS A NEW ERRAND. The route stays `join-team` from one link to the next, so this
   // component is not remounted when a second link is opened - without this reset, somebody who
@@ -77,7 +79,7 @@ function Dialog({
   const join = async () => {
     setBusy(true);
     setError(null);
-    const { team, error: err } = await joinTeamByCode(joinCode, displayName);
+    const { team, error: err } = await joinTeamByCode(joinCode, name);
     setBusy(false);
     if (!team) {
       setError(err);
@@ -136,7 +138,7 @@ function Dialog({
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter' && !busy) void join(); }}
-                  placeholder="e.g. Ben Karlsson"
+                  placeholder={username ?? 'e.g. Ben Karlsson'}
                   data-testid="join-team-display-name"
                 />
                 <span className="team-field-hint">
@@ -178,7 +180,7 @@ function Dialog({
               <div className="spacer" />
               <button
                 className="primary"
-                disabled={status !== 'signed-in' || busy || !joinCode.trim() || !displayName.trim()}
+                disabled={status !== 'signed-in' || busy || !joinCode.trim() || !name}
                 onClick={() => void join()}
                 data-testid="join-team"
               >
