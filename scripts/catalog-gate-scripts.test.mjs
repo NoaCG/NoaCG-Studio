@@ -7,7 +7,9 @@
 // planned no run at all until #3280. This test reads the job list from ci.yml, so a script added to
 // a catalog job is checked the day it is added. It follows what a script loads through its imports,
 // the paths a config names in quotes, and `new URL(..., import.meta.url)` reads; a file read any
-// other way is not seen. The catalog specs a config's testDir holds are e2e/catalog/, a trigger.
+// other way is not seen, and neither is a command a config starts (its `webServer`, the dev
+// server, whose modules the planner's own dev-server rule answers). The catalog specs a config's
+// testDir holds are e2e/catalog/, a trigger.
 //
 // The offline setup modules (e2e-workers, jobs-store, command-match, ...) are loaded by the catalog
 // config too, but a fault in one breaks every offline spec at setup, so the planner runs the

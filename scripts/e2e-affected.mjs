@@ -644,9 +644,10 @@ const helpersFor = (changed) => (changed.some((f) => /^e2e\/_/.test(f)) ? helper
  * catalog" - `planFor` then raises the catalog for every escalating file, as it did before sprint
  * focus existed.
  *
- * @param {string[]} specs repo-relative catalog spec paths
+ * @param {string[]} specs repo-relative catalog spec paths, and any other catalog job step to walk
+ *   from like one (`CATALOG_JOB_ROOTS`)
  * @param {(file: string) => string | null} read a repo-relative path's text, or null when absent
- * @returns {Set<string> | null} every repo-relative file the gate's specs load, specs included
+ * @returns {Set<string> | null} every repo-relative file those roots load, the roots included
  */
 export function catalogReachOf(specs, readFile) {
   if (specs.length === 0) return null;
