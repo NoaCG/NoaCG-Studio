@@ -1,6 +1,7 @@
-// `noacg coverage` - the full matrix of frames (cli/src/coverage.ts) in one browser session, for
-// the look before a graphic is handed in: every value set on every ground, the Take, every event
-// and step, an update and Out as timed strips, and native-pixel crops of every field. It writes
+// `noacg coverage` - the matrix of frames (cli/src/coverage.ts) in one browser session, for the
+// look before a graphic is handed in: every value set on every ground, the Take, every event and
+// step, the long and empty values at the end of the path, an update, Out from the Take and from
+// the end of the path and a second Take as timed strips, and native-pixel crops of every field. It writes
 // the frames and `coverage.json` (what each frame shows, and the sources' digest) to --out, and
 // `review.json`, every frame with an empty verdict, which `noacg record --review` hands in only
 // once each is set (review.ts). An event that did not move the machine, one that moved it but
@@ -11,7 +12,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BridgeClient } from '../bridgeClient.js';
 import { cliVersion } from '../config.js';
-import { coveragePlan, frameFile, LATER_MS, settlesOwnState, STRIP_MS, stripFile, type CoverageRender, type Ground } from '../coverage.js';
+import { coveragePlan, frameFile, LATER_MS, SETTLED_MS, settlesOwnState, STRIP_MS, stripFile, type CoverageRender, type Ground } from '../coverage.js';
 import { sourceDigest } from '../digest.js';
 import { earlierFrames, REVIEW_FILE, reviewFor, type SameFrame } from '../review.js';
 import { EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, flagBool, flagString, refuseBareFlags, refuseStrayArgs, UsageError, type Out, type ParsedArgs } from '../output.js';
@@ -114,8 +115,12 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       }
     };
     const stillAfter = (shot: SequenceShot, event: string) => shot.unmoved.some((u) => u.event === event);
-    const renderOne = (r: CoverageRender) =>
+    // A frame of the matrix waits for its timelines (`settled` is when the last press has
+    // finished); the comparisons below keep fixed times, so a pressed and an unpressed timeline
+    // are shot at the same moments.
+    const renderOne = (r: CoverageRender, settle = true) =>
       shootSequence(bridge.origin, offHtml, undefined, {
+        ...(settle ? { settleAt: SETTLED_MS } : {}),
         ...size,
         background: PLATES[r.ground],
         compact: true,
@@ -127,7 +132,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
       });
     for (let i = 0; i < plan.renders.length; i += PARALLEL) {
       const batch = plan.renders.slice(i, i + PARALLEL);
-      const shots = await Promise.allSettled(batch.map(renderOne));
+      const shots = await Promise.allSettled(batch.map((r) => renderOne(r)));
       for (let j = 0; j < batch.length; j++) {
         const r = batch[j];
         const shot = shots[j];
@@ -182,7 +187,7 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     const settled = new Map<string, Promise<SequenceShot>>();
     const settledWithout = (prefix: FrameOp[]) => {
       const key = JSON.stringify(prefix);
-      if (!settled.has(key)) settled.set(key, renderOne({ name: 'unpressed', values: 'sample', ground: 'video', state: '', ops: [...prefix, { kind: 'wait', ms: 0 }], offsets: moments }));
+      if (!settled.has(key)) settled.set(key, renderOne({ name: 'unpressed', values: 'sample', ground: 'video', state: '', ops: [...prefix, { kind: 'wait', ms: 0 }], offsets: moments }, false));
       return settled.get(key)!;
     };
     const shows = async (without: SequenceShot, pressed: SequenceShot) => {
@@ -195,10 +200,13 @@ export async function runCoverage(args: ParsedArgs, out: Out): Promise<number> {
     };
     const drawsNothing = async (button: (typeof inspection.buttons)[number], first: CoverageRender, shot: SequenceShot, unpressed: SequenceShot) => {
       let moves = !stillAfter(shot, button.event);
-      if (moves && (await shows(unpressed, shot))) return false;
+      // The matrix's strip waited for the Take's and the press's timelines, the unpressed one did
+      // not: the comparison is shot again the way the unpressed one was.
+      const same = moves ? await renderOne({ ...first, crops: undefined, offsets: moments }, false).catch(() => null) : null;
+      if (same && (await shows(unpressed, same))) return false;
       for (const other of moved.filter((b) => b.event !== button.event)) {
         const prefix: FrameOp[] = [{ kind: 'event', event: other.event }];
-        const pressed = await renderOne({ ...first, crops: undefined, ops: [...prefix, { kind: 'event', event: button.event }], offsets: moments }).catch(() => null);
+        const pressed = await renderOne({ ...first, crops: undefined, ops: [...prefix, { kind: 'event', event: button.event }], offsets: moments }, false).catch(() => null);
         if (!pressed || stillAfter(pressed, button.event)) continue;
         const without = await settledWithout(prefix).catch(() => null);
         if (!without) continue;

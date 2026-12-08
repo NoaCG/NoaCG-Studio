@@ -12,6 +12,18 @@ internal names.
 
 ## Unreleased
 
+`noacg coverage` now shows a reveal graphic after its reveal. A settled frame used to be taken at
+a fixed 1.5 s, so a step that runs longer was shown mid-motion; it now waits until the step's own
+timeline has ended, and each Next waits for the step before it. The empty values leave number
+fields empty too, the long and the empty values are also shot at the last step, and Out and a new
+second Take start from there. The help text no longer says coverage is every frame: it names what
+the sheet holds.
+
+`noacg validate` no longer warns that a number field reaches no pixels when the design only paints
+plausible values (a score that shows a dash until a judge has scored). A number field the test
+value does not reach is now also tried with two small values near its default; a field drawn
+nowhere still warns.
+
 `noacg types <id>` prints one type in full: every field with its kind and default, every operator
 event, every design, and the scaffold command to start from it. The whole list runs to more than
 30 KB, more than an agent reads in one go; over MCP, `types` takes the same `type` argument.
