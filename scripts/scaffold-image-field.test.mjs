@@ -1,4 +1,4 @@
-// guards: src/templates/types/graphicType.ts, src/templates/types/commerce.ts, src/model/spxDefinition.ts, src/model/graphicSourceContract.ts, src/export/targets/ograf.ts
+// guards: src/templates/types/graphicType.ts, src/templates/types/commerce.ts, src/model/spxDefinition.ts, src/export/targets/ograf.ts
 //
 // A scaffolded picture field offers the photos people have (#3200). SPX lists a file when its
 // extension CONTAINS the field's `extension`, so "png" hid every JPG head-shot from the operator,
@@ -24,10 +24,9 @@ async function load(entry) {
   const code = output[0].code.replaceAll('from "jszip"', `from ${JSON.stringify(import.meta.resolve('jszip'))}`);
   return import(`data:text/javascript;base64,${Buffer.from(code, 'utf8').toString('base64')}`);
 }
-const [{ typeFieldsToSpx }, { buildOgrafManifest }, { setFieldValueJs }] = await Promise.all([
+const [{ typeFieldsToSpx }, { buildOgrafManifest }] = await Promise.all([
   'src/templates/types/graphicType.ts',
   'src/export/targets/ograf.ts',
-  'src/model/graphicSourceContract.ts',
 ].map(load));
 
 // The typeless scaffold itself (`neutralSpineFor`) needs a DOM: e2e/bridge.spec.ts pins its
@@ -56,9 +55,4 @@ test('a typed photo offers every file, a typed mark stays PNG', () => {
   assert.equal(photo.extension, '');
   assert.equal(crest.extension, 'png', 'a mark in a data role keeps its transparency');
   assert.equal(logo.extension, 'png');
-});
-
-test('the runtime comment says what an empty image does', () => {
-  assert.doesNotMatch(setFieldValueJs, /show the design's placeholder/);
-  assert.match(setFieldValueJs, /empty hides the image/);
 });

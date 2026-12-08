@@ -28,8 +28,8 @@ An image field made with `scaffold --fields "Photo:image"`, and a photo field of
 SPX operator pick JPG photos as well as PNG. SPX matches a field's `extension` as part of each file's
 extension, so a list such as `"png,jpg"` offers nothing; the field now writes `""`, which offers
 every file in its folder, and the OGraf manifest lists png, jpg, jpeg and webp. A logo or crest field stays
-PNG. The scaffold's comments no longer promise a placeholder for an empty picture: an empty picture
-is hidden, and `noacg docs contract` says so.
+PNG. The typeless scaffold's comment and `noacg docs contract` now say that an empty picture is
+hidden: a placeholder is yours to draw behind it.
 
 `noacg screenshot --at` and `wait:` now ask for a unit. A bare number used to mean milliseconds,
 so `--at 75` shot a frame 75 ms after the press when you meant 75 seconds. Write `75s`, `800ms`,
