@@ -102,7 +102,9 @@ function matchClockGroup(): TypeGroup {
           { from: 'running', to: 'stopped', trigger: 'operator', event: 'clockStop' },
           // Interval and Full time hold the clock (markBreak / markFinal stop it), so the group
           // has to say so: left in `running`, Start clock stayed greyed over a stopped clock
-          // (#3196). The same press moves the play or result group as well.
+          // (#3196). The same press moves the play or result group as well. A second press while
+          // an operator has run the clock through the break holds it again, which is what the
+          // button means; Start clock stays offered after Full time, for a period that resumes.
           { from: 'running', to: 'stopped', trigger: 'operator', event: 'interval' },
           { from: 'running', to: 'stopped', trigger: 'operator', event: 'final' },
         ],
