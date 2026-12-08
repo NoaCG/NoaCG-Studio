@@ -1,5 +1,6 @@
 // fr16 "Speech Bubble" - a camera window drawn as a speech bubble, its tail pointing down at
-// the speaker's name label. Sticker family, sibling of lt68 "Sticker Strap".
+// the speaker's name label. Editorial family, on the Navy on paper palette: the speech bubble of
+// a newspaper strip, ink on paper.
 //
 // WINDOW GEOMETRY, in 1920 x 1080 design pixels - put the camera source here:
 //   x 360 - y 96 - width 1200 - height 675  (a 16:9 window inside the safe area)
@@ -19,7 +20,7 @@
 // back into the tail. The calm `frame-fade` preset is left as it is (no refine), because its
 // promise is a dissolve with nothing moving; `frame-draw` and `frame-slide` get the pop.
 //
-// Sticker cuts things square (the family radius is 0), so the bubble is square cornered, which
+// The family radius is 0, so the bubble is square cornered, which
 // also keeps the switcher's rectangular source exactly behind the rim with nothing peeking out.
 // Every part the refine animates rests VISIBLE in this CSS, so a preset swapped later in the
 // Motion panel leaves a correct still bubble.
@@ -84,7 +85,7 @@ export const fr16: TemplateVariant = defineFrameVariant(
     id: 'fr16',
     category: 'frame',
     name: 'Speech Bubble',
-    styleTag: 'sticker',
+    styleTag: 'editorial',
     description: 'A camera window drawn as a speech bubble, its tail pointing at the speaker\'s name label.',
     maxLines: 2,
     suggestedLines: [
@@ -93,7 +94,7 @@ export const fr16: TemplateVariant = defineFrameVariant(
     ],
     logo: 'none',
     animationPresets: ['frame-draw', 'frame-slide', 'frame-fade'],
-    defaultPalette: paletteById('tangerine'),
+    defaultPalette: paletteById('broadsheet'),
     defaultFontId: 'archivo',
     defaultZone: 'mid-center',
   },
@@ -101,7 +102,7 @@ export const fr16: TemplateVariant = defineFrameVariant(
     name: 'Speech Bubble',
     description:
       'A single-camera surround drawn as a comic speech bubble: a square-cut paper rim with a ' +
-      'thick ink outline and a hard offset shadow, and a tail that points down at a sticker ' +
+      'thick ink outline and a hard offset shadow, and a tail that points down at a paper ' +
       'name label. It pops out of its tail. Drawn for remote callers, chat guests and creator ' +
       'streams. Put the camera source at x 360, y 96, 1200 x 675 in a 1920 x 1080 frame; the ' +
       'window interior is transparent.',
@@ -129,7 +130,8 @@ export const fr16: TemplateVariant = defineFrameVariant(
     </div>`,
 
       css: `/* The bubble. Its box is the window rectangle grown by the rim, so the padding box (the
-   transparent hole) is exactly x 360, y 96, 1200 x 675. Square cut: the family radius is 0. */
+   transparent hole) is exactly x 360, y 96, 1200 x 675. Square cut: the family radius is 0. The ink
+   outline and its hard offset shadow are drawn in the text colour, the way a printed strip inks them. */
 .frame-window {
   left: calc(338px * var(--scale));    /* window x minus the rim */
   top: calc(74px * var(--scale));      /* window y minus the rim */
@@ -137,7 +139,7 @@ export const fr16: TemplateVariant = defineFrameVariant(
   height: calc(719px * var(--scale));  /* window height plus both rims */
   box-sizing: border-box;          /* the rim is inside these numbers */
   border: calc(22px * var(--scale)) solid var(--panel-bg);  /* the paper rim */
-  border-radius: var(--panel-radius);  /* 0 - a sticker is cut square */
+  border-radius: var(--panel-radius);  /* 0 - cut square */
   box-shadow: 0 0 0 calc(6px * var(--scale)) var(--text-color),  /* the ink outline */
     inset 0 0 0 calc(4px * var(--scale)) var(--text-color),        /* the inner ink line on the picture's edge */
     calc(16px * var(--scale)) calc(16px * var(--scale)) 0 calc(6px * var(--scale)) var(--text-color);  /* the hard offset shadow */
@@ -180,7 +182,7 @@ export const fr16: TemplateVariant = defineFrameVariant(
   stroke-linejoin: miter;          /* a sharp tip */
 }
 
-/* The name label: the family's paper sticker, leaning a little, its bottom anchored so a long
+/* The name label: a paper caption box inked like the bubble, leaning a little, its bottom anchored so a long
    name wraps upward over the window's corner instead of off the frame. */
 .frame-plate {
   position: absolute;              /* placed against the stage */
@@ -190,7 +192,8 @@ export const fr16: TemplateVariant = defineFrameVariant(
   padding: calc(16px * var(--scale)) calc(28px * var(--scale)) calc(18px * var(--scale));
   background: var(--panel-bg);     /* the paper */
   border-radius: var(--panel-radius);  /* cut square */
-  box-shadow: var(--panel-keyline), var(--panel-shadow);  /* the outline, then the hard shadow */
+  box-shadow: 0 0 0 calc(4px * var(--scale)) var(--text-color),  /* the ink outline */
+    calc(10px * var(--scale)) calc(10px * var(--scale)) 0 var(--text-color);  /* the hard offset shadow, as on the bubble */
   transform: rotate(-1.5deg);      /* stuck on by hand */
   transform-origin: 20% 100%;      /* it slaps down from its leading corner */
   text-align: left;                /* set from the leading edge */
@@ -200,7 +203,7 @@ export const fr16: TemplateVariant = defineFrameVariant(
 /* The name: heavy and tight, printed on the paper. */
 .frame-name {
   font-size: calc(46px * var(--scale) * var(--type-scale));  /* nameplate size (1080p reference) */
-  font-weight: var(--display-weight);  /* the family's 900 */
+  font-weight: var(--display-weight);  /* the family's 600 */
   line-height: 1.1;                /* headline leading */
   letter-spacing: var(--display-tracking);  /* the family's display tracking */
   color: var(--text-color);        /* ink */

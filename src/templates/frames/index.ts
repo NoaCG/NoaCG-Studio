@@ -21,9 +21,9 @@ export const FRAMES: TemplateVariant[] = [
   fr04, // Clean Share — minimal screen-share + presenter inset (sibling lt01 / card42)
   fr15, // Signal HUD — sport instrument surround: corner assemblies, hex nodes, a data rail
   ...structuralFrames,
-  fr16, // Speech Bubble - sticker caller window shaped as a bubble, popping out of its tail
+  fr16, // Speech Bubble - editorial caller window shaped as a bubble, popping out of its tail
   fr17, // Film Strip - cinematic frame of film between sprocket rails, pulling down one frame
-  fr18, // Round Cam - showtime round picture-in-picture, its aperture irising open
+  fr18, // Round Cam - house round picture-in-picture, its aperture irising open
 ];
 
 export function frameById(id: string): TemplateVariant | undefined {

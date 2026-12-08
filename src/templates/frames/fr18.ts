@@ -1,6 +1,7 @@
 // fr18 "Round Cam" - a round camera over the programme: a square plate with a circular
-// aperture in it, a ring of marquee bulbs round the aperture, and a pill nameplate under it.
-// Showtime family, sibling of lt69 "Showtime Strap".
+// aperture in it, a ring of lit amber bulbs round the aperture, and a nameplate under it.
+// The house (noacg) family, sibling of fr01 "House Cam": the void plate, the amber accent and
+// its glow.
 //
 // WINDOW GEOMETRY, in 1920 x 1080 design pixels - put a SQUARE camera source here:
 //   x 1376 - y 440 - width 440 - height 440
@@ -26,7 +27,6 @@
 // camera, though a swapped preset's own stage fade then moves the plate again.
 
 import { paletteById, type TemplateVariant } from '../../model/wizard';
-import { fontById, labelFontFaceCss } from '../../model/fonts';
 import { delayed, editableSteps, round, type AnimData } from '../lowerThirds/designMotion';
 import { defineFrameVariant } from './shared';
 
@@ -52,8 +52,8 @@ function irisClip(r: number): string {
 }
 
 /** The nameplate's clip while hidden (cut back to its right edge) and when drawn out. The
- *  drawn-out clip reaches past the pill on every side, by more than the family's shadow
- *  (0 12px 34px at 1080p), so the held plate keeps its lift. */
+ *  drawn-out clip reaches past the nameplate on every side, by more than the family's shadow
+ *  (0 16px 50px at 1080p), so the held plate keeps its lift. */
 const PLATE_HIDDEN = 'inset(-40% 0% -80% 100%)';
 const PLATE_SHOWN = 'inset(-40% -12% -80% -12%)';
 
@@ -82,7 +82,7 @@ function irisMotion(data: AnimData): AnimData {
     opacity: [{ time: 0.42, value: 0 }, { time: 0.62, value: 1 }],
   };
   enter.layers['.frame-plate'] = {
-    // It ends on a clip wider than the pill's shadow, so the held plate keeps its lift.
+    // It ends on a clip wider than the nameplate's shadow, so the held plate keeps its lift.
     clipPath: [
       { time: 0.6, value: PLATE_HIDDEN },
       { time: 0.95, value: PLATE_SHOWN, ease: 'power3.out' },
@@ -112,8 +112,8 @@ export const fr18: TemplateVariant = defineFrameVariant(
     id: 'fr18',
     category: 'frame',
     name: 'Round Cam',
-    styleTag: 'showtime',
-    description: 'A round camera over the programme: a plate with a circular aperture, a ring of bulbs, a pill nameplate.',
+    styleTag: 'noacg',
+    description: 'A round camera over the programme: a plate with a circular aperture, a ring of bulbs, a nameplate.',
     maxLines: 2,
     suggestedLines: [
       { title: 'Name', sample: 'Theo Marchetti' },
@@ -121,16 +121,16 @@ export const fr18: TemplateVariant = defineFrameVariant(
     ],
     logo: 'none',
     animationPresets: ['frame-draw', 'frame-slide', 'frame-fade'],
-    defaultPalette: paletteById('marquee'),
-    defaultFontId: 'playfair-display',
+    defaultPalette: paletteById('noacg'),
+    defaultFontId: 'space-grotesk',
     defaultZone: 'mid-center',
   },
   {
     name: 'Round Cam',
     description:
       'A picture-in-picture round camera for a full programme: a square plate whose circular ' +
-      'aperture shows a square camera source as a circle, a ring of marquee bulbs round the ' +
-      'aperture, and a pill nameplate under it. The aperture irises open from the centre. ' +
+      'aperture shows a square camera source as a circle, a ring of lit amber bulbs round the ' +
+      'aperture, and a nameplate under it. The aperture irises open from the centre. ' +
       'Drawn for reaction cameras, watch-alongs and commentary over the action. Put a square ' +
       'camera source at x 1376, y 440, 440 x 440 in a 1920 x 1080 frame; the rest of the frame ' +
       'is transparent.',
@@ -154,10 +154,9 @@ export const fr18: TemplateVariant = defineFrameVariant(
       </div>
     </div>`,
 
-      css: `${labelFontFaceCss(fontById('oswald'))}
-
-/* The plate: the family's warm ground lit from above, covering the square source exactly, with
-   the aperture cut out of it. Square cut so no corner of the source shows past it. */
+      css: `/* The plate: the house void, darker into the lens, covering the square source exactly, with
+   the aperture cut out of it. Square cut so no corner of the source shows past it, and laid on
+   an opaque base so a see-through panel colour cannot show the source through it either. */
 .frame-iris {
   position: absolute;              /* placed against the stage */
   left: calc(1376px * var(--scale));  /* source x - see this design's header */
@@ -167,8 +166,9 @@ export const fr18: TemplateVariant = defineFrameVariant(
   background: radial-gradient(circle at 50% 50%,
               color-mix(in srgb, var(--panel-bg) 70%, #000000) 0 46%,
               var(--panel-bg) 62%,
-              color-mix(in srgb, var(--panel-bg) 86%, #ffffff) 100%);  /* darker into the lens, lit at the corners */
-  box-shadow: var(--panel-keyline);  /* the bulb-coloured printed border inside the edge */
+              color-mix(in srgb, var(--panel-bg) 86%, #ffffff) 100%),  /* darker into the lens, lit at the corners */
+    #0a0c10;                       /* the opaque base: the plate masks a live source */
+  box-shadow: inset 0 0 0 calc(3px * var(--scale)) var(--accent);  /* an amber keyline inside the edge */
   clip-path: ${irisClip(OPEN)};  /* the aperture, open */
   will-change: transform, opacity, clip-path;  /* the iris opens and closes */
 }
@@ -186,7 +186,7 @@ export const fr18: TemplateVariant = defineFrameVariant(
   transform-origin: 50% 50%;       /* the ring turns on the aperture's centre */
 }
 
-/* The nameplate: the family's pill, right-aligned under the plate and anchored by its bottom,
+/* The nameplate: the house panel with the amber bar on its outer edge, right-aligned under the plate and anchored by its bottom,
    so a long name grows to the left and wraps upward rather than running off the frame. */
 .frame-plate {
   position: absolute;              /* placed against the stage */
@@ -194,35 +194,34 @@ export const fr18: TemplateVariant = defineFrameVariant(
   bottom: calc(96px * var(--scale));  /* inside the safe area */
   max-width: calc(1000px * var(--scale));  /* a very long name wraps */
   padding: calc(14px * var(--scale)) calc(48px * var(--scale)) calc(16px * var(--scale));
-  border-radius: var(--panel-radius);  /* the family's full pill */
+  border-right: var(--accent-weight) solid var(--accent);  /* the house bar, on the side it hangs from */
   text-align: right;               /* set against the plate it hangs from */
-  background: linear-gradient(to bottom,
-              color-mix(in srgb, var(--panel-bg) 86%, #ffffff) 0%,
-              var(--panel-bg) 55%,
-              color-mix(in srgb, var(--panel-bg) 78%, #000000) 100%);  /* lit from above */
-  box-shadow: var(--panel-keyline), var(--panel-shadow);  /* the printed border, then the lift */
-  will-change: clip-path;          /* the pill draws out from under the plate */
+  background: var(--panel-bg);     /* the house void - a palette repaints this */
+  backdrop-filter: var(--panel-blur);  /* the family's backdrop treatment */
+  -webkit-backdrop-filter: var(--panel-blur);  /* Safari spelling of the same effect */
+  box-shadow: var(--panel-shadow);  /* the house lift */
+  will-change: clip-path;          /* the nameplate draws out from under the plate */
 }
 
-/* The name: the family's serif, set like a name on a bill. */
+/* The name: the house display line. */
 .frame-name {
   font-size: calc(40px * var(--scale) * var(--type-scale));  /* nameplate size (1080p reference) */
-  font-weight: var(--display-weight);  /* the family's 800 */
-  line-height: 1.26;               /* room for the serif's whole glyph box inside the mask */
+  font-weight: var(--display-weight);  /* the family's 700 */
+  line-height: 1.2;                /* the glyph box the line mask holds */
   letter-spacing: var(--display-tracking);  /* the family's tracking */
   color: var(--text-color);        /* primary text colour */
 }
 
-/* The role: condensed billing caps in the bulb colour. */
+/* The role: the house mono label in amber. */
 .frame-role {
   margin-top: calc(2px * var(--scale));  /* off the name */
-  font-family: var(--font-label, var(--font-heading));  /* the family's billing face */
+  font-family: var(--font-label);  /* the house label face */
   font-size: calc(22px * var(--scale) * var(--type-scale));  /* label scale */
-  font-weight: 500;                /* the billing weight */
-  line-height: 1.32;               /* Oswald stands tall */
+  font-weight: 700;                /* bold keeps small caps legible over video */
+  line-height: 1.3;                /* compact label leading */
   letter-spacing: var(--label-tracking);  /* the family's label tracking */
-  text-transform: uppercase;       /* billing caps */
-  color: var(--label-color);       /* the bulb colour */
+  text-transform: uppercase;       /* reads as a role */
+  color: var(--label-color);       /* the family's amber label */
 }
 
 /* With both lines cleared the plate goes too, rather than leaving an empty label behind. */
