@@ -648,6 +648,10 @@ function unreadError(missing: string[], upgradable: boolean): ValidationIssue {
  *  them is not read as a name. */
 export function selectorNames(selector: string): Array<{ kind: '.' | '#'; name: string }> {
   const bare = selector.replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ');
-  // A name is word characters and hyphens only, so it goes into a RegExp as it is.
-  return [...bare.matchAll(/([.#])(-?[_a-zA-Z][\w-]*)/g)].map((m) => ({ kind: m[1] as '.' | '#', name: m[2] }));
+  // A name is word characters and hyphens only, so it goes into a RegExp as it is. An exec loop,
+  // not matchAll: this module reaches the output page, and CasparCG 2.3's Chromium 71 has no matchAll.
+  const names: Array<{ kind: '.' | '#'; name: string }> = [];
+  const re = /([.#])(-?[_a-zA-Z][\w-]*)/g;
+  for (let m = re.exec(bare); m; m = re.exec(bare)) names.push({ kind: m[1] as '.' | '#', name: m[2] });
+  return names;
 }
