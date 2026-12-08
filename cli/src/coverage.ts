@@ -97,7 +97,16 @@ export function fixturePhoto(): string {
 
 /** A filelist field that holds a picture: no extension named, or an image one. A filelist can
  *  also list video or audio, which a picture would break rather than fill. */
-const PICTURE_EXTENSION = /^(?:\s*\.?(?:png|jpe?g|gif|webp|svg|avif)\s*[,|]?)*$/i;
+const PICTURE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif']);
+/** Plain splitting, no regex alternation over the whole list: a nested repeat there backtracks
+ *  exponentially on a long list that ends in a non-picture extension. */
+function holdsPictures(extension: string | undefined): boolean {
+  return (extension ?? '')
+    .toLowerCase()
+    .split(/[\s,|]+/)
+    .filter(Boolean)
+    .every((ext) => PICTURE_EXTENSIONS.has(ext.replace(/^\./, '')));
+}
 
 /** `value` grown to `factor` times its length, and to at least `min` characters, by repeating its
  *  words, ending on a whole word. */
@@ -217,7 +226,7 @@ export function coveragePlan(input: CoverageInput): CoveragePlan {
   // so the look with a picture was never shown (issue #769, the lower-third trial). The long set
   // shows a stand-in photo there; the empty set keeps the look without one.
   for (const key of imageKeys) {
-    if (long[key] || stress[key] !== undefined || !PICTURE_EXTENSION.test(byKey.get(key)?.extension ?? '')) continue;
+    if (long[key] || stress[key] !== undefined || !holdsPictures(byKey.get(key)?.extension)) continue;
     long[key] = fixturePhoto();
   }
   const empty = { ...sample };

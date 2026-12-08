@@ -163,6 +163,12 @@ test('an image field with no picture of its own shows the test picture in the lo
   const other = coveragePlan({ fields: media, defaults: defaultsOf(media), buttons: [], stepCount: 1, stress: { f2: '' } });
   assert.equal(other.valueSets.long.f1, '');
   assert.equal(other.valueSets.long.f2, '');
+  // A long extension list is read in linear time: a regex over the whole list backtracked
+  // exponentially on one ending in a non-picture extension (a code-scanning alert on #3204).
+  const many = [{ ...fields[1], extension: `png${'\tgif'.repeat(40)}\tmp4` }, { field: 'f2', ftype: 'filelist', title: 'Logo', value: '', extension: `png${'\tgif'.repeat(40)}, .JPG` }];
+  const long = coveragePlan({ fields: many, defaults: defaultsOf(many), buttons: [], stepCount: 1 });
+  assert.equal(long.valueSets.long.f1, '', 'a list holding mp4 is not a picture field');
+  assert.equal(long.valueSets.long.f2, fixturePhoto(), 'a list of picture extensions is');
 });
 
 test('a list is shot at its most items too, a decimal leader first (#1251)', () => {
