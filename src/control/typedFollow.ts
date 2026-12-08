@@ -46,7 +46,7 @@
 //
 // The follow is pure, and so is the restore given its read: scripts/typed-follow.test.mjs drives them.
 
-import { canonicalJson, put, TYPED_FOLLOW_VERSION, type DeclaredRead, type TypedFollowMark, type TypedNode, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
+import { canonicalJson, isRecord, put, TYPED_FOLLOW_VERSION, type DeclaredRead, type TypedFollowMark, type TypedNode, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import { mintOid } from './commandRoads.ts';
 import { CONTROL_TAIL_PAGE } from './logFollow.ts';
 
@@ -98,10 +98,12 @@ export interface TypedFollow {
 }
 
 /** Whether a command is marked for the server's follow (migration 0139), as the server reads it:
- *  a values envelope with a mark of this version. No page follows it. */
+ *  a values envelope of version 1 with a mark of this version, the shape
+ *  `control_typed_follow_values` writes for. No page follows it. Any other shape is the page's, so
+ *  a mark the server cannot write for never leaves the graphic to nobody. */
 const serverFollows = (msg: unknown) => {
-  const m = msg as { follow?: { v?: unknown } | null; typed?: { kind?: unknown } | null } | null;
-  return m?.follow?.v === TYPED_FOLLOW_VERSION && m.typed?.kind === 'values';
+  const m = msg as { follow?: { v?: unknown; nodes?: unknown } | null; typed?: { v?: unknown; kind?: unknown; values?: unknown } | null } | null;
+  return m?.follow?.v === TYPED_FOLLOW_VERSION && isRecord(m.follow.nodes) && m.typed?.v === 1 && m.typed.kind === 'values' && isRecord(m.typed.values);
 };
 
 /** The largest mark a command carries: a bigger one (a long declared list) is not sent, and the
@@ -160,11 +162,18 @@ export interface TypedMarkFacts {
   declared: DeclaredRead;
 }
 
+/** The mark a typed command of this page carries, or null when the page keeps its follow. The
+ *  follow's own sends carry it too, so a graphic the page took before the probe answered is handed
+ *  to the server at its next send. */
+export function serverFollowMark(facts: TypedMarkFacts): TypedFollowMark | null {
+  return facts.published && facts.serverFollows && !facts.optimistic ? typedFollowMark(facts.declared) : null;
+}
+
 /** A Take's or an Update's typed send with the server's mark when the server takes its follow, or
  *  as it was: the page then follows it as before. */
 export function withServerFollow(send: TypedSend, facts: TypedMarkFacts): TypedSend {
-  if (send.status !== 'ok' || !facts.published || !facts.serverFollows || facts.optimistic) return send;
-  const follow = typedFollowMark(facts.declared);
+  if (send.status !== 'ok') return send;
+  const follow = serverFollowMark(facts);
   return follow ? { ...send, follow } : send;
 }
 

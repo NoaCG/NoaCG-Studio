@@ -132,7 +132,7 @@ import { actionArgsOf, nativeOf, readOgrafDeclared, typedReadOnly, typedSendRefu
 import { typedErrorsByPath, typedSummary, typedUnsent } from '../../control/ografForm';
 import { graphicButtons, receivesTypedActions } from '../../control/ografContract';
 import { createTypedSaves, createTypedSendMemo, typedActionPart, typedActionSendFor, typedOutputsFor, TYPED_VALUES_PART } from '../../control/typedSend';
-import { createTypedFollow, holdTabAlone, openTabPage, restoreTab, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
+import { createTypedFollow, holdTabAlone, openTabPage, restoreTab, serverFollowMark, tabMemory, watchServerFollow, withServerFollow } from '../../control/typedFollow';
 import { getPath, setPath, resolveBindings, selectedFields, selectionReadOnly, sourcePaths, SELECTION_VERSION, type CollectionRecipe, type CueSelection, type JsonValue, type ResolvedValues } from '../../model/productionData';
 import { loadLiveData, loadSelectionAir, saveLiveData, saveSelectionAir, PRODUCTION_DATA_KEY } from '../../model/productionState';
 import { CANDIDATE_READ_MS, airedOf as airedSelectionOf, airedValues, watchSettling, followAired, followsCandidates, protectedFields, foreignSelection, protectedSelections, pressSelection, readSelectionAir, selectionTake, staleSelection, writeSelectionAir, type SelectionAir, type SelectionAirIo, type SelectionFacts, type SelectionTake } from '../../control/selectionAir';
@@ -2159,15 +2159,20 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     },
     [session, declaredOf, id],
   );
+  /** What decides whether this page's typed command of a graphic carries the server's mark: one
+   *  reading for a Take, an Update and the follow's own sends. */
+  const markFactsOf = useCallback(
+    (graphic: string) => ({
+      published: publishedRef.current,
+      serverFollows: typedServerFollows.current,
+      optimistic: !!session.data.get().optimistic,
+      declared: declaredOf(graphic),
+    }),
+    [session, declaredOf],
+  );
   const typedFor = useCallback(
-    (cue: ShowCue, graphic: string): TypedSend =>
-      withServerFollow(typedSendOf(cue, graphic), {
-        published: publishedRef.current,
-        serverFollows: typedServerFollows.current,
-        optimistic: !!session.data.get().optimistic,
-        declared: declaredOf(graphic),
-      }),
-    [typedSendOf, session, declaredOf],
+    (cue: ShowCue, graphic: string): TypedSend => withServerFollow(typedSendOf(cue, graphic), markFactsOf(graphic)),
+    [typedSendOf, markFactsOf],
   );
   /** The typed values a Take of this cue would carry, for PREVIEW: the same envelope and adapter,
    *  without the outputs' capability, which is no question for a monitor on this page. */
@@ -3274,11 +3279,14 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         outputs: () => typedOutputsFor({ published, presence: livePresence, showId: id }),
       },
       {
-        send: async (graphic, typed) => (await runVerb([[{ graphic, msg: { t: 'update', data: {}, typed } }]], 'Data')) !== null,
+        send: async (graphic, typed) => {
+          const follow = serverFollowMark(markFactsOf(graphic));
+          return (await runVerb([[{ graphic, msg: { t: 'update', data: {}, typed, ...(follow ? { follow } : {}) } }]], 'Data')) !== null;
+        },
         refused: (graphic, reason) => setNote(`${graphic}: ${reason}`),
       },
     );
-  }, [typedFollow, typedFollowTurn, typedAired, liveData, treeRead, treeOptimistic, bindings, declaredOf, hostedSlug, id, runVerb, livePresence]);
+  }, [typedFollow, typedFollowTurn, typedAired, liveData, treeRead, treeOptimistic, bindings, declaredOf, markFactsOf, hostedSlug, id, runVerb, livePresence]);
 
   /** LIVE CANDIDATES ON AIR follow their captured selector (control/selectionAir.ts): a newer
    *  revision goes out as one update of every mapped field, anything else holds the picture. An

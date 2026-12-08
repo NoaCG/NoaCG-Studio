@@ -216,7 +216,7 @@ export function typedOnlyNotice(graphic: PanelGraphicLike, data: Record<string, 
   if (typed.length === 0) return null;
   return {
     typedOnly: typed,
-    typedNote: `${graphic.name} takes typed data (${typed.join(', ')}). While its cue airs typed data, a value sent here does not reach air: send it with /api/data/patch at the path the field is bound to, and it reaches air as typed data.`,
+    typedNote: `${graphic.name} takes typed data (${typed.join(', ')}). While its cue airs typed data, a value sent here does not reach air: send it with /api/data/patch at the path the field is bound to, and it reaches air as typed data: the server follows a cue taken or updated from a current production page, and otherwise the page that took the cue does while it is open.`,
   };
 }
 

@@ -348,7 +348,7 @@ test('a duplicated tab takes its own follow lock, and keeps it through its own r
 // and server never both write for one command. An unmarked one stays its page's, as above. What
 // the server writes is supabase/migrations/0139_typed_follow.sql's, proven by its own self-check;
 // scripts/typed-follow-migration.test.mjs holds its text to the page's rule.
-const { typedFollowMark, TYPED_FOLLOW_MAX_BYTES, withServerFollow, watchServerFollow } = await import('../src/control/typedFollow.ts');
+const { typedFollowMark, TYPED_FOLLOW_MAX_BYTES, withServerFollow, serverFollowMark, watchServerFollow } = await import('../src/control/typedFollow.ts');
 const mark = { v: 1, nodes: { round: { type: 'integer', minimum: 0 } } };
 
 test('server follow: a marked command of this page is not followed here, an unmarked one is', () => {
@@ -469,4 +469,30 @@ test('the mark keeps a declared field named __proto__ as its own node, so the se
   const mark = typedFollowMark(readOgrafDeclared({ v: 1, manifest: odd }));
   assert.deepEqual(Object.keys(mark.nodes).sort(), ['__proto__', 'title']);
   assert.deepEqual(JSON.parse(JSON.stringify(mark)).nodes, JSON.parse('{"__proto__": {"type": "integer", "minimum": 0}, "title": {"type": "string"}}'));
+});
+
+test('the follow\'s own send is marked under the Take\'s conditions, so a graphic taken before the probe answered goes to the server', () => {
+  const facts = { published: true, serverFollows: true, optimistic: false, declared };
+  assert.deepEqual(serverFollowMark(facts), typedFollowMark(declared));
+  assert.equal(serverFollowMark({ ...facts, published: false }), null);
+  assert.equal(serverFollowMark({ ...facts, serverFollows: false }), null, 'a failed probe marks nothing');
+  assert.equal(serverFollowMark({ ...facts, optimistic: true }), null);
+  // Its marked send, heard back, hands the graphic over: the page sends nothing more for it.
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, oid: 'own', typed: envelope({ title: 'Final', round: 2 }) }, true);
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.equal(p.sent.length, 1);
+  p.hear({ t: 'update', data: {}, oid: 'marked', typed: p.sent[0].typed, follow: serverFollowMark(facts) }, true);
+  p.state.tree = { match: { round: 4 } };
+  p.pass();
+  assert.equal(p.sent.length, 1, 'the server follows it now');
+});
+
+test('server follow: a mark the server cannot write for (no nodes) is the page\'s, so the graphic is never left to nobody', () => {
+  const p = page({ published: true });
+  p.hear({ t: 'update', data: {}, oid: 'bare', typed: envelope({ title: 'Final', round: 2 }), follow: { v: 1 } }, true);
+  p.state.tree = { match: { round: 3 } };
+  p.pass();
+  assert.equal(p.sent.length, 1);
 });
