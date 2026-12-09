@@ -72,8 +72,11 @@ reads it. It is composed from a current head, else `output` (0133; 0134 dropped 
   failing `PATCH control_shows`, which an automatic publish no longer sends. The existing
   assertions stay: "Updating outputs", then "Saved, not on the outputs", the save kept, nothing
   new served, `published_rev` below `rev`, and the next page opened publishes it. Added: no
-  `control_shows` PATCH or POST whose body carries `output` from the failing page, and the next
-  page's publish goes through `control_publish_parts` with no such write. A write without `output`
+  `control_shows` PATCH or POST whose body carries `output` from the failing page, which keeps
+  failing until it is closed, so the publish that lands is the next page's. That publish went in
+  parts: the head is the publication (`published_head.ver` equals `published_ver`) and `output`
+  does not carry the save. (The next page opens in a new browser context and can publish before a
+  request listener attaches, so the proof is on the server, not on its requests.) A write without `output`
   (the revision-only update, `src/control/publishRevision.ts`; the published sources) stays
   allowed: the product rule is that an automatic publish never writes the whole `output`. Source:
   #3040 check 2 (comment on #3030); 0135; `publishRevision.ts` "ONLY IN PARTS".
@@ -187,7 +190,7 @@ clean after each). The updated spec failed on every one:
 | 1. `publishRevision.ts`: an automatic publish whose parts fail falls through to the whole write | j-0014, A1 | :858, the status never read "Saved, not on the outputs": the whole fallback published the save |
 | 2. `automaticUpdatesOn` answers on whatever the switches say, and the parts-off guard in `publishRevision.ts` is removed | j-0015, A3 | :912 "no automatic publish runs with parts off": the status line showed the publisher's words |
 | 3. local stack only: `control_head_current` answers false, so every server reader serves `output` (put back from 0134 after) | j-0016, A1 | :870, the served publication never carried the save (S1) |
-| 4. `readPublishedOutput` returns `output` while the head is current | j-0017: **not caught**; after the S4 stamp check (c49bb21), j-0019: caught | :1353 "the page read a publication the stamp does not name" |
+| 4. `readPublishedOutput` returns `output` while the head is current | j-0017: **not caught**; after the S4 stamp check (c49bb21), j-0019: caught | :1330, the teammate step returns "the page read a publication the stamp does not name" (asserted at :1353) |
 
 Mutation 4 first passed because the teammate step's outcome is the same with either read (same
 cue ids and boxes). The S4 check added in c49bb21 makes the read load-bearing: the page's reader

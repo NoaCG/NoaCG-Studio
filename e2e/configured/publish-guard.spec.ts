@@ -862,11 +862,12 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     expect(saved.published ?? 0).toBeLessThan(saved.rev ?? 0);
     expect(seen.parts(), 'the publish was tried in parts').toBeGreaterThan(0);
     expect(seen.whole, 'a failing publish in parts never falls back to a whole write').toEqual([]);
-    // The page closes; the next page opened on the production publishes the save, in parts.
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    // The page closes, still failing (its retries never land), so the next page opened on the
+    // production is the one that publishes the save, in parts.
     const next = await openSecondProductionPage(page, showId);
     await page.close();
     seen.stop();
+    expect(seen.whole, 'the failing page never wrote whole').toEqual([]);
     await expect.poll(async () => (await server(showId)).labels.includes('Kept while failing'), { timeout: 60_000 }).toBe(true);
     const after = await server(showId);
     expect(after.published).toBe(after.rev);
@@ -1254,7 +1255,8 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
 
       // #2532, phase 7 repair: the first edit after a reload, on a browser that kept nothing and
       // whose measurer has not answered yet, publishes every box the stored publication carries,
-      // in parts and on the whole path alike (R23), and the parts publish sends the edited cue alone.
+      // in parts, and keeps them through a refused publish and its retry (0135: no whole fallback),
+      // and the parts publish sends the edited cue alone.
       const storedBoxes = async () => ((await served(showId))?.cues ?? []).map((c) => [c.id, c.adjust?.box ?? null]);
       const boxesBefore = await storedBoxes();
       expect(boxesBefore.some(([, b]) => b !== null), 'the production publishes a measured box').toBe(true);
