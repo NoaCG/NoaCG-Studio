@@ -261,7 +261,7 @@
     {
       "id": "fix-q1209",
       "nonce": "fix-q1209-f-5c83",
-      "state": "queued",
+      "state": "landed",
       "session": "session_017SdbwQkMBPHwmRwG5ArxwB",
       "branch": "claude/plan-cicd-followup-fix-q1209",
       "specs": [
@@ -272,7 +272,8 @@
       "stamped": true,
       "open": [
         "key-tick :236 not reproduced (#2405)"
-      ]
+      ],
+      "merge": "76d6dc0b"
     },
     {
       "id": "fix-3030",
@@ -629,6 +630,10 @@
     {
       "at": "2026-12-09T16:22:43.512Z",
       "event": "fix-q1209 receipt: #3355 stamped (short-height #2990 cause; key-tick :199 lease isolation); key-tick :236 not reproduced in 447 runs"
+    },
+    {
+      "at": "2026-12-09T16:57:30.094Z",
+      "event": "#3355 landed 76d6dc0b, main green (96 checks); worker archived"
     }
   ],
   "decisions": [
