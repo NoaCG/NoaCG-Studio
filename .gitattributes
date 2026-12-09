@@ -133,6 +133,18 @@ scripts/e2e-durations.json -merge
 scripts/e2e-traced.json text eol=lf
 scripts/e2e-traced.json -merge
 
+# Sources inlined verbatim into exported graphics through Vite `?raw` imports. An autocrlf checkout
+# would otherwise put CRLF into the emitted code, so a Windows export differed from a Linux one and
+# the catalog emit baseline failed on Windows (jc01/jc02 through qrEncoder.min.js). Add a path here
+# when a new `?raw` import appears.
+src/assets/*.js text eol=lf
+src/assets/OFL.txt text eol=lf
+src/templates/shared/qrEncoder.min.js text eol=lf
+src/templates/importedDesign/runtime/*.js text eol=lf
+src/export/local-relay/relay.ps1 text eol=lf
+src/export/local-relay/relay.py text eol=lf
+src/video/textChecks.js text eol=lf
+
 # Third-party OGraf packages kept byte for byte: their sha256 is pinned in PROVENANCE.md and the
 # tests, so no checkout may rewrite their line endings.
 e2e/fixtures/ograf-library/** -text
