@@ -19,9 +19,20 @@
 //
 // The third test is the Live dock (docs/work-specs/obs-scenes/spec.md OS6 K2): beside a production
 // page that answers, Use here, a key run on the dock, and a reconnect shorter than the lease.
+//
+// The fourth is the dock's header and its bound press (docs/work-specs/obs-scene-operations/spec.md
+// AC-1, AC-2): personal before and after the first publish, a shortened name's tooltip; first paint
+// timed from the input event; three Takes of one cue raced from the dock, the production page and a
+// Companion key, with no Out and one entrance per command; a Take whose answer is lost after its
+// commit, one command and one entrance. The team header is e2e/configured/teams.spec.ts; the offline
+// header and press are e2e/playout-folders.spec.ts.
+// covers: src/control/dockPress.ts, src/control/graphicVerbs.ts
 
-import { test, expect, type WebSocketRoute } from '@playwright/test';
-import { haveCreds, openProductionTab, signIn, SUPABASE_URL } from './_helpers';
+import { test, expect, type Page, type Route, type WebSocketRoute } from '@playwright/test';
+import { bootstrapGraphic } from '../_create';
+import { armFirstPaint, firstPaintMs } from '../_dock';
+import { publishProduction } from '../_publish';
+import { clearPublishedShows, haveCreds, openProductionTab, signIn, SUPABASE_URL } from './_helpers';
 import { answerPanel, ANON_KEY, pairPanel, productionIdOf, publishTwoCues, shutStatusPanel } from './_panel';
 
 test.skip(!haveCreds || !SUPABASE_URL || !ANON_KEY, 'E2E_EMAIL / E2E_PASSWORD and the Supabase pair unset - configured-mode spec');
@@ -284,5 +295,163 @@ test('the Live dock beside a production page takes nothing, takes the panel with
   expect(back.claim).toBe(onDock.claim);
   await expect(op.getByTestId('panel-header-use-here')).toHaveAttribute('title', /^Live dock answers the Stream Deck panel/);
   await obs.close();
+  await deck.close();
+});
+
+/** The production's command log after row `after`: each row's kind and the press (command id) it
+ *  belongs to. Rows of the arm, the cue marker and the reports are left out. */
+async function logRows(op: Page, slug: string, after = 0): Promise<{ id: number; kind: string; oid: string | null }[]> {
+  return op.evaluate(
+    async ({ slug, after }) => {
+      const { hostedControlTail } = await __noacgImport('/src/control/hostedControl.ts');
+      return ((await hostedControlTail(slug, after)) ?? [])
+        .map((row) => ({ id: row.id, kind: (row.msg as { t: string }).t, oid: ((row.msg as { oid?: string }).oid ?? null) as string | null }))
+        .filter((row) => ['play', 'stop', 'next', 'update'].includes(row.kind));
+    },
+    { slug, after },
+  );
+}
+
+const SEND = '**/rest/v1/rpc/control_send_*';
+const carries = (route: Route, t: string) =>
+  ((route.request().postDataJSON() as { p_items?: { msg?: { t?: string } }[] } | null)?.p_items ?? []).some((item) => item.msg?.t === t);
+
+test('the Live dock names its production, and its bound Take and Out never become an Out in a race, play once when an answer is lost, and paint within 100 ms (obs-scene-operations AC-1, AC-2)', async ({ page, context }) => {
+  test.setTimeout(300_000);
+  const op = page;
+  await signIn(op);
+  await op.keyboard.press('Escape');
+  await clearPublishedShows(op);
+  await bootstrapGraphic(op, { category: 'Lower thirds', name: 'Hairline' });
+  // One graphic in one OBS scene, Desk. The name is too long for a 300 px column.
+  const title = `Dock Press ${Date.now()} with a name far too long for the column`;
+  const showId = await op.evaluate(async (title) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
+    const { useTemplateStore, flushPendingProject } = await __noacgImport('/src/store/templateStore.ts');
+    const { useRouter } = await __noacgImport('/src/app/router.ts');
+    const { show, error: notCreated } = m.createShowNamedChecked(title);
+    if (notCreated) throw new Error(notCreated);
+    const id = show.id;
+    const { template, saved } = useTemplateStore.getState();
+    const added = m.addGraphicToShow(id, template, { graphicId: saved.graphicId });
+    if (added.error) throw new Error(added.error);
+    const cue = m.loadShows().find((s) => s.id === id)!.cues![0].id;
+    const desk = m.addFolderFromSelection(id, [cue], 'Desk');
+    if (!desk.folderId) throw new Error(`folder not made: ${desk.error}`);
+    m.setShowObsScenes(id, true);
+    const marked = m.setFolderObsScene(id, desk.folderId, true);
+    if (marked.error) throw new Error(marked.error);
+    flushPendingProject();
+    const failure = await commitDurableWrites();
+    if (failure) throw new Error(failure);
+    useRouter.getState().navigate({ view: 'production', id });
+    await new Promise((resolve) => setTimeout(resolve));
+    return id;
+  }, title);
+  await expect(op.getByTestId('production-page')).toBeVisible();
+
+  // AC-1, before the first publish: the dock says whose it is and that it is not published, and a
+  // name it shortens carries the whole name in its tooltip.
+  const dock = await context.newPage();
+  await dock.setViewportSize({ width: 300, height: 800 });
+  await dock.goto(`/app#/dock/${encodeURIComponent(showId)}`);
+  await expect(dock.getByTestId('live-dock')).toBeVisible({ timeout: 60_000 });
+  await expect(dock.getByTestId('dock-owner')).toHaveText('Personal · Not published');
+  const name = dock.getByTestId('dock-title');
+  await expect(name).toHaveAttribute('title', title);
+  expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth), 'the name is shortened').toBe(true);
+
+  await publishProduction(op);
+  await shutStatusPanel(op);
+  const slug = await op.evaluate(async (id) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)?.hostedSlug ?? '', showId);
+  expect(slug).not.toBe('');
+  // Opened cold once published: personal, and nothing says it is not published.
+  await dock.reload();
+  await expect(dock.getByTestId('live-dock')).toBeVisible({ timeout: 60_000 });
+  await expect(dock.getByTestId('dock-owner')).toHaveText('Personal');
+  await expect(dock.getByTestId('dock-unpublished')).toHaveCount(0);
+
+  // A Companion deck the production page answers.
+  const deck = await pairPanel(op);
+  await answerPanel(op);
+  await op.getByTestId('panel-close').click();
+  await deck.hello();
+  const [cueId] = (await deck.rows()).map((r) => r.id);
+  const program = op.getByTestId('program-stage');
+  const plays = async () => Number(await program.getAttribute('data-plays'));
+
+  await dock.getByTestId('dock-scene').filter({ hasText: 'Desk' }).getByTestId('dock-scene-head').click();
+  const row = dock.locator(`[data-testid="dock-cue"][data-cue="${cueId}"]`);
+  await expect(row).toBeVisible();
+  // Making Desk a scene took Hairline on air (obs-scenes #2489): the dock's Out takes it off, its
+  // first feedback painted within 100 ms of the input.
+  await expect(row).toHaveAttribute('data-on', 'true', { timeout: 30_000 });
+  await armFirstPaint(row, 'dock-out');
+  await row.getByTestId('dock-out').click();
+  expect(await firstPaintMs(dock), 'first painted feedback after the input').toBeLessThan(100);
+  await expect(row).toHaveAttribute('data-on', 'false', { timeout: 15_000 });
+  await expect(row).toHaveAttribute('data-state', 'idle');
+  const off = await deck.state((s) => !(s.live as string[]).includes(cueId), 'Hairline off');
+
+  /** Wait until the log is quiet after `from`, and hand back its rows. */
+  const quiet = async (from: number, what: string) => {
+    await expect.poll(async () => (await logRows(op, slug, from)).length, { timeout: 20_000, message: what }).toBeGreaterThan(0);
+    let rows = await logRows(op, slug, from);
+    for (;;) {
+      await op.waitForTimeout(2_000);
+      const again = await logRows(op, slug, from);
+      if (again.length === rows.length) return rows;
+      rows = again;
+    }
+  };
+  const head = async () => (await logRows(op, slug)).at(-1)?.id ?? 0;
+
+  // THE RACE: three Takes of one cue drawn while it was off, at once - the dock's, the production
+  // page's and a Companion key's. However they land, none is an Out, and the renderer plays each
+  // command once.
+  let from = await head();
+  let before = await plays();
+  await op.getByTestId('cue-list').locator('.pd-cue').first().click();
+  await Promise.all([
+    row.getByTestId('dock-take').click(),
+    op.getByTestId('verb-take').click(),
+    deck.press('take-cue', cueId, off.ver as number),
+  ]);
+  let rows = await quiet(from, 'the race wrote its commands');
+  expect(rows.filter((r) => r.kind === 'stop'), 'no press of the race produced an Out').toEqual([]);
+  const raced = new Set(rows.filter((r) => r.kind === 'play').map((r) => r.oid));
+  expect(raced.size).toBeGreaterThan(0);
+  expect(raced.has(null), 'every play carries its command id').toBe(false);
+  await expect.poll(plays, { message: 'one entrance per command' }).toBe(before + raced.size);
+  await expect(row).toHaveAttribute('data-on', 'true');
+  await deck.state((s) => (s.live as string[]).includes(cueId), 'Hairline on air for Companion');
+
+  // Off again, from the dock.
+  await row.getByTestId('dock-out').click();
+  await expect(row).toHaveAttribute('data-on', 'false', { timeout: 15_000 });
+
+  // A LOST ANSWER: the dock's Take commits and its answer never comes back. It is one command, and
+  // the renderer plays it once, whatever the page sent again meanwhile; the dock ends on air.
+  from = await head();
+  before = await plays();
+  let dropped = false;
+  await dock.route(SEND, async (route) => {
+    if (dropped || !carries(route, 'play')) return route.continue();
+    dropped = true;
+    await route.fetch();
+    await route.abort().catch(() => {});
+  });
+  await row.getByTestId('dock-take').click();
+  await expect(row).toHaveAttribute('data-on', 'true', { timeout: 30_000 });
+  expect(dropped, 'the answer was dropped').toBe(true);
+  rows = await quiet(from, 'the lost answer\'s Take is in the log');
+  const lost = new Set(rows.filter((r) => r.kind === 'play').map((r) => r.oid));
+  expect(lost.size, 'one press is one command id').toBe(1);
+  expect(rows.filter((r) => r.kind === 'stop')).toEqual([]);
+  await expect.poll(plays, { message: 'the renderer plays it once' }).toBe(before + 1);
+  await expect(row).not.toHaveAttribute('data-state', 'unconfirmed', { timeout: 35_000 });
+  await dock.unrouteAll({ behavior: 'ignoreErrors' });
+  await dock.close();
   await deck.close();
 });

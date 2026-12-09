@@ -592,6 +592,14 @@ test.describe('teams: the share door', () => {
         await owner.reload();
         await expect(owner.getByTestId('dataset-name')).toHaveCount(1, { timeout: 20_000 });
         await expectTeamInSetup(owner, teamName, 'Ben Teammate');
+        // The Live dock, opened cold by the teammate, names the team it belongs to and that it is not
+        // published (docs/work-specs/obs-scene-operations/spec.md AC-1). Before the team list
+        // arrives it must not read "Personal".
+        await mate.goto(`/app#/dock/${showId}`);
+        await mate.reload();
+        await expect(mate.getByTestId('live-dock')).toBeVisible({ timeout: 20_000 });
+        await expect(mate.getByTestId('dock-owner')).not.toContainText('Personal');
+        await expect(mate.getByTestId('dock-owner')).toHaveText(`${teamName} · Not published`, { timeout: 20_000 });
 
         // A file in a team production lives in Storage, not in the row (0106). A adds one; the row
         // holds a reference; B's copy holds the bytes; somebody outside the team cannot read it.

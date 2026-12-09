@@ -34,6 +34,7 @@ import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { bootstrapGraphic } from './_create';
 import { settleDurableWrites } from './_durable';
+import { armFirstPaint, firstPaintMs } from './_dock';
 import { evaluateInPage } from './_evaluate';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 import { holdKeyRepeats, parkFocusOffControls } from './_keys';
@@ -629,29 +630,10 @@ test('OBS scenes: the Live dock at 300 px shows a picked scene with Take and Out
   // A press paints its feedback within 100 ms of the input (AC-2, D1); unpublished it completes
   // here and shows the new state at once.
   await expect(score.getByTestId('dock-out')).toBeDisabled();
-  await score.evaluate((row) => {
-    const w = window as unknown as { __paintMs?: number };
-    delete w.__paintMs;
-    row.querySelector('[data-testid="dock-take"]')!.addEventListener(
-      'click',
-      (e) => {
-        const t0 = e.timeStamp;
-        const seen = new MutationObserver(() => {
-          const el = row as HTMLElement;
-          if (el.dataset.state !== 'sending' && el.dataset.on !== 'true') return;
-          seen.disconnect();
-          // The frame that draws it: after the next animation frame's callbacks.
-          requestAnimationFrame(() => setTimeout(() => (w.__paintMs = performance.now() - t0)));
-        });
-        seen.observe(row, { attributes: true });
-      },
-      { capture: true, once: true },
-    );
-  });
+  await armFirstPaint(score, 'dock-take');
   await score.getByTestId('dock-take').click();
   await expect(score).toHaveAttribute('data-on', 'true');
-  const paintMs = await page.waitForFunction(() => (window as unknown as { __paintMs?: number }).__paintMs ?? null).then((h) => h.jsonValue() as Promise<number>);
-  expect(paintMs, 'first painted feedback after the input').toBeLessThan(100);
+  expect(await firstPaintMs(page), 'first painted feedback after the input').toBeLessThan(100);
   await expect(score.getByTestId('dock-take')).toBeDisabled();
 
   // Out is the other button, so a second press in Take's place can never take it off (AC-2): a
