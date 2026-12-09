@@ -169,11 +169,17 @@ async function published(page: Page, showId: string, graphic: string): Promise<P
 
 /** Press the Playout panel's Publish changes, there whenever the production changed since its
  *  publish (the header's only when outputs need preparing, which a cue edit does not). */
-async function pressPublishChanges(page: Page): Promise<void> {
+/** Open the status panel and wait for it to offer Publish changes; answers the button. */
+async function publishChangesOffered(page: Page) {
   const panel = page.getByTestId('production-status-panel');
   if (!(await panel.isVisible())) await page.getByTestId('production-status').click();
-  await expect(panel.getByTestId('panel-publish-changes')).toBeVisible({ timeout: 20_000 });
-  await panel.getByTestId('panel-publish-changes').click();
+  const button = panel.getByTestId('panel-publish-changes');
+  await expect(button).toBeVisible({ timeout: 20_000 });
+  return button;
+}
+
+async function pressPublishChanges(page: Page): Promise<void> {
+  await (await publishChangesOffered(page)).click();
   await page.keyboard.press('Escape');
 }
 
@@ -681,12 +687,14 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
   /** The publication an output is served, read as an output reads it (anonymous, the public key):
    *  composed from a current head, else `output` (0133; since 0134 a publish in parts writes the
    *  head only, so `output` alone can be an older publication). */
+  /** An RPC as an output calls it: anonymous, with the public key. */
+  const anonRpc = async (fn: string, args: unknown) =>
+    fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: process.env.VITE_SUPABASE_ANON_KEY ?? '', authorization: `Bearer ${process.env.VITE_SUPABASE_ANON_KEY ?? ''}`, 'content-type': 'application/json' }, body: JSON.stringify(args) });
   type Served = { ver?: { n: number; r?: number }; cues?: { id: string; label: string; adjust?: { box?: unknown } }[]; graphics?: { key: string; css?: string }[] };
   async function served(showId: string): Promise<Served | null> {
     const [row] = await (await service(`control_shows?id=eq.${showId}&select=output_slug`)).json();
     if (!row?.output_slug) return null;
-    const anon = process.env.VITE_SUPABASE_ANON_KEY ?? '';
-    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/control_output_resolve`, { method: 'POST', headers: { apikey: anon, authorization: `Bearer ${anon}`, 'content-type': 'application/json' }, body: JSON.stringify({ p_output_slug: row.output_slug }) });
+    const r = await anonRpc('control_output_resolve', { p_output_slug: row.output_slug });
     expect(r.status, 'the served publication reads').toBe(200);
     return ((await r.json()) as { output?: Served } | null)?.output ?? null;
   }
@@ -728,10 +736,10 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     ctx.on('request', on);
     return { whole, parts: () => parts, stop: () => ctx.off('request', on) };
   };
-  /** The row's published stamp and its head's stamp: equal while the head is the publication. */
-  const stamps = async (showId: string): Promise<{ ver: unknown; head: unknown }> => {
+  /** The head is the publication: its stamp is the row's `published_ver` (0132, 0134). */
+  const expectHeadPublished = async (showId: string, message = 'the head is the publication') => {
     const [row] = await (await service(`control_shows?id=eq.${showId}&select=ver:published_ver,head:published_head->ver`)).json();
-    return { ver: row?.ver ?? null, head: row?.head ?? null };
+    expect(row?.head ?? null, message).toEqual(row?.ver ?? null);
   };
 
   /** A published production with one graphic and two cues, its page open, automatic updates on. */
@@ -872,8 +880,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     const after = await server(showId);
     expect(after.published).toBe(after.rev);
     // In parts: the head is the publication, and `output` was not written with the save.
-    const now = await stamps(showId);
-    expect(now.head, 'the head is the publication').toEqual(now.ver);
+    await expectHeadPublished(showId);
     const [row] = await (await service(`control_shows?id=eq.${showId}&select=labels:output->cues`)).json();
     expect(((row?.labels ?? []) as { label: string }[]).map((c) => c.label), 'no whole write carried the save').not.toContain('Kept while failing');
     await next.close();
@@ -916,9 +923,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     const waiting = await server(showId);
     expect(waiting.published, 'the published revision stays').toBe(before.published);
     expect(waiting.labels).not.toContain('Held for a press');
-    const panel = page.getByTestId('production-status-panel');
-    if (!(await panel.isVisible())) await page.getByTestId('production-status').click();
-    await expect(panel.getByTestId('panel-publish-changes'), 'the save waits for a press').toBeVisible({ timeout: 20_000 });
+    await publishChangesOffered(page); // the save waits for a press
     await page.keyboard.press('Escape');
 
     // Parts on, and the page opened again: it publishes the waiting save by itself, in parts.
@@ -931,8 +936,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     expect(after.published).toBe(after.rev);
     expect(seen.parts(), 'published in parts').toBeGreaterThan(0);
     expect(seen.whole, 'no whole write').toEqual([]);
-    const now = await stamps(showId);
-    expect(now.head, 'the head is the publication').toEqual(now.ver);
+    await expectHeadPublished(showId);
   });
 
   test('a record whose revision is not known yet keeps Publish changes until it is (G3 section 8)', async ({ page }) => {
@@ -1192,9 +1196,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
        *  reader composes it, equals the whole resolve's for the same n. */
       const outputSame = async (what: string) => {
         // As an output reads: anonymous, with the public key.
-        const anon = process.env.VITE_SUPABASE_ANON_KEY ?? '';
-        const rpc = async (fn: string, args: unknown) =>
-          (await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: anon, authorization: `Bearer ${anon}`, 'content-type': 'application/json' }, body: JSON.stringify(args) })).json();
+        const rpc = async (fn: string, args: unknown) => (await anonRpc(fn, args)).json();
         const whole = (await rpc('control_output_resolve', { p_output_slug: outputSlug })).output as Record<string, unknown>;
         const head = (await rpc('control_output_head', { p_output_slug: outputSlug })).head as Record<string, unknown> & { graphics: { p: string }[] };
         expect(head, `${what}: a current head`).toBeTruthy();
@@ -1455,8 +1457,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       const pressEach = await Promise.all(press.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, bytes: await x.bytes })));
       console.log('press-bytes', pressEach.filter((x) => !/\/rest\/v1\/(teams|team_members|team_productions)$|\/rpc\/audience_list$/.test(x.what)).reduce((a, b) => a + b.bytes, 0), JSON.stringify([...pressEach].sort((a, b) => b.bytes - a.bytes).slice(0, 8)));
       expect(JSON.stringify((await served(showId))?.graphics), 'the publication in parts is served, not the old page\'s').not.toContain(marker);
-      const pressed = await stamps(showId);
-      expect(pressed.head, 'the head is the publication again').toEqual(pressed.ver);
+      await expectHeadPublished(showId, 'the head is the publication again');
       const after = await (await service(`control_shows?id=eq.${showId}&select=output`)).json();
       expect(JSON.stringify(after[0].output.graphics), 'output is left as the old page wrote it: a publish in parts writes the head only').toContain(marker);
       await sameAsWhole('the press after a stale head');
