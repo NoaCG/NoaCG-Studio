@@ -465,8 +465,19 @@ Where each part lives:
   a join into a scene can now be refused by it; the join's tests should say so.
 - **Blocks (AC-3).** `dockBlocks` in `src/control/liveDock.ts`, tested in
   `scripts/live-dock.test.mjs`. The dock renders every block in rundown order in one container and
-  places it with CSS `order`, so a cut never remounts a block or moves focus. Phase 2's multiview
-  cards should keep the same rule if they reorder.
+  places it with CSS `order`, so a cut never remounts a block or moves focus.
+- **Holding still (AC-3, #3365).** The real OBS test found that `order` alone was not enough: a cut
+  still moved another cue's button under a resting pointer, and folded the block holding the
+  focused button, so focus fell to the page body. Now, while the pointer is over the dock or a
+  control in it has keyboard focus (`:focus-visible`, with the window focused; a mouse-clicked
+  button does not count, or the dock would hold until the next click elsewhere), the dock draws its
+  blocks in the order and folding it last drew; only the marks follow OBS. A folded block whose
+  scene went to Program opens by its name. The latest positions show once both have left. The rule
+  is `holdOrder` / `holdBlocks` in `src/control/liveDock.ts` and the hook
+  `src/components/home/useOperatorHere.ts`; **phase 2's multiview cards should use both if they
+  reorder.** With the hold, a press held through a cut lands on the cue it started on, so no press
+  is dropped by a cut and the row needs no "dropped" message: the remaining way to lose a press is
+  dragging off the button before release, which is a button's ordinary cancel.
 - **Header (AC-1)** reads the team from the same team list the page header uses; a team production
   shows "Team" until the list arrives, never "Personal".
 - **Playout panel (AC-10).** With OBS scenes on and at least one scene, each scene row has Copy link
@@ -486,7 +497,8 @@ Checks, and where they depart from the spec's wording:
   a stale screen cannot be made in one browser page (React ignores a click on a button it drew
   disabled), so that case is the Node test and the race.
 - AC-3: real scene links with driven OBS events are `e2e/configured/live-ready.spec.ts`; the cut
-  under the pointer and under keyboard focus over 12 scenes is `e2e/live-dock-layout.spec.ts`.
+  under a resting pointer, through a held press and under keyboard focus, with the real fold, is
+  `e2e/live-dock-layout.spec.ts`.
 - AC-4: `e2e/live-dock-layout.spec.ts` mounts the real dock through
   `src/components/home/liveDockHarness.tsx`, a test-only module.
 - AC-10: `e2e/publish-output-setup.spec.ts`.

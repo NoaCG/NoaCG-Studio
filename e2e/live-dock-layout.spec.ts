@@ -4,9 +4,10 @@
 // cut does, which only a backend's Presence can do on the real page. Every control is read by its
 // real bounds, visibility and focus, not by the absence of a scrollbar: fully inside the column,
 // visible, at least 24 px high, and focusable when enabled, before and after blocks reorder. Then
-// the two things a reorder must never do: move the focus off the control that held it, or turn a
-// press started on one cue's button into a press of another's. The owner judges the look.
-// covers: src/components/home/LiveDock.tsx, src/components/home/LiveDock.css, src/control/liveDock.ts, src/control/dockPress.ts
+// AC-3's real dock (#3365): Program open, the rest folded; a cut under a resting pointer, through a
+// held press and under keyboard focus moves and folds nothing, and the latest positions show once
+// the pointer and the focus have left. The owner judges the look.
+// covers: src/components/home/LiveDock.tsx, src/components/home/LiveDock.css, src/control/liveDock.ts, src/control/dockPress.ts, src/components/home/useOperatorHere.ts
 
 import { test, expect, type Page } from '@playwright/test';
 const WIDTH = 300;
@@ -94,7 +95,9 @@ test('AC-4: at 300 px, 12 scenes with 40-character names keep every control insi
   await expect(dock.getByTestId('dock-cue')).toHaveCount(24);
   expect(await misplaced(page)).toEqual([]);
 
-  // A cut: Scene 8 on Program, Scene 3 on Preview, the rest hidden. Program first, then Preview.
+  // A cut, with the pointer off the dock (over it, the blocks hold still: the next test): Scene 8 on
+  // Program, Scene 3 on Preview, the rest hidden. Program first, then Preview.
+  await page.mouse.move(WIDTH + 40, 10);
   await cut(page, Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`s${i}`, i === 7 ? 'program' : i === 2 ? 'preview' : 'hidden'])));
   await expect(dock.getByTestId('dock-obs-unknown')).toHaveCount(0);
   await expect(dock.locator('[data-scene="s7"]')).toHaveAttribute('data-mark', 'program');
@@ -104,35 +107,64 @@ test('AC-4: at 300 px, 12 scenes with 40-character names keep every control insi
   expect((await drawnOrder()).slice(0, 2)).toEqual(['s7', 's2']);
   expect(await misplaced(page)).toEqual([]);
 
-  // The focus stays on the control that held it while OBS cuts its scene from Preview to Program
-  // and its block moves to the top. (A block drawn anew in another part of the dock, as a Program
-  // section and a Preview section of their own would draw it, loses the focus.)
-  await cut(page, { s9: 'preview', s7: 'program' });
-  const held = dock.locator('[data-cue="c-s9-0"]').getByTestId('dock-take');
-  await held.focus();
-  const before = (await held.boundingBox())!.y;
-  await cut(page, { s9: 'program', s7: 'preview' });
-  await expect(dock.locator('[data-scene="s9"]')).toHaveAttribute('data-mark', 'program');
-  expect((await held.boundingBox())!.y, 'the block moved up').toBeLessThan(before);
-  expect(await held.evaluate((el) => document.activeElement === el)).toBe(true);
-  expect(await misplaced(page)).toEqual([]);
-
-  // A press started on one cue's Take and ended after a cut moved the blocks never presses another
-  // cue: the button under the pointer at the end is another cue's, and neither is pressed.
-  await cut(page, { s0: 'program' });
-  const first = dock.locator('[data-cue="c-s0-0"]');
-  const box = (await first.getByTestId('dock-take').boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await cut(page, { s5: 'program' });
-  const under = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-cue]')?.getAttribute('data-cue') ?? null, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
-  expect(under, 'another cue is under the pointer now').not.toBe('c-s0-0');
-  await page.mouse.up();
-  await expect(dock.locator('[data-cue][data-on="true"]')).toHaveCount(0);
-  await expect(dock.locator('[data-cue][data-state="sending"], [data-cue][data-state="refused"]')).toHaveCount(0);
-
-  // A press made where it started lands on that cue, and the row stays inside the column on air.
+  // A cue on air keeps its row inside the column.
+  const first = dock.locator('[data-cue="c-s7-0"]');
   await first.getByTestId('dock-take').click();
   await expect(first).toHaveAttribute('data-on', 'true');
   expect(await misplaced(page)).toEqual([]);
+});
+
+test('AC-3 (#3365): a cut under a resting pointer, a held press or keyboard focus moves and folds nothing; the blocks follow OBS once both have left', async ({ page }) => {
+  await mount(page);
+  const dock = page.getByTestId('live-dock');
+  const hiddenBut = (on: Record<string, string>) => Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`s${i}`, on[`s${i}`] ?? 'hidden']));
+  const cueAt = (x: number, y: number) => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-cue]')?.getAttribute('data-cue') ?? null, { x, y });
+  const top = () => dock.getByTestId('dock-scene').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-scene'), y: el.getBoundingClientRect().top })).sort((a, b) => a.y - b.y)[0].id);
+  // The real dock: Program open and first, every other scene folded.
+  await cut(page, hiddenBut({ s0: 'program' }));
+  await expect(dock.getByTestId('dock-cue')).toHaveCount(2);
+  expect(await top()).toBe('s0');
+
+  // The pointer rests on a cue's Take while OBS cuts away from its scene, twice.
+  const take = dock.locator('[data-cue="c-s0-1"]').getByTestId('dock-take');
+  const box = (await take.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await cut(page, hiddenBut({ s5: 'program' }));
+  // The marks follow OBS at once…
+  await expect(dock.locator('[data-scene="s5"]')).toHaveAttribute('data-mark', 'program');
+  await expect(dock.locator('[data-scene="s0"]')).toHaveAttribute('data-mark', 'none');
+  // …and nothing moved or folded: the same cue's Take is under the pointer.
+  expect(await cueAt(x, y)).toBe('c-s0-1');
+  expect((await take.boundingBox())!.y).toBe(box.y);
+
+  // A press held through two cuts lands on the cue it started on.
+  await page.mouse.down();
+  await cut(page, hiddenBut({ s0: 'program' }));
+  await cut(page, hiddenBut({ s9: 'program' }));
+  expect(await cueAt(x, y)).toBe('c-s0-1');
+  await page.mouse.up();
+  await expect(dock.locator('[data-cue="c-s0-1"]')).toHaveAttribute('data-on', 'true');
+  await expect(dock.locator('[data-cue][data-on="true"]')).toHaveCount(1);
+
+  // The pointer leaves the dock: the latest positions show, Program first and the rest folded.
+  await page.mouse.move(WIDTH + 40, 10);
+  await expect(dock.locator('[data-scene="s9"]')).toHaveAttribute('data-mark', 'program');
+  await expect.poll(top).toBe('s9');
+  await expect(dock.locator('[data-scene="s0"] [data-testid="dock-cue"]')).toHaveCount(0);
+
+  // Keyboard focus on a cue's Take while OBS cuts away from its scene: the block neither folds nor
+  // moves, and the focus stays on that Take.
+  await page.keyboard.press('Shift');
+  const keyed = dock.locator('[data-cue="c-s9-0"]').getByTestId('dock-take');
+  await keyed.focus();
+  const at = (await keyed.boundingBox())!.y;
+  await cut(page, hiddenBut({ s2: 'program' }));
+  await expect(dock.locator('[data-scene="s2"]')).toHaveAttribute('data-mark', 'program');
+  expect(await keyed.evaluate((el) => el.isConnected && document.activeElement === el)).toBe(true);
+  expect((await keyed.boundingBox())!.y).toBe(at);
+  // Focus leaves the dock: the latest positions show.
+  await keyed.evaluate((el) => (el as HTMLElement).blur());
+  await expect.poll(top).toBe('s2');
+  await expect(dock.locator('[data-scene="s9"] [data-testid="dock-cue"]')).toHaveCount(0);
 });

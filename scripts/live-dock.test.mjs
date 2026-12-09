@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { dockBlocks, sceneHealth, startTimeField, deadlinePaths, deadlineText, deadlineIn, deadlineAtLocal, deadlineOf } = await import('../src/control/liveDock.ts');
+const { dockBlocks, holdBlocks, holdOrder, sceneHealth, startTimeField, deadlinePaths, deadlineText, deadlineIn, deadlineAtLocal, deadlineOf } = await import('../src/control/liveDock.ts');
 const { clockRuntimeJs } = await import('../src/templates/shared/clock.ts');
 
 const SCENES = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
@@ -95,6 +95,36 @@ test('AC-3: a random walk against the rule as written', () => {
     // Every scene once.
     assert.equal(new Set(got.blocks.map((b) => b.id)).size, listed.length);
   }
+});
+
+test('AC-3 (#3365): while held, a cut moves and folds nothing; the marks follow OBS; released, the latest positions show', () => {
+  // Drawn: a on Program and open, b and c folded.
+  const drawn = dockBlocks(SCENES, [{ id: 'a', obs: 'program' }, { id: 'b', obs: 'hidden' }, { id: 'c', obs: 'hidden' }]);
+  // OBS cuts to c: fresh, c goes first and opens, a folds.
+  const fresh = dockBlocks(SCENES, [{ id: 'a', obs: 'hidden' }, { id: 'b', obs: 'hidden' }, { id: 'c', obs: 'program' }]);
+  assert.deepEqual(fresh.blocks, [B('c', 'program'), B('a'), B('b')]);
+  const held = holdBlocks(fresh, drawn);
+  // Same places and folding as drawn: the button under the pointer and the focused one stay put.
+  assert.deepEqual(held.blocks.map((b) => [b.id, b.folded]), [['a', false], ['b', true], ['c', true]]);
+  // The marks are OBS's latest.
+  assert.deepEqual(held.blocks.map((b) => b.mark), [null, null, 'program']);
+  // A second cut while still held changes nothing that moves.
+  const again = holdBlocks(dockBlocks(SCENES, [{ id: 'b', obs: 'program' }]), held);
+  assert.deepEqual(again.blocks.map((b) => [b.id, b.folded, b.mark]), [['a', false, null], ['b', true, 'program'], ['c', true, null]]);
+  // Released: no held layout, the fresh one shows.
+  assert.equal(holdBlocks(fresh, null), fresh);
+  // The "position unknown" line above the blocks is held too: it coming or going would move them.
+  const lost = dockBlocks(SCENES, SCENES.map(({ id }) => ({ id, obs: null })));
+  assert.equal(holdBlocks(lost, drawn).positionUnknown, false);
+  assert.equal(holdBlocks(fresh, dockBlocks(SCENES, [])).positionUnknown, true);
+});
+
+test('AC-3 (#3365): a held list drops a gone item and puts a new one last', () => {
+  const held = [{ id: 'a', v: 1 }, { id: 'b', v: 1 }, { id: 'c', v: 1 }];
+  const fresh = [{ id: 'd', v: 2 }, { id: 'c', v: 2 }, { id: 'a', v: 2 }];
+  assert.deepEqual(holdOrder(fresh, held), [{ id: 'a', v: 2 }, { id: 'c', v: 2 }, { id: 'd', v: 2 }]);
+  assert.deepEqual(holdOrder(fresh, held, (f, h) => ({ ...f, v: h.v })), [{ id: 'a', v: 1 }, { id: 'c', v: 1 }, { id: 'd', v: 2 }]);
+  assert.deepEqual(holdOrder(fresh, null), fresh);
 });
 
 test('K6: one line toned as the worst row', () => {

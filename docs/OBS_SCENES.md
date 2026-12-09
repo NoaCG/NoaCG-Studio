@@ -55,8 +55,11 @@ with the address from the panel's Live dock row.
   is. A long name is shortened; hover it for the whole name.
 - Every scene is a block. Scenes OBS has on Program come first, marked PROGRAM, then those on
   Preview, marked PREVIEW, then the others, folded: open one by its name. With no report from OBS
-  yet, one line says "OBS position unknown" and every scene is folded. Blocks move when you cut, but
-  the button under your pointer or keyboard focus stays the one you meant.
+  yet, one line says "OBS position unknown" and every scene is folded. While your pointer is over
+  the dock, or a control in it has keyboard focus, a cut moves and folds nothing: only the PROGRAM
+  and PREVIEW marks change, so the button under your pointer or focus stays the one you meant, and a
+  press held through a cut lands on its cue. A scene folded at that moment opens by its name. The
+  blocks take OBS's order as soon as the pointer leaves the dock and the focus is out of it.
 - Each cue has **Take** and **Out** in fixed places. A press is that action on that cue, never a
   toggle: a Take of a cue already on air is refused and says so, so two Take presses can never take
   it off.

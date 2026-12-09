@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { hasReaderLine } from '../../model/shows';
 import { sceneCueMap } from '../../model/obsScenes';
@@ -6,7 +6,8 @@ import type { SourceStatusStore } from '../../control/sheetSource';
 import { TONE_DOT } from '../../control/readiness';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { hms } from '../../control/playoutStatus';
-import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, sceneHealth, type DeadlinePath } from '../../control/liveDock';
+import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, holdBlocks, sceneHealth, type DeadlinePath, type DockBlocks } from '../../control/liveDock';
+import { useOperatorHere } from './useOperatorHere';
 import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
 import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
 import { clockText } from '../../control/serverState';
@@ -83,18 +84,34 @@ export default function LiveDock({
   const sceneCues = useMemo(() => sceneCueMap(show), [show]);
   const paths = useMemo(() => deadlinePaths(show.graphics, show.bindings, (show.sources ?? []).map((s) => s.id)), [show.graphics, show.bindings, show.sources]);
   const health = rows ? sceneHealth(rows) : null;
-  const layout = rows ? dockBlocks(scenes, rows, open) : null;
+  // While the operator points at the dock or has keyboard focus in it, a cut moves and folds nothing
+  // (AC-3, #3365): the blocks keep the places they were drawn in and only their marks follow OBS.
+  // Once both have left, the latest positions show.
+  const rootRef = useRef<HTMLDivElement>(null);
+  const here = useOperatorHere(rootRef);
+  /** The blocks as last drawn. */
+  const drawn = useRef<DockBlocks | null>(null);
+  const fresh = rows ? dockBlocks(scenes, rows, open) : null;
+  const layout = fresh && here ? holdBlocks(fresh, drawn.current) : fresh;
+  useEffect(() => {
+    drawn.current = layout;
+  });
   /** Each block's place in the column, by scene id. */
   const orderOf = new Map(layout?.blocks.map((b, i) => [b.id, i] as const) ?? []);
   const tone = panelTone(panel);
   const chip = panelChip(panel);
   const sources = (show.sources ?? []).filter(hasReaderLine);
-  const toggle = (id: string) =>
+  /** Open or fold a block as it is drawn: a held block may show folding that OBS's latest
+   *  positions would not (a Program scene still folded), and the press acts on what it showed. */
+  const toggle = (id: string, opening: boolean) => {
+    if (drawn.current) drawn.current = { ...drawn.current, blocks: drawn.current.blocks.map((b) => (b.id === id ? { ...b, folded: !opening } : b)) };
     setOpen((was) => {
       const next = new Set(was);
-      if (!next.delete(id)) next.add(id);
+      if (opening) next.add(id);
+      else next.delete(id);
       return next;
     });
+  };
   const marks = useSyncExternalStore(presses.subscribe, presses.get);
   // A press that landed, or one not confirmed whose command the log carried, is done once the air
   // the page draws says so (control/dockPress.ts `reconcile`).
@@ -107,7 +124,7 @@ export default function LiveDock({
     });
   });
   return (
-    <div className="live-dock" data-testid="live-dock">
+    <div className="live-dock" ref={rootRef} data-testid="live-dock" data-held={here ? 'true' : undefined}>
       <header className="live-dock-head">
         {/* What it controls (AC-1): the name, shortened with the whole of it in its tooltip, and whose
             it is, and whether it is published. */}
@@ -199,10 +216,10 @@ export default function LiveDock({
                   <button
                     type="button"
                     className="live-dock-scene-head"
-                    onClick={block.mark ? undefined : () => toggle(scene.id)}
+                    onClick={block.mark && !block.folded ? undefined : () => toggle(scene.id, block.folded)}
                     aria-expanded={!block.folded}
-                    aria-disabled={block.mark ? true : undefined}
-                    title={block.mark ? `OBS reports this scene on ${block.mark === 'program' ? 'Program' : 'Preview'}` : block.folded ? 'Show its graphics' : 'Fold it'}
+                    aria-disabled={block.mark && !block.folded ? true : undefined}
+                    title={block.mark && !block.folded ? `OBS reports this scene on ${block.mark === 'program' ? 'Program' : 'Preview'}` : block.folded ? 'Show its graphics' : 'Fold it'}
                     data-testid="dock-scene-head"
                   >
                     {block.mark ? <span className="pd-dot" aria-hidden="true" /> : <span className="live-dock-fold" aria-hidden="true">{block.folded ? '▸' : '▾'}</span>}
