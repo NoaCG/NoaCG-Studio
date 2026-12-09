@@ -592,6 +592,26 @@ test.describe('teams: the share door', () => {
         await owner.reload();
         await expect(owner.getByTestId('dataset-name')).toHaveCount(1, { timeout: 20_000 });
         await expectTeamInSetup(owner, teamName, 'Ben Teammate');
+        // The Live dock, opened cold by the teammate, names the team it belongs to and that it is not
+        // published (docs/work-specs/obs-scene-operations/spec.md AC-1). Before the team list
+        // arrives it must not read "Personal".
+        // Every owner text the dock draws from the first paint, so a passing "Personal" is caught.
+        await mate.addInitScript(() => {
+          if (!location.hash.startsWith('#/dock/')) return;
+          const seen: string[] = [];
+          (window as unknown as { __dockOwners: string[] }).__dockOwners = seen;
+          new MutationObserver(() => {
+            const text = document.querySelector('[data-testid="dock-owner"]')?.textContent;
+            if (text && seen.at(-1) !== text) seen.push(text);
+          }).observe(document, { subtree: true, childList: true, characterData: true });
+        });
+        await mate.goto(`/app#/dock/${showId}`);
+        await mate.reload();
+        await expect(mate.getByTestId('live-dock')).toBeVisible({ timeout: 20_000 });
+        await expect(mate.getByTestId('dock-owner')).toHaveText(`${teamName} · Not published`, { timeout: 20_000 });
+        const owners = await mate.evaluate(() => (window as unknown as { __dockOwners?: string[] }).__dockOwners ?? []);
+        expect(owners.length, 'the dock drew its owner').toBeGreaterThan(0);
+        expect(owners.filter((text) => text.includes('Personal')), 'a team production never reads Personal').toEqual([]);
 
         // A file in a team production lives in Storage, not in the row (0106). A adds one; the row
         // holds a reference; B's copy holds the bytes; somebody outside the team cannot read it.

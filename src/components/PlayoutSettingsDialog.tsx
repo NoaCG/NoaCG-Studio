@@ -23,7 +23,7 @@ export default function PlayoutSettingsDialog({
   outputUrl: string | null;
   onOutputOnAir?: (result: PlayoutResult, target: string) => void;
   /** The OBS scenes section (obs-scenes OS3 M7), while the production's switch is on. */
-  obsScenes?: { outputUrl: string | null; copied: string | null; onCopy: (kind: CopyKind, text: string) => void } | null;
+  obsScenes?: { outputUrl: string | null; wholeUrl: string | null; copied: string | null; onCopy: (kind: CopyKind, text: string) => void; onTemplate: () => void } | null;
 }) {
   useModalGate();
   const pressedOnBackdrop = useRef(false);

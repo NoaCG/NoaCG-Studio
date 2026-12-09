@@ -1,9 +1,9 @@
 // guards: src/control/liveDock.ts
 //
-// THE LIVE DOCK (docs/work-specs/obs-scenes/spec.md OS6, rules K3, K6, K7): which scenes it shows,
-// its health line, and the break deadline it writes. Pure, in Node. The deadline cases run in a
-// zone with summer time, and the random walk checks the scene choice against an oracle written from
-// K3's words.
+// THE LIVE DOCK (docs/work-specs/obs-scenes/spec.md OS6, rules K6, K7; obs-scene-operations AC-3):
+// its Program and Preview blocks, its health line, and the break deadline it writes. Pure, in Node.
+// The deadline cases run in a zone with summer time, and the random walk checks the blocks against
+// an oracle written from AC-3's words.
 
 process.env.TZ = 'Europe/Helsinki';
 
@@ -11,36 +11,89 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { dockScenes, sceneHealth, startTimeField, deadlinePaths, deadlineText, deadlineIn, deadlineAtLocal, deadlineOf } = await import('../src/control/liveDock.ts');
+const { dockBlocks, sceneHealth, startTimeField, deadlinePaths, deadlineText, deadlineIn, deadlineAtLocal, deadlineOf } = await import('../src/control/liveDock.ts');
 const { clockRuntimeJs } = await import('../src/templates/shared/clock.ts');
 
 const SCENES = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
 
-test('K3: the scenes on program, in rundown order, else the pick or the first scene', () => {
-  assert.equal(dockScenes([], [], null), null);
-  assert.deepEqual(dockScenes(SCENES, [], null), { mode: 'picked', ids: ['a'], picked: 'a' });
-  assert.deepEqual(dockScenes(SCENES, [{ id: 'b', obs: 'unknown' }], 'c'), { mode: 'picked', ids: ['c'], picked: 'c' });
-  // A pick of a scene no longer flagged falls back to the first.
-  assert.deepEqual(dockScenes(SCENES, [], 'gone'), { mode: 'picked', ids: ['a'], picked: 'a' });
-  // A shared source on program beside the scene's own: both, in rundown order, whatever the pick.
-  assert.deepEqual(dockScenes(SCENES, [{ id: 'c', obs: 'program' }, { id: 'a', obs: 'program' }, { id: 'b', obs: 'preview' }], 'b'), { mode: 'program', ids: ['a', 'c'], picked: 'b' });
-  // A row on program for a scene no longer in the list shows nothing of it.
-  assert.deepEqual(dockScenes(SCENES, [{ id: 'gone', obs: 'program' }], null), { mode: 'picked', ids: ['a'], picked: 'a' });
+const B = (id, mark = null, folded = mark === null) => ({ id, mark, folded });
+
+test('AC-3: Program blocks, then Preview blocks, then the rest folded, each in rundown order', () => {
+  assert.equal(dockBlocks([], []), null);
+  // Several Program links, out of order in the rows: rundown order. A scene with no row is unmarked.
+  assert.deepEqual(dockBlocks(SCENES, [{ id: 'c', obs: 'program' }, { id: 'a', obs: 'program' }, { id: 'b', obs: 'preview' }]), {
+    blocks: [B('a', 'program'), B('c', 'program'), B('b', 'preview')],
+    positionUnknown: false,
+  });
+  // Preview before the rest, the rest after it in rundown order.
+  assert.deepEqual(dockBlocks(SCENES, [{ id: 'c', obs: 'preview' }, { id: 'b', obs: 'hidden' }]).blocks, [B('c', 'preview'), B('a'), B('b')]);
+  // A row for a scene no longer in the list shows nothing of it.
+  assert.deepEqual(dockBlocks(SCENES, [{ id: 'gone', obs: 'program' }]).blocks, [B('a'), B('b'), B('c')]);
 });
 
-test('K3: a random walk against the rule as written', () => {
+test('AC-3: Studio Mode off has no Preview block', () => {
+  // OBS sends no preview event then: every link is Program or hidden.
+  const got = dockBlocks(SCENES, [{ id: 'a', obs: 'hidden' }, { id: 'b', obs: 'program' }, { id: 'c', obs: 'hidden' }]);
+  assert.equal(got.blocks.filter((b) => b.mark === 'preview').length, 0);
+  assert.deepEqual(got.blocks, [B('b', 'program'), B('a'), B('c')]);
+  assert.equal(got.positionUnknown, false);
+});
+
+test('AC-3: no first event, every scene unmarked and one line says the position is unknown', () => {
+  for (const rows of [[], [{ id: 'a', obs: 'unknown' }, { id: 'b', obs: 'unknown' }], [{ id: 'a', obs: null }]]) {
+    assert.deepEqual(dockBlocks(SCENES, rows), { blocks: [B('a'), B('b'), B('c')], positionUnknown: true });
+  }
+});
+
+test('AC-3: all hidden is a known position with no mark', () => {
+  assert.deepEqual(dockBlocks(SCENES, SCENES.map(({ id }) => ({ id, obs: 'hidden' }))), { blocks: [B('a'), B('b'), B('c')], positionUnknown: false });
+});
+
+test('AC-3: mixed unknown rows: the reported ones are marked, the rest listed unmarked', () => {
+  const got = dockBlocks(SCENES, [{ id: 'a', obs: 'unknown' }, { id: 'b', obs: 'preview' }, { id: 'c', obs: null }]);
+  assert.deepEqual(got, { blocks: [B('b', 'preview'), B('a'), B('c')], positionUnknown: false });
+});
+
+test('AC-3: a link in both positions is shown once, as Program', () => {
+  // A row reads the instance furthest on air (obs-scenes OS3 M4): one source in both positions
+  // reads program, and it is listed once.
+  const got = dockBlocks(SCENES, [{ id: 'b', obs: 'program' }]);
+  assert.deepEqual(got.blocks.filter((b) => b.id === 'b'), [B('b', 'program')]);
+  assert.equal(got.blocks.length, 3);
+});
+
+test('AC-3: a disconnect drops the marks rather than keeping them', () => {
+  const before = dockBlocks(SCENES, [{ id: 'a', obs: 'program' }, { id: 'b', obs: 'preview' }]);
+  assert.deepEqual(before.blocks.map((b) => b.mark), ['program', 'preview', null]);
+  // Presence lost: every row reads no position (obs-scenes OS3 M3 "Not known").
+  const after = dockBlocks(SCENES, SCENES.map(({ id }) => ({ id, obs: null })));
+  assert.deepEqual(after, { blocks: [B('a'), B('b'), B('c')], positionUnknown: true });
+});
+
+test('AC-3: an opened scene stays open through reorders; a marked scene is never folded', () => {
+  const open = new Set(['c']);
+  assert.deepEqual(dockBlocks(SCENES, [], open).blocks, [B('a'), B('b'), B('c', null, false)]);
+  assert.deepEqual(dockBlocks(SCENES, [{ id: 'c', obs: 'program' }], new Set()).blocks[0], B('c', 'program', false));
+});
+
+test('AC-3: a random walk against the rule as written', () => {
   const positions = ['program', 'preview', 'hidden', 'unknown', null];
   let seed = 7;
   const rand = (n) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
   for (let i = 0; i < 2000; i++) {
     const scenes = SCENES.slice(0, 1 + rand(3));
     const rows = ['a', 'b', 'c', 'x'].filter(() => rand(2)).map((id) => ({ id, obs: positions[rand(positions.length)] }));
-    const pick = [null, 'a', 'b', 'c', 'x'][rand(5)];
-    const got = dockScenes(scenes, rows, pick);
+    const open = new Set(['a', 'b', 'c'].filter(() => rand(2)));
+    const got = dockBlocks(scenes, rows, open);
     const listed = scenes.map((s) => s.id);
-    const program = listed.filter((id) => rows.some((r) => r.id === id && r.obs === 'program'));
-    const picked = pick && listed.includes(pick) ? pick : listed[0];
-    assert.deepEqual(got, program.length ? { mode: 'program', ids: program, picked } : { mode: 'picked', ids: [picked], picked });
+    const at = (id) => rows.find((r) => r.id === id)?.obs ?? null;
+    const program = listed.filter((id) => at(id) === 'program');
+    const preview = listed.filter((id) => at(id) === 'preview');
+    const rest = listed.filter((id) => !program.includes(id) && !preview.includes(id));
+    assert.deepEqual(got.blocks, [...program.map((id) => B(id, 'program')), ...preview.map((id) => B(id, 'preview')), ...rest.map((id) => B(id, null, !open.has(id)))]);
+    assert.equal(got.positionUnknown, !listed.some((id) => ['program', 'preview', 'hidden'].includes(at(id))));
+    // Every scene once.
+    assert.equal(new Set(got.blocks.map((b) => b.id)).size, listed.length);
   }
 });
 

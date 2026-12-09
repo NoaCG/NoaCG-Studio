@@ -445,4 +445,50 @@ Each phase ships only controls whose targets exist, and leaves the product compl
 
 ## Phase notes
 
-None yet.
+### Phase 1: Dock basics (built)
+
+Where each part lives:
+
+- **Bound press (AC-2).** `src/control/dockPress.ts` holds each cue's press state (sending, landed,
+  refused, not confirmed) and judges a press against the air it was drawn from: a Take of a cue on
+  air and an Out of a cue off air are refused before anything is sent. `graphicVerbs.press(cue,
+  action)` is the one send; the dock no longer runs Companion's `take-cue` toggle. Tests:
+  `scripts/dock-press.test.mjs`, `scripts/graphic-verbs.test.mjs`.
+- **Not confirmed** is bounded at 30 s (`UNCONFIRMED_MS`). It clears when the air marker moves, which
+  happens when the command's row is heard by its id (`heardLate`). After 30 s it reads refused,
+  says the command was not heard, and offers the action again with "Check the output before you
+  press again". Stop sending stays where it was. This bound is a decision of this phase, not of the
+  spec.
+- **Cross-scene refusal (AC-2).** `src/control/sceneLayers.ts`, applied in the one sender
+  (`graphicVerbs.ts` `takeSent`), so the rundown, a folder, Companion, the dock and a scene join all
+  meet it. The rundown's shared-layer badge names the clash (`CueRundown` `sceneClash`). Phase 3:
+  a join into a scene can now be refused by it; the join's tests should say so.
+- **Blocks (AC-3).** `dockBlocks` in `src/control/liveDock.ts`, tested in
+  `scripts/live-dock.test.mjs`. The dock renders every block in rundown order in one container and
+  places it with CSS `order`, so a cut never remounts a block or moves focus. Phase 2's multiview
+  cards should keep the same rule if they reorder.
+- **Header (AC-1)** reads the team from the same team list the page header uses; a team production
+  shows "Team" until the list arrives, never "Personal".
+- **Playout panel (AC-10).** With OBS scenes on and at least one scene, each scene row has Copy link
+  and a Live dock row copies the dock's address; the Browser source row is not shown. The whole
+  production's link and template file are in Playout settings, in the OBS scenes section. Phase 2
+  adds the multiview link to the panel beside these rows.
+
+Checks, and where they depart from the spec's wording:
+
+- AC-1: the offline production is `e2e/playout-folders.spec.ts`; personal before and after the
+  first publish, with a shortened name's tooltip, is `e2e/configured/panel-lease.spec.ts`; a team
+  production opened cold is `e2e/configured/teams.spec.ts`. Not `e2e/output-scene-link.spec.ts`:
+  that file stands in a backend for `/output` only, and a team or published header needs a signed-in
+  app page on a real backend.
+- AC-2: the race, the lost answer and first paint are `e2e/configured/panel-lease.spec.ts`; first
+  paint offline is `e2e/playout-folders.spec.ts` (shared measure `e2e/_dock.ts`). A Take pressed on
+  a stale screen cannot be made in one browser page (React ignores a click on a button it drew
+  disabled), so that case is the Node test and the race.
+- AC-3: real scene links with driven OBS events are `e2e/configured/live-ready.spec.ts`; the cut
+  under the pointer and under keyboard focus over 12 scenes is `e2e/live-dock-layout.spec.ts`.
+- AC-4: `e2e/live-dock-layout.spec.ts` mounts the real dock through
+  `src/components/home/liveDockHarness.tsx`, a test-only module.
+- AC-10: `e2e/publish-output-setup.spec.ts`.
+
+The configured specs run only in CI.

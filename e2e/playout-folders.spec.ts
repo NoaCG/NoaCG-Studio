@@ -34,6 +34,7 @@ import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 import { bootstrapGraphic } from './_create';
 import { settleDurableWrites } from './_durable';
+import { armFirstPaint, firstPaintMs } from './_dock';
 import { evaluateInPage } from './_evaluate';
 import { fakeBridge, seedSettings } from './_fakeBridge';
 import { holdKeyRepeats, parkFocusOffControls } from './_keys';
@@ -593,6 +594,9 @@ test('OBS scenes: the Live dock at 300 px shows a picked scene with Take and Out
   await expect(dock).toBeVisible();
   // One column: nothing wider than the dock.
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(300);
+  // What it controls (obs-scene-operations AC-1): the name, whose it is, and that it is not published.
+  await expect(dock.getByTestId('dock-title')).toHaveText('Evening News');
+  await expect(dock.getByTestId('dock-owner')).toHaveText('Personal · Not published');
   await expect(dock.getByTestId('dock-unpublished')).toHaveText('Not published');
   await expect(dock.getByTestId('dock-health')).toContainText('0 of 2 ready');
   // What Companion's selection keys act on: the first cue until one is picked (K2).
@@ -607,24 +611,35 @@ test('OBS scenes: the Live dock at 300 px shows a picked scene with Take and Out
   await line.getByTestId('source-pause').click();
   await expect(line).toHaveAttribute('data-state', 'ok', { timeout: 15_000 });
 
-  // No OBS event: the picked scene, the first until changed (K3).
+  // No OBS report (unpublished, nothing can be loaded): one line says so, and both scenes are listed
+  // unmarked and folded, in rundown order (AC-3).
   const scenes = dock.getByTestId('dock-scenes');
-  await expect(scenes).toHaveAttribute('data-mode', 'picked');
-  await expect(scenes.getByTestId('dock-cue')).toHaveCount(1);
-  await expect(scenes.getByTestId('dock-cue')).toContainText('Hairline');
+  await expect(scenes.getByTestId('dock-obs-unknown')).toBeVisible();
+  await expect(scenes.getByTestId('dock-scene')).toHaveCount(2);
+  await expect(scenes.getByTestId('dock-scene').first()).toHaveAttribute('data-mark', 'none');
+  await expect(scenes.getByTestId('dock-cue')).toHaveCount(0);
   const deadline = dock.getByTestId('dock-deadline');
   const above = (await deadline.boundingBox())!.y;
-  await dock.getByTestId('dock-scene-pick').selectOption({ label: 'Desk' });
+  await scenes.getByTestId('dock-scene').filter({ hasText: 'Desk' }).getByTestId('dock-scene-head').click();
   const score = scenes.getByTestId('dock-cue');
+  await expect(score).toHaveCount(1);
   await expect(score).toContainText('Score');
   // The controls above the scenes did not move (K5).
   expect((await deadline.boundingBox())!.y).toBe(above);
 
-  // Take and Out, each in the state its button says (K4).
+  // A press paints its feedback within 100 ms of the input (AC-2, D1); unpublished it completes
+  // here and shows the new state at once.
   await expect(score.getByTestId('dock-out')).toBeDisabled();
+  await armFirstPaint(score, 'dock-take');
   await score.getByTestId('dock-take').click();
   await expect(score).toHaveAttribute('data-on', 'true');
+  expect(await firstPaintMs(page), 'first painted feedback after the input').toBeLessThan(100);
   await expect(score.getByTestId('dock-take')).toBeDisabled();
+
+  // Out is the other button, so a second press in Take's place can never take it off (AC-2): a
+  // Take pressed on a stale screen is refused (scripts/dock-press.test.mjs, and the configured race
+  // in e2e/configured/panel-lease.spec.ts).
+  await expect(score.getByTestId('dock-cue-state')).toHaveText('On');
   await score.getByTestId('dock-out').click();
   await expect(score).toHaveAttribute('data-on', 'false');
 

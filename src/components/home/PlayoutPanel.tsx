@@ -9,6 +9,7 @@ import { observeVmixOutput, readVmixOutput, sameVmixOutputSetup, type VmixManual
 import { DOWNLOADS_BRIDGE_URL } from '../../downloads/links';
 import { obsWords, type SceneRow } from '../../control/obsSceneRows';
 import { NO_SCENES_YET } from './ObsScenesSettings';
+import { OutputLinkRow } from './OutputLinkRow';
 
 /**
  * THE PLAYOUT PANEL'S SECTIONS (docs/work-specs/playout-workflow-simplification AC-3), opened from
@@ -149,8 +150,17 @@ export function RendererRows({
 }
 
 /** One row per OBS scene under its switch (obs-scenes OS3 M2 to M5): the load state, where OBS has
- *  the source, and the walk-through's tick. The longer account sits in the row's tooltip. */
-export function ObsSceneRows({ rows, onDismiss }: { rows: readonly SceneRow[]; onDismiss: (row: SceneRow) => void }) {
+ *  the source, and the walk-through's tick. The longer account sits in the row's tooltip. Each
+ *  copies its own link, and the Live dock's link has a row under them (obs-scene-operations AC-10). */
+export function ObsSceneRows({ rows, onDismiss, copied, onCopy, onCopyDock }: {
+  rows: readonly SceneRow[];
+  onDismiss: (row: SceneRow) => void;
+  /** What was copied last (`scene:<id>`, `dock`). */
+  copied: string | null;
+  /** Copy a scene's link; null before the first publish. */
+  onCopy: ((row: SceneRow) => void) | null;
+  onCopyDock: () => void;
+}) {
   if (rows.length === 0) {
     return (
       <div className="pd-pp-row pd-pp-row--quiet" data-testid="obs-scene-none">
@@ -174,6 +184,16 @@ export function ObsSceneRows({ rows, onDismiss }: { rows: readonly SceneRow[]; o
           <span className="pd-pp-name">{row.name}</span>
           <span className="pd-pp-state" data-testid="obs-scene-state">{row.state}</span>
           {row.obs && <span className="pd-pp-state" data-testid="obs-scene-obs">{obsWords(row.obs)}</span>}
+          <button
+            type="button"
+            className="pd-pp-link"
+            disabled={!onCopy}
+            title={onCopy ? `Copy the link of ${row.name}` : 'Available after publishing'}
+            onClick={() => onCopy?.(row)}
+            data-testid="obs-scene-copy"
+          >
+            {copied === `scene:${row.id}` ? 'Copied' : 'Copy link'}
+          </button>
           {row.lost && (
             <button type="button" className="pd-pp-icon" aria-label={`Dismiss ${row.name}`} title="Dismiss" onClick={() => onDismiss(row)} data-testid="obs-scene-forget">
               ✕
@@ -184,39 +204,22 @@ export function ObsSceneRows({ rows, onDismiss }: { rows: readonly SceneRow[]; o
           </span>
         </div>
       ))}
+      <div className="pd-pp-row pd-pp-row--quiet" data-testid="obs-dock-row">
+        <Dot tone="idle" />
+        <span className="pd-pp-name">Live dock</span>
+        <button type="button" className="pd-pp-link" title="OBS: Docks, Custom Browser Docks" onClick={onCopyDock} data-testid="obs-dock-copy">
+          {copied === 'dock' ? 'Copied' : 'Copy'}
+        </button>
+      </div>
     </>
   );
 }
 
-/** The live output as a URL and as a template file: the same output in two forms. */
-export function BrowserSourceRow({
-  url,
-  copied,
-  onCopy,
-  onTemplate,
-}: {
-  url: string | null;
-  copied: boolean;
-  onCopy: () => void;
-  onTemplate: () => void;
-}) {
+/** The live output's row in the panel. */
+export function BrowserSourceRow(props: { url: string | null; copied: boolean; onCopy: () => void; onTemplate: () => void }) {
   return (
     <Section title="Browser source" testId="playout-panel-browser">
-      <div className="pd-pp-url-row">
-        <code className="pd-pp-url" data-testid="output-url">{url ?? 'Available after publishing'}</code>
-        <button type="button" onClick={onCopy} disabled={!url} data-testid="copy-output-url">
-          {copied ? 'Link copied' : 'Copy'}
-        </button>
-        <button
-          type="button"
-          onClick={onTemplate}
-          disabled={!url}
-          title="The same output as an HTML template file, for a playout system that loads files instead of links"
-          data-testid="download-output-embed"
-        >
-          Template file
-        </button>
-      </div>
+      <OutputLinkRow {...props} />
     </Section>
   );
 }

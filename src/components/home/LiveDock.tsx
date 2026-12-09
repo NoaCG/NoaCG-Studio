@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { hasReaderLine } from '../../model/shows';
 import { sceneCueMap } from '../../model/obsScenes';
@@ -6,7 +6,8 @@ import type { SourceStatusStore } from '../../control/sheetSource';
 import { TONE_DOT } from '../../control/readiness';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { hms } from '../../control/playoutStatus';
-import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockScenes, sceneHealth, type DeadlinePath } from '../../control/liveDock';
+import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, sceneHealth, type DeadlinePath } from '../../control/liveDock';
+import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
 import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
 import { clockText } from '../../control/serverState';
 import { OwnReaderLine, SourceLine, type CurrentMatchControl, type OwnSheetReader } from './SourcesLine';
@@ -26,6 +27,7 @@ export default function LiveDock({
   ownReaders,
   panel,
   published,
+  owner,
   selected,
   note,
   stillSending = false,
@@ -33,7 +35,9 @@ export default function LiveDock({
   now,
   rows,
   scenes,
-  cueState,
+  cueOnAir,
+  takeRefusal,
+  presses,
   onPress,
   deadlineValue,
   writeDeadline,
@@ -47,6 +51,8 @@ export default function LiveDock({
   panel: PanelAnswerState;
   /** Not published, the production has no panel lease (K1). */
   published: boolean;
+  /** Whose production it is (obs-scene-operations AC-1): its team's name, or "Personal". */
+  owner: string;
   /** What the page's own selection holds, which Companion's selection keys act on (K2). */
   selected: string | null;
   note: string | null;
@@ -60,30 +66,66 @@ export default function LiveDock({
   rows: readonly SceneRow[] | null;
   scenes: readonly { id: string; name: string }[];
   /** Whether a cue is on air, and why its Take would be refused (or null). */
-  cueState: (cue: ShowCue) => { onAir: boolean; refused: string | null };
-  /** Take (`onAir` false) or Out (`onAir` true) of a cue, run only while the cue is in that state. */
-  onPress: (cueId: string, onAir: boolean) => void;
+  /** Whether a cue is on air. */
+  cueOnAir: (cue: ShowCue) => boolean;
+  /** Why a cue's Take would be refused, or null: asked only for the cues on show. */
+  takeRefusal: (cue: ShowCue) => string | null;
+  /** What each press of this dock came to (control/dockPress.ts). */
+  presses: DockPresses;
+  /** A bound press: the Take or the Out its button showed (obs-scene-operations AC-2). */
+  onPress: (cueId: string, action: DockAction) => void;
   deadlineValue: (path: string) => unknown;
   writeDeadline: (path: string, value: string) => void;
 }) {
-  /** The picked scene, while no scene is on program (K3): this dock's session only. */
-  const [pick, setPick] = useState<string | null>(null);
+  /** The unmarked scenes the operator opened (AC-3): this dock's session only. */
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   // Each scene's cues (K4) and the deadline paths (K7), read again only when what they read changes.
   const sceneCues = useMemo(() => sceneCueMap(show), [show]);
   const paths = useMemo(() => deadlinePaths(show.graphics, show.bindings, (show.sources ?? []).map((s) => s.id)), [show.graphics, show.bindings, show.sources]);
   const health = rows ? sceneHealth(rows) : null;
-  const choice = rows ? dockScenes(scenes, rows, pick) : null;
+  const layout = rows ? dockBlocks(scenes, rows, open) : null;
+  /** Each block's place in the column, by scene id. */
+  const orderOf = new Map(layout?.blocks.map((b, i) => [b.id, i] as const) ?? []);
   const tone = panelTone(panel);
   const chip = panelChip(panel);
   const sources = (show.sources ?? []).filter(hasReaderLine);
-  const nameOf = (id: string) => scenes.find((s) => s.id === id)?.name ?? '';
+  const toggle = (id: string) =>
+    setOpen((was) => {
+      const next = new Set(was);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const marks = useSyncExternalStore(presses.subscribe, presses.get);
+  // A press that landed, or one not confirmed whose command the log carried, is done once the air
+  // the page draws says so (control/dockPress.ts `reconcile`).
+  const cueById = useMemo(() => new Map([...sceneCues.values()].flat().map((c) => [c.id, c] as const)), [sceneCues]);
+  useEffect(() => {
+    if (marks.size === 0) return;
+    presses.reconcile((cueId) => {
+      const cue = cueById.get(cueId);
+      return cue ? cueOnAir(cue) : null;
+    });
+  });
   return (
     <div className="live-dock" data-testid="live-dock">
       <header className="live-dock-head">
-        <strong className="live-dock-title" title={show.name}>{show.name}</strong>
-        {!published ? (
-          <span className="live-dock-dim live-dock-flag" data-testid="dock-unpublished">Not published</span>
-        ) : tone === 'held' ? (
+        {/* What it controls (AC-1): the name, shortened with the whole of it in its tooltip, and whose
+            it is, and whether it is published. */}
+        <div className="live-dock-id">
+          <strong className="live-dock-title" title={show.name} data-testid="dock-title">
+            {show.name}
+          </strong>
+          <span className="live-dock-owner" data-testid="dock-owner" title={owner}>
+            {owner}
+            {!published && (
+              <>
+                {' · '}
+                <span data-testid="dock-unpublished">Not published</span>
+              </>
+            )}
+          </span>
+        </div>
+        {!published ? null : tone === 'held' ? (
           <button
             type="button"
             className="pd-panel-status pd-panel-status--held"
@@ -126,45 +168,63 @@ export default function LiveDock({
           ))}
         </section>
       )}
-      {choice && (
-        <section className="live-dock-section live-dock-scenes" data-testid="dock-scenes" data-mode={choice.mode}>
-          {choice.mode === 'program' ? (
-            // On program, the scenes whose buttons are below, by name: never the fallback pick.
-            <div className="live-dock-row" title="Following the OBS program scene">
-              <span className="live-dock-label">Program</span>
-              <span className="live-dock-dim" data-testid="dock-scene-program">{choice.ids.map(nameOf).join(', ')}</span>
+      {layout && (
+        <section className="live-dock-section live-dock-scenes" data-testid="dock-scenes">
+          {layout.positionUnknown && (
+            <div className="live-dock-dim live-dock-unknown" data-testid="dock-obs-unknown" title="No scene link has reported where OBS has it. Cut to a scene once.">
+              OBS position unknown
             </div>
-          ) : (
-            <label className="live-dock-row">
-              <span className="live-dock-label">Picked</span>
-              <select value={choice.picked} onChange={(e) => setPick(e.target.value)} title="OBS has not said which scene is on program" data-testid="dock-scene-pick">
-                {scenes.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
           )}
-          {choice.ids.map((id) => (
-            <div key={id} className="live-dock-scene" data-testid="dock-scene" data-scene={id}>
-              {choice.ids.length > 1 && <div className="live-dock-scene-name">{nameOf(id)}</div>}
-              {(sceneCues.get(id) ?? []).map((cue) => {
-                const { onAir, refused } = cueState(cue);
-                return (
-                  <div key={cue.id} className={`live-dock-cue${onAir ? ' live-dock-cue--on' : ''}`} data-testid="dock-cue" data-cue={cue.id} data-on={onAir ? 'true' : 'false'}>
-                    <span className="live-dock-cue-name" title={refused ?? cue.label}>{cue.label}</span>
-                    <button type="button" className="primary" onClick={() => onPress(cue.id, false)} disabled={onAir || !!refused} title={refused ?? undefined} data-testid="dock-take">
-                      Take
-                    </button>
-                    <button type="button" onClick={() => onPress(cue.id, true)} disabled={!onAir} data-testid="dock-out">
-                      Out
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
+          {/* Every scene in rundown order in the document, placed by CSS `order` (AC-3): a block that
+              moves on a cut moves no element, so focus stays where it is and a press started on one
+              cue's button never ends on another's. */}
+          <div className="live-dock-blocks">
+            {scenes.map((scene) => {
+              const at = orderOf.get(scene.id);
+              if (at === undefined) return null;
+              const block = layout.blocks[at];
+              const cues = sceneCues.get(scene.id) ?? [];
+              const airs = new Map(cues.map((c) => [c.id, cueOnAir(c)] as const));
+              const on = cues.filter((c) => airs.get(c.id)).length;
+              return (
+                <div
+                  key={scene.id}
+                  className={`live-dock-scene${block.mark ? ` live-dock-scene--${block.mark}` : ''}`}
+                  style={{ order: at }}
+                  data-testid="dock-scene"
+                  data-scene={scene.id}
+                  data-mark={block.mark ?? 'none'}
+                  data-order={at}
+                >
+                  <button
+                    type="button"
+                    className="live-dock-scene-head"
+                    onClick={block.mark ? undefined : () => toggle(scene.id)}
+                    aria-expanded={!block.folded}
+                    aria-disabled={block.mark ? true : undefined}
+                    title={block.mark ? `OBS reports this scene on ${block.mark === 'program' ? 'Program' : 'Preview'}` : block.folded ? 'Show its graphics' : 'Fold it'}
+                    data-testid="dock-scene-head"
+                  >
+                    {block.mark ? <span className="pd-dot" aria-hidden="true" /> : <span className="live-dock-fold" aria-hidden="true">{block.folded ? '▸' : '▾'}</span>}
+                    {block.mark && (
+                      <span className="live-dock-mark" data-testid="dock-scene-mark">
+                        {block.mark === 'program' ? 'PROGRAM' : 'PREVIEW'}
+                      </span>
+                    )}
+                    <span className="live-dock-scene-name" title={scene.name}>
+                      {scene.name}
+                    </span>
+                    {on > 0 && <span className="live-dock-scene-on">{on} on</span>}
+                  </button>
+                  {!block.folded &&
+                    cues.map((cue) => {
+                      const onAir = airs.get(cue.id) ?? false;
+                      return <DockCue key={cue.id} cue={cue} onAir={onAir} takeRefusal={takeRefusal(cue)} row={dockRow(marks.get(cue.id), onAir, now)} onPress={onPress} />;
+                    })}
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
       {/* Last, so a note coming and going moves no control (K5). */}
@@ -181,6 +241,38 @@ export default function LiveDock({
           {note}
         </p>
       )}
+    </div>
+  );
+}
+
+const STATE_WORDS = { sending: 'Sending', refused: 'Refused', unconfirmed: 'Not confirmed' } as const;
+
+/**
+ * One cue's row (obs-scene-operations AC-2): Take and Out each in its own place, so a press is the
+ * action under the pointer whatever the cue does meanwhile; the row's state beside the name. A
+ * refusal's whole sentence is in the tooltip and, from the page, in the note line at the foot.
+ */
+function DockCue({ cue, onAir, takeRefusal, row, onPress }: { cue: ShowCue; onAir: boolean; takeRefusal: string | null; row: ReturnType<typeof dockRow>; onPress: (cueId: string, action: DockAction) => void }) {
+  const state = row.state === 'idle' ? null : row.state;
+  return (
+    <div
+      className={`live-dock-cue${onAir ? ' live-dock-cue--on' : ''}`}
+      data-testid="dock-cue"
+      data-cue={cue.id}
+      data-on={onAir ? 'true' : 'false'}
+      data-state={row.state}
+      title={row.note ?? undefined}
+    >
+      <span className="live-dock-cue-name" title={takeRefusal ?? cue.label}>{cue.label}</span>
+      <span className={`live-dock-cue-state${state ? ` live-dock-cue-state--${state}` : ''}`} data-testid="dock-cue-state">
+        {state ? STATE_WORDS[state] : onAir ? 'On' : ''}
+      </span>
+      <button type="button" className="primary" onClick={() => onPress(cue.id, 'take')} disabled={row.action !== 'take' || !!takeRefusal} title={takeRefusal ?? undefined} data-testid="dock-take">
+        Take
+      </button>
+      <button type="button" onClick={() => onPress(cue.id, 'out')} disabled={row.action !== 'out'} data-testid="dock-out">
+        Out
+      </button>
     </div>
   );
 }

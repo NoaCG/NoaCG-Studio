@@ -538,3 +538,103 @@ test('All out unloads the NoaCG renderer from CasparCG through the Bridge when t
   await expect(note).not.toContainText('Unloaded',{timeout:20_000});
   expect(unloads(),'All out left the empty slot alone').toBe(1);
 });
+
+test('with OBS scenes the panel copies each scene link and the Live dock link, the whole production link and template file are in Playout settings, and Browser source leaves the panel only once a scene exists (obs-scene-operations AC-10)',async({page})=>{
+  const b=backend();await account(page,b);await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+  const id=await seed(page);
+  const origin=new URL(page.url()).origin;
+  const base=`${origin}/output?production=output-${id}`;
+  const clipboard=()=>page.evaluate(()=>navigator.clipboard.readText());
+  const panel=page.getByTestId('production-status-panel');
+  const openPanel=async()=>{if(!(await panel.isVisible()))await page.getByTestId('production-status').click();await expect(panel).toBeVisible();};
+  const downloads=async(button:ReturnType<Page['getByTestId']>)=>{const d=page.waitForEvent('download');await button.click();expect((await d).suggestedFilename()).toMatch(/\.html$/);};
+  /** An output address opens the renderer page, not the app. */
+  const opensOutput=async(url:string)=>{const air=await page.context().newPage();const response=await air.goto(url);expect(response?.ok()).toBe(true);await expect(air).toHaveTitle('Output');await air.close();};
+
+  // Scenes off, before the first publish: the Browser source row, its template file waiting for it.
+  await openPanel();
+  await expect(panel.getByTestId('playout-panel-browser')).toBeVisible();
+  await expect(panel.getByTestId('download-output-embed')).toBeDisabled();
+  // Scenes on and no scene yet: the panel is unchanged, and has no dock row.
+  await panel.getByTestId('obs-scenes-switch').click();
+  await expect(panel.getByTestId('obs-scene-none')).toBeVisible();
+  await expect(panel.getByTestId('playout-panel-browser')).toBeVisible();
+  await expect(panel.getByTestId('obs-dock-row')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  // Settings holds the whole production's link and file too; before the first publish they wait.
+  let dialog=await openSettings(page);
+  await expect(dialog.getByTestId('settings-output-url')).toHaveText('Available after publishing');
+  await expect(dialog.getByTestId('settings-output-copy')).toBeDisabled();
+  await expect(dialog.getByTestId('settings-output-template')).toBeDisabled();
+  await dialog.getByTestId('playout-settings-close').click();
+
+  await publishProduction(page);
+  await openPanel();
+  // No scene: the panel's row copies the whole production's link and downloads its template file.
+  const whole=(await panel.getByTestId('output-url').textContent())!;
+  expect(whole.startsWith(base)).toBe(true);
+  await panel.getByTestId('copy-output-url').click();
+  await expect.poll(clipboard).toBe(whole);
+  await downloads(panel.getByTestId('download-output-embed'));
+  await page.keyboard.press('Escape');
+
+  // Desk becomes an OBS scene.
+  const desk=await page.evaluate(async key=>{
+    const S=await __noacgImport('/src/model/shows.ts');
+    const cue=S.loadShows().find(s=>s.id===key)!.cues![0].id;
+    const made=S.addFolderFromSelection(key,[cue],'Desk');if(!made.folderId)throw new Error(made.error??'no folder');
+    const marked=S.setFolderObsScene(key,made.folderId,true);if(marked.error)throw new Error(marked.error);
+    const failure=await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();if(failure)throw new Error(failure);
+    return made.folderId;
+  },id);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await openPanel();
+  // With a scene the Browser source row is gone; the scene row and the Live dock row copy their links.
+  await expect(panel.getByTestId('playout-panel-browser')).toHaveCount(0);
+  const row=panel.getByTestId('obs-scene-row').filter({hasText:'Desk'});
+  await row.getByTestId('obs-scene-copy').click();
+  await expect.poll(clipboard).toBe(`${base}&scene=${desk}`);
+  await expect(row.getByTestId('obs-scene-copy')).toHaveText('Copied');
+  await panel.getByTestId('obs-dock-copy').click();
+  const dock=`${origin}/app#/dock/${id}`;
+  await expect.poll(clipboard).toBe(dock);
+  await page.keyboard.press('Escape');
+
+  // In Playout settings: the whole production's link as the panel gave it, its copy and its file.
+  dialog=await openSettings(page);
+  await expect(dialog.getByTestId('settings-output-url')).toHaveText(whole);
+  await dialog.getByTestId('settings-output-copy').click();
+  await expect.poll(clipboard).toBe(whole);
+  await downloads(dialog.getByTestId('settings-output-template'));
+  await expect(dialog.getByTestId('settings-obs-scene-link')).toHaveText(`${base}&scene=${desk}`);
+  await dialog.getByTestId('playout-settings-close').click();
+
+  // Each address opens what it names.
+  await opensOutput(whole);
+  await opensOutput(`${base}&scene=${desk}`);
+
+  // A production that also feeds another playout system: CasparCG on, the browser source in
+  // settings is still the one the panel gave, and its file still downloads.
+  await setCasparSwitch(page,true);
+  await page.keyboard.press('Escape');
+  dialog=await openSettings(page);
+  await expect(dialog.getByTestId('settings-output-url')).toHaveText(whole);
+  await downloads(dialog.getByTestId('settings-output-template'));
+  await dialog.getByTestId('playout-settings-close').click();
+
+  // Scenes off again: the panel is as it was, Browser source row and all.
+  await openPanel();
+  await panel.getByTestId('obs-scenes-switch').click();
+  const ask=panel.getByTestId('obs-scenes-off-confirm');
+  if(await ask.isVisible())await ask.click();
+  await expect(panel.getByTestId('playout-panel-browser')).toBeVisible();
+  await expect(panel.getByTestId('obs-dock-row')).toHaveCount(0);
+  await downloads(panel.getByTestId('download-output-embed'));
+  await page.keyboard.press('Escape');
+
+  // The dock link opens the dock of this production.
+  await page.goto(dock);
+  await expect(page.getByTestId('live-dock')).toBeVisible();
+  await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
+});

@@ -14,7 +14,14 @@
   overflow-x: hidden;
 }
 .live-dock-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.live-dock-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What it controls (obs-scene-operations AC-1): the name on one line, shortened, and whose it is. */
+.live-dock-id { min-width: 0; display: flex; flex-direction: column; }
+.live-dock-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-dock-owner { font-size: 11px; color: var(--text-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-dock-head > * { flex: none; }
+.live-dock-head > .live-dock-id { flex: 1; }
+/* Every control a finger or a mouse reaches in an OBS dock is at least 24 px high (AC-4). */
+.live-dock button, .live-dock select, .live-dock input { min-height: 24px; box-sizing: border-box; max-width: 100%; }
 .live-dock-note { margin: 0; font-size: 12px; }
 /* One line whatever the worst row says, so nothing under it moves (K5); every row is in its tooltip. */
 .live-dock-health { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -31,19 +38,53 @@
 .live-dock-label { font-weight: 700; }
 .live-dock-dim { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .live-dock-held { font-variant-numeric: tabular-nums; color: var(--text-dim); }
-.live-dock-scene { display: flex; flex-direction: column; gap: 4px; }
-.live-dock-scene-name { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
+/* The blocks (AC-3): the document keeps rundown order and `order` places them, so a cut moves no
+   element under the pointer or the focus. */
+.live-dock-blocks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.live-dock-scene { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.live-dock-scene-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.live-dock-scene-head[aria-disabled='true'] { cursor: default; }
+.live-dock-fold { width: 7px; flex: none; font-size: 10px; }
+/* The playout page's monitor marks (playout-dashboard.css `.pd-monitor h2`, `.pd-pgm`, `.pd-pvw`). */
+.live-dock-mark { flex: none; font-size: 10.5px; letter-spacing: 0.16em; font-weight: 700; }
+.live-dock-scene--program .live-dock-scene-head { color: #ef4444; }
+.live-dock-scene--program .pd-dot { background: #ef4444; }
+.live-dock-scene--preview .live-dock-scene-head { color: var(--amber); }
+.live-dock-scene--preview .pd-dot { background: var(--amber); }
+.live-dock-scene-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.live-dock-scene-on { flex: none; font-size: 11px; color: #ef4444; }
+.live-dock-unknown { flex: none; }
 .live-dock-cue {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 6px;
   padding: 4px 6px;
   border-left: 3px solid transparent;
   background: var(--bg-2);
 }
-/* On air is red (docs/DESIGN_LANGUAGE.md: published green, preview amber, air red). */
-.live-dock-cue--on { border-left-color: var(--rec); }
+/* On air is red as on the playout page's cue rows (`.pd-cue.on-air`; docs/DESIGN_LANGUAGE.md:
+   published green, preview amber, air red). */
+.live-dock-cue--on { border-left-color: rgba(239, 68, 68, 0.85); background: rgba(239, 68, 68, 0.09); }
 .live-dock-cue-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What the row's last press came to (obs-scene-operations AC-2); the whole sentence is its tooltip. */
+.live-dock-cue-state { font-size: 11px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
+.live-dock-cue--on .live-dock-cue-state { color: #ef4444; }
+.live-dock-cue-state--sending { color: var(--text); }
+.live-dock-cue-state--refused { color: #f59e0b; }
+.live-dock-cue-state--unconfirmed { color: #ef4444; }
 .live-dock-flag { flex: none; }
 .live-dock-selected { flex: none; }

@@ -376,6 +376,75 @@ test('a Take on an imported OGraf package\'s layer takes off what else is up the
   await again;
 });
 
+test('a Take of a scene graphic that would out a graphic of another OBS scene, or of none, is refused whole and sends nothing; inside one scene it replaces as before (obs-scene-operations AC-2)', async () => {
+  const scenes = { Pkg: 'desk', 'Strap · Desk': 'desk', 'Strap · Wide': 'wide' };
+  for (const [up, refused] of [['Strap · Wide', true], ['Ticker', true], ['Strap · Desk', false]]) {
+    const r = rig({ liveCue: { [up]: 'u1' } });
+    r.page.graphics = [{ name: 'Pkg' }, { name: up }];
+    r.page.layerPeers = (graphic) => (graphic === 'Pkg' ? [up] : ['Pkg']);
+    r.page.sceneOf = (graphic) => scenes[graphic] ?? null;
+    r.page.layerOf = () => 4;
+    const taking = r.verbs.take(graphicCue('k1', 'Pkg'));
+    await settle();
+    if (refused) {
+      await taking;
+      assert.equal(r.sends.length, 0, `nothing is sent over ${up}`);
+      assert.equal(r.liveCue()[up], 'u1', `${up} stays on air`);
+      assert.equal(r.liveCue().Pkg, undefined);
+      assert.equal(r.notes.length, 1);
+      assert.match(r.notes[0], new RegExp(`would take ${up} off layer 4`));
+      assert.ok(!r.log.some(([k]) => k === 'noteStep'), 'no step is noted');
+    } else {
+      assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', `${up}:stop+${up}:cue+Pkg:update+Pkg:play+Pkg:cue`]);
+      r.sends[0].answer.resolve({ ...noneLeft });
+      await taking;
+      assert.equal(r.liveCue()[up], undefined, 'a graphic of its own scene is replaced');
+      assert.equal(r.liveCue().Pkg, 'k1');
+    }
+  }
+});
+
+test('a bound press runs exactly its action and says what it came to: a Take never becomes an Out (obs-scene-operations AC-2)', async () => {
+  // A Take of a cue already on air re-takes it: it is never taken off.
+  const r = rig({ liveCue: { Strap: 'c1' } });
+  const taking = r.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:update+Strap:play+Strap:cue']);
+  r.sends[0].answer.resolve({ ...noneLeft });
+  assert.deepEqual(await taking, { ok: true, note: '✓ Take: C1' });
+  assert.ok(r.log.some(([k, id]) => k === 'noteStep' && id === 'c1'));
+  // An Out sends the graphic's Out, whatever the cue's state.
+  const out = r.verbs.press(graphicCue('c1', 'Strap'), 'out');
+  await settle();
+  assert.deepEqual(r.log.filter((e) => e[0] === 'send').at(-1), ['send', 'Strap:stop+Strap:cue']);
+  r.sends[1].answer.resolve({ ...noneLeft });
+  assert.deepEqual(await out, { ok: true, note: '' });
+  assert.equal(r.liveCue().Strap, undefined);
+  // No answer: the outcome says it may still commit, for Take and Out alike.
+  for (const action of ['take', 'out']) {
+    const u = rig({ liveCue: action === 'out' ? { Strap: 'c1' } : {} });
+    const pressing = u.verbs.press(graphicCue('c1', 'Strap'), action);
+    await settle();
+    u.sends[0].answer.reject(Object.assign(new Error('the server did not answer'), { unanswered: true }));
+    const came = await pressing;
+    assert.equal(came.ok, false);
+    assert.equal(came.uncertain, true, `${action}: no answer is uncertain`);
+  }
+  // Refused as stale: not uncertain, with the server's sentence.
+  const st = rig();
+  const stale = st.verbs.press(graphicCue('c1', 'Strap'), 'take');
+  await settle();
+  st.sends[0].answer.reject(Object.assign(new Error('stale'), { stale: true, reason: 'x' }));
+  const refused = await stale;
+  assert.equal(refused.ok, false);
+  assert.equal(refused.uncertain, undefined);
+  // A cue whose graphic is gone sends nothing.
+  const gone = rig();
+  gone.page.graphicOf = () => null;
+  assert.equal((await gone.verbs.press(graphicCue('c1', 'Strap'), 'take')).ok, false);
+  assert.equal(gone.sends.length, 0);
+});
+
 // #2223: a reloaded page's marker is seeded only once the rows after the reports are read. A Take on
 // a shared layer meanwhile takes off what the server's resolve said is up there.
 test('a Take on a shared layer while a reloaded page boots takes off what the resolve said is up there, and waits only for that answer (#2223)', async () => {

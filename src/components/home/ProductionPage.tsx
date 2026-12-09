@@ -120,6 +120,8 @@ import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlock
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
+import { crossSceneLayerMates, sceneOfGraphics } from '../../control/sceneLayers';
+import { createDockPresses } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
 import { createOscMarks } from '../../control/oscMarks';
@@ -287,6 +289,7 @@ import ActionLog from './ActionLog';
 import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
+import { dockLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
@@ -559,6 +562,8 @@ const oscSentStore = (showId: string): NonNullable<FolderPlayoutIo['oscSent']> =
 };
 /** The operator's Stop sending: every press of this page still out, an All out included (#2656). */
 const stopEverySend = () => stopSending();
+/** The Live dock's presses read the clock and set timers through this (control/dockPress.ts). */
+const DOCK_PRESS_IO = { now: () => Date.now(), setTimeout: (run: () => void, ms: number) => window.setTimeout(run, ms), clearTimeout: (t: unknown) => window.clearTimeout(t as number) };
 /** The verbs' browser half (control/graphicVerbs.ts): the wire's doors, the press rules of
  *  control/controlModel.ts (which Node cannot load), the clock and the bound presses' timer. */
 const GRAPHIC_VERB_IO: GraphicVerbIo = {
@@ -838,6 +843,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     };
   }, [user?.id, wantsAccountDefault]);
   const teamsOn = useTeamsAvailable();
+  /** The teams this account is in: the dock names a team production's team (obs-scene-operations AC-1).
+   *  The list alone, so a team save's state flipping does not render the page. */
+  const teamList = useSyncExternalStore(subscribeTeamState, () => getTeamState().teams, () => getTeamState().teams);
   const openSignIn = useAuthUi((s) => s.openSignIn);
   const signInOpen = useAuthUi((s) => s.signInOpen);
   const publishState = useProductionPublish({ authStatus, signInOpen });
@@ -1314,6 +1322,18 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const [sceneWatch, setSceneWatch] = useState<SceneWatch>(EMPTY_WATCH);
   /** The production's scenes, read again only when the record changes, not with every second's clock. */
   const obsSceneList = useMemo(() => (show?.obsScenes ? obsScenesOf(show) : []), [show]);
+  /** Each scene graphic's scene: a Take of one never takes off a graphic of another scene
+   *  (obs-scene-operations AC-2, control/sceneLayers.ts). Empty with the switch off. */
+  const sceneOfGraphic = useMemo(() => sceneOfGraphics(obsSceneList), [obsSceneList]);
+  /** The Live dock's presses, each bound to its cue and its action (control/dockPress.ts): what each
+   *  came to, per cue, for this production. The air part still says what is on air. */
+  const dockPresses = useMemo(
+    () => createDockPresses(DOCK_PRESS_IO),
+    // One per production: a route to another starts clean.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id],
+  );
+  useEffect(() => () => dockPresses.dispose(), [dockPresses]);
   useEffect(() => setSceneWatch(EMPTY_WATCH), [show?.id]);
   const sceneWatchJoined = livePresence.status === 'joined' && livePresence.showId === (show?.id ?? null);
   // Only while the switch is on (M1): a production without OBS scenes reads nothing new.
@@ -3544,6 +3564,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       },
     },
   );
+  /** Copy one OBS scene's own link (the Playout panel's scene rows and the rundown's folders); null before the
+   *  first publish. */
+  const copySceneLink = outputUrl ? (sceneId: string) => copy(`scene:${sceneId}`, sceneLink(outputUrl, sceneId)) : null;
   // #2489: a graphic a publish put in an OBS scene goes on air there, as the operator's own Take,
   // once the scene's open links have read the publish (control/sceneJoin.ts). A press's publish and
   // an automatic one both run it.
@@ -4087,6 +4110,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     layerPeers: layerPeersOf,
     // OBS scenes OS1b C9: All out leaves the scene graphics of the record this page holds as they are.
     sceneGraphics: () => sceneGraphicNames(show),
+    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    layerOf: (graphic) => {
+      const g = show.graphics.find((x) => x.name === graphic);
+      return g ? graphicLayer(g) : null;
+    },
     answersOnOutput: (graphic) => isForeignGraphic(show.graphics.find((g) => g.name === graphic)?.template),
     liveLayers,
     livePlayoutLayers,
@@ -4955,6 +4983,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         ownReaders={ownReaders}
         panel={panel}
         published={!!hostedSlug}
+        // Its team's name once the teams are read ("Team" until then), else "Personal".
+        owner={show.teamId ? (teamList.find((t) => t.id === show.teamId)?.name ?? 'Team') : 'Personal'}
         // What the selection keys act on: the page's own selection, its first cue until one is picked.
         selected={selectedFolder ? folderName(selectedFolder) : (selectedCue?.label ?? null)}
         note={note}
@@ -4963,12 +4993,18 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         now={now}
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
-        cueState={(cue) => ({ onAir: cueOnAirNow(cue), refused: ownTakeRefusal(cue) })}
-        // K4: the press a Companion cue key makes, run only in the state its button says (Take off
-        // air, Out on air).
-        onPress={(cueId, onAir) => {
+        cueOnAir={cueOnAirNow}
+        takeRefusal={ownTakeRefusal}
+        presses={dockPresses}
+        // AC-2: a bound press, the Take or the Out its button showed, never a toggle; judged against
+        // the air the page holds at the press, and refused in words when it no longer matches.
+        onPress={(cueId, action) => {
           const cue = cues.find((c) => c.id === cueId);
-          if (cue && cueOnAirNow(cue) === onAir) return onVerb('take-cue', { repeat: false, cue: cueId });
+          if (!cue) return;
+          void dockPresses
+            .press(cueId, action, { onAir: cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) }, () => verbs.press(cue, action))
+            // A refusal before sending says why in the note line, as a refused send already does.
+            .then((judged) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
         }}
         // K7: read from the tree, written through the current match's road.
         deadlineValue={(path) => getPath(liveData, path)}
@@ -5010,12 +5046,16 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                 paths={commandPathsOf(prepareFlow.shown ?? [])}
               />
             )}
-            <BrowserSourceRow
-              url={browserOutputUrl}
-              copied={copied === 'output'}
-              onCopy={() => browserOutputUrl && copy('output', browserOutputUrl)}
-              onTemplate={downloadEmbed}
-            />
+            {/* With a scene, each scene's own link is the browser source; the whole production's
+                link and template file are in Playout settings (obs-scene-operations D8, AC-10). */}
+            {obsSceneList.length === 0 && (
+              <BrowserSourceRow
+                url={browserOutputUrl}
+                copied={copied === 'output'}
+                onCopy={() => browserOutputUrl && copy('output', browserOutputUrl)}
+                onTemplate={downloadEmbed}
+              />
+            )}
             <BridgeSection
               vmixOn={vmixOn}
               casparOn={casparFacts.on}
@@ -5033,6 +5073,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
               {scenePanel && (
                 <ObsSceneRows
                   rows={scenePanel.rows}
+                  copied={copied}
+                  onCopy={copySceneLink && ((row) => copySceneLink(row.id))}
+                  onCopyDock={() => copy('dock', dockLink(show.id))}
                   onDismiss={(row) => {
                     for (const id of row.gone) forgetOutput(id);
                     setSceneWatch((w) => forgetScene(w, row.id));
@@ -5837,6 +5880,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         rundownNote={rundownNote}
         feedbackTarget={rundownFeedback}
         clashes={clashes}
+        sceneClash={sceneOfGraphic.size > 0 ? (graphic) => (sceneOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => sceneOfGraphic.get(g) ?? null) : []) : undefined}
         offstage={!!sub}
         draft={cueDraft}
         cueGraphicName={cueGraphicName}
@@ -5859,7 +5903,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           show.obsScenes
             ? {
                 setScene: (folderId, on) => void writeRundown(() => setFolderObsScene(show.id, folderId, on), on ? 'Make OBS scene' : 'Not an OBS scene', 'The folder was not saved'),
-                copyLink: outputUrl ? (folderId) => void copy(`scene:${folderId}`, sceneLink(outputUrl, folderId)) : null,
+                copyLink: copySceneLink,
                 copied: copied?.startsWith('scene:') ? copied.slice(6) : null,
               }
             : null
@@ -5903,7 +5947,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           canPutOutputOnAir={() => pageCanDispatch() && !!currentProductionPlayout(show.id, legacyCasparActivity, accountCaspar ?? null, 'casparcg')}
           outputUrl={managedOutputUrl}
           onOutputOnAir={(result, target) => onAirChanged('air', result, target)}
-          obsScenes={show.obsScenes ? { outputUrl, copied, onCopy: copy } : null}
+          obsScenes={show.obsScenes ? { outputUrl, wholeUrl: browserOutputUrl, copied, onCopy: copy, onTemplate: downloadEmbed } : null}
           onClose={() => {
             setPlayoutSettingsOpen(false);
             setPlayoutSettingsRev((n) => n + 1);
