@@ -41,7 +41,7 @@
 import { publishProduction } from '../_publish';
 import { test, expect, type Page } from '@playwright/test';
 import { bootstrapGraphic } from '../_create';
-import { settleDurableWrites } from '../_durable';
+import { awaitDurableReady, settleDurableWrites } from '../_durable';
 import {
   clearPublishedShows,
   readyOf,
@@ -762,9 +762,14 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     await publishProduction(page);
     await expect.poll(async () => (await server(showId)).n ?? 0, { timeout: 60_000 }).toBeGreaterThan(0);
     await setAuto(true);
-    // The page reads the switch on open (and every 30 s): open it again to start at once.
+    // The page reads the switch on open (and every 30 s): open it again to start at once. The
+    // first publish stored the output link on the record a moment ago: landed on disk before the
+    // reload, and read only once the reloaded page has loaded its store (e2e/AGENTS.md), or the
+    // link read below can come back empty.
+    await settleDurableWrites(page);
     await page.reload();
     await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+    await awaitDurableReady(page);
     return page.evaluate(async (id) => {
       const { loadShows } = await __noacgImport('/src/model/shows.ts');
       const s = loadShows().find((x) => x.id === id)!;
