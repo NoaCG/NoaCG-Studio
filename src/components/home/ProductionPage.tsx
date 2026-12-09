@@ -325,7 +325,7 @@ import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessVie
 import { useCopyAdoption } from './useCopyAdoption';
 import { usePublishDrift } from './usePublishDrift';
 import { type PayloadVersion } from '../../control/payloadVersion';
-import { clockWords, newestVersion, unwatchedOutputs, type HeldVersion, type ReadyStamp } from '../../control/readiness';
+import { clockWords, unwatchedOutputs, type HeldVersion, type ReadyStamp } from '../../control/readiness';
 import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepareLive';
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
@@ -2177,13 +2177,21 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       },
     }),
   );
-  const newest = newestVersion(publishedStamp, ...livePresence.operators.map((o) => o.pub), ...livePresence.peers.map((p) => p.ready?.v));
-  const [newestN, newestH] = [newest?.n, newest?.h];
-  const newestPublished = useMemo(() => (newestN === undefined || newestH === undefined ? null : { n: newestN, h: newestH }), [newestN, newestH]);
+  // Every publication known, not only the highest number: one announced from before an unpublish
+  // can outnumber the current one, and the store finds it stale by reading (#3341).
+  const announcedKey = JSON.stringify(
+    [publishedStamp, ...livePresence.operators.map((o) => o.pub), ...livePresence.peers.map((p) => p.ready?.v)]
+      .flatMap((v) => (v ? [[v.n, v.h] as const] : []))
+      .sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0)),
+  );
+  const announcedVersions = useMemo(
+    () => (JSON.parse(announcedKey) as [number, string][]).map(([n, h]): HeldVersion => ({ n, h })),
+    [announcedKey],
+  );
   const typedShow = useMemo(() => !!show?.graphics.some((g) => typedPublishedSchema(templateOgrafOf(g.name))), [show, templateOgrafOf]);
   useEffect(
-    () => publishedSchemas.newest(newestPublished, !!hostedSlug && !!showId && typedShow),
-    [publishedSchemas, newestPublished, hostedSlug, showId, typedShow],
+    () => publishedSchemas.newest(announcedVersions, !!hostedSlug && !!showId && typedShow),
+    [publishedSchemas, announcedVersions, hostedSlug, showId, typedShow],
   );
   useEffect(() => () => publishedSchemas.reset(), [publishedSchemas]);
   /** What decides whether this page's typed command of a graphic carries the server's mark: one
