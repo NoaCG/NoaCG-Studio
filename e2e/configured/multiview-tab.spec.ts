@@ -131,7 +131,6 @@ test('the multiview draws the published scene, and its tab follows air and sends
   // AC-6: the tab, beside it in the same browser and account.
   const tab = await context.newPage();
   const tabWrites = writesOf(tab);
-  tab.on('console', (m) => { if (m.text().startsWith('[mv-debug]')) console.log('TAB', Date.now(), m.text()); });
   const tabTracks = await tracksOf(tab);
   await tab.goto(`/app#/multiview/${encodeURIComponent(id)}`);
   const view = tab.getByTestId('multiview');

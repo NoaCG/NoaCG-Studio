@@ -301,7 +301,6 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
       },
       { stop: () => !live(), onRetry: () => page().resolveWaiting(true) },
     );
-    if (watchOnly) console.info('[mv-debug] answered', JSON.stringify({ ok: answer.ok, has: answer.ok && !!answer.value, stopped, alive: session.alive() }));
     if (!live()) return;
     page().resolveWaiting(false);
     const resolved = answer.ok ? answer.value : null;
@@ -586,7 +585,6 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
 
   let unregister = () => {};
   const stop = () => {
-    if (watchOnly) console.info('[mv-debug] stop', String(stopped), new Error().stack?.split('\n').slice(1, 6).join(' | '));
     if (stopped) return;
     stopped = true;
     boot.end();
@@ -604,7 +602,6 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
   unregister = session.onDispose(stop);
   // A session that had already ended stopped it just now: nothing is asked.
   // The boot ends with the run at the latest: a resolve that never answered, a read that threw.
-  if (watchOnly) console.info('[mv-debug] start', String(stopped));
   if (!stopped) {
     answered = resolveOut(slug);
     void run().finally(() => {

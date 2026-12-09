@@ -100,24 +100,14 @@ export default function MultiviewPage({ id }: { id: string }) {
   }, [id, hasShow, backendConfigured, authStatus]);
 
   const slug = show?.hostedSlug ?? null;
-  const session = useMemo(() => {
-    const made = createPlayoutSession(id);
-    // eslint-disable-next-line
-    const n = Math.round(Math.random() * 1e6);
-    Object.defineProperty(made, 'n', { value: n });
-    console.info('[mv-debug] session', n);
-    return made;
-  }, [id]);
+  const session = useMemo(() => createPlayoutSession(id), [id]);
   // Disposed a moment after the last unmount: StrictMode's remount, which runs the cleanup at once,
   // cancels it and keeps the session alive.
   const ending = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (ending.current) clearTimeout(ending.current);
     return () => {
-      ending.current = setTimeout(() => {
-        console.info('[mv-debug] dispose', (session as unknown as { n: number }).n);
-        session.dispose();
-      });
+      ending.current = setTimeout(() => session.dispose());
     };
   }, [session]);
   const air = useStorePart(session.air);
@@ -167,7 +157,6 @@ export default function MultiviewPage({ id }: { id: string }) {
     resolveWaiting: nothing,
     starting: nothing,
     resolved: (r) => {
-      console.info('[mv-debug] resolved', !!r.output);
       specs.current = clockSpecsFrom((r.output?.graphics ?? []).map((g) => ({ key: g.key, html: g.html })));
       setOutput(r.output);
       setResolved(true);
@@ -202,7 +191,6 @@ export default function MultiviewPage({ id }: { id: string }) {
   };
   const allowed = !!show && !needsSignIn;
   useEffect(() => {
-    console.info('[mv-debug] wire effect', JSON.stringify({ slug: !!slug, backendConfigured, allowed, n: (session as unknown as { n: number }).n, alive: session.alive() }));
     if (!slug || !backendConfigured || !allowed) return;
     return startSessionWire(session, WATCH_IO, { slug, showId: id, page: () => page.current!, watchOnly: true });
   }, [session, slug, backendConfigured, allowed, id]);
