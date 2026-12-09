@@ -35,7 +35,8 @@ export default function LiveDock({
   now,
   rows,
   scenes,
-  cueState,
+  cueOnAir,
+  takeRefusal,
   presses,
   onPress,
   deadlineValue,
@@ -65,7 +66,10 @@ export default function LiveDock({
   rows: readonly SceneRow[] | null;
   scenes: readonly { id: string; name: string }[];
   /** Whether a cue is on air, and why its Take would be refused (or null). */
-  cueState: (cue: ShowCue) => { onAir: boolean; refused: string | null };
+  /** Whether a cue is on air. */
+  cueOnAir: (cue: ShowCue) => boolean;
+  /** Why a cue's Take would be refused, or null: asked only for the cues on show. */
+  takeRefusal: (cue: ShowCue) => string | null;
   /** What each press of this dock came to (control/dockPress.ts). */
   presses: DockPresses;
   /** A bound press: the Take or the Out its button showed (obs-scene-operations AC-2). */
@@ -80,6 +84,8 @@ export default function LiveDock({
   const paths = useMemo(() => deadlinePaths(show.graphics, show.bindings, (show.sources ?? []).map((s) => s.id)), [show.graphics, show.bindings, show.sources]);
   const health = rows ? sceneHealth(rows) : null;
   const layout = rows ? dockBlocks(scenes, rows, open) : null;
+  /** Each block's place in the column, by scene id. */
+  const orderOf = new Map(layout?.blocks.map((b, i) => [b.id, i] as const) ?? []);
   const tone = panelTone(panel);
   const chip = panelChip(panel);
   const sources = (show.sources ?? []).filter(hasReaderLine);
@@ -92,12 +98,12 @@ export default function LiveDock({
   const marks = useSyncExternalStore(presses.subscribe, presses.get);
   // A press that landed, or one not confirmed whose command the log carried, is done once the air
   // the page draws says so (control/dockPress.ts `reconcile`).
+  const cueById = useMemo(() => new Map([...sceneCues.values()].flat().map((c) => [c.id, c] as const)), [sceneCues]);
   useEffect(() => {
     if (marks.size === 0) return;
-    const all = new Map([...sceneCues.values()].flat().map((c) => [c.id, c] as const));
     presses.reconcile((cueId) => {
-      const cue = all.get(cueId);
-      return cue ? cueState(cue).onAir : null;
+      const cue = cueById.get(cueId);
+      return cue ? cueOnAir(cue) : null;
     });
   });
   return (
@@ -174,11 +180,12 @@ export default function LiveDock({
               cue's button never ends on another's. */}
           <div className="live-dock-blocks">
             {scenes.map((scene) => {
-              const at = layout.blocks.findIndex((b) => b.id === scene.id);
+              const at = orderOf.get(scene.id);
+              if (at === undefined) return null;
               const block = layout.blocks[at];
-              if (!block) return null;
               const cues = sceneCues.get(scene.id) ?? [];
-              const on = cues.filter((c) => cueState(c).onAir).length;
+              const airs = new Map(cues.map((c) => [c.id, cueOnAir(c)] as const));
+              const on = cues.filter((c) => airs.get(c.id)).length;
               return (
                 <div
                   key={scene.id}
@@ -211,8 +218,8 @@ export default function LiveDock({
                   </button>
                   {!block.folded &&
                     cues.map((cue) => {
-                      const { onAir, refused } = cueState(cue);
-                      return <DockCue key={cue.id} cue={cue} onAir={onAir} takeRefusal={refused} row={dockRow(marks.get(cue.id), onAir, now)} onPress={onPress} />;
+                      const onAir = airs.get(cue.id) ?? false;
+                      return <DockCue key={cue.id} cue={cue} onAir={onAir} takeRefusal={takeRefusal(cue)} row={dockRow(marks.get(cue.id), onAir, now)} onPress={onPress} />;
                     })}
                 </div>
               );
@@ -257,7 +264,7 @@ function DockCue({ cue, onAir, takeRefusal, row, onPress }: { cue: ShowCue; onAi
       title={row.note ?? undefined}
     >
       <span className="live-dock-cue-name" title={takeRefusal ?? cue.label}>{cue.label}</span>
-      <span className={`live-dock-cue-state${state ? ` live-dock-cue-state--${state}` : ''}`} data-testid="dock-cue-state" title={row.note ?? undefined}>
+      <span className={`live-dock-cue-state${state ? ` live-dock-cue-state--${state}` : ''}`} data-testid="dock-cue-state">
         {state ? STATE_WORDS[state] : onAir ? 'On' : ''}
       </span>
       <button type="button" className="primary" onClick={() => onPress(cue.id, 'take')} disabled={row.action !== 'take' || !!takeRefusal} title={takeRefusal ?? undefined} data-testid="dock-take">

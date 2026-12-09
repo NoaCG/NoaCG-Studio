@@ -16,25 +16,18 @@ export function sceneOfGraphics(scenes: readonly { id: string; graphics: readonl
 }
 
 /**
- * The first of `peers` (the graphics a Take of `graphic` would take off its layer now) that is not
- * in the scene `graphic` is in. Null when `graphic` is in no scene, or every peer is in its scene.
+ * Which of `mates` (graphics sharing `graphic`'s layer) are not in the scene `graphic` is in: a Take
+ * of it that would send them an Out is refused. None when `graphic` is in no scene. The sender asks
+ * of the peers up now; the rundown's shared-layer badge of all of them, before air.
  */
-export function crossScenePeer(graphic: string, peers: readonly string[], sceneOf: (graphic: string) => string | null): string | null {
+export function crossSceneLayerMates(graphic: string, mates: readonly string[], sceneOf: (graphic: string) => string | null): string[] {
   const scene = sceneOf(graphic);
-  if (scene === null) return null;
-  return peers.find((p) => p !== graphic && sceneOf(p) !== scene) ?? null;
+  if (scene === null) return [];
+  return mates.filter((m) => m !== graphic && sceneOf(m) !== scene);
 }
 
 /** The refusal's words: the graphic it would take off, and the layer they share. */
 export function crossSceneRefusal(cueLabel: string, peer: string, layer: number | null): string {
   const where = layer === null ? 'its layer' : `layer ${layer}`;
   return `${cueLabel} was not taken: it would take ${peer} off ${where}, and ${peer} is not in this OBS scene. Give one of them its own layer.`;
-}
-
-/** For the rundown's shared-layer badge: which of the graphics sharing a layer with `graphic` a Take
- *  of it would be refused over, while they are up (same rule, before air). */
-export function crossSceneLayerMates(graphic: string, mates: readonly string[], sceneOf: (graphic: string) => string | null): string[] {
-  const scene = sceneOf(graphic);
-  if (scene === null) return [];
-  return mates.filter((m) => m !== graphic && sceneOf(m) !== scene);
 }

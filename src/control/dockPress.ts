@@ -20,9 +20,11 @@
 // The session's `air` part stays the one owner of live state; this holds only what each press came
 // to. Plain functions and timers through `io`: scripts/dock-press.test.mjs runs it in Node.
 
+import { storePart } from './storePart.ts';
+
 export type DockAction = 'take' | 'out';
 
-/** What one press came to (./graphicVerbs.ts `PressOutcome`). */
+/** What one press came to (./graphicVerbs.ts `press`). */
 export interface DockOutcome {
   ok: boolean;
   note: string;
@@ -82,33 +84,39 @@ export function judgeDockPress(action: DockAction, view: DockPressView, mark: Do
 export interface DockRow {
   state: 'idle' | 'sending' | 'refused' | 'unconfirmed';
   action: DockAction | null;
-  /** The button's word. */
-  label: 'Take' | 'Out' | 'Sending' | 'Not confirmed';
   note: string | null;
 }
 
+/** The action's word, as its button says it. */
+const word = (action: DockAction) => (action === 'take' ? 'Take' : 'Out');
+/** The air the page draws is what the press did. */
+const settled = (mark: DockMark, onAir: boolean) => onAir === (mark.action === 'take');
+const SENDING: DockRow = { state: 'sending', action: null, note: null };
+
 /** The row for a cue from its mark and its air state, read at `now`. */
 export function dockRow(mark: DockMark | undefined, onAir: boolean, now: number): DockRow {
-  const idle: DockAction = onAir ? 'out' : 'take';
-  const plain = (state: DockRow['state'] = 'idle', note: string | null = null): DockRow => ({ state, action: idle, label: idle === 'take' ? 'Take' : 'Out', note });
+  const plain = (state: DockRow['state'] = 'idle', note: string | null = null): DockRow => ({ state, action: onAir ? 'out' : 'take', note });
   if (!mark) return plain();
   switch (mark.phase) {
     case 'sending':
-      return { state: 'sending', action: null, label: 'Sending', note: null };
+      return SENDING;
     case 'landed':
       // Landed: the row is the air state as soon as the page has drawn it.
-      return onAir === (mark.action === 'take') || now - mark.at >= LANDED_DRAW_MS ? plain() : { state: 'sending', action: null, label: 'Sending', note: null };
+      return settled(mark, onAir) || now - mark.at >= LANDED_DRAW_MS ? plain() : SENDING;
     case 'unconfirmed':
-      if (onAir === (mark.action === 'take')) return plain();
+      if (settled(mark, onAir)) return plain();
       if (now - mark.at >= UNCONFIRMED_MS) return plain('refused', notConfirmedWords(mark.action));
-      return { state: 'unconfirmed', action: null, label: 'Not confirmed', note: mark.note };
+      return { state: 'unconfirmed', action: null, note: mark.note };
     case 'refused':
       return now - mark.at < REFUSED_SHOW_MS ? plain('refused', mark.note) : plain();
   }
 }
 
 const notConfirmedWords = (action: DockAction) =>
-  `${action === 'take' ? 'Take' : 'Out'} was not confirmed and its command was not heard in the log. Check the output before you press again.`;
+  `${word(action)} was not confirmed and its command was not heard in the log. Check the output before you press again.`;
+
+/** How long each phase lasts before the row reads otherwise by time alone. */
+const PHASE_MS: Partial<Record<DockMark['phase'], number>> = { refused: REFUSED_SHOW_MS, landed: LANDED_DRAW_MS, unconfirmed: UNCONFIRMED_MS };
 
 export interface DockPressIo {
   now: () => number;
@@ -133,49 +141,46 @@ export interface DockPresses {
 }
 
 export function createDockPresses(io: DockPressIo): DockPresses {
-  let marks: ReadonlyMap<string, DockMark> = new Map();
-  const listeners = new Set<() => void>();
+  const marks = storePart<ReadonlyMap<string, DockMark>>(new Map());
   const timers = new Map<string, unknown>();
   /** Each cue's newest press, so an older press's answer never writes over a newer one. */
   const newest = new Map<string, number>();
   let presses = 0;
 
-  const notify = () => {
-    for (const l of [...listeners]) l();
-  };
-  const set = (cueId: string, mark: DockMark | null) => {
-    const next = new Map(marks);
-    if (mark) next.set(cueId, mark);
-    else next.delete(cueId);
-    marks = next;
+  const stopTimer = (cueId: string) => {
     const old = timers.get(cueId);
     if (old !== undefined) io.clearTimeout(old);
     timers.delete(cueId);
+  };
+  const set = (cueId: string, mark: DockMark | null) => {
+    stopTimer(cueId);
+    marks.set((was) => {
+      const next = new Map(was);
+      if (mark) next.set(cueId, mark);
+      else next.delete(cueId);
+      return next;
+    });
     // Wake the row when its words are due to change by time alone.
-    const wait = !mark ? null : mark.phase === 'refused' ? REFUSED_SHOW_MS : mark.phase === 'landed' ? LANDED_DRAW_MS : mark.phase === 'unconfirmed' ? UNCONFIRMED_MS : null;
-    if (wait !== null) {
+    const wait = mark ? PHASE_MS[mark.phase] : undefined;
+    if (mark && wait !== undefined) {
       timers.set(
         cueId,
         io.setTimeout(() => {
           timers.delete(cueId);
-          if (marks.get(cueId) !== mark) return;
+          if (marks.get().get(cueId) !== mark) return;
           // A refusal or a landing has said what it had to; a press never confirmed says so as a
           // refusal does, with the cue's action offered again.
           set(cueId, mark.phase === 'unconfirmed' ? { phase: 'refused', action: mark.action, note: notConfirmedWords(mark.action), at: io.now() } : null);
         }, wait),
       );
     }
-    notify();
   };
 
   return {
-    get: () => marks,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    get: marks.get,
+    subscribe: marks.subscribe,
     async press(cueId, action, view, run) {
-      const judged = judgeDockPress(action, view, marks.get(cueId));
+      const judged = judgeDockPress(action, view, marks.get().get(cueId));
       if ('ignored' in judged) return judged;
       if ('refused' in judged) {
         set(cueId, { phase: 'refused', action, note: judged.refused, at: io.now() });
@@ -188,7 +193,7 @@ export function createDockPresses(io: DockPressIo): DockPresses {
       try {
         outcome = await run();
       } catch (e) {
-        outcome = { ok: false, note: `${action === 'take' ? 'Take' : 'Out'} failed: ${(e as Error)?.message ?? 'unknown error'}` };
+        outcome = { ok: false, note: `${word(action)} failed: ${(e as Error)?.message ?? 'unknown error'}` };
       }
       if (newest.get(cueId) !== n) return judged;
       if (outcome.ok) set(cueId, { phase: 'landed', action, note: null, at: io.now() });
@@ -197,12 +202,19 @@ export function createDockPresses(io: DockPressIo): DockPresses {
       return judged;
     },
     reconcile(onAir) {
-      for (const [cueId, mark] of marks) {
-        if (mark.phase !== 'landed' && mark.phase !== 'unconfirmed') continue;
+      // A cue gone from the rundown has nothing left to show.
+      const done = [...marks.get()].filter(([cueId, mark]) => {
+        if (mark.phase !== 'landed' && mark.phase !== 'unconfirmed') return false;
         const air = onAir(cueId);
-        // A cue gone from the rundown has nothing left to show.
-        if (air === null || air === (mark.action === 'take')) set(cueId, null);
-      }
+        return air === null || settled(mark, air);
+      });
+      if (done.length === 0) return;
+      for (const [cueId] of done) stopTimer(cueId);
+      marks.set((was) => {
+        const next = new Map(was);
+        for (const [cueId] of done) next.delete(cueId);
+        return next;
+      });
     },
     // Forgets every mark and every press still out, whose answer then writes nothing. It leaves
     // the tracker usable: React's development double-run of effects calls it on a page that stays.
@@ -210,7 +222,7 @@ export function createDockPresses(io: DockPressIo): DockPresses {
       for (const t of timers.values()) io.clearTimeout(t);
       timers.clear();
       newest.clear();
-      marks = new Map();
+      marks.set(new Map());
     },
   };
 }

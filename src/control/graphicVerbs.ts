@@ -73,7 +73,8 @@ import { SHARED_NOT_MOVED, changedNote, namedOnce, offAirNote, unheldNote } from
 import { typedReadOnly, typedSendRefusal, type TypedActionSend, type TypedFollowMark, type TypedSend, type TypedValues } from '../model/ografTyped.ts';
 import type { PressDone } from './panelActions';
 import { isControlCue, isGraphicCue, isServerCue } from '../model/controlCue.ts';
-import { crossScenePeer, crossSceneRefusal } from './sceneLayers.ts';
+import { crossSceneLayerMates, crossSceneRefusal } from './sceneLayers.ts';
+import type { DockOutcome } from './dockPress.ts';
 
 /** What one send came to: landed, with what it left alone, or the note line's sentence.
  *  `uncertain`: the server did not answer, so it may still commit; `stale`: the server refused it
@@ -98,13 +99,8 @@ interface GraphicTake {
   uncertain?: true;
 }
 
-/** What one bound press came to (./dockPress.ts): landed, or its sentence, and whether no answer
- *  came, so it may still commit. */
-export interface PressOutcome {
-  ok: boolean;
-  note: string;
-  uncertain?: true;
-}
+/** A press that did not land, with its sentence; `uncertain`: no answer came, so it may still commit. */
+const notLanded = (note: string, uncertain?: boolean): DockOutcome => ({ ok: false, note, ...(uncertain ? { uncertain: true as const } : {}) });
 
 /** The selection a verb acts on, as the render that handled the press drew it (./verbView.ts). */
 export interface VerbSelection {
@@ -335,7 +331,7 @@ export interface GraphicVerbs {
   /** 'uncertain': a server cue's Take that may still air. */
   take: (cue: ShowCue) => Promise<'uncertain' | void>;
   /** A bound press: exactly the Take or Out its button showed, and what it came to (./dockPress.ts). */
-  press: (cue: ShowCue, action: 'take' | 'out') => Promise<PressOutcome>;
+  press: (cue: ShowCue, action: 'take' | 'out') => Promise<DockOutcome>;
   update: (sel: VerbSelection) => Promise<void>;
   /** A live press answers what it came to, for a panel's key (control/panelActions.ts); the
    *  page's own buttons ignore it, since the note line already says it. */
@@ -850,7 +846,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (outsSent.get(graphic) !== outs) return { ok: false, note: REPLACED_NOTE, replaced: true };
     const peers = layer.filter((g) => session.air.get().liveCue[g] || heard[g] || takesOut.has(g));
     // Its Outs would take a graphic of another OBS scene off: refused whole, nothing sent (AC-2).
-    const clash = p.sceneOf ? crossScenePeer(graphic, peers, p.sceneOf) : null;
+    const clash = p.sceneOf ? (crossSceneLayerMates(graphic, peers, p.sceneOf)[0] ?? null) : null;
     if (clash) return { ok: false, note: crossSceneRefusal(cue.label, clash, p.layerOf?.(graphic) ?? null) };
     // A Take that takes another graphic off its layer carries no place hint: an output would clear
     // that graphic at once and hold this one for its measurement, leaving the layer blank meanwhile.
@@ -1084,14 +1080,14 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
 
   /** One graphic off; the sender moves its marker from the answer. */
   const clearOne = (s: VerbSender, graphic: string) => behind([graphic], clearOn(s, graphic));
-  const clearOn = async (s: VerbSender, graphic: string): Promise<PressOutcome> => {
+  const clearOn = async (s: VerbSender, graphic: string): Promise<DockOutcome> => {
     // The layer knows an Out is on its way, so no correction follows it out or overtakes it.
     const captured = page().selectionAired(graphic, '', { status: 'none' }, true);
     const sent = await sendWith(s, [clearCueItems(graphic)], 'Out');
     if (!sent.ok) {
       s.note(sent.note);
       captured.undo(sent);
-      return { ok: false, note: sent.note, ...(sent.uncertain ? { uncertain: true as const } : {}) };
+      return notLanded(sent.note, sent.uncertain);
     }
     if (reachedOutput(sent, graphic)) captured.landed();
     else captured.undo();
@@ -1103,20 +1099,21 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
    * its button showed, on one graphic cue, never a toggle, and what it came to. A Take is the cue's
    * own Take (`take`), an Out its graphic's Out (`out`), with their notes.
    */
-  const press = async (cue: ShowCue, action: 'take' | 'out'): Promise<PressOutcome> => {
+  const press = async (cue: ShowCue, action: 'take' | 'out'): Promise<DockOutcome> => {
     const s = sender();
     const p = page();
+    const gone = notLanded(`${cue.label}: its graphic is no longer in this production`);
     const graphic = isGraphicCue(cue) ? p.graphicOf(cue) : null;
-    if (!graphic) return { ok: false, note: `${cue.label}: its graphic is no longer in this production` };
+    if (!graphic) return gone;
     if (action === 'out') return clearOne(s, graphic);
     const taken = await takeGraphicWith(s, p, cue, 'Take');
-    if (!taken) return { ok: false, note: `${cue.label}: its graphic is no longer in this production` };
+    if (!taken) return gone;
     if (taken.ok) {
       p.noteStep(cue);
       return { ok: true, note: taken.note };
     }
     s.note(taken.note);
-    return { ok: false, note: taken.note, ...(taken.uncertain ? { uncertain: true as const } : {}) };
+    return notLanded(taken.note, taken.uncertain);
   };
 
   const out = async (sel: VerbSelection) => {

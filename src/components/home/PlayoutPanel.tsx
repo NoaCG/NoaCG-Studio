@@ -9,6 +9,7 @@ import { observeVmixOutput, readVmixOutput, sameVmixOutputSetup, type VmixManual
 import { DOWNLOADS_BRIDGE_URL } from '../../downloads/links';
 import { obsWords, type SceneRow } from '../../control/obsSceneRows';
 import { NO_SCENES_YET } from './ObsScenesSettings';
+import { OutputLinkRow } from './OutputLinkRow';
 
 /**
  * THE PLAYOUT PANEL'S SECTIONS (docs/work-specs/playout-workflow-simplification AC-3), opened from
@@ -214,35 +215,11 @@ export function ObsSceneRows({ rows, onDismiss, copied, onCopy, onCopyDock }: {
   );
 }
 
-/** The live output as a URL and as a template file: the same output in two forms. */
-export function BrowserSourceRow({
-  url,
-  copied,
-  onCopy,
-  onTemplate,
-}: {
-  url: string | null;
-  copied: boolean;
-  onCopy: () => void;
-  onTemplate: () => void;
-}) {
+/** The live output's row in the panel. */
+export function BrowserSourceRow(props: { url: string | null; copied: boolean; onCopy: () => void; onTemplate: () => void }) {
   return (
     <Section title="Browser source" testId="playout-panel-browser">
-      <div className="pd-pp-url-row">
-        <code className="pd-pp-url" data-testid="output-url">{url ?? 'Available after publishing'}</code>
-        <button type="button" onClick={onCopy} disabled={!url} data-testid="copy-output-url">
-          {copied ? 'Link copied' : 'Copy'}
-        </button>
-        <button
-          type="button"
-          onClick={onTemplate}
-          disabled={!url}
-          title="The same output as an HTML template file, for a playout system that loads files instead of links"
-          data-testid="download-output-embed"
-        >
-          Template file
-        </button>
-      </div>
+      <OutputLinkRow {...props} />
     </Section>
   );
 }

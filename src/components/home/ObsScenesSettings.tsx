@@ -3,6 +3,7 @@ import { MAX_EXPECTED_OUTPUTS } from '../../control/readiness';
 import { routeHash } from '../../app/router';
 import type { Show } from '../../model/shows';
 import type { CopyKind } from './useProductionPublish';
+import { OutputLinkRow } from './OutputLinkRow';
 
 /** The OBS scenes guide (docs/OBS_SCENES.md): browser source settings, the walk-through, the fallback
  *  and what each failure needs. */
@@ -73,21 +74,13 @@ export default function ObsScenesSettings({ show, outputUrl, wholeUrl, copied, o
       <div data-testid="settings-output">
         <strong>Whole production</strong>
         <span className="hint"> Every graphic in one browser source</span>
-        <div className="pd-pp-url-row">
-          <code className="pd-pp-url" data-testid="settings-output-url">{wholeUrl ?? 'Available after publishing'}</code>
-          <button type="button" disabled={!wholeUrl} onClick={() => wholeUrl && onCopy('output', wholeUrl)} data-testid="settings-output-copy">
-            {copied === 'output' ? 'Link copied' : 'Copy'}
-          </button>
-          <button
-            type="button"
-            disabled={!wholeUrl}
-            onClick={onTemplate}
-            title="The same output as an HTML template file, for a playout system that loads files instead of links"
-            data-testid="settings-output-template"
-          >
-            Template file
-          </button>
-        </div>
+        <OutputLinkRow
+          url={wholeUrl}
+          copied={copied === 'output'}
+          onCopy={() => wholeUrl && onCopy('output', wholeUrl)}
+          onTemplate={onTemplate}
+          ids={{ url: 'settings-output-url', copy: 'settings-output-copy', template: 'settings-output-template' }}
+        />
       </div>
       <div data-testid="settings-obs-dock">
         <strong>Live dock</strong>

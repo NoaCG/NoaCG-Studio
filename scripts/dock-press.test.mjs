@@ -67,22 +67,22 @@ test('the press runs only the action its button showed; a state that no longer m
 });
 
 test('a row shows sending, the new state, refused with the reason, or not confirmed with no action', () => {
-  assert.deepEqual(dockRow(undefined, false, 0), { state: 'idle', action: 'take', label: 'Take', note: null });
-  assert.deepEqual(dockRow(undefined, true, 0), { state: 'idle', action: 'out', label: 'Out', note: null });
-  assert.deepEqual(dockRow({ phase: 'sending', action: 'take', note: null, at: 0 }, false, 0), { state: 'sending', action: null, label: 'Sending', note: null });
+  assert.deepEqual(dockRow(undefined, false, 0), { state: 'idle', action: 'take', note: null });
+  assert.deepEqual(dockRow(undefined, true, 0), { state: 'idle', action: 'out', note: null });
+  assert.deepEqual(dockRow({ phase: 'sending', action: 'take', note: null, at: 0 }, false, 0), { state: 'sending', action: null, note: null });
   // Landed: the air state, once drawn; until then still sending, for at most LANDED_DRAW_MS.
   const landed = { phase: 'landed', action: 'take', note: null, at: 0 };
-  assert.equal(dockRow(landed, true, 10).label, 'Out');
-  assert.equal(dockRow(landed, false, 10).label, 'Sending');
-  assert.equal(dockRow(landed, false, LANDED_DRAW_MS).label, 'Take');
+  assert.equal(dockRow(landed, true, 10).action, 'out');
+  assert.equal(dockRow(landed, false, 10).state, 'sending');
+  assert.deepEqual(dockRow(landed, false, LANDED_DRAW_MS), { state: 'idle', action: 'take', note: null });
   // Refused: the reason, with the cue's own action offered again, for REFUSED_SHOW_MS.
   const refused = { phase: 'refused', action: 'take', note: 'Take was not sent: it is already on air.', at: 0 };
-  assert.deepEqual(dockRow(refused, true, 10), { state: 'refused', action: 'out', label: 'Out', note: refused.note });
-  assert.deepEqual(dockRow(refused, true, REFUSED_SHOW_MS), { state: 'idle', action: 'out', label: 'Out', note: null });
+  assert.deepEqual(dockRow(refused, true, 10), { state: 'refused', action: 'out', note: refused.note });
+  assert.deepEqual(dockRow(refused, true, REFUSED_SHOW_MS), { state: 'idle', action: 'out', note: null });
   // Not confirmed: no action, until the air comes to match the press or the bound passes.
   const lost = { phase: 'unconfirmed', action: 'take', note: 'Take may have reached air; not confirmed (no answer).', at: 0 };
-  assert.deepEqual(dockRow(lost, false, 10), { state: 'unconfirmed', action: null, label: 'Not confirmed', note: lost.note });
-  assert.deepEqual(dockRow(lost, true, 10), { state: 'idle', action: 'out', label: 'Out', note: null });
+  assert.deepEqual(dockRow(lost, false, 10), { state: 'unconfirmed', action: null, note: lost.note });
+  assert.deepEqual(dockRow(lost, true, 10), { state: 'idle', action: 'out', note: null });
   const past = dockRow(lost, false, UNCONFIRMED_MS);
   assert.equal(past.action, 'take');
   assert.match(past.note, /not heard in the log/);

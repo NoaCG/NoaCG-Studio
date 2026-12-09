@@ -8,7 +8,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { sceneOfGraphics, crossScenePeer, crossSceneRefusal, crossSceneLayerMates } = await import('../src/control/sceneLayers.ts');
+const { sceneOfGraphics, crossSceneRefusal, crossSceneLayerMates } = await import('../src/control/sceneLayers.ts');
+/** The first mate the sender would be refused over, as ./graphicVerbs.ts takes it. */
+const crossScenePeer = (graphic, peers, sceneOf) => crossSceneLayerMates(graphic, peers, sceneOf)[0] ?? null;
 
 const SCENES = [
   { id: 'desk', graphics: ['Strap · Desk', 'Pkg'] },

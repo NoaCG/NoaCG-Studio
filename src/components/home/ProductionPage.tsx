@@ -323,7 +323,6 @@ import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
 import { declaredForeign, graphicControls, panelGraphic, runCapability, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
-import { useTeamState } from '../teams/useTeamState';
 import { teamShowsStatus } from '../../model/teamShows';
 import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessView } from '../control/OutputHealth';
 import { useCopyAdoption } from './useCopyAdoption';
@@ -844,8 +843,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     };
   }, [user?.id, wantsAccountDefault]);
   const teamsOn = useTeamsAvailable();
-  /** The teams this account is in: the dock names a team production's team (obs-scene-operations AC-1). */
-  const teamList = useTeamState().teams;
+  /** The teams this account is in: the dock names a team production's team (obs-scene-operations AC-1).
+   *  The list alone, so a team save's state flipping does not render the page. */
+  const teamList = useSyncExternalStore(subscribeTeamState, () => getTeamState().teams, () => getTeamState().teams);
   const openSignIn = useAuthUi((s) => s.openSignIn);
   const signInOpen = useAuthUi((s) => s.signInOpen);
   const publishState = useProductionPublish({ authStatus, signInOpen });
@@ -3564,6 +3564,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       },
     },
   );
+  /** Copy one OBS scene's own link (the Playout panel's scene rows and the rundown's folders); null before the
+   *  first publish. */
+  const copySceneLink = outputUrl ? (sceneId: string) => copy(`scene:${sceneId}`, sceneLink(outputUrl, sceneId)) : null;
   // #2489: a graphic a publish put in an OBS scene goes on air there, as the operator's own Take,
   // once the scene's open links have read the publish (control/sceneJoin.ts). A press's publish and
   // an automatic one both run it.
@@ -4990,7 +4993,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         now={now}
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
-        cueState={(cue) => ({ onAir: cueOnAirNow(cue), refused: ownTakeRefusal(cue) })}
+        cueOnAir={cueOnAirNow}
+        takeRefusal={ownTakeRefusal}
         presses={dockPresses}
         // AC-2: a bound press, the Take or the Out its button showed, never a toggle; judged against
         // the air the page holds at the press, and refused in words when it no longer matches.
@@ -5044,7 +5048,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
             )}
             {/* With a scene, each scene's own link is the browser source; the whole production's
                 link and template file are in Playout settings (obs-scene-operations D8, AC-10). */}
-            {!(show.obsScenes && obsSceneList.length > 0) && (
+            {obsSceneList.length === 0 && (
               <BrowserSourceRow
                 url={browserOutputUrl}
                 copied={copied === 'output'}
@@ -5070,7 +5074,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                 <ObsSceneRows
                   rows={scenePanel.rows}
                   copied={copied}
-                  onCopy={outputUrl ? (row) => copy(`scene:${row.id}`, sceneLink(outputUrl, row.id)) : null}
+                  onCopy={copySceneLink && ((row) => copySceneLink(row.id))}
                   onCopyDock={() => copy('dock', dockLink(show.id))}
                   onDismiss={(row) => {
                     for (const id of row.gone) forgetOutput(id);
@@ -5876,7 +5880,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         rundownNote={rundownNote}
         feedbackTarget={rundownFeedback}
         clashes={clashes}
-        sceneClash={(graphic) => crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => sceneOfGraphic.get(g) ?? null)}
+        sceneClash={sceneOfGraphic.size > 0 ? (graphic) => (sceneOfGraphic.has(graphic) ? crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => sceneOfGraphic.get(g) ?? null) : []) : undefined}
         offstage={!!sub}
         draft={cueDraft}
         cueGraphicName={cueGraphicName}
@@ -5899,7 +5903,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           show.obsScenes
             ? {
                 setScene: (folderId, on) => void writeRundown(() => setFolderObsScene(show.id, folderId, on), on ? 'Make OBS scene' : 'Not an OBS scene', 'The folder was not saved'),
-                copyLink: outputUrl ? (folderId) => void copy(`scene:${folderId}`, sceneLink(outputUrl, folderId)) : null,
+                copyLink: copySceneLink,
                 copied: copied?.startsWith('scene:') ? copied.slice(6) : null,
               }
             : null

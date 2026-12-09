@@ -53,7 +53,8 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
           now={Date.now()}
           rows={rows()}
           scenes={scenes}
-          cueState={(cue) => ({ onAir: onAir.has(cue.id), refused: null })}
+          cueOnAir={(cue) => onAir.has(cue.id)}
+          takeRefusal={() => null}
           presses={presses}
           onPress={(cueId, action) => {
             void presses.press(cueId, action, { onAir: onAir.has(cueId), takeRefusal: null }, async () => {
