@@ -17,13 +17,16 @@ export function usePublishNewGraphics(o: {
   enabled: boolean;
   /** The pool's graphics the published stamp, as this page knows it, does not name. */
   names: readonly string[] | null;
+  /** The published stamp this page holds now. */
+  held: PayloadVersion | null;
   /** Another publish of this page is running. */
   busy: () => boolean;
   /** Each cue's appearance and adjust records for the payload, as a press's publish measures them. */
   appearanceFor: { readonly current: ((show: Show, base?: PayloadVersion | null) => Promise<CuePublished | undefined>) | undefined };
   /** The stamp stored now: written by this page (`output` given, with the record digest it now
-   *  matches when adding was the record's only change), or read. */
-  onStamp: (ver: PayloadVersion, output?: OutputPayload, record?: string | null) => void;
+   *  matches when adding was the record's only change), or read. `from` is the stamp the page held
+   *  when the attempt started. */
+  onStamp: (ver: PayloadVersion, output: OutputPayload | undefined, record: string | null | undefined, from: PayloadVersion | null) => void;
 }): AdditiveView & { enabled: boolean } {
   const { show, enabled, names } = o;
   // A new graphic saved again (a gate fix, a design change) is a new attempt; nothing else is.
@@ -43,11 +46,12 @@ export function usePublishNewGraphics(o: {
       },
       busy: () => latest.current.busy(),
       attempt: async () => {
+        const from = latest.current.held;
         const record = loadShows().find((s) => s.id === showId);
         if (!record) return { kind: 'gone' };
         const measure = latest.current.appearanceFor.current;
         const result = await publishNewGraphics(record, measure ? (base) => measure(record, base) : undefined);
-        if (result.ver) latest.current.onStamp(result.ver, result.output, result.record);
+        if (result.ver) latest.current.onStamp(result.ver, result.output, result.record, from);
         return result;
       },
       changed: setView,

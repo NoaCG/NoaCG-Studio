@@ -330,7 +330,7 @@ import { commandPathsOf, requestId, type PrepRequest } from '../../control/prepa
 import { oldOutputNames } from '../../control/autoPublish';
 import { useAutoPublish } from './useAutoPublish';
 import { usePublishNewGraphics } from './usePublishNewGraphics';
-import { newGraphicNames, notOnOutputsWhy, publishChangesDue } from '../../control/additivePublish';
+import { newGraphicNames, notOnOutputsWhy, publishChangesDue, stampAfterAdd } from '../../control/additivePublish';
 import { casparOutputTarget, describePlayoutStatus, programAir, relevantPlayout, takeTargets, type StatusFacts } from '../../control/playoutStatus';
 import { confirmLines, newerRun, pruneOwed, type ConfirmLink, type ConfirmOutput, type Owed } from '../../control/runConfirm';
 import { keptReport, noteMark, noteRun as trackRun, type OutputTrack } from '../../control/runTrack';
@@ -1374,10 +1374,13 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     // would move them off it and the run would wait out its time, so the add waits for the run.
     busy: () => publishing || prepareFlow.phase === 'publishing' || prepareFlow.phase === 'preparing' || !!autoPublish.view?.running,
     appearanceFor: appearanceForRef,
-    onStamp: (ver, output, record) => {
+    held: publishedStamp,
+    onStamp: (ver, output, record, from) => {
       // Never back over a newer stamp a press's publish set meanwhile, nor its readers and request.
-      if (publishedStamp && publishedStamp.n > ver.n) return;
-      setPublishedStamp((cur) => (cur && cur.n > ver.n ? cur : ver));
+      // Numbers start again after an unpublish, so the add's own stamp stands while the page still
+      // holds the one the add started from (#3345).
+      if (stampAfterAdd(publishedStamp, ver, from) !== ver) return;
+      setPublishedStamp((cur) => stampAfterAdd(cur, ver, from));
       if (!output) return;
       // Adding was the record's only change: it is the published record now, so nothing is left due.
       const at = show ? loadShows().find((s) => s.id === show.id) : undefined;
