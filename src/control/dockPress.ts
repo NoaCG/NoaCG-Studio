@@ -139,7 +139,6 @@ export function createDockPresses(io: DockPressIo): DockPresses {
   /** Each cue's newest press, so an older press's answer never writes over a newer one. */
   const newest = new Map<string, number>();
   let presses = 0;
-  let disposed = false;
 
   const notify = () => {
     for (const l of [...listeners]) l();
@@ -159,7 +158,7 @@ export function createDockPresses(io: DockPressIo): DockPresses {
         cueId,
         io.setTimeout(() => {
           timers.delete(cueId);
-          if (disposed || marks.get(cueId) !== mark) return;
+          if (marks.get(cueId) !== mark) return;
           // A refusal or a landing has said what it had to; a press never confirmed says so as a
           // refusal does, with the cue's action offered again.
           set(cueId, mark.phase === 'unconfirmed' ? { phase: 'refused', action: mark.action, note: notConfirmedWords(mark.action), at: io.now() } : null);
@@ -176,7 +175,6 @@ export function createDockPresses(io: DockPressIo): DockPresses {
       return () => listeners.delete(listener);
     },
     async press(cueId, action, view, run) {
-      if (disposed) return { ignored: true };
       const judged = judgeDockPress(action, view, marks.get(cueId));
       if ('ignored' in judged) return judged;
       if ('refused' in judged) {
@@ -192,7 +190,7 @@ export function createDockPresses(io: DockPressIo): DockPresses {
       } catch (e) {
         outcome = { ok: false, note: `${action === 'take' ? 'Take' : 'Out'} failed: ${(e as Error)?.message ?? 'unknown error'}` };
       }
-      if (disposed || newest.get(cueId) !== n) return judged;
+      if (newest.get(cueId) !== n) return judged;
       if (outcome.ok) set(cueId, { phase: 'landed', action, note: null, at: io.now() });
       else if (outcome.uncertain) set(cueId, { phase: 'unconfirmed', action, note: outcome.note, at: io.now() });
       else set(cueId, { phase: 'refused', action, note: outcome.note, at: io.now() });
@@ -206,11 +204,13 @@ export function createDockPresses(io: DockPressIo): DockPresses {
         if (air === null || air === (mark.action === 'take')) set(cueId, null);
       }
     },
+    // Forgets every mark and every press still out, whose answer then writes nothing. It leaves
+    // the tracker usable: React's development double-run of effects calls it on a page that stays.
     dispose() {
-      disposed = true;
       for (const t of timers.values()) io.clearTimeout(t);
       timers.clear();
-      listeners.clear();
+      newest.clear();
+      marks = new Map();
     },
   };
 }

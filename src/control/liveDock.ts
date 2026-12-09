@@ -1,5 +1,6 @@
-// THE LIVE DOCK (docs/work-specs/obs-scenes/spec.md OS6, rules K3, K6 and K7): which scenes the dock
-// shows, its one health line, and the break deadline it writes. The dock itself is a layout of the
+// THE LIVE DOCK (docs/work-specs/obs-scenes/spec.md OS6, rules K6 and K7, and
+// docs/work-specs/obs-scene-operations/spec.md AC-3, which replaced K3): which scenes the dock
+// shows and how, its one health line, and the break deadline it writes. The dock itself is a layout of the
 // production page (K1), so everything that airs stays the page's; this module only reads. Pure:
 // scripts/live-dock.test.mjs runs it in Node.
 
@@ -8,31 +9,55 @@ import { localTimeZone, resolveClockTarget } from './clockTarget';
 import type { ObsPosition } from './obsSceneRows';
 import type { ReadyTone } from './readiness';
 
-// ── K3: which scenes it shows ──────────────────────────────────────────────────────────────────
+// ── Program and Preview together (obs-scene-operations AC-3, replacing K3's pick) ─────────────────
 
-export interface DockScenes {
-  /** `program`: the scenes on program; `picked`: none is, so the operator's pick. */
-  mode: 'program' | 'picked';
-  /** The scene ids shown, in rundown order. */
-  ids: string[];
-  /** The pick as it stands (the first scene until changed, or when the pick is gone). */
-  picked: string;
+/** One scene's block in the dock. */
+export interface DockBlock {
+  id: string;
+  /** Where its link reports OBS has it: Program, Preview, or no mark (hidden, no report yet, or
+   *  Presence lost). */
+  mark: 'program' | 'preview' | null;
+  /** Unmarked scenes are folded until the operator opens one. */
+  folded: boolean;
+}
+
+export interface DockBlocks {
+  /** Program blocks, then Preview blocks, then the rest, each part in rundown order. */
+  blocks: DockBlock[];
+  /** No scene has reported an OBS position yet (none since load, or Presence lost): one line says so. */
+  positionUnknown: boolean;
 }
 
 /**
- * The scenes on program (any instance of their link, OS3 M4), in the scenes' order; while none is,
- * the operator's pick, or the first scene. Null without scenes.
+ * The dock's blocks (AC-3): every scene whose link reports Program, marked Program; then every
+ * scene reporting Preview, marked Preview; then the others, unmarked and folded unless the operator
+ * opened them. A link reporting both is Program (a row already reads the instance furthest on air,
+ * obs-scenes OS3 M4). With Studio Mode off nothing reports Preview, so there is no Preview block. A
+ * row with no position (null: Presence lost or nothing loaded) carries no mark, so marks are dropped
+ * with Presence, never kept. A scene with no row is listed unmarked. Null without scenes.
  */
-export function dockScenes(
+export function dockBlocks(
   scenes: readonly { id: string }[],
   rows: readonly { id: string; obs: ObsPosition | null }[],
-  pick: string | null,
-): DockScenes | null {
+  open: ReadonlySet<string> = new Set(),
+): DockBlocks | null {
   if (scenes.length === 0) return null;
-  const onProgram = new Set(rows.filter((r) => r.obs === 'program').map((r) => r.id));
-  const picked = pick !== null && scenes.some((s) => s.id === pick) ? pick : scenes[0].id;
-  const program = scenes.filter((s) => onProgram.has(s.id)).map((s) => s.id);
-  return program.length > 0 ? { mode: 'program', ids: program, picked } : { mode: 'picked', ids: [picked], picked };
+  const obs = new Map(rows.map((r) => [r.id, r.obs] as const));
+  const markOf = (id: string): DockBlock['mark'] => {
+    const at = obs.get(id);
+    return at === 'program' ? 'program' : at === 'preview' ? 'preview' : null;
+  };
+  const block = (id: string): DockBlock => {
+    const mark = markOf(id);
+    return { id, mark, folded: mark === null && !open.has(id) };
+  };
+  const all = scenes.map((s) => block(s.id));
+  const blocks = [...all.filter((b) => b.mark === 'program'), ...all.filter((b) => b.mark === 'preview'), ...all.filter((b) => b.mark === null)];
+  const reported = scenes.some((s) => {
+    const at = obs.get(s.id);
+    return at === 'program' || at === 'preview' || at === 'hidden';
+  });
+  return { blocks, positionUnknown: !reported };
 }
 
 // ── K6: the health line ────────────────────────────────────────────────────────────────────────

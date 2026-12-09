@@ -171,14 +171,21 @@ test('no answer: not confirmed, no new action, until the log is heard carrying i
   assert.deepEqual(judgeDockPress('out', ON, presses.get().get('c2')), { run: true });
 });
 
-test('a cue gone from the rundown leaves nothing behind; after dispose nothing runs', async () => {
+test('a cue gone from the rundown leaves nothing behind; after dispose an answer still out writes nothing, and a press still runs', async () => {
   const c = clock();
   const presses = createDockPresses(c.io);
   await presses.press('c1', 'take', OFF, async () => ({ ok: true, note: '' }));
   presses.reconcile(() => null);
   assert.equal(presses.get().size, 0);
+  let answer;
+  const out = presses.press('c2', 'take', OFF, () => new Promise((r) => (answer = r)));
   presses.dispose();
+  assert.equal(presses.get().size, 0);
+  answer({ ok: true, note: '' });
+  await out;
+  assert.equal(presses.get().size, 0, 'an answer to a press made before dispose marks nothing');
+  // The page that stays after React's development double-run still presses.
   let ran = false;
-  assert.deepEqual(await presses.press('c1', 'take', OFF, async () => ((ran = true), { ok: true, note: '' })), { ignored: true });
-  assert.equal(ran, false);
+  assert.deepEqual(await presses.press('c1', 'take', OFF, async () => ((ran = true), { ok: true, note: '' })), { run: true });
+  assert.equal(ran, true);
 });

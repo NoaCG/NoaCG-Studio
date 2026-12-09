@@ -322,6 +322,7 @@ import { PanelDialog, usePanelAnswer } from '../control/PanelControl';
 import { PANEL_VERBS, panelClip, rundownPanelRows, type PanelVerb } from '../../control/panelFeedback';
 import { declaredForeign, graphicControls, panelGraphic, runCapability, type ControlsMachine, type GraphicControls, type PanelGraphic, type PanelOffer } from '../../control/panelActions';
 import { useTeamsAvailable } from '../teams/useTeamsAvailable';
+import { useTeamState } from '../teams/useTeamState';
 import { teamShowsStatus } from '../../model/teamShows';
 import { announcedExpected, useExpectedOutputs, useLivePresence, useReadinessView } from '../control/OutputHealth';
 import { useCopyAdoption } from './useCopyAdoption';
@@ -842,6 +843,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     };
   }, [user?.id, wantsAccountDefault]);
   const teamsOn = useTeamsAvailable();
+  /** The teams this account is in: the dock names a team production's team (obs-scene-operations AC-1). */
+  const teamList = useTeamState().teams;
   const openSignIn = useAuthUi((s) => s.openSignIn);
   const signInOpen = useAuthUi((s) => s.signInOpen);
   const publishState = useProductionPublish({ authStatus, signInOpen });
@@ -4976,6 +4979,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         ownReaders={ownReaders}
         panel={panel}
         published={!!hostedSlug}
+        // Its team's name once the teams are read ("Team" until then), else "Personal".
+        owner={show.teamId ? (teamList.find((t) => t.id === show.teamId)?.name ?? 'Team') : 'Personal'}
         // What the selection keys act on: the page's own selection, its first cue until one is picked.
         selected={selectedFolder ? folderName(selectedFolder) : (selectedCue?.label ?? null)}
         note={note}
