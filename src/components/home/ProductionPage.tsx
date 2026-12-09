@@ -2856,10 +2856,15 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       }),
     [foldProgram],
   );
+  /** The boot's rebuild of what is on air has run (the `bootLive` effect below). */
+  const bootRebuilt = useRef(false);
   /** A multiview card's stage is new (first drawn, or back in view): its own on-air graphics are
    *  rebuilt into it and nowhere else, as PROGRAM's are into a fresh PROGRAM. */
   const restoreCard = useCallback(
     (cardId: string, graphics: string[]) => {
+      // Published, the boot's own rebuild (the `bootLive` effect below) reaches every card drawn by
+      // then: a card waits for it rather than being rebuilt twice.
+      if (hostedSlugRef.current && isBackendConfigured() && !bootRebuilt.current) return;
       const live = session.air.get().liveCue;
       const only = Object.fromEntries(graphics.filter((g) => !!live[g]).map((g) => [g, live[g]]));
       if (Object.keys(only).length === 0) return;
@@ -2895,6 +2900,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   useEffect(() => {
     if (recoveredRef.current || !bootLive) return;
     recoveredRef.current = true;
+    bootRebuilt.current = true;
     if (!Object.values(bootLive).some(Boolean)) return;
     restoreProgram(bootLive);
   }, [bootLive, restoreProgram]);

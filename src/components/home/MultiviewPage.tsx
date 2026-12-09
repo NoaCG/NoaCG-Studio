@@ -101,7 +101,15 @@ export default function MultiviewPage({ id }: { id: string }) {
 
   const slug = show?.hostedSlug ?? null;
   const session = useMemo(() => createPlayoutSession(id), [id]);
-  useEffect(() => () => session.dispose(), [session]);
+  // Disposed a moment after the last unmount: StrictMode's remount, which runs the cleanup at once,
+  // cancels it and keeps the session alive.
+  const ending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (ending.current) clearTimeout(ending.current);
+    return () => {
+      ending.current = setTimeout(() => session.dispose());
+    };
+  }, [session]);
   const air = useStorePart(session.air);
   const [output, setOutput] = useState<OutputPayload | null>(null);
   const [resolved, setResolved] = useState(false);
@@ -123,9 +131,13 @@ export default function MultiviewPage({ id }: { id: string }) {
     },
     [session],
   );
+  /** Until the wire has recovered what is on air, a new card waits: the recovery rebuilds every
+   *  card drawn by then, once, and a card drawn after it rebuilds itself. */
+  const recovered = useRef(false);
   /** A card's stage is new: its own on-air graphics are rebuilt into it, settled. */
   const restoreCard = useCallback(
     (cardId: string, graphics: string[]) => {
+      if (!recovered.current) return;
       const live = session.air.get().liveCue;
       const only = Object.fromEntries(graphics.filter((g) => !!live[g]).map((g) => [g, live[g]]));
       if (Object.keys(only).length === 0) return;
@@ -153,8 +165,12 @@ export default function MultiviewPage({ id }: { id: string }) {
       for (const [graphic, report] of Object.entries(r.live)) {
         if (report && typeof report === 'object' && 'state' in report) machineStates.current[graphic] = (report.state as { groups?: Record<string, string> } | null) ?? null;
       }
-      // Every card drawn before the seed is rebuilt from it.
-      for (const card of cardsRef.current) restoreCard(card.id, card.drawn);
+      // Every card drawn by now is rebuilt from it, once, through the cards that draw each graphic.
+      recovered.current = true;
+      fold((a, sp, now) => {
+        const restore = restoreItems(a, machineStates.current, sp);
+        return programItems(restore.air, restore.items, sp, now);
+      });
     },
     cues: () => show?.cues ?? [],
     clocks: () => specs.current,
@@ -207,8 +223,6 @@ export default function MultiviewPage({ id }: { id: string }) {
     rows,
     server: (output?.playoutCues ?? []).length > 0,
   });
-  const cardsRef = useRef(cards);
-  cardsRef.current = cards;
 
   if (needsSignIn) {
     return (
@@ -250,6 +264,8 @@ export default function MultiviewPage({ id }: { id: string }) {
           cards={cards}
           payload={output}
           stage={output.resolution}
+          // The log's channel is not joined: what arrives comes by the slower poll, so the cards are
+          // dimmed as PROGRAM's frame is when its picture may be behind.
           stale={!following}
           onCardReady={restoreCard}
         />
