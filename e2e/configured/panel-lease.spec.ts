@@ -429,9 +429,13 @@ test('the Live dock names its production, and its bound Take and Out never becom
   await expect(row).toHaveAttribute('data-on', 'true');
   await deck.state((s) => (s.live as string[]).includes(cueId), 'Hairline on air for Companion');
 
-  // Off again, from the dock.
+  // Off again, from the dock. The row reads off as soon as it is pressed, before the server has
+  // written the Out, so the lost answer's window opens only once the Out's stop is in the log.
+  from = await head();
   await row.getByTestId('dock-out').click();
   await expect(row).toHaveAttribute('data-on', 'false', { timeout: 15_000 });
+  rows = await quiet(from, 'the dock\'s Out is in the log');
+  expect(rows.filter((r) => r.kind === 'stop').length, 'the dock\'s Out wrote its stop').toBeGreaterThan(0);
 
   // A LOST ANSWER: the dock's Take commits and its answer never comes back. It is one command, and
   // the renderer plays it once, whatever the page sent again meanwhile; the dock ends on air.
