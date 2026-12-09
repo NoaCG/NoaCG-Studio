@@ -1,4 +1,4 @@
-// guards: src/model/obsScenes.ts, src/output/sceneScope.ts, src/control/readiness.ts, src/control/livePath.ts
+// guards: src/model/obsScenes.ts, src/output/sceneScope.ts, src/control/readiness.ts, src/control/livePath.ts, src/control/presenceGate.ts
 //
 // OBS SCENES, THE SCENE LINK (docs/work-specs/obs-scenes/spec.md OS1a, R1 to R12): which graphics a
 // scene is, what a scene link builds from a payload, the READY issue of a link whose scene is
@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
 const { obsScenesOf, sceneLink } = await import('../src/model/obsScenes.ts');
-const { sceneParam, scopePayload, obsEvent, obsState } = await import('../src/output/sceneScope.ts');
+const { sceneParam, scopePayload, obsEvent, obsState, createObsReport } = await import('../src/output/sceneScope.ts');
+const { createPresenceGate } = await import('../src/control/presenceGate.ts');
 const { outputReadiness, outputStateWords, readOutputReady } = await import('../src/control/readiness.ts');
 const { readLiveEntry } = await import('../src/control/livePath.ts');
 
@@ -177,6 +178,116 @@ test('R8: OBS events say where the source is; unknown before the first; the last
   assert.equal(where.last, 'Replay');
   hear({ type: 'scene', name: 'Break' }, 30_000);
   assert.equal(where.last, 'Replay');
+});
+
+/** Scene links on one fake clock, each a page with its own Presence gate, as in OBS: what each
+ *  page's Presence entry said, and when it went out, is what the dock and the panel read. */
+function obsRig() {
+  let clock = 1_000_000;
+  let timers = [];
+  const setTimer = (run, ms) => {
+    const t = { at: clock + ms, run };
+    timers.push(t);
+    return t;
+  };
+  const clearTimer = (t) => {
+    timers = timers.filter((x) => x !== t);
+  };
+  const advance = (ms) => {
+    const until = clock + ms;
+    for (;;) {
+      timers.sort((a, b) => a.at - b.at);
+      const next = timers[0];
+      if (!next || next.at > until) break;
+      timers.shift();
+      clock = next.at;
+      next.run();
+    }
+    clock = until;
+  };
+  const link = () => {
+    const gate = createPresenceGate({ now: () => clock, setTimer, clearTimer });
+    const sent = [];
+    let last = '';
+    // livePath.ts `track`: the entry as it is when the gate lets the call through; the same entry
+    // twice is not sent.
+    const track = () => {
+      const w = report.where();
+      const key = JSON.stringify([obsState(w), w.last, w.seen]);
+      if (key === last) return false;
+      last = key;
+      sent.push({ at: clock, obs: obsState(w) ?? 'unknown', seen: w.seen ?? [] });
+      return true;
+    };
+    const report = createObsReport({ now: () => clock, touch: (urgent) => gate.request('live', track, urgent), setTimer, clearTimer });
+    // The join announces at once.
+    gate.request('live', () => {
+      sent.push({ at: clock, obs: 'unknown', seen: [] });
+      return true;
+    });
+    const obs = (...events) => events.forEach((e) => report.heard(e));
+    return { sent, obs, said: () => sent.at(-1)?.obs };
+  };
+  return { link, advance, now: () => clock };
+}
+
+const arrive = (name) => [{ type: 'visible', on: true }, { type: 'active', on: true }, { type: 'scene', name }];
+const leave = (name) => [{ type: 'scene', name }, { type: 'visible', on: false }, { type: 'active', on: false }];
+
+test('#3364: a plain cut with Studio Mode off reaches Presence at once, as Program, with no Preview on the way', () => {
+  const { link, advance, now } = obsRig();
+  const desk = link();
+  const game = link();
+  // Desk on program; the Gameplay link is in a scene OBS is not showing, and hears only the name.
+  desk.obs(...arrive('Desk'));
+  game.obs({ type: 'scene', name: 'Desk' });
+  // Past the join's Presence window: links in OBS have been loaded a while.
+  advance(31_000);
+  assert.equal(desk.said(), 'program');
+  const cuts = [
+    ['Gameplay', game, desk],
+    ['Desk', desk, game],
+    ['Gameplay', game, desk],
+  ];
+  for (const [name, to, from] of cuts) {
+    // Three seconds after the last report: inside the old 10 s spacing. (Three cuts each way in
+    // 30 s is what the Presence budget carries at once; the storm below is past it.)
+    advance(3_000);
+    const at = now();
+    const before = to.sent.length;
+    // OBS's order (docs/OBS_ON_A_REAL_HOST.md §3): coming on, visible, active, then the name; going
+    // off, the name, then visible and active false, at the end of a 300 ms fade.
+    to.obs(...arrive(name));
+    from.obs({ type: 'scene', name });
+    advance(300);
+    from.obs({ type: 'visible', on: false }, { type: 'active', on: false });
+    advance(50);
+    assert.equal(to.said(), 'program', `${name} reads Program at once`);
+    assert.equal(from.said(), 'hidden', `the scene cut away from reads hidden at once`);
+    assert.ok(to.sent.slice(before).every((r) => r.obs === 'program'), `no Preview on the way: ${JSON.stringify(to.sent.slice(before))}`);
+    assert.ok(to.sent.findLast((r) => r.obs === 'program').at - at <= 50);
+  }
+  // The walk-through ticks only the scene each link is in, once the budget allows.
+  advance(40_000);
+  assert.deepEqual(desk.sent.at(-1).seen, ['Desk']);
+  assert.deepEqual(game.sent.at(-1).seen, ['Gameplay']);
+});
+
+test('#3364: Studio Mode preview, alone, still reads Preview, and a cut storm never breaks the Presence budget', () => {
+  const { link, advance } = obsRig();
+  const game = link();
+  advance(500);
+  game.obs({ type: 'visible', on: true });
+  advance(200);
+  assert.equal(game.said(), 'preview');
+  // Twenty cuts a second apart: never more than three calls in any 30 s, and the last state wins.
+  for (let i = 0; i < 20; i++) {
+    game.obs(...(i % 2 === 0 ? arrive('Gameplay') : leave('Desk')));
+    advance(1_000);
+  }
+  advance(40_000);
+  for (const first of game.sent) assert.ok(game.sent.filter((c) => c.at >= first.at && c.at < first.at + 30_000).length <= 3);
+  assert.equal(game.said(), 'hidden');
 });
 
 test('R8: a Presence entry carries the scene report, read back like any other input', () => {

@@ -155,3 +155,64 @@ export function obsState(where: ObsWhere): 'program' | 'preview' | 'hidden' | un
   if (where.active) return 'program';
   return where.visible ? 'preview' : 'hidden';
 }
+
+/** How long a scene link waits after `visible` alone before it reports it (#3364): on a plain cut
+ *  OBS sends `active` right after it, and the two are then one report, Program, not a Preview that a
+ *  Program follows. A `visible` with no `active` after it (Studio Mode preview) goes after this. */
+export const OBS_BURST_MS = 150;
+
+/**
+ * When a change OBS's event made to a scene link's report goes out (#3364). Where OBS has the source
+ * is the dock's and the panel's Program and Preview: `now` for an `active` change, which ends OBS's
+ * burst (docs/OBS_ON_A_REAL_HOST.md §3: visible then active, coming or going), `burst` for a
+ * `visible` change (`OBS_BURST_MS`), both past the Presence gate's spacing. A change to what else it
+ * says (the scenes it was seen in) waits its ordinary turn: `later`. Null when nothing changed.
+ */
+export function obsReportTiming(before: ObsWhere, after: ObsWhere, event: Parameters<typeof obsEvent>[1]): 'now' | 'burst' | 'later' | null {
+  if (obsState(before) !== obsState(after)) return event.type === 'visible' ? 'burst' : 'now';
+  const rest = (w: ObsWhere) => JSON.stringify([w.last, w.seen]);
+  return rest(before) !== rest(after) ? 'later' : null;
+}
+
+/**
+ * A scene link's OBS events, folded and reported (R8, OS3 M5, #3364): `heard` takes each event as the
+ * page hears it, keeps the walk-through's clock (a tick per window still open) and asks for a
+ * Presence touch as `obsReportTiming` says, urgent for where OBS has the source. The page passes its
+ * clock, its timers and its Presence touch, so scripts/obs-scenes.test.mjs runs it as the page does.
+ */
+export function createObsReport(io: {
+  now: () => number;
+  touch: (urgent: boolean) => void;
+  setTimer: (run: () => void, ms: number) => unknown;
+  clearTimer: (timer: unknown) => void;
+  onHeard?: (where: ObsWhere) => void;
+}): { heard: (event: Parameters<typeof obsEvent>[1]) => void; where: () => ObsWhere } {
+  let where: ObsWhere = {};
+  let arrivalTick: unknown;
+  let sharedTick: unknown;
+  /** A `visible` waiting for the `active` OBS sends right after it on a plain cut. */
+  let burst: unknown;
+  const heard = (event: Parameters<typeof obsEvent>[1]) => {
+    const before = where;
+    where = obsEvent(where, event, io.now());
+    io.onHeard?.(where);
+    const timing = obsReportTiming(before, where, event);
+    if (timing === 'now') {
+      io.clearTimer(burst);
+      io.touch(true);
+    } else if (timing === 'burst') {
+      io.clearTimer(burst);
+      burst = io.setTimer(() => io.touch(true), OBS_BURST_MS);
+    } else if (timing === 'later') io.touch(false);
+    if (event.type === 'tick') return;
+    if (where.arriving !== undefined) {
+      io.clearTimer(arrivalTick);
+      arrivalTick = io.setTimer(() => heard({ type: 'tick' }), OBS_ARRIVAL_MS + 50);
+    }
+    if (where.pending) {
+      io.clearTimer(sharedTick);
+      sharedTick = io.setTimer(() => heard({ type: 'tick' }), OBS_SHARED_MS + 50);
+    }
+  };
+  return { heard, where: () => where };
+}

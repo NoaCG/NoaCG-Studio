@@ -381,10 +381,12 @@ test('the Live dock lists Program, then Preview, then the rest as OBS reports th
   await expect(deskCue).toHaveAttribute('data-on', 'false');
   expect(await stateOn(gameplay, 'House Scorebug'), 'a press in Desk changes nothing in Gameplay').toBe(scorebug);
 
-  // A cut between pointer-down and its release: the pointer is down on Desk's Take, OBS cuts to Desk
-  // and Desk's block moves to the top; the release presses nothing.
+  // A cut between pointer-down and its release (#3365): the pointer is down on Desk's Take and OBS
+  // cuts to Desk. While the pointer is over the dock the blocks hold still and only their marks
+  // follow OBS, so the release lands on the Take it started on, in Desk's link only.
   const take = deskCue.getByTestId('dock-take');
   const box = (await take.boundingBox())!;
+  const deskTop = await top(scenes.b);
   await dock.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await dock.mouse.down();
   await obs(desk, 'obsSourceActiveChanged', { active: true });
@@ -393,17 +395,14 @@ test('the Live dock lists Program, then Preview, then the rest as OBS reports th
   await obs(gameplay, 'obsSourceVisibleChanged', { visible: false });
   await expect(block(scenes.b)).toHaveAttribute('data-mark', 'program', { timeout: 45_000 });
   await expect(block(scenes.a)).toHaveAttribute('data-mark', 'none', { timeout: 45_000 });
-  expect(await top(scenes.b)).toBeLessThan(await top(scenes.a));
+  expect(await top(scenes.b), 'the block under the pointer did not move').toBe(deskTop);
   await dock.mouse.up();
-  await dock.waitForTimeout(3_000);
-  expect(await stateOn(desk, 'Hairline'), 'the release after the cut took nothing').toBe('off');
-  await expect(deskCue).toHaveAttribute('data-state', 'idle');
-
-  // A press now takes Hairline in Desk's link only.
-  await take.click();
   await expect.poll(() => onAir(desk, 'Hairline'), { timeout: 30_000 }).toBe(true);
   await expect(deskCue).toHaveAttribute('data-on', 'true', { timeout: 30_000 });
   expect(await stateOn(gameplay, 'House Scorebug'), 'a press in Desk changes nothing in Gameplay').toBe(scorebug);
+  // The pointer leaves the dock: Desk, now on Program, goes first.
+  await dock.mouse.move(400, 10);
+  await expect.poll(async () => (await top(scenes.b)) < (await top(scenes.a)), { timeout: 10_000 }).toBe(true);
 
   await dock.close();
   await gameplay.context().close();

@@ -572,8 +572,9 @@ export type LivePresenceStatus = 'off' | 'joining' | 'joined' | 'down';
 
 export interface LivePresence {
   /** Re-send this page's entry, through the page's Presence budget (presenceGate.ts): coalesced to
-   *  the latest state, and skipped when nothing but the timestamp changed. */
-  touch(): void;
+   *  the latest state, and skipped when nothing but the timestamp changed. `urgent` (a scene link's
+   *  OBS position) skips the gate's spacing but not its window. */
+  touch(urgent?: boolean): void;
   close(): void;
 }
 
@@ -622,8 +623,8 @@ export function joinLivePresence(opts: {
     });
     return true;
   };
-  const touch = () => {
-    if (!closed) pagePresenceGate.request(gateKey, track);
+  const touch = (urgent = false) => {
+    if (!closed) pagePresenceGate.request(gateKey, track, urgent);
   };
 
   const open = async () => {
