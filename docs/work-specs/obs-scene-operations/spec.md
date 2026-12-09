@@ -1,48 +1,113 @@
 # OBS scene operations
 
-Status: agreed with the owner on 2026-12-09, after the owner's own test of OBS scenes in OBS.
-Plan name `obs-scene-operations`. Not built. Child of `docs/work-specs/obs-scenes/spec.md`; it
-amends three of that spec's rules, named under "Amended rules".
+Status: agreed with the owner on 2026-12-09 after the owner's own test of OBS scenes in OBS.
+Revised the same day after an independent review against `main` at `ca11ec746`; every code
+claim below was rechecked at that commit. Two owner rulings are open (R1, R2) and one choice
+awaits the owner's confirmation (R3); each has a default this spec is written to. Plan name
+`obs-scene-operations`. Not built. Child of `docs/work-specs/obs-scenes/spec.md`; the rules it
+amends are named under "Amended rules".
 
 ## Why
 
-OBS scenes work: one rundown folder is one OBS scene with its own browser source link, and the
+OBS scenes work: a rundown folder marked as a scene has its own browser source link, and its
 graphics follow the OBS cut. Operating them is still awkward. The owner's test found:
 
 - The Live dock is the right idea, but its buttons feel slow and it does not say clearly which
   production it controls.
 - With OBS Studio Mode on, the operator cannot see or prepare the Preview scene in the dock.
-- The playout page's Preview and Program monitors are of little use with scenes.
+- The playout page's monitors are of little use with scenes.
 - A graphic used in several scenes has to be taken once per scene.
-- A new scene starts empty and every graphic needs a Take before the scene looks right.
+- A scene has no "normal look" the operator can restore with one press.
 
 Goal: one person can run an OBS production from the dock alone, and a second person can follow
-and prepare graphics from NoaCG, without any new mode, selector or publish step.
+and prepare graphics from NoaCG, without any new mode, selector or publish step, and without a
+press ever doing something on air that its button did not say.
 
-## Evidence
+## Evidence (main at `ca11ec746`)
 
-- `src/components/home/LiveDock.tsx`, `src/control/liveDock.ts`: the dock is the production page
-  drawn as a 300 px column. It lists the scenes on Program, or one picked scene when none is.
+**The dock**
+- `src/components/home/LiveDock.tsx:157-160`, `ProductionPage.tsx:4969-4972`,
+  `src/control/verbDispatch.ts:131-142`: a dock button calls the `take-cue` dispatcher a
+  Companion key uses. The dispatcher is a toggle: it chooses Take or Out from the cue's state at
+  dispatch. The page drops a press whose cue state no longer matches the button.
+- `src/control/liveDock.ts`: the dock lists the scenes on Program, or one picked scene.
   Preview is not shown. The header shows the production name only.
-- `src/output/main.ts`, `src/output/sceneScope.ts`, `src/control/obsSceneRows.ts`: every scene
-  link already reports through Presence whether OBS has it on Program, in Preview or hidden. No
-  event arrives before the first cut, so the state starts as unknown.
-- `src/control/graphicVerbs.ts`, `src/control/markerSender.ts`: a button changes only when the
-  server answers. `docs/work-specs/live-publishing/evidence/phase-9-latency-diagnosis.md`
-  measured send to answer at 205 ms median and 1,005 ms at p95 on staging.
-- `src/components/home/ProgramStage.tsx`, `PayloadStage.tsx`: both monitors build the whole
-  production with no scene scope, so every scene's graphics are drawn on top of each other.
-  `src/output/sceneScope.ts` `scopePayload` and the `settled` option are what a scene link uses.
-- `src/model/obsScenes.ts`: a graphic put in a second scene becomes a copy with its own on-air
-  state. One scene link added to several OBS scenes with "Add Existing" is one page and one
-  state (obs-scenes D9), and its Presence entry lists the OBS scenes it was seen in.
-- `src/control/folderPlayout.ts`: a folder can start all its cues on one Take. The dock has no
-  scene-wide button (obs-scenes spec, Live dock rules).
-- `src/app/router.ts`: `#/dock/<id>` holds one production id. `#/dock` with no id lands on the
-  productions list.
-- `src/components/home/ProductionPage.tsx`, `PlayoutPanel.tsx`: the header status opens the
-  Playout panel. With OBS scenes on it still shows the whole-production "Browser source" link.
-  The scene links and the dock link are in Playout settings only.
+- `src/app/router.ts:93-94`: `#/dock` with no id opens the productions list today.
+
+**OBS position**
+- `src/output/main.ts:536-557`, `src/output/sceneScope.ts:113-157`: a scene link reports
+  Program, Preview or hidden through Presence, from OBS's source events. It is a report only and
+  changes nothing on air. No event arrives at load, and hiding or showing a source inside a
+  scene emits one without a cut. The state starts unknown.
+- `src/control/livePath.ts:376-378, 427-442`, `sceneScope.ts:85-89`: Presence is per production
+  and carries no machine identity. `seen` is the first 12 OBS scene names the link was on
+  Program in since it loaded. It is a history, not current membership.
+
+**A press**
+- `src/control/graphicVerbs.ts:589-598, 624-635`: an unpublished press completes locally. A
+  published press moves the local monitor at once; the air marker moves when the server answers.
+- `src/control/failedSends.ts:30-68`, `graphicVerbs.ts:668`: an attempt with no answer is cut at
+  1.5 s and resent inside a 4 s window. A command can commit after its answer is lost ("may
+  have reached air; not confirmed"). Stop sending exists (`LiveDock.tsx:175`).
+- `supabase/migrations/0071_command_sequence.sql:400-434`: the server refuses a press as
+  `stale` when another screen changed a graphic this page had not seen.
+- `src/control/cueItems.ts:48-52`, `src/control/commandRoads.ts:40-53`: one Take is three rows
+  (update, play, cue) under one client id. Each consumer applies an id once. The server does
+  not deduplicate.
+- `src/control/ografOutcome.ts:130-134`, `graphicVerbs.ts:823-840`: a Take sends Outs to other
+  graphics on its layer only when one of the pair is an imported OGraf package. The list is
+  built over the whole production, so such a Take in one scene can out a graphic of another
+  scene or of none.
+- `docs/work-specs/live-publishing/evidence/phase-9-latency-diagnosis.md:56-67`: send to answer
+  was 205 ms median and 1,005 ms p95 for answered attempts by one taker in one staging run, and
+  324 and 1,523 ms with three people.
+
+**Scenes, joins and All out**
+- `src/model/obsScenes.ts:55-65`: a folder is a scene only when it is marked. A folder always
+  holds at least one cue. Scenes are keyed by pool graphic: a graphic used by a scene is that
+  scene's, also for a cue outside every folder (`obs-scenes` C5).
+- `src/control/sceneJoin.ts:73-108`, `ProductionPage.tsx:1355, 3542-3576`,
+  `obsScenes.ts:108-119`: a publish that adds a graphic to a scene already takes it ("join"),
+  on a pressed and on an automatic publish. The page waits up to 20 s for the scene's links to
+  report the publish, then sends anyway. It takes the first cue of that graphic inside that
+  scene. It re-takes a graphic that is already up, and skips one whose air changed since the
+  publish. The Take is the operator's own, so it also shows on the whole-production link.
+- `src/control/additivePublish.ts:186`, `src/control/autoPublish.ts:24-27`: the publisher for
+  added graphics refuses an addition inside a scene. Automatic publishing runs only with two
+  deployment switches on. Their production state is not verified here.
+- `graphicVerbs.ts:1143-1149`, `src/control/allOut.ts:24`, `folderPlayout.ts:487-505`: All out
+  leaves scene graphics on and keeps a scene folder's place.
+- `src/model/obsScenes.ts:127-200`, `obs-scenes` R6: a graphic removed from a published scene
+  leaves that link at the next publish, on air or not. A write that would repoint a cue to
+  another scene's copy is refused while this page has that cue on air. The production's own
+  picture graphic is never copied.
+
+**Monitors and links**
+- `ProductionPage.tsx:1767-1776, 2853-2869`, `PlayoutMonitors.tsx:336-503`: PREVIEW composes
+  one cue (the selected or the staged one). PROGRAM builds the whole local pool with no scene
+  scope, and also carries the server-slot badge, a clip still, the stale tag, and the air-state
+  chip with Stop sending.
+- `src/output/main.ts:234-306, 494-509, 1012-1017`, `src/output/stage.ts:615-620`: a real
+  scene link reads the whole production, scopes it, builds one iframe per native graphic, joins
+  Presence as an output, polls its live graphics once a second and plays Program sound.
+- `e2e/output-scene-link.spec.ts:333-408`: twelve hidden scene pages each draw their graphic.
+  It is a correctness test and measures no cost.
+- `src/components/home/FolderRow.tsx:189-193`, `ObsScenesSettings.tsx:38-74`: a scene folder
+  already offers "Copy scene link", and Playout settings lists every scene link and the dock
+  link.
+- `PlayoutPanel.tsx:192-221`, `sections/ProductionsSection.tsx:603-617`: the template file
+  download exists only in the Playout panel's "Browser source" row. The whole-output URL can
+  also be copied from the production's card on Home.
+
+**Records**
+- `src/model/shows.ts:78-83, 124, 186-204`: several cues with different values can use one
+  pool graphic; air is keyed by graphic.
+- `src/control/hostedControl.ts:492-501`: a published scene is read as id, name and graphic
+  names only. `src/packs/graphicsPack.ts`: packs carry no scene membership.
+  `src/export/showExport.ts:377-391`: with `settledScenes`, the HTML overlay export starts every
+  scene graphic settled from load.
+- `src/components/AGENTS.md`, `src/components/home/AGENTS.md`: playout behaviour lives in a
+  Node-runnable `src/control/` module, and `liveCue` has one owner, the session's `air` part.
 
 ## Owner decisions (2026-12-09)
 
@@ -52,9 +117,9 @@ and prepare graphics from NoaCG, without any new mode, selector or publish step.
 - **O2** No Preview and Program selector. The dock shows the Program scene and the Preview scene
   together and follows OBS by itself.
 - **O3** One permanent dock link. The dock remembers its production on that OBS machine.
-  Switching is an explicit press and is refused while something is on air.
+  Switching is an explicit press and is refused while something is on air. See R2.
 - **O4** A graphics multiview with one card per scene replaces the two monitors when OBS scenes
-  is on, and also opens in its own tab, where it is view-only.
+  is on, and also opens in its own tab, where it is view-only. See R3.
 - **O5** Shared collections: a collection with its own link, added to several OBS scenes with
   "Add Existing", is the normal way to share a graphic across scenes.
 - **O6** A scene has a ready look. Graphics are base or on demand. A scene turns its base
@@ -63,169 +128,319 @@ and prepare graphics from NoaCG, without any new mode, selector or publish step.
   and carries the scene links, the dock link and the multiview link instead.
 - **O8** Build order: dock basics, multiview, shared collections and Ready, permanent dock link.
 
+## Rulings the owner still has to make
+
+- **R1 Preparing in Preview.** OBS position is a report, and OBS can cut between a button being
+  drawn and its press landing. NoaCG cannot promise that a press made "in Preview" lands while
+  the scene is still in Preview. Two honest designs exist:
+  (a) every button says Take or Out, each block shows its reported OBS position, and a press
+  acts on that scene's link at once, wherever OBS has it by then;
+  (b) changes to a scene stay in the dock until an explicit Take, so nothing reaches any link
+  before that press.
+  **Default written here: (a).** It is the simplest, it matches how scene links already work,
+  and (b) adds a staged state the operator must remember to send.
+- **R2 What blocks switching the dock's production.** O3 says "refused while something is on
+  air". With O6 a prepared production always has base graphics on, also in hidden scenes, so
+  the literal rule would refuse every switch until the show is dismantled.
+  **Default written here:** a switch is refused while a send is pending or unconfirmed, while
+  the air state has not been read since load or reconnect, or while any link of the current
+  production reports Program or an unknown position. Otherwise it asks once, naming both
+  productions and how many graphics stay on in the one being left.
+- **R3 The cue Preview monitor.** O4 replaces both monitors. The PREVIEW monitor is the only
+  place that shows the selected cue with its typed values before a Take.
+  **Default written here:** the multiview replaces PROGRAM; the cue Preview stays as the first
+  card. Removing it is a one-line change if the owner prefers the literal O4.
+
 ## Derived decisions (revertible; each says how)
 
-- **D1** A press shows "sending" on its button within one frame and confirms on the server's
-  answer. A failed send says so on the button. Revert: remove the pending state.
-- **D2** In a scene that is not on Program the buttons read Show and Hide; on Program they read
-  Take and Out. The command is the same. Revert: one pair of words everywhere.
-- **D3** Ready on the Program scene needs a second press within 3 s. Ready elsewhere acts at
-  once. The dock has no scene-wide Out. Revert: change the guard in one place.
-- **D4** A new graphic in a scene is base by default. Productions that exist when this lands
-  keep every graphic's current on-air state; nothing turns on at upgrade.
-- **D5** Adding a graphic that is already in one scene to a second scene asks once: "Share it"
-  moves it to a shared collection, "Own copy" keeps today's per-scene copy.
-- **D6** The multiview is for signed-in users who can open the production. A public or
-  view-only share link is later work.
-- **D7** The dock's remembered production is a new browser storage key. No existing key, route
-  or link changes meaning: `#/dock/<id>` keeps working.
-- **D8** The whole-production link and the template file stay reachable in Playout settings
-  when OBS scenes is on, for a production that also feeds another playout system.
+- **D1** A press paints a sending state within 100 ms. Revert: remove the pending state.
+- **D2** (replaces the first version's Show and Hide) Buttons say Take and Out everywhere.
+- **D3** Ready shows what it will do and needs a second press when its scene reports Program
+  or an unknown position. The dock has no scene-wide Out.
+- **D4** A graphic with no stored role is base. That is what the existing join already does.
+- **D5** (replaces the first version's "Share it" question) The first version of sharing is a
+  mark on an existing scene folder. Moving a graphic into a shared collection is later work.
+- **D6** The multiview is for signed-in users who can open the production.
+- **D7** The dock's remembered production is a new browser storage key, per account.
+  `#/dock/<id>` keeps its meaning. Bare `#/dock` changes meaning: today it opens the productions
+  list, after phase 4 it is the dock.
+- **D8** The whole-production link and the template file move to Playout settings and are
+  proven to work there before the Playout panel row is hidden.
+- **D9** If the multiview misses the cost limit in AC-5, it ships as a status grid with a live
+  picture for the selected card only.
+- **D10** A base join is held, not sent, when its scene reports Program at send time; the scene
+  then reads "Not ready" and the operator presses Ready.
 
 ## Behaviour
 
 ### AC-1: The dock names what it controls
 
 The dock header shows the production name and its team or "Personal", and "Not published" when
-that is the case. The name is never cut off without a tooltip carrying it in full.
-Check: a journey in `e2e/output-scene-link.spec.ts`.
+that is the case. A name too long for the column is shortened and carries the full name in its
+tooltip.
+Check: a journey in `e2e/output-scene-link.spec.ts` over four fixtures: a team production
+opened cold, a personal one, an unpublished one and one stored only in the browser. It reads
+the real tooltip of a shortened name.
 
-### AC-2: A press answers at once
+### AC-2: What a press shows, and what it can never do
 
-Within 100 ms of a press the button shows a sending state. It then shows the new state when the
-server answers, or a failure that can be pressed again. A second press while sending sends
-nothing. One press pair produces exactly one command.
-Check: a Node test beside `scripts/live-dock.test.mjs` for the state rule, and one journey that
-counts commands with a delayed backend.
+- **Bound press.** A dock press carries the production, the cue and the action its button
+  showed (Take or Out). It is never a toggle. If the cue's state no longer matches, the press
+  is refused and says so. Two Take presses, from any mix of dock, playout page and Companion
+  key, never produce an Out.
+- **States.** A button shows one of: sending (first paint within 100 ms of the input), the new
+  state once the server has logged the command, refused with the reason, or not confirmed when
+  no answer came. While not confirmed, the button offers no new action; the page reconciles by
+  the command's id against the log, and Stop sending stays available. The server's stale-press
+  refusal is unchanged.
+- **Output confirmation** stays where it is today: the playout status and the scene's load
+  state say whether the outputs ran the command. A logged command is not shown as "on air in
+  OBS".
+- **One logical action.** One press is one command id. It may write several rows. A renderer
+  plays it once, also when the command committed after its answer was lost and was resent.
+- **Unpublished.** A press completes locally and shows the new state at once.
+- **No cross-scene Out.** A Take of a scene graphic that would send an Out to a graphic of
+  another scene, or of no scene, is refused and names that graphic and the shared layer. The
+  rundown warns about such a layer clash before air. Replacement inside one scene is unchanged.
 
-### AC-3: Program and Preview together
+Check: a Node test on the control module for the bound press, the four states and the
+cross-scene refusal. One journey with a stand-in backend that measures first painted feedback
+from the input event, drops an answer after the commit, and races two pages and a Companion
+key on one cue; it counts command ids in the log and plays on the renderer.
 
-- The scene on Program is the first block, marked Program. With Studio Mode on, the scene in
-  Preview is the second block, marked Preview. Other scenes are folded below and can be opened.
-- The blocks follow OBS without a press, from the scene links' reports.
-- A scene link that is on Program and in Preview at once is shown once, as Program.
-- Before OBS has reported any position, every scene is listed unmarked under one line that says
-  the OBS position is unknown.
-- A press in the Preview block changes only that scene's graphics. Nothing on the Program
-  scene's link changes.
+### AC-3: Program and Preview together (R1 default)
 
-Check: Node tests on `src/control/liveDock.ts`; a journey with two scene links whose reported
-positions are driven by the test.
+- Blocks, in order: every scene whose link reports Program, in rundown order, marked Program;
+  then every scene reporting Preview, marked Preview; then the other scenes, folded and
+  openable. A shared collection (AC-7) is its own block and is always shown.
+- A link that reports both positions is shown once, as Program.
+- With Studio Mode off there is no Preview block.
+- A scene with no report yet is listed unmarked. While no scene has reported, one line says
+  the OBS position is unknown. When Presence is lost, marks are removed, not kept.
+- Blocks follow OBS without a press. A block moving does not move focus or change which cue a
+  button under the pointer belongs to: a press started on one cue never lands on another.
+- Every button says Take or Out. A press acts on that scene's link at once. If OBS cut the
+  scene to Program before the press landed, the change is on air; the block's mark is the
+  operator's information, not a guarantee.
+- A press in one scene's block changes no graphic of another scene's link (AC-2).
+
+Check: Node tests on `src/control/liveDock.ts` for Studio Mode off, no first event, all
+hidden, mixed unknown rows, several Program links, one source in both positions and a
+disconnect. A journey with two scene links whose reported positions the test drives, including
+a cut between pointer-down and dispatch; it observes both output stages.
 
 ### AC-4: The dock matches the playout page
 
-The dock uses the playout page's colours, type and state marks. At 300 px wide nothing overlaps
-or scrolls sideways with 12 scenes and names of 40 characters.
-Check: a blank-page browser spec that measures the layout; the owner judges the look.
+The dock uses the playout page's colours, type and state marks. At 300 px wide, with 12 scenes
+and names of 40 characters, every control is fully inside the column, visible, focusable and at
+least 24 px high, also while blocks reorder during a cut.
+Check: a blank-page browser spec that reads each control's real bounds, visibility and focus,
+not only the absence of a scrollbar. The owner judges the look.
 
 ### AC-5: The multiview on the playout page
 
-- With OBS scenes on, the playout page shows one card per scene and per shared collection in
-  place of the Preview and Program monitors. A production that also has graphics outside every
-  scene keeps one Program card for those.
-- A card shows the scene name, its OBS position, its graphics drawn as its link draws them, how
-  many are on, a warning when its link is not loaded, and a control that copies its link.
-- Clicking a card selects the scene in the rundown.
-- A card outside the visible area builds no graphics.
-- With OBS scenes off the two monitors are unchanged.
+**When it shows**
+- OBS scenes off: the two monitors, unchanged.
+- OBS scenes on and no folder marked: the two monitors, unchanged, and one line that says no
+  folder is an OBS scene yet.
+- OBS scenes on and at least one scene: the cue Preview card (R3), one card per scene and per
+  shared collection, and a Program card when the production has graphics owned by no scene,
+  server cues or a clip. Ownership is by pool graphic, not by where a cue sits.
 
-Check: a journey that compares a card's on-air graphics with the scene link's; a Node test that
-the card and the link build from the same scoped payload.
+**A card**
+- appears as soon as the mark is saved, before any publish;
+- shows the scene name, its reported OBS position, its load state, how many of its graphics
+  are on, and "Not ready" when AC-8 says so;
+- draws the scene from the **published** scope, settled and silent. Membership that is saved
+  but not published is named in words ("2 graphics waiting for publish"), never drawn as if it
+  were live. Before the first publish the card says "Not published" and has no picture;
+- copies its link only once the published output carries the scene;
+- selects its scene in the rundown when clicked.
+
+**Kept from the monitors:** the air-state chip, the not-confirmed state and Stop sending, the
+stale tag, the server-slot badge and the clip still stay visible on the page.
+
+**How it is built:** the cards use the page's one production read and one log follower. A card
+is a monitor stage over the scoped published payload; it is not a real scene link, does not
+join Presence as an output and plays no sound. A card outside the visible area holds no
+frames, and is rebuilt from the current state when it scrolls back, with no entrance.
+
+**Cost limit, measured before phase 2 lands:** 12 visible cards of 5 native graphics each,
+during playout, against the same show with the grid closed: press to output p95 at most 50 ms
+worse, no main-thread task over 200 ms during a Take, and a card shows an air change within
+500 ms. Missing any of the three ships D9 instead. The numbers are recorded in Phase notes.
+
+Check: a journey that takes and outs cues and reads, per card: settled drawing, a running
+clock that does not restart, the renderer's play count, mounted frames off screen, selection,
+the copied link, the stale state and unpublished membership. A scheduled measurement for the
+cost limit. Equal payloads or equal final pixels are not accepted as proof.
 
 ### AC-6: The multiview in its own tab
 
 A link in the Playout panel opens the multiview alone at its own address. It shows the same
-cards, follows air and OBS position live, and has no control that changes air.
-Check: a journey that opens the tab, takes a cue elsewhere and sees the card change.
+cards and follows air and OBS position live. It sends no command, publishes nothing, claims no
+panel or Companion lease, does not announce itself as an output, and ignores playout keys. A
+user who cannot open the production gets the sign-in prompt or a plain refusal.
+Check: a journey that opens the address directly as an allowed and as a denied user, presses
+the playout keys, takes a cue elsewhere and sees the card change, and asserts zero commands,
+publishes, output announcements and lease claims from the tab.
 
-### AC-7: Shared collections
+### AC-7: Shared collections (first version)
 
-- A scene folder can be marked shared. It keeps one link.
-- The dock shows a shared collection as its own block, always visible, with the OBS scenes it
-  was seen in. The multiview shows it as its own card.
-- One Take or Out changes it in every OBS scene that contains the link.
-- When a shared collection's link is loaded more than once at the same time, the Playout panel
-  and the dock say so and name "Add Existing" as the fix.
-- Adding a graphic to a second scene asks as in D5. Existing per-scene copies stay as they are.
+- A scene folder can be marked Shared. Nothing else about it changes: same link, same cues,
+  same air state. Unmarking is the reverse. Neither sends a command.
+- A shared collection is its own dock block, always shown, and its own multiview card.
+- One Take or Out changes it in every OBS scene whose source is that one browser source. That
+  is OBS's "Add Existing"; NoaCG does not create or check OBS sources.
+- The card and block show "Seen on Program in: ..." from the link's history. It is labelled as
+  history and never used to decide anything.
+- When more than one instance of the link reports at the same time, the row says how many. The
+  guide explains that Add Existing gives one instance per OBS and that separate loads stay in
+  step only through the shared air state.
+- No graphic is moved by marking. Existing per-scene copies, cue ids and links are untouched,
+  the copy refusals of `obs-scenes` stay, and the production's own picture graphic is still
+  never copied.
 
-Check: Node tests beside `scripts/obs-scenes.test.mjs` and `scripts/obs-scene-copies.test.mjs`;
-a journey for the D5 question.
+Check: Node tests beside `scripts/obs-scenes.test.mjs` and `scripts/obs-scene-copies.test.mjs`
+for the mark, a team merge and old copies. A journey with one instance and with two instances
+of a shared link. These drive reported rows; real Add Existing behaviour is an owner check in
+OBS and is unverified until then.
 
 ### AC-8: Base graphics and Ready
 
-- Each graphic in a scene is base or on demand, set in the rundown.
-- Adding a base graphic to a scene, or making a folder a scene, turns its base graphics on.
-  When that scene is on Program the page asks first.
-- Ready turns on every base graphic of the scene and turns off every on-demand graphic, as one
-  press, guarded as in D3.
-- A multiview card and a dock block say "Not ready" while a base graphic is off.
-- All out on the playout page is unchanged.
+**The role**
+- The role belongs to the scene-owned pool graphic: base or on demand. A missing role is base.
+  It is set in the rundown.
+- Loading, upgrading, importing, merging or republishing a production sends no command because
+  of a role.
 
-Check: Node tests on the scene rules; a journey for Ready on a hidden scene and on Program.
+**The join (amends the existing one, one path for every publish)**
+- A publish that adds a base graphic to a scene takes it, as today: the first cue of that
+  graphic inside the scene supplies the values, the page waits up to 20 s for the scene's links
+  and then sends, and the Take also shows on the whole-production link.
+- New: an on-demand graphic is never joined. A graphic that is already on is left as it is. A
+  join whose scene reports Program at send time is held (D10).
+- A delayed or automatic publish follows the same rules at the time it sends.
 
-### AC-9: The permanent dock link
+**Ready**
+- Ready is the difference between a scene's state and its ready look: a Take for each base
+  graphic that is off, an Out for each on-demand graphic that is on, nothing for a graphic that
+  is already right. Server and control cues are not part of it. Values come from the same cue
+  the join uses.
+- With no difference the button is not offered and the scene reads ready.
+- The button states what it will do ("Take 2, Out 1"). For a scene reporting Program or an
+  unknown position, a second press confirms exactly that list. If the scene, its air state or
+  its position changes before the confirm, the confirm is void and the new list is shown.
+- Each command reports on its own. After a partial failure or a lost connection the scene
+  reads "Not ready" with what remains; nothing is retried by itself.
+- A multiview card and a dock block say "Not ready" while a difference exists.
+- All out is unchanged, including that it leaves scene graphics on.
 
-- `#/dock` with no id is the permanent link. On first use it lists the account's published
-  productions and the operator picks one. The pick survives an OBS restart.
-- Opening, editing or publishing any production anywhere else never changes the pick.
-- A switch control in the header opens the list again. Switching is refused, with the reason,
-  while a graphic of the current production is on air.
-- When no scene link of the picked production reports in while another production's links do,
-  the dock says OBS is showing another production.
+Check: Node tests on the control module for the difference, the void confirm and the held
+join. A journey that counts every play and stop on the scene link and on the whole-production
+link for: already ready (zero), a hidden scene, Program with confirm, a cut during the confirm,
+a failed command and a network drop. All out has its own assertion.
 
-Check: a journey that picks, reloads, edits a second production in another page and sees the
-dock unchanged; a Node test for the refusal rule.
+### AC-9: The permanent dock link (R2 default)
+
+- Bare `#/dock` is the permanent link. Signed out, it shows the sign-in prompt. Signed in with
+  no pick, it lists the account's published productions, own and team; productions stored only
+  in the browser are not listed and one line says why.
+- The pick is stored in that browser profile, per account. It survives an OBS restart. No
+  other page, account or device can change it.
+- A pick that was deleted, unpublished or lost to revoked team access is named as such, and
+  the list is shown. Nothing is sent.
+- Switching is refused, with the reason, in the cases of R2. Otherwise it asks once, naming
+  both productions. A switch sends no command to either production. It ends the old
+  production's session and releases its panel lease before the new one starts, and the
+  conditions are read again at the moment of the switch.
+- When no link of the picked production reports, the dock says "No links reporting for this
+  production". It makes no claim about what OBS shows.
+
+Check: a journey over a profile restart, an account change, revoked access, an unpublish, lost
+Presence, a pending send and a Companion handover; it reads both productions' logs for zero
+commands. A Node test for the refusal rule. Behaviour of a real OBS browser profile is an owner
+check and is unverified until then.
 
 ### AC-10: The Playout panel with OBS scenes on
 
-- The whole-production "Browser source" row is not shown. Each scene row carries a control that
-  copies its link.
-- The panel has a row for the Live dock link with Copy, and a link that opens the multiview.
-- Playout settings keeps its scene links and dock link, and carries the whole-production link
-  and template file (D8).
-- With OBS scenes off the panel is unchanged.
+- Phase 1: with at least one scene, each scene row has a control that copies its link, and the
+  panel has a Live dock row with Copy. The whole-production link and the template file are in
+  Playout settings (D8). Only then is the "Browser source" row hidden.
+- Phase 2: the panel has a link that opens the multiview.
+- With OBS scenes off, or on with no scene, the panel is unchanged.
 
-Check: a journey in the playout panel's existing E2E file.
+Check: a journey in the playout panel's existing E2E file that asserts the exact clipboard
+text of every copy, opens each linked address, and runs the template download with no scene,
+before the first publish, with scenes off, and in a production that also feeds another playout
+system.
+
+## Compatibility
+
+- New optional fields only: a role on the scene-owned pool graphic and a shared mark on the
+  folder. A missing field keeps today's behaviour. No saved or published production is
+  rewritten in bulk.
+- The published scene entry gains the same optional fields. A reader that predates them keeps
+  reading id, name and graphics and works as today.
+- Packs carry no scene membership and stay that way. An imported graphic has no role until it
+  is put in a scene.
+- An HTML overlay export made before this keeps starting every scene graphic. One made after
+  starts base graphics settled and leaves on-demand graphics off, so an outage fallback does
+  not show every on-demand graphic.
+- The dock's pick lives on the device. What is on air stays in the existing log, and the
+  session's `air` part stays the one owner of live state. Every rule that decides air is in a
+  `src/control/` module with its Node test.
 
 ## Amended rules of `obs-scenes`
 
+- The join (its "a scene's graphics are taken when they join"): on-demand graphics are not
+  joined, a graphic already on is not re-taken, and a join into a scene on Program is held.
+  Phase 3 reads the join's own tests first; a recorded reason for the re-take goes in Phase
+  notes and this line is reopened.
 - "The dock has no scene-wide Take" becomes: the dock has Ready (AC-8) and no scene-wide Out.
 - "The dock follows only Program" becomes AC-3.
-- "One copy per scene" stays available and stops being the only way (AC-7).
+- The dock's toggle press becomes a bound press (AC-2).
+- "One copy per scene" stays, and a folder marked Shared is the documented alternative.
 
 ## Preserved behaviour
 
-- A graphic on air is never swapped or restarted by any of this.
+- A graphic on air is never swapped, restarted or outed by anything here unless a button that
+  said so was pressed.
 - A scene link draws settled whether or not OBS shows it, and never falls back to the whole
   production.
-- Existing scene links, dock links and Companion keys keep working without a change in OBS.
+- The server's stale-press refusal, Stop sending, and All out's handling of scene graphics.
+- The copy refusals and the own-picture-graphic exception.
+- Existing scene links, `#/dock/<id>` links and Companion keys keep working with no change in
+  OBS.
 - Nothing new appears for a production that has OBS scenes off.
 - The full playout page still works as an OBS dock.
 
 ## Non-goals
 
 - Live Production Mode, automatic updates and the derived "live now" status (O1).
-- Reading or switching OBS scenes through obs-websocket or the Bridge.
+- Reading or switching OBS scenes, or creating OBS sources, through obs-websocket or the Bridge.
 - OBS video in the multiview.
 - Control from the multiview tab, and sharing it without sign-in.
+- Moving a graphic into a shared collection (D5), and staged changes (R1 option b).
 - Entrance animations on a cut to Program.
 
 ## Phases
 
-1. **Dock basics**: AC-1, AC-2, AC-3, AC-4, AC-10.
-2. **Multiview**: AC-5, AC-6.
-3. **Shared collections and Ready**: AC-7, AC-8.
+Each phase ships only controls whose targets exist, and leaves the product complete.
+
+1. **Dock basics**: AC-1, AC-2, AC-3, AC-4, and AC-10's phase 1 part.
+2. **Multiview**: AC-5, AC-6, and AC-10's multiview link. The cost limit is measured first.
+3. **Shared collections and Ready**: AC-7 and AC-8, with their dock blocks and cards, and the
+   Compatibility section.
 4. **Permanent dock link**: AC-9.
 
-Each phase lands on its own and leaves the product complete. `docs/OBS_SCENES.md` is updated in
-the phase that changes what it describes.
+`docs/OBS_SCENES.md` is updated in the phase that changes what it describes.
 
-## Open questions
+## Unverified
 
-- AC-3: OBS reports no position before the first cut. If a real production shows this is in the
-  way, a later plan may read the position another way.
-- AC-5: the cost of many scene cards drawing at once is not measured. Phase 2 measures it with
-  12 scenes before it lands and records the number here.
+- Whether the automatic-publish switches are on in production.
+- Real OBS behaviour for Add Existing, Studio Mode events and a browser profile restart.
+- The multiview's cost. No measurement exists yet.
 
 ## Phase notes
 
