@@ -1324,8 +1324,11 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
         const { readPublishedOutput } = await __noacgImport('/src/control/publishedRead.ts');
         const pub = await readPublishedOutput(sb, id);
         if (pub.error || !pub.data) return `the publication did not read: ${pub.error?.message ?? 'none'}`;
-        const { data: rev } = await sb.from('control_shows').select('published_rev').eq('id', id).single();
-        const row = { output: pub.data.output, published_rev: (rev as { published_rev: number }).published_rev } as unknown as { published_rev: number; output: { ver: Parameters<typeof parts.notePublishedBoxes>[1]; cues: { id: string; appearance?: unknown; adjust?: { box?: { info: { x: number } | null; paint: { x: number } | null } } }[] } };
+        const { data: rev } = await sb.from('control_shows').select('published_rev, published_ver').eq('id', id).single();
+        const stored = rev as { published_rev: number; published_ver: unknown };
+        // The page's reader serves the publication the row's stamp names (0133, 0134), not `output`.
+        if (JSON.stringify((pub.data.output as { ver?: unknown }).ver ?? null) !== JSON.stringify(stored.published_ver)) return 'the page read a publication the stamp does not name';
+        const row = { output: pub.data.output, published_rev: stored.published_rev } as unknown as { published_rev: number; output: { ver: Parameters<typeof parts.notePublishedBoxes>[1]; cues: { id: string; appearance?: unknown; adjust?: { box?: { info: { x: number } | null; paint: { x: number } | null } } }[] } };
         const shift = (r: { x: number } | null) => (r ? { ...r, x: r.x + 7 } : r);
         // The same cues as stored, one box measured a few pixels apart.
         const of = (cue: { id: string }) => {
