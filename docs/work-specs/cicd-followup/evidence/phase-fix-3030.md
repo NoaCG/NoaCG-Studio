@@ -142,24 +142,60 @@ reads it. It is composed from a current head, else `output` (0133; 0134 dropped 
   before the reload and `awaitDurableReady` after it. The signature matches (an empty
   `production=`); the window was not fault-injected. The re-run (j-0011) passed.
 
-## Regression proof (planned)
+## Local evidence
 
-Each mutation is a temporary patch, reverted before commit. The updated spec must fail on each:
+A local stack as CI builds it (`scripts/configured-stack.mjs up`, Supabase CLI 2.111.0, every
+migration through 0139 applied), the configured specs run through the cloud job queue with
+`--retries=0`, the Supabase CLI's local defaults only.
 
-1. **Automatic publishing falls back to a whole write.** `src/control/publishRevision.ts`, at
-   `if (got.kind === 'fallback')`, drops `if (!force) return transient` and falls through to the
-   whole write. A1 must fail on a `control_shows` write carrying `output`.
-2. **The publisher runs with `partial_writes` off.** `automaticUpdatesOn` (`src/control/autoPublish.ts`)
-   ignores the parts switch, and the guard `if (!inParts && !force) return transient` in
-   `publishRevision.ts` is removed, so it publishes whole. A3 must fail on the status line or on a
-   write carrying `output`. (The first half alone fails only on the status line: the guard stops
-   any write. Both are run.)
-3. **A reader takes stale `output`.** On the local stack only, `control_head_current` is replaced
-   for the run so that it answers false, and readers serve `output`. S1 and H2 must fail. The
-   function is put back from 0134 afterwards.
-4. **The page reads stale `output`** (optional, for S4). `readPublishedOutput`
-   (`src/control/publishedRead.ts`) returns `output` while the head is current. Recorded as caught
-   or not caught; S4 is not claimed proven unless it is.
+**Reproduced on main (640c08c, job j-0001).** "every save reaches the outputs" fails at :764: the
+amber "Reload Old when nothing is on air" never shows, because with only `auto_publish` on the page
+never starts automatic updates (0135). The CI runs record the same tests failing.
+
+**The updated spec**, each test on its own (jobs j-0002 to j-0013, j-0018):
+
+| Test | Result |
+| --- | --- |
+| every save reaches the outputs, older output amber, new output finds the newest | pass, 1.2 min |
+| a failed publish keeps the save and reads red (A1) | pass, 23 s |
+| only automatic updates on, a save waits; parts on, published in parts (A3, new) | pass, 44 s |
+| a record whose revision is not known yet keeps Publish changes | pass, 18 s |
+| a save that changes only a binding (R5) | pass, 15 s |
+| a page that may not publish reads red | pass, 13 s |
+| a graphic that joins an OBS scene | one fail before the `published()` fix (j-0009, "no-token"), pass after (j-0011, 27 s) |
+| two publishers finishing in reverse order (A2) | pass, 32 s |
+| only what changed is sent (W5: S2-S5, A4, H0-H3) | fail on 67ab810 (j-0012, the press A4, see above); pass on e4971dd (j-0013, 2.2 min) and c49bb21 (j-0018, 2.1 min) |
+
+**The whole file** on c49bb21 (job j-0020, one bounded run, 1 worker): 13 passed, 0 failed, 6.8 min.
+
+## Stability (count written before the runs)
+
+Three runs of `e2e/configured/publish-guard.spec.ts` in GitHub Actions on the reviewed head, on the
+configured local stack: the PR's own CI configured selection, and two `configured-suite.yml`
+dispatches through `scripts/candidate-dispatch.mjs`. The bar: zero failures and zero flaky results
+in all three. A failure is reported as it is; nothing is re-run to reach the count. The spec stays
+in quarantine until its 20 consecutive passes on `main` (`e2e/quarantine.json`); nothing here
+releases it.
+
+## Regression proof
+
+Each mutation was a temporary patch, run once and reverted before the next commit (`git status`
+clean after each). The updated spec failed on every one:
+
+| Mutation | Run | Caught at |
+| --- | --- | --- |
+| 1. `publishRevision.ts`: an automatic publish whose parts fail falls through to the whole write | j-0014, A1 | :858, the status never read "Saved, not on the outputs": the whole fallback published the save |
+| 2. `automaticUpdatesOn` answers on whatever the switches say, and the parts-off guard in `publishRevision.ts` is removed | j-0015, A3 | :912 "no automatic publish runs with parts off": the status line showed the publisher's words |
+| 3. local stack only: `control_head_current` answers false, so every server reader serves `output` (put back from 0134 after) | j-0016, A1 | :870, the served publication never carried the save (S1) |
+| 4. `readPublishedOutput` returns `output` while the head is current | j-0017: **not caught**; after the S4 stamp check (c49bb21), j-0019: caught | :1353 "the page read a publication the stamp does not name" |
+
+Mutation 4 first passed because the teammate step's outcome is the same with either read (same
+cue ids and boxes). The S4 check added in c49bb21 makes the read load-bearing: the page's reader
+must answer the publication that `published_ver` names.
+
+H2 has no mutation of its own: mutation 3 fails the W5 test before H2 is reached (at S1's first
+read). H3 is the inverse of the old assertion and fails on a product that recomposes `output`
+(0129's `control_publish_parts`), which this stack cannot run without reverting 0134.
 
 ## Rules review
 
