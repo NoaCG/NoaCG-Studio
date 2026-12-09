@@ -116,7 +116,7 @@ test('the multiview costs the playout page no more than its limit (obs-scene-ope
   await signIn(page);
   await page.keyboard.press('Escape');
   await clearPublishedShows(page);
-  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'S1G1' });
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const id = await openProductionWithCurrent(page, name);
   // Twelve scenes of five native graphics, each graphic its own copy with its own cue, each scene a
   // marked folder, the switch on: written through the record's own writers, then read by the page.
@@ -128,10 +128,15 @@ test('the multiview costs the playout page no more than its limit (obs-scene-ope
       const t = useTemplateStore.getState().template;
       for (let s = 1; s <= SCENES; s++) {
         for (let g = 1; g <= PER_SCENE; g++) {
-          if (s === 1 && g === 1) continue;
           const { error } = m.addGraphicToShow(id, { ...t, name: `S${s}G${g}` });
           if (error) throw new Error(error);
         }
+      }
+      // The bootstrap graphic goes, with its cue: every graphic is one of the sixty.
+      const first = m.loadShows().find((x) => x.id === id)!.graphics.find((g) => !/^S\d+G\d+$/.test(g.name));
+      if (first) {
+        const { error } = m.removeShowGraphicChecked(id, first.id);
+        if (error) throw new Error(error);
       }
       const cueOf = (label: string) => m.loadShows().find((x) => x.id === id)!.cues!.find((c) => c.label === label)!.id;
       const out: string[] = [];
