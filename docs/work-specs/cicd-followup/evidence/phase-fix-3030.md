@@ -95,7 +95,7 @@ reads it. It is composed from a current head, else `output` (0133; 0134 dropped 
   the save is published through `control_publish_parts` with no `control_shows` write carrying
   `output`, and the served publication carries it. Source: #3040 check 1 (comment on #3030); 0135;
   `src/control/autoPublish.ts`.
-- **A4** W5's cold-reload whole path (#2532): an automatic publish no longer falls back to whole,
+- **A4** (replaced after coding, see "Rules found after coding") W5's cold-reload whole path (#2532): an automatic publish no longer falls back to whole,
   so the whole path is a Publish changes press with automatic updates off (`setAuto(false)`, then
   the cold reload) and `control_publish_parts` answering 503. A press still falls back
   (`src/control/hostedControl.ts`, `publishControlShow`; #3040: "a press is unchanged"). The
@@ -121,6 +121,26 @@ reads it. It is composed from a current head, else `output` (0133; 0134 dropped 
   is the whole inline payload of `published_ver`") describes the design before 0134. Source: 0134
   header; #2670 step 3; #3030 body. G4.md lines 495, 545 and 710 still say otherwise. They are
   corrected in this PR to the 0134 rule, so nobody rebuilds the old assertion.
+
+## Rules found after coding
+
+- **A4, replaced.** The local run of the W5 test on 67ab810 (job j-0012) failed at "whole: every
+  stored box kept": the press wrote every box as `null`. That is the product's rule, not a
+  defect: only a publish that names the stored stamp it builds on carries stored boxes, and "a
+  press does not" (`src/components/home/ProductionPage.tsx`, `appearanceFor`). With the measurer
+  held, a press has no box to send. #2532's whole-path box check protected the automatic
+  publish's fallback to whole, which 0135 removed. A4 is now: with `control_publish_parts`
+  answering 503 after a cold reload, an automatic publish writes nothing whole, reads "Saved, not
+  on the outputs" and keeps every stored box; once the parts function answers, the retry lands in
+  parts, still with no whole write, and keeps every stored box. Source: 0135; #3040;
+  `src/control/publishRevision.ts` "ONLY IN PARTS"; #2532.
+- **`published()` lands the output link before its reload.** The local run of the OBS scene test
+  (j-0009) failed once with the output page reporting "not available (no-token)": the link the
+  helper read back after its reload was empty. The first publish stores the output link on the
+  record, and the helper reloaded without waiting for that write (e2e/AGENTS.md, "a spec that
+  saves off the UI and then reloads must wait for the disk"). Now it calls `settleDurableWrites`
+  before the reload and `awaitDurableReady` after it. The signature matches (an empty
+  `production=`); the window was not fault-injected. The re-run (j-0011) passed.
 
 ## Regression proof (planned)
 

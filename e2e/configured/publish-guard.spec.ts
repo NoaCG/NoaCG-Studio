@@ -1285,22 +1285,23 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       expect(await storedBoxes(), 'in parts: every stored box kept').toEqual(boxesBefore);
       const cuesSent = rpcs(coldSeen.seen, 'control_publish_parts').flatMap((x) => ((JSON.parse(x.body) as { p_head?: { ops?: { m: string; put?: unknown[] }[] } }).p_head?.ops ?? []).filter((o) => o.m === 'cues').map((o) => o.put?.length ?? -1));
       expect(cuesSent, 'the edited cue alone').toEqual([1]);
-      // The whole path: the parts function refused, so the publish falls back and writes whole. An
-      // automatic publish never falls back (0135), so this is a Publish changes press, automatic
-      // updates off (the page reads the switch when it opens: the cold reload).
-      await setAuto(false);
+      // The parts function refused: an automatic publish never falls back to a whole write (0135,
+      // #3040); it writes nothing, reads red and retries, and the retry in parts, still before any
+      // measurement, keeps every stored box (#2532). (A press, the one path that still falls back
+      // to whole, names no stored stamp and so carries no stored box: ProductionPage appearanceFor.)
       await coldReload();
-      const wholeSeen = publishes(page.context());
+      const refusedSeen = publishes(page.context());
       await page.route('**/rest/v1/rpc/control_publish_parts', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"held by the test"}' }));
-      await edit(page, showId, 'label', 'Cold, whole');
-      await pressPublishChanges(page);
-      await settled('the first edit after a cold reload, whole');
+      await edit(page, showId, 'label', 'Cold, refused');
+      await expect(page.getByTestId('production-status')).toContainText('Saved, not on the outputs', { timeout: 40_000 });
+      expect(refusedSeen.parts(), 'the publish was tried in parts').toBeGreaterThan(0);
+      expect(refusedSeen.whole, 'refused in parts: no whole write').toEqual([]);
+      expect(await storedBoxes(), 'refused in parts: nothing written, every stored box kept').toEqual(boxesBefore);
       await page.unroute('**/rest/v1/rpc/control_publish_parts');
-      wholeSeen.stop();
-      expect(wholeSeen.whole.length, 'the press wrote whole').toBeGreaterThan(0);
-      expect(await storedBoxes(), 'whole: every stored box kept').toEqual(boxesBefore);
-      // Automatic updates on again; the next cold reload reads it.
-      await setAuto(true);
+      await settled('the first edit after a cold reload, retried in parts');
+      refusedSeen.stop();
+      expect(refusedSeen.whole, 'the retry wrote no whole publication').toEqual([]);
+      expect(await storedBoxes(), 'retried in parts: every stored box kept').toEqual(boxesBefore);
 
       // A teammate's box-only republish between this page's opening and its next edit: the box this
       // page read when it opened is not the stored one any more, so it is never written back over
