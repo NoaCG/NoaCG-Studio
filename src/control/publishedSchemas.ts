@@ -12,7 +12,7 @@
 // publication is its number and hash: numbers start again after an unpublish.
 //
 // So a page or output still open from before an unpublish can announce a higher number than the
-// current publication (#3341). An announcement is only a reason to read: when two reads in a row
+// current publication (#3341). An announcement is only a reason to read: when three reads in a row
 // answer the same other publication, and something announces that one too, the announcement is
 // stale and stops deciding. A single read behind is still only tried again.
 //
@@ -83,9 +83,11 @@ export interface PublishedSchemasStore {
 
 const key = (v: HeldVersion) => `${v.n}:${v.h}`;
 
-/** How many reads in a row must answer the same other announced publication before the one they
- *  were made for is taken as stale. One is a read behind, tried again. */
-const STALE_AFTER_READS = 2;
+/** How many reads in a row (spread over `RETRY_MS`, about three seconds) must answer the same other
+ *  announced publication before the one they were made for is taken as stale. One is a read behind,
+ *  tried again. The read is one query of the published row, so an announcement it keeps
+ *  contradicting is from before an unpublish, not a write the read has not seen yet. */
+const STALE_AFTER_READS = 3;
 
 export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemasStore {
   let known: PublishedSchemas | null = null;
@@ -104,7 +106,8 @@ export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemas
   const fresh = () => current(known, newest);
   const pick = () => {
     let best: HeldVersion | null = null;
-    for (const v of announced) if (!stale.has(key(v)) && (!best || v.n > best.n)) best = v;
+    // A tie on the number (it started again) goes to the publication not read yet, so it is read.
+    for (const v of announced) if (!stale.has(key(v)) && (!best || v.n > best.n || (v.n === best.n && samePublication(best, known?.v ?? null)))) best = v;
     return best;
   };
   const stop = () => {
@@ -124,7 +127,7 @@ export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemas
       tries = 0;
     }
   };
-  /** A read answered `ver` while `newest` was announced: two in a row of the same other publication
+  /** A read answered `ver` while `newest` was announced: three in a row of the same other publication
    *  that something announces too make `newest` stale. */
   const heard = (ver: HeldVersion | null) => {
     if (!newest || !ver || samePublication(ver, newest)) return void (answered = null);
@@ -157,7 +160,11 @@ export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemas
         }
         settle();
       },
-      settle,
+      () => {
+        // A failed read breaks the run of answers: only reads in a row count.
+        if (mine === generation) answered = null;
+        settle();
+      },
     );
   };
   return {

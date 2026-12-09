@@ -693,15 +693,19 @@ test('#3341 store: a peer still announcing a higher number from before an unpubl
   waits[0].run();
   reads[1].resolve({ ver: v(1, 'new'), panel: newPanel });
   await tick();
-  assert.equal(store.published('Results', reimportedDeclared), true, 'the read answers the current publication twice: the old announcement is stale');
+  assert.equal(store.published('Results', reimportedDeclared), false, 'two reads are still only tried again');
+  waits[1].run();
+  reads[2].resolve({ ver: v(1, 'new'), panel: newPanel });
+  await tick();
+  assert.equal(store.published('Results', reimportedDeclared), true, 'the read answers the current publication three times: the old announcement is stale');
   assert.equal(store.published('Results', declared), false);
-  assert.equal(waits.length, 1, 'nothing more to read');
+  assert.equal(waits.length, 2, 'nothing more to read');
   store.newest([v(1, 'new'), v(7, 'old')], true);
-  assert.equal(reads.length, 2, 'the stale announcement heard again starts nothing');
+  assert.equal(reads.length, 3, 'the stale announcement heard again starts nothing');
   // A real publication after it still closes the gate until read.
   store.newest([v(2, 'next'), v(7, 'old')], true);
   assert.equal(store.published('Results', reimportedDeclared), false, 'a newer publication: unknown until read');
-  reads[2].resolve({ ver: v(2, 'next'), panel: oldPanel });
+  reads[3].resolve({ ver: v(2, 'next'), panel: oldPanel });
   await tick();
   assert.equal(store.published('Results', declared), true);
 });
@@ -710,15 +714,41 @@ test('#3341 store: reads that answer a publication nothing announces never make 
   const { store, reads, waits } = schemaStore();
   store.held(v(5), oldPanel);
   store.newest([v(6)], true);
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 4; i++) {
     reads[i].resolve({ ver: v(5), panel: oldPanel });
     await tick();
     waits[i].run();
   }
   assert.equal(store.published('Results', declared), false, 'only the announced 6 decides');
-  reads[3].resolve({ ver: v(6), panel: newPanel });
+  reads[4].resolve({ ver: v(6), panel: newPanel });
   await tick();
   assert.equal(store.published('Results', reimportedDeclared), true);
+});
+
+test('#3341 store: a failed read breaks the run, and a tie on the number is read before it decides', async () => {
+  const { store, reads, waits } = schemaStore();
+  store.held(v(1, 'new'), newPanel);
+  store.newest([v(1, 'new'), v(7, 'old')], true);
+  reads[0].resolve({ ver: v(1, 'new'), panel: newPanel });
+  await tick();
+  waits[0].run();
+  reads[1].reject(new Error('offline'));
+  await tick();
+  waits[1].run();
+  reads[2].resolve({ ver: v(1, 'new'), panel: newPanel });
+  await tick();
+  waits[2].run();
+  reads[3].resolve({ ver: v(1, 'new'), panel: newPanel });
+  await tick();
+  assert.equal(store.published('Results', reimportedDeclared), false, 'two answers since the failure are not yet three');
+  const tie = schemaStore();
+  tie.store.held(v(3, 'aa'), newPanel);
+  tie.store.newest([v(3, 'aa'), v(3, 'zz')], true);
+  assert.equal(tie.store.published('Results', reimportedDeclared), false, 'the other publication of the same number may be the current one');
+  assert.equal(tie.reads.length, 1);
+  tie.reads[0].resolve({ ver: v(3, 'zz'), panel: oldPanel });
+  await tick();
+  assert.equal(tie.store.published('Results', declared), true, 'it was: its panel decides');
 });
 
 test('#3287 store: a read for a publication the page has moved past, or for a production it left, is dropped', async () => {
