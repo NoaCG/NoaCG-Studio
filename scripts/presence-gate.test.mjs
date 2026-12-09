@@ -144,5 +144,56 @@ test('nothing in the app calls Presence around the gate', () => {
   // The one Presence call is livePath.ts's `track`, which only the page gate runs.
   assert.deepEqual(offenders.map(([path, n]) => [path.slice(path.indexOf('src/')), n]), [['src/control/livePath.ts', 1]]);
   const livePath = readFileSync(new URL('../src/control/livePath.ts', import.meta.url), 'utf8');
-  assert.match(livePath, /pagePresenceGate\.request\(gateKey, track\)/);
+  assert.match(livePath, /pagePresenceGate\.request\(gateKey, track, urgent\)/);
+});
+
+test('#3364: an urgent request skips the spacing but never the three calls in any 30 s', () => {
+  const { gate, calls, advance, now } = rig();
+  const t0 = now();
+  const ask = (state, urgent) =>
+    gate.request(
+      'output',
+      () => {
+        calls.push({ at: now(), state });
+        return true;
+      },
+      urgent,
+    );
+  ask('joined');
+  advance(2_000);
+  ask('program', true);
+  assert.equal(calls.at(-1).at - t0, 2_000, 'urgent: at once, inside the interval');
+  advance(1_000);
+  ask('hidden', true);
+  assert.equal(calls.length, 3);
+  // The window is full: a fourth waits until the oldest call is 30 s old.
+  advance(1_000);
+  ask('program again', true);
+  assert.equal(calls.length, 3);
+  advance(30_000);
+  assert.deepEqual(calls.at(-1), { at: t0 + 30_000, state: 'program again' });
+  assert.ok(mostIn30s(calls) <= 3);
+});
+
+test('#3364: an ordinary change made after an urgent one, before it went, stays urgent', () => {
+  const { gate, calls, advance, now } = rig();
+  const t0 = now();
+  const ask = (state, urgent) =>
+    gate.request(
+      'output',
+      () => {
+        calls.push({ at: now(), state });
+        return true;
+      },
+      urgent,
+    );
+  ask('a');
+  ask('b', true);
+  ask('c', true);
+  ask('d', true);
+  // Three in the window: 'd' waits; a later ordinary change rides it, at the window's time, not later.
+  advance(5_000);
+  ask('e');
+  advance(30_000);
+  assert.deepEqual(calls.map((c) => [c.at - t0, c.state]), [[0, 'a'], [0, 'b'], [0, 'c'], [30_000, 'e']]);
 });

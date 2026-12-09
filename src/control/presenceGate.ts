@@ -23,15 +23,26 @@
 // budget. An untrack spends budget exactly like a track: none is sent today, and one added later
 // must be requested here too.
 //
+// URGENT REQUESTS (#3364). The spacing alone made a scene link report an OBS cut up to 10 s late:
+// on a plain cut OBS sends "visible" and then "active", the first went out at once and the second
+// waited out the interval, so the dock read Preview, then Program 10 s later. A request marked
+// urgent (where OBS has the source) skips the spacing and waits only while the page has made
+// PRESENCE_WINDOW_CALLS calls in the last PRESENCE_WINDOW_MS, so the budget is the same three in any
+// 30 s. A later ordinary request for the same key keeps it urgent: it carries the urgent state too.
+//
 // Plain TypeScript with no imports, so scripts/presence-gate.test.mjs runs it in Node.
 
 /** At most one Presence call per this many milliseconds, per page: three in any 30 s. */
 export const PRESENCE_CALL_INTERVAL_MS = 10_000;
 
+/** …and never more than this many in any PRESENCE_WINDOW_MS, urgent requests included. */
+export const PRESENCE_WINDOW_CALLS = 3;
+export const PRESENCE_WINDOW_MS = 30_000;
+
 export interface PresenceGate {
   /** Ask for a Presence call. The newest request per key wins; `call` returns true when it spoke
-   *  to the server, which is what spends the budget. */
-  request(key: string, call: () => boolean): void;
+   *  to the server, which is what spends the budget. `urgent` skips the spacing, not the window. */
+  request(key: string, call: () => boolean, urgent?: boolean): void;
   /** Forget a key's pending request (its channel closed). */
   cancel(key: string): void;
 }
@@ -49,23 +60,34 @@ export function createPresenceGate(
   const setTimer = opts.setTimer ?? ((run: () => void, ms: number) => setTimeout(run, ms));
   const clearTimer = opts.clearTimer ?? ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>));
   // Insertion-ordered, so two channels on one page take turns rather than one starving the other.
-  const pending = new Map<string, () => boolean>();
+  const pending = new Map<string, { call: () => boolean; urgent: boolean }>();
+  /** When each call of the last window went out, oldest first. */
+  let made: number[] = [];
   let lastCallAt = -Infinity;
   let timer: unknown = null;
 
+  /** When a request may go: once the window has room, and for an ordinary one the interval is up. */
+  const dueAt = (urgent: boolean): number => {
+    const t = now();
+    made = made.filter((at) => at > t - PRESENCE_WINDOW_MS);
+    const room = made.length < PRESENCE_WINDOW_CALLS ? -Infinity : made[made.length - PRESENCE_WINDOW_CALLS] + PRESENCE_WINDOW_MS;
+    return urgent ? room : Math.max(room, lastCallAt + interval);
+  };
   const schedule = () => {
     if (timer !== null || pending.size === 0) return;
-    const wait = lastCallAt + interval - now();
+    const wait = Math.min(...[...pending.values()].map((p) => dueAt(p.urgent))) - now();
     if (wait <= 0) fire();
     else timer = setTimer(fire, wait);
   };
   const fire = () => {
     timer = null;
-    // Take requests in turn until one actually calls; a request with nothing to send is free.
-    for (const [key, call] of pending) {
+    // Take the requests that are due in turn until one actually calls; one with nothing to send is free.
+    for (const [key, p] of pending) {
+      if (dueAt(p.urgent) > now()) continue;
       pending.delete(key);
-      if (call()) {
+      if (p.call()) {
         lastCallAt = now();
+        made.push(lastCallAt);
         break;
       }
     }
@@ -73,8 +95,13 @@ export function createPresenceGate(
   };
 
   return {
-    request(key, call) {
-      pending.set(key, call);
+    request(key, call, urgent = false) {
+      pending.set(key, { call, urgent: urgent || !!pending.get(key)?.urgent });
+      // An urgent request may be due before the timer set for an ordinary one.
+      if (timer !== null) {
+        clearTimer(timer);
+        timer = null;
+      }
       schedule();
     },
     cancel(key) {

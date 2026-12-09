@@ -478,6 +478,21 @@ Where each part lives:
   reorder.** With the hold, a press held through a cut lands on the cue it started on, so no press
   is dropped by a cut and the row needs no "dropped" message: the remaining way to lose a press is
   dragging off the button before release, which is a button's ordinary cancel.
+- **OBS position reaches the dock at once (AC-3, #3364).** The real OBS test saw a plain cut
+  (Studio Mode off) reach the dock and the Playout panel about 10 s late, reading Preview on the
+  way. Cause: every Presence call of a page passes one gate (`src/control/presenceGate.ts`), one
+  call per 10 s. On a plain cut OBS sends `visible`, then `active`: the first went out at once
+  ("Preview"), the second waited out the 10 s; a link cut away from soon after its last report
+  waited too. Now a scene link's OBS events are `createObsReport` in `src/output/sceneScope.ts`:
+  a position change is an urgent request that skips the spacing but keeps the gate's three calls
+  in any 30 s, and a lone `visible` waits `OBS_BURST_MS` (150 ms) for the `active` that follows it,
+  so a cut is one report, Program. The walk-through's scene names go in their ordinary turn.
+  Tests: `scripts/obs-scenes.test.mjs` drives OBS's own order on a plain cut and a fade through
+  the real gate; `scripts/presence-gate.test.mjs`. Limit: a link cut to or from more than three
+  times in 30 s reports its newest position when the window allows. The panel's wrong walk-through
+  tick in the same report (Desk "seen" in "Gameplay") was not explained by the code: the link counts
+  another scene name only if it stays on program 5 s after OBS names it, or if OBS names its own
+  scene more than 1 s after activating it. Re-test it in real OBS with the fix.
 - **Header (AC-1)** reads the team from the same team list the page header uses; a team production
   shows "Team" until the list arrives, never "Personal".
 - **Playout panel (AC-10).** With OBS scenes on and at least one scene, each scene row has Copy link

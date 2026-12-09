@@ -86,7 +86,7 @@ import { ENTRANCE_MS, HELD_PER_GRAPHIC, HELD_PER_OUTPUT, afterOutcome, compact, 
 import { epochTag, listed, type HeldEntry, type RunReport } from '../control/runReport';
 import { drawTag, settledStart, withSettled } from './settled';
 import { CATCH_UP_TIMING, readGraphic, stoodStill, wait } from './catchUp';
-import { OBS_ARRIVAL_MS, OBS_SHARED_MS, obsEvent, obsState, sceneParam, scopePayload, type ObsWhere } from './sceneScope';
+import { createObsReport, obsState, sceneParam, scopePayload } from './sceneScope';
 import type { OutputPayload } from '../control/hostedControl';
 import { sceneLinkName, type SceneReport } from '../control/livePath';
 import { TYPED_READER, typedOutputGate, type TypedValues } from '../model/ografTyped';
@@ -301,9 +301,19 @@ async function boot(): Promise<void> {
   // and the other scenes' graphics are megabytes this link never builds.
   if (scene !== null) resolved.output = payload;
   /** Where OBS has this browser source (R8), from its own events; unknown until the first. */
-  let obsWhere: ObsWhere = {};
+  // OBS's events folded, and reported through Presence (./sceneScope.ts `createObsReport`): where
+  // OBS has the source goes out at once, the walk-through's scenes in their turn. `presence` is
+  // joined below, before any listener that feeds this.
+  const obsReport = createObsReport({
+    now: () => Date.now(),
+    touch: (urgent) => presence.touch(urgent),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+    onHeard: (w) => dbg('obs', `${obsState(w) ?? 'unknown'}${w.last !== undefined ? ` · last on program in ${w.last}` : ''}`),
+  });
   /** What the Presence entry says of this scene link (R8). */
   const sceneReport = (id: string): SceneReport => {
+    const obsWhere = obsReport.where();
     const obs = obsState(obsWhere);
     return {
       id: id.slice(0, 80),
@@ -529,31 +539,12 @@ async function boot(): Promise<void> {
   // OBS'S OWN EVENTS (R8; docs/OBS_ON_A_REAL_HOST.md §3): where the browser source is, reported
   // only. Nothing here changes what airs: a scene graphic is drawn settled whether or not it shows.
   if (scene !== null) {
-    // The clock of the walk-through (OS3 M5): one tick per window still open, so a scene counts once
-    // its window has passed; the entry is sent again only when what it says changed.
-    let arrivalTick: ReturnType<typeof setTimeout> | undefined;
-    let sharedTick: ReturnType<typeof setTimeout> | undefined;
-    const heard = (event: Parameters<typeof obsEvent>[1]) => {
-      const said = JSON.stringify(sceneReport(scene));
-      obsWhere = obsEvent(obsWhere, event, Date.now());
-      dbg('obs', `${obsState(obsWhere) ?? 'unknown'}${obsWhere.last !== undefined ? ` · last on program in ${obsWhere.last}` : ''}`);
-      if (JSON.stringify(sceneReport(scene)) !== said) presence.touch();
-      if (event.type === 'tick') return;
-      if (obsWhere.arriving !== undefined) {
-        clearTimeout(arrivalTick);
-        arrivalTick = setTimeout(() => heard({ type: 'tick' }), OBS_ARRIVAL_MS + 50);
-      }
-      if (obsWhere.pending) {
-        clearTimeout(sharedTick);
-        sharedTick = setTimeout(() => heard({ type: 'tick' }), OBS_SHARED_MS + 50);
-      }
-    };
     const detail = (e: Event) => ((e as CustomEvent).detail ?? {}) as { visible?: unknown; active?: unknown; name?: unknown };
-    window.addEventListener('obsSourceVisibleChanged', (e) => heard({ type: 'visible', on: detail(e).visible === true }));
-    window.addEventListener('obsSourceActiveChanged', (e) => heard({ type: 'active', on: detail(e).active === true }));
+    window.addEventListener('obsSourceVisibleChanged', (e) => obsReport.heard({ type: 'visible', on: detail(e).visible === true }));
+    window.addEventListener('obsSourceActiveChanged', (e) => obsReport.heard({ type: 'active', on: detail(e).active === true }));
     window.addEventListener('obsSceneChanged', (e) => {
       const name = detail(e).name;
-      if (typeof name === 'string') heard({ type: 'scene', name });
+      if (typeof name === 'string') obsReport.heard({ type: 'scene', name });
     });
   }
   /** For specs: what the entry says at every touch, the moment it can go out (G2 section 4a). A
@@ -561,10 +552,10 @@ async function boot(): Promise<void> {
   const told: { p: number; w?: string | 0 }[] = [];
   if (import.meta.env.DEV || (typeof __NOACG_E2E__ === 'boolean' && __NOACG_E2E__)) {
     const touch = presence.touch;
-    presence.touch = () => {
+    presence.touch = (urgent?: boolean) => {
       const run = entry().ready?.run;
       if (run && told.length < 5_000) told.push({ p: run.p, w: run.w });
-      touch();
+      touch(urgent);
     };
   }
   // For specs and for whoever opens the console on a playout box.
