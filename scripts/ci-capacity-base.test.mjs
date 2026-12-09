@@ -22,7 +22,7 @@ function step(name) {
   const start = workflow.indexOf(`- name: ${name}\n`);
   assert.ok(start >= 0, `ci.yml has the step "${name}"`);
   const rest = workflow.slice(start + 1);
-  const end = rest.search(/\n {6}- (name|uses):|\n {2}\S/);
+  const end = rest.search(/\n {6}- |\n {2}\S/);
   return end < 0 ? rest : rest.slice(0, end);
 }
 
@@ -49,7 +49,7 @@ test('each capacity step reads the merge group base from the event and never the
 test('on a stale pull request, the steps price only what the pull request changes', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'capacity-base-'));
   try {
-    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' } });
     const put = (f, text) => { mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); writeFileSync(path.join(root, f), text); };
     for (const f of ['scripts/growth-ceilings.json', 'scripts/e2e-durations.mjs', 'scripts/configured-shards.mjs']) {
       mkdirSync(path.join(root, 'scripts'), { recursive: true });
