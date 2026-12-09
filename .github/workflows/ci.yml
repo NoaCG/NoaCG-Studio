@@ -279,9 +279,6 @@ jobs:
       quarantined: ${{ steps.plan.outputs.quarantined }}
       # Whether the `guided-mod` job below runs: 'true' or 'false'.
       guidedMod: ${{ steps.guided.outputs.run }}
-      # The diff base the plan measured from (empty on main and on a dispatch with none), so the
-      # report job can measure the same change's spec files against the capacity line.
-      base: ${{ steps.plan.outputs.base }}
       # The capacity line's verdict on this change, estimated before the shards run: 'ok', 'warn'
       # or 'refuse' (scripts/e2e-capacity.mjs; docs/work-specs/e2e-suite-budget/spec.md).
       capacity: ${{ steps.capacity.outputs.capacity }}
@@ -647,12 +644,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: node scripts/growth-report.mjs fetch --out "$RUNNER_TEMP/growth-report.json" || true
+      # The capacity line prices only this change's own cost. On a pull request that is the diff
+      # from HEAD^1, the main this run's merge ref was built on, as in the E2E protection check:
+      # the plan's base is the event's recorded base sha, which can be older, and pricing from it
+      # charged jobs and specs that main gained since to the pull request (#2450). The plan keeps
+      # that older base for test selection, where a wider diff only selects more.
       - name: E2E capacity line (estimate)
         id: capacity
         if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
         env:
-          BASE: ${{ steps.plan.outputs.base }}
-        run: node scripts/e2e-capacity.mjs --changed "${BASE:-}" --growth "$RUNNER_TEMP/growth-report.json" --github-output --summary "$GITHUB_STEP_SUMMARY"
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+        run: node scripts/e2e-capacity.mjs --changed "${MERGE_GROUP_BASE:-HEAD^1}" --growth "$RUNNER_TEMP/growth-report.json" --github-output --summary "$GITHUB_STEP_SUMMARY"
 
   e2e:
     name: E2E ${{ matrix.shardIndex }}/${{ matrix.shardTotal }} (${{ needs.plan.outputs.mode }})
@@ -1230,7 +1232,7 @@ jobs:
       # shard was green into a red main that held the landing queue until a person re-ran it.
       # Hence the retry. The checkout is the whole tree with history since 2026-10-12: the
       # capacity summary below reads the spec headers and the durations table, and diffs this
-      # change against the plan's base.
+      # change against the main it was merged onto.
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
@@ -1285,7 +1287,8 @@ jobs:
         env:
           PLAYWRIGHT_VERSION: ${{ steps.playwright-version.outputs.version }}
           PLAYWRIGHT_JSON_OUTPUT_FILE: merged-report.json
-          BASE: ${{ needs.plan.outputs.base }}
+          # The same base as the estimate: HEAD^1 on a pull request, the queue's base in a group.
+          MERGE_GROUP_BASE: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
           RUN_ID: ${{ github.run_id }}
         run: |
@@ -1293,7 +1296,7 @@ jobs:
           npx --yes "@playwright/test@${PLAYWRIGHT_VERSION}" merge-reports --reporter=json ./all-blob-reports > /dev/null || { echo "::notice title=E2E capacity::no merged JSON report - skipping the measured line"; exit 0; }
           RUNNER_MIN="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/jobs?per_page=100" --jq '[.jobs[] | select(.completed_at != null and .started_at != null) | ((.completed_at | fromdate) - (.started_at | fromdate)) / 60] | add // 0' 2>/dev/null | paste -sd+ - | bc 2>/dev/null || true)"
           WALL_MIN="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}" --jq '(now - (.created_at | fromdate)) / 60' 2>/dev/null || true)"
-          node scripts/e2e-capacity.mjs --changed "${BASE:-}" --report merged-report.json ${RUNNER_MIN:+--runner-minutes "$RUNNER_MIN"} ${WALL_MIN:+--wall-minutes "$WALL_MIN"} --summary "$GITHUB_STEP_SUMMARY" || true
+          node scripts/e2e-capacity.mjs --changed "${MERGE_GROUP_BASE:-HEAD^1}" --report merged-report.json ${RUNNER_MIN:+--runner-minutes "$RUNNER_MIN"} ${WALL_MIN:+--wall-minutes "$WALL_MIN"} --summary "$GITHUB_STEP_SUMMARY" || true
 
   # THE SELECTED CONFIGURED CHECK (cicd-improvement ci06). The configured specs this change selects
   # (the plan's `configured` outputs: each spec's `covers:` header, an edited spec itself, the specs
