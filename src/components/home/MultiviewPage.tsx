@@ -132,8 +132,12 @@ export default function MultiviewPage({ id }: { id: string }) {
         out = r.out;
         return { ...parts, air: r.air };
       });
-      if (to) to(out);
-      else view.current?.apply(out);
+      if (to) {
+        to(out);
+        return [];
+      }
+      // The graphics no card's stage took (`deliverItems`).
+      return view.current?.apply(out) ?? [];
     },
     [session],
   );
@@ -167,6 +171,12 @@ export default function MultiviewPage({ id }: { id: string }) {
       setOutput(r.output);
       setResolved(true);
     },
+    // No published production by this link (unpublished since this browser last synced): say so
+    // rather than reading for good.
+    unresolved: () => {
+      setOutput(null);
+      setResolved(true);
+    },
     recovered: (r) => {
       for (const [graphic, report] of Object.entries(r.live)) {
         if (report && typeof report === 'object' && 'state' in report) notePose(graphic, (report.state as { groups?: Record<string, string> } | null) ?? null);
@@ -187,8 +197,7 @@ export default function MultiviewPage({ id }: { id: string }) {
     follow: (s) => setFollowing(s.status === 'SUBSCRIBED'),
     commandStatus: nothing,
     hear: (items) => {
-      poses.aired(items.map((item) => item.graphic));
-      fold((a, s, now) => claimAndApply(a, items, session.applied, s, now));
+      poses.missed(fold((a, s, now) => claimAndApply(a, items, session.applied, s, now)));
     },
     machineState: (graphic, state) => notePose(graphic, (state as { groups?: Record<string, string> } | null) ?? null),
     refreshData: nothing,

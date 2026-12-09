@@ -165,35 +165,56 @@ export function routeItems<T extends { graphic: string }>(cards: readonly { id: 
   return out;
 }
 
+/** Hands each card's commands to its stage (`routeItems`), where the card has one, and names the
+ *  graphics whose commands no stage took: those are the poses a later rebuild may not snap to. */
+export function deliverItems<T extends { graphic: string }>(
+  cards: readonly { id: string; drawn: readonly string[] }[],
+  items: readonly T[],
+  stageOf: (cardId: string) => { apply: (items: T[]) => void } | undefined,
+): string[] {
+  const routed = new Set<string>();
+  const took = new Set<string>();
+  for (const [id, mine] of routeItems(cards, items)) {
+    for (const item of mine) routed.add(item.graphic);
+    const stage = stageOf(id);
+    if (!stage) continue;
+    stage.apply(mine);
+    for (const item of mine) took.add(item.graphic);
+  }
+  return [...routed].filter((graphic) => !took.has(graphic));
+}
+
 /**
  * WHICH REPORTED POSES A CARD'S NEW STAGE MAY SNAP TO. A card out of view has no stage, so a command
  * for its graphics reaches no renderer there, and the pose its last stage reported is the picture
  * from before that command (a graphic taken while its card was scrolled away would come back drawn
- * out). Each report and each command is ordered on one counter; a pose reported before the graphic's
- * latest command is dropped, and the rebuild plays the graphic in from the current state instead.
+ * out). Each report and each such command is ordered on one counter; a pose reported before the
+ * graphic's latest missed command is dropped, and the rebuild plays the graphic in from the current
+ * state instead. A command a stage took needs no mark: a renderer reports only a pose that changed,
+ * so after an Update that moves nothing the last report is still the current one.
  */
 export interface PoseClock {
   /** A renderer said where this graphic stands. */
   reported: (graphic: string) => void;
-  /** A command for these graphics reached the monitors. */
-  aired: (graphics: Iterable<string>) => void;
-  /** The poses reported since each graphic's latest command. */
+  /** Commands for these graphics reached no stage (`deliverItems`). */
+  missed: (graphics: Iterable<string>) => void;
+  /** The poses reported since each graphic's latest missed command. */
   fresh: <T>(states: Readonly<Record<string, T>>) => Record<string, T>;
 }
 
 export function poseClock(): PoseClock {
   let tick = 0;
   const reportedAt = new Map<string, number>();
-  const airedAt = new Map<string, number>();
+  const missedAt = new Map<string, number>();
   return {
     reported: (graphic) => void reportedAt.set(graphic, ++tick),
-    aired: (graphics) => {
-      for (const graphic of graphics) airedAt.set(graphic, ++tick);
+    missed: (graphics) => {
+      for (const graphic of graphics) missedAt.set(graphic, ++tick);
     },
     fresh: (states) => {
       const out: Record<string, (typeof states)[string]> = {};
       for (const [graphic, state] of Object.entries(states)) {
-        if ((reportedAt.get(graphic) ?? 0) >= (airedAt.get(graphic) ?? 0)) out[graphic] = state;
+        if ((reportedAt.get(graphic) ?? 0) >= (missedAt.get(graphic) ?? 0)) out[graphic] = state;
       }
       return out;
     },

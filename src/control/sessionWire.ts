@@ -218,6 +218,8 @@ export interface SessionWirePage {
   starting: () => void;
   /** The resolve answered: its heartbeat, published version, fast events and readers. */
   resolved: (resolved: ResolvedControlShow) => void;
+  /** The resolve answered that no published production has this slug for this account. */
+  unresolved?: () => void;
   /** The seed is done: what air holds is known here, and each graphic's reported machine state. */
   recovered: (resolved: ResolvedControlShow) => void;
   /** The rundown's cues, for a live layer no renderer has reported. */
@@ -304,7 +306,10 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     if (!live()) return;
     page().resolveWaiting(false);
     const resolved = answer.ok ? answer.value : null;
-    if (!resolved) return;
+    if (!resolved) {
+      page().unresolved?.();
+      return;
+    }
     // Before any await from the answer: a press that waited for it resumes on a timer task
     // (./hostedControl.ts `roadDecided`), after this, and is held.
     // A press it held that went unanswered asks whether its row is after the resolve (#3182): one

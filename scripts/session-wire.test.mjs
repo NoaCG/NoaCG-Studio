@@ -143,6 +143,7 @@ function fakePage(extra = {}) {
     resolveWaiting: (w) => said.push(`waiting ${w}`),
     starting: () => said.push('starting'),
     resolved: (r) => said.push(`resolved ${r.id}`),
+    unresolved: () => said.push('unresolved'),
     recovered: (r) => said.push(`recovered ${Object.keys(r.live).join(',')}`),
     cues: () => [{ id: 'c1', values: { f0: 'STORED' } }],
     clocks: () => ({ clocks: new Map(), pairs: new Map() }),
@@ -914,6 +915,8 @@ test('a production that is no longer published (a null answer) seeds nothing and
   await flush();
   assert.deepEqual(wire.calls, ['resolve ctl-1']);
   assert.equal(session.air.get().bootLive, null);
+  // The page hears that the answer was no, so a watcher's tab stops saying it is reading (AC-6).
+  assert.ok(page.said.includes('unresolved'), page.said.join(' | '));
   stop();
 });
 

@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { multiviewMode, multiviewCards, cardWords, onWords, routeItems, poseClock, PROGRAM_CARD } = await import('../src/control/multiview.ts');
+const { multiviewMode, multiviewCards, cardWords, onWords, routeItems, deliverItems, poseClock, PROGRAM_CARD } = await import('../src/control/multiview.ts');
 
 const scene = (id, graphics, name = id) => ({ id, name, graphics });
 const base = {
@@ -134,11 +134,35 @@ test('AC-5: a card rebuilt after a command it never drew does not snap to the po
   // Both reported, then Hand taken while its card had no stage.
   poses.reported('Hand');
   poses.reported('Score');
-  poses.aired(['Hand']);
+  poses.missed(['Hand']);
   assert.deepEqual(poses.fresh(states), { Score: states.Score });
   // Its renderer answers after the command: the pose is the current one again.
   poses.reported('Hand');
   assert.deepEqual(poses.fresh(states), states);
   // A graphic no renderer reported and no command reached keeps what it has (the boot's reports).
   assert.deepEqual(poseClock().fresh(states), states);
+});
+
+test('AC-5: only a command no card\'s stage took drops a pose; an Update a drawn card took keeps it', () => {
+  const cards = [
+    { id: 'a', drawn: ['Hand', 'Both'] },
+    { id: 'b', drawn: ['Score', 'Both'] },
+  ];
+  const got = [];
+  // Card a is in view (has a stage), card b is scrolled away.
+  const stageOf = (id) => (id === 'a' ? { apply: (items) => got.push(...items.map((i) => `${i.graphic}:${i.msg.t}`)) } : undefined);
+  const items = [
+    { graphic: 'Hand', msg: { t: 'update', data: { f0: 'new' } } },
+    { graphic: 'Score', msg: { t: 'play' } },
+    { graphic: 'Both', msg: { t: 'next' } },
+  ];
+  // Hand's Update reached its stage, and Both reached card a's: only Score, drawn by b alone, missed.
+  assert.deepEqual(deliverItems(cards, items, stageOf), ['Score']);
+  assert.deepEqual(got, ['Hand:update', 'Both:next']);
+  // So Hand's pose, which an Update that moved nothing never re-reports, is still the one to snap to.
+  const poses = poseClock();
+  const states = { Hand: { groups: { main: 'step3' } }, Score: { groups: { main: 'out' } }, Both: { groups: { main: 'in' } } };
+  for (const graphic of Object.keys(states)) poses.reported(graphic);
+  poses.missed(deliverItems(cards, items, stageOf));
+  assert.deepEqual(poses.fresh(states), { Hand: states.Hand, Both: states.Both });
 });

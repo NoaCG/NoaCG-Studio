@@ -1677,17 +1677,20 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         out = run.out;
         return { ...parts, air: run.air };
       });
-      if (to) return to(out);
+      if (to) {
+        to(out);
+        return [];
+      }
       // PROGRAM, or in its place the multiview's cards (obs-scene-operations AC-5): one is mounted.
+      // The answer is the graphics no card's stage took (`deliverItems`).
       programRef.current?.apply(out);
-      multiviewRef.current?.apply(out);
+      return multiviewRef.current?.apply(out) ?? [];
     },
     [session, clockSpecsOf],
   );
   const applyProgram = useCallback(
     (items: ReplayItem[], remember = false) => {
-      poses.aired(items.map((item) => item.graphic));
-      foldProgram((air, specs, now) => programItems(remember ? rememberAired(air, items) : air, items, specs, now));
+      poses.missed(foldProgram((air, specs, now) => programItems(remember ? rememberAired(air, items) : air, items, specs, now)));
     },
     [foldProgram, poses],
   );
@@ -1714,8 +1717,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    */
   const applyCommand = useCallback(
     (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => {
-      poses.aired(items.map((item) => item.graphic));
-      foldProgram((air, specs, now) => claimAndApply(air, items, session.applied, specs, now));
+      poses.missed(foldProgram((air, specs, now) => claimAndApply(air, items, session.applied, specs, now)));
     },
     [session, foldProgram, poses],
   );

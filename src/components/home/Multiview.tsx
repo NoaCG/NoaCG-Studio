@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ControlSendItem, OutputPayload } from '../../control/hostedControl';
-import { cardWords, onWords, routeItems, type MultiviewCard } from '../../control/multiview';
+import { cardWords, deliverItems, onWords, type MultiviewCard } from '../../control/multiview';
 import { obsWords } from '../../control/obsSceneRows';
 import { scopePayload } from '../../output/sceneScope';
 import type { Resolution } from '../../model/types';
@@ -19,8 +19,9 @@ import PayloadStage, { type PayloadStageHandle } from './PayloadStage';
  * a cut, so a card is never remounted by one.
  */
 export interface MultiviewHandle {
-  /** Commands as the output applies them, to every card drawing their graphic. */
-  apply(items: ControlSendItem[]): void;
+  /** Commands as the output applies them, to every card drawing their graphic. Answers the graphics
+   *  whose commands reached no card's stage (every card drawing them out of view). */
+  apply(items: ControlSendItem[]): string[];
   /** Commands for one card only: its own rebuild. */
   applyTo(cardId: string, items: ControlSendItem[]): void;
 }
@@ -191,7 +192,7 @@ const Multiview = forwardRef<
     ref,
     () => ({
       apply(items) {
-        for (const [id, mine] of routeItems(cardsRef.current, items)) stages.current.get(id)?.apply(mine);
+        return deliverItems(cardsRef.current, items, (id) => stages.current.get(id));
       },
       applyTo(cardId, items) {
         stages.current.get(cardId)?.apply(items);

@@ -552,8 +552,10 @@ Where each part lives:
 - **Out of view.** A card's stage exists only while the card is in view (IntersectionObserver).
   A new stage asks the host to rebuild its graphics from air (`restoreItems`, which snaps to a
   reported pose rather than replaying an entrance; with no output's report yet it plays the
-  entrance, as PROGRAM's rebuild does). A pose reported before the graphic's latest command is not
-  used (`poseClock`): a graphic taken while its card was out of view came back drawn out. On a
+  entrance, as PROGRAM's rebuild does). A pose reported before a command that reached no card's
+  stage is not used (`deliverItems`, `poseClock`): a graphic taken while its card was out of view
+  came back drawn out. A command a stage took marks nothing, since a renderer reports only a pose
+  that changed (an Update that moves nothing would otherwise lose a good pose). On a
   published page a card waits for the boot's own rebuild, so no card is rebuilt twice.
 - **The tab (AC-6).** `src/components/home/MultiviewPage.tsx` at `#/multiview/<id>`. It draws the
   published payload from the resolve, not the local show. It follows on the session wire with
@@ -562,7 +564,9 @@ Where each part lives:
   (`joinLivePresence` with no `entry`, `useLivePresence(..., listenOnly)`). It binds no keys, holds
   no panel or Companion lease and has no publish path. Signed out it shows the sign-in prompt;
   an account that cannot open the production gets "You cannot open this production."; an
-  unpublished production "Publish this production to watch it here."
+  unpublished production "Publish this production to watch it here.", and one the server says is
+  not published (a null resolve, the wire's `unresolved`) "This production has no published output
+  yet."
 - **Links (AC-10).** The Playout panel's Multiview row (Open, Copy) under the Live dock row, and a
   Multiview block in Playout settings' OBS scenes section (`multiviewLink`).
 - **Cost switch.** `MEASURE_GRID_OFF` in `ProductionPage.tsx`, read only in a dev or e2e build from
@@ -637,4 +641,6 @@ For phase 3:
   attempts of one run (hosted-latency run 48375805600), with the tab opening as the publish's join
   was sent. It has not come back in 10 attempts since, two with the sign-in check delayed. If it
   does, the debug lines of commit e34fd45a6 (the wire's start, stop and answer on the tab) are the
-  place to start.
+  place to start. A null answer was one way to get there and now shows "This production has no
+  published output yet." instead; if that text is what a recurrence shows, the resolve ran before
+  the publish was readable.
