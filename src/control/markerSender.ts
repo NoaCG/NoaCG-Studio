@@ -89,8 +89,10 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
       // Bounded: the oldest go first, as with every remembered id (commandRoads.ts).
       for (const oid of unanswered.keys()) if (unanswered.size > 256) unanswered.delete(oid);
     },
-    /** Rows heard back: one of a press that got no answer landed after all. */
-    heardLate(items: readonly { graphic: string; msg: { t: string } }[]): void {
+    /** Rows heard back: one of a press that got no answer landed after all. Returns those that
+     *  landed, newer than every press of this sender known to have landed on their graphic. */
+    heardLate(items: readonly { graphic: string; msg: { t: string } }[]): MarkerSent[] {
+      const late: MarkerSent[] = [];
       for (const item of items) {
         const oid = oidOf(item.msg);
         const u = oid ? unanswered.get(oid) : undefined;
@@ -104,7 +106,9 @@ export function createMarkerSender(deps: MarkerSenderDeps) {
         markers = landedLate(markers, u.graphic, u.n, u.cue);
         // A newer press still out decides with its own answer, and puts this one back if it fails.
         if (!markers[u.graphic]?.out.some((p) => p.n > u.n)) deps.mark(u.graphic, u.cue);
+        late.push(u);
       }
+      return late;
     },
     /**
      * The rows the page still applies: all but this sender's own cue markers, which its answers

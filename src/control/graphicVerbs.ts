@@ -223,7 +223,7 @@ export interface GraphicPage {
   typedAiring?: (graphic: string) => boolean;
   /** The layer now airs this cue with this selection (none drops what it followed), captured at the
    *  press: `landed` when its send is answered, `undo` when it failed. */
-  selectionAired: (graphic: string, cueId: string, take: SelectionTake, moves?: boolean) => { landed: () => void; undo: (failed?: SendFailure) => void };
+  selectionAired: (graphic: string, cueId: string, take: SelectionTake, moves?: boolean) => { landed: () => void; undo: (failed?: SendFailure) => void; late?: () => void };
   /** A send was refused because another screen changed these graphics (control/selectionAir.ts
    *  `staleSelection`). */
   selectionStale: (graphics: readonly string[]) => void;
@@ -491,12 +491,19 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     },
     mintOid: io.mintOid,
   });
+  /** Per marker id, what a Take that got no answer does when its row is heard (`heard`). */
+  const lateTakes = new Map<string, () => void>();
   const heard = <T extends { graphic: string; msg: { t: string } }>(items: readonly T[], applied?: (msg: unknown) => boolean): T[] => {
     // Before any of them: the page applies them all after this returns; what they take past is
     // the rule's (livePress.ts `hear`), and what they leave on air's record is booked as accounted
     // only once the markers below have moved.
     const commit = rule.hear(items, applied);
-    markers.heardLate(items);
+    // A Take that got no answer and is heard now committed after all: its live candidate is the
+    // one on air, so the layer follows it again (#1714).
+    for (const m of markers.heardLate(items)) {
+      lateTakes.get(m.oid)?.();
+      lateTakes.delete(m.oid);
+    }
     commit();
     // This sender's own markers are its answers' to write (markerSender.ts `withoutOwn`).
     const rest = markers.withoutOwn(items, applied, (graphic, cue) => {
@@ -533,6 +540,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
   /** `moved`: the figures a live event moves on its graphic, which its payload may not carry. */
   /** `stillSending`: called when a batch of the send is still going as the old 4 s window ends. */
   /** `pressedAt`: when the press was made, for a verb that waited before sending (`takeSent`). */
+  /** `late`: a marker of this send that got no answer, on that graphic, was heard committed. */
   const sendWith = async (
     p: VerbSender,
     batches: ControlSendItem[][],
@@ -541,6 +549,7 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     moved?: Record<string, string>,
     stillSending?: () => void,
     pressedAt?: number,
+    late?: (graphic: string) => void,
   ): Promise<Sent> => {
     // This send's place among this page's presses: its debt and its landing are judged by it.
     const order = (sendOrder += 1);
@@ -685,6 +694,11 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
       const skipped = io.verbsSkipped(e);
       // With no answer, the failed batch's marker may still commit: its row heard later lands it.
       markers.failed(pressed, landed, skipped, uncertain && !stale);
+      if (late && uncertain && !stale) {
+        for (const m of pressed) if (m.batch === landed) lateTakes.set(m.oid, () => late(m.graphic));
+        // Bounded as the sender's own unanswered presses are (markerSender.ts `failed`).
+        for (const oid of lateTakes.keys()) if (lateTakes.size > 256) lateTakes.delete(oid);
+      }
       settle((graphic, batch) => batch < landed && !skipped.includes(graphic));
       // Owed only while a debt is: a press that never left, or one a later press already paid,
       // leaves nothing a row could ever clear (#2655).
@@ -822,7 +836,8 @@ export function createGraphicVerbs(session: PlayoutSession, io: GraphicVerbIo, p
     if (peers.length > 0) place = undefined;
     const captured = [{ g: graphic, c: p.selectionAired(graphic, cue.id, selection, true) }, ...peers.map((g) => ({ g, c: p.selectionAired(g, '', { status: 'none' }, true) }))];
     const take = takeCueItems({ id: cue.id, graphic, values, ...envelope, ...(appearance ? { appearance } : {}), ...(place ? { place } : {}), ...(direct ? { direct: true, auto: cue.auto ? markerAuto({ auto: cue.auto, next: null }) : null } : {}) });
-    const sending = sendWith(s, withPeersOff(peers, take), label, false, undefined, undefined, waited ? pressedAt : undefined);
+    const lateTake = (g: string) => captured.find((x) => x.g === g)?.c.late?.();
+    const sending = sendWith(s, withPeersOff(peers, take), label, false, undefined, undefined, waited ? pressedAt : undefined, lateTake);
     if (waited) {
       takesOut.set(graphic, (takesOut.get(graphic) ?? 0) + 1);
       void sending.finally(() => {
