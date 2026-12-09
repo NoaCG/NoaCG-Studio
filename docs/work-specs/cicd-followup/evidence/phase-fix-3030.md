@@ -58,7 +58,12 @@ reads it. It is composed from a current head, else `output` (0133; 0134 dropped 
 
 - **W1** The W4 describe turns `partial_writes` on in `beforeEach`, beside `production_copies`,
   and off in `afterEach`. Its tests then see automatic publishes again, and every assertion they
-  made stays. Source: 0135; #2670 step 4; #3030 comments of 2026-12-07.
+  made stays. Outside W4 the switch stays off, so the earlier describes, which write and read
+  `output` directly (whole publishes), still read the current publication. Source: 0135; #2670
+  step 4; #3030 comments of 2026-12-07.
+- **W2** A switch change is seen by an open page only on open or at its next 30 s read
+  (`src/components/home/useAutoPublish.ts`, `src/backend/partialWrites.ts`), so every switch change
+  inside a test is followed by a reload before the next step depends on it.
 
 **Automatic publishing goes only in parts (0135, #3040)**
 
@@ -67,29 +72,41 @@ reads it. It is composed from a current head, else `output` (0133; 0134 dropped 
   failing `PATCH control_shows`, which an automatic publish no longer sends. The existing
   assertions stay: "Updating outputs", then "Saved, not on the outputs", the save kept, nothing
   new served, `published_rev` below `rev`, and the next page opened publishes it. Added: no
-  `control_shows` write (PATCH or POST) from the failing page, and the next page's publish goes
-  through `control_publish_parts` with no `control_shows` write. Source: #3040 check 2 (comment on
-  #3030).
+  `control_shows` PATCH or POST whose body carries `output` from the failing page, and the next
+  page's publish goes through `control_publish_parts` with no such write. A write without `output`
+  (the revision-only update, `src/control/publishRevision.ts`; the published sources) stays
+  allowed: the product rule is that an automatic publish never writes the whole `output`. Source:
+  #3040 check 2 (comment on #3030); 0135; `publishRevision.ts` "ONLY IN PARTS".
 - **A2** "two publishers finishing in reverse order": the publish held on the wire is the first
   page's `control_publish_parts` call, for the same reason. Every assertion stays. Source: 0135.
 - **A3** New test, "with only automatic updates on, a save waits for Publish changes; with parts
-  on, it is published in parts". With `auto_publish` on and `partial_writes` off: an edit is
-  saved (`documents.rev` moves), the panel offers Publish changes (`panel-publish-changes`), and
-  no `control_shows` write and no `control_publish_parts` call follows within
-  `OTHERS_GRACE_MS` + 5 s (25 s). That window is the longest an active publisher waits before it
-  publishes a known save (`src/control/autoPublish.ts`), so a publisher that wrongly runs
-  publishes inside it. `published_rev` stays. Then `partial_writes` on and a reload: the save is
-  published through `control_publish_parts` with no `control_shows` write, and the served
-  publication carries it. Source: #3040 check 1 (comment on #3030); 0135.
+  on, it is published in parts". With `auto_publish` on and `partial_writes` off, the page
+  reloaded: an edit is saved (`documents.rev` moves) and the panel offers Publish changes
+  (`panel-publish-changes`). For `RED_AFTER_MS` + 5 s (25 s) after the save: `production-status`
+  never reads "Updating outputs" or "Saved, not on the outputs", and no `control_publish_parts`
+  call and no `control_shows` write carrying `output` is made. `published_rev` stays. The window
+  is the longest a wrongly running publisher can go before its status line shows it: this page's
+  own save starts a publish at once (`autoPublish.ts`, `saved()` runs it), which reads "Updating
+  outputs", and a publisher that cannot publish reads red after its second transient failure (2 s
+  + 4 s) or after `RED_AFTER_MS` (20 s). The status line tells the modes apart; Publish changes
+  alone does not (it shows while any save is unpublished). Then `partial_writes` on and a reload:
+  the save is published through `control_publish_parts` with no `control_shows` write carrying
+  `output`, and the served publication carries it. Source: #3040 check 1 (comment on #3030); 0135;
+  `src/control/autoPublish.ts`.
 - **A4** W5's cold-reload whole path (#2532): an automatic publish no longer falls back to whole,
-  so the whole path is a Publish changes press with automatic updates off and
-  `control_publish_parts` answering 503. A press still falls back
+  so the whole path is a Publish changes press with automatic updates off (`setAuto(false)`, then
+  the cold reload) and `control_publish_parts` answering 503. A press still falls back
   (`src/control/hostedControl.ts`, `publishControlShow`; #3040: "a press is unchanged"). The
-  assertion stays: every stored box is kept. Added: the press wrote `control_shows` whole.
-  Automatic updates go back on before the next step. Source: #3040; G4 section 4.
+  assertion stays: every stored box is kept. Added: the press wrote `control_shows` whole (a
+  write carrying `output`). Automatic updates go back on (`setAuto(true)`, then the next cold
+  reload) before the next step. Source: #3040; G4 section 4.
 
 **The stale-head check (W5, was "output recomposed from the parts")**
 
+- **H0** The old page's whole write is built from the served publication, with `n` one above the
+  served `n`, as S5 builds the teammate's. Built from `output`, which since 0134 holds the S5
+  teammate write, it would roll back the cues under an `n` the head already holds: a state the
+  product never produces. Source: 0134; #3030 body; `/so` finding 4 on a582d05.
 - **H1** After an old page's whole write, the served publication is that write: its `n` and the
   marker it added. A head whose stamp is not `published_ver` is never served. Source: G4 R14; 0134
   header.
@@ -100,17 +117,32 @@ reads it. It is composed from a current head, else `output` (0133; 0134 dropped 
   writes the head only and no longer recomposes `output`. This replaces "output recomposed from the
   parts", which 0134 removed on purpose. It is not dropped. G4 R11 ("after any publish `output`
   is the whole inline payload of `published_ver`") describes the design before 0134. Source: 0134
-  header; #2670 step 3; #3030 body.
+  header; #2670 step 3; #3030 body. G4.md lines 495, 545 and 710 still say otherwise. They are
+  corrected in this PR to the 0134 rule, so nobody rebuilds the old assertion.
 
 ## Regression proof (planned)
 
-Each mutation is a temporary source patch, reverted before commit. The updated spec must fail on
-each:
+Each mutation is a temporary patch, reverted before commit. The updated spec must fail on each:
 
-1. Automatic publishing falls back to a whole write (`publishControlShow` writes whole when parts
-   fail during an automatic publish): A1 fails on the `control_shows` write.
-2. The publisher runs with `partial_writes` off (`automaticUpdatesOn` ignores the parts switch):
-   A3 fails on the `control_publish_parts` call or `control_shows` write inside the window.
-3. A reader takes stale `output`: on the local stack only, `control_head_current` is replaced for
-   the run so that it answers false, and readers serve `output`. S1 and H2 must fail. The
+1. **Automatic publishing falls back to a whole write.** `src/control/publishRevision.ts`, at
+   `if (got.kind === 'fallback')`, drops `if (!force) return transient` and falls through to the
+   whole write. A1 must fail on a `control_shows` write carrying `output`.
+2. **The publisher runs with `partial_writes` off.** `automaticUpdatesOn` (`src/control/autoPublish.ts`)
+   ignores the parts switch, and the guard `if (!inParts && !force) return transient` in
+   `publishRevision.ts` is removed, so it publishes whole. A3 must fail on the status line or on a
+   write carrying `output`. (The first half alone fails only on the status line: the guard stops
+   any write. Both are run.)
+3. **A reader takes stale `output`.** On the local stack only, `control_head_current` is replaced
+   for the run so that it answers false, and readers serve `output`. S1 and H2 must fail. The
    function is put back from 0134 afterwards.
+4. **The page reads stale `output`** (optional, for S4). `readPublishedOutput`
+   (`src/control/publishedRead.ts`) returns `output` while the head is current. Recorded as caught
+   or not caught; S4 is not claimed proven unless it is.
+
+## Rules review
+
+- `/so` Rules-first on a582d05 (session_017SdbwMKwQfF69A2u7yspsa): AGREE WITH CORRECTIONS, grade
+  B. Seven findings, all adopted above: mutation 1 retargeted to `publishRevision.ts`; A3 gets the
+  status-line assertion and its window restated from `RED_AFTER_MS`; H0 added; A1 and A3 narrowed
+  to writes carrying `output`; W2 (a reload after each switch change); W1 states that the switch
+  stays off outside W4; G4.md corrected in this PR.
