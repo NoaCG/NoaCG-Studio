@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // gate: workflow ci.yml
-// guards: scripts/e2e-durations.json, scripts/growth-ceilings.json, e2e/**, docs/work-specs/**/spec.md, .github/workflows/**
+// guards: scripts/e2e-durations.json, scripts/growth-ceilings.json, e2e/**, docs/work-specs/**/spec.md, .github/workflows/**, scripts/configured-shards.mjs
 // THE CAPACITY LINE - how much of the full E2E run's envelope the suite uses, and whether THIS
 // change may add to it (docs/work-specs/e2e-suite-budget/spec.md, decisions 1-3).
 //
@@ -378,6 +378,46 @@ export function repoView(base, root = ROOT) {
 }
 const runnersIn = (text) => Number(/export const MAIN_RUNNERS = (\d+);/.exec(text ?? '')?.[1] ?? NaN);
 
+/** The configured suite's stack constants as one side of a change holds them (scripts/configured-shards.mjs). */
+export const stacksIn = (text) => ({
+  shards: Number(/export const CONFIGURED_SHARDS = (\d+);/.exec(text ?? '')?.[1] ?? NaN),
+  quantum: Number(/export const SELECTED_SHARD_MINUTES = (\d+(?:\.\d+)?);/.exec(text ?? '')?.[1] ?? NaN),
+});
+
+/**
+ * A change to the configured stack count (#2172), priced on the backend tier like an added spec.
+ * `CONFIGURED_SHARDS` and `SELECTED_SHARD_MINUTES` add no spec and no job, yet each stack a run
+ * gains pays `backendStackSetupMinutes` of setup. A full run holds `shards` stacks; a pull request's
+ * selection of W test-minutes holds min(shards, max(1, ceil(W / quantum))) (`selectedShardCount`).
+ * The added stacks per PR run are the most any selection gains, so the price never depends on
+ * which specs a pull request happens to select. Per landing: the full-set runs
+ * (`runsPerLanding.backend`) each gain the full count's difference, and every PR run
+ * (`prRunsPerLanding`) up to the selection's; a PR run that selects the whole set is in both, so
+ * the price errs high, like every estimate the gate prices before a run measures it. Per day: the
+ * scheduled full runs. A side that cannot be read, or a change that adds no stack, prices nothing.
+ * Pure.
+ */
+export function stackAdditions({ base, head, estimates: e }) {
+  if (![base.shards, base.quantum, head.shards, head.quantum].every((n) => Number.isFinite(n) && n > 0)) return [];
+  const stacks = ({ shards, quantum }, w) => Math.min(shards, Math.max(1, Math.ceil(w / quantum)));
+  // The difference is constant between the two sides' breakpoints, so their multiples and a
+  // selection past both counts (the whole set) find its largest value.
+  const widths = [Infinity];
+  for (const side of [base, head]) for (let m = 1; m <= Math.max(base.shards, head.shards); m++) widths.push(m * side.quantum);
+  const perRun = Math.max(0, ...widths.map((w) => stacks(head, w) - stacks(base, w)));
+  const full = Math.max(0, head.shards - base.shards);
+  if (!(perRun > 0)) return [];
+  const setup = e.backendStackSetupMinutes;
+  const daily = e.scheduledRunsPerDay?.backend ?? 0;
+  return [{
+    tier: 'backend',
+    id: 'stacks:scripts/configured-shards.mjs',
+    perLanding: setup * (e.runsPerLanding.backend * full + e.prRunsPerLanding * perRun),
+    perDay: setup * daily * full,
+    how: `configured stacks ${base.shards} per ${base.quantum} test-min to ${head.shards} per ${head.quantum}: +${perRun} per PR run x ${e.prRunsPerLanding}, +${full} per full run x ${e.runsPerLanding.backend} per landing and ${daily} scheduled a day, at ${setup} setup-min a stack`,
+  }];
+}
+
 /**
  * The D7 half of this line, with its I/O: the latest weekly growth report (or the frozen seed
  * when there is none), the files this change adds, the workflows it touches, and the ceilings
@@ -471,6 +511,8 @@ export function growthAssessment({ base, reportPath, table, today, root = ROOT }
   // per-landing workflow starts it.
   const repo = base && !diffFailed ? repoView(base, root) : undefined;
   const items = priceAdditions({ added, workflows, estimates: ceilings.estimates, repo });
+  // A change to the configured stack count adds no spec and no job, so it is priced here (#2172).
+  if (repo) items.push(...stackAdditions({ base: stacksIn(repo.base.read('scripts/configured-shards.mjs')), head: stacksIn(repo.head.read('scripts/configured-shards.mjs')), estimates: ceilings.estimates }));
   const known = knownCoversOnDisk(root);
   const tiers = assessTiers({ ceilings, measurement, items, today, stops, known, trustEvidence: true });
   let status = tiers.status;
