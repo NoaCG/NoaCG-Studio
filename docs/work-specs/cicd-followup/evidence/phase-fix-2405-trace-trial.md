@@ -118,6 +118,7 @@ reached it. Trial 1 gave 72. The rest run on a322c6b (the `:199` fix in place): 
 | --- | --- | --- | --- |
 | 2 | 48289668717 | a322c6b | 75 of 75 passed (40.8 min) |
 | 3 | 48303936623 | e7f6d7c (same code, plus evidence) | 75 of 75 passed (48.9 min) |
-| 4 | 48313491111 | 7369a87 (same code, plus evidence) | running |
+| 4 | 48313491111 | 7369a87 (same code, plus evidence) | 75 of 75 passed (37.1 min) |
+| 5 | 48321237520 | 2d90804 (same code, plus evidence) | running |
 
-Runs reaching `:236` so far: 222, no `:236` failure.
+Runs reaching `:236` so far: 297, no `:236` failure.
