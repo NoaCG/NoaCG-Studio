@@ -6,7 +6,8 @@
 //
 // `--since` is when the enabling merge reached main. Every pull request merged after it is a
 // candidate; for each, every ci.yml run of the change is read (its pull_request runs on the head
-// branch created after `--since`, and its merge_group runs), with their jobs and the `E2E plan`
+// branch created after `--since` and after the change was opened, and its merge_group runs; see
+// chargeRuns), with their jobs and the `E2E plan`
 // job's annotations. A run counts when its plan printed the `Critical journeys` notice, which the
 // plan job prints only for a product change. Its added runner-minutes are:
 //
