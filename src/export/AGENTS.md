@@ -185,7 +185,9 @@ export-time reflow, stretching, or cropping.
   which composes a state's settled pose with callbacks suppressed - so a skipped play is
   pixel-identical to a finished one), every action runs through ONE serial chain because the spec
   forbids ignoring a call that arrives while a previous one is pending, and no action ever
-  rejects: too early or after `dispose()` answers `409`, an internal failure `500`. A renderer
+  rejects: too early or after `dispose()` answers `409`, an internal failure `500`. A
+  non-real-time call on an element not in the document is too early (the Renderer calls `load()`
+  once the Graphic is in the DOM, and the render frame never loads in a detached element, #3251). A renderer
   can log a status code; it cannot log an unhandled rejection.
   THREE MORE, the first two found only by loading a package into a renderer we did not write
   (docs/OGRAF.md "What an external renderer said", 2026-08-18) and the third in the checker round

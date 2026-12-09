@@ -100,17 +100,9 @@
         "issues": [
           "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
         ],
-        "test": "failed",
-        "said": [
-          "Calling load({ renderType, data }): Error thrown: Error: Timeout, the Promise didn't resolve after 3000 ms"
-        ]
+        "test": "passed",
+        "said": []
       },
-      "expected": [
-        {
-          "cell": "devtool non-real-time test",
-          "result": "the devtool calls load() on an element it never adds to the page; the spec has the Renderer call load() once the Graphic is in the DOM. NoaCG's non-real-time load renders in a frame, which never loads in a detached element, so load() never answers (#3251); real time passes"
-        }
-      ],
       "server": "not run: tools.ograf-server says why"
     },
     {
@@ -144,17 +136,9 @@
         "issues": [
           "info T2.4: Graphic does not have any thumbnails defined in manifest. Thumbnails are recommended for controller catalogs."
         ],
-        "test": "failed",
-        "said": [
-          "Calling load({ renderType, data }): Error thrown: Error: Timeout, the Promise didn't resolve after 3000 ms"
-        ]
+        "test": "passed",
+        "said": []
       },
-      "expected": [
-        {
-          "cell": "devtool non-real-time test",
-          "result": "the devtool calls load() on an element it never adds to the page; the spec has the Renderer call load() once the Graphic is in the DOM. NoaCG's non-real-time load renders in a frame, which never loads in a detached element, so load() never answers (#3251); real time passes"
-        }
-      ],
       "server": "not run: tools.ograf-server says why"
     },
     {
