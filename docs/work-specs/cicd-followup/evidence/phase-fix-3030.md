@@ -87,8 +87,10 @@ reads it. It is composed from a current head, else `output` (0133; 0134 dropped 
   call and no `control_shows` write carrying `output` is made. `published_rev` stays. The window
   is the longest a wrongly running publisher can go before its status line shows it: this page's
   own save starts a publish at once (`autoPublish.ts`, `saved()` runs it), which reads "Updating
-  outputs", and a publisher that cannot publish reads red after its second transient failure (2 s
-  + 4 s) or after `RED_AFTER_MS` (20 s). The status line tells the modes apart; Publish changes
+  outputs", and a publisher that cannot publish reads red after its second transient failure (at
+  its first retry, about 2 s in) or after `RED_AFTER_MS` (20 s). Before the edit the status line
+  must no longer read "Updating outputs", since output readiness uses the same words while a change
+  prepares (`src/control/readiness.ts`). The status line tells the modes apart; Publish changes
   alone does not (it shows while any save is unpublished). Then `partial_writes` on and a reload:
   the save is published through `control_publish_parts` with no `control_shows` write carrying
   `output`, and the served publication carries it. Source: #3040 check 1 (comment on #3030); 0135;
@@ -146,3 +148,7 @@ Each mutation is a temporary patch, reverted before commit. The updated spec mus
   status-line assertion and its window restated from `RED_AFTER_MS`; H0 added; A1 and A3 narrowed
   to writes carrying `output`; W2 (a reload after each switch change); W1 states that the switch
   stays off outside W4; G4.md corrected in this PR.
+- Delta re-review of the Rules, a582d05..6e99ded (session_017SdbwPZwam3qR3Xs7vu4qy): AGREE,
+  grade A. Its notes for the coding step are taken: A3 waits for the status line to settle before
+  the edit, and the retry arithmetic above is corrected. The redundant `partial_writes` switch in
+  the W5 test is left: W1 makes it a no-op, and it keeps that test's own setup readable.

@@ -882,6 +882,9 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     await page.reload();
     await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
     const before = await server(showId);
+    // Settled first: output readiness also reads "Updating outputs" while a change prepares, and
+    // only the publisher's words may count below.
+    await expect(page.getByTestId('production-status')).not.toContainText('Updating outputs', { timeout: 30_000 });
     // Every word the status line shows from here on, however briefly.
     await page.evaluate(() => {
       const w = window as unknown as { __statusSeen?: string[] };
