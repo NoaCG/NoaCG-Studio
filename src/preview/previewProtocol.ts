@@ -78,11 +78,21 @@ export interface PreviewReadyMessage {
   images: { broken: string[]; pending: number };
 }
 
+/** When a motion that ends still may go still, in milliseconds from the command: once nothing with
+ *  an end is left running, but never before `after`, and at the latest at `within`. */
+export interface StillAfterMotion {
+  after: number;
+  within: number;
+}
+
 export type PreviewCmd =
   | { cmd: 'sound-quiet'; on: boolean }
   // `settled` (obs-scenes OS1a R9): the Take is drawn at the pose it reaches, with no entrance frame.
-  | { cmd: 'play'; data?: string; settled?: true }
-  | { cmd: 'stop'; sound?: false }
+  // `still` (#3337): go still, as a `still` settle does, once the motion this play or stop starts
+  // has run to its end (StillAfterMotion). Only the wizard's phone preview sends it, so a phone's
+  // Replay shows a motion that runs past its authored duration in full.
+  | { cmd: 'play'; data?: string; settled?: true; still?: StillAfterMotion }
+  | { cmd: 'stop'; sound?: false; still?: StillAfterMotion }
   | { cmd: 'next' }
   | { cmd: 'update'; data: string }
   // `id` (playout adjustments): an identified settle or measure answers with the whole measurement

@@ -19,14 +19,17 @@ import { chooseType, pickDesign } from './_browse';
 const { defaultBrowserType: _webkit, ...iphone } = devices['iPhone 13'];
 test.use(iphone);
 
-/** Count every requestAnimationFrame each document asks for, the preview's included. */
+/** Count every requestAnimationFrame each document asks for, the preview's included, and keep
+ *  the moment of the last one. */
 async function countFrames(page: Page) {
   await page.addInitScript(() => {
-    const w = window as unknown as { __rafCalls: number; requestAnimationFrame: typeof requestAnimationFrame };
+    const w = window as unknown as { __rafCalls: number; __rafLast: number; requestAnimationFrame: typeof requestAnimationFrame };
     w.__rafCalls = 0;
+    w.__rafLast = 0;
     const raf = w.requestAnimationFrame.bind(window);
     w.requestAnimationFrame = (cb) => {
       w.__rafCalls += 1;
+      w.__rafLast = performance.now();
       return raf(cb);
     };
   });
@@ -48,12 +51,12 @@ async function framesOver(frame: Frame, ms: number): Promise<number> {
   );
 }
 
-async function toFieldsStep(page: Page) {
+// The reporter wanted a starting-soon screen for OBS: the holding screens are that shelf.
+async function toFieldsStep(page: Page, shelf = 'Holding', design = 'House Hold') {
   await page.goto('/app#/new');
   await page.locator('[data-entry="template"]').click();
-  // The reporter wanted a starting-soon screen for OBS: the holding screens are that shelf.
-  await chooseType(page, 'Holding');
-  await pickDesign(page, 'House Hold');
+  await chooseType(page, shelf);
+  await pickDesign(page, design);
   await page.getByRole('button', { name: 'Next →' }).click();
   await expect(page).toHaveURL(/#\/new\/step\/fields$/);
   await expect(page.locator('.wz-side iframe')).toHaveCount(1);
@@ -92,10 +95,80 @@ test('the Fields step on a phone shows one still preview, and Replay is what mov
   await expect.poll(() => framesOver(previewFrames(page)[0], 1000), { timeout: 15_000 }).toBe(0);
   expect(previewFrames(page)).toHaveLength(1);
 
+  // Out is motion too: the exit runs, then the clock stops again rather than the loops running on.
+  await page.getByRole('button', { name: '■ Out' }).click();
+  await expect.poll(() => framesOver(previewFrames(page)[0], 1000), { timeout: 15_000 }).toBe(0);
+
   // The Animation step is about the motion: there the preview plays it once, then goes still.
   await page.getByRole('button', { name: 'Next →' }).click(); // Style
   await page.getByRole('button', { name: 'Next →' }).click(); // Animation
   await expect(page).toHaveURL(/#\/new\/step\/animation$/);
   await expect.poll(() => framesOver(previewFrames(page)[0], 300), { timeout: 10_000 }).toBeGreaterThan(0);
   await expect.poll(() => framesOver(previewFrames(page)[0], 1000), { timeout: 15_000 }).toBe(0);
+});
+
+// A credit roll measures its travel from the list, so it runs longer than the authored duration
+// of its step, which the interpreter treats as a floor (#3337). Replay on a phone shows all of it:
+// the preview goes still when the roll has run, not after the authored duration.
+test('Replay on a phone runs a credit roll to its end before the preview goes still', async ({ page }) => {
+  // The roll alone runs over twenty seconds, which is the point of the test: room for it and the
+  // setup, inside the gate's per-test ceiling.
+  test.setTimeout(90_000);
+  await countFrames(page);
+  await toFieldsStep(page, 'Credits', 'Classic Roll Credits');
+  await expect.poll(() => previewFrames(page).length).toBe(1);
+  const frame = previewFrames(page)[0];
+  await expect.poll(() => framesOver(frame, 1000), { timeout: 10_000 }).toBe(0);
+
+  const replayedAt = await frame.evaluate(() => performance.now());
+  await page.getByRole('button', { name: '▶ Replay' }).click();
+  expect(await framesOver(frame, 300)).toBeGreaterThan(0);
+  await expect.poll(() => framesOver(frame, 1000), { timeout: 50_000 }).toBe(0);
+
+  const run = await frame.evaluate(() => {
+    const w = window as unknown as {
+      __rafLast: number;
+      creditsMotionLive: { totalDuration(): number } | null;
+      NOACG_ANIM: { speed?: number; steps: { duration: number }[] };
+    };
+    return {
+      lastFrame: w.__rafLast,
+      roll: (w.creditsMotionLive?.totalDuration() ?? 0) * 1000,
+      authored: (w.NOACG_ANIM.steps[0].duration / (w.NOACG_ANIM.speed || 1)) * 1000,
+      track: document.getElementById('credits-track')?.getAttribute('data-credits'),
+    };
+  });
+  // The case this is about: the roll outruns the authored duration.
+  expect(run.roll).toBeGreaterThan(run.authored + 1000);
+  // It moved for the whole roll, and the list has gone.
+  expect(run.lastFrame - replayedAt).toBeGreaterThanOrEqual(run.roll);
+  expect(run.track).toBe('ended');
+});
+
+// A motion that never reaches an end (here a template chaining its own tweens) still goes still,
+// at the bound the play carries. The Replay test above is the ordinary case: an entrance with
+// endless loops after it goes still at the end of the entrance, long before any bound.
+test('a still play whose motion never ends goes still at its bound', async ({ page }) => {
+  await countFrames(page);
+  await toFieldsStep(page);
+  await expect.poll(() => previewFrames(page).length).toBe(1);
+  const frame = previewFrames(page)[0];
+  await expect.poll(() => framesOver(frame, 1000), { timeout: 10_000 }).toBe(0);
+
+  await frame.evaluate(() => {
+    const w = window as unknown as { play: () => void; gsap: { to(t: object, v: object): unknown } };
+    const play = w.play;
+    const chain = () => { w.gsap.to({ v: 0 }, { v: 1, duration: 0.2, onComplete: chain }); };
+    w.play = () => { play(); chain(); };
+  });
+  const sentAt = await frame.evaluate(() => performance.now());
+  await page.locator('.wz-side iframe').evaluate((el) => {
+    (el as HTMLIFrameElement).contentWindow!.postMessage({ type: 'spx-preview-cmd', cmd: 'play', still: { after: 0, within: 2000 } }, '*');
+  });
+  expect(await framesOver(frame, 300)).toBeGreaterThan(0);
+  await expect.poll(() => framesOver(frame, 1000), { timeout: 10_000 }).toBe(0);
+  const lastFrame = await frame.evaluate(() => (window as unknown as { __rafLast: number }).__rafLast);
+  // It ran until the bound, and no longer than the bound and a beat.
+  expect(lastFrame - sentAt).toBeGreaterThanOrEqual(1900);
+  expect(lastFrame - sentAt).toBeLessThan(3500);
 });
