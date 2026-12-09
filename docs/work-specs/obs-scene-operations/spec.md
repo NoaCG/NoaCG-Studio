@@ -2,8 +2,7 @@
 
 Status: agreed with the owner on 2026-12-09 after the owner's own test of OBS scenes in OBS.
 Revised the same day after an independent review against `main` at `ca11ec746`; every code
-claim below was rechecked at that commit. Two owner rulings are open (R1, R2) and one choice
-awaits the owner's confirmation (R3); each has a default this spec is written to. Plan name
+claim below was rechecked at that commit. The owner then ruled on R1, R2 and R3. Plan name
 `obs-scene-operations`. Not built. Child of `docs/work-specs/obs-scenes/spec.md`; the rules it
 amends are named under "Amended rules".
 
@@ -128,7 +127,10 @@ press ever doing something on air that its button did not say.
   and carries the scene links, the dock link and the multiview link instead.
 - **O8** Build order: dock basics, multiview, shared collections and Ready, permanent dock link.
 
-## Rulings the owner still has to make
+## Owner rulings after the review (2026-12-09)
+
+The owner accepted the default of each ("I accept the defaults"). The alternatives stay
+recorded so a later change knows what was weighed.
 
 - **R1 Preparing in Preview.** OBS position is a report, and OBS can cut between a button being
   drawn and its press landing. NoaCG cannot promise that a press made "in Preview" lands while
@@ -137,19 +139,18 @@ press ever doing something on air that its button did not say.
   acts on that scene's link at once, wherever OBS has it by then;
   (b) changes to a scene stay in the dock until an explicit Take, so nothing reaches any link
   before that press.
-  **Default written here: (a).** It is the simplest, it matches how scene links already work,
+  **Ruled: (a).** It is the simplest, it matches how scene links already work,
   and (b) adds a staged state the operator must remember to send.
 - **R2 What blocks switching the dock's production.** O3 says "refused while something is on
   air". With O6 a prepared production always has base graphics on, also in hidden scenes, so
   the literal rule would refuse every switch until the show is dismantled.
-  **Default written here:** a switch is refused while a send is pending or unconfirmed, while
+  **Ruled:** a switch is refused while a send is pending or unconfirmed, while
   the air state has not been read since load or reconnect, or while any link of the current
   production reports Program or an unknown position. Otherwise it asks once, naming both
   productions and how many graphics stay on in the one being left.
 - **R3 The cue Preview monitor.** O4 replaces both monitors. The PREVIEW monitor is the only
   place that shows the selected cue with its typed values before a Take.
-  **Default written here:** the multiview replaces PROGRAM; the cue Preview stays as the first
-  card. Removing it is a one-line change if the owner prefers the literal O4.
+  **Ruled:** the multiview replaces PROGRAM; the cue Preview stays as the first card.
 
 ## Derived decisions (revertible; each says how)
 
@@ -208,7 +209,7 @@ cross-scene refusal. One journey with a stand-in backend that measures first pai
 from the input event, drops an answer after the commit, and races two pages and a Companion
 key on one cue; it counts command ids in the log and plays on the renderer.
 
-### AC-3: Program and Preview together (R1 default)
+### AC-3: Program and Preview together (R1)
 
 - Blocks, in order: every scene whose link reports Program, in rundown order, marked Program;
   then every scene reporting Preview, marked Preview; then the other scenes, folded and
@@ -341,7 +342,7 @@ join. A journey that counts every play and stop on the scene link and on the who
 link for: already ready (zero), a hidden scene, Program with confirm, a cut during the confirm,
 a failed command and a network drop. All out has its own assertion.
 
-### AC-9: The permanent dock link (R2 default)
+### AC-9: The permanent dock link (R2)
 
 - Bare `#/dock` is the permanent link. Signed out, it shows the sign-in prompt. Signed in with
   no pick, it lists the account's published productions, own and team; productions stored only

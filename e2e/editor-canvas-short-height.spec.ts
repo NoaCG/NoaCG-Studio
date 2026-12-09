@@ -21,6 +21,11 @@ test('short desktop layout recovers canvas while ordinary laptop and phone keep 
   for (const [label, width, height] of [['desktop', 1920, 1080], ['laptop', 1366, 768], ['short', 1093, 545], ['short-minimum', 901, 540], ['phone', 390, 844]] as const) {
     await page.setViewportSize({ width, height }); await ready(page);
     await expect.poll(async () => (await bounds(page)).panels['.ef-viewport'].height).toBeGreaterThanOrEqual(label === 'phone' ? 250 : 180);
+    // The panels follow the window one ResizeObserver answer and render later (usePanelLayout,
+    // #2990): the previous size's timeline can still be there, so wait for this size's.
+    const timeline = expect.poll(async () => (await bounds(page)).panels['.ef-timeline'].height);
+    if (label.startsWith('short')) await timeline.toBeCloseTo(180, 0);
+    else await timeline.toBeGreaterThanOrEqual(240);
     const b = await bounds(page); receipts.push({ label, ...b });
     expect(b.overflow).toBeLessThanOrEqual(0);
     if (label.startsWith('short')) expect(b.panels['.ef-timeline'].height).toBeCloseTo(180, 0);
