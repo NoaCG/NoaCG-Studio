@@ -2849,11 +2849,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** Rebuild a fresh PROGRAM stage from what air holds (control/airState.ts `restoreItems`): at
    *  boot the reports and the rows after them, later what this page aired. */
   const restoreProgram = useCallback(
-    (only?: LiveCueMap) =>
+    (only?: LiveCueMap, to?: (out: ControlSendItem[]) => void) =>
       foldProgram((air, specs, now) => {
         const restore = restoreItems(air, machineStatesRef.current, specs, only);
         return programItems(restore.air, restore.items, specs, now);
-      }),
+      }, to),
     [foldProgram],
   );
   /** The boot's rebuild of what is on air has run (the `bootLive` effect below). */
@@ -2868,15 +2868,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       const live = session.air.get().liveCue;
       const only = Object.fromEntries(graphics.filter((g) => !!live[g]).map((g) => [g, live[g]]));
       if (Object.keys(only).length === 0) return;
-      foldProgram(
-        (air, specs, now) => {
-          const restore = restoreItems(air, machineStatesRef.current, specs, only);
-          return programItems(restore.air, restore.items, specs, now);
-        },
-        (out) => multiviewRef.current?.applyTo(cardId, out),
-      );
+      restoreProgram(only, (out) => multiviewRef.current?.applyTo(cardId, out));
     },
-    [foldProgram, session],
+    [restoreProgram, session],
   );
   /** A fresh PROGRAM stage: it has said nothing yet about a list waiting, so nothing is said
    *  until it does, and it is rebuilt from air. */

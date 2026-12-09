@@ -522,16 +522,7 @@ export default function PlayoutMonitors({
             )}
             {/* Server cues are up on the playout box: named here, and a clip's STILL drawn under the
                 graphics - never its moving video. */}
-            {serverLayers.length > 0 && (
-              <span
-                className="pd-layer-badge pd-server-badge"
-                title={staleWords(false, serverLost)?.badge ?? 'Playing on the playout server through NoaCG Bridge.'}
-                data-testid="playout-on-air"
-                data-stale={serverLost ? true : undefined}
-              >
-                server: {serverLayers.map((l) => `${l.label} (${slotAddress(l.slot)})`).join(' · ')}
-              </span>
-            )}
+            {serverBadge}
             {programChip}
           </h2>
           <div className="pd-screen">
@@ -545,21 +536,8 @@ export default function PlayoutMonitors({
               {/* What is known of the last command (C6): pending, logged, not confirmed, or a lost
                   connection. In the frame's corner, so the header keeps its names. Unpublished, the
                   header's NOT PUBLISHED already says this monitor is the only place. */}
-              {air && air.text && air.state !== 'local' && (
-                <span className={`pd-air-state pd-air-${air.state}`} title={air.title} data-state={air.state} data-testid="program-air">
-                  {air.text}
-                  {air.stoppable && onStopSending && (
-                    <button type="button" className="pd-air-stop" onClick={onStopSending} data-testid="stop-sending">
-                      Stop sending
-                    </button>
-                  )}
-                </span>
-              )}
-              {stale && (
-                <span className="pd-stale-tag" title={stale.title} data-testid="program-stale">
-                  {stale.tag}
-                </span>
-              )}
+              {airChip}
+              {staleTag}
               <ServerStill thumb={programClip ? programThumb : null} testId="program" />
               {/* With nothing but a server clip up and no picture of it to show, PROGRAM says so
                   rather than standing blank - or claiming nothing is on air. */}
@@ -578,20 +556,7 @@ export default function PlayoutMonitors({
           {/* THE OUTPUTS' OWN WORD on each imported OGraf package (E3.2a): the picture above is this
               page's simulation, which never loads a stranger's package, so what the package did is
               only ever what an output reported. */}
-          {confirmed.length > 0 && (
-            <ul className="pd-confirmed" data-testid="program-confirmed">
-              {confirmed.map((c) => (
-                <li key={c.name} data-tone={c.tone} data-graphic={c.name}>
-                  {c.text}
-                  {c.tone === 'unknown' && c.recue && onRecue && (
-                    <button type="button" className="pd-recue" onClick={() => onRecue(c.name)} data-testid="ograf-recue">
-                      Re-cue
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+          {confirmedList}
         </div>
       </>)}
       {noSceneLine && !grid && (
