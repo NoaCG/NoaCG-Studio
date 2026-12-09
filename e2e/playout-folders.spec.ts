@@ -675,7 +675,7 @@ test('OBS scenes: the multiview takes PROGRAM\'s place once a folder is a scene,
   });
   // On, with no folder marked: the two monitors, unchanged, and one line saying no folder is a scene.
   await expect(page.getByTestId('program-monitor')).toBeVisible();
-  await expect(page.getByTestId('production-preview').or(page.locator('.pd-pvw'))).toHaveCount(1);
+  await expect(page.locator('.pd-pvw')).toHaveCount(1);
   await expect(page.getByTestId('mv-no-scene')).toHaveText('No folder is an OBS scene yet: mark one in its ⋯ menu.');
   await expect(page.getByTestId('multiview')).toHaveCount(0);
 

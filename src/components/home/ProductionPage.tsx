@@ -565,6 +565,14 @@ const oscSentStore = (showId: string): NonNullable<FolderPlayoutIo['oscSent']> =
 };
 /** The operator's Stop sending: every press of this page still out, an All out included (#2656). */
 const stopEverySend = () => stopSending();
+/** THE COST MEASUREMENT ONLY (e2e/instruments/multiview-cost.ts, obs-scene-operations AC-5): a dev
+ *  or e2e build can be told, per tab, to draw PROGRAM where the multiview would be, so the same show
+ *  is measured with the grid closed. A production build never reads it. */
+const MEASURE_GRID_OFF =
+  (import.meta.env.DEV || (typeof __NOACG_E2E__ === 'boolean' && __NOACG_E2E__)) &&
+  typeof sessionStorage !== 'undefined' &&
+  sessionStorage.getItem('noacg-measure-multiview-off') === '1';
+
 /** The Live dock's presses read the clock and set timers through this (control/dockPress.ts). */
 const DOCK_PRESS_IO = { now: () => Date.now(), setTimeout: (run: () => void, ms: number) => window.setTimeout(run, ms), clearTimeout: (t: unknown) => window.clearTimeout(t as number) };
 /** The verbs' browser half (control/graphicVerbs.ts): the wire's doors, the press rules of
@@ -1331,7 +1339,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** PROGRAM, or the multiview in its place (obs-scene-operations AC-5): the multiview with OBS scenes
    *  on and a scene, never on the dock, which mounts no monitors (OS6 K9). */
   const monitorMode = multiviewMode(!!show?.obsScenes, obsSceneList);
-  const gridShown = monitorMode === 'grid' && !dock;
+  const gridShown = monitorMode === 'grid' && !dock && !MEASURE_GRID_OFF;
   /** The local payload the cards scope, built only while they show (PROGRAM builds its own). */
   const gridPayload = useLocalPayload(show ?? null, library, gridShown);
   // Another production's published scenes are not this one's: its resolve or publish says them again.
