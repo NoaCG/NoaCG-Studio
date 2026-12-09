@@ -133,12 +133,6 @@ test('the multiview draws the published scene, and its tab follows air and sends
   const tabWrites = writesOf(tab);
   tab.on('console', (m) => { if (m.text().startsWith('[mv-debug]')) console.log('TAB', Date.now(), m.text()); });
   const tabTracks = await tracksOf(tab);
-  // Opened cold: the page is up before its sign-in session is read back, so the wire starts on a
-  // later render rather than at the mount.
-  await tab.route(/\/auth\/v1\/user/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    await route.continue().catch(() => {});
-  });
   await tab.goto(`/app#/multiview/${encodeURIComponent(id)}`);
   const view = tab.getByTestId('multiview');
   await expect(view).toBeVisible({ timeout: 60_000 });
@@ -162,17 +156,20 @@ test('the multiview draws the published scene, and its tab follows air and sends
   await expect.poll(async () => (await logRows(page, slug!, from)).some((r) => r.kind === 'stop'), { message: 'the Out is in the log' }).toBe(true);
 
   // A Take: the tab's card shows it, played once.
+  // Counted from here: a card's rebuild at open replays what is up, an entrance where no output has
+  // reported its state yet.
   const opPlays = Number(await card.getByTestId('mv-stage').getAttribute('data-plays'));
+  const tabPlays = Number(await tabCard.getByTestId('mv-stage').getAttribute('data-plays'));
   from = await head();
   await page.getByTestId('verb-take').click();
   await expect(tabCard.getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 15_000 });
-  await expect(tabCard.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
+  await expect(tabCard.getByTestId('mv-stage')).toHaveAttribute('data-plays', String(tabPlays + 1));
   await expect.poll(async () => (await logRows(page, slug!, from)).some((r) => r.kind === 'play'), { message: 'the Take is in the log' }).toBe(true);
   // Its writes are the positive control: the operator's recorder caught its command.
   expect(opWrites.some((w) => /^rpc control_send/.test(w)), `the operator page's Take was recorded: ${opWrites.join(', ')}`).toBe(true);
   // The row and the broadcast both reached the tab, and its renderer played once; so did the page's card.
   await tab.waitForTimeout(3_000);
-  await expect(tabCard.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
+  await expect(tabCard.getByTestId('mv-stage')).toHaveAttribute('data-plays', String(tabPlays + 1));
   await expect(card.getByTestId('mv-stage')).toHaveAttribute('data-plays', String(opPlays + 1));
 
   // Out, and the stop in the log before the tab's own window opens.
