@@ -168,6 +168,68 @@ function quarantined(root) {
 }
 
 /**
+ * The literal text of each test title in a spec: the first argument of `test(` or `test.<x>(`
+ * when it is a string or template literal, outside comment lines. A template literal's `${...}` parts are left out
+ * (each becomes a break no case can span), so only words the title itself states count.
+ */
+export function testTitles(text) {
+  const titles = [];
+  const call = /(?<![\w$.])test(?:\.\w+)?\(\s*/g;
+  while (call.exec(text)) {
+    // A call quoted in a comment line is not a test.
+    const lineStart = text.lastIndexOf('\n', call.lastIndex) + 1;
+    if (/^\s*(?:\/\/|\/?\*)/.test(text.slice(lineStart, call.lastIndex))) continue;
+    const title = readLiteral(text, call.lastIndex);
+    if (title !== null) titles.push(title);
+  }
+  return titles;
+}
+
+/** The literal starting at `at` (quote or backtick), with interpolations as '\0'; null if none. */
+function readLiteral(text, at) {
+  const quote = text[at];
+  if (quote !== "'" && quote !== '"' && quote !== '`') return null;
+  let out = '';
+  for (let i = at + 1; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '\\') { out += text[++i] ?? ''; continue; }
+    if (ch === quote) return out;
+    if (quote === '`' && ch === '$' && text[i + 1] === '{') {
+      i = skipExpression(text, i + 2);
+      out += '\0';
+      continue;
+    }
+    out += ch;
+  }
+  return null;
+}
+
+/** The index of the `}` closing an interpolation that starts at `at`, past nested strings and braces. */
+function skipExpression(text, at) {
+  let depth = 1;
+  for (let i = at; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "'" || ch === '"') {
+      for (i++; i < text.length && text[i] !== ch; i++) if (text[i] === '\\') i++;
+    } else if (ch === '`') {
+      for (i++; i < text.length && text[i] !== '`'; i++) {
+        if (text[i] === '\\') i++;
+        else if (text[i] === '$' && text[i + 1] === '{') i = skipExpression(text, i + 2);
+      }
+    } else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return i;
+  }
+  return text.length;
+}
+
+/** Whether a spec narrows its inventory to the entries with a recipe (`.filter((e) => e.recipe)`
+ *  and the like): any filter whose callback reads `.recipe`, since every such filter drops the
+ *  entries without one. */
+export function filtersByRecipe(text) {
+  return /\.filter\(\s*\(?\s*(\w+)\s*\)?\s*=>[^;]*?\b\1\.recipe\b/.test(text);
+}
+
+/**
  * The evidence half: every row well formed, every `covered` row's templates, proof and inventory
  * present, every untyped look mapped. Returns the problems, one line each.
  */
@@ -212,8 +274,10 @@ export function validateMatrix(matrix, { root = ROOT, untypedLooks = [], complet
     }
     if (quarantine.has(test)) problems.push(`${at}: proof ${test} is quarantined, so it is not passing`);
     const testText = read(root, test);
-    // The case is a test's title, not any text: a comment or a helper holding it proves nothing.
-    if (!testText.split('\n').some((line) => /\btest(?:\.\w+)?\(/.test(line) && line.includes(proofCase))) problems.push(`${at}: ${test} has no test titled with the case "${proofCase}"`);
+    // The case is a test's title, not any text: a comment, a helper or the code after the title proves nothing.
+    if (!testTitles(testText).some((title) => title.includes(proofCase))) problems.push(`${at}: ${test} has no test titled with the case "${proofCase}"`);
+    // Whether the loop runs only entries with a recipe is read off the test, so a row cannot leave it out.
+    const selectsRecipe = row.proof.selects === 'recipe' || filtersByRecipe(testText);
     if (inventory) {
       if (!existsSync(path.join(root, inventory))) {
         problems.push(`${at}: inventory ${inventory} is missing`);
@@ -236,7 +300,7 @@ export function validateMatrix(matrix, { root = ROOT, untypedLooks = [], complet
         else if (expected === undefined) problems.push(`${at}: name the recipe ${slug} is proved with (null for none)`);
         else if ((entry.recipe ?? null) !== expected) problems.push(`${at}: ${inventory} lists ${slug} with recipe ${entry.recipe}, not ${expected}`);
         // A loop that runs only the entries with a recipe never reaches one without.
-        else if (row.proof.selects === 'recipe' && expected === null) problems.push(`${at}: ${test} runs only entries with a recipe, and ${slug} has none`);
+        else if (selectsRecipe && expected === null) problems.push(`${at}: ${test} runs only entries with a recipe, and ${slug} has none`);
       }
     }
   }
