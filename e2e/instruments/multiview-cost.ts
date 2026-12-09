@@ -84,7 +84,11 @@ function stamps() {
       const stage = document.querySelector('[data-testid="mv-card"]:first-of-type [data-testid="mv-stage"]');
       if (!stage || seen.has(stage)) return;
       seen.add(stage);
-      new MutationObserver(() => put('card', stage.getAttribute('data-plays') ?? '')).observe(stage, { attributes: true, attributeFilter: ['data-plays'] });
+      new MutationObserver(() => {
+        // A '0' is a stage rebuild, not an entrance.
+        const n = stage.getAttribute('data-plays') ?? '';
+        if (n !== '0') put('card', n);
+      }).observe(stage, { attributes: true, attributeFilter: ['data-plays'] });
     };
     new MutationObserver(look).observe(document.body, { childList: true, subtree: true });
     look();
@@ -175,9 +179,12 @@ test('the multiview costs the playout page no more than its limit (obs-scene-ope
   await expect(other.getByTestId('production-page')).toBeVisible();
   await expect(other.getByTestId('program-monitor')).toBeVisible();
 
-  const cue = (p: Page, label: string) => p.getByTestId('cue-list').locator('.pd-cue', { hasText: new RegExp(`\\b${label}\\b`) }).first();
+  // A row by its label element: the row's text runs the label into its type ("S2G2Graphic"), so a
+  // word boundary on the whole row never matches.
+  const cue = (p: Page, label: string) =>
+    p.getByTestId('cue-list').locator('.pd-cue').filter({ has: p.locator('.pd-cue-label strong', { hasText: new RegExp(`^${label}$`) }) });
   const take = async (p: Page, label: string, verb: 'verb-take' | 'verb-out') => {
-    await cue(p, label).click();
+    await cue(p, label).getByTestId('select-cue').click();
     await p.getByTestId(verb).click();
   };
   const onAir = (p: Page, label: string) => expect(cue(p, label)).toHaveClass(/\bon-air\b/, { timeout: 15_000 });
