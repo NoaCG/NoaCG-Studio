@@ -261,12 +261,17 @@
     {
       "id": "fix-q1209",
       "nonce": "fix-q1209-f-5c83",
-      "state": "building",
+      "state": "queued",
       "session": "session_017SdbwQkMBPHwmRwG5ArxwB",
       "branch": "claude/plan-cicd-followup-fix-q1209",
       "specs": [
         "editor-canvas-short-height",
         "production-data-key-tick"
+      ],
+      "pr": 3355,
+      "stamped": true,
+      "open": [
+        "key-tick :236 not reproduced (#2405)"
       ]
     },
     {
@@ -620,6 +625,10 @@
     {
       "at": "2026-12-09T12:57:55.821Z",
       "event": "#3359 landed dfd2d886; configured-suite.yml green on main (run 48303492040), first since 2026-12-07"
+    },
+    {
+      "at": "2026-12-09T16:22:43.512Z",
+      "event": "fix-q1209 receipt: #3355 stamped (short-height #2990 cause; key-tick :199 lease isolation); key-tick :236 not reproduced in 447 runs"
     }
   ],
   "decisions": [
