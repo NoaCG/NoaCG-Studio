@@ -256,10 +256,16 @@ export interface SessionWireAdapters {
   slug: string;
   showId: string;
   page: () => SessionWirePage;
+  /**
+   * A VIEW-ONLY reader (the multiview tab, obs-scene-operations AC-6): it follows air and writes
+   * nothing, so it sends no hand-over ping and arms no timed cue. Both are a playout page's duties;
+   * a watcher doing them would put rows on the log, or fire a timed cue a second time.
+   */
+  watchOnly?: boolean;
 }
 
 export function startSessionWire(session: PlayoutSession, io: SessionWireIo, adapters: SessionWireAdapters): () => void {
-  const { slug, showId, page } = adapters;
+  const { slug, showId, page, watchOnly = false } = adapters;
   let stopped = false;
   let unsubscribe: (() => void) | null = null;
   let arm: CueArmWire | null = null;
@@ -375,7 +381,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     }
     p.recovered(resolved);
     // TIMED CUES, published: only on the numbered log, whose seq orders the arm rows.
-    if (resolved.seq) {
+    if (resolved.seq && !watchOnly) {
       const wire = io.createCueArmWire({
         slug,
         get: session.arms.get,
@@ -448,7 +454,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     let busy = false;
     const handOver = () => {
       // `walked`: the join's read reached the end of the log, not merely ended (#1698).
-      if (handedOver || !resolved.seq || !joined || !walked || busy || !live()) return;
+      if (watchOnly || handedOver || !resolved.seq || !joined || !walked || busy || !live()) return;
       handedOver = true;
       ping(HANDOVER_RETRIES);
     };

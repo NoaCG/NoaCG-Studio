@@ -1374,6 +1374,33 @@ test('the hand-over is the numbered log\'s only: a production on row ids sends n
   stop();
 });
 
+test('A WATCHER (obs-scene-operations AC-6): a watch-only start on the numbered log follows air, sends no ping and arms no timed cue', async () => {
+  for (const watchOnly of [false, true]) {
+    const wire = scriptedWire();
+    const page = fakePage();
+    const session = createPlayoutSession('prod-1');
+    const stop = startSessionWire(session, wire.io, { slug: 'ctl-1', showId: 'prod-1', page: () => page, watchOnly });
+    await boot(wire, { ...RESOLVED, seq: { epoch: 'e1', from: 4 } });
+    wire.follows[0].answer.resolve(() => {});
+    await flush();
+    wire.follows[0].opts.onStatus({ status: 'SUBSCRIBED', everJoined: true });
+    wire.follows[0].opts.onLevel?.();
+    await flush();
+    wire.follows[0].opts.onCommand([{ graphic: 'lt', msg: { t: 'play' } }]);
+    assert.ok(page.said.includes('hear lt:play'), `${watchOnly}: a broadcast reaches the page`);
+    assert.deepEqual(session.air.get().liveCue, { lt: 'c1' }, `${watchOnly}: the seed is in`);
+    if (watchOnly) {
+      assert.deepEqual(wire.pings, [], 'a watcher writes no hand-over ping');
+      assert.equal(wire.arms.length, 0, 'nor arms a timed cue');
+      assert.ok(page.said.includes('arms missing') && !page.said.includes('armWire set'));
+    } else {
+      assert.equal(wire.pings.length, 1, 'a playout page hands over');
+      assert.equal(wire.arms.length, 1, 'and arms its timed cues');
+    }
+    stop();
+  }
+});
+
 test('a hand-over ping refused for a moment is asked again a second later, at most twice; a lasting refusal is not', async () => {
   for (const [answer, expected] of [
     [{ ok: false, unavailable: false, detail: 'too many commands, slow down', passing: true }, 1 + HANDOVER_RETRIES],
