@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { builtInsFor, formatMatrix, generateMatrix, loadMatrix, loadRegistries, lostSince, MATRIX_FILE, staleRows, summary, validateMatrix } from './template-coverage.mjs';
+import { builtInsFor, formatMatrix, generateMatrix, loadMatrix, loadRegistries, lostSince, MATRIX_FILE, staleRows, summary, testTitles, validateMatrix } from './template-coverage.mjs';
 import { measured } from './measured.mjs';
 
 /** A small repository: one template, its inventory, a proof spec, a source file. */
@@ -66,6 +66,40 @@ test('a covered row that loses its evidence fails, whichever part goes', () => {
     put('e2e/quarantine.json', JSON.stringify({ specs: { 'e2e/a.spec.ts': {} } }));
     fails(coveredRow(), /is quarantined/);
   } finally { done(); }
+});
+
+test('a loop that runs only entries with a recipe is read off the test: a row that leaves out selects still fails a recipe-less template', () => {
+  const { root, put, done } = fixture();
+  try {
+    put('lib/items.json', JSON.stringify([{ slug: 'a', recipe: null }]));
+    const plain = { ...coveredRow(), recipe: null };
+    put('e2e/a.spec.ts', "const items = read('lib/items.json');\nconst runnable = items.filter((entry) => entry.recipe);\ntest(`${t.name} imports and plays`, () => {});\n");
+    assert.ok(validateMatrix({ rows: [plain] }, { root }).some((p) => /runs only entries with a recipe, and a has none/.test(p)));
+    put('e2e/a.spec.ts', "const items = read('lib/items.json').filter((t) => t.recipe !== null);\ntest(`${t.name} imports and plays`, () => {});\n");
+    assert.ok(validateMatrix({ rows: [plain] }, { root }).some((p) => /runs only entries with a recipe/.test(p)), 'a filter written another way');
+    put('e2e/a.spec.ts', "const items = read('lib/items.json').filter((t) => t.style === 'studio');\ntest(`${t.name} imports and plays`, () => {});\n");
+    assert.deepEqual(validateMatrix({ rows: [plain] }, { root }), [], 'a loop that keeps entries without a recipe holds');
+  } finally { done(); }
+});
+
+test('the case is matched against the test title, not the code on the same line', () => {
+  const { root, put, done } = fixture();
+  try {
+    put('e2e/a.spec.ts', "const items = read('lib/items.json');\ntest(`${t.name} imports and plays`, async ({ page }) => {});\n");
+    const withCase = (proofCase) => validateMatrix({ rows: [{ ...coveredRow(), proof: { ...coveredRow().proof, case: proofCase } }] }, { root });
+    assert.ok(withCase('async').some((p) => /has no test titled with the case "async"/.test(p)));
+    assert.ok(withCase('t.name').some((p) => /has no test titled/.test(p)), 'an interpolation is not title text');
+    assert.deepEqual(withCase('imports and plays'), []);
+    put('e2e/a.spec.ts', "test('plays', () => { /x/.test('imports and plays'); });\n");
+    assert.ok(withCase('imports and plays').some((p) => /has no test titled/.test(p)), 'a regex .test( call is not a test');
+    put('e2e/a.spec.ts', "// test('imports and plays')\n/* test('imports and plays') */\n * test('imports and plays')\ntest('plays', () => {});\n");
+    assert.ok(withCase('imports and plays').some((p) => /has no test titled/.test(p)), 'a test call in a comment is not a test');
+  } finally { done(); }
+});
+
+test('test titles keep their literal words and drop interpolations, nested templates included', () => {
+  const text = "test(`${a.map((x) => `${x} (${x ? 'svg' : 'ai'})`).join(', ')}: each imports`, async () => {});\ntest.describe(\"group 'one'\", () => {});\ntest.step(name, () => {});\n";
+  assert.deepEqual(testTitles(text), ['\0: each imports', "group 'one'"]);
 });
 
 test('one inventory with two styles: a proof loop runs one style, and a template of the other fails it', () => {
