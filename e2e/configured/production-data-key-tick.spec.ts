@@ -173,6 +173,12 @@ test('a Sheet connected after publishing moves the output at once; the tick skip
     await page.waitForTimeout(2_000);
     expect((await row(showId)).sources.map((s) => (s as { label?: string }).label)).toEqual(['Set by another page']);
     await page.unroute(/\/rest\/v1\/control_shows\?/);
+    // While a route is on, Chromium drops most of a leaving page's keepalive requests, so the
+    // lease release the page before that reload sent (hostedControl.ts `publishedLeaseDoor`) did
+    // not reach the row, and the closed page kept the lease for its 15 s. The next page then shows
+    // that read ("read in another tab") and the tick below could take the lapsed lease before it.
+    // Let it go here, as the release does outside a test.
+    await expireLease(showId);
   }
 
   // A row still without sources gets this page's once, and its reader reads under the row's lease.
