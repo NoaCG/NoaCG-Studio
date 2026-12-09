@@ -325,7 +325,7 @@ test('the Live dock names its production, and its bound Take and Out never becom
   await bootstrapGraphic(op, { category: 'Lower thirds', name: 'Hairline' });
   // One graphic in one OBS scene, Desk. The name is too long for a 300 px column.
   const title = `Dock Press ${Date.now()} with a name far too long for the column`;
-  const showId = await op.evaluate(async (title) => {
+  const { id: showId, cue: cueId } = await op.evaluate(async (title) => {
     const m = await __noacgImport('/src/model/shows.ts');
     const { commitDurableWrites } = await __noacgImport('/src/model/durableStore.ts');
     const { useTemplateStore, flushPendingProject } = await __noacgImport('/src/store/templateStore.ts');
@@ -347,7 +347,7 @@ test('the Live dock names its production, and its bound Take and Out never becom
     if (failure) throw new Error(failure);
     useRouter.getState().navigate({ view: 'production', id });
     await new Promise((resolve) => setTimeout(resolve));
-    return id;
+    return { id, cue };
   }, title);
   await expect(op.getByTestId('production-page')).toBeVisible();
 
@@ -377,7 +377,8 @@ test('the Live dock names its production, and its bound Take and Out never becom
   await answerPanel(op);
   await op.getByTestId('panel-close').click();
   await deck.hello();
-  const [cueId] = (await deck.rows()).map((r) => r.id);
+  // The deck lists the Desk folder's row first; the one cue is Hairline.
+  expect((await deck.rows()).filter((r) => r.kind === 'cue').map((r) => r.id)).toEqual([cueId]);
   const program = op.getByTestId('program-stage');
   const plays = async () => Number(await program.getAttribute('data-plays'));
 
