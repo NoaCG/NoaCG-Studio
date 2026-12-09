@@ -1008,6 +1008,54 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-frame-empty { display: flex; align-items: center; justify-content: center; }
 .pd-frame-note { padding: 0 12px; text-align: center; }
 .prod-monitor-stage { position: absolute; inset: 0; overflow: hidden; }
+/* THE GRAPHICS MULTIVIEW (obs-scene-operations AC-5): PROGRAM's place beside PREVIEW, one card per
+   scene and a Program card, scrolling inside the monitor's own height so the verbs under it never
+   move. A card out of view holds no frames (Multiview.tsx), so a long list costs what is on screen.
+   The cards keep rundown order: a cut moves none of them. */
+.pd-mv-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+  max-height: var(--pd-monitor-h);
+  overflow-y: auto;
+  align-content: start;
+  min-width: 0;
+}
+.pd-mv h2 .pd-air-state,
+.pd-mv h2 .pd-stale-tag { position: static; transform: none; flex: none; }
+.pd-mv-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 11px; color: var(--text-dim); }
+.pd-mv-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.pd-mv-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: inherit;
+  font-weight: 600;
+  color: var(--text);
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+span.pd-mv-name { cursor: default; }
+.pd-mv-obs { flex: none; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.pd-mv-obs--program { color: #ef4444; }
+.pd-mv-obs--preview { color: var(--amber); }
+.pd-mv-copy { flex: none; font-size: 10px; line-height: 16px; padding: 0 6px; }
+/* The scene's own OBS position on its frame: red on Program, amber on Preview, plain otherwise. */
+.pd-mv .pd-mv-frame { box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; }
+.pd-mv-card--program .pd-mv-frame { box-shadow: inset 0 0 0 2px rgba(239, 68, 68, 0.8); }
+.pd-mv-card--preview .pd-mv-frame { box-shadow: inset 0 0 0 2px rgba(246, 166, 35, 0.7); }
+.pd-mv--stale .pd-mv-frame > * { filter: grayscale(1) brightness(0.55); }
+.pd-mv-foot { display: flex; gap: 6px; justify-content: space-between; min-width: 0; white-space: nowrap; }
+.pd-mv-state { overflow: hidden; text-overflow: ellipsis; }
+.pd-mv-state[data-tone='bad'] { color: #f87171; }
+.pd-mv-state[data-tone='warn'] { color: var(--amber); }
+.pd-mv-words { margin: 0; color: var(--amber); overflow-wrap: anywhere; }
+.pd-no-scene { grid-column: 1 / -1; margin: 0; }
 .prod-monitor-note { position: absolute; left: 12px; top: 12px; margin: 0; }
 .prod-monitor-empty {
   position: absolute;

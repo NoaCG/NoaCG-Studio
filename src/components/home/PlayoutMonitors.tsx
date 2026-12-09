@@ -16,6 +16,21 @@ import { useCueView } from './CueEditor';
 import { useStorePart } from './useStorePart';
 import { storePart, type StorePart } from '../../control/storePart';
 import { isForeignGraphic } from '../../model/foreignPackage';
+import Multiview, { type MultiviewHandle } from './Multiview';
+import type { MultiviewCard } from '../../control/multiview';
+import type { OutputPayload } from '../../control/hostedControl';
+
+/** What the page hands the multiview (obs-scene-operations AC-5). */
+export interface MultiviewFeed {
+  handle: Ref<MultiviewHandle>;
+  cards: MultiviewCard[];
+  payload: OutputPayload | null;
+  error: string | null;
+  faceAsset: (src: string) => string | null;
+  onCardReady: (cardId: string, graphics: string[]) => void;
+  onSelect: (cardId: string) => void;
+  onCopy: ((cardId: string) => void) | null;
+}
 
 /** A part nobody writes, for a monitor with nothing to subscribe to (hooks run unconditionally). */
 const NO_PART = storePart<unknown>(null);
@@ -87,6 +102,8 @@ export default function PlayoutMonitors({
   guides = false,
   measure = null,
   previewStyle = null,
+  multiview = null,
+  noSceneLine = false,
 }: {
   /** The production's stage: both monitors' shape, never the selected cue's. */
   stage: Resolution;
@@ -159,6 +176,13 @@ export default function PlayoutMonitors({
   /** The previewed cue's type and colour (phase 2), told to its document before each settle, as the
    *  output stage tells a graphic's. */
   previewStyle?: PreviewStyle | null;
+  /** With OBS scenes on and a scene (obs-scene-operations AC-5, R3): the multiview, drawn in
+   *  PROGRAM's place beside PREVIEW, the cue Preview card. The page's PROGRAM feed reaches it
+   *  through `handle`; what PROGRAM's frame carried (the air state, Stop sending, the stale tag, the
+   *  server badge, the clip's still) moves to its header and its Program card. */
+  multiview?: MultiviewFeed | null;
+  /** With OBS scenes on and no folder marked: one line saying so, under the two monitors. */
+  noSceneLine?: boolean;
 }) {
   const previewIframe = useRef<HTMLIFrameElement>(null);
   const previewView = useCueView(draft, previewCue);
@@ -317,6 +341,74 @@ export default function PlayoutMonitors({
   const lookCss = frameCss(look);
   const inset = safeInsets(stage);
 
+  /** What is known of the last command (C6), the same chip PROGRAM's frame carries. */
+  const airChip = air && air.text && air.state !== 'local' && (
+    <span className={`pd-air-state pd-air-${air.state}`} title={air.title} data-state={air.state} data-testid="program-air">
+      {air.text}
+      {air.stoppable && onStopSending && (
+        <button type="button" className="pd-air-stop" onClick={onStopSending} data-testid="stop-sending">
+          Stop sending
+        </button>
+      )}
+    </span>
+  );
+  const staleTag = stale && (
+    <span className="pd-stale-tag" title={stale.title} data-testid="program-stale">
+      {stale.tag}
+    </span>
+  );
+  const serverBadge = serverLayers.length > 0 && (
+    <span
+      className="pd-layer-badge pd-server-badge"
+      title={staleWords(false, serverLost)?.badge ?? 'Playing on the playout server through NoaCG Bridge.'}
+      data-testid="playout-on-air"
+      data-stale={serverLost ? true : undefined}
+    >
+      server: {serverLayers.map((l) => `${l.label} (${slotAddress(l.slot)})`).join(' · ')}
+    </span>
+  );
+  const confirmedList = confirmed.length > 0 && (
+    <ul className="pd-confirmed" data-testid="program-confirmed">
+      {confirmed.map((c) => (
+        <li key={c.name} data-tone={c.tone} data-graphic={c.name}>
+          {c.text}
+          {c.tone === 'unknown' && c.recue && onRecue && (
+            <button type="button" className="pd-recue" onClick={() => onRecue(c.name)} data-testid="ograf-recue">
+              Re-cue
+            </button>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+  const grid = multiview ? (
+    <Multiview
+      ref={multiview.handle}
+      cards={multiview.cards}
+      payload={multiview.payload}
+      error={multiview.error}
+      stage={stage}
+      faceAsset={multiview.faceAsset}
+      live={live}
+      stale={!!stale}
+      head={
+        <>
+          {staleTag}
+          {airChip}
+          {serverBadge}
+          {programChip}
+        </>
+      }
+      programExtra={<ServerStill thumb={programClip ? programThumb : null} testId="program" />}
+      onState={onState}
+      onWaits={onWaits}
+      onCardReady={multiview.onCardReady}
+      onSelect={multiview.onSelect}
+      onCopy={multiview.onCopy ?? undefined}
+      foot={confirmedList}
+    />
+  ) : null;
+
   return (
     <div
       className="pd-monitors"
@@ -402,104 +494,111 @@ export default function PlayoutMonitors({
         </div>
       </div>
 
+      {grid ?? (<>
       {/* ON AIR ONLY WHEN IT IS (docs/work-specs/studio-day-playout AC-9; owner, 2026-10-01). A
-          production that is not started keeps every verb on this page, so its Takes land here and
-          nowhere else; calling the monitor PROGRAM · ON AIR then is how an operator once believed
-          a show was live that was not. Not published, it reads PROGRAM · NOT PUBLISHED in grey
-          (playout-workflow-simplification AC-7) - unless a server clip is up, which NoaCG Bridge
-          airs either way, and then it is on air. */}
-      <div className={`pd-monitor pd-pgm${live ? '' : ' pd-pgm--not-live'}`} data-live={live ? 'true' : 'false'} data-testid="program-monitor">
-        <h2>
-          <span className="pd-dot" aria-hidden="true" />
-          <span className="pd-monitor-name" data-testid="program-monitor-name">
-            {live ? 'PROGRAM · ON AIR' : 'PROGRAM · NOT PUBLISHED'}
-          </span>
-          {/* The names can run past the monitor's width and end in an ellipsis, so the title
-              carries them whole. The badge names EVERY live layer, in the names' order: with a
-              quiz and a score both up it used to show one layer beside two names. */}
-          {/* With only server cues up the badge beside it names them; "nothing on air" would not
-              be true of a clip playing on the server. */}
-          <span className="pd-what" title={liveLayers.map((l) => `${l.label} (layer ${l.layer})`).join(', ')}>
-            {liveLayers.length > 0
-              ? `${live && !graphicsAir ? 'up here: ' : ''}${liveLayers.map((l) => l.label).join(' · ')}`
-              : serverLayers.length > 0 ? '' : 'nothing on air'}
-          </span>
-          {liveLayers.length > 0 && (
-            <span className="pd-layer-badge">{liveLayers.map((l) => `L${l.layer}`).join(' · ')}</span>
-          )}
-          {/* Server cues are up on the playout box: named here, and a clip's STILL drawn under the
-              graphics - never its moving video. */}
-          {serverLayers.length > 0 && (
-            <span
-              className="pd-layer-badge pd-server-badge"
-              title={staleWords(false, serverLost)?.badge ?? 'Playing on the playout server through NoaCG Bridge.'}
-              data-testid="playout-on-air"
-              data-stale={serverLost ? true : undefined}
-            >
-              server: {serverLayers.map((l) => `${l.label} (${slotAddress(l.slot)})`).join(' · ')}
+            production that is not started keeps every verb on this page, so its Takes land here and
+            nowhere else; calling the monitor PROGRAM · ON AIR then is how an operator once believed
+            a show was live that was not. Not published, it reads PROGRAM · NOT PUBLISHED in grey
+            (playout-workflow-simplification AC-7) - unless a server clip is up, which NoaCG Bridge
+            airs either way, and then it is on air. */}
+        <div className={`pd-monitor pd-pgm${live ? '' : ' pd-pgm--not-live'}`} data-live={live ? 'true' : 'false'} data-testid="program-monitor">
+          <h2>
+            <span className="pd-dot" aria-hidden="true" />
+            <span className="pd-monitor-name" data-testid="program-monitor-name">
+              {live ? 'PROGRAM · ON AIR' : 'PROGRAM · NOT PUBLISHED'}
             </span>
-          )}
-          {programChip}
-        </h2>
-        <div className="pd-screen">
-          {/* A lost connection leaves no apparently fresh picture: the last one is dimmed and says so. */}
-          <div
-            className={`pd-frame pd-frame-pgm${stale ? ' pd-frame-stale' : ''}`}
-            style={{ aspectRatio: stageAspect }}
-            data-testid="program-frame"
-            data-stale={stale ? true : undefined}
-          >
-            {/* What is known of the last command (C6): pending, logged, not confirmed, or a lost
-                connection. In the frame's corner, so the header keeps its names. Unpublished, the
-                header's NOT PUBLISHED already says this monitor is the only place. */}
-            {air && air.text && air.state !== 'local' && (
-              <span className={`pd-air-state pd-air-${air.state}`} title={air.title} data-state={air.state} data-testid="program-air">
-                {air.text}
-                {air.stoppable && onStopSending && (
-                  <button type="button" className="pd-air-stop" onClick={onStopSending} data-testid="stop-sending">
-                    Stop sending
-                  </button>
-                )}
+            {/* The names can run past the monitor's width and end in an ellipsis, so the title
+                carries them whole. The badge names EVERY live layer, in the names' order: with a
+                quiz and a score both up it used to show one layer beside two names. */}
+            {/* With only server cues up the badge beside it names them; "nothing on air" would not
+                be true of a clip playing on the server. */}
+            <span className="pd-what" title={liveLayers.map((l) => `${l.label} (layer ${l.layer})`).join(', ')}>
+              {liveLayers.length > 0
+                ? `${live && !graphicsAir ? 'up here: ' : ''}${liveLayers.map((l) => l.label).join(' · ')}`
+                : serverLayers.length > 0 ? '' : 'nothing on air'}
+            </span>
+            {liveLayers.length > 0 && (
+              <span className="pd-layer-badge">{liveLayers.map((l) => `L${l.layer}`).join(' · ')}</span>
+            )}
+            {/* Server cues are up on the playout box: named here, and a clip's STILL drawn under the
+                graphics - never its moving video. */}
+            {serverLayers.length > 0 && (
+              <span
+                className="pd-layer-badge pd-server-badge"
+                title={staleWords(false, serverLost)?.badge ?? 'Playing on the playout server through NoaCG Bridge.'}
+                data-testid="playout-on-air"
+                data-stale={serverLost ? true : undefined}
+              >
+                server: {serverLayers.map((l) => `${l.label} (${slotAddress(l.slot)})`).join(' · ')}
               </span>
             )}
-            {stale && (
-              <span className="pd-stale-tag" title={stale.title} data-testid="program-stale">
-                {stale.tag}
-              </span>
-            )}
-            <ServerStill thumb={programClip ? programThumb : null} testId="program" />
-            {/* With nothing but a server clip up and no picture of it to show, PROGRAM says so
-                rather than standing blank - or claiming nothing is on air. */}
-            <ProgramStage
-              ref={programRef}
-              show={show}
-              library={library}
-              empty={liveLayers.length === 0 && !(programClip && programThumb)}
-              emptyLabel={programClip ? `${programClip.name} plays on the server` : undefined}
-              onState={onState}
-              onWaits={onWaits}
-              onReady={onReady}
-            />
+            {programChip}
+          </h2>
+          <div className="pd-screen">
+            {/* A lost connection leaves no apparently fresh picture: the last one is dimmed and says so. */}
+            <div
+              className={`pd-frame pd-frame-pgm${stale ? ' pd-frame-stale' : ''}`}
+              style={{ aspectRatio: stageAspect }}
+              data-testid="program-frame"
+              data-stale={stale ? true : undefined}
+            >
+              {/* What is known of the last command (C6): pending, logged, not confirmed, or a lost
+                  connection. In the frame's corner, so the header keeps its names. Unpublished, the
+                  header's NOT PUBLISHED already says this monitor is the only place. */}
+              {air && air.text && air.state !== 'local' && (
+                <span className={`pd-air-state pd-air-${air.state}`} title={air.title} data-state={air.state} data-testid="program-air">
+                  {air.text}
+                  {air.stoppable && onStopSending && (
+                    <button type="button" className="pd-air-stop" onClick={onStopSending} data-testid="stop-sending">
+                      Stop sending
+                    </button>
+                  )}
+                </span>
+              )}
+              {stale && (
+                <span className="pd-stale-tag" title={stale.title} data-testid="program-stale">
+                  {stale.tag}
+                </span>
+              )}
+              <ServerStill thumb={programClip ? programThumb : null} testId="program" />
+              {/* With nothing but a server clip up and no picture of it to show, PROGRAM says so
+                  rather than standing blank - or claiming nothing is on air. */}
+              <ProgramStage
+                ref={programRef}
+                show={show}
+                library={library}
+                empty={liveLayers.length === 0 && !(programClip && programThumb)}
+                emptyLabel={programClip ? `${programClip.name} plays on the server` : undefined}
+                onState={onState}
+                onWaits={onWaits}
+                onReady={onReady}
+              />
+            </div>
           </div>
+          {/* THE OUTPUTS' OWN WORD on each imported OGraf package (E3.2a): the picture above is this
+              page's simulation, which never loads a stranger's package, so what the package did is
+              only ever what an output reported. */}
+          {confirmed.length > 0 && (
+            <ul className="pd-confirmed" data-testid="program-confirmed">
+              {confirmed.map((c) => (
+                <li key={c.name} data-tone={c.tone} data-graphic={c.name}>
+                  {c.text}
+                  {c.tone === 'unknown' && c.recue && onRecue && (
+                    <button type="button" className="pd-recue" onClick={() => onRecue(c.name)} data-testid="ograf-recue">
+                      Re-cue
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-        {/* THE OUTPUTS' OWN WORD on each imported OGraf package (E3.2a): the picture above is this
-            page's simulation, which never loads a stranger's package, so what the package did is
-            only ever what an output reported. */}
-        {confirmed.length > 0 && (
-          <ul className="pd-confirmed" data-testid="program-confirmed">
-            {confirmed.map((c) => (
-              <li key={c.name} data-tone={c.tone} data-graphic={c.name}>
-                {c.text}
-                {c.tone === 'unknown' && c.recue && onRecue && (
-                  <button type="button" className="pd-recue" onClick={() => onRecue(c.name)} data-testid="ograf-recue">
-                    Re-cue
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      </>)}
+      {noSceneLine && !grid && (
+        <p className="hint pd-no-scene" data-testid="mv-no-scene">
+          No folder is an OBS scene yet: mark one in its ⋯ menu.
+        </p>
+      )}
     </div>
   );
 }

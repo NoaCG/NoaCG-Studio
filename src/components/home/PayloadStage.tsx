@@ -51,8 +51,10 @@ const PayloadStage = forwardRef<
     onReady?: () => void;
     /** An imported face's bytes the payload does not hold (output/stage.ts `faceAsset`). */
     faceAsset?: (src: string) => string | null;
+    /** Every Take drawn settled, as on a scene link (output/stage.ts `settled`): a multiview card. */
+    settled?: boolean;
   }
->(function PayloadStage({ payload, error, emptyLabel, testId, onState, onWaits, onReady, faceAsset }, ref) {
+>(function PayloadStage({ payload, error, emptyLabel, testId, onState, onWaits, onReady, faceAsset, settled = false }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<OutputStage | null>(null);
   /**
@@ -88,6 +90,7 @@ const PayloadStage = forwardRef<
       // Scale into the MONITOR, not the viewport — the /output page keeps the window default.
       fit: () => ({ width: root.clientWidth, height: root.clientHeight }),
       faceAsset: (src) => faceAssetRef.current?.(src) ?? null,
+      ...(settled ? { settled: true } : {}),
     });
     stage.current = built;
     plays.current = 0;
@@ -126,7 +129,7 @@ const PayloadStage = forwardRef<
       stage.current = null;
       built.destroy();
     };
-  }, [payload]);
+  }, [payload, settled]);
 
   useImperativeHandle(
     ref,
