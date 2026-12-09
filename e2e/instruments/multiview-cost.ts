@@ -211,6 +211,19 @@ test('the multiview costs the playout page no more than its limit (obs-scene-ope
     await page.waitForTimeout(5_000);
   };
 
+  // A first publish JOINS every scene graphic: each is taken by the page that published
+  // (docs/work-specs/obs-scene-operations/spec.md, "Scenes, joins and All out"). Once all sixty are
+  // up, every scene goes out, so the measurement starts from nothing on.
+  const upRows = page.getByTestId('cue-list').locator('.pd-cue.on-air');
+  await expect(upRows).toHaveCount(SCENES * PER_SCENE, { timeout: 120_000 });
+  const folderOf = (p: Page, folderName: string) =>
+    p.getByTestId('cue-list').locator('.pd-folder').filter({ has: p.getByTestId('folder-name').filter({ hasText: new RegExp(`^${folderName}$`) }) });
+  for (let s = 1; s <= SCENES; s++) {
+    await folderOf(page, `Scene ${s}`).getByTestId('select-folder').click();
+    await page.getByTestId('verb-out').click();
+  }
+  await expect(upRows).toHaveCount(0, { timeout: 60_000 });
+
   // During playout: one graphic of every other scene up, from the second page.
   for (let s = 2; s <= SCENES; s++) {
     await take(other, `S${s}G2`, 'verb-take');

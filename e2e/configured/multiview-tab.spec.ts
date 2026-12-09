@@ -121,11 +121,24 @@ test('the multiview draws the published scene, and its tab follows air and sends
   // The positive controls: the operator page announces itself on the topic.
   await expect.poll(() => opTracks.length, { message: 'the operator page tracks a Presence entry' }).toBeGreaterThan(0);
 
+  // The publish JOINED the scene's graphic: the page that published took it
+  // (docs/work-specs/obs-scene-operations/spec.md, "Scenes, joins and All out"). It is up before the
+  // tab opens.
+  const cueRow = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(cueRow).toHaveCount(1);
+  await expect(cueRow).toHaveClass(/\bon-air\b/, { timeout: 60_000 });
+
   // AC-6: the tab, beside it in the same browser and account.
   const tab = await context.newPage();
   const tabWrites = writesOf(tab);
   tab.on('console', (m) => { if (m.text().startsWith('[mv-debug]')) console.log('TAB', Date.now(), m.text()); });
   const tabTracks = await tracksOf(tab);
+  // Opened cold: the page is up before its sign-in session is read back, so the wire starts on a
+  // later render rather than at the mount.
+  await tab.route(/\/auth\/v1\/user/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await route.continue().catch(() => {});
+  });
   await tab.goto(`/app#/multiview/${encodeURIComponent(id)}`);
   const view = tab.getByTestId('multiview');
   await expect(view).toBeVisible({ timeout: 60_000 });
@@ -134,17 +147,23 @@ test('the multiview draws the published scene, and its tab follows air and sends
   const tabCard = view.locator(`[data-testid="mv-card"][data-card="${desk}"]`);
   await expect(view.getByTestId('mv-card')).toHaveCount(1);
   await expect(tabCard.getByTestId('mv-stage')).toBeVisible();
-  await expect(tabCard.getByTestId('mv-on')).toHaveText('Nothing on');
+  // It read what is on air as it opened.
+  await expect(tabCard.getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 15_000 });
   // Nothing to select and nothing to copy on a watcher's card.
   await expect(tabCard.getByTestId('mv-select')).toHaveCount(0);
   await expect(tabCard.getByTestId('mv-copy')).toHaveCount(0);
 
-  // A Take on the production page: the tab's card shows it, played once.
+  // Out on the production page: the tab's card follows.
   const head = async () => (await logRows(page, slug!)).at(-1)?.id ?? 0;
   let from = await head();
-  const cueRow = page.getByTestId('cue-list').locator('.pd-cue');
-  await expect(cueRow).toHaveCount(1);
   await cueRow.getByTestId('select-cue').click();
+  await page.getByTestId('verb-out').click();
+  await expect(tabCard.getByTestId('mv-on')).toHaveText('Nothing on', { timeout: 15_000 });
+  await expect.poll(async () => (await logRows(page, slug!, from)).some((r) => r.kind === 'stop'), { message: 'the Out is in the log' }).toBe(true);
+
+  // A Take: the tab's card shows it, played once.
+  const opPlays = Number(await card.getByTestId('mv-stage').getAttribute('data-plays'));
+  from = await head();
   await page.getByTestId('verb-take').click();
   await expect(tabCard.getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 15_000 });
   await expect(tabCard.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
@@ -154,7 +173,7 @@ test('the multiview draws the published scene, and its tab follows air and sends
   // The row and the broadcast both reached the tab, and its renderer played once; so did the page's card.
   await tab.waitForTimeout(3_000);
   await expect(tabCard.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
-  await expect(card.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
+  await expect(card.getByTestId('mv-stage')).toHaveAttribute('data-plays', String(opPlays + 1));
 
   // Out, and the stop in the log before the tab's own window opens.
   from = await head();
