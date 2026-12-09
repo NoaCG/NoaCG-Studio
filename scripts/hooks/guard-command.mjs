@@ -170,8 +170,8 @@ const commitText = !isCommit ? '' : fromFile ? command : command.slice(commitAt)
 // does at runtime: reading only the command line's cd chain refused a commit in a scratch worktree
 // as FROZEN because the session's own branch had a live landing (measured 2026-12-08). Read off
 // git INVOCATIONS, so text that merely mentions a commit (a `node -e` probe) reads no job queue.
-// A `-C` git cannot resolve (a quoted path with spaces is not reassembled) is judged against the
-// command line's checkout instead, so the frozen rule never loses a commit it cannot place.
+// A `-C` git cannot resolve is judged against the command line's checkout instead, so the frozen
+// rule never loses a commit it cannot place.
 const commitRoots = [...new Set(commitCheckouts(command).map((dir) => namedCheckout(dir) ?? targetRoot()))];
 
 if (isCommit) {

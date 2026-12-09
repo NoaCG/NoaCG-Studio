@@ -143,6 +143,16 @@ test('the frozen rule judges the checkout the commit lands in, however the comma
       assert.equal(runHook(COMMIT, scratchEvent(command), env, { cwd: scratch }).status, 2, command);
     }
     assert.equal(fromFrozen(`git -C ${fwd} status && git commit -m x`).status, 2);
+
+    // A quoted -C path holding spaces is one path: the commit it names is still judged (#3356).
+    const spaced = join(root, 'frozen with spaces');
+    mkdirSync(spaced);
+    git(spaced, 'init', '-q', '-b', 'claude/frozen');
+    git(spaced, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'root');
+    const spacedFwd = spaced.replaceAll('\\', '/');
+    for (const command of [`git -C "${spacedFwd}" commit -m x`, `git -C '${spacedFwd}' commit -m x`]) {
+      assert.equal(runHook(COMMIT, scratchEvent(command), env, { cwd: scratch }).status, 2, command);
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
