@@ -9,8 +9,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dirname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { changesDirTo, checkoutRoot, commandCheckout, devPortOverride, normalizeDir, targetDir } from './command-target.mjs';
+import { changesDirTo, checkoutRoot, commandCheckout, devPortOverride, nativeDir, normalizeDir, targetDir } from './command-target.mjs';
 
 const repoRoot = normalizeDir(resolve(dirname(fileURLToPath(import.meta.url)), '..'));
 
@@ -106,4 +107,19 @@ test('a DEV_PORT the command sets for itself is the port it will use', () => {
   assert.equal(devPortOverride('$env:DEV_PORT = "5300"; npm run test:e2e'), 5300);
   assert.equal(devPortOverride('npm run test:e2e'), null);
   assert.equal(devPortOverride('grep -n DEV_PORT docs/DEV_PORTS.md'), null);
+});
+
+test('a Git Bash drive path reaches git as the Windows path it means', () => {
+  assert.equal(nativeDir('/c/claude/wt', 'win32'), 'C:/claude/wt');
+  assert.equal(nativeDir('/d', 'win32'), 'D:/');
+  assert.equal(nativeDir('/home/x', 'win32'), '/home/x');
+  assert.equal(nativeDir('C:/claude/wt', 'win32'), 'C:/claude/wt');
+  // On Linux `/c/...` is an ordinary directory and stays one.
+  assert.equal(nativeDir('/c/claude/wt', 'linux'), '/c/claude/wt');
+
+  if (process.platform === 'win32') {
+    const gitBash = repoRoot.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+    const elsewhere = normalizeDir(tmpdir());
+    assert.equal(commandCheckout(`cd ${gitBash} && git commit -m x`, elsewhere), repoRoot);
+  }
 });

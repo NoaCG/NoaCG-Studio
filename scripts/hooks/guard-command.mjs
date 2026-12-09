@@ -38,6 +38,7 @@ import { activeRuns, describeRuns } from '../e2e-runs.mjs';
 import { configPorts, e2eRunConfigs } from './e2e-port.mjs';
 import {
   branchCreations,
+  commitCheckouts,
   endlessWait,
   endlessWaitRefusal,
   enqueuesWork,
@@ -165,11 +166,21 @@ const isCommit = commitAt !== -1;
 const fromFile = isCommit && /\s(?:-F|--file)(?:\s|=)/.test(command.slice(commitAt));
 const commitText = !isCommit ? '' : fromFile ? command : command.slice(commitAt);
 
+// The checkouts the commits actually land in. A `git -C <path>` on the commit itself wins, as it
+// does at runtime: reading only the command line's cd chain refused a commit in a scratch worktree
+// as FROZEN because the session's own branch had a live landing (measured 2026-12-08). Read off
+// git INVOCATIONS, so text that merely mentions a commit (a `node -e` probe) reads no job queue.
+// A `-C` git cannot resolve is judged against the command line's checkout instead, so the frozen
+// rule never loses a commit it cannot place.
+const commitRoots = [...new Set(commitCheckouts(command).map((dir) => namedCheckout(dir) ?? targetRoot()))];
+
 if (isCommit) {
   // A queued branch is frozen: a commit after queueing kills the landing (frozen-branch.mjs).
   const { liveLandingFor, frozenMessage } = await import('./frozen-branch.mjs');
-  const frozen = await liveLandingFor(targetRoot());
-  if (frozen) deny(frozenMessage({ ...frozen, what: 'commit' }));
+  for (const root of commitRoots) {
+    const frozen = await liveLandingFor(root);
+    if (frozen) deny(frozenMessage({ ...frozen, what: 'commit' }));
+  }
 
   // Never allowed, no escape hatch: agent co-author trailers and generated-with footers.
   if (/co-authored-by/i.test(commitText) || /🤖/u.test(commitText)) {
@@ -233,9 +244,10 @@ if (isCommit) {
   // Staged-content check: dist/ and the generated launch.json are never committed. Both are
   // gitignored, so reaching the index takes a force-add - catch it here. `git commit -a`
   // also sweeps in unstaged tracked changes, so scan those too when -a/--all is present.
-  const staged = gitLines(['diff', '--cached', '--name-only']);
+  const indexRoot = commitRoots[0] ?? targetRoot();
+  const staged = gitLines(indexRoot, ['diff', '--cached', '--name-only']);
   const sweepsTracked = /\bgit\b[^\n;|&]*\bcommit\b[^\n;|&]*(\s--all\b|\s-(?!-)[a-zA-Z]*a)/.test(command);
-  const candidates = sweepsTracked ? staged.concat(gitLines(['diff', '--name-only'])) : staged;
+  const candidates = sweepsTracked ? staged.concat(gitLines(indexRoot, ['diff', '--name-only'])) : staged;
   const forbidden = candidates.filter((f) => f.startsWith('dist/') || f === '.claude/launch.json');
   if (forbidden.length > 0) {
     deny(
@@ -378,12 +390,12 @@ process.exit(0);
  * live. A quoted argument is never in that position, which is exactly the distinction we want.
  */
 /**
- * Run git with the given args in the checkout the command is about, and return stdout as trimmed
- * lines. Against `targetRoot()` rather than this process's cwd, for the same reason the port is
+ * Run git with the given args in `root`, and return stdout as trimmed lines. Callers pass the
+ * checkout the command acts on rather than this process's cwd, for the same reason the port is
  * resolved that way: a commit made in one worktree must be judged against THAT worktree's index.
  */
-function gitLines(args) {
-  const out = gitOutput(targetRoot(), args) ?? ''; // fail open - git itself will complain
+function gitLines(root, args) {
+  const out = gitOutput(root, args) ?? ''; // fail open - git itself will complain
   return out.split('\n').map((l) => l.trim()).filter(Boolean);
 }
 
