@@ -148,6 +148,19 @@ export function targetDir(text, baseDir) {
 }
 
 /**
+ * `dir` as the native git binary reads it. Git Bash on Windows writes drives as `/c/claude/...`,
+ * which Git for Windows itself takes for a folder on the current drive's root, so a
+ * `cd /c/<other worktree> && git commit` was judged against the session's own checkout (measured
+ * 2026-12-08). Translated on Windows only, where `/c/...` cannot mean anything else.
+ */
+export function nativeDir(dir, platform = process.platform) {
+  if (platform !== 'win32') return dir;
+  return String(dir)
+    .replace(/^\/([A-Za-z])(?=\/|$)/, (_, drive) => `${drive.toUpperCase()}:`)
+    .replace(/^([A-Za-z]:)$/, '$1/');
+}
+
+/**
  * The checkout root containing `dir`, per git, or null when there is none (or git cannot say).
  *
  * `--show-toplevel` answers with the WORKTREE's root inside a linked worktree, which is exactly
@@ -155,7 +168,7 @@ export function targetDir(text, baseDir) {
  */
 export function checkoutRoot(dir) {
   if (!dir) return null;
-  const res = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], {
+  const res = spawnSync('git', ['-C', nativeDir(dir), 'rev-parse', '--show-toplevel'], {
     encoding: 'utf8',
     windowsHide: true,
   });

@@ -752,10 +752,8 @@ export function commitCheckouts(text) {
  * arguments - or null when the part is not a git invocation at all.
  *
  * A token walk rather than one regex, because git's GLOBAL options sit in front of the subcommand
- * and take their values in three shapes (`-C <path>`, `-c key=value`, bare flags). A quoted path
- * holding spaces is deliberately not reassembled: it yields a `-C` value git cannot resolve, and
- * the caller then falls back to the checkout the command line implies, which is the safe way to
- * be wrong.
+ * and take their values in three shapes (`-C <path>`, `-c key=value`, bare flags). A balanced
+ * quoted word, such as a path holding spaces, is read as one token.
  *
  * Each token loses its quotes and any closing paren. The splitter is not quote-aware, so the last
  * piece of `bash -c "cd x && git push origin main"` or `(cd x && git push)` arrives as `main"` or
@@ -766,7 +764,10 @@ export function commitCheckouts(text) {
 function parseGit(part) {
   const rest = /^git\s+(.+)$/s.exec(part);
   if (!rest) return null;
-  const words = rest[1].trim().split(/\s+/);
+  // A balanced quoted word stays one token, so a quoted -C path holding spaces still names the
+  // path and leaves the subcommand after it; split on spaces, the frozen-branch rule saw no
+  // subcommand there and never looked.
+  const words = rest[1].trim().match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
   const tokens = [];
   for (let at = 0; at < words.length; at += 1) {
     if (/^[\d*&]?>>?$/.test(words[at])) at += 1;

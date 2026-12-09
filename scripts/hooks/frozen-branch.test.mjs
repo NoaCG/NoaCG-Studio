@@ -115,3 +115,45 @@ test('frozenMessage names the job, the state, and the way out', () => {
   assert.match(running, /editing src\/a\.ts/i);
   assert.match(running, /Let j-2 finish/);
 });
+
+test('the frozen rule judges the checkout the commit lands in, however the command names it', () => {
+  // Measured 2026-12-08: a session whose own branch had a live landing was refused a commit in a
+  // separate scratch worktree, named by `git -C` or a Git Bash `/c/...` path.
+  const { root, repo, store } = scene();
+  const scratch = join(root, 'scratch');
+  try {
+    job(store, 'waiting');
+    mkdirSync(scratch);
+    git(scratch, 'init', '-q', '-b', 'claude/scratch');
+    const env = { NOACG_JOBS_DIR: store };
+    const fromFrozen = (command) => runHook(COMMIT, { ...commitEvent(repo), tool_input: { command } }, env, { cwd: repo });
+    const fwd = scratch.replaceAll('\\', '/');
+    const allowed = [`git -C ${fwd} commit -m x`, `cd ${fwd} && git commit -m x`, 'node -e "console.log(\'git commit\')"'];
+    if (process.platform === 'win32') {
+      const gitBash = fwd.replace(/^([A-Za-z]):/, (_, d) => `/${d.toLowerCase()}`);
+      allowed.push(`cd ${gitBash} && git commit -m x`, `git -C ${gitBash} commit -m x`);
+    }
+    for (const command of allowed) assert.equal(fromFrozen(command).status, 0, command);
+
+    // Strict the other way: a commit that lands in the frozen checkout is refused however it is
+    // reached, including after a git -C elsewhere earlier in the same line.
+    const repoFwd = repo.replaceAll('\\', '/');
+    const scratchEvent = (command) => ({ ...commitEvent(scratch), tool_input: { command } });
+    for (const command of [`git -C ${repoFwd} commit -m x`, `cd ${repoFwd} && git commit -m x`]) {
+      assert.equal(runHook(COMMIT, scratchEvent(command), env, { cwd: scratch }).status, 2, command);
+    }
+    assert.equal(fromFrozen(`git -C ${fwd} status && git commit -m x`).status, 2);
+
+    // A quoted -C path holding spaces is one path: the commit it names is still judged (#3356).
+    const spaced = join(root, 'frozen with spaces');
+    mkdirSync(spaced);
+    git(spaced, 'init', '-q', '-b', 'claude/frozen');
+    git(spaced, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'root');
+    const spacedFwd = spaced.replaceAll('\\', '/');
+    for (const command of [`git -C "${spacedFwd}" commit -m x`, `git -C '${spacedFwd}' commit -m x`]) {
+      assert.equal(runHook(COMMIT, scratchEvent(command), env, { cwd: scratch }).status, 2, command);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
