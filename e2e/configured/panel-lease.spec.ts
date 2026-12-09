@@ -379,7 +379,12 @@ test('the Live dock names its production, and its bound Take and Out never becom
   await deck.hello();
   // The deck lists the Desk folder's row first; the one cue is Hairline.
   expect((await deck.rows()).filter((r) => r.kind === 'cue').map((r) => r.id)).toEqual([cueId]);
-  const program = op.getByTestId('program-stage');
+  // With a folder as a scene the page draws the multiview in PROGRAM's place (obs-scene-operations
+  // AC-5): Hairline's renderer there is the Desk card's stage.
+  const program = op
+    .getByTestId('mv-card')
+    .filter({ has: op.getByTestId('mv-select').filter({ hasText: /^Desk$/ }) })
+    .getByTestId('mv-stage');
   const plays = async () => Number(await program.getAttribute('data-plays'));
 
   await dock.getByTestId('dock-scene').filter({ hasText: 'Desk' }).getByTestId('dock-scene-head').click();
