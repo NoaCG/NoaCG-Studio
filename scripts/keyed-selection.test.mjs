@@ -846,6 +846,13 @@ describe('the page\'s two doors onto the layers', () => {
     air.pressSelection(upd.p, 'Card', 'cue-b', ok(selectionOf('D2', 7), 6)).landed();
     upd.a.late();
     assert.deepEqual([card(upd.p).cueId, card(upd.p).revision], ['cue-b', 6]);
+    // A later Update with no answer may have committed over it: still not known, nothing sent.
+    const unanswered = start();
+    air.pressSelection(unanswered.p, 'Card', 'cue-a', ok(selectionOf('D2', 7), 6)).undo({ uncertain: true });
+    const unknown = unanswered.p.part.get();
+    unanswered.a.late();
+    assert.equal(unanswered.p.part.get(), unknown);
+    assert.equal(card(unanswered.p).known, false);
     // A later Take still out when the row arrives: the row lands under it, and its answer decides.
     for (const landed of [true, false]) {
       const out = start();

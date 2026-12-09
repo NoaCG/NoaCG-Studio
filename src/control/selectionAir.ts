@@ -114,6 +114,10 @@ export interface SelectionLayer {
    *  `reopened`: the page was reopened (a reload, another production and back, an app restart),
    *  and what other screens did while it was closed is not known here; it ends as `stale` does. */
   blocked?: { since: number; stale?: number; moved?: number; reopened?: true };
+  /** The number of the newest press of this page that got no answer (it may still commit), until
+   *  a press lands. Only that press, heard committing later, may land then (`late`). Not kept
+   *  across a reload: a reopened page numbers its sends afresh. */
+  unanswered?: number;
 }
 
 /** Every layer with a live candidate, by graphic name (the wire key, which is the layer). */
@@ -220,7 +224,7 @@ const withMarks = (l: SelectionLayer, t: AiredTarget, m: Marks): SelectionLayer 
 };
 /** An operator press landed: it decides what airs, and nothing older can still arrive over it
  *  (the server skips an older press once a later one applied). */
-const settledLayer = ({ unknown: _unknown, settling: _settling, blocked: _blocked, ...l }: SelectionLayer): SelectionLayer => l;
+const settledLayer = ({ unknown: _unknown, settling: _settling, blocked: _blocked, unanswered: _unanswered, ...l }: SelectionLayer): SelectionLayer => l;
 
 const sameValues = (a: Record<string, string> | undefined, b: Record<string, string>): boolean =>
   !!a && Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => a[k] === b[k]);
@@ -360,7 +364,7 @@ function answer(l: SelectionLayer | undefined, seq: number, landed: boolean, now
   // (a later one landing may be overtaken by it); the marker or a newer press that lands does.
   if (!landed && uncertain && sent.press) {
     const before = next.out.filter((s) => s.seq < seq);
-    const after = { ...next, out: next.out.filter((s) => s.seq > seq) };
+    const after = { ...next, out: next.out.filter((s) => s.seq > seq), unanswered: Math.max(next.unanswered ?? 0, seq) };
     return { layer: pruned(lost(after, [...before, sent], now + SETTLE_MS)) };
   }
   // A correction that failed with no answer may have aired: nothing older goes over it.
@@ -372,12 +376,14 @@ function answer(l: SelectionLayer | undefined, seq: number, landed: boolean, now
 /**
  * A Take that got no answer committed after all: its row was heard (#1714). It lands as its answer
  * would have, so the layer follows its candidate again, but only while it is still the newest Take
- * or Out of this page that did not land (`blocked.moved`): any later press of this page that landed
- * cleared that, and a later one that failed stands over it, so a late row never takes the layer
+ * or Out of this page that did not land (`blocked.moved`) and the newest press with no answer
+ * (`unanswered`): any later press of this page that landed cleared those, and a later one that
+ * failed or got no answer stands over it, so a late row never takes the layer
  * back from a press made since. Another screen's change heard since keeps its block.
  */
 function late(l: SelectionLayer | undefined, sent: Sent, now: number): Step {
-  if (!l?.blocked || l.blocked.moved !== sent.seq) return { layer: l };
+  // A later press with no answer (an Update moves no marker) may have committed over it.
+  if (!l?.blocked || l.blocked.moved !== sent.seq || l.unanswered !== sent.seq) return { layer: l };
   const { moved: _moved, ...blocked } = l.blocked;
   return answer({ ...l, blocked, out: [...l.out, sent].sort((a, b) => a.seq - b.seq) }, sent.seq, true, now);
 }
@@ -663,7 +669,7 @@ function restored(raw: SelectionLayer, now: number): SelectionLayer {
   // moved no longer blocks it. What other screens did while it was closed is not known here
   // (nothing read at boot can say so for certain), so it holds what airs until an operator press
   // of this page lands (AC-3: nothing is taken, advanced or reset, and the hold is shown).
-  const { blocked: _blocked, ...rest } = raw;
+  const { blocked: _blocked, unanswered: _unanswered, ...rest } = raw;
   // Stale 0: any press of this page that lands ends the hold.
   const l: SelectionLayer = { ...rest, blocked: { since: now, stale: 0, reopened: true } };
   // Sends this layer folded into what it does not know may still arrive from the page that went
