@@ -407,17 +407,18 @@ test('the Live dock names its production, and its bound Take and Out never becom
   };
   const head = async () => (await logRows(op, slug)).at(-1)?.id ?? 0;
 
-  // THE RACE: three Takes of one cue drawn while it was off, at once - the dock's, the production
-  // page's and a Companion key's. However they land, none is an Out, and the renderer plays each
-  // command once.
+  // THE RACE: three Takes of one cue drawn while it was off - the production page's, then at once the
+  // dock's and a Companion key's. The page's Take button is a toggle that reads TAKE OFF once the cue
+  // is up, so it is pressed first, while its render still shows the cue off; the dock's button may
+  // already be drawn disabled, and a forced click on it then presses nothing. However they land, none
+  // is an Out, and the renderer plays each command once.
   let from = await head();
   let before = await plays();
   await op.getByTestId('cue-list').locator('.pd-cue').first().click();
-  await Promise.all([
-    row.getByTestId('dock-take').click(),
-    op.getByTestId('verb-take').click(),
-    deck.press('take-cue', cueId, off.ver as number),
-  ]);
+  await expect(op.getByTestId('verb-take')).toContainText('TAKE');
+  await expect(op.getByTestId('verb-take')).not.toContainText('OFF');
+  await op.getByTestId('verb-take').click();
+  await Promise.all([row.getByTestId('dock-take').click({ force: true }), deck.press('take-cue', cueId, off.ver as number)]);
   let rows = await quiet(from, 'the race wrote its commands');
   expect(rows.filter((r) => r.kind === 'stop'), 'no press of the race produced an Out').toEqual([]);
   const raced = new Set(rows.filter((r) => r.kind === 'play').map((r) => r.oid));

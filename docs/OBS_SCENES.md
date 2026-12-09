@@ -15,10 +15,10 @@ does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
 - Take and Out work as usual. All out leaves scene graphics as they are.
 - A graphic used in two scenes gets one copy per scene ("Lower third · Desk"), with the same data and
   its own placement.
-- Two graphics on one layer replace each other on air. A Take of a scene graphic that would take
-  off a graphic of another scene, or of no scene, on the same layer is refused, and the note names
-  that graphic and the layer. The rundown's layer badge warns about such a pair before air. Give one
-  of them its own layer. Inside one scene, replacement works as usual.
+- A Take sends an Out to a graphic on its layer when one of the two is an imported OGraf package. A
+  Take of a scene graphic that would send that Out to a graphic of another scene, or of no scene, is
+  refused, and the note names that graphic and the layer. The rundown's layer badge warns about such
+  a pair before air. Give one of them its own layer. Inside one scene, replacement works as usual.
 
 ## Set up the browser sources
 
