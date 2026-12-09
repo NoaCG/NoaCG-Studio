@@ -699,7 +699,7 @@ test('#3341 store: a peer still announcing a higher number from before an unpubl
   await tick();
   assert.equal(store.published('Results', reimportedDeclared), true, 'the read answers the current publication three times: the old announcement is stale');
   assert.equal(store.published('Results', declared), false);
-  assert.equal(waits.length, 2, 'nothing more to read');
+  assert.deepEqual(waits.slice(2).map((w) => w.ms), [RETRY_MS[RETRY_MS.length - 1]], 'only a slow recheck while the stale stamp is announced');
   store.newest([v(1, 'new'), v(7, 'old')], true);
   assert.equal(reads.length, 3, 'the stale announcement heard again starts nothing');
   // A real publication after it still closes the gate until read.
@@ -708,6 +708,27 @@ test('#3341 store: a peer still announcing a higher number from before an unpubl
   reads[3].resolve({ ver: v(2, 'next'), panel: oldPanel });
   await tick();
   assert.equal(store.published('Results', declared), true);
+});
+
+test('#3341 store: a stamp found stale is read again, and becomes current when a later publish repeats it', async () => {
+  const { store, reads, waits } = schemaStore();
+  store.held(v(6, 'six'), oldPanel);
+  store.newest([v(6, 'six'), v(7, 'old')], true);
+  for (let i = 0; i < 3; i++) {
+    reads[i].resolve({ ver: v(6, 'six'), panel: oldPanel });
+    await tick();
+    if (i < 2) waits[i].run();
+  }
+  assert.equal(store.published('Results', declared), true, '7 is stale; 6 decides');
+  // The production is published again as 7 with the same content: the same stamp, and nothing new
+  // is announced. The slow recheck reads it, and 7 decides again.
+  const recheck = waits[waits.length - 1];
+  assert.equal(recheck.ms, RETRY_MS[RETRY_MS.length - 1]);
+  recheck.run();
+  reads[3].resolve({ ver: v(7, 'old'), panel: newPanel });
+  await tick();
+  assert.equal(store.published('Results', declared), false, "6's schema no longer decides");
+  assert.equal(store.published('Results', reimportedDeclared), true, "7's does");
 });
 
 test('#3341 store: reads that answer a publication nothing announces never make an announcement stale', async () => {

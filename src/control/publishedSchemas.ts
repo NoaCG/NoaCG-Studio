@@ -136,14 +136,32 @@ export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemas
     stale.add(key(newest));
     choose(false);
   };
-  const ask = () => {
-    if (!wanted || busy || fresh()) return;
+  /** An announced publication found stale can become the current one again: numbers start again
+   *  after an unpublish and the hash is of the content, so a later publish can repeat the same stamp.
+   *  While one is announced, the published row is read again at the slowest pace, and a read that
+   *  answers it makes it current again. */
+  const staleAnnounced = () => announced.some((a) => stale.has(key(a)));
+  const recheckLater = () => {
+    if (cancelWait || !staleAnnounced()) return;
+    const mine = generation;
+    cancelWait = io.later(RETRY_MS[RETRY_MS.length - 1], () => {
+      cancelWait = null;
+      if (mine === generation) ask(true);
+    });
+  };
+  const ask = (recheck = false) => {
+    if (!wanted || busy) return;
+    if (!recheck && fresh()) return recheckLater();
     busy = true;
     const mine = generation;
     const settle = () => {
       if (mine !== generation) return;
       busy = false;
-      if (!wanted || fresh()) return void (tries = 0);
+      if (!wanted || fresh()) {
+        tries = 0;
+        if (wanted) recheckLater();
+        return;
+      }
       const ms = RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)];
       cancelWait = io.later(ms, () => {
         cancelWait = null;
@@ -154,6 +172,7 @@ export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemas
       (read) => {
         if (mine === generation && read) {
           known = readPublishedSchemas(read.ver, read.panel);
+          if (read.ver && stale.delete(key(read.ver))) choose(false);
           heard(read.ver);
           // An announcement found stale moved what the page reads for: decide again from there.
           if (mine !== generation) return void ask();
