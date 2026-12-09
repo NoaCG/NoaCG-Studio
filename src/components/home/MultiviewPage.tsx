@@ -1,0 +1,294 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { claimAndApply, clockSpecsFrom, programItems, restoreItems, type ClockSpecs } from '../../control/airState';
+import { appendLogEntries } from '../../control/eventLog';
+import { createCueArmWire } from '../../control/cueArmWire';
+import { CUE_ARM_RPC } from '../../control/cueArmRpc';
+import {
+  bootClockReplay,
+  bootMonitorReplay,
+  controlOutputSeenAt,
+  controlPingSeq,
+  controlShowBySlug,
+  followControlLog,
+  hostedControlHistory,
+  hostedControlTail,
+  untilAnswered,
+  type ControlSendItem,
+  type OutputPayload,
+} from '../../control/hostedControl';
+import { multiviewCards, poseClock } from '../../control/multiview';
+import { EMPTY_WATCH, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
+import { createPlayoutSession, type AirPart } from '../../control/playoutSession';
+import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
+import { productionWhenSynced } from '../../backend/graphicWhenSynced';
+import { loadShows, type Show } from '../../model/shows';
+import { teamShowsStatus } from '../../model/teamShows';
+import SignInPrompt from '../auth/SignInPrompt';
+import { useAuthState } from '../auth/useAuthState';
+import BrandLogo from '../BrandLogo';
+import { useLivePresence } from '../control/OutputHealth';
+import Multiview, { type MultiviewHandle } from './Multiview';
+import { useStorePart } from './useStorePart';
+
+/**
+ * THE MULTIVIEW TAB, `#/multiview/<id>` (docs/work-specs/obs-scene-operations/spec.md AC-6): the
+ * playout page's scene cards on a screen of their own, for a director or a second monitor. It is a
+ * WATCHER. It follows air on the same wire as the playout page (control/sessionWire.ts, watch only:
+ * no hand-over ping, no timed cue armed), hears the live topic without saying anything on it (no
+ * operator entry, no output announcement), sends no command, publishes nothing, claims no panel or
+ * Companion lease and answers no playout key. It draws the PUBLISHED production, the one the scene
+ * links build, so it can never show a graphic no link will.
+ */
+const WATCH_IO: SessionWireIo = {
+  controlShowBySlug,
+  untilAnswered,
+  bootClockReplay,
+  bootMonitorReplay,
+  hostedControlTail,
+  hostedControlHistory,
+  followControlLog,
+  controlOutputSeenAt,
+  // Never called on a watch-only wire (scripts/session-wire.test.mjs "A WATCHER").
+  controlPingSeq,
+  createCueArmWire,
+  appendLog: appendLogEntries,
+  armRpc: CUE_ARM_RPC,
+  setInterval: (run, ms) => setInterval(run, ms),
+  clearInterval: (timer) => clearInterval(timer as ReturnType<typeof setInterval>),
+  setTimeout: (run, ms) => setTimeout(run, ms),
+};
+
+const nothing = () => {};
+
+function Shell({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <div className="app home-page mv-page" data-testid="multiview-page">
+      <header className="topbar">
+        <a className="brand brand-home" href="/" title="NoaCG Studio front page">
+          <BrandLogo size={24} />
+        </a>
+        <span className="tpl-name" data-testid="multiview-page-title">{title}</span>
+      </header>
+      <main className="home-content mv-page-body">{children}</main>
+    </div>
+  );
+}
+
+export default function MultiviewPage({ id }: { id: string }) {
+  const { needsSignIn, backendConfigured, status: authStatus } = useAuthState();
+  const [shows, setShows] = useState<Show[]>(() => loadShows());
+  useEffect(() => {
+    const changed = () => setShows(loadShows());
+    window.addEventListener('spx-data-changed', changed);
+    return () => window.removeEventListener('spx-data-changed', changed);
+  }, []);
+  const show = shows.find((s) => s.id === id) ?? null;
+  const [lookup, setLookup] = useState<'looking' | 'unknown' | 'needs-sign-in'>(() => (backendConfigured ? 'looking' : 'unknown'));
+  const hasShow = !!show;
+  useEffect(() => {
+    if (hasShow || !backendConfigured) return;
+    setLookup('looking');
+    let live = true;
+    void productionWhenSynced(id).then((found) => {
+      if (!live) return;
+      if (found.status === 'found') setShows(loadShows());
+      else setLookup(found.status);
+    });
+    return () => {
+      live = false;
+    };
+  }, [id, hasShow, backendConfigured, authStatus]);
+
+  const slug = show?.hostedSlug ?? null;
+  const session = useMemo(() => createPlayoutSession(id), [id]);
+  // Disposed a moment after the last unmount: StrictMode's remount, which runs the cleanup at once,
+  // cancels it and keeps the session alive.
+  const ending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (ending.current) clearTimeout(ending.current);
+    return () => {
+      ending.current = setTimeout(() => session.dispose());
+    };
+  }, [session]);
+  const air = useStorePart(session.air);
+  const [output, setOutput] = useState<OutputPayload | null>(null);
+  const [resolved, setResolved] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const machineStates = useRef<Record<string, { groups?: Record<string, string> } | null>>({});
+  /** A card rebuilt after a command it never drew does not snap to the pose from before it. */
+  const [poses] = useState(poseClock);
+  const notePose = (graphic: string, state: { groups?: Record<string, string> } | null) => {
+    machineStates.current[graphic] = state;
+    poses.reported(graphic);
+  };
+  const view = useRef<MultiviewHandle>(null);
+  const specs = useRef<ClockSpecs>(clockSpecsFrom([]));
+
+  const fold = useCallback(
+    (run: (air: AirPart, specs: ClockSpecs, now: number) => { air: AirPart; out: ControlSendItem[] }, to?: (out: ControlSendItem[]) => void) => {
+      let out: ControlSendItem[] = [];
+      session.apply((parts) => {
+        const r = run(parts.air, specs.current, Date.now());
+        out = r.out;
+        return { ...parts, air: r.air };
+      });
+      if (to) {
+        to(out);
+        return [];
+      }
+      // The graphics no card's stage took (`deliverItems`).
+      return view.current?.apply(out) ?? [];
+    },
+    [session],
+  );
+  /** Until the wire has recovered what is on air, a new card waits: the recovery rebuilds every
+   *  card drawn by then, once, and a card drawn after it rebuilds itself. */
+  const recovered = useRef(false);
+  /** A card's stage is new: its own on-air graphics are rebuilt into it, settled. */
+  const restoreCard = useCallback(
+    (cardId: string, graphics: string[]) => {
+      if (!recovered.current) return;
+      const live = session.air.get().liveCue;
+      const only = Object.fromEntries(graphics.filter((g) => !!live[g]).map((g) => [g, live[g]]));
+      if (Object.keys(only).length === 0) return;
+      fold(
+        (a, s, now) => {
+          const restore = restoreItems(a, poses.fresh(machineStates.current), s, only);
+          return programItems(restore.air, restore.items, s, now);
+        },
+        (out) => view.current?.applyTo(cardId, out),
+      );
+    },
+    [fold, session, poses],
+  );
+
+  const page = useRef<SessionWirePage | null>(null);
+  page.current = {
+    resolveWaiting: nothing,
+    starting: nothing,
+    resolved: (r) => {
+      specs.current = clockSpecsFrom((r.output?.graphics ?? []).map((g) => ({ key: g.key, html: g.html })));
+      setOutput(r.output);
+      setResolved(true);
+    },
+    // No published production by this link (unpublished since this browser last synced): say so
+    // rather than reading for good.
+    unresolved: () => {
+      setOutput(null);
+      setResolved(true);
+    },
+    recovered: (r) => {
+      for (const [graphic, report] of Object.entries(r.live)) {
+        if (report && typeof report === 'object' && 'state' in report) notePose(graphic, (report.state as { groups?: Record<string, string> } | null) ?? null);
+      }
+      // Every card drawn by now is rebuilt from it, once, through the cards that draw each graphic.
+      recovered.current = true;
+      fold((a, sp, now) => {
+        const restore = restoreItems(a, machineStates.current, sp);
+        return programItems(restore.air, restore.items, sp, now);
+      });
+    },
+    cues: () => show?.cues ?? [],
+    clocks: () => specs.current,
+    armWire: nothing,
+    armsServer: nothing,
+    fire: nothing,
+    note: nothing,
+    follow: (s) => setFollowing(s.status === 'SUBSCRIBED'),
+    commandStatus: nothing,
+    hear: (items) => {
+      poses.missed(fold((a, s, now) => claimAndApply(a, items, session.applied, s, now)));
+    },
+    machineState: (graphic, state) => notePose(graphic, (state as { groups?: Record<string, string> } | null) ?? null),
+    refreshData: nothing,
+    describe: () => null,
+    seenAt: nothing,
+    tick: nothing,
+  };
+  const allowed = !!show && !needsSignIn;
+  useEffect(() => {
+    if (!slug || !backendConfigured || !allowed) return;
+    return startSessionWire(session, WATCH_IO, { slug, showId: id, page: () => page.current!, watchOnly: true });
+  }, [session, slug, backendConfigured, allowed, id]);
+
+  // The live topic, heard and never spoken on: where OBS has each scene's link.
+  const presence = useLivePresence(slug && backendConfigured && allowed ? id : null, 'production', { log: null, cmd: null }, true);
+  const [watch, setWatch] = useState<SceneWatch>(EMPTY_WATCH);
+  const joined = presence.status === 'joined' && presence.showId === id;
+  // The rows' clock: a link gone for a while reads as gone without a new Presence event.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    if (!joined) return;
+    const at = Date.now();
+    setNow(at);
+    setWatch((w) => watchScenes(w, presence.peers, at));
+  }, [joined, presence.peers]);
+
+  const scenes = useMemo(() => output?.scenes ?? [], [output]);
+  const rows = sceneRows({ scenes, peers: presence.peers, presence: joined ? 'joined' : presence.status, watch, expected: [], published: output?.ver ?? null, now }).rows;
+  const cards = multiviewCards({
+    scenes,
+    published: output ? scenes : null,
+    productionPublished: true,
+    pool: (output?.graphics ?? []).map((g) => g.key),
+    onAir: air.liveCue,
+    rows,
+    server: (output?.playoutCues ?? []).length > 0,
+  });
+
+  if (needsSignIn) {
+    return (
+      <Shell title="Multiview">
+        <SignInPrompt feature="Sign in to watch this production" reason="The multiview shows a published production you can open. Sign in and it opens here." />
+      </Shell>
+    );
+  }
+  if (!show) {
+    const opening = lookup === 'looking' || teamShowsStatus() === 'loading' || (lookup === 'needs-sign-in' && authStatus === 'loading');
+    return (
+      <Shell title="Multiview">
+        {opening ? (
+          <p className="hint" data-testid="multiview-loading">Looking for this production in your account…</p>
+        ) : lookup === 'needs-sign-in' ? (
+          <SignInPrompt feature="Sign in to watch this production" reason="The multiview shows a published production you can open. Sign in and it opens here." />
+        ) : (
+          <p className="hint" data-testid="multiview-refused">You cannot open this production.</p>
+        )}
+      </Shell>
+    );
+  }
+  if (!slug || !backendConfigured) {
+    return (
+      <Shell title={show.name}>
+        <p className="hint" data-testid="multiview-refused">Publish this production to watch it here.</p>
+      </Shell>
+    );
+  }
+  return (
+    <Shell title={`${show.name} · Multiview`}>
+      {!resolved ? (
+        <p className="hint" data-testid="multiview-loading">Reading what is on air…</p>
+      ) : !output ? (
+        <p className="hint" data-testid="multiview-refused">This production has no published output yet.</p>
+      ) : (
+        <Multiview
+          ref={view}
+          cards={cards}
+          payload={output}
+          stage={output.resolution}
+          // The log's channel is not joined: what arrives comes by the slower poll, so the cards are
+          // dimmed as PROGRAM's frame is when its picture may be behind.
+          stale={!following}
+          onCardReady={restoreCard}
+          // Each card's renderer says where its graphics stand, so a card scrolled back into view
+          // snaps to that pose rather than replaying an entrance (AC-5), as on the playout page.
+          onState={(graphic, state) => notePose(graphic, state ?? null)}
+        />
+      )}
+    </Shell>
+  );
+}

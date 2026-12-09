@@ -16,6 +16,53 @@ import type { Show } from '../../model/shows';
  */
 export type ProgramStageHandle = PayloadStageHandle;
 
+/**
+ * The production's own output payload, built from the LOCAL show, and the production look's
+ * imported face: what PROGRAM draws, and what the multiview's cards scope (control/multiview.ts).
+ */
+export function useLocalPayload(show: Show | null, library: GraphicDoc[], enabled = true): { payload: OutputPayload | null; error: string | null; faceAsset: (src: string) => string | null } {
+  const [payload, setPayload] = useState<OutputPayload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Rebuild only when the pool's own content changes. The show object gets a new identity on
+  // every store write (renaming a cue, typing a field), and rebuilding here re-inlines every
+  // asset as a data URL and reloads every iframe — which would restart the monitor under the
+  // operator on a keystroke. Cue VALUES deliberately do not appear in the signature: they ride
+  // each take as `update` data, so a rebuild is never needed to pick them up. The LAYER does:
+  // it is the stage's paint order.
+  const poolSignature = enabled && show ? show.graphics.map((g) => `${g.id}:${g.savedAt}:${g.layer ?? ''}`).join('|') : null;
+  useEffect(() => {
+    if (poolSignature === null || !show) {
+      setPayload(null);
+      return;
+    }
+    let alive = true;
+    setError(null);
+    void buildOutputPayload(show, library)
+      .then((p) => {
+        if (alive) setPayload(p);
+      })
+      .catch((e: Error) => {
+        if (alive) setError(e.message);
+      });
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [poolSignature, library]);
+
+  // The production look's imported face, read when a style names it: the payload above is built
+  // once per pool, and a look turned on later must reach PROGRAM without reloading what airs.
+  const showRef = useRef(show);
+  showRef.current = show;
+  const faceAsset = (src: string) => {
+    const own = showRef.current ? lookImportedFace(showRef.current) : null;
+    return own && own.asset.path === src && typeof own.asset.data === 'string' ? own.asset.data : null;
+  };
+
+  return { payload, error, faceAsset };
+}
+
 const ProgramStage = forwardRef<
   ProgramStageHandle,
   {
@@ -38,40 +85,7 @@ const ProgramStage = forwardRef<
   }
 >(
   function ProgramStage({ show, library, empty, emptyLabel, onState, onWaits, onReady }, ref) {
-    const [payload, setPayload] = useState<OutputPayload | null>(null);
-    const [error, setError] = useState<string | null>(null);
-
-    // Rebuild only when the pool's own content changes. The show object gets a new identity on
-    // every store write (renaming a cue, typing a field), and rebuilding here re-inlines every
-    // asset as a data URL and reloads every iframe — which would restart the monitor under the
-    // operator on a keystroke. Cue VALUES deliberately do not appear in the signature: they ride
-    // each take as `update` data, so a rebuild is never needed to pick them up. The LAYER does:
-    // it is the stage's paint order.
-    const poolSignature = show.graphics.map((g) => `${g.id}:${g.savedAt}:${g.layer ?? ''}`).join('|');
-    useEffect(() => {
-      let alive = true;
-      setError(null);
-      void buildOutputPayload(show, library)
-        .then((p) => {
-          if (alive) setPayload(p);
-        })
-        .catch((e: Error) => {
-          if (alive) setError(e.message);
-        });
-      return () => {
-        alive = false;
-      };
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [poolSignature, library]);
-
-    // The production look's imported face, read when a style names it: the payload above is built
-    // once per pool, and a look turned on later must reach PROGRAM without reloading what airs.
-    const showRef = useRef(show);
-    showRef.current = show;
-    const faceAsset = (src: string) => {
-      const own = lookImportedFace(showRef.current);
-      return own && own.asset.path === src && typeof own.asset.data === 'string' ? own.asset.data : null;
-    };
+    const { payload, error, faceAsset } = useLocalPayload(show, library);
 
     return (
       <PayloadStage

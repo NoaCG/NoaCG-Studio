@@ -17,6 +17,7 @@
 // covers: src/model/obsScenes.ts, src/components/home/PlayoutPanel.tsx
 // covers: src/components/home/ObsScenesSettings.tsx, src/components/PlayoutSettingsDialog.tsx, src/control/obsSceneRows.ts
 // covers: src/components/home/LiveDock.tsx, src/control/liveDock.ts, src/app/router.ts
+// covers: src/components/home/Multiview.tsx, src/control/multiview.ts, src/components/home/ProgramStage.tsx
 // covers: src/components/home/ProductionExportDialog.tsx, src/export/showExport.ts
 // focus
 //
@@ -665,6 +666,102 @@ test('OBS scenes: the Live dock at 300 px shows a picked scene with Take and Out
   await page.getByTestId('production-setup').click();
   await page.getByTestId('setup-playout-settings').click();
   await expect(page.getByTestId('settings-obs-dock-link')).toHaveText(new RegExp(`#/dock/${id}$`));
+});
+
+test('OBS scenes: the multiview takes PROGRAM\'s place once a folder is a scene, one card per scene and a Program card for the rest (obs-scene-operations AC-5)', async ({ page }) => {
+  await production(page, [], {
+    graphics: [{ name: 'Score' }, { name: 'Hand' }],
+    folders: [{ labels: ['Hairline'], name: 'Gameplay' }, { labels: ['Score'], name: 'Desk' }],
+    obsScenes: true,
+  });
+  // On, with no folder marked: the two monitors, unchanged, and one line saying no folder is a scene.
+  await expect(page.getByTestId('program-monitor')).toBeVisible();
+  await expect(page.locator('.pd-pvw')).toHaveCount(1);
+  await expect(page.getByTestId('mv-no-scene')).toHaveText('No folder is an OBS scene yet: mark one in its ⋯ menu.');
+  await expect(page.getByTestId('multiview')).toHaveCount(0);
+
+  // Marked: the card appears as soon as the mark is saved, before any publish, in PROGRAM's place,
+  // with PREVIEW still first. Hand is in no scene, so the Program card draws it.
+  for (const name of ['Gameplay', 'Desk']) {
+    await folder(page, name).getByTestId('folder-menu').click();
+    await page.getByTestId('folder-obs-scene-toggle').click();
+    await expect(folder(page, name).getByTestId('folder-obs-scene')).toBeVisible();
+  }
+  const grid = page.getByTestId('multiview');
+  await expect(grid).toBeVisible();
+  await expect(page.getByTestId('program-monitor')).toHaveCount(0);
+  await expect(page.getByTestId('mv-no-scene')).toHaveCount(0);
+  await expect(page.locator('.pd-pvw')).toBeVisible();
+  const cards = grid.getByTestId('mv-card');
+  await expect(cards).toHaveCount(3);
+  await expect(cards.getByTestId('mv-select').or(cards.locator('span.pd-mv-name'))).toHaveText(['Gameplay', 'Desk', 'Program']);
+  await expect(grid.getByTestId('mv-title')).toHaveText('SCENES · NOT PUBLISHED');
+
+  // Before the first publish a scene card says so and has no picture, and offers no link.
+  const gameplay = cards.nth(0);
+  await expect(gameplay.getByTestId('mv-empty')).toHaveText('Not published');
+  await expect(gameplay.getByTestId('mv-stage')).toHaveCount(0);
+  await expect(gameplay.getByTestId('mv-frame')).toHaveAttribute('data-frames', '0');
+  await expect(gameplay.getByTestId('mv-copy')).toHaveCount(0);
+
+  // The Program card draws Hand, settled, and counts what is on.
+  const program = cards.nth(2);
+  await expect(program.getByTestId('mv-stage')).toHaveCount(1);
+  await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '1');
+  await expect(program.getByTestId('mv-on')).toHaveText('Nothing on');
+  await cue(page, 'Hand').click();
+  await parkFocusOffControls(page);
+  await page.getByTestId('verb-take').click();
+  await expect(program.getByTestId('mv-on')).toHaveText('1 of 1 on');
+  await expect(program.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
+  // A Take of a scene graphic plays on no card before the publish, and once only on Program's.
+  await cue(page, 'Score').click();
+  await page.getByTestId('verb-take').click();
+  await expect(cards.nth(1).getByTestId('mv-on')).toHaveText('Nothing to show');
+  await expect(program.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
+
+  // A click on a card selects its scene in the rundown.
+  await gameplay.getByTestId('mv-frame').click();
+  await expect(page.getByTestId('folder-editor')).toBeVisible();
+  await expect(folder(page, 'Gameplay')).toHaveClass(/pd-folder--held|selected|held/);
+
+  // A card out of view holds no frames, and back in view its stage is rebuilt from what is on air.
+  // The grid is made one column and short, so the Program card sits below its scroller's fold.
+  await page.addStyleTag({ content: '.pd-mv-grid { grid-template-columns: 1fr !important; max-height: 140px !important; }' });
+  await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '0');
+  await expect(program.getByTestId('mv-stage')).toHaveCount(0);
+  await program.getByTestId('mv-frame').scrollIntoViewIfNeeded();
+  await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '1');
+  await expect(program.getByTestId('mv-on')).toHaveText('1 of 1 on');
+  // Hand is drawn again, at rest: its root shown, and no entrance replayed on the new stage.
+  const handShown = async () => {
+    const frame = await (await program.locator('[data-testid="mv-stage"] iframe[title="Hand"]').elementHandle())?.contentFrame();
+    if (!frame) return 'no frame';
+    return (await frame.evaluate(`(() => { const root = document.querySelector(NOACG_ANIM.root); return root ? getComputedStyle(root).opacity : 'no root'; })()`)) as string;
+  };
+  await expect.poll(handShown).toBe('1');
+  await expect(program.getByTestId('mv-stage')).toHaveAttribute('data-plays', '0');
+  // Taken while its card is out of view: back in view the card draws it up, never the pose its
+  // last stage reported before the Take. Out first, with the card in view, and long enough for its
+  // stage's once-a-second state answer to say so.
+  await cue(page, 'Hand').click();
+  await page.getByTestId('verb-out').click();
+  await expect(program.getByTestId('mv-on')).toHaveText('Nothing on');
+  await page.waitForTimeout(2_500);
+  await grid.locator('.pd-mv-grid').evaluate((el) => el.scrollTo(0, 0));
+  await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '0');
+  await page.getByTestId('verb-take').click();
+  await expect(program.getByTestId('mv-on')).toHaveText('1 of 1 on');
+  await program.getByTestId('mv-frame').scrollIntoViewIfNeeded();
+  await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '1');
+  await expect.poll(handShown).toBe('1');
+
+  // Off again: PROGRAM is back.
+  await page.getByTestId('production-status').click();
+  await page.getByTestId('production-status-panel').getByTestId('obs-scenes-switch').click();
+  await expect(page.getByTestId('program-monitor')).toBeVisible();
+  await expect(page.getByTestId('multiview')).toHaveCount(0);
+  await expect(page.getByTestId('mv-no-scene')).toHaveCount(0);
 });
 
 test('a drag lands by the third of a row: into a folder, out of it, a folder as a whole - one write each', async ({ page }) => {

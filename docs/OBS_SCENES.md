@@ -23,8 +23,8 @@ does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
 ## Set up the browser sources
 
 1. Publish the production. The links exist from the first publish.
-2. Open the Playout panel: each scene row has **Copy link**, and the **Live dock** row copies the
-   dock's address. **Playout settings** lists every scene with its graphics and its link, **Copy all
+2. Open the Playout panel: each scene row has **Copy link**, the **Live dock** row copies the
+   dock's address, and the **Multiview** row opens or copies the multiview tab. **Playout settings** lists every scene with its graphics and its link, **Copy all
    links** copies every link with its scene name, and **Whole production** has the link and the
    template file for every graphic in one source (for another playout system, or a production
    without scenes). Once a scene exists, the panel's Browser source row is not shown; with OBS
@@ -70,6 +70,25 @@ with the address from the panel's Live dock row.
   line. **Not confirmed** means no answer came: the cue offers nothing until the command is heard in
   the log or 30 seconds pass, and then says to check the output before you press again.
 - Unpublished, a press completes on this computer at once.
+
+## The multiview
+
+With OBS scenes on and at least one scene, the production page shows the multiview where PROGRAM
+was: one card per scene, in rundown order, and a **Program** card for graphics no scene holds (and
+server cues and clips). PREVIEW stays as it was. With OBS scenes on and no scene yet, PROGRAM stays
+and a line under it says to mark a folder.
+
+- A card draws its scene as the scene's link does: the published scene, settled and silent. A
+  graphic you saved into a scene but have not published is not drawn; the card says "N graphics
+  waiting for publish". Before the first publish a scene card says "Not published".
+- A card's header says where OBS has its link (Program, Preview, Hidden) and has **Copy link** once
+  the scene is published. Its foot says how many of its graphics are on, and the link's load state.
+- Click a card to select its folder in the rundown. The cards never move when you cut.
+- A card scrolled out of view draws nothing, and is rebuilt from what is on air when it comes back.
+- The **Multiview** row's **Open** gives the same cards in a tab of their own, for a director or a
+  second screen. The tab only watches: it follows Takes pressed anywhere, sends nothing, answers no
+  playout key and does not count as an output or an operator. It needs a published production and
+  an account that can open it.
 
 ## The walk-through
 

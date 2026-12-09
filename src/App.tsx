@@ -12,6 +12,7 @@ import ExportWindow from './components/ExportWindow';
 import CreationWizard from './components/wizard/CreationWizard';
 import GraphicControlPage from './components/home/GraphicControlPage';
 import ProductionPage from './components/home/ProductionPage';
+import MultiviewPage from './components/home/MultiviewPage';
 import PasswordRecoveryPage from './components/auth/PasswordRecoveryPage';
 import AgentAccessConsent from './components/auth/AgentAccessConsent';
 import ConnectorConsent from './components/auth/ConnectorConsent';
@@ -408,6 +409,8 @@ export default function App() {
     // THE LIVE DOCK is the same page drawn as a 300 px column (obs-scenes OS6 K1): its own key, so
     // moving between the dock and the full page mounts a fresh session, as a new production does.
     : route.view === 'dock' ? <ProductionPage key={`dock:${route.id}`} id={route.id} dock />
+    // THE MULTIVIEW TAB is a watcher, not the production page (obs-scene-operations AC-6).
+    : route.view === 'multiview' ? <MultiviewPage key={`multiview:${route.id}`} id={route.id} />
     // A join link's SURFACE is Home - the dialog itself mounts below, with the app-level
     // dialogs, so an offline build (where it renders nothing) simply lands the visitor on Home
     // rather than on a blank surface.

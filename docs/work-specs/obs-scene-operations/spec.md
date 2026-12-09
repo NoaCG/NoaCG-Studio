@@ -441,7 +441,7 @@ Each phase ships only controls whose targets exist, and leaves the product compl
 
 - Whether the automatic-publish switches are on in production.
 - Real OBS behaviour for Add Existing, Studio Mode events and a browser profile restart.
-- The multiview's cost. No measurement exists yet.
+- The multiview's cost on a real operator machine: the measurement is a CI runner's (Phase 2 notes).
 
 ## Phase notes
 
@@ -529,3 +529,118 @@ Checks, and where they depart from the spec's wording:
 - AC-10: `e2e/publish-output-setup.spec.ts`.
 
 The configured specs run only in CI.
+
+### Phase 2: Multiview (built)
+
+Where each part lives:
+
+- **Rules (AC-5).** `src/control/multiview.ts`: which monitors show (`multiviewMode`), the cards
+  (`multiviewCards`), their words (`cardWords`, `onWords`) and which card a command reaches
+  (`routeItems`). Test: `scripts/multiview.test.mjs`. The session's `air` part stays the one owner
+  of what is on air: the cards are fed the same items as PROGRAM through `foldProgram`.
+- **Cards.** `src/components/home/Multiview.tsx`. Each card is a `PayloadStage` with `settled`
+  over the payload scoped to its graphics (`scopePayload`), so it draws as the scene's link does.
+  `PlayoutMonitors` draws it in PROGRAM's place; PROGRAM's air chip, Stop sending, stale tag,
+  server badge and the outputs' word on imported packages move to its header and foot, and the
+  clip's still to the Program card.
+- **Published scope on the page.** The page keeps the published scenes from its resolve and its
+  own publishes (`publishedScenes`). A teammate's publish reaches these cards only at the next
+  resolve (a reload). Program card ownership follows the SAVED scenes, so a graphic saved into a
+  scene and not yet published is drawn on no card and counted as waiting.
+- **Order.** The cards keep rundown order and never move on a cut, so the Live dock's CSS `order`
+  rule is not needed. If phase 3 reorders them, it applies.
+- **Out of view.** A card's stage exists only while the card is in view (IntersectionObserver).
+  A new stage asks the host to rebuild its graphics from air (`restoreItems`, which snaps to a
+  reported pose rather than replaying an entrance; with no output's report yet it plays the
+  entrance, as PROGRAM's rebuild does). A pose reported before a command that reached no card's
+  stage is not used (`deliverItems`, `poseClock`): a graphic taken while its card was out of view
+  came back drawn out. A command a stage took marks nothing, since a renderer reports only a pose
+  that changed (an Update that moves nothing would otherwise lose a good pose). On a
+  published page a card waits for the boot's own rebuild, so no card is rebuilt twice.
+- **The tab (AC-6).** `src/components/home/MultiviewPage.tsx` at `#/multiview/<id>`. It draws the
+  published payload from the resolve, not the local show. It follows on the session wire with
+  `watchOnly` (`src/control/sessionWire.ts`: no hand-over ping, no timed-cue arm wire; test "A
+  WATCHER" in `scripts/session-wire.test.mjs`) and hears Presence without an entry
+  (`joinLivePresence` with no `entry`, `useLivePresence(..., listenOnly)`). It binds no keys, holds
+  no panel or Companion lease and has no publish path. Signed out it shows the sign-in prompt;
+  an account that cannot open the production gets "You cannot open this production."; an
+  unpublished production "Publish this production to watch it here.", and one the server says is
+  not published (a null resolve, the wire's `unresolved`) "This production has no published output
+  yet."
+- **Links (AC-10).** The Playout panel's Multiview row (Open, Copy) under the Live dock row, and a
+  Multiview block in Playout settings' OBS scenes section (`multiviewLink`).
+- **Cost switch.** `MEASURE_GRID_OFF` in `ProductionPage.tsx`, read only in a dev or e2e build from
+  the tab's session storage, draws PROGRAM where the multiview would be, for the measurement.
+
+The cost limit (measured before landing, `e2e/instruments/multiview-cost.ts` through
+`hosted-latency.yml` with `spec`, six shards each with its own local stack behind a 200 ms proxy):
+
+Hosted-latency run 48392635300: six shards, each its own CI runner, 24 Takes per half each, so 144
+per half pooled. Pooled p95s are over all 144 readings.
+
+| Reading | Grid | Grid closed |
+| --- | --- | --- |
+| Press to output, median / p95 | 468 / 604 ms | 475 / 624 ms |
+| Main-thread tasks over 200 ms during a Take | 2 of 144 (206, 234 ms) | 2 of 144 (202, 208 ms) |
+| Longest task during a Take, p95 | 177 ms | 186 ms |
+
+A card shows the change: from this page's own press median 92 ms, p95 155 ms, slowest 817 ms (one
+reading of 144, on the slowest runner; the next is 276 ms); from the broadcast frame reaching the
+page at most 2 ms; from a second page's press, which includes the round trip through the 200 ms
+proxy, median 439 ms and p95 573 ms.
+
+Verdict, and a departure from the wording: press to output passes (pooled, the grid is 19 ms
+better at p95; per shard the difference ran from 20 ms better to 62 ms worse, which is the noise
+between halves). The other two lines were each crossed by single readings: the long tasks at the
+same rate with the grid closed, so the runner makes them and the grid does not; the slow card once
+in 144. Read as the multiview's cost against the same show with the grid closed, the limit is met,
+so the full multiview ships and D9 does not. Read literally, "no task over 200 ms" and "within
+500 ms" each failed once or twice, which would ship D9. The owner can choose D9 on that reading.
+
+Checks, and where they depart from the spec's wording:
+
+- AC-5: the offline journey in `e2e/playout-folders.spec.ts` (modes, the no-scene line, cards and
+  their order, Not published, the Program card, one play per Take, selection, a card out of view
+  holding no frames and rebuilt without an entrance, and a graphic taken while its card was out of
+  view drawn up when it comes back, which failed before `poseClock`); the published card, its exact scene link and
+  one play per Take on both roads in `e2e/configured/multiview-tab.spec.ts` (counted from before the
+  Take, since a card's rebuild at open may count one). Not covered by a
+  spec: a running clock not restarting when the page renders (the scoped payload is memoized on
+  the payload and the card's graphics), and the cards' dimming on a lost connection, which reads
+  the same `stale` input PROGRAM's check in `e2e/production-controls.spec.ts` covers.
+- AC-6: `e2e/configured/multiview-tab.spec.ts`. The allowed user is the same account in a second
+  tab; another account is the denied one. The tab's writes are recorded at the network (every
+  writing RPC, every other write to the database, an edge function or the control, data and
+  publish APIs) and its Presence tracks on its Realtime socket; the operator page's own Take and
+  entry are the positive controls. Mutation: the tab started as a playout page (`watchOnly` off)
+  fails it at the tab's writes (hosted-latency run 48393207814).
+- AC-10: `e2e/publish-output-setup.spec.ts`. The tab it opens has none of that spec's stand-in
+  backend, so there it only shows the production's name; the tab's content is the configured spec.
+
+For phase 3:
+
+- "Not ready" (AC-8) belongs on `MultiviewCard` and in `cardWords`. Ready needs the published
+  version anyway: read the published scenes again when the readiness view's known version moves,
+  which also fixes the teammate's publish above.
+- A graphic in several scenes (AC-7) is drawn on every card that holds it: `routeItems` already
+  sends a command to each.
+- The cards' Program and Preview words read the same scene-link reports as the dock and the
+  Playout panel, so the #3364 fix in the report (`createObsReport`, above) reaches them too; the
+  multiview has no timing of its own. Re-test a plain cut on the cards in real OBS with the fix.
+- The cards neither reorder nor fold on OBS positions. If phase 3 makes them, they take the dock's
+  rule from #3365 (`holdOrder` / `holdBlocks` and `useOperatorHere`, above), and test a resting
+  pointer and keyboard focus on a real reorder and fold.
+- Nothing a reader must see on the tab is in a `title` alone: OBS's browser docks show no tooltips
+  (#3367), so on the tab a card's whole name wraps.
+- A new hook on `SessionWirePage` must be added to `MultiviewPage` too, as a no-op unless the tab
+  needs it, and must not write.
+- A first publish takes every scene graphic (the join above, `sceneJoin.ts`): 60 graphics took
+  about 25 s on the hosted stack. A configured spec that publishes a production with scenes waits
+  for that before it checks what is on, as `multiview-tab.spec.ts` and the cost instrument do.
+- Once, the tab's resolve answered and the tab stayed on "Reading what is on air…" in both
+  attempts of one run (hosted-latency run 48375805600), with the tab opening as the publish's join
+  was sent. It has not come back in 10 attempts since, two with the sign-in check delayed. If it
+  does, the debug lines of commit e34fd45a6 (the wire's start, stop and answer on the tab) are the
+  place to start. A null answer was one way to get there and now shows "This production has no
+  published output yet." instead; if that text is what a recurrence shows, the resolve ran before
+  the publish was readable.

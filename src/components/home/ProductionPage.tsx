@@ -277,6 +277,9 @@ import { appendLogEntries, autoEntry, describeLogRow, eventLogLabel, noteEntry, 
 import { fastEventGraphics, needsServerInstant } from '../../control/matchClockWire';
 import { type ProgramStageHandle } from './ProgramStage';
 import PlayoutMonitors from './PlayoutMonitors';
+import type { MultiviewHandle } from './Multiview';
+import { useLocalPayload } from './ProgramStage';
+import { multiviewCards, multiviewMode, poseClock } from '../../control/multiview';
 import { composeDocument } from '../../preview/composeDocument';
 import { isBackendConfigured } from '../../backend/config';
 import { partialWritesOn } from '../../backend/partialWrites';
@@ -289,7 +292,7 @@ import ActionLog from './ActionLog';
 import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
-import { dockLink } from './ObsScenesSettings';
+import { dockLink, multiviewLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
@@ -562,6 +565,14 @@ const oscSentStore = (showId: string): NonNullable<FolderPlayoutIo['oscSent']> =
 };
 /** The operator's Stop sending: every press of this page still out, an All out included (#2656). */
 const stopEverySend = () => stopSending();
+/** THE COST MEASUREMENT ONLY (e2e/instruments/multiview-cost.ts, obs-scene-operations AC-5): a dev
+ *  or e2e build can be told, per tab, to draw PROGRAM where the multiview would be, so the same show
+ *  is measured with the grid closed. A production build never reads it. */
+const MEASURE_GRID_OFF =
+  (import.meta.env.DEV || (typeof __NOACG_E2E__ === 'boolean' && __NOACG_E2E__)) &&
+  typeof sessionStorage !== 'undefined' &&
+  sessionStorage.getItem('noacg-measure-multiview-off') === '1';
+
 /** The Live dock's presses read the clock and set timers through this (control/dockPress.ts). */
 const DOCK_PRESS_IO = { now: () => Date.now(), setTimeout: (run: () => void, ms: number) => window.setTimeout(run, ms), clearTimeout: (t: unknown) => window.clearTimeout(t as number) };
 /** The verbs' browser half (control/graphicVerbs.ts): the wire's doors, the press rules of
@@ -1203,10 +1214,14 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     if (!accept) return;
     setOutputOgraf((m) => (JSON.stringify(m[graphic] ?? null) === JSON.stringify(o) ? m : { ...m, [graphic]: o }));
   }, []);
+  /** When each graphic's pose was reported and when a command last reached it, so a multiview card
+   *  rebuilt after a command it never drew does not snap to the pose from before it. */
+  const [poses] = useState(poseClock);
   const noteMachineState = useCallback(
     (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => {
       // Any answer after a send reflects it: the graphic takes its messages in order.
       markWaits.answered(graphic);
+      poses.reported(graphic);
       setMachineStates((m) => {
         if (JSON.stringify(m[graphic] ?? null) === JSON.stringify(state)) return m;
         return { ...m, [graphic]: state };
@@ -1219,7 +1234,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         return { ...m, [graphic]: overflow };
       });
     },
-    [markWaits],
+    [markWaits, poses],
   );
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -1302,6 +1317,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    *  in this browser and announced on the live topic so the hosted page and the phone count the
    *  same ones. */
   const [publishedStamp, setPublishedStamp] = useState<PayloadVersion | null>(null);
+  /** The OBS scenes the published output carries (obs-scene-operations AC-5): its resolve's, then each
+   *  publish's. The multiview draws a scene from these, never from saved membership. Null until known. */
+  const [publishedScenes, setPublishedScenes] = useState<ObsScene[] | null>(null);
   const publishedVer = useMemo<HeldVersion | null>(() => (hostedSlug && publishedStamp ? { n: publishedStamp.n, h: publishedStamp.h } : null), [hostedSlug, publishedStamp]);
   /** Changed since the last publish: the record itself, or what the outputs would render (a graphic
    *  edited in the library, which never touches the record) - usePublishDrift. */
@@ -1322,6 +1340,14 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const [sceneWatch, setSceneWatch] = useState<SceneWatch>(EMPTY_WATCH);
   /** The production's scenes, read again only when the record changes, not with every second's clock. */
   const obsSceneList = useMemo(() => (show?.obsScenes ? obsScenesOf(show) : []), [show]);
+  /** PROGRAM, or the multiview in its place (obs-scene-operations AC-5): the multiview with OBS scenes
+   *  on and a scene, never on the dock, which mounts no monitors (OS6 K9). */
+  const monitorMode = multiviewMode(!!show?.obsScenes, obsSceneList);
+  const gridShown = monitorMode === 'grid' && !dock && !MEASURE_GRID_OFF;
+  /** The local payload the cards scope, built only while they show (PROGRAM builds its own). */
+  const gridPayload = useLocalPayload(show ?? null, library, gridShown);
+  // Another production's published scenes are not this one's: its resolve or publish says them again.
+  useEffect(() => setPublishedScenes(null), [show?.id]);
   /** Each scene graphic's scene: a Take of one never takes off a graphic of another scene
    *  (obs-scene-operations AC-2, control/sceneLayers.ts). Empty with the switch off. */
   const sceneOfGraphic = useMemo(() => sceneOfGraphics(obsSceneList), [obsSceneList]);
@@ -1369,6 +1395,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     // joined an OBS scene taken there. Then the outputs are asked to prepare the new version.
     onPublished: ({ version: ver, scenes, record }) => {
       setPublishedStamp(ver);
+      if (scenes) setPublishedScenes(scenes.after);
       const facts = publishedFacts(record.graphics);
       fastEventGraphicsRef.current = facts.fast;
       setPublishedReaders(facts.readers);
@@ -1571,6 +1598,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const showId = show?.id ?? null;
 
   const programRef = useRef<ProgramStageHandle>(null);
+  /** The multiview, in PROGRAM's place while OBS scenes are on with a scene: the same feed. */
+  const multiviewRef = useRef<MultiviewHandle>(null);
   /**
    * What each graphic was last SENT (`airedData`, the `air` part's `aired`) is the input to
    * rebuilding the PROGRAM monitor after it is unmounted (the Data-workspace round trip): the wire
@@ -1641,21 +1670,29 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    * records the items as aired, in the same write (an unpublished send).
    */
   const foldProgram = useCallback(
-    (fold: (air: AirPart, specs: ClockSpecs, now: number) => { air: AirPart; out: ControlSendItem[] }) => {
+    (fold: (air: AirPart, specs: ClockSpecs, now: number) => { air: AirPart; out: ControlSendItem[] }, to?: (out: ControlSendItem[]) => void) => {
       let out: ControlSendItem[] = [];
       session.apply((parts) => {
         const run = fold(parts.air, clockSpecsOf(), Date.now());
         out = run.out;
         return { ...parts, air: run.air };
       });
+      if (to) {
+        to(out);
+        return [];
+      }
+      // PROGRAM, or in its place the multiview's cards (obs-scene-operations AC-5): one is mounted.
+      // The answer is the graphics no card's stage took (`deliverItems`).
       programRef.current?.apply(out);
+      return multiviewRef.current?.apply(out) ?? [];
     },
     [session, clockSpecsOf],
   );
   const applyProgram = useCallback(
-    (items: ReplayItem[], remember = false) =>
-      foldProgram((air, specs, now) => programItems(remember ? rememberAired(air, items) : air, items, specs, now)),
-    [foldProgram],
+    (items: ReplayItem[], remember = false) => {
+      poses.missed(foldProgram((air, specs, now) => programItems(remember ? rememberAired(air, items) : air, items, specs, now)));
+    },
+    [foldProgram, poses],
   );
 
   /**
@@ -1679,9 +1716,10 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    * must happen once per ROW and is not what an operator is waiting for.
    */
   const applyCommand = useCallback(
-    (items: { graphic: string; msg: ControlEventRow['msg'] }[]) =>
-      foldProgram((air, specs, now) => claimAndApply(air, items, session.applied, specs, now)),
-    [session, foldProgram],
+    (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => {
+      poses.missed(foldProgram((air, specs, now) => claimAndApply(air, items, session.applied, specs, now)));
+    },
+    [session, foldProgram, poses],
   );
   /** Another screen's commands, told to the live candidates (control/selectionAir.ts
    *  `foreignSelection`); set below, once the layers' io exists. */
@@ -2711,6 +2749,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       if (!resolved.seq) setUnordered(true);
       setOutputSeenAt(resolved.outputSeenAt);
       setPublishedStamp(resolved.output?.ver ?? null);
+      setPublishedScenes(resolved.output ? (resolved.output.scenes ?? []) : null);
       publishedSchemas.held(resolved.output?.ver ?? null, resolved.panel);
       fastEventGraphicsRef.current = fastEventGraphics(resolved.output?.graphics ?? []);
       setPublishedReaders(new Set((resolved.output?.graphics ?? []).filter((g) => hasLiveData(g.js)).map((g) => g.key)));
@@ -2820,12 +2859,28 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** Rebuild a fresh PROGRAM stage from what air holds (control/airState.ts `restoreItems`): at
    *  boot the reports and the rows after them, later what this page aired. */
   const restoreProgram = useCallback(
-    (only?: LiveCueMap) =>
+    (only?: LiveCueMap, to?: (out: ControlSendItem[]) => void, states = machineStatesRef.current) =>
       foldProgram((air, specs, now) => {
-        const restore = restoreItems(air, machineStatesRef.current, specs, only);
+        const restore = restoreItems(air, states, specs, only);
         return programItems(restore.air, restore.items, specs, now);
-      }),
+      }, to),
     [foldProgram],
+  );
+  /** The boot's rebuild of what is on air has run (the `bootLive` effect below). */
+  const bootRebuilt = useRef(false);
+  /** A multiview card's stage is new (first drawn, or back in view): its own on-air graphics are
+   *  rebuilt into it and nowhere else, as PROGRAM's are into a fresh PROGRAM. */
+  const restoreCard = useCallback(
+    (cardId: string, graphics: string[]) => {
+      // Published, the boot's own rebuild (the `bootLive` effect below) reaches every card drawn by
+      // then: a card waits for it rather than being rebuilt twice.
+      if (hostedSlugRef.current && isBackendConfigured() && !bootRebuilt.current) return;
+      const live = session.air.get().liveCue;
+      const only = Object.fromEntries(graphics.filter((g) => !!live[g]).map((g) => [g, live[g]]));
+      if (Object.keys(only).length === 0) return;
+      restoreProgram(only, (out) => multiviewRef.current?.applyTo(cardId, out), poses.fresh(machineStatesRef.current));
+    },
+    [restoreProgram, session, poses],
   );
   /** A fresh PROGRAM stage: it has said nothing yet about a list waiting, so nothing is said
    *  until it does, and it is rebuilt from air. */
@@ -2849,6 +2904,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   useEffect(() => {
     if (recoveredRef.current || !bootLive) return;
     recoveredRef.current = true;
+    bootRebuilt.current = true;
     if (!Object.values(bootLive).some(Boolean)) return;
     restoreProgram(bootLive);
   }, [bootLive, restoreProgram]);
@@ -3560,6 +3616,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         setLiveCue({});
       },
       onPublished: (published) => {
+        if (published.scenes) setPublishedScenes(published.scenes.after);
         if (published.version && published.scenes) sceneJoinRef.current?.({ version: published.version, scenes: published.scenes });
       },
     },
@@ -4934,6 +4991,31 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     ? sceneRows({ scenes: obsSceneList, peers: livePresence.peers, presence: scenePresence, watch: sceneWatch, expected: expectedOutputs, published: readiness.knownVersion, now })
     : null;
   const panelOutputs = scenePanel ? readiness.outputs.filter((line) => !scenePanel.claimed.has(line.id)) : readiness.outputs;
+  /** The multiview's cards (obs-scene-operations AC-5): each scene as published, and Program. */
+  const multiview = gridShown
+    ? {
+        handle: multiviewRef,
+        cards: multiviewCards({
+          scenes: obsSceneList,
+          published: hostedSlug ? publishedScenes : null,
+          productionPublished: !!hostedSlug,
+          pool: show.graphics.map((g) => g.name),
+          onAir: liveCue,
+          rows: scenePanel?.rows ?? [],
+          server: livePlayoutLayers.length > 0 || cues.some((c) => !!playoutItemFor(c)),
+        }),
+        payload: gridPayload.payload,
+        error: gridPayload.error,
+        faceAsset: gridPayload.faceAsset,
+        onCardReady: restoreCard,
+        // A click on a card selects its scene in the rundown, as a click on the folder's row does.
+        onSelect: (sceneId: string) => {
+          const row = rundown.rows.find((r) => r.kind === 'folder' && r.folder.id === sceneId);
+          if (row) selectFolder(sceneId, row.id);
+        },
+        onCopy: copySceneLink,
+      }
+    : null;
   /** The OBS scenes switch (obs-scenes OS1a R2): folders may be OBS scenes, each with its own link. */
   const setObsScenes = async (on: boolean) => {
     const result = setShowObsScenes(show.id, on);
@@ -5076,6 +5158,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                   copied={copied}
                   onCopy={copySceneLink && ((row) => copySceneLink(row.id))}
                   onCopyDock={() => copy('dock', dockLink(show.id))}
+                  multiview={multiviewLink(show.id)}
+                  onCopyMultiview={() => copy('multiview', multiviewLink(show.id))}
                   onDismiss={(row) => {
                     for (const id of row.gone) forgetOutput(id);
                     setSceneWatch((w) => forgetScene(w, row.id));
@@ -5307,6 +5391,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           air={programAir({ published: !!hostedSlug, sending: sendingNow, owed: sendOwed, unsent: pressesUnsent, stillSending, loggedAt, lost: !!hostedSlug && (offline || resolveWaiting), ran: ranLast })}
           onStopSending={stopEverySend}
           serverLost={casparOn && (bridgeStatus?.state === 'bridge' || bridgeStatus?.state === 'server') ? bridgeStatus.state : null}
+          multiview={multiview}
+          noSceneLine={monitorMode === 'monitors-no-scene'}
           programChip={
             chipGraphic ? (
               <ProgramAutoChip

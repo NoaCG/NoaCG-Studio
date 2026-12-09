@@ -1,0 +1,168 @@
+// guards: src/control/multiview.ts
+//
+// THE GRAPHICS MULTIVIEW (docs/work-specs/obs-scene-operations/spec.md AC-5, AC-6): when it shows,
+// which cards there are, what each draws (the PUBLISHED scope, never saved membership), what each
+// says, and that a command reaches only the cards that draw its graphic. Pure, in Node.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
+
+const { multiviewMode, multiviewCards, cardWords, onWords, routeItems, deliverItems, poseClock, PROGRAM_CARD } = await import('../src/control/multiview.ts');
+
+const scene = (id, graphics, name = id) => ({ id, name, graphics });
+const base = {
+  scenes: [scene('a', ['A1', 'A2'], 'Desk'), scene('b', ['B1'], 'Game')],
+  published: [scene('a', ['A1', 'A2'], 'Desk'), scene('b', ['B1'], 'Game')],
+  productionPublished: true,
+  pool: ['A1', 'A2', 'B1', 'Free'],
+  onAir: {},
+  rows: [],
+  server: false,
+};
+const card = (cards, id) => cards.find((c) => c.id === id);
+
+test('AC-5 When it shows: off is the monitors, on without a scene the monitors and a line, on with one the grid', () => {
+  assert.equal(multiviewMode(false, []), 'monitors');
+  assert.equal(multiviewMode(false, [{}]), 'monitors');
+  assert.equal(multiviewMode(true, []), 'monitors-no-scene');
+  assert.equal(multiviewMode(true, [{}]), 'grid');
+});
+
+test('AC-5: one card per scene in rundown order, then a Program card for the graphics no scene owns', () => {
+  const cards = multiviewCards(base);
+  assert.deepEqual(cards.map((c) => [c.id, c.kind, c.name]), [['a', 'scene', 'Desk'], ['b', 'scene', 'Game'], [PROGRAM_CARD, 'program', 'Program']]);
+  assert.deepEqual(card(cards, PROGRAM_CARD).drawn, ['Free']);
+  assert.deepEqual(card(cards, 'a').drawn, ['A1', 'A2']);
+});
+
+test('AC-5: no Program card when every graphic is a scene\'s and there is no server cue or clip', () => {
+  const cards = multiviewCards({ ...base, pool: ['A1', 'A2', 'B1'] });
+  assert.equal(card(cards, PROGRAM_CARD), undefined);
+  // A server cue or a clip brings it back, with nothing to draw.
+  const served = multiviewCards({ ...base, pool: ['A1', 'A2', 'B1'], server: true });
+  assert.deepEqual(card(served, PROGRAM_CARD).drawn, []);
+  assert.equal(onWords(card(served, PROGRAM_CARD)), 'No graphics');
+});
+
+test('AC-5: ownership is by pool graphic, not by where a cue sits', () => {
+  // A graphic a scene uses is that scene's even when another of its cues sits outside every folder:
+  // the scene's list names it (obs-scenes C5), so the Program card does not draw it.
+  const cards = multiviewCards({ ...base, pool: ['A1', 'A2', 'B1'], server: false });
+  assert.ok(cards.every((c) => c.kind === 'scene'));
+  assert.deepEqual(card(multiviewCards(base), PROGRAM_CARD).drawn, ['Free']);
+});
+
+test('AC-5: a scene card draws the PUBLISHED scope, and names saved membership the output has not taken', () => {
+  // Saved: A3 joined Desk and A2 left it; published: still A1 and A2.
+  const cards = multiviewCards({
+    ...base,
+    scenes: [scene('a', ['A1', 'A3'], 'Desk'), scene('b', ['B1'], 'Game')],
+    pool: ['A1', 'A2', 'A3', 'B1'],
+  });
+  const desk = card(cards, 'a');
+  assert.deepEqual(desk.drawn, ['A1', 'A2'], 'A3 is not drawn as if it were live; A2 is still on the link');
+  assert.equal(desk.waiting, 1);
+  assert.equal(desk.leaving, 1);
+  assert.equal(cardWords(desk), '1 graphic waiting for publish · 1 leaving at the next publish');
+  // A2 is no saved scene's now: the Program card draws it, as the whole production does.
+  assert.deepEqual(card(cards, PROGRAM_CARD).drawn, ['A2']);
+});
+
+test('AC-5: a card appears as soon as the mark is saved, before any publish, with no picture', () => {
+  const marked = multiviewCards({ ...base, scenes: [...base.scenes, scene('c', ['Free'], 'New')] });
+  const fresh = card(marked, 'c');
+  assert.equal(fresh.published, false);
+  assert.deepEqual(fresh.drawn, []);
+  assert.equal(fresh.waiting, 1);
+  assert.equal(cardWords(fresh), 'Not in the published production yet · 1 graphic waiting for publish');
+  // Before the production's first publish every scene card says so, and nothing is waiting.
+  const unpublished = multiviewCards({ ...base, published: null, productionPublished: false });
+  for (const c of unpublished.filter((c) => c.kind === 'scene')) {
+    assert.deepEqual(c.drawn, []);
+    assert.equal(c.published, false);
+    assert.equal(cardWords(c), 'Not published');
+  }
+  // Published, its scenes not read yet: nothing is drawn and nothing is said to wait.
+  const reading = card(multiviewCards({ ...base, published: null }), 'a');
+  assert.deepEqual(reading.drawn, []);
+  assert.equal(reading.waiting, 0);
+  assert.equal(cardWords(reading), 'Reading the published production');
+});
+
+test('AC-5: a published card copies its link; one the output does not carry yet does not', () => {
+  const cards = multiviewCards({ ...base, published: [scene('a', ['A1', 'A2'], 'Desk')] });
+  assert.equal(card(cards, 'a').published, true);
+  assert.equal(card(cards, 'b').published, false);
+});
+
+test('AC-5: how many of its graphics are on, counted from air, over what the card draws', () => {
+  const cards = multiviewCards({ ...base, onAir: { A1: 'cue-1', B1: null, Free: 'cue-9' } });
+  assert.equal(card(cards, 'a').on, 1);
+  assert.equal(onWords(card(cards, 'a')), '1 of 2 on');
+  assert.equal(onWords(card(cards, 'b')), 'Nothing on');
+  assert.equal(card(cards, PROGRAM_CARD).on, 1);
+  // A saved, unpublished graphic on air (a Take before the publish) is not counted on the card.
+  const waiting = multiviewCards({ ...base, scenes: [scene('a', ['A1', 'A2', 'Free'], 'Desk'), base.scenes[1]], onAir: { Free: 'cue-9' } });
+  assert.equal(card(waiting, 'a').on, 0);
+});
+
+test('AC-5: each scene card carries its reported OBS position and load state; none without a row', () => {
+  const cards = multiviewCards({ ...base, rows: [{ id: 'b', obs: 'program', state: 'Ready', tone: 'ok' }, { id: 'a', obs: null, state: 'Not loaded', tone: 'bad' }] });
+  assert.deepEqual([card(cards, 'a').obs, card(cards, 'a').state, card(cards, 'a').tone], [null, 'Not loaded', 'bad']);
+  assert.deepEqual([card(cards, 'b').obs, card(cards, 'b').state], ['program', 'Ready']);
+  const bare = multiviewCards(base);
+  assert.equal(card(bare, 'a').obs, null);
+  assert.equal(card(bare, 'a').state, null);
+  // The order never follows the position: a cut moves no card.
+  assert.deepEqual(cards.map((c) => c.id), ['a', 'b', PROGRAM_CARD]);
+});
+
+test('AC-5: a command reaches only the cards that draw its graphic', () => {
+  const cards = multiviewCards(base);
+  const items = [{ graphic: 'A1', msg: { t: 'play' } }, { graphic: 'Free', msg: { t: 'stop' } }, { graphic: 'Nobody', msg: { t: 'play' } }];
+  const routed = routeItems(cards, items);
+  assert.deepEqual([...routed.keys()], ['a', PROGRAM_CARD]);
+  assert.deepEqual(routed.get('a'), [items[0]]);
+  assert.deepEqual(routed.get(PROGRAM_CARD), [items[1]]);
+  assert.equal(routed.has('b'), false);
+});
+
+test('AC-5: a card rebuilt after a command it never drew does not snap to the pose from before it', () => {
+  const poses = poseClock();
+  const states = { Hand: { groups: { main: 'out' } }, Score: { groups: { main: 'in' } } };
+  // Both reported, then Hand taken while its card had no stage.
+  poses.reported('Hand');
+  poses.reported('Score');
+  poses.missed(['Hand']);
+  assert.deepEqual(poses.fresh(states), { Score: states.Score });
+  // Its renderer answers after the command: the pose is the current one again.
+  poses.reported('Hand');
+  assert.deepEqual(poses.fresh(states), states);
+  // A graphic no renderer reported and no command reached keeps what it has (the boot's reports).
+  assert.deepEqual(poseClock().fresh(states), states);
+});
+
+test('AC-5: only a command no card\'s stage took drops a pose; an Update a drawn card took keeps it', () => {
+  const cards = [
+    { id: 'a', drawn: ['Hand', 'Both'] },
+    { id: 'b', drawn: ['Score', 'Both'] },
+  ];
+  const got = [];
+  // Card a is in view (has a stage), card b is scrolled away.
+  const stageOf = (id) => (id === 'a' ? { apply: (items) => got.push(...items.map((i) => `${i.graphic}:${i.msg.t}`)) } : undefined);
+  const items = [
+    { graphic: 'Hand', msg: { t: 'update', data: { f0: 'new' } } },
+    { graphic: 'Score', msg: { t: 'play' } },
+    { graphic: 'Both', msg: { t: 'next' } },
+  ];
+  // Hand's Update reached its stage, and Both reached card a's: only Score, drawn by b alone, missed.
+  assert.deepEqual(deliverItems(cards, items, stageOf), ['Score']);
+  assert.deepEqual(got, ['Hand:update', 'Both:next']);
+  // So Hand's pose, which an Update that moved nothing never re-reports, is still the one to snap to.
+  const poses = poseClock();
+  const states = { Hand: { groups: { main: 'step3' } }, Score: { groups: { main: 'out' } }, Both: { groups: { main: 'in' } } };
+  for (const graphic of Object.keys(states)) poses.reported(graphic);
+  poses.missed(deliverItems(cards, items, stageOf));
+  assert.deepEqual(poses.fresh(states), { Hand: states.Hand, Both: states.Both });
+});

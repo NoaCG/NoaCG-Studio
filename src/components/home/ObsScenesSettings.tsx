@@ -23,6 +23,12 @@ export function dockLink(showId: string, location: Pick<Location, 'origin' | 'pa
   return `${location.origin}${location.pathname}${routeHash({ view: 'dock', id: showId })}`;
 }
 
+/** The multiview tab's address (obs-scene-operations AC-6): view only, for anyone who can open the
+ *  production. */
+export function multiviewLink(showId: string, location: Pick<Location, 'origin' | 'pathname'> = window.location): string {
+  return `${location.origin}${location.pathname}${routeHash({ view: 'multiview', id: showId })}`;
+}
+
 /**
  * PLAYOUT SETTINGS' OBS SCENES SECTION (obs-scenes OS3 M7), shown while the switch is on: each scene
  * with its graphics and its own link, Copy per link, Copy all links, and the guide. A copy goes
@@ -89,6 +95,16 @@ export default function ObsScenesSettings({ show, outputUrl, wholeUrl, copied, o
           <code className="pd-pp-url" data-testid="settings-obs-dock-link">{dockLink(show.id)}</code>
           <button type="button" onClick={() => onCopy('dock', dockLink(show.id))} data-testid="settings-obs-dock-copy">
             {copied === 'dock' ? 'Link copied' : 'Copy'}
+          </button>
+        </div>
+      </div>
+      <div className="pd-pp-block" data-testid="settings-obs-multiview">
+        <strong>Multiview</strong>
+        <span className="hint"> Every scene, view only</span>
+        <div className="pd-pp-url-row">
+          <code className="pd-pp-url" data-testid="settings-obs-multiview-link">{multiviewLink(show.id)}</code>
+          <button type="button" onClick={() => onCopy('multiview', multiviewLink(show.id))} data-testid="settings-obs-multiview-copy">
+            {copied === 'multiview' ? 'Link copied' : 'Copy'}
           </button>
         </div>
       </div>

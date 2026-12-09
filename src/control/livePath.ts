@@ -591,8 +591,9 @@ const RETRY_MAX_MS = 120_000;
 
 export function joinLivePresence(opts: {
   showId: string;
-  /** This page's entry, read at every track so it is always current. */
-  entry: () => LiveEntry;
+  /** This page's entry, read at every track so it is always current. Left out, the page LISTENS
+   *  only and puts nothing on the topic (the view-only multiview, obs-scene-operations AC-6). */
+  entry?: () => LiveEntry;
   /** Every entry on the topic, this page's own included, on each Presence sync. */
   onPeers?: (peers: LiveEntry[]) => void;
   onStatus?: (status: LivePresenceStatus) => void;
@@ -609,7 +610,7 @@ export function joinLivePresence(opts: {
   /** One track, if there is anything to say. Returns whether it called the server. */
   const track = (): boolean => {
     const ch = channel;
-    if (!ch || !joined || closed) return false;
+    if (!ch || !joined || closed || !opts.entry) return false;
     const entry = opts.entry();
     const key = JSON.stringify({ ...entry, at: 0 });
     if (key === lastSent) return false;

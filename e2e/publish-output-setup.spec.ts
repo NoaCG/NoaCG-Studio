@@ -539,7 +539,7 @@ test('All out unloads the NoaCG renderer from CasparCG through the Bridge when t
   expect(unloads(),'All out left the empty slot alone').toBe(1);
 });
 
-test('with OBS scenes the panel copies each scene link and the Live dock link, the whole production link and template file are in Playout settings, and Browser source leaves the panel only once a scene exists (obs-scene-operations AC-10)',async({page})=>{
+test('with OBS scenes the panel copies each scene link, the Live dock link and the multiview link, the whole production link and template file are in Playout settings, and Browser source leaves the panel only once a scene exists (obs-scene-operations AC-10)',async({page})=>{
   const b=backend();await account(page,b);await page.context().grantPermissions(['clipboard-read','clipboard-write']);
   const id=await seed(page);
   const origin=new URL(page.url()).origin;
@@ -560,6 +560,7 @@ test('with OBS scenes the panel copies each scene link and the Live dock link, t
   await expect(panel.getByTestId('obs-scene-none')).toBeVisible();
   await expect(panel.getByTestId('playout-panel-browser')).toBeVisible();
   await expect(panel.getByTestId('obs-dock-row')).toHaveCount(0);
+  await expect(panel.getByTestId('obs-multiview-row')).toHaveCount(0);
   await page.keyboard.press('Escape');
   // Settings holds the whole production's link and file too; before the first publish they wait.
   let dialog=await openSettings(page);
@@ -599,6 +600,16 @@ test('with OBS scenes the panel copies each scene link and the Live dock link, t
   await panel.getByTestId('obs-dock-copy').click();
   const dock=`${origin}/app#/dock/${id}`;
   await expect.poll(clipboard).toBe(dock);
+  // The multiview's row copies its address and opens it in a tab of its own.
+  const multiview=`${origin}/app#/multiview/${id}`;
+  await panel.getByTestId('obs-multiview-copy').click();
+  await expect.poll(clipboard).toBe(multiview);
+  await expect(panel.getByTestId('obs-multiview-open')).toHaveAttribute('href',multiview);
+  const [tab]=await Promise.all([page.context().waitForEvent('page'),panel.getByTestId('obs-multiview-open').click()]);
+  await expect(tab).toHaveURL(multiview);
+  // The tab has none of this page's stand-in backend, so it can only name the production it opened.
+  await expect(tab.getByTestId('multiview-page-title')).toContainText('Output proof');
+  await tab.close();
   await page.keyboard.press('Escape');
 
   // In Playout settings: the whole production's link as the panel gave it, its copy and its file.
@@ -608,6 +619,9 @@ test('with OBS scenes the panel copies each scene link and the Live dock link, t
   await expect.poll(clipboard).toBe(whole);
   await downloads(dialog.getByTestId('settings-output-template'));
   await expect(dialog.getByTestId('settings-obs-scene-link')).toHaveText(`${base}&scene=${desk}`);
+  await expect(dialog.getByTestId('settings-obs-multiview-link')).toHaveText(multiview);
+  await dialog.getByTestId('settings-obs-multiview-copy').click();
+  await expect.poll(clipboard).toBe(multiview);
   await dialog.getByTestId('playout-settings-close').click();
 
   // Each address opens what it names.
@@ -630,6 +644,7 @@ test('with OBS scenes the panel copies each scene link and the Live dock link, t
   if(await ask.isVisible())await ask.click();
   await expect(panel.getByTestId('playout-panel-browser')).toBeVisible();
   await expect(panel.getByTestId('obs-dock-row')).toHaveCount(0);
+  await expect(panel.getByTestId('obs-multiview-row')).toHaveCount(0);
   await downloads(panel.getByTestId('download-output-embed'));
   await page.keyboard.press('Escape');
 

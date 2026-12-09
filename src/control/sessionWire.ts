@@ -218,6 +218,8 @@ export interface SessionWirePage {
   starting: () => void;
   /** The resolve answered: its heartbeat, published version, fast events and readers. */
   resolved: (resolved: ResolvedControlShow) => void;
+  /** The resolve answered that no published production has this slug for this account. */
+  unresolved?: () => void;
   /** The seed is done: what air holds is known here, and each graphic's reported machine state. */
   recovered: (resolved: ResolvedControlShow) => void;
   /** The rundown's cues, for a live layer no renderer has reported. */
@@ -256,10 +258,16 @@ export interface SessionWireAdapters {
   slug: string;
   showId: string;
   page: () => SessionWirePage;
+  /**
+   * A VIEW-ONLY reader (the multiview tab, obs-scene-operations AC-6): it follows air and writes
+   * nothing, so it sends no hand-over ping and arms no timed cue. Both are a playout page's duties;
+   * a watcher doing them would put rows on the log, or fire a timed cue a second time.
+   */
+  watchOnly?: boolean;
 }
 
 export function startSessionWire(session: PlayoutSession, io: SessionWireIo, adapters: SessionWireAdapters): () => void {
-  const { slug, showId, page } = adapters;
+  const { slug, showId, page, watchOnly = false } = adapters;
   let stopped = false;
   let unsubscribe: (() => void) | null = null;
   let arm: CueArmWire | null = null;
@@ -298,7 +306,10 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     if (!live()) return;
     page().resolveWaiting(false);
     const resolved = answer.ok ? answer.value : null;
-    if (!resolved) return;
+    if (!resolved) {
+      page().unresolved?.();
+      return;
+    }
     // Before any await from the answer: a press that waited for it resumes on a timer task
     // (./hostedControl.ts `roadDecided`), after this, and is held.
     // A press it held that went unanswered asks whether its row is after the resolve (#3182): one
@@ -375,7 +386,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     }
     p.recovered(resolved);
     // TIMED CUES, published: only on the numbered log, whose seq orders the arm rows.
-    if (resolved.seq) {
+    if (resolved.seq && !watchOnly) {
       const wire = io.createCueArmWire({
         slug,
         get: session.arms.get,
@@ -448,7 +459,7 @@ export function startSessionWire(session: PlayoutSession, io: SessionWireIo, ada
     let busy = false;
     const handOver = () => {
       // `walked`: the join's read reached the end of the log, not merely ended (#1698).
-      if (handedOver || !resolved.seq || !joined || !walked || busy || !live()) return;
+      if (watchOnly || handedOver || !resolved.seq || !joined || !walked || busy || !live()) return;
       handedOver = true;
       ping(HANDOVER_RETRIES);
     };

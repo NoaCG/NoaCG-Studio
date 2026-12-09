@@ -72,6 +72,8 @@ export function useLivePresence(
   showId: string | null,
   surface: 'production' | 'hosted',
   roads: { log: boolean | null; cmd: boolean | null },
+  /** Hear the topic and say nothing on it: no operator entry, no announcement (a watcher). */
+  listenOnly = false,
 ): LivePresenceView & { announce: (a: LiveAnnouncement) => void } {
   const [view, setView] = useState<LivePresenceView>(EMPTY_VIEW);
   const roadsRef = useRef(roads);
@@ -83,7 +85,7 @@ export function useLivePresence(
     const self = liveInstanceId();
     const presence = joinLivePresence({
       showId,
-      entry: () => {
+      entry: listenOnly ? undefined : () => {
         const a = announceRef.current;
         // `exp` is sent even when it is empty: "I expect no output" is what lets a Forget on the
         // production page reach the phone (livePath.ts withAnnouncedOutputs).
@@ -124,7 +126,7 @@ export function useLivePresence(
       presenceRef.current = null;
       setView(EMPTY_VIEW);
     };
-  }, [showId, surface]);
+  }, [showId, surface, listenOnly]);
 
   const { log, cmd } = roads;
   useEffect(() => {
