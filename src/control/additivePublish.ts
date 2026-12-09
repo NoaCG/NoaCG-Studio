@@ -68,6 +68,16 @@ export function recordAfterAdd(show: Show, names: ReadonlySet<string>): string |
   return publishedRecordDigest(before) === show.publishedRecord ? publishedRecordDigest(show) : null;
 }
 
+/** The stamp the page keeps once an add reports `incoming`, the stamp stored now (#3345). `from` is
+ *  the one the page held when the add started. While the page still holds that publication, nothing
+ *  else moved the page's stamp meanwhile, so the add's is the newest it knows, even where numbers
+ *  started again after an unpublish. Otherwise a stamp set meanwhile stands over a lower number. */
+export function stampAfterAdd(current: PayloadVersion | null, incoming: PayloadVersion, from: PayloadVersion | null): PayloadVersion {
+  if (!current) return incoming;
+  if (from && current.n === from.n && current.h === from.h) return incoming;
+  return current.n > incoming.n ? current : incoming;
+}
+
 /** Why a publish would change what the outputs render (components/home/usePublishDrift.ts). */
 export interface PublishDue {
   /** A published graphic renders differently now (a design edit). */

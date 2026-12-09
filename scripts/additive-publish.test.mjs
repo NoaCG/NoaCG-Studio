@@ -14,7 +14,7 @@ const {
   newGraphicNames, planAdditive, mergeCues, notOnOutputsWhy, createAdditivePublisher,
   UNREADABLE, TOUCHES_PUBLISHED, BIGGER_STAGE, IN_SCENE, GONE, SETTLE_MS, WAIT_MS,
   OTHER_OWNER_SOUNDS, SOUND_NOT_UPLOADED, SOUND_REFUSED, SOUND_NOT_SENT, soundsStayFetchable, uploadSounds, additiveRefusal,
-  publishChangesDue, WAITS_SAID, SAVE_WAITING, recordAfterAdd,
+  publishChangesDue, WAITS_SAID, SAVE_WAITING, recordAfterAdd, stampAfterAdd,
 } = await import('../src/control/additivePublish.ts');
 const { graphicDigest, stampPayload } = await import('../src/control/payloadVersion.ts');
 const { publishedRecordDigest } = await import('../src/model/publishedRecord.ts');
@@ -394,4 +394,23 @@ test('a refusal holds until the new graphics change; a transient failure retries
   await w.advance(60_000);
   assert.equal(w.attempts, 5, 'stopped once the production is no longer published');
   assert.equal(p.view().refusal, GONE, 'and never says it is adding again');
+});
+
+// #3345: numbers start again after an unpublish, so the page's own stamp after an add is not kept
+// by number alone.
+test('stampAfterAdd keeps the add\'s stamp after numbers started again elsewhere', () => {
+  const old = { n: 7, at: '2026-12-01T10:00:00Z', h: 'old', g: { Hairline: 'a' } };
+  const fresh = { n: 2, at: '2026-12-09T10:00:00Z', h: 'new', g: { Hairline: 'b', Lower: 'c' } };
+  assert.equal(stampAfterAdd(old, fresh, old), fresh);
+});
+
+test('stampAfterAdd still ignores an older stamp that arrives after a newer one was set', () => {
+  const start = { n: 5, at: '2026-12-09T10:00:00Z', h: 'a', g: {} };
+  const press = { n: 6, at: '2026-12-09T10:01:00Z', h: 'b', g: {} };
+  const late = { n: 5, at: '2026-12-09T10:00:30Z', h: 'c', g: {} };
+  assert.equal(stampAfterAdd(press, late, start), press);
+  assert.equal(stampAfterAdd(press, late, null), press);
+  // A newer number set meanwhile is not taken for the publication the add started from.
+  assert.equal(stampAfterAdd(press, late, { ...start, h: 'b' }), press);
+  assert.equal(stampAfterAdd(null, late, start), late);
 });
