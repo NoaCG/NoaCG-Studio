@@ -465,8 +465,44 @@ Where each part lives:
   a join into a scene can now be refused by it; the join's tests should say so.
 - **Blocks (AC-3).** `dockBlocks` in `src/control/liveDock.ts`, tested in
   `scripts/live-dock.test.mjs`. The dock renders every block in rundown order in one container and
-  places it with CSS `order`, so a cut never remounts a block or moves focus. Phase 2's multiview
-  cards should keep the same rule if they reorder.
+  places it with CSS `order`, so a cut never remounts a block or moves focus.
+- **Holding still (AC-3, #3365).** The real OBS test found that `order` alone was not enough: a cut
+  still moved another cue's button under a resting pointer, and folded the block holding the
+  focused button, so focus fell to the page body. Now, while the pointer is over the dock or a
+  control in it has keyboard focus (`:focus-visible`, with the window focused; a mouse-clicked
+  button does not count, or the dock would hold until the next click elsewhere), the dock draws its
+  blocks in the order and folding it last drew; only the marks follow OBS. A folded block whose
+  scene went to Program opens by its name. The latest positions show once both have left. The rule
+  is `holdOrder` / `holdBlocks` in `src/control/liveDock.ts` and the hook
+  `src/components/home/useOperatorHere.ts`; **phase 2's multiview cards should use both if they
+  reorder.** With the hold, a press held through a cut lands on the cue it started on, so no press
+  is dropped by a cut and the row needs no "dropped" message: the remaining way to lose a press is
+  dragging off the button before release, which is a button's ordinary cancel.
+- **OBS position reaches the dock at once (AC-3, #3364).** The real OBS test saw a plain cut
+  (Studio Mode off) reach the dock and the Playout panel about 10 s late, reading Preview on the
+  way. Cause: every Presence call of a page passes one gate (`src/control/presenceGate.ts`), one
+  call per 10 s. On a plain cut OBS sends `visible`, then `active`: the first went out at once
+  ("Preview"), the second waited out the 10 s; a link cut away from soon after its last report
+  waited too. Now a scene link's OBS events are `createObsReport` in `src/output/sceneScope.ts`:
+  a position change is an urgent request that skips the spacing but keeps the gate's three calls
+  in any 30 s, and a lone `visible` waits `OBS_BURST_MS` (150 ms) for the `active` that follows it,
+  so a cut is one report, Program. The walk-through's scene names go in their ordinary turn.
+  Tests: `scripts/obs-scenes.test.mjs` drives OBS's own order on a plain cut and a fade through
+  the real gate; `scripts/presence-gate.test.mjs`. Limit: a link cut to or from more than three
+  times in 30 s reports its newest position when the window allows. The panel's wrong walk-through
+  tick in the same report (Desk "seen" in "Gameplay") was not explained by the code: the link counts
+  another scene name only if it stays on program 5 s after OBS names it, or if OBS names its own
+  scene more than 1 s after activating it. Re-test it in real OBS with the fix.
+- **Disabled Take (AC-2, AC-4, #3366).** A Take disabled on an on-air cue kept the orange primary
+  face. A disabled dock button, Take or Out, is now the plain button at the disabled opacity, with
+  no hover; `e2e/live-dock-layout.spec.ts` compares their computed faces.
+- **The whole name in OBS (AC-1, #3367).** OBS's browser dock shows no native `title` tooltip.
+  A shortened name is now focusable and the dock draws the whole name in a box under it, over the
+  dock, on hover and keyboard focus; the header stays one line and nothing below moves. The
+  `title` attribute stays for ordinary browsers. Checked in `e2e/live-dock-layout.spec.ts`.
+- **No deadline line without a countdown.** The dock said "Break deadline: no countdown start time
+  is bound to data." in a production with no countdown, two lines of a 300 px dock. It now shows
+  only when a graphic has a countdown start time (`hasCountdownStart` in `src/control/liveDock.ts`).
 - **Header (AC-1)** reads the team from the same team list the page header uses; a team production
   shows "Team" until the list arrives, never "Personal".
 - **Playout panel (AC-10).** With OBS scenes on and at least one scene, each scene row has Copy link
@@ -486,7 +522,8 @@ Checks, and where they depart from the spec's wording:
   a stale screen cannot be made in one browser page (React ignores a click on a button it drew
   disabled), so that case is the Node test and the race.
 - AC-3: real scene links with driven OBS events are `e2e/configured/live-ready.spec.ts`; the cut
-  under the pointer and under keyboard focus over 12 scenes is `e2e/live-dock-layout.spec.ts`.
+  under a resting pointer, through a held press and under keyboard focus, with the real fold, is
+  `e2e/live-dock-layout.spec.ts`.
 - AC-4: `e2e/live-dock-layout.spec.ts` mounts the real dock through
   `src/components/home/liveDockHarness.tsx`, a test-only module.
 - AC-10: `e2e/publish-output-setup.spec.ts`.

@@ -13,10 +13,33 @@
   font-size: 13px;
   overflow-x: hidden;
 }
-.live-dock-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.live-dock-head { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* What it controls (obs-scene-operations AC-1): the name on one line, shortened, and whose it is. */
 .live-dock-id { min-width: 0; display: flex; flex-direction: column; }
 .live-dock-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A shortened name is a control (AC-1, #3367): focusable, 24 px high as every control (AC-4), and its
+   whole text is drawn over the dock below it on hover and focus, since OBS's browser dock shows no
+   native tooltip. Over, not in the flow, so nothing under it moves. */
+.live-dock-title[tabindex] { min-height: 24px; line-height: 24px; cursor: default; }
+.live-dock-fullname {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  margin-top: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-3);
+  color: var(--text);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.live-dock-title:hover + .live-dock-fullname,
+.live-dock-title:focus-visible + .live-dock-fullname { display: block; }
 .live-dock-owner { font-size: 11px; color: var(--text-dim); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .live-dock-head > * { flex: none; }
 .live-dock-head > .live-dock-id { flex: 1; }
@@ -88,3 +111,8 @@
 .live-dock-cue-state--unconfirmed { color: #ef4444; }
 .live-dock-flag { flex: none; }
 .live-dock-selected { flex: none; }
+/* A disabled Take reads exactly as a disabled Out (#3366): the orange primary face, or a hover, on a
+   button that cannot be pressed reads as the one to press. Both are the plain button at the disabled
+   opacity, as the playout page's own disabled verb (`.pd-verb:disabled`) drops to its plain face. */
+.live-dock-cue button:disabled,
+.live-dock-cue button:disabled:hover { background: var(--bg-3); border-color: var(--border); color: var(--text); box-shadow: none; }

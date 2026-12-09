@@ -60,6 +60,39 @@ export function dockBlocks(
   return { blocks, positionUnknown: !reported };
 }
 
+// ── Holding still while the operator is at it (AC-3, #3365) ───────────────────────────────────────
+
+/**
+ * A list an operator points at or types in, held still while they are at it (AC-3: "a block moving
+ * does not move focus or change which cue a button under the pointer belongs to"). `held` is what
+ * was last drawn: its items keep their places, each one merged with its fresh state by `keep`, so a
+ * caller holds whatever would move something (order, folding) and lets the rest follow OBS (marks).
+ * An item that is gone is dropped; a new one goes last, below everything already drawn. Without
+ * `held` the fresh list is drawn. The caller holds while the pointer is over it or a control in it
+ * has keyboard focus, and passes no `held` once both have left, so the latest positions show then.
+ * The dock's blocks use it; phase 2's multiview cards, if they reorder, should too.
+ */
+export function holdOrder<T extends { id: string }>(fresh: readonly T[], held: readonly T[] | null, keep: (fresh: T, held: T) => T = (f) => f): T[] {
+  if (!held) return [...fresh];
+  const now = new Map(fresh.map((x) => [x.id, x] as const));
+  const kept = held.flatMap((h) => {
+    const f = now.get(h.id);
+    return f ? [keep(f, h)] : [];
+  });
+  const drawn = new Set(held.map((h) => h.id));
+  return [...kept, ...fresh.filter((f) => !drawn.has(f.id))];
+}
+
+/** The dock's blocks held still (`holdOrder`): order, folding and the "position unknown" line stay
+ *  as drawn, so nothing under the pointer or the focus moves; the marks follow OBS. */
+export function holdBlocks(fresh: DockBlocks, held: DockBlocks | null): DockBlocks {
+  if (!held) return fresh;
+  return {
+    blocks: holdOrder(fresh.blocks, held.blocks, (f, h) => ({ ...f, folded: h.folded })),
+    positionUnknown: held.positionUnknown,
+  };
+}
+
 // ── K6: the health line ────────────────────────────────────────────────────────────────────────
 
 const TONE_RANK: Record<ReadyTone, number> = { ok: 0, idle: 1, warn: 2, bad: 3 };
@@ -105,6 +138,12 @@ export function deadlinePaths(
     byPath.set(path, [...(byPath.get(path) ?? []), g.name]);
   }
   return [...byPath].map(([path, names]) => ({ path, graphics: names }));
+}
+
+/** Whether any graphic has a countdown with a start time: only then does the dock's deadline line
+ *  say, with no path bound, that none is bound. A production with no countdown shows no line. */
+export function hasCountdownStart(graphics: readonly { template: { js: string } }[]): boolean {
+  return graphics.some((g) => startTimeField(g.template.js) !== null);
 }
 
 const two = (n: number) => String(n).padStart(2, '0');
