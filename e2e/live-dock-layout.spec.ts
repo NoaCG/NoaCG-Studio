@@ -112,6 +112,18 @@ test('AC-4: at 300 px, 12 scenes with 40-character names keep every control insi
   await first.getByTestId('dock-take').click();
   await expect(first).toHaveAttribute('data-on', 'true');
   expect(await misplaced(page)).toEqual([]);
+
+  // Its Take, disabled on air, reads exactly as a disabled Out of a cue off air (#3366): no orange
+  // primary face on a button that cannot be pressed.
+  const face = (button: ReturnType<typeof first.getByTestId>) =>
+    button.evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { disabled: (el as HTMLButtonElement).disabled, bg: s.backgroundColor, color: s.color, border: s.borderColor, shadow: s.boxShadow, opacity: s.opacity };
+    });
+  const deadOut = await face(dock.locator('[data-cue="c-s7-1"]').getByTestId('dock-out'));
+  expect(deadOut.disabled).toBe(true);
+  // Polled: the base button eases its background over 0.12 s.
+  await expect.poll(() => face(first.getByTestId('dock-take'))).toEqual(deadOut);
 });
 
 test('AC-3 (#3365): a cut under a resting pointer, a held press or keyboard focus moves and folds nothing; the blocks follow OBS once both have left', async ({ page }) => {

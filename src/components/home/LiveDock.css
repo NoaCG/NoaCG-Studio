@@ -88,3 +88,8 @@
 .live-dock-cue-state--unconfirmed { color: #ef4444; }
 .live-dock-flag { flex: none; }
 .live-dock-selected { flex: none; }
+/* A disabled Take reads exactly as a disabled Out (#3366): the orange primary face, or a hover, on a
+   button that cannot be pressed reads as the one to press. Both are the plain button at the disabled
+   opacity, as the playout page's own disabled verb (`.pd-verb:disabled`) drops to its plain face. */
+.live-dock-cue button:disabled,
+.live-dock-cue button:disabled:hover { background: var(--bg-3); border-color: var(--border); color: var(--text); box-shadow: none; }

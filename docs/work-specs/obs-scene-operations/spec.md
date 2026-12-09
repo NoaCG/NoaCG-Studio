@@ -493,6 +493,9 @@ Where each part lives:
   tick in the same report (Desk "seen" in "Gameplay") was not explained by the code: the link counts
   another scene name only if it stays on program 5 s after OBS names it, or if OBS names its own
   scene more than 1 s after activating it. Re-test it in real OBS with the fix.
+- **Disabled Take (AC-2, AC-4, #3366).** A Take disabled on an on-air cue kept the orange primary
+  face. A disabled dock button, Take or Out, is now the plain button at the disabled opacity, with
+  no hover; `e2e/live-dock-layout.spec.ts` compares their computed faces.
 - **Header (AC-1)** reads the team from the same team list the page header uses; a team production
   shows "Team" until the list arrives, never "Personal".
 - **Playout panel (AC-10).** With OBS scenes on and at least one scene, each scene row has Copy link
