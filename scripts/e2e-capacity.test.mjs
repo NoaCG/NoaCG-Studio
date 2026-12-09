@@ -1,15 +1,16 @@
-// guards: scripts/e2e-capacity.mjs, scripts/repair-wake.mjs, docs/work-specs/e2e-suite-budget/spec.md
+// guards: scripts/e2e-capacity.mjs, scripts/repair-wake.mjs, docs/work-specs/e2e-suite-budget/spec.md, scripts/configured-shards.mjs
 // The capacity line: what counts as usage, when a change is warned or refused, how an exception
 // covers it, and that an unmeasured spec in a partial report counts at the p90, never the median.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { EXCEPTION_MAX_DAYS, HARD_SHARE, MAIN_RUNNERS, WARN_SHARE, applyOfflineStop, assess, capacityMinutes, exceptionFor, finalVerdict, ownerKinds, parseExceptions, repoView, specAssessment, summarize } from './e2e-capacity.mjs';
-import { TIERS, landingDispatched, ledgerChanges, priceAdditions } from './growth-controls.mjs';
+import { EXCEPTION_MAX_DAYS, HARD_SHARE, MAIN_RUNNERS, WARN_SHARE, applyOfflineStop, assess, capacityMinutes, exceptionFor, finalVerdict, growthAssessment, ownerKinds, parseExceptions, repoView, specAssessment, stackAdditions, stacksIn, summarize } from './e2e-capacity.mjs';
+import { TIERS, assessTiers, landingDispatched, ledgerChanges, priceAdditions } from './growth-controls.mjs';
+import { CONFIGURED_SHARDS, SELECTED_SHARD_MINUTES } from './configured-shards.mjs';
 import { OWNER_KIND } from './repair-wake.mjs';
 import CEILINGS from './growth-ceilings.json' with { type: 'json' };
 
@@ -278,5 +279,78 @@ test('land-2a: only an added spec file is new; a modified one, or one renamed fr
     assert.equal(specAssessment({ base: 'HEAD~1', cwd: dir, table: t, suite, exceptions: [ex('e2e/new.spec.ts')], ...fresh }).result.status, 'refuse', 'back.spec.ts is new offline cost');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// #2172: a change to the configured stack count adds no spec and no job, yet every stack a run
+// gains pays its setup on the backend tier. It is priced there and judged like an added spec.
+const E = CEILINGS.estimates;
+const side = (shards, quantum) => ({ shards, quantum });
+const backendAt = (perLanding) => ({ ...CEILINGS.measurement, windowEnd: '2026-12-08', tiers: { ...CEILINGS.measurement.tiers, backend: { perLanding, perDay: 10, evidence: 'complete' } } });
+const judge = (items, perLanding) => assessTiers({ ceilings: CEILINGS, measurement: backendAt(perLanding), items, today: '2026-12-09', trustEvidence: true }).tiers.backend.status;
+const full = 0.97 * CEILINGS.tiers.backend.perLanding;
+const room = 0.4 * CEILINGS.tiers.backend.perLanding;
+
+test('#2172: the stack constants are read from configured-shards.mjs as the gate sees them', () => {
+  assert.deepEqual(stacksIn(readFileSync(new URL('./configured-shards.mjs', import.meta.url), 'utf8')), side(CONFIGURED_SHARDS, SELECTED_SHARD_MINUTES));
+});
+
+test('#2172: raising the stack count is priced, refused past the backend line and passes with room', () => {
+  const finer = stackAdditions({ base: side(4, 10), head: side(4, 5), estimates: E });
+  assert.equal(finer.length, 1);
+  assert.equal(finer[0].tier, 'backend');
+  // A 20-minute selection held 2 stacks and now holds 4; a full run still holds 4.
+  assert.ok(Math.abs(finer[0].perLanding - E.backendStackSetupMinutes * E.prRunsPerLanding * 2) < 1e-9);
+  assert.equal(finer[0].perDay, 0, 'the scheduled full runs keep their four stacks');
+  const more = stackAdditions({ base: side(4, 10), head: side(6, 10), estimates: E });
+  assert.ok(Math.abs(more[0].perLanding - E.backendStackSetupMinutes * 2 * (E.runsPerLanding.backend + E.prRunsPerLanding)) < 1e-9);
+  assert.ok(Math.abs(more[0].perDay - E.backendStackSetupMinutes * 2 * E.scheduledRunsPerDay.backend) < 1e-9);
+  for (const items of [finer, more]) {
+    assert.equal(judge(items, full), 'refuse');
+    assert.equal(judge(items, room), 'ok');
+  }
+  const r = finalVerdict({ result: adding(10), growth: quietGrowth({ status: 'refuse', reasons: ['backend'], tiers: { tiers: { backend: { status: 'refuse', line: 0.95, share: 0.97, why: 'x' } } } }) });
+  assert.deepEqual([r.status, r.repay.map((x) => x.tier)], ['repay', ['backend']], 'refused for cost exactly like an added spec');
+});
+
+test('#2172: lowering the stack count, or leaving it, prices nothing', () => {
+  assert.deepEqual(stackAdditions({ base: side(4, 10), head: side(3, 10), estimates: E }), []);
+  assert.deepEqual(stackAdditions({ base: side(4, 10), head: side(4, 20), estimates: E }), []);
+  assert.deepEqual(stackAdditions({ base: side(4, 10), head: side(4, 10), estimates: E }), []);
+  assert.deepEqual(stackAdditions({ base: side(4, 10), head: side(NaN, 10), estimates: E }), [], 'an unreadable side prices nothing');
+  assert.notEqual(judge([], full), 'refuse', 'a tier past its line warns a change that adds nothing to it');
+});
+
+test('#2172: the gate itself prices a stack change in configured-shards.mjs, and an unrelated edit to it prices nothing', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'stack-change-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const put = (f, text) => { mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); writeFileSync(path.join(root, f), text); };
+    const real = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+    for (const f of ['scripts/growth-ceilings.json', 'scripts/e2e-capacity.mjs', 'scripts/e2e-durations.mjs']) put(f, real(f));
+    put('.github/workflows/ci.yml', 'on:\n  pull_request:\njobs:\n  b:\n    steps:\n      - run: true\n');
+    const shardsFile = real('scripts/configured-shards.mjs');
+    put('scripts/configured-shards.mjs', shardsFile);
+    git('init', '-q');
+    git('add', '-A');
+    git('commit', '-qm', 'base');
+    const base = git('rev-parse', 'HEAD').trim();
+    const report = path.join(root, 'growth-report.json');
+    const gate = (perLanding) => {
+      writeFileSync(report, JSON.stringify({ generatedAt: '2026-12-08T00:00:00Z', measurement: backendAt(perLanding) }));
+      return growthAssessment({ base, reportPath: report, table: { source: { recordedAt: '2026-12-08' } }, today: '2026-12-09', root });
+    };
+    const edit = (text) => { put('scripts/configured-shards.mjs', text); git('commit', '-qam', 'edit'); };
+    edit(`${shardsFile}\n// a comment\n`);
+    assert.deepEqual(gate(full).items, [], 'an unrelated edit prices nothing');
+    edit(shardsFile.replace(/SELECTED_SHARD_MINUTES = \d+;/, `SELECTED_SHARD_MINUTES = ${SELECTED_SHARD_MINUTES / 2};`));
+    assert.deepEqual(gate(full).items.map((i) => i.id), ['stacks:scripts/configured-shards.mjs']);
+    assert.equal(gate(full).tiers.tiers.backend.status, 'refuse');
+    assert.equal(gate(full).status, 'refuse');
+    assert.equal(gate(room).tiers.tiers.backend.status, 'ok');
+    edit(shardsFile.replace(/CONFIGURED_SHARDS = \d+;/, `CONFIGURED_SHARDS = ${CONFIGURED_SHARDS - 1};`));
+    assert.deepEqual(gate(full).items, [], 'lowering the count is never refused');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
