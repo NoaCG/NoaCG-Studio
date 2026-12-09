@@ -47,8 +47,8 @@
     "cf21": "Brief: change 4 (no /so for Ordinary rows) is owner-authorized (receipt owner-decision-2026-11-07-cf21.md), not a gate weakened under (d); (b),(c): cf21 lands the rules, records the before-side rows (review rounds per PR, share passing after one round, cf03 M1 from ready, reverts and post-landing failures) and the method; cf20 reads the after side. /so on #2282 noted placement after cf13 was a choice (ledger allows after cf13..cf19) justified by more after-rows."
   },
   "waitingOn": {
-    "what": "cf18 audit window: blocked by 8 misses, 2 unknown and 5 quarantine incidents on 2026-12-06; next check 2026-12-20T15:00Z",
-    "eta": "2026-12-20T15:00:00Z"
+    "what": "cf18 audit window: reset 2026-12-08 by e20de000 (#3317, review-found gaps, not miss-caused); blocked by 5 misses, 14 unknown, 3 incidents; next check 2026-12-23T15:00Z",
+    "eta": "2026-12-23T15:00:00Z"
   },
   "inFlight": [
     {
@@ -257,6 +257,17 @@
         "2994": "8ca5ecf1",
         "2995": "d3c6a9e7"
       }
+    },
+    {
+      "id": "fix-q1209",
+      "nonce": "fix-q1209-f-5c83",
+      "state": "building",
+      "session": "session_017SdbwQkMBPHwmRwG5ArxwB",
+      "branch": "claude/plan-cicd-followup-fix-q1209",
+      "specs": [
+        "editor-canvas-short-height",
+        "production-data-key-tick"
+      ]
     }
   ],
   "triggers": {
@@ -576,6 +587,10 @@
     {
       "at": "2026-12-06T18:05:02.970Z",
       "event": "#2994 landed 8ca5ecf1 (main green); #2995 landed d3c6a9e7 after coordinator conflict merge and re-stamp; worker archived"
+    },
+    {
+      "at": "2026-12-09T10:06:25.582Z",
+      "event": "status check: audit reset to e20de000 2026-12-08; cf18 check moved to 2026-12-23; launched fix-q1209"
     }
   ],
   "decisions": [
@@ -863,13 +878,13 @@
   ],
   "dated": [],
   "cf18": {
-    "lastCheck": "2026-12-06T14:59:51.126Z",
-    "latestReset": "66ab49d3",
+    "lastCheck": "2026-12-09T10:06:25.582Z",
+    "latestReset": "e20de000",
     "status": "blocked",
-    "misses": 8,
-    "unknown": 2,
-    "incidents": 5,
+    "misses": 5,
+    "unknown": 14,
+    "incidents": 3,
     "missRestarts": 0,
-    "earliest": "2026-12-20T15:00:00Z"
+    "earliest": "2026-12-22T20:04:37Z"
   }
 }
