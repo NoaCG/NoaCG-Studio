@@ -292,7 +292,7 @@ import ActionLog from './ActionLog';
 import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
-import { dockLink } from './ObsScenesSettings';
+import { dockLink, multiviewLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
@@ -5148,6 +5148,8 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                   copied={copied}
                   onCopy={copySceneLink && ((row) => copySceneLink(row.id))}
                   onCopyDock={() => copy('dock', dockLink(show.id))}
+                  multiview={multiviewLink(show.id)}
+                  onCopyMultiview={() => copy('multiview', multiviewLink(show.id))}
                   onDismiss={(row) => {
                     for (const id of row.gone) forgetOutput(id);
                     setSceneWatch((w) => forgetScene(w, row.id));

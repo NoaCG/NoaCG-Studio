@@ -1,0 +1,194 @@
+// CONFIGURED TRIGGERS: a change to a path below prints "also run npm run test:e2e:live:queued"
+// (scripts/e2e-lists.mjs). Only a real backend resolves a published production and follows its log.
+//
+// THE MULTIVIEW, PUBLISHED (docs/work-specs/obs-scene-operations/spec.md AC-5 and AC-6). On the
+// production page the scene card draws the published scene, plays a Take once and copies the
+// scene's own link. The view-only tab (`#/multiview/<id>`) follows a Take pressed elsewhere and says
+// nothing: no command, no publish, no lease claim and no Presence entry, whatever playout key is
+// pressed on it. Each of those is recorded on the wire, and the operator page's own recording is the
+// proof the recorders catch what they look for. A signed-out visitor gets the sign-in prompt, and
+// another account a plain refusal. The offline half (modes, cards, selection) is
+// e2e/playout-folders.spec.ts; the panel's and settings' link is e2e/publish-output-setup.spec.ts.
+// covers: src/components/home/MultiviewPage.tsx, src/components/home/Multiview.tsx
+
+import { test, expect, type Page } from '@playwright/test';
+import { bootstrapGraphic, openProductionWithCurrent } from '../_create';
+import { installDoor } from '../_door';
+import { publishProduction } from '../_publish';
+import { clearPublishedShows, E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD, haveCreds, haveTeammateCreds, signIn, signInAs, SUPABASE_URL } from './_helpers';
+import { ANON_KEY, shutStatusPanel } from './_panel';
+
+test.skip(!haveCreds || !SUPABASE_URL || !ANON_KEY, 'E2E_EMAIL / E2E_PASSWORD and the Supabase pair unset - configured-mode spec');
+
+/** Every RPC that writes: a command, a ping, a stage, an arm, a lease, a report, a data write, a save. */
+const WRITES = /^(control_(send|ping|stage|cue_arm|source|report|output_report|output_checkin|data_)|panel_relay|audience_set_join|documents_show|team_production_(store|units)|team_designs_put)/;
+
+/** What a page writes to the backend, as it leaves the page: the writing RPCs by name, and any
+ *  other write to the database, an edge function or the app's control, data or publish API. */
+function writesOf(p: Page): string[] {
+  const said: string[] = [];
+  p.on('request', (r) => {
+    const u = new URL(r.url());
+    const rpc = /\/rest\/v1\/rpc\/([a-z_0-9]+)/.exec(u.pathname)?.[1];
+    if (rpc) {
+      if (WRITES.test(rpc)) said.push(`rpc ${rpc}`);
+      return;
+    }
+    if (['GET', 'HEAD', 'OPTIONS'].includes(r.method())) return;
+    if (/\/(rest|functions)\/v1\//.test(u.pathname) || /^\/api\/(control|data|publish)/.test(u.pathname)) said.push(`${r.method()} ${u.pathname}`);
+  });
+  return said;
+}
+
+/** The Presence entries a page puts on the live topic: its tracks, read off its own Realtime socket.
+ *  Installed before the page loads. */
+async function tracksOf(p: Page): Promise<string[]> {
+  const sent: string[] = [];
+  await p.routeWebSocket(/\/realtime\/v1\/websocket/, (ws) => {
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      if (typeof m === 'string' && m.includes('"presence"') && m.includes('"track"')) sent.push(m);
+      server.send(m);
+    });
+    server.onMessage((m) => ws.send(m));
+  });
+  return sent;
+}
+
+/** The production's command rows after `after`, as the log holds them. */
+async function logRows(op: Page, slug: string, after = 0): Promise<{ id: number; kind: string }[]> {
+  return op.evaluate(
+    async ({ slug, after }) => {
+      const { hostedControlTail } = await __noacgImport('/src/control/hostedControl.ts');
+      return ((await hostedControlTail(slug, after)) ?? [])
+        .map((row) => ({ id: row.id, kind: (row.msg as { t: string }).t }))
+        .filter((row) => ['play', 'stop', 'next', 'update', 'event', 'snap'].includes(row.kind));
+    },
+    { slug, after },
+  );
+}
+
+test('the multiview draws the published scene, and its tab follows air and sends, publishes, claims and announces nothing (obs-scene-operations AC-5, AC-6)', async ({ page, context, browser }) => {
+  test.setTimeout(300_000);
+  const name = `Multiview Watch ${Date.now()}`;
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
+  const id = await openProductionWithCurrent(page, name);
+  // The production's one cue in a folder, Desk, marked as an OBS scene, and the switch on.
+  const desk = await page.evaluate(async (key) => {
+    const S = await __noacgImport('/src/model/shows.ts');
+    const cue = S.loadShows().find((s) => s.id === key)!.cues![0].id;
+    const made = S.addFolderFromSelection(key, [cue], 'Desk');
+    if (!made.folderId) throw new Error(made.error ?? 'no folder');
+    const marked = S.setFolderObsScene(key, made.folderId, true);
+    if (marked.error) throw new Error(marked.error);
+    S.setShowObsScenes(key, true);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+    return made.folderId;
+  }, id);
+  const opWrites = writesOf(page);
+  const opTracks = await tracksOf(page);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 60_000 });
+  await publishProduction(page);
+  await shutStatusPanel(page);
+  const { slug, outputSlug } = await page.evaluate(async (key) => {
+    const show = (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === key);
+    return { slug: show?.hostedSlug ?? null, outputSlug: show?.outputSlug ?? null };
+  }, id);
+  expect(slug, 'publishing mints a hosted control slug').toBeTruthy();
+  expect(outputSlug, 'and an output slug').toBeTruthy();
+
+  // AC-5 on the production page: the multiview in PROGRAM's place, one published scene card.
+  const mv = page.getByTestId('multiview');
+  await expect(mv).toBeVisible();
+  await expect(page.getByTestId('program-monitor')).toHaveCount(0);
+  await expect(mv.getByTestId('mv-title')).toHaveText('SCENES · ON AIR');
+  const card = mv.locator(`[data-testid="mv-card"][data-card="${desk}"]`);
+  await expect(mv.getByTestId('mv-card')).toHaveCount(1);
+  await expect(card.getByTestId('mv-stage')).toBeVisible();
+  await expect(card.getByTestId('mv-words')).toHaveCount(0);
+  // Its Copy link is the scene's own browser source link, exactly.
+  const origin = new URL(page.url()).origin;
+  await card.getByTestId('mv-copy').click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`${origin}/output?production=${encodeURIComponent(outputSlug!)}&scene=${encodeURIComponent(desk)}`);
+  // The positive controls: the operator page announces itself on the topic.
+  await expect.poll(() => opTracks.length, { message: 'the operator page tracks a Presence entry' }).toBeGreaterThan(0);
+
+  // AC-6: the tab, beside it in the same browser and account.
+  const tab = await context.newPage();
+  const tabWrites = writesOf(tab);
+  const tabTracks = await tracksOf(tab);
+  await tab.goto(`/app#/multiview/${encodeURIComponent(id)}`);
+  const view = tab.getByTestId('multiview');
+  await expect(view).toBeVisible({ timeout: 60_000 });
+  await expect(tab.getByTestId('multiview-page-title')).toHaveText(`${name} · Multiview`);
+  await expect(view).not.toHaveClass(/pd-mv--stale/, { timeout: 30_000 });
+  const tabCard = view.locator(`[data-testid="mv-card"][data-card="${desk}"]`);
+  await expect(view.getByTestId('mv-card')).toHaveCount(1);
+  await expect(tabCard.getByTestId('mv-stage')).toBeVisible();
+  await expect(tabCard.getByTestId('mv-on')).toHaveText('Nothing on');
+  // Nothing to select and nothing to copy on a watcher's card.
+  await expect(tabCard.getByTestId('mv-select')).toHaveCount(0);
+  await expect(tabCard.getByTestId('mv-copy')).toHaveCount(0);
+
+  // A Take on the production page: the tab's card shows it, played once.
+  const head = async () => (await logRows(page, slug!)).at(-1)?.id ?? 0;
+  let from = await head();
+  const cueRow = page.getByTestId('cue-list').locator('.pd-cue');
+  await expect(cueRow).toHaveCount(1);
+  await cueRow.getByTestId('select-cue').click();
+  await page.getByTestId('verb-take').click();
+  await expect(tabCard.getByTestId('mv-on')).toHaveText('1 of 1 on', { timeout: 15_000 });
+  await expect(tabCard.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
+  await expect.poll(async () => (await logRows(page, slug!, from)).some((r) => r.kind === 'play'), { message: 'the Take is in the log' }).toBe(true);
+  // Its writes are the positive control: the operator's recorder caught its command.
+  expect(opWrites.some((w) => /^rpc control_send/.test(w)), `the operator page's Take was recorded: ${opWrites.join(', ')}`).toBe(true);
+  // The row and the broadcast both reached the tab, and its renderer played once; so did the page's card.
+  await tab.waitForTimeout(3_000);
+  await expect(tabCard.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
+  await expect(card.getByTestId('mv-stage')).toHaveAttribute('data-plays', '1');
+
+  // Out, and the stop in the log before the tab's own window opens.
+  from = await head();
+  await page.getByTestId('verb-out').click();
+  await expect(tabCard.getByTestId('mv-on')).toHaveText('Nothing on', { timeout: 15_000 });
+  await expect.poll(async () => (await logRows(page, slug!, from)).some((r) => r.kind === 'stop'), { message: 'the Out is in the log' }).toBe(true);
+
+  // Every playout key pressed on the tab: nothing reaches the log.
+  from = await head();
+  await tab.bringToFront();
+  for (const key of [' ', 'r', 'u', 'n', '0', 'p', 'h', 'ArrowDown', 'ArrowUp', 'Escape', 'Control+v']) await tab.keyboard.press(key);
+  await tab.waitForTimeout(4_000);
+  expect(await logRows(page, slug!, from), 'no command from the tab').toEqual([]);
+  await expect(tabCard.getByTestId('mv-on')).toHaveText('Nothing on');
+
+  // Over the whole visit the tab wrote nothing and put no entry on the topic.
+  expect(tabWrites, 'the tab sends, publishes and claims nothing').toEqual([]);
+  expect(tabTracks, 'the tab announces nothing on the live topic').toEqual([]);
+  await tab.close();
+
+  // Signed out: the sign-in prompt in the tab's place.
+  const anonCtx = await browser.newContext();
+  const anon = await anonCtx.newPage();
+  await anon.goto(`/app#/multiview/${encodeURIComponent(id)}`);
+  await expect(anon.getByTestId('signin-prompt')).toBeVisible({ timeout: 30_000 });
+  await expect(anon.getByTestId('multiview')).toHaveCount(0);
+  await anonCtx.close();
+
+  // Another account: a plain refusal.
+  if (haveTeammateCreds) {
+    const mateCtx = await browser.newContext();
+    await installDoor(mateCtx);
+    const mate = await mateCtx.newPage();
+    await signInAs(mate, E2E_TEAMMATE_EMAIL, E2E_TEAMMATE_PASSWORD);
+    await mate.goto(`/app#/multiview/${encodeURIComponent(id)}`);
+    await expect(mate.getByTestId('multiview-refused')).toHaveText('You cannot open this production.', { timeout: 60_000 });
+    await expect(mate.getByTestId('multiview')).toHaveCount(0);
+    await mateCtx.close();
+  }
+});

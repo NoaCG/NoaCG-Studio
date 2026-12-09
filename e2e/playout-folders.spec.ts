@@ -725,6 +725,23 @@ test('OBS scenes: the multiview takes PROGRAM\'s place once a folder is a scene,
   await expect(page.getByTestId('folder-editor')).toBeVisible();
   await expect(folder(page, 'Gameplay')).toHaveClass(/pd-folder--held|selected|held/);
 
+  // A card out of view holds no frames, and back in view its stage is rebuilt from what is on air.
+  // The grid is made one column and short, so the Program card sits below its scroller's fold.
+  await page.addStyleTag({ content: '.pd-mv-grid { grid-template-columns: 1fr !important; max-height: 140px !important; }' });
+  await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '0');
+  await expect(program.getByTestId('mv-stage')).toHaveCount(0);
+  await program.getByTestId('mv-frame').scrollIntoViewIfNeeded();
+  await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '1');
+  await expect(program.getByTestId('mv-on')).toHaveText('1 of 1 on');
+  // Hand is drawn again, at rest: its root shown, and no entrance replayed on the new stage.
+  const handShown = async () => {
+    const frame = await (await program.locator('[data-testid="mv-stage"] iframe[title="Hand"]').elementHandle())?.contentFrame();
+    if (!frame) return 'no frame';
+    return (await frame.evaluate(`(() => { const root = document.querySelector(NOACG_ANIM.root); return root ? getComputedStyle(root).opacity : 'no root'; })()`)) as string;
+  };
+  await expect.poll(handShown).toBe('1');
+  await expect(program.getByTestId('mv-stage')).toHaveAttribute('data-plays', '0');
+
   // Off again: PROGRAM is back.
   await page.getByTestId('production-status').click();
   await page.getByTestId('production-status-panel').getByTestId('obs-scenes-switch').click();

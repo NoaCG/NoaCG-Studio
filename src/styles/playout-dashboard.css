@@ -1021,6 +1021,13 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
   align-content: start;
   min-width: 0;
 }
+/* The multiview TAB (#/multiview/<id>, AC-6): the whole window is the grid. */
+.mv-page-body { padding: 16px; }
+.mv-page .pd-mv-grid {
+  max-height: none;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 12px;
+}
 .pd-mv h2 .pd-air-state,
 .pd-mv h2 .pd-stale-tag { position: static; transform: none; flex: none; }
 .pd-mv-card { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 11px; color: var(--text-dim); }
