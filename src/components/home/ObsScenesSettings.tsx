@@ -71,7 +71,7 @@ export default function ObsScenesSettings({ show, outputUrl, wholeUrl, copied, o
           More than {MAX_EXPECTED_OUTPUTS} OBS scenes: NoaCG watches {MAX_EXPECTED_OUTPUTS} outputs, so a scene link beyond those that stops answering is not reported.
         </p>
       )}
-      <div data-testid="settings-output">
+      <div className="pd-pp-block" data-testid="settings-output">
         <strong>Whole production</strong>
         <span className="hint"> Every graphic in one browser source</span>
         <OutputLinkRow
@@ -82,7 +82,7 @@ export default function ObsScenesSettings({ show, outputUrl, wholeUrl, copied, o
           ids={{ url: 'settings-output-url', copy: 'settings-output-copy', template: 'settings-output-template' }}
         />
       </div>
-      <div data-testid="settings-obs-dock">
+      <div className="pd-pp-block" data-testid="settings-obs-dock">
         <strong>Live dock</strong>
         <span className="hint"> OBS: Docks, Custom Browser Docks</span>
         <div className="pd-pp-url-row">
