@@ -76,7 +76,7 @@ n >= ln(0.05) / ln(1 - 1/110) = 2.996 / 0.00913 = 328.
 keeps its trace). Passing means 360 of 360. Chance of at least one failure at p = 1/110 if the
 cause were still there: 1 - (109/110)^360 = 0.96.
 
-Results: pending.
+Results: run 48289687466 (job 148278911741) on a322c6b, 360 of 360 passed in 39.5 min, retries off.
 
 ## Not checked
 

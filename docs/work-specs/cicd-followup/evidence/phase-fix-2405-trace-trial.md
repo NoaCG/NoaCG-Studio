@@ -114,4 +114,9 @@ reached it. Trial 1 gave 72. The rest run on a322c6b (the `:199` fix in place): 
 75 (375 runs), 447 in all, chance of at least one `:236` failure at p = 1/132:
 1 - (131/132)^447 = 0.966. Stop at the first `:236` trace.
 
-Results: pending.
+| Trial | Run | Head | Result |
+| --- | --- | --- | --- |
+| 2 | 48289668717 | a322c6b | 75 of 75 passed (40.8 min) |
+| 3 | 48303936623 | e7f6d7c (same code, plus evidence) | running |
+
+Runs reaching `:236` so far: 147, no `:236` failure.
