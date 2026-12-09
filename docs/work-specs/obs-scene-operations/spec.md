@@ -441,7 +441,7 @@ Each phase ships only controls whose targets exist, and leaves the product compl
 
 - Whether the automatic-publish switches are on in production.
 - Real OBS behaviour for Add Existing, Studio Mode events and a browser profile restart.
-- The multiview's cost. No measurement exists yet.
+- The multiview's cost on a real operator machine: the measurement is a CI runner's (Phase 2 notes).
 
 ## Phase notes
 
@@ -492,3 +492,71 @@ Checks, and where they depart from the spec's wording:
 - AC-10: `e2e/publish-output-setup.spec.ts`.
 
 The configured specs run only in CI.
+
+### Phase 2: Multiview (built)
+
+Where each part lives:
+
+- **Rules (AC-5).** `src/control/multiview.ts`: which monitors show (`multiviewMode`), the cards
+  (`multiviewCards`), their words (`cardWords`, `onWords`) and which card a command reaches
+  (`routeItems`). Test: `scripts/multiview.test.mjs`. The session's `air` part stays the one owner
+  of what is on air: the cards are fed the same items as PROGRAM through `foldProgram`.
+- **Cards.** `src/components/home/Multiview.tsx`. Each card is a `PayloadStage` with `settled`
+  over the payload scoped to its graphics (`scopePayload`), so it draws as the scene's link does.
+  `PlayoutMonitors` draws it in PROGRAM's place; PROGRAM's air chip, Stop sending, stale tag,
+  server badge and the outputs' word on imported packages move to its header and foot, and the
+  clip's still to the Program card.
+- **Published scope on the page.** The page keeps the published scenes from its resolve and its
+  own publishes (`publishedScenes`). A teammate's publish reaches these cards only at the next
+  resolve (a reload). Program card ownership follows the SAVED scenes, so a graphic saved into a
+  scene and not yet published is drawn on no card and counted as waiting.
+- **Order.** The cards keep rundown order and never move on a cut, so the Live dock's CSS `order`
+  rule is not needed. If phase 3 reorders them, it applies.
+- **Out of view.** A card's stage exists only while the card is in view (IntersectionObserver).
+  A new stage asks the host to rebuild its graphics from air (`restoreItems`, which snaps to a
+  reported pose rather than replaying an entrance). On a published page a card waits for the
+  boot's own rebuild, so no card is rebuilt twice.
+- **The tab (AC-6).** `src/components/home/MultiviewPage.tsx` at `#/multiview/<id>`. It draws the
+  published payload from the resolve, not the local show. It follows on the session wire with
+  `watchOnly` (`src/control/sessionWire.ts`: no hand-over ping, no timed-cue arm wire; test "A
+  WATCHER" in `scripts/session-wire.test.mjs`) and hears Presence without an entry
+  (`joinLivePresence` with no `entry`, `useLivePresence(..., listenOnly)`). It binds no keys, holds
+  no panel or Companion lease and has no publish path. Signed out it shows the sign-in prompt;
+  an account that cannot open the production gets "You cannot open this production."; an
+  unpublished production "Publish this production to watch it here."
+- **Links (AC-10).** The Playout panel's Multiview row (Open, Copy) under the Live dock row, and a
+  Multiview block in Playout settings' OBS scenes section (`multiviewLink`).
+- **Cost switch.** `MEASURE_GRID_OFF` in `ProductionPage.tsx`, read only in a dev or e2e build from
+  the tab's session storage, draws PROGRAM where the multiview would be, for the measurement.
+
+The cost limit (measured before landing, `e2e/instruments/multiview-cost.ts` through
+`hosted-latency.yml` with `spec`, six shards each with its own local stack behind a 200 ms proxy):
+
+COST_RESULTS
+
+Checks, and where they depart from the spec's wording:
+
+- AC-5: the offline journey in `e2e/playout-folders.spec.ts` (modes, the no-scene line, cards and
+  their order, Not published, the Program card, one play per Take, selection, a card out of view
+  holding no frames and rebuilt without an entrance); the published card, its exact scene link and
+  one play per Take on both roads in `e2e/configured/multiview-tab.spec.ts`. Not covered by a
+  spec: a running clock not restarting when the page renders (the scoped payload is memoized on
+  the payload and the card's graphics), and the cards' dimming on a lost connection, which reads
+  the same `stale` input PROGRAM's check in `e2e/production-controls.spec.ts` covers.
+- AC-6: `e2e/configured/multiview-tab.spec.ts`. The allowed user is the same account in a second
+  tab; another account is the denied one. The tab's writes are recorded at the network (every
+  writing RPC, every other write to the database, an edge function or the control, data and
+  publish APIs) and its Presence tracks on its Realtime socket; the operator page's own Take and
+  entry are the positive controls.
+- AC-10: `e2e/publish-output-setup.spec.ts`. The tab it opens has none of that spec's stand-in
+  backend, so there it only shows the production's name; the tab's content is the configured spec.
+
+For phase 3:
+
+- "Not ready" (AC-8) belongs on `MultiviewCard` and in `cardWords`. Ready needs the published
+  version anyway: read the published scenes again when the readiness view's known version moves,
+  which also fixes the teammate's publish above.
+- A graphic in several scenes (AC-7) is drawn on every card that holds it: `routeItems` already
+  sends a command to each.
+- A new hook on `SessionWirePage` must be added to `MultiviewPage` too, as a no-op unless the tab
+  needs it, and must not write.
