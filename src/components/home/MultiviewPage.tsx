@@ -268,6 +268,11 @@ export default function MultiviewPage({ id }: { id: string }) {
           // dimmed as PROGRAM's frame is when its picture may be behind.
           stale={!following}
           onCardReady={restoreCard}
+          // Each card's renderer says where its graphics stand, so a card scrolled back into view
+          // snaps to that pose rather than replaying an entrance (AC-5), as on the playout page.
+          onState={(graphic, state) => {
+            machineStates.current[graphic] = state ?? null;
+          }}
         />
       )}
     </Shell>

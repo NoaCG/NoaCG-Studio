@@ -514,8 +514,9 @@ Where each part lives:
   rule is not needed. If phase 3 reorders them, it applies.
 - **Out of view.** A card's stage exists only while the card is in view (IntersectionObserver).
   A new stage asks the host to rebuild its graphics from air (`restoreItems`, which snaps to a
-  reported pose rather than replaying an entrance). On a published page a card waits for the
-  boot's own rebuild, so no card is rebuilt twice.
+  reported pose rather than replaying an entrance; with no output's report yet it plays the
+  entrance, as PROGRAM's rebuild does). On a published page a card waits for the boot's own
+  rebuild, so no card is rebuilt twice.
 - **The tab (AC-6).** `src/components/home/MultiviewPage.tsx` at `#/multiview/<id>`. It draws the
   published payload from the resolve, not the local show. It follows on the session wire with
   `watchOnly` (`src/control/sessionWire.ts`: no hand-over ping, no timed-cue arm wire; test "A
@@ -532,14 +533,35 @@ Where each part lives:
 The cost limit (measured before landing, `e2e/instruments/multiview-cost.ts` through
 `hosted-latency.yml` with `spec`, six shards each with its own local stack behind a 200 ms proxy):
 
-COST_RESULTS
+Hosted-latency run 48392635300: six shards, each its own CI runner, 24 Takes per half each, so 144
+per half pooled. Pooled p95s are over all 144 readings.
+
+| Reading | Grid | Grid closed |
+| --- | --- | --- |
+| Press to output, median / p95 | 468 / 604 ms | 475 / 624 ms |
+| Main-thread tasks over 200 ms during a Take | 2 of 144 (206, 234 ms) | 2 of 144 (202, 208 ms) |
+| Longest task during a Take, p95 | 177 ms | 186 ms |
+
+A card shows the change: from this page's own press median 92 ms, p95 155 ms, slowest 817 ms (one
+reading of 144, on the slowest runner; the next is 276 ms); from the broadcast frame reaching the
+page at most 2 ms; from a second page's press, which includes the round trip through the 200 ms
+proxy, median 439 ms and p95 573 ms.
+
+Verdict, and a departure from the wording: press to output passes (pooled, the grid is 19 ms
+better at p95; per shard the difference ran from 20 ms better to 62 ms worse, which is the noise
+between halves). The other two lines were each crossed by single readings: the long tasks at the
+same rate with the grid closed, so the runner makes them and the grid does not; the slow card once
+in 144. Read as the multiview's cost against the same show with the grid closed, the limit is met,
+so the full multiview ships and D9 does not. Read literally, "no task over 200 ms" and "within
+500 ms" each failed once or twice, which would ship D9. The owner can choose D9 on that reading.
 
 Checks, and where they depart from the spec's wording:
 
 - AC-5: the offline journey in `e2e/playout-folders.spec.ts` (modes, the no-scene line, cards and
   their order, Not published, the Program card, one play per Take, selection, a card out of view
   holding no frames and rebuilt without an entrance); the published card, its exact scene link and
-  one play per Take on both roads in `e2e/configured/multiview-tab.spec.ts`. Not covered by a
+  one play per Take on both roads in `e2e/configured/multiview-tab.spec.ts` (counted from before the
+  Take, since a card's rebuild at open may count one). Not covered by a
   spec: a running clock not restarting when the page renders (the scoped payload is memoized on
   the payload and the card's graphics), and the cards' dimming on a lost connection, which reads
   the same `stale` input PROGRAM's check in `e2e/production-controls.spec.ts` covers.
@@ -547,7 +569,8 @@ Checks, and where they depart from the spec's wording:
   tab; another account is the denied one. The tab's writes are recorded at the network (every
   writing RPC, every other write to the database, an edge function or the control, data and
   publish APIs) and its Presence tracks on its Realtime socket; the operator page's own Take and
-  entry are the positive controls.
+  entry are the positive controls. Mutation: the tab started as a playout page (`watchOnly` off)
+  fails it at the tab's writes (hosted-latency run 48393207814).
 - AC-10: `e2e/publish-output-setup.spec.ts`. The tab it opens has none of that spec's stand-in
   backend, so there it only shows the production's name; the tab's content is the configured spec.
 
@@ -568,3 +591,11 @@ For phase 3:
   (#3367), so on the tab a card's whole name wraps.
 - A new hook on `SessionWirePage` must be added to `MultiviewPage` too, as a no-op unless the tab
   needs it, and must not write.
+- A first publish takes every scene graphic (the join above, `sceneJoin.ts`): 60 graphics took
+  about 25 s on the hosted stack. A configured spec that publishes a production with scenes waits
+  for that before it checks what is on, as `multiview-tab.spec.ts` and the cost instrument do.
+- Once, the tab's resolve answered and the tab stayed on "Reading what is on air…" in both
+  attempts of one run (hosted-latency run 48375805600), with the tab opening as the publish's join
+  was sent. It has not come back in 10 attempts since, two with the sign-in check delayed. If it
+  does, the debug lines of commit e34fd45a6 (the wire's start, stop and answer on the tab) are the
+  place to start.
