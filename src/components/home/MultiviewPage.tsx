@@ -192,7 +192,7 @@ export default function MultiviewPage({ id }: { id: string }) {
   const allowed = !!show && !needsSignIn;
   useEffect(() => {
     if (!slug || !backendConfigured || !allowed) return;
-    return startSessionWire(session, WATCH_IO, { slug, showId: id, page: () => page.current!, watchOnly: false });
+    return startSessionWire(session, WATCH_IO, { slug, showId: id, page: () => page.current!, watchOnly: true });
   }, [session, slug, backendConfigured, allowed, id]);
 
   // The live topic, heard and never spoken on: where OBS has each scene's link.
