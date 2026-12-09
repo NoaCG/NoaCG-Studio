@@ -268,6 +268,20 @@
         "editor-canvas-short-height",
         "production-data-key-tick"
       ]
+    },
+    {
+      "id": "fix-3030",
+      "nonce": "fix-3030-f-61ae",
+      "state": "building",
+      "session": "session_017SdbwRErBG3AmBxa8fvhhC",
+      "branch": "claude/plan-cicd-followup-fix-3030",
+      "specs": [
+        "configured/publish-guard"
+      ],
+      "issues": [
+        3030
+      ],
+      "class": "risky"
     }
   ],
   "triggers": {
@@ -591,6 +605,10 @@
     {
       "at": "2026-12-09T10:06:25.582Z",
       "event": "status check: audit reset to e20de000 2026-12-08; cf18 check moved to 2026-12-23; launched fix-q1209"
+    },
+    {
+      "at": "2026-12-09T10:36:45.263Z",
+      "event": "publish-guard stuck: fails every main commit since #3033 (0134) / #3040 (0135); configured-suite red on main since 2026-12-07, hidden by quarantine; #3030 unowned; launched fix-3030"
     }
   ],
   "decisions": [
