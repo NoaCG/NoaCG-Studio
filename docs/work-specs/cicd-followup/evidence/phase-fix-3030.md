@@ -171,6 +171,29 @@ never starts automatic updates (0135). The CI runs record the same tests failing
 
 **The whole file** on c49bb21 (job j-0020, one bounded run, 1 worker): 13 passed, 0 failed, 6.8 min.
 
+After the `/check` review and simplify commits, the whole file again on 32ebd95 (job j-0021): 13
+passed, 0 failed, 6.8 min.
+
+## Check
+
+- Review (code-review, high, base 640c08c, the three files): 6 findings. Fixed 5: A1 now keeps the
+  failing page failing until it is closed, so the publish that lands is the next page's (it could
+  retry and publish itself before); A1's rule says its proof for the next page is on the server;
+  G4.md lines 368, 495 and 497 now state the 0134 rule rather than appending to the old one; the
+  #2532 comment no longer promises a whole-path check; a wrong line reference. Not fixed,
+  pre-existing and by design: a Publish press whose parts call fails falls back to a whole write
+  that carries no stored box while the measurer has not answered (`ProductionPage.tsx`
+  `appearanceFor`, "a press does not" carry). The old spec never covered a press there either.
+- Simplify (four angles): one anonymous RPC helper for `served()` and `outputSame`; one
+  `expectHeadPublished` check for three copies; `publishChangesOffered` split out of
+  `pressPublishChanges` so A3 does not copy it. Skipped: merging `publishes()` into W5's `watch()`
+  (it also measures bytes, so merging reshapes that test), a `reopen()` helper for a pattern the file
+  already repeats about 15 times, and moving `served()` to the shared helpers (no other spec needs
+  it yet).
+- Gates: eslint on the spec, `check-e2e-protection` (12 -> 13 tests), `e2e-capacity` (WARN, exit 0,
+  83% of table-minutes), `e2e-module-registry`, `e2e-dev-server-specs`, `check-copy`,
+  `check-docs-index`, `check-client-secrets`, the names tests: all pass.
+
 ## Stability (count written before the runs)
 
 Three runs of `e2e/configured/publish-guard.spec.ts` in GitHub Actions on the reviewed head, on the
