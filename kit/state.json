@@ -272,7 +272,7 @@
     {
       "id": "fix-3030",
       "nonce": "fix-3030-f-61ae",
-      "state": "queued",
+      "state": "landed",
       "session": "session_017SdbwRErBG3AmBxa8fvhhC",
       "branch": "claude/plan-cicd-followup-fix-3030",
       "specs": [
@@ -283,7 +283,8 @@
       ],
       "class": "risky",
       "pr": 3359,
-      "stamped": true
+      "stamped": true,
+      "merge": "dfd2d886"
     }
   ],
   "triggers": {
@@ -615,6 +616,10 @@
     {
       "at": "2026-12-09T12:23:27.113Z",
       "event": "fix-3030 receipt: #3359 stamped at ce58d473, auto-merge on"
+    },
+    {
+      "at": "2026-12-09T12:57:55.821Z",
+      "event": "#3359 landed dfd2d886; configured-suite.yml green on main (run 48303492040), first since 2026-12-07"
     }
   ],
   "decisions": [
