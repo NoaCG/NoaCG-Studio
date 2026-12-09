@@ -47,4 +47,71 @@ after another on this branch (endurance.yml holds one pending run per branch). C
 one failure at p = 1/132: 1 - (131/132)^450 = 0.97. The trial stops at the first failing run's
 trace; the rest are not dispatched.
 
+## Trial 1: a second failure mode, at `:199`
+
+Endurance run 48278712947 (job 148215244738) on 5990f4d: **72 of 75 passed**. The three failures
+(repeats 5, 26, 58) are all at `:199`, not `:236`: "the page holds the lease, so the tick leaves it
+alone", but the tick read the source (`outcome: "unchanged"`). CI history has no `:199` entry; a
+trial runs only this test, back to back, which may move its timing. None of the 72 passing runs
+failed at `:236`, so trial 1 did not reproduce the recorded signature.
+
+### What the failing trace shows (repeat 5)
+
+The page's lease calls (`rpc/control_source_lease`), from the trace's network log:
+
+| Time (s) | Page | Call | Answer |
+| --- | --- | --- | --- |
+| 182.38 | first page | claim, 15 s | held (`tab-8k7m…`) |
+| 182.57 | first page | release (the reload at `:168`, under the test's `page.route`) | **status -1: never answered** |
+| 185.91 | page during the held PATCH | claim | `gone` (the row's sources are null by design) |
+| 192.04 | page after the reload at `:182` | claim | refused: owner `tab-8k7m…`, the closed first page |
+| 197.26 | same | claim (5 s later) | refused: same owner; the dead lease ends at 197.38 |
+
+So the page open at `:196` did not hold the lease. Its line still said "checked N s ago", because a
+refused claim shows the owner's status ("read in another tab · checked N s ago"), which the `:184`
+wait accepts. When the steps from `:182` to `:196` take longer than the dead lease, the tick
+lands between its end and the page's next claim and takes it.
+
+### Why the release was lost
+
+`publishedLeaseDoor.release` (src/control/hostedControl.ts) sends a cross-origin keepalive request
+from `pagehide`. A standalone probe (Chromium from this repository's Playwright; an app server and a
+separate API origin requiring a CORS preflight, as the local stack does; 10 reloads each):
+
+| Page | Releases that reached the API |
+| --- | --- |
+| no route | 10 of 10 (10 preflights) |
+| a `page.route` on an unrelated path, as the spec has at `:163` | **3 of 10** (0 preflights) |
+
+With request interception on, Chromium drops most keepalive requests of a leaving page. In the
+product no route is ever on, so the release lands and the next page takes the lease at once. The
+defect is the test's: its own interception left a dead lease, and its wait could not tell the
+dead page's read from its own. Class: test isolation (state the test's own harness left behind).
+
+### The fix (`:175`)
+
+Right after the held-PATCH block takes its route down, the spec lets the closed page's lease go
+(`expireLease`, the helper the spec already uses for "a closed page's lease lapsed"), as the
+release does outside a test. The next reload's page then claims the lease at once and holds it at
+`:196`. No assertion, timeout or header line changed.
+
+### Regression proof (fault injection on CI)
+
+Temporary copies of the spec (commit 7ba9836, removed in the next commit a322c6b, never landed):
+right before the tick at `:196`, wait until the lease the row shows has lapsed (polling
+`control_source_reads.lease_until` every 50 ms, at most 20 s), then run the tick. This puts the
+tick at the worst moment instead of waiting for the runner to be slow.
+
+| Spec | Run | Result |
+| --- | --- | --- |
+| old (origin/main) | 48287261913 | **0 of 5 passed**, every one at the `:199` assertion, `outcome: "unchanged"`: the trial's signature |
+| fixed | 48287293625 | **5 of 5 passed**: the page holds and renews the lease, so it never lapses and the tick finds it leased |
+
+## Trials 2 onward: still hunting `:236`
+
+The `:199` failures end a run before the Resume step, so the count for `:236` is of runs that
+reached it. Trial 1 gave 72. The rest run on a322c6b (the `:199` fix in place): five more trials of
+75 (375 runs), 447 in all, chance of at least one `:236` failure at p = 1/132:
+1 - (131/132)^447 = 0.966. Stop at the first `:236` trace.
+
 Results: pending.
