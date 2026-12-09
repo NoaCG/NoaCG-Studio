@@ -34,7 +34,7 @@ function changedArg(text) {
   assert.ok(arg, 'the step runs e2e-capacity.mjs with --changed');
   return arg;
 }
-const resolve = (arg, env, cwd) => execFileSync('bash', ['-c', `printf '%s' "${arg}"`], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+const resolve = (arg, env, cwd) => execFileSync('bash', ['-c', `printf '%s' "${arg}"`], { cwd, encoding: 'utf8', windowsHide: true, env: { PATH: process.env.PATH, ...env } });
 
 test('each capacity step reads the merge group base from the event and never the plan base', () => {
   for (const name of STEPS) {
