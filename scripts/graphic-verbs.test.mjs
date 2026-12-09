@@ -2297,6 +2297,48 @@ test('a late row of an older press never marks over a newer one that landed; wit
   assert.deepEqual(t.liveCue(), { Strap: 'c1' });
 });
 
+test('a Take with no answer whose row is heard later: its live candidate is followed again, unless a later press stood since (#1714)', async () => {
+  // selectionAir.ts imports without extensions, as Vite does.
+  await import('./lib/tsResolve.mjs');
+  const air = await import('../src/control/selectionAir.ts');
+  const { storePart } = await import('../src/control/storePart.ts');
+  const noAnswer = () => Object.assign(new Error('the server did not answer'), { unanswered: true });
+  const candidate = { status: 'ok', selection: { v: 1, collection: 'cands', key: ['D1', 7] }, scope: 'cands', entity: '["D1",7]', revision: 5, values: { f1: '1200' } };
+  const withLayers = (r) => {
+    const part = storePart({});
+    const io = { part, keep: (a) => part.set(a), now: () => 1000 };
+    r.page.selectionAired = (graphic, cueId, take, moves) => air.pressSelection(io, graphic, cueId, take, moves);
+    return part;
+  };
+  const r = rig({ fast: true, selections: { c1: candidate } });
+  const part = withLayers(r);
+  const a = await pressTake(r, 'c1');
+  a.send.answer.reject(noAnswer());
+  await a.taking;
+  assert.deepEqual(r.liveCue(), {});
+  assert.equal(air.airedOf(part.get(), 'Strap').known, false, 'not known whether it airs');
+  r.verbs.heard([{ graphic: 'Strap', msg: { t: 'cue', cue: 'c1', oid: a.oid } }], () => true);
+  assert.deepEqual(r.liveCue(), { Strap: 'c1' });
+  const card = air.airedOf(part.get(), 'Strap');
+  assert.deepEqual([card.cueId, card.known, card.held], ['c1', true, undefined], 'following it again');
+  assert.deepEqual(air.airedValues(part.get(), 'Strap', 'c1'), { f1: '1200' });
+
+  // A later Take landed before the row arrives: the row takes neither the marker nor the layer back.
+  const r2 = rig({ fast: true, selections: { c1: candidate } });
+  const part2 = withLayers(r2);
+  const b = await pressTake(r2, 'c1');
+  b.send.answer.reject(noAnswer());
+  await b.taking;
+  const c = await pressTake(r2, 'c2');
+  c.send.answer.resolve({ ...noneLeft });
+  await c.taking;
+  const after = part2.get();
+  r2.verbs.heard([{ graphic: 'Strap', msg: { t: 'cue', cue: 'c1', oid: b.oid } }], () => true);
+  assert.deepEqual(r2.liveCue(), { Strap: 'c2' });
+  assert.equal(part2.get(), after);
+  assert.equal(air.airedOf(part2.get(), 'Strap'), null, 'c2 has no candidate to follow');
+});
+
 test('a send of two batches on one graphic books each: the first lands, the second fails, the marker shows the first (#1696)', async () => {
   const { clearCueItems, takeCueItems } = await import('../src/control/cueItems.ts');
   const r = rig({ fast: true });

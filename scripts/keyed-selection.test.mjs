@@ -787,6 +787,94 @@ describe('the page\'s two doors onto the layers', () => {
     }
   });
 
+  test('a Take with no answer whose row is heard later committed: the layer follows its candidate again (#1714)', async () => {
+    const p = io();
+    air.pressSelection(p, 'Card', 'cue-b', ok(selectionOf('D2', 7))).landed();
+    const sends = [];
+    const send = (graphic, values) => (sends.push(values.f1), Promise.resolve(ANSWERED));
+    const a = air.pressSelection(p, 'Card', 'cue-a', ok(selectionOf('D1', 7)), true);
+    a.undo({ uncertain: true });
+    p.tick(air.SETTLE_MS + 1);
+    // The sender gave the marker back to cue-b: held, nothing sent, as before.
+    air.followAired(p, { liveCue: { Card: 'cue-b' }, seeded: true, facts: facts(collection(6, people6())), send });
+    await settle();
+    assert.deepEqual([sends, card(p).known], [[], false]);
+    // Its row is heard: the Take committed, and the marker names cue-a.
+    let followed = 0;
+    p.followNow = () => (followed += 1);
+    a.late();
+    assert.equal(followed, 1, 'it follows the newest tree at once');
+    assert.deepEqual([card(p).cueId, card(p).known, card(p).held], ['cue-a', true, undefined]);
+    assert.deepEqual(air.airedValues(p.part.get(), 'Card', 'cue-a'), { f0: 'Aino Aalto', f1: '1200', f2: 'Green' });
+    air.followAired(p, { liveCue: live, seeded: true, facts: facts(collection(6, people6())), send });
+    await settle();
+    assert.deepEqual(sends, ['1500'], 'a newer count of the candidate on air goes');
+    a.late();
+    assert.equal(followed, 1, 'once');
+    // Heard before the undo it got no answer: its answer decides, the row moves nothing more.
+    const q = io();
+    const once = air.pressSelection(q, 'Card', 'cue-a', ok(selectionOf('D1', 7)), true);
+    once.late();
+    assert.equal(card(q).pending, true);
+    // An Update has no marker of its own, so no row of it is heard late.
+    const u = io();
+    air.pressSelection(u, 'Card', 'cue-b', ok(selectionOf('D2', 7))).landed();
+    const upd = air.pressSelection(u, 'Card', 'cue-b', ok(selectionOf('D2', 7), 6));
+    upd.undo({ uncertain: true });
+    const before = u.part.get();
+    upd.late();
+    assert.equal(u.part.get(), before);
+  });
+
+  test('a late row of a Take never takes the layer back from a press made since (#1714)', async () => {
+    const start = () => {
+      const p = io();
+      air.pressSelection(p, 'Card', 'cue-b', ok(selectionOf('D2', 7))).landed();
+      const a = air.pressSelection(p, 'Card', 'cue-a', ok(selectionOf('D1', 7)), true);
+      a.undo({ uncertain: true });
+      return { p, a };
+    };
+    // A later Take lands before the row arrives: it stands.
+    const one = start();
+    air.pressSelection(one.p, 'Card', 'cue-c', ok(selectionOf('D1', 8)), true).landed();
+    const after = one.p.part.get();
+    one.a.late();
+    assert.equal(one.p.part.get(), after, 'nothing changes');
+    assert.deepEqual([card(one.p).cueId, card(one.p).known], ['cue-c', true]);
+    // A later Update lands: the same.
+    const upd = start();
+    air.pressSelection(upd.p, 'Card', 'cue-b', ok(selectionOf('D2', 7), 6)).landed();
+    upd.a.late();
+    assert.deepEqual([card(upd.p).cueId, card(upd.p).revision], ['cue-b', 6]);
+    // A later Take still out when the row arrives: the row lands under it, and its answer decides.
+    for (const landed of [true, false]) {
+      const out = start();
+      const c = air.pressSelection(out.p, 'Card', 'cue-c', ok(selectionOf('D1', 8)), true);
+      out.a.late();
+      assert.equal(card(out.p).pending, true);
+      if (landed) c.landed();
+      else c.undo();
+      assert.equal(card(out.p).cueId, landed ? 'cue-c' : 'cue-a', `later Take ${landed ? 'landed' : 'failed'}`);
+    }
+    // A later Take that failed stands over it too: the layer stays held, nothing is sent.
+    const failed = start();
+    air.pressSelection(failed.p, 'Card', 'cue-c', ok(selectionOf('D1', 8)), true).undo();
+    const held = failed.p.part.get();
+    failed.a.late();
+    assert.equal(failed.p.part.get(), held);
+    // Another screen changed the card since: the Take airs, but nothing follows on its own.
+    const stale = start();
+    air.staleSelection(stale.p, ['Card']);
+    stale.a.late();
+    assert.equal(card(stale.p).cueId, 'cue-a');
+    assert.match(card(stale.p).held?.reason ?? '', /another screen/);
+    const sends = [];
+    stale.p.tick(air.SETTLE_MS + 1);
+    air.followAired(stale.p, { liveCue: live, seeded: true, facts: facts(collection(6, people6())), send: (g, v) => (sends.push(v.f1), Promise.resolve(ANSWERED)) });
+    await settle();
+    assert.deepEqual(sends, []);
+  });
+
   test('a Take or an Out that did not land leaves a marker this page moved: nothing goes on its own until a press lands; a reload reads the marker again', async () => {
     const p = io();
     air.pressSelection(p, 'Card', 'cue-a', ok(selectionOf('D1', 7))).landed();
@@ -1574,7 +1662,7 @@ describe('generated walks: the layer against the output', () => {
     return collection(rev, [person('D1', 7, 'Aino Aalto', rev * 10 + 1), person('D2', 7, 'Bertta Berg', rev * 10 + 2)]);
   };
 
-  const seen = { duplicate: 0, duplicateHeld: 0, press: 0, landed: 0, failed: 0, skipped: 0, correction: 0, reload: 0, unknown: 0, decided: 0, held: 0, unsent: 0, plain: 0, uncertain: 0, stale: 0, other: 0, otherUpdate: 0, blocked: 0 };
+  const seen = { duplicate: 0, duplicateHeld: 0, press: 0, landed: 0, failed: 0, skipped: 0, correction: 0, reload: 0, unknown: 0, decided: 0, held: 0, unsent: 0, plain: 0, uncertain: 0, stale: 0, other: 0, otherUpdate: 0, blocked: 0, late: 0 };
   async function walk(seed, steps) {
     const rnd = mulberry(seed);
     const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
@@ -1705,7 +1793,7 @@ describe('generated walks: the layer against the output', () => {
       // The layer still waits on this answer (not folded into what it does not know).
       const waited = (part.get().Card?.out ?? []).some((s) => s.seq === send.seq);
       // No answer in time: the send is still on its way, and may commit later or never.
-      if (fate === 'uncertain') flying.push({ send, fate: rnd() < 0.5, at: clock + Math.floor(rnd() * 5500) });
+      if (fate === 'uncertain') flying.push({ send, fate: rnd() < 0.5, at: clock + Math.floor(rnd() * 5500), page });
       const told_ = fate === 'uncertain' ? 'uncertain' : serve(send, fate);
       const lands = told_ === 'landed';
       log.push(`answer #${send.index} ${send.press ? 'press' : 'correction'} ${keyOf(send.target)} ${told_}`);
@@ -1751,10 +1839,22 @@ describe('generated walks: the layer against the output', () => {
           flying.push(f);
           continue;
         }
-        serve(f.send, f.fate);
+        const reached = serve(f.send, f.fate);
         log.push(`#${f.send.index} of the page that went away reached the server (${keyOf(output)})`);
         // The page hears what the server airs from its frames: the marker follows.
         marker = trueMarker;
+        // A press of this page that got no answer committed: its row heard, the sender lands it
+        // (graphicVerbs.ts `heard`, #1714). A page that went away has no closure for it.
+        if (reached === 'landed' && f.send.press && f.page === page) {
+          log.push(`its row heard: #${f.send.index} committed after all`);
+          if (f.send.index > toldIndex) {
+            toldIndex = f.send.index;
+            told = f.send.target;
+          }
+          const was = part.get().Card;
+          f.send.closure.late();
+          if (part.get().Card !== was) seen.late += 1;
+        }
         if (unheard && theirs) air.foreignSelection(io(), [{ graphic: 'Card', msg: theirs }], () => false);
         known = head;
         unheard = false;

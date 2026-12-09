@@ -286,6 +286,9 @@ export type SelectionEvent =
    *  failed without the server saying no (no answer in time), so it may still commit; `stale`:
    *  the server refused it because another screen changed the graphic since. */
   | { t: 'answer'; seq: number; landed: boolean; uncertain?: boolean; stale?: boolean; now: number }
+  /** The Take numbered `seq` (`cueId`, `take`, pressed at `at`) got no answer, and its row was
+   *  heard since: it committed after all (graphicVerbs.ts `heard`). */
+  | { t: 'late'; seq: number; cueId: string; take: SelectionTake; at: number; now: number }
   /** One read of the tree, with what the layer's graphic airs now and whether that is known yet;
    *  `mint` numbers a correction it sends. */
   | { t: 'follow'; live: string | undefined; seeded: boolean; facts: SelectionFacts; mint: () => number; now: number };
@@ -297,9 +300,12 @@ interface Step {
   send?: { seq: number; values: Record<string, string> };
 }
 
+const targetOf = (cueId: string, take: SelectionTake, at: number): AiredTarget | null =>
+  take.status === 'ok' ? { cueId, selection: take.selection, scope: take.scope, entity: take.entity, revision: take.revision, values: take.values, at } : null;
+
 function press(l0: SelectionLayer | undefined, cueId: string, take: SelectionTake, seq: number, now: number, moves = false): Step {
   if (take.status === 'refused') return { layer: l0 };
-  const target: AiredTarget | null = take.status === 'ok' ? { cueId, selection: take.selection, scope: take.scope, entity: take.entity, revision: take.revision, values: take.values, at: now } : null;
+  const target = targetOf(cueId, take, now);
   // A cue without a selection onto a layer with none: nothing to follow.
   if (!l0 && !target) return { layer: undefined };
   const l = l0 ?? { onAir: null, out: [], marks: {} };
@@ -361,6 +367,19 @@ function answer(l: SelectionLayer | undefined, seq: number, landed: boolean, now
   // Its own values are the only ones that go again at its revision.
   const kept = !landed && uncertain && !sent.press && sent.target ? withMarks(next, sent.target, addLost(marksOf(next, sent.target), sent.target)) : next;
   return failedCorrection(kept, sent, landed, now);
+}
+
+/**
+ * A Take that got no answer committed after all: its row was heard (#1714). It lands as its answer
+ * would have, so the layer follows its candidate again, but only while it is still the newest Take
+ * or Out of this page that did not land (`blocked.moved`): any later press of this page that landed
+ * cleared that, and a later one that failed stands over it, so a late row never takes the layer
+ * back from a press made since. Another screen's change heard since keeps its block.
+ */
+function late(l: SelectionLayer | undefined, sent: Sent, now: number): Step {
+  if (!l?.blocked || l.blocked.moved !== sent.seq || l.out.some((s) => s.seq === sent.seq)) return { layer: l };
+  const { moved: _moved, ...blocked } = l.blocked;
+  return answer({ ...l, blocked, out: [...l.out, sent].sort((a, b) => a.seq - b.seq) }, sent.seq, true, now);
 }
 
 function failedCorrection(next: SelectionLayer, sent: Sent, landed: boolean, now: number): Step {
@@ -475,6 +494,7 @@ export function reduceLayer(l: SelectionLayer | undefined, graphic: string, ev: 
     return { layer: { ...l, blocked: { ...l.blocked, since: l.blocked?.since ?? ev.now, stale: Math.max(l.blocked?.stale ?? 0, ev.mark) } } };
   }
   if (ev.t === 'answer') return answer(l, ev.seq, ev.landed, ev.now, ev.uncertain, ev.stale);
+  if (ev.t === 'late') return late(l, { seq: ev.seq, press: true, cueId: ev.cueId, target: targetOf(ev.cueId, ev.take, ev.at), moves: true }, ev.now);
   return l ? follow(l, graphic, ev.live, ev.seeded, ev.facts, ev.mint, ev.now) : { layer: undefined };
 }
 
@@ -776,18 +796,28 @@ export interface SendFailure {
 
 /** A Take, an Out or an Update put this cue's selection on the layer (none: a cue without one, or
  *  nothing). Its answer is `landed` or `undo` (with how it failed, if it did), once; each follows
- *  the newest tree after. `moves`: a Take or an Out, which moves this page's marker as it sends. */
-export function pressSelection(io: SelectionAirIo, graphic: string, cueId: string, take: SelectionTake, moves = false): { landed: () => void; undo: (failed?: SendFailure) => void } {
-  const { air, seq } = reduceSelection(io.part.get(), { t: 'press', graphic, cueId, take, seq: mintSend(), moves, now: io.now() });
+ *  the newest tree after. `moves`: a Take or an Out, which moves this page's marker as it sends.
+ *  `late`: a Take that got no answer committed after all, its row heard (#1714). */
+export function pressSelection(io: SelectionAirIo, graphic: string, cueId: string, take: SelectionTake, moves = false): { landed: () => void; undo: (failed?: SendFailure) => void; late: () => void } {
+  const at = io.now();
+  const { air, seq } = reduceSelection(io.part.get(), { t: 'press', graphic, cueId, take, seq: mintSend(), moves, now: at });
   keepIn(io, air);
   let answered = false;
+  let unanswered = false;
   const settle = (landed: boolean, failed?: SendFailure) => {
     if (answered || seq === undefined) return;
     answered = true;
+    unanswered = !landed && failed?.uncertain === true && moves;
     keepIn(io, reduceSelection(io.part.get(), { t: 'answer', graphic, seq, landed, uncertain: failed?.uncertain === true, stale: failed?.stale === true, now: io.now() }).air);
     io.followNow?.();
   };
-  return { landed: () => settle(true), undo: (failed) => settle(false, failed) };
+  const lateLanded = () => {
+    if (!unanswered || seq === undefined) return;
+    unanswered = false;
+    keepIn(io, reduceSelection(io.part.get(), { t: 'late', graphic, seq, cueId, take, at, now: io.now() }).air);
+    io.followNow?.();
+  };
+  return { landed: () => settle(true), undo: (failed) => settle(false, failed), late: lateLanded };
 }
 
 /** What a correction's send came to (graphicVerbs.ts `Sent`). */
