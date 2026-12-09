@@ -377,7 +377,7 @@ function answer(l: SelectionLayer | undefined, seq: number, landed: boolean, now
  * back from a press made since. Another screen's change heard since keeps its block.
  */
 function late(l: SelectionLayer | undefined, sent: Sent, now: number): Step {
-  if (!l?.blocked || l.blocked.moved !== sent.seq || l.out.some((s) => s.seq === sent.seq)) return { layer: l };
+  if (!l?.blocked || l.blocked.moved !== sent.seq) return { layer: l };
   const { moved: _moved, ...blocked } = l.blocked;
   return answer({ ...l, blocked, out: [...l.out, sent].sort((a, b) => a.seq - b.seq) }, sent.seq, true, now);
 }
