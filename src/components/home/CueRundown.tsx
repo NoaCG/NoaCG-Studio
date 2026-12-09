@@ -180,6 +180,7 @@ export default function CueRundown({
   rundownNote,
   feedbackTarget,
   clashes,
+  sceneClash,
   offstage,
   draft,
   cueGraphicName,
@@ -287,6 +288,9 @@ export default function CueRundown({
   feedbackTarget: RefObject<HTMLDivElement | null>;
   /** Layers two or more graphics share (model/shows `duplicateLayers`). */
   clashes: ReadonlyMap<number, SavedGraphic[]>;
+  /** The graphics sharing this one's layer that a Take of it would be refused over, being of another
+   *  OBS scene or of none (control/sceneLayers.ts, obs-scene-operations AC-2). Absent: none. */
+  sceneClash?: (graphic: string) => readonly string[];
   /** A workspace is in front: the rail stays mounted, out of sight. */
   offstage: boolean;
   /** The cue being typed: a row reads its label, note and words from it, so the row redraws as the
@@ -790,6 +794,8 @@ export default function CueRundown({
           const pictures = poolEntry?.type === 'picture' ? poolEntry.template.assets.length : 0;
           const layer = poolEntry ? graphicLayer(poolEntry) : 0;
           const clashWith = poolEntry ? (clashes.get(layer) ?? []).filter((g) => g.id !== poolEntry.id) : [];
+          // Warned before air: a Take of it is refused while one of these is up (AC-2).
+          const sceneClashWith = poolEntry && clashWith.length ? (sceneClash?.(poolEntry.name) ?? []) : [];
           // A clip of a Play-through folder plays on the folder's slot, not its own (plan §6.6), so
           // everything that says where it plays names the folder's.
           const through = playoutItem?.kind === 'media' ? throughRoleOf(cue) : null;
@@ -1082,7 +1088,8 @@ export default function CueRundown({
                     className="pd-cue-layer clash"
                     {...ch}
                     onClick={() => onLayerRepair(cue.id)}
-                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. On air they replace each other. Click to repair.`}
+                    title={`Shares layer ${layer} with ${nameList(clashWith.map((g) => g.name))}. On air they replace each other.${sceneClashWith.length ? ` Its Take is refused while ${nameList([...sceneClashWith])} is on air: not in this OBS scene.` : ''} Click to repair.`}
+                    data-scene-clash={sceneClashWith.length ? 'true' : undefined}
                     data-testid="cue-layer"
                   >
                     {graphicBadge}

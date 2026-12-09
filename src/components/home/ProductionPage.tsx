@@ -120,6 +120,8 @@ import { serverCueOffRefusal as serverOff, serverCueAdapterMismatch, directBlock
 import { obsCueMaySend, obsCueRefusal, obsOnly, obsSetUp, playsOnObs } from '../../control/obsCues';
 import { changeEnding, changesEndingOnAir, runAndRecord, finishVmixAllOut, runVmixAndRecord, type ServerVerbIo, type VmixAllOutCut } from '../../control/serverVerbs';
 import { createGraphicVerbs, type GraphicPage, type GraphicVerbIo, type VerbSelection, type VerbSender } from '../../control/graphicVerbs';
+import { crossSceneLayerMates, sceneOfGraphics } from '../../control/sceneLayers';
+import { createDockPresses } from '../../control/dockPress';
 import { createMarkWaits } from '../../control/markWaits';
 import { createPressMarks } from '../../control/pressFeedback';
 import { createOscMarks } from '../../control/oscMarks';
@@ -559,6 +561,8 @@ const oscSentStore = (showId: string): NonNullable<FolderPlayoutIo['oscSent']> =
 };
 /** The operator's Stop sending: every press of this page still out, an All out included (#2656). */
 const stopEverySend = () => stopSending();
+/** The Live dock's presses read the clock and set timers through this (control/dockPress.ts). */
+const DOCK_PRESS_IO = { now: () => Date.now(), setTimeout: (run: () => void, ms: number) => window.setTimeout(run, ms), clearTimeout: (t: unknown) => window.clearTimeout(t as number) };
 /** The verbs' browser half (control/graphicVerbs.ts): the wire's doors, the press rules of
  *  control/controlModel.ts (which Node cannot load), the clock and the bound presses' timer. */
 const GRAPHIC_VERB_IO: GraphicVerbIo = {
@@ -1314,6 +1318,18 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   const [sceneWatch, setSceneWatch] = useState<SceneWatch>(EMPTY_WATCH);
   /** The production's scenes, read again only when the record changes, not with every second's clock. */
   const obsSceneList = useMemo(() => (show?.obsScenes ? obsScenesOf(show) : []), [show]);
+  /** Each scene graphic's scene: a Take of one never takes off a graphic of another scene
+   *  (obs-scene-operations AC-2, control/sceneLayers.ts). Empty with the switch off. */
+  const sceneOfGraphic = useMemo(() => sceneOfGraphics(obsSceneList), [obsSceneList]);
+  /** The Live dock's presses, each bound to its cue and its action (control/dockPress.ts): what each
+   *  came to, per cue, for this production. The air part still says what is on air. */
+  const dockPresses = useMemo(
+    () => createDockPresses(DOCK_PRESS_IO),
+    // One per production: a route to another starts clean.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [id],
+  );
+  useEffect(() => () => dockPresses.dispose(), [dockPresses]);
   useEffect(() => setSceneWatch(EMPTY_WATCH), [show?.id]);
   const sceneWatchJoined = livePresence.status === 'joined' && livePresence.showId === (show?.id ?? null);
   // Only while the switch is on (M1): a production without OBS scenes reads nothing new.
@@ -4087,6 +4103,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     layerPeers: layerPeersOf,
     // OBS scenes OS1b C9: All out leaves the scene graphics of the record this page holds as they are.
     sceneGraphics: () => sceneGraphicNames(show),
+    sceneOf: (graphic) => sceneOfGraphic.get(graphic) ?? null,
+    layerOf: (graphic) => {
+      const g = show.graphics.find((x) => x.name === graphic);
+      return g ? graphicLayer(g) : null;
+    },
     answersOnOutput: (graphic) => isForeignGraphic(show.graphics.find((g) => g.name === graphic)?.template),
     liveLayers,
     livePlayoutLayers,
@@ -4964,11 +4985,16 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         rows={scenePanel?.rows ?? null}
         scenes={obsSceneList}
         cueState={(cue) => ({ onAir: cueOnAirNow(cue), refused: ownTakeRefusal(cue) })}
-        // K4: the press a Companion cue key makes, run only in the state its button says (Take off
-        // air, Out on air).
-        onPress={(cueId, onAir) => {
+        presses={dockPresses}
+        // AC-2: a bound press, the Take or the Out its button showed, never a toggle; judged against
+        // the air the page holds at the press, and refused in words when it no longer matches.
+        onPress={(cueId, action) => {
           const cue = cues.find((c) => c.id === cueId);
-          if (cue && cueOnAirNow(cue) === onAir) return onVerb('take-cue', { repeat: false, cue: cueId });
+          if (!cue) return;
+          void dockPresses
+            .press(cueId, action, { onAir: cueOnAirNow(cue), takeRefusal: ownTakeRefusal(cue) }, () => verbs.press(cue, action))
+            // A refusal before sending says why in the note line, as a refused send already does.
+            .then((judged) => 'refused' in judged && setNote(`${cue.label}: ${judged.refused}`));
         }}
         // K7: read from the tree, written through the current match's road.
         deadlineValue={(path) => getPath(liveData, path)}
@@ -5837,6 +5863,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         rundownNote={rundownNote}
         feedbackTarget={rundownFeedback}
         clashes={clashes}
+        sceneClash={(graphic) => crossSceneLayerMates(graphic, layerPeersOf(graphic), (g) => sceneOfGraphic.get(g) ?? null)}
         offstage={!!sub}
         draft={cueDraft}
         cueGraphicName={cueGraphicName}

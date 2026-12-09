@@ -35,7 +35,7 @@
 .live-dock-scene-name { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
 .live-dock-cue {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 6px;
   padding: 4px 6px;
@@ -45,5 +45,11 @@
 /* On air is red (docs/DESIGN_LANGUAGE.md: published green, preview amber, air red). */
 .live-dock-cue--on { border-left-color: var(--rec); }
 .live-dock-cue-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What the row's last press came to (obs-scene-operations AC-2); the whole sentence is its tooltip. */
+.live-dock-cue-state { font-size: 11px; font-weight: 600; color: var(--text-dim); white-space: nowrap; }
+.live-dock-cue--on .live-dock-cue-state { color: var(--rec); }
+.live-dock-cue-state--sending { color: var(--text); }
+.live-dock-cue-state--refused { color: #f59e0b; }
+.live-dock-cue-state--unconfirmed { color: #ef4444; }
 .live-dock-flag { flex: none; }
 .live-dock-selected { flex: none; }
