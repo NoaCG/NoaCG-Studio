@@ -58,6 +58,7 @@ import {
   wipeMyGraphics,
 } from './_helpers';
 import { installDoor } from '../_door';
+import { RED_AFTER_MS } from '../../src/control/autoPublish';
 
 // This file also runs in pages that are not the app (e2e/_door.ts).
 test.beforeEach(({ context }) => installDoor(context));
@@ -666,18 +667,36 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     // Production has the production_copies switch ON and keeps it on (run brief): an automatic
     // publish's writes must carry the build mark, or this guard refuses them.
     await setSwitch('production_copies', true);
+    // Automatic updates publish only in parts (0135, #2670 step 4): with partial_writes off the
+    // publisher does not run. Off again after each test, so the describes above, which read and
+    // write `output` directly, still see whole publishes only.
+    await setSwitch('partial_writes', true);
   });
   test.afterEach(async () => {
     await setAuto(false).catch(() => undefined);
+    await setSwitch('partial_writes', false).catch(() => undefined);
     await setSwitch('production_copies', false).catch(() => undefined);
   });
 
-  /** What the server holds: the record's saved revision, the revision published, the stamp and
-   *  the published cue labels and graphic keys. */
+  /** The publication an output is served, read as an output reads it (anonymous, the public key):
+   *  composed from a current head, else `output` (0133; since 0134 a publish in parts writes the
+   *  head only, so `output` alone can be an older publication). */
+  type Served = { ver?: { n: number; r?: number }; cues?: { id: string; label: string; adjust?: { box?: unknown } }[]; graphics?: { key: string; css?: string }[] };
+  async function served(showId: string): Promise<Served | null> {
+    const [row] = await (await service(`control_shows?id=eq.${showId}&select=output_slug`)).json();
+    if (!row?.output_slug) return null;
+    const anon = process.env.VITE_SUPABASE_ANON_KEY ?? '';
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/control_output_resolve`, { method: 'POST', headers: { apikey: anon, authorization: `Bearer ${anon}`, 'content-type': 'application/json' }, body: JSON.stringify({ p_output_slug: row.output_slug }) });
+    expect(r.status, 'the served publication reads').toBe(200);
+    return ((await r.json()) as { output?: Served } | null)?.output ?? null;
+  }
+
+  /** What the server holds: the record's saved revision, the revision published, and the served
+   *  publication's stamp, cue labels and graphic keys. */
   async function server(showId: string): Promise<{ rev: number | null; published: number | null; n: number | null; labels: string[]; graphics: string[] }> {
     const docs = await (await service(`documents?id=eq.${showId}&select=rev`)).json();
-    const rows = await (await service(`control_shows?id=eq.${showId}&select=published_rev,output`)).json();
-    const output = rows[0]?.output as { ver?: { n: number }; cues?: { label: string }[]; graphics?: { key: string }[] } | undefined;
+    const rows = await (await service(`control_shows?id=eq.${showId}&select=published_rev`)).json();
+    const output = await served(showId);
     return {
       rev: docs[0]?.rev ?? null,
       published: rows[0]?.published_rev ?? null,
@@ -686,6 +705,34 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       graphics: (output?.graphics ?? []).map((g) => g.key),
     };
   }
+
+  /** Whether a request writes the whole publication: a `control_shows` PATCH or POST whose body
+   *  carries `output`. An automatic publish never makes one (0135); a revision-only update or the
+   *  published sources may write the row without it. */
+  const writesOutput = (r: import('@playwright/test').Request): boolean => {
+    if (!/\/rest\/v1\/control_shows(\?|$)/.test(r.url()) || !['PATCH', 'POST'].includes(r.method())) return false;
+    try {
+      return [JSON.parse(r.postData() ?? 'null')].flat().some((b) => !!b && typeof b === 'object' && 'output' in b);
+    } catch {
+      return false;
+    }
+  };
+  /** The whole writes and the publishes in parts a browser context makes from now on. */
+  const publishes = (ctx: import('@playwright/test').BrowserContext) => {
+    const whole: string[] = [];
+    let parts = 0;
+    const on = (r: import('@playwright/test').Request) => {
+      if (writesOutput(r)) whole.push(`${r.method()} ${r.url()}`);
+      if (r.url().includes('/rest/v1/rpc/control_publish_parts')) parts += 1;
+    };
+    ctx.on('request', on);
+    return { whole, parts: () => parts, stop: () => ctx.off('request', on) };
+  };
+  /** The row's published stamp and its head's stamp: equal while the head is the publication. */
+  const stamps = async (showId: string): Promise<{ ver: unknown; head: unknown }> => {
+    const [row] = await (await service(`control_shows?id=eq.${showId}&select=ver:published_ver,head:published_head->ver`)).json();
+    return { ver: row?.ver ?? null, head: row?.head ?? null };
+  };
 
   /** A published production with one graphic and two cues, its page open, automatic updates on. */
   async function published(page: Page, name: string): Promise<{ showId: string; outputSlug: string; graphicId: string; cues: string[] }> {
@@ -797,9 +844,9 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
   test('a failed publish keeps the save and reads red, and the next page opened publishes it', async ({ page }) => {
     test.setTimeout(240_000);
     const { showId } = await published(page, `Auto fail ${Date.now()}`);
-    await page.route('**/rest/v1/control_shows?**', (route) =>
-      route.request().method() === 'PATCH' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"made to fail"}' }) : route.continue(),
-    );
+    // An automatic publish writes only in parts (0135): its one write is control_publish_parts.
+    const seen = publishes(page.context());
+    await page.route('**/rest/v1/rpc/control_publish_parts', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"made to fail"}' }));
     await edit(page, showId, 'label', 'Kept while failing');
     const status = page.getByTestId('production-status');
     await expect(status).toContainText('Updating outputs', { timeout: 30_000 });
@@ -808,14 +855,75 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     expect(saved.rev, 'the save is kept').not.toBeNull();
     expect(saved.labels).not.toContain('Kept while failing');
     expect(saved.published ?? 0).toBeLessThan(saved.rev ?? 0);
-    // The page closes; the next page opened on the production publishes the save.
+    expect(seen.parts(), 'the publish was tried in parts').toBeGreaterThan(0);
+    expect(seen.whole, 'a failing publish in parts never falls back to a whole write').toEqual([]);
+    // The page closes; the next page opened on the production publishes the save, in parts.
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     const next = await openSecondProductionPage(page, showId);
     await page.close();
+    seen.stop();
     await expect.poll(async () => (await server(showId)).labels.includes('Kept while failing'), { timeout: 60_000 }).toBe(true);
     const after = await server(showId);
     expect(after.published).toBe(after.rev);
+    // In parts: the head is the publication, and `output` was not written with the save.
+    const now = await stamps(showId);
+    expect(now.head, 'the head is the publication').toEqual(now.ver);
+    const [row] = await (await service(`control_shows?id=eq.${showId}&select=labels:output->cues`)).json();
+    expect(((row?.labels ?? []) as { label: string }[]).map((c) => c.label), 'no whole write carried the save').not.toContain('Kept while failing');
     await next.close();
+  });
+
+  test('with only automatic updates on, a save waits for Publish changes; with parts on, it is published in parts (0135)', async ({ page }) => {
+    test.setTimeout(240_000);
+    const { showId } = await published(page, `Auto parts off ${Date.now()}`);
+    await expect.poll(async () => { const s = await server(showId); return s.published !== null && s.published === s.rev; }, { timeout: 60_000 }).toBe(true);
+    // Parts off: the page reads the switches on open, so it opens again to see them.
+    await setSwitch('partial_writes', false);
+    await page.reload();
+    await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+    const before = await server(showId);
+    // Every word the status line shows from here on, however briefly.
+    await page.evaluate(() => {
+      const w = window as unknown as { __statusSeen?: string[] };
+      w.__statusSeen = [];
+      const read = () => {
+        const text = document.querySelector('[data-testid="production-status"]')?.textContent ?? '';
+        if (w.__statusSeen!.at(-1) !== text) w.__statusSeen!.push(text);
+      };
+      read();
+      new MutationObserver(read).observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    const seen = publishes(page.context());
+    await edit(page, showId, 'label', 'Held for a press');
+    await expect.poll(async () => (await server(showId)).rev ?? 0, { timeout: 30_000, message: 'the edit is saved' }).toBeGreaterThan(before.rev ?? 0);
+    // A publisher that wrongly runs shows itself within this window: this page's own save starts a
+    // publish at once ("Updating outputs"), and one that cannot publish reads red after its second
+    // failure or after RED_AFTER_MS. An observation window for an absence, not a wait for a state.
+    await page.waitForTimeout(RED_AFTER_MS + 5_000);
+    const words = await page.evaluate(() => (window as unknown as { __statusSeen?: string[] }).__statusSeen ?? []);
+    expect(words.filter((t) => /Updating outputs|Saved, not on the outputs/.test(t)), 'no automatic publish runs with parts off').toEqual([]);
+    expect(seen.parts(), 'no publish in parts').toBe(0);
+    expect(seen.whole, 'no whole write').toEqual([]);
+    const waiting = await server(showId);
+    expect(waiting.published, 'the published revision stays').toBe(before.published);
+    expect(waiting.labels).not.toContain('Held for a press');
+    const panel = page.getByTestId('production-status-panel');
+    if (!(await panel.isVisible())) await page.getByTestId('production-status').click();
+    await expect(panel.getByTestId('panel-publish-changes'), 'the save waits for a press').toBeVisible({ timeout: 20_000 });
+    await page.keyboard.press('Escape');
+
+    // Parts on, and the page opened again: it publishes the waiting save by itself, in parts.
+    await setSwitch('partial_writes', true);
+    await page.reload();
+    await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
+    await expect.poll(async () => (await server(showId)).labels.includes('Held for a press'), { timeout: 60_000, message: 'the waiting save published' }).toBe(true);
+    seen.stop();
+    const after = await server(showId);
+    expect(after.published).toBe(after.rev);
+    expect(seen.parts(), 'published in parts').toBeGreaterThan(0);
+    expect(seen.whole, 'no whole write').toEqual([]);
+    const now = await stamps(showId);
+    expect(now.head, 'the head is the publication').toEqual(now.ver);
   });
 
   test('a record whose revision is not known yet keeps Publish changes until it is (G3 section 8)', async ({ page }) => {
@@ -923,11 +1031,12 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
     test.setTimeout(240_000);
     const { showId } = await published(page, `Auto race ${Date.now()}`);
     const second = await openSecondProductionPage(page, showId);
-    // The first page's publish is held on the wire until the second page's newer one has landed.
+    // The first page's publish (in parts, 0135) is held on the wire until the second page's newer
+    // one has landed.
     let release: (() => void) | null = null;
     const held = new Promise<void>((resolve) => {
-      void page.route('**/rest/v1/control_shows?**', async (route) => {
-        if (route.request().method() !== 'PATCH' || release) return route.continue();
+      void page.route('**/rest/v1/rpc/control_publish_parts', async (route) => {
+        if (route.request().method() !== 'POST' || release) return route.continue();
         release = () => void route.continue().catch(() => undefined);
         resolve();
       });
@@ -992,10 +1101,12 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       };
       const rpcs = (seen: Seen[], name: string) => seen.filter((x) => x.url.includes(`/rpc/${name}`));
 
-      /** R23: the row a publish in parts left is what the whole path writes for the same record:
-       *  `output` (less its stamp), `panel` and the columns, compared as JSON with sorted keys. */
+      /** R23: what a publish in parts left is what the whole path writes for the same record: the
+       *  served publication (less its stamp; since 0134 composed from the head, `output` is not
+       *  written), `panel` and the columns, compared as JSON with sorted keys. */
       const sameAsWhole = async (what: string) => {
-        const rows = await (await service(`control_shows?id=eq.${showId}&select=output,panel,title,bindings,sources,collections,profile`)).json();
+        const rows = await (await service(`control_shows?id=eq.${showId}&select=panel,title,bindings,sources,collections,profile`)).json();
+        rows[0].output = await served(showId);
         const diff = await page.evaluate(async ({ id, row }) => {
           const { buildOutputPayload, buildPanelSpec, readPanel } = await __noacgImport('/src/control/hostedControl.ts');
           const { loadShows } = await __noacgImport('/src/model/shows.ts');
@@ -1136,8 +1247,7 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       // #2532, phase 7 repair: the first edit after a reload, on a browser that kept nothing and
       // whose measurer has not answered yet, publishes every box the stored publication carries,
       // in parts and on the whole path alike (R23), and the parts publish sends the edited cue alone.
-      const storedBoxes = async () =>
-        (((await (await service(`control_shows?id=eq.${showId}&select=cues:output->cues`)).json()) as { cues: { id: string; adjust?: { box?: unknown } }[] }[])[0].cues).map((c) => [c.id, c.adjust?.box ?? null]);
+      const storedBoxes = async () => ((await served(showId))?.cues ?? []).map((c) => [c.id, c.adjust?.box ?? null]);
       const boxesBefore = await storedBoxes();
       expect(boxesBefore.some(([, b]) => b !== null), 'the production publishes a measured box').toBe(true);
       // The background measurer's frames answer nothing while this is set (their boxes are dropped
@@ -1167,13 +1277,22 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       expect(await storedBoxes(), 'in parts: every stored box kept').toEqual(boxesBefore);
       const cuesSent = rpcs(coldSeen.seen, 'control_publish_parts').flatMap((x) => ((JSON.parse(x.body) as { p_head?: { ops?: { m: string; put?: unknown[] }[] } }).p_head?.ops ?? []).filter((o) => o.m === 'cues').map((o) => o.put?.length ?? -1));
       expect(cuesSent, 'the edited cue alone').toEqual([1]);
-      // The whole path: the parts function refused, so the publish falls back and writes whole.
+      // The whole path: the parts function refused, so the publish falls back and writes whole. An
+      // automatic publish never falls back (0135), so this is a Publish changes press, automatic
+      // updates off (the page reads the switch when it opens: the cold reload).
+      await setAuto(false);
       await coldReload();
+      const wholeSeen = publishes(page.context());
       await page.route('**/rest/v1/rpc/control_publish_parts', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"message":"held by the test"}' }));
       await edit(page, showId, 'label', 'Cold, whole');
+      await pressPublishChanges(page);
       await settled('the first edit after a cold reload, whole');
       await page.unroute('**/rest/v1/rpc/control_publish_parts');
+      wholeSeen.stop();
+      expect(wholeSeen.whole.length, 'the press wrote whole').toBeGreaterThan(0);
       expect(await storedBoxes(), 'whole: every stored box kept').toEqual(boxesBefore);
+      // Automatic updates on again; the next cold reload reads it.
+      await setAuto(true);
 
       // A teammate's box-only republish between this page's opening and its next edit: the box this
       // page read when it opened is not the stored one any more, so it is never written back over
@@ -1192,8 +1311,12 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
         // The snapshot read when the page opened, and the publication it stands for.
         await parts.storedBoxes(id);
         const own = parts.ownPublish(id);
-        const { data } = await sb.from('control_shows').select('output, published_rev').eq('id', id).single();
-        const row = data as { published_rev: number; output: { ver: Parameters<typeof parts.notePublishedBoxes>[1]; cues: { id: string; appearance?: unknown; adjust?: { box?: { info: { x: number } | null; paint: { x: number } | null } } }[] } };
+        // The publication as readers serve it (since 0134 a publish in parts does not write `output`).
+        const { readPublishedOutput } = await __noacgImport('/src/control/publishedRead.ts');
+        const pub = await readPublishedOutput(sb, id);
+        if (pub.error || !pub.data) return `the publication did not read: ${pub.error?.message ?? 'none'}`;
+        const { data: rev } = await sb.from('control_shows').select('published_rev').eq('id', id).single();
+        const row = { output: pub.data.output, published_rev: (rev as { published_rev: number }).published_rev } as unknown as { published_rev: number; output: { ver: Parameters<typeof parts.notePublishedBoxes>[1]; cues: { id: string; appearance?: unknown; adjust?: { box?: { info: { x: number } | null; paint: { x: number } | null } } }[] } };
         const shift = (r: { x: number } | null) => (r ? { ...r, x: r.x + 7 } : r);
         // The same cues as stored, one box measured a few pixels apart.
         const of = (cue: { id: string }) => {
@@ -1276,7 +1399,9 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
         return loadShows().find((x) => x.id === id)!.graphics.filter((g) => !resolveSavedGraphicDoc(g, lib)).map((g) => g.name);
       }, showId);
       expect(foreign.length, 'a graphic whose record this library does not hold').toBeGreaterThan(0);
-      const teammate = (await (await service(`control_shows?id=eq.${showId}&select=output,panel`)).json())[0] as { output: { ver: { n: number; r?: number } }; panel: { name: string; entries: unknown[] }[] };
+      // A teammate's whole write of the publication they read: the served one (since 0134 `output`
+      // alone can be older).
+      const teammate = { output: (await served(showId)) as { ver: { n: number; r?: number } }, panel: (await (await service(`control_shows?id=eq.${showId}&select=panel`)).json())[0].panel as { name: string; entries: unknown[] }[] };
       teammate.output.ver = { ...teammate.output.ver, n: teammate.output.ver.n + 1 };
       const theirs = { id: 'from-a-teammate', label: 'From a teammate', values: {} };
       teammate.panel = teammate.panel.map((g) => (g.name === foreign[0] ? { ...g, entries: [theirs] } : g));
@@ -1287,16 +1412,21 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       const panelNow = (await (await service(`control_shows?id=eq.${showId}&select=panel`)).json())[0].panel as { name: string; entries: { id: string }[] }[];
       expect(panelNow.find((g) => g.name === foreign[0])!.entries.map((e) => e.id), 'the teammate\'s saved entries survive this page\'s publish').toEqual(['from-a-teammate']);
 
-      // An old page's whole publish leaves the head stale (R14); the next publish in parts names the
-      // same graphics, and output is recomposed from them, not kept (R11).
+      // An old page's whole publish, of the publication it read, leaves the head stale (R14): it is
+      // served `output` until the next publish, in parts, makes the head the publication again.
+      // That publish writes the head only (0134, #2670 step 3), so `output` keeps the old page's
+      // write: readers follow the stamp, not `output`.
       await setAuto(false);
-      const rows = await (await service(`control_shows?id=eq.${showId}&select=output`)).json();
-      const stale = rows[0].output as { ver: { n: number }; graphics: { css: string }[] };
-      stale.graphics[0].css += '/* an old page wrote this */';
+      const marker = '/* an old page wrote this */';
+      const stale = (await served(showId)) as { ver: { n: number }; graphics: { css: string }[] };
+      stale.graphics[0].css += marker;
       stale.ver = { ...stale.ver, n: stale.ver.n + 1 };
       delete (stale.ver as { r?: number }).r;
       const wrote = await service(`control_shows?id=eq.${showId}`, { method: 'PATCH', body: { output: stale } });
       expect(wrote.status, await wrote.text()).toBeLessThan(300);
+      const oldServed = await served(showId);
+      expect(oldServed?.ver?.n, 'the old page\'s write is served').toBe(stale.ver.n);
+      expect(JSON.stringify(oldServed?.graphics), 'a stale head is not served').toContain(marker);
       // The Publish press, automatic updates off, goes in parts too (R21).
       await page.reload();
       await expect(page.getByTestId('production-page')).toBeVisible({ timeout: 30_000 });
@@ -1310,8 +1440,11 @@ test.describe('automatic updates (live-publishing W4, AC-4)', () => {
       // and a stale head, so it reads the stored stamp.
       const pressEach = await Promise.all(press.seen.map(async (x) => ({ what: `${x.method} ${x.url.replace(/^https?:\/\/[^/]+/, '').split('?')[0]}`, bytes: await x.bytes })));
       console.log('press-bytes', pressEach.filter((x) => !/\/rest\/v1\/(teams|team_members|team_productions)$|\/rpc\/audience_list$/.test(x.what)).reduce((a, b) => a + b.bytes, 0), JSON.stringify([...pressEach].sort((a, b) => b.bytes - a.bytes).slice(0, 8)));
+      expect(JSON.stringify((await served(showId))?.graphics), 'the publication in parts is served, not the old page\'s').not.toContain(marker);
+      const pressed = await stamps(showId);
+      expect(pressed.head, 'the head is the publication again').toEqual(pressed.ver);
       const after = await (await service(`control_shows?id=eq.${showId}&select=output`)).json();
-      expect(JSON.stringify(after[0].output.graphics), 'output recomposed from the parts').not.toContain('an old page wrote this');
+      expect(JSON.stringify(after[0].output.graphics), 'output is left as the old page wrote it: a publish in parts writes the head only').toContain(marker);
       await sameAsWhole('the press after a stale head');
       await recordSame('the press after a stale head', null);
       await caught();
