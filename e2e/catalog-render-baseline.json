@@ -1,7 +1,7 @@
 {
   "$comment": "Computed-style and geometry fingerprints of every catalog variant, settled and on air. Substituting a token for the literal it was given must not move these. Re-record with UPDATE_RENDER_BASELINE=1 only when the look changed ON PURPOSE. Platform-bound: compared only on the platform that recorded it (font rasterization). `recorded` is the day it was taken - the failure message prints it, because the commonest drift is a markup change landed after that day.",
   "platform": "win32",
-  "recorded": "2026-12-08",
+  "recorded": "2026-12-09",
   "variants": {
     "al01": {
       "#count": "17",
@@ -3848,6 +3848,58 @@
       "body>div.frame[1]>div.frame-box[1]>div.frame-rail[1]>div.frame-plate[1]>div.frame-mask[2]>span.frame-role[1]": "06aa886e8e61633b",
       "body>script[1]": "025f66a7e3046cca",
       "body>script[2]": "025f66a7e3046cca"
+    },
+    "fr16": {
+      "#count": "15",
+      "body": "8f4467beac6ca09a",
+      "body>div.frame[1]": "cd1768bc27914b38",
+      "body>div.frame[1]>div.frame-box[1]": "8f4467beac6ca09a",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-window[1]": "1c6ed19b34b6ee36",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-window[1]>span.frame-tab[1]": "deffe903ed7e889a",
+      "body>div.frame[1]>div.frame-box[1]>svg[1]": "f30300eeac4e34b5",
+      "body>div.frame[1]>div.frame-box[1]>svg[1]>path[1]": "7b4f1037fc064333",
+      "body>div.frame[1]>div.frame-box[1]>svg[1]>path[2]": "9dbdd6d8c1264d33",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]": "7f3ce18b4060f023",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[1]": "06f89e98293e2d50",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[1]>span.frame-name[1]": "98f00f38858f5ea4",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[2]": "e1fe19d7bd106a76",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[2]>span.frame-role[1]": "2d73c5614038c6b9",
+      "body>script[1]": "025f66a7e3046cca",
+      "body>script[2]": "025f66a7e3046cca"
+    },
+    "fr17": {
+      "#count": "16",
+      "body": "3571cc5d8017fdb7",
+      "body>div.frame[1]": "3a1a29607fee4ad6",
+      "body>div.frame[1]>div.frame-box[1]": "3571cc5d8017fdb7",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-film[1]": "6b34a36ccb77b93f",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-film[1]>div.frame-rail.frame-rail-top[1]": "0296de73da2d5d6e",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-film[1]>div.frame-rail.frame-rail-bottom[1]": "33f87557b63d34a3",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-film[1]>div.frame-line.frame-line-left[1]": "1b946689c86b7bae",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-film[1]>div.frame-line.frame-line-right[1]": "79cf356635b248d9",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-window[1]": "8d40383856e1aaad",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]": "e28f1fcca1623b4a",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[1]": "af2eb96388ef9726",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[1]>span.frame-name[1]": "b1f85dab8ed09a0b",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[2]": "a989e9cd1e4ec4a1",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[2]>span.frame-role[1]": "8f9bff765c1733ba",
+      "body>script[1]": "a6321dfe468793be",
+      "body>script[2]": "a6321dfe468793be"
+    },
+    "fr18": {
+      "#count": "12",
+      "body": "7656d82cb777eea8",
+      "body>div.frame[1]": "37ffa7df9839ea64",
+      "body>div.frame[1]>div.frame-box[1]": "7656d82cb777eea8",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-iris[1]": "4d86932a944164d0",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-window[1]": "c8d4ad31ef2197e0",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]": "fe79500bd3244974",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[1]": "16d8c6cadcaec92d",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[1]>span.frame-name[1]": "7dee62fa89dc651a",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[2]": "867b9b6557ad957e",
+      "body>div.frame[1]>div.frame-box[1]>div.frame-plate[1]>div.frame-mask[2]>span.frame-role[1]": "1019351bb1c90125",
+      "body>script[1]": "c41646ce27b0f36d",
+      "body>script[2]": "c41646ce27b0f36d"
     },
     "gt01": {
       "#count": "10",
