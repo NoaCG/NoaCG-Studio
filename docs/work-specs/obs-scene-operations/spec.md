@@ -558,5 +558,13 @@ For phase 3:
   which also fixes the teammate's publish above.
 - A graphic in several scenes (AC-7) is drawn on every card that holds it: `routeItems` already
   sends a command to each.
+- The cards' Program and Preview words read the same scene-link reports as the dock and the
+  Playout panel, so they lag a plain cut with Studio Mode off exactly as those do until #3364 is
+  fixed in the report; the multiview has no workaround of its own.
+- The cards neither reorder nor fold on OBS positions. If phase 3 makes them, they take the dock's
+  rule from #3365: hold order and folds while the pointer is over the grid or focus is in it, and
+  test a resting pointer and keyboard focus on a real reorder and fold.
+- Nothing a reader must see on the tab is in a `title` alone: OBS's browser docks show no tooltips
+  (#3367), so on the tab a card's whole name wraps.
 - A new hook on `SessionWirePage` must be added to `MultiviewPage` too, as a no-op unless the tab
   needs it, and must not write.
