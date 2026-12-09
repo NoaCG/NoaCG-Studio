@@ -107,7 +107,10 @@ export default function MultiviewPage({ id }: { id: string }) {
   useEffect(() => {
     if (ending.current) clearTimeout(ending.current);
     return () => {
-      ending.current = setTimeout(() => session.dispose());
+      ending.current = setTimeout(() => {
+        console.info('[mv-debug] dispose');
+        session.dispose();
+      });
     };
   }, [session]);
   const air = useStorePart(session.air);
@@ -157,6 +160,7 @@ export default function MultiviewPage({ id }: { id: string }) {
     resolveWaiting: nothing,
     starting: nothing,
     resolved: (r) => {
+      console.info('[mv-debug] resolved', !!r.output);
       specs.current = clockSpecsFrom((r.output?.graphics ?? []).map((g) => ({ key: g.key, html: g.html })));
       setOutput(r.output);
       setResolved(true);

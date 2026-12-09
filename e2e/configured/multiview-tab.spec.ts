@@ -35,6 +35,8 @@ function writesOf(p: Page): string[] {
       return;
     }
     if (['GET', 'HEAD', 'OPTIONS'].includes(r.method())) return;
+    // The library's own sync (`documents`) runs on every surface of the app and is not playout.
+    if (/\/rest\/v1\/documents/.test(u.pathname)) return;
     if (/\/(rest|functions)\/v1\//.test(u.pathname) || /^\/api\/(control|data|publish)/.test(u.pathname)) said.push(`${r.method()} ${u.pathname}`);
   });
   return said;
@@ -122,6 +124,7 @@ test('the multiview draws the published scene, and its tab follows air and sends
   // AC-6: the tab, beside it in the same browser and account.
   const tab = await context.newPage();
   const tabWrites = writesOf(tab);
+  tab.on('console', (m) => { if (m.text().startsWith('[mv-debug]')) console.log('TAB', Date.now(), m.text()); });
   const tabTracks = await tracksOf(tab);
   await tab.goto(`/app#/multiview/${encodeURIComponent(id)}`);
   const view = tab.getByTestId('multiview');
