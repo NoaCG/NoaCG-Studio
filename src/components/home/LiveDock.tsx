@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Show, ShowCue } from '../../model/shows';
 import { hasReaderLine } from '../../model/shows';
 import { sceneCueMap } from '../../model/obsScenes';
@@ -78,6 +78,19 @@ export default function LiveDock({
   deadlineValue: (path: string) => unknown;
   writeDeadline: (path: string, value: string) => void;
 }) {
+  // AC-1, #3367: OBS's browser dock shows no `title` tooltip, so a shortened name is drawn whole by
+  // the dock itself, over what is below it, on hover and keyboard focus.
+  const titleRef = useRef<HTMLElement>(null);
+  const [shortened, setShortened] = useState(false);
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    const check = () => setShortened(el.scrollWidth > el.clientWidth);
+    check();
+    const watch = new ResizeObserver(check);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [show.name]);
   /** The unmarked scenes the operator opened (AC-3): this dock's session only. */
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   // Each scene's cues (K4) and the deadline paths (K7), read again only when what they read changes.
@@ -126,12 +139,17 @@ export default function LiveDock({
   return (
     <div className="live-dock" ref={rootRef} data-testid="live-dock" data-held={here ? 'true' : undefined}>
       <header className="live-dock-head">
-        {/* What it controls (AC-1): the name, shortened with the whole of it in its tooltip, and whose
-            it is, and whether it is published. */}
+        {/* What it controls (AC-1): the name, shortened with the whole of it shown on hover and
+            focus, and whose it is, and whether it is published. */}
         <div className="live-dock-id">
-          <strong className="live-dock-title" title={show.name} data-testid="dock-title">
+          <strong ref={titleRef} className="live-dock-title" title={show.name} tabIndex={shortened ? 0 : undefined} data-testid="dock-title">
             {show.name}
           </strong>
+          {shortened && (
+            <span className="live-dock-fullname" aria-hidden="true" data-testid="dock-title-full">
+              {show.name}
+            </span>
+          )}
           <span className="live-dock-owner" data-testid="dock-owner" title={owner}>
             {owner}
             {!published && (

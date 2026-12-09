@@ -52,7 +52,7 @@ The Live dock is the production in a narrow column for OBS: **Docks**, **Custom 
 with the address from the panel's Live dock row.
 
 - The header names the production, whose it is (its team, or Personal) and "Not published" until it
-  is. A long name is shortened; hover it for the whole name.
+  is. A long name is shortened; point at it, or Tab to it, and the dock shows the whole name under it.
 - Every scene is a block. Scenes OBS has on Program come first, marked PROGRAM, then those on
   Preview, marked PREVIEW, then the others, folded: open one by its name. With no report from OBS
   yet, one line says "OBS position unknown" and every scene is folded. While your pointer is over

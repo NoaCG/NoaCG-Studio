@@ -496,6 +496,10 @@ Where each part lives:
 - **Disabled Take (AC-2, AC-4, #3366).** A Take disabled on an on-air cue kept the orange primary
   face. A disabled dock button, Take or Out, is now the plain button at the disabled opacity, with
   no hover; `e2e/live-dock-layout.spec.ts` compares their computed faces.
+- **The whole name in OBS (AC-1, #3367).** OBS's browser dock shows no native `title` tooltip.
+  A shortened name is now focusable and the dock draws the whole name in a box under it, over the
+  dock, on hover and keyboard focus; the header stays one line and nothing below moves. The
+  `title` attribute stays for ordinary browsers. Checked in `e2e/live-dock-layout.spec.ts`.
 - **Header (AC-1)** reads the team from the same team list the page header uses; a team production
   shows "Team" until the list arrives, never "Personal".
 - **Playout panel (AC-10).** With OBS scenes on and at least one scene, each scene row has Copy link

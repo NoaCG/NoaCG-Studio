@@ -84,6 +84,26 @@ test('AC-4: at 300 px, 12 scenes with 40-character names keep every control insi
   // The header names what it controls, shortened, with the whole name in its tooltip (AC-1).
   await expect(dock.getByTestId('dock-title')).toHaveAttribute('title', name40('Evening News production'));
   expect(await dock.getByTestId('dock-title').evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  // OBS's browser dock shows no native tooltip (#3367): the dock draws the whole name itself, on
+  // hover and on keyboard focus, inside the column and over what is below, so nothing moves.
+  const full = dock.getByTestId('dock-title-full');
+  await expect(full).toBeHidden();
+  const selectedAt = (await dock.getByTestId('dock-selected').boundingBox())!.y;
+  await dock.getByTestId('dock-title').hover();
+  await expect(full).toBeVisible();
+  await expect(full).toHaveText(name40('Evening News production'));
+  const fullBox = (await full.boundingBox())!;
+  expect(fullBox.x).toBeGreaterThanOrEqual(0);
+  expect(fullBox.x + fullBox.width).toBeLessThanOrEqual(WIDTH);
+  expect(await full.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect((await dock.getByTestId('dock-selected').boundingBox())!.y).toBe(selectedAt);
+  await page.mouse.move(WIDTH + 40, 10);
+  await expect(full).toBeHidden();
+  await page.keyboard.press('Shift');
+  await dock.getByTestId('dock-title').focus();
+  await expect(full).toBeVisible();
+  await dock.getByTestId('dock-title').blur();
+  await expect(full).toBeHidden();
 
   // No report yet: one line says so, every scene is listed unmarked and folded (AC-3).
   await expect(dock.getByTestId('dock-obs-unknown')).toBeVisible();
