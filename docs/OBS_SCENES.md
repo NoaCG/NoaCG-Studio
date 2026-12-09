@@ -15,12 +15,20 @@ does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
 - Take and Out work as usual. All out leaves scene graphics as they are.
 - A graphic used in two scenes gets one copy per scene ("Lower third · Desk"), with the same data and
   its own placement.
+- Two graphics on one layer replace each other on air. A Take of a scene graphic that would take
+  off a graphic of another scene, or of no scene, on the same layer is refused, and the note names
+  that graphic and the layer. The rundown's layer badge warns about such a pair before air. Give one
+  of them its own layer. Inside one scene, replacement works as usual.
 
 ## Set up the browser sources
 
 1. Publish the production. The links exist from the first publish.
-2. Open **Playout settings**. The **OBS scenes** section lists every scene with its graphics and its
-   link. **Copy** copies one link; **Copy all links** copies every link with its scene name.
+2. Open the Playout panel: each scene row has **Copy link**, and the **Live dock** row copies the
+   dock's address. **Playout settings** lists every scene with its graphics and its link, **Copy all
+   links** copies every link with its scene name, and **Whole production** has the link and the
+   template file for every graphic in one source (for another playout system, or a production
+   without scenes). Once a scene exists, the panel's Browser source row is not shown; with OBS
+   scenes off, or on with no scene, it is.
 3. In OBS, in the matching scene, add a **Browser** source with that link:
    - Width and height: the production's resolution (1920 × 1080 for most).
    - FPS: your OBS frame rate (60 for a 60 fps stream).
@@ -37,6 +45,25 @@ does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
 
 A link opened before the production is published stays transparent and checks again by itself, so
 you can build the OBS scenes first and publish afterwards.
+
+## The Live dock
+
+The Live dock is the production in a narrow column for OBS: **Docks**, **Custom Browser Docks**,
+with the address from the panel's Live dock row.
+
+- The header names the production, whose it is (its team, or Personal) and "Not published" until it
+  is. A long name is shortened; hover it for the whole name.
+- Every scene is a block. Scenes OBS has on Program come first, marked PROGRAM, then those on
+  Preview, marked PREVIEW, then the others, folded: open one by its name. With no report from OBS
+  yet, one line says "OBS position unknown" and every scene is folded. Blocks move when you cut, but
+  the button under your pointer or keyboard focus stays the one you meant.
+- Each cue has **Take** and **Out** in fixed places. A press is that action on that cue, never a
+  toggle: a Take of a cue already on air is refused and says so, so two Take presses can never take
+  it off.
+- A pressed cue shows **Sending**, then its new state. **Refused** comes with the reason in the note
+  line. **Not confirmed** means no answer came: the cue offers nothing until the command is heard in
+  the log or 30 seconds pass, and then says to check the output before you press again.
+- Unpublished, a press completes on this computer at once.
 
 ## The walk-through
 

@@ -289,6 +289,7 @@ import ActionLog from './ActionLog';
 import { cueOverflowKeys } from './CueOverflowNote';
 import ProductionExportDialog from './ProductionExportDialog';
 import { BridgeSection, BrowserSourceRow, CasparRows, DueActions, ObsRows, ObsSceneRows, PanelProblems, RendererRows, VmixRows } from './PlayoutPanel';
+import { dockLink } from './ObsScenesSettings';
 import { ProductionLinksDialog } from './ProductionLinks';
 import { PlayoutStatusControl } from './PlayoutStatusControl';
 import CueRundown, { nameList } from './CueRundown';
@@ -5041,12 +5042,16 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
                 paths={commandPathsOf(prepareFlow.shown ?? [])}
               />
             )}
-            <BrowserSourceRow
-              url={browserOutputUrl}
-              copied={copied === 'output'}
-              onCopy={() => browserOutputUrl && copy('output', browserOutputUrl)}
-              onTemplate={downloadEmbed}
-            />
+            {/* With a scene, each scene's own link is the browser source; the whole production's
+                link and template file are in Playout settings (obs-scene-operations D8, AC-10). */}
+            {!(show.obsScenes && obsSceneList.length > 0) && (
+              <BrowserSourceRow
+                url={browserOutputUrl}
+                copied={copied === 'output'}
+                onCopy={() => browserOutputUrl && copy('output', browserOutputUrl)}
+                onTemplate={downloadEmbed}
+              />
+            )}
             <BridgeSection
               vmixOn={vmixOn}
               casparOn={casparFacts.on}
@@ -5064,6 +5069,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
               {scenePanel && (
                 <ObsSceneRows
                   rows={scenePanel.rows}
+                  copied={copied}
+                  onCopy={outputUrl ? (row) => copy(`scene:${row.id}`, sceneLink(outputUrl, row.id)) : null}
+                  onCopyDock={() => copy('dock', dockLink(show.id))}
                   onDismiss={(row) => {
                     for (const id of row.gone) forgetOutput(id);
                     setSceneWatch((w) => forgetScene(w, row.id));
@@ -5935,7 +5943,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
           canPutOutputOnAir={() => pageCanDispatch() && !!currentProductionPlayout(show.id, legacyCasparActivity, accountCaspar ?? null, 'casparcg')}
           outputUrl={managedOutputUrl}
           onOutputOnAir={(result, target) => onAirChanged('air', result, target)}
-          obsScenes={show.obsScenes ? { outputUrl, copied, onCopy: copy } : null}
+          obsScenes={show.obsScenes ? { outputUrl, wholeUrl: browserOutputUrl, copied, onCopy: copy, onTemplate: downloadEmbed } : null}
           onClose={() => {
             setPlayoutSettingsOpen(false);
             setPlayoutSettingsRev((n) => n + 1);

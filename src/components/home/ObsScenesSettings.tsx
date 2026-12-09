@@ -25,15 +25,20 @@ export function dockLink(showId: string, location: Pick<Location, 'origin' | 'pa
 /**
  * PLAYOUT SETTINGS' OBS SCENES SECTION (obs-scenes OS3 M7), shown while the switch is on: each scene
  * with its graphics and its own link, Copy per link, Copy all links, and the guide. A copy goes
- * through the production page's own copy, which also marks the output as set up.
+ * through the production page's own copy, which also marks the output as set up. The whole
+ * production's link and its template file are here too (obs-scene-operations D8, AC-10): with a
+ * scene the Playout panel shows the scene links instead.
  */
-export default function ObsScenesSettings({ show, outputUrl, copied, onCopy }: {
+export default function ObsScenesSettings({ show, outputUrl, wholeUrl, copied, onCopy, onTemplate }: {
   show: Show;
   /** The production's output link; null before the first publish. */
   outputUrl: string | null;
-  /** What was copied last: `scene:<id>`, `scene:*` for every link, or `dock`. */
+  /** The whole production's browser source, as the panel's Browser source row gives it. */
+  wholeUrl: string | null;
+  /** What was copied last: `output`, `scene:<id>`, `scene:*` for every link, or `dock`. */
   copied: string | null;
   onCopy: (kind: CopyKind, text: string) => void;
+  onTemplate: () => void;
 }) {
   const scenes = obsScenesOf(show);
   return (
@@ -65,6 +70,25 @@ export default function ObsScenesSettings({ show, outputUrl, copied, onCopy }: {
           More than {MAX_EXPECTED_OUTPUTS} OBS scenes: NoaCG watches {MAX_EXPECTED_OUTPUTS} outputs, so a scene link beyond those that stops answering is not reported.
         </p>
       )}
+      <div data-testid="settings-output">
+        <strong>Whole production</strong>
+        <span className="hint"> Every graphic in one browser source</span>
+        <div className="pd-pp-url-row">
+          <code className="pd-pp-url" data-testid="settings-output-url">{wholeUrl ?? 'Available after publishing'}</code>
+          <button type="button" disabled={!wholeUrl} onClick={() => wholeUrl && onCopy('output', wholeUrl)} data-testid="settings-output-copy">
+            {copied === 'output' ? 'Link copied' : 'Copy'}
+          </button>
+          <button
+            type="button"
+            disabled={!wholeUrl}
+            onClick={onTemplate}
+            title="The same output as an HTML template file, for a playout system that loads files instead of links"
+            data-testid="settings-output-template"
+          >
+            Template file
+          </button>
+        </div>
+      </div>
       <div data-testid="settings-obs-dock">
         <strong>Live dock</strong>
         <span className="hint"> OBS: Docks, Custom Browser Docks</span>

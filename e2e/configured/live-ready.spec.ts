@@ -13,6 +13,12 @@
 // source events, and the production page's one row per scene. Simulated events are not hardware
 // proof: the owner confirms the rows in OBS (OS7).
 // covers: src/control/obsSceneRows.ts, src/components/home/PlayoutPanel.tsx, src/output/sceneScope.ts, src/control/livePath.ts
+//
+// THE LIVE DOCK'S SCENE BLOCKS (docs/work-specs/obs-scene-operations/spec.md AC-3), the third test:
+// two real scene links whose OBS positions the test drives, the dock ordering them, a cut while the
+// pointer is down on a Take, and both links read after each press. The layout under 12 scenes is
+// e2e/live-dock-layout.spec.ts.
+// covers: src/control/liveDock.ts, src/components/home/LiveDock.tsx
 
 import { publishProduction } from '../_publish';
 import { test, expect, type Browser, type Page } from '@playwright/test';
@@ -294,5 +300,113 @@ test('OBS scene rows: loaded, connected, unknown, preview, program, seen, loaded
   await expect(panel.getByTestId('obs-scene-row')).toHaveCount(0);
 
   await page.keyboard.press('Escape');
+  await unpublishForCleanup(page);
+});
+
+/** A graphic's machine state on a scene link: 'off' when it is not on air, null while unbuilt. */
+async function stateOn(air: Page, key: string): Promise<string | null> {
+  const handle = await air.locator(`iframe[title="${key}"]:not([data-prepared])`).elementHandle().catch(() => null);
+  const doc = await handle?.contentFrame();
+  if (!doc) return null;
+  return doc
+    .evaluate(() => (window as unknown as { noacgMachineState?: () => { groups: Record<string, string> } }).noacgMachineState?.().groups.main ?? null)
+    .catch(() => null);
+}
+
+test('the Live dock lists Program, then Preview, then the rest as OBS reports them; a cut under the pointer presses nothing, and a press in one scene changes only its link (obs-scene-operations AC-3)', async ({ page, browser }) => {
+  test.setTimeout(420_000);
+  await signIn(page);
+  await page.keyboard.press('Escape');
+  await clearPublishedShows(page);
+  await bootstrapGraphic(page, { name: 'House Scorebug' });
+  const showId = await openProductionWithCurrent(page, `Dock scenes ${Date.now()}`);
+  await addCatalogGraphic(page, showId, 'Hairline');
+  // Two scenes, one graphic each: Gameplay holds House Scorebug, Desk holds Hairline.
+  const scenes = await page.evaluate(async (id) => {
+    const m = await __noacgImport('/src/model/shows.ts');
+    const cues = m.loadShows().find((s) => s.id === id)!.cues!;
+    const a = m.addFolderFromSelection(id, [cues[0].id], 'Gameplay').folderId!;
+    const b = m.addFolderFromSelection(id, [cues[1].id], 'Desk').folderId!;
+    m.setFolderObsScene(id, a, true);
+    m.setFolderObsScene(id, b, true);
+    m.setShowObsScenes(id, true);
+    const failure = await (await __noacgImport('/src/model/durableStore.ts')).commitDurableWrites();
+    if (failure) throw new Error(failure);
+    return { a, b, desk: cues[1].id };
+  }, showId);
+  await page.reload();
+  await expect(page.getByTestId('production-page')).toBeVisible();
+  await publishProduction(page);
+  const outputSlug = await page.evaluate(async (id) => (await __noacgImport('/src/model/shows.ts')).loadShows().find((s) => s.id === id)?.outputSlug ?? '', showId);
+  expect(outputSlug).toBeTruthy();
+  const link = (scene: string) => `/output?production=${encodeURIComponent(outputSlug)}&scene=${encodeURIComponent(scene)}`;
+  const gameplay = await openLink(browser, link(scenes.a));
+  const desk = await openLink(browser, link(scenes.b));
+
+  // The dock, 300 px wide, beside the production page.
+  const dock = await page.context().newPage();
+  await dock.setViewportSize({ width: 300, height: 800 });
+  await dock.goto(`/app#/dock/${encodeURIComponent(showId)}`);
+  await expect(dock.getByTestId('live-dock')).toBeVisible({ timeout: 60_000 });
+  const block = (scene: string) => dock.locator(`[data-testid="dock-scene"][data-scene="${scene}"]`);
+  // No OBS event yet: one line says so, and both scenes are folded.
+  await expect(dock.getByTestId('dock-obs-unknown')).toBeVisible({ timeout: 45_000 });
+  await expect(block(scenes.a)).toHaveAttribute('data-mark', 'none');
+  await expect(dock.getByTestId('dock-cue')).toHaveCount(0);
+
+  // OBS: Gameplay on program, Desk on preview (Studio Mode). Program first, then Preview, each open.
+  await obs(gameplay, 'obsSourceVisibleChanged', { visible: true });
+  await obs(gameplay, 'obsSourceActiveChanged', { active: true });
+  await obs(gameplay, 'obsSceneChanged', { name: 'Gameplay' });
+  await obs(desk, 'obsSourceVisibleChanged', { visible: true });
+  await expect(block(scenes.a)).toHaveAttribute('data-mark', 'program', { timeout: 45_000 });
+  await expect(block(scenes.b)).toHaveAttribute('data-mark', 'preview', { timeout: 45_000 });
+  await expect(dock.getByTestId('dock-obs-unknown')).toHaveCount(0);
+  const top = async (scene: string) => (await block(scene).boundingBox())!.y;
+  expect(await top(scenes.a)).toBeLessThan(await top(scenes.b));
+  const deskCue = block(scenes.b).locator(`[data-testid="dock-cue"][data-cue="${scenes.desk}"]`);
+  await expect(deskCue).toBeVisible();
+
+  // Making them scenes took both graphics on air (obs-scenes #2489). Hairline goes out from the dock;
+  // House Scorebug stays on in its own link.
+  await expect(deskCue).toHaveAttribute('data-on', 'true', { timeout: 60_000 });
+  const onAir = async (air: Page, key: string) => {
+    const state = await stateOn(air, key);
+    return state !== null && state !== 'off';
+  };
+  await expect.poll(() => onAir(gameplay, 'House Scorebug'), { timeout: 60_000 }).toBe(true);
+  const scorebug = await stateOn(gameplay, 'House Scorebug');
+  await deskCue.getByTestId('dock-out').click();
+  await expect.poll(() => stateOn(desk, 'Hairline'), { timeout: 30_000 }).toBe('off');
+  await expect(deskCue).toHaveAttribute('data-on', 'false');
+  expect(await stateOn(gameplay, 'House Scorebug'), 'a press in Desk changes nothing in Gameplay').toBe(scorebug);
+
+  // A cut between pointer-down and its release: the pointer is down on Desk's Take, OBS cuts to Desk
+  // and Desk's block moves to the top; the release presses nothing.
+  const take = deskCue.getByTestId('dock-take');
+  const box = (await take.boundingBox())!;
+  await dock.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await dock.mouse.down();
+  await obs(desk, 'obsSourceActiveChanged', { active: true });
+  await obs(desk, 'obsSceneChanged', { name: 'Desk' });
+  await obs(gameplay, 'obsSourceActiveChanged', { active: false });
+  await obs(gameplay, 'obsSourceVisibleChanged', { visible: false });
+  await expect(block(scenes.b)).toHaveAttribute('data-mark', 'program', { timeout: 45_000 });
+  await expect(block(scenes.a)).toHaveAttribute('data-mark', 'none', { timeout: 45_000 });
+  expect(await top(scenes.b)).toBeLessThan(await top(scenes.a));
+  await dock.mouse.up();
+  await dock.waitForTimeout(3_000);
+  expect(await stateOn(desk, 'Hairline'), 'the release after the cut took nothing').toBe('off');
+  await expect(deskCue).toHaveAttribute('data-state', 'idle');
+
+  // A press now takes Hairline in Desk's link only.
+  await take.click();
+  await expect.poll(() => onAir(desk, 'Hairline'), { timeout: 30_000 }).toBe(true);
+  await expect(deskCue).toHaveAttribute('data-on', 'true', { timeout: 30_000 });
+  expect(await stateOn(gameplay, 'House Scorebug'), 'a press in Desk changes nothing in Gameplay').toBe(scorebug);
+
+  await dock.close();
+  await gameplay.context().close();
+  await desk.context().close();
   await unpublishForCleanup(page);
 });
