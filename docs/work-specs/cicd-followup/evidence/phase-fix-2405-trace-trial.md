@@ -120,6 +120,17 @@ reached it. Trial 1 gave 72. The rest run on a322c6b (the `:199` fix in place): 
 | 3 | 48303936623 | e7f6d7c (same code, plus evidence) | 75 of 75 passed (48.9 min) |
 | 4 | 48313491111 | 7369a87 (same code, plus evidence) | 75 of 75 passed (37.1 min) |
 | 5 | 48321237520 | 2d90804 (same code, plus evidence) | 75 of 75 passed (49.6 min) |
-| 6 | 48332047340 | b802d8f (same code, plus evidence) | running |
+| 6 | 48332047340 | b802d8f (same code, plus evidence) | 75 of 75 passed (49.5 min) |
 
-Runs reaching `:236` so far: 372, no `:236` failure.
+## Result: `:236` not reproduced
+
+447 runs reached `:236` (72 in trial 1, 375 in trials 2 to 6), none failed there. At the recorded
+rate (p about 1/132) a run of 447 shows at least one failure with chance 0.966, so either the rate
+on CI's full shard is higher than in a single-test trial, or the cause depends on load the trial
+does not reproduce (other specs sharing the backend). The trial did find and fix the `:199` mode.
+#2405 stays open with Refs; the remaining candidates are from code reading only:
+
+- a publish or auto-publish writing `sources` with `paused: true` after the Resume press
+  (publishRevision.ts carries sources on every publish);
+- the sources writer's first write failing, its 10 s retry (`SOURCES_RETRY_MS`) matching the
+  10 s poll at `:236`.
