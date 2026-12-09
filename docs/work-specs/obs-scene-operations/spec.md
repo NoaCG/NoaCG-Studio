@@ -515,8 +515,9 @@ Where each part lives:
 - **Out of view.** A card's stage exists only while the card is in view (IntersectionObserver).
   A new stage asks the host to rebuild its graphics from air (`restoreItems`, which snaps to a
   reported pose rather than replaying an entrance; with no output's report yet it plays the
-  entrance, as PROGRAM's rebuild does). On a published page a card waits for the boot's own
-  rebuild, so no card is rebuilt twice.
+  entrance, as PROGRAM's rebuild does). A pose reported before the graphic's latest command is not
+  used (`poseClock`): a graphic taken while its card was out of view came back drawn out. On a
+  published page a card waits for the boot's own rebuild, so no card is rebuilt twice.
 - **The tab (AC-6).** `src/components/home/MultiviewPage.tsx` at `#/multiview/<id>`. It draws the
   published payload from the resolve, not the local show. It follows on the session wire with
   `watchOnly` (`src/control/sessionWire.ts`: no hand-over ping, no timed-cue arm wire; test "A
@@ -559,7 +560,8 @@ Checks, and where they depart from the spec's wording:
 
 - AC-5: the offline journey in `e2e/playout-folders.spec.ts` (modes, the no-scene line, cards and
   their order, Not published, the Program card, one play per Take, selection, a card out of view
-  holding no frames and rebuilt without an entrance); the published card, its exact scene link and
+  holding no frames and rebuilt without an entrance, and a graphic taken while its card was out of
+  view drawn up when it comes back, which failed before `poseClock`); the published card, its exact scene link and
   one play per Take on both roads in `e2e/configured/multiview-tab.spec.ts` (counted from before the
   Take, since a card's rebuild at open may count one). Not covered by a
   spec: a running clock not restarting when the page renders (the scoped payload is memoized on

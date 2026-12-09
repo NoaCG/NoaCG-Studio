@@ -741,6 +741,20 @@ test('OBS scenes: the multiview takes PROGRAM\'s place once a folder is a scene,
   };
   await expect.poll(handShown).toBe('1');
   await expect(program.getByTestId('mv-stage')).toHaveAttribute('data-plays', '0');
+  // Taken while its card is out of view: back in view the card draws it up, never the pose its
+  // last stage reported before the Take. Out first, with the card in view, and long enough for its
+  // stage's once-a-second state answer to say so.
+  await cue(page, 'Hand').click();
+  await page.getByTestId('verb-out').click();
+  await expect(program.getByTestId('mv-on')).toHaveText('Nothing on');
+  await page.waitForTimeout(2_500);
+  await grid.locator('.pd-mv-grid').evaluate((el) => el.scrollTo(0, 0));
+  await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '0');
+  await page.getByTestId('verb-take').click();
+  await expect(program.getByTestId('mv-on')).toHaveText('1 of 1 on');
+  await program.getByTestId('mv-frame').scrollIntoViewIfNeeded();
+  await expect(program.getByTestId('mv-frame')).toHaveAttribute('data-frames', '1');
+  await expect.poll(handShown).toBe('1');
 
   // Off again: PROGRAM is back.
   await page.getByTestId('production-status').click();

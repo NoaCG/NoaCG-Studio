@@ -16,7 +16,7 @@ import {
   type ControlSendItem,
   type OutputPayload,
 } from '../../control/hostedControl';
-import { multiviewCards } from '../../control/multiview';
+import { multiviewCards, poseClock } from '../../control/multiview';
 import { EMPTY_WATCH, sceneRows, watchScenes, type SceneWatch } from '../../control/obsSceneRows';
 import { createPlayoutSession, type AirPart } from '../../control/playoutSession';
 import { startSessionWire, type SessionWireIo, type SessionWirePage } from '../../control/sessionWire';
@@ -115,6 +115,12 @@ export default function MultiviewPage({ id }: { id: string }) {
   const [resolved, setResolved] = useState(false);
   const [following, setFollowing] = useState(false);
   const machineStates = useRef<Record<string, { groups?: Record<string, string> } | null>>({});
+  /** A card rebuilt after a command it never drew does not snap to the pose from before it. */
+  const [poses] = useState(poseClock);
+  const notePose = (graphic: string, state: { groups?: Record<string, string> } | null) => {
+    machineStates.current[graphic] = state;
+    poses.reported(graphic);
+  };
   const view = useRef<MultiviewHandle>(null);
   const specs = useRef<ClockSpecs>(clockSpecsFrom([]));
 
@@ -143,13 +149,13 @@ export default function MultiviewPage({ id }: { id: string }) {
       if (Object.keys(only).length === 0) return;
       fold(
         (a, s, now) => {
-          const restore = restoreItems(a, machineStates.current, s, only);
+          const restore = restoreItems(a, poses.fresh(machineStates.current), s, only);
           return programItems(restore.air, restore.items, s, now);
         },
         (out) => view.current?.applyTo(cardId, out),
       );
     },
-    [fold, session],
+    [fold, session, poses],
   );
 
   const page = useRef<SessionWirePage | null>(null);
@@ -163,7 +169,7 @@ export default function MultiviewPage({ id }: { id: string }) {
     },
     recovered: (r) => {
       for (const [graphic, report] of Object.entries(r.live)) {
-        if (report && typeof report === 'object' && 'state' in report) machineStates.current[graphic] = (report.state as { groups?: Record<string, string> } | null) ?? null;
+        if (report && typeof report === 'object' && 'state' in report) notePose(graphic, (report.state as { groups?: Record<string, string> } | null) ?? null);
       }
       // Every card drawn by now is rebuilt from it, once, through the cards that draw each graphic.
       recovered.current = true;
@@ -180,10 +186,11 @@ export default function MultiviewPage({ id }: { id: string }) {
     note: nothing,
     follow: (s) => setFollowing(s.status === 'SUBSCRIBED'),
     commandStatus: nothing,
-    hear: (items) => fold((a, s, now) => claimAndApply(a, items, session.applied, s, now)),
-    machineState: (graphic, state) => {
-      machineStates.current[graphic] = (state as { groups?: Record<string, string> } | null) ?? null;
+    hear: (items) => {
+      poses.aired(items.map((item) => item.graphic));
+      fold((a, s, now) => claimAndApply(a, items, session.applied, s, now));
     },
+    machineState: (graphic, state) => notePose(graphic, (state as { groups?: Record<string, string> } | null) ?? null),
     refreshData: nothing,
     describe: () => null,
     seenAt: nothing,
@@ -270,9 +277,7 @@ export default function MultiviewPage({ id }: { id: string }) {
           onCardReady={restoreCard}
           // Each card's renderer says where its graphics stand, so a card scrolled back into view
           // snaps to that pose rather than replaying an entrance (AC-5), as on the playout page.
-          onState={(graphic, state) => {
-            machineStates.current[graphic] = state ?? null;
-          }}
+          onState={(graphic, state) => notePose(graphic, state ?? null)}
         />
       )}
     </Shell>

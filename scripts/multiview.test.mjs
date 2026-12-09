@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { multiviewMode, multiviewCards, cardWords, onWords, routeItems, PROGRAM_CARD } = await import('../src/control/multiview.ts');
+const { multiviewMode, multiviewCards, cardWords, onWords, routeItems, poseClock, PROGRAM_CARD } = await import('../src/control/multiview.ts');
 
 const scene = (id, graphics, name = id) => ({ id, name, graphics });
 const base = {
@@ -126,4 +126,19 @@ test('AC-5: a command reaches only the cards that draw its graphic', () => {
   assert.deepEqual(routed.get('a'), [items[0]]);
   assert.deepEqual(routed.get(PROGRAM_CARD), [items[1]]);
   assert.equal(routed.has('b'), false);
+});
+
+test('AC-5: a card rebuilt after a command it never drew does not snap to the pose from before it', () => {
+  const poses = poseClock();
+  const states = { Hand: { groups: { main: 'out' } }, Score: { groups: { main: 'in' } } };
+  // Both reported, then Hand taken while its card had no stage.
+  poses.reported('Hand');
+  poses.reported('Score');
+  poses.aired(['Hand']);
+  assert.deepEqual(poses.fresh(states), { Score: states.Score });
+  // Its renderer answers after the command: the pose is the current one again.
+  poses.reported('Hand');
+  assert.deepEqual(poses.fresh(states), states);
+  // A graphic no renderer reported and no command reached keeps what it has (the boot's reports).
+  assert.deepEqual(poseClock().fresh(states), states);
 });

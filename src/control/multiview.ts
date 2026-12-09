@@ -164,3 +164,38 @@ export function routeItems<T extends { graphic: string }>(cards: readonly { id: 
   }
   return out;
 }
+
+/**
+ * WHICH REPORTED POSES A CARD'S NEW STAGE MAY SNAP TO. A card out of view has no stage, so a command
+ * for its graphics reaches no renderer there, and the pose its last stage reported is the picture
+ * from before that command (a graphic taken while its card was scrolled away would come back drawn
+ * out). Each report and each command is ordered on one counter; a pose reported before the graphic's
+ * latest command is dropped, and the rebuild plays the graphic in from the current state instead.
+ */
+export interface PoseClock {
+  /** A renderer said where this graphic stands. */
+  reported: (graphic: string) => void;
+  /** A command for these graphics reached the monitors. */
+  aired: (graphics: Iterable<string>) => void;
+  /** The poses reported since each graphic's latest command. */
+  fresh: <T>(states: Readonly<Record<string, T>>) => Record<string, T>;
+}
+
+export function poseClock(): PoseClock {
+  let tick = 0;
+  const reportedAt = new Map<string, number>();
+  const airedAt = new Map<string, number>();
+  return {
+    reported: (graphic) => void reportedAt.set(graphic, ++tick),
+    aired: (graphics) => {
+      for (const graphic of graphics) airedAt.set(graphic, ++tick);
+    },
+    fresh: (states) => {
+      const out: Record<string, (typeof states)[string]> = {};
+      for (const [graphic, state] of Object.entries(states)) {
+        if ((reportedAt.get(graphic) ?? 0) >= (airedAt.get(graphic) ?? 0)) out[graphic] = state;
+      }
+      return out;
+    },
+  };
+}

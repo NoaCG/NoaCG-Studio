@@ -279,7 +279,7 @@ import { type ProgramStageHandle } from './ProgramStage';
 import PlayoutMonitors from './PlayoutMonitors';
 import type { MultiviewHandle } from './Multiview';
 import { useLocalPayload } from './ProgramStage';
-import { multiviewCards, multiviewMode } from '../../control/multiview';
+import { multiviewCards, multiviewMode, poseClock } from '../../control/multiview';
 import { composeDocument } from '../../preview/composeDocument';
 import { isBackendConfigured } from '../../backend/config';
 import { partialWritesOn } from '../../backend/partialWrites';
@@ -1214,10 +1214,14 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     if (!accept) return;
     setOutputOgraf((m) => (JSON.stringify(m[graphic] ?? null) === JSON.stringify(o) ? m : { ...m, [graphic]: o }));
   }, []);
+  /** When each graphic's pose was reported and when a command last reached it, so a multiview card
+   *  rebuilt after a command it never drew does not snap to the pose from before it. */
+  const [poses] = useState(poseClock);
   const noteMachineState = useCallback(
     (graphic: string, state: { groups?: Record<string, string> } | null, overflow?: string[]) => {
       // Any answer after a send reflects it: the graphic takes its messages in order.
       markWaits.answered(graphic);
+      poses.reported(graphic);
       setMachineStates((m) => {
         if (JSON.stringify(m[graphic] ?? null) === JSON.stringify(state)) return m;
         return { ...m, [graphic]: state };
@@ -1230,7 +1234,7 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
         return { ...m, [graphic]: overflow };
       });
     },
-    [markWaits],
+    [markWaits, poses],
   );
   const [outputSeenAt, setOutputSeenAt] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -1681,9 +1685,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
     [session, clockSpecsOf],
   );
   const applyProgram = useCallback(
-    (items: ReplayItem[], remember = false) =>
-      foldProgram((air, specs, now) => programItems(remember ? rememberAired(air, items) : air, items, specs, now)),
-    [foldProgram],
+    (items: ReplayItem[], remember = false) => {
+      poses.aired(items.map((item) => item.graphic));
+      foldProgram((air, specs, now) => programItems(remember ? rememberAired(air, items) : air, items, specs, now));
+    },
+    [foldProgram, poses],
   );
 
   /**
@@ -1707,9 +1713,11 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    * must happen once per ROW and is not what an operator is waiting for.
    */
   const applyCommand = useCallback(
-    (items: { graphic: string; msg: ControlEventRow['msg'] }[]) =>
-      foldProgram((air, specs, now) => claimAndApply(air, items, session.applied, specs, now)),
-    [session, foldProgram],
+    (items: { graphic: string; msg: ControlEventRow['msg'] }[]) => {
+      poses.aired(items.map((item) => item.graphic));
+      foldProgram((air, specs, now) => claimAndApply(air, items, session.applied, specs, now));
+    },
+    [session, foldProgram, poses],
   );
   /** Another screen's commands, told to the live candidates (control/selectionAir.ts
    *  `foreignSelection`); set below, once the layers' io exists. */
@@ -2849,9 +2857,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
   /** Rebuild a fresh PROGRAM stage from what air holds (control/airState.ts `restoreItems`): at
    *  boot the reports and the rows after them, later what this page aired. */
   const restoreProgram = useCallback(
-    (only?: LiveCueMap, to?: (out: ControlSendItem[]) => void) =>
+    (only?: LiveCueMap, to?: (out: ControlSendItem[]) => void, states = machineStatesRef.current) =>
       foldProgram((air, specs, now) => {
-        const restore = restoreItems(air, machineStatesRef.current, specs, only);
+        const restore = restoreItems(air, states, specs, only);
         return programItems(restore.air, restore.items, specs, now);
       }, to),
     [foldProgram],
@@ -2868,9 +2876,9 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
       const live = session.air.get().liveCue;
       const only = Object.fromEntries(graphics.filter((g) => !!live[g]).map((g) => [g, live[g]]));
       if (Object.keys(only).length === 0) return;
-      restoreProgram(only, (out) => multiviewRef.current?.applyTo(cardId, out));
+      restoreProgram(only, (out) => multiviewRef.current?.applyTo(cardId, out), poses.fresh(machineStatesRef.current));
     },
-    [restoreProgram, session],
+    [restoreProgram, session, poses],
   );
   /** A fresh PROGRAM stage: it has said nothing yet about a list waiting, so nothing is said
    *  until it does, and it is rebuilt from air. */
