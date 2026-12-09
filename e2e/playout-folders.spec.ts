@@ -17,6 +17,7 @@
 // covers: src/model/obsScenes.ts, src/components/home/PlayoutPanel.tsx
 // covers: src/components/home/ObsScenesSettings.tsx, src/components/PlayoutSettingsDialog.tsx, src/control/obsSceneRows.ts
 // covers: src/components/home/LiveDock.tsx, src/control/liveDock.ts, src/app/router.ts
+// covers: src/components/home/Multiview.tsx, src/control/multiview.ts, src/components/home/ProgramStage.tsx
 // covers: src/components/home/ProductionExportDialog.tsx, src/export/showExport.ts
 // focus
 //
