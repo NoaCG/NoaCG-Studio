@@ -6,7 +6,7 @@ import type { SourceStatusStore } from '../../control/sheetSource';
 import { TONE_DOT } from '../../control/readiness';
 import type { SceneRow } from '../../control/obsSceneRows';
 import { hms } from '../../control/playoutStatus';
-import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, holdBlocks, sceneHealth, type DeadlinePath, type DockBlocks } from '../../control/liveDock';
+import { deadlineAtLocal, deadlineIn, deadlineOf, deadlinePaths, dockBlocks, hasCountdownStart, holdBlocks, sceneHealth, type DeadlinePath, type DockBlocks } from '../../control/liveDock';
 import { useOperatorHere } from './useOperatorHere';
 import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
 import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
@@ -96,6 +96,8 @@ export default function LiveDock({
   // Each scene's cues (K4) and the deadline paths (K7), read again only when what they read changes.
   const sceneCues = useMemo(() => sceneCueMap(show), [show]);
   const paths = useMemo(() => deadlinePaths(show.graphics, show.bindings, (show.sources ?? []).map((s) => s.id)), [show.graphics, show.bindings, show.sources]);
+  /** A production with no countdown start time has no deadline line at all. */
+  const countdowns = useMemo(() => hasCountdownStart(show.graphics), [show.graphics]);
   const health = rows ? sceneHealth(rows) : null;
   // While the operator points at the dock or has keyboard focus in it, a cut moves and folds nothing
   // (AC-3, #3365): the blocks keep the places they were drawn in and only their marks follow OBS.
@@ -192,7 +194,7 @@ export default function LiveDock({
           <span aria-hidden="true">{TONE_DOT[health.tone]}</span> {health.words}
         </div>
       )}
-      <DeadlineSection paths={paths} value={deadlineValue} write={writeDeadline} now={now} />
+      {(paths.length > 0 || countdowns) && <DeadlineSection paths={paths} value={deadlineValue} write={writeDeadline} now={now} />}
       {sources.length + ownReaders.length > 0 && (
         <section className="live-dock-section" data-testid="dock-sources">
           {sources.map((source) => (

@@ -140,6 +140,12 @@ export function deadlinePaths(
   return [...byPath].map(([path, names]) => ({ path, graphics: names }));
 }
 
+/** Whether any graphic has a countdown with a start time: only then does the dock's deadline line
+ *  say, with no path bound, that none is bound. A production with no countdown shows no line. */
+export function hasCountdownStart(graphics: readonly { template: { js: string } }[]): boolean {
+  return graphics.some((g) => startTimeField(g.template.js) !== null);
+}
+
 const two = (n: number) => String(n).padStart(2, '0');
 
 /**

@@ -11,7 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import './lib/tsResolve.mjs';
 
-const { dockBlocks, holdBlocks, holdOrder, sceneHealth, startTimeField, deadlinePaths, deadlineText, deadlineIn, deadlineAtLocal, deadlineOf } = await import('../src/control/liveDock.ts');
+const { dockBlocks, holdBlocks, holdOrder, sceneHealth, startTimeField, hasCountdownStart, deadlinePaths, deadlineText, deadlineIn, deadlineAtLocal, deadlineOf } = await import('../src/control/liveDock.ts');
 const { clockRuntimeJs } = await import('../src/templates/shared/clock.ts');
 
 const SCENES = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
@@ -150,6 +150,12 @@ test('K7: the start-time field is found in the clock the design emits, never in 
   assert.deepEqual(deadlinePaths([withStart, duration, copy], bindings), [{ path: 'break.deadline', graphics: ['Break', 'Break · Desk'] }]);
   assert.deepEqual(deadlinePaths([withStart], undefined), []);
   assert.deepEqual(deadlinePaths([withStart], { Break: { f0: 'x' } }), []);
+});
+
+test('K7: the deadline line is only for a production with a countdown start time', () => {
+  assert.equal(hasCountdownStart([]), false);
+  assert.equal(hasCountdownStart([{ template: { js: '' } }, { template: { js: clockRuntimeJs('game-timer', 'f1') } }]), false);
+  assert.equal(hasCountdownStart([{ template: { js: '' } }, { template: { js: clockRuntimeJs('starting-soon', 'f2', 'f3') } }]), true);
 });
 
 test('K7: an absolute deadline with this computer offset, never added twice', () => {

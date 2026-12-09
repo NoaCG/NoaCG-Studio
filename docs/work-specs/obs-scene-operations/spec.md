@@ -500,6 +500,9 @@ Where each part lives:
   A shortened name is now focusable and the dock draws the whole name in a box under it, over the
   dock, on hover and keyboard focus; the header stays one line and nothing below moves. The
   `title` attribute stays for ordinary browsers. Checked in `e2e/live-dock-layout.spec.ts`.
+- **No deadline line without a countdown.** The dock said "Break deadline: no countdown start time
+  is bound to data." in a production with no countdown, two lines of a 300 px dock. It now shows
+  only when a graphic has a countdown start time (`hasCountdownStart` in `src/control/liveDock.ts`).
 - **Header (AC-1)** reads the team from the same team list the page header uses; a team production
   shows "Team" until the list arrives, never "Personal".
 - **Playout panel (AC-10).** With OBS scenes on and at least one scene, each scene row has Copy link

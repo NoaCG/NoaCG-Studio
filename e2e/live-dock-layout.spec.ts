@@ -105,6 +105,10 @@ test('AC-4: at 300 px, 12 scenes with 40-character names keep every control insi
   await dock.getByTestId('dock-title').blur();
   await expect(full).toBeHidden();
 
+  // No countdown in this production: no deadline line takes the dock's height.
+  await expect(dock.getByTestId('dock-deadline-none')).toHaveCount(0);
+  await expect(dock.getByTestId('dock-deadline')).toHaveCount(0);
+
   // No report yet: one line says so, every scene is listed unmarked and folded (AC-3).
   await expect(dock.getByTestId('dock-obs-unknown')).toBeVisible();
   await expect(dock.getByTestId('dock-scene')).toHaveCount(12);
