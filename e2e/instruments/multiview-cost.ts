@@ -98,9 +98,12 @@ function stamps() {
 }
 
 type Stamp = { at: number; kind: string; text: string };
-async function stampsOf(p: Page): Promise<Stamp[]> {
+/** The stamps taken so far, cleared. An operator page keeps every stamp in its top document (its
+ *  frames only listen for the graphic's commands), so only the output page is read frame by frame:
+ *  sixty card frames read one by one cost a round about 40 s. */
+async function stampsOf(p: Page, everyFrame = false): Promise<Stamp[]> {
   const all: Stamp[] = [];
-  for (const f of p.frames()) {
+  for (const f of everyFrame ? p.frames() : [p.mainFrame()]) {
     const got = await f.evaluate(() => (window as unknown as { __mv?: Stamp[] }).__mv?.splice(0) ?? []).catch(() => [] as Stamp[]);
     all.push(...got);
   }
@@ -122,6 +125,10 @@ test('the multiview costs the playout page no more than its limit (obs-scene-ope
   await clearPublishedShows(page);
   await bootstrapGraphic(page, { category: 'Lower thirds', name: 'Hairline' });
   const id = await openProductionWithCurrent(page, name);
+  // Seeded from Home: on the production page every added graphic rebuilds its monitor, and a retry
+  // crashed the page there.
+  await page.goto('/app#/home');
+  await expect(page.getByTestId('home-page')).toBeVisible();
   // Twelve scenes of five native graphics, each graphic its own copy with its own cue, each scene a
   // marked folder, the switch on: written through the record's own writers, then read by the page.
   const scenes = await page.evaluate(
@@ -158,6 +165,7 @@ test('the multiview costs the playout page no more than its limit (obs-scene-ope
     },
     { id, SCENES, PER_SCENE },
   );
+  await page.goto(`/app#/production/${id}`);
   await page.reload();
   await expect(page.getByTestId('production-page')).toBeVisible();
   await publishProduction(page);
@@ -240,12 +248,12 @@ test('the multiview costs the playout page no more than its limit (obs-scene-ope
       // This page's own Take of S1G1.
       const before = await plays();
       await stampsOf(page);
-      await stampsOf(air);
+      await stampsOf(air, true);
       await take(page, 'S1G1', 'verb-take');
       await expect.poll(plays, { timeout: 15_000 }).toBe(before + 1);
       await page.waitForTimeout(1_600);
       const mine = await stampsOf(page);
-      const out = await stampsOf(air);
+      const out = await stampsOf(air, true);
       const press = mine.find((s) => s.kind === 'press' && s.text === 'verb-take');
       const painted = press && out.find((s) => s.kind === 'gfxPainted' && s.at >= press.at);
       if (press && painted) half.pressToOutput.push(painted.at - press.at);
