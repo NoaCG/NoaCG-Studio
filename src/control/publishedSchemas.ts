@@ -11,6 +11,11 @@
 // a read that fails or lands behind is tried again (`RETRY_MS`) and the page follows meanwhile. A
 // publication is its number and hash: numbers start again after an unpublish.
 //
+// So a page or output still open from before an unpublish can announce a higher number than the
+// current publication (#3341). An announcement is only a reason to read: when two reads in a row
+// answer the same other publication, and something announces that one too, the announcement is
+// stale and stops deciding. A single read behind is still only tried again.
+//
 // Pure given its io: scripts/typed-follow.test.mjs drives it.
 
 import type { DeclaredRead } from '../model/ografTyped.ts';
@@ -65,9 +70,10 @@ export interface PublishedSchemasIo {
 export interface PublishedSchemasStore {
   /** The panel of a publication read elsewhere (the boot's resolve). */
   held: (v: HeldVersion | null, panel: readonly SchemaEntry[]) => void;
-  /** The newest publication the page knows, and whether to read for it (a published production with
-   *  a typed graphic). Reads when the panel held is of another publication. */
-  newest: (v: HeldVersion | null, wanted: boolean) => void;
+  /** The publications the page knows of (its own and every one announced), and whether to read for
+   *  them (a published production with a typed graphic). The newest of them not found stale decides;
+   *  reads when the panel held is of another publication. */
+  newest: (v: HeldVersion | null | readonly (HeldVersion | null | undefined)[], wanted: boolean) => void;
   /** `schemaPublished` against the panel held and the newest publication known. */
   published: (graphic: string, declared: DeclaredRead) => boolean;
   /** Forgets the panel and stops reading until the next `held` or `newest` (a resolve starting
@@ -75,21 +81,57 @@ export interface PublishedSchemasStore {
   reset: () => void;
 }
 
+const key = (v: HeldVersion) => `${v.n}:${v.h}`;
+
+/** How many reads in a row must answer the same other announced publication before the one they
+ *  were made for is taken as stale. One is a read behind, tried again. */
+const STALE_AFTER_READS = 2;
+
 export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemasStore {
   let known: PublishedSchemas | null = null;
+  /** Every publication announced, and those reads showed stale (kept until `reset`). */
+  let announced: HeldVersion[] = [];
+  const stale = new Set<string>();
   let newest: HeldVersion | null = null;
   let wanted = false;
+  /** The other publication the reads for `newest` answered, and how many times in a row. */
+  let answered: { v: HeldVersion; times: number } | null = null;
   /** The read or wait in flight belongs to this generation; a later one ignores it. */
   let generation = 0;
   let busy = false;
   let tries = 0;
   let cancelWait: (() => void) | null = null;
   const fresh = () => current(known, newest);
+  const pick = () => {
+    let best: HeldVersion | null = null;
+    for (const v of announced) if (!stale.has(key(v)) && (!best || v.n > best.n)) best = v;
+    return best;
+  };
   const stop = () => {
     generation++;
     busy = false;
     cancelWait?.();
     cancelWait = null;
+  };
+  /** Moves to the newest publication not found stale; a move drops what was in flight. */
+  const choose = (restart: boolean) => {
+    const next = pick();
+    const moved = !samePublication(newest, next);
+    newest = next;
+    if (moved) answered = null;
+    if (restart || moved) {
+      stop();
+      tries = 0;
+    }
+  };
+  /** A read answered `ver` while `newest` was announced: two in a row of the same other publication
+   *  that something announces too make `newest` stale. */
+  const heard = (ver: HeldVersion | null) => {
+    if (!newest || !ver || samePublication(ver, newest)) return void (answered = null);
+    answered = answered && samePublication(answered.v, ver) ? { v: ver, times: answered.times + 1 } : { v: ver, times: 1 };
+    if (answered.times < STALE_AFTER_READS || !announced.some((a) => samePublication(a, ver))) return;
+    stale.add(key(newest));
+    choose(false);
   };
   const ask = () => {
     if (!wanted || busy || fresh()) return;
@@ -107,7 +149,12 @@ export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemas
     };
     io.read().then(
       (read) => {
-        if (mine === generation && read) known = readPublishedSchemas(read.ver, read.panel);
+        if (mine === generation && read) {
+          known = readPublishedSchemas(read.ver, read.panel);
+          heard(read.ver);
+          // An announcement found stale moved what the page reads for: decide again from there.
+          if (mine !== generation) return void ask();
+        }
         settle();
       },
       settle,
@@ -119,19 +166,20 @@ export function createPublishedSchemas(io: PublishedSchemasIo): PublishedSchemas
       ask();
     },
     newest: (v, want) => {
-      const moved = !samePublication(newest, v);
-      newest = v ? { n: v.n, h: v.h } : null;
+      const list = Array.isArray(v) ? v : [v];
+      const seen = new Map<string, HeldVersion>();
+      for (const x of list as (HeldVersion | null | undefined)[]) if (x) seen.set(key(x), { n: x.n, h: x.h });
+      announced = [...seen.values()];
       wanted = want;
-      if (!want || moved) {
-        stop();
-        tries = 0;
-      }
+      choose(!want);
       ask();
     },
     published: (graphic, declared) => schemaPublished(known, newest, graphic, declared),
     reset: () => {
       stop();
       known = null;
+      stale.clear();
+      answered = null;
       tries = 0;
     },
   };
