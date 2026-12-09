@@ -1,0 +1,9 @@
+{
+  "version": 2,
+  "specSha256": "ad1245b866e116fe01e79cf58c3ec8ecfb1fa1cf8a4ebe95af732048121c8701",
+  "authority": {
+    "status": "agreed",
+    "source": "the owner's design session of 2026-12-09 after testing OBS scenes in OBS, one decision at a time: no Live Production Mode (\"I agree let's drop it\"); Program and Preview together with no selector (\"Yes, no selector\"); one permanent dock link remembered on the OBS machine (\"Yes, permanent link\"); the multiview in place of the monitors plus a view-only tab (\"Yes, multiview\"); shared collections added with Add Existing (\"Yes, shared collections\"); base and on-demand graphics with a Ready button (\"Yes, Ready button\"); the Playout panel carries the scene links, the dock link and the multiview link, and drops the whole-production browser source when OBS scenes is on (\"the browser source is pointless when you activate OBS scenes, so it should be removed\", \"The multiview tab link should also be there\"); \"Write the spec now, and we will start it asap\"."
+  },
+  "review": null
+}
