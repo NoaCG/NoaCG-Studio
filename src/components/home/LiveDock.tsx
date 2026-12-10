@@ -101,6 +101,11 @@ export default function LiveDock({
   }, [show.name]);
   /** A Ready waiting for its confirm (AC-8, D3): void as soon as its key is not the scene's. */
   const [arm, setArm] = useState<ReadyArm | null>(null);
+  // A void confirm stays void (D3): dropped as soon as its scene's key moves, so a scene that comes
+  // back to the same list, position and air (cut away and back) asks again rather than sending.
+  useEffect(() => {
+    if (arm && !liveArm(arm, arm.scene, ready?.get(arm.scene)?.key ?? '')) setArm(null);
+  }, [arm, ready]);
   /** The scenes whose Ready is being sent. */
   const [readying, setReadying] = useState<ReadonlySet<string>>(() => new Set());
   const pressReady = (sceneId: string, view: ReadyView) => {

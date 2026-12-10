@@ -5001,11 +5001,13 @@ export default function ProductionPage({ id, sub, dock = false }: { id: string; 
    *  and its ready look, as the air part draws it, with its confirm's key (control/sceneReady.ts). */
   const readyOf = (air: { liveCue: Record<string, string | null | undefined>; tookAt?: Readonly<Record<string, number>> }): Map<string, ReadyView> =>
     new Map(
-      obsSceneList.map((scene) => {
+      obsSceneList.flatMap((scene) => {
+        // Not known yet (or not published yet): no Ready line, rather than a Ready on a guess.
         const graphics = readyGraphics(scene, hostedSlug ? publishedScenes : null, !!hostedSlug);
+        if (!graphics) return [];
         const obs = scenePanel?.rows.find((r) => r.id === scene.id)?.obs ?? null;
         const marks = graphics.map((g) => airMark({ liveCue: air.liveCue as AirPart['liveCue'], tookAt: air.tookAt }, g));
-        return [scene.id, readyView(scene.id, graphics, new Set(scene.onDemand ?? []), air.liveCue, obs, !!hostedSlug, marks)] as const;
+        return [[scene.id, readyView(scene.id, graphics, new Set(scene.onDemand ?? []), air.liveCue, obs, !!hostedSlug, marks)] as const];
       }),
     );
   const readyViews = show.obsScenes ? readyOf({ liveCue, tookAt }) : null;

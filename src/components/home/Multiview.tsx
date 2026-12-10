@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ControlSendItem, OutputPayload } from '../../control/hostedControl';
-import { cardWords, deliverItems, onWords, seenWords, type MultiviewCard } from '../../control/multiview';
+import { cardWords, deliverItems, instanceWords, onWords, seenWords, type MultiviewCard } from '../../control/multiview';
 import { obsWords } from '../../control/obsSceneRows';
 import { scopePayload } from '../../output/sceneScope';
 import type { Resolution } from '../../model/types';
@@ -102,7 +102,7 @@ function Card({
         )}
         {card.shared && (
           <span className="hint pd-mv-shared" data-testid="mv-shared">
-            Shared
+            {['Shared', instanceWords(card.instances)].filter(Boolean).join(' · ')}
           </span>
         )}
         {card.kind === 'scene' && card.obs !== null && (

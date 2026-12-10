@@ -331,8 +331,12 @@ test('AC-7, AC-8: a shared collection is its own block, first and always shown, 
   await expect(ready('desk')).toHaveAttribute('data-armed', 'false');
   await expect(press('desk')).toHaveText('Ready: Take 1');
   expect(await sent()).toHaveLength(3);
+  // Back on Program with the same list: the voided confirm stays void, so one press only asks.
   // AN AIR CHANGE voids it too: armed on Program, another screen takes Promo.
   await cut(page, { desk: 'program', sh: 'program', game: 'hidden' });
+  await expect(ready('desk')).toHaveAttribute('data-confirm', 'true');
+  await expect(ready('desk')).toHaveAttribute('data-armed', 'false');
+  await expect(press('desk')).toHaveText('Ready: Take 1');
   await press('desk').click();
   await expect(press('desk')).toHaveText('Confirm Take 1');
   await dockCall(page, (d) => d.air('c-promo', true));

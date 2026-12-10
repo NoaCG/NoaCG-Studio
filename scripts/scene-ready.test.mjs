@@ -96,8 +96,8 @@ test('Ready acts on what the link carries: the published scene\'s graphics still
   const saved = { id: 'desk', graphics: ['Score', 'Clock', 'New'] };
   const published = [{ id: 'desk', graphics: ['Gone', 'Score', 'Clock'] }];
   assert.deepEqual(readyGraphics(saved, published, true), ['Score', 'Clock']);
-  assert.deepEqual(readyGraphics(saved, null, true), []);
-  assert.deepEqual(readyGraphics(saved, [], true), [], 'a scene the published output does not carry yet');
+  assert.equal(readyGraphics(saved, null, true), null, 'the published scenes are not known: no Ready on a guess');
+  assert.equal(readyGraphics(saved, [], true), null, 'a scene the published output does not carry yet');
   assert.deepEqual(readyGraphics(saved, null, false), ['Score', 'Clock', 'New']);
   const view = readyView('desk', ['Score', 'Clock'], new Set(), { Score: 'c1' }, 'hidden', true, ['c1@1', '@0']);
   assert.deepEqual([view.words, view.confirm, view.steps.length], ['Take 1', false, 1]);

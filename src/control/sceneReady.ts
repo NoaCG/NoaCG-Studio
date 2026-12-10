@@ -97,13 +97,15 @@ export function readyView(
 /**
  * Which graphics a scene's Ready acts on: those its link carries. Published, that is the published
  * scene's graphics still saved in the scene (a graphic saved out of it has no cue there to take, and
- * one saved in but not published is not on its link yet); none while the published scenes are not
- * known. Unpublished, every saved graphic of the scene: a press completes on this page.
+ * one saved in but not published is not on its link yet). Null while the published scenes are not
+ * known, or the scene is not published yet: its link carries nothing, and the scene must not read
+ * Ready on a guess. Unpublished, every saved graphic of the scene: a press completes on this page.
  */
-export function readyGraphics(saved: { id: string; graphics: readonly string[] }, published: readonly { id: string; graphics: readonly string[] }[] | null, productionPublished: boolean): string[] {
+export function readyGraphics(saved: { id: string; graphics: readonly string[] }, published: readonly { id: string; graphics: readonly string[] }[] | null, productionPublished: boolean): string[] | null {
   if (!productionPublished) return [...saved.graphics];
-  if (!published) return [];
-  const carried = new Set(published.find((s) => s.id === saved.id)?.graphics ?? []);
+  const scene = published?.find((s) => s.id === saved.id);
+  if (!scene) return null;
+  const carried = new Set(scene.graphics);
   return saved.graphics.filter((g) => carried.has(g));
 }
 
