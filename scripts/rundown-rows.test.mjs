@@ -32,6 +32,11 @@ test('a folder made empty (#3382) is drawn after every cue, with no cues, and ta
   // A cue dropped onto its header goes in; a selection too, not moved as a folder block.
   assert.deepEqual(planDrop(rec, view, { cueId: 'A' }, { rowId: 'folder:E', band: 'middle' })?.place, { into: 'E' });
   assert.deepEqual(planDrop(rec, view, { cueIds: ['A', 'D'] }, { rowId: 'folder:E', band: 'middle' })?.place, { into: 'E' });
+  // Its top band is a door in too: above it is only the end of the cues.
+  assert.deepEqual(planDrop(rec, view, { cueId: 'A' }, { rowId: 'folder:E2', band: 'top' })?.place, { into: 'E2' });
+  // A folder dropped onto an empty header lands at the end of the cues, and the line says so: above
+  // the first empty header, wherever it was aimed.
+  assert.deepEqual(planDrop(rec, view, { folderId: 'F' }, { rowId: 'folder:E2', band: 'middle' }), { place: { beforeFolder: 'E2' }, mark: { rowId: 'folder:E', edge: 'before', inside: false }, refused: null });
   // A selection beside it is still a selection: dropped after A it lands there, in no folder.
   assert.deepEqual(planDrop(rec, view, { cueIds: ['D'] }, { rowId: 'A', band: 'bottom' })?.place, { after: 'A' });
 });

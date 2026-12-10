@@ -209,13 +209,19 @@ export function planDrop(
         const r = row as CueRow;
         place = byBand({ before: r.cue.id }, { after: r.cue.id });
         mark = { rowId: r.id, edge: 'before' in place ? 'before' : 'after', inside: false };
+      } else if (row.kind === 'folder' && !row.runCues.length) {
+        // Beside a folder made empty is the end of the cues, which is above every empty header.
+        place = { beforeFolder: other };
+        mark = { rowId: view.rows.find((r) => r.kind === 'folder' && !r.runCues.length)!.id, edge: 'before', inside: false };
       } else {
         place = row.kind === 'folder' && aim.band === 'top' ? { beforeFolder: other } : byBand({ beforeFolder: other }, { afterFolder: other });
         const runRows = view.rows.filter((r) => (r.kind === 'folder' ? r.folder.id : r.folderId) === other);
         mark = 'beforeFolder' in place ? { rowId: runRows[0].id, edge: 'before', inside: false } : { rowId: runRows[runRows.length - 1].id, edge: 'after', inside: false };
       }
     } else if (row.kind === 'folder') {
-      if (aim.band === 'top') {
+      // A folder made empty has nothing to land above but the end of the cues: its whole header is a
+      // door into it.
+      if (aim.band === 'top' && row.runCues.length) {
         place = { beforeFolder: row.folder.id };
         mark = { rowId: row.id, edge: 'before', inside: false };
       } else {

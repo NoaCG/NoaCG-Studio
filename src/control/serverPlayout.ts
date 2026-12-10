@@ -625,7 +625,7 @@ export function folderTakeBlocker(folder: Pick<ShowFolder, 'id' | 'mode' | 'end'
   // Read as it is drawn: a mode this build does not know is One by one here too.
   const mode = folderMode(folder);
   // A folder made empty (#3382) has nothing to take yet, in any mode.
-  if (!members.length) return 'the folder has no cues yet';
+  if (!members.length) return 'This folder has no cues yet.';
   if (mode === 'manual') return null;
   if (mode === 'together') {
     const plan = togetherPlan(members, r);

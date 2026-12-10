@@ -21,6 +21,9 @@ test('semantic change refuses inverse; orphan, duplicate and split folders are r
     { ...before, cues: [{ ...before.cues[0], folderId: 'gone' }] },
     { ...before, cues: [before.cues[0], { ...before.cues[0], id: 'middle', folderId: 'other' }, { ...before.cues[0], id: 'last' }], folders: [...before.folders, { id: 'other', name: 'Other', mode: 'manual' }] },
   ]) assert.ok(replaceRundown(show, before, bad).refused);
+  // A folder no cue names is refused, unless it was made empty and waits for its first (#3382).
+  assert.ok(replaceRundown(show, before, { ...before, folders: [...before.folders, { id: 'x', name: 'X', mode: 'manual' }] }).refused);
+  assert.equal(replaceRundown(show, before, { ...before, folders: [...before.folders, { id: 'x', name: 'X', mode: 'manual', empty: true }] }).refused, null);
 });
 test('50 steps retain adjacent shared slices; exact redo and new edit clears redo', () => {
   const h = new RundownHistory(); let before = rundownSlice(show);
