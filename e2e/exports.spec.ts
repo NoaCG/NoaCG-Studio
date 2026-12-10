@@ -568,8 +568,9 @@ window.frames_ = [];
     const shows = await __noacgImport('/src/model/shows.ts');
     const { buildShowZipFor } = await __noacgImport('/src/export/showExport.ts');
     const made = shows.createShowNamed('Fallback Show');
+    // Each its own template name: the pool and the package name a graphic by it.
     for (const name of ['Base Strap', 'Promo Strap']) {
-      const tpl = variantsFor('lower-third')[0].create({});
+      const tpl = { ...variantsFor('lower-third')[0].create({}), name };
       const { doc } = createGraphic(tpl, { name });
       shows.addGraphicToShow(made.id, tpl, { graphicId: doc!.id });
     }

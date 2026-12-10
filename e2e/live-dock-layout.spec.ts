@@ -207,9 +207,11 @@ test('AC-3 (#3365): a cut under a resting pointer, a held press or keyboard focu
 
   // #3369: a control focused by a click, the pointer gone, then used from the keyboard. The click
   // alone holds nothing once the pointer leaves; the key makes it keyboard focus, so a cut away
-  // from its scene moves and folds nothing and the focus stays on it.
+  // from its scene moves and folds nothing and the focus stays on it. The head of the scene on
+  // Program does not fold (aria-disabled), so the click only focuses it: `force` past that check.
   const head = dock.locator('[data-scene="s2"]').getByTestId('dock-scene-head');
-  await head.click();
+  await expect(head).toHaveAttribute('aria-disabled', 'true');
+  await head.click({ force: true });
   await page.mouse.move(WIDTH + 40, 10);
   expect(await head.evaluate((el) => document.activeElement === el && !el.matches(':focus-visible'))).toBe(true);
   await page.keyboard.press('ArrowDown');
