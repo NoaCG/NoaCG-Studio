@@ -95,8 +95,12 @@ function AccountDock({ account }: { account: string }) {
    *  published: null until the cloud has answered. */
   const [held, setHeld] = useState<{ id: string; held: boolean } | null>(null);
   const pickedListed = !!pick && !!listed?.some((c) => c.id === pick.id);
+  // A team production is held when its team lists it (the team fetch); the personal sync pass alone
+  // would answer "no" before that fetch lands.
+  const teamPick = !!pick?.teamId;
+  const teamHeld = teamPick && team.loaded ? !!team.heads[pick!.id] : null;
   useEffect(() => {
-    if (!pick || !listed || pickedListed || held?.id === pick.id) return;
+    if (!pick || teamPick || !listed || pickedListed || held?.id === pick.id) return;
     let live = true;
     void productionWhenSynced(pick.id).then((found) => {
       if (live) setHeld({ id: pick.id, held: found.status === 'found' });
@@ -104,13 +108,14 @@ function AccountDock({ account }: { account: string }) {
     return () => {
       live = false;
     };
-  }, [pick, listed, pickedListed, held]);
-  const heldKnown = !pick || pickedListed || held?.id === pick.id;
+  }, [pick, teamPick, listed, pickedListed, held]);
+  // Revoked access is read from the teams alone, so a team pick waits only for the team fetch.
+  const heldKnown = !pick || pickedListed || (teamPick ? teams !== null : held?.id === pick.id);
   const resolution = resolveDockPick({
     pick,
     listed: heldKnown ? listed : null,
     teams,
-    held: (id) => held?.id === id && held.held,
+    held: (id) => (teamPick ? !!teamHeld : held?.id === id && held.held),
   });
 
   /** A switch under way: the old page is gone, and the next starts once its lease is let go. */

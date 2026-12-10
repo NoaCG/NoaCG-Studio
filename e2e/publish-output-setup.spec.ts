@@ -649,8 +649,13 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await downloads(panel.getByTestId('download-output-embed'));
   await page.keyboard.press('Escape');
 
-  // The dock link opens the dock of this production.
+  // The permanent dock link has no account to pick for in this build (no backend), so it lands on
+  // the productions list; with an account it opens the profile's pick (e2e/configured/panel-lease.spec.ts).
+  // A link naming this production still opens its dock.
   await page.goto(dock);
+  await expect(page.getByTestId('home-page')).toBeVisible();
+  await expect(page.getByTestId('live-dock')).toHaveCount(0);
+  await page.goto(`${dock}/${id}`);
   await expect(page.getByTestId('live-dock')).toBeVisible();
   await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
 });
