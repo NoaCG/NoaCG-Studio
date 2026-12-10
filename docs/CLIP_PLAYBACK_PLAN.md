@@ -504,9 +504,12 @@ interface ShowFolder {
 
 **Where a folder sits, and how it stays whole:**
 
-- **A folder always holds at least one cue.** It is made from the selected cues ("New folder from
-  selection"), and it is removed when its last cue leaves. So it is placed by its **first member**,
-  and there is never an empty folder to place.
+- **A folder holds at least one cue, except one made empty.** It is made from the selected cues
+  ("New folder from selection"), and it is removed when its last cue leaves. So it is placed by its
+  **first member**. The one exception is + Add's **New folder** (#3382), which makes a folder with
+  no cue, marked `empty`, so a rundown (an OBS scene per folder, say) can be laid out before its
+  graphics exist. It stands after every cue, takes cues as any folder does, and loses the mark when
+  the first one joins; from then on it goes with its last cue like any other.
 - **Its cues are contiguous in the flat list.** Every writer in this build keeps them so: add,
   duplicate (the copy joins the original's folder, right after it), remove, drag, move, the pack
   installer (`setShowCues` drops `folderId`, since packs carry no folders) and the team merge.

@@ -4,7 +4,7 @@
 // page. Pure: scripts/obs-scenes.test.mjs runs it in Node.
 
 import type { Show } from './shows';
-import { membersByFolder } from './showFolders.ts';
+import { emptyFolderIds, membersByFolder } from './showFolders.ts';
 import { freeName, isOwnPictureGraphic } from './poolIdentity.ts';
 import { readShowProfile, withGraphicArrange } from './profile.ts';
 import { deterministicUuid } from './id.ts';
@@ -100,6 +100,9 @@ function sceneMembers(show: Pick<Show, 'obsScenes' | 'folders' | 'cues' | 'graph
     if (!flagged.has(id)) continue;
     out.push([id, cues.filter((c) => isGraphicCue(c) && pool.has(c.sourceId))]);
   }
+  // A scene made empty (#3382) is a scene with nothing in it yet, after every other, so its OBS
+  // source can be set up before its graphics exist.
+  for (const id of emptyFolderIds(show.cues ?? [], show.folders)) if (flagged.has(id)) out.push([id, []]);
   return out;
 }
 

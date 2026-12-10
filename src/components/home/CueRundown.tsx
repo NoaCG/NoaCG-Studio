@@ -196,6 +196,7 @@ export default function CueRundown({
   removeCues,
   removeGraphic,
   newFolder,
+  newEmptyFolder,
   duplicateCues,
   importQuestions,
   takeOutOfFolders,
@@ -319,6 +320,8 @@ export default function CueRundown({
   removeCues: (cueIds: readonly string[]) => Promise<void>;
   removeGraphic: (poolId: string) => Promise<void>;
   newFolder: (cueIds: readonly string[]) => Promise<void>;
+  /** A folder with no cue yet, after every cue (#3382). */
+  newEmptyFolder: () => Promise<boolean>;
   /** Copies of the selected cues right after the last of them, selected when they land. */
   duplicateCues: (cueIds: readonly string[]) => Promise<void>;
   /** Take the selected cues out of their folders. */
@@ -602,6 +605,7 @@ export default function CueRundown({
       setRundownNote(result.error);
       if (result.cueId) selectCue(result.cueId);
     } },
+    { id: 'add-empty-folder', label: 'New folder', help: undefined, disabled: false, footer: false, run: () => void newEmptyFolder() },
     { id: 'add-folder', label: 'Folder from selected cues', help: undefined, disabled: !folderCueIds.length, footer: false, run: () => void newFolder(folderCueIds) },
   ];
   /** Some cue of the selection is in a folder: its menu offers to take them out. */
@@ -734,7 +738,7 @@ export default function CueRundown({
                 missed={missed}
                 selected={heldFolderRowId !== null && cursorRowId === row.id}
                 holdsCursor={hiddenSelected ? hiddenSelected.label : null}
-                inRange={members.every((c) => range.has(c.id))}
+                inRange={members.length > 0 && members.every((c) => range.has(c.id))}
                 timed={timed}
                 slot={folderMode(folder) === 'through' ? folderSlotOf(folder) : null}
                 slotTone={folderMode(folder) === 'through' ? routeColor(show.rundownColors, Number(folderSlotOf(folder).split('-')[0])) : null}

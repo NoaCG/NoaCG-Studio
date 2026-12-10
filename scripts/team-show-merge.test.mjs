@@ -153,6 +153,22 @@ test('two teammates adding folders at once keep both, and nothing is reported', 
   assert.deepEqual([lost, gathered], [[], false]);
 });
 
+test('a folder one teammate made empty (#3382) survives the other adding a cue, and its first cue clears the mark', () => {
+  const base = rundown([cue('A'), cue('B')]);
+  const ours = rundown([cue('A'), cue('B')], [folder('E', { empty: true })]);
+  const theirs = rundown([cue('A'), cue('B'), cue('C')]);
+  const { doc, lost } = mergeTeamShow(base, ours, theirs, AT);
+  assert.equal(order(doc), 'A B C');
+  assert.deepEqual(doc.folders.map((f) => [f.id, f.empty]), [['E', true]]);
+  assert.deepEqual(lost, []);
+  // Theirs moved a cue into it while ours made another empty folder: it is in it, unmarked, and
+  // ours stays waiting.
+  const both = rundown([cue('A'), cue('B')], [folder('E', { empty: true }), folder('G', { empty: true })]);
+  const filled = mergeTeamShow(ours, both, rundown([cue('A'), cue('B', 'E')], [folder('E')]), AT).doc;
+  assert.equal(order(filled), 'A B(E)');
+  assert.deepEqual(filled.folders.map((f) => [f.id, f.empty]), [['E', undefined], ['G', true]]);
+});
+
 test('a split that came whole from one side is gathered too, however the lists merged', () => {
   // Ours only renamed the folder; theirs (an older build) moved C into the middle of it by one swap.
   // The cues come from theirs whole, without any per-item merge, and still land gathered.

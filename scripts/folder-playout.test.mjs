@@ -231,7 +231,9 @@ test('All together is refused before anything is sent, naming the cue', () => {
   const ok = plan([graphic('strap'), cue('bed', 'bed'), cue('vt', 'vt')]);
   assert.deepEqual([ok.server.map((m) => m.cue.id), ok.graphics.map((g) => g.cue.id)], [['bed', 'vt'], ['strap']]);
   // One by one steps: each press is judged on the cue it takes, at the press.
-  assert.equal(folderTakeBlocker({ id: 'M', name: 'M', mode: 'manual' }, [], rundown()), null);
+  assert.equal(folderTakeBlocker({ id: 'M', name: 'M', mode: 'manual' }, [graphic('strap')], rundown()), null);
+  // A folder made empty (#3382) has nothing to take, whatever its mode.
+  for (const mode of ['manual', 'together', 'through']) assert.equal(folderTakeBlocker({ id: 'M', name: 'M', mode }, [], rundown()), 'the folder has no cues yet');
 });
 
 test('the run sends each server cue alone, then the graphics; a refusal stops nothing and nothing is retried', async () => {

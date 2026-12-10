@@ -8,6 +8,11 @@
 // folder, or a folder no cue names; the reader shows each as it is (`rundownRows`) and nothing
 // reorders on read. The next move gathers it.
 //
+// AN EMPTY FOLDER (#3382) is one made with no cue, marked `empty` until its first cue joins: it has
+// no cue to place it, so it stands after every cue, in `Show.folders` order, and a place naming it
+// lands at the end of the list. Once a cue joins it loses the mark and is a folder like any other,
+// which goes with its last cue.
+//
 // PURE, AND IMPORTING NOTHING BUT TYPES AND THE PURE ./controlCue.ts, so both ./shows.ts and
 // ./teamShowMerge.ts can import it and scripts/team-show-merge.test.mjs and
 // scripts/show-folders.test.mjs run it in Node without a browser.
@@ -37,10 +42,17 @@ export function nextFolderName(folders: readonly Pick<ShowFolder, 'name'>[] | un
   return `Folder ${highest + 1}`;
 }
 
-/** The ids of the folders a record really has: each one named by a folder entry AND by a cue. */
-export function liveFolderIds(cues: readonly FolderMember[], folders: readonly Pick<ShowFolder, 'id'>[] | undefined): Set<string> {
+/** The ids of the folders a record really has: each one named by a folder entry AND by a cue, or
+ *  marked empty, waiting for its first cue. */
+export function liveFolderIds(cues: readonly FolderMember[], folders: readonly Pick<ShowFolder, 'id' | 'empty'>[] | undefined): Set<string> {
   const named = new Set(cues.map((c) => c.folderId).filter((id): id is string => !!id));
-  return new Set((folders ?? []).map((f) => f.id).filter((id) => named.has(id)));
+  return new Set((folders ?? []).filter((f) => named.has(f.id) || f.empty === true).map((f) => f.id));
+}
+
+/** The folders that read as present and hold no cue: the ones made empty, drawn after every cue. */
+export function emptyFolderIds(cues: readonly FolderMember[], folders: readonly Pick<ShowFolder, 'id' | 'empty'>[] | undefined): Set<string> {
+  const named = new Set(cues.map((c) => c.folderId).filter((id): id is string => !!id));
+  return new Set((folders ?? []).filter((f) => f.empty === true && !named.has(f.id)).map((f) => f.id));
 }
 
 /** The folder a cue reads as being in: the one it names when that folder exists, else none. */
@@ -110,20 +122,30 @@ export function gatherFolders<T extends FolderMember>(cues: readonly T[]): reado
 }
 
 /**
- * TIDY what a write left: a folder no cue names goes (a folder is never empty), a second entry of one
- * folder id goes (the first is the one read), and a folderId that names no folder is cleared (the cue
- * reads as in none anyway). Nothing is reordered. Returns what changed, and leaves the arrays as they
- * were when nothing did.
+ * TIDY what a write left: a folder no cue names goes unless it is marked empty, waiting for its first
+ * cue; a marked folder a cue names loses the mark, so from then on it goes with its last cue; a second
+ * entry of one folder id goes (the first is the one read), and a folderId that names no folder is
+ * cleared (the cue reads as in none anyway). Nothing is reordered. Returns what changed, and leaves
+ * the arrays as they were when nothing did.
  */
-export function pruneFolders<T extends FolderMember, F extends Pick<ShowFolder, 'id'>>(
+export function pruneFolders<T extends FolderMember, F extends Pick<ShowFolder, 'id' | 'empty'>>(
   cues: readonly T[],
   folders: readonly F[] | undefined,
 ): { cues: readonly T[]; folders: readonly F[]; changed: boolean } {
   const all = folders ?? [];
   const live = liveFolderIds(cues, all);
+  const named = new Set(cues.map((c) => c.folderId).filter((id): id is string => !!id));
   const seen = new Set<string>();
   const unique = all.filter((f) => !seen.has(f.id) && !!seen.add(f.id));
-  const keptFolders = unique.length === all.length && all.length === live.size ? all : unique.filter((f) => live.has(f.id));
+  const filled = all.some((f) => f.empty === true && named.has(f.id));
+  let keptFolders = unique.length === all.length && all.length === live.size ? all : unique.filter((f) => live.has(f.id));
+  if (filled) {
+    keptFolders = keptFolders.map((f) => {
+      if (f.empty !== true || !named.has(f.id)) return f;
+      const { empty: _filled, ...rest } = f;
+      return rest as F;
+    });
+  }
   let keptCues: readonly T[] = cues;
   if (cues.some((c) => c.folderId && !live.has(c.folderId))) {
     keptCues = cues.map((c) => (!c.folderId || live.has(c.folderId) ? c : withFolder(c, undefined)));
@@ -132,7 +154,7 @@ export function pruneFolders<T extends FolderMember, F extends Pick<ShowFolder, 
 }
 
 /** Gather and prune in one step: what the merge runs on its result, and every move on the record. */
-export function settleFolders<T extends FolderMember, F extends Pick<ShowFolder, 'id'>>(
+export function settleFolders<T extends FolderMember, F extends Pick<ShowFolder, 'id' | 'empty'>>(
   cues: readonly T[],
   folders: readonly F[] | undefined,
 ): { cues: readonly T[]; folders: readonly F[]; changed: boolean } {
@@ -245,8 +267,9 @@ export function joins(cues: readonly FolderMember[], place: Place): string | und
   return beside === undefined ? undefined : cues.find((c) => c.id === beside)?.folderId;
 }
 
-/** Where a place lands in a list the moving cues have left, or null when its row or folder has gone. */
-function landingIn(rest: readonly FolderMember[], place: Place): number | null {
+/** Where a place lands in a list the moving cues have left, or null when its row or folder has gone.
+ *  A folder in `empty` has no run: beside it or into it is the end of the list. */
+function landingIn(rest: readonly FolderMember[], place: Place, empty: ReadonlySet<string>): number | null {
   if ('end' in place) return rest.length;
   const target = 'before' in place ? place.before : 'after' in place ? place.after : undefined;
   if (target !== undefined) {
@@ -254,6 +277,7 @@ function landingIn(rest: readonly FolderMember[], place: Place): number | null {
     return i < 0 ? null : 'before' in place ? i : i + 1;
   }
   const folderId = 'into' in place ? place.into : 'beforeFolder' in place ? place.beforeFolder : 'afterFolder' in place ? place.afterFolder : null;
+  if (folderId !== null && empty.has(folderId)) return rest.length;
   const run = folderId === null ? null : runOf(rest, folderId);
   return run ? ('beforeFolder' in place ? run[0] : run[1] + 1) : null;
 }
@@ -276,10 +300,16 @@ export function wholeFolders(cues: readonly FolderMember[], ids: ReadonlySet<str
  * `whole` is a settled list; the block's cues may be in it (a move) or not (a paste). Null when the
  * place has gone.
  */
-export function landBlock<T extends FolderMember>(whole: readonly T[], block: readonly T[], keep: ReadonlySet<string>, place: Place): T[] | null {
+export function landBlock<T extends FolderMember>(
+  whole: readonly T[],
+  block: readonly T[],
+  keep: ReadonlySet<string>,
+  place: Place,
+  empty: ReadonlySet<string> = new Set(),
+): T[] | null {
   const moving = new Set(block.map((c) => c.id));
   const rest = whole.filter((c) => !moving.has(c.id));
-  const found = landingIn(rest, place);
+  const found = landingIn(rest, place, empty);
   if (found === null) return null;
   const at = keep.size ? clearOfFolders(rest, found) : found;
   const joining = keep.size ? undefined : joins(whole, place);
@@ -326,17 +356,18 @@ export function leaveFolders<T extends FolderMember>(cues: readonly T[], folders
  */
 export function placeInOrder<T extends FolderMember>(
   cues: readonly T[],
-  folders: readonly Pick<ShowFolder, 'id'>[] | undefined,
+  folders: readonly Pick<ShowFolder, 'id' | 'empty'>[] | undefined,
   what: Movable,
   place: Place,
 ): T[] | null {
   const whole = settleFolders(cues, folders).cues;
+  const empty = emptyFolderIds(whole, folders);
   const same = (out: readonly T[]) => out.length === cues.length && out.every((c, i) => c.id === cues[i].id && c.folderId === cues[i].folderId);
   if ('cueIds' in what) {
     // A selection: one block, in its order (landBlock).
     const chosen = new Set(what.cueIds);
     const block = whole.filter((c) => chosen.has(c.id));
-    const out = block.length ? landBlock(whole, block, wholeFolders(whole, chosen), place) : null;
+    const out = block.length ? landBlock(whole, block, wholeFolders(whole, chosen), place, empty) : null;
     return out && !same(out) ? out : null;
   }
   const moving = 'cueId' in what ? whole.filter((c) => c.id === what.cueId) : whole.filter((c) => c.folderId === what.folderId);
@@ -355,7 +386,8 @@ export function placeInOrder<T extends FolderMember>(
     at = 'before' in place ? i : i + 1;
   } else {
     const run = runOf(rest, folderTarget!);
-    if (run) at = 'beforeFolder' in place ? run[0] : run[1] + 1;
+    if (empty.has(folderTarget!)) at = rest.length;
+    else if (run) at = 'beforeFolder' in place ? run[0] : run[1] + 1;
     // The folder's last cue leaving it, above or below: it stays where it stands, in no folder.
     else if ('cueId' in what && moving[0].folderId === folderTarget) at = whole.indexOf(moving[0]);
     else return null;

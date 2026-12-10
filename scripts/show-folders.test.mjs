@@ -301,3 +301,30 @@ test('cues taken out of their folders go right after what stays of each, and a f
     }
   }
 });
+
+test('a folder made empty (#3382) stays until its first cue joins, then goes with its last like any folder', () => {
+  const cues = parse('A B(F) C');
+  const list = [...foldersOf(cues), { id: 'E', name: 'E', mode: 'manual', empty: true }];
+  assert.deepEqual([...liveFolderIds(cues, list)].sort(), ['E', 'F']);
+  assert.deepEqual([...folders.emptyFolderIds(cues, list)], ['E']);
+  // Pruning keeps it; an unmarked folder no cue names still goes.
+  const kept = pruneFolders(cues, [...list, { id: 'Z', name: 'Z', mode: 'manual' }]);
+  assert.deepEqual(kept.folders.map((f) => f.id), ['F', 'E']);
+  assert.equal(pruneFolders(cues, list).changed, false);
+  // Into it, beside it, or a block into it: the end of the list, the into joining it.
+  const into = placeInOrder(cues, list, { cueId: 'A' }, { into: 'E' });
+  assert.equal(show(into), 'B(F) C A(E)');
+  assert.equal(show(placeInOrder(cues, list, { cueId: 'A' }, { beforeFolder: 'E' })), 'B(F) C A');
+  assert.equal(show(placeInOrder(cues, list, { cueIds: ['A', 'C'] }, { into: 'E' })), 'B(F) A(E) C(E)');
+  assert.equal(show(landBlock(cues, parse('P Q'), new Set(), { into: 'E' }, new Set(['E']))), 'A B(F) C P(E) Q(E)');
+  // A whole folder dropped beside it goes to the end, never into it.
+  assert.equal(show(placeInOrder(cues, list, { folderId: 'F' }, { afterFolder: 'E' })), 'A C B(F)');
+  assert.equal(placeRefusal({ cues, folders: list }, { cueId: 'A' }, { into: 'E' }), null);
+  assert.equal(placeRefusal({ cues, folders: list }, { folderId: 'F' }, { into: 'E' }), 'A folder cannot go inside another folder.');
+  // Its first cue clears the mark; with its last cue gone, it goes as any folder does.
+  const filled = pruneFolders(into, list);
+  assert.equal(filled.folders.find((f) => f.id === 'E').empty, undefined);
+  assert.deepEqual(pruneFolders(cues, filled.folders).folders.map((f) => f.id), ['F']);
+  // The merge settles through the same rules, so a merged record keeps an empty folder too.
+  assert.deepEqual(settleFolders(cues, list).folders.map((f) => f.id), ['F', 'E']);
+});
