@@ -439,7 +439,13 @@ Each phase ships only controls whose targets exist, and leaves the product compl
 ## Unverified
 
 - Whether the automatic-publish switches are on in production.
-- Real OBS behaviour for Add Existing, Studio Mode events and a browser profile restart.
+- Real OBS behaviour for Studio Mode events and a browser profile restart. Add Existing, Ready and a
+  cut during the confirm passed on real OBS on 2026-12-10 (Phase 3 notes).
+- The #3369 keyboard case on real OBS: the cut has to come from outside OBS's own hotkeys (#3383).
+- Phase 3's offline checks on this machine: `e2e/live-dock-layout.spec.ts` passed (3 of 3,
+  2026-12-10); `e2e/exports.spec.ts -g settled` and the two browser mutation tests (the capture-phase
+  keydown listener in `useOperatorHere.ts`, the effect in `LiveDock.tsx` that drops a void Ready
+  arm) have not run here yet.
 - The multiview's cost on a real operator machine: the measurement is a CI runner's (Phase 2 notes).
 
 ## Phase notes
@@ -735,9 +741,34 @@ For phase 4:
 - The page reads roles from the saved record, so a role change counts in its Ready at once; the
   multiview tab has no saved record and reads the published roles, so the two differ until the next
   publish.
-- Real OBS, unverified here: Add Existing with a shared link (one source in several OBS scenes,
-  and two OBS instances), Ready on a hidden scene and on Program, a cut during the confirm, and the
-  #3369 keyboard case.
+- Real OBS walk, 2026-12-10 (OBS 33.0.1, a test profile and collection, a published
+  test production with two scene folders, deployed build `feeed7e`, so phase 4's bare `#/dock` link):
+  1. Add Existing with a shared link: **pass**. One Scores source in two OBS scenes gave one dock
+     block, listed first, never folded, with "Seen on Program in: Desk (history)", and one multiview
+     card reading "Shared · 2 instances reporting". The second instance was a browser tab on the same
+     link: a second OBS instance started with `--multi` on the same settings folder runs no browser
+     sources (its browser cache is locked by the first), so two OBS instances on one machine need
+     separate settings folders. The Playout panel row was not read.
+  2. Ready on a hidden scene: **pass**. One press sent one Take (update, play, cue in the command
+     log); the dock and the multiview card stopped saying Not ready.
+  3. Ready on a scene on Program: **pass**. The first press showed "Confirm Take 1" and sent nothing;
+     the second sent one Take.
+  4. A cut during the confirm: **pass**. The confirm was voided, nothing was sent, and the new list
+     ("Ready: Take 1", no confirm on Preview) showed. It took about 25 s: the Scores link had used its
+     three reports in 30 s on the cuts just before.
+  5. #3369: **not verified**. With focus held on a dock header and no cut, the block held. OBS
+     hotkeys do not fire while a dock has keyboard focus (the dock's browser keeps the key), so the
+     cut must come from elsewhere (obs-websocket, Companion, another machine); the owner's run with
+     an obs-websocket cut was inconclusive. Repeat it with a cut that leaves focus in the dock (#3383).
+- Found on the walk: the dock does not follow a rundown edit made in another window (a Shared mark
+  showed only after the dock reloaded), and once kept showing a cue On after its own Out was sent
+  (#3377); the dock header said "All 2 scenes ready" while a scene read Not ready (#3378); the
+  multiview card's Copy link covers the scene name, and with "Shared · 2 instances reporting" the
+  header wraps and the name is gone, the cards are small and do not grow when there are few, and
+  the Playout panel's multiview Open and Copy are not aligned (#3379); the multiview shows a new
+  graphic only after a publish (#3380); the rundown's preview of a cue in a scene folder shows that
+  graphic only, and Space does not preview a folder (#3381); + Add cannot make a folder until
+  graphics exist (#3382).
 
 ### Phase 4: Permanent dock link (built)
 
