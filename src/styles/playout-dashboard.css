@@ -989,8 +989,8 @@ body.resizing-cols .pd-rail-resizer::before { background: var(--accent); }
 .pd-pvw .pd-frame { box-shadow: inset 0 0 0 2px rgba(246, 166, 35, 0.7); }
 /* PREVIEW in stage coordinates (playout adjustments): the production's stage fitted to the
    monitor, the graphic's frame at its origin as on the output; the safe area while Adjust is open. */
-.pd-pvw-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
-.pd-pvw-guides { position: absolute; pointer-events: none; z-index: 100000000; /* over every previewed layer (PreviewCompanionFrame z) */ outline: 2px dashed rgba(246, 166, 35, 0.55); }
+.pd-pvw-stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; isolation: isolate; /* its frames' layers stay inside the monitor */ }
+.pd-pvw-guides { position: absolute; pointer-events: none; outline: 2px dashed rgba(246, 166, 35, 0.55); }
 .pd-pgm .pd-frame { box-shadow: inset 0 0 0 2px rgba(239, 68, 68, 0.8); }
 /* NOT LIVE (docs/work-specs/studio-day-playout AC-9): a production that is not started keeps its
    Takes on this page, so the monitor gives up the on-air red - grey heading, hollow dot, a dashed

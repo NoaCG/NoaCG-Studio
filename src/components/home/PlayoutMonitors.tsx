@@ -39,7 +39,7 @@ export interface PreviewCompanionFrame {
 
 /** One companion: its own document, told its style, settled with its values and parked in its state.
  *  Never measured or asked about overflow: only the cue being typed is. */
-function CompanionFrame({ frame, library }: { frame: PreviewCompanionFrame; library: GraphicDoc[] }) {
+function CompanionFrame({ frame, library, rank }: { frame: PreviewCompanionFrame; library: GraphicDoc[]; rank: number }) {
   const ref = useRef<HTMLIFrameElement>(null);
   // Composed once per graphic version and library, as PREVIEW's own document is: the template is a
   // fresh lookup each render, and recomposing it would reload the frame on every one.
@@ -77,7 +77,7 @@ function CompanionFrame({ frame, library }: { frame: PreviewCompanionFrame; libr
         width: frame.template.resolution.width,
         height: frame.template.resolution.height,
         border: 0,
-        zIndex: frame.z,
+        zIndex: rank,
         transform: css.transform || undefined,
         transformOrigin: css.origin || undefined,
       }}
@@ -414,7 +414,11 @@ export default function PlayoutMonitors({
 
   /** The graphics drawn beside the previewed cue (issue #3381), and their stage for a PREVIEW with
    *  no document of its own to draw them in (a server cue's still, a control cue). */
-  const companionFrames = previewCompanions.map((frame) => <CompanionFrame key={frame.key} frame={frame} library={library} />);
+  // Painted by rank, 1 at the back: small numbers inside the stage's own stacking context, so no
+  // frame competes with the app's layer scale (styles/base.css), and the guides sit over them all.
+  const paint = [previewZ, ...previewCompanions.map((f) => f.z)].sort((a, b) => a - b);
+  const rankOf = (z: number) => paint.indexOf(z) + 1;
+  const companionFrames = previewCompanions.map((frame) => <CompanionFrame key={frame.key} frame={frame} library={library} rank={rankOf(frame.z)} />);
   const companionStage = previewCompanions.length > 0 && (
     <div className="pd-pvw-stage" style={{ width: stage.width, height: stage.height, transform: `scale(${fit || 1})` }}>
       {companionFrames}
@@ -538,7 +542,7 @@ export default function PlayoutMonitors({
                     position: 'absolute',
                     left: 0,
                     top: 0,
-                    zIndex: previewZ,
+                    zIndex: rankOf(previewZ),
                     width: previewTemplate.resolution.width,
                     height: previewTemplate.resolution.height,
                     border: 0,
@@ -552,7 +556,7 @@ export default function PlayoutMonitors({
                     className="pd-pvw-guides"
                     aria-hidden="true"
                     data-testid="preview-guides"
-                    style={{ left: inset.left, top: inset.top, right: inset.right, bottom: inset.bottom }}
+                    style={{ left: inset.left, top: inset.top, right: inset.right, bottom: inset.bottom, zIndex: paint.length + 1 }}
                   />
                 )}
               </div>
