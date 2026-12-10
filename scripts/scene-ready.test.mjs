@@ -1,0 +1,105 @@
+// guards: src/control/sceneReady.ts, src/control/sceneJoin.ts
+//
+// A SCENE'S READY LOOK (docs/work-specs/obs-scene-operations/spec.md AC-8, D3): the difference
+// between a scene's state and its ready look, the words its button says, the second press a scene on
+// Program or at an unknown position needs, the confirm any change makes void, and the commands sent
+// one by one, each reporting on its own and none retried. Pure, in Node.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import './lib/tsResolve.mjs';
+
+const { readyDiff, readyWords, readyNeedsConfirm, readyKey, liveArm, readyPress, sendReady } = await import('../src/control/sceneReady.ts');
+const { airMark } = await import('../src/control/sceneJoin.ts');
+
+const scene = ['Score', 'Clock', 'Sponsor', 'Promo'];
+const onDemand = new Set(['Sponsor', 'Promo']);
+
+test('the difference: a Take for each base graphic that is off, an Out for each on-demand one that is on, nothing for one already right', () => {
+  // Score on, Clock off; Sponsor on, Promo off.
+  assert.deepEqual(readyDiff(scene, onDemand, { Score: 'c1', Sponsor: 'c3', Promo: null }), [
+    { action: 'take', graphic: 'Clock' },
+    { action: 'out', graphic: 'Sponsor' },
+  ]);
+  // Already ready: nothing, so no button.
+  assert.deepEqual(readyDiff(scene, onDemand, { Score: 'c1', Clock: 'c2' }), []);
+  // No role stored (D4): every graphic is base.
+  assert.deepEqual(readyDiff(['Score', 'Clock'], new Set(), {}).map((s) => s.action), ['take', 'take']);
+  // Graphics of no scene (a server cue's channel, another scene's graphic) are not in the list.
+  assert.deepEqual(readyDiff(['Score'], new Set(), { Elsewhere: 'x', Score: 'c1' }), []);
+});
+
+test('the button says what it will do', () => {
+  assert.equal(readyWords([{ action: 'take', graphic: 'A' }, { action: 'take', graphic: 'B' }, { action: 'out', graphic: 'C' }]), 'Take 2, Out 1');
+  assert.equal(readyWords([{ action: 'out', graphic: 'C' }]), 'Out 1');
+  assert.equal(readyWords([{ action: 'take', graphic: 'A' }]), 'Take 1');
+});
+
+test('D3: Program and an unknown position need a second press; Preview and Hidden do not; unpublished never', () => {
+  for (const obs of ['program', 'unknown', null]) assert.equal(readyNeedsConfirm(obs, true), true, String(obs));
+  for (const obs of ['preview', 'hidden']) assert.equal(readyNeedsConfirm(obs, true), false, obs);
+  assert.equal(readyNeedsConfirm('program', false), false);
+});
+
+test('a confirm stands for exactly its list: a change of the scene, its air or its position voids it', () => {
+  const steps = readyDiff(scene, onDemand, { Score: 'c1', Sponsor: 'c3' });
+  const air = { liveCue: { Score: 'c1', Sponsor: 'c3' }, tookAt: { Score: 1, Sponsor: 2 } };
+  const marks = (a) => scene.map((g) => airMark(a, g));
+  const key = readyKey('desk', steps, 'program', marks(air));
+  // First press arms; the same key confirms and sends.
+  assert.equal(readyPress(null, 'desk', key, steps, true), 'arm');
+  const arm = { scene: 'desk', key };
+  assert.equal(readyPress(arm, 'desk', key, steps, true), 'send');
+  // OBS cuts away and back: another position is another key, so the confirm is void.
+  assert.equal(liveArm(arm, 'desk', readyKey('desk', steps, 'preview', marks(air))), null);
+  // Someone re-takes Score (same cue, same list): its air moved, so the confirm is void.
+  const retaken = { ...air, tookAt: { ...air.tookAt, Score: 9 } };
+  const voidKey = readyKey('desk', steps, 'program', marks(retaken));
+  assert.notEqual(voidKey, key);
+  assert.equal(readyPress(arm, 'desk', voidKey, steps, true), 'arm', 'a press on a void confirm asks again with the new list');
+  // The scene changed: Promo became base, so the list grew.
+  const grown = readyDiff(scene, new Set(['Sponsor']), air.liveCue);
+  assert.notEqual(readyKey('desk', grown, 'program', marks(air)), key);
+  // Another scene's arm confirms nothing here; no difference offers nothing.
+  assert.equal(readyPress({ scene: 'other', key }, 'desk', key, steps, true), 'arm');
+  assert.equal(readyPress(arm, 'desk', key, [], true), 'none');
+  // Where no confirm is needed, one press sends.
+  assert.equal(readyPress(null, 'desk', key, steps, false), 'send');
+});
+
+test('each command reports on its own: a refused one and a lost one stop nothing else and are not sent again', async () => {
+  const sent = [];
+  const steps = [{ action: 'take', graphic: 'A' }, { action: 'take', graphic: 'B' }, { action: 'out', graphic: 'C' }, { action: 'take', graphic: 'D' }];
+  const failed = await sendReady(
+    {
+      live: () => true,
+      send: async (step) => {
+        sent.push(step.graphic);
+        if (step.graphic === 'B') return { ok: false, note: 'B: refused by its gate' };
+        if (step.graphic === 'C') throw new Error('the network is gone');
+        return { ok: true, note: null };
+      },
+    },
+    steps,
+  );
+  assert.deepEqual(sent, ['A', 'B', 'C', 'D'], 'each sent once, in order, none retried');
+  assert.deepEqual(failed.map((f) => `${f.step.graphic}: ${f.note}`), ['B: B: refused by its gate', 'C: the network is gone']);
+  // The page goes away: nothing more is sent.
+  const after = [];
+  let live = true;
+  await sendReady({ live: () => live, send: async (s) => { after.push(s.graphic); live = false; return { ok: true, note: null }; } }, steps);
+  assert.deepEqual(after, ['A']);
+});
+
+test('Ready acts on what the link carries: the published scene\'s graphics still saved in it, every saved one unpublished, none while unknown', async () => {
+  const { readyGraphics, readyView } = await import('../src/control/sceneReady.ts');
+  const saved = { id: 'desk', graphics: ['Score', 'Clock', 'New'] };
+  const published = [{ id: 'desk', graphics: ['Gone', 'Score', 'Clock'] }];
+  assert.deepEqual(readyGraphics(saved, published, true), ['Score', 'Clock']);
+  assert.deepEqual(readyGraphics(saved, null, true), []);
+  assert.deepEqual(readyGraphics(saved, [], true), [], 'a scene the published output does not carry yet');
+  assert.deepEqual(readyGraphics(saved, null, false), ['Score', 'Clock', 'New']);
+  const view = readyView('desk', ['Score', 'Clock'], new Set(), { Score: 'c1' }, 'hidden', true, ['c1@1', '@0']);
+  assert.deepEqual([view.words, view.confirm, view.steps.length], ['Take 1', false, 1]);
+  assert.equal(readyView('desk', ['Score'], new Set(), { Score: 'c1' }, 'program', true, ['c1@1']).words, '', 'ready: nothing to offer');
+});

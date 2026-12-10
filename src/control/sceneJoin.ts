@@ -16,9 +16,17 @@
 // also waits until every open link of those scenes reports that publish, or JOIN_WAIT_MS, after
 // which it goes anyway: such a link has the Take in the log, and its next boot recovers it (R7),
 // as does a link that was not open at all.
+//
+// AMENDED (docs/work-specs/obs-scene-operations/spec.md AC-8, D10): an on-demand graphic is never
+// joined, and a join into a scene whose link reports Program at send time is held, not sent: the
+// scene then reads Not ready and the operator presses Ready (./sceneReady.ts). The role and the
+// position are read at send time, so a delayed or automatic publish follows the same rules. The
+// spec's third amendment, "a graphic already on is left alone", is NOT made here: the re-Take above
+// has a recorded reason (a graphic up in another link only), so that rule is reopened in the spec's
+// Phase notes instead of changed.
 // Plain, with the page through `io`: scripts/scene-join.test.mjs.
 
-import { sceneCuesOf, type SceneJoin } from '../model/obsScenes';
+import { sceneCuesOf, sceneRoleOf, type SceneJoin } from '../model/obsScenes';
 import type { Show } from '../model/shows';
 import type { LiveEntry } from './livePath';
 import type { AirPart } from './playoutSession';
@@ -41,6 +49,14 @@ export function sceneLinksHold(entries: readonly Pick<LiveEntry, 'kind' | 'scene
     return !!r && ((r.v?.n ?? -1) >= n || (r.chg?.v.n ?? -1) >= n);
   });
 }
+
+/** A link of this scene reports Program now (D10): its join is held. */
+export function sceneOnProgram(entries: readonly Pick<LiveEntry, 'kind' | 'scene'>[], scene: string): boolean {
+  return entries.some((p) => p.kind === 'output' && p.scene?.id === scene && p.scene.obs === 'program');
+}
+
+/** Why a held join did not go, on the note line. */
+export const HELD_ON_PROGRAM = 'held: its OBS scene is on Program, press Ready there';
 
 /** A mark of a graphic's air that moves with every Take or Out of it, by anyone: the cue on air,
  *  and the marker write of its last Take (./airState.ts `moveLiveCue`), so a re-Take of the same
@@ -70,7 +86,8 @@ export interface SceneJoinIo {
   wait?: (ms: number) => Promise<void>;
 }
 
-/** Take each joined graphic once its scene's open links have read publish `n` (see above). */
+/** Take each joined graphic once its scene's open links have read publish `n`: never an on-demand one,
+ *  and one whose scene reports Program at that moment is held (see above). */
 export async function takeJoined(io: SceneJoinIo, joins: readonly SceneJoin[], n: number): Promise<void> {
   // Nothing joined (most publishes): not even a read of the record.
   if (joins.length === 0) return;
@@ -98,6 +115,12 @@ export async function takeJoined(io: SceneJoinIo, joins: readonly SceneJoin[], n
     const record = io.record();
     const cue = record ? sceneCuesOf(record, [j])[0] : null;
     if (!cue) continue;
+    // On demand is never joined; a scene on Program holds its join (AC-8, D10).
+    if (sceneRoleOf(record!.graphics.find((g) => g.id === cue.sourceId)) === 'on-demand') continue;
+    if (sceneOnProgram(io.entries(), j.scene)) {
+      failures.push({ join: j, error: new Error(HELD_ON_PROGRAM) });
+      continue;
+    }
     try {
       const refused = await io.take(cue);
       if (refused !== null) failures.push({ join: j, error: new Error(refused) });
