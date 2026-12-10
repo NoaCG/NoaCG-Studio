@@ -6,7 +6,8 @@
 // visible, at least 24 px high, and focusable when enabled, before and after blocks reorder. Then
 // AC-3's real dock (#3365): Program open, the rest folded; a cut under a resting pointer, through a
 // held press and under keyboard focus moves and folds nothing, and the latest positions show once
-// the pointer and the focus have left. The owner judges the look.
+// the pointer and the focus have left; a control focused by a click and then used from the keyboard
+// holds them too (#3369). The owner judges the look.
 // covers: src/components/home/LiveDock.tsx, src/components/home/LiveDock.css, src/control/liveDock.ts, src/control/dockPress.ts, src/components/home/useOperatorHere.ts
 
 import { test, expect, type Page } from '@playwright/test';
@@ -203,4 +204,23 @@ test('AC-3 (#3365): a cut under a resting pointer, a held press or keyboard focu
   await keyed.evaluate((el) => (el as HTMLElement).blur());
   await expect.poll(top).toBe('s2');
   await expect(dock.locator('[data-scene="s9"] [data-testid="dock-cue"]')).toHaveCount(0);
+
+  // #3369: a control focused by a click, the pointer gone, then used from the keyboard. The click
+  // alone holds nothing once the pointer leaves; the key makes it keyboard focus, so a cut away
+  // from its scene moves and folds nothing and the focus stays on it.
+  const head = dock.locator('[data-scene="s2"]').getByTestId('dock-scene-head');
+  await head.click();
+  await page.mouse.move(WIDTH + 40, 10);
+  expect(await head.evaluate((el) => document.activeElement === el && !el.matches(':focus-visible'))).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  expect(await head.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  const headAt = (await head.boundingBox())!.y;
+  await cut(page, hiddenBut({ s7: 'program' }));
+  await expect(dock.locator('[data-scene="s7"]')).toHaveAttribute('data-mark', 'program');
+  await expect(dock.locator('[data-scene="s2"]')).toHaveAttribute('data-mark', 'none');
+  expect(await head.evaluate((el) => el.isConnected && document.activeElement === el)).toBe(true);
+  expect((await head.boundingBox())!.y, 'the focused block did not move').toBe(headAt);
+  await expect(dock.locator('[data-scene="s2"] [data-testid="dock-cue"]')).toHaveCount(2);
+  await head.evaluate((el) => (el as HTMLElement).blur());
+  await expect.poll(top).toBe('s7');
 });
