@@ -182,7 +182,7 @@ export default function LiveDock({
     });
   });
   return (
-    <div className="live-dock" ref={rootRef} data-testid="live-dock">
+    <div className="live-dock" ref={rootRef} data-testid="live-dock" data-here={here}>
       <header className="live-dock-head">
         {/* What it controls (AC-1): the name, shortened with the whole of it shown on hover and
             focus, and whose it is, and whether it is published. */}

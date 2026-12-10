@@ -223,6 +223,9 @@ test('AC-3 (#3365): a cut under a resting pointer, a held press or keyboard focu
   // header would be measured while it still moves.
   await page.keyboard.press('Space');
   expect(await head.evaluate((el) => el.matches(':focus-visible'))).toBe(true);
+  // The dock judges the key once its keydown is over: wait for it to say the operator is here, or the
+  // cut below can land first and be drawn as if nobody were.
+  await expect(dock).toHaveAttribute('data-here', 'true');
   const headAt = (await head.boundingBox())!.y;
   await cut(page, hiddenBut({ s7: 'program' }));
   await expect(dock.locator('[data-scene="s7"]')).toHaveAttribute('data-mark', 'program');

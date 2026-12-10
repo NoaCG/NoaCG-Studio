@@ -824,13 +824,20 @@ Checks:
   the dock switch away, and is named on the next open. Hosted-latency run 48581739880 passed it on
   all six shards in the first attempt. Two mutation runs failed it where meant: a switch that does
   not wait for the lease release (run 48586001378, "A's lease release was answered") and an open
-  pick closed by a fresh list (run 48586269409, the unpublish step).
+  pick closed by a fresh list (run 48586269409, the unpublish step). Run 48599632333, on
+  the head with the record-gone fix, passed it on all six shards in the first attempt.
 - The journey changes account in the OBS profile with the app's own Sign out at a local scope. The
   app's Sign out ends the account's session on every device (Supabase's default), so in a real OBS
   profile signing out of the dock also signs the same account out of the operator's other screens.
   Not changed here; reported to the owner.
 - The fourth test of the same file (the dock's bound press race, phase 1) fails at hosted latency on
   `main` too (run 48556374255): issue #3374. This phase does not change it.
+- Phase 3's AC-3 test in `e2e/live-dock-layout.spec.ts` failed once in the merge queue (run
+  48603072728, "the focused block did not move"): the dock judges a key press a tick after its
+  keydown, and the test's cut could land first. Stretching that tick to 150 ms reproduced it
+  every time. The dock now states `data-here` on its root and the test waits for it before the cut;
+  with the stretched tick it passed 6 of 6. Mutations: a key press ignored fails the wait, and a
+  dock that never holds its blocks fails the pointer step.
 - Owner checks in real OBS, unverified here: the pick kept over an OBS restart in OBS's own browser
   profile, an account change in the dock, a switch between two productions with the dock open, and a
   Companion handover on that switch.
