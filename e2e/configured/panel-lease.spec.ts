@@ -774,9 +774,13 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     }, team.code);
     await dock.goto('/app#/dock');
     await dock.reload();
-    // Polled on the dock's whole text, so a miss says what the dock showed instead.
-    await expect.poll(() => dock.getByTestId('dock-home').innerText().catch(() => ''), { timeout: 30_000, message: 'the teammate\'s list holds B' }).toContain(titleB);
-    await expect(choice(b.id)).toContainText(teamName);
+    // Each row as "<id> <name><owner>", or the dock's whole text when it has none, so a miss says
+    // what the dock showed.
+    const rowsShown = async () => {
+      const rows = await dock.locator('[data-testid="dock-home-choice"]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-id')} ${e.textContent}`));
+      return rows.length ? rows : [await dock.locator('body').innerText().catch(() => 'no page')];
+    };
+    await expect.poll(rowsShown, { timeout: 30_000, message: 'the teammate\'s list holds B, in its team' }).toContainEqual(`${b.id} ${titleB}${teamName}`);
     await expect(choice(a.id)).toHaveCount(0);
     await expect(dock.getByTestId('live-dock')).toHaveCount(0);
     await choice(b.id).click();
