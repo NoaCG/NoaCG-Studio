@@ -78,6 +78,9 @@ function AccountDock({ account }: { account: string }) {
   const [listFailed, setListFailed] = useState(false);
   const team = useTeamState();
   const reads = useRef(0);
+  /** Productions whose record went away while open here: left out of the list even if the server
+   *  still names them, since a page for them has nothing to show. */
+  const lostIds = useRef(new Set<string>());
   const refresh = useCallback(() => {
     const read = ++reads.current;
     void publishedProductions().then((rows) => {
@@ -89,7 +92,7 @@ function AccountDock({ account }: { account: string }) {
       setListFailed(false);
       // The name this library holds, else the one it was published under.
       const names = new Map(loadShows().map((s) => [s.id, s.name] as const));
-      setListed(rows.map((r) => ({ id: r.id, name: names.get(r.id) || r.title || 'Untitled production', teamId: r.teamId })));
+      setListed(rows.filter((r) => !lostIds.current.has(r.id)).map((r) => ({ id: r.id, name: names.get(r.id) || r.title || 'Untitled production', teamId: r.teamId })));
     });
   }, []);
   useEffect(refresh, [refresh]);
@@ -166,7 +169,18 @@ function AccountDock({ account }: { account: string }) {
 
   const ownerOf = useCallback((teamId: string | null) => (teamId ? (team.teams.find((t) => t.id === teamId)?.name ?? 'Team') : 'Personal'), [team.teams]);
   const choices = useMemo(() => listed?.map((c) => ({ ...c, owner: ownerOf(c.teamId) })) ?? null, [listed, ownerOf]);
-  const host: DockSwitchHost = useMemo(() => ({ choices, refresh, go: (to) => setLeaving(to) }), [choices, refresh]);
+  // A record gone while open: forget that it was open and read the list again, so the pick resolves
+  // afresh (named as lost, with the list) instead of reopening a page with nothing to show.
+  const lost = useCallback(
+    (id: string) => {
+      lostIds.current.add(id);
+      setOpened((was) => (was === id ? null : was));
+      setListed(null);
+      refresh();
+    },
+    [refresh],
+  );
+  const host: DockSwitchHost = useMemo(() => ({ choices, refresh, go: (to) => setLeaving(to), lost }), [choices, refresh, lost]);
 
   if (leaving) {
     return (

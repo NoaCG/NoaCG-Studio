@@ -65,7 +65,8 @@ every production, so OBS needs one dock, set up once.
   restarts. Nothing else changes it: not another page, another account signed in to the same OBS,
   or another computer. Each account on that OBS keeps its own pick.
 - If the picked production was deleted, unpublished, or you are no longer in its team, the dock says
-  which and shows the list again. Nothing is sent.
+  which and shows the list again. Nothing is sent. A production deleted, or a team left, while its
+  dock is open does the same as soon as the dock hears of it.
 - **Switch production** under the header changes it. It is refused, with the reason, while a command
   is still being sent or is not confirmed, while the dock has not read what is on air since it opened
   or reconnected, or while a link of the production reports Program, or reports no OBS position (the

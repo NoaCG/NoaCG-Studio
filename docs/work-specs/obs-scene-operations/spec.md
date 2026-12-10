@@ -785,8 +785,11 @@ Readings, departures and limits:
   link loaded the switch is refused until it is closed. A link that is not reporting at all does not
   block. Lost Presence refuses too: the links cannot be read.
 - The resolution runs when the dock opens and at a switch. Once a pick is open, a fresh list (the
-  one Switch production reads) closes nothing: a pick unpublished or revoked while its dock is open
-  shows on the next open, and until then the page reads it as the production page does.
+  one Switch production reads) closes nothing: a pick unpublished while its dock is open shows on the
+  next open, and until then the page reads it as the production page does. A pick whose record
+  leaves this account while open (deleted, or its team left) is different: the production page
+  would only say "not found", so it tells the dock (`DockSwitchHost.lost`), which reads the list
+  again and names the pick as lost with the list (found by the Codex review of PR #3376).
 - A production that the account's published list no longer holds (deleted on another device, or
   swept, while the dock was open) can be left once nothing is pending: its air and Presence cannot
   be read any more, and nothing can be sent through it, so refusing would only hold the operator in
@@ -816,7 +819,8 @@ Checks:
   Program; the switch with its question, no command in either production's log, nothing sent by the
   dock, A's lease release answered before B's page asks anything, and Companion taken back by the
   production page; an account change (the teammate's own list); revoked team access; back to the
-  first account's pick; an unpublish, which leaves the open page open through a fresh list, lets
+  first account's pick (revoked access is now walked with the dock open and no reload, after the
+  Codex finding above); an unpublish, which leaves the open page open through a fresh list, lets
   the dock switch away, and is named on the next open. Hosted-latency run 48581739880 passed it on
   all six shards in the first attempt. Two mutation runs failed it where meant: a switch that does
   not wait for the lease release (run 48586001378, "A's lease release was answered") and an open

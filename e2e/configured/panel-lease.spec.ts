@@ -795,15 +795,16 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     await choice(b.id).click();
     await expect(dock.getByTestId('dock-title')).toHaveText(titleB, { timeout: 60_000 });
 
-    // REVOKED ACCESS: the owner removes the second account from the team. Its pick is named as lost,
-    // the list is shown, and nothing is sent.
+    // REVOKED ACCESS while the dock is open on B: the owner removes the second account from the team.
+    // With no reload, once the dock's team fetch drops B, its pick is named as lost and the list is
+    // shown, never "Production not found"; nothing is sent.
     await op.evaluate(async ({ team, mate }) => {
       const { leaveTeam } = await __noacgImport('/src/backend/teams.ts');
       const left = await leaveTeam(team, mate);
       if (left.error) throw new Error(left.error);
     }, { team: team.id, mate: mateId });
-    await dock.reload();
-    await expect(dock.getByTestId('dock-home-gone')).toHaveAttribute('data-why', 'revoked', { timeout: 45_000 });
+    await expect(dock.getByTestId('dock-home-gone')).toHaveAttribute('data-why', 'revoked', { timeout: 90_000 });
+    await expect(dock.getByTestId('production-missing')).toHaveCount(0);
     await expect(dock.getByTestId('dock-home-gone')).toHaveText(`${titleB} is no longer shared with you: you are not in its team.`);
     await expect(dock.getByTestId('live-dock')).toHaveCount(0);
     expect(sends, 'the dock sent nothing').toEqual([]);

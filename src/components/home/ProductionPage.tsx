@@ -3498,6 +3498,15 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
     cueDraft.showing(editingCueIdRef.current, () => { void flushDraft(); void historyRef.current?.closeGroup(); });
   });
 
+  // THE PERMANENT DOCK (obs-scene-operations AC-9): a record that disappears while the dock is open
+  // (deleted, or its team left) is told to the dock, which names it and shows the list, rather than
+  // stranding the operator on "not found" with no way to switch.
+  const recordGone = !show && lookup === 'unknown' && teamShowsStatus() !== 'loading';
+  const dockLost = dockSwitch?.lost;
+  useEffect(() => {
+    if (recordGone && dockLost) dockLost(id);
+  }, [recordGone, dockLost, id]);
+
   if (!show) {
     // A TEAM production opened cold - a teammate's link, a reload - arrives with the first team
     // fetch, a moment after this page. Saying "no longer exists" for that moment, or while the
