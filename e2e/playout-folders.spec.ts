@@ -668,7 +668,9 @@ test('OBS scenes: the Live dock at 300 px shows a picked scene with Take and Out
   await expect(page.getByTestId('settings-obs-dock-link')).toHaveText(/\/app#\/dock$/);
 });
 
-test('OBS scenes: an open Live dock follows a rundown edit made in another page of the same production, and draws its own Out (#3377)', async ({ page, context }) => {
+// Same browser, so the edit arrives through the shared storage; a dock in a browser of its own (OBS's)
+// follows the server, which is e2e/configured/live-ready.spec.ts.
+test('OBS scenes: an open Live dock follows a rundown edit made in another tab of the same browser, and draws its own Out through it', async ({ page, context }) => {
   const id = await production(page, [], {
     graphics: [{ name: 'Score' }],
     folders: [{ labels: ['Hairline'], name: 'Gameplay', scene: true }, { labels: ['Score'], name: 'Desk', scene: true }],
