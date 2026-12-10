@@ -770,7 +770,7 @@ function overlap(a: { x: number; y: number; width: number; height: number }, b: 
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
-test('a multiview card names its scene on one line that nothing covers, and the cards grow when there are fewer (#3379)', async ({ page }) => {
+test('a multiview card names its scene on one line that nothing covers, and the cards fill the space (#3379)', async ({ page }) => {
   const long = 'Post-match interview with the head coach and the team captain';
   await page.setViewportSize({ width: 1920, height: 1080 });
   await production(page, [], {
