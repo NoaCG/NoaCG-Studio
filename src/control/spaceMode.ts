@@ -29,7 +29,7 @@ export function asSpaceMode(value: unknown): SpaceMode {
  * is the same gesture in both modes on purpose - a hand that learned "SPACE takes a live cue
  * off" in one mode must not find a second press between it and a clean screen in the other.
  *
- * "Previewed" is ONE cue on every surface - the last one put on PREVIEW - and it is held
+ * "Previewed" is ONE cue or folder on every surface - the last one put on PREVIEW - and it is held
  * synchronously, never read back off a wire: the owner's gesture is two presses in a row, and
  * a decision that waited for a poll would preview twice and air nothing.
  */

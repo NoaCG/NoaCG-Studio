@@ -504,7 +504,13 @@ follows whatever a wider window set.
 | on PREVIEW, off air | airs | airs, and **stays on PREVIEW** |
 | neither | cannot happen: selection is preview | **goes to PREVIEW**; nothing airs |
 
-- **"On PREVIEW" is ONE cue on every surface, the last one put there, held synchronously** -
+- **PREVIEW shows what the Take leaves on air** (issue #3381, `control/previewScene.ts`): a cue
+  of an OBS scene graphic is drawn with the scene's other graphics that are up, as the scene link
+  will draw them, and a held or staged All-together folder with all its graphics. Each is painted
+  by its layer and, on one layer, in pool order, as the output stage paints them. Anywhere else a
+  cue's Take adds one graphic to the whole output, and PREVIEW shows it alone. A held FOLDER goes
+  on PREVIEW too in `preview-then-take` mode: one press shows it, the next takes it.
+- **"On PREVIEW" is ONE cue or folder on every surface, the last one put there, held synchronously** -
   page state on the production page, a `stagedId` on the exported controller set the moment the
   preview rows are sent, never read back off its 400 ms log poll (a decision that waited for the
   poll previewed twice under the owner's two-press gesture and aired nothing). It is never

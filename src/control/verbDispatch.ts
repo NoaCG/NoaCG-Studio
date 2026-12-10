@@ -85,6 +85,10 @@ export type VerbDecision =
   /** SPACE on a cue on air: Out, and it lands on PREVIEW. */
   | { do: 'out-and-stage'; cueId: string }
   | { do: 'stage'; cueId: string }
+  /** SPACE on a held folder not yet on PREVIEW in 'preview-then-take' mode: it goes there, airing
+   *  nothing (issue #3381). A folder taken off by SPACE lands there too, as a cue does. */
+  | { do: 'stage-folder'; folderId: string }
+  | { do: 'folder-out-and-stage'; folderId: string }
   | { do: 'update' }
   | { do: 'next' }
   | { do: 'out' }
@@ -145,9 +149,12 @@ export function decideVerb(key: VerbKey, press: Press | undefined, view: Dispatc
   if (view.folderId && FOLDER_KEYS.has(key)) {
     if (press?.repeat) return NONE;
     if (key === 'take') {
+      // 'preview-then-take' mode: a folder not on PREVIEW goes there first, as a cue does; a One-by-one
+      // folder's step back to the top airs nothing new, so it is never held for a preview.
+      if (view.folderSpace === 'preview' && (!view.step || view.step.kind === 'take')) return view.take.disabled ? NONE : { do: 'stage-folder', folderId: view.folderId };
       // One by one steps: each press takes the next cue (docs/CLIP_PLAYBACK_PLAN.md §20.1).
       if (view.step) return { do: 'folder-step', folderId: view.folderId };
-      if (view.folderSpace === 'take-off') return bounced(press, view, view.folderId) ? NONE : { do: 'folder-out', folderId: view.folderId };
+      if (view.folderSpace === 'take-off') return bounced(press, view, view.folderId) ? NONE : { do: 'folder-out-and-stage', folderId: view.folderId };
       if (!view.folderCanTake) return NONE;
       if (view.folderBlocked) return { do: 'note', text: `Take was not sent: ${view.folderBlocked}` };
       return { do: 'folder-take', folderId: view.folderId };

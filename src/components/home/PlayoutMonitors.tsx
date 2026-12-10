@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { GraphicDoc } from '../../model/library';
 import type { PlayoutItem, Show, ShowCue } from '../../model/shows';
 import type { Resolution, SpxTemplate } from '../../model/types';
@@ -19,6 +19,68 @@ import { isForeignGraphic } from '../../model/foreignPackage';
 import Multiview, { type MultiviewHandle } from './Multiview';
 import type { MultiviewCard } from '../../control/multiview';
 import type { OutputPayload } from '../../control/hostedControl';
+import { composeDocument } from '../../preview/composeDocument';
+
+/** A graphic PREVIEW draws beside its cue (issue #3381): one that would be up with it once taken. */
+export interface PreviewCompanionFrame {
+  /** The pool graphic's identity and version: its document is composed once per key. */
+  key: string;
+  graphic: string;
+  template: SpxTemplate;
+  /** The values it settles with, as the settle command carries them. */
+  settle: string;
+  /** The machine state it is drawn in, when it is up and reports one. */
+  snap: Record<string, string> | null;
+  /** Its paint order: the layer, then its place in the pool, as the output stage paints a tie. */
+  z: number;
+  look: AppliedAppearance | null;
+  style: PreviewStyle | null;
+}
+
+/** One companion: its own document, told its style, settled with its values and parked in its state.
+ *  Never measured or asked about overflow: only the cue being typed is. */
+function CompanionFrame({ frame }: { frame: PreviewCompanionFrame }) {
+  const ref = useRef<HTMLIFrameElement>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const doc = useMemo(() => composeDocument(frame.template, { liveControl: true }), [frame.key]);
+  const latest = useRef(frame);
+  latest.current = frame;
+  const draw = useCallback(() => {
+    const f = latest.current;
+    const win = ref.current?.contentWindow;
+    postPreviewCmd(win, { cmd: 'style', vars: f.style?.vars ?? null, faces: f.style?.faces ?? '' });
+    postPreviewCmd(win, { cmd: 'settle', data: f.settle });
+    if (f.snap) postPreviewCmd(win, { cmd: 'snap', assignments: f.snap });
+  }, []);
+  const snapKey = frame.snap ? JSON.stringify(frame.snap) : '';
+  useEffect(() => {
+    draw();
+  }, [frame.settle, frame.style?.id, snapKey, draw]);
+  const css = frameCss(frame.look);
+  return (
+    <iframe
+      ref={ref}
+      title={`Preview: ${frame.graphic}`}
+      sandbox="allow-scripts"
+      srcDoc={doc}
+      onLoad={draw}
+      data-testid="preview-companion"
+      data-graphic={frame.graphic}
+      data-z={frame.z}
+      style={{
+        position: 'absolute',
+        left: 0,
+        top: 0,
+        width: frame.template.resolution.width,
+        height: frame.template.resolution.height,
+        border: 0,
+        zIndex: frame.z,
+        transform: css.transform || undefined,
+        transformOrigin: css.origin || undefined,
+      }}
+    />
+  );
+}
 
 /** What the page hands the multiview (obs-scene-operations AC-5). */
 export interface MultiviewFeed {
@@ -73,6 +135,8 @@ export default function PlayoutMonitors({
   previewDoc,
   previewTemplate,
   previewCue,
+  previewZ = 0,
+  previewCompanions = [],
   draft,
   previewLabel,
   settleOf,
@@ -112,6 +176,10 @@ export default function PlayoutMonitors({
   previewTemplate: SpxTemplate | null;
   /** The cue on PREVIEW, as the page's render holds its record; null when none is. */
   previewCue: ShowCue | null;
+  /** The previewed graphic's paint order among its companions (PreviewCompanionFrame `z`). */
+  previewZ?: number;
+  /** What would be up with the previewed cue once taken, drawn with it (issue #3381). */
+  previewCompanions?: readonly PreviewCompanionFrame[];
   /** The cue being typed, which PREVIEW shows over the record. */
   draft: Pick<CueDraft, 'part'>;
   /** What PREVIEW's header names, given the previewed cue's label as typed (null with no cue on
@@ -451,10 +519,12 @@ export default function PlayoutMonitors({
                     settlePreview(settleData);
                   }}
                   data-appearance={look && !isIdentity(look) ? JSON.stringify(look) : undefined}
+                  data-z={previewZ}
                   style={{
                     position: 'absolute',
                     left: 0,
                     top: 0,
+                    zIndex: previewZ,
                     width: previewTemplate.resolution.width,
                     height: previewTemplate.resolution.height,
                     border: 0,
@@ -462,6 +532,9 @@ export default function PlayoutMonitors({
                     transformOrigin: lookCss.origin || undefined,
                   }}
                 />
+                {previewCompanions.map((frame) => (
+                  <CompanionFrame key={frame.key} frame={frame} />
+                ))}
                 {guides && (
                   <div
                     className="pd-pvw-guides"

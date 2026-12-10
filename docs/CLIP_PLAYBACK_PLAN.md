@@ -993,10 +993,14 @@ differences and decisions worth knowing:
 - **A held header reads as "no cue selected"** to every cue verb, the editor and the graphic's
   actions, by the null path an empty rundown already takes. `selectedCueId` still holds one cue,
   the folder's first, so the cursor stays put if the folder goes. No Take changes the selection.
-- **SPACE on a header takes or takes off in both Space modes**, never previews: the same
-  `spaceAction` with `previewed: true`, so the table the hosted page and the exported controller
-  share is untouched. PREVIEW shows a Play-through or All-together folder's first cue ("first in
-  Block A") and says a One-by-one folder has nothing to preview.
+- **SPACE on a header previews first in `preview-then-take` mode, as on a cue** (owner, issue
+  #3381, replacing "takes at once in both modes"): the same `spaceAction`, with `previewed` true
+  while the folder is the one on PREVIEW, so the table the hosted page and the exported controller
+  share is untouched. In `take` mode a held header is on PREVIEW already and SPACE takes it.
+  Taking it off, and a One-by-one folder's step back to the top, never wait for a preview; once on
+  PREVIEW a One-by-one folder steps on each press. PREVIEW shows a Play-through or All-together
+  folder's first cue ("first in Block A") and a One-by-one folder's next, and an All-together
+  folder's other graphics with it, as its Take puts them up (control/previewScene.ts).
 - **One by one** is tidiness only: TAKE is off with "Take each cue in this folder.", its cues are
   taken one at a time exactly as outside a folder, and TAKE OFF, `0` and Out on the header take off
   only its own cues, each server cue with its own fade out and its graphics together.

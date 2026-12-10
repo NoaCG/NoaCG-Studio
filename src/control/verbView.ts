@@ -32,6 +32,9 @@ interface HeldFolder {
   takeBlocked: string | null;
   /** A server cue is among its cues. */
   serverMembers: boolean;
+  /** The folder is on PREVIEW: what SPACE put there in 'preview-then-take' mode (issue #3381).
+   *  In 'take' mode a held folder is always on PREVIEW. */
+  staged: boolean;
   labelOf: (cueId: string) => string;
 }
 
@@ -48,7 +51,7 @@ export interface VerbInputs {
   selectedPlayoutLive: boolean;
   selectedItemKind: string | null;
   editTarget: 'preview' | 'air';
-  /** The cue on PREVIEW. */
+  /** The cue SPACE put on PREVIEW on its own: never a folder's cue standing for its folder. */
   previewCueId: string | null;
   casparOn: boolean;
   /** Whether the selected server cue belongs to this production's current system. */
@@ -147,24 +150,30 @@ export function verbView(input: VerbInputs): VerbView {
           : null
       : folder.takeBlocked;
   const heldStarted = !!folder && folder.stepped;
-  /** A folder is never previewed: SPACE takes it, or takes it off. */
-  const folderSpace = spaceAction(input.spaceMode, { live: folderUp, previewed: true });
+  /** A folder goes to PREVIEW first in 'preview-then-take' mode, as a cue does (issue #3381). */
+  const folderSpace = spaceAction(input.spaceMode, { live: folderUp, previewed: !!folder?.staged });
   /** A folder with a server cue in it waits while the Bridge says the server is not there; a
    *  One-by-one folder's step asks it of the cue it takes. */
   const folderCanTake = !!step || !folder?.serverMembers || !serverDown;
 
   let take: TakeButton;
   if (folder && step) {
-    const words = stepFace(step, folder.name, folder.labelOf, folder.stepped || folder.up);
-    const space: SpaceAction = words.tone === 'off' ? 'take-off' : words.tone === 'still' ? 'preview' : 'take';
-    const blocked = step.kind === 'take' ? !folderCanTake || !!folderBlocked : step.kind === 'none';
     const next = step.kind === 'take' ? { cue: step.cueId, label: folder.labelOf(step.cueId) } : null;
-    take = { space, disabled: blocked, title: step.kind === 'take' ? (folderBlocked ?? words.title) : words.title, step: { ...words, next } };
+    if (step.kind === 'take' && folderSpace === 'preview') {
+      // Not on PREVIEW yet in 'preview-then-take' mode: the press shows the step's cue there first.
+      take = { space: 'preview', disabled: !folderCanTake, title: SPACE_FACES.preview.title, step: { text: SPACE_FACES.preview.text, title: SPACE_FACES.preview.title, tone: 'take', next } };
+    } else {
+      const words = stepFace(step, folder.name, folder.labelOf, folder.stepped || folder.up);
+      const space: SpaceAction = words.tone === 'off' ? 'take-off' : words.tone === 'still' ? 'preview' : 'take';
+      const blocked = step.kind === 'take' ? !folderCanTake || !!folderBlocked : step.kind === 'none';
+      take = { space, disabled: blocked, title: step.kind === 'take' ? (folderBlocked ?? words.title) : words.title, step: { ...words, next } };
+    }
   } else if (folder) {
     take = {
       space: folderSpace,
-      disabled: folderSpace === 'take-off' ? false : !folderCanTake || !!folderBlocked,
-      title: folderSpace === 'take-off' ? `Take all of ${folder.name} off` : (folderBlocked ?? `Take ${folder.name}`),
+      // PREVIEW airs nothing, so only a server that cannot be reached holds it, as it holds a cue's.
+      disabled: folderSpace === 'take-off' ? false : folderSpace === 'preview' ? !folderCanTake : !folderCanTake || !!folderBlocked,
+      title: folderSpace === 'take-off' ? `Take all of ${folder.name} off` : folderSpace === 'preview' ? `Show ${folder.name} on PREVIEW` : (folderBlocked ?? `Take ${folder.name}`),
     };
   } else {
     const blocked = input.takeBlocked;
