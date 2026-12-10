@@ -108,6 +108,16 @@ test('R2: a switch is refused while a send is pending, air is unread, or a link 
   assert.match(switchRefusal({ sending: true, airRead: false, linksRead: false, links: [{ name: 'Desk', position: 'program' }] }), /still being sent/);
 });
 
+test('R2: a production no longer published can be left once nothing is pending', () => {
+  // Deleted or swept while the dock was open: its air and Presence cannot be read any more, and
+  // nothing can be sent through it, so they do not hold the operator in it.
+  const gone = { sending: false, airRead: false, linksRead: false, links: [{ name: 'Desk', position: 'program' }], unlisted: true };
+  assert.equal(switchRefusal(gone), null);
+  assert.equal(switchRefusal({ ...FREE, links: [{ name: 'Desk', position: 'program' }], unlisted: true }), null);
+  assert.match(switchRefusal({ ...gone, sending: true }), /still being sent/);
+  assert.match(switchRefusal({ ...gone, unlisted: false }), /has not been read/);
+});
+
 test('R2: the question names both productions and what stays on in the one left', () => {
   assert.equal(switchQuestion('Friday', 'Monday', 0), 'Leave Friday and open Monday? Nothing is on air in it. Nothing is sent to either.');
   assert.match(switchQuestion('Friday', 'Monday', 1), /1 graphic stays on in it\./);

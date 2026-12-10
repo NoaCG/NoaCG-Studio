@@ -366,12 +366,14 @@ type SwitchStep = { step: 'list' } | { step: 'refused'; why: string } | { step: 
 function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId: string }) {
   const [at, setAt] = useState<SwitchStep | null>(null);
   const begin = () => {
+    // Every press reads the list again: it is what is offered, and whether this production is still
+    // published (one that is not can be left without reading its air).
+    switcher.refresh();
     const why = switcher.refusal();
     if (why) {
       setAt({ step: 'refused', why });
       return;
     }
-    switcher.refresh();
     setAt({ step: 'list' });
   };
   const others = switcher.choices?.filter((c) => c.id !== currentId) ?? null;

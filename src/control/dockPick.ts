@@ -145,16 +145,21 @@ export interface SwitchFacts {
   /** Presence is joined, so the links below are what reports now. Unpublished: true. */
   linksRead: boolean;
   links: readonly ReportingLink[];
+  /** The account's published productions, as last read, no longer hold this one (deleted or swept
+   *  while the dock was open). Nothing can be sent through it, so its air and links need no reading
+   *  to leave it. Absent or false while it is listed or the list was not read. */
+  unlisted?: boolean;
 }
 
 /**
  * Why the dock may not switch away from its production now, or null (R2): a send pending or not
  * confirmed, air not read since load or reconnect, or a link reporting Program or an unknown
  * position. A link that reports Preview or hidden does not block, and neither does a link that is
- * not reporting at all.
+ * not reporting at all. A production no longer published can always be left once nothing is pending.
  */
 export function switchRefusal(f: SwitchFacts): string | null {
   if (f.sending) return 'A command is still being sent or is not confirmed. Wait for it, or press Stop sending.';
+  if (f.unlisted) return null;
   if (!f.airRead) return 'What is on air has not been read since the dock opened or reconnected. Wait a moment.';
   if (!f.linksRead) return 'The links cannot be heard right now, so where OBS has them is not known.';
   const program = f.links.find((l) => l.position === 'program');

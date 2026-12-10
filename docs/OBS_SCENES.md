@@ -69,7 +69,8 @@ every production, so OBS needs one dock, set up once.
 - **Switch production** under the header changes it. It is refused, with the reason, while a command
   is still being sent or is not confirmed, while the dock has not read what is on air since it opened
   or reconnected, or while a link of the production reports Program, or reports no OBS position (the
-  whole production's link never reports one). Otherwise pick the other production, and one question
+  whole production's link never reports one). A production that is no longer published can always
+  be left once nothing is being sent. Otherwise pick the other production, and one question
   names both and how many graphics stay on in the one you leave. Switching sends nothing to either
   production: what is on air stays on air. The dock lets go of the Stream Deck panel of the one you
   leave before it opens the next, and the production page takes the panel back by itself.

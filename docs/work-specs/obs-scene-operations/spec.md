@@ -787,6 +787,10 @@ Readings, departures and limits:
 - The resolution runs when the dock opens and at a switch. Once a pick is open, a fresh list (the
   one Switch production reads) closes nothing: a pick unpublished or revoked while its dock is open
   shows on the next open, and until then the page reads it as the production page does.
+- A production that the account's published list no longer holds (deleted on another device, or
+  swept, while the dock was open) can be left once nothing is pending: its air and Presence cannot
+  be read any more, and nothing can be sent through it, so refusing would only hold the operator in
+  it until a reload. Every press of Switch production reads the list again, so the next press knows.
 - A list that could not be read (OBS started before the network) is read again every 5 s and when
   the browser comes back online, so a stored pick opens with no press inside OBS.
 - Ready still reads published scenes only at the resolve and at this page's own publish (phase 3
@@ -797,8 +801,9 @@ Readings, departures and limits:
 Checks:
 
 - Node: `scripts/dock-pick.test.mjs` (the pick per account, another account, deleted, unpublished,
-  revoked, unreadable teams, the links, every refusal and its order, the question). Each rule was
-  broken on purpose (14 mutations) and the test failed every time.
+  revoked, unreadable teams, the links, every refusal and its order, a production no longer
+  published, the question). Each rule was broken on purpose (16 mutations) and the test failed
+  every time.
 - Offline browser: `e2e/live-dock-layout.spec.ts` "AC-9" over the harness: refused with the reason,
   the list without this production, the question with what stays on, a refusal read again at the
   confirm, the switch, every control inside the 300 px column, and "No links reporting" in place of

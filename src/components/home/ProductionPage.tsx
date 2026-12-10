@@ -5126,6 +5126,7 @@ export default function ProductionPage({ id, sub, dock = false, dockSwitch }: { 
       airRead: !hostedSlug || (liveRecovered && follow?.status === 'SUBSCRIBED' && !offline && !resolveWaiting),
       linksRead: !hostedSlug || livePresence.status === 'joined',
       links: dockLinks,
+      unlisted: !!dockSwitch?.choices && !dockSwitch.choices.some((c) => c.id === id),
     });
     const switcher: DockSwitcher | undefined = dockSwitch && {
       choices: dockSwitch.choices,

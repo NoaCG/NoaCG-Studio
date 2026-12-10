@@ -654,6 +654,11 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
       await switchRow.getByTestId('dock-switch-open').click();
       return switchRow.getAttribute('data-step');
     };
+    /** The same, with the refusal's words, for a wait on a switch being allowed. */
+    const switchOutcome = async () => {
+      const step = await trySwitch();
+      return step === 'refused' ? `refused: ${await switchRow.getByTestId('dock-switch-refused').innerText()}` : step;
+    };
 
     // A PENDING SEND: the dock's own Out on A's Desk cue, its send held. A switch is refused.
     await dock.getByTestId('dock-scene').filter({ hasText: 'Desk' }).getByTestId('dock-scene-head').click();
@@ -687,7 +692,7 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     await expect(switchRow.getByTestId('dock-switch-refused')).toContainText(/has not been read|cannot be heard/);
     cut = false;
     await obs.setOffline(false);
-    await expect.poll(trySwitch, { timeout: 90_000, intervals: [2_000], message: 'allowed once air and Presence are back' }).toBe('list');
+    await expect.poll(switchOutcome, { timeout: 90_000, intervals: [2_000], message: 'allowed once air and Presence are back' }).toBe('list');
 
     // A SCENE LINK at an unknown position, then on Program: each refuses; hidden, it does not.
     const desk = await sceneLink(browser, slugA.output, a.desk);
@@ -702,7 +707,7 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     await obsEvent(desk, 'obsSourceActiveChanged', { active: false });
     await obsEvent(desk, 'obsSourceVisibleChanged', { visible: false });
     await expect(dock.locator(`[data-scene="${a.desk}"]`)).toHaveAttribute('data-mark', 'none', { timeout: 45_000 });
-    await expect.poll(trySwitch, { timeout: 45_000, intervals: [1_000] }).toBe('list');
+    await expect.poll(switchOutcome, { timeout: 45_000, intervals: [1_000] }).toBe('list');
 
     // A COMPANION DECK paired on A's production page, which answers it; the dock takes it with Use here.
     // Last before the switch, so no cut above outlives the dock's lease.
@@ -815,7 +820,7 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     // While open, it stays open: the switch row's fresh list (without B) closes nothing. A pick is
     // resolved when the dock opens and at a switch only.
     const fresh = dock.waitForResponse((r) => r.url().includes('/rest/v1/control_shows') && r.url().includes('team_id') && !r.url().includes('id=eq.'), { timeout: 60_000 });
-    await expect.poll(trySwitch, { timeout: 45_000, intervals: [1_000] }).toBe('list');
+    await expect.poll(switchOutcome, { timeout: 45_000, intervals: [1_000] }).toBe('list');
     expect(((await (await fresh).json()) as { id: string }[]).map((r) => r.id), 'the fresh list has no B').not.toContain(b.id);
     await expect(switchRow.locator(`[data-testid="dock-switch-choice"][data-id="${a.id}"]`)).toBeVisible({ timeout: 30_000 });
     // The fresh list has been drawn by now; a page closed by it would be gone within this beat.
