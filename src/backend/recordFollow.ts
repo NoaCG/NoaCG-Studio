@@ -5,7 +5,7 @@
 // through `io`, so both run in Node.
 
 /** How often the page asks: the team poll's interval (teamProductions.ts `POLL_MS`). */
-export const FOLLOW_EVERY_MS = 15_000;
+const FOLLOW_EVERY_MS = 15_000;
 /** A read or a catch-up that has not answered by then counts as failed, so a stalled request never
  *  stops the follow. */
 const ANSWER_MS = 20_000;
