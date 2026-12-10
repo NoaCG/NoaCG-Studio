@@ -16,6 +16,7 @@ import type { PanelAnswerState } from '../control/PanelControl';
 import LiveDock from './LiveDock';
 import { obsScenesOf } from '../../model/obsScenes';
 import { sceneReadyViews, sendSceneReady } from '../../control/sceneReady';
+import { switchQuestion } from '../../control/dockPick';
 import '../../styles/index.css';
 
 const PANEL: PanelAnswerState = {
@@ -58,6 +59,15 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
     });
   const sent: string[] = [];
   let failNext = false;
+  /** The permanent link's switch (AC-9): the refusal the page would give, the list, and where the
+   *  dock asked to go. */
+  let refusal: string | null = null;
+  let noLinks = false;
+  const switchedTo: string[] = [];
+  const choices = [
+    { id: show.id, name: show.name, teamId: null, owner: 'Personal' },
+    { id: 'p2', name: 'Morning Show', teamId: 't1', owner: 'Studio team' },
+  ];
   const render = () =>
     flushSync(() =>
       root.render(
@@ -116,6 +126,18 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
           }}
           deadlineValue={() => null}
           writeDeadline={() => {}}
+          noLinks={noLinks}
+          switcher={{
+            choices,
+            refresh: () => {},
+            refusal: () => refusal,
+            question: (to) => switchQuestion(show.name, to.name, onAir.size),
+            confirm: (to) => {
+              if (refusal) return refusal;
+              switchedTo.push(to.id);
+              return null;
+            },
+          }}
         />,
       ),
     );
@@ -138,6 +160,17 @@ export function mountLiveDock(el: HTMLElement, show: Show, scenes: readonly { id
       move(cueId);
       render();
     },
+    /** Why a switch is refused from now on (null: allowed), read at the press and at the confirm. */
+    refuseSwitch(why: string | null) {
+      refusal = why;
+    },
+    /** No link of the production reports. */
+    noLinks(on: boolean) {
+      noLinks = on;
+      render();
+    },
+    /** The productions the dock switched to. */
+    switchedTo: () => [...switchedTo],
     /** The commands Ready sent, in order. */
     sent: () => [...sent],
     /** The next command Ready sends is refused. */

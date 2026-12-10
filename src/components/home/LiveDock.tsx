@@ -13,6 +13,7 @@ import { instanceWords, seenWords } from '../../control/multiview';
 import { dockRow, type DockAction, type DockPresses } from '../../control/dockPress';
 import { panelChip, panelTone, type PanelAnswerState } from '../control/PanelControl';
 import { clockText } from '../../control/serverState';
+import { NO_LINKS, type DockChoice } from '../../control/dockPick';
 import { OwnReaderLine, SourceLine, type CurrentMatchControl, type OwnSheetReader } from './SourcesLine';
 import './LiveDock.css';
 
@@ -46,6 +47,8 @@ export default function LiveDock({
   onReady,
   deadlineValue,
   writeDeadline,
+  noLinks = false,
+  switcher,
 }: {
   show: Show;
   setShows: (shows: Show[]) => void;
@@ -85,6 +88,11 @@ export default function LiveDock({
   onPress: (cueId: string, action: DockAction) => void;
   deadlineValue: (path: string) => unknown;
   writeDeadline: (path: string, value: string) => void;
+  /** No link of the production reports (obs-scene-operations AC-9): the dock says so, and nothing
+   *  about what OBS shows. */
+  noLinks?: boolean;
+  /** The permanent dock link's switch (AC-9), only on bare `#/dock`. */
+  switcher?: DockSwitcher;
 }) {
   // AC-1, #3367: OBS's browser dock shows no `title` tooltip, so a shortened name is drawn whole by
   // the dock itself, over what is below it, on hover and keyboard focus.
@@ -174,7 +182,7 @@ export default function LiveDock({
     });
   });
   return (
-    <div className="live-dock" ref={rootRef} data-testid="live-dock">
+    <div className="live-dock" ref={rootRef} data-testid="live-dock" data-here={here}>
       <header className="live-dock-head">
         {/* What it controls (AC-1): the name, shortened with the whole of it shown on hover and
             focus, and whose it is, and whether it is published. */}
@@ -221,10 +229,15 @@ export default function LiveDock({
           )
         )}
       </header>
+      {switcher && <SwitchRow switcher={switcher} currentId={show.id} />}
       <div className="live-dock-dim live-dock-selected" title="What Companion's Select, Take and Next keys act on" data-testid="dock-selected">
         Selected: {selected ?? 'nothing'}
       </div>
-      {health && (
+      {noLinks ? (
+        <div className="live-dock-health live-dock-tone--idle" data-testid="dock-no-links">
+          {NO_LINKS}
+        </div>
+      ) : health && (
         <div className={`live-dock-health live-dock-tone--${health.tone}`} title={health.title} data-testid="dock-health" data-tone={health.tone}>
           <span aria-hidden="true">{TONE_DOT[health.tone]}</span> {health.words}
         </div>
@@ -242,7 +255,7 @@ export default function LiveDock({
       )}
       {layout && (
         <section className="live-dock-section live-dock-scenes" data-testid="dock-scenes">
-          {layout.positionUnknown && (
+          {layout.positionUnknown && !noLinks && (
             <div className="live-dock-dim live-dock-unknown" data-testid="dock-obs-unknown" title="No scene link has reported where OBS has it. Cut to a scene once.">
               OBS position unknown
             </div>
@@ -318,6 +331,101 @@ export default function LiveDock({
         </p>
       )}
     </div>
+  );
+}
+
+/** The permanent dock link's switch, as the page offers it (obs-scene-operations AC-9, R2). */
+export interface DockSwitcher {
+  /** The account's published productions, each with whose it is; null while they are read. */
+  choices: readonly (DockChoice & { owner: string })[] | null;
+  /** Read the list again. */
+  refresh: () => void;
+  /** Why a switch is refused now, or null. */
+  refusal: () => string | null;
+  /** The one question a switch to `to` asks. */
+  question: (to: DockChoice) => string;
+  /** Switch to `to`, the conditions read again first: why it was refused, or null once it starts. */
+  confirm: (to: DockChoice) => string | null;
+}
+
+/** What bare `#/dock` hands the production page: its list and the switch itself, which the page calls
+ *  only once it has judged the switch allowed. */
+export interface DockSwitchHost {
+  choices: DockSwitcher['choices'];
+  refresh: () => void;
+  go: (to: DockChoice) => void;
+  /** The open production's record is gone from this account (deleted, or its team left): the host
+   *  reads the list again and names the lost pick with the list. */
+  lost: (id: string) => void;
+}
+
+type SwitchStep = { step: 'list' } | { step: 'refused'; why: string } | { step: 'ask'; to: DockChoice; words: string };
+
+/**
+ * Switch production (AC-9): refused with the reason in the cases of R2; otherwise the list, then one
+ * question naming both productions. A switch sends nothing; the page ends this production's session
+ * and lets its panel lease go before the next one starts.
+ */
+function SwitchRow({ switcher, currentId }: { switcher: DockSwitcher; currentId: string }) {
+  const [at, setAt] = useState<SwitchStep | null>(null);
+  const begin = () => {
+    // Every press reads the list again: it is what is offered, and whether this production is still
+    // published (one that is not can be left without reading its air).
+    switcher.refresh();
+    const why = switcher.refusal();
+    if (why) {
+      setAt({ step: 'refused', why });
+      return;
+    }
+    setAt({ step: 'list' });
+  };
+  const others = switcher.choices?.filter((c) => c.id !== currentId) ?? null;
+  return (
+    <section className="live-dock-switch" data-testid="dock-switch" data-step={at?.step ?? 'closed'}>
+      <div className="live-dock-row">
+        <button type="button" onClick={at ? () => setAt(null) : begin} aria-expanded={!!at} data-testid="dock-switch-open">
+          {at ? 'Cancel' : 'Switch production'}
+        </button>
+      </div>
+      {at?.step === 'refused' && (
+        <p className="live-dock-note status-warn" data-testid="dock-switch-refused">
+          Cannot switch now. {at.why}
+        </p>
+      )}
+      {at?.step === 'list' &&
+        (others === null ? (
+          <p className="live-dock-note hint" data-testid="dock-switch-reading">Reading your productions…</p>
+        ) : others.length === 0 ? (
+          <p className="live-dock-note hint" data-testid="dock-switch-empty">No other published production.</p>
+        ) : (
+          <div className="live-dock-switch-list">
+            {others.map((c) => (
+              <button type="button" key={c.id} onClick={() => setAt({ step: 'ask', to: c, words: switcher.question(c) })} data-testid="dock-switch-choice" data-id={c.id}>
+                <span className="live-dock-switch-name">{c.name}</span>
+                <span className="live-dock-owner">{c.owner}</span>
+              </button>
+            ))}
+          </div>
+        ))}
+      {at?.step === 'ask' && (
+        <div className="live-dock-switch-ask">
+          <p className="live-dock-note" data-testid="dock-switch-question">{at.words}</p>
+          <div className="live-dock-row">
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                const why = switcher.confirm(at.to);
+                if (why) setAt({ step: 'refused', why });
+              }}
+              data-testid="dock-switch-confirm"
+            >
+              Switch
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

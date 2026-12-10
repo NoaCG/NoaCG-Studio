@@ -665,7 +665,7 @@ test('OBS scenes: the Live dock at 300 px shows a picked scene with Take and Out
   await expect(page.getByTestId('live-dock')).toHaveCount(0);
   await page.getByTestId('production-setup').click();
   await page.getByTestId('setup-playout-settings').click();
-  await expect(page.getByTestId('settings-obs-dock-link')).toHaveText(new RegExp(`#/dock/${id}$`));
+  await expect(page.getByTestId('settings-obs-dock-link')).toHaveText(/\/app#\/dock$/);
 });
 
 test('OBS scenes: the multiview takes PROGRAM\'s place once a folder is a scene, one card per scene and a Program card for the rest (obs-scene-operations AC-5)', async ({ page }) => {

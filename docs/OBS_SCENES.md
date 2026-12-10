@@ -28,7 +28,7 @@ does with a browser source is measured in `docs/OBS_ON_A_REAL_HOST.md`.
 
 1. Publish the production. The links exist from the first publish.
 2. Open the Playout panel: each scene row has **Copy link**, the **Live dock** row copies the
-   dock's address, and the **Multiview** row opens or copies the multiview tab. **Playout settings** lists every scene with its graphics and its link, **Copy all
+   dock's permanent address (the same for every production, below), and the **Multiview** row opens or copies the multiview tab. **Playout settings** lists every scene with its graphics and its link, **Copy all
    links** copies every link with its scene name, and **Whole production** has the link and the
    template file for every graphic in one source (for another playout system, or a production
    without scenes). Once a scene exists, the panel's Browser source row is not shown; with OBS
@@ -55,7 +55,30 @@ you can build the OBS scenes first and publish afterwards.
 ## The Live dock
 
 The Live dock is the production in a narrow column for OBS: **Docks**, **Custom Browser Docks**,
-with the address from the panel's Live dock row.
+with the address from the panel's Live dock row. That address ends in `#/dock` and is the same for
+every production, so OBS needs one dock, set up once.
+
+- **Which production it controls.** Signed out, the dock asks you to sign in. Signed in, it lists
+  the account's published productions, your own and your teams'; pick one. A production that is not
+  published is not listed, since the dock controls a production through its published output.
+- The pick is kept in OBS's own browser profile, for that account, and is still there after OBS
+  restarts. Nothing else changes it: not another page, another account signed in to the same OBS,
+  or another computer. Each account on that OBS keeps its own pick.
+- If the picked production was deleted, unpublished, or you are no longer in its team, the dock says
+  which and shows the list again. Nothing is sent. A production deleted, or a team left, while its
+  dock is open does the same as soon as the dock hears of it.
+- **Switch production** under the header changes it. It is refused, with the reason, while a command
+  is still being sent or is not confirmed, while the dock has not read what is on air since it opened
+  or reconnected, or while a link of the production reports Program, or reports no OBS position (the
+  whole production's link never reports one). A production that is no longer published can always
+  be left once nothing is being sent. Otherwise pick the other production, and one question
+  names both and how many graphics stay on in the one you leave. Switching sends nothing to either
+  production: what is on air stays on air. The dock lets go of the Stream Deck panel of the one you
+  leave before it opens the next, and the production page takes the panel back by itself.
+- With no link of the production loaded anywhere, the dock says "No links reporting for this
+  production" and nothing about what OBS shows.
+- An address ending in `#/dock/<production id>` still opens that production's dock, and changes no
+  pick.
 
 - The header names the production, whose it is (its team, or Personal) and "Not published" until it
   is. A long name is shortened; point at it, or Tab to it, and the dock shows the whole name under it.

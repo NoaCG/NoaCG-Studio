@@ -124,3 +124,10 @@
 .live-dock-not-ready { font-weight: 600; }
 /* A shared collection's lines (AC-7): history in words, wrapped, since OBS docks show no tooltips. */
 .live-dock-shared { display: flex; flex-direction: column; gap: 2px; padding-left: 4px; font-size: 11px; white-space: normal; overflow-wrap: anywhere; }
+/* The permanent dock link's switch (obs-scene-operations AC-9): under the header, opened only by its
+   own press, so nothing else moves until the operator asks. */
+.live-dock-switch { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.live-dock-switch-list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.live-dock-switch-list button { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; min-width: 0; }
+.live-dock-switch-name { max-width: 100%; overflow-wrap: anywhere; font-weight: 600; }
+.live-dock-switch-ask .live-dock-note { overflow-wrap: anywhere; }

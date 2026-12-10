@@ -2,6 +2,7 @@
 // covers: src/model/{outputSetup,shows,cueClipboard}.ts, src/backend/auth.ts
 // covers: src/components/{DefaultOutputPreference,SettingsDialog,PlayoutSettingsDialog}.tsx, src/components/control/PrepareForLive.tsx
 // covers: src/components/home/{RundownColors,ProductionPage,ProductionShell,ProductionLinks,PlayoutPanel,PlayoutStatusControl,ProductionSetupMenu,ServerCueEditor,CueRundown,sections/ProductionsSection}.tsx
+// covers: src/components/home/DockHome.tsx, src/control/dockPick.ts
 // covers: src/components/home/CueEditor.tsx
 // covers: src/control/{playoutStatus,livePath,hostedControl,prepareBridge,prepareLive}.ts, src/output/main.ts, src/packs/graphicsPack.ts
 // covers: e2e/_publish.ts
@@ -28,7 +29,7 @@ const A='11111111-1111-4111-8111-111111111111';
 const KEY='noacg_output_default_v1';
 const choice=(profile:string,caspar=false)=>({v:1,destinations:[{id:'browser',profile},...(caspar?[{id:'casparcg',profile:'casparcg'}]:[])]});
 const token=(id:string)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:id,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url'),Buffer.from('fixture-signature').toString('base64url')].join('.');
-type Backend = { defaults: Record<string,unknown>; failPublish:boolean; failDefault:boolean; published: Record<string,{id:string;slug:string;outputSlug:string;joinSlug:null;presenterSlug:null;output?:{ver?:unknown}}>; writes: number; preferences: string[] };
+type Backend = { defaults: Record<string,unknown>; failPublish:boolean; failDefault:boolean; published: Record<string,{id:string;slug:string;outputSlug:string;joinSlug:null;presenterSlug:null;output?:{ver?:unknown}}>; writes: number; preferences: string[]; failList?: number };
 function backend():Backend { return {defaults:{},failPublish:false,failDefault:false,published:{},writes:0,preferences:[]}; }
 async function account(page:Page,state:Backend) {
   // Network-owned fake Auth/PostgREST. Uses the real auth seam and real publish serializer;
@@ -56,6 +57,9 @@ async function account(page:Page,state:Backend) {
       }
       if(method==='GET') {
         const row=state.published[id]; const select=url.searchParams.get('select')??'';
+        // The permanent dock's list (obs-scene-operations AC-9): every published production of the account.
+        if(!id && select.replace(/\s/g,'')==='id,title,team_id'&&state.failList){ state.failList--; return answer({message:'List refused for test',code:'test'},503); }
+        if(!id && select.replace(/\s/g,'')==='id,title,team_id')return answer(Object.values(state.published).map(p=>({id:p.id,title:(p as {title?:string}).title??'',team_id:null})));
         if(select.startsWith('ver:'))return answer(row?[{ver:row.output?.ver}]:[]);
         const result=row??null;
         return answer(req.headers().accept?.includes('vnd.pgrst.object')?result:result?[result]:[]);
@@ -598,7 +602,8 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await expect.poll(clipboard).toBe(`${base}&scene=${desk}`);
   await expect(row.getByTestId('obs-scene-copy')).toHaveText('Copied');
   await panel.getByTestId('obs-dock-copy').click();
-  const dock=`${origin}/app#/dock/${id}`;
+  // The permanent dock link (obs-scene-operations AC-9): one for every production.
+  const dock=`${origin}/app#/dock`;
   await expect.poll(clipboard).toBe(dock);
   // The multiview's row copies its address and opens it in a tab of its own.
   const multiview=`${origin}/app#/multiview/${id}`;
@@ -648,8 +653,27 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await downloads(panel.getByTestId('download-output-embed'));
   await page.keyboard.press('Escape');
 
-  // The dock link opens the dock of this production.
+  // The permanent dock link (obs-scene-operations AC-9): signed in with no pick, the account's
+  // published productions; the pick opens the dock, and a reload opens it again with no list. The
+  // configured walk is e2e/configured/panel-lease.spec.ts. A link naming the production still opens it.
   await page.goto(dock);
+  const choice=page.locator(`[data-testid="dock-home-choice"][data-id="${id}"]`);
+  await expect(choice).toContainText('Output proof');
+  await expect(choice).toContainText('Personal');
+  await expect(page.getByTestId('dock-home-why')).toHaveText(/^Only published productions are listed/);
+  await choice.click();
+  await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
+  await expect(page.getByTestId('dock-switch')).toBeVisible();
+  // Reopened while the list cannot be read (OBS before the network): it says so, then reads again by
+  // itself and opens the pick with no press.
+  b.failList=Infinity;
+  await page.reload();
+  await expect(page.getByTestId('dock-home-list-failed')).toBeVisible({ timeout: 15_000 });
+  b.failList=0;
+  await expect(page.getByTestId('dock-title')).toHaveText('Output proof', { timeout: 15_000 });
+  await expect(page.getByTestId('dock-home-list')).toHaveCount(0);
+  await page.goto(`${dock}/${id}`);
   await expect(page.getByTestId('live-dock')).toBeVisible();
   await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
+  await expect(page.getByTestId('dock-switch')).toHaveCount(0);
 });
