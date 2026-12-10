@@ -250,9 +250,11 @@ const Multiview = forwardRef<
       const gap = parseFloat(css.columnGap) || 0;
       const min = parseFloat(css.getPropertyValue('--mv-min')) || 132;
       const cap = parseFloat(css.maxHeight);
-      // No cap (the tab): what the window leaves under the grid's top, less the page's own padding.
+      // No cap (the tab): what the window leaves under the grid's top in the page (wherever it is
+      // scrolled to), less the page's own padding.
       const body = el.closest('main');
-      const height = Number.isFinite(cap) ? cap : window.innerHeight - el.getBoundingClientRect().top - (body ? parseFloat(getComputedStyle(body).paddingBottom) || 0 : 0);
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      const height = Number.isFinite(cap) ? cap : window.innerHeight - top - (body ? parseFloat(getComputedStyle(body).paddingBottom) || 0 : 0);
       const head = el.querySelector<HTMLElement>('.pd-mv-head');
       const card = head?.parentElement;
       const line = head?.offsetHeight ?? 16;
