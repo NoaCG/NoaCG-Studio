@@ -137,7 +137,7 @@ function AccountDock({ account }: { account: string }) {
   // (the switch row's) never closes the page under the operator.
   const [opened, setOpened] = useState<string | null>(null);
   const resolvedOpen = resolution.kind === 'open' ? resolution.id : null;
-  const openId = resolvedOpen ?? (opened === "never" ? opened : null);
+  const openId = resolvedOpen ?? (pick && opened === pick.id ? pick.id : null);
   useEffect(() => {
     if (resolvedOpen) setOpened(resolvedOpen);
   }, [resolvedOpen]);
