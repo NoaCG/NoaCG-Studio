@@ -217,13 +217,6 @@ function handedOn(slug: string): HandedOn | null {
   }
 }
 
-/**
- * ANSWER THE PANEL ON THIS PAGE (docs/work-specs/panel-ownership-lease/spec.md). Takes the
- * production's panel lease, when it is free or already this tab's, or moves it here (`move`, "Use
- * here"); keeps it with a renewal on every beat; listens for presses stamped with its claim, runs
- * each through `run` - the page's own dispatcher - after the page-side checks, and publishes what
- * the keys draw from. Held by another live page and not moved, it takes nothing and says who.
- */
 /** Releases sent and not yet answered, from every page of this document. */
 const releasing = new Set<Promise<void>>();
 
@@ -237,6 +230,13 @@ export function panelReleasesSettled(maxMs: number): Promise<void> {
   return Promise.race([Promise.all([...releasing]).then(() => {}), new Promise<void>((done) => setTimeout(done, maxMs))]);
 }
 
+/**
+ * ANSWER THE PANEL ON THIS PAGE (docs/work-specs/panel-ownership-lease/spec.md). Takes the
+ * production's panel lease, when it is free or already this tab's, or moves it here (`move`, "Use
+ * here"); keeps it with a renewal on every beat; listens for presses stamped with its claim, runs
+ * each through `run` - the page's own dispatcher - after the page-side checks, and publishes what
+ * the keys draw from. Held by another live page and not moved, it takes nothing and says who.
+ */
 export function answerPanel(opts: {
   slug: string;
   where: 'production' | 'control';

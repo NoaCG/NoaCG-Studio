@@ -14,6 +14,8 @@ import './LiveDock.css';
 
 /** How long a switch waits for the old production's lease release to be answered. */
 const RELEASE_WAIT_MS = 3000;
+/** How often a failed read of the list is tried again. */
+const LIST_RETRY_MS = 5000;
 
 /**
  * THE PERMANENT DOCK LINK, bare `#/dock` (docs/work-specs/obs-scene-operations/spec.md AC-9): the
@@ -31,13 +33,7 @@ export default function DockHome() {
       </Frame>
     );
   }
-  if (status !== 'signed-in' || !user?.id) {
-    return (
-      <Frame>
-        <p className="hint" data-testid="dock-home-opening">Opening…</p>
-      </Frame>
-    );
-  }
+  if (status !== 'signed-in' || !user?.id) return <Opening />;
   // One per account: another account on this profile starts from its own pick, and the page of the
   // account before ends with its session.
   return <AccountDock key={user.id} account={user.id} />;
@@ -48,6 +44,14 @@ function Frame({ children }: { children: React.ReactNode }) {
     <div className="live-dock" data-testid="dock-home">
       {children}
     </div>
+  );
+}
+
+function Opening() {
+  return (
+    <Frame>
+      <p className="hint" data-testid="dock-home-opening">Opening…</p>
+    </Frame>
   );
 }
 
@@ -89,6 +93,17 @@ function AccountDock({ account }: { account: string }) {
     });
   }, []);
   useEffect(refresh, [refresh]);
+  // A dock opened before the network is up (OBS at boot) reads again by itself, so a stored pick
+  // opens without a press inside OBS.
+  useEffect(() => {
+    if (!listFailed) return;
+    const timer = setInterval(refresh, LIST_RETRY_MS);
+    window.addEventListener('online', refresh);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('online', refresh);
+    };
+  }, [listFailed, refresh]);
 
   const teams = team.loaded ? new Set(team.teams.map((t) => t.id)) : team.loadError ? 'unread' : null;
   /** Whether this account holds the picked production's record, asked once the list says it is not
@@ -117,6 +132,15 @@ function AccountDock({ account }: { account: string }) {
     teams,
     held: (id) => (teamPick ? !!teamHeld : held?.id === id && held.held),
   });
+
+  // A pick resolves when the dock opens and at a switch only: once open, a later read of the list
+  // (the switch row's) never closes the page under the operator.
+  const [opened, setOpened] = useState<string | null>(null);
+  const resolvedOpen = resolution.kind === 'open' ? resolution.id : null;
+  const openId = resolvedOpen ?? (pick && opened === pick.id ? pick.id : null);
+  useEffect(() => {
+    if (resolvedOpen) setOpened(resolvedOpen);
+  }, [resolvedOpen]);
 
   /** A switch under way: the old page is gone, and the next starts once its lease is let go. */
   const [leaving, setLeaving] = useState<DockChoice | null>(null);
@@ -151,23 +175,11 @@ function AccountDock({ account }: { account: string }) {
       </Frame>
     );
   }
-  if (resolution.kind === 'open') {
-    return <ProductionPage key={`dock:${resolution.id}`} id={resolution.id} dock dockSwitch={host} />;
+  if (openId) {
+    return <ProductionPage key={`dock:${openId}`} id={openId} dock dockSwitch={host} />;
   }
-  if (!listed && !listFailed) {
-    return (
-      <Frame>
-        <p className="hint" data-testid="dock-home-opening">Opening…</p>
-      </Frame>
-    );
-  }
-  if (resolution.kind === 'reading' && listed) {
-    return (
-      <Frame>
-        <p className="hint" data-testid="dock-home-opening">Opening…</p>
-      </Frame>
-    );
-  }
+  // The list, or what the pick needs besides it, is still being read.
+  if (listed ? resolution.kind === 'reading' : !listFailed) return <Opening />;
   // No pick, or one that cannot be opened: the list. A pick of it is stored and opens at once; no
   // production was open, so there is nothing to leave.
   return (

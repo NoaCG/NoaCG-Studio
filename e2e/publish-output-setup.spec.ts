@@ -29,7 +29,7 @@ const A='11111111-1111-4111-8111-111111111111';
 const KEY='noacg_output_default_v1';
 const choice=(profile:string,caspar=false)=>({v:1,destinations:[{id:'browser',profile},...(caspar?[{id:'casparcg',profile:'casparcg'}]:[])]});
 const token=(id:string)=>[Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url'),Buffer.from(JSON.stringify({sub:id,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url'),Buffer.from('fixture-signature').toString('base64url')].join('.');
-type Backend = { defaults: Record<string,unknown>; failPublish:boolean; failDefault:boolean; published: Record<string,{id:string;slug:string;outputSlug:string;joinSlug:null;presenterSlug:null;output?:{ver?:unknown}}>; writes: number; preferences: string[] };
+type Backend = { defaults: Record<string,unknown>; failPublish:boolean; failDefault:boolean; published: Record<string,{id:string;slug:string;outputSlug:string;joinSlug:null;presenterSlug:null;output?:{ver?:unknown}}>; writes: number; preferences: string[]; failList?: number };
 function backend():Backend { return {defaults:{},failPublish:false,failDefault:false,published:{},writes:0,preferences:[]}; }
 async function account(page:Page,state:Backend) {
   // Network-owned fake Auth/PostgREST. Uses the real auth seam and real publish serializer;
@@ -58,6 +58,7 @@ async function account(page:Page,state:Backend) {
       if(method==='GET') {
         const row=state.published[id]; const select=url.searchParams.get('select')??'';
         // The permanent dock's list (obs-scene-operations AC-9): every published production of the account.
+        if(!id && select.replace(/\s/g,'')==='id,title,team_id'&&state.failList){ state.failList--; return answer({message:'List refused for test',code:'test'},503); }
         if(!id && select.replace(/\s/g,'')==='id,title,team_id')return answer(Object.values(state.published).map(p=>({id:p.id,title:(p as {title?:string}).title??'',team_id:null})));
         if(select.startsWith('ver:'))return answer(row?[{ver:row.output?.ver}]:[]);
         const result=row??null;
@@ -663,8 +664,13 @@ test('with OBS scenes the panel copies each scene link, the Live dock link and t
   await choice.click();
   await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
   await expect(page.getByTestId('dock-switch')).toBeVisible();
+  // Reopened while the list cannot be read (OBS before the network): it says so, then reads again by
+  // itself and opens the pick with no press.
+  b.failList=Infinity;
   await page.reload();
-  await expect(page.getByTestId('dock-title')).toHaveText('Output proof');
+  await expect(page.getByTestId('dock-home-list-failed')).toBeVisible({ timeout: 15_000 });
+  b.failList=0;
+  await expect(page.getByTestId('dock-title')).toHaveText('Output proof', { timeout: 15_000 });
   await expect(page.getByTestId('dock-home-list')).toHaveCount(0);
   await page.goto(`${dock}/${id}`);
   await expect(page.getByTestId('live-dock')).toBeVisible();

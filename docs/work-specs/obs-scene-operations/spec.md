@@ -784,9 +784,11 @@ Readings, departures and limits:
   production's link, CasparCG, vMix. Only a scene link reports where OBS has it, so with any other
   link loaded the switch is refused until it is closed. A link that is not reporting at all does not
   block. Lost Presence refuses too: the links cannot be read.
-- The resolution runs when the dock opens and when its list is read again (Switch production reads
-  it). A pick unpublished or revoked while its dock is open shows on the next open or switch; until
-  then the page reads it as the production page does.
+- The resolution runs when the dock opens and at a switch. Once a pick is open, a fresh list (the
+  one Switch production reads) closes nothing: a pick unpublished or revoked while its dock is open
+  shows on the next open, and until then the page reads it as the production page does.
+- A list that could not be read (OBS started before the network) is read again every 5 s and when
+  the browser comes back online, so a stored pick opens with no press inside OBS.
 - Ready still reads published scenes only at the resolve and at this page's own publish (phase 3
   note). A switch mounts a fresh page, so the next production's scenes are read at its resolve; the
   reading was not widened.
@@ -801,14 +803,16 @@ Checks:
   the list without this production, the question with what stays on, a refusal read again at the
   confirm, the switch, every control inside the 300 px column, and "No links reporting" in place of
   the health and position lines. `e2e/publish-output-setup.spec.ts` and `e2e/playout-folders.spec.ts`
-  assert the copied permanent link.
+  assert the copied permanent link; the first also walks the bare link over its stand-in backend (the
+  list, the pick, a reopen whose list read fails and then opens the pick by itself).
 - Configured: `e2e/configured/panel-lease.spec.ts`, the fifth test, in a browser profile of its own:
   signed out, the list (own and team, not the unpublished one), a profile restart, "No links
   reporting", refusals for a pending send, lost Presence, a scene link at an unknown position and on
   Program; the switch with its question, no command in either production's log, nothing sent by the
   dock, A's lease release answered before B's page asks anything, and Companion taken back by the
   production page; an account change (the teammate's own list); revoked team access; back to the
-  first account's pick; an unpublish.
+  first account's pick; an unpublish, which leaves the open page open through a fresh list and is
+  named on the next open.
 - Owner checks in real OBS, unverified here: the pick kept over an OBS restart in OBS's own browser
   profile, an account change in the dock, a switch between two productions with the dock open, and a
   Companion handover on that switch.

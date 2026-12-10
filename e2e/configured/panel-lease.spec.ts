@@ -789,6 +789,16 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
 
     // AN UNPUBLISH of the pick: named as such, the list shown with A, and nothing sent.
     await op.evaluate(async (id) => (await __noacgImport('/src/control/hostedControl.ts')).unpublishControlShow(id), b.id);
+    // While open, it stays open: the switch row's fresh list (without B) closes nothing. A pick is
+    // resolved when the dock opens and at a switch only.
+    const fresh = dock.waitForResponse((r) => r.url().includes('/rest/v1/control_shows') && r.url().includes('team_id') && !r.url().includes('id=eq.'), { timeout: 60_000 });
+    await expect.poll(trySwitch, { timeout: 45_000, intervals: [1_000] }).toBe('list');
+    expect(((await (await fresh).json()) as { id: string }[]).map((r) => r.id), 'the fresh list has no B').not.toContain(b.id);
+    await expect(switchRow.locator(`[data-testid="dock-switch-choice"][data-id="${a.id}"]`)).toBeVisible({ timeout: 30_000 });
+    // The fresh list has been drawn by now; a page closed by it would be gone within this beat.
+    await dock.waitForTimeout(2_000);
+    await expect(dock.getByTestId('dock-title')).toHaveText(titleB);
+    await expect(dock.getByTestId('dock-home-gone')).toHaveCount(0);
     await dock.reload();
     await expect(dock.getByTestId('dock-home-gone')).toHaveAttribute('data-why', 'unpublished', { timeout: 45_000 });
     await expect(dock.getByTestId('dock-home-gone')).toHaveText(`${titleB} is not published.`);
