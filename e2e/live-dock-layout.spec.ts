@@ -289,6 +289,13 @@ test('AC-7, AC-8: a shared collection is its own block, first and always shown, 
   const sent = () => dockCall(page, (d) => d.sent());
   const top = () => dock.getByTestId('dock-scene').evaluateAll((els) => els.map((el) => ({ id: el.getAttribute('data-scene'), y: el.getBoundingClientRect().top })).sort((a, b) => a.y - b.y).map((b) => b.id));
   const away = () => page.mouse.move(WIDTH + 40, 10);
+  // #3378: the header counts a scene ready only as its block reads it, at every step below.
+  const header = dock.getByTestId('dock-health');
+  const agrees = async (words: string) => {
+    await expect(header).toHaveText(new RegExp(`${words}$`));
+    const n = await dock.locator('[data-testid="dock-ready"][data-ready="true"]').count();
+    expect(words.startsWith(n === 3 ? 'All 3 scenes ready' : `${n} of 3 ready`), `the header counts the ${n} blocks that read Ready`).toBe(true);
+  };
 
   // Every scene hidden: the shared collection first and open, the others folded; each says what its
   // Ready would do. Promo is on demand and off, so Desk's list is the Take of Score alone.
@@ -300,6 +307,7 @@ test('AC-7, AC-8: a shared collection is its own block, first and always shown, 
   await expect(ready('desk')).toHaveAttribute('data-ready', 'false');
   await expect(block('desk').getByTestId('dock-not-ready')).toHaveText('Not ready');
   await expect(press('desk')).toHaveText('Ready: Take 1');
+  await agrees('0 of 3 ready · Desk: Not ready');
 
   // Two instances of the shared link report, with their history: said, and labelled as history.
   await dockCall(page, (d) => d.report({ sh: { loaded: 2, seen: ['Desk', 'Gameplay'] } }));
@@ -314,11 +322,13 @@ test('AC-7, AC-8: a shared collection is its own block, first and always shown, 
   await dockCall(page, (d) => d.air('c-clock', true));
   await expect(ready('sh')).toHaveAttribute('data-ready', 'true');
   await expect(press('sh')).toHaveCount(0);
+  await agrees('1 of 3 ready · Desk: Not ready');
 
   // A HIDDEN SCENE: one press sends exactly its list, each command once.
   await press('desk').click();
   await expect(ready('desk')).toHaveAttribute('data-ready', 'true');
   expect(await sent()).toEqual(['take Score', 'out Promo']);
+  await agrees('2 of 3 ready · Game: Not ready');
 
   // PROGRAM: the first press asks for the confirm of exactly that list; the second sends it.
   await away();
@@ -331,6 +341,7 @@ test('AC-7, AC-8: a shared collection is its own block, first and always shown, 
   await press('game').click();
   await expect(ready('game')).toHaveAttribute('data-ready', 'true');
   expect(await sent()).toEqual(['take Score', 'out Promo', 'take Bug']);
+  await agrees('All 3 scenes ready');
 
   // A CUT DURING THE CONFIRM: Desk is armed on Program, then OBS cuts it away. The confirm is void
   // and nothing is sent; the new list shows, and on Preview one press sends it.

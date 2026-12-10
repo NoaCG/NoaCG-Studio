@@ -141,7 +141,9 @@ export default function LiveDock({
   const paths = useMemo(() => deadlinePaths(show.graphics, show.bindings, (show.sources ?? []).map((s) => s.id)), [show.graphics, show.bindings, show.sources]);
   /** A production with no countdown start time has no deadline line at all. */
   const countdowns = useMemo(() => hasCountdownStart(show.graphics), [show.graphics]);
-  const health = rows ? sceneHealth(rows) : null;
+  // The scenes whose block reads Not ready (`ReadyLine`), so the line never counts one ready (#3378).
+  const notReady = new Map([...(ready ?? [])].flatMap(([id, view]) => (view.steps.length > 0 || readying.has(id) ? [[id, view.words] as const] : [])));
+  const health = rows ? sceneHealth(rows, notReady) : null;
   // While the operator points at the dock or has keyboard focus in it, a cut moves and folds nothing
   // (AC-3, #3365): the blocks keep the places they were drawn in and only their marks follow OBS.
   // Once both have left, the latest positions show.

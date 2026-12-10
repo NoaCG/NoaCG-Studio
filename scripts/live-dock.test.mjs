@@ -139,6 +139,28 @@ test('K6: one line toned as the worst row', () => {
   assert.equal(sceneHealth([{ name: 'Desk', tone: 'idle', state: 'Not loaded' }]).words, '0 of 1 ready · Desk: Not loaded');
 });
 
+test('K6, #3378: a scene that reads Not ready is never counted ready, whatever its link says', () => {
+  const ok = (id, name) => ({ id, name, tone: 'ok', state: 'Ready, connected' });
+  const rows = [ok('desk', 'Desk'), ok('game', 'Game')];
+  // Every link connected, every scene ready: the line says so.
+  assert.equal(sceneHealth(rows, new Map()).words, 'All 2 scenes ready');
+  // Links connected, Desk's graphics not in its ready look: the line counts it, as the row reads.
+  const one = sceneHealth(rows, new Map([['desk', 'Take 1, Out 1']]));
+  assert.equal(one.tone, 'warn');
+  assert.equal(one.words, '1 of 2 ready · Desk: Not ready');
+  assert.deepEqual(one.title.split('\n'), ['Desk: Not ready (Take 1, Out 1)', 'Game: Ready, connected']);
+  // While its Ready is sending the row still reads Not ready, with no list: so does the line.
+  const sending = sceneHealth(rows, new Map([['game', '']]));
+  assert.equal(sending.words, '1 of 2 ready · Game: Not ready');
+  assert.equal(sending.title.split('\n')[1], 'Game: Not ready');
+  assert.equal(sceneHealth(rows, new Map([['desk', 'Take 1'], ['game', 'Take 2']])).words, '0 of 2 ready · Desk: Not ready');
+  // A link problem is worse than Not ready and is named first; a scene with both says both.
+  const both = sceneHealth([ok('desk', 'Desk'), { id: 'game', name: 'Game', tone: 'bad', state: 'Not answering (40 s)' }], new Map([['desk', 'Take 1'], ['game', 'Take 1']]));
+  assert.equal(both.tone, 'bad');
+  assert.equal(both.words, '0 of 2 ready · Game: Not answering (40 s) · Not ready');
+  assert.equal(both.title.split('\n')[1], 'Game: Not answering (40 s) · Not ready (Take 1)');
+});
+
 test('K7: the start-time field is found in the clock the design emits, never in a duration clock', () => {
   assert.equal(startTimeField(clockRuntimeJs('starting-soon', 'f2', 'f3')), 'f3');
   assert.equal(startTimeField(clockRuntimeJs('starting-soon', 'f2')), null);
