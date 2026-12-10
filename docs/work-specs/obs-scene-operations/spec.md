@@ -171,6 +171,14 @@ recorded so a later change knows what was weighed.
   picture for the selected card only.
 - **D10** A base join is held, not sent, when its scene reports Program at send time; the scene
   then reads "Not ready" and the operator presses Ready.
+- **D11** (#3380, 2026-12-11) The multiview, on the page and in its tab, keeps drawing the
+  published scenes, not the saved record. An OBS scene's browser source draws only the published
+  output, so a card drawn from the saved record would show a graphic that cannot air in that scene;
+  the card names it in words instead ("1 graphic waiting for publish", AC-5). The publish-again
+  friction belongs to publishing (#3389, not built): a graphic added to a published scene is to go
+  out by itself, as new graphics outside scenes already do, and the cards follow that publish.
+  Revert: on the page, feed `multiviewCards` the saved scenes as `published` (the tab has no saved
+  record).
 
 ## Behaviour
 
