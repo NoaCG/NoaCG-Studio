@@ -816,8 +816,17 @@ Checks:
   Program; the switch with its question, no command in either production's log, nothing sent by the
   dock, A's lease release answered before B's page asks anything, and Companion taken back by the
   production page; an account change (the teammate's own list); revoked team access; back to the
-  first account's pick; an unpublish, which leaves the open page open through a fresh list and is
-  named on the next open.
+  first account's pick; an unpublish, which leaves the open page open through a fresh list, lets
+  the dock switch away, and is named on the next open. Hosted-latency run 48581739880 passed it on
+  all six shards in the first attempt. Two mutation runs failed it where meant: a switch that does
+  not wait for the lease release (run 48586001378, "A's lease release was answered") and an open
+  pick closed by a fresh list (run 48586269409, the unpublish step).
+- The journey changes account in the OBS profile with the app's own Sign out at a local scope. The
+  app's Sign out ends the account's session on every device (Supabase's default), so in a real OBS
+  profile signing out of the dock also signs the same account out of the operator's other screens.
+  Not changed here; reported to the owner.
+- The fourth test of the same file (the dock's bound press race, phase 1) fails at hosted latency on
+  `main` too (run 48556374255): issue #3374. This phase does not change it.
 - Owner checks in real OBS, unverified here: the pick kept over an OBS restart in OBS's own browser
   profile, an account change in the dock, a switch between two productions with the dock open, and a
   Companion handover on that switch.
