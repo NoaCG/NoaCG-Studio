@@ -550,12 +550,19 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
   // A and B published, each one Hairline cue in one scene, Desk; C only saved, never published.
   const titleA = `Dock A ${stamp}`;
   const titleB = `Dock B ${stamp}`;
-  const a = await sceneProduction(op, titleA);
-  await publishProduction(op);
-  await shutStatusPanel(op);
-  const b = await sceneProduction(op, titleB);
-  await publishProduction(op);
-  await shutStatusPanel(op);
+  // Each publish takes its scene's graphic (the join), sent by the production page up to 20 s later:
+  // wait for it on that page before leaving it, and before any log is counted.
+  const publishJoined = async (title: string) => {
+    const made = await sceneProduction(op, title);
+    await publishProduction(op);
+    await shutStatusPanel(op);
+    const slugs = await slugsOf(op, made.id);
+    expect(slugs.hosted && slugs.output, `${title} is published`).toBeTruthy();
+    await expect.poll(async () => (await logRows(op, slugs.hosted)).length, { timeout: 90_000, message: `${title}'s join` }).toBeGreaterThan(0);
+    return { ...made, slugs };
+  };
+  const a = await publishJoined(titleA);
+  const b = await publishJoined(titleB);
   const c = await op.evaluate(async (title) => {
     const m = await __noacgImport('/src/model/shows.ts');
     const { show, error } = m.createShowNamedChecked(title);
@@ -564,9 +571,8 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
     if (failure) throw new Error(failure);
     return show.id;
   }, `Dock C ${stamp}`);
-  const slugA = await slugsOf(op, a.id);
-  const slugB = await slugsOf(op, b.id);
-  expect(slugA.hosted && slugA.output && slugB.hosted, 'both are published').toBeTruthy();
+  const slugA = a.slugs;
+  const slugB = b.slugs;
   // B is a team's: a team made here, which the second account joins later by its code.
   const team = await op.evaluate(async (name) => {
     const { createTeam } = await __noacgImport('/src/backend/teams.ts');
@@ -583,9 +589,6 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
       const moved = await tp.moveProductionToTeam(show!, team);
       if (moved.error) throw new Error(moved.error);
     }, { id: b.id, team: team.id });
-    // Each publish took its scene's graphic (the join): wait for both before any log is counted.
-    await expect.poll(async () => (await logRows(op, slugA.hosted)).length, { timeout: 60_000, message: 'A\'s join' }).toBeGreaterThan(0);
-    await expect.poll(async () => (await logRows(op, slugB.hosted)).length, { timeout: 60_000, message: 'B\'s join' }).toBeGreaterThan(0);
 
     // THE OBS PROFILE: a browser of its own, 300 px wide. Its Realtime sockets are routed so a cut
     // closes them.
@@ -721,8 +724,9 @@ test('the permanent dock link opens this profile\'s pick per account, refuses a 
       if (/\/rpc\/(control_send|panel_press|control_live_cue_set)/.test(r.url())) sends.push(r.url());
       if (!bAsked && (r.url().includes(slugB.hosted) || body.includes(slugB.hosted) || body.includes(b.id) || r.url().includes(b.id))) bAsked = Date.now();
     });
-    dock.on('requestfinished', (r) => {
-      if (r.url().includes('/rpc/panel_release') && (r.postData() ?? '').includes(slugA.hosted)) released = Date.now();
+    // Answered means its response came back: what the dock waits for (panelReleasesSettled).
+    dock.on('response', (r) => {
+      if (r.url().includes('/rpc/panel_release') && (r.request().postData() ?? '').includes(slugA.hosted)) released = Date.now();
     });
     await switchRow.getByTestId('dock-switch-confirm').click();
     await expect(dock.getByTestId('dock-title')).toHaveText(titleB, { timeout: 60_000 });
