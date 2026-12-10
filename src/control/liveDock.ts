@@ -100,14 +100,28 @@ export function holdBlocks(fresh: DockBlocks, held: DockBlocks | null): DockBloc
 
 // ── K6: the health line ────────────────────────────────────────────────────────────────────────
 
-/** The OS3 rows folded into one line, toned as the worst row. Null without rows. */
-export function sceneHealth(rows: readonly { name: string; tone: ReadyTone; state: string }[]): { tone: ReadyTone; words: string; title: string } | null {
+/**
+ * The OS3 rows folded into one line, toned as the worst row. Null without rows. `notReady` holds
+ * each scene whose block reads Not ready (AC-8), by id, with what its Ready would do ('' while it is
+ * sending): such a scene is never counted ready, whatever its link says (#3378), and reads at least
+ * warn. A link problem keeps its own words, before "Not ready".
+ */
+export function sceneHealth(
+  rows: readonly { id?: string; name: string; tone: ReadyTone; state: string }[],
+  notReady: ReadonlyMap<string, string> = new Map(),
+): { tone: ReadyTone; words: string; title: string } | null {
   if (rows.length === 0) return null;
-  const title = rows.map((r) => `${r.name}: ${r.state}`).join('\n');
-  const ready = rows.filter((r) => r.tone === 'ok').length;
-  if (ready === rows.length) return { tone: 'ok', words: rows.length === 1 ? 'The scene is ready' : `All ${rows.length} scenes ready`, title };
-  const worst = rows.reduce((w, r) => (TONE_RANK[r.tone] > TONE_RANK[w.tone] ? r : w));
-  return { tone: worst.tone, words: `${ready} of ${rows.length} ready · ${worst.name}: ${worst.state}`, title };
+  const scenes = rows.map((r) => {
+    const list = r.id === undefined ? undefined : notReady.get(r.id);
+    if (list === undefined) return { name: r.name, tone: r.tone, state: r.state, long: r.state };
+    const link = r.tone === 'ok' ? '' : `${r.state} · `;
+    return { name: r.name, tone: TONE_RANK[r.tone] > TONE_RANK.warn ? r.tone : ('warn' as const), state: `${link}Not ready`, long: `${link}Not ready${list ? ` (${list})` : ''}` };
+  });
+  const title = scenes.map((s) => `${s.name}: ${s.long}`).join('\n');
+  const ready = scenes.filter((s) => s.tone === 'ok').length;
+  if (ready === scenes.length) return { tone: 'ok', words: scenes.length === 1 ? 'The scene is ready' : `All ${scenes.length} scenes ready`, title };
+  const worst = scenes.reduce((w, s) => (TONE_RANK[s.tone] > TONE_RANK[w.tone] ? s : w));
+  return { tone: worst.tone, words: `${ready} of ${scenes.length} ready · ${worst.name}: ${worst.state}`, title };
 }
 
 // ── K7: the break deadline ─────────────────────────────────────────────────────────────────────
